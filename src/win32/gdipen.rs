@@ -273,6 +273,35 @@ impl Coverage {
         out
     }
 
+    /// `spans` without what is covered (a shape's interior less its
+    /// outline, as Wine's dibdrv takes the pen's region from the brush's).
+    pub fn uncovered(&self, spans: &[(i32, i32, i32)]) -> Vec<(i32, i32, i32)> {
+        let mut covered: BTreeMap<i32, Vec<(i32, i32)>> = BTreeMap::new();
+        for (y, x0, x1) in self.spans() {
+            covered.entry(y).or_default().push((x0, x1));
+        }
+        let mut out = Vec::new();
+        for &(y, left, right) in spans {
+            let mut x = left;
+            for &(x0, x1) in covered.get(&y).map(Vec::as_slice).unwrap_or(&[]) {
+                if x1 <= x {
+                    continue;
+                }
+                if x0 >= right {
+                    break;
+                }
+                if x0 > x {
+                    out.push((y, x, x0));
+                }
+                x = x.max(x1);
+            }
+            if x < right {
+                out.push((y, x, right));
+            }
+        }
+        out
+    }
+
     /// `rect`'s spans without what is covered.
     pub fn outside_in(&self, rect: Rect) -> Vec<(i32, i32, i32)> {
         let rect = rect.normalized();
@@ -693,6 +722,146 @@ impl<'p, 'c> Wide<'p, 'c> {
             self.segments(pts, false, 0, initial as usize, pts[0], initial_point);
         }
     }
+}
+
+// ── Ellipses and arcs as points (#316) ───────────────────────────────────
+//
+// Windows draws Ellipse, RoundRect, Arc, ArcTo, Chord and Pie as a
+// polyline through the pixels of the ellipse, with whatever pen is
+// selected: a one-pixel pen plots them, a wide or geometric pen builds
+// its region along them with its caps, joins and dashes, as for any
+// polyline. Wine's dibdrv (graphics.c: `ellipse_first_quadrant`,
+// `get_arc_points`, `dibdrv_RoundRect`, `draw_arc`) traces them the same
+// way, an integer ellipse after Alois Zingl, the trace CreateRoundRectRgn
+// and CreateEllipticRgn use as well.
+
+/// The first quadrant of an ellipse `width` by `height`, counterclockwise
+/// from the x axis, relative to its bounding box's top left: from
+/// (width - 1, height / 2) to x = width / 2.
+pub fn ellipse_first_quadrant(width: i32, height: i32) -> Vec<(i32, i32)> {
+    let (a, b) = (width as i64 - 1, height as i64 - 1);
+    let (asq, bsq) = (8 * a * a, 8 * b * b);
+    let mut dx = 4 * b * b * (1 - a);
+    let mut dy = 4 * a * a * (1 + b % 2);
+    let mut err = dx + dy + a * a * (b % 2);
+    let mut pt = (a as i32, height / 2);
+    let mut out = Vec::new();
+    while pt.0 >= width / 2 {
+        let e2 = 2 * err;
+        out.push(pt);
+        if e2 >= dx {
+            pt.0 -= 1;
+            dx += bsq;
+            err += dx;
+        }
+        if e2 <= dy {
+            pt.1 += 1;
+            dy += asq;
+            err += dy;
+        }
+    }
+    out
+}
+
+/// Where the ray from an ellipse's centre through (x, y) meets the
+/// quadrant `points` (relative to the centre), as an index into the four
+/// quadrants laid end to end (Wine's `find_intersection`).
+fn find_intersection(points: &[(i32, i32)], x: i32, y: i32) -> usize {
+    let count = points.len();
+    let (x, y) = (x as i64, y as i64);
+    let p = |i: usize| (points[i].0 as i64, points[i].1 as i64);
+    if y >= 0 {
+        if x >= 0 {
+            return (0..count).find(|&i| p(i).0 * y <= p(i).1 * x).unwrap_or(count);
+        }
+        let i = (0..count).find(|&i| p(i).0 * y < p(i).1 * -x).unwrap_or(count);
+        return 2 * count - i;
+    }
+    if x >= 0 {
+        let i = (0..count).find(|&i| p(i).0 * -y <= p(i).1 * x).unwrap_or(count);
+        return 4 * count - i;
+    }
+    2 * count + (0..count).find(|&i| p(i).0 * -y < p(i).1 * -x).unwrap_or(count)
+}
+
+/// The pixels of the arc of the ellipse in `rect` from the ray through
+/// `start` to the ray through `end` (both relative to the centre,
+/// `rect.left + width / 2`, `rect.top + height / 2`), the way
+/// SetArcDirection says (`clockwise`: AD_CLOCKWISE). The same ray twice
+/// is the whole ellipse.
+pub fn arc_points(clockwise: bool, rect: Rect, start: (i32, i32), end: (i32, i32)) -> Vec<(i32, i32)> {
+    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+    if width <= 0 || height <= 0 {
+        return Vec::new();
+    }
+    let mut q = ellipse_first_quadrant(width, height);
+    for p in &mut q {
+        p.0 -= width / 2;
+        p.1 -= height / 2;
+    }
+    let count = q.len();
+    let (mut start, mut end) = (start, end);
+    if !clockwise {
+        start.1 = -start.1;
+        end.1 = -end.1;
+    }
+    let start_pos = find_intersection(&q, start.0, start.1);
+    let mut end_pos = find_intersection(&q, end.0, end.1);
+    if end_pos <= start_pos {
+        end_pos += 4 * count;
+    }
+    let (cx, cy) = (rect.left + width / 2, rect.top + height / 2);
+    let (rx, by) = (rect.right - 1 - width / 2, rect.bottom - 1 - height / 2);
+    (start_pos..end_pos)
+        .map(|i| {
+            let (j, k) = (q[i % count], q[count - 1 - i % count]);
+            match ((i / count) % 4, clockwise) {
+                (0, true) => (cx + j.0, cy + j.1),
+                (1, true) => (rx - k.0, cy + k.1),
+                (2, true) => (rx - j.0, by - j.1),
+                (3, true) => (cx + k.0, by - k.1),
+                (0, false) => (cx + j.0, by - j.1),
+                (1, false) => (rx - k.0, by - k.1),
+                (2, false) => (rx - j.0, cy + j.1),
+                _ => (cx + k.0, cy + k.1),
+            }
+        })
+        .collect()
+}
+
+/// The closed outline of a rectangle with corners of ellipses `ew` by
+/// `eh` (more than 2 each, at most the rectangle's size), starting on the
+/// right side and going round the way SetArcDirection says, as Wine's
+/// `dibdrv_RoundRect` builds it: the top right corner's quadrant, then it
+/// mirrored left to right and that top to bottom. `Ellipse` is the case
+/// of corners the size of the rectangle.
+pub fn round_rect_points(rect: Rect, ew: i32, eh: i32, clockwise: bool) -> Vec<(i32, i32)> {
+    let q = ellipse_first_quadrant(ew, eh);
+    let mut count = q.len();
+    let mut points = vec![(0, 0); 4 * count + 4];
+    for (i, p) in q.iter().enumerate() {
+        points[i] = if clockwise { (rect.right - ew + p.0, rect.bottom - eh + p.1) } else { (rect.right - ew + p.0, rect.top + eh - 1 - p.1) };
+    }
+    // Left to right; the middle point once where the ellipse is the
+    // rectangle's whole odd width.
+    let mut end = 2 * count - 1;
+    if ew % 2 == 1 && ew == rect.right - rect.left {
+        end -= 1;
+    }
+    for i in 0..count {
+        points[end - i] = (rect.left + rect.right - 1 - points[i].0, points[i].1);
+    }
+    count = end + 1;
+    // Top to bottom.
+    let mut end = 2 * count - 1;
+    if eh % 2 == 1 && eh == rect.bottom - rect.top {
+        end -= 1;
+    }
+    for i in 0..count {
+        points[end - i] = (points[i].0, rect.top + rect.bottom - 1 - points[i].1);
+    }
+    points.truncate(end + 1);
+    points
 }
 
 /// A polyline without repeated points at its ends (at least two kept).

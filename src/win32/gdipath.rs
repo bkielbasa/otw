@@ -25,6 +25,7 @@ use crate::{
     win32::{
         dwrite::{outline_figures, Segment},
         gdi::{self, DcAttrs, GdiObject, IDENTITY},
+        gdipen,
         gfx::Region,
         ApiContext, ApiOutcome, GuestMemory,
     },
@@ -34,6 +35,8 @@ pub const PT_CLOSEFIGURE: u8 = 1;
 pub const PT_LINETO: u8 = 2;
 pub const PT_BEZIERTO: u8 = 4;
 pub const PT_MOVETO: u8 = 6;
+/// GetLastError after a path call with no finished path.
+pub const ERROR_CAN_NOT_COMPLETE: u32 = 1003;
 
 /// Every DC's path.
 #[derive(Debug, Default)]
@@ -135,6 +138,172 @@ impl Path {
         }
         path
     }
+}
+
+// ── WidenPath (#315) ─────────────────────────────────────────────────────
+
+/// A pen as WidenPath sees it: its whole style, its width (the width it
+/// was made with: logical units, not scaled to the device) and the DC's
+/// mitre limit.
+#[derive(Clone, Copy, Debug)]
+pub struct WidenPen {
+    pub style: u32,
+    pub width: i32,
+    pub miter: f32,
+}
+
+/// Half away from zero (Wine's `round` in path.c).
+fn round_away(v: f64) -> i32 {
+    v.round() as i32
+}
+
+/// A Bézier's points for part of an arc in the box `corners` from angle
+/// `from` to `to` (a quarter turn at most), with its start if `with_start`
+/// (Wine's `PATH_DoArcPart`).
+fn arc_part(out: &mut Vec<(i32, i32)>, corners: [(f64, f64); 2], from: f64, to: f64, with_start: bool) {
+    let half = (to - from) / 2.0;
+    let (mut xs, mut ys) = ([from.cos(); 4], [from.sin(); 4]);
+    if half.abs() > 1e-8 {
+        let a = 4.0 / 3.0 * (1.0 - half.cos()) / half.sin();
+        xs[1] = xs[0] - a * ys[0];
+        ys[1] = ys[0] + a * xs[0];
+        xs[3] = to.cos();
+        ys[3] = to.sin();
+        xs[2] = xs[3] + a * ys[3];
+        ys[2] = ys[3] - a * xs[3];
+    }
+    let scale = |x: f64, y: f64| {
+        let gx = corners[0].0 + (corners[1].0 - corners[0].0) * 0.5 * (x + 1.0);
+        let gy = corners[0].1 + (corners[1].1 - corners[0].1) * 0.5 * (y + 1.0);
+        ((gx + 0.5).floor() as i32, (gy + 0.5).floor() as i32)
+    };
+    for i in usize::from(!with_start)..4 {
+        out.push(scale(xs[i], ys[i]));
+    }
+}
+
+/// The outline a pen would paint along a flattened path's figures
+/// (device points with PT_* types), as WidenPath makes it: for each
+/// figure, one side (its start cap, the outer or inner corner points of
+/// each vertex and its end cap) then the other side back; a closed
+/// figure is two figures, its outer and inner sides. None if the path
+/// is not made of figures that each start with a move.
+///
+/// This is Wine's `PATH_WidenPath` (dlls/win32u/path.c), but for one
+/// thing: Wine puts a square cap's corners ahead of the line's end
+/// (at 45 degrees either side of the line's direction), so a square cap
+/// came out shorter than a flat one; they are behind it here, half the
+/// pen's width out, as the cap is drawn. Like Wine, the corners' and
+/// round caps' Bézier points become points of lines, every point but a
+/// figure's first is a PT_LINETO, and the pen's dashes are not followed.
+pub fn widen(points: &[(i32, i32, u8)], pen: WidenPen) -> Option<Vec<(i32, i32, u8)>> {
+    use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, SQRT_2};
+    let endcap = pen.style & gdipen::PS_ENDCAP_MASK;
+    let join = pen.style & gdipen::PS_JOIN_MASK;
+    let width_in = pen.width / 2;
+    let width_out = pen.width - width_in;
+    let (inw, outw) = (width_in as f64, width_out as f64);
+    // The figures.
+    let mut strokes: Vec<Vec<(i32, i32, u8)>> = Vec::new();
+    for (i, &p) in points.iter().enumerate() {
+        if (i == 0 || points[i - 1].2 & PT_CLOSEFIGURE != 0) && p.2 != PT_MOVETO {
+            return None;
+        }
+        match p.2 {
+            PT_MOVETO => strokes.push(vec![p]),
+            PT_LINETO | 3 => strokes.last_mut()?.push(p),
+            _ => return None,
+        }
+    }
+    let mut out = Vec::new();
+    for stroke in strokes.iter().filter(|s| s.len() >= 2) {
+        let n = stroke.len();
+        let closed = stroke[n - 1].2 & PT_CLOSEFIGURE != 0;
+        let pt = |i: usize| (stroke[i].0 as f64, stroke[i].1 as f64);
+        let (mut up, mut down): (Vec<(i32, i32)>, Vec<(i32, i32)>) = (Vec::new(), Vec::new());
+        for j in 0..n {
+            if !closed && (j == 0 || j == n - 1) {
+                let ((xo, yo), (xa, ya)) = if j == 0 { (pt(0), pt(1)) } else { (pt(j), pt(j - 1)) };
+                let theta = (ya - yo).atan2(xa - xo);
+                let at = |r: f64, angle: f64| (xo as i32 + round_away(r * angle.cos()), yo as i32 + round_away(r * angle.sin()));
+                match endcap {
+                    gdipen::PS_ENDCAP_SQUARE => {
+                        up.push(at(SQRT_2 * outw, theta + 3.0 * FRAC_PI_4));
+                        up.push(at(SQRT_2 * inw, theta - 3.0 * FRAC_PI_4));
+                    }
+                    gdipen::PS_ENDCAP_FLAT => {
+                        up.push(at(outw, theta + FRAC_PI_2));
+                        up.push((xo as i32 - round_away(inw * (theta + FRAC_PI_2).cos()), yo as i32 - round_away(inw * (theta + FRAC_PI_2).sin())));
+                    }
+                    _ => {
+                        let corners = [(xo - inw, yo - inw), (xo + outw, yo + outw)];
+                        arc_part(&mut up, corners, theta + FRAC_PI_2, theta + 3.0 * FRAC_PI_4, j == 0);
+                        arc_part(&mut up, corners, theta + 3.0 * FRAC_PI_4, theta + PI, false);
+                        arc_part(&mut up, corners, theta + PI, theta + 5.0 * FRAC_PI_4, false);
+                        arc_part(&mut up, corners, theta + 5.0 * FRAC_PI_4, theta + 3.0 * FRAC_PI_2, false);
+                    }
+                }
+                continue;
+            }
+            // A vertex: the points of the corner, the inner side's and the
+            // outer side's.
+            let (previous, next) = if j > 0 && j < n - 1 {
+                (j - 1, j + 1)
+            } else if j == 0 {
+                (n - 1, 1)
+            } else {
+                (j - 1, 0)
+            };
+            let ((xo, yo), (xa, ya), (xb, yb)) = (pt(j), pt(previous), pt(next));
+            let theta = (yo - ya).atan2(xo - xa);
+            let mut alpha = (yb - yo).atan2(xb - xo) - theta;
+            if alpha > 0.0 {
+                alpha -= PI;
+            } else {
+                alpha += PI;
+            }
+            let mut joint = join;
+            if joint == gdipen::PS_JOIN_MITER && (pen.miter as f64) < (1.0 / (alpha / 2.0).sin()).abs() {
+                joint = gdipen::PS_JOIN_BEVEL;
+            }
+            if alpha == 0.0 {
+                continue;
+            }
+            let (o, s) = (xo as i32, yo as i32);
+            // +1 where Wine adds, -1 where it takes away, for alpha > 0.
+            let k = if alpha > 0.0 { 1 } else { -1 };
+            let off = |r: f64, angle: f64| (round_away(r * angle.cos()), round_away(r * angle.sin()));
+            let (inside, outside) = if alpha > 0.0 { (&mut up, &mut down) } else { (&mut down, &mut up) };
+            let a = off(inw, theta + FRAC_PI_2);
+            inside.push((o - k * a.0, s - k * a.1));
+            let b = off(inw, FRAC_PI_2 + alpha + theta);
+            inside.push((o + k * b.0, s + k * b.1));
+            match joint {
+                gdipen::PS_JOIN_MITER => {
+                    let miter_width = (outw / (FRAC_PI_2 - alpha.abs() / 2.0).cos()).abs();
+                    let m = off(miter_width, theta + alpha / 2.0);
+                    outside.push((o + m.0, s + m.1));
+                }
+                _ => {
+                    let a = off(outw, theta + FRAC_PI_2);
+                    let b = off(outw, FRAC_PI_2 + alpha + theta);
+                    outside.push((o + k * a.0, s + k * a.1));
+                    if joint != gdipen::PS_JOIN_BEVEL {
+                        let m = off(outw, theta + alpha / 2.0);
+                        outside.push((o + m.0, s + m.1));
+                    }
+                    outside.push((o - k * b.0, s - k * b.1));
+                }
+            }
+        }
+        for (i, p) in up.iter().enumerate() {
+            out.push((p.0, p.1, if i == 0 { PT_MOVETO } else { PT_LINETO }));
+        }
+        for (i, p) in down.iter().rev().enumerate() {
+            out.push((p.0, p.1, if i == 0 && closed { PT_MOVETO } else { PT_LINETO }));
+        }
+    }
+    Some(out)
 }
 
 /// A cubic Bézier as lines (the points after `from`).
@@ -258,7 +427,7 @@ fn write_xform<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, xform: &[f32; 6
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "BeginPath" | "EndPath" | "AbortPath" | "CloseFigure" | "FillPath" | "StrokePath" | "StrokeAndFillPath" | "FlattenPath"
-        | "PathToRegion" | "GetGraphicsMode" => 1,
+        | "PathToRegion" | "GetGraphicsMode" | "WidenPath" => 1,
         "SelectClipPath" | "SetWorldTransform" | "GetWorldTransform" => 2,
         "ModifyWorldTransform" | "CombineTransform" => 3,
         "GetPath" => 4,
@@ -311,13 +480,52 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             _ => 0,
         },
-        "FlattenPath" => match ctx.shared.borrow_mut().gdipath.paths.get_mut(&hdc) {
-            Some(path) if !path.open => {
-                *path = path.flattened();
-                1
+        "FlattenPath" => {
+            let mut shared = ctx.shared.borrow_mut();
+            match shared.gdipath.paths.get_mut(&hdc) {
+                Some(path) if !path.open => {
+                    *path = path.flattened();
+                    1
+                }
+                _ => {
+                    shared.last_error = ERROR_CAN_NOT_COMPLETE;
+                    0
+                }
             }
-            _ => 0,
-        },
+        }
+        // The path replaced by the outline the DC's pen would paint along
+        // it (#315). Not for a cosmetic pen from ExtCreatePen, nor without
+        // a finished path (ERROR_CAN_NOT_COMPLETE, as Wine's path.c tests
+        // show Windows does).
+        "WidenPath" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let shared = &mut *shared;
+            let pen = shared.gdi.dcs.get(&hdc).map(|dc| {
+                let pen = match shared.gdi.objects.get(&dc.attrs.pen) {
+                    Some(GdiObject::Pen(pen)) => pen.clone(),
+                    _ => gdi::Pen::plain(0, 1, 0),
+                };
+                let cosmetic_ext = pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK != gdipen::PS_GEOMETRIC;
+                (!cosmetic_ext).then_some(WidenPen { style: pen.style, width: pen.width, miter: dc.attrs.miter_limit })
+            });
+            let widened = match (shared.gdipath.paths.get(&hdc), pen) {
+                (Some(path), Some(Some(pen))) if !path.open => {
+                    let flat: Vec<(i32, i32, u8)> = path.flattened().points.iter().map(|&(x, y, t)| (x.round() as i32, y.round() as i32, t)).collect();
+                    widen(&flat, pen).map(|points| Path { open: false, points: points.into_iter().map(|(x, y, t)| (x as f32, y as f32, t)).collect(), new_figure: true })
+                }
+                _ => {
+                    shared.last_error = ERROR_CAN_NOT_COMPLETE;
+                    None
+                }
+            };
+            match widened {
+                Some(path) => {
+                    shared.gdipath.paths.insert(hdc, path);
+                    1
+                }
+                None => 0,
+            }
+        }
         "FillPath" | "StrokePath" | "StrokeAndFillPath" => {
             let Some(path) = take_closed(ctx, hdc) else { return Some(ApiOutcome::new(0, count)) };
             let polygons = path.polygons();
@@ -683,6 +891,97 @@ mod tests {
         assert_eq!(region.bounds(), crate::win32::gfx::Rect::new(2, 3, 12, 8));
         // The path is used up.
         assert!(!shared.gdipath.paths.contains_key(&hdc));
+    }
+
+    /// The DC's path after WidenPath of `points` (a polyline) with a
+    /// black pen `width` wide: a geometric one of `style` from
+    /// ExtCreatePen, or CreatePen's (round ends and joins) for style 0.
+    fn widened(style: u32, width: u32, points: &[(i32, i32)]) -> Vec<(i32, i32, u8)> {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Info);
+        let pen = if style == 0 {
+            gdi(&ctx, &mut memory, "CreatePen", &[0, width, 0])
+        } else {
+            for i in 0..3 {
+                memory.write_u32(0x2000 + i * 4, 0);
+            }
+            gdi(&ctx, &mut memory, "ExtCreatePen", &[gdipen::PS_GEOMETRIC | style, width, 0x2000, 0, 0])
+        };
+        gdi(&ctx, &mut memory, "SelectObject", &[hdc, pen]);
+        put_points(&mut memory, 0x1000, points);
+        gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+        gdi(&ctx, &mut memory, "Polyline", &[hdc, 0x1000, points.len() as u32]);
+        gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+        assert_eq!(gdi(&ctx, &mut memory, "WidenPath", &[hdc]), 1);
+        let n = gdi(&ctx, &mut memory, "GetPath", &[hdc, 0, 0, 0]);
+        gdi(&ctx, &mut memory, "GetPath", &[hdc, 0x3000, 0x4000, n]);
+        let kinds = memory.read_bytes(0x4000, n as usize).unwrap();
+        (0..n).map(|i| (memory.read_u32(0x3000 + i * 8).unwrap() as i32, memory.read_u32(0x3004 + i * 8).unwrap() as i32, kinds[i as usize])).collect()
+    }
+
+    #[test]
+    fn widen_path_outlines_a_corner_with_its_mitre_and_flat_ends() {
+        // Width 4: 2 each side.
+        let path = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER, 4, &[(10, 10), (20, 10), (20, 20)]);
+        // One side: the start's (10,12) (10,8), the outer corner's mitre
+        // 2/cos(45°) out at -45° (22,8), the end's (22,20) (18,20); then
+        // the inner side back: the second line's offset (18,10), the
+        // first's (20,12). Wine's PATH_WidenPath gives the same points.
+        let (m, l) = (PT_MOVETO, PT_LINETO);
+        assert_eq!(path, [(10, 12, m), (10, 8, l), (22, 8, l), (22, 20, l), (18, 20, l), (18, 10, l), (20, 12, l)]);
+    }
+
+    #[test]
+    fn widen_path_puts_a_square_cap_behind_the_end() {
+        let path = widened(gdipen::PS_ENDCAP_SQUARE, 4, &[(10, 10), (20, 10)]);
+        let (m, l) = (PT_MOVETO, PT_LINETO);
+        // Half the width (2) past each end: 2√2 at 135° and -135° from
+        // the line's direction.
+        assert_eq!(path, [(8, 12, m), (8, 8, l), (22, 8, l), (22, 12, l)]);
+        // A round cap is four quarter-turn Béziers each end, their points
+        // kept as lines: 13 for the first (with its start), 12 for the
+        // second; it starts a half width out on the left.
+        let path = widened(0, 4, &[(10, 10), (20, 10)]);
+        assert_eq!(path.len(), 25);
+        assert_eq!(path[0], (10, 12, m));
+        assert!(path[1..].iter().all(|p| p.2 == l));
+        assert!(path.iter().all(|p| (8..=22).contains(&p.0) && (8..=12).contains(&p.1)), "{path:?}");
+    }
+
+    #[test]
+    fn widen_path_needs_a_finished_path_and_not_a_cosmetic_extended_pen() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Info);
+        let failed = |memory: &mut Sparse, name: &str| {
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = gdi(&ctx, memory, name, &[hdc]);
+            (value, ctx.shared.borrow().last_error)
+        };
+        // No path, or one still open: ERROR_CAN_NOT_COMPLETE.
+        assert_eq!(failed(&mut memory, "WidenPath"), (0, ERROR_CAN_NOT_COMPLETE));
+        assert_eq!(failed(&mut memory, "FlattenPath"), (0, ERROR_CAN_NOT_COMPLETE));
+        gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+        gdi(&ctx, &mut memory, "LineTo", &[hdc, 100, 100]);
+        assert_eq!(failed(&mut memory, "WidenPath"), (0, ERROR_CAN_NOT_COMPLETE));
+        gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+        // A cosmetic pen from ExtCreatePen can't be widened.
+        memory.write_u32(0x2000, 0);
+        memory.write_u32(0x2004, 0);
+        memory.write_u32(0x2008, 0);
+        let cosmetic = gdi(&ctx, &mut memory, "ExtCreatePen", &[0, 1, 0x2000, 0, 0]);
+        let old = gdi(&ctx, &mut memory, "SelectObject", &[hdc, cosmetic]);
+        assert_eq!(failed(&mut memory, "WidenPath"), (0, ERROR_CAN_NOT_COMPLETE));
+        gdi(&ctx, &mut memory, "SelectObject", &[hdc, old]);
+        // The default pen (one pixel, CreatePen's kind) widens it.
+        assert_eq!(gdi(&ctx, &mut memory, "WidenPath", &[hdc]), 1);
+        assert!(gdi(&ctx, &mut memory, "GetPath", &[hdc, 0, 0, 0]) > 2);
+        // An empty finished path widens to an empty one.
+        gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+        gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+        assert_eq!(gdi(&ctx, &mut memory, "WidenPath", &[hdc]), 1);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPath", &[hdc, 0, 0, 0]), 0);
     }
 
     #[test]

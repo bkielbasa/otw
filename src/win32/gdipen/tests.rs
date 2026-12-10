@@ -456,3 +456,192 @@ fn dash_patterns_follow_the_pen() {
     assert!(PenDraw::dash_pattern(1, 3, false, &[]).is_empty());
     assert_eq!(PenDraw::dash_pattern(PS_USERSTYLE, 1, true, &[1, 2, 3]), [3, 6, 9]);
 }
+
+// ── Diagonal bands (#317) ────────────────────────────────────────────────
+
+#[test]
+fn a_diagonal_band_is_filled_by_windows_polygon_region_rule() {
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let dc = canvas(&ctx, &mut m);
+    let pen = ext_pen(&ctx, &mut m, FLAT, 3, [0, RED, 0], &[]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+    line(&ctx, &mut m, dc, (10, 10), (20, 20));
+    // The band is the polygon (9,11) (12,8) (22,18) (19,21): from the
+    // ends, 1 (round(2.12 / 2)) one way and 2 (round(3.12 / 2)) the
+    // other, in x and in y. A row y takes an edge's x at y itself,
+    // rounded up, from the left edge to before the right one: the edges
+    // from (12,8) cross row 9 at 11 and 13, row 8 at 12 and 12 (nothing).
+    // Sampling pixel centres, row 8 would have had (12,8).
+    assert_eq!(row(&ctx, &mut m, dc, 8, 8, 23, RED), "................");
+    assert_eq!(row(&ctx, &mut m, dc, 9, 8, 23, RED), "...##...........");
+    assert_eq!(row(&ctx, &mut m, dc, 10, 8, 23, RED), "..####..........");
+    // From (9,11) to (19,21) on the left, from (12,8) to (22,18) on
+    // the right: x y-2 to y+3.
+    assert_eq!(row(&ctx, &mut m, dc, 11, 8, 23, RED), ".######.........");
+    assert_eq!(row(&ctx, &mut m, dc, 17, 8, 23, RED), ".......######...");
+    // The right edge from (22,18) to (19,21).
+    assert_eq!(row(&ctx, &mut m, dc, 18, 8, 23, RED), "........######..");
+    assert_eq!(row(&ctx, &mut m, dc, 20, 8, 23, RED), "..........##....");
+    assert_eq!(row(&ctx, &mut m, dc, 21, 8, 23, RED), "................");
+}
+
+// ── Ellipses and arcs (#316) ─────────────────────────────────────────────
+
+/// The outline of Ellipse(10, 10, 20, 20), counterclockwise from the
+/// right (Wine's dibdrv_RoundRect of ellipse_first_quadrant(10, 10):
+/// (9,5) (9,6) (8,7) (7,8) (6,9) (5,9) of the box, mirrored).
+const RING: [(i32, i32); 24] = [
+    (19, 14), (19, 13), (18, 12), (17, 11), (16, 10), (15, 10), (14, 10), (13, 10),
+    (12, 11), (11, 12), (10, 13), (10, 14), (10, 15), (10, 16), (11, 17), (12, 18),
+    (13, 19), (14, 19), (15, 19), (16, 19), (17, 18), (18, 17), (19, 16), (19, 15),
+];
+
+#[test]
+fn an_ellipse_is_the_integer_trace_windows_draws() {
+    assert_eq!(round_rect_points(Rect::new(10, 10, 20, 20), 10, 10, false), RING);
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let dc = canvas(&ctx, &mut m);
+    let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+    let brush = gdi(&ctx, &mut m, "CreateSolidBrush", &[BLUE]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, brush]);
+    gdi(&ctx, &mut m, "Ellipse", &[dc, 10, 10, 20, 20]);
+    for (x, y) in RING {
+        assert_eq!(px(&ctx, &mut m, dc, x, y), RED, "({x},{y})");
+    }
+    assert_eq!(row(&ctx, &mut m, dc, 10, 9, 20, RED), "....####....");
+    assert_eq!(row(&ctx, &mut m, dc, 11, 9, 20, BLUE), "....####....");
+    assert_eq!(px(&ctx, &mut m, dc, 12, 10), WHITE);
+    assert_eq!(px(&ctx, &mut m, dc, 20, 14), WHITE);
+}
+
+#[test]
+fn a_wide_pen_draws_an_ellipse_along_the_trace_and_inside_frame_moves_it_in() {
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let brush = gdi(&ctx, &mut m, "CreateSolidBrush", &[BLUE]);
+    for (style, top) in [(0, 9), (6, 10)] {
+        let dc = canvas(&ctx, &mut m);
+        let pen = gdi(&ctx, &mut m, "CreatePen", &[style, 3, RED]);
+        gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+        gdi(&ctx, &mut m, "SelectObject", &[dc, brush]);
+        gdi(&ctx, &mut m, "Ellipse", &[dc, 10, 10, 20, 20]);
+        // The top of the trace is row 10 (x 13 to 16), or with
+        // PS_INSIDEFRAME the trace of (11,11)-(19,19), row 11: a band
+        // three rows deep round it, rows 9 to 11 or 10 to 12.
+        for y in top..top + 3 {
+            assert_eq!(px(&ctx, &mut m, dc, 15, y), RED, "style {style} row {y}");
+        }
+        assert_eq!(px(&ctx, &mut m, dc, 15, top - 1), WHITE, "style {style}");
+        // Below the band, the brush.
+        assert_eq!(px(&ctx, &mut m, dc, 15, top + 3), BLUE, "style {style}");
+        assert_eq!(px(&ctx, &mut m, dc, 15, 15), BLUE, "style {style}");
+    }
+}
+
+#[test]
+fn a_wide_ellipse_is_painted_once_with_xor() {
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let dc = canvas(&ctx, &mut m);
+    let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 4, WHITE]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+    let white = gdi(&ctx, &mut m, "GetStockObject", &[0]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, white]);
+    // R2_XORPEN: white on white is black, twice is white again.
+    gdi(&ctx, &mut m, "SetROP2", &[dc, 7]);
+    gdi(&ctx, &mut m, "Ellipse", &[dc, 10, 10, 30, 30]);
+    // The pen's band round the top of the trace (row 10) and its round
+    // joins are one region: black, never white again where they overlap.
+    for y in 8..12 {
+        assert_eq!(px(&ctx, &mut m, dc, 20, y), BLACK, "row {y}");
+    }
+    // The brush (white, xored: black) fills inside it, not under it.
+    assert_eq!(px(&ctx, &mut m, dc, 20, 20), BLACK);
+    assert_eq!(px(&ctx, &mut m, dc, 20, 7), WHITE);
+}
+
+#[test]
+fn an_arc_goes_round_the_way_set_arc_direction_says() {
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    for (direction, on, off) in [
+        // Counterclockwise from the right to the top: the trace's first
+        // five points, the last left out as a line's end is.
+        (1, &[(19, 14), (19, 13), (18, 12), (17, 11)][..], &[(16, 10), (19, 15), (10, 15)][..]),
+        // Clockwise: down, round the left, to the top; (15,10) is the
+        // end.
+        (2, &[(19, 15), (14, 19), (10, 15), (10, 14), (14, 10)][..], &[(15, 10), (17, 11), (19, 13)][..]),
+    ] {
+        let dc = canvas(&ctx, &mut m);
+        let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
+        gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+        gdi(&ctx, &mut m, "SetArcDirection", &[dc, direction]);
+        gdi(&ctx, &mut m, "Arc", &[dc, 10, 10, 20, 20, 20, 15, 15, 10]);
+        for &(x, y) in on {
+            assert_eq!(px(&ctx, &mut m, dc, x, y), RED, "direction {direction} ({x},{y})");
+        }
+        for &(x, y) in off {
+            assert_eq!(px(&ctx, &mut m, dc, x, y), WHITE, "direction {direction} ({x},{y})");
+        }
+    }
+}
+
+#[test]
+fn arc_to_and_angle_arc_draw_from_the_current_position_and_move_it() {
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let pos = |m: &mut Sparse, dc: u32| {
+        gdi(&ctx, m, "GetCurrentPositionEx", &[dc, OUT]);
+        (m.read_u32(OUT).unwrap() as i32, m.read_u32(OUT + 4).unwrap() as i32)
+    };
+    for angle in [false, true] {
+        let dc = canvas(&ctx, &mut m);
+        let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
+        gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+        gdi(&ctx, &mut m, "MoveToEx", &[dc, 0, 0, 0]);
+        if angle {
+            // From 0 degrees (20,15) a quarter turn round (15,15): an
+            // ArcTo of the circle from (20,15) to (15,10).
+            gdi(&ctx, &mut m, "AngleArc", &[dc, 15, 15, 5, 0f32.to_bits(), 90f32.to_bits()]);
+        } else {
+            gdi(&ctx, &mut m, "ArcTo", &[dc, 10, 10, 20, 20, 20, 15, 15, 10]);
+        }
+        // The line from (0,0) to the arc, then the arc.
+        assert_eq!(px(&ctx, &mut m, dc, 0, 0), RED);
+        assert_eq!(px(&ctx, &mut m, dc, 19, 14), RED);
+        assert_eq!(px(&ctx, &mut m, dc, 17, 11), RED);
+        // Where the end's ray meets the ellipse.
+        assert_eq!(pos(&mut m, dc), (15, 10), "AngleArc {angle}");
+    }
+    // A sweep the other way goes clockwise, and the DC's direction is
+    // left as it was.
+    let dc = canvas(&ctx, &mut m);
+    let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+    gdi(&ctx, &mut m, "MoveToEx", &[dc, 20, 15, 0]);
+    gdi(&ctx, &mut m, "AngleArc", &[dc, 15, 15, 5, 0f32.to_bits(), (-270f32).to_bits()]);
+    assert_eq!(px(&ctx, &mut m, dc, 10, 15), RED);
+    assert_eq!(px(&ctx, &mut m, dc, 17, 11), WHITE);
+    assert_eq!(gdi(&ctx, &mut m, "GetArcDirection", &[dc]), 1);
+    assert_eq!(pos(&mut m, dc), (15, 10));
+}
+
+#[test]
+fn a_pie_is_filled_inside_its_arc_and_centre() {
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let dc = canvas(&ctx, &mut m);
+    let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+    let brush = gdi(&ctx, &mut m, "CreateSolidBrush", &[BLUE]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, brush]);
+    gdi(&ctx, &mut m, "Pie", &[dc, 10, 10, 20, 20, 20, 15, 15, 10]);
+    // The polygon (19,14) (19,13) (18,12) (17,11) (16,10) (15,15): row 13
+    // from the edge (16,10)-(15,15) at 16 to (19,13)-(19,14) at 19.
+    assert_eq!(px(&ctx, &mut m, dc, 17, 13), BLUE);
+    assert_eq!(px(&ctx, &mut m, dc, 18, 12), RED);
+    assert_eq!(px(&ctx, &mut m, dc, 13, 13), WHITE);
+}

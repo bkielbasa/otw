@@ -939,61 +939,143 @@ pub fn nib_offsets(width: i32) -> Vec<(i32, i32)> {
 
 /// Scanline spans covering a polygon. `winding` selects `WINDING` instead of
 /// `ALTERNATE` fill. Spans are half-open and follow GDI's convention of not
-/// filling the right and bottom edges.
+/// filling the right and bottom edges (`polypolygon_spans`).
 pub fn polygon_spans(points: &[(i32, i32)], winding: bool) -> Vec<(i32, i32, i32)> {
-    let mut spans = Vec::new();
-    if points.len() < 3 {
-        return spans;
+    polypolygon_spans(&[points], winding)
+}
+
+/// An edge of a polygon as Windows' region scan walks it.
+struct ScanEdge {
+    top: (i32, i32),
+    /// The last row it is on (its bottom row is left out).
+    last: i32,
+    dx: i64,
+    dy: i64,
+    /// Going down (Wine's `ClockWise`).
+    down: bool,
+    /// Where it crosses the current row.
+    x: i32,
+}
+
+impl ScanEdge {
+    /// Its crossing of row `y`: the top's x moved along by the slope and
+    /// rounded up, which is where Wine's integer Bresenham steps land.
+    fn at(&self, y: i32) -> i32 {
+        let k = (y - self.top.1) as i64 * self.dx;
+        (self.top.0 as i64 - (-k).div_euclid(self.dy)) as i32
     }
-    let min_y = points.iter().map(|p| p.1).min().unwrap_or(0);
-    let max_y = points.iter().map(|p| p.1).max().unwrap_or(0);
-    let n = points.len();
-    for y in min_y..max_y {
-        let sample = y as f64 + 0.5;
-        let mut crossings: Vec<(f64, i32)> = Vec::new();
-        for i in 0..n {
-            let (x0, y0) = points[i];
-            let (x1, y1) = points[(i + 1) % n];
-            if y0 == y1 {
+}
+
+/// The spans `(y, x0, x1)` of polygons as one region, as
+/// `CreatePolyPolygonRgn` (and so `Polygon`, `PolyPolygon` and the wide
+/// pens' bands: #317) make it on Windows: Wine's region.c
+/// (`REGION_CreateEdgeTable`, `scan_convert`), whose results match
+/// Windows' in Wine's dlls/gdi32/tests/dib.c hashes.
+///
+/// A pixel row `y` runs from an edge's top row to the row above its
+/// bottom, and an edge crosses it at the edge's x at the integer `y`,
+/// rounded up: so a pixel is in if its top-left corner is (left edges in,
+/// right edges out). This is not the pixel centre. A 45-degree edge from
+/// (0, 0) crosses row 3 at 3, where sampling the centre would give 4.
+/// ALTERNATE pairs the crossings left to right; WINDING keeps only the
+/// crossings where the count of edges going down less those going up
+/// leaves or comes back to zero (Wine's `REGION_computeWAET`). A polygon
+/// of four points that is an upright rectangle is that rectangle.
+pub fn polypolygon_spans(polygons: &[&[(i32, i32)]], winding: bool) -> Vec<(i32, i32, i32)> {
+    let mut spans: Vec<(i32, i32, i32)> = Vec::new();
+    if let [p] = polygons {
+        let rectangle = (p.len() == 4 || (p.len() == 5 && p[4] == p[0]))
+            && ((p[0].1 == p[1].1 && p[1].0 == p[2].0 && p[2].1 == p[3].1 && p[3].0 == p[0].0)
+                || (p[0].0 == p[1].0 && p[1].1 == p[2].1 && p[2].0 == p[3].0 && p[3].1 == p[0].1));
+        if rectangle {
+            let (l, r) = (p[0].0.min(p[2].0), p[0].0.max(p[2].0));
+            if r > l {
+                for y in p[0].1.min(p[2].1)..p[0].1.max(p[2].1) {
+                    spans.push((y, l, r));
+                }
+            }
+            return spans;
+        }
+    }
+    // The edge table: each edge under the row it starts on, a row's in
+    // the order they were added, each before any it is not left of.
+    let mut edges: Vec<ScanEdge> = Vec::new();
+    let mut table: std::collections::BTreeMap<i32, Vec<usize>> = std::collections::BTreeMap::new();
+    for polygon in polygons {
+        if polygon.len() < 2 {
+            continue;
+        }
+        let mut previous = polygon[polygon.len() - 1];
+        for &current in polygon.iter() {
+            let (top, bottom, down) = if previous.1 > current.1 { (current, previous, false) } else { (previous, current, true) };
+            previous = current;
+            if top.1 == bottom.1 {
                 continue;
             }
-            let (fy0, fy1) = (y0 as f64, y1 as f64);
-            if (sample >= fy0 && sample < fy1) || (sample >= fy1 && sample < fy0) {
-                let t = (sample - fy0) / (fy1 - fy0);
-                let x = x0 as f64 + t * (x1 - x0) as f64;
-                crossings.push((x, if y1 > y0 { 1 } else { -1 }));
+            let edge = ScanEdge { top, last: bottom.1 - 1, dx: (bottom.0 - top.0) as i64, dy: (bottom.1 - top.1) as i64, down, x: top.0 };
+            let bucket = table.entry(top.1).or_default();
+            let at = bucket.iter().position(|&e| edges[e].x >= edge.x).unwrap_or(bucket.len());
+            bucket.insert(at, edges.len());
+            edges.push(edge);
+        }
+    }
+    let (Some(&first), Some(end)) = (table.keys().next(), edges.iter().map(|e| e.last + 1).max()) else {
+        return spans;
+    };
+    let push = |spans: &mut Vec<(i32, i32, i32)>, y: i32, x0: i32, x1: i32| {
+        if x1 <= x0 {
+            return;
+        }
+        match spans.last_mut() {
+            Some(last) if last.0 == y && last.2 >= x0 => last.2 = last.2.max(x1),
+            _ => spans.push((y, x0, x1)),
+        }
+    };
+    let mut active: Vec<usize> = Vec::new();
+    for y in first..end {
+        // New edges join the active ones, each before the first that is
+        // not left of it.
+        if let Some(bucket) = table.get(&y) {
+            for &e in bucket {
+                let at = active.iter().position(|&a| edges[a].x >= edges[e].x).unwrap_or(active.len());
+                active.insert(at, e);
             }
         }
-        crossings.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         if winding {
-            let mut count = 0;
-            for window in 0..crossings.len() {
-                let before = count;
-                count += crossings[window].1;
-                if before == 0 && count != 0 {
-                    let start = crossings[window].0;
-                    // find where winding returns to zero
-                    let mut c = count;
-                    let mut end = start;
-                    for next in crossings.iter().skip(window + 1) {
-                        c += next.1;
-                        if c == 0 {
-                            end = next.0;
-                            break;
-                        }
+            // The crossings where the winding count leaves or comes back
+            // to zero.
+            let (mut inside, mut count) = (true, 0i32);
+            let mut start = None;
+            for &e in &active {
+                count += if edges[e].down { 1 } else { -1 };
+                if inside == (count != 0) {
+                    inside = !inside;
+                    match start.take() {
+                        None => start = Some(edges[e].x),
+                        Some(x0) => push(&mut spans, y, x0, edges[e].x),
                     }
-                    let x0 = (start + 0.5).floor() as i32;
-                    let x1 = (end + 0.5).floor() as i32;
-                    spans.push((y, x0, x1));
                 }
             }
         } else {
-            for pair in crossings.chunks(2) {
-                if pair.len() == 2 {
-                    let x0 = (pair[0].0 + 0.5).floor() as i32;
-                    let x1 = (pair[1].0 + 0.5).floor() as i32;
-                    spans.push((y, x0, x1));
+            for pair in active.chunks(2) {
+                if let [a, b] = pair {
+                    push(&mut spans, y, edges[*a].x, edges[*b].x);
                 }
+            }
+        }
+        // On to the next row: edges that end here leave, the rest step,
+        // and each moves back before the first edge right of it.
+        active.retain(|&e| edges[e].last != y);
+        for &e in &active {
+            let x = edges[e].at(y + 1);
+            edges[e].x = x;
+        }
+        let order = active.clone();
+        for e in order {
+            let from = active.iter().position(|&a| a == e).unwrap_or(0);
+            if let Some(to) = active[..from].iter().position(|&a| edges[a].x > edges[e].x) {
+                active.remove(from);
+                active.insert(to, e);
             }
         }
     }
@@ -2112,6 +2194,28 @@ mod tests {
     fn rectangle_polygon_fill_excludes_right_bottom() {
         let spans = polygon_spans(&[(0, 0), (4, 0), (4, 3), (0, 3)], false);
         assert_eq!(spans, vec![(0, 0, 4), (1, 0, 4), (2, 0, 4)]);
+    }
+
+    #[test]
+    fn polygon_rows_take_each_edge_at_the_row_rounded_up() {
+        // Wine's region.c scan (#317): the 45-degree edge from (0,0) to
+        // (4,4) crosses row y at y, so row 0 is empty and row 3 is 0..3.
+        assert_eq!(polygon_spans(&[(0, 0), (4, 4), (0, 4)], false), [(1, 0, 1), (2, 0, 2), (3, 0, 3)]);
+        // A shallow edge, (0,0) to (6,2): x 3y. Pixel centres would have
+        // given 0..2 and 0..5.
+        assert_eq!(polygon_spans(&[(0, 0), (6, 2), (0, 2)], false), [(1, 0, 3)]);
+        // Going left the same: (6,0) to (0,3) crosses row 1 at 4, row 2
+        // at 2.
+        assert_eq!(polygon_spans(&[(6, 0), (6, 3), (0, 3)], false), [(1, 4, 6), (2, 2, 6)]);
+    }
+
+    #[test]
+    fn polygons_overlap_by_the_fill_mode_as_one_region() {
+        let (a, b) = ([(0, 0), (4, 0), (4, 2), (0, 2)], [(2, 0), (6, 0), (6, 2), (2, 2)]);
+        // ALTERNATE: where they overlap is out; WINDING (both the same
+        // way round): in.
+        assert_eq!(polypolygon_spans(&[&a, &b], false), [(0, 0, 2), (0, 4, 6), (1, 0, 2), (1, 4, 6)]);
+        assert_eq!(polypolygon_spans(&[&a, &b], true), [(0, 0, 6), (1, 0, 6)]);
     }
 
     #[test]

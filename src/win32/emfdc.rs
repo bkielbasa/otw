@@ -1029,15 +1029,11 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll:
         }
         "AngleArc" => {
             let (center, radius) = ((a(1), a(2)), args[3]);
-            let (start, sweep) = (f32::from_bits(args[4]), f32::from_bits(args[5]));
-            let at = |deg: f32| {
-                let r = deg.to_radians();
-                ((center.0 as f32 + radius as f32 * r.cos()).round() as i32, (center.1 as f32 - radius as f32 * r.sin()).round() as i32)
-            };
+            let (start, sweep) = gdi::angle_arc_floats(memory, args);
             let r = radius as i32;
             let bounds = bounds_of(&[pos(), (center.0 - r, center.1 - r), (center.0 + r, center.1 + r)]);
             draw(ctx, hdc, Record::AngleArc { center, radius, start, sweep }, bounds);
-            set_pos(ctx, hdc, at(start + sweep));
+            set_pos(ctx, hdc, gdi::angle_arc_points(center, radius, start, sweep).1);
             ok(1)
         }
         "SetPixel" | "SetPixelV" => {
@@ -1974,23 +1970,19 @@ fn play_record<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &mu
             args.extend([start.0 as u32, start.1 as u32, end.0 as u32, end.1 as u32]);
             c(memory, name, &args);
         }
-        // AngleArc: a line to where the arc starts, then the arc (the way
-        // round its sweep says).
+        // AngleArc: an ArcTo of the circle (the line to where the arc
+        // starts, then the arc), the way round its sweep says, as GDI's
+        // own AngleArc (the floats are not passed through the API again:
+        // a 64-bit ARM program's would be read from its registers).
         Record::AngleArc { center, radius, start, sweep } => {
             let r = *radius as i32;
-            let at = |deg: f32| {
-                let a = deg.to_radians();
-                ((center.0 as f32 + *radius as f32 * a.cos()).round() as i32, (center.1 as f32 - *radius as f32 * a.sin()).round() as i32)
-            };
-            let (from, to) = (at(*start), at(start + sweep));
-            c(memory, "LineTo", &[hdc, from.0 as u32, from.1 as u32]);
-            let old = if *sweep < 0.0 { c(memory, "SetArcDirection", &[hdc, 2]) } else { 0 };
-            if sweep.abs() > 0.0 {
-                c(memory, "ArcTo", &[hdc, (center.0 - r) as u32, (center.1 - r) as u32, (center.0 + r) as u32, (center.1 + r) as u32, from.0 as u32, from.1 as u32, to.0 as u32, to.1 as u32]);
-            }
+            let (from, to) = gdi::angle_arc_points(*center, *radius, *start, *sweep);
+            let old = c(memory, "SetArcDirection", &[hdc, if *sweep >= 0.0 { 1 } else { 2 }]);
+            c(memory, "ArcTo", &[hdc, (center.0 - r) as u32, (center.1 - r) as u32, (center.0 + r) as u32, (center.1 + r) as u32, from.0 as u32, from.1 as u32, to.0 as u32, to.1 as u32]);
             if old != 0 {
                 c(memory, "SetArcDirection", &[hdc, old]);
             }
+            c(memory, "MoveToEx", &[hdc, to.0 as u32, to.1 as u32, 0]);
         }
         Record::SetPixel { point, color } => {
             c(memory, "SetPixelV", &[hdc, point.0 as u32, point.1 as u32, *color]);

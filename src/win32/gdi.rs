@@ -2303,138 +2303,169 @@ fn draw_rect_shape(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
     stroke_polyline(target, ctx, &points, true);
 }
 
-fn draw_ellipse(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
-    let rect = rect.normalized();
-    let w = if ctx.stroke.is_null() {
-        0
-    } else {
-        ctx.stroke.width
-    };
-    let spans = gfx::ellipse_spans(rect);
-    if !ctx.fill.is_null() {
-        let inner = if w > 0 {
-            gfx::ellipse_spans(rect.inflate(-w.max(1), -w.max(1)).normalized())
-        } else {
-            spans.clone()
-        };
-        let interior = if w == 1 {
-            // Interior is everything not on the one-pixel outline.
-            let outline: std::collections::HashSet<(i32, i32)> =
-                gfx::ellipse_outline(rect).into_iter().collect();
-            let mut result = Vec::new();
-            for &(y, x0, x1) in &spans {
-                let mut start = None;
-                for x in x0..=x1 {
-                    let inside = x < x1 && !outline.contains(&(x, y));
-                    match (inside, start) {
-                        (true, None) => start = Some(x),
-                        (false, Some(s)) => {
-                            result.push((y, s, x));
-                            start = None;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            result
-        } else {
-            inner
-        };
-        target.fill_spans(
-            &interior,
-            &ctx.fill,
-            ctx.attrs.rop2,
-            ctx.brush_origin(),
-            ctx.mono,
-        );
+/// A shape's rectangle as its outline is drawn (Wine's
+/// `get_pen_device_rect`): None if it has no width or height; a
+/// PS_INSIDEFRAME pen's outline is moved in by half its width.
+fn pen_device_rect(ctx: &DrawCtx, rect: Rect) -> Option<Rect> {
+    let mut rect = rect.normalized();
+    if rect.left == rect.right || rect.top == rect.bottom {
+        return None;
     }
-    if w == 0 {
-        return;
+    let w = ctx.pen.width;
+    if ctx.pen.style == gdipen::PS_INSIDEFRAME {
+        rect.left += w / 2;
+        rect.top += w / 2;
+        rect.right -= (w - 1) / 2;
+        rect.bottom -= (w - 1) / 2;
     }
-    if w == 1 {
-        for (x, y) in gfx::ellipse_outline(rect) {
-            target.plot(x, y, ctx.stroke.color, ctx.stroke.mode);
+    Some(rect)
+}
+
+/// A region's spans, row by row.
+fn region_spans(region: &Region) -> Vec<(i32, i32, i32)> {
+    let mut spans = Vec::new();
+    for r in &region.rects {
+        for y in r.top..r.bottom {
+            spans.push((y, r.left, r.right));
         }
+    }
+    spans
+}
+
+/// Paint a shape as Wine's dibdrv does: `points` as a polyline of the DC
+/// pen (closed or not) and `interior` with the brush. A pen drawn
+/// through a region takes its pixels from the interior, and each is
+/// painted once; any other pen draws over the painted interior.
+fn paint_shape(target: &mut Target<'_>, ctx: &DrawCtx, points: &[(i32, i32)], close: bool, interior: Option<Vec<(i32, i32, i32)>>) {
+    paint_shapes(target, ctx, &[points], close, interior);
+}
+
+/// `paint_shape` of several polylines with one interior (PolyPolygon).
+fn paint_shapes(target: &mut Target<'_>, ctx: &DrawCtx, figures: &[&[(i32, i32)]], close: bool, interior: Option<Vec<(i32, i32, i32)>>) {
+    let pen = &ctx.pen;
+    let interior = interior.filter(|_| !ctx.fill.is_null());
+    if pen.region && !pen.null {
+        let mut outline = gdipen::Coverage::default();
+        for points in figures {
+            gdipen::outline(pen, points, close, &mut outline);
+        }
+        if let Some(interior) = interior {
+            target.fill_spans(&outline.uncovered(&interior), &ctx.fill, ctx.attrs.rop2, ctx.brush_origin(), ctx.mono);
+        }
+        gdipen::paint(target, pen, &outline);
     } else {
-        let outer = gfx::ellipse_spans(rect.inflate(w / 2, w / 2));
-        let inner_rect = rect.inflate(-(w - w / 2), -(w - w / 2));
-        let inner: std::collections::HashSet<(i32, i32)> = gfx::ellipse_spans(inner_rect)
-            .into_iter()
-            .flat_map(|(y, x0, x1)| (x0..x1).map(move |x| (x, y)))
-            .collect();
-        // In the pen's brush (an extended pen's can be a pattern).
-        let pen = &ctx.pen;
-        for (y, x0, x1) in outer {
-            for x in x0..x1 {
-                if !inner.contains(&(x, y)) {
-                    if let Some(color) = pen.fill.sample(x, y, pen.origin, pen.mono) {
-                        target.plot(x, y, color, ctx.stroke.mode);
-                    }
-                }
-            }
+        if let Some(interior) = interior {
+            target.fill_spans(&interior, &ctx.fill, ctx.attrs.rop2, ctx.brush_origin(), ctx.mono);
+        }
+        for points in figures {
+            gdipen::stroke(target, pen, points, close);
         }
     }
 }
 
-fn draw_round_rect(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect, ew: i32, eh: i32) {
+fn draw_ellipse(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect) {
+    // RoundRect with corners the size of the rectangle (dibdrv_Ellipse).
     let rect = rect.normalized();
-    let ew = ew.abs().min(rect.width());
-    let eh = eh.abs().min(rect.height());
-    if ew < 2 || eh < 2 {
+    draw_round_rect(target, ctx, rect, rect.width(), rect.height());
+}
+
+/// RoundRect (and Ellipse) as Windows draws them (#316, Wine's
+/// `dibdrv_RoundRect`): the outline is the ellipse trace of
+/// `gdipen::round_rect_points` drawn as a closed polyline of the pen, so
+/// a wide or geometric pen gives it its caps, joins and dashes; the
+/// brush fills CreateRoundRectRgn's region of the same rectangle. Corners
+/// of 2 pixels or less are a Rectangle.
+fn draw_round_rect(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect, ew: i32, eh: i32) {
+    let Some(pen_rect) = pen_device_rect(ctx, rect) else { return };
+    let ew = ew.abs().min(pen_rect.width());
+    let eh = eh.abs().min(pen_rect.height());
+    if ew <= 2 || eh <= 2 {
         draw_rect_shape(target, ctx, rect);
         return;
     }
-    // Build the rounded outline as a polygon from the four corner arcs.
+    let r = pen_rect;
+    let points = gdipen::round_rect_points(r, ew, eh, ctx.attrs.arc_direction == 2);
+    let interior = region_spans(&Region::round_rect(r.left, r.top, r.right + 1, r.bottom + 1, ew, eh));
+    paint_shape(target, ctx, &points, true, Some(interior));
+}
+
+/// What Arc, ArcTo, Chord and Pie draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ArcKind {
+    /// From the current position to the arc, then the arc.
+    To,
+    Arc,
+    /// Closed by a line, and filled.
+    Chord,
+    /// Closed through the centre, and filled.
+    Pie,
+}
+
+/// Arc, ArcTo, Chord and Pie as Windows draws them (#316, Wine's
+/// `draw_arc`): the arc's pixels of the ellipse in `rect` from the ray
+/// through `start` to the ray through `end` (surface points), the way
+/// SetArcDirection says, drawn as a polyline of the pen (with the line
+/// from `from` for ArcTo, closed for Chord and Pie, through the centre
+/// for Pie), and the brush filling the closed ones' polygon (WINDING).
+fn draw_arc(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect, start: (i32, i32), end: (i32, i32), kind: ArcKind, from: (i32, i32)) {
+    let Some(r) = pen_device_rect(ctx, rect) else { return };
+    let (cx, cy) = (r.left + r.width() / 2, r.top + r.height() / 2);
     let mut points = Vec::new();
-    let (rx, ry) = (ew as f64 / 2.0, eh as f64 / 2.0);
-    let corners = [
-        (rect.right as f64 - 1.0 - rx, rect.top as f64 + ry, -90.0f64),
-        (rect.left as f64 + rx, rect.top as f64 + ry, 180.0),
-        (rect.left as f64 + rx, rect.bottom as f64 - 1.0 - ry, 90.0),
-        (
-            rect.right as f64 - 1.0 - rx,
-            rect.bottom as f64 - 1.0 - ry,
-            0.0,
-        ),
-    ];
-    let order = [
-        (0usize, 0.0f64, -90.0f64),
-        (1, -90.0, -180.0),
-        (2, 180.0, 90.0),
-        (3, 90.0, 0.0),
-    ];
-    let _ = corners;
-    let centers = [
-        (rect.right as f64 - 1.0 - rx, rect.top as f64 + ry),
-        (rect.left as f64 + rx, rect.top as f64 + ry),
-        (rect.left as f64 + rx, rect.bottom as f64 - 1.0 - ry),
-        (rect.right as f64 - 1.0 - rx, rect.bottom as f64 - 1.0 - ry),
-    ];
-    for (corner, start, end) in order {
-        let (cx, cy) = centers[corner];
-        let steps = 8;
-        for step in 0..=steps {
-            let angle = (start + (end - start) * step as f64 / steps as f64).to_radians();
-            let point = (
-                (cx + rx * angle.cos()).round() as i32,
-                (cy + ry * angle.sin()).round() as i32,
-            );
-            if points.last() != Some(&point) {
-                points.push(point);
-            }
-        }
+    if kind == ArcKind::To {
+        points.push(from);
     }
-    if !ctx.fill.is_null() {
-        let spans = gfx::polygon_spans(&points, false);
-        target.fill_spans(
-            &spans,
-            &ctx.fill,
-            ctx.attrs.rop2,
-            ctx.brush_origin(),
-            ctx.mono,
-        );
+    points.extend(gdipen::arc_points(ctx.attrs.arc_direction == 2, r, (start.0 - cx, start.1 - cy), (end.0 - cx, end.1 - cy)));
+    if kind == ArcKind::Pie {
+        points.push((cx, cy));
     }
-    stroke_polyline(target, ctx, &points, true);
+    if points.len() < 2 {
+        return;
+    }
+    let closed = matches!(kind, ArcKind::Chord | ArcKind::Pie);
+    let interior = closed.then(|| gfx::polygon_spans(&points, true));
+    paint_shape(target, ctx, &points, closed, interior);
+}
+
+/// Where ArcTo leaves the current position: on the ellipse of the
+/// logical rectangle, on the ray to `end` (Wine's NtGdiArcInternal).
+fn arc_end(left: i32, top: i32, right: i32, bottom: i32, end: (i32, i32)) -> Option<(i32, i32)> {
+    let (width, height) = ((right - left).abs() as f64, (bottom - top).abs() as f64);
+    if width == 0.0 || height == 0.0 {
+        return None;
+    }
+    let (xr, yr) = (width / 2.0, height / 2.0);
+    let xc = if right > left { left as f64 + xr } else { right as f64 + xr };
+    let yc = if bottom > top { top as f64 + yr } else { bottom as f64 + yr };
+    let angle = ((end.1 as f64 - yc) / height).atan2((end.0 as f64 - xc) / width);
+    Some((gdi_round(xc + angle.cos() * xr), gdi_round(yc + angle.sin() * yr)))
+}
+
+/// GDI_ROUND: to the nearest, halves up.
+fn gdi_round(v: f64) -> i32 {
+    (v + 0.5).floor() as i32
+}
+
+/// AngleArc's start and sweep angles (degrees): on the stack from 32-bit
+/// and x64 code (the fifth and sixth parameters), in S0 and S1 from ARM64
+/// code.
+pub fn angle_arc_floats<M: GuestMemory + ?Sized>(memory: &mut M, args: &[u32]) -> (f32, f32) {
+    let arg = |i: usize| f32::from_bits(args.get(i).copied().unwrap_or(0));
+    if memory.ptr_size() == 8 && memory.is_arm64() {
+        (f32::from_bits(memory.xmm(0) as u32), f32::from_bits(memory.xmm(1) as u32))
+    } else {
+        (arg(4), arg(5))
+    }
+}
+
+/// AngleArc's arc: where it starts and ends on the circle of `radius`
+/// round `center` (logical units, GDI_ROUND), as Wine's nulldrv_AngleArc
+/// works them out for the ArcTo it draws.
+pub fn angle_arc_points(center: (i32, i32), radius: u32, start: f32, sweep: f32) -> ((i32, i32), (i32, i32)) {
+    let at = |deg: f64| {
+        let a = deg * core::f64::consts::PI / 180.0;
+        (gdi_round(center.0 as f64 + a.cos() * radius as f64), gdi_round(center.1 as f64 - a.sin() * radius as f64))
+    };
+    (at(start as f64), at((start + sweep) as f64))
 }
 
 /// Draw a run of text at surface position `(x, y)` (top-left of the cell)
@@ -2674,6 +2705,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "DeleteObject"
         | "EndDoc"
         | "EndPage"
+        | "GetArcDirection"
         | "GetBkColor"
         | "GetBkMode"
         | "GetMapMode"
@@ -2801,7 +2833,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
                 5
             }
         }
-        "CreateDIBSection" | "CreateDIBitmap" | "PatBlt" | "ScaleViewportExtEx"
+        "CreateDIBSection" | "CreateDIBitmap" | "PatBlt" | "AngleArc" | "ScaleViewportExtEx"
         | "ScaleWindowExtEx" => 6,
         "GetDIBits" | "RoundRect" | "SetDIBits" => 7,
         "ExtTextOutA" | "ExtTextOutW" => 8,
@@ -3953,7 +3985,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let previous = std::mem::replace(slot, value);
             ok(previous)
         }
-        "GetBkColor" | "GetTextColor" | "GetBkMode" | "GetROP2" | "GetPolyFillMode"
+        "GetBkColor" | "GetTextColor" | "GetBkMode" | "GetROP2" | "GetPolyFillMode" | "GetArcDirection"
         | "GetStretchBltMode" | "GetTextAlign" | "GetMapMode" => {
             let shared = ctx.shared.borrow();
             let Some(dc) = shared.gdi.dcs.get(&args[0]) else {
@@ -3965,6 +3997,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 "GetBkMode" => dc.attrs.bk_mode,
                 "GetROP2" => dc.attrs.rop2,
                 "GetPolyFillMode" => dc.attrs.poly_fill,
+                "GetArcDirection" => dc.attrs.arc_direction,
                 "GetStretchBltMode" => dc.attrs.stretch_mode,
                 "GetTextAlign" => dc.attrs.text_align,
                 _ => dc.attrs.map_mode,
@@ -4395,55 +4428,28 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             ok(1)
         }
-        "Polygon" => {
-            let points = read_points(memory, args[1], args[2]);
-            with_dc(ctx, memory, args[0], |target, dctx| {
-                let device: Vec<(i32, i32)> = points.iter().map(|p| dctx.pt(p.0, p.1)).collect();
-                if !dctx.fill.is_null() {
-                    let spans = gfx::polygon_spans(&device, dctx.attrs.poly_fill == 2);
-                    target.fill_spans(
-                        &spans,
-                        &dctx.fill,
-                        dctx.attrs.rop2,
-                        dctx.brush_origin(),
-                        dctx.mono,
-                    );
-                }
-                stroke_polyline(target, dctx, &device, true);
-            });
-            ok(1)
-        }
-        "PolyPolygon" => {
-            let counts_bytes = memory
-                .read_bytes(args[2], args[3] as usize * 4)
-                .unwrap_or_default();
-            let counts: Vec<u32> = counts_bytes
-                .chunks_exact(4)
-                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect();
-            let total: u32 = counts.iter().sum();
+        "Polygon" | "PolyPolygon" => {
+            // Every polygon's points, then its count of them.
+            let counts: Vec<u32> = if name == "Polygon" {
+                vec![args[2]]
+            } else {
+                memory.read_bytes(args[2], args[3].min(1 << 14) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+            };
+            let total = counts.iter().fold(0u32, |a, &c| a.saturating_add(c));
             let points = read_points(memory, args[1], total);
             with_dc(ctx, memory, args[0], |target, dctx| {
-                let mut offset = 0usize;
-                for count in &counts {
-                    let polygon: Vec<(i32, i32)> = points
-                        [offset..(offset + *count as usize).min(points.len())]
-                        .iter()
-                        .map(|p| dctx.pt(p.0, p.1))
-                        .collect();
-                    offset += *count as usize;
-                    if !dctx.fill.is_null() {
-                        let spans = gfx::polygon_spans(&polygon, dctx.attrs.poly_fill == 2);
-                        target.fill_spans(
-                            &spans,
-                            &dctx.fill,
-                            dctx.attrs.rop2,
-                            dctx.brush_origin(),
-                            dctx.mono,
-                        );
-                    }
-                    stroke_polyline(target, dctx, &polygon, true);
+                let device: Vec<(i32, i32)> = points.iter().map(|p| dctx.pt(p.0, p.1)).collect();
+                let mut polygons: Vec<&[(i32, i32)]> = Vec::new();
+                let mut at = 0usize;
+                for &count in &counts {
+                    let end = (at + count as usize).min(device.len());
+                    polygons.push(&device[at.min(end)..end]);
+                    at = end;
                 }
+                // All of them one region (Wine's dibdrv_PolyPolygon), so
+                // overlaps follow the fill mode.
+                let interior = gfx::polypolygon_spans(&polygons, dctx.attrs.poly_fill == 2);
+                paint_shapes(target, dctx, &polygons, true, Some(interior));
             });
             ok(1)
         }
@@ -4464,85 +4470,56 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "RoundRect" => {
             with_dc(ctx, memory, args[0], |target, dctx| {
                 let rect = dctx.rect(a(1), a(2), a(3), a(4));
-                let (ew, eh) = (dctx.attrs.scale_x(a(5)), dctx.attrs.scale_x(a(6)));
-                draw_round_rect(target, dctx, rect, ew, eh);
+                // The corners' size in device units (lp_to_dp of the vector).
+                let (o, e) = (dctx.pt(0, 0), dctx.pt(a(5), a(6)));
+                draw_round_rect(target, dctx, rect, e.0 - o.0, e.1 - o.1);
             });
             ok(1)
         }
-        "Arc" | "ArcTo" | "Pie" | "Chord" => {
-            let mut end_point = (0, 0);
-            with_dc(ctx, memory, args[0], |target, dctx| {
-                let rect = dctx.rect(a(1), a(2), a(3), a(4));
-                let (sx, sy) = dctx.pt(a(5), a(6));
-                let (ex, ey) = dctx.pt(a(7), a(8));
-                let cx = (rect.left + rect.right) as f64 / 2.0;
-                let cy = (rect.top + rect.bottom) as f64 / 2.0;
-                let rx = rect.width() as f64 / 2.0;
-                let ry = rect.height() as f64 / 2.0;
-                let start = (cy - sy as f64).atan2(sx as f64 - cx);
-                let mut end = (cy - ey as f64).atan2(ex as f64 - cx);
-                if end <= start {
-                    end += std::f64::consts::TAU;
-                }
-                let steps = 48;
-                let mut points = Vec::new();
-                for step in 0..=steps {
-                    let angle = start + (end - start) * step as f64 / steps as f64;
-                    points.push((
-                        (cx + rx * angle.cos()).round() as i32,
-                        (cy - ry * angle.sin()).round() as i32,
-                    ));
-                }
-                if let Some(last) = points.last() {
-                    end_point = *last;
-                }
-                match name {
-                    "Pie" | "Chord" => {
-                        let mut polygon = points.clone();
-                        if name == "Pie" {
-                            polygon.push((cx.round() as i32, cy.round() as i32));
-                        }
-                        if !dctx.fill.is_null() {
-                            let spans = gfx::polygon_spans(&polygon, false);
-                            target.fill_spans(
-                                &spans,
-                                &dctx.fill,
-                                dctx.attrs.rop2,
-                                dctx.brush_origin(),
-                                dctx.mono,
-                            );
-                        }
-                        stroke_polyline(target, dctx, &polygon, true);
-                    }
-                    "ArcTo" => {
-                        // The line to the arc and the arc: one figure.
-                        let mut line = vec![dctx.pt(dctx.attrs.pos.0, dctx.attrs.pos.1)];
-                        line.extend_from_slice(&points);
-                        stroke_polyline(target, dctx, &line, false);
-                    }
-                    _ => stroke_polyline(target, dctx, &points, false),
-                }
+        "Arc" | "ArcTo" | "Pie" | "Chord" | "AngleArc" => {
+            // AngleArc is an ArcTo of the circle round its centre, the way
+            // round its sweep says (Wine's nulldrv_AngleArc).
+            let angle = (name == "AngleArc").then(|| {
+                let (start, sweep) = angle_arc_floats(memory, args);
+                (start, sweep, angle_arc_points((a(1), a(2)), args[3], start, sweep))
             });
-            if name == "ArcTo" {
-                let attrs = ctx
-                    .shared
-                    .borrow()
-                    .gdi
-                    .dcs
-                    .get(&args[0])
-                    .map(|dc| dc.attrs.clone())
-                    .unwrap_or_default();
-                let origin = {
-                    let shared = ctx.shared.borrow();
-                    resolve(&shared, args[0])
-                        .map(|r| r.origin)
-                        .unwrap_or((0, 0))
-                };
-                update_pos(
-                    ctx,
-                    args[0],
-                    attrs.dp_to_lp(end_point.0 - origin.0, end_point.1 - origin.1),
-                );
+            if angle.is_some() && (args[3] as i32) < 0 {
+                return ok(0);
+            }
+            let (rect, start, end) = match angle {
+                Some((_, _, (from, to))) => {
+                    let (x, y, r) = (a(1), a(2), args[3] as i32);
+                    ([x - r, y - r, x + r, y + r], from, to)
+                }
+                None => ([a(1), a(2), a(3), a(4)], (a(5), a(6)), (a(7), a(8))),
+            };
+            let kind = match name {
+                "Arc" => ArcKind::Arc,
+                "Pie" => ArcKind::Pie,
+                "Chord" => ArcKind::Chord,
+                _ => ArcKind::To,
+            };
+            let set_direction = |direction: Option<u32>| {
+                let mut shared = ctx.shared.borrow_mut();
+                let dc = shared.gdi.dcs.get_mut(&args[0])?;
+                direction.map(|d| std::mem::replace(&mut dc.attrs.arc_direction, d))
+            };
+            let saved = angle.and_then(|(_, sweep, _)| set_direction(Some(if sweep >= 0.0 { 1 } else { 2 })));
+            with_dc(ctx, memory, args[0], |target, dctx| {
+                let r = dctx.rect(rect[0], rect[1], rect[2], rect[3]);
+                let from = dctx.pt(dctx.attrs.pos.0, dctx.attrs.pos.1);
+                draw_arc(target, dctx, r, dctx.pt(start.0, start.1), dctx.pt(end.0, end.1), kind, from);
+            });
+            if saved.is_some() {
+                set_direction(saved);
+            }
+            let pos = match angle {
+                Some((start, sweep, _)) => Some(angle_arc_points((a(1), a(2)), args[3], start, sweep).1),
+                None if name == "ArcTo" => arc_end(rect[0], rect[1], rect[2], rect[3], end),
+                None => None,
+            };
+            if let Some(pos) = pos {
+                update_pos(ctx, args[0], pos);
             }
             ok(1)
         }
