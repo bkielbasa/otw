@@ -2428,7 +2428,7 @@ fn draw_arc(target: &mut Target<'_>, ctx: &DrawCtx, rect: Rect, start: (i32, i32
 
 /// Where ArcTo leaves the current position: on the ellipse of the
 /// logical rectangle, on the ray to `end` (Wine's NtGdiArcInternal).
-fn arc_end(left: i32, top: i32, right: i32, bottom: i32, end: (i32, i32)) -> Option<(i32, i32)> {
+pub fn arc_end(left: i32, top: i32, right: i32, bottom: i32, end: (i32, i32)) -> Option<(i32, i32)> {
     let (width, height) = ((right - left).abs() as f64, (bottom - top).abs() as f64);
     if width == 0.0 || height == 0.0 {
         return None;

@@ -26,7 +26,7 @@ use crate::{
         dwrite::{outline_figures, Segment},
         gdi::{self, DcAttrs, GdiObject, IDENTITY},
         gdipen,
-        gfx::Region,
+        gfx::{self, Region},
         ApiContext, ApiOutcome, GuestMemory,
     },
 };
@@ -50,22 +50,41 @@ pub struct Path {
     /// Between BeginPath and EndPath.
     pub open: bool,
     pub points: Vec<(f32, f32, u8)>,
-    /// The next line starts a figure (after MoveToEx or CloseFigure).
-    new_figure: bool,
+    /// The next line or curve from the current position starts a figure
+    /// (Wine's `newStroke`: after BeginPath, MoveToEx and PolyDraw's moves).
+    new_stroke: bool,
+    /// The path's own current position (device units, Wine's `path->pos`):
+    /// where a figure started by a line or curve begins. Lines and curves
+    /// from the current position move it; Polyline, Arc and the closed
+    /// shapes do not.
+    pos: (f32, f32),
 }
 
 impl Path {
+    /// An open path whose current position is `pos`.
+    fn opened(pos: (f32, f32)) -> Path {
+        Path { open: true, points: Vec::new(), new_stroke: true, pos }
+    }
+
     fn begin(&mut self, at: (f32, f32)) {
         self.points.push((at.0, at.1, PT_MOVETO));
-        self.new_figure = false;
     }
 
     /// Before a line or curve from the current position: a figure starts
-    /// there if none is open.
-    fn from_current(&mut self, at: (f32, f32)) {
-        let closed = self.points.last().is_none_or(|p| p.2 & PT_CLOSEFIGURE != 0);
-        if self.new_figure || closed {
-            self.begin(at);
+    /// there unless the last point is that position in an open figure
+    /// (Wine's `start_new_stroke`).
+    fn start_stroke(&mut self) {
+        let continues = self.points.last().is_some_and(|p| p.2 & PT_CLOSEFIGURE == 0 && (p.0, p.1) == self.pos);
+        if self.new_stroke || !continues {
+            self.new_stroke = false;
+            self.begin(self.pos);
+        }
+    }
+
+    /// The current position is the last point (Wine's `update_current_pos`).
+    fn update_pos(&mut self) {
+        if let Some(p) = self.points.last() {
+            self.pos = (p.0, p.1);
         }
     }
 
@@ -79,13 +98,16 @@ impl Path {
         }
     }
 
+    fn push(&mut self, at: (i32, i32), kind: u8) {
+        self.points.push((at.0 as f32, at.1 as f32, kind));
+    }
+
     fn close(&mut self) {
         if let Some(last) = self.points.last_mut() {
             if last.2 != PT_MOVETO {
                 last.2 |= PT_CLOSEFIGURE;
             }
         }
-        self.new_figure = true;
     }
 
     /// The figures as polygons (Béziers flattened), each with whether it
@@ -127,7 +149,7 @@ impl Path {
 
     /// Béziers replaced by lines.
     fn flattened(&self) -> Path {
-        let mut path = Path { open: self.open, points: Vec::new(), new_figure: self.new_figure };
+        let mut path = Path { open: self.open, points: Vec::new(), new_stroke: self.new_stroke, pos: self.pos };
         for (polygon, closed) in self.polygons() {
             for (k, p) in polygon.iter().enumerate() {
                 path.points.push((p.0, p.1, if k == 0 { PT_MOVETO } else { PT_LINETO }));
@@ -318,49 +340,232 @@ fn flatten(from: (f32, f32), c1: (f32, f32), c2: (f32, f32), to: (f32, f32), out
     }
 }
 
-/// Spans `(y, x0, x1)` (half-open) of the pixels whose centres are
-/// inside polygons, by the even-odd rule or (`winding`) the nonzero one.
-pub fn spans(polygons: &[Vec<(f32, f32)>], winding: bool) -> Vec<(i32, i32, i32)> {
-    let mut edges = Vec::new();
-    for polygon in polygons.iter().filter(|p| p.len() >= 2) {
-        for k in 0..polygon.len() {
-            let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
-            if a.1 != b.1 {
-                edges.push((a, b));
-            }
+/// The spans `(y, x0, x1)` (half-open) a path fills, moved by `shift`:
+/// its figures (Béziers flattened, each closed) as polygons of whole
+/// device points, filled as one by Windows' polygon region rule
+/// (`gfx::polypolygon_spans`), even-odd or (`winding`) nonzero. Windows
+/// and Wine (`path_to_region`) hand a path's points to the region code
+/// CreatePolyPolygonRgn uses, so a path fills the pixels a Polygon of the
+/// same points does, not those whose centres it covers (#326).
+pub fn fill_spans(path: &Path, shift: (i32, i32), winding: bool) -> Vec<(i32, i32, i32)> {
+    let polygons: Vec<Vec<(i32, i32)>> = path
+        .polygons()
+        .into_iter()
+        .map(|(points, _)| points.iter().map(|&(x, y)| (gdi_round(x as f64) + shift.0, gdi_round(y as f64) + shift.1)).collect::<Vec<_>>())
+        .filter(|p| p.len() >= 2)
+        .collect();
+    if polygons.is_empty() {
+        return Vec::new();
+    }
+    let polygons: Vec<&[(i32, i32)]> = polygons.iter().map(Vec::as_slice).collect();
+    gfx::polypolygon_spans(&polygons, winding)
+}
+
+// ── Shapes in a path (#324) ──────────────────────────────────────────────
+//
+// As Windows records them, after Wine's path driver (dlls/win32u/path.c),
+// whose output Wine's gdi32 path tests check against points taken on
+// Windows: the corners in device units, the curves as Bézier quarter arcs.
+
+/// A rectangle's corners in device units, top-left and bottom-right, less
+/// the right and bottom edges in GM_COMPATIBLE; None for an empty one in
+/// GM_COMPATIBLE (Wine's `PATH_CheckCorners`).
+fn corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) -> Option<[(i32, i32); 2]> {
+    let (a, b) = (device_point(attrs, x1, y1), device_point(attrs, x2, y2));
+    let (c0, mut c1) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
+    if !attrs.advanced {
+        if c0.0 == c1.0 || c0.1 == c1.1 {
+            return None;
+        }
+        c1 = (c1.0 - 1, c1.1 - 1);
+    }
+    Some([c0, c1])
+}
+
+/// Rectangle: four lines from the top-right corner, counterclockwise on
+/// the screen (clockwise with AD_CLOCKWISE), closed.
+fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) {
+    let Some([c0, c1]) = corners(attrs, x1, y1, x2, y2) else { return };
+    let mut points = [(c1.0, c0.1), c0, (c0.0, c1.1), c1];
+    if attrs.arc_direction == 2 {
+        points.reverse();
+    }
+    for (i, &p) in points.iter().enumerate() {
+        path.push(p, if i == 0 { PT_MOVETO } else { PT_LINETO });
+    }
+    path.close();
+}
+
+/// The quarter turns of an ellipse, counterclockwise on the screen from
+/// the right (y grows down, so the angles go down from 0).
+const QUARTERS: [(f64, f64); 4] = {
+    use core::f64::consts::{FRAC_PI_2, PI};
+    [(0.0, -FRAC_PI_2), (-FRAC_PI_2, -PI), (-PI, -3.0 * FRAC_PI_2), (-3.0 * FRAC_PI_2, -2.0 * PI)]
+};
+
+/// Adds `points` with their types, reversed for AD_CLOCKWISE, and closes
+/// the figure.
+fn push_closed(path: &mut Path, attrs: &DcAttrs, mut points: Vec<(i32, i32)>, kind: impl Fn(usize) -> u8) {
+    if attrs.arc_direction == 2 {
+        points.reverse();
+    }
+    for (i, &p) in points.iter().enumerate() {
+        path.push(p, kind(i));
+    }
+    path.close();
+}
+
+/// Ellipse: four quarter-turn Béziers from the middle of the right side,
+/// round the way the arc direction says, closed. Each point is the
+/// rounded point of the ellipse in the box (as an arc's are), not an
+/// offset from a side: so the last point is the first, where Wine's
+/// offsets from the bottom left a box of odd height a pixel short
+/// (Windows: (39,30) both ends for Ellipse(20,20,40,40)).
+fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) {
+    let Some([c0, c1]) = corners(attrs, x1, y1, x2, y2) else { return };
+    let corners = [(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)];
+    let mut points = Vec::with_capacity(13);
+    for (i, &(from, to)) in QUARTERS.iter().enumerate() {
+        arc_part(&mut points, corners, from, to, i == 0);
+    }
+    push_closed(path, attrs, points, |i| if i == 0 { PT_MOVETO } else { PT_BEZIERTO });
+}
+
+/// RoundRect: a quarter of the corners' ellipse at each corner (its size
+/// in device units, at most the rectangle's), joined by lines; a Rectangle
+/// if a size is zero. On Windows a corner size cut to zero by a flat
+/// rectangle makes both zero: the corners' points are the rectangle's.
+#[allow(clippy::too_many_arguments)]
+fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, ew: i32, eh: i32) {
+    if ew == 0 || eh == 0 {
+        return add_rectangle(path, attrs, x1, y1, x2, y2);
+    }
+    let Some([c0, c1]) = corners(attrs, x1, y1, x2, y2) else { return };
+    let (o, e) = (device_point(attrs, 0, 0), device_point(attrs, ew, eh));
+    let (mut ew, mut eh) = ((e.0 - o.0).abs().min(c1.0 - c0.0) as f64, (e.1 - o.1).abs().min(c1.1 - c0.1) as f64);
+    if ew == 0.0 || eh == 0.0 {
+        (ew, eh) = (0.0, 0.0);
+    }
+    let (l, t, r, b) = (c0.0 as f64, c0.1 as f64, c1.0 as f64, c1.1 as f64);
+    // Top right, top left, bottom left, bottom right.
+    let boxes = [[(r - ew, t), (r, t + eh)], [(l, t), (l + ew, t + eh)], [(l, b - eh), (l + ew, b)], [(r - ew, b - eh), (r, b)]];
+    let mut points = Vec::with_capacity(16);
+    for (corner, &(from, to)) in boxes.iter().zip(QUARTERS.iter()) {
+        arc_part(&mut points, *corner, from, to, true);
+    }
+    push_closed(path, attrs, points, |i| match i {
+        0 => PT_MOVETO,
+        4 | 8 | 12 => PT_LINETO,
+        _ => PT_BEZIERTO,
+    });
+}
+
+
+/// What follows an arc in a path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ArcEnd {
+    /// ArcTo and AngleArc: a line from the current position to the arc,
+    /// and the current position moves to its end.
+    To,
+    Arc,
+    /// Closed.
+    Chord,
+    /// A line to the centre, closed.
+    Pie,
+}
+
+/// Arc, ArcTo, Chord, Pie and AngleArc (Wine's `PATH_Arc`): the ellipse in
+/// the logical rectangle from the ray through `start` to the ray through
+/// `end`, `clockwise` or not, as one Bézier per quadrant it crosses. The
+/// first starts the figure (a line to it for ArcTo); a quadrant boundary
+/// the end lies on still gets a Bézier of no length after it, as on
+/// Windows.
+#[allow(clippy::too_many_arguments)]
+fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), end: (i32, i32), clockwise: bool, kind: ArcEnd, shrink: bool) {
+    use core::f64::consts::{FRAC_PI_2, PI};
+    if rect[0] == rect[2] || rect[1] == rect[3] {
+        return;
+    }
+    let f = |x: i32, y: i32| to_device64(attrs, x as f64, y as f64);
+    let mut c = [f(rect[0], rect[1]), f(rect[2], rect[3])];
+    // Wine swaps through an INT, which cuts the fraction off the corner
+    // that moves to the bottom right.
+    if c[0].0 > c[1].0 {
+        let t = c[0].0.trunc();
+        c[0].0 = c[1].0;
+        c[1].0 = t;
+    }
+    if c[0].1 > c[1].1 {
+        let t = c[0].1.trunc();
+        c[0].1 = c[1].1;
+        c[1].1 = t;
+    }
+    let angle = |p: (i32, i32)| {
+        let p = f(p.0, p.1);
+        let x = (p.0 - c[0].0) / (c[1].0 - c[0].0) * 2.0 - 1.0;
+        let y = (p.1 - c[0].1) / (c[1].1 - c[0].1) * 2.0 - 1.0;
+        y.atan2(x)
+    };
+    let from = angle(start);
+    let mut to = angle(end);
+    if clockwise {
+        if to <= from {
+            to += 2.0 * PI;
+        }
+    } else if to >= from {
+        to -= 2.0 * PI;
+    }
+    // A Pie's centre is the whole box's, cut to whole pixels (Windows:
+    // (58,61) for Pie(52,54,65,68); Wine took it from the box less its
+    // right and bottom edges, (58,60)).
+    let centre = (((c[0].0 + c[1].0) / 2.0) as i32, ((c[0].1 + c[1].1) / 2.0) as i32);
+    // GM_COMPATIBLE leaves out the right and bottom edges, but not for
+    // AngleArc, whose circle Windows keeps whole (its 100-pixel circle
+    // round (300,300) starts at (371,229), not (370,229)).
+    if !attrs.advanced && shrink {
+        c[1] = (c[1].0 - 1.0, c[1].1 - 1.0);
+    }
+    if kind == ArcEnd::To {
+        path.start_stroke();
+    }
+    let mut first = true;
+    let mut quadrant_end = 0.0;
+    loop {
+        let quadrant_start = if first {
+            quadrant_end = if clockwise { ((from / FRAC_PI_2).floor() + 1.0) * FRAC_PI_2 } else { ((from / FRAC_PI_2).ceil() - 1.0) * FRAC_PI_2 };
+            from
+        } else {
+            let s = quadrant_end;
+            quadrant_end += if clockwise { FRAC_PI_2 } else { -FRAC_PI_2 };
+            s
+        };
+        let last = (clockwise && to < quadrant_end) || (!clockwise && to > quadrant_end);
+        if last {
+            quadrant_end = to;
+        }
+        let mut points = Vec::with_capacity(4);
+        arc_part(&mut points, c, quadrant_start, quadrant_end, first);
+        for (i, &p) in points.iter().enumerate() {
+            let kind = match (first, i) {
+                (true, 0) if kind == ArcEnd::To => PT_LINETO,
+                (true, 0) => PT_MOVETO,
+                _ => PT_BEZIERTO,
+            };
+            path.push(p, kind);
+        }
+        first = false;
+        if last {
+            break;
         }
     }
-    let mut out = Vec::new();
-    if edges.is_empty() {
-        return out;
-    }
-    let low = edges.iter().map(|(a, b)| a.1.min(b.1)).fold(f32::MAX, f32::min).floor().max(-16384.0) as i32;
-    let high = edges.iter().map(|(a, b)| a.1.max(b.1)).fold(f32::MIN, f32::max).ceil().min(16384.0) as i32;
-    for y in low..high {
-        let centre = y as f32 + 0.5;
-        let mut crossings: Vec<(f32, i32)> = edges
-            .iter()
-            .filter(|(a, b)| (a.1 <= centre && centre < b.1) || (b.1 <= centre && centre < a.1))
-            .map(|(a, b)| (a.0 + (centre - a.1) * (b.0 - a.0) / (b.1 - a.1), if b.1 > a.1 { 1 } else { -1 }))
-            .collect();
-        crossings.sort_by(|p, q| p.0.total_cmp(&q.0));
-        let mut inside = 0;
-        let mut start = 0.0;
-        for (x, direction) in crossings {
-            let was = if winding { inside != 0 } else { inside % 2 != 0 };
-            inside += if winding { direction } else { 1 };
-            let now = if winding { inside != 0 } else { inside % 2 != 0 };
-            if !was && now {
-                start = x;
-            } else if was && !now {
-                let (x0, x1) = ((start - 0.5).ceil() as i32, (x - 0.5).ceil() as i32);
-                if x1 > x0 {
-                    out.push((y, x0, x1));
-                }
-            }
+    match kind {
+        ArcEnd::To => path.update_pos(),
+        ArcEnd::Arc => {}
+        ArcEnd::Chord => path.close(),
+        ArcEnd::Pie => {
+            path.push(centre, PT_LINETO | PT_CLOSEFIGURE);
         }
     }
-    out
 }
 
 // ── Transforms ───────────────────────────────────────────────────────────
@@ -378,22 +583,40 @@ pub fn combine(a: &[f32; 6], b: &[f32; 6]) -> [f32; 6] {
 }
 
 /// Page space to device units (the mapping mode).
-fn page_to_device(attrs: &DcAttrs, x: f32, y: f32) -> (f32, f32) {
+fn page_to_device(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
     let (wo, vo) = (attrs.window_org, attrs.viewport_org);
     if attrs.map_mode == 1 {
-        return (x - wo.0 as f32 + vo.0 as f32, y - wo.1 as f32 + vo.1 as f32);
+        return (x - wo.0 as f64 + vo.0 as f64, y - wo.1 as f64 + vo.1 as f64);
     }
     let we = (if attrs.window_ext.0 == 0 { 1 } else { attrs.window_ext.0 }, if attrs.window_ext.1 == 0 { 1 } else { attrs.window_ext.1 });
     (
-        (x - wo.0 as f32) * attrs.viewport_ext.0 as f32 / we.0 as f32 + vo.0 as f32,
-        (y - wo.1 as f32) * attrs.viewport_ext.1 as f32 / we.1 as f32 + vo.1 as f32,
+        (x - wo.0 as f64) * attrs.viewport_ext.0 as f64 / we.0 as f64 + vo.0 as f64,
+        (y - wo.1 as f64) * attrs.viewport_ext.1 as f64 / we.1 as f64 + vo.1 as f64,
     )
 }
 
 /// A logical point in device units (relative to the DC), unrounded.
-pub fn to_device(attrs: &DcAttrs, x: f32, y: f32) -> (f32, f32) {
-    let w = &attrs.world;
+fn to_device64(attrs: &DcAttrs, x: f64, y: f64) -> (f64, f64) {
+    let w = attrs.world.map(f64::from);
     page_to_device(attrs, x * w[0] + y * w[2] + w[4], x * w[1] + y * w[3] + w[5])
+}
+
+/// A logical point in device units (relative to the DC), unrounded.
+pub fn to_device(attrs: &DcAttrs, x: f32, y: f32) -> (f32, f32) {
+    let (x, y) = to_device64(attrs, x as f64, y as f64);
+    (x as f32, y as f32)
+}
+
+/// A logical point in device units, rounded as a path keeps it (Wine's
+/// `lp_to_dp`: GDI_ROUND, halves up).
+fn device_point(attrs: &DcAttrs, x: i32, y: i32) -> (i32, i32) {
+    let (x, y) = to_device64(attrs, x as f64, y as f64);
+    (gdi_round(x), gdi_round(y))
+}
+
+/// GDI_ROUND: to the nearest, halves up.
+fn gdi_round(v: f64) -> i32 {
+    (v + 0.5).floor() as i32
 }
 
 /// The linear part of logical to device units, as (xx, yx, xy, yy): a
@@ -459,7 +682,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if attrs(ctx, hdc).is_none() {
                 return Some(ApiOutcome::new(0, count));
             }
-            ctx.shared.borrow_mut().gdipath.paths.insert(hdc, Path { open: true, points: Vec::new(), new_figure: true });
+            // The path's current position starts at the DC's.
+            let pos = attrs(ctx, hdc).map_or((0, 0), |a| device_point(&a, a.pos.0, a.pos.1));
+            ctx.shared.borrow_mut().gdipath.paths.insert(hdc, Path::opened((pos.0 as f32, pos.1 as f32)));
             1
         }
         "EndPath" => match ctx.shared.borrow_mut().gdipath.paths.get_mut(&hdc) {
@@ -511,7 +736,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let widened = match (shared.gdipath.paths.get(&hdc), pen) {
                 (Some(path), Some(Some(pen))) if !path.open => {
                     let flat: Vec<(i32, i32, u8)> = path.flattened().points.iter().map(|&(x, y, t)| (x.round() as i32, y.round() as i32, t)).collect();
-                    widen(&flat, pen).map(|points| Path { open: false, points: points.into_iter().map(|(x, y, t)| (x as f32, y as f32, t)).collect(), new_figure: true })
+                    widen(&flat, pen).map(|points| Path { points: points.into_iter().map(|(x, y, t)| (x as f32, y as f32, t)).collect(), ..path.clone() })
                 }
                 _ => {
                     shared.last_error = ERROR_CAN_NOT_COMPLETE;
@@ -531,15 +756,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let polygons = path.polygons();
             let (fill, stroke) = (name != "StrokePath", name != "FillPath");
             gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-                let (ox, oy) = (dctx.origin.0 as f32, dctx.origin.1 as f32);
+                let (ox, oy) = dctx.origin;
                 if fill && !dctx.fill.is_null() {
-                    let shifted: Vec<Vec<(f32, f32)>> = polygons.iter().map(|(p, _)| p.iter().map(|&(x, y)| (x + ox, y + oy)).collect()).collect();
-                    let spans = spans(&shifted, dctx.attrs.poly_fill == 2);
+                    let spans = fill_spans(&path, dctx.origin, dctx.attrs.poly_fill == 2);
                     target.fill_spans(&spans, &dctx.fill, dctx.attrs.rop2, dctx.brush_origin(), dctx.mono);
                 }
                 if stroke && !dctx.pen.null {
                     for (polygon, closed) in &polygons {
-                        let points: Vec<(i32, i32)> = polygon.iter().map(|&(x, y)| ((x + ox).round() as i32, (y + oy).round() as i32)).collect();
+                        let points: Vec<(i32, i32)> = polygon.iter().map(|&(x, y)| (gdi_round(x as f64) + ox, gdi_round(y as f64) + oy)).collect();
                         // A filled figure is closed; a stroked one only if
                         // CloseFigure closed it. Each figure is a polyline
                         // of the pen's, joined and capped (#304).
@@ -552,8 +776,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "PathToRegion" | "SelectClipPath" => {
             let Some(path) = take_closed(ctx, hdc) else { return Some(ApiOutcome::new(0, count)) };
             let winding = attrs(ctx, hdc).is_some_and(|a| a.poly_fill == 2);
-            let polygons: Vec<Vec<(f32, f32)>> = path.polygons().into_iter().map(|(p, _)| p).collect();
-            let region = Region::from_spans(&spans(&polygons, winding));
+            let region = Region::from_spans(&fill_spans(&path, (0, 0), winding));
             let handle = ctx.shared.borrow_mut().gdi.insert(GdiObject::Region(region));
             if name == "PathToRegion" {
                 handle
@@ -630,13 +853,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 }
 
 /// Drawing calls on a DC whose path is open: they add to the path and
-/// draw nothing. None for anything else.
+/// draw nothing, as Wine's path driver records them (dlls/win32u/path.c),
+/// and move the DC's current position as drawing would. None for
+/// anything else.
 pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = match name {
         "LineTo" | "Polyline" | "PolylineTo" | "PolyBezier" | "PolyBezierTo" | "Polygon" => 3,
-        "MoveToEx" | "PolyPolygon" | "PolyDraw" => 4,
+        "MoveToEx" | "PolyPolygon" | "PolyPolyline" | "PolyDraw" => 4,
         "Rectangle" | "Ellipse" | "TextOutA" | "TextOutW" => 5,
+        "AngleArc" => 6,
+        "RoundRect" => 7,
         "ExtTextOutA" | "ExtTextOutW" => 8,
+        "Arc" | "ArcTo" | "Chord" | "Pie" => 9,
         _ => return None,
     };
     let hdc = *args.first()?;
@@ -645,23 +873,23 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
     }
     let attrs = attrs(ctx, hdc)?;
     let a = |i: usize| args[i] as i32;
-    let dev = |x: i32, y: i32| to_device(&attrs, x as f32, y as f32);
-    let points = |memory: &mut M, va: u32, n: u32| -> Vec<(f32, f32)> {
-        let bytes = memory.read_bytes(va, n.min(1 << 16) as usize * 8).unwrap_or_default();
-        bytes
-            .chunks_exact(8)
-            .map(|c| dev(i32::from_le_bytes([c[0], c[1], c[2], c[3]]), i32::from_le_bytes([c[4], c[5], c[6], c[7]])))
-            .collect()
+    let dev = |p: (i32, i32)| {
+        let (x, y) = device_point(&attrs, p.0, p.1);
+        (x as f32, y as f32)
     };
     let read_logical = |memory: &mut M, va: u32, n: u32| -> Vec<(i32, i32)> {
         let bytes = memory.read_bytes(va, n.min(1 << 16) as usize * 8).unwrap_or_default();
         bytes.chunks_exact(8).map(|c| (i32::from_le_bytes([c[0], c[1], c[2], c[3]]), i32::from_le_bytes([c[4], c[5], c[6], c[7]]))).collect()
     };
-    let current = dev(attrs.pos.0, attrs.pos.1);
+    let read_counts = |memory: &mut M, va: u32, n: u32| -> Vec<u32> {
+        memory.read_bytes(va, n.min(1 << 14) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    };
     let mut new_pos = None;
-    let mut added = Path::default();
+    let mut ok = true;
     // Glyph outlines of text, worked out before the path is borrowed.
     let mut text_figures = None;
+    // AngleArc's sweep and its arc's ends (logical).
+    let mut angle_arc = None;
     match name {
         "TextOutA" | "TextOutW" | "ExtTextOutA" | "ExtTextOutW" => {
             let wide = name.ends_with('W');
@@ -683,8 +911,16 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
                 text_figures = Some(run.contours);
             }
         }
+        "AngleArc" => {
+            if a(3) < 0 {
+                return Some(ApiOutcome::new(0, count));
+            }
+            let (start, sweep) = gdi::angle_arc_floats(memory, args);
+            angle_arc = Some((sweep, gdi::angle_arc_points((a(1), a(2)), args[3], start, sweep)));
+        }
         _ => {}
     }
+    let mut added = Path::default();
     {
         let mut shared = ctx.shared.borrow_mut();
         let path = shared.gdipath.paths.get_mut(&hdc)?;
@@ -697,117 +933,145 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
                 let _ = memory.write_u32(args[3], attrs.pos.0 as u32);
                 let _ = memory.write_u32(args[3] + 4, attrs.pos.1 as u32);
             }
-            path.new_figure = true;
+            path.new_stroke = true;
+            path.pos = dev((a(1), a(2)));
             new_pos = Some((a(1), a(2)));
         }
         "LineTo" => {
-            path.from_current(current);
-            path.line(dev(a(1), a(2)));
+            path.start_stroke();
+            path.line(dev((a(1), a(2))));
+            path.update_pos();
             new_pos = Some((a(1), a(2)));
         }
-        "Polyline" | "Polygon" | "PolyBezier" => {
-            let p = points(memory, args[1], args[2]);
-            if p.len() >= 2 {
-                path.begin(p[0]);
-                if name == "PolyBezier" {
-                    for c in p[1..].chunks_exact(3) {
-                        path.bezier(c[0], c[1], c[2]);
+        // Polyline is a PolyPolyline of one, Polygon a PolyPolygon of one:
+        // figures of their own that leave the current position.
+        "Polyline" | "Polygon" | "PolyPolyline" | "PolyPolygon" => {
+            let one = name == "Polyline" || name == "Polygon";
+            let counts = if one { vec![args[2]] } else { read_counts(memory, args[2], args[3]) };
+            ok = !counts.is_empty() && counts.iter().all(|&n| n >= 2);
+            if ok {
+                let all = read_logical(memory, args[1], counts.iter().fold(0u32, |s, &n| s.saturating_add(n)));
+                let mut at = 0usize;
+                for n in counts {
+                    let figure = &all[at.min(all.len())..(at + n as usize).min(all.len())];
+                    at += n as usize;
+                    for (i, &p) in figure.iter().enumerate() {
+                        let p = dev(p);
+                        if i == 0 {
+                            path.begin(p);
+                        } else {
+                            path.line(p);
+                        }
                     }
-                } else {
-                    for &q in &p[1..] {
-                        path.line(q);
+                    if name.ends_with("gon") {
+                        path.close();
                     }
                 }
-                if name == "Polygon" {
-                    path.close();
+            }
+        }
+        "PolyBezier" => {
+            let n = args[2];
+            ok = n > 1 && n % 3 == 1;
+            if ok {
+                let p: Vec<(f32, f32)> = read_logical(memory, args[1], n).into_iter().map(dev).collect();
+                if let Some(&first) = p.first() {
+                    path.begin(first);
+                }
+                for c in p.get(1..).unwrap_or_default().chunks_exact(3) {
+                    path.bezier(c[0], c[1], c[2]);
                 }
             }
         }
         "PolylineTo" | "PolyBezierTo" => {
-            let logical = read_logical(memory, args[1], args[2]);
-            let p: Vec<(f32, f32)> = logical.iter().map(|&(x, y)| dev(x, y)).collect();
-            path.from_current(current);
-            if name == "PolyBezierTo" {
-                for c in p.chunks_exact(3) {
-                    path.bezier(c[0], c[1], c[2]);
-                }
-            } else {
-                for &q in &p {
-                    path.line(q);
-                }
-            }
-            new_pos = logical.last().copied();
-        }
-        "PolyPolygon" => {
-            let counts: Vec<u32> = memory
-                .read_bytes(args[2], args[3].min(1 << 14) as usize * 4)
-                .unwrap_or_default()
-                .chunks_exact(4)
-                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect();
-            let all = points(memory, args[1], counts.iter().sum());
-            let mut at = 0usize;
-            for n in counts {
-                let polygon = &all[at.min(all.len())..(at + n as usize).min(all.len())];
-                at += n as usize;
-                if polygon.len() >= 2 {
-                    path.begin(polygon[0]);
-                    for &q in &polygon[1..] {
+            let n = args[2];
+            ok = if name == "PolylineTo" { n >= 1 } else { n >= 1 && n % 3 == 0 };
+            if ok {
+                let logical = read_logical(memory, args[1], n);
+                path.start_stroke();
+                let p: Vec<(f32, f32)> = logical.iter().map(|&q| dev(q)).collect();
+                if name == "PolyBezierTo" {
+                    for c in p.chunks_exact(3) {
+                        path.bezier(c[0], c[1], c[2]);
+                    }
+                } else {
+                    for &q in &p {
                         path.line(q);
                     }
-                    path.close();
                 }
+                path.update_pos();
+                new_pos = logical.last().copied();
             }
         }
         "PolyDraw" => {
+            // Wine's pathdrv_PolyDraw: a bad type fails the call, leaving
+            // the points before it in the path but the path's current
+            // position where it was.
             let logical = read_logical(memory, args[1], args[3]);
             let kinds = memory.read_bytes(args[2], logical.len()).unwrap_or_default();
+            let n = logical.len().min(kinds.len());
+            let saved = path.pos;
+            let mut last_move = path.points.iter().rposition(|p| p.2 == PT_MOVETO).unwrap_or(0);
             let mut i = 0;
-            while i < logical.len() {
-                let (x, y) = logical[i];
-                let kind = kinds.get(i).copied().unwrap_or(PT_LINETO);
-                match kind & !PT_CLOSEFIGURE {
-                    PT_MOVETO => path.begin(dev(x, y)),
-                    PT_BEZIERTO if i + 2 < logical.len() => {
-                        path.from_current(current);
-                        path.bezier(dev(x, y), dev(logical[i + 1].0, logical[i + 1].1), dev(logical[i + 2].0, logical[i + 2].1));
+            while i < n {
+                match kinds[i] {
+                    PT_MOVETO => {
+                        path.new_stroke = true;
+                        path.pos = dev(logical[i]);
+                        last_move = path.points.len();
+                    }
+                    k if k & !PT_CLOSEFIGURE == PT_LINETO => {
+                        path.start_stroke();
+                        path.line(dev(logical[i]));
+                        path.update_pos();
+                    }
+                    PT_BEZIERTO if i + 2 < n && kinds[i + 1] == PT_BEZIERTO && kinds[i + 2] & !PT_CLOSEFIGURE == PT_BEZIERTO => {
+                        path.start_stroke();
+                        path.bezier(dev(logical[i]), dev(logical[i + 1]), dev(logical[i + 2]));
+                        path.update_pos();
                         i += 2;
                     }
                     _ => {
-                        path.from_current(current);
-                        path.line(dev(x, y));
+                        path.pos = saved;
+                        ok = false;
+                        break;
                     }
                 }
-                if kinds.get(i).is_some_and(|k| k & PT_CLOSEFIGURE != 0) {
+                if kinds[i] & PT_CLOSEFIGURE != 0 {
                     path.close();
+                    if let Some(p) = path.points.get(last_move) {
+                        path.pos = (p.0, p.1);
+                    }
                 }
-                new_pos = Some(logical[i]);
                 i += 1;
             }
-        }
-        "Rectangle" => {
-            // GM_COMPATIBLE leaves out the right and bottom edges.
-            let shrink = if attrs.advanced { 0 } else { 1 };
-            let (l, t, r, b) = (a(1).min(a(3)), a(2).min(a(4)), a(1).max(a(3)) - shrink, a(2).max(a(4)) - shrink);
-            let corners = if attrs.arc_direction == 2 { [(l, t), (r, t), (r, b), (l, b)] } else { [(r, t), (l, t), (l, b), (r, b)] };
-            path.begin(dev(corners[0].0, corners[0].1));
-            for &(x, y) in &corners[1..] {
-                path.line(dev(x, y));
+            if ok {
+                new_pos = logical.last().copied();
             }
-            path.close();
         }
-        "Ellipse" => {
-            let (l, t, r, b) = (a(1).min(a(3)) as f32, a(2).min(a(4)) as f32, a(1).max(a(3)) as f32, a(2).max(a(4)) as f32);
-            let (cx, cy, rx, ry) = ((l + r) / 2.0, (t + b) / 2.0, (r - l) / 2.0, (b - t) / 2.0);
-            let k = 0.552_284_8;
-            let d = |x: f32, y: f32| to_device(&attrs, x, y);
-            path.begin(d(r, cy));
-            // Counterclockwise on the screen: right, top, left, bottom.
-            path.bezier(d(r, cy - k * ry), d(cx + k * rx, t), d(cx, t));
-            path.bezier(d(cx - k * rx, t), d(l, cy - k * ry), d(l, cy));
-            path.bezier(d(l, cy + k * ry), d(cx - k * rx, b), d(cx, b));
-            path.bezier(d(cx + k * rx, b), d(r, cy + k * ry), d(r, cy));
-            path.close();
+        "Rectangle" => add_rectangle(path, &attrs, a(1), a(2), a(3), a(4)),
+        "Ellipse" => add_ellipse(path, &attrs, a(1), a(2), a(3), a(4)),
+        "RoundRect" => add_round_rect(path, &attrs, a(1), a(2), a(3), a(4), a(5), a(6)),
+        "Arc" | "ArcTo" | "Chord" | "Pie" => {
+            let kind = match name {
+                "Arc" => ArcEnd::Arc,
+                "ArcTo" => ArcEnd::To,
+                "Chord" => ArcEnd::Chord,
+                _ => ArcEnd::Pie,
+            };
+            let rect = [a(1), a(2), a(3), a(4)];
+            add_arc(path, &attrs, rect, (a(5), a(6)), (a(7), a(8)), attrs.arc_direction == 2, kind, true);
+            if kind == ArcEnd::To {
+                new_pos = gdi::arc_end(rect[0], rect[1], rect[2], rect[3], (a(7), a(8)));
+            }
+        }
+        "AngleArc" => {
+            // An ArcTo of the circle, counterclockwise for a sweep that is
+            // not negative (Wine's pathdrv_AngleArc).
+            let (sweep, (from, to)) = angle_arc.expect("worked out above");
+            let (x, y, r) = (a(1), a(2), args[3] as i32);
+            let rect = [x.wrapping_sub(r), y.wrapping_sub(r), x.wrapping_add(r), y.wrapping_add(r)];
+            add_arc(path, &attrs, rect, from, to, sweep < 0.0, ArcEnd::To, false);
+            new_pos = Some(to);
         }
         _ => {
             for figure in outline_figures(&text_figures.unwrap_or_default(), |x, y| (x, y)) {
@@ -829,7 +1093,7 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
     if let (Some(pos), Some(dc)) = (new_pos, shared.gdi.dcs.get_mut(&hdc)) {
         dc.attrs.pos = pos;
     }
-    Some(ApiOutcome::new(1, count))
+    Some(ApiOutcome::new(u32::from(ok), count))
 }
 
 #[cfg(test)]
@@ -897,6 +1161,12 @@ mod tests {
     /// black pen `width` wide: a geometric one of `style` from
     /// ExtCreatePen, or CreatePen's (round ends and joins) for style 0.
     fn widened(style: u32, width: u32, points: &[(i32, i32)]) -> Vec<(i32, i32, u8)> {
+        widened_by("Polyline", style, width, points, 1)
+    }
+
+    /// `widened`, the figure drawn by `call` (Polyline or Polygon), with
+    /// logical units `scale` device pixels (MM_ANISOTROPIC).
+    fn widened_by(call: &str, style: u32, width: u32, points: &[(i32, i32)], scale: i32) -> Vec<(i32, i32, u8)> {
         let ctx = ApiContext::default();
         let mut memory = Sparse::new(4);
         let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Info);
@@ -911,9 +1181,15 @@ mod tests {
         gdi(&ctx, &mut memory, "SelectObject", &[hdc, pen]);
         put_points(&mut memory, 0x1000, points);
         gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
-        gdi(&ctx, &mut memory, "Polyline", &[hdc, 0x1000, points.len() as u32]);
+        if scale != 1 {
+            gdi(&ctx, &mut memory, "SetMapMode", &[hdc, 8]);
+            gdi(&ctx, &mut memory, "SetViewportExtEx", &[hdc, scale as u32, scale as u32, 0]);
+        }
+        gdi(&ctx, &mut memory, call, &[hdc, 0x1000, points.len() as u32]);
         gdi(&ctx, &mut memory, "EndPath", &[hdc]);
         assert_eq!(gdi(&ctx, &mut memory, "WidenPath", &[hdc]), 1);
+        // GetPath's points in device units.
+        gdi(&ctx, &mut memory, "SetMapMode", &[hdc, 1]);
         let n = gdi(&ctx, &mut memory, "GetPath", &[hdc, 0, 0, 0]);
         gdi(&ctx, &mut memory, "GetPath", &[hdc, 0x3000, 0x4000, n]);
         let kinds = memory.read_bytes(0x4000, n as usize).unwrap();
@@ -947,6 +1223,69 @@ mod tests {
         assert_eq!(path[0], (10, 12, m));
         assert!(path[1..].iter().all(|p| p.2 == l));
         assert!(path.iter().all(|p| (8..=22).contains(&p.0) && (8..=12).contains(&p.1)), "{path:?}");
+    }
+
+    // #325: WidenPath's points, worked out by hand from Wine's
+    // PATH_WidenPath. Wine's own test only asks for more than six points;
+    // none of these has been checked on Windows yet.
+
+    #[test]
+    fn widen_path_has_more_points_than_its_polyline_for_any_width() {
+        // Wine's test_widenpath: a six-point polyline with a 10-pixel and
+        // a 1-pixel CreatePen pen.
+        let polyline = [(100, 0), (200, 0), (300, 100), (300, 200), (200, 300), (100, 300)];
+        assert!(widened(0, 10, &polyline).len() > 6);
+        assert!(widened(0, 1, &polyline).len() > 6);
+    }
+
+    #[test]
+    fn widen_path_bevels_and_rounds_a_corner() {
+        let l = [(10, 10), (20, 10), (20, 20)];
+        let (m, t) = (PT_MOVETO, PT_LINETO);
+        // The outer corner: the first line's offset (20,8), then the
+        // second's (22,10); a round join puts 2 out along the bisector,
+        // (21.4,8.6) rounded, between them.
+        let bevel = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_BEVEL, 4, &l);
+        assert_eq!(bevel, [(10, 12, m), (10, 8, t), (20, 8, t), (22, 10, t), (22, 20, t), (18, 20, t), (18, 10, t), (20, 12, t)]);
+        let round = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_ROUND, 4, &l);
+        assert_eq!(round, [(10, 12, m), (10, 8, t), (20, 8, t), (21, 9, t), (22, 10, t), (22, 20, t), (18, 20, t), (18, 10, t), (20, 12, t)]);
+        // A mitre longer than the DC's limit (10) is a bevel: the corner
+        // of a 170-degree turn.
+        let sharp = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER, 4, &[(10, 10), (100, 10), (10, 18)]);
+        let bevelled = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_BEVEL, 4, &[(10, 10), (100, 10), (10, 18)]);
+        assert_eq!(sharp, bevelled);
+    }
+
+    #[test]
+    fn widen_path_makes_a_closed_figure_two_outlines() {
+        // A closed square, 4 wide with mitred corners: the outer outline is
+        // the square 2 bigger each way, its corners the mitres; the inner
+        // one each corner's two offsets, 2 inside. Each starts with a move
+        // and neither is closed (Wine's PATH_WidenPath).
+        let square = [(10, 10), (20, 10), (20, 20), (10, 20)];
+        let path = widened_by("Polygon", gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER, 4, &square, 1);
+        let moves: Vec<usize> = path.iter().enumerate().filter(|p| p.1 .2 == PT_MOVETO).map(|p| p.0).collect();
+        assert_eq!(moves, [0, 4]);
+        assert!(path.iter().all(|p| p.2 & PT_CLOSEFIGURE == 0));
+        let mut outer: Vec<(i32, i32)> = path[..4].iter().map(|p| (p.0, p.1)).collect();
+        outer.sort();
+        assert_eq!(outer, [(8, 8), (8, 22), (22, 8), (22, 22)]);
+        let inner: Vec<(i32, i32)> = path[4..].iter().map(|p| (p.0, p.1)).collect();
+        assert_eq!(inner.len(), 8);
+        assert!(inner.iter().all(|&(x, y)| (10..=20).contains(&x) && (10..=20).contains(&y) && (x == 12 || x == 18 || y == 12 || y == 18)), "{inner:?}");
+    }
+
+    #[test]
+    fn widen_path_ignores_dashes_and_keeps_the_pens_logical_width() {
+        let l = [(10, 10), (20, 10), (20, 20)];
+        let style = gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER;
+        // A dashed pen widens to the solid one's outline.
+        assert_eq!(widened(style | 1, 4, &l), widened(style, 4, &l));
+        // Two device pixels a unit: the points are doubled but the width
+        // stays 4 pixels (Wine uses the pen's width as it was made).
+        let scaled = widened_by("Polyline", style, 4, &l, 2);
+        let (m, t) = (PT_MOVETO, PT_LINETO);
+        assert_eq!(scaled, [(20, 22, m), (20, 18, t), (42, 18, t), (42, 40, t), (38, 40, t), (38, 20, t), (40, 22, t)]);
     }
 
     #[test]
@@ -987,13 +1326,97 @@ mod tests {
     #[test]
     fn polygons_fill_by_their_fill_mode() {
         // Two nested squares: alternate leaves a hole, winding does not.
-        let outer = vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
-        let inner = vec![(3.0, 3.0), (7.0, 3.0), (7.0, 7.0), (3.0, 7.0)];
-        let both = [outer, inner];
+        let mut both = Path::default();
+        for square in [[(0, 0), (10, 0), (10, 10), (0, 10)], [(3, 3), (7, 3), (7, 7), (3, 7)]] {
+            for (i, &p) in square.iter().enumerate() {
+                both.push(p, if i == 0 { PT_MOVETO } else { PT_LINETO });
+            }
+            both.close();
+        }
         let row = |spans: &[(i32, i32, i32)], y: i32| -> Vec<(i32, i32)> { spans.iter().filter(|s| s.0 == y).map(|s| (s.1, s.2)).collect() };
-        assert_eq!(row(&spans(&both, false), 5), vec![(0, 3), (7, 10)]);
-        assert_eq!(row(&spans(&both, true), 5), vec![(0, 10)]);
-        assert_eq!(row(&spans(&both, false), 1), vec![(0, 10)]);
+        assert_eq!(row(&fill_spans(&both, (0, 0), false), 5), vec![(0, 3), (7, 10)]);
+        assert_eq!(row(&fill_spans(&both, (0, 0), true), 5), vec![(0, 10)]);
+        assert_eq!(row(&fill_spans(&both, (0, 0), false), 1), vec![(0, 10)]);
+        // Moved by the DC's origin.
+        assert_eq!(row(&fill_spans(&both, (100, 50), false), 51), vec![(100, 110)]);
+    }
+
+    /// A 16x16 white bitmap DC with the black brush and no pen.
+    fn canvas(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+        let hdc = gdi(ctx, memory, "CreateCompatibleDC", &[0]);
+        let bitmap = gdi(ctx, memory, "CreateCompatibleBitmap", &[hdc, 16, 16]);
+        gdi(ctx, memory, "SelectObject", &[hdc, bitmap]);
+        gdi(ctx, memory, "PatBlt", &[hdc, 0, 0, 16, 16, 0x00FF_0062]);
+        let black = gdi(ctx, memory, "GetStockObject", &[4]);
+        gdi(ctx, memory, "SelectObject", &[hdc, black]);
+        let no_pen = gdi(ctx, memory, "GetStockObject", &[8]);
+        gdi(ctx, memory, "SelectObject", &[hdc, no_pen]);
+        hdc
+    }
+
+    /// Rows 0 to 3 of a canvas, '#' for black.
+    fn rows(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> Vec<String> {
+        (0..4).map(|y| (0..8).map(|x| if gdi(ctx, memory, "GetPixel", &[hdc, x, y]) == 0 { '#' } else { '.' }).collect()).collect()
+    }
+
+    #[test]
+    fn a_filled_path_takes_a_diagonal_edges_pixels_by_their_corners() {
+        // The triangle (0,0) (6,2) (0,2). Windows' region rule takes the
+        // edge's x at the top of each row, rounded up: 0 on row 0, so
+        // nothing; 3 on row 1, so x 0 to 2. Sampling pixel centres, as
+        // paths did before #326, filled x 0 to 1 on row 0 and 0 to 4 on
+        // row 1.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let triangle = [(0, 0), (6, 2), (0, 2)];
+        let hdc = canvas(&ctx, &mut memory);
+        put_points(&mut memory, 0x1000, &triangle);
+        gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+        gdi(&ctx, &mut memory, "Polygon", &[hdc, 0x1000, 3]);
+        gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+        assert_eq!(gdi(&ctx, &mut memory, "FillPath", &[hdc]), 1);
+        let filled = rows(&ctx, &mut memory, hdc);
+        assert_eq!(filled, ["........", "###.....", "........", "........"]);
+        // The same pixels as Polygon's (no pen), and StrokeAndFillPath's
+        // fill.
+        let hdc = canvas(&ctx, &mut memory);
+        gdi(&ctx, &mut memory, "Polygon", &[hdc, 0x1000, 3]);
+        assert_eq!(rows(&ctx, &mut memory, hdc), filled);
+        let hdc = canvas(&ctx, &mut memory);
+        gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+        gdi(&ctx, &mut memory, "Polygon", &[hdc, 0x1000, 3]);
+        gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+        gdi(&ctx, &mut memory, "StrokeAndFillPath", &[hdc]);
+        assert_eq!(rows(&ctx, &mut memory, hdc), filled);
+    }
+
+    #[test]
+    fn a_paths_region_is_the_polygon_region_of_its_points() {
+        // A slanted quadrilateral: PathToRegion gives CreatePolygonRgn's
+        // region of the same points, row for row.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Info);
+        let quad = [(1, 0), (13, 3), (9, 11), (0, 7)];
+        put_points(&mut memory, 0x1000, &quad);
+        gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+        gdi(&ctx, &mut memory, "Polygon", &[hdc, 0x1000, 4]);
+        gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+        let from_path = gdi(&ctx, &mut memory, "PathToRegion", &[hdc]);
+        let polygon = gdi(&ctx, &mut memory, "CreatePolygonRgn", &[0x1000, 4, 1]);
+        let pixels = |handle: u32| -> Vec<(i32, i32)> {
+            let shared = ctx.shared.borrow();
+            let Some(GdiObject::Region(region)) = shared.gdi.objects.get(&handle) else { panic!("no region") };
+            (0..16).flat_map(|y| (0..16).map(move |x| (x, y))).filter(|&(x, y)| region.contains(x, y)).collect()
+        };
+        assert_eq!(pixels(from_path), pixels(polygon));
+        // Row 1 by hand, x = x_top + ceil((y - y_top) * dx / dy): the left
+        // edge from (1,0) to (0,7) is at 1 + ceil(-1/7) = 1, the right one
+        // from (1,0) to (13,3) at 1 + ceil(12/3) = 5. So x 1 to 4.
+        let shared = ctx.shared.borrow();
+        let Some(GdiObject::Region(region)) = shared.gdi.objects.get(&from_path) else { panic!("no region") };
+        let row1: Vec<i32> = (0..16).filter(|&x| region.contains(x, 1)).collect();
+        assert_eq!(row1, [1, 2, 3, 4]);
     }
 
     #[test]
@@ -1043,3 +1466,6 @@ mod tests {
         assert_eq!(gdi(&ctx, &mut memory, "FillPath", &[hdc]), 0);
     }
 }
+
+#[cfg(test)]
+mod windows_paths;
