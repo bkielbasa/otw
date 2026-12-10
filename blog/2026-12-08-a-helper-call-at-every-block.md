@@ -234,9 +234,10 @@ buffer to drain. The inline exit returns straight to the loop.
 
 The fix is QEMU's own: `cpu_exit` has a release fence before it stores
 the `-1` (so `stop_request` and `exit_request` are visible first), and
-`cpu_handle_interrupt` has a full fence after clearing it and an acquire
-load of `exit_request`, written with the compiler's `__atomic` builtins
-because the macros are empty. With them: **0 hangs in 300 runs**. The
+`cpu_handle_interrupt` has a full fence after clearing it and a read
+fence after it reads `exit_request`. Unicorn's macros are empty, so these
+are OTW's own: `__atomic` fences with GCC and Clang, and `_mm_mfence` or
+`__dmb` with MSVC (the Windows build). With them: **0 hangs in 300 runs**. The
 timeout tests now run 100 timeouts of 2 ms each, with a rescuer thread
 that stops the engine every 2 s. A lost stop then makes a run take far
 longer than its timeout and the test fails (5 runs in 40 without the
