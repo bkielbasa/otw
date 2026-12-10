@@ -1087,7 +1087,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(crate::win32::sync::open_timer(ctx, timer, p(1) != 0) as u64)
         }
         "CancelWaitableTimer" => {
-            ctx.shared.borrow_mut().sync.apcs.cancel(p(0));
+            crate::win32::sync::cancel_timer_routine(ctx, p(0));
             ok(u64::from(crate::win32::sync::cancel_timer(ctx, p(0))))
         }
         "SetWaitableTimerEx" | "SetWaitableTimer" => {
@@ -1106,11 +1106,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let set = crate::win32::sync::set_timer(ctx, p(0), delay, p(2) as u64);
             // A completion routine (and its argument): called by the thread
             // setting it, in its alertable waits (`apc`).
+            // The routine is the timer's, not the handle's (#330).
             if set {
-                let thread = memory.current_thread();
-                let mut shared = ctx.shared.borrow_mut();
-                let now = shared.ticks();
-                shared.sync.apcs.set(p(0), thread, arg(3), arg(4), now, delay, p(2) as u64);
+                crate::win32::sync::set_timer_routine(ctx, p(0), memory.current_thread(), arg(3), arg(4), delay, p(2) as u64);
             }
             ok(u64::from(set))
         }

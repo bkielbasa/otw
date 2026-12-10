@@ -27,6 +27,18 @@ use crate::win32::{ApiContext, GuestMemory};
 /// `WAIT_IO_COMPLETION`: an alertable wait ended to make calls.
 pub const WAIT_IO_COMPLETION: u32 = 0xC0;
 
+/// The timer a completion routine belongs to: the routine is the timer
+/// object's, not its handle's (#330). A timer the process keeps to itself
+/// has one handle, its number; a shared one (`kobj`: named, inherited,
+/// or duplicated, #306) is known by its object, whichever handle set it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum TimerKey {
+    /// This process's own timer, by its one handle.
+    Own(u32),
+    /// A shared timer, by its `kobj` object.
+    Shared(u64),
+}
+
 /// A timer's completion routine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimerApc {
@@ -38,6 +50,11 @@ pub struct TimerApc {
     pub next: u64,
     /// Milliseconds between calls; 0 for one call.
     pub period: u64,
+    /// A shared timer's setting this routine came with (`kobj`'s
+    /// `timer_setting`): setting or cancelling the timer again, through
+    /// any handle in any process, ends it, as on Windows a timer has one
+    /// routine. 0 for a timer of the process's own.
+    pub setting: u64,
 }
 
 /// A call to make now.
@@ -47,32 +64,49 @@ pub struct Due {
     pub argument: u64,
 }
 
-/// The timers of a process that have completion routines, by handle.
+/// The timers of a process that have completion routines.
 #[derive(Debug, Default)]
 pub struct Apcs {
-    timers: HashMap<u32, TimerApc>,
+    timers: HashMap<TimerKey, TimerApc>,
 }
 
 impl Apcs {
     /// `SetWaitableTimer` with a routine (by `thread`, due in `delay` ms
-    /// from `now`), or without one (`routine` 0: no more calls).
-    pub fn set(&mut self, timer: u32, thread: u32, routine: u64, argument: u64, now: u64, delay: u64, period: u64) {
+    /// from `now`), or without one (`routine` 0: no more calls); a shared
+    /// timer's `setting` after this set (0 for one of the process's own).
+    #[allow(clippy::too_many_arguments)]
+    pub fn set(&mut self, timer: TimerKey, setting: u64, thread: u32, routine: u64, argument: u64, now: u64, delay: u64, period: u64) {
         if routine == 0 {
             self.timers.remove(&timer);
             return;
         }
-        self.timers.insert(timer, TimerApc { thread, routine, argument, next: now + delay, period });
+        self.timers.insert(timer, TimerApc { thread, routine, argument, next: now + delay, period, setting });
     }
 
     /// `CancelWaitableTimer`: no more calls.
-    pub fn cancel(&mut self, timer: u32) {
+    pub fn cancel(&mut self, timer: TimerKey) {
         self.timers.remove(&timer);
     }
 
-    /// Forget the timers no longer open (`open` says which are): a closed
-    /// timer makes no more calls.
-    pub fn forget_closed(&mut self, open: impl Fn(u32) -> bool) {
-        self.timers.retain(|&timer, _| open(timer));
+    /// The process's own timer `from` became shared (`to`, at `setting`):
+    /// its routine goes with it.
+    pub fn rekey(&mut self, from: TimerKey, to: TimerKey, setting: u64) {
+        if let Some(mut apc) = self.timers.remove(&from) {
+            apc.setting = setting;
+            self.timers.insert(to, apc);
+        }
+    }
+
+    /// Whether any routine belongs to a shared timer.
+    pub fn any_shared(&self) -> bool {
+        self.timers.keys().any(|key| matches!(key, TimerKey::Shared(_)))
+    }
+
+    /// Forget the routines whose timers are gone or were set again
+    /// elsewhere (`live(timer, setting)` says which are still theirs): a
+    /// closed timer makes no more calls.
+    pub fn forget_closed(&mut self, live: impl Fn(TimerKey, u64) -> bool) {
+        self.timers.retain(|&timer, apc| live(timer, apc.setting));
     }
 
     /// The next call `thread` has to make, if it is due at `now`, taken
@@ -157,7 +191,7 @@ mod tests {
     #[test]
     fn a_call_is_due_only_to_the_thread_that_set_the_timer_and_only_once_due() {
         let mut apcs = Apcs::default();
-        apcs.set(0x40, 1, 0x1000, 7, 100, 200, 0);
+        apcs.set(TimerKey::Own(0x40), 0, 1, 0x1000, 7, 100, 200, 0);
         assert_eq!(apcs.take_due(1, 299), None);
         assert_eq!(apcs.take_due(2, 300), None);
         assert_eq!(apcs.next_due(1), Some(300));
@@ -171,7 +205,7 @@ mod tests {
     #[test]
     fn a_periodic_timer_calls_each_period_without_making_up_missed_ones() {
         let mut apcs = Apcs::default();
-        apcs.set(0x40, 1, 0x1000, 0, 0, 250, 250);
+        apcs.set(TimerKey::Own(0x40), 0, 1, 0x1000, 0, 0, 250, 250);
         assert!(apcs.take_due(1, 250).is_some());
         assert_eq!(apcs.next_due(1), Some(500));
         // Not waiting alertably for three periods: one call, then the next
@@ -184,20 +218,20 @@ mod tests {
     #[test]
     fn cancelling_or_setting_without_a_routine_stops_the_calls() {
         let mut apcs = Apcs::default();
-        apcs.set(0x40, 1, 0x1000, 0, 0, 10, 10);
-        apcs.cancel(0x40);
+        apcs.set(TimerKey::Own(0x40), 0, 1, 0x1000, 0, 0, 10, 10);
+        apcs.cancel(TimerKey::Own(0x40));
         assert_eq!(apcs.take_due(1, 100), None);
-        apcs.set(0x44, 1, 0x1000, 0, 0, 10, 10);
-        apcs.set(0x44, 1, 0, 0, 0, 10, 10);
+        apcs.set(TimerKey::Own(0x44), 0, 1, 0x1000, 0, 0, 10, 10);
+        apcs.set(TimerKey::Own(0x44), 0, 1, 0, 0, 0, 10, 10);
         assert_eq!(apcs.take_due(1, 100), None);
     }
 
     #[test]
     fn a_closed_timer_makes_no_more_calls() {
         let mut apcs = Apcs::default();
-        apcs.set(0x40, 1, 0x1000, 0, 0, 10, 10);
-        apcs.set(0x44, 1, 0x2000, 0, 0, 10, 10);
-        apcs.forget_closed(|timer| timer == 0x44);
+        apcs.set(TimerKey::Own(0x40), 0, 1, 0x1000, 0, 0, 10, 10);
+        apcs.set(TimerKey::Own(0x44), 0, 1, 0x2000, 0, 0, 10, 10);
+        apcs.forget_closed(|timer, _| timer == TimerKey::Own(0x44));
         assert_eq!(apcs.take_due(1, 100).map(|d| d.routine), Some(0x2000));
         assert_eq!(apcs.take_due(1, 100), None);
     }
@@ -300,6 +334,68 @@ mod tests {
         assert!(m.calls.is_empty());
     }
 
+    /// `name(args)` answered as a program's call is (`sync`, `ipc`, `nt`,
+    /// KERNEL32).
+    fn program(ctx: &ApiContext, m: &mut Recording, name: &str, args: &[u32]) -> u32 {
+        let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+        let outcome = crate::win32::sync::dispatch(ctx, m, name, args)
+            .or_else(|| crate::win32::ipc::call(ctx, m, name, &wide))
+            .or_else(|| crate::win32::nt::call(ctx, m, name, &wide))
+            .or_else(|| crate::win32::kernel32::dispatch(ctx, m, name, args))
+            .unwrap_or_else(|| panic!("{name}"));
+        outcome.wide.unwrap_or(u64::from(outcome.value)) as u32
+    }
+
+    /// A process of its own (its timers may become kernel objects).
+    fn process() -> ApiContext {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx
+    }
+
+    #[test]
+    fn a_routine_runs_while_any_handle_keeps_the_timer() {
+        // #330: the routine was kept by the handle SetWaitableTimer was
+        // given, so closing that handle dropped it, though a duplicate
+        // kept the timer.
+        const OUT: u32 = 0x600;
+        let ctx = process();
+        let mut m = Recording::default();
+        let timer = timer_with_routine(&ctx, &mut m, 1, 0);
+        assert_eq!(program(&ctx, &mut m, "DuplicateHandle", &[u32::MAX, timer, u32::MAX, OUT, 0, 0, 2]), 1);
+        let copy = m.read_u32(OUT).unwrap();
+        assert_ne!(copy, timer);
+        assert_eq!(program(&ctx, &mut m, "CloseHandle", &[timer]), 1);
+        assert_eq!(wait(&ctx, &mut m, "SleepEx", &[0, 1]), WAIT_IO_COMPLETION, "the timer's routine, set through the closed handle");
+        assert_eq!(m.calls.len(), 1);
+        assert_eq!(m.calls[0].0, ROUTINE);
+        // Set through the copy, cancelled through another copy: no call.
+        let _ = m.write_bytes(DUE, &(-1i64).to_le_bytes());
+        assert_eq!(program(&ctx, &mut m, "SetWaitableTimer", &[copy, DUE, 0, ROUTINE, 0x90C, 0]), 1);
+        assert_eq!(program(&ctx, &mut m, "DuplicateHandle", &[u32::MAX, copy, u32::MAX, OUT, 0, 0, 2]), 1);
+        let other = m.read_u32(OUT).unwrap();
+        assert_eq!(program(&ctx, &mut m, "CancelWaitableTimer", &[other]), 1);
+        assert_eq!(wait(&ctx, &mut m, "SleepEx", &[0, 1]), 0);
+        // The timer's last handle closed: no call either.
+        assert_eq!(program(&ctx, &mut m, "SetWaitableTimer", &[copy, DUE, 0, ROUTINE, 0x90C, 0]), 1);
+        assert_eq!(program(&ctx, &mut m, "CloseHandle", &[copy]), 1);
+        assert_eq!(program(&ctx, &mut m, "CloseHandle", &[other]), 1);
+        assert_eq!(wait(&ctx, &mut m, "SleepEx", &[0, 1]), 0);
+        assert_eq!(m.calls.len(), 1);
+    }
+
+    #[test]
+    fn a_routine_set_before_the_timer_is_shared_goes_with_it() {
+        // A timer of the process's own becomes a kernel object when it is
+        // first duplicated; its routine is still the timer's.
+        let ctx = process();
+        let mut m = Recording::default();
+        let timer = timer_with_routine(&ctx, &mut m, 1, 0);
+        assert!(crate::win32::sync::share(&ctx, timer));
+        assert_eq!(wait(&ctx, &mut m, "SleepEx", &[0, 1]), WAIT_IO_COMPLETION);
+        assert_eq!(m.calls.len(), 1);
+    }
+
     /// A routine due later ends an alertable wait when it comes due, before
     /// the wait's own timeout.
     #[test]
@@ -338,8 +434,8 @@ mod tests {
     #[test]
     fn the_earliest_call_is_made_first() {
         let mut apcs = Apcs::default();
-        apcs.set(0x40, 1, 0x1000, 1, 0, 300, 0);
-        apcs.set(0x44, 1, 0x2000, 2, 0, 100, 0);
+        apcs.set(TimerKey::Own(0x40), 0, 1, 0x1000, 1, 0, 300, 0);
+        apcs.set(TimerKey::Own(0x44), 0, 1, 0x2000, 2, 0, 100, 0);
         assert_eq!(apcs.take_due(1, 400).map(|d| d.argument), Some(2));
         assert_eq!(apcs.take_due(1, 400).map(|d| d.argument), Some(1));
     }

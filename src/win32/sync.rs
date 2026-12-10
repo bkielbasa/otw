@@ -352,6 +352,10 @@ pub fn live_threads(sync: &SyncState) -> impl Iterator<Item = u32> + '_ {
 pub fn close(ctx: &ApiContext, handle: u32) -> bool {
     // (A shared one this process has not used yet.)
     adopt(ctx, handle);
+    if closed_elsewhere(ctx, handle) {
+        // Another process closed it (#330): closing it again fails.
+        return false;
+    }
     {
         let mut shared = ctx.shared.borrow_mut();
         let sync = &mut shared.sync;
@@ -362,8 +366,10 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
             // A zombie closed again.
             return false;
         }
-        // A closed timer makes no more calls.
-        sync.apcs.cancel(handle);
+        // A closed timer of the process's own (its one handle) makes no
+        // more calls. A shared one's routine lives while the timer does,
+        // through any handle (#330: `forget_closed_timers`).
+        sync.apcs.cancel(crate::win32::apc::TimerKey::Own(handle));
         sync.zombies.insert(handle);
     }
     sweep(ctx);
@@ -373,7 +379,27 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
 /// Whether the program closed `handle` (CloseHandle), which is no longer
 /// valid (#305).
 pub fn was_closed(ctx: &ApiContext, handle: u32) -> bool {
-    ctx.shared.borrow().sync.closed.contains(&handle)
+    ctx.shared.borrow().sync.closed.contains(&handle) || closed_elsewhere(ctx, handle)
+}
+
+/// Whether this process's handle to a shared event, mutex, semaphore or
+/// timer was closed by another process: `DuplicateHandle(this process,
+/// handle, ..., DUPLICATE_CLOSE_SOURCE)` there closes it in `kobj`, which
+/// this process's state does not see (#330). It is then closed here as
+/// well: a later use fails with ERROR_INVALID_HANDLE.
+fn closed_elsewhere(ctx: &ApiContext, handle: u32) -> bool {
+    let Some(pid) = ctx.shared.borrow().sync.shared.get(&handle).copied() else {
+        return false;
+    };
+    if crate::win32::kobj::with(|k| k.owns(pid, handle)) {
+        return false;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let sync = &mut shared.sync;
+    sync.shared.remove(&handle);
+    sync.zombies.remove(&handle);
+    sync.closed.insert(handle);
+    true
 }
 
 /// Whether `handle` is one the program closed (`sync` borrowed already).
@@ -383,11 +409,10 @@ pub fn closed_in(sync: &SyncState, handle: u32) -> bool {
 
 /// A call given a closed handle (#305): ERROR_INVALID_HANDLE, and true.
 fn refuse_closed(ctx: &ApiContext, handle: u32) -> bool {
-    let mut shared = ctx.shared.borrow_mut();
-    if !shared.sync.closed.contains(&handle) {
+    if !was_closed(ctx, handle) {
         return false;
     }
-    shared.last_error = ERROR_INVALID_HANDLE;
+    ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
     true
 }
 
@@ -587,10 +612,58 @@ pub fn share(ctx: &ApiContext, handle: u32) -> bool {
     let Some(kernel) = shared.sync.objects.get(&handle).and_then(|object| kernel_object(pid, object)) else {
         return false;
     };
-    crate::win32::kobj::with(|k| k.share(pid, handle, kernel));
+    let timer = matches!(kernel, crate::win32::kobj::Object::Timer { .. });
+    let id = crate::win32::kobj::with(|k| {
+        k.share(pid, handle, kernel);
+        k.object_id(pid, handle)
+    });
     shared.sync.objects.remove(&handle);
     shared.sync.shared.insert(handle, pid);
+    if let (true, Some(id)) = (timer, id) {
+        // Its completion routine is the timer's, whichever handle it is
+        // reached by from now on (#330).
+        use crate::win32::apc::TimerKey;
+        shared.sync.apcs.rekey(TimerKey::Own(handle), TimerKey::Shared(id), 0);
+    }
     true
+}
+
+/// The timer `handle` names, for its completion routine (#330), with a
+/// shared timer's setting now (`kobj::Kernel::timer_setting`).
+pub fn timer_key(ctx: &ApiContext, handle: u32) -> Option<(crate::win32::apc::TimerKey, u64)> {
+    use crate::win32::apc::TimerKey;
+    adopt(ctx, handle);
+    let shared = ctx.shared.borrow();
+    if shared.sync.closed.contains(&handle) {
+        return None;
+    }
+    if let Some(&pid) = shared.sync.shared.get(&handle) {
+        return crate::win32::kobj::with(|k| {
+            let id = k.object_id(pid, handle)?;
+            Some((TimerKey::Shared(id), k.timer_setting(id)?))
+        });
+    }
+    matches!(shared.sync.objects.get(&handle), Some(Object::Timer { .. })).then_some((TimerKey::Own(handle), 0))
+}
+
+/// SetWaitableTimer's completion routine (0: none) through `handle`, by
+/// `thread`, due in `delay` ms, then every `period`: the timer's, after
+/// `set_timer` set it (#330).
+pub fn set_timer_routine(ctx: &ApiContext, handle: u32, thread: u32, routine: u64, argument: u64, delay: u64, period: u64) {
+    let Some((key, setting)) = timer_key(ctx, handle) else {
+        return;
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let now = shared.ticks();
+    shared.sync.apcs.set(key, setting, thread, routine, argument, now, delay, period);
+}
+
+/// CancelWaitableTimer through `handle`: the timer's routine makes no
+/// more calls, whichever handle set it (#330).
+pub fn cancel_timer_routine(ctx: &ApiContext, handle: u32) {
+    if let Some((key, _)) = timer_key(ctx, handle) {
+        ctx.shared.borrow_mut().sync.apcs.cancel(key);
+    }
 }
 
 /// SECURITY_ATTRIBUTES.bInheritHandle of `attributes` (none: FALSE).
@@ -2365,11 +2438,24 @@ fn result_of(outcome: Outcome) -> u32 {
 
 /// Forget the completion routines of timers no longer open.
 pub fn forget_closed_timers(ctx: &ApiContext) {
+    use crate::win32::apc::TimerKey;
     let mut shared = ctx.shared.borrow_mut();
     let sync = &mut shared.sync;
     let objects = &sync.objects;
-    let shared_objects = &sync.shared;
-    sync.apcs.forget_closed(|timer| matches!(objects.get(&timer), Some(Object::Timer { .. })) || shared_objects.contains_key(&timer));
+    let closed = &sync.closed;
+    let own = |timer: u32| matches!(objects.get(&timer), Some(Object::Timer { .. })) && !closed.contains(&timer);
+    if !sync.apcs.any_shared() {
+        sync.apcs.forget_closed(|key, _| matches!(key, TimerKey::Own(timer) if own(timer)));
+        return;
+    }
+    // A shared timer's routine lives while the timer does (a handle to it
+    // open in any process) and nobody set or cancelled it since (#330).
+    crate::win32::kobj::with(|k| {
+        sync.apcs.forget_closed(|key, setting| match key {
+            TimerKey::Own(timer) => own(timer),
+            TimerKey::Shared(id) => k.timer_setting(id) == Some(setting),
+        })
+    });
 }
 
 /// Whether `thread` has completion routines to call now.
@@ -5047,5 +5133,60 @@ mod tests {
             assert_eq!(program_call(&a, a_main, "WaitForSingleObject", &[handle, 0]).0, WAIT_FAILED, "{handle:#x} closed");
             assert_eq!(program_call(&a, a_main, "WaitForSingleObject", &[copy, 0]).0, WAIT_TIMEOUT, "{copy:#x} works");
         }
+    }
+
+    #[test]
+    fn duplicate_close_source_from_another_process_closes_the_handle_there() {
+        // #330: DuplicateHandle(B, h, A, ..., DUPLICATE_CLOSE_SOURCE)
+        // closed B's handle in `kobj` only; B's own state kept the number,
+        // and a wait on it there was taken as signalled.
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let b_pid = b.shared.borrow().pid;
+        let process = open_process(&a, b_pid);
+        let (event, _) = call_with(&a, a_main, "CreateEventW", &[0, 1, 0, 0], "");
+        let (theirs, _) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, event, process, 0x200, 0, 0, 2], "");
+        assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT, "B uses its handle");
+        // A takes B's handle back, closing it in B.
+        let (back, _) = call_with(&a, a_main, "DuplicateHandle", &[process, theirs, u32::MAX, 0x200, 0, 0, 3], "");
+        assert!(back != 0 && back != event);
+        assert_eq!(call_with(&b, b_main, "WaitForSingleObject", &[theirs, 0], ""), (WAIT_FAILED, ERROR_INVALID_HANDLE));
+        assert_eq!(call_with(&b, b_main, "SetEvent", &[theirs], ""), (0, ERROR_INVALID_HANDLE));
+        assert_eq!(closes(&b, b_main, theirs), (0, ERROR_INVALID_HANDLE));
+        assert!(!b.shared.borrow().sync.shared.contains_key(&theirs));
+        // A's handles to the event work on.
+        assert_eq!(call_with(&a, a_main, "SetEvent", &[back], "").0, 1);
+        assert_eq!(poll(&a, a_main, event), WAIT_OBJECT_0);
+    }
+
+    #[test]
+    fn a_timers_routine_lives_with_the_timer_in_any_process_until_it_is_set_again() {
+        // #330: the routine is the timer's: closing the handle it was set
+        // through leaves it while another handle (here another process's)
+        // keeps the timer; setting the timer again anywhere replaces it.
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let b_pid = b.shared.borrow().pid;
+        let process = open_process(&a, b_pid);
+        let timer = program_call(&a, a_main, "CreateWaitableTimerW", &[0, 0, 0]).0;
+        let (theirs, _) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, timer, process, 0x200, 0, 0, 2], "");
+        assert_ne!(theirs, 0);
+        // (Due at once: a due time of 0 at 0x300.)
+        assert_eq!(program_call(&a, a_main, "SetWaitableTimer", &[timer, 0x300, 0, 0x1234, 7, 0]).0, 1);
+        let routine_due = |ctx: &ApiContext, thread: u32| {
+            forget_closed_timers(ctx);
+            ctx.shared.borrow().sync.apcs.next_due(thread).is_some()
+        };
+        assert!(routine_due(&a, a_main));
+        assert_eq!(closes(&a, a_main, timer), (1, 0));
+        assert!(routine_due(&a, a_main), "B's handle keeps the timer, and with it A's routine");
+        // B sets it again without a routine: A's is gone, as a timer has
+        // one routine.
+        assert_eq!(program_call(&b, b_main, "SetWaitableTimer", &[theirs, 0x300, 0, 0, 0, 0]).0, 1);
+        assert!(!routine_due(&a, a_main));
+        assert!(!routine_due(&b, b_main));
+        // B's own routine goes with the timer's last handle.
+        assert_eq!(program_call(&b, b_main, "SetWaitableTimer", &[theirs, 0x300, 0, 0x1234, 7, 0]).0, 1);
+        assert!(routine_due(&b, b_main));
+        assert_eq!(closes(&b, b_main, theirs), (1, 0));
+        assert!(!routine_due(&b, b_main));
     }
 }

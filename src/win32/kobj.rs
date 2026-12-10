@@ -195,6 +195,12 @@ pub struct Kernel {
     handles: HashMap<(u32, u32), u64>,
     /// Handles marked inheritable, by process.
     inheritable: std::collections::HashSet<(u32, u32)>,
+    /// How each shared timer was last set or cancelled, by object: a
+    /// number that changes with every SetWaitableTimer and
+    /// CancelWaitableTimer through any handle in any process. A
+    /// completion routine belongs to the setting that gave it (#330).
+    timer_sets: HashMap<u64, u64>,
+    next_timer_set: u64,
     next_handle: u32,
     pub pipes: HashMap<u64, Pipe>,
     pub processes: HashMap<u32, Process>,
@@ -367,6 +373,7 @@ impl Kernel {
                 // new one, without ERROR_ALREADY_EXISTS).
                 Some(Object::Event { .. } | Object::Mutex { .. } | Object::Semaphore { .. } | Object::Timer { .. }) => {
                     self.objects.remove(&id);
+                    self.timer_sets.remove(&id);
                     self.names.retain(|_, named| *named != id);
                 }
                 _ => {}
@@ -835,8 +842,22 @@ impl Kernel {
         };
         *at = due;
         *every = period;
+        self.next_timer_set += 1;
+        self.timer_sets.insert(id, self.next_timer_set);
         self.wake_waiters(id);
         true
+    }
+
+    /// The object behind `pid`'s handle (the same for every handle to it,
+    /// in any process).
+    pub fn object_id(&self, pid: u32, handle: u32) -> Option<u64> {
+        self.handles.get(&(pid, handle)).copied()
+    }
+
+    /// The setting of shared timer `id` now (see `timer_sets`; 0 before
+    /// the first): None once the timer is gone, its last handle closed.
+    pub fn timer_setting(&self, id: u64) -> Option<u64> {
+        matches!(self.objects.get(&id), Some(Object::Timer { .. })).then(|| self.timer_sets.get(&id).copied().unwrap_or(0))
     }
 
     /// When `pid`'s shared timer `handle` is due, if it is one that is set.
