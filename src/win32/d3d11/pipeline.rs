@@ -1510,6 +1510,76 @@ fn stream_out(so: &StreamOutput, signature: &[dxbc::SignatureElement], buffers: 
     }
 }
 
+/// CopySubresourceRegion: the `region` (left, top, front, right, bottom,
+/// back; None: all) of subresource `src_sub` of `src` to `at` in
+/// subresource `dst_sub` of `dst`, for buffers (bytes) and textures
+/// (elements: blocks of a block-compressed format), clipped to both. Only
+/// the region's bytes are read out first (a copy may stay within one
+/// resource), not the whole source resource (#251).
+pub fn copy_region(resources: &mut HashMap<u32, Resource>, dst: u32, dst_sub: u32, at: [u32; 3], src: u32, src_sub: u32, region: Option<[u32; 6]>) {
+    let (Some(source), Some(target)) = (resources.get(&src), resources.get(&dst)) else { return };
+    // Rows to copy: (offset in the destination subresource, bytes of the
+    // source subresource).
+    let mut rows: Vec<(usize, core::ops::Range<usize>)> = Vec::new();
+    let from_data: &[u8] = match (&target.data, &source.data) {
+        (Data::Buffer(to), Data::Buffer(from)) => {
+            let (left, right) = region.map_or((0, from.len() as u32), |b| (b[0], b[3]));
+            let len = (right.saturating_sub(left) as usize).min(from.len().saturating_sub(left as usize));
+            let x = at[0] as usize;
+            if x + len <= to.len() {
+                rows.push((x, left as usize..left as usize + len));
+            }
+            from
+        }
+        (Data::Texture(to), Data::Texture(from)) => {
+            let (src_mip, _) = from.split(src_sub);
+            let (dst_mip, _) = to.split(dst_sub);
+            // In elements (blocks of a block-compressed texture).
+            let (w, h, d) = from.mip_elements(src_mip);
+            let b = from.block();
+            let [left, top, front, right, bottom, back] =
+                region.map_or([0, 0, 0, w, h, d], |r| [r[0] / b, r[1] / b, r[2], r[3].div_ceil(b), r[4].div_ceil(b), r[5]]);
+            let at = [at[0] / b, at[1] / b, at[2]];
+            let size = from.element_size();
+            if size != to.element_size() || b != to.block() {
+                return;
+            }
+            let (tw, th, td) = to.mip_elements(dst_mip);
+            let (Some(from_data), Some(to_len)) = (from.data.get(src_sub as usize), to.data.get(dst_sub as usize).map(Vec::len)) else { return };
+            for z in front..back.min(d) {
+                for y in top..bottom.min(h) {
+                    let (dy, dz) = (at[1] + y - top, at[2] + z - front);
+                    if dy >= th || dz >= td {
+                        continue;
+                    }
+                    let columns = (right.min(w).saturating_sub(left)).min(tw.saturating_sub(at[0]));
+                    let len = columns as usize * size;
+                    let s = from.offset(src_mip, left, y, z);
+                    let t = to.offset(dst_mip, at[0], dy, dz);
+                    if s + len <= from_data.len() && t + len <= to_len {
+                        rows.push((t, s..s + len));
+                    }
+                }
+            }
+            from_data
+        }
+        _ => return,
+    };
+    let bytes: Vec<u8> = rows.iter().flat_map(|(_, r)| from_data[r.clone()].iter().copied()).collect();
+    let Some(to) = resources.get_mut(&dst).and_then(|t| match &mut t.data {
+        Data::Buffer(b) => Some(b),
+        Data::Texture(t) => t.data.get_mut(dst_sub as usize),
+    }) else {
+        return;
+    };
+    let mut next = 0;
+    for (t, r) in rows {
+        let len = r.len();
+        to[t..t + len].copy_from_slice(&bytes[next..next + len]);
+        next += len;
+    }
+}
+
 /// Run a draw call.
 /// What a draw's pixel stage needs, the same for each band of rows it is
 /// drawn in.

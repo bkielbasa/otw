@@ -908,3 +908,49 @@ fn a_target_splits_into_the_rows_of_its_bands() {
     assert_eq!(rows[1].texel(3, 5).map(|t| t[0]), Some(5));
     assert_eq!(rows[1].texel(4, 5), None, "beyond the width");
 }
+
+/// A 4x4 R8 texture with two mips whose texel (x, y) of level 0 is
+/// 10 * y + x, and level 1 zeros.
+fn numbered() -> Resource {
+    let mut texture = Texture::new(format::R8_UNORM, 4, 4, 1, 1, 2);
+    for (i, b) in texture.data[0].iter_mut().enumerate() {
+        *b = (10 * (i / 4) + i % 4) as u8;
+    }
+    Resource::new_texture(texture, 3)
+}
+
+#[test]
+fn copy_region_copies_the_box_into_another_texture_clipped_to_it() {
+    let mut resources = HashMap::new();
+    resources.insert(1, numbered());
+    resources.insert(2, Resource::new_texture(Texture::new(format::R8_UNORM, 3, 3, 1, 1, 1), 3));
+    // Columns 1..3 of rows 1..4 to (1, 1): the last row and column fall
+    // outside the 3x3 target.
+    copy_region(&mut resources, 2, 0, [1, 1, 0], 1, 0, Some([1, 1, 0, 3, 4, 1]));
+    assert_eq!(resources[&2].texture().unwrap().data[0], [0, 0, 0, 0, 11, 12, 0, 21, 22]);
+}
+
+#[test]
+fn copy_region_within_one_texture_reads_the_box_before_writing() {
+    let mut resources = HashMap::new();
+    resources.insert(1, numbered());
+    // Overlapping: rows 0..2 one row down.
+    copy_region(&mut resources, 1, 0, [0, 1, 0], 1, 0, Some([0, 0, 0, 4, 2, 1]));
+    assert_eq!(&resources[&1].texture().unwrap().data[0][..12], &[0, 1, 2, 3, 0, 1, 2, 3, 10, 11, 12, 13]);
+    // Level 0 into level 1 (subresource 1), the whole level: clipped to
+    // its 2x2.
+    copy_region(&mut resources, 1, 1, [0; 3], 1, 0, None);
+    assert_eq!(resources[&1].texture().unwrap().data[1], [0, 1, 0, 1]);
+}
+
+#[test]
+fn copy_region_copies_bytes_of_buffers() {
+    let mut resources = HashMap::new();
+    resources.insert(1, Resource::new_buffer((0..16).collect(), 0, 0));
+    resources.insert(2, Resource::new_buffer(vec![0; 8], 0, 0));
+    copy_region(&mut resources, 2, 0, [2, 0, 0], 1, 0, Some([4, 0, 0, 8, 1, 1]));
+    assert_eq!(resources[&2].buffer().unwrap(), &vec![0, 0, 4, 5, 6, 7, 0, 0]);
+    // Too long for the target: nothing.
+    copy_region(&mut resources, 2, 0, [6, 0, 0], 1, 0, Some([0, 0, 0, 4, 1, 1]));
+    assert_eq!(resources[&2].buffer().unwrap(), &vec![0, 0, 4, 5, 6, 7, 0, 0]);
+}

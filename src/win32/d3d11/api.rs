@@ -2183,51 +2183,7 @@ fn update_subresource(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
 fn copy_region(ctx: &ApiContext, dst: u32, dst_sub: u32, at: [u32; 3], src: u32, src_sub: u32, region: Option<[u32; 6]>) {
     let (Some(dst), Some(src)) = (resource_id(ctx, dst), resource_id(ctx, src)) else { return };
     let mut shared = ctx.shared.borrow_mut();
-    let resources = &mut shared.d3d11.resources;
-    let Some(source) = resources.get(&src).map(|r| r.data.clone()) else { return };
-    let Some(target) = resources.get_mut(&dst) else { return };
-    match (&mut target.data, &source) {
-        (Data::Buffer(to), Data::Buffer(from)) => {
-            let (left, right) = region.map_or((0, from.len() as u32), |b| (b[0], b[3]));
-            let len = (right.saturating_sub(left) as usize).min(from.len().saturating_sub(left as usize));
-            let x = at[0] as usize;
-            if x + len <= to.len() {
-                to[x..x + len].copy_from_slice(&from[left as usize..left as usize + len]);
-            }
-        }
-        (Data::Texture(to), Data::Texture(from)) => {
-            let (src_mip, _) = from.split(src_sub);
-            let (dst_mip, _) = to.split(dst_sub);
-            // In elements (blocks of a block-compressed texture).
-            let (w, h, d) = from.mip_elements(src_mip);
-            let b = from.block();
-            let [left, top, front, right, bottom, back] =
-                region.map_or([0, 0, 0, w, h, d], |r| [r[0] / b, r[1] / b, r[2], r[3].div_ceil(b), r[4].div_ceil(b), r[5]]);
-            let at = [at[0] / b, at[1] / b, at[2]];
-            let size = from.element_size();
-            if size != to.element_size() || b != to.block() {
-                return;
-            }
-            let (tw, th, td) = to.mip_elements(dst_mip);
-            let Some(from_data) = from.data.get(src_sub as usize) else { return };
-            for z in front..back.min(d) {
-                for y in top..bottom.min(h) {
-                    let (dy, dz) = (at[1] + y - top, at[2] + z - front);
-                    if dy >= th || dz >= td {
-                        continue;
-                    }
-                    let columns = (right.min(w).saturating_sub(left)).min(tw.saturating_sub(at[0]));
-                    let len = columns as usize * size;
-                    let s = from.offset(src_mip, left, y, z);
-                    let t = to.offset(dst_mip, at[0], dy, dz);
-                    if let (Some(src), Some(dst)) = (from_data.get(s..s + len), to.data.get_mut(dst_sub as usize).and_then(|v| v.get_mut(t..t + len))) {
-                        dst.copy_from_slice(src);
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
+    pipeline::copy_region(&mut shared.d3d11.resources, dst, dst_sub, at, src, src_sub, region);
 }
 
 /// GenerateMips: each level the average of the one above (2D).
