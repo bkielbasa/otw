@@ -736,6 +736,88 @@ fn settle(
 
 // ── Dispatch ─────────────────────────────────────────────────────────────
 
+/// `RaiseException(code, 0, params)` inside a function of the system's
+/// that catches it itself (`__except` around the raise): only the
+/// process's vectored handlers see it, before the function's own frame
+/// takes it; the program's frame handlers never do. Whether one of the
+/// handlers returned EXCEPTION_CONTINUE_EXECUTION (-1). Called from inside
+/// an API call: the record's address and context are the caller's.
+/// OutputDebugString raises its DBG_PRINTEXCEPTION_C this way (#263).
+///
+/// For a 32-bit process too: its EXCEPTION_RECORD and i386 CONTEXT, its
+/// handlers called as stdcall.
+pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, params: &[u64]) -> bool {
+    let handlers = ctx.shared.borrow().nt.vectored.clone();
+    if handlers.is_empty() {
+        return false;
+    }
+    let wide = memory.ptr_size() == 8;
+    let (record, context, pointers) = if wide {
+        let arm64 = memory.is_arm64();
+        let regs = caller(memory);
+        let bytes = context64::record(code, 0, reg_pc(arm64, &regs), params);
+        let (record, context, pointers) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(arm64)), alloc(ctx, 16));
+        let _ = memory.write_bytes(record, &bytes);
+        ctx_write(memory, context, &regs, false);
+        let _ = memory.write_u64(pointers, record as u64);
+        let _ = memory.write_u64(pointers + 8, context as u64);
+        (record, context, pointers)
+    } else {
+        use crate::kernel::eh;
+        let registers = memory.registers().unwrap_or_default();
+        let return_address = memory.read_u32(registers.esp).unwrap_or(0);
+        let (record, context, pointers) = (alloc(ctx, eh::RECORD_SIZE), alloc(ctx, eh::CONTEXT_SIZE), alloc(ctx, 8));
+        let mut bytes = vec![0u8; eh::RECORD_SIZE as usize];
+        let count = params.len().min(15);
+        for (at, value) in [(0, code), (12, return_address), (16, count as u32)] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        for (index, value) in params.iter().take(count).enumerate() {
+            bytes[20 + index * 4..24 + index * 4].copy_from_slice(&(*value as u32).to_le_bytes());
+        }
+        let _ = memory.write_bytes(record, &bytes);
+        let mut bytes = vec![0u8; eh::CONTEXT_SIZE as usize];
+        let put = |bytes: &mut Vec<u8>, at: u32, value: u32| bytes[at as usize..at as usize + 4].copy_from_slice(&value.to_le_bytes());
+        put(&mut bytes, 0, 0x0001_0007); // CONTEXT_FULL
+        for (at, value) in [
+            (eh::CTX_EDI, registers.edi),
+            (eh::CTX_ESI, registers.esi),
+            (eh::CTX_EBX, registers.ebx),
+            (eh::CTX_EDX, registers.edx),
+            (eh::CTX_ECX, registers.ecx),
+            (eh::CTX_EAX, registers.eax),
+            (eh::CTX_EBP, registers.ebp),
+            (eh::CTX_EIP, return_address),
+            (eh::CTX_ESP, registers.esp.wrapping_add(4)),
+        ] {
+            put(&mut bytes, at, value);
+        }
+        let _ = memory.write_bytes(context, &bytes);
+        let _ = memory.write_u32(pointers, record);
+        let _ = memory.write_u32(pointers + 4, context);
+        (record, context, pointers)
+    };
+    if trace() {
+        eprintln!("[eh] {code:#010x} to {} vectored handler(s) {params:x?}", handlers.len());
+    }
+    let mut continued = false;
+    for (_, handler) in handlers {
+        let result = memory.call_guest_at(handler as u64, &[pointers as u64]);
+        if memory.resume_pending() || memory.stopping() {
+            // (A handler that jumped elsewhere: the blocks stay.)
+            return true;
+        }
+        if result.map(|r| r as u32 as i32) == Some(-1) {
+            continued = true;
+            break;
+        }
+    }
+    for block in [record, context, pointers] {
+        release(ctx, block);
+    }
+    continued
+}
+
 enum Outcome {
     Handled,
     Continue,

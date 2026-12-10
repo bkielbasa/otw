@@ -2212,6 +2212,8 @@ const NT_FOR_32_BIT: &[&str] = &[
     // other process", failed it with ERROR_NO_MORE_FILES): 32-bit
     // Firefox's broker reads its child's PEB and headers (#194).
     "ReadProcessMemory",
+    // Their DBG_PRINTEXCEPTION_C for the vectored handlers (#263).
+    "OutputDebugStringA", "OutputDebugStringW",
 ];
 
 /// NT 6 functions (`nt6`) for 32-bit programs too.

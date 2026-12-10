@@ -140,7 +140,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetThreadId" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
         | "CloseThreadpoolTimer" | "CloseThreadpoolWait"
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
-        | "RemoveVectoredExceptionHandler" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
+        | "RemoveVectoredExceptionHandler" | "OutputDebugStringA" | "OutputDebugStringW" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
         | "RtlQueryPerformanceCounter" | "RtlFreeUnicodeString" | "RtlFreeAnsiString" | "RtlAcquireSRWLockExclusive"
         | "RtlAcquireSRWLockShared" | "RtlReleaseSRWLockExclusive" | "RtlReleaseSRWLockShared" | "RtlInitializeSRWLock"
         | "RtlWakeAllConditionVariable" | "RtlWakeConditionVariable" | "RtlRunOnceInitialize" | "AttachConsole"
@@ -403,6 +403,67 @@ fn alloc(ctx: &ApiContext, size: u32) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
 }
 
+/// OutputDebugStringA's exception: (length with its NUL, ANSI string).
+pub const DBG_PRINTEXCEPTION_C: u32 = 0x4001_0006;
+/// OutputDebugStringW's, since Windows 10: (length with its NUL in UTF-16
+/// units, wide string, length with its NUL, the string in the ANSI code
+/// page).
+pub const DBG_PRINTEXCEPTION_WIDE_C: u32 = 0x4001_000A;
+
+/// `OutputDebugStringA`/`W(text)`. There is no debugger (OTW has none):
+/// on Windows the call raises DBG_PRINTEXCEPTION_C inside an `__except`
+/// of its own, so the process's vectored handlers see it (crash reporters
+/// and loggers collect debug strings that way) and its frame handlers
+/// never do; then it is handled and the call returns, the last error as
+/// it was. OutputDebugStringW raises DBG_PRINTEXCEPTION_WIDE_C first; a
+/// vectored handler returning EXCEPTION_CONTINUE_EXECUTION ends it there,
+/// else the A exception follows with the ANSI copy (Wine's tests of
+/// Windows 10). With no vectored handler there is nothing to raise to.
+/// OTW prints the string when OTW_DEBUG_STRINGS is set (#263).
+fn output_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, pointer: u64) {
+    // (W with no string does nothing; A takes it as an empty one.)
+    if wide && pointer == 0 {
+        return;
+    }
+    let text = pointer as u32;
+    let units = wide.then(|| unicode::read_wstr(memory, text));
+    let ansi = match &units {
+        Some(units) => unicode::wide_to_ansi(units),
+        None if text == 0 => Vec::new(),
+        None => crate::kernel::memory::read_cstr(memory, text),
+    };
+    if std::env::var_os("OTW_DEBUG_STRINGS").is_some() {
+        eprint!("[debug] {}", String::from_utf8_lossy(&ansi));
+    }
+    if ctx.shared.borrow().nt.vectored.is_empty() {
+        return;
+    }
+    let last_error = ctx.shared.borrow().last_error;
+    // The ANSI string the exception points at: the program's own for A,
+    // the conversion for W.
+    let copy = (units.is_some() || text == 0).then(|| {
+        let at = alloc(ctx, ansi.len() as u32 + 1);
+        let _ = memory.write_bytes(at, &[ansi.as_slice(), &[0]].concat());
+        at
+    });
+    let (ansi_at, ansi_length) = (copy.map_or(pointer, u64::from), ansi.len() as u64 + 1);
+    let continued = units.as_ref().is_some_and(|units| {
+        let params = [units.len() as u64 + 1, pointer, ansi_length, ansi_at];
+        crate::win32::seh64::raise_to_vectored(ctx, memory, DBG_PRINTEXCEPTION_WIDE_C, &params)
+    });
+    if !continued {
+        crate::win32::seh64::raise_to_vectored(ctx, memory, DBG_PRINTEXCEPTION_C, &[ansi_length, ansi_at]);
+    }
+    if memory.resume_pending() || memory.stopping() {
+        return;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some(at) = copy {
+        shared.heap.free(at);
+    }
+    shared.last_error = last_error;
+}
+
 /// A UNICODE_STRING / ANSI_STRING: Length, MaximumLength, Buffer.
 fn read_counted(memory: &mut dyn GuestMemory, va: u32) -> (u16, u16, u32) {
     let bytes = memory.read_bytes(va, 4).unwrap_or_else(|| vec![0; 4]);
@@ -467,6 +528,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     let size = memory.ptr_size();
     match name {
+        "OutputDebugStringA" | "OutputDebugStringW" => {
+            output_debug_string(ctx, memory, name == "OutputDebugStringW", arg(0));
+            ok(0)
+        }
         // ── C library functions NTDLL exports ──
         "memcpy" | "memmove" => {
             let bytes = memory.read_bytes(p(1), arg(2) as usize).unwrap_or_default();
@@ -3300,5 +3365,146 @@ mod tests {
         let outcome = super::call(&ctx, &mut memory, "RtlRunOnceExecuteOnce", &[0x600, HIGH, 0x1_0000_0042, 0]).unwrap();
         assert_eq!(outcome.value, 0, "STATUS_SUCCESS");
         assert_eq!(memory.calls, vec![(HIGH, vec![0x600, 0x1_0000_0042, 0])]);
+    }
+
+    /// Memory anywhere, and what each vectored handler call saw.
+    #[derive(Default)]
+    struct Handlers {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        wide: bool,
+        /// (handler, code, ExceptionInformation, the strings it points at)
+        seen: Vec<(u32, u32, Vec<u64>, Vec<String>)>,
+        /// What the handlers return, in turn (then 0, CONTINUE_SEARCH).
+        verdicts: Vec<u64>,
+    }
+
+    impl GuestMemory for Handlers {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            if self.wide { 8 } else { 4 }
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            // EXCEPTION_POINTERS -> EXCEPTION_RECORD: the code, the count
+            // and ExceptionInformation, in the process's pointer size.
+            let pointers = args[0] as u32;
+            let (record, count_at, info_at, size) = if self.wide {
+                (self.read_u64(pointers).unwrap() as u32, 0x18, 0x20, 8)
+            } else {
+                (self.read_u32(pointers).unwrap(), 16, 20, 4)
+            };
+            let code = self.read_u32(record).unwrap();
+            let count = self.read_u32(record + count_at).unwrap();
+            let info: Vec<u64> = (0..count)
+                .map(|i| {
+                    let at = record + info_at + i * size;
+                    if size == 8 { self.read_u64(at).unwrap() } else { self.read_u32(at).unwrap() as u64 }
+                })
+                .collect();
+            let mut strings = Vec::new();
+            for (index, &pointer) in info.iter().enumerate().filter(|(index, _)| index % 2 == 1) {
+                let wide = code == super::DBG_PRINTEXCEPTION_WIDE_C && index == 1;
+                strings.push(if wide {
+                    String::from_utf16_lossy(&crate::win32::unicode::read_wstr(self, pointer as u32))
+                } else {
+                    String::from_utf8_lossy(&crate::kernel::memory::read_cstr(self, pointer as u32)).into_owned()
+                });
+            }
+            self.seen.push((func, code, info, strings));
+            Some(if self.verdicts.is_empty() { 0 } else { self.verdicts.remove(0) })
+        }
+    }
+
+    const HELLO: u32 = 0x9000;
+    const HELLO_W: u32 = 0x9100;
+    const CONTINUE_EXECUTION: u64 = 0xFFFF_FFFF;
+
+    fn handlers(wide: bool) -> (crate::win32::ApiContext, Handlers) {
+        let mut memory = Handlers { wide, ..Default::default() };
+        memory.write_bytes(HELLO, b"Hello World\0").unwrap();
+        let units: Vec<u8> = "Hello World\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        memory.write_bytes(HELLO_W, &units).unwrap();
+        (crate::win32::ApiContext::default(), memory)
+    }
+
+    fn nt(ctx: &crate::win32::ApiContext, memory: &mut Handlers, name: &str, args: &[u64]) -> u64 {
+        let outcome = super::call(ctx, memory, name, args).unwrap();
+        outcome.wide.unwrap_or(outcome.value as u64)
+    }
+
+    #[test]
+    fn output_debug_string_a_raises_its_exception_to_the_vectored_handlers() {
+        for wide in [true, false] {
+            let (ctx, mut memory) = handlers(wide);
+            // No vectored handler: nothing to raise to.
+            assert_eq!(nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]), 0);
+            assert!(memory.seen.is_empty());
+            nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[1, 0x5000]);
+            ctx.shared.borrow_mut().last_error = 0xDEAD_BEEF;
+            nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+            // DBG_PRINTEXCEPTION_C: the length with its NUL, the string
+            // itself.
+            assert_eq!(memory.seen, vec![(0x5000, 0x4001_0006, vec![12, HELLO as u64], vec!["Hello World".to_string()])], "{wide}");
+            assert_eq!(ctx.shared.borrow().last_error, 0xDEAD_BEEF, "the last error as it was");
+            // A null string is an empty one.
+            memory.seen.clear();
+            nt(&ctx, &mut memory, "OutputDebugStringA", &[0]);
+            assert_eq!((memory.seen[0].2[0], memory.seen[0].3[0].as_str()), (1, ""));
+        }
+    }
+
+    #[test]
+    fn output_debug_string_w_raises_the_wide_exception_then_the_ansi_one() {
+        for wide in [true, false] {
+            let (ctx, mut memory) = handlers(wide);
+            nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[1, 0x5000]);
+            nt(&ctx, &mut memory, "OutputDebugStringW", &[HELLO_W as u64]);
+            // DBG_PRINTEXCEPTION_WIDE_C: (12, the wide string, 12, its ANSI
+            // copy), then DBG_PRINTEXCEPTION_C with the same copy.
+            assert_eq!(memory.seen.len(), 2, "{wide}");
+            let (_, code, info, strings) = memory.seen[0].clone();
+            assert_eq!((code, info[0], info[1], info[2]), (0x4001_000A, 12, HELLO_W as u64, 12));
+            assert_eq!(strings, ["Hello World", "Hello World"]);
+            let (_, code, a_info, strings) = memory.seen[1].clone();
+            assert_eq!((code, a_info, strings), (0x4001_0006, vec![12, info[3]], vec!["Hello World".to_string()]));
+            // A handler that continues execution ends it at the wide one.
+            memory.seen.clear();
+            memory.verdicts = vec![CONTINUE_EXECUTION];
+            nt(&ctx, &mut memory, "OutputDebugStringW", &[HELLO_W as u64]);
+            assert_eq!(memory.seen.iter().map(|seen| seen.1).collect::<Vec<_>>(), [0x4001_000A]);
+            // A null wide string: nothing.
+            memory.seen.clear();
+            nt(&ctx, &mut memory, "OutputDebugStringW", &[0]);
+            assert!(memory.seen.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_vectored_handlers_see_it_in_order_until_one_continues() {
+        let (ctx, mut memory) = handlers(true);
+        nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[0, 0x5000]);
+        nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[1, 0x6000]);
+        let third = nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[0, 0x7000]);
+        nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+        assert_eq!(memory.seen.iter().map(|seen| seen.0).collect::<Vec<_>>(), [0x6000, 0x5000, 0x7000]);
+        memory.seen.clear();
+        memory.verdicts = vec![0, CONTINUE_EXECUTION];
+        nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+        assert_eq!(memory.seen.iter().map(|seen| seen.0).collect::<Vec<_>>(), [0x6000, 0x5000]);
+        // Removed, it sees no more.
+        nt(&ctx, &mut memory, "RemoveVectoredExceptionHandler", &[third]);
+        memory.seen.clear();
+        nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+        assert_eq!(memory.seen.len(), 2);
     }
 }
