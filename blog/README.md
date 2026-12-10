@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [One name, one object: named and duplicated mutexes, events and semaphores shared across processes, and a mutex that was never abandoned](2026-12-10-one-name-one-object.md) (#290, #291)
 - [A panel sized before anyone was told: Firefox's black popup, a compositor window of 1x1, and a frame under the popup's own paint](2026-12-10-a-panel-sized-before-anyone-was-told.md) (#266)
 - [OutputDebugString is an exception: the debug string a vectored handler sees, twice for a wide one](2026-12-10-outputdebugstring-is-an-exception.md) (#263, #256)
 - [Masks GDI takes at their word: 565 pixels written as 555, a V5 header's masks read from past its end, and the pixels a draw never touched](2026-12-10-masks-gdi-takes-at-their-word.md) (#269)
