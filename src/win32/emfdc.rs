@@ -369,6 +369,36 @@ fn surface_dib(surface: &Surface, mono: bool) -> Dib {
     Dib { bmi, bits }
 }
 
+/// A MaskBlt or PlgBlt mask as a record keeps it: 1 bit a pixel, its
+/// header without colours, bottom-up. A 1-bit DIB section's own bits (its
+/// colour table aside: they are the mask's indices), the bits past the
+/// width 0, as GetDIBits gives them; any other bitmap's white pixels.
+fn mask_dib<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> Option<Dib> {
+    let bitmap = match ctx.shared.borrow().gdi.objects.get(&handle)? {
+        GdiObject::Bitmap(b) => b.clone(),
+        _ => return None,
+    };
+    let mut dib = surface_dib(&bitmap.surface, true);
+    let Some(section) = bitmap.dib.as_ref().filter(|section| section.bpp == 1) else { return Some(dib) };
+    let (w, h) = (section.width.unsigned_abs() as usize, section.height.unsigned_abs() as usize);
+    let stride = w.div_ceil(32) * 4;
+    let raw = memory.read_bytes(section.bits, stride * h)?;
+    // (`dib`, made from the surface, has the section's size.)
+    if dib.bits.len() != raw.len() {
+        return Some(dib);
+    }
+    for line in 0..h {
+        let from = if section.height > 0 { line } else { h - 1 - line };
+        let row = &mut dib.bits[line * stride..(line + 1) * stride];
+        row.copy_from_slice(&raw[from * stride..(from + 1) * stride]);
+        for (i, byte) in row.iter_mut().enumerate() {
+            let used = w.saturating_sub(8 * i).min(8) as u32;
+            *byte &= !0xFFu8.checked_shr(used).unwrap_or(0);
+        }
+    }
+    Some(dib)
+}
+
 /// The record that creates a GDI object in the metafile, at `index`.
 fn create_record(object: &GdiObject, index: u32) -> Option<Record> {
     Some(match object {
@@ -735,9 +765,11 @@ fn count(name: &str) -> usize {
         "PatBlt" | "AngleArc" => 6,
         "RoundRect" => 7,
         "ExtTextOutA" | "ExtTextOutW" => 8,
+        "GdiGradientFill" => 6,
         "Arc" | "Chord" | "Pie" | "ArcTo" | "BitBlt" => 9,
+        "PlgBlt" => 10,
         "StretchBlt" | "GdiAlphaBlend" | "GdiTransparentBlt" => 11,
-        "SetDIBitsToDevice" => 12,
+        "SetDIBitsToDevice" | "MaskBlt" => 12,
         "StretchDIBits" => 13,
         _ => 0,
     }
@@ -1118,6 +1150,78 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll:
             let bounds = [dst[0], dst[1], dst[0] + dst[2] - 1, dst[1] + dst[3] - 1];
             let rec = emf::Blt { kind, bounds, dst, rop, src: (sx, sy), src_size: (sw, sh), xform, bk_color, usage: 0, dib: Some(dib), mask: None, plg: [(0, 0); 3] };
             draw(ctx, hdc, Record::Blt(Box::new(rec)), Some(bounds));
+            ok(1)
+        }
+        "MaskBlt" | "PlgBlt" => {
+            // MaskBlt(dc, x, y, w, h, src, sx, sy, mask, mx, my, rop4),
+            // PlgBlt(dc, POINT[3], src, sx, sy, w, h, mask, mx, my).
+            let mask_blt = name == "MaskBlt";
+            let (src, mask, mask_origin) = if mask_blt { (args[5], args[8], (a(9), a(10))) } else { (args[2], args[7], (a(8), a(9))) };
+            let dst = if mask_blt { [a(1), a(2), a(3), a(4)] } else { [0; 4] };
+            // A ROP4 without the source: a PatBlt (as Windows records it).
+            if mask_blt && (args[11] >> 2) & 0x33_0000 == args[11] & 0x33_0000 {
+                record_patblt(ctx, hdc, dst, args[11]);
+                return ok(1);
+            }
+            if is_recording(ctx, src) {
+                return ok(0);
+            }
+            let Some((dib, xform, bk_color)) = source_dib(ctx, memory, src) else { return ok(0) };
+            // The mask as 1-bit pixels, its header without colours, and
+            // DIB_PAL_INDICES.
+            let mask = match mask {
+                0 => None,
+                handle => match mask_dib(ctx, memory, handle) {
+                    Some(m) => Some((mask_origin, 2, m)),
+                    None => return ok(0),
+                },
+            };
+            let rec = if mask_blt {
+                let bounds = [dst[0], dst[1], dst[0] + dst[2] - 1, dst[1] + dst[3] - 1];
+                emf::Blt { kind: emr::MASKBLT, bounds, dst, rop: args[11], src: (a(6), a(7)), src_size: (dst[2], dst[3]), xform, bk_color, usage: 0, dib: Some(dib), mask, plg: [(0, 0); 3] }
+            } else {
+                let p = read_points(memory, args[1], 3);
+                if p.len() < 3 {
+                    return ok(0);
+                }
+                let plg = [p[0], p[1], p[2]];
+                // The box of the parallelogram's four corners, its right
+                // and bottom one less: Windows' record in the dump of Wine's
+                // tests (Wine's own emfdc.c leaves them as they are).
+                let fourth = (p[1].0 + p[2].0 - p[0].0, p[1].1 + p[2].1 - p[0].1);
+                let corners = [plg[0], plg[1], plg[2], fourth];
+                let (xs, ys) = (corners.map(|c| c.0), corners.map(|c| c.1));
+                let bounds = [xs.iter().copied().min().unwrap_or(0), ys.iter().copied().min().unwrap_or(0), xs.iter().copied().max().unwrap_or(0) - 1, ys.iter().copied().max().unwrap_or(0) - 1];
+                emf::Blt { kind: emr::PLGBLT, bounds, dst, rop: 0x00CC_0020, src: (a(3), a(4)), src_size: (a(5), a(6)), xform, bk_color, usage: 0, dib: Some(dib), mask, plg }
+            };
+            let bounds = rec.bounds;
+            draw(ctx, hdc, Record::Blt(Box::new(rec)), Some(bounds));
+            ok(1)
+        }
+        // GdiGradientFill(dc, TRIVERTEX[], count, mesh, count, mode): the
+        // vertices and mesh as given, bounded by the vertices the mesh
+        // uses (the right and bottom one less), as Windows records it.
+        "GdiGradientFill" => {
+            let (vertices, count, mesh, shapes, mode) = (args[1], args[2], args[3], args[4], args[5]);
+            if vertices == 0 || count == 0 || mesh == 0 || shapes == 0 || mode > 2 {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return ok(0);
+            }
+            // (More than Windows could allocate for one call.)
+            if count > 1 << 24 || shapes > 1 << 24 {
+                return ok(0);
+            }
+            let per = if mode == 2 { 3 } else { 2 };
+            let Some(raw) = memory.read_bytes(mesh, shapes as usize * per * 4) else { return ok(0) };
+            let indices: Vec<u32> = raw.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+            if indices.iter().any(|&i| i >= count) {
+                return ok(0);
+            }
+            let Some(raw) = memory.read_bytes(vertices, count as usize * 16) else { return ok(0) };
+            let vertices: Vec<(Point, [u16; 4])> = raw.chunks_exact(16).map(|v| ((emf::i32_at(v, 0), emf::i32_at(v, 4)), [8, 10, 12, 14].map(|c| emf::u16_at(v, c)))).collect();
+            let used = || indices.iter().map(|&i| vertices[i as usize].0);
+            let bounds = [used().map(|p| p.0).min().unwrap_or(0), used().map(|p| p.1).min().unwrap_or(0), used().map(|p| p.0).max().unwrap_or(0) - 1, used().map(|p| p.1).max().unwrap_or(0) - 1];
+            draw(ctx, hdc, Record::GradientFill { bounds, mode, vertices, shapes, mesh: indices }, Some(bounds));
             ok(1)
         }
         "StretchDIBits" => {
@@ -2072,6 +2176,11 @@ fn play_record<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &mu
                     c(memory, "SetDIBitsToDevice", &[hdc, d.dst.0 as u32, d.dst.1 as u32, d.src_size.0 as u32, d.src_size.1 as u32, d.src.0 as u32, d.src.1 as u32, d.start_scan, d.scans, bits, bmi, d.usage]);
                 }
             }
+        }
+        Record::GradientFill { mode, vertices, shapes, mesh, .. } => {
+            let raw: Vec<u8> = vertices.iter().flat_map(|((x, y), colour)| [words(&[*x as u32, *y as u32]), colour.iter().flat_map(|c| c.to_le_bytes()).collect()].concat()).collect();
+            let (vv, mv) = (s.put(ctx, memory, &raw), s.put(ctx, memory, &words(mesh)));
+            c(memory, "GdiGradientFill", &[hdc, vv, vertices.len() as u32, mv, *shapes, *mode]);
         }
         Record::Comment(data) => {
             // Into a metafile DC, kept.

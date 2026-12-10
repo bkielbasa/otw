@@ -105,6 +105,7 @@ pub mod emr {
     pub const ALPHABLEND: u32 = 114;
     pub const SETLAYOUT: u32 = 115;
     pub const TRANSPARENTBLT: u32 = 116;
+    pub const GRADIENTFILL: u32 = 118;
 }
 
 /// " EMF", the header's signature.
@@ -480,6 +481,10 @@ pub enum Record {
     ClipRgn { mode: u32, rgn: Option<RgnData> },
     Blt(Box<Blt>),
     DiBits(Box<DiBits>),
+    /// GRADIENTFILL: GdiGradientFill's TRIVERTEXes (x, y and red, green,
+    /// blue, alpha), its mode and mesh (`shapes` triangles of 3 indices,
+    /// or rectangles of 2).
+    GradientFill { bounds: Rect, mode: u32, vertices: Vec<(Point, [u16; 4])>, shapes: u32, mesh: Vec<u32> },
     Comment(Vec<u8>),
     Eof { palette: Vec<u32> },
     /// Anything else, as it was.
@@ -562,6 +567,7 @@ impl Record {
             Record::ClipRgn { .. } => emr::EXTSELECTCLIPRGN,
             Record::Blt(b) => b.kind,
             Record::DiBits(d) => d.kind,
+            Record::GradientFill { .. } => emr::GRADIENTFILL,
             Record::Comment(_) => emr::GDICOMMENT,
             Record::Eof { .. } => emr::EOF,
         }
@@ -757,6 +763,21 @@ impl Record {
                     dib: Dib::at(r, 48),
                 }))
             }
+            GRADIENTFILL => {
+                need(36)?;
+                let (vertices, shapes, mode) = (u32_at(r, 24) as usize, u32_at(r, 28), u32_at(r, 32));
+                let indices = (shapes as usize).checked_mul(if mode == 2 { 3 } else { 2 })?;
+                need(36usize.checked_add(vertices.checked_mul(16)?)?.checked_add(indices.checked_mul(4)?)?)?;
+                let vertex = |at: usize| ((i32_at(r, at), i32_at(r, at + 4)), [0, 2, 4, 6].map(|c| u16_at(r, at + 8 + c)));
+                let mesh_at = 36 + 16 * vertices;
+                Record::GradientFill {
+                    bounds: rect_at(r, 8),
+                    mode,
+                    vertices: (0..vertices).map(|i| vertex(36 + 16 * i)).collect(),
+                    shapes,
+                    mesh: (0..indices).map(|i| u32_at(r, mesh_at + 4 * i)).collect(),
+                }
+            }
             GDICOMMENT => {
                 need(12)?;
                 Record::Comment(r.get(12..12 + u32_at(r, 8) as usize)?.to_vec())
@@ -913,7 +934,8 @@ impl Record {
                     Some((_, _, m)) => (mask_at, m.bmi.len() as u32, mask_at + m.bmi.len() as u32, m.bits.len() as u32),
                     None => (0, 0, 0, 0),
                 };
-                let (mask_origin, mask_usage) = b.mask.as_ref().map_or(((0, 0), 0), |m| (m.0, m.1));
+                // (Without a mask Windows still writes DIB_PAL_INDICES.)
+                let (mask_origin, mask_usage) = b.mask.as_ref().map_or(((0, 0), 2), |m| (m.0, m.1));
                 o.rect(b.bounds);
                 if b.kind == PLGBLT {
                     for p in b.plg {
@@ -956,6 +978,18 @@ impl Record {
                 }
                 if let Some(dib) = &d.dib {
                     o.bytes(&dib.bmi).pad().bytes(&dib.bits);
+                }
+            }
+            Record::GradientFill { bounds, mode, vertices, shapes, mesh } => {
+                o.rect(*bounds).u32(vertices.len() as u32).u32(*shapes).u32(*mode);
+                for (point, colour) in vertices {
+                    o.point(*point);
+                    for c in colour {
+                        o.bytes(&c.to_le_bytes());
+                    }
+                }
+                for index in mesh {
+                    o.u32(*index);
                 }
             }
             Record::Comment(data) => {
@@ -1026,7 +1060,9 @@ mod tests {
             Record::Comment(b"GDIC12345".to_vec()),
             Record::Eof { palette: vec![] },
             Record::Eof { palette: vec![0xFF, 0xFF00] },
-            Record::Other { kind: 118, data: vec![1, 2, 3, 4] },
+            Record::GradientFill { bounds: [1, 10, 299, 309], mode: 2, vertices: vec![((1, 10), [0xFF00, 0x8000, 0, 0x8001]), ((200, 210), [0, 0, 0xFF00, 0xFF00])], shapes: 1, mesh: vec![0, 1, 0] },
+            Record::GradientFill { bounds: [0, 0, 9, 9], mode: 0, vertices: vec![((0, 0), [0; 4]), ((10, 10), [0xFF00; 4])], shapes: 1, mesh: vec![0, 1] },
+            Record::Other { kind: 119, data: vec![1, 2, 3, 4] },
         ];
         for rec in all {
             let bytes = rec.bytes();

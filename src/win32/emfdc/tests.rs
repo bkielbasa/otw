@@ -643,3 +643,118 @@ fn geometric_pens_and_dc_colours_play_back_as_drawn() {
         assert_eq!(g, w, "pixel ({}, {})", i % 40, i / 40);
     }
 }
+
+#[test]
+fn mask_and_parallelogram_blits_record_as_windows_records_them() {
+    // Wine's test_emf_mask_blit: a 4x3 24-bit DIB section of bytes 10,
+    // 11, ..., a 4x3 1-bit one of 0xFF bytes (colour table all 0) as the
+    // mask.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileA", &[0, 0, 0, 0]);
+    let dib_hdc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    put_bmi(&mut memory, BMI, 4, 3, 24, 0, 0, 0, &[]);
+    let bitmap = gdi(&ctx, &mut memory, "CreateDIBSection", &[dib_hdc, BMI, 0, 0x2000, 0, 0]);
+    let bits = emf::u32_at(&memory.read_bytes(0x2000, 4).unwrap(), 0);
+    memory.write_bytes(bits, &(0..36).map(|i| i as u8 + 10).collect::<Vec<u8>>());
+    put_bmi(&mut memory, BMI, 4, 3, 1, 0, 0, 0, &[0, 0]);
+    let mask = gdi(&ctx, &mut memory, "CreateDIBSection", &[dib_hdc, BMI, 0, 0x2000, 0, 0]);
+    let bits = emf::u32_at(&memory.read_bytes(0x2000, 4).unwrap(), 0);
+    memory.write_bytes(bits, &[0xFF; 12]);
+    gdi(&ctx, &mut memory, "SelectObject", &[dib_hdc, bitmap]);
+    assert_eq!(gdi(&ctx, &mut memory, "MaskBlt", &[hdc, 0, 0, 3, 4, dib_hdc, 0, 0, mask, 0, 0, SRCCOPY]), 1);
+    assert_eq!(gdi(&ctx, &mut memory, "MaskBlt", &[hdc, 0, 0, 3, 4, dib_hdc, 0, 0, 0, 0, 0, SRCCOPY]), 1);
+    put_points(&mut memory, POINTS, &[(2, 1), (1, 1), (1, 2)]);
+    assert_eq!(gdi(&ctx, &mut memory, "PlgBlt", &[hdc, POINTS, dib_hdc, 0, 0, 3, 4, mask, 0, 0]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_MASK_BLIT_BITS, "MaskBlt and PlgBlt");
+}
+
+#[test]
+fn a_mask_blit_without_the_source_records_a_pattern_blit() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    // PATCOPY both ways: a BITBLT without a bitmap.
+    assert_eq!(gdi(&ctx, &mut memory, "MaskBlt", &[hdc, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0xF0F0_0021]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let Record::Blt(b) = &records[1] else { panic!("{:?}", records[1]) };
+    assert_eq!((b.kind, b.dst, b.rop, b.dib.is_none()), (emr::BITBLT, [1, 2, 3, 4], 0xF0F0_0021, true));
+}
+
+fn trivertex(x: u32, y: u32, c: [u16; 4]) -> Vec<u8> {
+    [words(&[x, y]), c.iter().flat_map(|v| v.to_le_bytes()).collect()].concat()
+}
+
+#[test]
+fn a_gradient_fill_records_as_windows_records_it() {
+    // Wine's test_emf_GradientFill: the fifth vertex is written though no
+    // triangle uses it, and it is not in the bounds.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    let v = [
+        trivertex(1, 10, [0xFF00, 0x8000, 0, 0x8001]),
+        trivertex(200, 210, [0, 0, 0xFF00, 0xFF00]),
+        trivertex(180, 190, [0x1234, 0x5678, 0x9ABC, 0xDEF0]),
+        trivertex(300, 310, [0xFF00, 0xFF00, 0xFF00, 0]),
+        trivertex(400, 410, [0xFF00, 0xFF00, 0xFF00, 0]),
+    ]
+    .concat();
+    memory.write_bytes(POINTS, &v);
+    put_words(&mut memory, 0x6000, &[0, 1, 2, 3, 1, 0]);
+    // A mesh index past the vertices, or no mesh: nothing recorded.
+    put_words(&mut memory, 0x6100, &[0, 1, 5]);
+    assert_eq!(gdi(&ctx, &mut memory, "GdiGradientFill", &[hdc, POINTS, 5, 0x6100, 1, 2]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "GdiGradientFill", &[hdc, POINTS, 5, 0, 1, 2]), 0);
+    assert_eq!(gdi(&ctx, &mut memory, "GdiGradientFill", &[hdc, POINTS, 5, 0x6000, 2, 2]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    compare(&bits_of(&ctx, &mut memory, hemf), wine::EMF_GRADIENTFILL_BITS, "GradientFill");
+}
+
+/// A mask blit, a parallelogram blit and gradients.
+fn blit_scene(ctx: &ApiContext, memory: &mut Sparse, hdc: u32, source: u32, mask: u32) {
+    gdi(ctx, memory, "MaskBlt", &[hdc, 2, 2, 4, 4, source, 0, 0, mask, 0, 0, 0xAACC_0020]);
+    gdi(ctx, memory, "MaskBlt", &[hdc, 8, 2, 4, 4, source, 0, 0, 0, 0, 0, SRCCOPY]);
+    put_points(memory, POINTS, &[(20, 2), (28, 2), (16, 10)]);
+    gdi(ctx, memory, "PlgBlt", &[hdc, POINTS, source, 0, 0, 4, 4, mask, 0, 0]);
+    let v = [trivertex(2, 14, [0xFF00, 0, 0, 0]), trivertex(38, 20, [0, 0, 0xFF00, 0]), trivertex(2, 24, [0, 0xFF00, 0, 0]), trivertex(30, 38, [0xFF00, 0xFF00, 0, 0])].concat();
+    memory.write_bytes(0x6800, &v);
+    put_words(memory, 0x6900, &[0, 1]);
+    gdi(ctx, memory, "GdiGradientFill", &[hdc, 0x6800, 4, 0x6900, 1, 1]);
+    put_words(memory, 0x6900, &[2, 3, 0]);
+    gdi(ctx, memory, "GdiGradientFill", &[hdc, 0x6800, 4, 0x6900, 1, 2]);
+}
+
+#[test]
+fn a_played_metafile_draws_its_mask_blits_and_gradients() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    // A 4x4 source of four colours and a mask of its left half.
+    let source = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+    put_bmi(&mut memory, BMI, 4, -4, 32, 0, 0, 0, &[]);
+    let bitmap = gdi(&ctx, &mut memory, "CreateDIBSection", &[source, BMI, 0, 0x2000, 0, 0]);
+    let bits = emf::u32_at(&memory.read_bytes(0x2000, 4).unwrap(), 0);
+    put_words(&mut memory, bits, &(0..16).map(|i| [0xFF_0000, 0xFF00, 0xFF, 0x80_8080][i % 4]).collect::<Vec<u32>>());
+    gdi(&ctx, &mut memory, "SelectObject", &[source, bitmap]);
+    memory.write_bytes(0x2100, &[0xC0, 0, 0xC0, 0, 0xC0, 0, 0xC0, 0]);
+    let mask = gdi(&ctx, &mut memory, "CreateBitmap", &[4, 4, 1, 1, 0x2100]);
+    let direct = canvas(&ctx, &mut memory);
+    blit_scene(&ctx, &mut memory, direct, source, mask);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    blit_scene(&ctx, &mut memory, hdc, source, mask);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let kinds: Vec<u32> = records.iter().map(Record::kind).collect();
+    assert_eq!(kinds, [emr::HEADER, emr::MASKBLT, emr::MASKBLT, emr::PLGBLT, emr::GRADIENTFILL, emr::GRADIENTFILL, emr::EOF]);
+    let played = canvas(&ctx, &mut memory);
+    let rect = frame_rect(&ctx, &mut memory, hemf).map(|v| v as u32);
+    put_words(&mut memory, 0x6100, &rect);
+    assert_eq!(gdi(&ctx, &mut memory, "PlayEnhMetaFile", &[played, hemf, 0x6100]), 1);
+    let (want, got) = (pixels(&ctx, &mut memory, direct), pixels(&ctx, &mut memory, played));
+    assert!(want.iter().any(|&p| p != 0xFF_FFFF));
+    for (i, (w, g)) in want.iter().zip(&got).enumerate() {
+        assert_eq!(g, w, "pixel ({}, {})", i % 40, i / 40);
+    }
+}
