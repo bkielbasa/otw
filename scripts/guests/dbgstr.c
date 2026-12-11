@@ -22,6 +22,11 @@
  * start-up frame asks it (#310): the top-level filter's answer, called
  * with the same pointers; EXCEPTION_EXECUTE_HANDLER when it searches on
  * or there is none (no debugger); SetErrorMode's mode kept.
+ * MSVCRT's signal(), raise() and _XcptFilter (#332): an access violation
+ * under the C runtime's frame calls the SIGSEGV handler (reset to SIG_DFL
+ * first, *__pxcptinfoptrs() the exception's pointers) and goes on; an
+ * integer division by zero raises no SIGFPE; raise() calls a handler
+ * once, SIGSEGV's with no pointers.
  * It ends with 0 when every check passed, else
  * 100 * (the first failed check) + the number failed (tests/dbgstr_vm.rs). */
 #include "win.h"
@@ -60,6 +65,11 @@ IMPORT void *WINAPI RtlAddVectoredExceptionHandler(DWORD, VECTORED_HANDLER);
 IMPORT DWORD WINAPI RtlRemoveVectoredExceptionHandler(void *);
 IMPORT void *WINAPI RtlAddVectoredContinueHandler(DWORD, VECTORED_HANDLER);
 IMPORT DWORD WINAPI RtlRemoveVectoredContinueHandler(void *);
+/* MSVCRT: signal handlers and the C runtime's filter round `main` (#332) */
+typedef void(__cdecl *SIGNAL_HANDLER)(int);
+IMPORT SIGNAL_HANDLER __cdecl signal(int, SIGNAL_HANDLER);
+IMPORT int __cdecl raise(int);
+IMPORT void **__cdecl __pxcptinfoptrs(void);
 
 /* The pointers of the exception an __except filter runs for. */
 void *_exception_info(void);
@@ -215,6 +225,107 @@ static int crt_frame(char by, const char *want) {
     return result;
 }
 
+/* MSVCRT's _XcptFilter (declared after the structures it takes). */
+IMPORT int __cdecl _XcptFilter(DWORD, EXCEPTION_POINTERS *);
+
+#define SIGSEGV 11
+#define SIGFPE 8
+#define SIGTERM 15
+#define SIGBREAK 21
+#define SIGABRT 22
+#define SIG_DFL ((SIGNAL_HANDLER)0)
+#define SIG_IGN ((SIGNAL_HANDLER)1)
+#define STATUS_ACCESS_VIOLATION 0xC0000005
+
+/* *p by the CPU's own load, through ECX/RCX (a fault when p is bad). */
+static int load_now(volatile int *p) {
+    int v;
+    __asm__ volatile("movl (%1), %0" : "=r"(v) : "c"(p) : "memory");
+    return v;
+}
+
+static int (*volatile load)(volatile int *) = load_now;
+static volatile int good = 42;
+
+/* A SIGSEGV handler as a program's: the exception it runs for from
+ * *__pxcptinfoptrs(); it points ECX/RCX at a good int, so the load goes on. */
+static int segv_called, segv_ok = 1;
+static void __cdecl on_segv(int number) {
+    EXCEPTION_POINTERS *p = (EXCEPTION_POINTERS *)*__pxcptinfoptrs();
+    segv_called++;
+    if (number != SIGSEGV || !p || p->ExceptionRecord->ExceptionCode != STATUS_ACCESS_VIOLATION) {
+        segv_ok = 0;
+        return;
+    }
+#ifdef _WIN64
+    *(unsigned long long *)((char *)p->ContextRecord + 0x80) = (unsigned long long)&good; /* Rcx */
+#else
+    *(DWORD *)((char *)p->ContextRecord + 0xAC) = (DWORD)&good; /* Ecx */
+#endif
+}
+
+/* A handler that notes the signal and what *__pxcptinfoptrs() held. */
+static int raised[8], count_raised;
+static void *raised_saw[8];
+static void __cdecl on_raise(int number) {
+    if (count_raised < 8) {
+        raised_saw[count_raised] = *__pxcptinfoptrs();
+        raised[count_raised++] = number;
+    }
+}
+
+static int fpe_called;
+static void __cdecl on_fpe(int number) {
+    (void)number;
+    fpe_called++;
+}
+
+/* As MSVC's start-up code round `main`: an __except whose filter is
+ * _XcptFilter. A bad load (`bad`) or 42 / 0 by the handlers named `by`
+ * (the division): the value, or -2 when the __except block ran. */
+static int xcpt_frame(volatile int *bad, char by) {
+    volatile int result = 0;
+    __try {
+        result = bad ? load(bad) : (fault(by, "f") ? 42 : -1);
+    } __except (_XcptFilter(GetExceptionInformation()->ExceptionRecord->ExceptionCode, GetExceptionInformation())) {
+        result = -2;
+    }
+    return result;
+}
+
+/* signal(), raise() and _XcptFilter as MSVCRT has them (#332). */
+static void signals(void) {
+    void **pointers = __pxcptinfoptrs();
+    check(pointers && *pointers == 0);
+    // An access violation with a SIGSEGV handler: called with the
+    // exception's pointers, reset to SIG_DFL, the load goes on.
+    check(signal(SIGSEGV, on_segv) == SIG_DFL);
+    check(xcpt_frame((volatile int *)8, 0) == 42);
+    check(segv_called == 1 && segv_ok);
+    check(*pointers == 0);
+    check(signal(SIGSEGV, SIG_DFL) == SIG_DFL);
+    // An integer division by zero raises no SIGFPE: the top-level filter
+    // (filter_f) mends it.
+    check(signal(SIGFPE, on_fpe) == SIG_DFL);
+    check(xcpt_frame(0, 'f') == 42);
+    check(fpe_called == 0);
+    check(signal(SIGFPE, SIG_DFL) == on_fpe);
+    // raise: the handler, reset; SIGSEGV's sees no exception's pointers,
+    // SIGABRT's what was there (Wine's tests/signal.c).
+    *pointers = (void *)0xDEADBEEF;
+    check(signal(SIGBREAK, on_raise) == SIG_DFL);
+    check(signal(SIGSEGV, on_raise) == SIG_DFL);
+    check(signal(SIGABRT, on_raise) == SIG_DFL);
+    check(raise(SIGBREAK) == 0 && raise(SIGSEGV) == 0 && raise(SIGABRT) == 0);
+    check(count_raised == 3 && raised[0] == SIGBREAK && raised[1] == SIGSEGV && raised[2] == SIGABRT);
+    check(raised_saw[0] == (void *)0xDEADBEEF && raised_saw[1] == 0 && raised_saw[2] == (void *)0xDEADBEEF);
+    check(*pointers == (void *)0xDEADBEEF);
+    check(signal(SIGBREAK, SIG_DFL) == SIG_DFL && signal(SIGSEGV, SIG_DFL) == SIG_DFL);
+    *pointers = 0;
+    check(signal(SIGTERM, SIG_IGN) == SIG_DFL && raise(SIGTERM) == 0);
+    check(raise(99) == -1);
+}
+
 void start(void) {
     // No vectored handler: nothing to see, the call returns.
     OutputDebugStringA("before\n");
@@ -291,6 +402,7 @@ void start(void) {
     SetUnhandledExceptionFilter(filter_f);
     check(crt_frame('f', "f") == 1);
     check(crt_frame('x', "f") == 2);
+    signals();
     check(fault_ok);
     ExitProcess(failed ? first_failed * 100 + (failed > 99 ? 99 : failed) : 0);
 }

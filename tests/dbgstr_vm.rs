@@ -8,8 +8,9 @@
 //! top-level filter and the vectored continue handlers in Windows' order
 //! (#284); NTDLL's Rtl names of the handler functions on the same lists
 //! (#311); UnhandledExceptionFilter calling the top-level filter, directly
-//! and from an `__except` as the C runtime's start-up frame has it (#310).
-//! They end
+//! and from an `__except` as the C runtime's start-up frame has it (#310);
+//! MSVCRT's `signal`, `raise` and `_XcptFilter` calling a SIGSEGV handler
+//! (#332). They end
 //! with 0 when every check passed, else 100 times the first failed check
 //! plus the number failed (#263).
 

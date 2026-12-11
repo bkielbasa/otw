@@ -4,7 +4,7 @@
 # DBG_PRINTEXCEPTION_WIDE_C as a vectored exception handler sees them
 # (#263), faults round the vectored handlers and the top-level filter
 # (#284), NTDLL's Rtl names of them (#311) and UnhandledExceptionFilter
-# under an __except (#310). With clang, lld-link and llvm-dlltool (import libraries from the
+# under an __except (#310), signal() handlers through _XcptFilter (#332). With clang, lld-link and llvm-dlltool (import libraries from the
 # .def list below; no Windows SDK). Run it on the build machine: tools come
 # from nixpkgs.
 set -euo pipefail
@@ -26,9 +26,10 @@ def_kernel32="AddVectoredExceptionHandler@8 RemoveVectoredExceptionHandler@4 Out
 # NTDLL's names of the vectored handler functions (#311).
 def_ntdll="RtlAddVectoredExceptionHandler@8 RtlRemoveVectoredExceptionHandler@4
   RtlAddVectoredContinueHandler@8 RtlRemoveVectoredContinueHandler@4"
-# The C runtime's SEH frame handlers, for __try/__except (#310).
-def_msvcrt_x86="_except_handler3"
-def_msvcrt_x64="__C_specific_handler"
+# The C runtime's SEH frame handlers, for __try/__except (#310); signal(),
+# raise() and _XcptFilter (#332).
+def_msvcrt_x86="_except_handler3 signal raise __pxcptinfoptrs _XcptFilter"
+def_msvcrt_x64="__C_specific_handler signal raise __pxcptinfoptrs _XcptFilter"
 
 # The import library of DLL $3 (functions $4) for machine $1 (i386 or
 # i386:x86-64) into $2.
