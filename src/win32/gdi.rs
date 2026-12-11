@@ -4545,12 +4545,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                         flat.push(*first);
                     }
                     while index + 3 < device.len() {
-                        let curve = gfx::bezier_points(
+                        // GDI's lines for the curve, as FlattenPath gives
+                        // them (#341).
+                        let curve = crate::win32::gdipath::bezier_lines([
                             device[index],
                             device[index + 1],
                             device[index + 2],
                             device[index + 3],
-                        );
+                        ]);
                         flat.extend(curve.into_iter().skip(1));
                         index += 3;
                     }
@@ -4649,7 +4651,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let saved = angle.and_then(|(_, sweep, _)| set_direction(Some(if sweep >= 0.0 { 1 } else { 2 })));
             with_dc(ctx, memory, args[0], |target, dctx| {
-                let r = dctx.rect(rect[0], rect[1], rect[2], rect[3]);
+                let mut r = dctx.rect(rect[0], rect[1], rect[2], rect[3]);
+                // AngleArc's circle keeps its right and bottom edge, which
+                // a box's ellipse leaves out: x - r to x + r both painted,
+                // round its centre, and a Pie of it would close at the
+                // centre itself. Windows' AngleArc path does the same
+                // ((371,229) for the circle of 100 round (300,300), #324,
+                // #340).
+                if angle.is_some() {
+                    r.right += 1;
+                    r.bottom += 1;
+                }
                 let from = dctx.pt(dctx.attrs.pos.0, dctx.attrs.pos.1);
                 draw_arc(target, dctx, r, dctx.pt(start.0, start.1), dctx.pt(end.0, end.1), kind, from);
             });

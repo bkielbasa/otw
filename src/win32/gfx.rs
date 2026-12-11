@@ -1188,40 +1188,6 @@ pub fn ellipse_outline(rect: Rect) -> Vec<(i32, i32)> {
     points
 }
 
-/// Flatten a cubic Bezier into line points.
-pub fn bezier_points(
-    p0: (i32, i32),
-    p1: (i32, i32),
-    p2: (i32, i32),
-    p3: (i32, i32),
-) -> Vec<(i32, i32)> {
-    let length = ((p1.0 - p0.0).abs()
-        + (p1.1 - p0.1).abs()
-        + (p2.0 - p1.0).abs()
-        + (p2.1 - p1.1).abs()
-        + (p3.0 - p2.0).abs()
-        + (p3.1 - p2.1).abs()) as usize;
-    let steps = (length / 2).clamp(4, 512);
-    let mut points = Vec::with_capacity(steps + 1);
-    for step in 0..=steps {
-        let t = step as f64 / steps as f64;
-        let u = 1.0 - t;
-        let x = u * u * u * p0.0 as f64
-            + 3.0 * u * u * t * p1.0 as f64
-            + 3.0 * u * t * t * p2.0 as f64
-            + t * t * t * p3.0 as f64;
-        let y = u * u * u * p0.1 as f64
-            + 3.0 * u * u * t * p1.1 as f64
-            + 3.0 * u * t * t * p2.1 as f64
-            + t * t * t * p3.1 as f64;
-        let point = (x.round() as i32, y.round() as i32);
-        if points.last() != Some(&point) {
-            points.push(point);
-        }
-    }
-    points
-}
-
 /// Flood fill from `(x, y)`. With `surface_mode` the fill replaces the
 /// connected area whose colour equals `color` (`FLOODFILLSURFACE`); otherwise
 /// it spreads until it reaches `color` (`FLOODFILLBORDER`). Returns the spans

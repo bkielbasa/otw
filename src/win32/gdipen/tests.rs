@@ -612,7 +612,14 @@ fn arc_to_and_angle_arc_draw_from_the_current_position_and_move_it() {
         // The line from (0,0) to the arc, then the arc.
         assert_eq!(px(&ctx, &mut m, dc, 0, 0), RED);
         assert_eq!(px(&ctx, &mut m, dc, 19, 14), RED);
-        assert_eq!(px(&ctx, &mut m, dc, 17, 11), RED);
+        if angle {
+            // AngleArc's circle is the box (10,10)-(21,21), 11 pixels
+            // across round (15,15) (#340): (20,13) (19,12) (18,11).
+            assert_eq!(px(&ctx, &mut m, dc, 20, 13), RED);
+            assert_eq!(px(&ctx, &mut m, dc, 18, 11), RED);
+        } else {
+            assert_eq!(px(&ctx, &mut m, dc, 17, 11), RED);
+        }
         // Where the end's ray meets the ellipse.
         assert_eq!(pos(&mut m, dc), (15, 10), "AngleArc {angle}");
     }
@@ -644,4 +651,44 @@ fn a_pie_is_filled_inside_its_arc_and_centre() {
     assert_eq!(px(&ctx, &mut m, dc, 17, 13), BLUE);
     assert_eq!(px(&ctx, &mut m, dc, 18, 12), RED);
     assert_eq!(px(&ctx, &mut m, dc, 13, 13), WHITE);
+}
+
+#[test]
+fn angle_arc_draws_its_whole_circle_round_its_centre() {
+    // AngleArc's circle keeps its right and bottom edge, as its path does
+    // on Windows (#340): radius 5 round (20,20) paints x and y 15 to 25,
+    // where the ArcTo of the box (15,15)-(25,25) stops at 24.
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let dc = canvas(&ctx, &mut m);
+    let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+    gdi(&ctx, &mut m, "MoveToEx", &[dc, 25, 20, 0]);
+    gdi(&ctx, &mut m, "AngleArc", &[dc, 20, 20, 5, 0f32.to_bits(), 360f32.to_bits()]);
+    for (x, y) in [(25, 20), (15, 20), (20, 15), (20, 25)] {
+        assert_eq!(px(&ctx, &mut m, dc, x, y), RED, "({x},{y})");
+    }
+    for (x, y) in [(26, 20), (14, 20), (20, 14), (20, 26), (20, 20)] {
+        assert_eq!(px(&ctx, &mut m, dc, x, y), WHITE, "({x},{y})");
+    }
+}
+
+#[test]
+fn a_pie_closes_at_the_centre_of_its_whole_box() {
+    // Pie(10,10,23,24): the centre is (10 + 13/2, 10 + 14/2) = (16,17),
+    // where Windows' Pie path closes too ((58,61) for Pie(52,54,65,68),
+    // #340), not (16,16) of the box less its right and bottom edges.
+    let ctx = ApiContext::default();
+    let mut m = Sparse::new(4);
+    let dc = canvas(&ctx, &mut m);
+    let pen = gdi(&ctx, &mut m, "CreatePen", &[0, 1, RED]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, pen]);
+    let null_brush = gdi(&ctx, &mut m, "GetStockObject", &[5]);
+    gdi(&ctx, &mut m, "SelectObject", &[dc, null_brush]);
+    // A wedge on the right: from the ray to the bottom right round to the
+    // ray to the top right.
+    gdi(&ctx, &mut m, "Pie", &[dc, 10, 10, 23, 24, 30, 24, 30, 10]);
+    assert_eq!(px(&ctx, &mut m, dc, 16, 17), RED);
+    assert_eq!(px(&ctx, &mut m, dc, 15, 17), WHITE);
+    assert_eq!(px(&ctx, &mut m, dc, 16, 16), WHITE);
 }

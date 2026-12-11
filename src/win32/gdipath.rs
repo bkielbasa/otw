@@ -179,10 +179,61 @@ fn round_away(v: f64) -> i32 {
     v.round() as i32
 }
 
+/// How a curve's points become whole device points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Snap {
+    /// To the nearest, halves up (Wine's `PATH_ScaleNormalizedPoint`).
+    Nearest,
+    /// As Windows' paths show (#339): first to a sixteenth of a pixel
+    /// (GDI's 28.4 fixed point), down or (`x_up`, `y_up`) up, then to the
+    /// nearest pixel, halves up. Which way each axis goes depends on the
+    /// shape and the arc direction: see `Snap::ellipse` and `Snap::arc`.
+    Sixteenths { x_up: bool, y_up: bool },
+}
+
+impl Snap {
+    /// Ellipse and RoundRect: x down; y up counterclockwise, down
+    /// clockwise. All 325 Ellipse points in Wine's tables taken on
+    /// Windows come out right this way, where rounding each point once to
+    /// the nearest missed 6 (y = 24.477 is 25 on Windows in the
+    /// counterclockwise Ellipse(20,20,40,40) of GM_ADVANCED, and 24 in
+    /// the clockwise one).
+    fn ellipse(clockwise: bool) -> Snap {
+        Snap::Sixteenths { x_up: false, y_up: !clockwise }
+    }
+
+    /// Arc, ArcTo, Chord and Pie: the other way from an ellipse
+    /// on both axes, as if Windows built them turned through 180 degrees
+    /// (ArcTo(200,200,400,300,...) starts at (229,215) from y = 214.498,
+    /// and its next quarter has x = 354.45 at 355).
+    fn arc(clockwise: bool) -> Snap {
+        Snap::Sixteenths { x_up: true, y_up: clockwise }
+    }
+
+    fn apply(self, v: f64, up: bool) -> i32 {
+        match self {
+            Snap::Nearest => (v + 0.5).floor() as i32,
+            Snap::Sixteenths { .. } => {
+                // A margin for the error of cos and sin, so a point that
+                // is on a sixteenth stays there.
+                let f = if up { (v * 16.0 - 1e-6).ceil() } else { (v * 16.0 + 1e-6).floor() } as i32;
+                (f + 8) >> 4
+            }
+        }
+    }
+
+    fn point(self, x: f64, y: f64) -> (i32, i32) {
+        match self {
+            Snap::Nearest => (self.apply(x, false), self.apply(y, false)),
+            Snap::Sixteenths { x_up, y_up } => (self.apply(x, x_up), self.apply(y, y_up)),
+        }
+    }
+}
+
 /// A Bézier's points for part of an arc in the box `corners` from angle
 /// `from` to `to` (a quarter turn at most), with its start if `with_start`
-/// (Wine's `PATH_DoArcPart`).
-fn arc_part(out: &mut Vec<(i32, i32)>, corners: [(f64, f64); 2], from: f64, to: f64, with_start: bool) {
+/// (Wine's `PATH_DoArcPart`), made whole pixels by `snap`.
+fn arc_part(out: &mut Vec<(i32, i32)>, corners: [(f64, f64); 2], from: f64, to: f64, with_start: bool, snap: Snap) {
     let half = (to - from) / 2.0;
     let (mut xs, mut ys) = ([from.cos(); 4], [from.sin(); 4]);
     if half.abs() > 1e-8 {
@@ -197,7 +248,7 @@ fn arc_part(out: &mut Vec<(i32, i32)>, corners: [(f64, f64); 2], from: f64, to: 
     let scale = |x: f64, y: f64| {
         let gx = corners[0].0 + (corners[1].0 - corners[0].0) * 0.5 * (x + 1.0);
         let gy = corners[0].1 + (corners[1].1 - corners[0].1) * 0.5 * (y + 1.0);
-        ((gx + 0.5).floor() as i32, (gy + 0.5).floor() as i32)
+        snap.point(gx, gy)
     };
     for i in usize::from(!with_start)..4 {
         out.push(scale(xs[i], ys[i]));
@@ -259,10 +310,10 @@ pub fn widen(points: &[(i32, i32, u8)], pen: WidenPen) -> Option<Vec<(i32, i32, 
                     }
                     _ => {
                         let corners = [(xo - inw, yo - inw), (xo + outw, yo + outw)];
-                        arc_part(&mut up, corners, theta + FRAC_PI_2, theta + 3.0 * FRAC_PI_4, j == 0);
-                        arc_part(&mut up, corners, theta + 3.0 * FRAC_PI_4, theta + PI, false);
-                        arc_part(&mut up, corners, theta + PI, theta + 5.0 * FRAC_PI_4, false);
-                        arc_part(&mut up, corners, theta + 5.0 * FRAC_PI_4, theta + 3.0 * FRAC_PI_2, false);
+                        arc_part(&mut up, corners, theta + FRAC_PI_2, theta + 3.0 * FRAC_PI_4, j == 0, Snap::Nearest);
+                        arc_part(&mut up, corners, theta + 3.0 * FRAC_PI_4, theta + PI, false, Snap::Nearest);
+                        arc_part(&mut up, corners, theta + PI, theta + 5.0 * FRAC_PI_4, false, Snap::Nearest);
+                        arc_part(&mut up, corners, theta + 5.0 * FRAC_PI_4, theta + 3.0 * FRAC_PI_2, false, Snap::Nearest);
                     }
                 }
                 continue;
@@ -328,16 +379,74 @@ pub fn widen(points: &[(i32, i32, u8)], pen: WidenPen) -> Option<Vec<(i32, i32, 
     Some(out)
 }
 
-/// A cubic Bézier as lines (the points after `from`).
+/// A cubic Bézier as lines (the points after `from`): its four points
+/// rounded to whole device points, as a path keeps them, then
+/// `bezier_lines`.
 fn flatten(from: (f32, f32), c1: (f32, f32), c2: (f32, f32), to: (f32, f32), out: &mut Vec<(f32, f32)>) {
-    let length = |a: (f32, f32), b: (f32, f32)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
-    let n = ((length(from, c1) + length(c1, c2) + length(c2, to)) / 2.0).ceil().clamp(1.0, 64.0) as usize;
-    for k in 1..=n {
-        let t = k as f32 / n as f32;
-        let u = 1.0 - t;
-        let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-        out.push((a * from.0 + b * c1.0 + c * c2.0 + d * to.0, a * from.1 + b * c1.1 + c * c2.1 + d * to.1));
+    let r = |p: (f32, f32)| (gdi_round(p.0 as f64), gdi_round(p.1 as f64));
+    let points = bezier_lines([r(from), r(c1), r(c2), r(to)]);
+    out.extend(points.iter().skip(1).map(|&(x, y)| (x as f32, y as f32)));
+}
+
+/// One cubic Bézier as the points of lines, its start first, the way GDI
+/// flattens a path (Wine's `GDI_Bezier`, dlls/win32u/painting.c): in
+/// sixteenths of a pixel, split in two at its middle (each midpoint
+/// rounded half up) until each half is flat within a pixel, eight levels
+/// at most; each piece adds its end point, rounded back to a whole pixel
+/// (#341).
+pub fn bezier_lines(points: [(i32, i32); 4]) -> Vec<(i32, i32)> {
+    const SHIFT: i32 = 4;
+    const PIXEL: i32 = 1 << SHIFT;
+    let down = |v: i32| (v + (1 << (SHIFT - 1))) >> SHIFT;
+    let mid = |a: (i32, i32), b: (i32, i32)| ((a.0 + b.0 + 1) / 2, (a.1 + b.1 + 1) / 2);
+    // Wine's BezierCheck: the control points lie between the ends along
+    // the curve's main direction, and within a pixel of the line from
+    // the start at the slope of whole pixels.
+    let flat = |p: &[(i32, i32); 4]| {
+        let (dx, dy) = (p[3].0 - p[0].0, p[3].1 - p[0].1);
+        // `a` along the main axis (x for a shallow line, y for a steep
+        // one), `c` across it.
+        let shallow = dy.abs() <= dx.abs();
+        let (d_along, d_across) = if shallow { (dx, dy) } else { (dy, dx) };
+        let a = |q: (i32, i32)| if shallow { q.0 } else { q.1 };
+        let c = |q: (i32, i32)| if shallow { q.1 } else { q.0 };
+        for k in [1, 2] {
+            let between = if a(p[k]) < a(p[0]) { a(p[k]) >= a(p[3]) } else { a(p[k]) <= a(p[3]) };
+            if !between {
+                return false;
+            }
+        }
+        let steps = down(d_along);
+        if steps == 0 {
+            return true;
+        }
+        let slope = d_across / steps;
+        [1, 2].iter().all(|&k| (c(p[k]) - c(p[0]) - slope * down(a(p[k]) - a(p[0]))).abs() <= PIXEL)
+    };
+    fn split(p: [(i32, i32); 4], level: u32, out: &mut Vec<(i32, i32)>, flat: &dyn Fn(&[(i32, i32); 4]) -> bool, mid: &dyn Fn((i32, i32), (i32, i32)) -> (i32, i32), down: &dyn Fn(i32) -> i32) {
+        if level == 0 || flat(&p) {
+            if out.is_empty() {
+                out.push((down(p[0].0), down(p[0].1)));
+            }
+            out.push((down(p[3].0), down(p[3].1)));
+            return;
+        }
+        let mut a = p;
+        let mut b = [(0, 0); 4];
+        b[3] = p[3];
+        b[2] = mid(p[2], p[3]);
+        b[0] = mid(p[1], p[2]);
+        b[1] = mid(b[0], b[2]);
+        a[1] = mid(p[0], p[1]);
+        a[2] = mid(a[1], b[0]);
+        a[3] = mid(a[2], b[1]);
+        b[0] = a[3];
+        split(a, level - 1, out, flat, mid, down);
+        split(b, level - 1, out, flat, mid, down);
     }
+    let mut out = Vec::new();
+    split(points.map(|(x, y)| (x << SHIFT, y << SHIFT)), 8, &mut out, &flat, &mid, &down);
+    out
 }
 
 /// The spans `(y, x0, x1)` (half-open) a path fills, moved by `shift`:
@@ -426,7 +535,7 @@ fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: 
     let corners = [(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)];
     let mut points = Vec::with_capacity(13);
     for (i, &(from, to)) in QUARTERS.iter().enumerate() {
-        arc_part(&mut points, corners, from, to, i == 0);
+        arc_part(&mut points, corners, from, to, i == 0, Snap::ellipse(attrs.arc_direction == 2));
     }
     push_closed(path, attrs, points, |i| if i == 0 { PT_MOVETO } else { PT_BEZIERTO });
 }
@@ -435,23 +544,35 @@ fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: 
 /// in device units, at most the rectangle's), joined by lines; a Rectangle
 /// if a size is zero. On Windows a corner size cut to zero by a flat
 /// rectangle makes both zero: the corners' points are the rectangle's.
+///
+/// In GM_COMPATIBLE Windows lays the corners out in the whole rectangle
+/// (the corners' size at most its size) and then squeezes the figure
+/// into the rectangle less its right and bottom edges, so the corners
+/// shrink with it: RoundRect(60,60,35,45,5,2) has its top left corner's
+/// top at 35 + 2.5 · 24/25 = 37.4, which is 37 on Windows, where a
+/// corner of 5 in the smaller rectangle puts it at 37.5, 38 (#339).
 #[allow(clippy::too_many_arguments)]
 fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, ew: i32, eh: i32) {
     if ew == 0 || eh == 0 {
         return add_rectangle(path, attrs, x1, y1, x2, y2);
     }
     let Some([c0, c1]) = corners(attrs, x1, y1, x2, y2) else { return };
+    // The whole rectangle: one more each way in GM_COMPATIBLE.
+    let grow = if attrs.advanced { 0 } else { 1 };
+    let (l, t, r, b) = (c0.0 as f64, c0.1 as f64, (c1.0 + grow) as f64, (c1.1 + grow) as f64);
     let (o, e) = (device_point(attrs, 0, 0), device_point(attrs, ew, eh));
-    let (mut ew, mut eh) = ((e.0 - o.0).abs().min(c1.0 - c0.0) as f64, (e.1 - o.1).abs().min(c1.1 - c0.1) as f64);
+    let (mut ew, mut eh) = (((e.0 - o.0).abs() as f64).min(r - l), ((e.1 - o.1).abs() as f64).min(b - t));
     if ew == 0.0 || eh == 0.0 {
         (ew, eh) = (0.0, 0.0);
     }
-    let (l, t, r, b) = (c0.0 as f64, c0.1 as f64, c1.0 as f64, c1.1 as f64);
+    // Into the rectangle less its edges.
+    let (sx, sy) = if grow == 1 { ((r - l - 1.0) / (r - l), (b - t - 1.0) / (b - t)) } else { (1.0, 1.0) };
+    let squeeze = |(x, y): (f64, f64)| (l + (x - l) * sx, t + (y - t) * sy);
     // Top right, top left, bottom left, bottom right.
     let boxes = [[(r - ew, t), (r, t + eh)], [(l, t), (l + ew, t + eh)], [(l, b - eh), (l + ew, b)], [(r - ew, b - eh), (r, b)]];
     let mut points = Vec::with_capacity(16);
     for (corner, &(from, to)) in boxes.iter().zip(QUARTERS.iter()) {
-        arc_part(&mut points, *corner, from, to, true);
+        arc_part(&mut points, corner.map(squeeze), from, to, true, Snap::ellipse(attrs.arc_direction == 2));
     }
     push_closed(path, attrs, points, |i| match i {
         0 => PT_MOVETO,
@@ -528,6 +649,10 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     if kind == ArcEnd::To {
         path.start_stroke();
     }
+    // AngleArc, whose circle is not shrunk, keeps x down as an ellipse
+    // does: the second AngleArc of Wine's table has x = 271.469 at 271,
+    // which the arcs' x up would make 272.
+    let snap = if shrink { Snap::arc(clockwise) } else { Snap::Sixteenths { x_up: false, y_up: clockwise } };
     let mut first = true;
     let mut quadrant_end = 0.0;
     loop {
@@ -544,7 +669,7 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
             quadrant_end = to;
         }
         let mut points = Vec::with_capacity(4);
-        arc_part(&mut points, c, quadrant_start, quadrant_end, first);
+        arc_part(&mut points, c, quadrant_start, quadrant_end, first, snap);
         for (i, &p) in points.iter().enumerate() {
             let kind = match (first, i) {
                 (true, 0) if kind == ArcEnd::To => PT_LINETO,
@@ -1464,6 +1589,45 @@ mod tests {
         assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[hdc, 13, 5]), 0xFFFFFF);
         // No path is left to fill.
         assert_eq!(gdi(&ctx, &mut memory, "FillPath", &[hdc]), 0);
+    }
+
+    // The points below are those of Wine's GDI_Bezier (worked out with a
+    // line-for-line copy of its C, integer division and all).
+
+    #[test]
+    fn a_bezier_is_split_in_halves_until_flat_within_a_pixel() {
+        // An S: the two halves' halves differ, as the midpoints round
+        // half up in sixteenths.
+        assert_eq!(bezier_lines([(10, 10), (20, 10), (10, 20), (20, 20)]), vec![(10, 10), (13, 11), (14, 12), (15, 15), (16, 18), (20, 20)]);
+        // An arch: nine lines, not symmetric either.
+        assert_eq!(
+            bezier_lines([(0, 0), (0, 40), (40, 40), (40, 0)]),
+            vec![(0, 0), (2, 13), (6, 23), (13, 28), (20, 30), (27, 28), (31, 26), (34, 23), (38, 13), (40, 0)]
+        );
+        // A quarter turn.
+        assert_eq!(bezier_lines([(0, 0), (10, 0), (20, 10), (20, 20)]), vec![(0, 0), (7, 2), (11, 4), (14, 6), (18, 13), (20, 20)]);
+        // A straight one is one line.
+        assert_eq!(bezier_lines([(0, 0), (3, 0), (6, 0), (9, 0)]), vec![(0, 0), (9, 0)]);
+    }
+
+    #[test]
+    fn flatten_path_turns_beziers_into_gdis_lines() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Info);
+        gdi(&ctx, &mut memory, "BeginPath", &[hdc]);
+        put_points(&mut memory, 0x1000, &[(0, 0), (0, 40), (40, 40), (40, 0)]);
+        gdi(&ctx, &mut memory, "PolyBezier", &[hdc, 0x1000, 4]);
+        gdi(&ctx, &mut memory, "EndPath", &[hdc]);
+        assert_eq!(gdi(&ctx, &mut memory, "FlattenPath", &[hdc]), 1);
+        let n = gdi(&ctx, &mut memory, "GetPath", &[hdc, 0, 0, 0]);
+        assert_eq!(n, 10);
+        gdi(&ctx, &mut memory, "GetPath", &[hdc, 0x2000, 0x3000, n]);
+        let points: Vec<(i32, i32)> = (0..n).map(|i| (memory.read_u32(0x2000 + i * 8).unwrap() as i32, memory.read_u32(0x2004 + i * 8).unwrap() as i32)).collect();
+        assert_eq!(points, vec![(0, 0), (2, 13), (6, 23), (13, 28), (20, 30), (27, 28), (31, 26), (34, 23), (38, 13), (40, 0)]);
+        let kinds = memory.read_bytes(0x3000, n as usize).unwrap();
+        assert_eq!(kinds[0], PT_MOVETO);
+        assert!(kinds[1..].iter().all(|&k| k == PT_LINETO));
     }
 }
 

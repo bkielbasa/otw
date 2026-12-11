@@ -1973,12 +1973,14 @@ fn play_record<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &mu
         // AngleArc: an ArcTo of the circle (the line to where the arc
         // starts, then the arc), the way round its sweep says, as GDI's
         // own AngleArc (the floats are not passed through the API again:
-        // a 64-bit ARM program's would be read from its registers).
+        // a 64-bit ARM program's would be read from its registers). The
+        // box keeps the circle's right and bottom edge, as AngleArc's
+        // circle does (#340).
         Record::AngleArc { center, radius, start, sweep } => {
             let r = *radius as i32;
             let (from, to) = gdi::angle_arc_points(*center, *radius, *start, *sweep);
             let old = c(memory, "SetArcDirection", &[hdc, if *sweep >= 0.0 { 1 } else { 2 }]);
-            c(memory, "ArcTo", &[hdc, (center.0 - r) as u32, (center.1 - r) as u32, (center.0 + r) as u32, (center.1 + r) as u32, from.0 as u32, from.1 as u32, to.0 as u32, to.1 as u32]);
+            c(memory, "ArcTo", &[hdc, (center.0 - r) as u32, (center.1 - r) as u32, (center.0 + r + 1) as u32, (center.1 + r + 1) as u32, from.0 as u32, from.1 as u32, to.0 as u32, to.1 as u32]);
             if old != 0 {
                 c(memory, "SetArcDirection", &[hdc, old]);
             }
