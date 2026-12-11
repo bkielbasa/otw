@@ -21,6 +21,8 @@ the templates in `_layouts/` and `_includes/`.
 - [Measured from the end it belongs to: all 951 of Windows' path points](2026-12-11-measured-from-the-end-it-belongs-to.md) (#353)
 - [Callbacks that come later: APCs, work items, timer queues and SendMessageCallback, and a timer id that was a pointer](2026-12-10-callbacks-that-come-later.md) (#307, #308, #309)
 - [A pixel rectangle is a draw: glDrawPixels and glBitmap through the depth test, and depth read from the framebuffer it was asked of](2026-12-11-a-pixel-rectangle-is-a-draw.md) (#342, #343, #344)
+- [Four GiB for a 32-bit process: why a 1 GiB reservation needed KERNEL32 to move](2026-12-11-four-gib-for-a-32-bit-process.md) (#250)
+- [A mailbox called DBWIN_BUFFER: how OutputDebugString reaches DbgView with no debugger attached](2026-12-11-a-mailbox-called-dbwin-buffer.md) (#285)
 - [A font collection that calls back: Firefox's bundled emoji font and DirectWrite's custom loaders](2026-12-11-a-collection-that-calls-back.md) (#249)
 - [Sixteenths, and the way round: how Windows rounds the points of an ellipse and an arc in a path](2026-12-11-sixteenths-and-the-direction-of-travel.md) (#339, #340, #341)
 - [A helper call at every block: putting QEMU's inline exit check back into Unicorn](2026-12-08-a-helper-call-at-every-block.md) (#163, #147, #173)
