@@ -1860,6 +1860,10 @@ fn drop_source<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, source
 fn mono_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dib: &Dib) -> u32 {
     let (w, h) = (dib.width().max(0) as usize, dib.height());
     let rows = h.unsigned_abs() as usize;
+    // (The record's biWidth and biHeight: no larger than a surface, #350.)
+    if !crate::win32::gfx::surface_fits(w.min(i32::MAX as usize) as i32, rows.min(i32::MAX as usize) as i32) {
+        return 0;
+    }
     let (from, to) = (w.div_ceil(32) * 4, w.div_ceil(16) * 2);
     let mut bits = vec![0u8; to * rows];
     for y in 0..rows {

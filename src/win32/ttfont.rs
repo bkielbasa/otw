@@ -656,6 +656,16 @@ impl GlyphMetrics {
 
     /// GGO_BITMAP (1 bit per pixel) or GGO_GRAY2/4/8_BITMAP (a byte per
     /// pixel, 0 to 4, 16 or 64): rows of DWORDs, from the top.
+    /// The bytes `bitmap(format)` gives, without drawing it.
+    pub fn bitmap_size(&self, format: u32) -> usize {
+        if self.empty {
+            return 0;
+        }
+        let (w, h) = (self.black.0 as usize, self.black.1 as usize);
+        let pitch = if format == GGO_BITMAP { w.div_ceil(32) * 4 } else { (w + 3) & !3 };
+        pitch.saturating_mul(h)
+    }
+
     pub fn bitmap(&self, format: u32) -> Vec<u8> {
         if self.empty {
             return Vec::new();
@@ -1331,7 +1341,22 @@ fn font_call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, args: &[u32], 
             let kind = format & !(GGO_GLYPH_INDEX | GGO_UNHINTED);
             let result = match kind {
                 GGO_METRICS => 1,
-                GGO_BITMAP | GGO_GRAY2_BITMAP..=GGO_GRAY8_BITMAP => copy_out(memory, va, size, &metrics.bitmap(kind)),
+                // The size first, without drawing: the program's MAT2 and
+                // lfWidth scale the black box to any size (#350). A box
+                // past a surface's pixels is GDI_ERROR.
+                GGO_BITMAP | GGO_GRAY2_BITMAP..=GGO_GRAY8_BITMAP => {
+                    let need = metrics.bitmap_size(kind);
+                    let (w, h) = metrics.black;
+                    if !crate::win32::gfx::surface_fits(w.min(i32::MAX as u32) as i32, h.min(i32::MAX as u32) as i32) || need > u32::MAX as usize {
+                        GDI_ERROR
+                    } else if va == 0 || size == 0 {
+                        need as u32
+                    } else if (size as usize) < need {
+                        GDI_ERROR
+                    } else {
+                        copy_out(memory, va, size, &metrics.bitmap(kind))
+                    }
+                }
                 GGO_NATIVE | GGO_BEZIER => copy_out(memory, va, size, &metrics.native(kind == GGO_BEZIER)),
                 _ => return GDI_ERROR,
             };

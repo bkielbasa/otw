@@ -739,6 +739,11 @@ impl<'p, 'c> Wide<'p, 'c> {
 /// from the x axis, relative to its bounding box's top left: from
 /// (width - 1, height / 2) to x = width / 2.
 pub fn ellipse_first_quadrant(width: i32, height: i32) -> Vec<(i32, i32)> {
+    // (A point a step: an ellipse of the program's size, ±1e9, was a
+    // quarter of 2e9 points, and its squares overflowed i64, #350. Its
+    // error terms are 8 a² b: 2^18 a side keeps them in an i64.)
+    let largest = 1 << 18;
+    let (width, height) = (width.min(largest), height.min(largest));
     let (a, b) = (width as i64 - 1, height as i64 - 1);
     let (asq, bsq) = (8 * a * a, 8 * b * b);
     let mut dx = 4 * b * b * (1 - a);

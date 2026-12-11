@@ -2226,8 +2226,8 @@ pub fn create_window<M: GuestMemory + ?Sized>(
             parent: parent_hwnd,
             x,
             y,
-            width: width.max(0),
-            height: height.max(0),
+            width: width.clamp(0, WINDOW_SIZE_LARGEST),
+            height: height.clamp(0, WINDOW_SIZE_LARGEST),
             style: style & !(WS_VISIBLE | WS_MAXIMIZE | WS_MINIMIZE),
             ex_style,
             wndproc,
@@ -3013,6 +3013,11 @@ fn closed_combo_height(class: &str, style: u32) -> Option<i32> {
     (crate::win32::controls::is_combo_class(class) && style & 3 >= CBS_DROPDOWN).then_some(21)
 }
 
+/// The widest and tallest a window is: SetWindowPos and CreateWindowEx
+/// clamp a size to 32767, as Windows (and Wine's `fixup_flags`) do. A
+/// window's size was any i32 the program gave (#350).
+pub const WINDOW_SIZE_LARGEST: i32 = 32767;
+
 pub fn set_window_pos<M: GuestMemory + ?Sized>(
     ctx: &ApiContext,
     memory: &mut M,
@@ -3054,7 +3059,7 @@ pub fn set_window_pos<M: GuestMemory + ?Sized>(
     if flags & SWP_NOSIZE == 0 {
         let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
         let cy = closed_combo_height(&class, style).unwrap_or(cy);
-        new = Rect::sized(new.left, new.top, cx.max(0), cy.max(0));
+        new = Rect::sized(new.left, new.top, cx.clamp(0, WINDOW_SIZE_LARGEST), cy.clamp(0, WINDOW_SIZE_LARGEST));
     }
     // WM_WINDOWPOSCHANGING lets the window adjust the new placement.
     // WINDOWPOS in the process's layout.
@@ -3091,7 +3096,7 @@ pub fn set_window_pos<M: GuestMemory + ?Sized>(
     {
         send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
         let v = |memory: &mut M, index: usize| wp_view.get32(memory, index) as i32;
-        new = Rect::sized(v(memory, 2), v(memory, 3), v(memory, 4).max(0), v(memory, 5).max(0));
+        new = Rect::sized(v(memory, 2), v(memory, 3), v(memory, 4).clamp(0, WINDOW_SIZE_LARGEST), v(memory, 5).clamp(0, WINDOW_SIZE_LARGEST));
     }
     let moved = new.left != old.left || new.top != old.top;
     let sized = new.width() != old.width() || new.height() != old.height();
@@ -5518,6 +5523,12 @@ pub fn load_bitmap_file<M: GuestMemory + ?Sized>(
     if width > 0 || height > 0 {
         let w = if width > 0 { width } else { surface.width };
         let h = if height > 0 { height } else { surface.height };
+        // (The program's cx and cy: a picture larger than a surface may
+        // be is NULL, as Windows fails it, #350.)
+        if !crate::win32::gfx::surface_fits(w, h) {
+            ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
+            return 0;
+        }
         surface = gdi::scaled_surface(&surface, w, h);
     }
     ctx.shared
@@ -8524,6 +8535,22 @@ mod tests {
             shot.draw_on(&mut screen, 0, 0, &crate::win32::gfx::Region::empty());
         }
         screen.pixels.iter().map(|p| p & 0xFF_FFFF).collect()
+    }
+
+    #[test]
+    fn a_windows_size_is_never_more_than_32767() {
+        // #350: SetWindowPos and MoveWindow kept any i32 the program gave
+        // as the window's size, and its surface followed.
+        let (ctx, hwnd) = process_with_window("OTW_Big_350", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        call(&mut memory, "SetWindowPos", &[hwnd, 0, 0, 0, 0x7FFF_FFFF, 0x7FFF_FFFF, 0x0014]);
+        let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+        assert_eq!(window, Some((WINDOW_SIZE_LARGEST, WINDOW_SIZE_LARGEST)));
+        call(&mut memory, "MoveWindow", &[hwnd, 0, 0, 0x10_0000, 200, 0]);
+        let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+        assert_eq!(window, Some((WINDOW_SIZE_LARGEST, 200)));
     }
 
     #[test]

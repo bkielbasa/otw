@@ -189,6 +189,14 @@ fn bitmaps_come_in_dword_rows() {
     assert!(gray.contains(&64));
     // A space has no bitmap.
     assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, SPACE, GGO_BITMAP | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x300]), 0);
+    // #350: a MAT2 that scales 'A' 32000 times is a black box of 352000
+    // x 384000: GDI_ERROR, not drawn to find its size.
+    let mut huge = Vec::new();
+    for v in [32000i32 << 16, 0, 0, 32000 << 16] {
+        huge.extend_from_slice(&v.to_le_bytes());
+    }
+    let _ = memory.write_bytes(0x340, &huge);
+    assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, A, GGO_GRAY8_BITMAP | GGO_GLYPH_INDEX, 0x400, 0, 0, 0x340]), GDI_ERROR);
 }
 
 #[test]

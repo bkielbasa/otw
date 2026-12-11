@@ -755,7 +755,7 @@ fn analyse(
     };
     let ppd = if pixels_per_dip > 0.0 { pixels_per_dip } else { 1.0 };
     let scale = em * ppd / data.units_per_em as f32;
-    let mut glyphs = Vec::with_capacity(count);
+    let mut glyphs = Vec::with_capacity(count.min(4096));
     let mut pen = 0.0f32;
     for i in 0..count.min(4096) {
         let glyph = memory.read_bytes(indices + i as u32 * 2, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
@@ -1762,15 +1762,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (p(5), p(6), p(7))
             };
             let data = face_data(ctx, db, face);
-            let glyphs = memory.read_bytes(indices, count as usize * 2).unwrap_or_default();
-            let mut bytes = Vec::with_capacity(count as usize * 28);
-            for chunk in glyphs.chunks_exact(2) {
-                let metrics = data.glyph_metrics(u16::from_le_bytes([chunk[0], chunk[1]]));
-                for value in metrics {
-                    bytes.extend_from_slice(&value.to_le_bytes());
+            // A piece of the program's glyphs at a time: its count, up to
+            // 4 Gi, made 28 bytes each before anything was read (#350).
+            const PIECE: u32 = 4096;
+            for first in (0..count).step_by(PIECE as usize) {
+                let n = (count - first).min(PIECE);
+                let Some(glyphs) = memory.read_bytes(indices.wrapping_add(first * 2), n as usize * 2) else { break };
+                let mut bytes = Vec::with_capacity(n as usize * 28);
+                for chunk in glyphs.chunks_exact(2) {
+                    let metrics = data.glyph_metrics(u16::from_le_bytes([chunk[0], chunk[1]]));
+                    for value in metrics {
+                        bytes.extend_from_slice(&value.to_le_bytes());
+                    }
+                }
+                if memory.write_bytes(out.wrapping_add(first * 28), &bytes).is_none() {
+                    break;
                 }
             }
-            let _ = memory.write_bytes(out, &bytes);
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGlyphRunOutline") => {
@@ -1980,35 +1988,44 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let field = |i: usize| i32::from_le_bytes(bounds[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4]));
             let (left, top, right, bottom) = (field(0), field(1), field(2), field(3));
             let channels = if p(1) == 0 { 1 } else { 3 };
-            let (w, h) = ((right - left).max(0) as usize, (bottom - top).max(0) as usize);
-            if w * h * channels > p(4) as usize {
+            let side = |a: i32, b: i32| (i64::from(b) - i64::from(a)).max(0) as usize;
+            let (w, h) = (side(left, right), side(top, bottom));
+            if w.saturating_mul(h).saturating_mul(channels) > p(4) as usize {
                 return ok(E_NOT_SUFFICIENT_BUFFER);
             }
             let wanted = (p(1) == 0) == aliased;
             let width = (rendered.right - rendered.left).max(0) as usize;
-            let mut out = vec![0u8; w * h * channels];
+            // The program's buffer zeroed in place, then the rendered
+            // rows written into it one at a time: the bounds are the
+            // program's, up to its buffer of 4 GiB (#350).
+            if memory.fill_bytes(p(3), 0, w * h * channels).is_none() {
+                return ok(E_INVALIDARG);
+            }
             if wanted {
-                for y in 0..h {
-                    let sy = top + y as i32 - rendered.top;
-                    if sy < 0 || sy >= rendered.bottom - rendered.top {
+                let (left, top) = (i64::from(left), i64::from(top));
+                let (r_left, r_top) = (i64::from(rendered.left), i64::from(rendered.top));
+                let rows = i64::from(rendered.bottom - rendered.top).max(0);
+                // The columns of the bounds the rendered ones cover.
+                let x_from = (r_left - left).max(0);
+                let x_to = (r_left + width as i64 - left).min(w as i64);
+                for sy in 0..rows {
+                    let y = sy + r_top - top;
+                    if y < 0 || y >= h as i64 || x_from >= x_to {
                         continue;
                     }
-                    for x in 0..w {
-                        let sx = left + x as i32 - rendered.left;
-                        if sx < 0 || sx as usize >= width {
-                            continue;
-                        }
-                        let mut value = rendered.coverage[sy as usize * width + sx as usize];
+                    let mut row = Vec::with_capacity((x_to - x_from) as usize * channels);
+                    for x in x_from..x_to {
+                        let sx = (left + x - r_left) as usize;
+                        let mut value = rendered.coverage[sy as usize * width + sx];
                         if aliased {
                             value = if value >= 128 { 255 } else { 0 };
                         }
-                        for c in 0..channels {
-                            out[(y * w + x) * channels + c] = value;
-                        }
+                        row.extend(core::iter::repeat_n(value, channels));
                     }
+                    let at = (y as usize * w + x_from as usize) * channels;
+                    let _ = memory.write_bytes(p(3).wrapping_add(at as u32), &row);
                 }
             }
-            let _ = memory.write_bytes(p(3), &out);
             ok(S_OK)
         }
         (Object::Analysis { .. }, "GetAlphaBlendParams") => {
@@ -2134,6 +2151,25 @@ mod tests {
         // A table the face has not: none, and nothing copied.
         assert_eq!(get(&mut memory, b"zzzz"), (0, 0, 0, 0));
         assert_eq!(ctx.shared.borrow().dwrite.tables.len(), copies);
+    }
+
+    #[test]
+    fn glyph_metrics_are_made_a_piece_at_a_time() {
+        // #350: GetDesignGlyphMetrics made count * 28 bytes before reading
+        // a glyph; it goes 4096 glyphs at a time, and all of them land.
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let db = fonts::db();
+        let Some(face) = (0..db.faces.len()).next() else { return };
+        let object = face_object(&ctx, &mut memory, face, 0) as u64;
+        let (indices, out, count) = (0x10_0000u64, 0x20_0000u64, 5000u64);
+        let _ = memory.write_bytes(indices as u32 + 2 * 4999, &3u16.to_le_bytes());
+        let hr = super::call(&ctx, &mut memory, "DW_Face_GetDesignGlyphMetrics", &[object, indices, count, out, 0]).and_then(|o| o.wide).unwrap();
+        assert_eq!(hr, S_OK);
+        let data = db.face_data(face);
+        let want = |glyph: u16| data.glyph_metrics(glyph).iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        assert_eq!(memory.read_bytes(out as u32, 28).unwrap(), want(0));
+        assert_eq!(memory.read_bytes(out as u32 + 4096 * 28, 28).unwrap(), want(0));
+        assert_eq!(memory.read_bytes(out as u32 + 4999 * 28, 28).unwrap(), want(3));
     }
 
     #[test]

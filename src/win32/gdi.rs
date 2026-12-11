@@ -1614,9 +1614,12 @@ pub fn surface_from_bmp_file(bytes: &[u8]) -> Option<Surface> {
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
             let start = va.checked_sub(0x1000)? as usize;
             let end = start.checked_add(len)?.min(self.0.len());
-            // Short pixel data reads what there is; the rest stays black.
+            // Short pixel data reads what there is; the rest stays black,
+            // as far as a surface's pixels go (an RLE bitmap's
+            // biSizeImage, up to 4 GiB, was padded whatever the file,
+            // #350; its decoder stops where the data does).
             let mut out = self.0.get(start..end)?.to_vec();
-            out.resize(len, 0);
+            out.resize(len.min(4 * crate::win32::gfx::SURFACE_LARGEST).max(out.len()), 0);
             Some(out)
         }
         fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
@@ -1635,8 +1638,9 @@ pub fn surface_from_bmp_file(bytes: &[u8]) -> Option<Surface> {
 }
 
 /// `surface` scaled to `width` x `height` (nearest pixel).
+/// (Not past a surface's budget: the caller checks `surface_fits` first.)
 pub fn scaled_surface(surface: &Surface, width: i32, height: i32) -> Surface {
-    if (width, height) == (surface.width, surface.height) || width <= 0 || height <= 0 {
+    if (width, height) == (surface.width, surface.height) || width <= 0 || height <= 0 || !crate::win32::gfx::surface_fits(width, height) {
         return surface.clone();
     }
     let mut out = Surface::new(width, height, surface.bits_per_pixel);
@@ -2457,7 +2461,7 @@ fn pen_device_rect(ctx: &DrawCtx, rect: Rect) -> Option<Rect> {
 fn region_spans(region: &Region) -> Vec<(i32, i32, i32)> {
     let mut spans = Vec::new();
     for r in &region.rects {
-        for y in r.top..r.bottom {
+        for y in r.top.max(-gfx::ROWS_LARGEST)..r.bottom.min(gfx::ROWS_LARGEST) {
             spans.push((y, r.left, r.right));
         }
     }
@@ -3833,6 +3837,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "ResizePalette" => {
             let mut shared = ctx.shared.borrow_mut();
+            // (A LOGPALETTE has a WORD of entries: no more, #350.)
+            if args[1] > 0xFFFF {
+                return ok(0);
+            }
             if let Some(GdiObject::Palette(entries)) = shared.gdi.objects.get_mut(&args[0]) {
                 entries.resize(args[1] as usize, 0);
                 return ok(1);
@@ -6484,6 +6492,16 @@ mod tests {
         assert_eq!(big.get(1, 2), Some(0xFF0000));
         assert_eq!(big.get(3, 0), Some(0x00FF00));
         assert_eq!(big.get(3, 5), Some(0xFFFFFF));
+        // #350: LoadImage's cx and cy are the program's; 64 Ki a side is
+        // no surface (the caller fails it), not 16 Gi pixels.
+        assert_eq!(scaled_surface(&surface, 0x1_0000, 0x1_0000).width, 2);
+        // An RLE bitmap's biSizeImage of 4 GiB in a file of a few bytes
+        // pads no further than a surface's pixels.
+        let mut rle = bmp_2x2();
+        rle[30..34].copy_from_slice(&1u32.to_le_bytes()); // BI_RLE8
+        rle[28..30].copy_from_slice(&8u16.to_le_bytes());
+        rle[34..38].copy_from_slice(&u32::MAX.to_le_bytes());
+        let _ = surface_from_bmp_file(&rle);
     }
 
     #[test]
@@ -6907,6 +6925,20 @@ mod tests {
         memory.write_bytes(0x3000, &header);
         let info = read_dib_info(&mut memory, 0x3000, 0, &default_palette()).expect("a valid header");
         assert_eq!((info.color_count, info.colors.len()), (256, 256));
+    }
+
+    #[test]
+    fn a_palette_is_never_resized_past_a_words_entries() {
+        // #350: ResizePalette(4 Gi) made 16 GiB of entries.
+        let (ctx, mut memory) = setup();
+        let log: Vec<u8> = [0x300u16, 1].iter().flat_map(|v| v.to_le_bytes()).chain([1u8, 2, 3, 0]).collect();
+        memory.write_bytes(0x1000, &log);
+        let palette = gdi(&ctx, &mut memory, "CreatePalette", &[0x1000]);
+        assert_ne!(palette, 0);
+        assert_eq!(gdi(&ctx, &mut memory, "ResizePalette", &[palette, u32::MAX]), 0);
+        assert_eq!(gdi(&ctx, &mut memory, "ResizePalette", &[palette, 0x1_0000]), 0);
+        assert_eq!(gdi(&ctx, &mut memory, "ResizePalette", &[palette, 16]), 1);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPaletteEntries", &[palette, 0, 0, 0]), 16);
     }
 
     #[test]

@@ -315,7 +315,8 @@ impl Region {
         let (top, bottom) = (top.min(bottom), top.max(bottom) - 1);
         let ew = (right - left).min(ew.saturating_abs());
         let eh = (bottom - top).min(eh.saturating_abs());
-        if ew < 2 || eh < 2 {
+        // (Corners of more rows than a shape has: a plain rectangle.)
+        if ew < 2 || eh < 2 || ew > 2 * ROWS_LARGEST || eh > 2 * ROWS_LARGEST {
             return Region::from_rect(Rect::new(left, top, right, bottom));
         }
         // Each ellipse row's inset from the left and right.
@@ -449,6 +450,12 @@ pub struct Surface {
 /// DIB's header, a window's size), and a garbage one would otherwise be
 /// gigabytes of the bare-metal kernel's heap (#348).
 pub const SURFACE_LARGEST: usize = 64 << 20;
+
+/// The rows a shape is made of reach no further than this either side of
+/// 0: a million pixels past any screen. An ellipse or a round rectangle
+/// of the program's coordinates (±1e9) was 2e9 rows, made as spans or
+/// points first (#350); past it, nothing is shown that could be seen.
+pub const ROWS_LARGEST: i32 = 1 << 20;
 
 /// Whether a surface of `width` by `height` may be made.
 pub fn surface_fits(width: i32, height: i32) -> bool {
@@ -1131,7 +1138,7 @@ pub fn ellipse_spans(rect: Rect) -> Vec<(i32, i32, i32)> {
     let b = h as f64 / 2.0;
     let cx = rect.left as f64 + a;
     let cy = rect.top as f64 + b;
-    for y in rect.top..rect.bottom {
+    for y in rect.top.max(-ROWS_LARGEST)..rect.bottom.min(ROWS_LARGEST) {
         let dy = (y as f64 + 0.5 - cy) / b;
         let inside = 1.0 - dy * dy;
         if inside < 0.0 {
@@ -1848,6 +1855,23 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn shapes_of_a_billion_pixels_are_made_of_no_more_rows_than_may_be_seen() {
+        // #350: CreateEllipticRgn, CreateRoundRectRgn, Ellipse and
+        // RoundRect at ±1e9 were 2e9 rows of spans or points.
+        let big = Rect::new(-1_000_000_000, -1_000_000_000, 1_000_000_000, 1_000_000_000);
+        let spans = ellipse_spans(big);
+        assert!(spans.len() <= 2 * ROWS_LARGEST as usize, "{}", spans.len());
+        assert!(spans.iter().any(|&(y, x0, x1)| y == 0 && x0 < -900_000_000 && x1 > 900_000_000));
+        let round = Region::round_rect(big.left, big.top, big.right, big.bottom, 2_000_000_000, 2_000_000_000);
+        assert_eq!(round.rects.len(), 1);
+        let quadrant = crate::win32::gdipen::ellipse_first_quadrant(2_000_000_000, 2_000_000_000);
+        assert!(quadrant.len() <= 4 * ROWS_LARGEST as usize, "{}", quadrant.len());
+        // Small ones are as before.
+        assert_eq!(ellipse_spans(Rect::new(0, 0, 4, 4)).len(), 4);
+        assert!(Region::round_rect(0, 0, 10, 10, 4, 4).rects.len() > 1);
+    }
 
     #[test]
     fn a_straight_copy_by_rows_matches_the_raster_operation() {

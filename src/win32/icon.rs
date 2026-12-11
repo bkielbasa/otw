@@ -61,8 +61,12 @@ pub fn pick(group: &[u8], size: i32) -> Option<u32> {
 }
 
 /// Resize to `size` pixels square (nearest neighbour).
+/// The largest icon there is: 256 a side. A size a program asks for past
+/// it is no icon (it was `size * size` pixels, overflowing i32, #350).
+pub const ICON_LARGEST: i32 = 256;
+
 pub fn scale(bitmap: &IconImage, size: i32) -> IconImage {
-    if bitmap.width == size && bitmap.height == size {
+    if bitmap.width == size && bitmap.height == size || !(1..=ICON_LARGEST).contains(&size) || bitmap.pixels.is_empty() {
         return bitmap.clone();
     }
     let mut pixels = Vec::with_capacity((size * size) as usize);
@@ -173,6 +177,9 @@ pub fn load<M: GuestMemory + ?Sized>(
     let (group_va, group_size) =
         user::find_resource_any(ctx, memory, module, &ResName::Id(14), name)?;
     let group = memory.read_bytes(group_va, group_size.min(4096) as usize)?;
+    if size > ICON_LARGEST {
+        return None;
+    }
     let id = pick(&group, size)?;
     let (icon_va, icon_size) =
         user::find_resource_any(ctx, memory, module, &ResName::Id(3), &ResName::Id(id))?;
@@ -316,6 +323,17 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn an_icon_is_never_scaled_past_256() {
+        // #350: LoadIconWithScaleDown and friends: `size * size` pixels of
+        // the program's size, overflowing i32.
+        let one = IconImage { width: 1, height: 1, pixels: vec![Some(0x123456)] };
+        assert_eq!(scale(&one, 4).pixels.len(), 16);
+        assert_eq!(scale(&one, 0x10000).width, 1);
+        assert_eq!(scale(&one, -5).width, 1);
+        assert_eq!(scale(&one, ICON_LARGEST).pixels.len(), 256 * 256);
+    }
 
     /// An icon image's DIB: BITMAPINFOHEADER (height doubled), 32-bit
     /// pixels bottom row first, then the AND mask.

@@ -683,12 +683,14 @@ impl Record {
                 let wide = kind == EXTTEXTOUTW;
                 let n = u32_at(r, 44) as usize;
                 let (text_at, options, dx_at) = (u32_at(r, 48) as usize, u32_at(r, 52), u32_at(r, 72) as usize);
-                let chars: Vec<u16> = if wide { (0..n).map(|i| u16_at(r, text_at + 2 * i)).collect() } else { r.get(text_at..text_at.checked_add(n)?)?.iter().map(|&b| b as u16).collect() };
-                if text_at.checked_add(n * if wide { 2 } else { 1 })? > r.len() {
+                // (The bounds first: nChars is the file's, and 4 Gi of
+                // characters were made before it was checked, #350.)
+                if text_at.checked_add(n.checked_mul(if wide { 2 } else { 1 })?)? > r.len() {
                     return None;
                 }
+                let chars: Vec<u16> = if wide { (0..n).map(|i| u16_at(r, text_at + 2 * i)).collect() } else { r.get(text_at..text_at.checked_add(n)?)?.iter().map(|&b| b as u16).collect() };
                 let per = if options & 0x2000 != 0 { 2 } else { 1 };
-                let dx = if dx_at != 0 && dx_at + 4 * per * n <= r.len() { (0..per * n).map(|i| i32_at(r, dx_at + 4 * i)).collect() } else { Vec::new() };
+                let dx = if dx_at != 0 && dx_at.saturating_add(4 * per * n) <= r.len() { (0..per * n).map(|i| i32_at(r, dx_at + 4 * i)).collect() } else { Vec::new() };
                 Record::Text(Box::new(Text { wide, bounds: rect_at(r, 8), graphics_mode: u32_at(r, 24), scale: (f32_at(r, 28), f32_at(r, 32)), reference: (i32_at(r, 36), i32_at(r, 40)), options, rect: rect_at(r, 56), chars, dx }))
             }
             FILLRGN | FRAMERGN | INVERTRGN | PAINTRGN => {
@@ -1019,6 +1021,19 @@ pub fn parse_all(file: &[u8]) -> Vec<Record> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_record_of_more_characters_than_it_holds_is_not_read() {
+        // #350: nChars of 4 Gi were collected before the bounds check.
+        let mut r = vec![0u8; 80];
+        r[0..4].copy_from_slice(&emr::EXTTEXTOUTW.to_le_bytes());
+        r[4..8].copy_from_slice(&80u32.to_le_bytes());
+        r[44..48].copy_from_slice(&u32::MAX.to_le_bytes());
+        r[48..52].copy_from_slice(&76u32.to_le_bytes());
+        assert!(!matches!(Record::parse(&r), Record::Text(_)));
+        r[44..48].copy_from_slice(&2u32.to_le_bytes());
+        assert!(matches!(Record::parse(&r), Record::Text(t) if t.chars.len() == 2));
+    }
 
     #[test]
     fn records_read_and_write_back_byte_for_byte() {

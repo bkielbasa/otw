@@ -32,6 +32,9 @@ pub const ENABLE_WRAP_AT_EOL_OUTPUT: u32 = 0x2;
 pub const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x4;
 pub const DISABLE_NEWLINE_AUTO_RETURN: u32 = 0x8;
 
+/// The most cells a screen buffer has: 16 Mi (32766 lines of 512).
+pub const CELLS_LARGEST: usize = 16 << 20;
+
 /// One character of the grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
@@ -484,7 +487,9 @@ impl Screen {
     /// SetConsoleScreenBufferSize: never smaller than the window.
     pub fn resize(&mut self, width: i32, height: i32) -> bool {
         let (_, _, columns, lines) = self.window;
-        if width < columns || height < lines || width > 32766 || height > 32766 {
+        // (Each side is at most 32766, and the area no more than
+        // CELLS_LARGEST: 32766 x 32766 was 4 GiB of cells, #350.)
+        if width < columns || height < lines || width > 32766 || height > 32766 || width as usize * height as usize > CELLS_LARGEST {
             return false;
         }
         let blank = Cell::blank(self.default_attr);
@@ -1131,6 +1136,10 @@ mod tests {
         assert_eq!(s.size(), (20, 10));
         assert_eq!(s.line_text(1), "def");
         assert!(!s.resize(5, 10), "never narrower than the window");
+        // #350: each side up to 32766, but not 4 GiB of cells.
+        let mut big = screen();
+        assert!(!big.resize(32766, 32766));
+        assert!(big.resize(512, 32766));
         s.fit_window(4, 2);
         assert_eq!(s.size(), (4, 10));
         assert_eq!(s.window, (0, 0, 4, 2));

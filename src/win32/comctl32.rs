@@ -829,6 +829,13 @@ pub struct ListView {
     top: usize,
 }
 
+impl ListView {
+    /// Whether `sub` is an item's (0) or a column's subitem.
+    fn is_subitem(&self, sub: usize) -> bool {
+        sub == 0 || sub < self.columns.len()
+    }
+}
+
 fn with_list<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ListView) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
     f(shared.gui.list_views.entry(hwnd).or_default())
@@ -1180,6 +1187,11 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
                 return 0;
             }
             if msg == 0x1006 || msg == 0x104C {
+                // A subitem's text is a column's: past them it fails (its
+                // texts were made up to the program's iSubItem, #350).
+                if mask & 1 != 0 && !with_list(ctx, hwnd, |list| list.is_subitem(sub)) {
+                    return 0;
+                }
                 if mask & 1 != 0 {
                     let value = item_text_or_callback(memory, lparam, wide);
                     with_list(ctx, hwnd, |list| list.items[index].set_text(sub, value));
@@ -1345,13 +1357,18 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         0x102E | 0x1074 => {
             let sub = lvi(memory, lparam, 2) as usize;
             let value = item_text_or_callback(memory, lparam, msg == 0x1074);
-            with_list(ctx, hwnd, |list| {
-                if let Some(item) = list.items.get_mut(wparam as usize) {
-                    item.set_text(sub, value);
+            let set = with_list(ctx, hwnd, |list| {
+                let column = list.is_subitem(sub);
+                match list.items.get_mut(wparam as usize) {
+                    Some(item) if column => {
+                        item.set_text(sub, value);
+                        true
+                    }
+                    _ => false,
                 }
             });
             invalidate_control(ctx, hwnd);
-            1
+            u32::from(set)
         }
         // LVM_SETEXTENDEDLISTVIEWSTYLE(mask, style), LVM_GETEXTENDEDLISTVIEWSTYLE
         0x1036 => {
@@ -1381,12 +1398,19 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         0x102F => {
             let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
             if style & LVS_OWNERDATA != 0 {
-                with_list(ctx, hwnd, |list| {
+                // (Each item is kept: as many as OTW can give, and FALSE
+                // past them, not the kernel's heap, #350.)
+                let made = with_list(ctx, hwnd, |list| {
                     let callback = ListItem { callback: u64::MAX, ..ListItem::default() };
-                    list.items.resize(wparam as usize, callback);
+                    let count = wparam as usize;
+                    let more = count.saturating_sub(list.items.len());
+                    crate::kernel::sized::reserve(&mut list.items, more)?;
+                    list.items.resize(count, callback);
                     list.top = list.top.min(list.items.len().saturating_sub(1));
+                    Some(())
                 });
                 invalidate_control(ctx, hwnd);
+                return u32::from(made.is_some());
             }
             1
         }
@@ -1586,6 +1610,20 @@ mod tests {
         listview_proc(&ctx, &mut memory, hwnd, 0x102F, 4, 0); // LVM_SETITEMCOUNT
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 4); // LVM_GETITEMCOUNT
         assert!(with_list(&ctx, hwnd, |list| list.items.iter().all(|i| i.is_callback(0) && i.is_callback(3))));
+        // #350: 4 Gi items (48 bytes each) are FALSE, and the list keeps
+        // its count.
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102F, u32::MAX, 0), 0);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 4);
+        // A subitem that is no column's: FALSE, not 2 Gi texts.
+        let item = 0x2_0000;
+        let text = 0x2_0100;
+        memory.write_bytes(text, b"x\0");
+        for (offset, value) in [(0, 1), (4, 0), (8, 0x7FFF_FFFF), (20, text)] {
+            memory.write_u32(item + offset, value);
+        }
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102E, 0, item), 0); // LVM_SETITEMTEXTA
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1006, 0, item), 0); // LVM_SETITEMA
+        assert!(with_list(&ctx, hwnd, |list| list.items[0].texts.len() <= 1));
         // A list that keeps its items only makes room.
         let ctx = ApiContext::default();
         let hwnd = list(&ctx, 0x1);

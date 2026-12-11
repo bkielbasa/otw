@@ -72,7 +72,21 @@ pub struct ImageList {
 /// Image list handles share the GDI handle space but live here.
 const IMAGE_LIST_BASE: u32 = 0x00A1_0000;
 
+/// The most pixels an image list's images have in all: 16 Mi. Its
+/// image size and count are the program's (a count of 4 Gi, or images of
+/// 64 Ki a side, were made at once, #350).
+const IMAGE_LIST_PIXELS: usize = 16 << 20;
+
+/// Whether `count` images of `width` by `height` may be kept.
+fn images_fit(width: i32, height: i32, count: usize) -> bool {
+    let area = width.max(0) as usize * height.max(0) as usize;
+    area.max(1).checked_mul(count).is_some_and(|n| n <= IMAGE_LIST_PIXELS) && area <= IMAGE_LIST_PIXELS
+}
+
 fn new_image_list(ctx: &ApiContext, width: i32, height: i32) -> u32 {
+    if !images_fit(width, height, 1) {
+        return 0;
+    }
     let mut shared = ctx.shared.borrow_mut();
     let handle = IMAGE_LIST_BASE + shared.alloc_handle();
     shared.image_lists.insert(handle, ImageList { width, height, images: Vec::new() });
@@ -107,6 +121,9 @@ fn split(list: &ImageList, colour: &Surface, mask: Option<&Surface>, transparent
 pub fn icon_image(ctx: &ApiContext, hicon: u32, width: i32) -> Option<IconImage> {
     let shared = ctx.shared.borrow();
     let icon = shared.gui.icons.get(&hicon)?;
+    if width > crate::win32::icon::ICON_LARGEST {
+        return None;
+    }
     let image = if width <= 16 && icon.small.width > 0 { &icon.small } else { &icon.large };
     Some(if image.width == width || width <= 0 { image.clone() } else { crate::win32::icon::scale(image, width) })
 }
@@ -544,6 +561,9 @@ fn add_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         list
     };
     let first = ctx.shared.borrow().image_lists.get(&list).map(|l| l.images.len()).unwrap_or(0) as u32;
+    if list == 0 || !images_fit(bw, bh, first as usize + count as usize) {
+        return u32::MAX;
+    }
     // HINST_COMMCTRL's standard bitmaps: blank buttons.
     let bitmap = if instance == u32::MAX {
         0
@@ -563,7 +583,7 @@ fn add_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         }
         None => Vec::new(),
     };
-    images.resize(count as usize, IconImage { width: bw, height: bh, pixels: vec![None; (bw * bh) as usize] });
+    images.resize(count as usize, IconImage { width: bw, height: bh, pixels: vec![None; bw.max(0) as usize * bh.max(0) as usize] });
     if let Some(l) = ctx.shared.borrow_mut().image_lists.get_mut(&list) {
         l.images.extend(images);
     }
@@ -1272,7 +1292,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "ImageList_SetImageCount" => {
             let mut shared = ctx.shared.borrow_mut();
             let Some(list) = shared.image_lists.get_mut(&args[0]) else { return ok(0) };
-            let blank = IconImage { width: list.width, height: list.height, pixels: vec![None; (list.width * list.height).max(0) as usize] };
+            if !images_fit(list.width, list.height, args[1] as usize) {
+                return ok(0);
+            }
+            let blank = IconImage { width: list.width, height: list.height, pixels: vec![None; list.width.max(0) as usize * list.height.max(0) as usize] };
             list.images.resize(args[1] as usize, blank);
             ok(1)
         }
@@ -1469,6 +1492,22 @@ mod tests {
         assert_eq!(images.len(), 2);
         assert_eq!(images[0].pixels, vec![None, Some(0x112233)]);
         assert_eq!(images[1].pixels, vec![Some(0x445566), None]);
+    }
+
+    #[test]
+    fn image_lists_hold_no_more_than_their_budget() {
+        // #350: ImageList_SetImageCount(4 Gi), and images of 64 Ki a side.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, name, args).unwrap().value;
+        assert_eq!(call("ImageList_Create", &[0x1_0000, 0x1_0000, 0, 1, 1]), 0);
+        let list = call("ImageList_Create", &[16, 16, 0, 1, 1]);
+        assert_ne!(list, 0);
+        assert_eq!(call("ImageList_SetImageCount", &[list, u32::MAX]), 0);
+        assert_eq!(call("ImageList_GetImageCount", &[list]), 0);
+        assert_eq!(call("ImageList_SetImageCount", &[list, 3]), 1);
+        assert_eq!(call("ImageList_GetImageCount", &[list]), 3);
+        assert!(images_fit(256, 256, 256) && !images_fit(256, 256, 257));
     }
 
     #[test]

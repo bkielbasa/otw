@@ -329,14 +329,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 // Memory shared through the paging file: what the views
                 // wrote (views of one section are synchronised when one is
                 // mapped or unmapped).
-                let mut contents = vec![0u8; length as usize];
+                // (Zeroed in place, then what was written: the view's
+                // length is the program's, #350.)
+                let _ = memory.fill_bytes(view, 0, length as usize);
                 sync_section_views(ctx, memory, args[0]);
-                if let Some(bytes) = ctx.shared.borrow().section_bytes.get(&args[0]) {
+                let written = ctx.shared.borrow().section_bytes.get(&args[0]).map(|bytes| {
                     let start = (offset as usize).min(bytes.len());
-                    let end = (start + length as usize).min(bytes.len());
-                    contents[..end - start].copy_from_slice(&bytes[start..end]);
+                    let end = start.saturating_add(length as usize).min(bytes.len());
+                    bytes[start..end].to_vec()
+                });
+                if let Some(written) = written {
+                    let _ = memory.write_bytes(view, &written);
                 }
-                let _ = memory.write_bytes(view, &contents);
             } else if !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, file, view, offset, length) {
                 // No memory for its contents: the view fails, not the system.
                 if x64 {
@@ -539,15 +543,31 @@ fn save_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mapping:
     if !anonymous {
         return;
     }
-    let bytes = memory.read_bytes(view, length as usize).unwrap_or_default();
-    let mut shared = ctx.shared.borrow_mut();
-    let size = shared.file_mappings.get(&mapping).map(|(_, size)| *size).unwrap_or(0) as usize;
-    let section = shared.section_bytes.entry(mapping).or_default();
-    let end = (offset as usize + bytes.len()).max(size);
-    if section.len() < end {
-        section.resize(end, 0);
+    // A piece of the view at a time, and the section only as long as what
+    // was written: it grew to the mapping's size, any u32, whatever the
+    // program wrote (#350). Past its end it reads as zeros.
+    const PIECE: u32 = 64 << 10;
+    for start in (0..length).step_by(PIECE as usize) {
+        let n = (length - start).min(PIECE);
+        let Some(bytes) = memory.read_bytes(view.wrapping_add(start), n as usize) else { break };
+        let at = offset as usize + start as usize;
+        let mut shared = ctx.shared.borrow_mut();
+        let section = shared.section_bytes.entry(mapping).or_default();
+        // Past the section's end, only up to the last byte written.
+        let written = bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+        let end = (at + written).max(section.len().min(at + bytes.len()));
+        if end <= at {
+            continue;
+        }
+        let bytes = &bytes[..end - at];
+        if section.len() < end {
+            if crate::kernel::sized::reserve(section, end - section.len()).is_none() {
+                break;
+            }
+            section.resize(end, 0);
+        }
+        section[at..end].copy_from_slice(bytes);
     }
-    section[offset as usize..offset as usize + bytes.len()].copy_from_slice(&bytes);
 }
 
 /// Bring a paging-file section up to date with its mapped views.
@@ -661,6 +681,24 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&first_memory.shared[0].1, &second_memory.shared[0].1), "the same pages");
         assert_eq!(first_memory.read_bytes(at, contents.len()).unwrap(), contents);
         assert!(first_memory.bytes.is_empty(), "nothing copied into the process");
+    }
+
+    #[test]
+    fn a_paging_file_section_keeps_what_was_written_not_its_size() {
+        // #350: a section grew to CreateFileMapping's size (any u32) when
+        // a view was saved, and a view was made as zeros of its length.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().file_mappings.insert(7, (0, 0xFFFF_0000));
+        let mut memory = Process::default();
+        let _ = memory.write_bytes(0x10_0000 + 100, &[5]);
+        save_view(&ctx, &mut memory, 7, 0x10_0000, 0, 4 << 20);
+        assert_eq!(ctx.shared.borrow().section_bytes[&7].len(), 101);
+        assert_eq!(ctx.shared.borrow().section_bytes[&7][100], 5);
+        // A later write further on grows it to there, keeping the first.
+        let _ = memory.write_bytes(0x10_0000 + 200_000, &[6]);
+        save_view(&ctx, &mut memory, 7, 0x10_0000, 0, 4 << 20);
+        let section = ctx.shared.borrow().section_bytes[&7].clone();
+        assert_eq!((section.len(), section[100], section[200_000]), (200_001, 5, 6));
     }
 
     #[test]
