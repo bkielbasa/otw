@@ -2457,7 +2457,7 @@ impl Context {
                 continue;
             }
             let f = raster::Fragment { x, y: row, z, inv_w: 1.0, front: true, values: &values, mask: raster::ALL_SAMPLES, dz: [0.0; 2] };
-            target.fragment(&f);
+            target.fragment_at(&f, None);
         }
         target.finish(self, size);
     }
