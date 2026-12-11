@@ -19,15 +19,32 @@
 //! thread, `routine(data)`, made the same way: on the thread's next
 //! alertable wait, in the order they were queued, before the timers' due
 //! calls (#309).
+//!
+//! As Windows delivers user APCs on the way out of the wait, so does OTW
+//! (#314): the wait ends with `WAIT_IO_COMPLETION` and, once the call that
+//! waited is done ([`deliver`], from the subsystem's entry point), the
+//! thread goes on in the first routine as its own code (`own_code::enter`),
+//! with a built-in return address (`OTW_ApcReturn`) that makes the next
+//! call, or returns to the wait's caller with the wait's result and its
+//! registers as they were when it called (its stack arguments removed, in
+//! a 32-bit process). Made from inside the wait (a nested call into the
+//! program), a routine that waited for a thread below it on the host
+//! stack could not come off the CPU (#231, #245). Where the runner cannot
+//! say where the thread is, the calls are made from inside the wait as
+//! before.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::kernel::memory::{FullRegisters, Resume};
+use crate::win32::{own_code, ApiContext, ApiOutcome, GuestMemory};
+
+/// The return address of a routine made on the way out of a wait.
+pub const APC_RETURN: &str = "OTW_ApcReturn";
 
 /// `WAIT_IO_COMPLETION`: an alertable wait ended to make calls.
 pub const WAIT_IO_COMPLETION: u32 = 0xC0;
@@ -86,6 +103,33 @@ struct Queued {
 pub struct Apcs {
     timers: HashMap<TimerKey, TimerApc>,
     queued: VecDeque<Queued>,
+    /// Threads whose alertable wait ended for calls to make on its way out.
+    alerted: HashSet<u32>,
+    /// The waits whose calls a thread is making, innermost last (a routine
+    /// may wait alertably itself).
+    delivering: HashMap<u32, Vec<Delivery>>,
+}
+
+/// An alertable wait whose calls are being made on its way out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Delivery {
+    /// The calls due then are made (one due meanwhile waits for the next
+    /// alertable wait).
+    now: u64,
+    /// The stack pointer at the wait's call (its return address there):
+    /// the routines run below it.
+    sp: u64,
+    /// The registers its caller gets back.
+    back: Back,
+}
+
+/// How a wait returns to its caller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Back {
+    /// A 64-bit or ARM64 thread's registers.
+    Full(FullRegisters),
+    /// A 32-bit thread's.
+    Narrow(Resume),
 }
 
 impl Apcs {
@@ -97,6 +141,8 @@ impl Apcs {
     /// The thread ended: the calls queued to it are never made.
     pub fn forget_thread(&mut self, thread: u32) {
         self.queued.retain(|call| call.thread != thread);
+        self.alerted.remove(&thread);
+        self.delivering.remove(&thread);
     }
 
     /// `SetWaitableTimer` with a routine (by `thread`, due in `delay` ms
@@ -185,9 +231,20 @@ pub(crate) fn file_time_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Make the calls `thread` has due, the way an alertable wait that ends
-/// for them does: `routine(argument, time low, time high)`. Returns
-/// whether any was made.
+/// A due call's arguments: a PAPCFUNC's one, whole in a 64-bit process; a
+/// timer routine's `(argument, time low, time high)`.
+fn arguments(due: &Due) -> Vec<u64> {
+    if due.queued {
+        return vec![due.argument];
+    }
+    let time = file_time_now();
+    vec![due.argument, time & 0xFFFF_FFFF, time >> 32]
+}
+
+/// Make the calls `thread` has due from here, the way an alertable wait
+/// that ends for them does where the runner cannot say where the thread
+/// is: `routine(argument, time low, time high)`. Returns whether any was
+/// made.
 pub fn run_due<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) -> bool {
     let mut ran = false;
     // Only the calls due when the wait ended: one made meanwhile waits for
@@ -201,25 +258,122 @@ pub fn run_due<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread
         let Some(due) = next else {
             break;
         };
-        let time = file_time_now();
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-            eprintln!("[apc] thread {thread} calls {:#x}({:#x})", due.routine, due.argument);
+            eprintln!("[apc] thread {thread} calls {:#x}({:#x}) from inside its wait", due.routine, due.argument);
         }
-        if due.queued {
-            // A PAPCFUNC: its one argument, whole in a 64-bit process.
-            if memory.ptr_size() == 8 {
-                let _ = memory.call_guest_at(due.routine, &[due.argument]);
-            } else {
-                let _ = memory.call_guest(due.routine as u32, &[due.argument as u32]);
-            }
-        } else if memory.ptr_size() == 8 {
-            let _ = memory.call_guest_at(due.routine, &[due.argument, time & 0xFFFF_FFFF, time >> 32]);
+        let args = arguments(&due);
+        if memory.ptr_size() == 8 {
+            let _ = memory.call_guest_at(due.routine, &args);
         } else {
-            let _ = memory.call_guest(due.routine as u32, &[due.argument as u32, time as u32, (time >> 32) as u32]);
+            let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+            let _ = memory.call_guest(due.routine as u32, &narrow);
         }
         ran = true;
     }
     ran
+}
+
+/// The running thread's alertable wait ended for calls (`Alerted`): to be
+/// made on the way out of it ([`deliver`]) where the runner can say where
+/// the thread is, else from here.
+pub fn alerted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+    if ctx.builtin_proc(APC_RETURN) != 0 && own_code::start(memory).is_some() {
+        ctx.shared.borrow_mut().sync.apcs.alerted.insert(thread);
+    } else {
+        run_due(ctx, memory, thread);
+    }
+}
+
+/// The running thread's call is done, with `outcome`: if it was an
+/// alertable wait that ended for calls, the thread goes on in the first of
+/// them, on the way out of the wait.
+pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, outcome: &ApiOutcome) {
+    let thread = memory.current_thread();
+    let alerted = ctx.shared.borrow_mut().sync.apcs.alerted.remove(&thread);
+    if !alerted {
+        return;
+    }
+    let value = outcome.wide.unwrap_or(u64::from(outcome.value));
+    let Some((sp, back)) = way_back(memory, value, outcome.arg_count) else {
+        run_due(ctx, memory, thread);
+        return;
+    };
+    let now = ctx.shared.borrow().ticks();
+    ctx.shared.borrow_mut().sync.apcs.delivering.entry(thread).or_default().push(Delivery { now, sp, back });
+    next_call(ctx, memory, thread);
+}
+
+/// `OTW_ApcReturn()`: a routine made on the way out of a wait returned.
+pub fn apc_return(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let thread = memory.current_thread();
+    next_call(ctx, memory, thread);
+}
+
+/// The stack pointer at the wait's call and the registers its caller gets
+/// back: as at the call, the wait's result in RAX (EAX, X0), past the
+/// return address (and a 32-bit wait's `slots` arguments).
+fn way_back(memory: &mut dyn GuestMemory, value: u64, slots: usize) -> Option<(u64, Back)> {
+    if memory.is_arm64() {
+        let mut full = memory.full_registers()?;
+        full.arm64_pc = full.arm64_x[30];
+        full.arm64_x[0] = value;
+        return Some((full.arm64_sp, Back::Full(full)));
+    }
+    if memory.ptr_size() == 8 {
+        let mut full = memory.full_registers()?;
+        let sp = full.gpr[4];
+        full.rip = memory.read_u64(sp as u32)?;
+        full.gpr[4] = sp + 8;
+        full.gpr[0] = value;
+        return Some((sp, Back::Full(full)));
+    }
+    let r = memory.registers()?;
+    let eip = memory.read_u32(r.esp)?;
+    let esp = r.esp + 4 + 4 * slots as u32;
+    let resume = Resume { eip, esp, ebp: r.ebp, regs: Some([value as u32, r.ebx, r.ecx, r.edx, r.esi, r.edi]) };
+    Some((u64::from(r.esp), Back::Narrow(resume)))
+}
+
+/// Go on in the thread's next due call of its innermost wait, returning to
+/// `OTW_ApcReturn`; with none left, return to the wait's caller.
+fn next_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
+    let Some(Delivery { now, sp, .. }) = ctx.shared.borrow().sync.apcs.delivering.get(&thread).and_then(|d| d.last()).cloned() else {
+        return;
+    };
+    crate::win32::sync::forget_closed_timers(ctx);
+    let back = u64::from(ctx.builtin_proc(APC_RETURN));
+    loop {
+        let next = ctx.shared.borrow_mut().sync.apcs.take_due(thread, now);
+        let Some(due) = next else { break };
+        if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+            eprintln!("[apc] thread {thread} goes on in {:#x}({:#x})", due.routine, due.argument);
+        }
+        let args = arguments(&due);
+        if own_code::enter(memory, own_code::Start { sp, end: 0 }, due.routine, &args, back) {
+            return;
+        }
+        // (Not where it can go on: from here.)
+        if memory.ptr_size() == 8 {
+            let _ = memory.call_guest_at(due.routine, &args);
+        } else {
+            let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+            let _ = memory.call_guest(due.routine as u32, &narrow);
+        }
+    }
+    let delivery = {
+        let mut shared = ctx.shared.borrow_mut();
+        let stack = shared.sync.apcs.delivering.get_mut(&thread);
+        let delivery = stack.and_then(Vec::pop);
+        if shared.sync.apcs.delivering.get(&thread).is_some_and(Vec::is_empty) {
+            shared.sync.apcs.delivering.remove(&thread);
+        }
+        delivery
+    };
+    match delivery.map(|d| d.back) {
+        Some(Back::Full(full)) => memory.request_resume_full(full),
+        Some(Back::Narrow(resume)) => memory.request_resume(resume),
+        None => {}
+    }
 }
 
 #[cfg(test)]
@@ -481,5 +635,177 @@ mod tests {
         apcs.set(TimerKey::Own(0x44), 0, 1, 0x2000, 2, 0, 100, 0);
         assert_eq!(apcs.take_due(1, 400).map(|d| d.argument), Some(2));
         assert_eq!(apcs.take_due(1, 400).map(|d| d.argument), Some(1));
+    }
+
+    // ── On the way out of the wait (#314) ──
+
+    mod on_the_way_out {
+        #[allow(unused_imports)]
+        use crate::platform as std;
+        #[allow(unused_imports)]
+        use crate::platform::prelude::*;
+
+        use crate::kernel::pe::ImportName;
+        use crate::kernel::syscall::{Args, SystemCalls};
+        use crate::win32::apc::{APC_RETURN, WAIT_IO_COMPLETION};
+        use crate::win32::own_code::testing::Noting;
+        use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+
+        /// `OTW_ApcReturn`.
+        const RETURN: u32 = 0x7000_0430;
+        /// Where the program called the wait from, and its stack there.
+        const CALLER: u64 = 0x0040_2000;
+        const SP: u32 = 0x6ad0_ff38;
+        const DATA: u64 = 0x1_0000_0042;
+        const HIGH: u64 = 0x1_2345_6780;
+        const CURRENT_THREAD: u64 = 0xFFFF_FFFF_FFFF_FFFE;
+
+        fn process(wide: bool) -> (ApiContext, Noting) {
+            let ctx = ApiContext { builtin: std::rc::Rc::new([(APC_RETURN.to_string(), RETURN)].into_iter().collect()), ..ApiContext::default() };
+            ctx.shared.borrow_mut().x64 = wide;
+            let mut memory = Noting::new(wide);
+            memory.thread = ctx.new_thread_id(1);
+            (ctx, memory)
+        }
+
+        /// The program calls `name(args)` through the subsystem's entry point.
+        fn program(ctx: &ApiContext, memory: &mut Noting, name: &str, args: &[u64]) -> ApiOutcome {
+            let args = if memory.wide { Args::new(args.to_vec(), true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
+            memory.resumed = None;
+            memory.resumed_full = None;
+            SystemCalls::call(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}"))
+        }
+
+        /// The routine the thread went on in returns into `OTW_ApcReturn`.
+        fn routine_returns(ctx: &ApiContext, memory: &mut Noting) {
+            memory.returned(0);
+            program(ctx, memory, APC_RETURN, &[]);
+        }
+
+        #[test]
+        fn a_64_bit_wait_returns_by_way_of_its_routines_as_the_threads_own_code() {
+            // The routines were called from inside SleepEx (a nested call
+            // into the program): one that waited for a thread below it on
+            // the host stack waited for good.
+            let (ctx, mut memory) = process(true);
+            memory.at_entry(SP, CALLER);
+            let mut at_call = memory.full.clone().unwrap();
+            at_call.gpr[3] = 0x5EB; // rbx
+            at_call.gpr[5] = 0xBB; // rbp
+            at_call.xmm[6] = [6; 16];
+            memory.full = Some(at_call.clone());
+            assert_eq!(program(&ctx, &mut memory, "QueueUserAPC", &[HIGH, CURRENT_THREAD, DATA]).value, 1);
+            assert_eq!(program(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, CURRENT_THREAD, 7]).value, 1);
+            memory.full = Some(at_call.clone());
+            assert_eq!(program(&ctx, &mut memory, "SleepEx", &[0, 1]).value, WAIT_IO_COMPLETION);
+            assert!(memory.calls.is_empty(), "nothing called from inside the wait");
+            // On in the first routine, below the wait's caller, returning
+            // into OTW_ApcReturn.
+            let went = memory.resumed_full.clone().expect("the thread goes on");
+            assert_eq!((went.rip, went.gpr[1]), (HIGH, DATA));
+            assert!(went.gpr[4] < u64::from(SP));
+            assert_eq!(memory.read_u64(went.gpr[4] as u32), Some(u64::from(RETURN)));
+            assert_eq!(memory.read_u64(SP), Some(CALLER), "the caller's return address is kept");
+            routine_returns(&ctx, &mut memory);
+            let went = memory.resumed_full.clone().expect("the next routine");
+            assert_eq!((went.rip, went.gpr[1]), (0x0040_1000, 7));
+            routine_returns(&ctx, &mut memory);
+            // Back to the caller: WAIT_IO_COMPLETION, past the return
+            // address, its registers as they were.
+            let back = memory.resumed_full.clone().expect("the wait returns");
+            assert_eq!((back.rip, back.gpr[4], back.gpr[0]), (CALLER, u64::from(SP) + 8, u64::from(WAIT_IO_COMPLETION)));
+            assert_eq!((back.gpr[3], back.gpr[5], back.xmm[6]), (0x5EB, 0xBB, [6; 16]));
+            // Made once.
+            memory.full = Some(at_call);
+            assert_eq!(program(&ctx, &mut memory, "SleepEx", &[0, 1]).value, 0);
+            assert!(memory.resumed_full.is_none());
+        }
+
+        #[test]
+        fn a_32_bit_wait_returns_with_its_stack_arguments_removed() {
+            let (ctx, mut memory) = process(false);
+            memory.at_entry(SP, CALLER);
+            let event = program(&ctx, &mut memory, "CreateEventW", &[0, 1, 0, 0]).value;
+            assert_ne!(event, 0);
+            assert_eq!(program(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, 0xFFFF_FFFE, 0xFFFF_FFF0]).value, 1);
+            memory.at_entry(SP, CALLER);
+            assert_eq!(program(&ctx, &mut memory, "WaitForSingleObjectEx", &[u64::from(event), 0, 1]).value, WAIT_IO_COMPLETION);
+            assert!(memory.calls.is_empty());
+            let went = memory.resumed.expect("the thread goes on");
+            assert_eq!(went.eip, 0x0040_1000);
+            assert_eq!((memory.read_u32(went.esp), memory.read_u32(went.esp + 4)), (Some(RETURN), Some(0xFFFF_FFF0)));
+            routine_returns(&ctx, &mut memory);
+            let back = memory.resumed.expect("the wait returns");
+            // ret 12: WaitForSingleObjectEx's three arguments.
+            assert_eq!((back.eip, back.esp), (CALLER as u32, SP + 4 + 12));
+            assert_eq!(back.regs.map(|r| r[0]), Some(WAIT_IO_COMPLETION));
+        }
+
+        #[test]
+        fn a_routine_that_waits_alertably_makes_the_calls_due_then_and_returns_to_its_own_caller() {
+            let (ctx, mut memory) = process(true);
+            memory.at_entry(SP, CALLER);
+            program(&ctx, &mut memory, "QueueUserAPC", &[HIGH, CURRENT_THREAD, DATA]);
+            program(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, CURRENT_THREAD, 7]);
+            memory.at_entry(SP, CALLER);
+            program(&ctx, &mut memory, "SleepEx", &[0, 1]);
+            let first = memory.resumed_full.clone().unwrap();
+            assert_eq!(first.rip, HIGH);
+            // In it, a call queued and an alertable wait, further down.
+            let inner = first.gpr[4] as u32 - 0x100;
+            memory.at_entry(inner, 0x0040_3000);
+            program(&ctx, &mut memory, "QueueUserAPC", &[0x0040_5000, CURRENT_THREAD, 9]);
+            memory.at_entry(inner, 0x0040_3000);
+            assert_eq!(program(&ctx, &mut memory, "SleepEx", &[0, 1]).value, WAIT_IO_COMPLETION);
+            // That wait makes the calls queued to the thread, in order.
+            let went = memory.resumed_full.clone().unwrap();
+            assert_eq!((went.rip, went.gpr[1]), (0x0040_1000, 7));
+            assert!(went.gpr[4] < u64::from(inner));
+            routine_returns(&ctx, &mut memory);
+            assert_eq!(memory.resumed_full.clone().unwrap().rip, 0x0040_5000);
+            routine_returns(&ctx, &mut memory);
+            let back = memory.resumed_full.clone().unwrap();
+            assert_eq!((back.rip, back.gpr[4]), (0x0040_3000, u64::from(inner) + 8), "to the routine's own wait");
+            // The first routine returns: nothing left; the outer wait returns.
+            memory.resumed_full = Some(first);
+            routine_returns(&ctx, &mut memory);
+            let back = memory.resumed_full.clone().unwrap();
+            assert_eq!((back.rip, back.gpr[4]), (CALLER, u64::from(SP) + 8));
+        }
+
+        #[test]
+        fn an_arm64_wait_returns_to_its_link_register() {
+            let (ctx, mut memory) = process(true);
+            memory.arm64 = true;
+            let mut at_call = crate::kernel::memory::FullRegisters::default();
+            at_call.arm64_sp = u64::from(SP);
+            at_call.arm64_x[30] = CALLER;
+            at_call.arm64_x[19] = 0x5EB;
+            memory.full = Some(at_call.clone());
+            program(&ctx, &mut memory, "QueueUserAPC", &[HIGH, CURRENT_THREAD, DATA]);
+            memory.full = Some(at_call.clone());
+            assert_eq!(program(&ctx, &mut memory, "SleepEx", &[0, 1]).value, WAIT_IO_COMPLETION);
+            let went = memory.resumed_full.clone().unwrap();
+            assert_eq!((went.arm64_pc, went.arm64_x[0], went.arm64_x[30]), (HIGH, DATA, u64::from(RETURN)));
+            // The routine returns (X19 kept, X0 its value).
+            let mut returned = went.clone();
+            returned.arm64_x[0] = 0;
+            memory.full = Some(returned);
+            program(&ctx, &mut memory, APC_RETURN, &[]);
+            let back = memory.resumed_full.clone().unwrap();
+            assert_eq!((back.arm64_pc, back.arm64_sp, back.arm64_x[0], back.arm64_x[19]), (CALLER, u64::from(SP), u64::from(WAIT_IO_COMPLETION), 0x5EB));
+        }
+
+        #[test]
+        fn without_its_return_entry_the_routines_are_called_from_inside_the_wait() {
+            let ctx = ApiContext::default();
+            let mut memory = Noting::new(true);
+            memory.thread = ctx.new_thread_id(1);
+            memory.at_entry(SP, CALLER);
+            program(&ctx, &mut memory, "QueueUserAPC", &[0x0040_1000, CURRENT_THREAD, 7]);
+            assert_eq!(program(&ctx, &mut memory, "SleepEx", &[0, 1]).value, WAIT_IO_COMPLETION);
+            assert_eq!(memory.calls, [(0x0040_1000, vec![7])]);
+            assert!(memory.resumed_full.is_none());
+        }
     }
 }

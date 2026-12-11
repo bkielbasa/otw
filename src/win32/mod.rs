@@ -1765,79 +1765,17 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.push(("KERNEL32.dll".to_owned(), workers::TIMER_THREAD.to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), workers::POOL_CALL.to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), workers::WAIT_THREAD.to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), apc::APC_RETURN.to_owned()));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
     );
     entries
 }
 
-/// Win32 is the environment subsystem of its processes.
-impl SystemCalls for ApiContext {
-    fn windows_version(&self) -> (u32, u32, u32) {
-        let version = unicode::os_version(self);
-        (version.major, version.minor, version.build)
-    }
-
-    fn interrupted(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
-        self.shared.borrow_mut().current_thread = memory.current_thread();
-        console::poll(self, memory)
-    }
-
-    fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
-        // The PEB names the program's image (a broker reads it there).
-        let teb = memory.current_tib();
-        if memory.ptr_size() == 8 {
-            if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
-                let _ = memory.write_u64(peb as u32 + 0x10, u64::from(self.image_base));
-            }
-        } else if let Some(peb) = memory.read_u32(teb + 0x30).filter(|&p| p != 0 && self.shared.borrow().needs_nt) {
-            // ImageBaseAddress at 8 in a 32-bit NT program's PEB: Firefox's
-            // launcher and sandbox broker read it in their child and check
-            // `MZ` there (#194). (Win95's KERNEL32 does not look there.)
-            let _ = memory.write_u32(peb + 8, self.image_base);
-        }
-        // NTDLL's exports and their stubs, before anything runs (they are
-        // at the same places in every process, as Windows' are: a broker
-        // reads its target's stubs at its own NTDLL's addresses).
-        nt::ntdll_exports(self, memory);
-        // The program's own imports from NTDLL, bound to those exports
-        // (Firefox's launcher checks they lie in NTDLL's image, #208).
-        nt::bind_ntdll_imports(self, memory);
-        let pid = self.shared.borrow().pid;
-        remote::open(pid);
-        // Created suspended: it waits here to be resumed, doing what
-        // others ask of its memory meanwhile.
-        loop {
-            let generation = kobj::generation();
-            remote::serve(self, memory);
-            if !spawn::suspended(pid) {
-                break;
-            }
-            crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
-        }
-        // Ended while it waited (TerminateProcess: a broker that could not
-        // set it up): it does not run.
-        kobj::exit_code(pid).filter(|_| kobj::terminated(pid))
-    }
-
-    fn exception_handlers(&self) -> crate::kernel::eh::Vectored {
-        nt::exception_handlers(self)
-    }
-
-    fn service_thunk(&self, service: u32) -> Option<u64> {
-        nt::service_thunk(self, service).map(u64::from)
-    }
-
-    fn thread_start(&self, memory: &mut dyn GuestMemory) -> Option<u64> {
-        native::thread_start(self, memory).map(u64::from)
-    }
-
-    fn arg_count(&self, dll: &str, name: &ImportName) -> Option<usize> {
-        let (dll, name) = self.resolve(dll, name)?;
-        arg_count(&dll, &name)
-    }
-
-    fn call(
+/// The subsystem's entry point (`SystemCalls::call`), before what is done
+/// on the way out of a call.
+impl ApiContext {
+    fn call_subsystem(
         &self,
         memory: &mut dyn GuestMemory,
         dll: &str,
@@ -1977,6 +1915,90 @@ impl SystemCalls for ApiContext {
             return x86::call(self, memory, &dll, text, args);
         }
         dispatch_with_memory(self, memory, &dll, &name, args, caller)
+    }
+}
+
+/// Win32 is the environment subsystem of its processes.
+impl SystemCalls for ApiContext {
+    fn windows_version(&self) -> (u32, u32, u32) {
+        let version = unicode::os_version(self);
+        (version.major, version.minor, version.build)
+    }
+
+    fn interrupted(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
+        self.shared.borrow_mut().current_thread = memory.current_thread();
+        console::poll(self, memory)
+    }
+
+    fn starting(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
+        // The PEB names the program's image (a broker reads it there).
+        let teb = memory.current_tib();
+        if memory.ptr_size() == 8 {
+            if let Some(peb) = memory.read_u64(teb + 0x60).filter(|&p| p != 0 && p >> 32 == 0) {
+                let _ = memory.write_u64(peb as u32 + 0x10, u64::from(self.image_base));
+            }
+        } else if let Some(peb) = memory.read_u32(teb + 0x30).filter(|&p| p != 0 && self.shared.borrow().needs_nt) {
+            // ImageBaseAddress at 8 in a 32-bit NT program's PEB: Firefox's
+            // launcher and sandbox broker read it in their child and check
+            // `MZ` there (#194). (Win95's KERNEL32 does not look there.)
+            let _ = memory.write_u32(peb + 8, self.image_base);
+        }
+        // NTDLL's exports and their stubs, before anything runs (they are
+        // at the same places in every process, as Windows' are: a broker
+        // reads its target's stubs at its own NTDLL's addresses).
+        nt::ntdll_exports(self, memory);
+        // The program's own imports from NTDLL, bound to those exports
+        // (Firefox's launcher checks they lie in NTDLL's image, #208).
+        nt::bind_ntdll_imports(self, memory);
+        let pid = self.shared.borrow().pid;
+        remote::open(pid);
+        // Created suspended: it waits here to be resumed, doing what
+        // others ask of its memory meanwhile.
+        loop {
+            let generation = kobj::generation();
+            remote::serve(self, memory);
+            if !spawn::suspended(pid) {
+                break;
+            }
+            crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
+        }
+        // Ended while it waited (TerminateProcess: a broker that could not
+        // set it up): it does not run.
+        kobj::exit_code(pid).filter(|_| kobj::terminated(pid))
+    }
+
+    fn exception_handlers(&self) -> crate::kernel::eh::Vectored {
+        nt::exception_handlers(self)
+    }
+
+    fn service_thunk(&self, service: u32) -> Option<u64> {
+        nt::service_thunk(self, service).map(u64::from)
+    }
+
+    fn thread_start(&self, memory: &mut dyn GuestMemory) -> Option<u64> {
+        native::thread_start(self, memory).map(u64::from)
+    }
+
+    fn arg_count(&self, dll: &str, name: &ImportName) -> Option<usize> {
+        let (dll, name) = self.resolve(dll, name)?;
+        arg_count(&dll, &name)
+    }
+
+    fn call(
+        &self,
+        memory: &mut dyn GuestMemory,
+        dll: &str,
+        name: &ImportName,
+        args: &crate::kernel::syscall::Args,
+        caller: u32,
+    ) -> Option<ApiOutcome> {
+        let outcome = self.call_subsystem(memory, dll, name, args, caller);
+        // An alertable wait that ended for calls has them made on its way
+        // out (#314).
+        if let Some(outcome) = &outcome {
+            apc::deliver(self, memory, outcome);
+        }
+        outcome
     }
 
     fn arg_count64(&self, dll: &str, name: &ImportName) -> Option<usize> {

@@ -168,7 +168,7 @@ struct Call {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "CreateTimerQueue" => 0,
+        "CreateTimerQueue" | "OTW_ApcReturn" => 0,
         "DeleteTimerQueue" | "OTW_TimerQueueTimer" | "OTW_WaitThread" | "OTW_ThreadpoolCallback" | "SubmitThreadpoolWork"
         | "CloseThreadpoolWork" | "CloseThreadpoolTimer" | "CloseThreadpoolWait" | "IsThreadpoolTimerSet" => 1,
         "DeleteTimerQueueEx" | "CancelTimerQueueTimer" | "WaitForThreadpoolWorkCallbacks"
@@ -307,6 +307,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         TIMER_THREAD | WAIT_THREAD => ok(u64::from(timer_thread(ctx, memory, p(0)))),
         POOL_CALL => ok(u64::from(pool_call(ctx, memory, p(0)))),
+        crate::win32::apc::APC_RETURN => {
+            crate::win32::apc::apc_return(ctx, memory);
+            ok(0)
+        }
         // ── The thread pool (#312) ──
         // (callback, context, environment)
         "CreateThreadpoolWork" => {

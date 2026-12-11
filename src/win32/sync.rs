@@ -2488,12 +2488,12 @@ fn apc_pending(ctx: &ApiContext, thread: u32) -> bool {
     shared.sync.apcs.pending(thread, shared.ticks())
 }
 
-/// A wait's result; for an alertable wait that ended for completion
-/// routines, after calling them.
+/// A wait's result; an alertable wait that ended for completion routines
+/// has them made on its way out (`apc::alerted`).
 fn finish<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outcome: Outcome) -> u32 {
     if matches!(outcome, Outcome::Alerted) {
         let thread = memory.current_thread();
-        crate::win32::apc::run_due(ctx, memory, thread);
+        crate::win32::apc::alerted(ctx, memory, thread);
     }
     result_of(outcome)
 }
