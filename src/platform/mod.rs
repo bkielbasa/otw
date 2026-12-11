@@ -12,6 +12,16 @@ pub use ::std::*;
 
 #[cfg(not(feature = "std"))]
 mod bare;
+#[cfg(feature = "std")]
+mod host_sync;
+
+/// The standard library's `sync`, with the library's locks counted per
+/// thread (#366: see `host_sync`).
+#[cfg(feature = "std")]
+pub mod sync {
+    pub use ::std::sync::*;
+    pub use super::host_sync::{locks_held, Condvar, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
+}
 pub mod bluetooth;
 pub mod lines;
 pub mod load;

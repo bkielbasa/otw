@@ -31,7 +31,13 @@ const BOOT_TARGET: &str = "binaries/boot/OTWBOOT.BIN";
 #[cfg(not(feature = "embedded-target"))]
 const VGA_BOOT_TARGET: &str = "binaries/boot/OTWVGA.BIN";
 
+/// A block a nested program's call cannot have ends only that program,
+/// not the run (#366).
+#[global_allocator]
+static HEAP: otw_vm::kernel::contain::host::HostHeap = otw_vm::kernel::contain::host::HostHeap;
+
 fn main() -> ExitCode {
+    otw_vm::kernel::contain::host::install();
     let args: Vec<String> = env::args().skip(1).collect();
     let list_imports = args.iter().any(|arg| arg == "--list-imports");
     let run_guest = args.iter().any(|arg| arg == "--run");

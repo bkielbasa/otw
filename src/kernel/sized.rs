@@ -47,6 +47,7 @@ pub fn pixels(width: usize, height: usize, bytes_per_pixel: usize) -> Option<usi
 pub fn with_capacity<T>(count: usize) -> Option<Vec<T>> {
     bytes(count, core::mem::size_of::<T>().max(1))?;
     let mut vector = Vec::new();
+    let _may_be_refused = super::contain::fallible();
     vector.try_reserve_exact(count).ok()?;
     Some(vector)
 }
@@ -63,7 +64,10 @@ pub fn zeroed(len: usize) -> Option<Vec<u8>> {
     let layout = Layout::array::<u8>(len).ok()?;
     // SAFETY: a layout of `len` (> 0) bytes, alignment 1: what a
     // `Vec<u8>` of capacity `len` frees.
-    let block = unsafe { alloc_zeroed(layout) };
+    let block = {
+        let _may_be_refused = super::contain::fallible();
+        unsafe { alloc_zeroed(layout) }
+    };
     if block.is_null() {
         return None;
     }
@@ -83,6 +87,7 @@ pub fn filled<T: Clone>(value: T, len: usize) -> Option<Vec<T>> {
 /// [`with_capacity`], counting what it holds already).
 pub fn reserve<T>(vector: &mut Vec<T>, more: usize) -> Option<()> {
     bytes(vector.len().checked_add(more)?, core::mem::size_of::<T>().max(1))?;
+    let _may_be_refused = super::contain::fallible();
     vector.try_reserve_exact(more).ok()
 }
 
@@ -149,6 +154,8 @@ impl TestHeap {
 unsafe impl core::alloc::GlobalAlloc for TestHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if !Self::allowed(layout.size()) {
+            // A nested process's call may end that process (#366).
+            super::contain::host::refused(layout.size());
             return core::ptr::null_mut();
         }
         unsafe { ::std::alloc::System.alloc(layout) }
@@ -156,6 +163,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         if !Self::allowed(layout.size()) {
+            super::contain::host::refused(layout.size());
             return core::ptr::null_mut();
         }
         unsafe { ::std::alloc::System.alloc_zeroed(layout) }
@@ -163,6 +171,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
 
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         if !Self::allowed(new_size) {
+            super::contain::host::refused(new_size);
             return core::ptr::null_mut();
         }
         unsafe { ::std::alloc::System.realloc(block, layout, new_size) }

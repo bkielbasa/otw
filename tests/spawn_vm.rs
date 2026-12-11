@@ -100,6 +100,36 @@ fn the_headless_runner_waits_for_every_program_its_first_one_started() {
     assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
 }
 
+#[test]
+fn a_block_a_child_cannot_have_ends_the_child_not_the_run() {
+    // #366: SPAWN.EXE starts `SPAWN.EXE c`, whose WriteFile asks (by
+    // OTW_TEST_NO_MEMORY) for 2^60 bytes the host will not give, in the
+    // middle of the call. Only the child ends, with STATUS_NO_MEMORY: its
+    // pipe breaks, the parent reads nothing, waits for it, and exits with
+    // its exit code * 1000 (wrapping), and the run ends as runs do rather
+    // than aborting.
+    let drive = drive::own("spawn-vm").join("no-memory");
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(drive.join("OTW/SPAWN.EXE"))
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env("OTW_TEST_NO_MEMORY", "WriteFile")
+        .env_remove("OTW_INPUT")
+        .env_remove("OTW_IDLE_EXIT")
+        .output()
+        .expect("otw-vm runs");
+    let _ = fs::remove_dir_all(&drive);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "otw-vm failed ({:?}): {stderr}", output.status);
+    assert!(stderr.contains("is ended: out of memory in KERNEL32.dll!WriteFile: a block of 1073741824 GiB could not be had"), "{stderr}");
+    let status = 0xC000_0017u32.wrapping_mul(1000);
+    assert!(stdout.contains(&format!("guest exited with status {status:#010x}")), "{stdout}\n{stderr}");
+}
+
 /// The bare-metal kernel's heap refuses a block too large to give, where
 /// Linux would promise it: the runner here does too (#348).
 #[global_allocator]

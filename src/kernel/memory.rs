@@ -582,6 +582,7 @@ impl SharedPages {
     pub fn new(size: usize) -> Option<Self> {
         let count = size.div_ceil(0x1000);
         let mut pages = Self { pages: Vec::new() };
+        let _may_be_refused = crate::kernel::contain::fallible();
         pages.pages.try_reserve_exact(count).ok()?;
         for _ in 0..count {
             // SAFETY: a page-sized, page-aligned layout.

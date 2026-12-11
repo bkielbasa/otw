@@ -1597,6 +1597,13 @@ fn dispatch_thunk<'a>(
         );
     }
 
+    // A block this call cannot have ends only a nested process (#366).
+    let lock = thunk_state.borrow().process.lock.clone();
+    let _serving = super::contain::host::serving(thunk_calls.process_id(), &lock, &entry.dll, &entry.name);
+    if super::contain::host::test_no_memory(&entry.name) {
+        let _state = thunk_state.borrow_mut();
+        super::contain::host::ask_too_much();
+    }
     let outcome = {
         let mut memory = Arm64GuestMemory { uc, run: Some(thunk_state) };
         let call_args = super::syscall::Args::new(wide_args, true);

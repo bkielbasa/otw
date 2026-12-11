@@ -369,6 +369,8 @@ impl Launcher for NestedLauncher {
         let parent_pid = parent.shared.borrow().pid;
         let mut child = win32::spawn::prepare(parent, path, command_line, directory, options, helper);
         let pid = child.pid;
+        // It may end alone, should a block its call needs not be had (#366).
+        crate::kernel::contain::host::nested(pid);
         let name = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             eprintln!("[process] {name} starts as process {pid:#x} alongside {parent_pid:#x}: {}", String::from_utf8_lossy(command_line));

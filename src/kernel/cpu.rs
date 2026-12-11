@@ -2749,6 +2749,12 @@ fn install_hooks<'a>(
                 })
             };
             let stats_started = api_stats::enabled().then(std::time::Instant::now);
+            // A block this call cannot have ends only a nested process (#366).
+            let _serving = super::contain::host::serving(thunk_calls.process_id(), &thunk_lock, &entry.dll, &entry.name);
+            if super::contain::host::test_no_memory(&entry.name) {
+                let _state = thunk_state.borrow_mut();
+                super::contain::host::ask_too_much();
+            }
             let outcome = {
                 let mut memory = UnicornGuestMemory {
                     uc,

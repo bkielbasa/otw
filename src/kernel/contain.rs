@@ -22,6 +22,23 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+/// The headless runner's side (#366).
+#[cfg(feature = "std")]
+pub mod host;
+
+/// Blocks asked for until the guard goes may be refused: the caller copes
+/// (it fails the call). The headless runner's allocator leaves such a
+/// refusal alone (#366); on bare metal a refusal only ever reaches the
+/// caller.
+#[cfg(feature = "std")]
+pub fn fallible() -> host::Fallible {
+    host::fallible()
+}
+
+/// (Bare metal: nothing to do.)
+#[cfg(not(feature = "std"))]
+pub fn fallible() {}
+
 /// What the kernel knows where it stopped (its panic handler).
 #[derive(Clone, Copy, Debug)]
 pub struct Stopped {
