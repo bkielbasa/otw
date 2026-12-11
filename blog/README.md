@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A kernel that cannot say no to one program: allocations sized by a program, and why a failed one stopped the whole OS](2026-12-11-a-kernel-cannot-say-no-to-one-program.md) (#348, #336)
 - [Room for colours nobody asked for: an 8 GiB colour table that only bare metal noticed](2026-12-11-room-for-colours-nobody-asked-for.md) (#336)
 - [Black is see-through on glass: Firefox's popup corners, the alpha nobody kept, and a desktop that blends only where asked](2026-12-11-black-is-see-through-on-glass.md) (#288)
 - [Pixels that are not colours: depth rectangles that make fragments, depth-and-stencil ones that do not, and compressed blocks given back as they came](2026-12-11-pixels-that-are-not-colours.md) (#327, #328)
