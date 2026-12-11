@@ -34,6 +34,8 @@ the templates in `_layouts/` and `_includes/`.
 - [A font collection that calls back: Firefox's bundled emoji font and DirectWrite's custom loaders](2026-12-11-a-collection-that-calls-back.md) (#249)
 - [Sixteenths, and the way round: how Windows rounds the points of an ellipse and an arc in a path](2026-12-11-sixteenths-and-the-direction-of-travel.md) (#339, #340, #341)
 - [A helper call at every block: putting QEMU's inline exit check back into Unicorn](2026-12-08-a-helper-call-at-every-block.md) (#163, #147, #173)
+- [A copy of what did not change: the desktop keeps the window surfaces, and takes a program's lock only to learn what moved](2026-12-11-a-copy-of-what-did-not-change.md) (#277)
+- [Thirty-two bits a pixel: the display's depth, compatible bitmaps, and the alpha byte GDI writes as 0](2026-12-11-thirty-two-bits-a-pixel.md) (#268)
 - [Where a window shows nothing: clicks through a layered window's holes, a picture over its own window, and glass in bands](2026-12-11-where-a-window-shows-nothing.md) (#337, #338)
 - [A file of a few hundred bytes that asks for gigabytes: image headers, deflate bombs and a tile of no width](2026-12-11-a-file-of-a-few-hundred-bytes.md) (#350, #351, #352)
 - [A kernel that cannot say no to one program: allocations sized by a program, and why a failed one stopped the whole OS](2026-12-11-a-kernel-cannot-say-no-to-one-program.md) (#348, #336)
