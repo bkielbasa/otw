@@ -19,6 +19,7 @@ use crate::platform::prelude::*;
 use std::{collections::HashMap, rc::Rc};
 
 use super::dxbc::{self, Element, Writer};
+use super::reflect;
 use super::parse::{Expr, External, Function, Modifiers, Stmt, TemplateArg, TypeName, VarDecl};
 use super::types::{
     cb_place, cb_size, numeric, packed_size, rw_dim, scalar_base, texture_dim, BufKind, Counter, FieldDef, StructDef, TexInfo, Ty, B, BOOL, FLOAT, INT,
@@ -240,6 +241,12 @@ pub(super) struct Gen {
     gs_max_vertices: u32,
     gs_instances: u32,
     streams: Vec<OutStream>,
+    /// The compile flags (D3DCOMPILE_*), for the reflection.
+    pub flags: u32,
+    /// What D3DReflect reads (the RDEF chunk): constant buffers with
+    /// their slots, and the resources bound.
+    rdef_cbuffers: Vec<(u32, reflect::CBuffer)>,
+    rdef_bindings: Vec<reflect::BoundResource>,
 }
 
 pub(super) fn mask(n: u8) -> u8 {
@@ -289,6 +296,9 @@ impl Gen {
             buffers: Vec::new(),
             shared: Vec::new(),
             thread_group: None,
+            flags: 0,
+            rdef_cbuffers: Vec::new(),
+            rdef_bindings: Vec::new(),
             special_inputs: Vec::new(),
             gs_input: None,
             gs_max_vertices: 0,
@@ -1338,7 +1348,7 @@ impl Gen {
                     self.typedefs.insert(name.clone(), (ty.clone(), arrays.clone()));
                 }
                 External::Function(f) => self.functions.push(Rc::new(f.clone())),
-                External::CBuffer(_, slot, vars) => {
+                External::CBuffer(cb_name, slot, vars) => {
                     let slot = match slot {
                         Some(s) => *s,
                         None => {
@@ -1351,6 +1361,7 @@ impl Gen {
                         }
                     };
                     let mut at = 0u32;
+                    let mut variables = Vec::new();
                     for d in vars {
                         let base = self.resolve(&d.ty)?;
                         let ty = self.with_arrays(base, &d.arrays)?;
@@ -1362,9 +1373,11 @@ impl Gen {
                         let mem = Mem { file: file::CONSTANT_BUFFER, slot, byte: at, rel: None, packed: true, row_major };
                         let val = self.from_mem(&ty, mem);
                         self.globals.insert(d.name.clone(), Var { val });
+                        variables.push(rdef_variable(&d.name, &ty, at, row_major));
                         at += cb_size(&ty, row_major);
                     }
                     self.cbuffers.push((slot, at.div_ceil(16), false));
+                    self.rdef_cbuffers.push((slot, reflect::CBuffer { name: cb_name.clone(), kind: 0, size: at.next_multiple_of(16), flags: 0, variables }));
                 }
                 External::Var(decls) => {
                     for d in decls {
@@ -1415,6 +1428,11 @@ impl Gen {
                                     next_s = next_s.max(slot + count);
                                 }
                                 _ => {}
+                            }
+                            let (bindings, element_cb) = rdef_binding(&d.name, &element, slot, count);
+                            self.rdef_bindings.extend(bindings);
+                            if let Some(cb) = element_cb {
+                                self.rdef_cbuffers.push((u32::MAX, cb));
                             }
                             self.globals.insert(d.name.clone(), Var { val: Val { ty, at: At::Object(slot) } });
                             continue;
@@ -1477,6 +1495,7 @@ impl Gen {
             }
             let mut at = 0u32;
             let mut end = 0u32;
+            let mut variables = Vec::new();
             for (d, ty) in &globals_cb {
                 let row_major = d.ty.row_major.unwrap_or(false);
                 at = match d.binding.register {
@@ -1489,10 +1508,13 @@ impl Gen {
                 let mem = Mem { file: file::CONSTANT_BUFFER, slot: s, byte: at, rel: None, packed: true, row_major };
                 let val = self.from_mem(ty, mem);
                 self.globals.insert(d.name.clone(), Var { val });
+                variables.push(rdef_variable(&d.name, ty, at, row_major));
                 at += cb_size(ty, row_major);
                 end = end.max(at);
             }
             self.cbuffers.push((s, end.div_ceil(16), false));
+            variables.sort_by_key(|v| v.offset);
+            self.rdef_cbuffers.push((s, reflect::CBuffer { name: "$Globals".into(), kind: 0, size: end.next_multiple_of(16), flags: 0, variables }));
         }
         let main = self
             .functions
@@ -2355,7 +2377,171 @@ impl Gen {
         } else {
             (*b"OSGN", dxbc::signature(&osgn))
         };
-        Ok(dxbc::container(&[(*b"ISGN", dxbc::signature(&isgn)), outputs, (tag, code)]))
+        let rdef = self.rdef(kind, minor);
+        Ok(dxbc::container(&[(*b"RDEF", rdef), (*b"ISGN", dxbc::signature(&isgn)), outputs, (tag, code)]))
+    }
+
+    /// The RDEF chunk: the constant buffers (their variables marked used
+    /// when the program reads one of their registers) and the bindings,
+    /// samplers first, then shader resources, UAVs and constant buffers,
+    /// as fxc orders them.
+    fn rdef(&self, program_type: u32, minor: u32) -> Vec<u8> {
+        let mut cbuffers = Vec::new();
+        let mut bindings = self.rdef_bindings.clone();
+        for (slot, cb) in &self.rdef_cbuffers {
+            let mut cb = cb.clone();
+            if *slot != u32::MAX {
+                let reads: Vec<&Operand> =
+                    self.program.operands.iter().filter(|o| o.file == file::CONSTANT_BUFFER && o.index[0] == *slot).collect();
+                for v in &mut cb.variables {
+                    let (first, last) = (v.offset / 16, (v.offset + v.size.max(1) - 1) / 16);
+                    if reads.iter().any(|o| o.relative[1].is_some() || (first..=last).contains(&o.index[1])) {
+                        v.flags |= 2;
+                    }
+                }
+                bindings.push(reflect::BoundResource { name: cb.name.clone(), bind_point: *slot, bind_count: 1, ..Default::default() });
+            } else {
+                // A structured buffer's element: used.
+                for v in &mut cb.variables {
+                    v.flags |= 2;
+                }
+            }
+            cbuffers.push(cb);
+        }
+        let order = |t: u32| match t {
+            3 => 0,
+            0 | 1 => 3,
+            2 | 5 | 7 => 1,
+            _ => 2,
+        };
+        bindings.sort_by_key(|b| order(b.input_type));
+        let r = reflect::Reflection { creator: CREATOR.into(), flags: self.flags, cbuffers, bindings, ..Default::default() };
+        reflect::rdef(&r, self.major, minor, program_type)
+    }
+}
+
+/// The compiler's name in RDEF (D3D11_SHADER_DESC::Creator).
+pub(super) const CREATOR: &str = "OTW HLSL compiler";
+
+/// D3D_SHADER_VARIABLE_TYPE of a component kind.
+fn rdef_kind(b: B) -> u16 {
+    match b {
+        B::Bool => 1,
+        B::Int => 2,
+        B::Float => 3,
+        B::Uint => 19,
+    }
+}
+
+/// D3D_RESOURCE_RETURN_TYPE of a component kind.
+fn rdef_return(b: B) -> u32 {
+    match b {
+        B::Float => 5,
+        B::Int => 3,
+        B::Uint | B::Bool => 4,
+    }
+}
+
+/// A type as RDEF describes it (D3D11_SHADER_TYPE_DESC), its members
+/// placed by a constant buffer's packing, or `tight` as in a structured
+/// buffer (four bytes a component).
+fn rdef_type(ty: &Ty, row_major: bool, tight: bool) -> reflect::VarType {
+    use reflect::VarType;
+    match ty {
+        Ty::Scalar(b) => VarType { class: 0, kind: rdef_kind(*b), rows: 1, columns: 1, name: Some(ty.name()), ..VarType::default() },
+        Ty::Vector(b, n) => VarType { class: 1, kind: rdef_kind(*b), rows: 1, columns: u16::from(*n), name: Some(ty.name()), ..VarType::default() },
+        Ty::Matrix(b, r, c) => VarType {
+            class: if row_major { 2 } else { 3 },
+            kind: rdef_kind(*b),
+            rows: u16::from(*r),
+            columns: u16::from(*c),
+            name: Some(ty.name()),
+            ..VarType::default()
+        },
+        Ty::Array(e, n) => {
+            let mut t = rdef_type(e, row_major, tight);
+            t.elements = if t.elements == 0 { *n as u16 } else { t.elements.saturating_mul(*n as u16) };
+            t
+        }
+        Ty::Struct(s) => {
+            let mut at = 0;
+            let mut members = Vec::new();
+            for f in &s.fields {
+                let rm = row_major || f.row_major;
+                if tight {
+                    members.push((f.name.clone(), at, rdef_type(&f.ty, rm, true)));
+                    at += packed_size(&f.ty);
+                } else {
+                    at = cb_place(at, &f.ty, rm);
+                    members.push((f.name.clone(), at, rdef_type(&f.ty, rm, false)));
+                    at += cb_size(&f.ty, rm);
+                }
+            }
+            VarType { class: 5, kind: 0, rows: 1, columns: ty.scalar_count() as u16, members, name: Some(s.name.clone()), ..VarType::default() }
+        }
+        _ => VarType { class: 4, name: Some(ty.name()), ..VarType::default() },
+    }
+}
+
+fn rdef_variable(name: &str, ty: &Ty, offset: u32, row_major: bool) -> reflect::Variable {
+    reflect::Variable { name: name.to_owned(), offset, size: cb_size(ty, row_major), ty: rdef_type(ty, row_major, false), ..Default::default() }
+}
+
+/// D3D_SRV_DIMENSION of a D3D10_SB_RESOURCE_DIMENSION.
+fn rdef_dimension(dim: u32) -> u32 {
+    match dim {
+        1 => 1,
+        2 => 2,
+        3 => 4,
+        4 => 6,
+        5 => 8,
+        6 => 9,
+        7 => 3,
+        8 => 5,
+        9 => 7,
+        10 => 10,
+        _ => 0,
+    }
+}
+
+/// The binding of a resource object `count` wide at `slot`, and for a
+/// structured buffer the description of its element (a buffer of
+/// D3D_CT_RESOURCE_BIND_INFO named after it, one variable `$Element`).
+fn rdef_binding(name: &str, ty: &Ty, slot: u32, count: u32) -> (Option<reflect::BoundResource>, Option<reflect::CBuffer>) {
+    let base = reflect::BoundResource { name: name.to_owned(), bind_point: slot, bind_count: count, ..Default::default() };
+    let typed = |input_type: u32, info: &TexInfo| reflect::BoundResource {
+        input_type,
+        return_type: rdef_return(info.ret),
+        dimension: rdef_dimension(info.dim),
+        samples: if matches!(info.dim, 4 | 9) { 0 } else { u32::MAX },
+        flags: (u32::from(info.comps.clamp(1, 4)) - 1) << 2,
+        ..base.clone()
+    };
+    let element = |e: &Ty| reflect::CBuffer {
+        name: name.to_owned(),
+        kind: 3,
+        size: packed_size(e),
+        flags: 0,
+        variables: vec![reflect::Variable { name: "$Element".into(), size: packed_size(e), ty: rdef_type(e, false, true), ..Default::default() }],
+    };
+    match ty {
+        Ty::Texture(info) => (Some(typed(2, info)), None),
+        Ty::Sampler(cmp) => (Some(reflect::BoundResource { input_type: 3, flags: if *cmp { 2 } else { 0 }, ..base.clone() }), None),
+        Ty::Buf(uav, kind) => match &**kind {
+            BufKind::Typed(info) => (Some(typed(if *uav { 4 } else { 2 }, info)), None),
+            BufKind::Structured(e, counter) => {
+                let input_type = match (uav, counter) {
+                    (false, _) => 5,
+                    (true, Counter::None) => 6,
+                    (true, Counter::Append) => 9,
+                    (true, Counter::Consume) => 10,
+                };
+                let b = reflect::BoundResource { input_type, return_type: 6, dimension: 1, samples: packed_size(e), ..base.clone() };
+                (Some(b), Some(element(e)))
+            }
+            BufKind::Raw => (Some(reflect::BoundResource { input_type: if *uav { 8 } else { 7 }, return_type: 6, dimension: 11, samples: 0, ..base.clone() }), None),
+        },
+        _ => (None, None),
     }
 }
 

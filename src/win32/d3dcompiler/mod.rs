@@ -67,7 +67,7 @@ pub fn profile(target: &str) -> Result<(Stage, u32, u32), String> {
 }
 
 /// Compile `source` for `target` (vs_4_0, ps_5_0, ...) from `entry`.
-pub fn compile(source: &str, defines: &[(String, String)], entry: &str, target: &str, _flags: u32) -> Result<Vec<u8>, String> {
+pub fn compile(source: &str, defines: &[(String, String)], entry: &str, target: &str, flags: u32) -> Result<Vec<u8>, String> {
     let (stage, major, _minor) = profile(target)?;
     if !matches!(stage, Stage::Vertex | Stage::Pixel | Stage::Geometry | Stage::Compute) {
         return Err(format!("error X3501: '{target}': hull and domain shaders are not compiled yet"));
@@ -81,6 +81,7 @@ pub fn compile(source: &str, defines: &[(String, String)], entry: &str, target: 
     let pre = lex::preprocess(&without_quoted_directives(source), &defines)?;
     let tree = parse::parse_packed(&pre.tokens, &pack_matrix_lines(source))?;
     let mut g = gen::Gen::new(stage, major);
+    g.flags = flags;
     g.program(&tree, entry)?;
     g.finish()
 }

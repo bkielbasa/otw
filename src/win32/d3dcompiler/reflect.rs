@@ -561,6 +561,12 @@ mod tests {
                     _ => panic!("no test shader {name}"),
                 }
             }
+            fn source(name: &str) -> &'static str {
+                match name {
+                    $($n => include_str!(concat!("../d3d11/dxbc/testdata/", $n, ".hlsl")),)*
+                    _ => panic!("no test shader {name}"),
+                }
+            }
         };
     }
 
@@ -747,10 +753,116 @@ mod tests {
     fn a_container_without_rdef_still_reflects_its_signatures() {
         let source = "float4 main(float4 p : POSITION) : SV_Position { return p; }";
         let code = super::super::compile(source, &[], "main", "vs_4_0", 0).unwrap();
+        // The same container with its RDEF chunk renamed.
+        let chunks: Vec<([u8; 4], Vec<u8>)> =
+            container(&code).unwrap().into_iter().map(|(t, d)| (if &t == b"RDEF" { *b"XXXX" } else { t }, d.to_vec())).collect();
+        let code = super::super::dxbc::container(&chunks);
         let r = reflect(&code).unwrap();
         assert_eq!(r.inputs.len(), 1);
         assert_eq!(r.outputs[0].name, "SV_Position");
         assert!(r.cbuffers.is_empty() && r.bindings.is_empty());
+        assert_eq!(r.creator, "");
+    }
+
+    /// What two compilers must agree on about a type (not its name: vkd3d
+    /// names model 5 types as fxc does, but model 4 has none).
+    fn shape(t: &VarType) -> (u16, u16, u16, u16, u16, Vec<(String, u32, (u16, u16, u16, u16, u16))>) {
+        let members = t.members.iter().map(|(n, o, m)| (n.clone(), *o, (m.class, m.kind, m.rows, m.columns, m.elements))).collect();
+        (t.class, t.kind, t.rows, t.columns, t.elements, members)
+    }
+
+    #[test]
+    fn otws_rdef_says_what_vkd3ds_says_of_the_same_hlsl() {
+        for name in ALL {
+            let source = source(name);
+            let target = source.trim_start_matches("// ").split(':').next().unwrap();
+            if target.starts_with("hs") || target.starts_with("ds") {
+                continue;
+            }
+            let code = super::super::compile(source, &[], "main", target, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let ours = reflect(&code).unwrap();
+            let theirs = testdata(name);
+            assert_eq!(ours.creator, "OTW HLSL compiler");
+            assert_eq!(ours.bindings.len(), theirs.bindings.len(), "{name}: {:?} vs {:?}", ours.bindings, theirs.bindings);
+            for t in &theirs.bindings {
+                let o = ours.binding(&t.name).unwrap_or_else(|| panic!("{name}: no binding {}", t.name));
+                let key = |b: &BoundResource| (b.input_type, b.return_type, b.dimension, b.bind_point, b.bind_count);
+                assert_eq!(key(o), key(t), "{name}: {}", t.name);
+                if t.input_type != 3 && t.input_type != 0 {
+                    assert_eq!(o.samples, t.samples, "{name}: {}", t.name);
+                }
+            }
+            assert_eq!(ours.cbuffers.len(), theirs.cbuffers.len(), "{name}");
+            for t in &theirs.cbuffers {
+                let o = ours.cbuffer(&t.name).unwrap_or_else(|| panic!("{name}: no cbuffer {}", t.name));
+                assert_eq!((o.kind, o.size, o.variables.len()), (t.kind, t.size, t.variables.len()), "{name}: {}", t.name);
+                for (ov, tv) in o.variables.iter().zip(&t.variables) {
+                    assert_eq!((&ov.name, ov.offset, ov.size, ov.flags), (&tv.name, tv.offset, tv.size, tv.flags), "{name}: {}", t.name);
+                    assert_eq!(shape(&ov.ty), shape(&tv.ty), "{name}: {}", tv.name);
+                    if ours.version.0 >= 5 {
+                        assert_eq!(ov.ty.name, tv.ty.name, "{name}: {}", tv.name);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_compiled_compute_shader_reflects_its_buffers_resources_and_uavs() {
+        let source = "
+            struct Particle { float3 position; float2 uv; float life; };
+            cbuffer Frame : register(b1) { float4x4 view; float time; uint count; };
+            float scale;
+            Texture2D<float4> colours : register(t2);
+            SamplerComparisonState shadow : register(s3);
+            StructuredBuffer<Particle> particles : register(t0);
+            RWTexture2D<float> heights : register(u1);
+            RWStructuredBuffer<uint> hits : register(u0);
+            [numthreads(4, 2, 1)]
+            void main(uint3 id : SV_DispatchThreadID)
+            {
+                Particle p = particles[id.x];
+                float4 c = colours.SampleCmpLevelZero(shadow, p.uv, p.life);
+                heights[id.xy] = c.x * time * scale + p.position.y;
+                InterlockedAdd(hits[0], count);
+            }";
+        let code = super::super::compile(source, &[], "main", "cs_5_0", 0x800).unwrap();
+        let r = reflect(&code).unwrap();
+        assert_eq!(r.flags, 0x800);
+        assert_eq!(r.thread_group, [4, 2, 1]);
+        let names: Vec<&str> = r.bindings.iter().map(|b| b.name.as_str()).collect();
+        // Samplers, then shader resources, UAVs, constant buffers.
+        assert_eq!(names, ["shadow", "colours", "particles", "heights", "hits", "Frame", "$Globals"]);
+        let b = |n: &str| r.binding(n).unwrap().clone();
+        assert_eq!((b("shadow").input_type, b("shadow").bind_point, b("shadow").flags), (3, 3, 2));
+        assert_eq!((b("colours").input_type, b("colours").return_type, b("colours").dimension, b("colours").bind_point), (2, 5, 4, 2));
+        // StructuredBuffer<Particle>: structured, mixed, buffer, stride 24.
+        assert_eq!((b("particles").input_type, b("particles").return_type, b("particles").dimension, b("particles").samples), (5, 6, 1, 24));
+        // RWTexture2D<float>: RW typed, float, 2D, one component.
+        assert_eq!((b("heights").input_type, b("heights").return_type, b("heights").dimension, b("heights").flags, b("heights").bind_point), (4, 5, 4, 0, 1));
+        assert_eq!((b("hits").input_type, b("hits").samples, b("hits").bind_point), (6, 4, 0));
+        assert_eq!((b("Frame").input_type, b("Frame").bind_point), (0, 1));
+        // $Globals goes to the first free slot.
+        assert_eq!(b("$Globals").bind_point, 0);
+        let frame = r.cbuffer("Frame").unwrap();
+        assert_eq!((frame.kind, frame.size), (0, 80));
+        let v: Vec<(&str, u32, u32, u32)> = frame.variables.iter().map(|v| (v.name.as_str(), v.offset, v.size, v.flags)).collect();
+        // `view` is never read: not marked used.
+        assert_eq!(v, [("view", 0, 64, 0), ("time", 64, 4, 2), ("count", 68, 4, 2)]);
+        assert_eq!((frame.variables[0].ty.class, frame.variables[0].ty.name.as_deref()), (3, Some("float4x4")));
+        assert_eq!((frame.variables[2].ty.kind, frame.variables[2].ty.name.as_deref()), (19, Some("uint")));
+        let globals = r.cbuffer("$Globals").unwrap();
+        assert_eq!((globals.size, globals.variables[0].name.as_str(), globals.variables[0].flags), (16, "scale", 2));
+        // The structured buffer's element: Particle, its members placed
+        // four bytes a component (in a cbuffer `uv` would start a
+        // register, at 16).
+        let element = r.cbuffer("particles").unwrap();
+        assert_eq!((element.kind, element.size, element.variables[0].name.as_str()), (3, 24, "$Element"));
+        let p = &element.variables[0].ty;
+        assert_eq!((p.class, p.name.as_deref()), (5, Some("Particle")));
+        let members: Vec<(&str, u32, u16)> = p.members.iter().map(|(n, o, t)| (n.as_str(), *o, t.columns)).collect();
+        assert_eq!(members, [("position", 0, 3), ("uv", 12, 2), ("life", 20, 1)]);
+        assert_eq!(r.cbuffer("hits").unwrap().variables[0].ty.name.as_deref(), Some("uint"));
     }
 
     #[test]

@@ -683,6 +683,31 @@ mod tests {
     }
 
     #[test]
+    fn a_shader_otw_compiled_reflects_its_bindings() {
+        let (ctx, mut m) = x64();
+        let source = "Texture2D t : register(t3); SamplerState s : register(s1); RWBuffer<uint> u : register(u2);
+            cbuffer C : register(b0) { float4 tint; };
+            [numthreads(8, 1, 1)] void main(uint3 id : SV_DispatchThreadID) { u[id.x] = (uint)(t.SampleLevel(s, tint.xy, 0).x * tint.z); }";
+        let code = crate::win32::d3dcompiler::compile(source, &[], "main", "cs_5_0", 0).unwrap();
+        let r = u64::from(reflect(&ctx, &mut m, &code));
+        assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetDesc", &[r, 0x8000]), S_OK);
+        let creator = get_ptr(&mut m, 0x8008);
+        assert_eq!(name(&mut m, creator), "OTW HLSL compiler");
+        // ConstantBuffers, BoundResources.
+        assert_eq!(u32s(&mut m, 0x8014, 2), [1, 4]);
+        for (n, ty, point) in [("t", 2, 3), ("s", 3, 1), ("u", 4, 2), ("C", 0, 0)] {
+            let _ = m.write_bytes(0x9200, format!("{n}\0").as_bytes());
+            assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetResourceBindingDescByName", &[r, 0x9200, 0x8000]), S_OK, "{n}");
+            assert_eq!(u32s(&mut m, 0x8008, 2), [ty, point], "{n}");
+        }
+        let _ = m.write_bytes(0x9200, b"tint\0");
+        let tint = method(&ctx, &mut m, "ShaderReflection", "GetVariableByName", &[r, 0x9200]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionVariable", "GetDesc", &[tint, 0x8000]), S_OK);
+        assert_eq!(u32s(&mut m, 0x8008, 3), [0, 16, 2]);
+        assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetThreadGroupSize", &[r, 0, 0, 0]), 8);
+    }
+
+    #[test]
     fn releasing_the_reflection_takes_its_parts() {
         let (ctx, mut m) = x64();
         let before = ctx.shared.borrow().d3d11.objects.len();
