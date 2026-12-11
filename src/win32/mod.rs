@@ -950,6 +950,19 @@ impl GuiState {
         self.shown.mark_changed();
     }
 
+    /// Only a layer over a window changed (a GL frame, another process's
+    /// frame): the desktop draws again, its copies of the windows'
+    /// surfaces still good (#277).
+    pub fn mark_layer_dirty(&self) {
+        self.shown.mark_layer_changed();
+    }
+
+    /// Counts what may have changed a window surface's pixels: the
+    /// desktop's copy of one is good while this stays the same (#277).
+    pub fn drawn(&self) -> u64 {
+        self.shown.drawn()
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.shown.changed()
     }

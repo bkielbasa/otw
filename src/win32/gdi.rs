@@ -630,44 +630,187 @@ impl LayerShot {
 /// in `frame` already ([`see_through()`] tells the desktop so).
 pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i32, y: i32, with_layer: bool) -> Option<LayerShot> {
     let surface = shared.gdi.surfaces.get(&top)?;
-    let shape = shared.gui.window(top).and_then(|window| window.region.as_ref());
-    let whole = match shape {
-        Some(region) => region.intersect_rect(&surface.bounds()),
-        None => Region::from_rect(surface.bounds()),
-    };
+    shoot_window(shared, top)?.compose(surface, frame, x, y, with_layer)
+}
+
+/// What composing top-level window `top` needs besides its surface's
+/// pixels, taken with the program's lock held: how it is composed, its
+/// window region and its layer. The desktop composes it later, without
+/// the lock, from its own copy of the surface (#277). None without a
+/// surface.
+pub fn shoot_window(shared: &SharedState, top: u32) -> Option<WindowShot> {
+    let surface = shared.gdi.surfaces.get(&top)?;
+    let shape = shared.gui.window(top).and_then(|window| window.region.clone());
     let mut look = shared.gui.window(top).map_or(crate::win32::see_through::Look::Opaque, crate::win32::see_through::look);
     if let crate::win32::see_through::Look::Glass { backdrop: Some(colour), .. } = &mut look {
         // (The frame's colour as it is drawn: active or not.)
         *colour = crate::win32::theme::caption(shared.gui.active_hwnd == top);
     }
-    if !look.is_opaque() {
-        crate::win32::see_through::blend_surface(frame, surface, x, y, &whole, &look);
-        if let Some(layer) = shown_layer(shared, top) {
-            let mut shot = layer.shot(surface.bounds());
-            if let Some(region) = shape {
-                shot.region = shot.region.intersect(region);
-            }
-            shot.blend_on(frame, x, y, &look);
+    let layer = shown_layer(shared, top).map(|layer| {
+        let mut shot = layer.shot(surface.bounds());
+        if let Some(region) = &shape {
+            shot.region = shot.region.intersect(region);
         }
-        return None;
+        shot
+    });
+    Some(WindowShot { look, shape, layer })
+}
+
+/// A top-level window as [`shoot_window`] took it, to compose with its
+/// surface's pixels ([`WindowShot::compose`]).
+#[derive(Clone, Debug)]
+pub struct WindowShot {
+    look: crate::win32::see_through::Look,
+    /// Its window region (SetWindowRgn), in its surface's coordinates.
+    shape: Option<Region>,
+    layer: Option<LayerShot>,
+}
+
+impl WindowShot {
+    /// Whether it shows what is behind it (as [`see_through()`]).
+    pub fn shows_behind(&self) -> bool {
+        self.look.shows_behind()
     }
-    let Some(layer) = shown_layer(shared, top) else {
-        blit_surface(frame, surface, x, y, &whole);
-        return None;
-    };
-    let mut shot = layer.shot(surface.bounds());
-    if let Some(region) = shape {
-        shot.region = shot.region.intersect(region);
+
+    /// The part of a surface with `bounds` that [`compose`](Self::compose)
+    /// reads: the surface inside its window region, less what an opaque
+    /// layer covers when the layer is drawn over it (`with_layer`). VLC's
+    /// window surface under its video is never shown (#277).
+    pub fn reads(&self, bounds: Rect, with_layer: bool) -> Region {
+        let whole = match &self.shape {
+            Some(region) => region.intersect_rect(&bounds),
+            None => Region::from_rect(bounds),
+        };
+        match &self.layer {
+            Some(shot) if with_layer && self.look.is_opaque() && !shot.translucent => whole.subtract(&shot.region),
+            _ => whole,
+        }
     }
-    if !with_layer {
-        blit_surface(frame, surface, x, y, &whole);
-        shot.draw_on(frame, x, y, &Region::empty());
-        return None;
+
+    /// Compose it with `surface` (its pixels: the window's surface, or
+    /// the desktop's copy of it) at `(x, y)` of `frame`, as
+    /// [`compose_window`].
+    pub fn compose(self, surface: &Surface, frame: &mut Surface, x: i32, y: i32, with_layer: bool) -> Option<LayerShot> {
+        let WindowShot { look, shape, layer } = self;
+        let whole = match &shape {
+            Some(region) => region.intersect_rect(&surface.bounds()),
+            None => Region::from_rect(surface.bounds()),
+        };
+        if !look.is_opaque() {
+            crate::win32::see_through::blend_surface(frame, surface, x, y, &whole, &look);
+            if let Some(shot) = layer {
+                shot.blend_on(frame, x, y, &look);
+            }
+            return None;
+        }
+        let Some(shot) = layer else {
+            blit_surface(frame, surface, x, y, &whole);
+            return None;
+        };
+        if !with_layer {
+            blit_surface(frame, surface, x, y, &whole);
+            shot.draw_on(frame, x, y, &Region::empty());
+            return None;
+        }
+        // (A translucent layer goes over the surface: all of it is copied.)
+        let under = if shot.translucent { whole } else { whole.subtract(&shot.region) };
+        blit_surface(frame, surface, x, y, &under);
+        Some(shot)
     }
-    // (A translucent layer goes over the surface: all of it is copied.)
-    let under = if shot.translucent { whole } else { whole.subtract(&shot.region) };
-    blit_surface(frame, surface, x, y, &under);
-    Some(shot)
+}
+
+/// How long the desktop keeps a copy of a window surface at most before
+/// it copies the surface again, whatever the program says (a change no
+/// one told it of shows within this, as it did before #277).
+pub const SURFACE_COPY_US: u64 = 1_000_000;
+
+/// The desktop's copies of the programs' top-level window surfaces
+/// (#277). The desktop composes each frame from these without the
+/// programs' locks; with a program's lock held it only copies a surface
+/// that changed since (the program's [`drawn`](crate::win32::GuiState::drawn)
+/// count moved, the surface's size or format changed, or the copy is
+/// [`SURFACE_COPY_US`] old). A GL or hosted layer changing does not move
+/// the count: VLC's window surface, under the video's layer, is copied
+/// once, not 30 times a second.
+#[derive(Default)]
+pub struct SurfaceCopies {
+    copies: HashMap<(u64, u32), SurfaceCopy>,
+    /// Surfaces copied, and copies used as they were, since the last
+    /// [`take_counts`](Self::take_counts) (OTW_PROFILE).
+    copied: u64,
+    kept: u64,
+}
+
+struct SurfaceCopy {
+    /// The program's `drawn` count when copied.
+    drawn: u64,
+    /// When copied (microseconds).
+    at_us: u64,
+    /// Updated since the last sweep.
+    seen: bool,
+    /// The part of the surface copied (as `WindowShot::reads`): the rest
+    /// of `surface` is not the window's.
+    valid: Region,
+    surface: Surface,
+}
+
+impl SurfaceCopies {
+    /// Bring the copy of program `program`'s window `hwnd` up to date
+    /// with its `surface` (`drawn`: the program's count of changes, now
+    /// `now_us`) where the frame reads it (`reads`, as
+    /// [`WindowShot::reads`]), with the program's lock held. Whether it
+    /// copied.
+    pub fn update(&mut self, program: u64, hwnd: u32, drawn: u64, now_us: u64, surface: &Surface, reads: &Region) -> bool {
+        let format = |s: &Surface| (s.width, s.height, s.bits_per_pixel, s.alpha);
+        let copy = self.copies.entry((program, hwnd)).or_insert_with(|| SurfaceCopy {
+            drawn: drawn.wrapping_sub(1),
+            at_us: now_us,
+            seen: true,
+            valid: Region::empty(),
+            surface: Surface::new(0, 0, 24),
+        });
+        copy.seen = true;
+        let fresh = copy.drawn == drawn
+            && now_us.saturating_sub(copy.at_us) < SURFACE_COPY_US
+            && format(&copy.surface) == format(surface)
+            && reads.subtract(&copy.valid).is_empty();
+        if fresh {
+            self.kept += 1;
+            return false;
+        }
+        if format(&copy.surface) != format(surface) {
+            copy.surface = Surface { pixels: vec![0; surface.pixels.len()], drawn: None, ..Surface::new(0, 0, surface.bits_per_pixel) };
+            (copy.surface.width, copy.surface.height, copy.surface.alpha) = (surface.width, surface.height, surface.alpha);
+        }
+        let width = surface.width as usize;
+        let reads = reads.intersect_rect(&surface.bounds());
+        for rect in &reads.rects {
+            let (left, right) = (rect.left as usize, rect.right as usize);
+            for y in rect.top as usize..rect.bottom as usize {
+                copy.surface.pixels[y * width + left..y * width + right].copy_from_slice(&surface.pixels[y * width + left..y * width + right]);
+            }
+        }
+        (copy.drawn, copy.at_us, copy.valid) = (drawn, now_us, reads);
+        self.copied += 1;
+        true
+    }
+
+    /// The copy of program `program`'s window `hwnd`.
+    pub fn get(&self, program: u64, hwnd: u32) -> Option<&Surface> {
+        self.copies.get(&(program, hwnd)).map(|copy| &copy.surface)
+    }
+
+    /// Forget the copies not updated since the last sweep (windows gone
+    /// or hidden, programs ended).
+    pub fn sweep(&mut self) {
+        self.copies.retain(|_, copy| core::mem::take(&mut copy.seen));
+    }
+
+    /// How many surfaces were copied, and how many copies kept, since the
+    /// last call.
+    pub fn take_counts(&mut self) -> (u64, u64) {
+        (core::mem::take(&mut self.copied), core::mem::take(&mut self.kept))
+    }
 }
 
 /// Whether top-level window `top` shows what is behind it (#288): the
@@ -1144,7 +1287,9 @@ pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M,
     (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, 0, x, y, width, height, clip);
     layer.alpha = false;
     layer.translucent = false;
-    shared.gui.mark_dirty();
+    // (Only the layer: the desktop's copy of the window's surface stays
+    // good, #277.)
+    shared.gui.mark_layer_dirty();
     Some(true)
 }
 
@@ -1197,6 +1342,8 @@ pub fn flatten_layer(shared: &mut SharedState, top: u32) {
     if let Some(surface) = shared.gdi.surfaces.get_mut(&top) {
         let bounds = surface.bounds();
         layer.draw_on(surface, 0, 0, bounds);
+        // (Its pixels are the surface's now, #277.)
+        shared.gui.mark_dirty();
     }
 }
 
@@ -1238,7 +1385,7 @@ pub fn show_hosted(shared: &mut SharedState, top: u32, window: u32, hosted: u32,
     layer.alpha = alpha;
     // (Opaque throughout: copied over the window as before, #338.)
     layer.translucent = alpha && !opaque;
-    shared.gui.mark_dirty();
+    shared.gui.mark_layer_dirty();
 }
 
 /// Copy a `width` x `height` frame of 0RGB pixels (the top byte is
@@ -6388,6 +6535,100 @@ mod tests {
         assert_eq!(screen.pixels[4 * 1000], 0, "above the window");
         assert_eq!(screen.pixels[699 * 1000 + 999], 0x12_3456, "to the screen's edge");
         assert!(compose_window(&ctx.shared.borrow(), 0x9999, &mut screen, 0, 0, true).is_none(), "no surface: nothing");
+    }
+
+    #[test]
+    fn the_desktop_copies_a_window_surface_again_only_once_it_changed() {
+        // #277: the desktop copied VLC's window surface into every frame
+        // with vlc.exe's lock held, though only the video's layer over it
+        // changed. It now keeps a copy of what the frame shows of it,
+        // made again only once the program drew on its windows, and
+        // composes from it without the lock.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let (top, child, gl_dc) = gl_window(&ctx);
+        let top_dc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Window { hwnd: top, client: true, paint: None });
+        let (w, h) = (1024, 768);
+        let mut copies = SurfaceCopies::default();
+        let update_with = |copies: &mut SurfaceCopies, now: u64, with_layer: bool| {
+            let shared = ctx.shared.borrow();
+            let surface = &shared.gdi.surfaces[&top];
+            let reads = shoot_window(&shared, top).unwrap().reads(surface.bounds(), with_layer);
+            copies.update(7, top, shared.gui.drawn(), now, surface, &reads)
+        };
+        let update = |copies: &mut SurfaceCopies, now: u64| update_with(copies, now, true);
+        assert!(update(&mut copies, 0), "the first frame copies it");
+        assert!(!update(&mut copies, 1_000), "unchanged: kept");
+        assert_eq!(copies.take_counts(), (1, 1));
+        let background = sys_color(15);
+        assert_eq!(copies.get(7, top).unwrap().pixels[15 * 1100 + 25], background, "no layer yet: all of it");
+        // GL frames and another process's frames are layers: the desktop
+        // draws again, the surface is not copied again.
+        let drawn = ctx.shared.borrow().gui.drawn();
+        ctx.shared.borrow().gui.take_dirty();
+        present_layer(&ctx, &mut memory, gl_dc, w, h, &vec![0x0011_2233; (w * h) as usize]).unwrap();
+        assert!(ctx.shared.borrow().gui.take_dirty(), "a new frame to show");
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            show_hosted(&mut shared, top, child, 0x9_0000, 0, 0, Region::from_rect(Rect::new(0, 0, 2, 2)), 2, 2, &[0x00FF_0000; 4], false);
+            assert!(shared.gui.take_dirty());
+            assert_eq!(shared.gui.drawn(), drawn, "the surface did not change");
+            // (Back to the GL frame for the rest.)
+            shared.gdi.layers.clear();
+        }
+        present_layer(&ctx, &mut memory, gl_dc, w, h, &vec![0x0011_2233; (w * h) as usize]).unwrap();
+        assert!(!update(&mut copies, 2_000));
+        // Drawing on the window: copied again, with what was drawn, but
+        // not under the layer, which the frame does not show.
+        ctx.shared.borrow_mut().gdi.surfaces.get_mut(&top).unwrap().pixels[15 * 1100 + 25] = 0x00AB_CDEF;
+        assert_eq!(dispatch(&ctx, &mut memory, &ImportName::ByName("PatBlt".into()), &[top_dc, 0, 0, 4, 4, 0x0000_0042]).map(|o| o.value), Some(1), "BLACKNESS");
+        assert_ne!(ctx.shared.borrow().gui.drawn(), drawn);
+        assert_eq!(copies.get(7, top).unwrap().pixels[0], background, "the copy as it was");
+        assert!(update(&mut copies, 3_000));
+        assert_eq!(copies.get(7, top).unwrap().pixels[0], 0, "drawn");
+        assert_eq!(copies.get(7, top).unwrap().pixels[15 * 1100 + 25], background, "under the layer: not copied");
+        // A window washed out as not responding shows its surface under
+        // the layer: that part is copied then, the program's count the same.
+        assert!(update_with(&mut copies, 3_000, false));
+        assert_eq!(copies.get(7, top).unwrap().pixels[15 * 1100 + 25], 0xAB_CDEF);
+        assert!(!update_with(&mut copies, 3_000, false));
+        assert!(!update(&mut copies, 3_000), "less than the copy has");
+        // Composed from the copy without the lock: as with the lock.
+        let mut with_lock = Surface::new(1200, 900, 32);
+        let mut from_copy = Surface::new(1200, 900, 32);
+        let layer = compose_window(&ctx.shared.borrow(), top, &mut with_lock, 50, 60, true).unwrap();
+        layer.draw_on(&mut with_lock, 50, 60, &Region::empty());
+        let shot = shoot_window(&ctx.shared.borrow(), top).unwrap();
+        assert!(!shot.shows_behind());
+        let layer = shot.compose(copies.get(7, top).unwrap(), &mut from_copy, 50, 60, true).expect("its layer, to draw later");
+        layer.draw_on(&mut from_copy, 50, 60, &Region::empty());
+        assert!(with_lock.pixels == from_copy.pixels);
+        assert_eq!(from_copy.pixels[60 * 1200 + 50], 0, "the surface's pixels");
+        assert_eq!(from_copy.pixels[(60 + 10) * 1200 + 50 + 20], 0x11_2233, "the layer's");
+        // Reading the GL window's pixels puts the layer into the surface:
+        // that is drawing on it.
+        let drawn = ctx.shared.borrow().gui.drawn();
+        dispatch(&ctx, &mut memory, &ImportName::ByName("GetPixel".into()), &[gl_dc, 0, 0]);
+        assert!(ctx.shared.borrow().gdi.layers.is_empty());
+        assert_ne!(ctx.shared.borrow().gui.drawn(), drawn);
+        assert!(update(&mut copies, 4_000));
+        // A copy is made again after a second whatever the program says,
+        // and for a surface of another size or format.
+        assert!(!update(&mut copies, 4_000 + SURFACE_COPY_US - 1));
+        assert!(update(&mut copies, 4_000 + SURFACE_COPY_US));
+        let drawn = ctx.shared.borrow().gui.drawn();
+        let all = Region::from_rect(Rect::new(0, 0, 10, 10));
+        let mut small = Surface::new(10, 10, 24);
+        small.pixels.fill(0x0012_3456);
+        assert!(copies.update(7, top, drawn, 4_000 + SURFACE_COPY_US, &small, &all));
+        assert_eq!((copies.get(7, top).unwrap().width, copies.get(7, top).unwrap().pixels[99]), (10, 0x12_3456));
+        assert!(copies.update(7, top, drawn, 4_000 + SURFACE_COPY_US, &Surface::with_alpha(10, 10), &all));
+        assert!(copies.get(7, top).unwrap().alpha);
+        // A window not composed in a frame (gone, hidden) is forgotten.
+        copies.sweep();
+        assert!(copies.get(7, top).is_some());
+        copies.sweep();
+        assert!(copies.get(7, top).is_none());
     }
 
     #[test]

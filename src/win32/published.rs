@@ -13,7 +13,7 @@
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::win32::cursor::Shape;
@@ -27,6 +27,10 @@ pub struct Shown {
     /// The program changed what it shows (drew in a window, changed one)
     /// since the desktop last looked.
     changed: AtomicBool,
+    /// Counts the changes to the program's window surfaces (its windows'
+    /// pixels, not a GL or hosted layer over them): the desktop keeps a
+    /// copy of a surface while this stays the same (#277).
+    drawn: AtomicU64,
     /// The cursor SetCursor last set (HCURSOR; 0 hides the pointer).
     cursor_handle: AtomicU32,
     /// ShowCursor's display count (below 0: hidden).
@@ -59,6 +63,7 @@ impl Default for Published {
         Self(Arc::new(Shown {
             // A new program has something to show.
             changed: AtomicBool::new(true),
+            drawn: AtomicU64::new(0),
             cursor_handle: AtomicU32::new(Shape::Arrow.handle()),
             cursor_count: AtomicI32::new(0),
         }))
@@ -69,6 +74,7 @@ impl Clone for Published {
     fn clone(&self) -> Self {
         Self(Arc::new(Shown {
             changed: AtomicBool::new(self.0.changed.load(Ordering::Acquire)),
+            drawn: AtomicU64::new(self.0.drawn.load(Ordering::Acquire)),
             cursor_handle: AtomicU32::new(self.0.cursor_handle.load(Ordering::Acquire)),
             cursor_count: AtomicI32::new(self.0.cursor_count.load(Ordering::Acquire)),
         }))
@@ -81,8 +87,22 @@ impl Published {
         self.0.clone()
     }
 
+    /// Something the desktop shows changed, perhaps a window's pixels.
     pub fn mark_changed(&self) {
+        self.0.drawn.fetch_add(1, Ordering::AcqRel);
         self.0.changed.store(true, Ordering::Release);
+    }
+
+    /// Only a layer over a window changed (a GL frame, another process's
+    /// frame for a child window): the windows' surfaces did not (#277).
+    pub fn mark_layer_changed(&self) {
+        self.0.changed.store(true, Ordering::Release);
+    }
+
+    /// The count of changes to the program's window surfaces (see
+    /// [`Shown`]'s `drawn`).
+    pub fn drawn(&self) -> u64 {
+        self.0.drawn.load(Ordering::Acquire)
     }
 
     pub fn changed(&self) -> bool {

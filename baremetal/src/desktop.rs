@@ -82,6 +82,20 @@ enum Look {
 
 static LOOKS: [core::sync::atomic::AtomicU64; 3] = [const { core::sync::atomic::AtomicU64::new(0) }; 3];
 
+/// A top-level window as the desktop took it with its program's lock, to
+/// compose without it (#277).
+struct Shot {
+    program: u64,
+    hwnd: u32,
+    x: i32,
+    y: i32,
+    /// Where it shows on the screen.
+    place: Vec<Rect>,
+    shot: otw_vm::win32::gdi::WindowShot,
+    /// The window, when it does not respond (washed out).
+    hung: Option<otw_vm::win32::GuestWindow>,
+}
+
 /// Take a program's lock to look at it (ahead of its own threads); None
 /// if the program was given up (a block its call needed could not be
 /// had, #349: its state is no one's to look at, and it leaves the list).
@@ -101,6 +115,11 @@ pub struct Desktop {
     /// each frame.
     background: Surface,
     background_stale: bool,
+    /// The programs' window surfaces as the desktop last copied them: a
+    /// frame is composed from these, without the programs' locks; a
+    /// surface is copied again (with its program's lock) only once it
+    /// changed (#277).
+    copies: otw_vm::win32::gdi::SurfaceCopies,
     /// The taskbar's buttons as the last frame showed them (a click picks
     /// one of these).
     tasks: Vec<Task>,
@@ -198,6 +217,7 @@ pub fn run(system: &System) -> ! {
         frame: Surface::new(width as i32, height as i32, 24),
         background: Surface::new(width as i32, height as i32, 24),
         background_stale: true,
+        copies: otw_vm::win32::gdi::SurfaceCopies::default(),
         tasks: Vec::new(),
         views: Vec::new(),
         screen: ScreenCopy::new(&screen),
@@ -700,6 +720,12 @@ impl Desktop {
         // lock again, hundreds of times a second).
         let mut tasks: Vec<Task> = Vec::new();
         let mut views: Vec<otw_vm::win32::published::View> = Vec::new();
+        // With each program's lock: what its windows show, and a copy of
+        // each surface that changed since the last frame (#277: VLC's
+        // window surface was copied into every frame with vlc.exe's lock
+        // held, though only its video's layer changed).
+        let copies = &mut self.copies;
+        let mut shots: Vec<Shot> = Vec::new();
         each_program(Look::Compose, |r, shared| {
             if hidden {
                 return true;
@@ -709,49 +735,66 @@ impl Desktop {
                 let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
                 Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: r.name.clone() }
             }));
+            let drawn = shared.gui.drawn();
             for window in &shared.gui.windows {
                 if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
                     continue;
                 }
                 let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else { continue };
-                // Where it shows: its surface, inside its window region if
-                // it has one (SetWindowRgn, #259); the desktop elsewhere.
-                let place = shown_rects(window, surface.width, surface.height);
-                // Not responding: washed out, and its caption says so
-                // (its layer with it, under the lock).
-                let hung = shared.procs.heartbeat.hung(window.thread, now);
-                if otw_vm::win32::gdi::see_through(shared, window.hwnd) {
-                    // A window that shows what is behind it (Firefox's
-                    // popups: their corners and shadow, #288) is blended
-                    // over the frame, so what is behind it goes in first:
-                    // the layers so far, and the background where no
-                    // window is yet. (Rare and small: a popup; the
-                    // layers of the windows below are drawn with this
-                    // program's lock held.)
-                    let covered: Vec<Rect> = drawn.iter().chain(&ghosted).copied().collect();
-                    otw_vm::win32::gdi::put_behind(frame, background, &place, &covered, &drawn, &mut layers);
-                }
-                let layer = otw_vm::win32::gdi::compose_window(shared, window.hwnd, frame, window.x, window.y, !hung);
-                drawn.extend(place);
-                if let Some(layer) = layer {
-                    layers.push((layer, window.x, window.y, drawn.len()));
-                }
-                if hung {
-                    let area = Rect::new(window.x, window.y, window.x + window.width, window.y + window.height).intersect(&frame.bounds());
-                    // (Not over the windows drawn so far, this one included.)
-                    for rect in Region::from_rect(area).subtract(&Region { rects: drawn.clone() }).rects {
-                        for y in rect.top..rect.bottom {
-                            let row = (y * frame.width) as usize;
-                            frame.pixels[row + rect.left as usize..row + rect.right as usize]
-                                .copy_from_slice(&background.pixels[row + rect.left as usize..row + rect.right as usize]);
-                        }
-                        ghosted.push(rect);
-                    }
-                    otw_vm::shell::taskmgr::ghost(frame, window);
-                }
+                let Some(shot) = otw_vm::win32::gdi::shoot_window(shared, window.hwnd) else { continue };
+                // Not responding: washed out, and its caption says so.
+                let hung = shared.procs.heartbeat.hung(window.thread, now).then(|| window.clone());
+                // (Only what the frame shows of it: not VLC's surface
+                // under its video.)
+                copies.update(r.id, window.hwnd, drawn, started, surface, &shot.reads(surface.bounds(), hung.is_none()));
+                shots.push(Shot {
+                    program: r.id,
+                    hwnd: window.hwnd,
+                    x: window.x,
+                    y: window.y,
+                    // Where it shows: its surface, inside its window
+                    // region if it has one (SetWindowRgn, #259); the
+                    // desktop elsewhere.
+                    place: shown_rects(window, surface.width, surface.height),
+                    shot,
+                    hung,
+                });
             }
             false
         });
+        copies.sweep();
+        let t_locks = apic::now_us();
+        // Then, without the locks, the windows back to front.
+        for Shot { program, hwnd, x, y, place, shot, hung } in shots {
+            let Some(surface) = copies.get(program, hwnd) else { continue };
+            if shot.shows_behind() {
+                // A window that shows what is behind it (Firefox's
+                // popups: their corners and shadow, #288) is blended over
+                // the frame, so what is behind it goes in first: the
+                // layers so far, and the background where no window is
+                // yet.
+                let covered: Vec<Rect> = drawn.iter().chain(&ghosted).copied().collect();
+                otw_vm::win32::gdi::put_behind(frame, background, &place, &covered, &drawn, &mut layers);
+            }
+            let layer = shot.compose(surface, frame, x, y, hung.is_none());
+            drawn.extend(place);
+            if let Some(layer) = layer {
+                layers.push((layer, x, y, drawn.len()));
+            }
+            if let Some(window) = hung {
+                let area = Rect::new(x, y, x + window.width, y + window.height).intersect(&frame.bounds());
+                // (Not over the windows drawn so far, this one included.)
+                for rect in Region::from_rect(area).subtract(&Region { rects: drawn.clone() }).rects {
+                    for y in rect.top..rect.bottom {
+                        let row = (y * frame.width) as usize;
+                        frame.pixels[row + rect.left as usize..row + rect.right as usize]
+                            .copy_from_slice(&background.pixels[row + rect.left as usize..row + rect.right as usize]);
+                    }
+                    ghosted.push(rect);
+                }
+                otw_vm::shell::taskmgr::ghost(frame, &window);
+            }
+        }
         let t2 = apic::now_us();
         // (Each under the windows drawn after it.)
         for (layer, x, y, after) in &layers {
@@ -769,7 +812,15 @@ impl Desktop {
         self.views = views;
         let painted = apic::now_us();
         if self.stats.frames % 200 == 1 && crate::profile::on() {
-            log!("OTW kernel: [paint] background {} us, windows {} us, layers and background {} us, top {} us", t1 - started, t2 - t1, t3 - t2, painted - t3);
+            let (copied, kept) = self.copies.take_counts();
+            log!(
+                "OTW kernel: [paint] background {} us, windows {} us ({} us with the programs' locks; surfaces copied {copied}, kept {kept}), layers and background {} us, top {} us",
+                t1 - started,
+                t2 - t1,
+                t_locks - t1,
+                t3 - t2,
+                painted - t3
+            );
         }
         // The pointer as the programs just drawn ask for it (a click that
         // brought one to the front shows its pointer in the same frame).

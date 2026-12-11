@@ -254,6 +254,7 @@ pub fn take(ctx: &ApiContext) -> bool {
             // it): its picture is the window's own.
             let Some(surface) = shared.gdi.surfaces.get_mut(&top) else { continue };
             crate::win32::gdi::copy_frame(surface, &clip, ox + frame.x, oy + frame.y, frame.width, frame.height, &frame.pixels, frame.alpha);
+            shared.gui.mark_dirty();
         } else {
             // A child window of another process: above what this process
             // draws on `target`, and kept while `target` is hidden, for
@@ -266,9 +267,9 @@ pub fn take(ctx: &ApiContext) -> bool {
                     clip = crate::win32::gfx::Region::from_rect(crate::win32::gfx::Rect::sized(ox, oy, w, h));
                 }
             }
+            // (A layer: show_hosted tells the desktop.)
             crate::win32::gdi::show_hosted(shared, top, frame.target, frame.source, ox + frame.x, oy + frame.y, clip, frame.width, frame.height, &frame.pixels, frame.alpha);
         }
-        shared.gui.mark_dirty();
     }
     true
 }
