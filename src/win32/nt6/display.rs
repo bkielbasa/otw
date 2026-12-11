@@ -755,10 +755,19 @@ mod tests {
         let _ = memory.write_u32(0x100, 12);
         assert_eq!(call(&ctx, &mut memory, "GetLastInputInfo", &[0x100]), 0);
         assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        // Taking an event stamps the tick count of then. (Not "at least
+        // 1": the tick count starts at the process's first reading, and
+        // when this test is the first to read it, it is still 0; #347.)
+        // Nothing taken, nothing stamped.
+        ctx.shared.borrow_mut().gui.last_input = u64::MAX;
+        assert!(crate::win32::user::take_input(&ctx).is_none());
+        assert_eq!(ctx.shared.borrow().gui.last_input, u64::MAX);
         ctx.shared.borrow_mut().gui.input.push_back(crate::win32::RawInput::Move { x: 1, y: 1 });
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        crate::win32::user::take_input(&ctx);
-        assert!(ctx.shared.borrow().gui.last_input >= 1);
+        let before = ctx.shared.borrow().ticks();
+        assert!(crate::win32::user::take_input(&ctx).is_some());
+        let after = ctx.shared.borrow().ticks();
+        let stamped = ctx.shared.borrow().gui.last_input;
+        assert!((before..=after).contains(&stamped), "{before} <= {stamped} <= {after}");
     }
 
     #[test]
