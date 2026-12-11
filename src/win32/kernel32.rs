@@ -445,6 +445,20 @@ pub(crate) fn module_path(ctx: &ApiContext, module: u32) -> Vec<u8> {
     format!("C:\\WINDOWS\\{name}").into_bytes()
 }
 
+/// The subsystem version in the header of the image at `base` (major in
+/// the high word, minor in the low one), as GetProcessVersion gives it.
+fn subsystem_version<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> Option<u32> {
+    let pe = base.checked_add(memory.read_u32(base.checked_add(0x3C)?)?)?;
+    if memory.read_u32(pe)? != 0x4550 {
+        return None;
+    }
+    // MajorSubsystemVersion and MinorSubsystemVersion, 48 and 50 bytes
+    // into the optional header (after the 4-byte signature and the
+    // 20-byte file header).
+    let versions = memory.read_u32(pe + 24 + 48)?;
+    Some((versions & 0xFFFF) << 16 | versions >> 16)
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetTickCount"
@@ -496,7 +510,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GlobalCompact"
         | "LoadLibraryA"
         | "GetThreadPriority"
-        | "SetCurrentDirectoryA" => 1,
+        | "SetCurrentDirectoryA"
+        | "GetProcessVersion" => 1,
         "GetCurrentDirectoryA"
         | "FreeLibraryAndExitThread"
         | "GetTempPathA"
@@ -573,6 +588,22 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "GetCurrentProcess" => ok(0xFFFF_FFFF),
         "GetCurrentThread" => ok(0xFFFF_FFFE),
         "GetCurrentProcessId" => ok(ctx.shared.borrow().pid),
+        // The Windows version a process was made for (#384: IE5's setup
+        // wizard asks for its own when the install is done, and ended
+        // there on an unimplemented import).
+        "GetProcessVersion" => {
+            let pid = args[0];
+            if pid == 0 || pid == ctx.shared.borrow().pid {
+                ok(subsystem_version(memory, ctx.image_base).unwrap_or(0x0004_0000))
+            } else if crate::win32::kobj::with(|k| k.running(pid)) {
+                // Another process's header is not read: the programs OTW
+                // runs here were made for Windows 4.0 (95/NT 4) or later.
+                ok(0x0004_0000)
+            } else {
+                set_error(ctx, 87);
+                ok(0)
+            }
+        }
         "GetACP" => ok(1252),
         "GetOEMCP" => ok(437),
         "GetProcessHeap" => ok(0x0050_0001),
@@ -1821,6 +1852,31 @@ mod tests {
         ctx.shared.borrow_mut().large_address_aware = false;
         crate::win32::misc::dispatch(&ctx, &mut memory, "GetSystemInfo", &[0x100]).unwrap();
         assert_eq!(memory.read_u32(0x100 + 12), Some(0x7FFE_FFFF));
+    }
+
+    #[test]
+    fn get_process_version_gives_the_subsystem_version_of_the_program_s_header() {
+        // #384: IE5's setup wizard (ie5wzd.exe) calls GetProcessVersion(0)
+        // when the install is done; it was not implemented, and the wizard
+        // ended there instead of showing its last pages.
+        let mut ctx = ApiContext::default();
+        ctx.image_base = 0x40_0000;
+        ctx.shared.borrow_mut().pid = 0x1008;
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        memory.write_u32(0x40_003C, 0x80).unwrap();
+        memory.write_u32(0x40_0080, 0x4550).unwrap();
+        // Subsystem version 4.10.
+        memory.write_bytes(0x40_0080 + 24 + 48, &[4, 0, 10, 0]).unwrap();
+        for pid in [0, 0x1008] {
+            let outcome = dispatch(&ctx, &mut memory, "GetProcessVersion", &[pid]).unwrap();
+            assert_eq!((outcome.value, outcome.arg_count), (0x0004_000A, 1));
+        }
+        // A process that is not there: 0 (ERROR_INVALID_PARAMETER).
+        let outcome = dispatch(&ctx, &mut memory, "GetProcessVersion", &[0x7FFF_0000]).unwrap();
+        assert_eq!(outcome.value, 0);
+        // An image without a PE header: Windows 4.0.
+        ctx.image_base = 0x90_0000;
+        assert_eq!(dispatch(&ctx, &mut memory, "GetProcessVersion", &[0]).unwrap().value, 0x0004_0000);
     }
 
     #[test]
