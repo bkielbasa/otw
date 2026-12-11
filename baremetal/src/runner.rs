@@ -1056,6 +1056,8 @@ impl Runner {
             return Some(self.fail(format!("a system call from {thunk:#x}, not an import")));
         };
         self.api_calls.set(self.api_calls.get() + 1);
+        // Named if the kernel stops while it serves the call (#348).
+        let _call = crate::sched::calling(entry as *const IatEntry as usize);
         let index = (entry as *const IatEntry as usize - self.entries.as_ptr() as usize) / core::mem::size_of::<IatEntry>();
         if let Some(code) = self.lockless.get(index).filter(|c| c.load(core::sync::atomic::Ordering::Relaxed) == otw_vm::win32::lockless::UNKNOWN) {
             // (Its next calls go without the lock, if it is one of those.)

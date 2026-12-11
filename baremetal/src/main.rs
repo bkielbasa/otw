@@ -762,5 +762,11 @@ pub fn fatal(message: &str) -> ! {
 fn panic(info: &core::panic::PanicInfo) -> ! {
     let mut message = String::new();
     let _ = core::fmt::write(&mut message, format_args!("{info}"));
-    fatal(&message)
+    // Stopped while serving a program's call (an allocation sized by it
+    // that the heap could not give, #348): say which call.
+    let call = sched::current_call();
+    // SAFETY: an `IatEntry` of the running program's runner, which lives
+    // while the call is served (`sched::calling`).
+    let entry = (call != 0).then(|| unsafe { &*(call as *const otw_vm::kernel::iat::IatEntry) });
+    fatal(&otw_vm::kernel::iat::stopped_during(&message, entry))
 }

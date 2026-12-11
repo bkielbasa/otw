@@ -57,6 +57,9 @@ pub struct Task {
     /// The process whose thread it runs (0: the kernel's own work), for
     /// the time each process spends (`load`).
     pub pid: u32,
+    /// The program's import it serves (an `IatEntry` of its runner; 0:
+    /// none), named when the kernel stops in it (#348).
+    pub call: usize,
 }
 
 /// Tasks are handed between CPUs: only one CPU uses one at a time.
@@ -93,6 +96,7 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
         compat: false,
         tag: 0,
         pid: 0,
+        call: 0,
     }))
 }
 
@@ -150,6 +154,33 @@ pub fn tagged(tag: usize) -> Tagged {
 }
 
 pub struct Tagged(usize);
+
+/// The running task serves a program's import (`call`: the runner's
+/// `IatEntry`) until the guard goes; a call made from a callback inside
+/// it is named instead, until it returns.
+pub fn calling(call: usize) -> Calling {
+    let task = current();
+    Calling(core::mem::replace(&mut task.call, call))
+}
+
+pub struct Calling(usize);
+
+impl Drop for Calling {
+    fn drop(&mut self) {
+        current().call = self.0;
+    }
+}
+
+/// The import the running task serves (0: none, or no task yet), for the
+/// panic handler.
+pub fn current_call() -> usize {
+    let task = CURRENT[cpu()].load(Ordering::SeqCst);
+    if task.is_null() {
+        0
+    } else {
+        unsafe { (*task).call }
+    }
+}
 
 impl Drop for Tagged {
     fn drop(&mut self) {

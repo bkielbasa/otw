@@ -28,6 +28,22 @@ pub struct IatEntry {
     pub thunk_va: u32,
 }
 
+/// What the bare-metal kernel says when it stops (`message`, from its
+/// panic handler) while it serves a program's call: the import too. A
+/// block a program's numbers asked for that the kernel's heap could not
+/// give stops the kernel (no unwinding to end only the program, #348), and
+/// the call is where to look; without it, finding Paint's
+/// `CreateDIBSection` in #336 took a kernel that logged every call.
+pub fn stopped_during(message: &str, call: Option<&IatEntry>) -> String {
+    match call {
+        None => String::from(message),
+        Some(entry) => match &entry.name {
+            ImportName::ByName(name) => format!("{message} (in {}!{name})", entry.dll),
+            ImportName::Ordinal(ordinal) => format!("{message} (in {}!#{ordinal})", entry.dll),
+        },
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Iat {
     pub entries: Vec<IatEntry>,
@@ -91,5 +107,25 @@ impl Iat {
         self.by_thunk
             .get(&thunk_va)
             .and_then(|index| self.entries.get(*index))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn the_kernels_last_words_name_the_call_it_served() {
+        // #336: what the blue screen says now, without a kernel that logs
+        // every call.
+        let entry = IatEntry { dll: "GDI32.dll".into(), name: ImportName::ByName("CreateDIBSection".into()), slot_va: 0, thunk_va: THUNK_BASE };
+        let panic = "panicked at library/alloc/src/alloc.rs:699:9:\nmemory allocation of 8570923464 bytes failed";
+        assert_eq!(stopped_during(panic, Some(&entry)), format!("{panic} (in GDI32.dll!CreateDIBSection)"));
+        let by_ordinal = IatEntry { dll: "COMCTL32.dll".into(), name: ImportName::Ordinal(17), slot_va: 0, thunk_va: THUNK_BASE };
+        assert_eq!(stopped_during("stopped", Some(&by_ordinal)), "stopped (in COMCTL32.dll!#17)");
+        // The kernel's own work: the message alone.
+        assert_eq!(stopped_during("stopped", None), "stopped");
     }
 }
