@@ -397,14 +397,23 @@ pub fn except_handler3<M: GuestMemory + ?Sized>(
 }
 
 /// `_XcptFilter(code, pointers)`: the CRT's last-chance filter round
-/// `main`. As MSVCRT's with no signal handler for the exception, it is
+/// `main`, as MSVCRT's. An exception that raises a signal (an access
+/// violation SIGSEGV, an illegal instruction SIGILL, a floating-point
+/// fault SIGFPE) whose handler the program set with `signal()` has it
+/// called, reset to SIG_DFL first, and goes on (EXCEPTION_CONTINUE_EXECUTION;
+/// SIG_IGN too, without a call; #332). Otherwise it is
 /// UnhandledExceptionFilter's answer: the program's top-level filter (its
 /// crash reporter) first, else a report and EXCEPTION_EXECUTE_HANDLER, the
 /// startup code's handler ending the process (#310).
-pub fn xcpt_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, code: u32, pointers: u32) -> u32 {
-    let record = rd(memory, pointers);
-    if let Some(name) = cxx_type_name(memory, record) {
-        eprintln!("[eh] unhandled C++ exception of type {name} ({code:#010x})");
+pub fn xcpt_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, code: u32, pointers: u64) -> u32 {
+    if let Some(verdict) = crate::win32::ucrt::runtime::exception_filter(ctx, memory, code, pointers) {
+        return verdict as u32;
     }
-    crate::win32::xp::unhandled_exception_filter(ctx, memory, u64::from(pointers)) as u32
+    if memory.ptr_size() == 4 {
+        let record = rd(memory, pointers as u32);
+        if let Some(name) = cxx_type_name(memory, record) {
+            eprintln!("[eh] unhandled C++ exception of type {name} ({code:#010x})");
+        }
+    }
+    crate::win32::xp::unhandled_exception_filter(ctx, memory, pointers) as u32
 }

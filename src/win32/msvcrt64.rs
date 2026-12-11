@@ -111,7 +111,7 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "__iob_func" | "__p___initenv" | "__p___winitenv" | "__p__acmdln" | "__p__wcmdln" | "__lconv_init"
         | "_crt_debugger_hook" => 0,
         "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" => 1,
-        "wcscat" | "wcsspn" | "wcscspn" | "iswctype" | "_setjmp" | "setjmp" | "longjmp" | "_setjmpex" => 2,
+        "wcscat" | "wcsspn" | "wcscspn" | "iswctype" | "_setjmp" | "setjmp" | "longjmp" | "_setjmpex" | "_XcptFilter" => 2,
         "wcsncat" | "_assert" | "__dllonexit" => 3,
         "_findclose" | "_filbuf" => 1,
         "_flsbuf" => 2,
@@ -241,6 +241,8 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             ok(span(&text, &set, name == "wcsspn") as u64)
         }
         "iswctype" => ok(u64::from(wide_class(p(0) as u16, p(1) as u16))),
+        // The filter of an MSVC program's start-up `__except` (#310, #332).
+        "_XcptFilter" => ok(u64::from(crate::win32::cxx::xcpt_filter(ctx, memory, p(0), arg(1)))),
         "_setjmp" | "setjmp" | "_setjmpex" => {
             set_jump(memory, p(0), arg(1));
             ok(0)

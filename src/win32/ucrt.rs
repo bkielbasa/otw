@@ -79,8 +79,13 @@ pub struct State {
     /// (address, bytes used).
     pub(crate) native: HashMap<String, u32>,
     pub(crate) native_page: Option<(u32, u32)>,
-    /// `signal`'s handlers, by signal.
+    /// `signal`'s handlers, by signal: the process's (SIGINT, SIGBREAK,
+    /// SIGABRT, SIGTERM).
     signals: HashMap<u32, u64>,
+    /// The handlers of the signals a CPU exception raises (SIGSEGV,
+    /// SIGILL, SIGFPE), by (thread, signal): each thread has its own, as
+    /// in Windows' C runtimes (#332).
+    thread_signals: HashMap<(u32, u32), u64>,
     /// `_set_thread_local_invalid_parameter_handler`'s handler.
     thread_parameter_handler: u64,
     /// `_umask`'s mask.
@@ -157,7 +162,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "asctime" | "_ftime64" | "getenv" | "_wgetenv" | "_putenv" | "_wputenv" | "_free_locale" | "_close" | "_isatty"
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"
         | "ferror" | "rewind" | "_fileno" | "_lock_file" | "_unlock_file" | "perror" | "remove" | "_wremove"
-        | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "raise" | "fesetround" | "_wcslwr" | "nan" | "nanf"
+        | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "fesetround" | "_wcslwr" | "nan" | "nanf"
         | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
         | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp" | "strcoll" | "wcscoll"
@@ -238,7 +243,10 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, 
 /// on), made on its first use: each thread has its own, as in Windows' C
 /// runtimes (one thread's failed call does not change what another reads
 /// back). Every C runtime of a process (MSVCRT's, the older ones', the
-/// UCRT's) shares them.
+/// UCRT's) shares them. After them the thread's other C runtime
+/// variables: the pointers of the exception a signal handler runs for
+/// (`__pxcptinfoptrs`, 8 bytes on) and its floating-point code
+/// (`__fpecode`, 16 bytes on; #332).
 pub(crate) fn errno_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
     // (Kept with the heap, where a 64-bit program's `_errno` finds it
     // without the process's lock: `lockless::heap_call`, #213.)
@@ -247,14 +255,18 @@ pub(crate) fn errno_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
     if let Some(va) = heap.errno_of(thread) {
         return va;
     }
-    let va = alloc(ctx, 8);
-    let _ = memory.write_bytes(va, &[0; 8]);
+    let va = alloc(ctx, ERRNO_BLOCK);
+    let _ = memory.write_bytes(va, &[0; ERRNO_BLOCK as usize]);
     heap.set_errno_of(thread, Some(va));
     va
 }
 
-/// A thread has ended: its `errno` goes.
+/// The size of a thread's block of C runtime variables (`errno_block`).
+const ERRNO_BLOCK: u64 = 24;
+
+/// A thread has ended: its `errno` goes, and its signal handlers.
 pub fn thread_exited(ctx: &ApiContext, thread: u32) {
+    state(ctx, |s| s.thread_signals.retain(|&(owner, _), _| owner != thread));
     let gone = ctx.shared.borrow().heap.set_errno_of(thread, None);
     if let Some(va) = gone {
         release(ctx, va);
@@ -2284,8 +2296,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_configure_narrow_argv" | "_configure_wide_argv" | "_initialize_narrow_environment"
         | "_initialize_wide_environment" | "_configthreadlocale" | "_set_new_mode" | "_callnewh" | "fegetround"
-        | "fesetround" | "_seh_filter_dll" | "_seh_filter_exe" | "___lc_codepage_func" | "___lc_collate_cp_func"
+        | "fesetround" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func"
         | "_set_new_handler" | "_set_invalid_parameter_handler" | "_get_invalid_parameter_handler" | "_clearfp" => ok(0),
+        // The UCRT's filter round `main` (`__scrt_common_main_seh`): a
+        // signal handler for the exception, else EXCEPTION_CONTINUE_SEARCH
+        // (the top-level filter is the dispatcher's to call; #332).
+        // `_seh_filter_dll` filters only C++ exceptions, which raise no
+        // signal: it always searches on.
+        "_seh_filter_exe" => ok(runtime::exception_filter(ctx, memory, p(0), arg(1)).unwrap_or(0) as u32 as u64),
         "___mb_cur_max_func" => ok(1),
         "__p___argc" => {
             let (_, argc) = argv(ctx, memory, false);
@@ -2374,8 +2392,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             Some(ApiOutcome { value: p(0), wide: None, arg_count: count, exit_code: Some(p(0)) })
         }
-        "abort" | "terminate" | "_purecall" | "_invalid_parameter_noinfo_noreturn" | "_wassert" | "raise"
+        "abort" | "terminate" | "_purecall" | "_invalid_parameter_noinfo_noreturn" | "_wassert"
         | "_invoke_watson" => {
+            if name == "abort" {
+                // SIGABRT's handler first, as raise(SIGABRT) (#332); the
+                // process ends with 3 all the same.
+                runtime::abort_signal(ctx, memory);
+                if memory.resume_pending() || memory.stopping() {
+                    return ok(0);
+                }
+            }
             if name == "_wassert" {
                 let message = String::from_utf16_lossy(&wstr(memory, arg(0)));
                 let file = String::from_utf16_lossy(&wstr(memory, arg(1)));

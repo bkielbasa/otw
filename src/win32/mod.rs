@@ -3229,7 +3229,7 @@ mod msvcrt20 {
             "_except_handler3" => {
                 ApiOutcome::cdecl(cxx::except_handler3(ctx, memory, args[0], args[1], args[2]))
             }
-            "_XcptFilter" => ApiOutcome::cdecl(cxx::xcpt_filter(ctx, memory, args[0], args[1])),
+            "_XcptFilter" => ApiOutcome::cdecl(cxx::xcpt_filter(ctx, memory, args[0], u64::from(args[1]))),
             "_CxxThrowException" => cxx::throw(ctx, memory, args[0], args[1]),
             _ => return crate::win32::crt::dispatch(ctx, memory, name, args),
         };

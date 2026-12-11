@@ -11,13 +11,170 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// `SIG_DFL`, `SIG_IGN` and `SIG_ERR`.
+/// `SIG_DFL`, `SIG_IGN` and `SIG_ERR`; `SIG_SGE` and `SIG_ACK`, which
+/// `signal` refuses.
 const SIG_DFL: u64 = 0;
+const SIG_IGN: u64 = 1;
+const SIG_SGE: u64 = 3;
+const SIG_ACK: u64 = 4;
 const SIG_ERR: u64 = u64::MAX;
 
+pub const SIGINT: u32 = 2;
+pub const SIGILL: u32 = 4;
+pub const SIGFPE: u32 = 8;
+pub const SIGSEGV: u32 = 11;
+pub const SIGBREAK: u32 = 21;
+pub const SIGABRT: u32 = 22;
+/// SIGABRT's old number, the same signal.
+const SIGABRT_COMPAT: u32 = 6;
+
 /// The signals the C library knows: SIGINT, SIGILL, SIGFPE, SIGSEGV,
-/// SIGTERM, SIGBREAK, SIGABRT (and its old number, 6).
-const SIGNALS: [u32; 8] = [2, 4, 8, 11, 15, 21, 22, 6];
+/// SIGTERM, SIGBREAK, SIGABRT.
+const SIGNALS: [u32; 7] = [SIGINT, SIGILL, SIGFPE, SIGSEGV, 15, SIGBREAK, SIGABRT];
+
+/// `_FPE_EXPLICITGEN`: the code a SIGFPE handler gets from `raise`.
+const FPE_EXPLICITGEN: u32 = 0x8C;
+
+/// What `_XcptFilter` answers to go on at the exception's context.
+const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
+
+/// Signal `number` as the C library keys it (SIGABRT for its old number),
+/// if it is one.
+fn known(number: u32) -> Option<u32> {
+    let number = if number == SIGABRT_COMPAT { SIGABRT } else { number };
+    SIGNALS.contains(&number).then_some(number)
+}
+
+/// The signals a CPU exception raises (SIGSEGV, SIGILL, SIGFPE): each
+/// thread has its own handlers for them, the others are the process's, as
+/// in Windows' C runtimes (MSVCRT's and the UCRT's per-thread copy of the
+/// exception-action table; #332).
+fn per_thread(number: u32) -> bool {
+    matches!(number, SIGILL | SIGFPE | SIGSEGV)
+}
+
+/// The handler of signal `number` (a known one) for `thread`.
+fn handler_of(ctx: &ApiContext, thread: u32, number: u32) -> u64 {
+    state(ctx, |s| {
+        (if per_thread(number) { s.thread_signals.get(&(thread, number)) } else { s.signals.get(&number) }).copied()
+    })
+    .unwrap_or(SIG_DFL)
+}
+
+/// Set the handler of signal `number` for `thread`: the one before.
+fn set_handler(ctx: &ApiContext, thread: u32, number: u32, handler: u64) -> u64 {
+    state(ctx, |s| {
+        if per_thread(number) { s.thread_signals.insert((thread, number), handler) } else { s.signals.insert(number, handler) }
+    })
+    .unwrap_or(SIG_DFL)
+}
+
+/// The signal a CPU exception raises, as the C runtime's
+/// exception-action table maps it, and for SIGFPE the `_FPE_` code its
+/// handler gets: an access violation is SIGSEGV; an illegal or privileged
+/// instruction SIGILL; the floating-point faults SIGFPE. An integer
+/// division by zero or overflow raises none (the table has no entry for
+/// them, in MSVCRT, the UCRT or Wine): it goes to the top-level filter.
+pub fn exception_signal(code: u32) -> Option<(u32, Option<u32>)> {
+    Some(match code {
+        0xC000_0005 => (SIGSEGV, None),
+        0xC000_001D | 0xC000_0096 => (SIGILL, None),
+        0xC000_008D => (SIGFPE, Some(0x82)), // _FPE_DENORMAL
+        0xC000_008E => (SIGFPE, Some(0x83)), // _FPE_ZERODIVIDE
+        0xC000_008F => (SIGFPE, Some(0x86)), // _FPE_INEXACT
+        0xC000_0090 => (SIGFPE, Some(0x81)), // _FPE_INVALID
+        0xC000_0091 => (SIGFPE, Some(0x84)), // _FPE_OVERFLOW
+        0xC000_0092 => (SIGFPE, Some(0x8A)), // _FPE_STACKOVERFLOW
+        0xC000_0093 => (SIGFPE, Some(0x85)), // _FPE_UNDERFLOW
+        0xC000_02B4 => (SIGFPE, Some(0x8E)), // _FPE_MULTIPLE_FAULTS (SSE)
+        0xC000_02B5 => (SIGFPE, Some(0x8D)), // _FPE_MULTIPLE_TRAPS (SSE)
+        _ => return None,
+    })
+}
+
+/// The calling thread's `*__pxcptinfoptrs()`: where the pointers of the
+/// exception its signal handler runs for are kept; `__fpecode()` 8 bytes on.
+pub fn exception_pointers_slot<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+    errno_block(ctx, memory) + 8
+}
+
+/// Call `handler` for signal `number` as the C runtime does, the thread's
+/// `*__pxcptinfoptrs()` set to `pointers` (and its `_fpecode` to `fpe`,
+/// passed as the second argument, for SIGFPE) while it runs, and back
+/// after (unless the handler went elsewhere, with a longjmp).
+fn call_handler<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, number: u32, handler: u64, pointers: u64, fpe: Option<u32>) {
+    let slot = exception_pointers_slot(ctx, memory);
+    let saved = memory.read_ptr(slot).unwrap_or(0);
+    let saved_fpe = memory.read_u32(slot + 8).unwrap_or(0);
+    let _ = memory.write_ptr(slot, pointers);
+    let mut args = vec![u64::from(number)];
+    if let Some(fpe) = fpe {
+        let _ = memory.write_u32(slot + 8, fpe);
+        args.push(u64::from(fpe));
+    }
+    let _ = memory.call_guest_at(handler, &args);
+    if memory.resume_pending() || memory.stopping() {
+        return;
+    }
+    let _ = memory.write_ptr(slot, saved);
+    let _ = memory.write_u32(slot + 8, saved_fpe);
+}
+
+/// The signal part of MSVCRT's `_XcptFilter(code, pointers)` and the
+/// UCRT's `_seh_filter_exe`, the filters of the C runtime's `__except`
+/// round `main` (#332): for an exception that raises a signal (SIGSEGV,
+/// SIGILL, SIGFPE: `exception_signal`) whose handler the thread set, the
+/// handler is reset to SIG_DFL and called with `*__pxcptinfoptrs()` the
+/// pointers, and the answer is EXCEPTION_CONTINUE_EXECUTION (with
+/// SIG_IGN, without a call). `None` with no signal or SIG_DFL: the
+/// caller's own answer (MSVCRT's UnhandledExceptionFilter, the UCRT's
+/// EXCEPTION_CONTINUE_SEARCH).
+pub fn exception_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, code: u32, pointers: u64) -> Option<i32> {
+    let (number, fpe) = exception_signal(code)?;
+    let thread = memory.current_thread();
+    let handler = handler_of(ctx, thread, number);
+    if handler == SIG_DFL {
+        return None;
+    }
+    if handler != SIG_IGN {
+        set_handler(ctx, thread, number, SIG_DFL);
+        call_handler(ctx, memory, number, handler, pointers, fpe);
+    }
+    Some(EXCEPTION_CONTINUE_EXECUTION)
+}
+
+/// `raise(number)`: the handler called (reset to SIG_DFL first; for
+/// SIGSEGV, SIGILL and SIGFPE with no exception's pointers, SIGFPE's with
+/// `_FPE_EXPLICITGEN`) and 0; with SIG_IGN, 0; -1 for no such signal.
+/// `Err` with SIG_DFL: the process ends with 3.
+fn raise<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, number: u32) -> Result<i32, ()> {
+    let Some(number) = known(number) else {
+        return Ok(-1);
+    };
+    let thread = memory.current_thread();
+    let handler = handler_of(ctx, thread, number);
+    if handler == SIG_DFL {
+        return Err(());
+    }
+    if handler != SIG_IGN {
+        set_handler(ctx, thread, number, SIG_DFL);
+        if per_thread(number) {
+            call_handler(ctx, memory, number, handler, 0, (number == SIGFPE).then_some(FPE_EXPLICITGEN));
+        } else {
+            let _ = memory.call_guest_at(handler, &[u64::from(number)]);
+        }
+    }
+    Ok(0)
+}
+
+/// `abort`'s raise(SIGABRT) before it ends the process: the program's
+/// handler, if it set one, is called (and reset).
+pub(super) fn abort_signal(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let handler = handler_of(ctx, memory.current_thread(), SIGABRT);
+    if handler != SIG_DFL && handler != SIG_IGN {
+        let _ = raise(ctx, memory, SIGABRT);
+    }
+}
 
 /// What the program's `signal` set for signal `number`, for a Ctrl+C
 /// the console delivers (SIGINT, SIGBREAK): `None` for the default; a
@@ -25,7 +182,7 @@ const SIGNALS: [u32; 8] = [2, 4, 8, 11, 15, 21, 22, 6];
 /// (`SIG_IGN`, 1, is given as it is).
 pub fn take_signal_handler(ctx: &ApiContext, number: u32) -> Option<u64> {
     let handler = state(ctx, |s| s.signals.get(&number).copied()).filter(|&h| h != SIG_DFL)?;
-    if handler != 1 {
+    if handler != SIG_IGN {
         state(ctx, |s| s.signals.insert(number, SIG_DFL));
     }
     Some(handler)
@@ -35,7 +192,8 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__fpe_flt_rounds" | "__sys_errlist" | "__sys_nerr" | "_heapmin" | "_get_thread_local_invalid_parameter_handler"
         | "__threadid" | "__threadhandle" => 0,
-        "_set_thread_local_invalid_parameter_handler" | "_get_errno" | "_get_doserrno" => 1,
+        "_set_thread_local_invalid_parameter_handler" | "_get_errno" | "_get_doserrno" | "raise" => 1,
+        "__pxcptinfoptrs" | "__fpecode" => 0,
         "signal" => 2,
         "wcsxfrm" | "strxfrm" | "mbstowcs" => 3,
         "mbstowcs_s" | "wcstombs_s" => 5,
@@ -51,14 +209,30 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let size = memory.ptr_size();
     match name {
         "signal" => {
-            let (number, handler) = (p(0), arg(1));
-            if !SIGNALS.contains(&number) {
+            // SIG_ERR, SIG_SGE and SIG_ACK are no handlers (SIG_ERR as a
+            // 32-bit program passes it too).
+            let (number, handler) = (known(p(0)), arg(1));
+            let refused = handler == SIG_ERR || (size == 4 && handler == u64::from(u32::MAX)) || handler == SIG_SGE || handler == SIG_ACK;
+            let Some(number) = number.filter(|_| !refused) else {
                 set_errno(ctx, memory, EINVAL);
                 return ok(SIG_ERR);
-            }
-            let previous = state(ctx, |s| s.signals.insert(number, handler)).unwrap_or(SIG_DFL);
-            ok(previous)
+            };
+            ok(set_handler(ctx, memory.current_thread(), number, handler))
         }
+        "raise" => match raise(ctx, memory, p(0)) {
+            Ok(value) => {
+                if value != 0 {
+                    set_errno(ctx, memory, EINVAL);
+                }
+                ok(value as i64 as u64)
+            }
+            Err(()) => {
+                eprintln!("[ucrt] raise({})", p(0));
+                Some(ApiOutcome { value: 3, wide: None, arg_count: count, exit_code: Some(3) })
+            }
+        },
+        "__pxcptinfoptrs" => ok(u64::from(exception_pointers_slot(ctx, memory))),
+        "__fpecode" => ok(u64::from(exception_pointers_slot(ctx, memory) + 8)),
         // FLT_ROUNDS: to nearest, as programs start.
         "__fpe_flt_rounds" => ok(1),
         "__sys_nerr" => {
@@ -261,5 +435,308 @@ mod tests {
         assert_eq!(value(&ctx, &mut m, "wcsxfrm", &[0x7000, 0x6000, 8]), 2);
         assert_eq!(wstr(&mut m, 0x7000), "zy".encode_utf16().collect::<Vec<_>>());
         assert_eq!(value(&ctx, &mut m, "wcsxfrm", &[0, 0x6000, 0]), 2);
+    }
+}
+
+/// `signal`, `raise` and the C runtime's exception filters (#332), as
+/// MSVCRT, the UCRT and Wine's msvcrt (dlls/msvcrt/except.c, its tests in
+/// tests/signal.c) behave.
+#[cfg(test)]
+mod signal_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::kernel::pe::ImportName;
+
+    /// Memory anywhere, of one width, on one thread; each guest call made,
+    /// with what `*__pxcptinfoptrs()` and `__fpecode` held during it.
+    #[derive(Default)]
+    struct Guest {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        narrow: bool,
+        thread: u32,
+        /// The thread's `__pxcptinfoptrs` slot, read during each call.
+        slot: u32,
+        /// (function, arguments, *slot, fpecode) of each call.
+        calls: Vec<(u64, Vec<u64>, u64, u32)>,
+    }
+
+    impl GuestMemory for Guest {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            if self.narrow { 4 } else { 8 }
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread.max(1)
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            let (slot, fpe) = if self.slot != 0 {
+                (self.read_ptr(self.slot).unwrap_or(0), self.read_u32(self.slot + 8).unwrap_or(0))
+            } else {
+                (0, 0)
+            };
+            self.calls.push((func, args.to_vec(), slot, fpe));
+            Some(0)
+        }
+    }
+
+    const HANDLER: u64 = 0x1_2345_6780;
+    const OTHER: u64 = 0x40_2000;
+    const POINTERS: u64 = 0x1800;
+
+    fn call(ctx: &ApiContext, memory: &mut Guest, name: &str, args: &[u64]) -> ApiOutcome {
+        super::super::call(ctx, memory, name, args).unwrap()
+    }
+
+    fn value(ctx: &ApiContext, memory: &mut Guest, name: &str, args: &[u64]) -> u64 {
+        call(ctx, memory, name, args).wide.unwrap()
+    }
+
+    /// A 64-bit process with its `__pxcptinfoptrs` slot known, holding
+    /// `held` (as Wine's test leaves 0xdeadbeef in it).
+    fn process(ctx: &ApiContext, held: u64) -> Guest {
+        let mut memory = Guest::default();
+        memory.slot = value(ctx, &mut memory, "__pxcptinfoptrs", &[]) as u32;
+        memory.write_ptr(memory.slot, held).unwrap();
+        memory
+    }
+
+    fn errno(ctx: &ApiContext, memory: &mut Guest) -> u32 {
+        let block = value(ctx, memory, "_errno", &[]) as u32;
+        memory.read_u32(block).unwrap()
+    }
+
+    fn filter(ctx: &ApiContext, memory: &mut Guest, code: u32) -> i32 {
+        crate::win32::cxx::xcpt_filter(ctx, memory, code, POINTERS) as i32
+    }
+
+    #[test]
+    fn signal_gives_back_the_handler_before_and_refuses_what_is_no_handler() {
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0);
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGSEGV as u64, HANDLER]), SIG_DFL);
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGSEGV as u64, SIG_IGN]), HANDLER, "kept whole above 4 GiB");
+        // SIGABRT_COMPAT (6) is SIGABRT.
+        assert_eq!(value(&ctx, &mut m, "signal", &[6, OTHER]), SIG_DFL);
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGABRT as u64, SIG_DFL]), OTHER);
+        for refused in [SIG_ERR, SIG_SGE, SIG_ACK] {
+            assert_eq!(value(&ctx, &mut m, "signal", &[SIGINT as u64, refused]), SIG_ERR, "{refused:#x}");
+            assert_eq!(errno(&ctx, &mut m), EINVAL);
+        }
+        assert_eq!(value(&ctx, &mut m, "signal", &[99, OTHER]), SIG_ERR, "no such signal");
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGINT as u64, OTHER]), SIG_DFL, "nothing refused was set");
+        // A 32-bit program's SIG_ERR.
+        m.narrow = true;
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGINT as u64, 0xFFFF_FFFF]) as u32, u32::MAX);
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGINT as u64, SIG_DFL]), OTHER);
+    }
+
+    #[test]
+    fn the_exception_signals_are_each_threads_the_others_the_process() {
+        // MSVCRT and the UCRT keep SIGSEGV, SIGILL and SIGFPE in a table
+        // of each thread's (copied from the defaults on its first signal()).
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0);
+        for number in [SIGSEGV, SIGILL, SIGFPE, SIGINT, SIGBREAK, SIGABRT, 15] {
+            value(&ctx, &mut m, "signal", &[number as u64, HANDLER]);
+        }
+        m.thread = 2;
+        for number in [SIGSEGV, SIGILL, SIGFPE] {
+            assert_eq!(value(&ctx, &mut m, "signal", &[number as u64, OTHER]), SIG_DFL, "thread 2's own {number}");
+        }
+        for number in [SIGINT, SIGBREAK, SIGABRT, 15] {
+            assert_eq!(value(&ctx, &mut m, "signal", &[number as u64, HANDLER]), HANDLER, "the process's {number}");
+        }
+        // A fault on thread 2 calls thread 2's handler.
+        assert_eq!(filter(&ctx, &mut m, 0xC000_0005), -1);
+        assert_eq!(m.calls[0].0, OTHER);
+        m.thread = 1;
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGSEGV as u64, SIG_DFL]), HANDLER, "thread 1's untouched");
+        // A thread that ends takes its handlers with it.
+        crate::win32::ucrt::thread_exited(&ctx, 2);
+        m.thread = 2;
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGILL as u64, SIG_DFL]), SIG_DFL);
+    }
+
+    #[test]
+    fn xcpt_filter_calls_the_sigsegv_handler_with_the_pointers_and_continues() {
+        // _XcptFilter round `main`: an access violation with a SIGSEGV
+        // handler. The handler, reset to SIG_DFL first, is called with
+        // *__pxcptinfoptrs() the exception's pointers (back as they were
+        // after), and the answer is EXCEPTION_CONTINUE_EXECUTION.
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0xDEAD_BEEF);
+        value(&ctx, &mut m, "signal", &[SIGSEGV as u64, HANDLER]);
+        assert_eq!(filter(&ctx, &mut m, 0xC000_0005), -1);
+        assert_eq!(m.calls, vec![(HANDLER, vec![SIGSEGV as u64], POINTERS, 0)]);
+        assert_eq!(m.read_ptr(m.slot), Some(0xDEAD_BEEF));
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGSEGV as u64, SIG_DFL]), SIG_DFL, "reset before the call");
+        // Again, now SIG_DFL: UnhandledExceptionFilter's answer (no
+        // top-level filter: EXCEPTION_EXECUTE_HANDLER), no handler called.
+        assert_eq!(filter(&ctx, &mut m, 0xC000_0005), 1);
+        assert_eq!(m.calls.len(), 1);
+    }
+
+    #[test]
+    fn xcpt_filter_falls_through_to_the_top_level_filter_without_a_handler() {
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0);
+        ctx.shared.borrow_mut().unhandled_filter = OTHER;
+        // The top-level filter's answer (0, searching on: no debugger, so
+        // EXCEPTION_EXECUTE_HANDLER), called with the pointers.
+        assert_eq!(filter(&ctx, &mut m, 0xC000_0005), 1);
+        assert_eq!(m.calls, vec![(OTHER, vec![POINTERS], 0, 0)]);
+    }
+
+    #[test]
+    fn sigfpe_handlers_get_the_fpe_code_and_integer_division_raises_no_signal() {
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0);
+        value(&ctx, &mut m, "signal", &[SIGFPE as u64, HANDLER]);
+        // An integer division by zero (or overflow) is in no C runtime's
+        // table: the top-level filter's answer, the handler left set.
+        for code in [0xC000_0094, 0xC000_0095] {
+            assert_eq!(filter(&ctx, &mut m, code), 1);
+        }
+        assert!(m.calls.is_empty());
+        let fpecode = value(&ctx, &mut m, "__fpecode", &[]) as u32;
+        assert_eq!(fpecode, m.slot + 8);
+        for (code, fpe) in [
+            (0xC000_008D, 0x82),
+            (0xC000_008E, 0x83),
+            (0xC000_008F, 0x86),
+            (0xC000_0090, 0x81),
+            (0xC000_0091, 0x84),
+            (0xC000_0092, 0x8A),
+            (0xC000_0093, 0x85),
+            (0xC000_02B4, 0x8E),
+            (0xC000_02B5, 0x8D),
+        ] {
+            m.calls.clear();
+            value(&ctx, &mut m, "signal", &[SIGFPE as u64, HANDLER]);
+            assert_eq!(filter(&ctx, &mut m, code), -1, "{code:#x}");
+            assert_eq!(m.calls, vec![(HANDLER, vec![SIGFPE as u64, fpe], POINTERS, fpe as u32)], "{code:#x}");
+            assert_eq!(m.read_u32(fpecode), Some(0), "back after");
+        }
+    }
+
+    #[test]
+    fn illegal_and_privileged_instructions_are_sigill_and_sig_ign_continues() {
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0);
+        for code in [0xC000_001D, 0xC000_0096] {
+            value(&ctx, &mut m, "signal", &[SIGILL as u64, HANDLER]);
+            assert_eq!(filter(&ctx, &mut m, code), -1);
+        }
+        assert_eq!(m.calls.len(), 2);
+        // SIG_IGN: EXCEPTION_CONTINUE_EXECUTION, nothing called, still SIG_IGN.
+        value(&ctx, &mut m, "signal", &[SIGILL as u64, SIG_IGN]);
+        assert_eq!(filter(&ctx, &mut m, 0xC000_001D), -1);
+        assert_eq!(m.calls.len(), 2);
+        assert_eq!(value(&ctx, &mut m, "signal", &[SIGILL as u64, SIG_DFL]), SIG_IGN);
+        // A breakpoint, a C++ exception: no signal.
+        assert_eq!(exception_signal(0x8000_0003), None);
+        assert_eq!(exception_signal(0xE06D_7363), None);
+    }
+
+    #[test]
+    fn seh_filter_exe_searches_on_without_a_handler() {
+        // The UCRT's filter round `main`: the same signals, but with
+        // SIG_DFL EXCEPTION_CONTINUE_SEARCH (the dispatcher calls the
+        // top-level filter itself); _seh_filter_dll always searches on.
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0);
+        ctx.shared.borrow_mut().unhandled_filter = OTHER;
+        assert_eq!(value(&ctx, &mut m, "_seh_filter_exe", &[0xC000_0005, POINTERS]), 0);
+        value(&ctx, &mut m, "signal", &[SIGSEGV as u64, HANDLER]);
+        assert_eq!(value(&ctx, &mut m, "_seh_filter_exe", &[0xC000_0005, POINTERS]) as u32, 0xFFFF_FFFF);
+        assert_eq!(m.calls, vec![(HANDLER, vec![SIGSEGV as u64], POINTERS, 0)], "the top-level filter never asked");
+        value(&ctx, &mut m, "signal", &[SIGSEGV as u64, HANDLER]);
+        assert_eq!(value(&ctx, &mut m, "_seh_filter_dll", &[0xC000_0005, POINTERS]), 0);
+    }
+
+    #[test]
+    fn raise_calls_the_handler_once_and_ends_the_process_by_default() {
+        // As Wine's tests/signal.c: raise(SIGBREAK) calls the handler and
+        // gives 0; SIGSEGV's handler sees *__pxcptinfoptrs() NULL,
+        // SIGABRT's what was there; both back as they were after.
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0xDEAD_BEEF);
+        for number in [SIGBREAK, SIGSEGV, SIGABRT, SIGFPE] {
+            value(&ctx, &mut m, "signal", &[number as u64, HANDLER]);
+        }
+        assert_eq!(value(&ctx, &mut m, "raise", &[SIGBREAK as u64]), 0);
+        assert_eq!(value(&ctx, &mut m, "raise", &[SIGSEGV as u64]), 0);
+        assert_eq!(value(&ctx, &mut m, "raise", &[6]), 0, "SIGABRT_COMPAT");
+        assert_eq!(value(&ctx, &mut m, "raise", &[SIGFPE as u64]), 0);
+        assert_eq!(
+            m.calls,
+            vec![
+                (HANDLER, vec![SIGBREAK as u64], 0xDEAD_BEEF, 0),
+                (HANDLER, vec![SIGSEGV as u64], 0, 0),
+                (HANDLER, vec![SIGABRT as u64], 0xDEAD_BEEF, 0),
+                (HANDLER, vec![SIGFPE as u64, 0x8C], 0, 0x8C),
+            ]
+        );
+        assert_eq!(m.read_ptr(m.slot), Some(0xDEAD_BEEF));
+        // SIG_IGN: 0, nothing called.
+        value(&ctx, &mut m, "signal", &[15, SIG_IGN]);
+        assert_eq!(value(&ctx, &mut m, "raise", &[15]), 0);
+        assert_eq!(m.calls.len(), 4);
+        // No such signal: -1, errno EINVAL.
+        assert_eq!(value(&ctx, &mut m, "raise", &[99]) as i32, -1);
+        assert_eq!(errno(&ctx, &mut m), EINVAL);
+        // Each handler was reset: SIG_DFL now ends the process with 3.
+        assert_eq!(call(&ctx, &mut m, "raise", &[SIGBREAK as u64]).exit_code, Some(3));
+        assert_eq!(call(&ctx, &mut m, "raise", &[SIGSEGV as u64]).exit_code, Some(3));
+        assert_eq!(m.calls.len(), 4);
+    }
+
+    #[test]
+    fn abort_calls_the_sigabrt_handler_then_ends() {
+        let ctx = ApiContext::default();
+        let mut m = process(&ctx, 0);
+        assert_eq!(call(&ctx, &mut m, "abort", &[]).exit_code, Some(3));
+        assert!(m.calls.is_empty());
+        value(&ctx, &mut m, "signal", &[SIGABRT as u64, HANDLER]);
+        assert_eq!(call(&ctx, &mut m, "abort", &[]).exit_code, Some(3));
+        assert_eq!(m.calls, vec![(HANDLER, vec![SIGABRT as u64], 0, 0)]);
+    }
+
+    #[test]
+    fn msvcrt_of_either_width_reaches_the_same_handlers() {
+        // A 32-bit program's MSVCRT signal and _XcptFilter (MSVCRT20's
+        // entry point) share the table; the 64-bit MSVCRT has _XcptFilter.
+        let ctx = ApiContext::default();
+        let mut m = Guest { narrow: true, ..Guest::default() };
+        let msvcrt = |m: &mut Guest, name: &str, args: &[u32]| {
+            crate::win32::msvcrt::call(&ctx, m, &ImportName::ByName(name.into()), args).unwrap()
+        };
+        assert_eq!(msvcrt(&mut m, "signal", &[SIGSEGV, 0x40_1000]).value, 0);
+        m.slot = msvcrt(&mut m, "__pxcptinfoptrs", &[]).value;
+        let outcome = msvcrt(&mut m, "_XcptFilter", &[0xC000_0005, 0x1800]);
+        assert_eq!((outcome.value, outcome.arg_count), (0xFFFF_FFFF, 0), "cdecl");
+        assert_eq!(m.calls, vec![(0x40_1000, vec![SIGSEGV as u64], 0x1800, 0)]);
+        assert_eq!(msvcrt(&mut m, "raise", &[SIGSEGV]).exit_code, Some(3));
+
+        let mut m = process(&ctx, 0);
+        assert_eq!(crate::win32::msvcrt64::arg_count("_XcptFilter"), Some(2));
+        crate::win32::msvcrt64::call(&ctx, &mut m, "signal", &[SIGILL as u64, HANDLER]).unwrap();
+        let verdict = crate::win32::msvcrt64::call(&ctx, &mut m, "_XcptFilter", &[0xC000_001D, POINTERS]).unwrap();
+        assert_eq!(verdict.wide, Some(0xFFFF_FFFF));
+        assert_eq!(m.calls, vec![(HANDLER, vec![SIGILL as u64], POINTERS, 0)]);
     }
 }
