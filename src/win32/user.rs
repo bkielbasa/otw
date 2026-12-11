@@ -7407,25 +7407,10 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             ok(gdi::draw_text_api(ctx, memory, args[0], &text, args[3], args[4]) as u32)
         }
         "GrayStringA" => {
-            let (hdc, output_proc, data, length, x, y) =
-                (args[0], args[2], args[3], a(4), a(5), a(6));
-            if output_proc != 0 {
-                let data = crate::win32::x64::whole(ctx, data);
-                let result = memory
-                    .call_guest_wide(output_proc, &[u64::from(hdc), data, u64::from(length.max(0) as u32)])
-                    .unwrap_or(0) as u32;
-                return ok(result);
-            }
-            let text = if length <= 0 {
-                read_cstr(memory, data)
-            } else {
-                memory.read_bytes(data, length as usize).unwrap_or_default()
-            };
-            gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-                let (sx, sy) = dctx.pt(x, y);
-                gfx::draw_text(target, dctx.face, sx, sy, &text, sys_color(17), false);
-            });
-            ok(1)
+            // GrayString(hdc, hbr, proc, data, count, x, y, cx, cy)
+            let (hdc, brush, output_proc, data, length) = (args[0], args[1], args[2], args[3], a(4));
+            let at = (a(5), a(6), a(7), a(8));
+            ok(gray_string(ctx, memory, hdc, brush, output_proc, data, length, at))
         }
         "TabbedTextOutA" | "GetTabbedTextExtentA" => {
             let (hdc, text_va, length) = if name == "TabbedTextOutA" {
@@ -7462,7 +7447,14 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                 segments.push((x, part.to_vec()));
                 x += gdi::text_extent(ctx, hdc, part).0;
             }
-            if name == "TabbedTextOutA" {
+            if name == "TabbedTextOutA" && crate::win32::emfdc::is_recording(ctx, hdc) {
+                // On a metafile DC each run is an ExtTextOut, as Windows
+                // draws it (#359).
+                let (ox, oy) = (a(1), a(2));
+                for (offset, part) in segments.iter().filter(|(_, part)| !part.is_empty()) {
+                    crate::win32::emfdc::record_text_line(ctx, memory, hdc, ox + offset, oy, None, part);
+                }
+            } else if name == "TabbedTextOutA" {
                 let (ox, oy) = (a(1), a(2));
                 gdi::with_dc(ctx, memory, hdc, |target, dctx| {
                     for (offset, part) in &segments {
@@ -8116,6 +8108,92 @@ pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
 /// and lays out nothing again after it is shown).
 fn placement_shows_first(hidden: bool, show: u32) -> bool {
     hidden && matches!(show, 1 | 5 | 9 | 10)
+}
+
+/// GrayString, drawn as Windows draws it, through GDI calls (so a
+/// metafile DC records them, #359): the text (or the output procedure's
+/// drawing) white on black in a monochrome bitmap of a memory DC, ANDed
+/// with a brush of alternate pixels, then blitted (DSPDxax) so that the
+/// pixels left set take the brush's colour and the others stay as they
+/// were. `at` is x, y, cx, cy; a size of 0 is the text's. Without a
+/// brush, the window text's (COLOR_WINDOWTEXT), as the documentation says.
+#[allow(clippy::too_many_arguments)]
+fn gray_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, brush: u32, output_proc: u32, data: u32, length: i32, at: (i32, i32, i32, i32)) -> u32 {
+    let gdi_call = |memory: &mut M, name: &str, args: &[u32]| -> u32 {
+        crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+    };
+    let (x, y, mut cx, mut cy) = at;
+    // lpData is the string without an output procedure, and for the size.
+    let text = if output_proc != 0 && (length == -1 || (cx != 0 && cy != 0)) {
+        Vec::new()
+    } else if length <= 0 {
+        read_cstr(memory, data)
+    } else {
+        memory.read_bytes(data, length as usize).unwrap_or_default()
+    };
+    if cx == 0 || cy == 0 {
+        let (w, h) = gdi::text_extent(ctx, hdc, &text);
+        if cx == 0 {
+            cx = w;
+        }
+        if cy == 0 {
+            cy = h;
+        }
+    }
+    if cx <= 0 || cy <= 0 {
+        return 0;
+    }
+    let memdc = gdi_call(memory, "CreateCompatibleDC", &[hdc]);
+    if memdc == 0 {
+        return 0;
+    }
+    let bitmap = gdi_call(memory, "CreateBitmap", &[cx as u32, cy as u32, 1, 1, 0]);
+    let old_bitmap = gdi_call(memory, "SelectObject", &[memdc, bitmap]);
+    let black = gdi_call(memory, "GetStockObject", &[4]); // BLACK_BRUSH
+    let old_brush = gdi_call(memory, "SelectObject", &[memdc, black]);
+    gdi_call(memory, "PatBlt", &[memdc, 0, 0, cx as u32, cy as u32, 0x00F0_0021]); // PATCOPY
+    gdi_call(memory, "SetTextColor", &[memdc, 0xFF_FFFF]);
+    gdi_call(memory, "SetBkColor", &[memdc, 0]);
+    let font = gdi_call(memory, "GetCurrentObject", &[hdc, 6]); // OBJ_FONT
+    let old_font = if font != 0 { gdi_call(memory, "SelectObject", &[memdc, font]) } else { 0 };
+    let result = if output_proc != 0 {
+        let data = crate::win32::x64::whole(ctx, data);
+        memory.call_guest_wide(output_proc, &[u64::from(memdc), data, u64::from(length.max(0) as u32)]).unwrap_or(0) as u32
+    } else {
+        let va = scratch(ctx, text.len() as u32 + 1);
+        let _ = memory.write_bytes(va, &text);
+        gdi_call(memory, "TextOutA", &[memdc, 0, 0, va, text.len() as u32]);
+        free_scratch(ctx, va);
+        1
+    };
+    if old_font != 0 {
+        gdi_call(memory, "SelectObject", &[memdc, old_font]);
+    }
+    // The 0x55/0xAA brush, ANDed in (DPa).
+    let rows = scratch(ctx, 16);
+    let _ = memory.write_bytes(rows, &(0..8).flat_map(|y| [if y % 2 == 0 { 0x55 } else { 0xAA }, 0]).collect::<Vec<u8>>());
+    let pattern = gdi_call(memory, "CreateBitmap", &[8, 8, 1, 1, rows]);
+    free_scratch(ctx, rows);
+    let gray = gdi_call(memory, "CreatePatternBrush", &[pattern]);
+    gdi_call(memory, "SelectObject", &[memdc, gray]);
+    gdi_call(memory, "PatBlt", &[memdc, 0, 0, cx as u32, cy as u32, 0x000A_0329]);
+    gdi_call(memory, "SelectObject", &[memdc, old_brush]);
+    // Onto the DC: set pixels the brush's colour (DSPDxax), with the
+    // monochrome source's 1s white and 0s black.
+    let brush = if brush != 0 { brush } else { gdi::SYSBRUSH_BASE + 8 * 4 };
+    let saved_brush = gdi_call(memory, "SelectObject", &[hdc, brush]);
+    let fg = gdi_call(memory, "SetTextColor", &[hdc, 0]);
+    let bg = gdi_call(memory, "SetBkColor", &[hdc, 0xFF_FFFF]);
+    gdi_call(memory, "BitBlt", &[hdc, x as u32, y as u32, cx as u32, cy as u32, memdc, 0, 0, 0x00E2_0746]);
+    gdi_call(memory, "SetTextColor", &[hdc, fg]);
+    gdi_call(memory, "SetBkColor", &[hdc, bg]);
+    gdi_call(memory, "SelectObject", &[hdc, saved_brush]);
+    gdi_call(memory, "SelectObject", &[memdc, old_bitmap]);
+    gdi_call(memory, "DeleteObject", &[bitmap]);
+    gdi_call(memory, "DeleteObject", &[gray]);
+    gdi_call(memory, "DeleteObject", &[pattern]);
+    gdi_call(memory, "DeleteDC", &[memdc]);
+    result
 }
 
 #[cfg(test)]

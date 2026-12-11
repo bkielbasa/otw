@@ -169,63 +169,105 @@ fn item_type_state(flags: u32) -> (u32, u32) {
     (kind, state)
 }
 
-fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, rect: Rect, kind: u32, state: u32) {
+/// A colour DrawFrameControl fills with: a system colour's, or its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FrameColor {
+    Sys(u32),
+    Rgb(Rgb),
+}
+
+/// What DrawFrameControl draws in `rect`: rectangles filled with a
+/// colour, in order (the face, its edges, then the glyph).
+fn frame_fills(rect: Rect, kind: u32, state: u32) -> Vec<(Rect, FrameColor)> {
+    use FrameColor::{Rgb as Own, Sys};
     let pushed = state & 0x200 != 0; // DFCS_PUSHED
     let checked = state & 0x400 != 0; // DFCS_CHECKED
+    let Rect { left, top, right, bottom } = rect;
+    let mut fills = Vec::new();
+    let frame = |fills: &mut Vec<(Rect, FrameColor)>, tl: FrameColor, br: FrameColor, inset: i32| {
+        fills.push((Rect::new(left + inset, top + inset, right - inset, top + inset + 1), tl));
+        fills.push((Rect::new(left + inset, top + inset, left + inset + 1, bottom - inset), tl));
+        fills.push((Rect::new(left + inset, bottom - inset - 1, right - inset, bottom - inset), br));
+        fills.push((Rect::new(right - inset - 1, top + inset, right - inset, bottom - inset), br));
+    };
+    // DFC_BUTTON with DFCS_BUTTONCHECK (1) or radio (4): a white box.
+    if kind == 4 && state & 0xF != 0 {
+        fills.push((rect, Own(0xFFFFFF)));
+        frame(&mut fills, Sys(16), Sys(20), 0);
+        frame(&mut fills, Sys(21), Sys(15), 1);
+        if checked {
+            let (cx, cy) = ((left + right) / 2, (top + bottom) / 2);
+            fills.push((Rect::new(cx - 3, cy - 1, cx + 3, cy + 2), Own(0)));
+        }
+        return fills;
+    }
+    fills.push((rect, Sys(15)));
+    if pushed || checked {
+        frame(&mut fills, Sys(16), Sys(16), 0);
+    } else {
+        frame(&mut fills, Sys(20), Sys(21), 0);
+        frame(&mut fills, Sys(22), Sys(16), 1);
+    }
+    // DFC_SCROLL (3) and DFC_CAPTION (1) glyphs: a small arrow or cross.
+    let (cx, cy) = ((left + right) / 2, (top + bottom) / 2);
+    match (kind, state & 0xF) {
+        (3, glyph @ 0..=3) => {
+            for i in 0..4 {
+                if glyph <= 1 {
+                    let y = if glyph == 0 { cy - 2 + i } else { cy + 1 - i };
+                    fills.push((Rect::new(cx - i, y, cx + i + 1, y + 1), Own(0)));
+                } else {
+                    let x = if glyph == 2 { cx - 2 + i } else { cx + 1 - i };
+                    fills.push((Rect::new(x, cy - i, x + 1, cy + i + 1), Own(0)));
+                }
+            }
+        }
+        (1, 0) => {
+            for i in 0..7 {
+                fills.push((Rect::new(cx - 3 + i, cy - 3 + i, cx - 1 + i, cy - 2 + i), Own(0)));
+                fills.push((Rect::new(cx + 2 - i, cy - 3 + i, cx + 4 - i, cy - 2 + i), Own(0)));
+            }
+        }
+        _ => {}
+    }
+    fills
+}
+
+/// DrawFrameControl: its fills. On a metafile DC each is a FillRect, of
+/// the system colour's brush or a solid one, so the metafile has the
+/// GDI calls the drawing is made of (#359).
+fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, rect: Rect, kind: u32, state: u32) {
+    let fills = frame_fills(rect, kind, state);
+    if crate::win32::emfdc::is_recording(ctx, hdc) {
+        let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+        for (r, colour) in fills {
+            if r.right <= r.left || r.bottom <= r.top {
+                continue;
+            }
+            let _ = gdi::write_rect(memory, va, r);
+            match colour {
+                FrameColor::Sys(index) => {
+                    call(ctx, memory, "USER32.dll", "FillRect", &[hdc, va, index + 1]);
+                }
+                FrameColor::Rgb(c) => {
+                    let brush = call(ctx, memory, "GDI32.dll", "CreateSolidBrush", &[c]);
+                    call(ctx, memory, "USER32.dll", "FillRect", &[hdc, va, brush]);
+                    call(ctx, memory, "GDI32.dll", "DeleteObject", &[brush]);
+                }
+            }
+        }
+        free(ctx, va);
+        return;
+    }
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-        let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
         let mono = gfx::MonoColors { foreground: 0, background: 0xFFFFFF };
-        let mut fill = |r: Rect, colour: Rgb| target.fill_rect(r, &gfx::Fill::Solid(colour), gfx::R2_COPYPEN, (0, 0), mono);
-        let Rect { left, top, right, bottom } = device;
-        let frame = |fill: &mut dyn FnMut(Rect, Rgb), tl: Rgb, br: Rgb, inset: i32| {
-            fill(Rect::new(left + inset, top + inset, right - inset, top + inset + 1), tl);
-            fill(Rect::new(left + inset, top + inset, left + inset + 1, bottom - inset), tl);
-            fill(Rect::new(left + inset, bottom - inset - 1, right - inset, bottom - inset), br);
-            fill(Rect::new(right - inset - 1, top + inset, right - inset, bottom - inset), br);
-        };
-        // DFC_BUTTON with DFCS_BUTTONCHECK (1) or radio (4): a white box.
-        if kind == 4 && state & 0xF != 0 {
-            fill(device, 0xFFFFFF);
-            frame(&mut fill, sys_color(16), sys_color(20), 0);
-            frame(&mut fill, sys_color(21), sys_color(15), 1);
-            if checked {
-                let (cx, cy) = ((left + right) / 2, (top + bottom) / 2);
-                fill(Rect::new(cx - 3, cy - 1, cx + 3, cy + 2), 0);
-            }
-            return;
-        }
-        fill(device, sys_color(15));
-        if pushed || checked {
-            frame(&mut fill, sys_color(16), sys_color(16), 0);
-        } else {
-            frame(&mut fill, sys_color(20), sys_color(21), 0);
-            frame(&mut fill, sys_color(22), sys_color(16), 1);
-        }
-        // DFC_SCROLL (3) and DFC_CAPTION (1) glyphs: a small arrow or cross.
-        let (cx, cy) = ((left + right) / 2, (top + bottom) / 2);
-        match (kind, state & 0xF) {
-            (3, glyph @ 0..=3) => {
-                for i in 0..4 {
-                    let (x0, x1, y) = match glyph {
-                        0 => (cx - i, cx + i + 1, cy - 2 + i),
-                        1 => (cx - i, cx + i + 1, cy + 1 - i),
-                        _ => (cx, cx + 1, cy),
-                    };
-                    if glyph <= 1 {
-                        fill(Rect::new(x0, y, x1, y + 1), 0);
-                    } else {
-                        let x = if glyph == 2 { cx - 2 + i } else { cx + 1 - i };
-                        fill(Rect::new(x, cy - i, x + 1, cy + i + 1), 0);
-                    }
-                }
-            }
-            (1, 0) => {
-                for i in 0..7 {
-                    fill(Rect::new(cx - 3 + i, cy - 3 + i, cx - 1 + i, cy - 2 + i), 0);
-                    fill(Rect::new(cx + 2 - i, cy - 3 + i, cx + 4 - i, cy - 2 + i), 0);
-                }
-            }
-            _ => {}
+        for (r, colour) in fills {
+            let colour = match colour {
+                FrameColor::Sys(index) => sys_color(index),
+                FrameColor::Rgb(c) => c,
+            };
+            let device = dctx.rect(r.left, r.top, r.right, r.bottom);
+            target.fill_rect(device, &gfx::Fill::Solid(colour), gfx::R2_COPYPEN, (0, 0), mono);
         }
     });
 }

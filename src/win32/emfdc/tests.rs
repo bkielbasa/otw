@@ -875,3 +875,106 @@ fn a_played_metafile_draws_user32s_edges_focus_rects_and_icons() {
     let wrong: Vec<String> = want.iter().zip(&got).enumerate().filter(|(_, (w, g))| w != g).map(|(i, (w, g))| format!("({},{}) {g:06x} want {w:06x}", i % 40, i / 40)).collect();
     assert!(wrong.is_empty(), "{} pixels differ: {}", wrong.len(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("; "));
 }
+
+// ── GrayString, TabbedTextOut and DrawFrameControl on a metafile DC (#359) ──
+
+#[test]
+fn tabbed_text_out_records_an_ext_text_out_a_run() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    memory.write_bytes(0x7000, b"a\tbc\t\td");
+    // One tab stop: every 20 units.
+    put_words(&mut memory, 0x6000, &[20]);
+    let extent = user(&ctx, &mut memory, "TabbedTextOutA", &[hdc, 5, 6, 0x7000, 7, 1, 0x6000, 0]);
+    assert!(extent & 0xFFFF > 60, "{extent:x}");
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let texts: Vec<(Vec<u16>, Point)> = records.iter().filter_map(|r| if let Record::Text(t) = r { Some((t.chars.clone(), t.reference)) } else { None }).collect();
+    // The empty run between two tabs draws nothing.
+    let wide = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+    assert_eq!(texts, vec![(wide("a"), (5, 6)), (wide("bc"), (25, 6)), (wide("d"), (65, 6))]);
+}
+
+#[test]
+fn draw_frame_control_records_its_fills() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    put_words(&mut memory, 0x6000, &[2, 2, 18, 18]);
+    // DFC_SCROLL, DFCS_SCROLLUP: the face, two frames and a 4-line arrow.
+    assert_eq!(user(&ctx, &mut memory, "DrawFrameControl", &[hdc, 0x6000, 3, 0]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let b = blits(&records);
+    assert_eq!(b.iter().filter(|&&r| r == (emr::BITBLT, 0x00F0_0021)).count(), 1 + 8 + 4, "{b:?}");
+    // The arrow's black: a solid brush made, selected and deleted.
+    assert!(records.iter().any(|r| matches!(r, Record::Value { kind: emr::DELETEOBJECT, .. })), "{records:?}");
+}
+
+#[test]
+fn gray_string_records_its_bitmap_blitted_onto_the_brush() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    memory.write_bytes(0x7000, b"Ab\0");
+    assert_eq!(user(&ctx, &mut memory, "GrayStringA", &[hdc, 0, 0, 0x7000, 0, 3, 4, 0, 0]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    // Only the blit onto the DC: the memory DC's drawing is not the
+    // metafile's.
+    let b: Vec<(i32, i32, u32, bool)> = records.iter().filter_map(|r| if let Record::Blt(b) = r { Some((b.dst[0], b.dst[1], b.rop, b.dib.is_some())) } else { None }).collect();
+    assert_eq!(b, vec![(3, 4, 0x00E2_0746, true)]);
+    assert!(!records.iter().any(|r| matches!(r, Record::Text(_))));
+}
+
+#[test]
+fn gray_string_greys_the_text_with_every_other_pixel() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let dc = canvas(&ctx, &mut memory);
+    memory.write_bytes(0x7000, b"WWW\0");
+    // A red brush.
+    let brush = gdi(&ctx, &mut memory, "CreateSolidBrush", &[0x0000_00FF]);
+    assert_eq!(user(&ctx, &mut memory, "GrayStringA", &[dc, brush, 0, 0x7000, 3, 1, 1, 0, 0]), 1);
+    let p = pixels(&ctx, &mut memory, dc);
+    let red: Vec<usize> = (0..p.len()).filter(|&i| p[i] == 0x0000_00FF).collect();
+    assert!(!red.is_empty(), "no text");
+    // Everything else white; no two red pixels side by side.
+    assert!(p.iter().all(|&c| c == 0x0000_00FF || c == 0xFF_FFFF));
+    assert!(red.iter().all(|&i| !red.contains(&(i + 1)) && !red.contains(&(i + 40))), "not dithered");
+}
+
+#[test]
+fn a_played_metafile_draws_gray_strings_tabbed_text_and_frame_controls() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let draw = |ctx: &ApiContext, memory: &mut Sparse, hdc: u32| {
+        memory.write_bytes(0x7000, b"Ab\0");
+        user(ctx, memory, "GrayStringA", &[hdc, 0, 0, 0x7000, 0, 2, 1, 0, 0]);
+        memory.write_bytes(0x7100, b"a\tb");
+        put_words(memory, 0x6100, &[16]);
+        user(ctx, memory, "TabbedTextOutA", &[hdc, 2, 13, 0x7100, 3, 1, 0x6100, 0]);
+        for (rect, kind, state) in [([1, 26, 13, 38], 3, 0), ([14, 26, 26, 38], 4, 0x401), ([27, 26, 39, 38], 1, 0)] {
+            put_words(memory, 0x6000, &rect);
+            user(ctx, memory, "DrawFrameControl", &[hdc, 0x6000, kind, state]);
+        }
+    };
+    let direct = canvas(&ctx, &mut memory);
+    draw(&ctx, &mut memory, direct);
+    // Read now: the canvases' bits are at fixed addresses, which the
+    // heap's blocks (the played file's) may come to overlap.
+    let want = pixels(&ctx, &mut memory, direct);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    draw(&ctx, &mut memory, hdc);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let played = canvas(&ctx, &mut memory);
+    let rect = frame_rect(&ctx, &mut memory, hemf).map(|v| v as u32);
+    put_words(&mut memory, 0x6200, &rect);
+    assert_eq!(gdi(&ctx, &mut memory, "PlayEnhMetaFile", &[played, hemf, 0x6200]), 1);
+    let got = pixels(&ctx, &mut memory, played);
+    assert!(want.iter().any(|&p| p != 0xFF_FFFF));
+    let wrong: Vec<String> = want.iter().zip(&got).enumerate().filter(|(_, (w, g))| w != g).map(|(i, (w, g))| format!("({},{}) {g:06x} want {w:06x}", i % 40, i / 40)).collect();
+    assert!(wrong.is_empty(), "{} pixels differ: {}", wrong.len(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("; "));
+}
+
