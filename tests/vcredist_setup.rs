@@ -56,6 +56,23 @@ fn run(arguments: &str) -> u32 {
     vm.run().expect("the installer exits cleanly").exit_code
 }
 
+/// Whether `path` is the bundle's own log (`dd_vcredist_amd64_<time>.log`),
+/// not one of its packages' (`..._000_vcRuntimeMinimum_x64.log`). Only the
+/// file's name counts: the folder may have underscores of its own (the
+/// Mac's temporary folder, `/var/folders/pk/k63332_j2.../T/`).
+fn bundle_log(path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    name.starts_with("dd_vcredist_amd64_") && name.matches('_').count() == 3
+}
+
+#[test]
+fn the_bundle_log_is_found_in_a_folder_with_underscores() {
+    let temp = Path::new("/var/folders/pk/k63332_j2wl3qszb1g3bf1ph0000gp/T/otw-vcredist-1/Users/admin/AppData/Local/Temp");
+    assert!(bundle_log(&temp.join("dd_vcredist_amd64_20261211211159.log")));
+    assert!(!bundle_log(&temp.join("dd_vcredist_amd64_20261211211158_000_vcRuntimeMinimum_x64.log")));
+    assert!(!bundle_log(&temp.join("other_20261211211159.log")));
+}
+
 /// Burn's log of the last run.
 fn last_log(drive: &Path) -> String {
     let mut logs: Vec<PathBuf> = [drive.join("TEMP"), drive.join("Users/admin/AppData/Local/Temp")]
@@ -63,7 +80,7 @@ fn last_log(drive: &Path) -> String {
         .filter_map(|dir| fs::read_dir(dir).ok())
         .flat_map(|entries| entries.flatten())
         .map(|e| e.path())
-        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("dd_vcredist_amd64_") && p.to_string_lossy().matches('_').count() == 3)
+        .filter(|p| bundle_log(p))
         .collect();
     logs.sort_by_key(|p| p.file_name().map(|n| n.to_owned()));
     logs.last().map(|p| String::from_utf8_lossy(&fs::read(p).unwrap()).into_owned()).unwrap_or_default()
