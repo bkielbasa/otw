@@ -2318,7 +2318,9 @@ pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) 
     if !ctx.shared.borrow().x64 {
         let services = write_exports32(ctx, memory, NTDLL_HANDLE, "ntdll.dll", NTDLL_EXPORTS);
         ctx.shared.borrow_mut().nt.services = services;
-        write_exports32(ctx, memory, KERNEL32_HANDLE32, "KERNEL32.dll", KERNEL32_EXPORTS);
+        let large = ctx.shared.borrow().large_address_aware;
+        let kernel32 = crate::kernel::memory::system_handle32(KERNEL32_HANDLE32, large);
+        write_exports32(ctx, memory, kernel32, "KERNEL32.dll", KERNEL32_EXPORTS);
         return;
     }
     let services = write_exports(ctx, memory, NTDLL_HANDLE, "ntdll.dll", NTDLL_EXPORTS);

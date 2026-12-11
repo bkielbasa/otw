@@ -280,6 +280,9 @@ struct RunState<'a> {
     thread_return: u32,
     /// A 64-bit process: the x64 calling convention, GS-based TEBs.
     x64: bool,
+    /// A 32-bit process whose image is large address aware: 4 GiB, as
+    /// under WOW64 (#250).
+    large_address_aware: bool,
     /// Memory mapped with `map_shared`: its bytes, size and low alias, by
     /// address.
     shared_buffers: std::collections::HashMap<u64, (u64, Option<u32>)>,
@@ -316,6 +319,7 @@ impl<'a> RunState<'a> {
             thread_signal: None,
             thread_return: 0,
             x64: false,
+            large_address_aware: false,
             shared_buffers: std::collections::HashMap::new(),
             section_views: std::collections::HashMap::new(),
         }
@@ -1061,7 +1065,8 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
     fn find_free(&self, preferred: u32, size: u64) -> Option<u64> {
         const GRANULE: u64 = 0x1_0000;
         let run = self.run?;
-        let limit: u64 = if run.borrow().x64 { 0xFFFF_0000 } else { 0xC000_0000 };
+        let (x64, large) = (run.borrow().x64, run.borrow().large_address_aware);
+        let limit = memory::user_end(x64, large);
         let regions = run.borrow().process.space.ranges();
         let free = |start: u64| {
             start >= GRANULE
@@ -1080,6 +1085,13 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             (start + size <= to && free(start)).then_some(start)
         };
         let pooled = run.borrow().process.space.in_pool(POOL_START, 1);
+        if !pooled && large {
+            // A large-address-aware 32-bit process: below the thunks
+            // first, then its upper 2 GiB (#250).
+            return scan((preferred as u64).max(0x1000_0000), THUNK_BASE as u64)
+                .or_else(|| scan((preferred as u64).max(memory::LARGE_ADDRESS_START), limit))
+                .or_else(|| scan(memory::LARGE_ADDRESS_START, limit));
+        }
         if !pooled {
             return scan((preferred as u64).max(0x1000_0000), limit);
         }
@@ -1374,10 +1386,10 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     fn map_exact(&mut self, va: u32, size: u32) -> bool {
         let size = (size as u64 + PAGE_SIZE as u64 - 1) & !(PAGE_SIZE as u64 - 1);
         let start = va as u64 & !(PAGE_SIZE as u64 - 1);
-        let limit: u64 = if self.run.is_some_and(|run| run.borrow().x64) { 0xFFFF_0000 } else { 0xC000_0000 };
         let Some(run) = self.run else {
             return false;
         };
+        let limit = memory::user_end(run.borrow().x64, run.borrow().large_address_aware);
         if start == 0 || start + size > limit || run.borrow().process.space.overlaps(start, size) {
             return false;
         }
@@ -3091,6 +3103,7 @@ fn build<'a>(
         process_shared.space.register(cursor, uc.get_handle() as usize, state.borrow().flags.clone());
         state.borrow_mut().cursor = Some(cursor);
         state.borrow_mut().x64 = x64;
+        state.borrow_mut().large_address_aware = !x64 && image.large_address_aware();
         if x64 {
             // A 64-bit process's memory below 4 GiB is one range of host
             // memory every CPU maps once (allocating is then bookkeeping).
@@ -3182,7 +3195,7 @@ fn build<'a>(
     } else {
         // A 32-bit process's NTDLL, KERNEL32 and KERNELBASE: headers at
         // their handles.
-        for (base, size, headers) in memory::system_images32() {
+        for (base, size, headers) in memory::system_images32_for(image.large_address_aware()) {
             map_in(&mut uc, &state, base as u64, size as u64)
                 .and_then(|()| uc.mem_write(base as u64, &headers))
                 .map_err(|error| RunError::Unicorn("mapping NTDLL's and KERNEL32's headers", error))?;

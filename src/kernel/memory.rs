@@ -122,7 +122,46 @@ pub const SYSTEM_IMAGE32_SIZE: u32 = 0x1_0000;
 /// headers at its handle: 32-bit Firefox's mozglue checks NTDLL's
 /// `MZ`/`PE` signatures and SizeOfImage before `main` (#172).
 pub fn system_images32() -> [(u32, u32, Vec<u8>); 3] {
-    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32].map(|base| (base, SYSTEM_IMAGE32_SIZE, image_headers32(base, SYSTEM_IMAGE32_SIZE)))
+    system_images32_for(false)
+}
+
+/// The same for a 32-bit process that is large address aware or not:
+/// its KERNEL32 and KERNELBASE are elsewhere (`system_handle32`).
+pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 3] {
+    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32]
+        .map(|base| system_handle32(base, large_address_aware))
+        .map(|base| (base, SYSTEM_IMAGE32_SIZE, image_headers32(base, SYSTEM_IMAGE32_SIZE)))
+}
+
+/// Where a 32-bit process's system DLLs have their handles (Windows 95's
+/// addresses): KERNELBASE's and KERNEL32's images, and the handles of the
+/// DLLs the subsystem implements (USER32 at 0xBFF60000, ...).
+pub const SYSTEM_SPAN32: core::ops::Range<u32> = 0xBE00_0000..0xC000_0000;
+
+/// Where that span is in a large-address-aware 32-bit process: below 2
+/// GiB, so that its upper 2 GiB stay whole for large reservations (32-bit
+/// Firefox reserves 1 GiB at once, #250).
+pub const SYSTEM_SPAN32_LARGE: u32 = 0x7800_0000;
+
+/// The handle a system DLL with the Windows 95 handle `handle` has in a
+/// 32-bit process (moved down for a large-address-aware one, #250).
+pub fn system_handle32(handle: u32, large_address_aware: bool) -> u32 {
+    if large_address_aware && SYSTEM_SPAN32.contains(&handle) {
+        handle - SYSTEM_SPAN32.start + SYSTEM_SPAN32_LARGE
+    } else {
+        handle
+    }
+}
+
+/// The Windows 95 handle behind a system DLL's `handle` in a 32-bit
+/// process (`system_handle32` undone).
+pub fn system_handle32_of(handle: u32, large_address_aware: bool) -> u32 {
+    let span = SYSTEM_SPAN32.end - SYSTEM_SPAN32.start;
+    if large_address_aware && (SYSTEM_SPAN32_LARGE..SYSTEM_SPAN32_LARGE + span).contains(&handle) {
+        handle - SYSTEM_SPAN32_LARGE + SYSTEM_SPAN32.start
+    } else {
+        handle
+    }
 }
 
 /// A page of PE32 headers for an i386 DLL image of `size` bytes at `base`
@@ -273,6 +312,34 @@ pub const SEPARATE_BASE: u32 = 0x2000_0000;
 /// The start of a 64-bit process's memory pool, which runs up to NTDLL
 /// (the upper half stays free for large reservations: a JIT's 2 GiB).
 pub const POOL_BASE: u32 = 0x4000_0000;
+
+/// The end (exclusive) of the address space a process's memory may be
+/// placed in: 64-bit processes' low 4 GiB; a 32-bit one marked
+/// IMAGE_FILE_LARGE_ADDRESS_AWARE has 4 GiB too, as under WOW64 (#250);
+/// any other 32-bit one 3 GiB (its addresses OTW picks itself stay below
+/// `THUNK_BASE`, under 2 GiB, as Windows gives it).
+pub fn user_end(x64: bool, large_address_aware: bool) -> u64 {
+    if x64 || large_address_aware {
+        0xFFFF_0000
+    } else {
+        0xC000_0000
+    }
+}
+
+/// Where a large-address-aware 32-bit process's memory goes once there is
+/// no room below the thunks: from 2 GiB up to `user_end` (#250; 32-bit
+/// Firefox reserves 1 GiB at once).
+pub const LARGE_ADDRESS_START: u64 = 0x8000_0000;
+
+/// A free place for `size` bytes in a 32-bit process, at `from` or above,
+/// with `reserved` taken: below `low_end` (the thunks), and for a
+/// large-address-aware process then from `LARGE_ADDRESS_START` up to its
+/// end (#250).
+pub fn first_free32(reserved: &[(u64, u64)], from: u64, size: u64, low_end: u64, large_address_aware: bool) -> Option<u64> {
+    first_free(reserved, from, size, low_end).or_else(|| {
+        large_address_aware.then(|| first_free(reserved, from.max(LARGE_ADDRESS_START), size, user_end(false, true))).flatten()
+    })
+}
 
 /// The first place from `from` where `size` bytes overlap none of the
 /// `reserved` ranges `[start, end)` and end by `limit`: `from` itself, else
@@ -1293,6 +1360,39 @@ mod tests {
                 Some(end) => start = (end + 0xFFFF) & !0xFFFF,
             }
         }
+    }
+
+    #[test]
+    fn a_large_address_aware_32_bit_process_has_4_gib() {
+        // #250: 3 GiB at most, and nothing above the thunks found.
+        assert_eq!(user_end(false, false), 0xC000_0000);
+        assert_eq!(user_end(false, true), 0xFFFF_0000, "as under WOW64");
+        assert_eq!(user_end(true, false), 0xFFFF_0000);
+        // mozglue's VirtualAlloc(0xF0DE0000, 64 KiB): below the end.
+        assert!(0xF0DE_0000u64 + 0x1_0000 <= user_end(false, true));
+        // xul's 1 GiB reservation, with no 1 GiB hole left below the
+        // thunks (images and heaps there): above 2 GiB, for a
+        // large-address-aware process only, whose system images are out of
+        // the way.
+        let thunks = u64::from(crate::kernel::iat::THUNK_BASE);
+        let images = |aware: bool| system_images32_for(aware).map(|(base, size, _)| (u64::from(base), u64::from(base) + u64::from(size)));
+        let reserved = |aware: bool| [[(0x40_0000, 0x5000_0000), (0x6000_0000, 0x6800_0000), (thunks, thunks + 0x10_0000)].as_slice(), &images(aware)].concat();
+        assert_eq!(first_free32(&reserved(false), 0x1000_0000, 0x4000_0000, thunks, false), None);
+        assert_eq!(first_free32(&reserved(true), 0x1000_0000, 0x4000_0000, thunks, true), Some(0x8000_0000));
+        // Two of them: the upper 2 GiB is whole but for NTDLL's image.
+        let mut taken = reserved(true);
+        taken.push((0x8000_0000, 0xC000_0000));
+        assert_eq!(first_free32(&taken, 0x1000_0000, 0x3FF0_0000, thunks, true), Some(0xC000_0000));
+        // Room below the thunks is still taken first.
+        assert_eq!(first_free32(&reserved(true), 0x1000_0000, 0x1_0000, thunks, true), Some(0x5000_0000));
+        // KERNEL32 and the rest moved below 2 GiB, and back.
+        assert_eq!(system_handle32(KERNEL32_HANDLE32, false), KERNEL32_HANDLE32);
+        let moved = system_handle32(KERNEL32_HANDLE32, true);
+        assert!(moved < 0x8000_0000 && moved >= SYSTEM_SPAN32_LARGE);
+        assert_eq!(system_handle32_of(moved, true), KERNEL32_HANDLE32);
+        assert_eq!(system_handle32(0xBFF6_0000, true), 0x79F6_0000, "USER32's");
+        assert_eq!(system_handle32(NTDLL_HANDLE, true), NTDLL_HANDLE);
+        assert_eq!(system_handle32_of(0x5000_0000, true), 0x5000_0000);
     }
 
     #[test]

@@ -517,6 +517,14 @@ impl PeImage {
         self.bytes.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
     }
 
+    /// Whether the file header says IMAGE_FILE_LARGE_ADDRESS_AWARE: a
+    /// 32-bit process started from it gets 4 GiB, as under WOW64 (#250).
+    pub fn large_address_aware(&self) -> bool {
+        let Ok(pe) = read_u32(&self.bytes, 0x3c) else { return false };
+        let at = pe as usize + 4 + 18;
+        self.bytes.get(at..at + 2).is_some_and(|b| u16::from_le_bytes([b[0], b[1]]) & 0x20 != 0)
+    }
+
     /// Whether data must not run as code in a process started from this
     /// image (DEP), as on Windows with its default policy: always for
     /// 64-bit programs; for 32-bit ones, when the image says it is
@@ -760,6 +768,17 @@ mod tests {
         assert_eq!(exports.addresses.len(), 10_168);
         assert_eq!(exports.addresses[10_167], 0x0800_0000 + 10_167);
         assert_eq!(exports.names.len(), 10_168);
+    }
+
+    #[test]
+    fn large_address_awareness_is_read_from_the_file_header() {
+        let mut aware = image(false, 0);
+        // 32-bit Firefox: EXECUTABLE_IMAGE | LARGE_ADDRESS_AWARE | 32BIT_MACHINE.
+        std::sync::Arc::make_mut(&mut aware.bytes)[0x80 + 22..0x80 + 24].copy_from_slice(&0x0122u16.to_le_bytes());
+        assert!(aware.large_address_aware());
+        let mut plain = image(false, 0);
+        std::sync::Arc::make_mut(&mut plain.bytes)[0x80 + 22..0x80 + 24].copy_from_slice(&0x0102u16.to_le_bytes());
+        assert!(!plain.large_address_aware());
     }
 
     #[test]

@@ -118,6 +118,13 @@ fn system_module(name: &str) -> Option<u32> {
     })
 }
 
+/// DLL name behind a synthetic system module handle of this process
+/// (`process_module_handle`).
+pub fn process_module_name(ctx: &ApiContext, handle: u32) -> Option<&'static str> {
+    let large = ctx.shared.borrow().large_address_aware;
+    system_module_name(crate::kernel::memory::system_handle32_of(handle, large))
+}
+
 /// DLL name behind a synthetic system module handle.
 pub fn system_module_name(handle: u32) -> Option<&'static str> {
     Some(match handle {
@@ -260,11 +267,14 @@ pub fn system_module_handle(name: &str) -> Option<u32> {
 /// The handle of a DLL the subsystem implements, in this process: in a
 /// 64-bit one KERNEL32 is its image of headers and exports
 /// (`memory::KERNEL32_HANDLE64`), not Windows 95's handle, which lies in
-/// its memory pool (Firefox reads KERNEL32's headers at its handle).
+/// its memory pool (Firefox reads KERNEL32's headers at its handle); in a
+/// large-address-aware 32-bit one they are below 2 GiB
+/// (`memory::system_handle32`, #250).
 pub fn process_module_handle(ctx: &ApiContext, name: &str) -> Option<u32> {
     let handle = system_module(name)?;
     if !ctx.shared.borrow().x64 {
-        return Some(handle);
+        let large = ctx.shared.borrow().large_address_aware;
+        return Some(crate::kernel::memory::system_handle32(handle, large));
     }
     Some(match handle {
         0xBFF7_0000 => crate::kernel::memory::KERNEL32_HANDLE64,
@@ -748,7 +758,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 Some(base) => ok(base),
                 None => match process_module_handle(ctx, &requested).or_else(api_set) {
                     Some(handle) => {
-                        if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
+                        if matches!(crate::kernel::memory::system_handle32_of(handle, ctx.shared.borrow().large_address_aware), crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
                             crate::win32::nt::ntdll_exports(ctx, memory);
                         }
                         ok(handle)
@@ -765,7 +775,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let flags = if name == "LoadLibraryExA" { args[2] } else { 0 };
             match crate::win32::module::load_library(ctx, memory, &requested, flags) {
                 Ok(handle) => {
-                    if matches!(handle, crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
+                    if matches!(crate::kernel::memory::system_handle32_of(handle, ctx.shared.borrow().large_address_aware), crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
                         crate::win32::nt::ntdll_exports(ctx, memory);
                     }
                     ok(handle)
@@ -1784,6 +1794,34 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::security::{Sid, Token};
+
+    #[test]
+    fn a_large_address_aware_process_has_its_system_dlls_below_2_gib_and_4_gib_to_use() {
+        // #250: KERNEL32's image and the other system DLLs' handles split
+        // its upper 2 GiB, where 32-bit Firefox reserves 1 GiB.
+        let ctx = ApiContext::default();
+        assert_eq!(process_module_handle(&ctx, "kernel32.dll"), Some(0xBFF7_0000));
+        assert_eq!(process_module_handle(&ctx, "user32.dll"), Some(0xBFF6_0000));
+        ctx.shared.borrow_mut().large_address_aware = true;
+        let kernel32 = process_module_handle(&ctx, "kernel32.dll").unwrap();
+        let user32 = process_module_handle(&ctx, "user32.dll").unwrap();
+        let kernelbase = process_module_handle(&ctx, "kernelbase.dll").unwrap();
+        for handle in [kernel32, user32, kernelbase] {
+            assert!(handle < 0x8000_0000, "{handle:#x}");
+        }
+        assert_eq!(kernel32, crate::kernel::memory::system_images32_for(true)[1].0, "where its image is");
+        assert_eq!(kernelbase, crate::kernel::memory::system_images32_for(true)[2].0);
+        assert_eq!(process_module_name(&ctx, kernel32), Some("KERNEL32.dll"));
+        assert_eq!(process_module_name(&ctx, user32), Some("USER32.dll"));
+        assert_eq!(process_module_name(&ctx, kernelbase), Some("KERNELBASE.dll"));
+        // GetSystemInfo's lpMaximumApplicationAddress: 4 GiB, as under WOW64.
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        crate::win32::misc::dispatch(&ctx, &mut memory, "GetSystemInfo", &[0x100]).unwrap();
+        assert_eq!(memory.read_u32(0x100 + 12), Some(0xFFFE_FFFF));
+        ctx.shared.borrow_mut().large_address_aware = false;
+        crate::win32::misc::dispatch(&ctx, &mut memory, "GetSystemInfo", &[0x100]).unwrap();
+        assert_eq!(memory.read_u32(0x100 + 12), Some(0x7FFE_FFFF));
+    }
 
     #[test]
     fn the_current_directory_is_the_same_folder_with_or_without_its_backslash() {

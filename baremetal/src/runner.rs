@@ -478,6 +478,9 @@ pub(crate) struct Runner {
     /// code runs, when other threads may want it).
     state: Rc<RefCell<SharedState>>,
     pub(crate) x64: bool,
+    /// A 32-bit process whose image is large address aware: 4 GiB, as
+    /// under WOW64 (#250).
+    pub(crate) large_address_aware: bool,
     pub(crate) entries: Vec<IatEntry>,
     /// For each entry, whether it is a call answered without the lock
     /// (`win32::lockless::code`), as the import resolves (a thunk that
@@ -719,9 +722,15 @@ impl Runner {
         let size = (size + PAGE - 1) & !(PAGE - 1);
         // Below the thunks in 32-bit processes; below NTDLL's image in
         // 64-bit ones (which reach the whole low 4 GiB).
-        let limit = if self.x64 { memory::NTDLL_HANDLE as u64 } else { THUNK_BASE as u64 };
         let reserved = self.reserved.borrow();
-        let search = |from: u64| memory::first_free(&reserved, from, size, limit);
+        let search = |from: u64| {
+            if self.x64 {
+                memory::first_free(&reserved, from, size, memory::NTDLL_HANDLE as u64)
+            } else {
+                // A large-address-aware one's upper 2 GiB too (#250).
+                memory::first_free32(&reserved, from, size, THUNK_BASE as u64, self.large_address_aware)
+            }
+        };
         if preferred != 0 {
             let exact = preferred & !(PAGE - 1);
             if search(exact) == Some(exact) {
@@ -1522,7 +1531,7 @@ impl GuestMemory for NativeMemory<'_> {
         // another reservation (the .NET runtime probes near its DLL).
         let start = va as u64 & !(PAGE - 1);
         let end = (va as u64 + size as u64 + PAGE - 1) & !(PAGE - 1);
-        let limit: u64 = if self.runner.x64 { 0xFFFF_0000 } else { 0xC000_0000 };
+        let limit = memory::user_end(self.runner.x64, self.runner.large_address_aware);
         let taken = self.runner.reserved.borrow().iter().any(|&(s, e)| start < e && end > s);
         if start == 0 || end > limit || taken {
             return false;
@@ -1959,6 +1968,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         state: shared.clone(),
         space: AddressSpace::new(),
         x64,
+        large_address_aware: !x64 && main.large_address_aware(),
         entries: vm.iat().entries.clone(),
         lockless: vm.iat().entries.iter().map(|_| core::sync::atomic::AtomicU8::new(otw_vm::win32::lockless::UNKNOWN)).collect(),
         address_waiters: shared.borrow().sync.address_waiters.clone(),
@@ -2050,7 +2060,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     } else {
         // A 32-bit process's NTDLL, KERNEL32 and KERNELBASE: headers at
         // their handles.
-        for (base, size, headers) in memory::system_images32() {
+        for (base, size, headers) in memory::system_images32_for(main.large_address_aware()) {
             runner.reserve(base as u64, size as u64);
             runner.write(base as u64, &headers);
         }

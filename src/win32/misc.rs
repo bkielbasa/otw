@@ -614,7 +614,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // machine itself (GetNativeSystemInfo) as WOW64 programs see it.
             let wow64 = name == "GetNativeSystemInfo" && ctx.shared.borrow().needs_nt;
             let (architecture, kind, level) = if memory.ptr_size() == 8 || wow64 { (9, 8664, 6) } else { (0, 586, 5) };
-            let values = [architecture, 0, 0x1000, 0x1_0000, 0x7FFE_FFFF, 1, 1, kind, 0x1_0000, level, 0];
+            // lpMaximumApplicationAddress: 4 GiB for a large-address-aware
+            // 32-bit process, as under WOW64 (#250).
+            let top = if memory.ptr_size() == 4 && ctx.shared.borrow().large_address_aware { 0xFFFE_FFFF } else { 0x7FFE_FFFF };
+            let values = [architecture, 0, 0x1000, 0x1_0000, top, 1, 1, kind, 0x1_0000, level, 0];
             crate::win32::x64::write_struct(memory, &crate::win32::x64::SYSTEM_INFO, args[0], &values);
             0
         }

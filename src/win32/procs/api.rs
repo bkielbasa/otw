@@ -568,7 +568,8 @@ fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32
         0 => {
             let mut l = Layout::new(size);
             l.u32(0).u32(156_250).u32(0x1000).u32((total / 0x1000) as u32).u32(1).u32((total / 0x1000) as u32).u32(0x1_0000);
-            let top = if size == 8 { 0x7FFF_FFFE_FFFF } else { 0x7FFE_FFFF };
+            // (A large-address-aware 32-bit process has 4 GiB, #250.)
+            let top = if size == 8 { 0x7FFF_FFFE_FFFF } else if ctx.shared.borrow().large_address_aware { 0xFFFE_FFFF } else { 0x7FFE_FFFF };
             l.ptr(0x1_0000).ptr(top).ptr(if cpus >= 64 { u64::MAX } else { (1u64 << cpus) - 1 });
             l.raw(&[cpus.min(127) as u8]);
             let bytes = l.end(size as usize);

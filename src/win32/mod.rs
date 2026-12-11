@@ -1119,6 +1119,9 @@ pub struct SharedState {
     pub x64: bool,
     /// An ARM64 (`0xAA64`) 64-bit process.
     pub arm64: bool,
+    /// A 32-bit process whose image is large address aware: 4 GiB, as
+    /// under WOW64, with its system DLLs' handles below 2 GiB (#250).
+    pub large_address_aware: bool,
     /// A 32-bit program that needs Windows NT: told Windows 10
     /// (`unicode::needs_nt`).
     pub needs_nt: bool,
@@ -1313,6 +1316,7 @@ impl Default for SharedState {
             gui: GuiState::default(),
             x64: false,
             arm64: false,
+            large_address_aware: false,
             needs_nt: false,
             supported_os: None,
             heap_next: HEAP_BASE,
@@ -1611,6 +1615,7 @@ impl ApiContext {
         }
         shared.borrow_mut().x64 = image.main().is64;
         shared.borrow_mut().arm64 = image.main().is_arm64();
+        shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
         shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();
         {
@@ -3600,7 +3605,7 @@ mod kernel32_base {
                 let address =
                     crate::win32::module::proc_address(ctx, memory, args[0], &import, 0);
                 let address = address.or_else(|| {
-                    let dll = crate::win32::kernel32::system_module_name(args[0])?;
+                    let dll = crate::win32::kernel32::process_module_name(ctx, args[0])?;
                     // Functions of Rust-backed DLLs by name, or "#ordinal".
                     let name = requested.clone().unwrap_or_else(|| format!("#{}", args[1]));
                     if !crate::win32::kernel32::exports(dll, &name) {

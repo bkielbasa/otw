@@ -467,7 +467,7 @@ pub fn proc_address<M: GuestMemory + ?Sized>(
     }
     if !is_genuine(ctx, handle) {
         // A DLL the subsystem provides: its functions as dynamic thunks.
-        let dll = kernel32::system_module_name(handle)?;
+        let dll = kernel32::process_module_name(ctx, handle)?;
         let name = match name {
             ImportName::ByName(name) => name.clone(),
             ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
