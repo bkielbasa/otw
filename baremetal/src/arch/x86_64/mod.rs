@@ -561,6 +561,13 @@ pub fn disable_interrupts() {
     unsafe { asm!("cli") };
 }
 
+/// Whether interrupts are on (RFLAGS.IF).
+pub fn interrupts_enabled() -> bool {
+    let flags: u64;
+    unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(nomem, preserves_flags)) };
+    flags & (1 << 9) != 0
+}
+
 /// Sleep until an interrupt.
 pub fn wait_for_interrupt() {
     unsafe { asm!("sti; hlt", options(nomem, nostack)) };

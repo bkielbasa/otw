@@ -162,6 +162,31 @@ pub struct BigLock {
     slept: std::sync::atomic::AtomicU64,
     /// For the profiler (see [`LockStats`]).
     stats: [std::sync::atomic::AtomicU64; 6],
+    /// The thread holding it was abandoned in the middle of a call (the
+    /// bare-metal kernel, a block made for the program that could not be
+    /// had: #349): the process's state is no one's to look at again, and
+    /// the lock is never given up.
+    abandoned: std::sync::atomic::AtomicBool,
+}
+
+/// What a thread of a process does on finding the process's lock
+/// abandoned ([`BigLock::abandon`]): set by the kernel, which ends the
+/// thread there and never comes back. Unset, the thread panics.
+static ON_ABANDONED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Name what a thread does that finds its process's lock abandoned (the
+/// function must not return).
+pub fn set_on_abandoned(stop: fn()) {
+    let _ = ON_ABANDONED.set(stop);
+}
+
+/// The calling thread, a thread of a process whose lock was abandoned,
+/// goes no further.
+fn stop_abandoned() -> ! {
+    if let Some(stop) = ON_ABANDONED.get() {
+        stop();
+    }
+    panic!("the lock of a process whose thread was abandoned");
 }
 
 /// What a process's lock went through, for the profiler.
@@ -252,7 +277,9 @@ impl BigLock {
     /// Take the lock (again, if this host thread holds it).
     #[track_caller]
     pub fn acquire(self: &Arc<Self>) {
-        self.acquire_as(false);
+        if !self.acquire_as(false) {
+            stop_abandoned();
+        }
     }
 
     /// Take the lock before any thread that is not urgent itself: for the
@@ -261,11 +288,37 @@ impl BigLock {
     /// it taken once more, for seconds).
     #[track_caller]
     pub fn acquire_urgent(self: &Arc<Self>) {
-        self.acquire_as(true);
+        if !self.acquire_as(true) {
+            stop_abandoned();
+        }
     }
 
+    /// Give the process up for good (#349): its thread holding the lock
+    /// was abandoned in the middle of a call, so the process's state may
+    /// be half-updated and borrowed for ever. No one takes the lock again:
+    /// the threads waiting for it are woken, and they and any thread that
+    /// comes for it later find it abandoned (a thread of the process goes
+    /// no further, [`set_on_abandoned`]; the desktop, looking with
+    /// [`Hold::look`], gets nothing and leaves the program alone).
+    pub fn abandon(&self) {
+        self.abandoned.store(true, std::sync::atomic::Ordering::SeqCst);
+        let owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+        for waiter in &owner.queue {
+            waiter.wake.notify_one();
+        }
+    }
+
+    /// Whether the process was given up ([`BigLock::abandon`]).
+    pub fn abandoned(&self) -> bool {
+        self.abandoned.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Take the lock; false (not taken) if it was abandoned.
     #[track_caller]
-    fn acquire_as(self: &Arc<Self>, urgent: bool) {
+    fn acquire_as(self: &Arc<Self>, urgent: bool) -> bool {
+        if self.abandoned() {
+            return false;
+        }
         let me = std::thread::current().id();
         // Spin a while before sleeping: the lock is held for short spells
         // (a system call, tens of microseconds), and a thread that went to
@@ -277,7 +330,7 @@ impl BigLock {
         let started = contended.then(std::time::Instant::now);
         if let Some(started) = started {
             let mut spins = 0u32;
-            while self.busy.load(std::sync::atomic::Ordering::Relaxed) {
+            while self.busy.load(std::sync::atomic::Ordering::Relaxed) && !self.abandoned() {
                 std::hint::spin_loop();
                 spins += 1;
                 if spins % 64 == 0 && started.elapsed() >= SPIN {
@@ -303,6 +356,9 @@ impl BigLock {
             owner.waiting += 1;
             owner.urgent += usize::from(urgent);
             while owner.blocked(me, urgent) {
+                if self.abandoned() {
+                    break;
+                }
                 if profiling() {
                     self.stats[SLEPT].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -320,6 +376,9 @@ impl BigLock {
             }
             owner.waiting -= 1;
             owner.urgent -= usize::from(urgent);
+            if self.abandoned() {
+                return false;
+            }
             self.note_wait(started.elapsed());
             if let Some(threshold) = long_wait_threshold() {
                 let ms = started.elapsed().as_millis() as u64;
@@ -341,6 +400,9 @@ impl BigLock {
                 });
             }
         }
+        if self.abandoned() {
+            return false;
+        }
         self.take(&mut owner, me, urgent);
         // (Logged once the thread has given the lock up again: written to
         // the serial port here, under the lock, each line made every other
@@ -351,6 +413,7 @@ impl BigLock {
         if long_wait.is_some() {
             LONG_WAIT.with(|l| *l.borrow_mut() = long_wait);
         }
+        true
     }
 
     /// Take the lock, if no other thread holds it, it was given to none
@@ -363,7 +426,7 @@ impl BigLock {
     pub fn try_acquire_urgent(self: &Arc<Self>) -> bool {
         let me = std::thread::current().id();
         let mut owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
-        if owner.blocked(me, true) {
+        if owner.blocked(me, true) || self.abandoned() {
             return false;
         }
         self.take(&mut owner, me, true);
@@ -652,6 +715,18 @@ impl Hold {
 }
 
 impl Hold {
+    /// Take the lock as [`Hold::urgent`] does, to look at the program (the
+    /// desktop, a status report); None if the process was given up
+    /// ([`BigLock::abandon`]): there is nothing of it to look at.
+    #[track_caller]
+    pub fn look(lock: &Arc<BigLock>) -> Option<Self> {
+        if !lock.acquire_as(true) {
+            return None;
+        }
+        ACTIVE.with(|active| active.borrow_mut().push((lock.clone(), true)));
+        Some(Self(lock.clone()))
+    }
+
     /// Take the lock as [`Hold::urgent`] does if that needs no wait
     /// ([`BigLock::try_acquire_urgent`]); None if it is busy.
     #[track_caller]
@@ -679,6 +754,68 @@ impl Drop for Hold {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Wait until `lock` has `n` threads queued for it.
+    fn wait_for_waiters(lock: &Arc<BigLock>, n: usize) {
+        let started = std::time::Instant::now();
+        while lock.owner.lock().unwrap().waiting < n {
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "no thread came to wait");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn an_abandoned_lock_stops_the_process_threads_waiting_for_it() {
+        // #349: the thread holding the lock was abandoned in a call. A
+        // thread of the process asleep for the lock is woken and goes no
+        // further (the kernel ends it there; unset, it panics).
+        let lock = BigLock::new();
+        lock.acquire();
+        let waiting = {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                lock.acquire();
+                "took the lock"
+            })
+        };
+        wait_for_waiters(&lock, 1);
+        lock.abandon();
+        assert!(waiting.join().is_err(), "the waiting thread stopped");
+        assert!(lock.abandoned());
+        // And one that comes for it later.
+        let later = lock.clone();
+        assert!(std::thread::spawn(move || later.acquire()).join().is_err());
+        let later = lock.clone();
+        assert!(std::thread::spawn(move || later.acquire_urgent()).join().is_err());
+    }
+
+    #[test]
+    fn the_desktop_looking_at_an_abandoned_process_gets_nothing() {
+        // The desktop waits (urgently) for a program's lock to draw it; the
+        // program's thread is abandoned meanwhile: the desktop is woken
+        // with nothing to look at, and later looks get nothing at once.
+        let lock = BigLock::new();
+        lock.acquire();
+        let looking = {
+            let lock = lock.clone();
+            std::thread::spawn(move || Hold::look(&lock).is_some())
+        };
+        wait_for_waiters(&lock, 1);
+        lock.abandon();
+        assert!(!looking.join().unwrap(), "no hold");
+        let other = lock.clone();
+        assert!(std::thread::spawn(move || Hold::look(&other).is_none() && Hold::try_urgent(&other).is_none()).join().unwrap());
+    }
+
+    #[test]
+    fn a_lock_not_abandoned_is_looked_at_as_before() {
+        let lock = BigLock::new();
+        let hold = Hold::look(&lock).expect("free: taken");
+        assert!(lock.held());
+        drop(hold);
+        assert!(!lock.held());
+        assert!(!lock.abandoned());
+    }
 
     #[test]
     fn held_only_by_the_thread_that_took_it() {

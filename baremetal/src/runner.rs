@@ -132,7 +132,7 @@ pub fn report() {
     let runners = RUNNERS.lock().unwrap();
     for &runner in runners.iter() {
         let runner = unsafe { &*(runner as *const Runner) };
-        let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
+        let Some(_hold) = otw_vm::kernel::lock::Hold::look(&runner.lock) else { continue };
         let mut recent = runner.recent_calls(6);
         recent.reverse();
         let mut counts: Vec<(String, u64)> = core::mem::take(&mut *runner.counts.borrow_mut()).into_iter().collect();
@@ -273,7 +273,7 @@ pub fn profile_report() {
         let runners = RUNNERS.lock().unwrap();
         for &runner in runners.iter() {
             let runner = unsafe { &*(runner as *const Runner) };
-            let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
+            let Some(_hold) = otw_vm::kernel::lock::Hold::look(&runner.lock) else { continue };
             let modules = runner.modules.borrow().iter().map(|m| (m.name.clone(), m.image_base as u64, m.size as u64)).collect();
             spaces.push((runner.space.root, runner.name.clone(), modules));
         }
@@ -298,7 +298,7 @@ pub fn profile_report() {
         let runners = RUNNERS.lock().unwrap();
         for (&(space, module), rvas) in &sampled {
             let Some(runner) = runners.iter().map(|&r| unsafe { &*(r as *const Runner) }).find(|r| r.space.root == spaces[space].0) else { continue };
-            let _hold = otw_vm::kernel::lock::Hold::urgent(&runner.lock);
+            let Some(_hold) = otw_vm::kernel::lock::Hold::look(&runner.lock) else { continue };
             let (name, base, _) = &spaces[space].2[module];
             let modules = runner.modules.borrow();
             let Some(loaded) = modules.iter().find(|m| m.image_base as u64 == *base && &m.name == name) else { continue };
@@ -514,6 +514,9 @@ pub(crate) struct Runner {
     api_calls: Cell<u64>,
     /// Collect the calls for the status report (OTW_TRACE_STATUS).
     trace_status: bool,
+    /// OTW_TEST_NO_MEMORY: the imports (by name, `;` between) whose calls
+    /// ask the heap for a block it cannot give (#349).
+    no_memory: Option<String>,
     /// Each thread's last call, when it was made, and its calls so far.
     last_call: PerTask<(alloc::collections::VecDeque<String>, u64, u64)>,
     /// Each thread's stack pointer at its last call (OTW_TRACE_STATUS:
@@ -1066,7 +1069,7 @@ impl Runner {
         };
         self.api_calls.set(self.api_calls.get() + 1);
         // Named if the kernel stops while it serves the call (#348).
-        let _call = crate::sched::calling(entry as *const IatEntry as usize);
+        let _call = crate::sched::calling(entry as *const IatEntry as usize, self as *const Runner as usize);
         let index = (entry as *const IatEntry as usize - self.entries.as_ptr() as usize) / core::mem::size_of::<IatEntry>();
         if let Some(code) = self.lockless.get(index).filter(|c| c.load(core::sync::atomic::Ordering::Relaxed) == otw_vm::win32::lockless::UNKNOWN) {
             // (Its next calls go without the lock, if it is one of those.)
@@ -1154,6 +1157,14 @@ impl Runner {
                 Some(v) => args.push(v),
                 None => return Some(self.fail(format!("cannot read argument {i} of {}", entry.dll))),
             }
+        }
+        if self.no_memory.as_deref().is_some_and(|names| names.split(';').any(|name| entry.name.as_str() == Some(name))) {
+            // OTW_TEST_NO_MEMORY: a block the heap cannot give, asked for
+            // in the middle of the call (the process's state borrowed), as
+            // a program's numbers once did (#336): only the program ends.
+            let _state = self.state.borrow_mut();
+            let block: Vec<u8> = Vec::with_capacity(1 << 40);
+            core::hint::black_box(&block);
         }
         let first_args = [0, 1, 2, 3].map(|i| args.get(i).copied().unwrap_or(0));
         let started = self.trace_status.then(crate::apic::now_us);
@@ -1383,7 +1394,13 @@ impl Runner {
         if self.parallel {
             // A task of its own, on whichever CPU is free.
             let runner = self as *const Runner as usize;
-            let task = crate::sched::spawn(move || worker_main(runner, id, regs, tib));
+            // (Its process from the start: a thread that finds the lock
+            // of its process abandoned is given up by it, #349.)
+            let pid = crate::sched::current().pid;
+            let task = crate::sched::spawn(move || {
+                crate::sched::current().pid = pid;
+                worker_main(runner, id, regs, tib)
+            });
             self.workers.borrow_mut().insert(task, (id, tib));
             return Some(id);
         }
@@ -1873,6 +1890,68 @@ fn finish_process(pid: u32, path: &str, ended: &Ended) {
     crate::load::forget(pid);
 }
 
+/// STATUS_NO_MEMORY: the exit code of a process given up because a block
+/// its call needed could not be had (#349).
+const NO_MEMORY: u32 = 0xC000_0017;
+
+/// End only the program whose call the running task serves: a block of
+/// `bytes` that call needed could not be had (the panic handler decided
+/// so: `otw_vm::kernel::contain`). The task is given up for good, with
+/// everything on its stack (the process's lock, its state, borrowed:
+/// never looked at again); the rest of the system lets the process go by
+/// its process id alone. Never returns.
+///
+/// `runner` and `call`: the task's (`sched::calling`), which live while the
+/// call is served, and stay (nothing below this task is dropped).
+pub(crate) fn contain(runner: usize, call: usize, bytes: usize) -> ! {
+    let task = crate::sched::current();
+    task.containing = true;
+    let pid = task.pid;
+    // SAFETY: see above.
+    let runner = unsafe { &*(runner as *const Runner) };
+    let call = unsafe { &*(call as *const IatEntry) };
+    let why = otw_vm::kernel::contain::reason(bytes, &otw_vm::kernel::iat::call_name(call));
+    log!("OTW kernel: {} (process {pid:#x}) is ended: {why}", runner.name);
+    // Its other threads stop where they next come for its lock (in the
+    // kernel already, or back from program code: woken on their CPUs);
+    // the desktop and status reports, looking, get nothing.
+    runner.ended_flag.store(true, core::sync::atomic::Ordering::Release);
+    runner.lock.abandon();
+    ABANDONED.lock().push(pid);
+    let me = apic::cpu_index();
+    for index in (0..apic::cpu_count()).filter(|&i| i != me) {
+        apic::wake_cpu(index);
+    }
+    RUNNERS.lock().unwrap().retain(|&r| r != runner as *const Runner as usize);
+    crate::desktop::program_gone(&runner.lock, &runner.name, &why);
+    otw_vm::win32::spawn::ended_pid(pid, NO_MEMORY, None);
+    crate::load::forget(pid);
+    // (Its memory stays taken: its address space is the stopped task's,
+    // and its other threads may run in it until they come back.)
+    task.pid = 0;
+    crate::sched::abandon()
+}
+
+/// The processes given up (`contain`): a task of one of them that finds
+/// its lock abandoned is given up too.
+static ABANDONED: crate::sync::SpinLock<Vec<u32>> = crate::sync::SpinLock::new(Vec::new());
+
+/// A thread found its process's lock abandoned (`BigLock::abandon`): one
+/// of the process's goes no further. Anything else (the desktop, another
+/// program) must never wait for a lock that can be abandoned: the kernel
+/// stops, saying so.
+pub(crate) fn on_abandoned_lock() {
+    let task = crate::sched::current();
+    let pid = task.pid;
+    if pid != 0 && ABANDONED.lock().contains(&pid) {
+        log!("OTW kernel: a thread of process {pid:#x} (task {}) stops: the process was ended", task.id);
+        task.pid = 0;
+        task.call = 0;
+        crate::sched::abandon();
+    }
+    crate::fatal(&format!("task {} (process {pid:#x}) waited for the lock of a process that was ended", task.id))
+}
+
 /// The exit code of a process that ended so; for one that could not start
 /// because a DLL it needs is missing, the message Windows shows.
 fn exit_code(path: &str, ended: &Ended) -> u32 {
@@ -1989,6 +2068,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         last_call: PerTask::new(),
         last_rsp: PerTask::new(),
         trace_status: otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0"),
+        no_memory: otw_vm::platform::env::var("OTW_TEST_NO_MEMORY").ok().filter(|v| !v.is_empty()),
         resume: PerTask::new(),
         resume_full: PerTask::new(),
         levels: PerTask::new(),

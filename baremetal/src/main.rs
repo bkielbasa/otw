@@ -475,6 +475,9 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     // OTW's library gets its clock, files and log from here on.
     let kernel: &'static system::Kernel = alloc::boxed::Box::leak(alloc::boxed::Box::new(system::Kernel::new(drive_c.clone())));
     otw_vm::platform::set_system(kernel);
+    // A thread of a process ended in the middle of a call stops where it
+    // finds the process's lock abandoned (#349).
+    otw_vm::kernel::lock::set_on_abandoned(runner::on_abandoned_lock);
     // What programs asked to move or delete at this start (MoveFileEx with
     // MOVEFILE_DELAY_UNTIL_REBOOT, WININIT.INI), before any program runs.
     if drive_c.is_some() {
@@ -760,6 +763,27 @@ pub fn fatal(message: &str) -> ! {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
+    // A block a program's call needed that the heap could not give ends
+    // only that program, when that is safe (#349).
+    if let Some((call, runner_at, pid, locks_held, containing)) = sched::stopped_task() {
+        let mut said = String::new();
+        let _ = core::fmt::write(&mut said, format_args!("{}", info.message()));
+        let stopped = otw_vm::kernel::contain::Stopped {
+            message: &said,
+            serving_call: call != 0 && runner_at != 0,
+            pid,
+            locks_held,
+            interrupts_on: arch::interrupts_enabled(),
+            containing,
+        };
+        match otw_vm::kernel::contain::verdict(&stopped) {
+            otw_vm::kernel::contain::Verdict::EndProgram { bytes } => runner::contain(runner_at, call, bytes),
+            otw_vm::kernel::contain::Verdict::StopKernel(why) if otw_vm::kernel::contain::allocation_failed(&said).is_some() => {
+                log!("OTW kernel: a block could not be had; the kernel stops: {why}");
+            }
+            otw_vm::kernel::contain::Verdict::StopKernel(_) => {}
+        }
+    }
     let mut message = String::new();
     let _ = core::fmt::write(&mut message, format_args!("{info}"));
     // Stopped while serving a program's call (an allocation sized by it

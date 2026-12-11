@@ -290,6 +290,10 @@ impl System for Kernel {
         crate::sched::yield_now();
     }
 
+    fn note_lock(&self, taken: bool) {
+        crate::sched::note_lock(taken);
+    }
+
     fn wait_on(&self, word: &core::sync::atomic::AtomicU32, expected: u32, timeout_us: u64) {
         crate::sched::wait_on(word, expected, timeout_us);
     }

@@ -25,6 +25,9 @@ enum State {
     Ready,
     Sleeping,
     Dead,
+    /// Given up in the middle of a program's call (#349): never run
+    /// again, never freed (what lives on its stack may be pointed at).
+    Abandoned,
 }
 
 pub struct Task {
@@ -60,6 +63,14 @@ pub struct Task {
     /// The program's import it serves (an `IatEntry` of its runner; 0:
     /// none), named when the kernel stops in it (#348).
     pub call: usize,
+    /// The runner whose import `call` is (0: none), for ending only that
+    /// program when the call cannot have a block it needs (#349).
+    pub runner: usize,
+    /// Kernel-wide locks it holds now (`note_lock`): a task holding one
+    /// cannot be given up (#349).
+    pub locks: u32,
+    /// It is giving a program up (`contain`).
+    pub containing: bool,
 }
 
 /// Tasks are handed between CPUs: only one CPU uses one at a time.
@@ -97,6 +108,9 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
         tag: 0,
         pid: 0,
         call: 0,
+        runner: 0,
+        locks: 0,
+        containing: false,
     }))
 }
 
@@ -158,17 +172,45 @@ pub struct Tagged(usize);
 /// The running task serves a program's import (`call`: the runner's
 /// `IatEntry`) until the guard goes; a call made from a callback inside
 /// it is named instead, until it returns.
-pub fn calling(call: usize) -> Calling {
+pub fn calling(call: usize, runner: usize) -> Calling {
     let task = current();
-    Calling(core::mem::replace(&mut task.call, call))
+    Calling(core::mem::replace(&mut task.call, call), core::mem::replace(&mut task.runner, runner))
 }
 
-pub struct Calling(usize);
+pub struct Calling(usize, usize);
 
 impl Drop for Calling {
     fn drop(&mut self) {
-        current().call = self.0;
+        let task = current();
+        task.call = self.0;
+        task.runner = self.1;
     }
+}
+
+/// The running task took (`taken`) or gave up a kernel-wide lock: counted
+/// per task, for `contain` (#349). (Before tasks exist: not counted.)
+#[inline]
+pub fn note_lock(taken: bool) {
+    let task = CURRENT[cpu()].load(Ordering::Relaxed);
+    if !task.is_null() {
+        // SAFETY: the running task, used by this CPU alone; an interrupt
+        // handler's holds on top of it are given up before it returns.
+        let locks = unsafe { &mut (*task).locks };
+        *locks = if taken { locks.wrapping_add(1) } else { locks.wrapping_sub(1) };
+    }
+}
+
+/// What the panic handler needs of the running task (none: no tasks yet):
+/// the import it serves, its runner, its process, the kernel-wide locks
+/// it holds, and whether it is giving a program up already.
+pub fn stopped_task() -> Option<(usize, usize, u32, u32, bool)> {
+    let task = CURRENT[cpu()].load(Ordering::SeqCst);
+    if task.is_null() {
+        return None;
+    }
+    // SAFETY: the running task.
+    let task = unsafe { &*task };
+    Some((task.call, task.runner, task.pid, task.locks, task.containing))
 }
 
 /// The import the running task serves (0: none, or no task yet), for the
@@ -270,7 +312,7 @@ fn finish_switch() {
             }
         }
         State::Dead => drop(unsafe { Box::from_raw(previous) }),
-        State::Running => {}
+        State::Running | State::Abandoned => {}
     }
 }
 
@@ -422,6 +464,16 @@ fn wake_halted_cpus(tasks: usize) {
         halted &= !(1 << index);
         apic::wake_cpu(index);
     }
+}
+
+/// Give the running task up for good (#349): it never runs again, and it
+/// and its stack are never freed (nothing below it is dropped: anything
+/// there may be pointed at still).
+pub fn abandon() -> ! {
+    let index = cpu();
+    let next = next_ready().unwrap_or(IDLE[index].load(Ordering::SeqCst));
+    switch_to(next, State::Abandoned);
+    unreachable!("an abandoned task ran again")
 }
 
 /// End the running task.

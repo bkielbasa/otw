@@ -82,10 +82,12 @@ enum Look {
 
 static LOOKS: [core::sync::atomic::AtomicU64; 3] = [const { core::sync::atomic::AtomicU64::new(0) }; 3];
 
-/// Take a program's lock to look at it (ahead of its own threads).
-fn look(lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, why: Look) -> otw_vm::kernel::lock::Hold {
+/// Take a program's lock to look at it (ahead of its own threads); None
+/// if the program was given up (a block its call needed could not be
+/// had, #349: its state is no one's to look at, and it leaves the list).
+fn look(lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, why: Look) -> Option<otw_vm::kernel::lock::Hold> {
     LOOKS[why as usize].fetch_add(1, Ordering::Relaxed);
-    otw_vm::kernel::lock::Hold::urgent(lock)
+    otw_vm::kernel::lock::Hold::look(lock)
 }
 
 /// The desktop's state, shared by its own loop and by programs' waits
@@ -387,7 +389,7 @@ fn end_session(user: &otw_vm::win32::security::Token) {
     {
         let running = RUNNING.lock().unwrap();
         for r in &running.0 {
-            let _hold = look(&r.lock, Look::Other);
+            let Some(_hold) = look(&r.lock, Look::Other) else { continue };
             let shared = unsafe { &*r.shared }.borrow();
             if shared.token.user.sid == user.user.sid {
                 ended.push((shared.pid, r.name.clone()));
@@ -431,6 +433,15 @@ pub fn program_ended(id: u64) {
     ENDED.store(true, Ordering::Release);
 }
 
+/// A program was given up in the middle of a call (#349): it leaves the
+/// desktop (found by its lock: its state is no one's to look at), and the
+/// user is told why.
+pub fn program_gone(lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, name: &str, why: &str) {
+    RUNNING.lock().unwrap().0.retain(|r| !alloc::sync::Arc::ptr_eq(&r.lock, lock));
+    ENDED.store(true, Ordering::Release);
+    NOTICES.lock().unwrap().push((String::from("Program Error"), format!("{name} was ended: {why}.")));
+}
+
 /// A program ended since the desktop last looked (`programs_changed`).
 static ENDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
@@ -466,7 +477,7 @@ impl Desktop {
         self.shell.set_screen(width, height);
         let running = RUNNING.lock().unwrap();
         for r in &running.0 {
-            let _hold = look(&r.lock, Look::Other);
+            let Some(_hold) = look(&r.lock, Look::Other) else { continue };
             let mut shared = unsafe { &*r.shared }.borrow_mut();
             otw_vm::win32::user::screen_changed(&mut shared.gui, width, height);
         }
@@ -490,7 +501,7 @@ impl Desktop {
         let mut running = RUNNING.lock().unwrap();
         let list = &mut running.0;
         let Some(at) = list.iter().position(|r| {
-            let _hold = look(&r.lock, Look::Other);
+            let Some(_hold) = look(&r.lock, Look::Other) else { return false };
             unsafe { &*r.shared }.borrow().pid == fg.pid
         }) else {
             return;
@@ -498,7 +509,7 @@ impl Desktop {
         let front = list.remove(at);
         list.push(front);
         for r in &list[..list.len() - 1] {
-            let _hold = look(&r.lock, Look::Other);
+            let Some(_hold) = look(&r.lock, Look::Other) else { continue };
             let mut shared = unsafe { &*r.shared }.borrow_mut();
             if shared.gui.active_hwnd != 0 {
                 shared.gui.pending_deactivate = true;
@@ -616,7 +627,7 @@ impl Desktop {
         let mut seen = 0;
         for at in 0..list.len() {
             let r = &list[at];
-            let _hold = look(&r.lock, Look::Input);
+            let Some(_hold) = look(&r.lock, Look::Input) else { continue };
             let mut shared = unsafe { &*r.shared }.borrow_mut();
             if !on_screen(&shared) {
                 continue;
@@ -795,7 +806,7 @@ impl Desktop {
         let target = at
             .and_then(|(x, y)| {
                 list.iter().rposition(|r| {
-                    let _hold = look(&r.lock, Look::Input);
+                    let Some(_hold) = look(&r.lock, Look::Input) else { return false };
                     let shared = unsafe { &*r.shared }.borrow();
                     on_screen(&shared) && top_level_at(&shared.gui, x, y).is_some()
                 })
@@ -809,7 +820,7 @@ impl Desktop {
                     .iter()
                     .enumerate()
                     .filter_map(|(index, r)| {
-                        let _hold = look(&r.lock, Look::Input);
+                        let _hold = look(&r.lock, Look::Input)?;
                         let shared = unsafe { &*r.shared }.borrow();
                         on_screen(&shared).then(|| (index, (shared.pid, has_window(&shared.gui))))
                     })
@@ -820,7 +831,7 @@ impl Desktop {
         let Some(index) = target else { return };
         // A click makes the program the user chose the foreground one.
         if let (RawInput::Button { down: true, x, y, .. }, Some(r)) = (event, list.get(index)) {
-            let _hold = look(&r.lock, Look::Input);
+            let Some(_hold) = look(&r.lock, Look::Input) else { return };
             let shared = unsafe { &*r.shared }.borrow();
             otw_vm::win32::foreground::set_by_user(shared.pid, top_level_at(&shared.gui, x, y).unwrap_or(0));
         }
@@ -829,7 +840,7 @@ impl Desktop {
             list.push(front);
         }
         let r = if matches!(event, RawInput::Button { down: true, .. }) { list.last().unwrap() } else { &list[index] };
-        let _hold = look(&r.lock, Look::Input);
+        let Some(_hold) = look(&r.lock, Look::Input) else { return };
         let mut shared = unsafe { &*r.shared }.borrow_mut();
         if let (RawInput::Move { .. }, Some(RawInput::Move { .. })) = (event, shared.gui.input.back()) {
             shared.gui.input.pop_back();
@@ -1027,7 +1038,7 @@ fn deactivate_programs() {
     otw_vm::win32::foreground::set_by_user(0, 0);
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
-        let _hold = look(&r.lock, Look::Other);
+        let Some(_hold) = look(&r.lock, Look::Other) else { continue };
         let mut shared = unsafe { &*r.shared }.borrow_mut();
         if shared.gui.active_hwnd != 0 {
             shared.gui.pending_deactivate = true;
@@ -1047,7 +1058,7 @@ fn on_screen(shared: &SharedState) -> bool {
 fn each_program(why: Look, mut f: impl FnMut(&Running, &SharedState) -> bool) {
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
-        let _hold = look(&r.lock, why);
+        let Some(_hold) = look(&r.lock, why) else { continue };
         let shared = unsafe { &*r.shared }.borrow();
         if !on_screen(&shared) {
             continue;
@@ -1063,7 +1074,7 @@ fn hung_at(x: i32, y: i32) -> Option<u32> {
     let now = otw_vm::win32::procs::now();
     let running = RUNNING.lock().unwrap();
     for r in running.0.iter().rev() {
-        let _hold = look(&r.lock, Look::Input);
+        let Some(_hold) = look(&r.lock, Look::Input) else { continue };
         let shared = unsafe { &*r.shared }.borrow();
         if !on_screen(&shared) {
             continue;

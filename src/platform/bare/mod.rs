@@ -66,6 +66,10 @@ pub trait System: Send + Sync {
         0
     }
     fn untag(&self, _previous: usize) {}
+    /// The running thread took (`taken`) or gave up one of the library's
+    /// locks (`sync::Mutex`): the kernel counts them per thread, and does
+    /// not give up a thread that holds one (#349).
+    fn note_lock(&self, _taken: bool) {}
     /// Wake one thread blocked on `word`, or all of them.
     fn wake(&self, _word: &core::sync::atomic::AtomicU32, _all: bool) {}
     fn read_file(&self, path: &str) -> Option<Vec<u8>>;

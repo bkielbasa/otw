@@ -74,10 +74,12 @@ impl<T: ?Sized> Mutex<T> {
             }
             core::hint::spin_loop();
         }
+        super::system().note_lock(true);
         Ok(MutexGuard { mutex: self })
     }
     pub fn try_lock(&self) -> TryLockResult<MutexGuard<'_, T>> {
         if self.locked.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            super::system().note_lock(true);
             Ok(MutexGuard { mutex: self })
         } else {
             Err(TryLockError::WouldBlock)
@@ -91,6 +93,7 @@ impl<T: ?Sized> Mutex<T> {
     }
     fn unlock(&self) {
         self.locked.store(false, Ordering::Release);
+        super::system().note_lock(false);
     }
 }
 

@@ -37,10 +37,15 @@ pub struct IatEntry {
 pub fn stopped_during(message: &str, call: Option<&IatEntry>) -> String {
     match call {
         None => String::from(message),
-        Some(entry) => match &entry.name {
-            ImportName::ByName(name) => format!("{message} (in {}!{name})", entry.dll),
-            ImportName::Ordinal(ordinal) => format!("{message} (in {}!#{ordinal})", entry.dll),
-        },
+        Some(entry) => format!("{message} (in {})", call_name(entry)),
+    }
+}
+
+/// An import as `DLL!name` (`DLL!#ordinal`).
+pub fn call_name(entry: &IatEntry) -> String {
+    match &entry.name {
+        ImportName::ByName(name) => format!("{}!{name}", entry.dll),
+        ImportName::Ordinal(ordinal) => format!("{}!#{ordinal}", entry.dll),
     }
 }
 

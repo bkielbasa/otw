@@ -10,7 +10,7 @@ pub struct Heap(SpinLock<otw_vm::kernel::heap::Heap>);
 
 impl Heap {
     pub const fn new() -> Self {
-        Self(SpinLock::new(otw_vm::kernel::heap::Heap::new()))
+        Self(SpinLock::uncounted(otw_vm::kernel::heap::Heap::new()))
     }
 
     /// Hand memory to the heap.

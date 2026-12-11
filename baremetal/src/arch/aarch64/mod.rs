@@ -259,6 +259,13 @@ pub fn disable_interrupts() {
     unsafe { asm!("msr daifset, #2", "isb", options(nomem, nostack)) };
 }
 
+/// Whether interrupts (IRQs) are on: DAIF.I clear.
+pub fn interrupts_enabled() -> bool {
+    let daif: u64;
+    unsafe { asm!("mrs {}, daif", out(reg) daif, options(nomem, nostack, preserves_flags)) };
+    daif & (1 << 7) == 0
+}
+
 pub fn wait_for_interrupt() {
     unsafe { asm!("dsb sy", "wfi", "msr daifclr, #2", "isb", options(nomem, nostack)) };
 }

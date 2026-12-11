@@ -445,6 +445,15 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
     if let Some(script) = script.as_ref().filter(|_| trace()) {
         eprintln!("[process] {pid:#x} gives back the input: {:?} (waits {})", script.commands, script.wait);
     }
+    ended_pid(pid, code, script);
+}
+
+/// Process `pid` ended with `code`: what the rest of the system keeps of
+/// it goes (its exit code to those who wait for it, its handles closed),
+/// with `script` given back. Needs nothing of the process's own state: the
+/// bare-metal kernel ends so a process it gave up in the middle of a call,
+/// whose state is no one's to look at (#349).
+pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
     crate::win32::security::handles::process_ended(pid);
     crate::win32::remote::close(pid);
     kobj::with(|k| {
