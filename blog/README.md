@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Grey is every other pixel: what GrayString really draws, and what a metafile sees of it](2026-12-11-grey-is-every-other-pixel.md) (#359, #356)
 - [A fragment shader with no vertices: glDrawPixels and glBitmap under a GLSL program](2026-12-11-a-fragment-shader-with-no-vertices.md) (#357)
 - [Four bytes of padding that x86 doesn't have: a completion port, mio, and a mutex at 0xffffffff](2026-12-11-four-bytes-of-padding-that-x86-does-not-have.md) (#248, #236)
 - [Ending one program without unwinding: giving up a task in the middle of a call](2026-12-11-ending-one-program-without-unwinding.md) (#349, #348, #361)
