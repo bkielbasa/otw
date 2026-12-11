@@ -869,7 +869,7 @@ impl GdiState {
                 .bitmap_surface(attrs.bitmap)
                 .map(|surface| surface.bits_per_pixel)
                 .unwrap_or(1),
-            _ => 24,
+            _ => crate::win32::adapter::BITS as u16,
         }
     }
 
@@ -3513,13 +3513,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "CreateCompatibleBitmap" => {
             let mut shared = ctx.shared.borrow_mut();
-            let bpp = if shared.gdi.dc_bpp(args[0]) == 1 {
-                1
-            } else {
-                24
-            };
+            // The display's format: 32 bits a pixel whose alpha byte GDI
+            // keeps, as on Windows (#268); monochrome for a DC with a
+            // monochrome bitmap in it.
+            let bpp = if shared.gdi.dc_bpp(args[0]) == 1 { 1 } else { 32 };
             // Too large to make: NULL, ERROR_NOT_ENOUGH_MEMORY (#348).
-            let Some(mut surface) = Surface::try_new(a(1).max(0), a(2).max(0), bpp) else {
+            let made = if bpp == 1 {
+                Surface::try_new(a(1).max(0), a(2).max(0), 1)
+            } else {
+                Surface::try_with_alpha(a(1).max(0), a(2).max(0))
+            };
+            let Some(mut surface) = made else {
                 drop(shared);
                 ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
                 return ok(0);
@@ -3546,12 +3550,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let Some(header) = read_dib_info(memory, args[1], 0, &palette) else {
                 return ok(0);
             };
-            let bpp = if args[0] != 0 && ctx.shared.borrow().gdi.dc_bpp(args[0]) == 1 {
-                1
+            // As CreateCompatibleBitmap: the display's 32 bits with alpha
+            // (#268), or monochrome.
+            let (width, height) = (header.width.abs(), header.height.abs());
+            let mut surface = if args[0] != 0 && ctx.shared.borrow().gdi.dc_bpp(args[0]) == 1 {
+                Surface::new(width, height, 1)
             } else {
-                24
+                Surface::with_alpha(width, height)
             };
-            let mut surface = Surface::new(header.width.abs(), header.height.abs(), bpp);
             if args[2] & 4 != 0 && args[3] != 0 {
                 if let Some(info) = read_dib_info(memory, args[4], args[5], &palette) {
                     let size = if info.compression == 1 || info.compression == 2 {
@@ -4339,13 +4345,15 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 6 => screen_h * 254 / 960, // VERTSIZE
                 8 => screen_w,
                 10 => screen_h,
+                // BITSPIXEL: the display's 32 (#268), or a monochrome
+                // bitmap's 1.
                 12 => {
                     if bpp == 1 {
                         1
                     } else {
-                        24
+                        crate::win32::adapter::BITS as i32
                     }
-                } // BITSPIXEL
+                }
                 14 => 1,      // PLANES
                 16 => -1,     // NUMBRUSHES
                 18 => -1,     // NUMPENS
@@ -6210,7 +6218,9 @@ mod tests {
         assert_eq!(reads, [("unlocked", false)], "one read of the rows, without the lock");
         assert_eq!(released, [true], "the lock given up once");
         for (y, x) in [(0u32, 0u32), (0, 255), (31, 100), (63, 0), (63, 255)] {
-            assert_eq!(pixels[(y * 256 + x) as usize], (y + 4) << 12 | x, "({x}, {y}): source row {}", y + 4);
+            // (The compatible bitmap is the display's 32 bits: it keeps
+            // the alpha, #268.)
+            assert_eq!(pixels[(y * 256 + x) as usize], 0xAA00_0000 | (y + 4) << 12 | x, "({x}, {y}): source row {}", y + 4);
         }
     }
 
@@ -6875,7 +6885,7 @@ mod tests {
         assert_eq!(words(&mut memory, bits, 2), [0x8000_0000, 0x0044_4444]);
         // From a 24-bit bitmap: alpha 0.
         let plain = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
-        let bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[0, 1, 1]);
+        let bitmap = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 1, 1, 24, 0]);
         gdi(&ctx, &mut memory, "SelectObject", &[plain, bitmap]);
         gdi(&ctx, &mut memory, "SetPixelV", &[plain, 0, 0, WHITE]);
         gdi(&ctx, &mut memory, "BitBlt", &[dst, 1, 0, 1, 1, plain, 0, 0, 0x00CC_0020]);
@@ -7279,7 +7289,7 @@ mod tests {
     fn bitmap_bits_of_24_bit_and_monochrome_bitmaps_are_rows_of_16_bit_words() {
         let (ctx, mut memory) = setup();
         let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
-        let colour = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[0, 1, 2]);
+        let colour = gdi(&ctx, &mut memory, "CreateBitmap", &[1, 2, 1, 24, 0]);
         gdi(&ctx, &mut memory, "SelectObject", &[dc, colour]);
         gdi(&ctx, &mut memory, "SetPixelV", &[dc, 0, 1, 0x0033_2211]);
         // 3 bytes a row, padded to 4.
@@ -7292,6 +7302,48 @@ mod tests {
         assert_eq!(memory.read_bytes(0x2000, 4).unwrap(), [0x80, 0x00, 0x40, 0x00]);
         assert_eq!(gdi(&ctx, &mut memory, "SetBitmapBits", &[mask, 0, 0]), 0, "no bits");
         assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[0x1234, 4, 0x2000]), 0, "not a bitmap");
+    }
+
+    /// #268: the display is 32 bits a pixel, and a bitmap compatible with
+    /// it keeps the alpha a program puts in it, so AlphaBlend with
+    /// AC_SRC_ALPHA uses it.
+    #[test]
+    fn the_display_is_32_bits_a_pixel_and_its_compatible_bitmaps_keep_alpha() {
+        let (ctx, mut memory) = setup();
+        memory.write_bytes(0x100, b"DISPLAY\0");
+        let screen = gdi(&ctx, &mut memory, "CreateDCA", &[0x100, 0, 0, 0]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetDeviceCaps", &[screen, 12]), 32, "BITSPIXEL");
+        assert_eq!(gdi(&ctx, &mut memory, "GetDeviceCaps", &[screen, 14]), 1, "PLANES");
+        assert_eq!(gdi(&ctx, &mut memory, "GetDeviceCaps", &[screen, 108]), 24, "COLORRES");
+        // A 2x1 top-down 32-bit BI_RGB DIB: half-transparent red
+        // (premultiplied) and a transparent pixel.
+        let header: Vec<u8> = [40u32, 2, (-1i32) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1800, &header);
+        memory.write_bytes(0x1900, &[0x00, 0x00, 0x80, 0x80, 0, 0, 0, 0]);
+        let compatible = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[screen, 2, 1]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[compatible, 24, 0x2000]), 24);
+        assert_eq!(memory.read_bytes(0x2000 + 18, 2).unwrap(), [32, 0], "bmBitsPixel");
+        assert_eq!(gdi(&ctx, &mut memory, "SetDIBits", &[screen, compatible, 0, 1, 0x1900, 0x1800, 0]), 1);
+        let source = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[screen]);
+        gdi(&ctx, &mut memory, "SelectObject", &[source, compatible]);
+        let dst = colour_dc(&ctx, &mut memory, 2, 1, WHITE);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 1, source, 0, 0, 2, 1, blend(255, 1)]), 1);
+        let [pink, kept] = row(&ctx, &mut memory, dst, 0, 2)[..] else { unreachable!() };
+        assert_eq!(pink & 0xFF, 0xFF, "red over white: {pink:06x}");
+        assert!((0x7E..=0x80).contains(&(pink >> 8 & 0xFF)) && (0x7E..=0x80).contains(&(pink >> 16)), "half of white's green and blue: {pink:06x}");
+        assert_eq!(kept, WHITE, "a transparent pixel leaves the white");
+        // GetDIBits gives the alpha back.
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[screen, compatible, 0, 1, 0x1A00, 0x1800, 0]), 1);
+        assert_eq!(memory.read_bytes(0x1A00, 8).unwrap(), [0x00, 0x00, 0x80, 0x80, 0, 0, 0, 0]);
+        // CreateDIBitmap makes the same 32-bit bitmap; with a monochrome
+        // DC, both make monochrome ones.
+        let made = gdi(&ctx, &mut memory, "CreateDIBitmap", &[screen, 0x1800, 4, 0x1900, 0x1800, 0]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[made, 24, 0x2000]), 24);
+        assert_eq!(memory.read_bytes(0x2000 + 18, 2).unwrap(), [32, 0]);
+        let mono_dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        let mono_bitmap = gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[mono_dc, 2, 1]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[mono_bitmap, 24, 0x2000]), 24);
+        assert_eq!(memory.read_bytes(0x2000 + 18, 2).unwrap(), [1, 0]);
     }
 
     #[test]
@@ -7314,8 +7366,8 @@ mod tests {
         assert_eq!(try_blend(&mut memory, [0, 0, 2, 2], [0, 0, 2, 2], blend(255, 2)), 0);
         assert!((0..4).all(|y| row(&ctx, &mut memory, dst, y, 4) == [WHITE; 4]), "nothing drawn");
         // AC_SRC_ALPHA wants 32 bits a pixel: not a 24-bit section, nor a
-        // monochrome bitmap. OTW's 24-bit colour DDBs (the display's 32
-        // bits on Windows) keep no alpha and count as opaque.
+        // monochrome bitmap. A compatible bitmap is the display's 32 bits
+        // (#268), so it can.
         let header: Vec<u8> = [40u32, 2, 2].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 24].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
         memory.write_bytes(0x1800, &header);
         let low = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
@@ -7331,7 +7383,10 @@ mod tests {
         gdi(&ctx, &mut memory, "SelectObject", &[compatible, red]);
         gdi(&ctx, &mut memory, "BitBlt", &[compatible, 0, 0, 2, 2, src, 0, 0, 0x00CC_0020]);
         assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 2, compatible, 0, 0, 2, 2, blend(255, 1)]), 1);
-        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [RED, RED, WHITE, WHITE]);
+        // The copy gave its pixels the source's alpha, 0: red added to white.
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [WHITE; 4]);
+        assert_eq!(gdi(&ctx, &mut memory, "GdiAlphaBlend", &[dst, 0, 0, 2, 2, compatible, 0, 0, 2, 2, blend(255, 0)]), 1);
+        assert_eq!(row(&ctx, &mut memory, dst, 0, 4), [RED, RED, WHITE, WHITE], "without AC_SRC_ALPHA it is opaque");
         // A 32-bit DDB's own alpha counts: SetPixel left it 0, so red is
         // added to white.
         assert_eq!(try_blend(&mut memory, [0, 2, 2, 2], [0, 0, 2, 2], blend(255, 1)), 1);

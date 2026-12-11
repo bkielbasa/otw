@@ -21,9 +21,11 @@ use std::sync::{
     Mutex,
 };
 
-/// The colour depth programs are told the screen has (as GetDeviceCaps
-/// says: 24 bits of colour, whatever the hardware pads them to).
-pub const BITS: u32 = 24;
+/// The colour depth programs are told the screen has: 32 bits a pixel,
+/// as on Windows since Vista (GetDeviceCaps' BITSPIXEL, a DEVMODE's
+/// dmBitsPerPel, WM_DISPLAYCHANGE). Its colour is 24 bits (COLORRES);
+/// the fourth byte is the alpha GDI keeps in a compatible bitmap (#268).
+pub const BITS: u32 = 32;
 /// Every mode's refresh rate.
 pub const REFRESH_HZ: u32 = 60;
 

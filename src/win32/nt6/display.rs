@@ -648,7 +648,7 @@ mod tests {
         let mut index = 0;
         while call(&ctx, &mut memory, "EnumDisplaySettingsW", &[0, index, 0x1000]) == 1 {
             widths.push(memory.read_u32(0x1000 + 172).unwrap());
-            assert_eq!(memory.read_u32(0x1000 + 168), Some(crate::win32::adapter::BITS));
+            assert_eq!(memory.read_u32(0x1000 + 168), Some(32), "dmBitsPerPel: the display is 32 bits a pixel (#268)");
             index += 1;
         }
         assert_eq!(widths, vec![800, 1024, 1280]);
