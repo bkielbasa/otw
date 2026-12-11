@@ -85,8 +85,8 @@ For 1, 4 and 8 bits a pixel, `biClrUsed` is clamped to the 2, 16 or 256
 entries a table can have. Above 8 bits, `biClrUsed` counts an optional
 colour table. GDI does not use it to make a section, and many programs
 never fill it in. Paint's 24-bit picture header came with
-`biClrUsed = 0x7FB77A72`, whatever was left in the memory Paint got from
-`operator new`. The colours are read only for 8 bits and fewer, so
+`biClrUsed = 0x7FB77A72`: Paint never sets the field, so it holds
+whatever that memory held before. The colours are read only for 8 bits and fewer, so
 `colors` stays empty. But `Vec::with_capacity` had already asked for
 room for 0x7FB77A72 `u32` colours: 8 GiB.
 
@@ -122,11 +122,11 @@ byte, and that heap said no. In Rust, a failed allocation aborts; in a
 `no_std` kernel it ends in the panic handler, which stops the machine.
 
 The bug was not new: that line dates from the first commit. What was
-new is the value. `biClrUsed` is uninitialised in Paint, and what Paint
-finds in the block `operator new` gives it depends on what was in that
-memory before, which changes as OTW's own C runtime and heap change.
-For weeks the value was small enough that the extra room went
-unnoticed.
+new is the value. `biClrUsed` is uninitialised in Paint, so its value
+depends on what was in that memory before, and that changes whenever
+OTW changes what runs earlier in the process. Under the headless runner
+the leftover value is small even today. On the bare-metal build of
+that day it was 0x7FB77A72.
 
 ## The fix
 
@@ -171,10 +171,13 @@ The unit tests pin both fixes with OTW's code alone:
 
 The real-program test (`tests/paint_alloc.rs`, run by
 `make test-real`) runs Paint headless under a global allocator that
-records the largest block OTW asks for. Overcommit hides a big request,
-but an allocator that counts sees it. Without the fix the test reports
-the 8 GiB block; with the fix, the largest request is a few megabytes
-(the screen's surface).
+records the largest block OTW asks for, and fails above 256 MiB.
+Overcommit hides a big request from the process, but an allocator that
+counts still sees it. It cannot replay #336 by itself: under the runner
+the leftover `biClrUsed` in Paint's header happens to be small, and the
+test passes with or without the fix. Leftover memory is not something a
+test can count on, so the unit test above carries Paint's actual value,
+and the allocator test guards against the next request of this kind.
 
 ## What it teaches
 
