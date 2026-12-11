@@ -455,13 +455,19 @@ fn target_faces(faces: &[Face], families: &[Family], target: &str) -> Vec<usize>
 
 /// The families of these faces, by name, and the Windows names standing
 /// for them (`ALIASES`) that are not there themselves.
-fn families_of(faces: &[Face]) -> Vec<Family> {
+/// The faces grouped by family name, in name order.
+fn families_by_name(faces: &[Face]) -> Vec<Family> {
     let mut by_family: HashMap<String, Vec<usize>> = HashMap::new();
     for (index, face) in faces.iter().enumerate() {
         by_family.entry(face.family.clone()).or_default().push(index);
     }
     let mut families: Vec<Family> = by_family.into_iter().map(|(name, faces)| Family { name, faces }).collect();
     families.sort_by_key(|f| f.name.to_lowercase());
+    families
+}
+
+fn families_of(faces: &[Face]) -> Vec<Family> {
+    let mut families = families_by_name(faces);
     for (alias, targets) in ALIASES {
         if families.iter().any(|f| f.name.eq_ignore_ascii_case(alias)) {
             continue;
@@ -551,6 +557,31 @@ impl FontDb {
         eprintln!("[fonts] {} files, {} faces, {} families", files.len(), faces.len(), families.len());
     }
     FontDb { files, faces, families, data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) }
+    }
+
+    /// A database of font files a program handed over (their bytes, and
+    /// a name for each): a DirectWrite custom font collection's. Nothing
+    /// is read from disk; the families are the faces' own (no aliases).
+    /// Files with no face DirectWrite reads stay, with no faces.
+    pub fn from_bytes(files: Vec<(String, Arc<Vec<u8>>)>) -> FontDb {
+        let mut db = FontDb { files: Vec::new(), faces: Vec::new(), families: Vec::new(), data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()) };
+        for (name, data) in files {
+            let file = db.files.len();
+            let offsets: Vec<usize> = if data.starts_with(b"ttcf") {
+                (0..be32(&data, 8).min(64) as usize).map(|i| be32(&data, 12 + i * 4) as usize).collect()
+            } else {
+                vec![0]
+            };
+            for (index, offset) in offsets.into_iter().enumerate() {
+                if let Some(face) = describe(&data, file, offset, index as u32) {
+                    db.faces.push(face);
+                }
+            }
+            db.files.push(FontFile { path: PathBuf::new(), guest_name: name, size: data.len() as u64, embedded: None });
+            db.data.lock().expect("font cache").insert(file, data);
+        }
+        db.families = families_by_name(&db.faces);
+        db
     }
 
     /// A whole font file, read once. The read is done with the cache

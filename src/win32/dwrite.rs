@@ -28,6 +28,10 @@ const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const E_FAIL: u64 = 0x8000_4005;
 const E_NOT_SUFFICIENT_BUFFER: u64 = 0x8007_007A;
+const DWRITE_E_FILEFORMAT: u64 = 0x8898_5000;
+const DWRITE_E_NOFONT: u64 = 0x8898_5002;
+const DWRITE_E_FILENOTFOUND: u64 = 0x8898_5003;
+const DWRITE_E_ALREADYREGISTERED: u64 = 0x8898_5006;
 const DWRITE_E_NOCOLOR: u64 = 0x8898_500C;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -257,20 +261,67 @@ impl Object {
     }
 }
 
+/// Where a font file of a set came from.
+#[derive(Clone, Debug, PartialEq)]
+enum Origin {
+    /// A file OTW reads itself (the fonts folder, a path the program named):
+    /// OTW's local loader's.
+    Local,
+    /// The program's own IDWriteFontFileLoader, and the file's key with it.
+    Program { loader: u64, key: Vec<u8> },
+}
+
+/// A set of fonts other than the system's: a custom font collection's
+/// files, or one file the program made a reference to.
+struct Set {
+    db: std::sync::Arc<FontDb>,
+    origins: Vec<Origin>,
+}
+
+/// The fonts of a set: the system's (set 0) or one of the process's own.
+#[derive(Clone)]
+enum Db {
+    System,
+    Custom(std::sync::Arc<FontDb>),
+}
+
+impl std::ops::Deref for Db {
+    type Target = FontDb;
+    fn deref(&self) -> &FontDb {
+        match self {
+            Db::System => fonts::db(),
+            Db::Custom(db) => db,
+        }
+    }
+}
+
+/// The set of the system's fonts.
+const SYSTEM: usize = 0;
+
 #[derive(Default)]
 pub struct State {
-    objects: HashMap<u32, (Object, u32)>,
+    /// Each object: what it is, its references, and the set of fonts its
+    /// indices (family, face, file) are into.
+    objects: HashMap<u32, (Object, u32, usize)>,
     vtables: HashMap<Kind, u32>,
-    singletons: HashMap<Kind, u32>,
-    faces: HashMap<(usize, u32), u32>,
-    /// Font files copied into guest memory for streams.
-    file_views: HashMap<usize, u32>,
+    singletons: HashMap<(Kind, usize), u32>,
+    faces: HashMap<(usize, usize, u32), u32>,
+    /// Font files copied into guest memory for streams, by set and file.
+    file_views: HashMap<(usize, usize), u32>,
     /// Font tables copied into guest memory (TryGetFontTable), by font
     /// file and the table's place in it: (address, length). Each is copied
     /// once and handed out again on every later call (#110), as Windows
     /// hands out a pointer into the font file; ReleaseFontTable leaves it
     /// there for the next.
-    tables: HashMap<(usize, usize, usize), (u32, u32)>,
+    tables: HashMap<(usize, usize, usize, usize), (u32, u32)>,
+    /// The process's own sets: set `n` is `sets[n - 1]`.
+    sets: Vec<Set>,
+    /// The program's loaders registered with the factory.
+    collection_loaders: Vec<u64>,
+    file_loaders: Vec<u64>,
+    /// The sets of font files read from a path (upper case) the program
+    /// named, each read once.
+    paths: HashMap<String, usize>,
 }
 
 impl std::fmt::Debug for State {
@@ -485,33 +536,60 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
     table
 }
 
-fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) -> u32 {
+/// A new object of set `set`.
+fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, object: Object) -> u32 {
     let kind = object.kind();
     let table = vtable(ctx, memory, kind);
     let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
     let _ = memory.write_bytes(va, &[0; 16]);
     let _ = memory.write_ptr(va, u64::from(table));
-    ctx.shared.borrow_mut().dwrite.objects.insert(va, (object, 1));
+    ctx.shared.borrow_mut().dwrite.objects.insert(va, (object, 1, set));
     va
 }
 
-fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) -> u32 {
+/// The one object of its kind in set `set` (the factory, a set's
+/// collection, the local loader).
+fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, object: Object) -> u32 {
     let kind = object.kind();
-    if let Some(&va) = ctx.shared.borrow().dwrite.singletons.get(&kind) {
+    if let Some(&va) = ctx.shared.borrow().dwrite.singletons.get(&(kind, set)) {
         return va;
     }
-    let va = new_object(ctx, memory, object);
-    ctx.shared.borrow_mut().dwrite.singletons.insert(kind, va);
+    let va = new_object(ctx, memory, set, object);
+    ctx.shared.borrow_mut().dwrite.singletons.insert((kind, set), va);
     va
 }
 
-fn face_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: usize, simulations: u32) -> u32 {
-    if let Some(&va) = ctx.shared.borrow().dwrite.faces.get(&(face, simulations)) {
+fn face_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32) -> u32 {
+    if let Some(&va) = ctx.shared.borrow().dwrite.faces.get(&(set, face, simulations)) {
         return va;
     }
-    let va = new_object(ctx, memory, Object::Face(face, simulations));
-    ctx.shared.borrow_mut().dwrite.faces.insert((face, simulations), va);
+    let va = new_object(ctx, memory, set, Object::Face(face, simulations));
+    ctx.shared.borrow_mut().dwrite.faces.insert((set, face, simulations), va);
     va
+}
+
+/// The fonts of set `set`.
+fn db_of(ctx: &ApiContext, set: usize) -> Db {
+    match set.checked_sub(1).and_then(|i| ctx.shared.borrow().dwrite.sets.get(i).map(|s| s.db.clone())) {
+        Some(db) => Db::Custom(db),
+        None => Db::System,
+    }
+}
+
+/// Where file `file` of set `set` came from.
+fn origin(ctx: &ApiContext, set: usize, file: usize) -> Origin {
+    set.checked_sub(1)
+        .and_then(|i| ctx.shared.borrow().dwrite.sets.get(i).and_then(|s| s.origins.get(file).cloned()))
+        .unwrap_or(Origin::Local)
+}
+
+/// A new set of these files (name, bytes, origin): its number.
+fn add_set(ctx: &ApiContext, files: Vec<(String, std::sync::Arc<Vec<u8>>, Origin)>) -> usize {
+    let origins = files.iter().map(|f| f.2.clone()).collect();
+    let db = FontDb::from_bytes(files.into_iter().map(|(name, data, _)| (name, data)).collect());
+    let mut shared = ctx.shared.borrow_mut();
+    shared.dwrite.sets.push(Set { db: std::sync::Arc::new(db), origins });
+    shared.dwrite.sets.len()
 }
 
 /// A face's tables, cmap and metrics. On a face's first use (by any
@@ -524,11 +602,11 @@ fn face_data(ctx: &ApiContext, db: &FontDb, face: usize) -> std::sync::Arc<fonts
 /// Font table `tag` of `face` in guest memory: (address, length), or None
 /// when the face has no such table. Copied once per process and font-file
 /// place (faces of a collection share tables), then handed out again.
-fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, db: &FontDb, face: usize, tag: &[u8; 4]) -> Option<(u32, u32)> {
+fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &FontDb, face: usize, tag: &[u8; 4]) -> Option<(u32, u32)> {
     let data = face_data(ctx, db, face);
     let &(at, length) = data.tables.get(tag)?;
     let table = data.table(tag)?;
-    let key = (db.faces[face].file, at, length);
+    let key = (set, db.faces[face].file, at, length);
     if let Some(&copied) = ctx.shared.borrow().dwrite.tables.get(&key) {
         return Some(copied);
     }
@@ -541,8 +619,10 @@ fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, db: &FontDb, face:
     Some((block, table.len() as u32))
 }
 
-fn object(ctx: &ApiContext, va: u32) -> Option<Object> {
-    ctx.shared.borrow().dwrite.objects.get(&va).map(|(o, _)| o.clone())
+/// An object of OTW's and the set it is of.
+fn object_in(ctx: &ApiContext, va: u64) -> Option<(Object, usize)> {
+    let va = u32::try_from(va).ok()?;
+    ctx.shared.borrow().dwrite.objects.get(&va).map(|(o, _, set)| (o.clone(), *set))
 }
 
 fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u32) {
@@ -612,8 +692,8 @@ fn f32_at(value: u64) -> f32 {
 }
 
 /// Copy a font file into guest memory once (for streams).
-fn file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, db: &FontDb, file: usize) -> u32 {
-    if let Some(&va) = ctx.shared.borrow().dwrite.file_views.get(&file) {
+fn file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &FontDb, file: usize) -> u32 {
+    if let Some(&va) = ctx.shared.borrow().dwrite.file_views.get(&(set, file)) {
         return va;
     }
     let data = db.file_data(file);
@@ -621,7 +701,7 @@ fn file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, db: &FontDb, file: 
     if va != 0 {
         let _ = memory.write_bytes(va, &data);
     }
-    ctx.shared.borrow_mut().dwrite.file_views.insert(file, va);
+    ctx.shared.borrow_mut().dwrite.file_views.insert((set, file), va);
     va
 }
 
@@ -650,7 +730,6 @@ fn family_of(db: &FontDb, face: usize) -> usize {
 fn analyse(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    db: &FontDb,
     run: u32,
     pixels_per_dip: f32,
     transform: u32,
@@ -665,8 +744,9 @@ fn analyse(
     let count = memory.read_u32(run + size + 4)? as usize;
     let (indices, advances, offsets) =
         (memory.read_ptr(run + size + 8)? as u32, memory.read_ptr(run + 2 * size + 8)? as u32, memory.read_ptr(run + 3 * size + 8)? as u32);
-    let Some(Object::Face(face, _)) = object(ctx, face_va) else { return None };
-    let data = face_data(ctx, db, face);
+    let Some((Object::Face(face, _), set)) = object_in(ctx, face_va.into()) else { return None };
+    let db = db_of(ctx, set);
+    let data = face_data(ctx, &db, face);
     let m: [f32; 6] = if transform != 0 {
         let bytes = memory.read_bytes(transform, 24)?;
         std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4])))
@@ -834,6 +914,227 @@ fn feed_sink(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: u32, figures:
     ctx.shared.borrow_mut().heap.free(buffer);
 }
 
+// ── The program's own loaders (custom font collections and files) ──────
+
+/// IUnknown's AddRef and Release, in every COM vtable.
+const ADD_REF: u32 = 1;
+const RELEASE: u32 = 2;
+/// IDWriteFontCollectionLoader::CreateEnumeratorFromKey,
+/// IDWriteFontFileLoader::CreateStreamFromKey, IDWriteFontFileEnumerator::
+/// MoveNext, IDWriteFontFile::GetReferenceKey, IDWriteFontFileStream::
+/// ReadFileFragment: each its interface's first method.
+const FIRST_METHOD: u32 = 3;
+/// IDWriteFontFileEnumerator::GetCurrentFontFile, IDWriteFontFile::
+/// GetLoader, IDWriteFontFileStream::ReleaseFileFragment.
+const SECOND_METHOD: u32 = 4;
+/// IDWriteFontFileStream::GetFileSize.
+const GET_FILE_SIZE: u32 = 5;
+/// The most of a font file read through a program's stream.
+const MOST_FILE: u64 = 64 << 20;
+
+/// Call method `slot` of the program's COM object at `object` (an
+/// address of any width) with `args` after `this`, the program's way
+/// (stdcall for 32-bit code, its own convention for 64-bit code): the
+/// HRESULT, or None when there is no method to call.
+fn program_call(memory: &mut dyn GuestMemory, object: u64, slot: u32, args: &[u64]) -> Option<u32> {
+    let size = memory.ptr_size();
+    let pointer = |memory: &mut dyn GuestMemory, at: u64| -> Option<u64> {
+        let bytes = memory.read_bytes_at(at, size as usize)?;
+        Some(if size == 8 { u64::from_le_bytes(bytes.try_into().ok()?) } else { u64::from(u32::from_le_bytes(bytes.try_into().ok()?)) })
+    };
+    let table = pointer(memory, object).filter(|&t| t != 0)?;
+    let method = pointer(memory, table + u64::from(slot * size)).filter(|&m| m != 0)?;
+    let mut with_this = vec![object];
+    with_this.extend_from_slice(args);
+    memory.call_guest_at(method, &with_this).map(|value| value as u32)
+}
+
+/// A call's HRESULT a success.
+fn succeeded(result: Option<u32>) -> bool {
+    result.is_some_and(|hr| hr & 0x8000_0000 == 0)
+}
+
+/// Release an object, OTW's own or the program's.
+fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) {
+    if object == 0 {
+        return;
+    }
+    if let Ok(ours) = u32::try_from(object) {
+        if let Some(entry) = ctx.shared.borrow_mut().dwrite.objects.get_mut(&ours) {
+            entry.1 = entry.1.saturating_sub(1);
+            return;
+        }
+    }
+    program_call(memory, object, RELEASE, &[]);
+}
+
+/// The file and set a key of OTW's local loader names: the file's index,
+/// then its set's (a 4-byte key is the system's).
+fn local_key(key: &[u8]) -> (usize, usize) {
+    let word = |at: usize| key.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    (word(0), word(4))
+}
+
+/// A name for a font file the program's loader gave.
+fn file_name(bytes: &[u8], index: usize) -> String {
+    format!("FONT{index}.{}", if bytes.starts_with(b"ttcf") { "TTC" } else { "TTF" })
+}
+
+/// A font file of a set a TrueType collection (several faces).
+fn is_collection_file(db: &FontDb, file: usize) -> bool {
+    match db.files.get(file) {
+        Some(info) if info.embedded.is_none() && info.path.as_os_str().is_empty() => db.file_data(file).starts_with(b"ttcf"),
+        Some(info) => info.guest_name.to_uppercase().ends_with(".TTC"),
+        None => false,
+    }
+}
+
+/// The bytes of the file the program's IDWriteFontFileLoader `loader`
+/// has under `key`: CreateStreamFromKey, then the stream's GetFileSize,
+/// one ReadFileFragment of the whole file (its 64-bit offset and size in
+/// two stack slots each for 32-bit code), ReleaseFileFragment and
+/// Release.
+fn read_through_loader(ctx: &ApiContext, memory: &mut dyn GuestMemory, loader: u64, key: &[u8]) -> Option<Vec<u8>> {
+    // Out slots: stream (0), size (8), fragment start (16), context (24);
+    // the key from 32 on.
+    let scratch = ctx.shared.borrow_mut().heap.alloc(32 + key.len() as u32)?;
+    let _ = memory.write_bytes(scratch, &[0; 32]);
+    let _ = memory.write_bytes(scratch + 32, key);
+    let bytes = (|| {
+        if !succeeded(program_call(memory, loader, FIRST_METHOD, &[u64::from(scratch + 32), key.len() as u64, u64::from(scratch)])) {
+            return None;
+        }
+        let stream = memory.read_ptr(scratch).filter(|&s| s != 0)?;
+        let bytes = (|| {
+            if !succeeded(program_call(memory, stream, GET_FILE_SIZE, &[u64::from(scratch + 8)])) {
+                return None;
+            }
+            let size = memory.read_u64(scratch + 8)?;
+            if size == 0 || size > MOST_FILE {
+                return None;
+            }
+            let args: Vec<u64> = if memory.ptr_size() == 4 {
+                vec![u64::from(scratch + 16), 0, 0, size & 0xFFFF_FFFF, size >> 32, u64::from(scratch + 24)]
+            } else {
+                vec![u64::from(scratch + 16), 0, size, u64::from(scratch + 24)]
+            };
+            if !succeeded(program_call(memory, stream, FIRST_METHOD, &args)) {
+                return None;
+            }
+            let (start, context) = (memory.read_ptr(scratch + 16)?, memory.read_ptr(scratch + 24).unwrap_or(0));
+            let bytes = memory.read_bytes_at(start, size as usize);
+            program_call(memory, stream, SECOND_METHOD, &[context]);
+            bytes
+        })();
+        program_call(memory, stream, RELEASE, &[]);
+        bytes
+    })();
+    ctx.shared.borrow_mut().heap.free(scratch);
+    if trace() {
+        eprintln!("[dwrite] loader {loader:#x} key {key:02x?}: {:?} bytes", bytes.as_ref().map(Vec::len));
+    }
+    bytes
+}
+
+/// A font file an enumerator gave: its name, bytes and origin. OTW's own
+/// file objects are their set's file; a file object of the program's is
+/// read through its loader (its GetReferenceKey and GetLoader).
+/// A program's file already among `seen` (the same loader and key, as
+/// Windows compares them) is not read again: None.
+fn file_of(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    file: u64,
+    index: usize,
+    seen: &[(String, std::sync::Arc<Vec<u8>>, Origin)],
+) -> Option<(String, std::sync::Arc<Vec<u8>>, Origin)> {
+    if let Some((object, set)) = object_in(ctx, file) {
+        let Object::File(file) = object else { return None };
+        let db = db_of(ctx, set);
+        let info = db.files.get(file)?;
+        return Some((info.guest_name.clone(), db.file_data(file), origin(ctx, set, file)));
+    }
+    let scratch = ctx.shared.borrow_mut().heap.alloc(24)?;
+    let _ = memory.write_bytes(scratch, &[0; 24]);
+    let found = (|| {
+        if !succeeded(program_call(memory, file, FIRST_METHOD, &[u64::from(scratch), u64::from(scratch + 8)])) {
+            return None;
+        }
+        let (at, length) = (memory.read_ptr(scratch)?, memory.read_u32(scratch + 8)?.min(1 << 16));
+        let key = if length == 0 { Vec::new() } else { memory.read_bytes_at(at, length as usize)? };
+        if !succeeded(program_call(memory, file, SECOND_METHOD, &[u64::from(scratch + 16)])) {
+            return None;
+        }
+        let loader = memory.read_ptr(scratch + 16).filter(|&l| l != 0)?;
+        let found = if let Some((Object::Loader, _)) = object_in(ctx, loader) {
+            let (file, set) = local_key(&key);
+            let db = db_of(ctx, set);
+            db.files.get(file).map(|info| (info.guest_name.clone(), db.file_data(file), Origin::Local))
+        } else if seen.iter().any(|f| matches!(&f.2, Origin::Program { loader: l, key: k } if *l == loader && *k == key)) {
+            None
+        } else {
+            read_through_loader(ctx, memory, loader, &key).map(|bytes| (file_name(&bytes, index), std::sync::Arc::new(bytes), Origin::Program { loader, key }))
+        };
+        release(ctx, memory, loader);
+        found
+    })();
+    ctx.shared.borrow_mut().heap.free(scratch);
+    found
+}
+
+/// IDWriteFactory::CreateCustomFontCollection's work: the program's
+/// collection loader's enumerator for `key` (CreateEnumeratorFromKey),
+/// each file it gives (MoveNext, GetCurrentFontFile) read once, and a new
+/// set of them all. The set's number, or the program's failure.
+fn custom_collection(ctx: &ApiContext, memory: &mut dyn GuestMemory, factory: u32, loader: u64, key: u64, size: u32) -> Result<usize, u64> {
+    const MOST_FILES: usize = 4096;
+    let scratch = ctx.shared.borrow_mut().heap.alloc(16).ok_or(E_FAIL)?;
+    let _ = memory.write_bytes(scratch, &[0; 16]);
+    let result = (|| {
+        let made = program_call(memory, loader, FIRST_METHOD, &[u64::from(factory), key, u64::from(size), u64::from(scratch)]);
+        if !succeeded(made) {
+            return Err(made.map_or(E_FAIL, u64::from));
+        }
+        let enumerator = memory.read_ptr(scratch).filter(|&e| e != 0).ok_or(E_FAIL)?;
+        let mut files: Vec<(String, std::sync::Arc<Vec<u8>>, Origin)> = Vec::new();
+        let mut failed = None;
+        while files.len() < MOST_FILES {
+            let _ = memory.write_bytes(scratch + 8, &[0; 8]);
+            if !succeeded(program_call(memory, enumerator, FIRST_METHOD, &[u64::from(scratch + 8)])) || memory.read_u32(scratch + 8) == Some(0) {
+                break;
+            }
+            let _ = memory.write_bytes(scratch, &[0; 8]);
+            let got = program_call(memory, enumerator, SECOND_METHOD, &[u64::from(scratch)]);
+            if !succeeded(got) {
+                failed = Some(got.map_or(E_FAIL, u64::from));
+                break;
+            }
+            let file = memory.read_ptr(scratch).unwrap_or(0);
+            if file == 0 {
+                continue;
+            }
+            if let Some(found) = file_of(ctx, memory, file, files.len(), &files) {
+                // A file given twice is read once.
+                let same = files.iter().any(|f| std::sync::Arc::ptr_eq(&f.1, &found.1) || (found.2 != Origin::Local && f.2 == found.2));
+                if !same {
+                    files.push(found);
+                }
+            }
+            release(ctx, memory, file);
+        }
+        release(ctx, memory, enumerator);
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        if trace() {
+            eprintln!("[dwrite] custom collection of {} files: {:?}", files.len(), files.iter().map(|f| (&f.0, f.1.len())).collect::<Vec<_>>());
+        }
+        Ok(add_set(ctx, files))
+    })();
+    ctx.shared.borrow_mut().heap.free(scratch);
+    result
+}
+
 /// The size of a LOGFONTW.
 const LOGFONTW_SIZE: u32 = 92;
 
@@ -946,19 +1247,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
-    let db = fonts::db();
     if name == "DWriteCreateFactory" {
         // (type, iid, &factory)
-        let factory = singleton(ctx, memory, Object::Factory);
+        let factory = singleton(ctx, memory, SYSTEM, Object::Factory);
         put_ptr(memory, p(2), factory);
         return ok(S_OK);
     }
     let rest = name.strip_prefix("DW_")?;
     let (kind_name, method) = rest.split_once('_')?;
     let this = p(0);
-    let Some(object_here) = object(ctx, this) else {
+    let Some((object_here, set)) = object_in(ctx, this.into()) else {
         return ok(E_INVALIDARG);
     };
+    // The fonts this object's indices are into.
+    let fonts_of_set = db_of(ctx, set);
+    let db: &FontDb = &fonts_of_set;
     if trace() {
         eprintln!("[dwrite] {kind_name}.{method}");
     }
@@ -980,7 +1283,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "AddRef" | "Release" => {
             let mut shared = ctx.shared.borrow_mut();
-            let refs = shared.dwrite.objects.get_mut(&this).map(|(_, r)| {
+            let refs = shared.dwrite.objects.get_mut(&this).map(|(_, r, _)| {
                 if method == "AddRef" {
                     *r += 1;
                 } else {
@@ -995,42 +1298,105 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     match (object_here, method) {
         // ── Factory ──
         (Object::Factory, "GetSystemFontCollection") => {
-            let collection = singleton(ctx, memory, Object::Collection);
+            let collection = singleton(ctx, memory, set, Object::Collection);
             put_ptr(memory, p(1), collection);
             ok(S_OK)
         }
         (Object::Factory, "CreateFontFileReference") => {
-            // (path, &time, &file): a file of the fonts folder.
+            // (path, &time, &file): a file of the fonts folder, else the
+            // file at the path (a program's own fonts: Firefox's bundled
+            // Twemoji Mozilla), read once into a set of its own.
             let path = String::from_utf16_lossy(&unicode::read_wstr(memory, p(1)));
             let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_uppercase();
-            match db.files.iter().position(|f| f.guest_name == name) {
-                Some(file) => {
-                    let object = new_object(ctx, memory, Object::File(file));
+            if let Some(file) = db.files.iter().position(|f| f.guest_name == name) {
+                let object = new_object(ctx, memory, SYSTEM, Object::File(file));
+                put_ptr(memory, p(3), object);
+                return ok(S_OK);
+            }
+            // Firefox makes its bundled-fonts collection again and again
+            // (nine times in a minute): the file is read once.
+            let known = ctx.shared.borrow().dwrite.paths.get(&path.to_uppercase()).copied();
+            if let Some(known) = known {
+                let object = new_object(ctx, memory, known, Object::File(0));
+                put_ptr(memory, p(3), object);
+                return ok(S_OK);
+            }
+            let bytes = crate::win32::crt::host_path_in(ctx, unicode::string_to_ansi(&path).as_slice())
+                .and_then(|host| crate::win32::slow::blocking(ctx, || std::fs::read(host).ok()));
+            match bytes {
+                Some(bytes) => {
+                    let key = path.to_uppercase();
+                    let added = add_set(ctx, vec![(path, std::sync::Arc::new(bytes), Origin::Local)]);
+                    ctx.shared.borrow_mut().dwrite.paths.insert(key, added);
+                    let object = new_object(ctx, memory, added, Object::File(0));
                     put_ptr(memory, p(3), object);
                     ok(S_OK)
                 }
                 None => {
                     put_ptr(memory, p(3), 0);
-                    ok(0x8898_500A) // DWRITE_E_FILENOTFOUND
+                    ok(DWRITE_E_FILENOTFOUND)
                 }
             }
         }
+        (Object::Factory, "CreateCustomFontFileReference") => {
+            // (key, key size, loader, &file): the program's loader must be
+            // registered (or be OTW's local one). Its file is read through
+            // it now, into a set of its own.
+            let (key, size, loader, out) = (arg(1), p(2).min(1 << 16), arg(3), p(4));
+            put_ptr(memory, out, 0);
+            let key = if size == 0 { Vec::new() } else { memory.read_bytes_at(key, size as usize).unwrap_or_default() };
+            if let Some((Object::Loader, _)) = object_in(ctx, loader) {
+                let (file, of) = local_key(&key);
+                let object = new_object(ctx, memory, of, Object::File(file));
+                put_ptr(memory, out, object);
+                return ok(S_OK);
+            }
+            if loader == 0 || !ctx.shared.borrow().dwrite.file_loaders.contains(&loader) {
+                return ok(E_INVALIDARG);
+            }
+            let bytes = read_through_loader(ctx, memory, loader, &key).unwrap_or_default();
+            let added = add_set(ctx, vec![(file_name(&bytes, 0), std::sync::Arc::new(bytes), Origin::Program { loader, key })]);
+            let object = new_object(ctx, memory, added, Object::File(0));
+            put_ptr(memory, out, object);
+            ok(S_OK)
+        }
+        (Object::Factory, "CreateCustomFontCollection") => {
+            // (loader, key, key size, &collection)
+            let (loader, key, size, out) = (arg(1), arg(2), p(3).min(1 << 16), p(4));
+            put_ptr(memory, out, 0);
+            if loader == 0 || !ctx.shared.borrow().dwrite.collection_loaders.contains(&loader) {
+                return ok(E_INVALIDARG);
+            }
+            match custom_collection(ctx, memory, this, loader, key, size) {
+                Ok(added) => {
+                    let collection = singleton(ctx, memory, added, Object::Collection);
+                    put_ptr(memory, out, collection);
+                    ok(S_OK)
+                }
+                Err(error) => ok(error),
+            }
+        }
         (Object::Factory, "CreateFontFace") => {
-            // (type, file count, files, index, simulations, &face)
-            let first = memory.read_ptr(p(3)).unwrap_or(0) as u32;
-            let Some(Object::File(file)) = object(ctx, first) else { return ok(E_INVALIDARG) };
-            match db.faces.iter().position(|f| f.file == file && f.index == p(4)) {
+            // (type, file count, files, index, simulations, &face): the
+            // face of the file's set.
+            let first = memory.read_ptr(p(3)).unwrap_or(0);
+            let Some((Object::File(file), of)) = object_in(ctx, first) else { return ok(E_INVALIDARG) };
+            let fonts = db_of(ctx, of);
+            match fonts.faces.iter().position(|f| f.file == file && f.index == p(4)) {
                 Some(face) => {
-                    let object = face_object(ctx, memory, face, p(5));
+                    let object = face_object(ctx, memory, of, face, p(5));
                     put_ptr(memory, p(6), object);
                     ok(S_OK)
                 }
-                None => ok(0x8898_5004), // DWRITE_E_FILEFORMAT
+                None => {
+                    put_ptr(memory, p(6), 0);
+                    ok(DWRITE_E_FILEFORMAT)
+                }
             }
         }
         (Object::Factory, "CreateRenderingParams" | "CreateMonitorRenderingParams") => {
             let out = if method == "CreateRenderingParams" { p(1) } else { p(2) };
-            let params = new_object(ctx, memory, Object::Params { gamma: 1.8, contrast: 0.5, cleartype: 1.0, geometry: 1, mode: 5 });
+            let params = new_object(ctx, memory, set, Object::Params { gamma: 1.8, contrast: 0.5, cleartype: 1.0, geometry: 1, mode: 5 });
             put_ptr(memory, out, params);
             ok(S_OK)
         }
@@ -1046,15 +1412,47 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 geometry,
                 mode,
             };
-            let object = new_object(ctx, memory, params);
+            let object = new_object(ctx, memory, set, params);
             put_ptr(memory, out, object);
             ok(S_OK)
         }
         (Object::Factory, "RegisterFontFileLoader" | "UnregisterFontFileLoader" | "RegisterFontCollectionLoader" | "UnregisterFontCollectionLoader") => {
+            // (loader): kept, with a reference, until unregistered. OTW's
+            // own local loader is registered already.
+            let loader = arg(1);
+            if loader == 0 {
+                return ok(E_INVALIDARG);
+            }
+            let ours = object_in(ctx, loader).is_some();
+            let files = method.ends_with("FontFileLoader");
+            let registered = {
+                let shared = ctx.shared.borrow();
+                let state = &shared.dwrite;
+                ours || (if files { &state.file_loaders } else { &state.collection_loaders }).contains(&loader)
+            };
+            if method.starts_with("Register") {
+                if registered {
+                    return ok(DWRITE_E_ALREADYREGISTERED);
+                }
+                program_call(memory, loader, ADD_REF, &[]);
+                let mut shared = ctx.shared.borrow_mut();
+                let list = if files { &mut shared.dwrite.file_loaders } else { &mut shared.dwrite.collection_loaders };
+                list.push(loader);
+                return ok(S_OK);
+            }
+            if !registered || ours {
+                return ok(E_INVALIDARG);
+            }
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let list = if files { &mut shared.dwrite.file_loaders } else { &mut shared.dwrite.collection_loaders };
+                list.retain(|&l| l != loader);
+            }
+            program_call(memory, loader, RELEASE, &[]);
             ok(S_OK)
         }
         (Object::Factory, "GetGdiInterop") => {
-            let interop = singleton(ctx, memory, Object::Interop);
+            let interop = singleton(ctx, memory, SYSTEM, Object::Interop);
             put_ptr(memory, p(1), interop);
             ok(S_OK)
         }
@@ -1069,10 +1467,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (f32_at(arg(7)), f32_at(arg(8)))
             };
             let out = if arm64 { p(7) } else { p(9) };
-            match analyse(ctx, memory, db, p(1), 1.0, p(2), p(3), origin) {
+            match analyse(ctx, memory, p(1), 1.0, p(2), p(3), origin) {
                 Some(Object::Analysis { rendered, aliased }) => {
                     let aliased = aliased || p(6) == 1;
-                    let object = new_object(ctx, memory, Object::Analysis { rendered, aliased });
+                    let object = new_object(ctx, memory, set, Object::Analysis { rendered, aliased });
                     put_ptr(memory, out, object);
                     ok(S_OK)
                 }
@@ -1087,7 +1485,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(DWRITE_E_NOCOLOR)
         }
         (Object::Factory, "GetSystemFontFallback") => {
-            let fallback = singleton(ctx, memory, Object::Fallback);
+            let fallback = singleton(ctx, memory, SYSTEM, Object::Fallback);
             put_ptr(memory, p(1), fallback);
             ok(S_OK)
         }
@@ -1104,7 +1502,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(if p(3) == 0 { S_OK } else { E_INVALIDARG });
             }
             let (mapped, face) = map_characters(db, &|face| face_data(ctx, db, face), &family, p(6), p(7), p(8), &text);
-            let font = face.map_or(0, |face| new_object(ctx, memory, Object::Font(face)));
+            let font = face.map_or(0, |face| new_object(ctx, memory, set, Object::Font(face)));
             if trace() {
                 eprintln!("[dwrite] MapCharacters {family:?} {:?}: {mapped} to {:?}", String::from_utf16_lossy(&text), face.map(|f| &db.faces[f].full_name));
             }
@@ -1128,9 +1526,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (f32_at(arg(6)), f32_at(arg(7)))
             };
             let (transform, mode, out) = if arm64 { (p(2), p(3), p(5)) } else { (p(3), p(4), p(8)) };
-            match analyse(ctx, memory, db, p(1), ppd, transform, mode, origin) {
+            match analyse(ctx, memory, p(1), ppd, transform, mode, origin) {
                 Some(analysis) => {
-                    let object = new_object(ctx, memory, analysis);
+                    let object = new_object(ctx, memory, set, analysis);
                     put_ptr(memory, out, object);
                     ok(S_OK)
                 }
@@ -1143,7 +1541,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(1) as usize >= db.families.len() {
                 return ok(E_INVALIDARG);
             }
-            let family = new_object(ctx, memory, Object::Family(p(1) as usize));
+            let family = new_object(ctx, memory, set, Object::Family(p(1) as usize));
             put_ptr(memory, p(2), family);
             ok(S_OK)
         }
@@ -1161,17 +1559,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(S_OK)
         }
-        (Object::Collection, "GetFontFromFontFace") => match object(ctx, p(1)) {
-            Some(Object::Face(face, _)) => {
-                let font = new_object(ctx, memory, Object::Font(face));
+        (Object::Collection, "GetFontFromFontFace") => match object_in(ctx, arg(1)) {
+            Some((Object::Face(face, _), of)) if of == set => {
+                let font = new_object(ctx, memory, set, Object::Font(face));
                 put_ptr(memory, p(2), font);
                 ok(S_OK)
             }
-            _ => ok(0x8898_5002), // DWRITE_E_NOFONT
+            _ => {
+                put_ptr(memory, p(2), 0);
+                ok(DWRITE_E_NOFONT)
+            }
         },
         // ── Families and lists ──
         (Object::Family(_) | Object::FontList(_), "GetFontCollection") => {
-            let collection = singleton(ctx, memory, Object::Collection);
+            let collection = singleton(ctx, memory, set, Object::Collection);
             put_ptr(memory, p(1), collection);
             ok(S_OK)
         }
@@ -1179,7 +1580,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::FontList(faces), "GetFontCount") => ok(faces.len() as u64),
         (Object::Family(family), "GetFont") => match db.families[family].faces.get(p(1) as usize) {
             Some(&face) => {
-                let font = new_object(ctx, memory, Object::Font(face));
+                let font = new_object(ctx, memory, set, Object::Font(face));
                 put_ptr(memory, p(2), font);
                 ok(S_OK)
             }
@@ -1187,36 +1588,36 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         (Object::FontList(faces), "GetFont") => match faces.get(p(1) as usize) {
             Some(&face) => {
-                let font = new_object(ctx, memory, Object::Font(face));
+                let font = new_object(ctx, memory, set, Object::Font(face));
                 put_ptr(memory, p(2), font);
                 ok(S_OK)
             }
             None => ok(E_INVALIDARG),
         },
         (Object::Family(family), "GetFamilyNames") => {
-            let strings = new_object(ctx, memory, Object::Strings(vec![("en-us".into(), db.families[family].name.clone())]));
+            let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), db.families[family].name.clone())]));
             put_ptr(memory, p(1), strings);
             ok(S_OK)
         }
         (Object::Family(family), "GetFirstMatchingFont") => match db.best_match(family, p(1), p(2), p(3)) {
             Some(face) => {
-                let font = new_object(ctx, memory, Object::Font(face));
+                let font = new_object(ctx, memory, set, Object::Font(face));
                 put_ptr(memory, p(4), font);
                 ok(S_OK)
             }
-            None => ok(0x8898_5002),
+            None => ok(DWRITE_E_NOFONT),
         },
         (Object::Family(family), "GetMatchingFonts") => {
             let mut faces = db.families[family].faces.clone();
             let best = db.best_match(family, p(1), p(2), p(3));
             faces.sort_by_key(|&f| Some(f) != best);
-            let list = new_object(ctx, memory, Object::FontList(faces));
+            let list = new_object(ctx, memory, set, Object::FontList(faces));
             put_ptr(memory, p(4), list);
             ok(S_OK)
         }
         // ── Fonts ──
         (Object::Font(face), "GetFontFamily") => {
-            let family = new_object(ctx, memory, Object::Family(family_of(db, face)));
+            let family = new_object(ctx, memory, set, Object::Family(family_of(db, face)));
             put_ptr(memory, p(1), family);
             ok(S_OK)
         }
@@ -1225,7 +1626,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Font(face), "GetStyle") => ok(db.faces[face].style as u64),
         (Object::Font(face) | Object::Face(face, _), "IsSymbolFont") => ok(u64::from(db.faces[face].symbol)),
         (Object::Font(face), "GetFaceNames") => {
-            let strings = new_object(ctx, memory, Object::Strings(vec![("en-us".into(), db.faces[face].face_name.clone())]));
+            let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), db.faces[face].face_name.clone())]));
             put_ptr(memory, p(1), strings);
             ok(S_OK)
         }
@@ -1242,7 +1643,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             match text {
                 Some(text) => {
-                    let strings = new_object(ctx, memory, Object::Strings(vec![("en-us".into(), text)]));
+                    let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), text)]));
                     put_ptr(memory, p(2), strings);
                     put32(memory, p(3), 1);
                 }
@@ -1295,7 +1696,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Font(face), "CreateFontFace") => {
-            let object = face_object(ctx, memory, face, 0);
+            let object = face_object(ctx, memory, set, face, 0);
             put_ptr(memory, p(1), object);
             ok(S_OK)
         }
@@ -1338,11 +1739,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             None => ok(E_INVALIDARG),
         },
         // ── Font faces ──
-        (Object::Face(face, _), "GetType") => ok(if db.files[db.faces[face].file].guest_name.ends_with(".TTC") { 2 } else { 1 }),
+        (Object::Face(face, _), "GetType") => ok(if is_collection_file(db, db.faces[face].file) { 2 } else { 1 }),
         (Object::Face(face, _), "GetFiles") => {
             put32(memory, p(1), 1);
             if p(2) != 0 {
-                let file = new_object(ctx, memory, Object::File(db.faces[face].file));
+                let file = new_object(ctx, memory, set, Object::File(db.faces[face].file));
                 put_ptr(memory, p(2), file);
             }
             ok(S_OK)
@@ -1428,7 +1829,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(face, _), "TryGetFontTable") => {
             // (tag, &data, &size, &context, &exists): the tag's bytes in order.
             let tag = p(1).to_le_bytes();
-            match font_table(ctx, memory, db, face, &tag) {
+            match font_table(ctx, memory, set, db, face, &tag) {
                 Some((block, length)) => {
                     put_ptr(memory, p(2), block);
                     put32(memory, p(3), length);
@@ -1460,22 +1861,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── Files, the loader, streams ──
         (Object::File(file), "GetReferenceKey") => {
-            // The key: the file's index.
-            let key = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
-            let _ = memory.write_u32(key, file as u32);
-            put_ptr(memory, p(1), key);
-            put32(memory, p(2), 4);
+            // The program's key for a file of its loader's; else the local
+            // loader's: the file's index and its set's.
+            let key = match origin(ctx, set, file) {
+                Origin::Program { key, .. } => key,
+                Origin::Local => [(file as u32).to_le_bytes(), (set as u32).to_le_bytes()].concat(),
+            };
+            let block = ctx.shared.borrow_mut().heap.alloc((key.len() as u32).max(1)).unwrap_or(0);
+            let _ = memory.write_bytes(block, &key);
+            put_ptr(memory, p(1), block);
+            put32(memory, p(2), key.len() as u32);
             ok(S_OK)
         }
-        (Object::File(_), "GetLoader") => {
-            let loader = singleton(ctx, memory, Object::Loader);
-            put_ptr(memory, p(1), loader);
+        (Object::File(file), "GetLoader") => {
+            let loader = match origin(ctx, set, file) {
+                Origin::Program { loader, .. } => {
+                    program_call(memory, loader, ADD_REF, &[]);
+                    loader
+                }
+                Origin::Local => u64::from(singleton(ctx, memory, SYSTEM, Object::Loader)),
+            };
+            let _ = memory.write_ptr(p(1), loader);
             ok(S_OK)
         }
         (Object::File(file), "Analyze") => {
             let faces = db.faces.iter().filter(|f| f.file == file).count() as u32;
-            let collection = db.files[file].guest_name.ends_with(".TTC");
-            put32(memory, p(1), 1);
+            let collection = is_collection_file(db, file);
+            put32(memory, p(1), u32::from(faces > 0));
             put32(memory, p(2), if collection { 3 } else { 2 }); // TRUETYPE(_COLLECTION) file type
             put32(memory, p(3), if collection { 2 } else { 1 });
             put32(memory, p(4), faces);
@@ -1483,15 +1895,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Loader, _) if p(1) == 0 => ok(E_INVALIDARG),
         (Object::Loader, "CreateStreamFromKey") => {
-            let file = memory.read_u32(p(1)).unwrap_or(0) as usize;
-            let stream = new_object(ctx, memory, Object::Stream(file));
+            let key = memory.read_bytes(p(1), p(2).min(8) as usize).unwrap_or_default();
+            let (file, of) = local_key(&key);
+            let stream = new_object(ctx, memory, of, Object::Stream(file));
             put_ptr(memory, p(3), stream);
             ok(S_OK)
         }
         (Object::Loader, "GetFilePathLengthFromKey" | "GetFilePathFromKey") => {
-            let file = memory.read_u32(p(1)).unwrap_or(0) as usize;
-            let Some(info) = db.files.get(file) else { return ok(E_INVALIDARG) };
-            let path = wide(&format!("C:\\WINDOWS\\FONTS\\{}", info.guest_name));
+            let key = memory.read_bytes(p(1), p(2).min(8) as usize).unwrap_or_default();
+            let (file, of) = local_key(&key);
+            let fonts = db_of(ctx, of);
+            let Some(info) = fonts.files.get(file) else { return ok(E_INVALIDARG) };
+            // A file of a path the program named has that path.
+            let path = if of == SYSTEM { wide(&format!("C:\\WINDOWS\\FONTS\\{}", info.guest_name)) } else { wide(&info.guest_name) };
             if method == "GetFilePathLengthFromKey" {
                 put32(memory, p(3), path.len() as u32);
                 return ok(S_OK);
@@ -1508,7 +1924,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Stream(file), "ReadFileFragment") => {
             // (&start, offset, size, &context)
-            let base = file_view(ctx, memory, db, file);
+            let base = file_view(ctx, memory, set, db, file);
             let size = db.files.get(file).map(|f| f.size).unwrap_or(0);
             if base == 0 || arg(2).saturating_add(arg(3)) > size {
                 return ok(E_FAIL);
@@ -1604,11 +2020,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── GDI interop ──
         (Object::Interop, "CreateFontFromLOGFONT") => match face_for_logfont(memory, p(1)) {
             Some(face) => {
-                let font = new_object(ctx, memory, Object::Font(face));
+                let font = new_object(ctx, memory, set, Object::Font(face));
                 put_ptr(memory, p(2), font);
                 ok(S_OK)
             }
-            None => ok(0x8898_5002),
+            None => ok(DWRITE_E_NOFONT),
         },
         // (hdc, &face): the face of the font selected into the DC (Qt 6
         // draws its text through it; without it, no text showed).
@@ -1620,7 +2036,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ctx.shared.borrow_mut().heap.free(block);
             match face {
                 Some(face) => {
-                    let object = face_object(ctx, memory, face, 0);
+                    let object = face_object(ctx, memory, set, face, 0);
                     put_ptr(memory, p(2), object);
                     ok(S_OK)
                 }
@@ -1630,18 +2046,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
         }
-        (Object::Interop, "ConvertFontToLOGFONT") => match object(ctx, p(1)) {
-            Some(Object::Font(face)) => {
-                let family = db.families[family_of(db, face)].name.clone();
+        (Object::Interop, "ConvertFontToLOGFONT") => match object_in(ctx, arg(1)) {
+            Some((Object::Font(face), of)) => {
+                let db = db_of(ctx, of);
+                let family = db.families[family_of(&db, face)].name.clone();
                 logfont(memory, p(2), &db.faces[face], &family);
                 put32(memory, p(3), 1);
                 ok(S_OK)
             }
             _ => ok(E_INVALIDARG),
         },
-        (Object::Interop, "ConvertFontFaceToLOGFONT") => match object(ctx, p(1)) {
-            Some(Object::Face(face, _)) => {
-                let family = db.families[family_of(db, face)].name.clone();
+        (Object::Interop, "ConvertFontFaceToLOGFONT") => match object_in(ctx, arg(1)) {
+            Some((Object::Face(face, _), of)) => {
+                let db = db_of(ctx, of);
+                let family = db.families[family_of(&db, face)].name.clone();
                 logfont(memory, p(2), &db.faces[face], &family);
                 ok(S_OK)
             }
@@ -1651,8 +2069,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if trace() || crate::win32::stub_missing() {
                 eprintln!("[dwrite] {kind_name}.{method} is not implemented");
             }
-            if matches!(method, "CreateCustomFontCollection" | "CreateTextAnalyzer" | "CreateTextFormat" | "CreateTextLayout") {
-                put_ptr(memory, p(match method { "CreateCustomFontCollection" => 3, "CreateTextAnalyzer" => 1, _ => 2 }), 0);
+            if matches!(method, "CreateTextAnalyzer" | "CreateTextFormat" | "CreateTextLayout") {
+                put_ptr(memory, p(if method == "CreateTextAnalyzer" { 1 } else { 2 }), 0);
             }
             ok(E_NOTIMPL)
         }
@@ -1670,12 +2088,12 @@ mod tests {
         let db = FontDb::caption_only();
         let (ctx, mut memory) = crate::win32::nt6::testing::x64();
         let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "DW_Face_TryGetFontTable");
-        let (head, length) = font_table(&ctx, &mut memory, &db, 0, b"head").expect("a head table");
+        let (head, length) = font_table(&ctx, &mut memory, SYSTEM, &db, 0, b"head").expect("a head table");
         assert_eq!(crate::win32::slow::take_released(), [true], "read and parsed without the lock");
         assert!(crate::kernel::lock::holding());
         assert_eq!(memory.read_bytes(head, length as usize).unwrap(), db.face_data(0).table(b"head").unwrap());
         // Parsed once, for every process: the next table needs no work.
-        let (cmap, _) = font_table(&ctx, &mut memory, &db, 0, b"cmap").expect("a cmap table");
+        let (cmap, _) = font_table(&ctx, &mut memory, SYSTEM, &db, 0, b"cmap").expect("a cmap table");
         assert_ne!(cmap, head);
         assert!(crate::win32::slow::take_released().is_empty());
         // With the process's state in use, the work keeps the lock.
@@ -1694,7 +2112,7 @@ mod tests {
         let (ctx, mut memory) = crate::win32::nt6::testing::x64();
         let db = fonts::db();
         let face = db.files.iter().position(|f| f.embedded.is_some()).and_then(|file| db.faces.iter().position(|f| f.file == file)).expect("the caption font");
-        let object = face_object(&ctx, &mut memory, face, 0) as u64;
+        let object = face_object(&ctx, &mut memory, SYSTEM, face, 0) as u64;
         let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u64]| super::call(&ctx, memory, name, args).and_then(|o| o.wide).unwrap();
         let get = |memory: &mut crate::win32::nt6::testing::Sparse, tag: &[u8; 4]| {
             // (tag, &data, &size, &context, &exists)
@@ -2163,9 +2581,9 @@ mod tests {
         let (ctx, mut m) = crate::win32::nt6::testing::x86();
         let db = fonts::db();
         let file = db.files.iter().position(|f| f.embedded.is_some()).expect("the caption font");
-        let stream = new_object(&ctx, &mut m, Object::Stream(file));
+        let stream = new_object(&ctx, &mut m, SYSTEM, Object::Stream(file));
         // The file's copy in the process (a Sparse memory maps nothing).
-        ctx.shared.borrow_mut().dwrite.file_views.insert(file, 0x10000);
+        ctx.shared.borrow_mut().dwrite.file_views.insert((SYSTEM, file), 0x10000);
         // (&start, offset, size, &context): seven slots removed.
         assert_eq!(call32(&ctx, &mut m, "DW_Stream_ReadFileFragment", &[stream, 0x100, 4, 0, 8, 0, 0x104]), (OK, 7));
         assert_eq!(m.read_u32(0x100), Some(0x10004));
@@ -2185,14 +2603,14 @@ mod tests {
         let (ctx, mut m) = crate::win32::nt6::testing::x86();
         let db = fonts::db();
         let face_index = (0..db.faces.len()).find(|&f| db.face_data(f).glyph_index(u32::from('H')) != 0).expect("a font with an H");
-        let face = face_object(&ctx, &mut m, face_index, 0);
+        let face = face_object(&ctx, &mut m, SYSTEM, face_index, 0);
         let glyph = db.face_data(face_index).glyph_index(u32::from('H'));
         let _ = m.write_u32(0x300, face);
         let _ = m.write_u32(0x304, 32.0f32.to_bits());
         let _ = m.write_u32(0x308, 1);
         let _ = m.write_u32(0x30C, 0x340);
         let _ = m.write_bytes(0x340, &glyph.to_le_bytes());
-        let analysis = analyse(&ctx, &mut m, db, 0x300, 1.0, 0, 5, (0.0, 0.0));
+        let analysis = analyse(&ctx, &mut m, 0x300, 1.0, 0, 5, (0.0, 0.0));
         let Some(Object::Analysis { rendered, .. }) = analysis else { panic!("no analysis") };
         assert!(rendered.right > rendered.left, "an H 32 DIPs high has ink");
         assert!(rendered.bottom - rendered.top > 10, "{}..{}", rendered.top, rendered.bottom);
@@ -2304,5 +2722,480 @@ mod tests {
         assert!(analysis_text(&ctx, &mut memory, object, 0, 10).is_empty());
         assert_eq!(memory.calls.len(), 1);
         assert_eq!(memory.calls[0].0, HIGH + 0x30);
+    }
+
+    // ── Custom font collections (#249) ──
+
+    /// A program's own DirectWrite loaders, as Firefox's are: a font
+    /// collection loader whose enumerator gives font files, the files
+    /// (IDWriteFontFile objects of the program's, or OTW's own), and a
+    /// font file loader whose streams hand out the fonts' bytes. Its COM
+    /// objects live in `memory`; their methods are "at" addresses that
+    /// `call_guest_at` recognises, with every call noted.
+    struct Program {
+        memory: Sparse,
+        /// The fonts' bytes, by the program's key (one byte).
+        fonts: Vec<Vec<u8>>,
+        /// What the enumerator gives, in order: a program file (by key)
+        /// or an object of OTW's.
+        files: Vec<Given>,
+        position: usize,
+        /// Each call: the method and its arguments after `this`.
+        calls: Vec<(&'static str, Vec<u64>)>,
+        /// References taken (AddRef) and given back (Release), by object.
+        refs: HashMap<u64, i32>,
+        /// A method made to fail, with its HRESULT.
+        fail: Option<(&'static str, u32)>,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Given {
+        Key(u8),
+        Ours(u64),
+    }
+
+    /// Where the program's objects are: each is its vtable's address, a
+    /// key byte after it; methods are at METHODS + kind * 0x100 + slot.
+    const COLLECTION_LOADER: u32 = 0x1_0000;
+    const ENUMERATOR: u32 = 0x1_1000;
+    const FILE_LOADER: u32 = 0x1_2000;
+    const STREAM: u32 = 0x1_3000;
+    /// The program's font files: FILES + key * 0x100.
+    const FILES: u32 = 0x1_4000;
+    const VTABLES: u32 = 0x2_0000;
+    const METHODS: u64 = 0x7000_0000;
+    /// Where a stream's fragments are, and where keys are kept.
+    const FRAGMENTS: u32 = 0x4000_0000;
+    const KEYS: u32 = 0x3_0000;
+
+    const KINDS_OF_PROGRAM: [(&str, u32, &[&str]); 5] = [
+        ("collection loader", COLLECTION_LOADER, &["CreateEnumeratorFromKey"]),
+        ("enumerator", ENUMERATOR, &["MoveNext", "GetCurrentFontFile"]),
+        ("file loader", FILE_LOADER, &["CreateStreamFromKey"]),
+        ("stream", STREAM, &["ReadFileFragment", "ReleaseFileFragment", "GetFileSize", "GetLastWriteTime"]),
+        ("file", FILES, &["GetReferenceKey", "GetLoader", "Analyze"]),
+    ];
+
+    impl Program {
+        fn new(ptr_size: u32, fonts: Vec<Vec<u8>>, files: Vec<Given>) -> Self {
+            let mut program = Program { memory: Sparse::new(ptr_size), fonts, files, position: 0, calls: Vec::new(), refs: HashMap::new(), fail: None };
+            for (kind, (_, at, _)) in KINDS_OF_PROGRAM.iter().enumerate() {
+                let table = VTABLES + kind as u32 * 0x100;
+                for slot in 0..8u32 {
+                    let _ = program.memory.write_ptr(table + slot * ptr_size, METHODS + kind as u64 * 0x100 + u64::from(slot));
+                }
+                let count = if *at == FILES { 4 } else { 1 };
+                for key in 0..count {
+                    let _ = program.memory.write_ptr(at + key * 0x100, u64::from(table));
+                    let _ = program.memory.write_bytes(KEYS + key, &[key as u8]);
+                }
+            }
+            program
+        }
+
+        fn called(&self, method: &str) -> Vec<Vec<u64>> {
+            self.calls.iter().filter(|c| c.0 == method).map(|c| c.1.clone()).collect()
+        }
+
+        /// The references the program's object holds beyond its own.
+        fn held(&self, object: u32) -> i32 {
+            self.refs.get(&u64::from(object)).copied().unwrap_or(0)
+        }
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            let (kind, slot) = (((func - METHODS) >> 8) as usize, (func & 0xFF) as usize);
+            let this = args[0];
+            if slot == 1 || slot == 2 {
+                *self.refs.entry(this).or_default() += if slot == 1 { 1 } else { -1 };
+                return Some(1);
+            }
+            let method = KINDS_OF_PROGRAM[kind].2[slot - 3];
+            let rest = args[1..].to_vec();
+            self.calls.push((method, rest.clone()));
+            if let Some((failing, hr)) = self.fail {
+                if failing == method {
+                    return Some(u64::from(hr));
+                }
+            }
+            let wide = self.memory.ptr_size() == 8;
+            let at = |i: usize| rest[i] as u32;
+            match method {
+                "CreateEnumeratorFromKey" => {
+                    // (factory, key, size, &enumerator)
+                    self.position = 0;
+                    let _ = self.memory.write_ptr(at(3), u64::from(ENUMERATOR));
+                }
+                "MoveNext" => {
+                    self.position += 1;
+                    let _ = self.memory.write_u32(at(0), u32::from(self.position <= self.files.len()));
+                }
+                "GetCurrentFontFile" => {
+                    let file = match self.files[self.position - 1] {
+                        Given::Key(key) => u64::from(FILES + u32::from(key) * 0x100),
+                        Given::Ours(object) => object,
+                    };
+                    let _ = self.memory.write_ptr(at(0), file);
+                }
+                "GetReferenceKey" => {
+                    // (&key, &size): the file's one-byte key.
+                    let key = (this as u32 - FILES) / 0x100;
+                    let _ = self.memory.write_ptr(at(0), u64::from(KEYS + key));
+                    let _ = self.memory.write_u32(at(1), 1);
+                }
+                "GetLoader" => {
+                    *self.refs.entry(u64::from(FILE_LOADER)).or_default() += 1;
+                    let _ = self.memory.write_ptr(at(0), u64::from(FILE_LOADER));
+                }
+                "CreateStreamFromKey" => {
+                    // (key, size, &stream): the key's font behind the stream.
+                    let key = self.memory.read_bytes(at(0), 1).unwrap()[0];
+                    let _ = self.memory.write_u32(STREAM + 0x80, u32::from(key));
+                    let _ = self.memory.write_ptr(at(2), u64::from(STREAM));
+                }
+                "GetFileSize" => {
+                    let key = self.memory.read_u32(STREAM + 0x80).unwrap() as usize;
+                    let _ = self.memory.write_bytes(at(0), &(self.fonts[key].len() as u64).to_le_bytes());
+                }
+                "ReadFileFragment" => {
+                    // (&start, offset, size, &context): 64-bit numbers in
+                    // two slots each for 32-bit code.
+                    let (offset, size, context) = if wide { (rest[1], rest[2], at(3)) } else { (rest[1] | rest[2] << 32, rest[3] | rest[4] << 32, at(5)) };
+                    let key = self.memory.read_u32(STREAM + 0x80).unwrap() as usize;
+                    let bytes = self.fonts[key][offset as usize..(offset + size) as usize].to_vec();
+                    let _ = self.memory.write_bytes(FRAGMENTS, &bytes);
+                    let _ = self.memory.write_ptr(at(0), u64::from(FRAGMENTS));
+                    let _ = self.memory.write_ptr(context, 0xC0);
+                }
+                _ => {}
+            }
+            Some(0)
+        }
+    }
+
+    fn committed_font(name: &str) -> Vec<u8> {
+        std::fs::read(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts").join(name)).unwrap()
+    }
+
+    /// Caladea Regular and Bold (one family) and Gelasio Regular: keys 0, 1, 2.
+    fn three_fonts() -> Vec<Vec<u8>> {
+        ["Caladea-Regular.ttf", "Caladea-Bold.ttf", "Gelasio-Regular.ttf"].iter().map(|n| committed_font(n)).collect()
+    }
+
+    fn dw(ctx: &ApiContext, memory: &mut Program, name: &str, args: &[u64]) -> u64 {
+        super::call(ctx, memory, name, args).and_then(|o| o.wide).unwrap_or_else(|| panic!("{name} not handled"))
+    }
+
+    /// The factory, with the program's collection and file loaders registered.
+    fn factory_with_loaders(ctx: &ApiContext, m: &mut Program) -> u64 {
+        assert_eq!(dw(ctx, m, "DWriteCreateFactory", &[0, 0, 0x100]), S_OK);
+        let factory = m.read_ptr(0x100).unwrap();
+        assert_eq!(dw(ctx, m, "DW_Factory_RegisterFontCollectionLoader", &[factory, u64::from(COLLECTION_LOADER)]), S_OK);
+        assert_eq!(dw(ctx, m, "DW_Factory_RegisterFontFileLoader", &[factory, u64::from(FILE_LOADER)]), S_OK);
+        factory
+    }
+
+    /// A family's name in a collection, and how many fonts it has.
+    fn family(ctx: &ApiContext, m: &mut Program, collection: u64, index: u64) -> (String, u64) {
+        assert_eq!(dw(ctx, m, "DW_Collection_GetFontFamily", &[collection, index, 0x200]), S_OK);
+        let family = m.read_ptr(0x200).unwrap();
+        assert_eq!(dw(ctx, m, "DW_Family_GetFamilyNames", &[family, 0x208]), S_OK);
+        let names = m.read_ptr(0x208).unwrap();
+        assert_eq!(dw(ctx, m, "DW_Strings_GetString", &[names, 0, 0x400, 64]), S_OK);
+        let name = String::from_utf16_lossy(&unicode::read_wstr(m, 0x400));
+        (name, dw(ctx, m, "DW_Family_GetFontCount", &[family]))
+    }
+
+    #[test]
+    fn a_custom_collection_holds_the_fonts_the_programs_enumerator_gives() {
+        // Firefox's GPU process builds collections of its own fonts this
+        // way; OTW answered E_NOTIMPL. The enumerator gives Caladea
+        // Regular and Bold and Gelasio, and Caladea Regular again.
+        let (ctx, _) = crate::win32::nt6::testing::x64();
+        let fonts = three_fonts();
+        let mut m = Program::new(8, fonts.clone(), vec![Given::Key(0), Given::Key(1), Given::Key(2), Given::Key(0)]);
+        let factory = factory_with_loaders(&ctx, &mut m);
+        let _ = m.write_bytes(0x180, b"bundled");
+        let args = [factory, u64::from(COLLECTION_LOADER), 0x180, 7, 0x108];
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &args), S_OK);
+        let collection = m.read_ptr(0x108).unwrap();
+        assert_ne!(collection, 0);
+        // The loader was asked for an enumerator with the factory and the key.
+        assert_eq!(m.called("CreateEnumeratorFromKey"), [vec![factory, 0x180, 7, m.called("CreateEnumeratorFromKey")[0][3]]]);
+        // Each file read once through a stream of the program's file
+        // loader: its whole size, from 0, fragment and stream given back.
+        assert_eq!(m.called("CreateStreamFromKey").len(), 3, "the repeated file is read once");
+        for (call, font) in m.called("ReadFileFragment").iter().zip(&fonts) {
+            assert_eq!((call[1], call[2]), (0, font.len() as u64));
+        }
+        assert_eq!(m.called("ReleaseFileFragment"), vec![vec![0xC0]; 3]);
+        assert_eq!(m.held(STREAM), -3, "each stream released");
+        assert_eq!(m.held(ENUMERATOR), -1, "the enumerator released");
+        for key in 0..3 {
+            assert_eq!(m.held(FILES + key * 0x100), -(1 + i32::from(key == 0)), "each file given released");
+        }
+        // Two families: Caladea's two fonts, Gelasio's one.
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[collection]), 2);
+        assert_eq!(family(&ctx, &mut m, collection, 0), ("Caladea".to_string(), 2));
+        assert_eq!(family(&ctx, &mut m, collection, 1), ("Gelasio".to_string(), 1));
+        let caladea: Vec<u8> = "Caladea\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes(0x500, &caladea);
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_FindFamilyName", &[collection, 0x500, 0x210, 0x214]), S_OK);
+        assert_eq!((m.read_u32(0x210), m.read_u32(0x214)), (Some(0), Some(1)));
+        // The system collection is not it.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_GetSystemFontCollection", &[factory, 0x110, 0]), S_OK);
+        assert_ne!(m.read_ptr(0x110), Some(collection));
+        // Caladea's bold font: its face reads the bold file's tables.
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFamily", &[collection, 0, 0x218]), S_OK);
+        let family = m.read_ptr(0x218).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Family_GetFirstMatchingFont", &[family, 700, 5, 0, 0x220]), S_OK);
+        let font = m.read_ptr(0x220).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Font_GetWeight", &[font]), 700);
+        assert_eq!(dw(&ctx, &mut m, "DW_Font_GetFontFamily", &[font, 0x228]), S_OK);
+        let of_font = m.read_ptr(0x228).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Family_GetFontCollection", &[of_font, 0x230]), S_OK);
+        assert_eq!(m.read_ptr(0x230), Some(collection), "a font's family is of its own collection");
+        assert_eq!(dw(&ctx, &mut m, "DW_Font_CreateFontFace", &[font, 0x238]), S_OK);
+        let face = m.read_ptr(0x238).unwrap();
+        let head = u32::from_le_bytes(*b"head") as u64;
+        assert_eq!(dw(&ctx, &mut m, "DW_Face_TryGetFontTable", &[face, head, 0x240, 0x248, 0x250, 0x258]), S_OK);
+        let (at, size) = (m.read_ptr(0x240).unwrap() as u32, m.read_u32(0x248).unwrap());
+        let bold = fonts::FaceData::parse(std::sync::Arc::new(fonts[1].clone()), 0);
+        assert_eq!(m.read_bytes(at, size as usize).unwrap(), bold.table(b"head").unwrap());
+        assert_eq!(dw(&ctx, &mut m, "DW_Face_GetType", &[face]), 1);
+        // The face's file is the program's: its key and loader.
+        assert_eq!(dw(&ctx, &mut m, "DW_Face_GetFiles", &[face, 0x260, 0x268]), S_OK);
+        let file = m.read_ptr(0x268).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_File_GetReferenceKey", &[file, 0x270, 0x278]), S_OK);
+        assert_eq!(m.read_u32(0x278), Some(1));
+        let key = m.read_ptr(0x270).unwrap() as u32;
+        assert_eq!(m.read_bytes(key, 1), Some(vec![1]));
+        let before = m.held(FILE_LOADER);
+        assert_eq!(dw(&ctx, &mut m, "DW_File_GetLoader", &[file, 0x280]), S_OK);
+        assert_eq!(m.read_ptr(0x280), Some(u64::from(FILE_LOADER)));
+        assert_eq!(m.held(FILE_LOADER), before + 1, "a reference for the caller");
+        assert_eq!(dw(&ctx, &mut m, "DW_File_Analyze", &[file, 0x290, 0x294, 0x298, 0x29C]), S_OK);
+        assert_eq!((m.read_u32(0x290), m.read_u32(0x294), m.read_u32(0x29C)), (Some(1), Some(2), Some(1)));
+        // A face of another collection is not this one's font.
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFromFontFace", &[collection, face, 0x2A0]), S_OK);
+        let system = m.read_ptr(0x110).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFromFontFace", &[system, face, 0x2A0]), DWRITE_E_NOFONT);
+        assert_eq!(m.read_ptr(0x2A0), Some(0));
+        // The GDI interop names its family.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_GetGdiInterop", &[factory, 0x2A8]), S_OK);
+        let interop = m.read_ptr(0x2A8).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Interop_ConvertFontToLOGFONT", &[interop, font, 0x600, 0x2B0]), S_OK);
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut m, 0x600 + 28)), "Caladea");
+    }
+
+    #[test]
+    fn a_32_bit_programs_loaders_are_called_with_4_byte_pointers_and_split_64_bit_numbers() {
+        // 32-bit Firefox's GPU process: stdcall, `this` and each argument
+        // a slot, ReadFileFragment's offset and size two slots each.
+        let (ctx, _) = crate::win32::nt6::testing::x86();
+        let fonts = three_fonts();
+        let mut m = Program::new(4, fonts.clone(), vec![Given::Key(2)]);
+        let factory = factory_with_loaders(&ctx, &mut m);
+        for (name, slots) in [("DW_Factory_CreateCustomFontCollection", 5), ("DW_Factory_CreateCustomFontFileReference", 5), ("DW_Factory_RegisterFontCollectionLoader", 2)] {
+            assert_eq!(arg_count32(name), Some(slots), "{name}");
+        }
+        let _ = m.write_bytes(0x100, &[0xEE; 16]);
+        let args = [factory, u64::from(COLLECTION_LOADER), 0x180, 1, 0x100];
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &args), S_OK);
+        assert_eq!(m.read_u32(0x104), Some(0xEEEE_EEEE), "a 4-byte collection pointer");
+        let size = fonts[2].len() as u64;
+        let read = m.called("ReadFileFragment");
+        assert_eq!(read.len(), 1);
+        assert_eq!(&read[0][1..5], [0, 0, size, 0], "offset low, high; size low, high");
+        assert_eq!(m.called("GetReferenceKey").len(), 1);
+        let collection = u64::from(m.read_u32(0x100).unwrap());
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[collection]), 1);
+    }
+
+    #[test]
+    fn a_collection_of_otws_own_files_reads_no_stream_of_the_programs() {
+        // Firefox's enumerators make the files themselves: with
+        // CreateCustomFontFileReference on its file loader, or
+        // CreateFontFileReference of a fonts-folder file.
+        let (ctx, _) = crate::win32::nt6::testing::x64();
+        let db = fonts::db();
+        let system = db.files.iter().position(|f| f.embedded.is_some()).expect("the caption font");
+        let mut m = Program::new(8, three_fonts(), Vec::new());
+        let factory = factory_with_loaders(&ctx, &mut m);
+        // A file of the program's loader, read now.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontFileReference", &[factory, u64::from(KEYS + 2), 1, u64::from(FILE_LOADER), 0x120]), S_OK);
+        let custom = m.read_ptr(0x120).unwrap();
+        assert_eq!(m.called("ReadFileFragment").len(), 1);
+        // A file of the fonts folder.
+        let path: Vec<u8> = format!("C:\\WINDOWS\\FONTS\\{}\0", db.files[system].guest_name).encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes(0x700, &path);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, 0x700, 0, 0x128]), S_OK);
+        let local = m.read_ptr(0x128).unwrap();
+        m.files = vec![Given::Ours(custom), Given::Ours(local)];
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &[factory, u64::from(COLLECTION_LOADER), 0, 0, 0x130]), S_OK);
+        assert_eq!(m.called("ReadFileFragment").len(), 1, "nothing read again");
+        let collection = m.read_ptr(0x130).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[collection]), 2);
+        let names: Vec<String> = (0..2).map(|i| family(&ctx, &mut m, collection, i).0).collect();
+        assert!(names.contains(&"Gelasio".to_string()), "{names:?}");
+        assert!(names.contains(&db.faces[db.faces.iter().position(|f| f.file == system).unwrap()].family), "{names:?}");
+        // The custom file's face: CreateFontFace of it.
+        let _ = m.write_ptr(0x138, custom);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFace", &[factory, 1, 1, 0x138, 0, 0, 0x140]), S_OK);
+        let face = m.read_ptr(0x140).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Face_GetGlyphCount", &[face]) as usize, fonts::FaceData::parse(std::sync::Arc::new(three_fonts()[2].clone()), 0).glyph_count());
+        // Its key and loader are the program's.
+        assert_eq!(dw(&ctx, &mut m, "DW_File_GetLoader", &[custom, 0x148]), S_OK);
+        assert_eq!(m.read_ptr(0x148), Some(u64::from(FILE_LOADER)));
+        // A file through OTW's local loader keys its set too: its stream
+        // reads that file.
+        assert_eq!(dw(&ctx, &mut m, "DW_File_GetReferenceKey", &[local, 0x150, 0x158]), S_OK);
+        assert_eq!(dw(&ctx, &mut m, "DW_File_GetLoader", &[local, 0x160]), S_OK);
+        let (key, size, loader) = (m.read_ptr(0x150).unwrap(), m.read_u32(0x158).unwrap(), m.read_ptr(0x160).unwrap());
+        assert_eq!(dw(&ctx, &mut m, "DW_Loader_CreateStreamFromKey", &[loader, key, u64::from(size), 0x168]), S_OK);
+        let stream = m.read_ptr(0x168).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Stream_GetFileSize", &[stream, 0x170]), S_OK);
+        assert_eq!(m.read_u64(0x170), Some(db.files[system].size));
+    }
+
+    #[test]
+    fn loaders_are_registered_once_and_a_collection_needs_its_loader_registered() {
+        let (ctx, _) = crate::win32::nt6::testing::x64();
+        let mut m = Program::new(8, three_fonts(), vec![Given::Key(0)]);
+        assert_eq!(dw(&ctx, &mut m, "DWriteCreateFactory", &[0, 0, 0x100]), S_OK);
+        let factory = m.read_ptr(0x100).unwrap();
+        let loader = u64::from(COLLECTION_LOADER);
+        // Not registered: E_INVALIDARG, and no collection.
+        let _ = m.write_ptr(0x108, 0xDEAD);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &[factory, loader, 0, 0, 0x108]), E_INVALIDARG);
+        assert_eq!(m.read_ptr(0x108), Some(0));
+        assert!(m.calls.is_empty());
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontFileReference", &[factory, u64::from(KEYS), 1, u64::from(FILE_LOADER), 0x108]), E_INVALIDARG);
+        // Registered once, with a reference; twice is an error.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_RegisterFontCollectionLoader", &[factory, loader]), S_OK);
+        assert_eq!(m.held(COLLECTION_LOADER), 1);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_RegisterFontCollectionLoader", &[factory, loader]), DWRITE_E_ALREADYREGISTERED);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_RegisterFontCollectionLoader", &[factory, 0]), E_INVALIDARG);
+        // A collection loader is not a file loader.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_UnregisterFontFileLoader", &[factory, loader]), E_INVALIDARG);
+        // Unregistered: the reference given back, and no collection again.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_UnregisterFontCollectionLoader", &[factory, loader]), S_OK);
+        assert_eq!(m.held(COLLECTION_LOADER), 0);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_UnregisterFontCollectionLoader", &[factory, loader]), E_INVALIDARG);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &[factory, loader, 0, 0, 0x108]), E_INVALIDARG);
+        // OTW's local loader is registered already.
+        let _ = m.write_bytes(0x700, &crate::win32::nt6::testing::wide("C:\\NO\\SUCH.TTF"));
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, 0x700, 0, 0x110]), DWRITE_E_FILENOTFOUND);
+        let local = {
+            let db = fonts::db();
+            let path = format!("C:\\WINDOWS\\FONTS\\{}", db.files[0].guest_name);
+            let _ = m.write_bytes(0x700, &crate::win32::nt6::testing::wide(&path));
+            assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, 0x700, 0, 0x110]), S_OK);
+            let file = m.read_ptr(0x110).unwrap();
+            assert_eq!(dw(&ctx, &mut m, "DW_File_GetLoader", &[file, 0x118]), S_OK);
+            m.read_ptr(0x118).unwrap()
+        };
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_RegisterFontFileLoader", &[factory, local]), DWRITE_E_ALREADYREGISTERED);
+    }
+
+    #[test]
+    fn a_failing_enumerator_or_loader_fails_the_collection_with_its_error() {
+        let (ctx, _) = crate::win32::nt6::testing::x64();
+        let mut m = Program::new(8, three_fonts(), vec![Given::Key(0), Given::Key(1)]);
+        let factory = factory_with_loaders(&ctx, &mut m);
+        let args = [factory, u64::from(COLLECTION_LOADER), 0, 0, 0x108];
+        m.fail = Some(("CreateEnumeratorFromKey", 0x8007_000E));
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &args), 0x8007_000E);
+        assert_eq!(m.read_ptr(0x108), Some(0));
+        m.fail = Some(("GetCurrentFontFile", 0x8000_4005));
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &args), E_FAIL);
+        assert_eq!(m.held(ENUMERATOR), -1, "the enumerator released all the same");
+        // A file its stream cannot read is left out.
+        m.fail = Some(("ReadFileFragment", 0x8000_4005));
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &args), S_OK);
+        let collection = m.read_ptr(0x108).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[collection]), 0);
+        assert_eq!(m.held(STREAM), -2, "each stream released");
+        // An empty enumeration: an empty collection.
+        m.fail = None;
+        m.files.clear();
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &args), S_OK);
+        let empty = m.read_ptr(0x108).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[empty]), 0);
+    }
+
+    #[test]
+    fn a_bundled_font_is_read_from_its_path_once_and_found_again_through_its_key() {
+        // What Firefox does with its bundled Twemoji Mozilla (seen in a
+        // 64-bit run, nine times in a minute): its collection loader's
+        // enumerator calls CreateFontFileReference with the file's path
+        // in the program folder, from inside CreateCustomFontCollection;
+        // later it asks the face's file for its key and the local loader
+        // for the path of that key.
+        let drive = crate::win32::crt::TestDir::drive("dwrite-bundled");
+        std::fs::create_dir_all(drive.join("Program Files/App/fonts")).unwrap();
+        let font = three_fonts().swap_remove(2);
+        std::fs::write(drive.join("Program Files/App/fonts/Bundled.ttf"), &font).unwrap();
+        let (ctx, _) = crate::win32::nt6::testing::x64();
+        let mut m = Program::new(8, Vec::new(), Vec::new());
+        let factory = factory_with_loaders(&ctx, &mut m);
+        let path = "C:\\Program Files\\App\\fonts\\Bundled.ttf";
+        let _ = m.write_bytes(0x700, &crate::win32::nt6::testing::wide(path));
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, 0x700, 0, 0x120]), S_OK);
+        let file = m.read_ptr(0x120).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, 0x700, 0, 0x128]), S_OK);
+        let again = m.read_ptr(0x128).unwrap();
+        let sets = ctx.shared.borrow().dwrite.sets.len();
+        assert_eq!(sets, 1, "read once");
+        m.files = vec![Given::Ours(file)];
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &[factory, u64::from(COLLECTION_LOADER), 0, 0, 0x130]), S_OK);
+        let collection = m.read_ptr(0x130).unwrap();
+        assert_eq!(family(&ctx, &mut m, collection, 0), ("Gelasio".to_string(), 1));
+        // The file's key, through OTW's local loader: its path.
+        assert_eq!(dw(&ctx, &mut m, "DW_File_GetReferenceKey", &[again, 0x140, 0x148]), S_OK);
+        assert_eq!(dw(&ctx, &mut m, "DW_File_GetLoader", &[again, 0x150]), S_OK);
+        let (key, size, loader) = (m.read_ptr(0x140).unwrap(), m.read_u32(0x148).unwrap(), m.read_ptr(0x150).unwrap());
+        assert_eq!(dw(&ctx, &mut m, "DW_Loader_GetFilePathLengthFromKey", &[loader, key, u64::from(size), 0x158]), S_OK);
+        assert_eq!(m.read_u32(0x158), Some(path.len() as u32));
+        assert_eq!(dw(&ctx, &mut m, "DW_Loader_GetFilePathFromKey", &[loader, key, u64::from(size), 0x800, 260]), S_OK);
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut m, 0x800)), path);
+        // Analyze: a supported TrueType file of one face; its face.
+        assert_eq!(dw(&ctx, &mut m, "DW_File_Analyze", &[again, 0x160, 0x164, 0x168, 0x16C]), S_OK);
+        assert_eq!((m.read_u32(0x160), m.read_u32(0x16C)), (Some(1), Some(1)));
+        let _ = m.write_ptr(0x170, again);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFace", &[factory, 1, 1, 0x170, 0, 0, 0x178]), S_OK);
+        assert_ne!(m.read_ptr(0x178), Some(0));
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFace", &[factory, 1, 1, 0x170, 1, 0, 0x178]), DWRITE_E_FILEFORMAT, "no second face");
+        assert_eq!(m.read_ptr(0x178), Some(0));
+    }
+
+    #[test]
+    fn a_font_database_of_bytes_groups_its_faces_by_family_without_aliases() {
+        let fonts = three_fonts();
+        let db = FontDb::from_bytes(vec![
+            ("A.TTF".into(), std::sync::Arc::new(fonts[2].clone())),
+            ("B.TTF".into(), std::sync::Arc::new(fonts[0].clone())),
+            ("C.TTF".into(), std::sync::Arc::new(fonts[1].clone())),
+            ("JUNK".into(), std::sync::Arc::new(vec![0; 64])),
+        ]);
+        assert_eq!(db.files.len(), 4, "a file with no faces stays");
+        assert_eq!(db.faces.len(), 3);
+        let families: Vec<(&str, usize)> = db.families.iter().map(|f| (f.name.as_str(), f.faces.len())).collect();
+        assert_eq!(families, [("Caladea", 2), ("Gelasio", 1)]);
+        assert_eq!(db.file_data(1).len(), fonts[0].len(), "read from the bytes given");
+        assert_eq!(db.face_data(0).table(b"head").map(<[u8]>::len), Some(54));
     }
 }
