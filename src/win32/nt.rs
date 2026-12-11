@@ -459,12 +459,15 @@ pub const DBG_PRINTEXCEPTION_WIDE_C: u32 = 0x4001_000A;
 /// vectored handler returning EXCEPTION_CONTINUE_EXECUTION ends it there,
 /// else the A exception follows with the ANSI copy (Wine's tests of
 /// Windows 10). With no vectored handler there is nothing to raise to.
-/// OTW prints the string when OTW_DEBUG_STRINGS is set (#263).
+/// OTW prints the string when OTW_DEBUG_STRINGS is set (#263). Then a
+/// debug monitor (DbgView), if one listens, is handed the string
+/// (`debug_monitor`, #285).
 fn output_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, pointer: u64) {
     // (W with no string does nothing; A takes it as an empty one.)
     if wide && pointer == 0 {
         return;
     }
+    let call = if wide { "OutputDebugStringW" } else { "OutputDebugStringA" };
     let text = pointer as u32;
     let units = wide.then(|| unicode::read_wstr(memory, text));
     let ansi = match &units {
@@ -472,22 +475,76 @@ fn output_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: boo
         None if text == 0 => Vec::new(),
         None => crate::kernel::memory::read_cstr(memory, text),
     };
+    if crate::win32::kobj::debug_monitor_maybe() && crate::win32::sync::made_again(ctx, memory.current_thread(), call, &[text]) == Some(MONITOR_STEP) {
+        // Made again after waiting for the monitor off the CPU: the rest
+        // was done.
+        debug_monitor(ctx, memory, call, text, &ansi);
+        return;
+    }
     if std::env::var_os("OTW_DEBUG_STRINGS").is_some() {
         eprint!("[debug] {}", String::from_utf8_lossy(&ansi));
     }
-    if ctx.shared.borrow().nt.vectored.is_empty() {
+    if !ctx.shared.borrow().nt.vectored.is_empty() {
+        raise_debug_string(ctx, memory, units.as_deref(), pointer, &ansi);
+        if memory.resume_pending() || memory.stopping() {
+            return;
+        }
+    }
+    debug_monitor(ctx, memory, call, text, &ansi);
+}
+
+/// The step OutputDebugString comes off the CPU at: waiting for a debug
+/// monitor to take the last string (`made_again`).
+const MONITOR_STEP: u32 = 1;
+
+/// How long OutputDebugString waits for a busy monitor, as Windows' does.
+const MONITOR_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// OutputDebugString hands `ansi` to a debug monitor (DbgView, or any
+/// program that made the DBWIN_BUFFER section and the DBWIN_BUFFER_READY
+/// and DBWIN_DATA_READY events), as Windows' does once the exception is
+/// handled (#285): it waits up to 10 seconds for the monitor's buffer to
+/// be free, then writes the process id and the string into it and sets
+/// DATA_READY (`kobj::Kernel::debug_monitor_write`). A thread that comes
+/// off the CPU while it waits goes on waiting when the call is made again
+/// (the wait starts anew then).
+fn debug_monitor(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static str, text: u32, ansi: &[u8]) {
+    if !crate::win32::kobj::debug_monitor_maybe() {
         return;
     }
+    let pid = ctx.shared.borrow().pid;
+    let deadline = std::time::Instant::now() + MONITOR_WAIT;
+    loop {
+        if crate::win32::kobj::with(|k| k.debug_monitor_write(pid, ansi)) != crate::win32::kobj::DebugMonitor::Busy {
+            return;
+        }
+        if std::time::Instant::now() >= deadline {
+            return;
+        }
+        let last_error = ctx.shared.borrow().last_error;
+        let went_on = crate::win32::sync::pause(ctx, memory, 5);
+        ctx.shared.borrow_mut().last_error = last_error;
+        if !went_on {
+            crate::win32::sync::came_off_in(ctx, memory.current_thread(), call, &[text], MONITOR_STEP);
+            return;
+        }
+    }
+}
+
+/// OutputDebugString's exceptions, to the process's vectored handlers
+/// (see `output_debug_string`).
+fn raise_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: Option<&[u16]>, pointer: u64, ansi: &[u8]) {
+    let text = pointer as u32;
     let last_error = ctx.shared.borrow().last_error;
     // The ANSI string the exception points at: the program's own for A,
     // the conversion for W.
     let copy = (units.is_some() || text == 0).then(|| {
         let at = alloc(ctx, ansi.len() as u32 + 1);
-        let _ = memory.write_bytes(at, &[ansi.as_slice(), &[0]].concat());
+        let _ = memory.write_bytes(at, &[ansi, &[0u8][..]].concat());
         at
     });
     let (ansi_at, ansi_length) = (copy.map_or(pointer, u64::from), ansi.len() as u64 + 1);
-    let continued = units.as_ref().is_some_and(|units| {
+    let continued = units.is_some_and(|units| {
         let params = [units.len() as u64 + 1, pointer, ansi_length, ansi_at];
         crate::win32::seh64::raise_to_vectored(ctx, memory, DBG_PRINTEXCEPTION_WIDE_C, &params)
     });

@@ -407,9 +407,12 @@ impl VectoredHandlers {
 /// as the call with the lock prints it (`[debug] ` and the ANSI text; a W
 /// string in the ANSI code page). VLC: ~2,000 calls in 5 s, each ~12 us of
 /// vlc.exe's lock (#256). A process with a vectored handler goes the
-/// usual way: its handlers see the call's DBG_PRINTEXCEPTION_C (#263).
+/// usual way: its handlers see the call's DBG_PRINTEXCEPTION_C (#263);
+/// so does every call once a debug monitor may listen (#285).
 pub fn debug_string(name: &str, args: &[u64], handlers: &VectoredHandlers, memory: &mut dyn Memory) -> Option<u64> {
-    if !matches!(name, "OutputDebugStringA" | "OutputDebugStringW") || handlers.any() {
+    // (A debug monitor that may listen is handed the string with the
+    // lock, #285.)
+    if !matches!(name, "OutputDebugStringA" | "OutputDebugStringW") || handlers.any() || crate::win32::kobj::debug_monitor_maybe() {
         return None;
     }
     if std::env::var_os("OTW_DEBUG_STRINGS").is_none() {

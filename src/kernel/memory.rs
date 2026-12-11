@@ -420,6 +420,16 @@ impl SharedMemory {
         unsafe { std::slice::from_raw_parts(self.pointer.add(start), end - start).to_vec() }
     }
 
+    /// Copy `bytes` in at `offset`, as a process with a view of it writes
+    /// (what falls past the end is dropped).
+    pub fn write_at(&self, offset: usize, bytes: &[u8]) {
+        let end = offset.saturating_add(bytes.len()).min(self.size);
+        let start = offset.min(end);
+        // SAFETY: the range is inside the allocation; views write it the
+        // same way, through raw pointers.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.pointer.add(start), end - start) };
+    }
+
     /// Zero `len` bytes from `offset` (whole pages are given back to the
     /// host, which hands out zero pages again).
     pub fn zero(&self, offset: usize, len: usize) {

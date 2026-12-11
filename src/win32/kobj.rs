@@ -272,6 +272,32 @@ pub fn any_revoked() -> bool {
     REVOKED.load(std::sync::atomic::Ordering::Relaxed) != 0
 }
 
+/// What OutputDebugString found of a debug monitor
+/// (`Kernel::debug_monitor_write`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebugMonitor {
+    /// None listens.
+    None,
+    /// One listens, but has not taken the last string yet.
+    Busy,
+    /// The string is in its buffer.
+    Written,
+}
+
+/// The most of a debug string a monitor's 4 KiB buffer takes (after the
+/// process id, before the NUL).
+pub const DEBUG_MONITOR_TEXT: usize = 4096 - 4 - 1;
+
+/// Whether an object was ever named DBWIN_*: a debug monitor may listen
+/// (OutputDebugString without the process's lock looks no further when
+/// none ever did, #256, #285).
+static DBWIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a debug monitor may listen (see `DBWIN`).
+pub fn debug_monitor_maybe() -> bool {
+    DBWIN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Work on the shared state.
 pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
     let (result, woken) = {
@@ -446,8 +472,54 @@ impl Kernel {
     /// Name the object behind `pid`'s handle.
     pub fn name(&mut self, pid: u32, handle: u32, name: &str) {
         if let Some(&id) = self.handles.get(&(pid, handle)) {
+            if name.starts_with("DBWIN_") {
+                DBWIN.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             self.names.insert(name.to_string(), id);
         }
+    }
+
+    /// The live object named `name`.
+    fn named_object(&self, name: &str) -> Option<(u64, &Object)> {
+        let id = *self.names.get(name)?;
+        Some((id, self.objects.get(&id)?))
+    }
+
+    /// OutputDebugString's part for a debug monitor (DbgView and the like,
+    /// #285): if a monitor listens (a section named DBWIN_BUFFER and the
+    /// events DBWIN_BUFFER_READY and DBWIN_DATA_READY exist) and its buffer
+    /// is free (BUFFER_READY set, which this takes), process `pid` and the
+    /// ANSI string `text` go into the buffer (the id, then at most 4091
+    /// bytes and a NUL: 4 KiB in all) and DATA_READY is set, as Windows'
+    /// OutputDebugStringA does. All under this lock: no other writer comes
+    /// in between (Windows holds the DBWinMutex mutex for it).
+    pub fn debug_monitor_write(&mut self, pid: u32, text: &[u8]) -> DebugMonitor {
+        let Some((_, Object::Section { memory, .. })) = self.named_object("DBWIN_BUFFER") else {
+            return DebugMonitor::None;
+        };
+        let memory = memory.clone();
+        let (Some((ready, Object::Event { .. })), Some((data, Object::Event { .. }))) = (self.named_object("DBWIN_BUFFER_READY"), self.named_object("DBWIN_DATA_READY")) else {
+            return DebugMonitor::None;
+        };
+        let Some(Object::Event { manual, signaled }) = self.objects.get_mut(&ready) else {
+            return DebugMonitor::None;
+        };
+        if !*signaled {
+            return DebugMonitor::Busy;
+        }
+        if !*manual {
+            *signaled = false;
+        }
+        let text = &text[..text.len().min(DEBUG_MONITOR_TEXT)];
+        let mut record = pid.to_le_bytes().to_vec();
+        record.extend_from_slice(text);
+        record.push(0);
+        memory.write_at(0, &record);
+        if let Some(Object::Event { signaled, .. }) = self.objects.get_mut(&data) {
+            *signaled = true;
+        }
+        self.wake_waiters(data);
+        DebugMonitor::Written
     }
 
     /// A handle in `owner` to process `pid`.
