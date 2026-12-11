@@ -105,6 +105,31 @@ pub struct CpuFlags {
     pub interrupt: std::sync::atomic::AtomicBool,
 }
 
+impl CpuFlags {
+    /// The CPU leaves a hook (an API call, a system call, a fault) for
+    /// guest code again, in the same `uc_emu_start` (#363). A stop asked
+    /// for while it was in the hook (`AddressSpace::interrupt`: Ctrl+C, a
+    /// worker process ending) found it out of guest code, so nobody
+    /// stopped its engine: it is stopped now, or guest code that makes no
+    /// more calls (`jmp $`) would run on and never see it.
+    ///
+    /// `in_guest` is set before `stop` is read, as `interrupt` sets `stop`
+    /// before it reads `in_guest`: one of the two sees the other's store
+    /// and stops the engine.
+    pub fn back_to_guest(&self, engine: usize) {
+        use std::sync::atomic::Ordering;
+        self.in_guest.store(true, Ordering::SeqCst);
+        if self.stop.load(Ordering::SeqCst) {
+            unsafe extern "C" {
+                fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+            }
+            // SAFETY: called from the engine's own thread, inside one of
+            // its hooks; the engine is open.
+            unsafe { uc_emu_stop(engine as *mut std::ffi::c_void) };
+        }
+    }
+}
+
 static PROCESSES: std::sync::OnceLock<
     Mutex<std::collections::HashMap<u32, std::sync::Weak<AddressSpace>>>,
 > = std::sync::OnceLock::new();

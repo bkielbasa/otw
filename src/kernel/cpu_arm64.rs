@@ -689,6 +689,8 @@ fn parallel_threads() -> bool {
 struct HookEntry {
     _hold: super::lock::Hold,
     flags: Arc<super::space::CpuFlags>,
+    /// The CPU's engine, stopped on the way out if a stop came meanwhile.
+    engine: usize,
 }
 
 impl HookEntry {
@@ -698,13 +700,13 @@ impl HookEntry {
         sync_space(uc, state);
         let hold = super::lock::Hold::new(lock);
         sync_space(uc, state);
-        Self { _hold: hold, flags }
+        Self { _hold: hold, flags, engine: uc.get_handle() as usize }
     }
 }
 
 impl Drop for HookEntry {
     fn drop(&mut self) {
-        self.flags.in_guest.store(true, Ordering::SeqCst);
+        self.flags.back_to_guest(self.engine);
     }
 }
 

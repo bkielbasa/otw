@@ -2292,6 +2292,8 @@ fn parallel_threads() -> bool {
 struct HookEntry {
     _hold: super::lock::Hold,
     flags: Arc<super::space::CpuFlags>,
+    /// The CPU's engine, stopped on the way out if a stop came meanwhile.
+    engine: usize,
 }
 
 impl HookEntry {
@@ -2304,13 +2306,13 @@ impl HookEntry {
         sync_space(uc, state);
         let hold = super::lock::Hold::new(lock);
         sync_space(uc, state);
-        Self { _hold: hold, flags }
+        Self { _hold: hold, flags, engine: uc.get_handle() as usize }
     }
 }
 
 impl Drop for HookEntry {
     fn drop(&mut self) {
-        self.flags.in_guest.store(true, Ordering::SeqCst);
+        self.flags.back_to_guest(self.engine);
     }
 }
 
@@ -3887,6 +3889,77 @@ mod tests {
         let mut count = [0u8; 4];
         uc.mem_read(0x10000, &mut count).unwrap();
         assert!(u32::from_le_bytes(count) > 1000);
+    }
+
+    /// #363: Ctrl+C (`AddressSpace::interrupt`) that comes while the CPU
+    /// is in a hook, as in the API call that printed "READY" just before
+    /// the program's `jmp $`, finds it out of guest code and stops no
+    /// engine. Leaving the hook for guest code stops it then, though the
+    /// hook moved the PC (the call returning), so the run loop services
+    /// the interrupt; the guest spun on for good before.
+    #[test]
+    fn an_interrupt_during_a_hook_stops_the_cpu_when_it_goes_back_to_guest_code() {
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
+        let mut uc = engine32(false);
+        // 0x1000: the "API thunk" (nop); 0x1100: jmp $, making no more calls.
+        uc.mem_write(0x1000, &[0x90]).unwrap();
+        uc.mem_write(0x1100, &[0xEB, 0xFE]).unwrap();
+        let space = AddressSpace::new();
+        let flags = Arc::new(super::super::space::CpuFlags::default());
+        let cursor = space.attach(&mut uc);
+        let handle = uc.get_handle() as usize;
+        space.register(cursor, handle, flags.clone());
+        let (hook_flags, hook_space) = (flags.clone(), space.clone());
+        uc.add_code_hook(0x1000, 0x1000, move |uc, _, _| {
+            // In the system, as `HookEntry::new` leaves it.
+            hook_flags.in_guest.store(false, Ordering::SeqCst);
+            hook_space.interrupt();
+            // The call returns to its caller...
+            uc.reg_write(Reg::EIP, 0x1100).unwrap();
+            // ...and the CPU goes back to guest code (`HookEntry::drop`).
+            hook_flags.back_to_guest(uc.get_handle() as usize);
+        })
+        .unwrap();
+        // Were the stop lost, the loop would spin: a watchdog ends it.
+        let lost = Arc::new(AtomicBool::new(false));
+        let (ended, ended_rx) = std::sync::mpsc::channel::<()>();
+        let watchdog_lost = lost.clone();
+        let watchdog = std::thread::spawn(move || {
+            if ended_rx.recv_timeout(std::time::Duration::from_secs(10)).is_err() {
+                watchdog_lost.store(true, Ordering::SeqCst);
+                // SAFETY: the engine lives until the thread is joined.
+                unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
+            }
+        });
+        flags.in_guest.store(true, Ordering::SeqCst);
+        uc.emu_start(0x1000, 0x2000, 0, 0).unwrap();
+        flags.in_guest.store(false, Ordering::SeqCst);
+        ended.send(()).unwrap();
+        watchdog.join().unwrap();
+        assert!(!lost.load(Ordering::SeqCst), "the interrupt was lost: the guest spun until the watchdog stopped it");
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1100, "stopped where the call returned to");
+        assert!(flags.interrupt.load(Ordering::SeqCst) && flags.stop.load(Ordering::SeqCst), "left for the run loop to service");
+        space.detach(cursor);
+    }
+
+    /// Back to guest code with no stop asked for: the CPU runs on.
+    #[test]
+    fn going_back_to_guest_code_with_no_stop_asked_for_runs_on() {
+        let mut uc = engine32(false);
+        // 0x1000: nop; mov eax, 7
+        uc.mem_write(0x1000, &[0x90, 0xB8, 0x07, 0x00, 0x00, 0x00]).unwrap();
+        let flags = Arc::new(super::super::space::CpuFlags::default());
+        let hook_flags = flags.clone();
+        uc.add_code_hook(0x1000, 0x1000, move |uc, _, _| {
+            hook_flags.in_guest.store(false, Ordering::SeqCst);
+            hook_flags.back_to_guest(uc.get_handle() as usize);
+        })
+        .unwrap();
+        uc.emu_start(0x1000, 0x1006, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 7);
+        assert!(flags.in_guest.load(Ordering::SeqCst));
     }
 
     /// Data next to code on one page (as in a packed program's single
