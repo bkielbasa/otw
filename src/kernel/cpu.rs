@@ -648,9 +648,9 @@ fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) ->
         }
     };
     {
-        let rsp = uc.reg_read(unicorn_engine::RegisterX86::RSP).unwrap_or(0);
+        let rsp = stack_pointer(uc);
         let mut ret = [0u8; 8];
-        let _ = uc.mem_read(rsp, &mut ret);
+        let _ = uc.mem_read(rsp, &mut ret[..if state.borrow().x64 { 8 } else { 4 }]);
         let thread = { let s = state.borrow(); s.running.last().copied().unwrap_or_else(|| s.process.first_thread()) };
         eprintln!(
             "[eh] {} ({}, thread {thread}, rsp {rsp:#x}, [rsp] {:#x})",
@@ -809,7 +809,7 @@ fn emulate(
                 denied_target(rip, denied_page?).map(|target| (rip, target))
             }).flatten();
             if std::env::var_os("OTW_TRACE_DEP").is_some() && result.is_err() {
-                let rip = uc.reg_read(Reg::RIP).unwrap_or(0);
+                let rip = program_counter(uc, state.borrow().x64);
                 eprintln!("[dep] stopped: {result:?}, denied {denied_page:x?}, rip {rip:#x}, eip {:#x}, target {target:x?}", uc.reg_read(Reg::EIP).unwrap_or(0));
             }
             if let Some((rip, target)) = target {
@@ -924,6 +924,19 @@ fn emulate(
 /// 4 GiB: a program mapped at its preferred base there, #129), EIP else.
 fn program_counter(uc: &Unicorn<'_, ()>, x64: bool) -> u64 {
     uc.reg_read(if x64 { Reg::RIP } else { Reg::EIP }).unwrap_or(0)
+}
+
+/// Whether the engine runs 64-bit code (Unicorn's own mode).
+fn engine_x64(uc: &Unicorn<'_, ()>) -> bool {
+    uc.ctl_get_mode().is_ok_and(|mode| mode == Mode::MODE_64)
+}
+
+/// Where the stack is: RSP in a 64-bit engine, ESP in a 32-bit one.
+/// Unicorn has no RSP in 32-bit mode: a read gives 0 and prints a
+/// deprecation warning ("register accessing on id 44") on every call, a
+/// million lines in a 32-bit Firefox run (#361).
+fn stack_pointer(uc: &Unicorn<'_, ()>) -> u64 {
+    uc.reg_read(if engine_x64(uc) { Reg::RSP } else { Reg::ESP }).unwrap_or(0)
 }
 
 /// Write a resume target into the CPU registers.
@@ -1634,14 +1647,14 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
                 let mut state = run.borrow_mut();
                 if let Err(error) = result {
                     if std::env::var_os("OTW_TRACE_FAULTS").is_some() {
-                        let rip = self.uc.reg_read(unicorn_engine::RegisterX86::RIP).unwrap_or(0);
+                        let rip = self.uc.pc_read().unwrap_or(0);
                         let mut bytes = [0u8; 16];
                         let _ = self.uc.mem_read(rip, &mut bytes);
                         let reg = |r| self.uc.reg_read(r).unwrap_or(0);
-                        use unicorn_engine::RegisterX86 as R;
+                        let [ax, cx, dx] = if engine_x64(self.uc) { [Reg::RAX, Reg::RCX, Reg::RDX] } else { [Reg::EAX, Reg::ECX, Reg::EDX] };
                         eprintln!(
                             "[eh] thread {id}: {error:?} at {rip:#x}: {bytes:02x?} rax={:#x} rcx={:#x} rdx={:#x} rsp={:#x}, stack: {}",
-                            reg(R::RAX), reg(R::RCX), reg(R::RDX), reg(R::RSP), stack_returns(self.uc)
+                            reg(ax), reg(cx), reg(dx), stack_pointer(self.uc), stack_returns(self.uc)
                         );
                     }
                     if state.error.is_none() && state.exit_code.is_none() {
@@ -2212,7 +2225,7 @@ impl<'a> X86Process<'a> {
                 }
             }
             if std::env::var_os("OTW_TRACE_FAULTS").is_some() {
-                let rip = self.uc.reg_read(unicorn_engine::RegisterX86::RIP).unwrap_or(0);
+                let rip = self.uc.pc_read().unwrap_or(0);
                 let mut bytes = [0u8; 16];
                 let _ = self.uc.mem_read(rip, &mut bytes);
                 eprintln!("[eh] {error:?} at {rip:#x}: {bytes:02x?}");
@@ -3587,7 +3600,7 @@ fn stall_watchdog(process: &Arc<ProcessShared>) {
 }
 
 fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
-    let rsp = uc.reg_read(unicorn_engine::RegisterX86::RSP).unwrap_or(0);
+    let rsp = stack_pointer(uc);
     // Up to 4 KiB of it, read a page at a time: a read that runs past the
     // stack's top fails whole, and the frames near the top matter most.
     let mut stack = Vec::new();
@@ -3602,8 +3615,11 @@ fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
     }
     let regions: Vec<(u64, u64)> = uc.mem_regions().map(|r| r.iter().map(|r| (r.begin, r.end)).collect()).unwrap_or_default();
     let mut returns = Vec::new();
-    for word in stack.chunks_exact(8) {
-        let value = u64::from_le_bytes(word.try_into().unwrap_or([0; 8]));
+    let width = if engine_x64(uc) { 8 } else { 4 };
+    for word in stack.chunks_exact(width) {
+        let mut bytes = [0u8; 8];
+        bytes[..width].copy_from_slice(word);
+        let value = u64::from_le_bytes(bytes);
         if value > 0x40_0000 && value < 0x1_0000_0000 && regions.iter().any(|&(b, e)| value >= b && value <= e) {
             let mut before = [0u8; 6];
             // A call ends just before a return address: call rel32,
@@ -3639,6 +3655,38 @@ mod tests {
         assert_eq!(read_guest(&uc, 0x1000, 0x7000_0000), None);
         assert_eq!(read_guest(&uc, 0x2FFF, 2), None);
         assert_eq!(read_guest(&uc, 0x2000, 0), Some(vec![]));
+    }
+
+    #[test]
+    fn the_stack_and_code_are_read_from_the_registers_of_the_engines_mode() {
+        // #361: a 32-bit engine has no RSP or RIP. Reading them gave 0 (a
+        // fault reported "rsp 0x0") and printed Unicorn's deprecation
+        // warning on every call; ESP and EIP hold the values.
+        let mut uc = engine32(false);
+        uc.reg_write(Reg::EIP, 0x1004).unwrap();
+        assert!(!engine_x64(&uc));
+        assert_eq!(uc.reg_read(Reg::RSP).unwrap_or(0), 0, "the register the old code read");
+        assert_eq!(stack_pointer(&uc), 0x30000);
+        assert_eq!(uc.pc_read().unwrap(), 0x1004);
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        uc.reg_write(Reg::RSP, 0x1_2345_6780).unwrap();
+        uc.reg_write(Reg::RIP, 0x1_4000_1000).unwrap();
+        assert!(engine_x64(&uc));
+        assert_eq!(stack_pointer(&uc), 0x1_2345_6780);
+        assert_eq!(uc.pc_read().unwrap(), 0x1_4000_1000);
+    }
+
+    #[test]
+    fn a_32_bit_stack_is_read_as_32_bit_return_addresses() {
+        // A call rel32 at 0x400100 returns to 0x400105. On a 32-bit stack
+        // its return addresses are 4 bytes each: read as 8-byte words, two
+        // of them side by side made one value above 4 GiB, and none showed.
+        let mut uc = engine32(false);
+        uc.mem_map(0x40_0000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_write(0x40_0100, &[0xE8, 0, 0, 0, 0]).unwrap();
+        uc.mem_write(0x2FF00, &[0x05, 0x01, 0x40, 0x00, 0x05, 0x01, 0x40, 0x00]).unwrap();
+        uc.reg_write(Reg::ESP, 0x2FF00).unwrap();
+        assert_eq!(stack_returns(&uc), "0x400105 0x400105");
     }
 
     #[test]

@@ -739,12 +739,9 @@ impl AddressSpace {
                 // Unicorn also looks at the page before a block it ends a
                 // run at: only the block's own page (and the next, for an
                 // instruction across) is the program's code.
-                let pc = if uc.get_arch() == unicorn_engine::Arch::ARM64 {
-                    uc.reg_read(unicorn_engine::RegisterARM64::PC).unwrap_or(0)
-                } else {
-                    let rip = uc.reg_read(unicorn_engine::RegisterX86::RIP).unwrap_or(0);
-                    if rip == 0 { uc.reg_read(unicorn_engine::RegisterX86::EIP).unwrap_or(0) } else { rip }
-                };
+                // The mode's own register: a 32-bit engine has no RIP, and
+                // reading it prints Unicorn's deprecation warning (#361).
+                let pc = uc.pc_read().unwrap_or(0);
                 let block = pc & !0xFFF;
                 if page != block && page != block + 0x1000 {
                     runs = true;
