@@ -397,9 +397,9 @@ fn code_args(name: &str, args: &[u64]) -> &'static [usize] {
         // ── Threads, the thread pool, APCs, completion routines ──
         "CreateThread" | "CreateTimerQueueTimer" => &[2],
         "CreateRemoteThread" | "CreateRemoteThreadEx" => &[3],
-        // (InitOnceExecuteOnce and thread-pool work have 64-bit forms.)
-        "QueueUserAPC" | "QueueUserWorkItem" | "CreateThreadpoolTimer" | "CreateThreadpoolWait"
-        | "CreateThreadpoolIo" | "FlsAlloc" | "RegisterApplicationRecoveryCallback" => &[0],
+        // (InitOnceExecuteOnce has a 64-bit form; the thread pool's are
+        // `workers`', which keep callbacks whole.)
+        "QueueUserAPC" | "QueueUserWorkItem" | "CreateThreadpoolIo" | "FlsAlloc" | "RegisterApplicationRecoveryCallback" => &[0],
         "ReadFileEx" | "WriteFileEx" => &[4],
         // ── Resources and locales ──
         "EnumResourceNamesA" | "EnumResourceNamesW" | "EnumResourceNamesExA" | "EnumResourceNamesExW" => &[2],
@@ -923,7 +923,7 @@ fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_bytes(args[1] as u32, &(base as u64).to_le_bytes());
             base as u64
         }
-        "InitOnceExecuteOnce" | "CreateThreadpoolWork" | "SubmitThreadpoolWork" | "TrySubmitThreadpoolCallback" => {
+        "InitOnceExecuteOnce" => {
             crate::win32::modern::call64(ctx, memory, name, args)?
         }
         "GetWindowLongPtrA" | "GetWindowLongPtrW" | "SetWindowLongPtrA" | "SetWindowLongPtrW" => {
@@ -1368,7 +1368,7 @@ mod tests {
         }
 
         #[test]
-        fn run_once_and_thread_pool_callbacks_above_4_gib_get_their_whole_address_and_context() {
+        fn run_once_callbacks_above_4_gib_get_their_whole_address_and_context() {
             let (ctx, mut memory) = memory();
             memory.result = 1;
             const CONTEXT: u64 = 0x1_0000_0042;
@@ -1377,14 +1377,6 @@ mod tests {
             assert_eq!(memory.calls, [(HIGH, vec![0x600, CONTEXT, 0])]);
             assert_eq!(call(&ctx, &mut memory, "KERNEL32.dll", "InitOnceExecuteOnce", &[0x600, HIGH, CONTEXT, 0]), 1, "done");
             assert_eq!(memory.calls.len(), 1, "once");
-            memory.calls.clear();
-            assert_eq!(call(&ctx, &mut memory, "KERNEL32.dll", "TrySubmitThreadpoolCallback", &[HIGH, CONTEXT, 0]), 1);
-            assert_eq!(memory.calls, [(HIGH, vec![0, CONTEXT])]);
-            memory.calls.clear();
-            let work = call(&ctx, &mut memory, "KERNEL32.dll", "CreateThreadpoolWork", &[HIGH2, CONTEXT, 0]);
-            assert_ne!(work, 0);
-            call(&ctx, &mut memory, "KERNEL32.dll", "SubmitThreadpoolWork", &[work]);
-            assert_eq!(memory.calls, [(HIGH2, vec![0, CONTEXT, work])]);
         }
 
         #[test]

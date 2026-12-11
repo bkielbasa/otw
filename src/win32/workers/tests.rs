@@ -238,3 +238,299 @@ fn bad_arguments_are_refused() {
     assert_eq!(ctx.shared.borrow().last_error, ERROR_INVALID_PARAMETER);
     assert!(memory.threads.is_empty());
 }
+
+// ── The thread pool (#312) ──
+
+/// Where the threads of submitted callbacks start (`OTW_ThreadpoolCallback`).
+const POOL_ENTRY: u32 = 0x7000_0410;
+/// Where a FILETIME due time is.
+const DUE_TIME: u32 = 0x9100;
+
+fn pool_ctx(wide: bool) -> (ApiContext, Noting) {
+    use crate::kernel::syscall::SystemCalls;
+    let (ctx, _) = if wide { x64() } else { x86() };
+    let entries = [(TIMER_THREAD.to_string(), ENTRY), (POOL_CALL.to_string(), POOL_ENTRY)];
+    let ctx = ApiContext { builtin: std::rc::Rc::new(entries.into_iter().collect()), ..ctx };
+    let mut memory = Noting::new(wide);
+    // Thread ids of its own (#354).
+    memory.thread = ctx.new_thread_id(1);
+    (ctx, memory)
+}
+
+fn other_thread(ctx: &ApiContext) -> u32 {
+    use crate::kernel::syscall::SystemCalls;
+    ctx.new_thread_id(2)
+}
+
+/// The parameters of the threads started at `OTW_ThreadpoolCallback`.
+fn pool_calls(ctx: &ApiContext) -> Vec<u32> {
+    let mut keys: Vec<u32> = ctx.shared.borrow().sync.starts.values().filter(|s| s.0 == POOL_ENTRY).map(|s| s.1 as u32).collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// A submitted callback's thread at its start.
+fn start_call(ctx: &ApiContext, memory: &mut Noting, key: u32) {
+    memory.at_entry(SP, END);
+    memory.resumed = None;
+    memory.resumed_full = None;
+    api(ctx, memory, POOL_CALL, &[u64::from(key)]);
+}
+
+/// Its callback returns into it.
+fn return_call(ctx: &ApiContext, memory: &mut Noting) {
+    memory.returned(0);
+    memory.resumed = None;
+    memory.resumed_full = None;
+    api(ctx, memory, POOL_CALL, &[0]);
+}
+
+fn idle(ctx: &ApiContext, object: u32) -> bool {
+    let idle = ctx.shared.borrow().timer_queues.pool.objects.get(&object).expect("a thread-pool object").idle;
+    signaled(ctx, idle)
+}
+
+fn known(ctx: &ApiContext, object: u32) -> bool {
+    ctx.shared.borrow().timer_queues.pool.objects.contains_key(&object)
+}
+
+/// Where a 64-bit thread went on: rip and RCX, RDX, R8, R9.
+fn went_to4(memory: &Noting) -> (u64, [u64; 4]) {
+    let full = memory.resumed_full.clone().expect("the thread goes on");
+    (full.rip, [full.gpr[1], full.gpr[2], full.gpr[8], full.gpr[9]])
+}
+
+#[test]
+fn submitted_work_goes_on_in_its_callback_on_a_thread_of_its_own() {
+    // SubmitThreadpoolWork called the callback at once, nested, on the
+    // submitting thread: one that waited for something the submitter did
+    // after submitting waited for good.
+    let (ctx, mut memory) = pool_ctx(true);
+    let submitter = memory.thread;
+    let work = api(&ctx, &mut memory, "CreateThreadpoolWork", &[HIGH, DATA, 0]) as u32;
+    assert_ne!(work, 0);
+    assert!(idle(&ctx, work));
+    api(&ctx, &mut memory, "SubmitThreadpoolWork", &[u64::from(work)]);
+    assert!(memory.calls.is_empty(), "not called on the submitting thread");
+    assert!(!idle(&ctx, work), "a callback is queued");
+    let keys = pool_calls(&ctx);
+    assert_eq!(keys.len(), 1, "a thread of its own");
+    // WaitForThreadpoolWorkCallbacks waits (the submitter comes off the
+    // CPU) until the callback has returned.
+    memory.suspends = true;
+    api(&ctx, &mut memory, "WaitForThreadpoolWorkCallbacks", &[u64::from(work), 0]);
+    assert!(ctx.shared.borrow().sync.waits_for_thread(submitter));
+    memory.suspends = false;
+    memory.thread = other_thread(&ctx);
+    start_call(&ctx, &mut memory, keys[0]);
+    // PTP_WORK_CALLBACK(instance, context, work), returning into the entry.
+    let work64 = u64::from(work);
+    assert_eq!(went_to4(&memory), (HIGH, [work64, DATA, work64, 0]));
+    let rsp = memory.resumed_full.clone().unwrap().gpr[4];
+    assert_eq!(memory.read_u64(rsp as u32), Some(u64::from(POOL_ENTRY)));
+    assert!(memory.calls.is_empty(), "nothing called from inside OTW");
+    assert!(!idle(&ctx, work), "under way");
+    return_call(&ctx, &mut memory);
+    assert_eq!(went_to(&memory).0, END, "the thread ends");
+    assert_eq!(own_code::running(&ctx, memory.thread), None);
+    assert!(idle(&ctx, work));
+    api(&ctx, &mut memory, "CloseThreadpoolWork", &[work64]);
+    assert!(!known(&ctx, work));
+}
+
+#[test]
+fn waiting_with_cancel_drops_the_callbacks_not_yet_started() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let work = api(&ctx, &mut memory, "CreateThreadpoolWork", &[0x0040_1000, 5, 0]);
+    api(&ctx, &mut memory, "SubmitThreadpoolWork", &[work]);
+    api(&ctx, &mut memory, "SubmitThreadpoolWork", &[work]);
+    let keys = pool_calls(&ctx);
+    assert_eq!(keys.len(), 2);
+    // The first has started; the second is cancelled.
+    let submitter = memory.thread;
+    memory.thread = other_thread(&ctx);
+    start_call(&ctx, &mut memory, keys[0]);
+    assert_eq!(went_to(&memory).0, 0x0040_1000);
+    let worker = memory.thread;
+    memory.thread = submitter;
+    memory.suspends = true;
+    api(&ctx, &mut memory, "WaitForThreadpoolWorkCallbacks", &[work, 1]);
+    assert!(ctx.shared.borrow().sync.waits_for_thread(submitter), "the one under way is waited for");
+    memory.suspends = false;
+    // The cancelled one's thread makes no call.
+    let mut later = Noting::new(true);
+    later.thread = other_thread(&ctx);
+    start_call(&ctx, &mut later, keys[1]);
+    assert!(later.resumed_full.is_none() && later.calls.is_empty());
+    memory.thread = worker;
+    return_call(&ctx, &mut memory);
+    assert!(idle(&ctx, work as u32));
+}
+
+#[test]
+fn a_32_bit_simple_callback_finds_its_arguments_on_the_stack() {
+    let (ctx, mut memory) = pool_ctx(false);
+    assert_eq!(api(&ctx, &mut memory, "TrySubmitThreadpoolCallback", &[0x0040_1000, 0xFFFF_FFF0, 0]), 1);
+    assert!(memory.calls.is_empty());
+    let keys = pool_calls(&ctx);
+    memory.thread = other_thread(&ctx);
+    start_call(&ctx, &mut memory, keys[0]);
+    let resume = memory.resumed.expect("the thread goes on");
+    assert_eq!(resume.eip, 0x0040_1000);
+    assert_eq!(memory.read_u32(resume.esp), Some(POOL_ENTRY), "returns into the entry");
+    // PTP_SIMPLE_CALLBACK(instance, context).
+    assert_eq!(memory.read_u32(resume.esp + 8), Some(0xFFFF_FFF0));
+    assert_eq!(api(&ctx, &mut memory, "TrySubmitThreadpoolCallback", &[0, 0, 0]), 0);
+}
+
+#[test]
+fn closed_work_is_forgotten_once_its_callbacks_are_done() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let work = api(&ctx, &mut memory, "CreateThreadpoolWork", &[0x0040_1000, 5, 0]);
+    api(&ctx, &mut memory, "SubmitThreadpoolWork", &[work]);
+    memory.thread = other_thread(&ctx);
+    start_call(&ctx, &mut memory, pool_calls(&ctx)[0]);
+    api(&ctx, &mut memory, "CloseThreadpoolWork", &[work]);
+    assert!(known(&ctx, work as u32), "a callback is under way");
+    api(&ctx, &mut memory, "SubmitThreadpoolWork", &[work]);
+    assert_eq!(pool_calls(&ctx).len(), 1, "closed: nothing more is submitted");
+    return_call(&ctx, &mut memory);
+    assert!(!known(&ctx, work as u32));
+}
+
+/// A thread-pool timer or wait's thread runs (at its start, or again).
+fn run_pool(ctx: &ApiContext, memory: &mut Noting, block: u32) {
+    run(ctx, memory, block);
+}
+
+#[test]
+fn a_threadpool_timer_fires_when_set_and_waits_to_be_set_again() {
+    // CreateThreadpoolTimer and SetThreadpoolTimer were accepted, and the
+    // callback never ran.
+    let (ctx, mut memory) = pool_ctx(true);
+    let timer = api(&ctx, &mut memory, "CreateThreadpoolTimer", &[HIGH, DATA, 0]) as u32;
+    assert_ne!(timer, 0);
+    assert_eq!(memory.threads.last().copied(), Some((ENTRY, timer)));
+    assert_eq!(api(&ctx, &mut memory, "IsThreadpoolTimerSet", &[u64::from(timer)]), 0);
+    // Not set: its thread waits.
+    memory.suspends = true;
+    run_pool(&ctx, &mut memory, timer);
+    assert!(memory.resumed_full.is_none());
+    assert!(ctx.shared.borrow().sync.waits_for_thread(memory.thread));
+    // Due at once (an absolute time long past).
+    memory.write_u64(DUE_TIME, 0).unwrap();
+    api(&ctx, &mut memory, "SetThreadpoolTimer", &[u64::from(timer), u64::from(DUE_TIME), 0, 0]);
+    assert_eq!(api(&ctx, &mut memory, "IsThreadpoolTimerSet", &[u64::from(timer)]), 1);
+    memory.suspends = false;
+    run_pool(&ctx, &mut memory, timer);
+    // PTP_TIMER_CALLBACK(instance, context, timer).
+    let timer64 = u64::from(timer);
+    assert_eq!(went_to4(&memory), (HIGH, [timer64, DATA, timer64, 0]));
+    assert!(memory.calls.is_empty());
+    assert!(!idle(&ctx, timer), "under way");
+    // Back from it: a timer with no period is not set any more, and its
+    // thread waits to be set again rather than ending.
+    memory.suspends = true;
+    run_pool(&ctx, &mut memory, timer);
+    assert!(memory.resumed_full.is_none(), "waits");
+    assert!(idle(&ctx, timer));
+    assert_eq!(api(&ctx, &mut memory, "IsThreadpoolTimerSet", &[u64::from(timer)]), 0);
+    // Every 5 ms from now.
+    memory.suspends = false;
+    api(&ctx, &mut memory, "SetThreadpoolTimer", &[u64::from(timer), u64::from(DUE_TIME), 5, 0]);
+    for _ in 0..2 {
+        run_pool(&ctx, &mut memory, timer);
+        assert_eq!(went_to4(&memory).0, HIGH);
+    }
+    // Closed with its callback under way: its thread stops once it returns.
+    let thread = memory.thread;
+    memory.thread = other_thread(&ctx);
+    api(&ctx, &mut memory, "CloseThreadpoolTimer", &[timer64]);
+    assert!(known(&ctx, timer));
+    memory.thread = thread;
+    run_pool(&ctx, &mut memory, timer);
+    assert_eq!(went_to(&memory).0, END, "stopped, though due");
+    assert!(!known(&ctx, timer));
+}
+
+#[test]
+fn a_threadpool_wait_calls_back_once_for_its_object_or_its_timeout() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let event = crate::win32::sync::dispatch(&ctx, &mut memory, "CreateEventW", &[0, 0, 0, 0]).unwrap().value;
+    let wait = api(&ctx, &mut memory, "CreateThreadpoolWait", &[HIGH, DATA, 0]) as u32;
+    let wait64 = u64::from(wait);
+    api(&ctx, &mut memory, "SetThreadpoolWait", &[wait64, u64::from(event), 0]);
+    crate::win32::sync::dispatch(&ctx, &mut memory, "SetEvent", &[event]).unwrap();
+    run_pool(&ctx, &mut memory, wait);
+    // PTP_WAIT_CALLBACK(instance, context, wait, WAIT_OBJECT_0).
+    assert_eq!(went_to4(&memory), (HIGH, [wait64, DATA, wait64, 0]));
+    assert!(!signaled(&ctx, event), "the wait took the auto-reset event");
+    // Once: back from the callback, it waits to be set again, though the
+    // event is set.
+    crate::win32::sync::dispatch(&ctx, &mut memory, "SetEvent", &[event]).unwrap();
+    memory.suspends = true;
+    run_pool(&ctx, &mut memory, wait);
+    assert!(memory.resumed_full.is_none());
+    assert!(signaled(&ctx, event));
+    // Set again with a timeout (relative, 1 ms) on an object not
+    // signalled: WAIT_TIMEOUT.
+    crate::win32::sync::dispatch(&ctx, &mut memory, "ResetEvent", &[event]).unwrap();
+    memory.write_u64(DUE_TIME, (-10_000i64) as u64).unwrap();
+    api(&ctx, &mut memory, "SetThreadpoolWait", &[wait64, u64::from(event), u64::from(DUE_TIME)]);
+    memory.suspends = false;
+    run_pool(&ctx, &mut memory, wait);
+    assert_eq!(went_to4(&memory), (HIGH, [wait64, DATA, wait64, u64::from(WAIT_TIMEOUT)]));
+    // Waiting for its callbacks from another thread, then closing it.
+    let thread = memory.thread;
+    memory.thread = other_thread(&ctx);
+    memory.suspends = true;
+    api(&ctx, &mut memory, "WaitForThreadpoolWaitCallbacks", &[wait64, 0]);
+    assert!(ctx.shared.borrow().sync.waits_for_thread(memory.thread), "a callback is under way");
+    api(&ctx, &mut memory, "CloseThreadpoolWait", &[wait64]);
+    memory.suspends = false;
+    memory.thread = thread;
+    run_pool(&ctx, &mut memory, wait);
+    assert_eq!(went_to(&memory).0, END);
+    assert!(!known(&ctx, wait));
+}
+
+#[test]
+fn a_32_bit_threadpool_timer_callback_finds_its_arguments_on_the_stack() {
+    let (ctx, mut memory) = pool_ctx(false);
+    let timer = api(&ctx, &mut memory, "CreateThreadpoolTimer", &[0x0040_1000, 0xFFFF_FFF0, 0]) as u32;
+    memory.write_u64(DUE_TIME, 0).unwrap();
+    api(&ctx, &mut memory, "SetThreadpoolTimer", &[u64::from(timer), u64::from(DUE_TIME), 0, 0]);
+    run_pool(&ctx, &mut memory, timer);
+    let resume = memory.resumed.expect("the thread goes on");
+    assert_eq!(resume.eip, 0x0040_1000);
+    assert_eq!(memory.read_u32(resume.esp), Some(ENTRY));
+    let args: Vec<u32> = (1..=3).map(|i| memory.read_u32(resume.esp + 4 * i).unwrap()).collect();
+    assert_eq!(args, [timer, 0xFFFF_FFF0, timer]);
+}
+
+#[test]
+fn the_thread_pool_reaches_32_bit_programs_with_their_stack_slots() {
+    // The 32-bit path had its own SubmitThreadpoolWork (`modern`), which
+    // called the callback at once.
+    for (name, slots) in [
+        ("CreateThreadpoolWork", 3), ("SubmitThreadpoolWork", 1), ("TrySubmitThreadpoolCallback", 3),
+        ("WaitForThreadpoolWorkCallbacks", 2), ("CloseThreadpoolWork", 1), ("CreateThreadpoolTimer", 3),
+        ("SetThreadpoolTimer", 4), ("IsThreadpoolTimerSet", 1), ("CreateThreadpoolWait", 3), ("SetThreadpoolWait", 3),
+    ] {
+        let import = crate::kernel::pe::ImportName::ByName(name.into());
+        assert_eq!(crate::win32::arg_count("KERNEL32.dll", &import), Some(slots), "{name}");
+        assert_eq!(crate::win32::modern::arg_count(name), None, "{name}: workers', not modern's");
+    }
+}
+
+#[test]
+fn bad_thread_pool_arguments_are_refused() {
+    let (ctx, mut memory) = pool_ctx(true);
+    assert_eq!(api(&ctx, &mut memory, "CreateThreadpoolWork", &[0, 0, 0]), 0);
+    assert_eq!(api(&ctx, &mut memory, "CreateThreadpoolTimer", &[0, 0, 0]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, ERROR_INVALID_PARAMETER);
+    // Not a timer: nothing happens.
+    api(&ctx, &mut memory, "SetThreadpoolTimer", &[0x1234, 0, 0, 0]);
+    assert_eq!(api(&ctx, &mut memory, "IsThreadpoolTimerSet", &[0x1234]), 0);
+    assert!(memory.threads.is_empty());
+}

@@ -29,11 +29,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsOS" => 1,
         "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "IsThemeActive" | "IsAppThemed" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
-        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "SubmitThreadpoolWork" | "CloseThreadpoolWork" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
+        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
         "UnRegisterTypeLib" => 5,
-        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "WaitForThreadpoolWorkCallbacks" | "FreeLibraryWhenCallbackReturns" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
-        "TrySubmitThreadpoolCallback" | "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "CreateThreadpoolWork" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
+        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "FreeLibraryWhenCallbackReturns" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
+        "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "PathCreateFromUrlW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "GetThemeColor" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
         "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "DrawThemeBackground" | "GetThemeFont" | "GetThemeTransitionDuration" | "ImmSetCompositionStringW" | "GetThemeBackgroundContentRect" | "SHGetValueA" | "SHGetValueW" => 6,
@@ -127,9 +127,8 @@ fn lower(unit: u16) -> u16 {
     char::from_u32(unit as u32).map(|c| c.to_lowercase().next().unwrap_or(c) as u32 as u16).unwrap_or(unit)
 }
 
-/// One-time initialisation and thread-pool work of a 64-bit program: the
-/// function and its context kept and passed whole, wherever they lie
-/// (#280). The work object holds them in two 8-byte slots.
+/// One-time initialisation of a 64-bit program: the function and its
+/// context kept and passed whole, wherever they lie (#280).
 pub fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     Some(match name {
@@ -152,28 +151,6 @@ pub fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
             let _ = crate::win32::once::complete(ctx, memory, once, flags, context);
             u64::from(result)
-        }
-        // (callback, context, environment)
-        "CreateThreadpoolWork" => {
-            let work = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-            let _ = memory.write_u64(work, arg(0));
-            let _ = memory.write_u64(work + 8, arg(1));
-            u64::from(work)
-        }
-        "SubmitThreadpoolWork" => {
-            let work = arg(0) as u32;
-            let callback = memory.read_u64(work).unwrap_or(0);
-            let context = memory.read_u64(work + 8).unwrap_or(0);
-            if callback != 0 {
-                memory.call_guest_at(callback, &[0, context, arg(0)]);
-            }
-            0
-        }
-        "TrySubmitThreadpoolCallback" => {
-            if arg(0) != 0 {
-                memory.call_guest_at(arg(0), &[0, arg(1)]);
-            }
-            1
         }
         _ => return None,
     })
@@ -318,34 +295,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let _ = crate::win32::once::complete(ctx, memory, args[0], flags, context);
             ok(result)
         }
-        // Thread-pool work runs at once on the submitting thread.
-        "CreateThreadpoolWork" => {
-            let work = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-            let _ = memory.write_u32(work, args[0]);
-            let _ = memory.write_u32(work + 4, args[1]);
-            ok(work)
-        }
-        "SubmitThreadpoolWork" => {
-            let callback = memory.read_u32(args[0]).unwrap_or(0);
-            let context = memory.read_u32(args[0] + 4).unwrap_or(0);
-            if callback != 0 {
-                memory.call_guest(callback, &[0, context, args[0]]);
-            }
-            ok(0)
-        }
-        // (callback, context, environment): a callback of its own, run
-        // at once like the work above.
-        "TrySubmitThreadpoolCallback" => {
-            if args[0] != 0 {
-                memory.call_guest(args[0], &[0, args[1]]);
-            }
-            ok(1)
-        }
-        "CloseThreadpoolWork" => {
-            ctx.shared.borrow_mut().heap.free(args[0]);
-            ok(0)
-        }
-        "WaitForThreadpoolWorkCallbacks" | "FreeLibraryWhenCallbackReturns" => ok(0),
+        "FreeLibraryWhenCallbackReturns" => ok(0),
         // Locale-name forms of the locale functions: the user's locale.
         "CompareStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "CompareStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
         "LCMapStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "LCMapStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
@@ -1265,26 +1215,6 @@ mod tests {
         assert_eq!(Layered::from_info(7, &info, false), None, "a wrong cbSize");
     }
 
-    /// Memory that records the guest calls made through it.
-    #[derive(Default)]
-    struct Calls(Vec<(u32, Vec<u32>)>);
-
-    impl GuestMemory for Calls {
-        fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
-            Some(vec![0; len])
-        }
-        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
-            Some(())
-        }
-        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
-            Some(())
-        }
-        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
-            self.0.push((func, args.to_vec()));
-            Some(0)
-        }
-    }
-
     /// Flat guest memory from address 0.
     struct Flat(Vec<u8>);
     impl GuestMemory for Flat {
@@ -1417,15 +1347,5 @@ mod tests {
         let (_, info, _) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 276);
         assert_eq!(version_of(&info)[..3], [4, 0, 950]);
         assert_eq!(info, version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 276).1);
-    }
-
-    #[test]
-    fn try_submit_threadpool_callback_runs_the_callback_with_its_context() {
-        // Firefox's crashreporter.exe --ping-cleanup submits its work so.
-        let ctx = ApiContext::default();
-        let mut memory = Calls::default();
-        assert_eq!(arg_count("TrySubmitThreadpoolCallback"), Some(3));
-        assert_eq!(dispatch(&ctx, &mut memory, "TrySubmitThreadpoolCallback", &[0x5000, 0x1234, 0]).unwrap().value, 1);
-        assert_eq!(memory.0, vec![(0x5000, vec![0, 0x1234])]);
     }
 }

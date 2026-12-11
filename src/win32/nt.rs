@@ -144,7 +144,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlushProcessWriteBuffers" | "GetCurrentProcessorNumber" | "SwitchToThread" | "RtlGetLastWin32Error"
         | "GetCurrentProcessorNumberEx" => 0,
         "GetThreadId" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "RtlCaptureContext2"
-        | "CloseThreadpoolTimer" | "CloseThreadpoolWait"
         | "DeleteProcThreadAttributeList" | "InterlockedFlushSList" | "InterlockedPopEntrySList" | "QueryDepthSList"
         | "RemoveVectoredExceptionHandler" | "RtlRemoveVectoredExceptionHandler" | "RtlRemoveVectoredContinueHandler"
         | "OutputDebugStringA" | "OutputDebugStringW" | "NtClose" | "RtlSetLastWin32Error" | "RtlNtStatusToDosError" | "UnregisterWait"
@@ -164,13 +163,13 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlushInstructionCache" | "NtFlushInstructionCache" | "ZwFlushInstructionCache"
         | "RtlCompareMemory" | "RtlRunOnceComplete" | "RtlCompareUnicodeString" | "RtlEqualUnicodeString"
         | "RtlDuplicateUnicodeString" | "RtlAnsiStringToUnicodeString" | "RtlUnicodeStringToAnsiString"
-        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
+        | "RtlAllocateHeap" | "RtlFreeHeap" | "CreateHardLinkW" | "CreateSymbolicLinkW"
         | "SetHandleInformation" | "CopyFile2" | "GetLogicalProcessorInformationEx"
         | "RtlAddFunctionTable" | "RoGetActivationFactory" => 3,
         "RtlCaptureStackBackTrace" | "RtlRunOnceBeginInitialize" | "RtlRunOnceExecuteOnce" | "RtlReAllocateHeap"
         | "HeapSetInformation" | "EnumSystemLocalesEx" | "WaitOnAddress"
         | "SetThreadInformation" | "CreateEventExW" | "CreateEventExA" | "CreateWaitableTimerExW"
-        | "CreateWaitableTimerExA" | "RtlSleepConditionVariableSRW" | "CreateIoCompletionPort" | "SetThreadpoolTimer"
+        | "CreateWaitableTimerExA" | "RtlSleepConditionVariableSRW" | "CreateIoCompletionPort"
         | "InitializeProcThreadAttributeList" | "SetFileInformationByHandle"
         | "PostQueuedCompletionStatus" | "VirtualFreeEx"
         | "WindowsCreateStringReference" | "WindowsCreateString" => 4,
@@ -180,7 +179,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateSemaphoreExW" | "SearchPathW" | "RegisterWaitForSingleObject"
         | "NtQueryVirtualMemory" | "SetWaitableTimer" => 6,
         "NtDuplicateObject" | "CreateRemoteThread" | "SetWaitableTimerEx" | "UpdateProcThreadAttribute" | "NtCreateSection" => 7,
-        "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" => 2,
         "NtOpenFile" => 6,
         "K32EnumProcessModules" | "EnumProcessModules" => 4,
         "NtUnmapViewOfSection" => 2,
@@ -1254,17 +1252,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     ok(0)
                 }
             }
-        }
-        // ── Thread-pool timers and waits: accepted, never fire ──
-        "CreateThreadpoolTimer" | "CreateThreadpoolWait" => {
-            let object = alloc(ctx, 32);
-            let _ = memory.write_bytes(object, &[0u8; 32]);
-            ok(object as u64)
-        }
-        "SetThreadpoolTimer" | "SetThreadpoolWait" | "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" => ok(0),
-        "CloseThreadpoolTimer" | "CloseThreadpoolWait" => {
-            ctx.shared.borrow_mut().heap.free(p(0));
-            ok(0)
         }
         // (&wait, object, callback, context, timeout, flags): a thread of
         // its own waits and calls back (`waits`), in 32-bit processes too

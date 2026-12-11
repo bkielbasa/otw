@@ -178,7 +178,7 @@ impl Apcs {
 
 /// The current time as a FILETIME (100 ns since 1601), the value Windows
 /// passes the routine.
-fn file_time_now() -> u64 {
+pub(crate) fn file_time_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64 / 100 + 116_444_736_000_000_000)
