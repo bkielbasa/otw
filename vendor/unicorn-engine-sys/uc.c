@@ -13,6 +13,9 @@
 
 #include <time.h> // nanosleep
 #include <string.h>
+#ifdef _MSC_VER
+#include <intrin.h> // OTW: _InterlockedExchange (otw_engines)
+#endif
 
 #include "uc_priv.h"
 
@@ -306,6 +309,94 @@ static uc_err uc_init_engine(uc_engine *uc)
     return UC_ERR_OK;
 }
 
+/*
+ * OTW (#345): the engines open in this host process, so that a watchdog can
+ * print each CPU's exit state (otw_dump_exit_states) while emulation hangs.
+ * An engine leaves the list before uc_close frees it, under the lock.
+ */
+#define OTW_MAX_ENGINES 1024
+static uc_engine *otw_engines[OTW_MAX_ENGINES];
+static volatile long otw_engines_busy;
+
+static void otw_engines_lock(void)
+{
+#ifdef _MSC_VER
+    while (_InterlockedExchange(&otw_engines_busy, 1)) {
+    }
+#else
+    while (__atomic_exchange_n(&otw_engines_busy, 1, __ATOMIC_ACQUIRE)) {
+    }
+#endif
+}
+
+static void otw_engines_unlock(void)
+{
+#ifdef _MSC_VER
+    _InterlockedExchange(&otw_engines_busy, 0);
+#else
+    __atomic_store_n(&otw_engines_busy, 0, __ATOMIC_RELEASE);
+#endif
+}
+
+static void otw_engines_add(uc_engine *uc)
+{
+    int i;
+    otw_engines_lock();
+    for (i = 0; i < OTW_MAX_ENGINES; i++) {
+        if (otw_engines[i] == NULL) {
+            otw_engines[i] = uc;
+            break;
+        }
+    }
+    otw_engines_unlock();
+}
+
+static void otw_engines_remove(uc_engine *uc)
+{
+    int i;
+    otw_engines_lock();
+    for (i = 0; i < OTW_MAX_ENGINES; i++) {
+        if (otw_engines[i] == uc) {
+            otw_engines[i] = NULL;
+        }
+    }
+    otw_engines_unlock();
+}
+
+/*
+ * Print every open engine's exit state to stderr: the guest PC, the exit
+ * request as the translated code sees it (icount_decr, negative: exit) and
+ * as the CPU loop sees it (exit_request, tcg_exit_req), Unicorn's stop and
+ * quit requests and the PC a hook set (skip_sync_pc_on_exit), the nesting
+ * of uc_emu_start and whether it returned. Read without stopping the CPU:
+ * a snapshot, racy by design.
+ */
+UNICORN_EXPORT
+void otw_dump_exit_states(void)
+{
+    int i;
+    otw_engines_lock();
+    for (i = 0; i < OTW_MAX_ENGINES; i++) {
+        uc_engine *uc = otw_engines[i];
+        CPUState *cpu;
+        if (uc == NULL || !uc->init_done || uc->cpu == NULL) {
+            continue;
+        }
+        cpu = uc->cpu;
+        fprintf(stderr,
+                "[cpu] engine %p pc %#" PRIx64 " icount_decr %#x exit_request %d "
+                "tcg_exit_req %d stop_request %d quit_request %d skip_sync %d "
+                "nested %d done %d halted %d\n",
+                (void *)uc, uc->get_pc ? uc->get_pc(uc) : 0,
+                (unsigned)cpu->icount_decr_ptr->u32, (int)cpu->exit_request,
+                (int)cpu->tcg_exit_req, (int)uc->stop_request,
+                (int)uc->quit_request, (int)uc->skip_sync_pc_on_exit,
+                (int)uc->nested_level, (int)uc->emulation_done,
+                (int)cpu->halted);
+    }
+    otw_engines_unlock();
+}
+
 UNICORN_EXPORT
 uc_err uc_open(uc_arch arch, uc_mode mode, uc_engine **result)
 {
@@ -485,6 +576,7 @@ uc_err uc_open(uc_arch arch, uc_mode mode, uc_engine **result)
         uc->init_done = false;
         uc->cpu_model = INT_MAX; // INT_MAX means the default cpu model.
 
+        otw_engines_add(uc);
         *result = uc;
 
         return UC_ERR_OK;
@@ -515,6 +607,7 @@ uc_err uc_close(uc_engine *uc)
     int i;
     MemoryRegion *mr;
 
+    otw_engines_remove(uc);
     if (!uc->init_done) {
         free(uc);
         return UC_ERR_OK;

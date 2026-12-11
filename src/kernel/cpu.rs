@@ -3561,6 +3561,13 @@ fn stall_watchdog(process: &Arc<ProcessShared>) {
             let Some(process) = weak.upgrade() else { return };
             let report = process.recent.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|r| r.report(process.first_thread())).unwrap_or_default();
             eprintln!("[stall] host process {pid} after {} s, first thread {}:\n{report}", every * round, process.first_thread());
+            // Every CPU's exit state as Unicorn sees it (#345): a stop
+            // that was asked for and never taken shows here.
+            unsafe extern "C" {
+                fn otw_dump_exit_states();
+            }
+            // SAFETY: reads the open engines under Unicorn's own lock.
+            unsafe { otw_dump_exit_states() };
             process.dump_due.store(true, Ordering::SeqCst);
         }
     });
