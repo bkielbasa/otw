@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Room for colours nobody asked for: an 8 GiB colour table that only bare metal noticed](2026-12-11-room-for-colours-nobody-asked-for.md) (#336)
 - [Black is see-through on glass: Firefox's popup corners, the alpha nobody kept, and a desktop that blends only where asked](2026-12-11-black-is-see-through-on-glass.md) (#288)
 - [Pixels that are not colours: depth rectangles that make fragments, depth-and-stencil ones that do not, and compressed blocks given back as they came](2026-12-11-pixels-that-are-not-colours.md) (#327, #328)
 - [The depth test that waits: a pixel shader with UAVs runs for hidden pixels, and lines and points in quads](2026-12-11-the-depth-test-that-waits.md) (#333, #334)
