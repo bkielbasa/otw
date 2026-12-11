@@ -1,0 +1,90 @@
+//! The x86_64 kernel's build (#289): its own target, UEFI with SSE.
+//! Rust's `x86_64-unknown-uefi` is soft-float: every f32 operation in the
+//! kernel (Direct3D's shader interpreter, OpenGL, GDI's blending) was a
+//! call into compiler-builtins, and Firefox's GPU process drew a 512x512
+//! WebRender tile in up to a second on a 4-CPU VM. These tests read the
+//! files the build uses; they build nothing.
+
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+const TARGET: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/x86_64-otw-uefi.json"));
+const CONFIG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/.cargo/config.toml"));
+const IMAGE_SCRIPT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/build-os-image.sh"));
+const ARCH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/src/arch/x86_64/mod.rs"));
+
+/// A string field of the target spec, as written (`"name": "value"`).
+fn field<'a>(name: &str) -> Option<&'a str> {
+    let key = format!("\"{name}\":");
+    let at = TARGET.find(&key)? + key.len();
+    let rest = TARGET[at..].trim_start().strip_prefix('"')?;
+    Some(&rest[..rest.find('"')?])
+}
+
+#[test]
+fn the_kernel_target_has_sse_and_the_hardware_float_abi() {
+    let features = field("features").expect("features");
+    let features: Vec<&str> = features.split(',').collect();
+    assert!(features.contains(&"+sse") && features.contains(&"+sse2"), "{features:?}");
+    assert!(!features.iter().any(|f| f.contains("soft-float") || *f == "-sse" || *f == "-sse2"), "{features:?}");
+    assert_eq!(field("rustc-abi"), None, "the soft-float ABI");
+    // Otherwise the same UEFI application as x86_64-unknown-uefi.
+    assert_eq!(field("arch"), Some("x86_64"));
+    assert_eq!(field("os"), Some("uefi"));
+    assert_eq!(field("entry-name"), Some("efi_main"));
+    assert_eq!(field("llvm-target"), Some("x86_64-unknown-windows"));
+    assert!(TARGET.contains("/subsystem:efi_application"));
+}
+
+#[test]
+fn the_kernel_target_gets_the_same_crypto_settings_as_the_uefi_target() {
+    // The RustCrypto cfgs (portable code, no AES-NI) apply to both.
+    let section = |name: &str| -> Vec<String> {
+        let start = CONFIG.find(&format!("[target.{name}]")).unwrap_or_else(|| panic!("[target.{name}]"));
+        let body = &CONFIG[start..];
+        let end = body.find(']').and_then(|first| body[first + 1..].find("\n[").map(|e| first + 1 + e)).unwrap_or(body.len());
+        body[..end].lines().map(str::trim).filter(|l| l.starts_with('"')).map(String::from).collect()
+    };
+    let ours = section("x86_64-otw-uefi");
+    assert!(!ours.is_empty());
+    assert_eq!(ours, section("x86_64-unknown-uefi"));
+}
+
+#[test]
+fn the_image_builds_the_x86_64_kernel_for_its_own_target() {
+    assert!(IMAGE_SCRIPT.contains("KERNEL_TARGET=\"$ROOT/baremetal/x86_64-otw-uefi.json\""));
+    assert!(IMAGE_SCRIPT.contains("-Z build-std=core,alloc,compiler_builtins"));
+    assert!(IMAGE_SCRIPT.contains("cp \"$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi\""));
+}
+
+#[test]
+fn an_interrupt_gives_the_kernel_its_own_mxcsr_after_saving_the_programs() {
+    // The program's MXCSR (unmasked exceptions, flush to zero) must not
+    // apply to the kernel's floating point; it is saved with the vector
+    // state and comes back with it.
+    let stub = &ARCH[ARCH.find("\"otw_interrupt_common:\"").expect("the stub")..];
+    let save = stub.find("\"fxsave64 [rsp]\"").expect("fxsave");
+    let load = stub.find("\"ldmxcsr [rip + {mxcsr}]\"").expect("ldmxcsr");
+    let call = stub.find("\"call {handler}\"").expect("call");
+    assert!(save < load && load < call);
+    assert!(ARCH.contains("pub static OTW_KERNEL_MXCSR: u32 = 0x1F80;"));
+}
+
+#[test]
+fn a_fresh_kernel_task_calls_its_entry_with_an_aligned_stack() {
+    // SSE code keeps 16-byte values on the stack (movaps): a task whose
+    // first function started with RSP 16-byte aligned (not 8 past) took a
+    // general protection fault on the first VM boot with SSE on. The
+    // frame has nine slots under the aligned top: otw_switch pops six,
+    // `ret` takes the seventh, and the entry's `call` then pushes onto
+    // `top - 16`, so the callee starts at `top - 24`, 8 past a multiple
+    // of 16.
+    const SWITCH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/src/arch/x86_64/switch.rs"));
+    assert!(SWITCH.contains("top - 9 * 8"), "the frame's size");
+    assert!(SWITCH.contains("\"push rbx\", \"push rbp\", \"push r12\", \"push r13\", \"push r14\", \"push r15\""), "six registers");
+    let top: u64 = 0x1000;
+    let frame = top - 9 * 8;
+    let at_call = frame + 6 * 8 + 8;
+    assert_eq!(at_call % 16, 0);
+    assert_eq!((at_call - 8) % 16, 8);
+}

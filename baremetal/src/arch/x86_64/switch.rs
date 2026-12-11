@@ -37,12 +37,22 @@ extern "sysv64" {
 /// Returns the initial stack pointer to store in the task.
 pub unsafe fn init_task_stack(top: u64, task: u64) -> u64 {
     // What otw_switch pops: r15, r14, r13, r12 (the task), rbp, rbx,
-    // then returns to the entry; the call there leaves the stack
-    // aligned as the ABI wants.
-    let frame = (top - 8 * 8) as *mut u64;
+    // then returns to the entry, whose `call` must find RSP 16-byte
+    // aligned so that the callee starts at 8 past a multiple of 16, as
+    // the ABI wants (#289: SSE code, built for the kernel's own target,
+    // keeps 16-byte values on the stack with movaps). Nine slots, the
+    // last one padding: after the six pops and the `ret`, RSP is
+    // `top - 16`.
+    let frame = task_frame(top) as *mut u64;
     let values = [0, 0, 0, task, 0, 0, otw_task_entry as *const () as u64, 0];
     for (i, value) in values.iter().enumerate() {
         *frame.add(i) = *value;
     }
     frame as u64
+}
+
+/// Where a fresh task's first frame goes, under the 16-byte-aligned `top`
+/// (see `init_task_stack`).
+const fn task_frame(top: u64) -> u64 {
+    top - 9 * 8
 }

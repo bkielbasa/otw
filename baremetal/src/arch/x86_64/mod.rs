@@ -198,6 +198,10 @@ global_asm!(
     "2:",
     "fxsave64 [rsp]",
     "3:",
+    // The kernel's own floating point (#289) runs with its own MXCSR
+    // (all exceptions masked, round to nearest, no flush to zero), not
+    // whatever the program set; the program's comes back with the rest.
+    "ldmxcsr [rip + {mxcsr}]",
     "mov rsi, rsp",
     // Entering the kernel does not clear RFLAGS.AC (only IF, TF, NT, RF,
     // VM), and program code may set it (popf): with SMAP on, AC set would
@@ -226,8 +230,14 @@ global_asm!(
     handler = sym interrupt,
     xsave = sym OTW_XSAVE,
     smap = sym OTW_SMAP,
+    mxcsr = sym OTW_KERNEL_MXCSR,
     area = const VECTOR_STATE_SIZE,
 );
+
+/// MXCSR while the kernel runs: all exceptions masked, round to nearest,
+/// denormals kept (the reset value).
+#[no_mangle]
+pub static OTW_KERNEL_MXCSR: u32 = 0x1F80;
 
 /// Bytes kept for a program's floating point and vector registers: the
 /// FXSAVE image, the XSAVE header, AVX's upper halves (832), rounded up.

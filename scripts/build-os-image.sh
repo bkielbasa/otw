@@ -32,6 +32,10 @@ ARCH="${ARCH:-$(uname -m)}"
 case "$ARCH" in
   x86_64)
     UEFI_TARGET=x86_64-unknown-uefi
+    # The kernel's own target: UEFI with SSE (#289). Rust's
+    # x86_64-unknown-uefi is soft-float, and every f32 operation of the
+    # graphics code (Direct3D's shaders, OpenGL, GDI's blending) was a call.
+    KERNEL_TARGET="$ROOT/baremetal/x86_64-otw-uefi.json"
     APP_TARGET=x86_64-pc-windows-gnullvm
     EFI_BOOT=BOOTX64.EFI
     IMAGE="${OS_IMAGE:-$OUT/otw.img}"
@@ -57,7 +61,17 @@ fi
 
 echo "==> building the kernel ($ARCH)"
 sysroot="$(rustc --print sysroot)"
-if [[ -d "$sysroot/lib/rustlib/$UEFI_TARGET" ]]; then
+kernel_dir="$UEFI_TARGET"
+if [[ -n "${KERNEL_TARGET:-}" ]]; then
+  # A target of its own: core and alloc built from source (rust-src).
+  kernel_dir="$(basename "$KERNEL_TARGET" .json)"
+  (cd "$ROOT/baremetal" && RUSTC_BOOTSTRAP=1 cargo build --release \
+    -Z build-std=core,alloc,compiler_builtins \
+    -Z build-std-features=compiler-builtins-mem \
+    -Z json-target-spec \
+    --target "$KERNEL_TARGET" \
+    ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
+elif [[ -d "$sysroot/lib/rustlib/$UEFI_TARGET" ]]; then
   (cd "$ROOT/baremetal" && cargo build --release --target "$UEFI_TARGET" ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
 else
   target_upper="$(printf "%s" "$UEFI_TARGET" | tr "[:lower:]-" "[:upper:]_")"
@@ -85,7 +99,7 @@ fi
 
 rm -rf "$ESP"
 mkdir -p "$ESP/EFI/BOOT"
-cp "$ROOT/baremetal/target/$UEFI_TARGET/release/otw-kernel.efi" "$ESP/EFI/BOOT/$EFI_BOOT"
+cp "$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi" "$ESP/EFI/BOOT/$EFI_BOOT"
 
 partitions=("esp:OTW:40:$ESP")
 # OTW's own test programs, in C:\OTW.

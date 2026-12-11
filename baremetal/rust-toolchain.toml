@@ -1,3 +1,6 @@
 [toolchain]
 channel = "stable"
 targets = ["x86_64-unknown-uefi", "aarch64-unknown-uefi"]
+# The x86_64 kernel is built for its own target (x86_64-otw-uefi.json:
+# UEFI with SSE, #289) with core and alloc built from source.
+components = ["rust-src"]
