@@ -2160,7 +2160,7 @@ mod tests {
         let (ctx, mut memory) = crate::win32::nt6::testing::x64();
         let db = fonts::db();
         let Some(face) = (0..db.faces.len()).next() else { return };
-        let object = face_object(&ctx, &mut memory, face, 0) as u64;
+        let object = face_object(&ctx, &mut memory, SYSTEM, face, 0) as u64;
         let (indices, out, count) = (0x10_0000u64, 0x20_0000u64, 5000u64);
         let _ = memory.write_bytes(indices as u32 + 2 * 4999, &3u16.to_le_bytes());
         let hr = super::call(&ctx, &mut memory, "DW_Face_GetDesignGlyphMetrics", &[object, indices, count, out, 0]).and_then(|o| o.wide).unwrap();
