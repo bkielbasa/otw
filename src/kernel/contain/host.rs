@@ -18,8 +18,9 @@
 //! thread sleeps for good, everything on its stack (the process's lock,
 //! its state, borrowed) given up with it. The process's lock is abandoned
 //! (its other threads stop where they next come for it, [`install`]), and
-//! the rest of the run lets the process go by its id
-//! (`spawn::ended_pid`): its parent sees it end with `STATUS_NO_MEMORY`.
+//! the rest of the run lets the process go by its id (the layer above
+//! says how, [`on_ended`]: `spawn::ended_pid`): its parent sees it end
+//! with `STATUS_NO_MEMORY`.
 
 use std::cell::Cell;
 
@@ -53,6 +54,16 @@ thread_local! {
 /// The processes started by another one in this run (`NestedLauncher`):
 /// only those may be ended alone (the first one's end is the run's end).
 static NESTED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// How the run lets a process go by its id, with its exit code: set by
+/// the layer that knows processes (`vm`: `spawn::ended_pid`), so the
+/// kernel names no layer above it.
+static ENDED: std::sync::OnceLock<fn(u32, u32)> = std::sync::OnceLock::new();
+
+/// Say how a process given up is let go ([`ENDED`]); the first call wins.
+pub fn on_ended(ended: fn(u32, u32)) {
+    let _ = ENDED.set(ended);
+}
 
 /// Process `pid` was started by another program of the run.
 pub fn nested(pid: u32) {
@@ -160,7 +171,9 @@ fn give_up(call: Serving, bytes: usize) -> ! {
     eprintln!("[process] process {:#x} is ended: {why}", call.pid);
     // Its other threads stop where they next come for its lock.
     lock.abandon();
-    crate::win32::spawn::ended_pid(call.pid, NO_MEMORY, None);
+    if let Some(ended) = ENDED.get() {
+        ended(call.pid, NO_MEMORY);
+    }
     stop_for_good()
 }
 
@@ -219,10 +232,19 @@ unsafe impl core::alloc::GlobalAlloc for HostHeap {
 mod tests {
     use super::*;
 
-    /// A process of this test's own in the process table, started by
-    /// another (as `NestedLauncher` starts one).
+    /// The processes let go, with their exit codes ([`on_ended`]).
+    static ENDED_HERE: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+    fn exit_code(pid: u32) -> Option<u32> {
+        ENDED_HERE.lock().unwrap().iter().find(|(p, _)| *p == pid).map(|(_, code)| *code)
+    }
+
+    /// A process id of this test's own, started by another (as
+    /// `NestedLauncher` starts one).
     fn nested_process() -> u32 {
-        let pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3660_0000);
+        on_ended(|pid, code| ENDED_HERE.lock().unwrap().push((pid, code)));
+        let pid = NEXT.fetch_add(4, std::sync::atomic::Ordering::Relaxed);
         nested(pid);
         pid
     }
@@ -251,11 +273,11 @@ mod tests {
         // it; its lock is given up; the thread serving the call never
         // comes back (it is not finished: it sleeps for good).
         let started = std::time::Instant::now();
-        while crate::win32::kobj::exit_code(pid).is_none() {
+        while exit_code(pid).is_none() {
             assert!(started.elapsed().as_secs() < 20, "the process did not end");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(crate::win32::kobj::exit_code(pid), Some(NO_MEMORY));
+        assert_eq!(exit_code(pid), Some(NO_MEMORY));
         assert!(lock.abandoned());
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(!served.is_finished());
