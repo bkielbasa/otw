@@ -322,3 +322,8 @@ fn vlc_plays_a_1080p_clip() {
     assert!(trace.contains("[script] quit"), "the input script did not reach its `q`; see {log}");
     assert!(ended, "otw-vm did not end through the script; see {log}");
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

@@ -14,42 +14,17 @@
 
 mod common;
 
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    fs,
-    sync::atomic::{AtomicUsize, Ordering},
+use std::fs;
+
+use otw_vm::{
+    kernel::{pe::PeImage, sized::TestHeap},
+    vm::Vm,
 };
 
-use otw_vm::{kernel::pe::PeImage, vm::Vm};
-
-/// The system's allocator, noting the largest block asked of it.
-struct Largest;
-
-static LARGEST: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for Largest {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        LARGEST.fetch_max(layout.size(), Ordering::Relaxed);
-        System.alloc(layout)
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        LARGEST.fetch_max(layout.size(), Ordering::Relaxed);
-        System.alloc_zeroed(layout)
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        LARGEST.fetch_max(new_size, Ordering::Relaxed);
-        System.realloc(ptr, layout, new_size)
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        System.dealloc(ptr, layout)
-    }
-}
-
+/// The system's allocator, noting the largest block asked of it and
+/// refusing one the bare-metal heap could not give (#348).
 #[global_allocator]
-static ALLOCATOR: Largest = Largest;
+static HEAP: TestHeap = TestHeap;
 
 fn module(name: &str) -> (String, PeImage) {
     let bytes = fs::read(format!("{}/binaries/win95/{name}", env!("CARGO_MANIFEST_DIR"))).expect("Paint artifact must be present");
@@ -74,6 +49,6 @@ fn paint_asks_for_no_block_the_bare_metal_heap_cannot_give() {
     assert!(result.api_calls > 5000, "Paint should run its full MFC startup");
     // The screen's surface (1920x1080, 4 bytes a pixel) is about 8 MiB;
     // the 8 GiB block was #336.
-    let largest = LARGEST.load(Ordering::Relaxed);
+    let largest = TestHeap::largest();
     assert!(largest < 256 << 20, "the largest block OTW asked for was {largest} bytes");
 }

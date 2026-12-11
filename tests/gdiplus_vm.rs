@@ -125,3 +125,8 @@ fn gdiplus_draws_like_windows_64_bit() {
 fn gdiplus_draws_like_windows_32_bit() {
     run("GDIP32.EXE", GDIP32_EXE);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

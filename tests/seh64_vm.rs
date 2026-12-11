@@ -21,3 +21,8 @@ fn exceptions_unwind_to_their_handlers() {
     // 0x1000 from the software exception plus 0x234 from the fault.
     assert_eq!(result.exit_code, 0x1234);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

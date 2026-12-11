@@ -37,3 +37,8 @@ fn an_old_program_that_turns_dep_on_is_stopped_running_its_stack() {
     assert!(!PeImage::parse(DEPSET_EXE.to_vec()).unwrap().wants_dep());
     assert_eq!(exit_code(DEPSET_EXE), 0xC000_0005);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

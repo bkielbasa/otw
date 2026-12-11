@@ -49,3 +49,8 @@ fn output_debug_string_raises_to_the_vectored_handlers_64_bit() {
 fn output_debug_string_raises_to_the_vectored_handlers_32_bit() {
     run("DBGSTR32.EXE", DBGSTR32_EXE);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

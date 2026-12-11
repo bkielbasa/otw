@@ -133,3 +133,8 @@ fn programs_started_in_one_session_have_their_own_process_ids() {
         assert_eq!(running.shared.borrow().pid, spawned.pid);
     }
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

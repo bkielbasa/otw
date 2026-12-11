@@ -35,3 +35,8 @@ fn executes_hello_guest_to_exit_process() {
     assert_eq!(result.exit_code, 0);
     assert_eq!(result.api_calls, 3);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

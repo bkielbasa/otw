@@ -49,3 +49,8 @@ fn a_program_records_the_line_in_and_plays_it_through_direct_sound() {
     let frequency = rising as f64 / seconds;
     assert!((430.0..450.0).contains(&frequency), "{frequency} Hz");
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

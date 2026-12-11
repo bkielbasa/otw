@@ -131,3 +131,8 @@ fn vcredist_installs_is_found_installed_and_uninstalls() {
     assert!(otw_vm::win32::registry::query(key, "Installed").is_none());
     let _ = fs::remove_dir_all(&drive);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

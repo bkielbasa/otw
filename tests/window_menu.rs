@@ -67,3 +67,8 @@ fn window_menu_maximizes_restores_moves_and_minimizes() {
     // The minimized window gave up the activation.
     assert_eq!(shared.borrow().gui.active_hwnd, 0);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

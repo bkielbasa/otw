@@ -68,3 +68,8 @@ fn a_console_started_with_start_gets_its_window_on_the_headless_runner() {
     assert!(seen.load(Ordering::SeqCst), "the started console got its window");
     let _ = fs::remove_dir_all(&drive);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

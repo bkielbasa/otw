@@ -198,3 +198,8 @@ fn firefox_installs_its_maintenance_service_and_registers_its_proxy() {
     wait_for("Apps to forget it", || !otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT").iter().any(|a| a.name.contains("Maintenance Service")));
     let _ = fs::remove_dir_all(&drive);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

@@ -159,3 +159,8 @@ fn ctrl_c_interrupts_spinning_guest_and_handlers_run_on_another_thread() {
 
     let _ = fs::remove_dir_all(&drive);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

@@ -56,3 +56,8 @@ fn a_batch_file_runs_in_the_command_prompt_on_its_console() {
     assert_eq!(fs::read_to_string(drive.join("OTW/out.txt")).unwrap().trim_end(), "hello world");
     let _ = fs::remove_dir_all(&drive);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

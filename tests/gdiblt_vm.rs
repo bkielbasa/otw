@@ -45,3 +45,8 @@ fn masked_and_turned_blits_and_round_regions_draw_as_documented_64_bit() {
 fn masked_and_turned_blits_and_round_regions_draw_as_documented_32_bit() {
     run("GDIBLT32.EXE", GDIBLT32_EXE);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

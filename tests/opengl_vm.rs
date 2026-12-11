@@ -166,3 +166,8 @@ fn the_fixed_functions_fragment_operations_draw() {
     run("GLFIX.EXE", GLFIX_EXE, "GLFIX", GLFIX_COLOURS);
     run("GLFIX32.EXE", GLFIX32_EXE, "GLFIX", GLFIX_COLOURS);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

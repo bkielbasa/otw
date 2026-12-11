@@ -128,3 +128,8 @@ fn paint_launches_from_the_demo_disk_with_its_mfc_dlls() {
         );
     }
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

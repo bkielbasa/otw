@@ -29,6 +29,7 @@ pub mod memory;
 pub mod pe;
 pub mod recent;
 pub mod resources;
+pub mod sized;
 #[cfg(feature = "emulator")]
 pub mod scheduler;
 #[cfg(feature = "emulator")]

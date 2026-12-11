@@ -377,3 +377,8 @@ fn app_center_cli_arm64_prints_help() {
     assert!(stdout.contains("Usage:"), "expected usage in stdout, got: {stdout:?}");
     assert!(stdout.contains("app-center search"), "expected subcommands in stdout, got: {stdout:?}");
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

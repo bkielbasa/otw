@@ -40,3 +40,8 @@ fn a_program_plays_a_tone_through_wave_out_and_play_sound() {
     let frequency = changes as f64 / 2.0 / seconds;
     assert!((430.0..452.0).contains(&frequency), "{frequency} Hz");
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

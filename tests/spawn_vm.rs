@@ -99,3 +99,8 @@ fn the_headless_runner_waits_for_every_program_its_first_one_started() {
     assert!(elapsed.as_secs_f32() >= 3.0, "the run ended after {elapsed:?}, before the program the first one started");
     assert!(stdout.contains("guest exited with status 0x00000000"), "{stdout}");
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

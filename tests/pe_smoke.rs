@@ -68,3 +68,8 @@ fn iat_has_unique_thunks() {
     thunks.dedup();
     assert_eq!(thunks.len(), 127);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

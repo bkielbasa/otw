@@ -203,3 +203,8 @@ fn gathers_doubles_and_interfaces_run_in_compute_shaders() {
 fn a_32_bit_program_gathers_and_calls_interfaces_too() {
     run("D3D11SM532.EXE", D3D11SM532_EXE, "Direct3D 11 shader model 5 test", SM5);
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

@@ -178,3 +178,8 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     assert!(shown_in(&parallel_trace, "VLC media player"), "with threads in parallel, VLC's main window is shown; see {}", parallel_log.display());
     stubs::check(stubbed.lines().filter_map(|line| line.rsplit(' ').next()));
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

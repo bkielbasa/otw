@@ -28,3 +28,8 @@ fn cxx_and_seh_exceptions_are_dispatched_unwound_and_resumed() {
         result.exit_code
     );
 }
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

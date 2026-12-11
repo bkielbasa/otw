@@ -92,6 +92,12 @@ pub mod filesystem;
 #[cfg(feature = "emulator")]
 pub mod machine;
 
+/// The library's tests run on a heap that, like the bare-metal kernel's,
+/// refuses a block too large to give (Linux would promise it): #348.
+#[cfg(test)]
+#[global_allocator]
+static TEST_HEAP: kernel::sized::TestHeap = kernel::sized::TestHeap;
+
 /// Test support: a file under `binaries/`, or `None` (with a note) when it
 /// is not in the checkout. Windows 95 files are not distributed with the
 /// source, so tests that need them skip without them.

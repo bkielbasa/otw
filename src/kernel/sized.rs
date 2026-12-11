@@ -1,0 +1,223 @@
+//! Memory of OTW's own sized by a program (#348).
+//!
+//! The Win32 subsystem sometimes makes a buffer of its own from a number a
+//! program gave it: a length, a count, a width and height, a field of a
+//! header. On bare metal that buffer comes from the kernel's heap, which
+//! has real memory behind every byte. When a program passes a number it
+//! never set (Paint's `biClrUsed` in #336 asked for 8 GiB), an ordinary
+//! `Vec` that cannot be made stops the whole kernel. On Linux the same
+//! request succeeds (the pages are only promised), so the headless runner
+//! never shows it.
+//!
+//! A block sized by a program is made here instead: never larger than
+//! [`LARGEST`], and only if the heap can give it. When it cannot, the
+//! caller gets `None` and fails the call, as Windows fails it (usually
+//! with `ERROR_NOT_ENOUGH_MEMORY`), and the program goes on.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use alloc::alloc::{alloc_zeroed, Layout};
+
+/// The largest block a program's numbers may ask of OTW: 1 GiB. No
+/// buffer a 32-bit program needs from the subsystem comes near it, and a
+/// block that big would leave the bare-metal kernel's heap (all the
+/// memory of a 3 GiB machine) little for anything else. The same limit
+/// on Linux and on bare metal, so the headless runner fails such a call
+/// where bare metal would.
+pub const LARGEST: usize = 1 << 30;
+
+/// The bytes `count` things of `each` bytes take, if that is a block a
+/// program may ask for (not past [`LARGEST`], not overflowing).
+pub fn bytes(count: usize, each: usize) -> Option<usize> {
+    count.checked_mul(each).filter(|&total| total <= LARGEST)
+}
+
+/// The bytes of a `width` by `height` picture of `bytes_per_pixel` bytes
+/// a pixel, if a program may ask for it (both sides at most `i32::MAX`,
+/// as GDI's are; the whole at most [`LARGEST`]).
+pub fn pixels(width: usize, height: usize, bytes_per_pixel: usize) -> Option<usize> {
+    bytes(width.checked_mul(height)?, bytes_per_pixel)
+}
+
+/// An empty vector with room for `count` things, or `None` if that is
+/// more than a program may ask for or the heap cannot give it.
+pub fn with_capacity<T>(count: usize) -> Option<Vec<T>> {
+    bytes(count, core::mem::size_of::<T>().max(1))?;
+    let mut vector = Vec::new();
+    vector.try_reserve_exact(count).ok()?;
+    Some(vector)
+}
+
+/// `len` zero bytes, or `None` (as [`with_capacity`]). The memory comes
+/// zeroed from the allocator (on Linux, pages not touched until used).
+pub fn zeroed(len: usize) -> Option<Vec<u8>> {
+    if len == 0 {
+        return Some(Vec::new());
+    }
+    if len > LARGEST {
+        return None;
+    }
+    let layout = Layout::array::<u8>(len).ok()?;
+    // SAFETY: a layout of `len` (> 0) bytes, alignment 1: what a
+    // `Vec<u8>` of capacity `len` frees.
+    let block = unsafe { alloc_zeroed(layout) };
+    if block.is_null() {
+        return None;
+    }
+    // SAFETY: `block` holds `len` initialised (zero) bytes from the
+    // global allocator with the layout a `Vec<u8>` of capacity `len` has.
+    Some(unsafe { Vec::from_raw_parts(block, len, len) })
+}
+
+/// `len` copies of `value`, or `None` (as [`with_capacity`]).
+pub fn filled<T: Clone>(value: T, len: usize) -> Option<Vec<T>> {
+    let mut vector = with_capacity(len)?;
+    vector.resize(len, value);
+    Some(vector)
+}
+
+/// Make room in `vector` for `more` things, or `None` (as
+/// [`with_capacity`], counting what it holds already).
+pub fn reserve<T>(vector: &mut Vec<T>, more: usize) -> Option<()> {
+    bytes(vector.len().checked_add(more)?, core::mem::size_of::<T>().max(1))?;
+    vector.try_reserve_exact(more).ok()
+}
+
+/// The most a module's TLS template may be: 16 MiB. Every thread gets a
+/// copy, and a real module's is a few kilobytes; its SizeOfZeroFill is a
+/// field of the file, and a garbage one would otherwise ask for up to
+/// 4 GiB a thread (#348).
+pub const TLS_LARGEST: usize = 16 << 20;
+
+/// A module's TLS template: its initialised data, then `zero_fill` zeros;
+/// empty (no TLS of its own) if that is more than [`TLS_LARGEST`].
+pub fn tls_template(data: &[u8], zero_fill: u32) -> Vec<u8> {
+    match data.len().checked_add(zero_fill as usize).filter(|&size| size <= TLS_LARGEST) {
+        Some(size) => {
+            let mut template = Vec::with_capacity(size);
+            template.extend_from_slice(data);
+            template.resize(size, 0);
+            template
+        }
+        None => Vec::new(),
+    }
+}
+
+/// A stand-in for the bare-metal kernel's heap in tests on Linux: the
+/// system allocator, refusing any block larger than [`LARGEST`] (as the
+/// kernel's heap refuses what it does not have), and noting the largest
+/// block it was asked for. Overcommit lets Linux promise gigabytes it
+/// never provides; with this allocator a test sees the request. A block
+/// made through this module then fails the call; any other block that
+/// big ends the test run with "memory allocation of N bytes failed".
+///
+/// The library's unit tests run with it; a test crate takes it with
+/// `#[global_allocator] static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;`.
+#[cfg(feature = "std")]
+pub struct TestHeap;
+
+#[cfg(feature = "std")]
+static TEST_HEAP_LARGEST: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(feature = "std")]
+impl TestHeap {
+    /// The largest block asked for so far (refused ones too).
+    pub fn largest() -> usize {
+        TEST_HEAP_LARGEST.load(core::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn allowed(size: usize) -> bool {
+        TEST_HEAP_LARGEST.fetch_max(size, core::sync::atomic::Ordering::Relaxed);
+        size <= LARGEST
+    }
+}
+
+#[cfg(feature = "std")]
+unsafe impl core::alloc::GlobalAlloc for TestHeap {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if !Self::allowed(layout.size()) {
+            return core::ptr::null_mut();
+        }
+        unsafe { ::std::alloc::System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if !Self::allowed(layout.size()) {
+            return core::ptr::null_mut();
+        }
+        unsafe { ::std::alloc::System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if !Self::allowed(new_size) {
+            return core::ptr::null_mut();
+        }
+        unsafe { ::std::alloc::System.realloc(block, layout, new_size) }
+    }
+
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        unsafe { ::std::alloc::System.dealloc(block, layout) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn paints_8_gib_of_colours_are_refused_and_not_asked_of_the_heap() {
+        // #336: room for 0x7FB77A72 four-byte colours.
+        assert_eq!(bytes(0x7FB7_7A72, 4), None);
+        assert!(with_capacity::<u32>(0x7FB7_7A72).is_none());
+        assert!(filled(0u32, 0x7FB7_7A72).is_none());
+        assert!(zeroed(8_570_923_464).is_none());
+        // Overflow is refused too, not wrapped into a small block.
+        assert_eq!(bytes(usize::MAX, 2), None);
+        assert_eq!(pixels(1 << 40, 1 << 40, 4), None);
+    }
+
+    #[test]
+    fn a_block_a_program_may_have_is_made_as_asked() {
+        let block = zeroed(4096).unwrap();
+        assert_eq!(block.len(), 4096);
+        assert!(block.iter().all(|&b| b == 0));
+        assert_eq!(zeroed(0).unwrap().len(), 0);
+        let colours = with_capacity::<u32>(256).unwrap();
+        assert!(colours.capacity() >= 256 && colours.is_empty());
+        assert_eq!(filled(7u16, 3).unwrap(), [7, 7, 7]);
+        assert_eq!(pixels(1920, 1080, 4), Some(1920 * 1080 * 4));
+        // Up to the limit exactly.
+        assert_eq!(bytes(LARGEST, 1), Some(LARGEST));
+        assert_eq!(bytes(LARGEST + 1, 1), None);
+        let mut v = vec![1u8; 10];
+        assert!(reserve(&mut v, 100).is_some());
+        assert!(v.capacity() >= 110);
+        assert!(reserve(&mut v, LARGEST).is_none(), "what it holds counts");
+    }
+
+    #[test]
+    fn a_tls_template_is_its_data_then_zeros_and_never_gigabytes() {
+        assert_eq!(tls_template(&[1, 2], 3), [1, 2, 0, 0, 0]);
+        assert_eq!(tls_template(&[], 0), [0u8; 0]);
+        // A garbage SizeOfZeroFill: no TLS block, not 4 GiB a thread.
+        assert!(tls_template(&[1, 2], u32::MAX).is_empty());
+        assert_eq!(tls_template(&[], TLS_LARGEST as u32).len(), TLS_LARGEST);
+    }
+
+    #[test]
+    fn the_test_heap_refuses_a_block_the_bare_metal_heap_would_not_give() {
+        // The library's tests run on `TestHeap`: a fallible request past
+        // the limit fails here as on bare metal, instead of Linux promising
+        // it. (`Vec::try_reserve` asks the global allocator directly.)
+        let mut v: Vec<u8> = Vec::new();
+        assert!(v.try_reserve_exact(LARGEST + 1).is_err());
+        assert!(TestHeap::largest() > LARGEST);
+        let mut v: Vec<u8> = Vec::new();
+        assert!(v.try_reserve_exact(1 << 20).is_ok());
+    }
+}
