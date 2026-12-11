@@ -341,6 +341,9 @@ impl Gen {
     }
 
     pub fn intrinsic(&mut self, name: &str, args: &[Expr]) -> R<Option<Val>> {
+        if let Some(v) = self.compute_intrinsic(name, args)? {
+            return Ok(Some(v));
+        }
         // Out parameters: modf, sincos, frexp.
         let mut v = Vec::new();
         for a in args {
@@ -750,6 +753,17 @@ impl Gen {
     // ── Objects ───────────────────────────────────────────────────────
 
     pub fn method(&mut self, object: &Val, name: &str, args: &[Expr]) -> R<Val> {
+        match (&object.ty, &object.at) {
+            (Ty::Buf(uav, kind), At::Object(slot)) => {
+                let (uav, kind, slot) = (*uav, (**kind).clone(), *slot);
+                return self.buffer_method(uav, &kind, slot, name, args);
+            }
+            (Ty::Stream(..), At::Object(index)) => {
+                let index = *index;
+                return self.stream_method(index, name, args);
+            }
+            _ => {}
+        }
         let Ty::Texture(info) = object.ty else {
             return err(format!("'{name}' on a {}", object.ty.name()));
         };
@@ -931,6 +945,58 @@ impl Gen {
                 let src = self.src(&c)?;
                 self.emit(op::LOD, &[d, src, resource, sampler_operand(s)]);
                 self.component(&t, if name == "CalculateLevelOfDetail" { 0 } else { 1 })
+            }
+            "Gather" | "GatherRed" | "GatherGreen" | "GatherBlue" | "GatherAlpha" | "GatherCmp" | "GatherCmpRed" => {
+                // (sampler, coord[, reference][, offset]): the channel by
+                // the sampler's swizzle; an offset known only when the
+                // program runs by the _po forms.
+                let compare = name.starts_with("GatherCmp");
+                let channel = match name {
+                    "GatherGreen" => 1,
+                    "GatherBlue" => 2,
+                    "GatherAlpha" => 3,
+                    _ => 0,
+                };
+                let s = self.sampler_slot(&args[0], chosen)?;
+                let c = self.expr(args.get(1).ok_or("Gather needs a coordinate")?)?;
+                let c = self.coerce(&c, &coord_ty)?;
+                let c = self.src(&c)?;
+                let reference = if compare {
+                    let r = self.expr(args.get(2).ok_or("GatherCmp needs a reference")?)?;
+                    let r = self.coerce(&r, &FLOAT)?;
+                    Some(self.src(&r)?)
+                } else {
+                    None
+                };
+                let offset_arg = args.get(if compare { 3 } else { 2 });
+                let offset_val = match offset_arg {
+                    Some(e) => Some(self.expr(e)?),
+                    None => None,
+                };
+                let t = self.tmp(&full);
+                let d = self.dst(&t)?;
+                let sampler = Operand { file: file::SAMPLER, mask: 0xF, index: [s, 0, 0], swizzle: [channel; 4], ..resource };
+                let at = match offset_val {
+                    Some(o) if o.as_imm().is_none() => {
+                        let o = self.coerce(&o, &Ty::Vector(B::Int, 2))?;
+                        let o = self.src(&o)?;
+                        let mut ops = vec![d, c, o, resource, sampler];
+                        ops.extend(reference);
+                        self.emit(if compare { op::GATHER4_PO_C } else { op::GATHER4_PO }, &ops)
+                    }
+                    other => {
+                        let mut ops = vec![d, c, resource, sampler];
+                        ops.extend(reference);
+                        let at = self.emit(if compare { op::GATHER4_C } else { op::GATHER4 }, &ops);
+                        if let Some(o) = other {
+                            let bits = o.as_imm().unwrap_or_default();
+                            self.program.instructions[at].offset = [bits[0] as i32 as i8, bits[1.min(o.ty.comps().max(1) as usize - 1)] as i32 as i8, 0];
+                        }
+                        at
+                    }
+                };
+                let _ = at;
+                Ok(t.retyped(Ty::Vector(info.ret, 4)))
             }
             _ => err(format!("'{name}' is not a texture method")),
         }

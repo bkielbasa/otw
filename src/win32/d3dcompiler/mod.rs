@@ -13,8 +13,11 @@ pub mod dxbc;
 mod expr;
 mod gen;
 mod intrinsics;
+mod objects;
 pub mod parse;
 pub mod types;
+#[cfg(test)]
+mod stage_tests;
 #[cfg(test)]
 mod tests;
 
@@ -65,8 +68,13 @@ pub fn profile(target: &str) -> Result<(Stage, u32, u32), String> {
 /// Compile `source` for `target` (vs_4_0, ps_5_0, ...) from `entry`.
 pub fn compile(source: &str, defines: &[(String, String)], entry: &str, target: &str, _flags: u32) -> Result<Vec<u8>, String> {
     let (stage, major, _minor) = profile(target)?;
-    if !matches!(stage, Stage::Vertex | Stage::Pixel) {
-        return Err(format!("error X3501: '{target}': only vertex and pixel shaders are compiled"));
+    if !matches!(stage, Stage::Vertex | Stage::Pixel | Stage::Geometry | Stage::Compute) {
+        return Err(format!("error X3501: '{target}': hull and domain shaders are not compiled yet"));
+    }
+    if stage == Stage::Compute && major < 5 {
+        // cs_4_x is a restricted model of its own (one UAV, no atomics
+        // on typed UAVs): not compiled.
+        return Err(format!("error X3501: '{target}': compute shaders are compiled for cs_5_0"));
     }
     let defines: Vec<(&str, &str)> = defines.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
     let pre = lex::preprocess(&without_quoted_directives(source), &defines)?;

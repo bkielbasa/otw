@@ -20,7 +20,10 @@ use std::{collections::HashMap, rc::Rc};
 
 use super::dxbc::{self, Element, Writer};
 use super::parse::{Expr, External, Function, Modifiers, Stmt, TemplateArg, TypeName, VarDecl};
-use super::types::{cb_place, cb_size, numeric, scalar_base, texture_dim, FieldDef, StructDef, TexInfo, Ty, B, BOOL, FLOAT, INT, UINT};
+use super::types::{
+    cb_place, cb_size, numeric, packed_size, rw_dim, scalar_base, texture_dim, BufKind, Counter, FieldDef, StructDef, TexInfo, Ty, B, BOOL, FLOAT, INT,
+    UINT,
+};
 use crate::win32::d3d11::dxbc::{file, op, Instruction, Operand, Program, Relative, Stage};
 
 pub(super) type R<T> = Result<T, String>;
@@ -77,7 +80,39 @@ pub(super) enum At {
     /// An array of textures or samplers indexed at run time: the index,
     /// the first slot and how many there are.
     ObjectSelect(Box<Val>, u32, u32),
+    /// A place in a UAV, a buffer shader resource or group-shared memory,
+    /// read and written by load and store instructions.
+    Buf(Box<BufRef>),
     Void,
+}
+
+/// Where in a buffer (u#, t#) or group-shared memory (g#) a value is.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct BufRef {
+    pub file: u8,
+    pub slot: u32,
+    pub addr: Addr,
+    /// A group-shared array as a whole: indexing it picks a structure.
+    pub whole: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Addr {
+    /// Integer coordinates of a typed UAV.
+    Typed(Val),
+    /// Structure `index`, byte `byte` of it.
+    Structured(Val, Val),
+    /// A byte address.
+    Raw(Val),
+}
+
+/// A geometry shader's output stream: its outputs as a place, its
+/// topology (D3D10_SB_PRIMITIVE_TOPOLOGY: 1 points, 3 line strip, 5
+/// triangle strip).
+#[derive(Clone, Debug)]
+struct OutStream {
+    place: Val,
+    topology: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +193,8 @@ struct Io {
     comps: u8,
     register: u32,
     interpolation: u32,
+    /// A geometry shader output's stream.
+    stream: u32,
 }
 
 pub(super) struct Gen {
@@ -185,6 +222,24 @@ pub(super) struct Gen {
     /// Static globals with their initializers, in order.
     statics: Vec<(Val, Option<Expr>)>,
     depth: u32,
+    /// UAVs (u#): slot and kind.
+    pub uavs: Vec<(u32, BufKind)>,
+    /// Structured (stride) and raw (0) buffer shader resources (t#).
+    pub buffers: Vec<(u32, u32)>,
+    /// Group-shared memory, g# by position: (stride, count).
+    pub shared: Vec<(u32, u32)>,
+    /// A compute shader's `[numthreads]`.
+    pub thread_group: Option<[u32; 3]>,
+    /// A compute or geometry shader's system value inputs read (vThreadID,
+    /// vPrim, ...): their register files and components.
+    special_inputs: Vec<(u8, u8)>,
+    /// A geometry shader's input primitive (D3D10_SB_PRIMITIVE: 1 point,
+    /// 2 line, 3 triangle, 6 line with adjacency, 7 triangle with
+    /// adjacency) and vertices per primitive.
+    gs_input: Option<(u32, u32)>,
+    gs_max_vertices: u32,
+    gs_instances: u32,
+    streams: Vec<OutStream>,
 }
 
 pub(super) fn mask(n: u8) -> u8 {
@@ -230,6 +285,15 @@ impl Gen {
             writes_depth: false,
             statics: Vec::new(),
             depth: 0,
+            uavs: Vec::new(),
+            buffers: Vec::new(),
+            shared: Vec::new(),
+            thread_group: None,
+            special_inputs: Vec::new(),
+            gs_input: None,
+            gs_max_vertices: 0,
+            gs_instances: 0,
+            streams: Vec::new(),
         }
     }
 
@@ -334,7 +398,20 @@ impl Gen {
                 o.index = [r.index[0], r.index[1], 0];
                 o.relative[1] = r.rel;
             }
-            file::OUTPUT_DEPTH | file::NULL => o.dims = 0,
+            file::OUTPUT_DEPTH
+            | file::NULL
+            | file::INPUT_PRIMITIVEID
+            | file::INPUT_THREAD_ID
+            | file::INPUT_THREAD_GROUP_ID
+            | file::INPUT_THREAD_ID_IN_GROUP
+            | file::INPUT_THREAD_ID_IN_GROUP_FLATTENED
+            | file::INPUT_GS_INSTANCE_ID => o.dims = 0,
+            // A geometry shader's inputs: v[vertex][register].
+            file::INPUT if self.stage == Stage::Geometry => {
+                o.dims = 2;
+                o.index = [r.index[1], r.index[0], 0];
+                o.relative[1] = r.rel;
+            }
             _ => {
                 o.index = [r.index[0], 0, 0];
                 o.relative[0] = r.rel;
@@ -362,7 +439,7 @@ impl Gen {
                 }
                 Ok(o)
             }
-            At::Gather(_) | At::Select(..) => {
+            At::Gather(_) | At::Select(..) | At::Buf(_) => {
                 let t = self.materialize(v)?;
                 self.src(&t)
             }
@@ -461,10 +538,22 @@ impl Gen {
                 }
                 Ok(t)
             }
-            At::Select(..) => {
+            At::Select(index, choices) => {
+                // Each choice in turn, under its test.
                 let t = self.tmp(&v.ty);
-                self.store(&t, v)?;
+                let index = (**index).clone();
+                for (k, choice) in choices.clone().iter().enumerate() {
+                    let hit = self.op(op::IEQ, BOOL, &[&index, &Val::uint(k as u32)])?;
+                    let s = self.src(&hit)?;
+                    self.emit_full(op::IF, false, true, &[s]);
+                    self.store(&t, choice)?;
+                    self.emit(op::ENDIF, &[]);
+                }
                 Ok(t)
+            }
+            At::Buf(b) => {
+                let b = (**b).clone();
+                self.buf_load(&v.ty, &b)
             }
             _ => err(format!("a {} used as a value", v.ty.name())),
         }
@@ -518,6 +607,26 @@ impl Gen {
                 }
                 Val { ty, at: At::Select(index.clone(), out) }
             }
+            At::Buf(b) => {
+                // Components in order from one: a place further on in a
+                // structured or raw buffer; others read first.
+                let run = comps.windows(2).all(|w| w[1] == w[0] + 1);
+                match &b.addr {
+                    Addr::Structured(..) | Addr::Raw(_) if run => {
+                        let mut b = (**b).clone();
+                        let skip = Val::uint(4 * u32::from(comps[0]));
+                        match &mut b.addr {
+                            Addr::Structured(_, byte) | Addr::Raw(byte) => *byte = self.add_uint(byte, &skip)?,
+                            Addr::Typed(_) => {}
+                        }
+                        Val { ty, at: At::Buf(Box::new(b)) }
+                    }
+                    _ => {
+                        let m = self.materialize(v)?;
+                        return self.swizzle(&m, comps);
+                    }
+                }
+            }
             _ => return err("swizzle of a non-vector"),
         })
     }
@@ -547,6 +656,24 @@ impl Gen {
             (Ty::Array(_, n), At::Lazy(_)) => (0..*n).map(|i| self.element(v, &Val::uint(i))).collect(),
             (Ty::Array(e, n), At::Imm(bits)) => Ok((0..*n).map(|_| Val::imm((**e).clone(), *bits)).collect()),
             (Ty::Struct(s), At::Imm(bits)) => Ok(s.fields.iter().map(|f| Val::imm(f.ty.clone(), *bits)).collect()),
+            (Ty::Struct(st), At::Buf(b)) => {
+                let mut out = Vec::new();
+                let mut at = 0;
+                for f in &st.fields {
+                    out.push(self.buf_offset(&f.ty, b, at)?);
+                    at += packed_size(&f.ty);
+                }
+                Ok(out)
+            }
+            (Ty::Array(e, n), At::Buf(_)) => {
+                let _ = e;
+                (0..*n).map(|i| self.element(v, &Val::uint(i))).collect()
+            }
+            (Ty::Matrix(bb, r, c), At::Buf(b)) => {
+                // Row by row, as the structure's components are counted.
+                let row = Ty::vec(*bb, *c);
+                (0..*r).map(|i| self.buf_offset(&row, b, u32::from(i) * packed_size(&row))).collect()
+            }
             (_, At::Select(index, choices)) => {
                 let mut per: Vec<Vec<Val>> = Vec::new();
                 for c in choices.clone() {
@@ -616,6 +743,69 @@ impl Gen {
                     Ok(Val { ty: Ty::Array(e.clone(), *n), at: At::ObjectSelect(Box::new(index), *first, *n) }.retyped_element())
                 }
             },
+            (Ty::Buf(uav, kind), At::Object(slot)) => {
+                let f = if *uav { file::UNORDERED_ACCESS_VIEW } else { file::RESOURCE };
+                match &**kind {
+                    BufKind::Typed(info) => {
+                        let coord = self.coerce(index, &Ty::vec(B::Uint, info.load_comps()))?;
+                        let coord = self.materialize(&coord)?;
+                        let ty = Ty::vec(info.ret, info.comps);
+                        Ok(Val { ty, at: At::Buf(Box::new(BufRef { file: f, slot: *slot, addr: Addr::Typed(coord), whole: false })) })
+                    }
+                    BufKind::Structured(e, _) => {
+                        let i = self.to_index(index)?;
+                        let addr = Addr::Structured(i, Val::uint(0));
+                        Ok(Val { ty: e.clone(), at: At::Buf(Box::new(BufRef { file: f, slot: *slot, addr, whole: false })) })
+                    }
+                    BufKind::Raw => err("a byte address buffer is read with Load"),
+                }
+            }
+            (Ty::Texture(info), At::Object(slot)) => {
+                // texture[coord]: its texel on the first level.
+                let info = *info;
+                let n = info.load_comps();
+                let coord = self.coerce(index, &Ty::vec(B::Int, n))?;
+                let coord = if info.has_mips() {
+                    let mut comps = self.scalars(&coord)?;
+                    comps.push(Val::int(0));
+                    self.from_scalars(&Ty::vec(B::Int, n + 1), &comps)?
+                } else {
+                    coord
+                };
+                let t = self.tmp(&Ty::Vector(info.ret, 4));
+                let d = self.dst(&t)?;
+                let c = self.src(&coord)?;
+                let resource = dxbc::reg(file::RESOURCE, 1, [*slot, 0, 0], 0xF);
+                self.emit(if info.dim == 4 || info.dim == 9 { op::LD_MS } else { op::LD }, &[d, c, resource]);
+                let comps: Vec<u8> = (0..info.comps).collect();
+                let r = self.swizzle(&t, &comps)?;
+                Ok(r.retyped(Ty::vec(info.ret, info.comps)))
+            }
+            (Ty::Array(e, n), At::Buf(b)) => {
+                if let Some(i) = constant {
+                    if i >= *n {
+                        return err(format!("array index {i} out of bounds"));
+                    }
+                }
+                let mut b = (**b).clone();
+                if b.whole {
+                    // Group-shared memory: the structure.
+                    let i = self.to_index(index)?;
+                    if let Addr::Structured(at, _) = &mut b.addr {
+                        *at = i;
+                    }
+                    b.whole = false;
+                } else {
+                    let i = self.to_index(index)?;
+                    let size = Val::uint(packed_size(e));
+                    let skip = self.mul_uint(&i, &size)?;
+                    match &mut b.addr {
+                        Addr::Structured(_, byte) | Addr::Raw(byte) => *byte = self.add_uint(byte, &skip)?,
+                        Addr::Typed(_) => return err("an array in a typed buffer"),
+                    }
+                }
+                Ok(Val { ty: (**e).clone(), at: At::Buf(Box::new(b)) })
+            }
             (Ty::Matrix(b, _, c), _) => {
                 let rows = self.parts(v)?;
                 match constant {
@@ -666,6 +856,12 @@ impl Gen {
 
     /// Write `value` into the place `to` (types already matching).
     pub fn store(&mut self, to: &Val, value: &Val) -> R<()> {
+        if let At::Buf(b) = &to.at {
+            if to.ty.is_vector_like() {
+                let b = (**b).clone();
+                return self.buf_store(&to.ty, &b, value);
+            }
+        }
         match &to.at {
             At::Reg(_) => {
                 let value = self.materialize(value)?;
@@ -719,7 +915,7 @@ impl Gen {
                 }
                 Ok(())
             }
-            At::Parts(_) | At::Lazy(_) | At::Columns(_) => {
+            At::Parts(_) | At::Lazy(_) | At::Columns(_) | At::Buf(_) => {
                 let to_parts = self.parts(to)?;
                 let from_parts = self.parts(value)?;
                 if to_parts.len() != from_parts.len() {
@@ -994,6 +1190,37 @@ impl Gen {
             "SamplerComparisonState" => return Ok(Ty::Sampler(true)),
             _ => {}
         }
+        match t.name.as_str() {
+            "StructuredBuffer" | "RWStructuredBuffer" | "AppendStructuredBuffer" | "ConsumeStructuredBuffer" => {
+                let inner = match t.args.first() {
+                    Some(TemplateArg::Type(inner)) => self.resolve(inner)?,
+                    _ => return err(format!("{} needs a structure type", t.name)),
+                };
+                if !matches!(inner, Ty::Scalar(_) | Ty::Vector(..) | Ty::Matrix(..) | Ty::Struct(_) | Ty::Array(..)) {
+                    return err(format!("{} of a {}", t.name, inner.name()));
+                }
+                let counter = match t.name.as_str() {
+                    "AppendStructuredBuffer" => Counter::Append,
+                    "ConsumeStructuredBuffer" => Counter::Consume,
+                    _ => Counter::None,
+                };
+                return Ok(Ty::Buf(t.name != "StructuredBuffer", Box::new(BufKind::Structured(inner, counter))));
+            }
+            "ByteAddressBuffer" => return Ok(Ty::Buf(false, Box::new(BufKind::Raw))),
+            "RWByteAddressBuffer" => return Ok(Ty::Buf(true, Box::new(BufKind::Raw))),
+            _ => {}
+        }
+        if let Some(dim) = rw_dim(&t.name) {
+            let (ret, comps) = match t.args.first() {
+                Some(TemplateArg::Type(inner)) => match numeric(&inner.name) {
+                    Some(Ty::Scalar(b)) => (b, 1),
+                    Some(Ty::Vector(b, n)) => (b, n),
+                    _ => return err("bad texture type"),
+                },
+                _ => (B::Float, 4),
+            };
+            return Ok(Ty::Buf(true, Box::new(BufKind::Typed(TexInfo { dim, ret, comps }))));
+        }
         if let Some(dim) = texture_dim(&t.name) {
             let (ret, comps) = match t.args.first() {
                 Some(TemplateArg::Type(inner)) => match numeric(&inner.name) {
@@ -1089,6 +1316,7 @@ impl Gen {
         let _ = explicit_t;
         let mut next_t = 0u32;
         let mut next_s = 0u32;
+        let mut next_u = 0u32;
         for ext in tree {
             match ext {
                 External::Struct(name, fields) => {
@@ -1153,10 +1381,27 @@ impl Gen {
                             };
                             let slot = match (&element, d.binding.register) {
                                 (_, Some((_, n))) => n,
-                                (Ty::Texture(_), None) => next_t,
+                                (Ty::Texture(_) | Ty::Buf(false, _), None) => next_t,
+                                (Ty::Buf(true, _), None) => next_u,
                                 _ => next_s,
                             };
                             match &element {
+                                Ty::Buf(true, kind) => {
+                                    for k in 0..count {
+                                        self.uavs.push((slot + k, (**kind).clone()));
+                                    }
+                                    next_u = next_u.max(slot + count);
+                                }
+                                Ty::Buf(false, kind) => {
+                                    for k in 0..count {
+                                        match &**kind {
+                                            BufKind::Typed(info) => self.textures.push((slot + k, *info)),
+                                            BufKind::Structured(e, _) => self.buffers.push((slot + k, packed_size(e))),
+                                            BufKind::Raw => self.buffers.push((slot + k, 0)),
+                                        }
+                                    }
+                                    next_t = next_t.max(slot + count);
+                                }
                                 Ty::Texture(info) => {
                                     for k in 0..count {
                                         self.textures.push((slot + k, *info));
@@ -1174,7 +1419,27 @@ impl Gen {
                             self.globals.insert(d.name.clone(), Var { val: Val { ty, at: At::Object(slot) } });
                             continue;
                         }
-                        if d.modifiers.is_static || d.modifiers.groupshared {
+                        if d.modifiers.groupshared {
+                            // Group-shared memory: g#, structures of the
+                            // element's size.
+                            let g = self.shared.len() as u32;
+                            let (element, count, whole) = match &ty {
+                                Ty::Array(e, n) => ((**e).clone(), *n, true),
+                                t => (t.clone(), 1, false),
+                            };
+                            let stride = packed_size(&element);
+                            if stride == 0 {
+                                return err(format!("groupshared {}", ty.name()));
+                            }
+                            if stride.saturating_mul(count) > 32768 {
+                                return err("X3696: more than 32 KB of group-shared memory");
+                            }
+                            self.shared.push((stride, count));
+                            let b = BufRef { file: file::THREAD_GROUP_SHARED_MEMORY, slot: g, addr: Addr::Structured(Val::uint(0), Val::uint(0)), whole };
+                            self.globals.insert(d.name.clone(), Var { val: Val { ty, at: At::Buf(Box::new(b)) } });
+                            continue;
+                        }
+                        if d.modifiers.is_static {
                             let val = self.tmp(&ty);
                             self.globals.insert(d.name.clone(), Var { val: val.clone() });
                             if d.modifiers.is_const {
@@ -1239,6 +1504,30 @@ impl Gen {
     }
 
     fn entry(&mut self, main: &Rc<Function>) -> R<()> {
+        let attribute = |name: &str| main.attributes.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+        match self.stage {
+            Stage::Compute => {
+                let n = attribute("numthreads").ok_or("error X3676: a compute shader needs [numthreads(x, y, z)]")?;
+                if n.len() != 3 || n.iter().any(|&k| !(1..=1024).contains(&k)) || n[2] > 64 || n.iter().product::<i64>() > 1024 {
+                    return err("X3653: [numthreads] out of range");
+                }
+                self.thread_group = Some([n[0] as u32, n[1] as u32, n[2] as u32]);
+            }
+            Stage::Geometry => {
+                let n = attribute("maxvertexcount").ok_or("error X3514: a geometry shader needs [maxvertexcount(n)]")?;
+                match n.first() {
+                    Some(&k) if (1..=1024).contains(&k) => self.gs_max_vertices = k as u32,
+                    _ => return err("[maxvertexcount] out of range"),
+                }
+                if let Some(i) = attribute("instance") {
+                    match i.first() {
+                        Some(&k) if (1..=32).contains(&k) && self.major >= 5 => self.gs_instances = k as u32,
+                        _ => return err("[instance] out of range"),
+                    }
+                }
+            }
+            _ => {}
+        }
         // Inputs, copied into temporaries the program may change.
         self.scopes.push(HashMap::new());
         let mut args = Vec::new();
@@ -1246,6 +1535,47 @@ impl Gen {
         for p in &main.params {
             let base = self.resolve(&p.ty)?;
             let ty = self.with_arrays(base, &p.arrays)?;
+            if let Ty::Stream(vertex, kind) = &ty {
+                if self.stage != Stage::Geometry {
+                    return err("a stream outside a geometry shader");
+                }
+                let index = self.streams.len() as u32;
+                if index > 0 && (self.major < 5 || *kind != 1 || self.streams.iter().any(|s| s.topology != 1)) {
+                    return err("X4580: several streams must all be point streams (gs_5_0)");
+                }
+                let place = self.stream_output(vertex, None, index, 0)?;
+                let topology = match kind {
+                    1 => 1,
+                    2 => 3,
+                    _ => 5,
+                };
+                self.streams.push(OutStream { place, topology });
+                args.push(Val { ty: ty.clone(), at: At::Object(index) });
+                continue;
+            }
+            if self.stage == Stage::Geometry {
+                if let Some(primitive) = &p.modifiers.primitive {
+                    let (code, vertices) = match primitive.as_str() {
+                        "point" => (1, 1),
+                        "line" => (2, 2),
+                        "triangle" => (3, 3),
+                        "lineadj" => (6, 4),
+                        _ => (7, 6),
+                    };
+                    let Ty::Array(vertex, n) = &ty else { return err("a geometry shader's primitive must be an array of vertices") };
+                    if *n != vertices {
+                        return err(format!("X4510: a {primitive} has {vertices} vertices, not {n}"));
+                    }
+                    if self.gs_input.is_some() {
+                        return err("a geometry shader takes one primitive");
+                    }
+                    self.gs_input = Some((code, vertices));
+                    let first = self.input_value(vertex, p.binding.semantic.as_deref(), interpolation(&p.modifiers))?;
+                    let parts = (0..vertices).map(|k| with_vertex(&first, k)).collect();
+                    args.push(Val { ty: ty.clone(), at: At::Parts(parts) });
+                    continue;
+                }
+            }
             if p.modifiers.is_out && !p.modifiers.is_in {
                 let v = self.tmp(&ty);
                 outs.push((v.clone(), p.binding.semantic.clone(), ty, interpolation(&p.modifiers)));
@@ -1302,11 +1632,34 @@ impl Gen {
             return Ok(Val { ty: ty.clone(), at: At::Parts(parts) });
         }
         let semantic = semantic.ok_or_else(|| "error X4502: an input without a semantic".to_string())?;
-        if self.stage == Stage::Geometry {
-            return err("geometry shaders are not supported");
-        }
         let (name, index) = split_semantic(semantic);
         let upper = name.to_ascii_uppercase();
+        // System values in registers of their own.
+        let special = match (self.stage, upper.as_str()) {
+            (Stage::Compute, "SV_DISPATCHTHREADID") => Some((file::INPUT_THREAD_ID, 3)),
+            (Stage::Compute, "SV_GROUPID") => Some((file::INPUT_THREAD_GROUP_ID, 3)),
+            (Stage::Compute, "SV_GROUPTHREADID") => Some((file::INPUT_THREAD_ID_IN_GROUP, 3)),
+            (Stage::Compute, "SV_GROUPINDEX") => Some((file::INPUT_THREAD_ID_IN_GROUP_FLATTENED, 1)),
+            (Stage::Geometry, "SV_PRIMITIVEID") => Some((file::INPUT_PRIMITIVEID, 1)),
+            (Stage::Geometry, "SV_GSINSTANCEID") => Some((file::INPUT_GS_INSTANCE_ID, 1)),
+            (Stage::Compute, _) => return err(format!("X4502: invalid compute shader input semantic '{semantic}'")),
+            _ => None,
+        };
+        if let Some((f, most)) = special {
+            if !ty.is_vector_like() || ty.comps() > most || !matches!(ty.base(), Some(B::Uint | B::Int)) {
+                return err(format!("'{semantic}' must be a uint{}", if most > 1 { format!(" vector of at most {most}") } else { String::new() }));
+            }
+            let m = if f == file::INPUT_THREAD_ID_IN_GROUP_FLATTENED || f == file::INPUT_PRIMITIVEID || f == file::INPUT_GS_INSTANCE_ID {
+                1
+            } else {
+                mask(ty.comps())
+            };
+            match self.special_inputs.iter_mut().find(|(g, _)| *g == f) {
+                Some((_, have)) => *have |= m,
+                None => self.special_inputs.push((f, m)),
+            }
+            return Ok(Val::reg(ty.clone(), f, [0, 0]));
+        }
         if !ty.is_vector_like() {
             if let Ty::Matrix(b, r, c) = ty {
                 let mut rows = Vec::new();
@@ -1341,12 +1694,53 @@ impl Gen {
         } else {
             2
         };
-        self.inputs.push(Io { semantic: name, index, system_value, base: b, comps, register, interpolation });
-        let v = Val::reg(ty.clone(), file::INPUT, [register, 0]);
-        if system_value == 7 && self.stage == Stage::Geometry {
-            return Ok(Val::reg(UINT, file::INPUT_PRIMITIVEID, [0, 0]));
+        self.inputs.push(Io { semantic: name, index, system_value, base: b, comps, register, interpolation, stream: 0 });
+        Ok(Val::reg(ty.clone(), file::INPUT, [register, 0]))
+    }
+
+    /// A geometry shader's output vertex on stream `stream`: its outputs
+    /// declared (registers from 0 on each stream), as a place to store
+    /// into before each emit.
+    fn stream_output(&mut self, ty: &Ty, semantic: Option<&str>, stream: u32, interp: u32) -> R<Val> {
+        if let Ty::Struct(s) = ty {
+            let mut parts = Vec::new();
+            for f in &s.fields {
+                parts.push(self.stream_output(&f.ty, f.semantic.as_deref(), stream, f.interpolation.max(interp))?);
+            }
+            return Ok(Val { ty: ty.clone(), at: At::Parts(parts) });
         }
-        Ok(v)
+        let semantic = semantic.ok_or_else(|| "error X4503: an output without a semantic".to_string())?;
+        let (name, index) = split_semantic(semantic);
+        if let Ty::Matrix(b, r, c) = ty {
+            let mut rows = Vec::new();
+            for i in 0..*r {
+                rows.push(self.stream_output(&Ty::vec(*b, *c), Some(&format!("{name}{}", index + u32::from(i))), stream, interp)?);
+            }
+            return Ok(Val { ty: ty.clone(), at: At::Parts(rows) });
+        }
+        if !ty.is_vector_like() {
+            return err(format!("an output of type {}", ty.name()));
+        }
+        let system_value = match name.to_ascii_uppercase().as_str() {
+            "SV_POSITION" => 1,
+            "SV_CLIPDISTANCE" => 2,
+            "SV_CULLDISTANCE" => 3,
+            "SV_RENDERTARGETARRAYINDEX" => 4,
+            "SV_VIEWPORTARRAYINDEX" => 5,
+            _ => 0,
+        };
+        let register = self.outputs.iter().filter(|o| o.stream == stream).count() as u32;
+        let b = ty.base().unwrap_or(B::Float);
+        self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, interpolation: interp, stream });
+        Ok(Val::reg(ty.clone(), file::OUTPUT, [register, 0]))
+    }
+
+    pub(super) fn stream_place(&self, index: u32) -> R<Val> {
+        self.streams.get(index as usize).map(|s| s.place.clone()).ok_or_else(|| "error X3000: not a stream".to_string())
+    }
+
+    pub(super) fn stream_count(&self) -> usize {
+        self.streams.len()
     }
 
     /// Write an entry's result (or out parameter) to its outputs.
@@ -1387,7 +1781,7 @@ impl Gen {
         };
         let name = if self.stage == Stage::Pixel && upper == "COLOR" { "SV_Target".to_string() } else { name };
         let register = if self.stage == Stage::Pixel && system_value == 64 { register } else { self.outputs.len() as u32 };
-        self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, interpolation: interp });
+        self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, interpolation: interp, stream: 0 });
         let to = Val::reg(ty.clone(), file::OUTPUT, [register, 0]);
         self.store(&to, value)
     }
@@ -1818,19 +2212,47 @@ impl Gen {
         for (slot, cmp) in &self.samplers {
             w.sampler(*slot, *cmp);
         }
+        let ret_of = |b: B| match b {
+            B::Float => 5,
+            B::Int => 3,
+            B::Uint | B::Bool => 4,
+        };
         self.textures.sort_by_key(|t| t.0);
         self.textures.dedup_by_key(|t| t.0);
         for (slot, info) in &self.textures {
-            let ret = match info.ret {
-                B::Float => 5,
-                B::Int => 3,
-                B::Uint | B::Bool => 4,
-            };
-            w.resource(*slot, info.dim, ret);
+            w.resource(*slot, info.dim, ret_of(info.ret));
+        }
+        self.buffers.sort_by_key(|t| t.0);
+        self.buffers.dedup_by_key(|t| t.0);
+        for (slot, stride) in &self.buffers {
+            w.resource_buffer(*slot, *stride);
+        }
+        self.uavs.sort_by_key(|u| u.0);
+        self.uavs.dedup_by_key(|u| u.0);
+        for (slot, kind) in &self.uavs {
+            match kind {
+                BufKind::Typed(info) => w.uav_typed(*slot, info.dim, ret_of(info.ret)),
+                BufKind::Structured(ty, counter) => w.uav_structured(*slot, packed_size(ty), *counter != Counter::None),
+                BufKind::Raw => w.uav_raw(*slot),
+            }
+        }
+        for (g, (stride, count)) in self.shared.iter().enumerate() {
+            w.shared_structured(g as u32, *stride, *count);
+        }
+        if let Some(size) = self.thread_group {
+            w.thread_group(size);
+        }
+        for (f, m) in &self.special_inputs {
+            w.input_special(*f, *m);
+        }
+        if let Some((primitive, _)) = self.gs_input {
+            w.gs_input_primitive(primitive);
         }
         for io in &self.inputs {
             let m = mask(io.comps);
-            if self.stage == Stage::Pixel {
+            if let Some((_, vertices)) = self.gs_input {
+                w.input_gs(vertices, io.register, m);
+            } else if self.stage == Stage::Pixel {
                 let sv = (io.system_value != 0).then_some(io.system_value);
                 w.input_ps(io.register, m, io.interpolation, sv);
             } else {
@@ -1838,12 +2260,37 @@ impl Gen {
                 w.input(io.register, m, sv);
             }
         }
-        for io in &self.outputs {
-            let sv = match io.system_value {
-                1..=3 => Some(io.system_value),
-                _ => None,
-            };
-            w.output(io.register, mask(io.comps), sv);
+        if self.stage == Stage::Geometry {
+            if self.streams.is_empty() {
+                return err("X4577: a geometry shader needs an output stream");
+            }
+            if self.gs_input.is_none() {
+                return err("X4576: a geometry shader needs a primitive input (point, line, triangle, ...)");
+            }
+            if self.gs_instances > 0 {
+                w.gs_instances(self.gs_instances);
+            }
+            for (k, s) in self.streams.iter().enumerate() {
+                if self.major >= 5 {
+                    w.stream(k as u32);
+                }
+                if k == 0 || self.major >= 5 {
+                    w.gs_output_topology(s.topology);
+                }
+                for io in self.outputs.iter().filter(|o| o.stream == k as u32) {
+                    let sv = (1..=5).contains(&io.system_value).then_some(io.system_value);
+                    w.output(io.register, mask(io.comps), sv);
+                }
+            }
+            w.gs_max_vertices(self.gs_max_vertices);
+        } else {
+            for io in &self.outputs {
+                let sv = match io.system_value {
+                    1..=3 => Some(io.system_value),
+                    _ => None,
+                };
+                w.output(io.register, mask(io.comps), sv);
+            }
         }
         if self.writes_depth {
             w.output_depth();
@@ -1902,7 +2349,13 @@ impl Gen {
         let minor = 0;
         let code = w.program(kind, self.major, minor);
         let tag = if self.major >= 5 { *b"SHEX" } else { *b"SHDR" };
-        Ok(dxbc::container(&[(*b"ISGN", dxbc::signature(&isgn)), (*b"OSGN", dxbc::signature(&osgn)), (tag, code)]))
+        let outputs = if self.stage == Stage::Geometry && self.major >= 5 {
+            let streams: Vec<u32> = self.outputs.iter().map(|o| o.stream).collect();
+            (*b"OSG5", dxbc::signature5(&osgn, &streams))
+        } else {
+            (*b"OSGN", dxbc::signature(&osgn))
+        };
+        Ok(dxbc::container(&[(*b"ISGN", dxbc::signature(&isgn)), outputs, (tag, code)]))
     }
 }
 
@@ -1914,6 +2367,23 @@ impl Val {
             _ => self,
         }
     }
+}
+
+/// A geometry shader's input value (registers v[0][r]) as vertex
+/// `vertex`'s (v[vertex][r]).
+fn with_vertex(v: &Val, vertex: u32) -> Val {
+    let at = match &v.at {
+        At::Reg(r) if r.file == file::INPUT => {
+            let mut r = r.clone();
+            r.index[1] = vertex;
+            At::Reg(r)
+        }
+        At::Parts(p) => At::Parts(p.iter().map(|x| with_vertex(x, vertex)).collect()),
+        At::Columns(p) => At::Columns(p.iter().map(|x| with_vertex(x, vertex)).collect()),
+        At::Gather(p) => At::Gather(p.iter().map(|x| with_vertex(x, vertex)).collect()),
+        other => other.clone(),
+    };
+    Val { ty: v.ty.clone(), at }
 }
 
 /// A value's bits as another component kind (constants).

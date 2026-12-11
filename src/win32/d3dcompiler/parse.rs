@@ -193,6 +193,8 @@ fn is_builtin_type(name: &str) -> bool {
         || name.starts_with("RWBuffer")
         || name.starts_with("StructuredBuffer")
         || name.starts_with("RWStructuredBuffer")
+        || name.starts_with("AppendStructuredBuffer")
+        || name.starts_with("ConsumeStructuredBuffer")
         || name.starts_with("ByteAddressBuffer")
         || name.starts_with("RWByteAddressBuffer")
         || matches!(name, "SamplerState" | "SamplerComparisonState" | "sampler" | "sampler2D" | "sampler3D" | "samplerCUBE")

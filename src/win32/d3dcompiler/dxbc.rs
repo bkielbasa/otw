@@ -27,11 +27,22 @@ pub struct Element {
 
 /// A signature chunk (ISGN, OSGN: 24-byte elements).
 pub fn signature(elements: &[Element]) -> Vec<u8> {
+    signature_of(elements, None)
+}
+
+/// An OSG5 chunk: a geometry shader's outputs, each with its stream
+/// (28-byte elements, the stream first).
+pub fn signature5(elements: &[Element], streams: &[u32]) -> Vec<u8> {
+    signature_of(elements, Some(streams))
+}
+
+fn signature_of(elements: &[Element], streams: Option<&[u32]>) -> Vec<u8> {
+    let stride = if streams.is_some() { 28 } else { 24 };
     let mut out = Vec::new();
     push32(&mut out, elements.len() as u32);
     push32(&mut out, 8);
     let mut names: Vec<u8> = Vec::new();
-    let names_at = 8 + 24 * elements.len();
+    let names_at = 8 + stride * elements.len();
     let mut offsets = Vec::new();
     for e in elements {
         // Elements with one name share its string.
@@ -50,7 +61,10 @@ pub fn signature(elements: &[Element]) -> Vec<u8> {
         };
         offsets.push(at);
     }
-    for (e, at) in elements.iter().zip(&offsets) {
+    for (k, (e, at)) in elements.iter().zip(&offsets).enumerate() {
+        if let Some(streams) = streams {
+            push32(&mut out, streams.get(k).copied().unwrap_or(0));
+        }
         push32(&mut out, *at as u32);
         push32(&mut out, e.index);
         push32(&mut out, e.system_value);
@@ -232,6 +246,8 @@ fn destinations(opcode: u16) -> usize {
     match opcode {
         op::BREAKC | op::CALLC | op::CONTINUEC | op::IF | op::RETC | op::DISCARD | op::SWITCH | op::CASE | op::CALL | op::LABEL => 0,
         op::SINCOS | op::UDIV | op::IMUL | op::UMUL | op::UADDC | op::USUBB | op::SWAPC => 2,
+        // The result, then the UAV or group-shared memory changed.
+        op::IMM_ATOMIC_ALLOC..=op::IMM_ATOMIC_UMIN => 2,
         op::BREAK | op::CONTINUE | op::ELSE | op::ENDIF | op::ENDLOOP | op::ENDSWITCH | op::LOOP | op::RET | op::DEFAULT | op::NOP
         | op::EMIT | op::CUT | op::EMITTHENCUT => 0,
         _ => 1,
@@ -255,6 +271,11 @@ impl Writer {
         }
         if i.opcode == op::RESINFO {
             token |= u32::from(i.return_type & 3) << 11;
+        }
+        if i.opcode == op::SYNC {
+            // Threads in group (1), group-shared memory (2), UAVs in the
+            // group (4) or everywhere (8).
+            token |= u32::from(i.return_type & 0xF) << 11;
         }
         let mut body = Vec::new();
         if i.offset != [0; 3] {
@@ -307,6 +328,86 @@ impl Writer {
         let mut body = operand_tokens(&reg(file::RESOURCE, 1, [slot, 0, 0], 0), false);
         body.push(ret | (ret << 4) | (ret << 8) | (ret << 12));
         self.opcode(token, &body);
+    }
+
+    /// t<slot> as a structured (`stride` bytes) or raw (0) buffer.
+    pub fn resource_buffer(&mut self, slot: u32, stride: u32) {
+        let mut body = operand_tokens(&reg(file::RESOURCE, 1, [slot, 0, 0], 0), false);
+        if stride == 0 {
+            self.opcode(u32::from(op::DCL_RESOURCE_RAW), &body);
+        } else {
+            body.push(stride);
+            self.opcode(u32::from(op::DCL_RESOURCE_STRUCTURED), &body);
+        }
+    }
+
+    /// u<slot>, typed (a resource dimension and return type, as
+    /// `resource`).
+    pub fn uav_typed(&mut self, slot: u32, dimension: u32, ret: u32) {
+        let mut body = operand_tokens(&reg(file::UNORDERED_ACCESS_VIEW, 1, [slot, 0, 0], 0), false);
+        body.push(ret | (ret << 4) | (ret << 8) | (ret << 12));
+        self.opcode(u32::from(op::DCL_UAV_TYPED) | (dimension << 11), &body);
+    }
+
+    /// u<slot> of structures of `stride` bytes, with a hidden counter or
+    /// not (append and consume buffers).
+    pub fn uav_structured(&mut self, slot: u32, stride: u32, counter: bool) {
+        let mut body = operand_tokens(&reg(file::UNORDERED_ACCESS_VIEW, 1, [slot, 0, 0], 0), false);
+        body.push(stride);
+        self.opcode(u32::from(op::DCL_UAV_STRUCTURED) | (u32::from(counter) << 23), &body);
+    }
+
+    pub fn uav_raw(&mut self, slot: u32) {
+        let body = operand_tokens(&reg(file::UNORDERED_ACCESS_VIEW, 1, [slot, 0, 0], 0), false);
+        self.opcode(u32::from(op::DCL_UAV_RAW), &body);
+    }
+
+    /// g<index>: `count` structures of `stride` bytes.
+    pub fn shared_structured(&mut self, index: u32, stride: u32, count: u32) {
+        let mut body = operand_tokens(&reg(file::THREAD_GROUP_SHARED_MEMORY, 1, [index, 0, 0], 0), false);
+        body.push(stride);
+        body.push(count);
+        self.opcode(u32::from(op::DCL_TGSM_STRUCTURED), &body);
+    }
+
+    pub fn thread_group(&mut self, size: [u32; 3]) {
+        self.opcode(u32::from(op::DCL_THREAD_GROUP), &size);
+    }
+
+    /// dcl_input of a system value register (vThreadID, vPrim, ...).
+    pub fn input_special(&mut self, f: u8, mask: u8) {
+        let o = operand_tokens(&reg(f, 0, [0; 3], mask), false);
+        self.opcode(u32::from(op::DCL_INPUT), &o);
+    }
+
+    /// dcl_input v[vertices][r].mask (geometry shaders).
+    pub fn input_gs(&mut self, vertices: u32, r: u32, mask: u8) {
+        let o = operand_tokens(&reg(file::INPUT, 2, [vertices, r, 0], mask), false);
+        self.opcode(u32::from(op::DCL_INPUT), &o);
+    }
+
+    /// A geometry shader's input primitive (D3D10_SB_PRIMITIVE).
+    pub fn gs_input_primitive(&mut self, primitive: u32) {
+        self.opcode(u32::from(op::DCL_GS_INPUT_PRIMITIVE) | (primitive << 11), &[]);
+    }
+
+    /// A geometry shader's output topology (D3D10_SB_PRIMITIVE_TOPOLOGY).
+    pub fn gs_output_topology(&mut self, topology: u32) {
+        self.opcode(u32::from(op::DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY) | (topology << 11), &[]);
+    }
+
+    pub fn gs_max_vertices(&mut self, count: u32) {
+        self.opcode(u32::from(op::DCL_MAX_OUTPUT_VERTEX_COUNT), &[count]);
+    }
+
+    pub fn gs_instances(&mut self, count: u32) {
+        self.opcode(u32::from(op::DCL_GS_INSTANCE_COUNT), &[count]);
+    }
+
+    /// dcl_stream m<stream>.
+    pub fn stream(&mut self, stream: u32) {
+        let o = operand_tokens(&reg(file::STREAM, 1, [stream, 0, 0], 0), false);
+        self.opcode(u32::from(op::DCL_STREAM), &o);
     }
 
     /// dcl_input v<r>.mask (vertex shaders), or with a system value.

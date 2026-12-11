@@ -83,7 +83,31 @@ pub enum Ty {
     /// A geometry shader's output stream of vertices of a type: 1 points,
     /// 2 lines, 3 triangles.
     Stream(Box<Ty>, u8),
+    /// A buffer read or written by address: a UAV (u#, `uav`) or a shader
+    /// resource (t#): `RWTexture2D`, `RWBuffer`, `(RW)StructuredBuffer`,
+    /// `(RW)ByteAddressBuffer`, `Append`/`ConsumeStructuredBuffer`.
+    Buf(bool, Box<BufKind>),
     String,
+}
+
+/// What a buffer object holds and how it is addressed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BufKind {
+    /// Typed elements at integer coordinates (RWTexture*, RWBuffer).
+    Typed(TexInfo),
+    /// Structures of a type (packed by 4 bytes), by index; the append and
+    /// consume kinds keep a counter.
+    Structured(Ty, Counter),
+    /// Dwords by byte address.
+    Raw,
+}
+
+/// A structured buffer's hidden counter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counter {
+    None,
+    Append,
+    Consume,
 }
 
 pub const FLOAT: Ty = Ty::Scalar(B::Float);
@@ -133,7 +157,7 @@ impl Ty {
 
     pub fn is_object(&self) -> bool {
         match self {
-            Ty::Texture(_) | Ty::Sampler(_) => true,
+            Ty::Texture(_) | Ty::Sampler(_) | Ty::Buf(..) | Ty::Stream(..) => true,
             Ty::Array(e, _) => e.is_object(),
             _ => false,
         }
@@ -191,6 +215,7 @@ impl Ty {
             Ty::Texture(_) => "texture".into(),
             Ty::Sampler(_) => "sampler".into(),
             Ty::Stream(..) => "stream".into(),
+            Ty::Buf(..) => "buffer".into(),
             Ty::String => "string".into(),
         }
     }
@@ -239,6 +264,26 @@ pub fn texture_dim(name: &str) -> Option<u32> {
         "TextureCubeArray" => 10,
         _ => return None,
     })
+}
+
+/// A UAV type by name: its kind (`RWTexture2D`, `RWBuffer`) as a texture
+/// dimension (see `TexInfo::dim`).
+pub fn rw_dim(name: &str) -> Option<u32> {
+    Some(match name {
+        "RWBuffer" => 1,
+        "RWTexture1D" => 2,
+        "RWTexture2D" => 3,
+        "RWTexture3D" => 5,
+        "RWTexture1DArray" => 7,
+        "RWTexture2DArray" => 8,
+        _ => return None,
+    })
+}
+
+/// Bytes a value of `ty` takes in a structured buffer or group-shared
+/// memory: every component four bytes, nothing padded.
+pub fn packed_size(ty: &Ty) -> u32 {
+    ty.scalar_count().saturating_mul(4)
 }
 
 // ── Constant buffer packing ────────────────────────────────────────────
