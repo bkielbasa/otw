@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Measured from the end it belongs to: all 951 of Windows' path points](2026-12-11-measured-from-the-end-it-belongs-to.md) (#353)
 - [Callbacks that come later: APCs, work items, timer queues and SendMessageCallback, and a timer id that was a pointer](2026-12-10-callbacks-that-come-later.md) (#307, #308, #309)
 - [A pixel rectangle is a draw: glDrawPixels and glBitmap through the depth test, and depth read from the framebuffer it was asked of](2026-12-11-a-pixel-rectangle-is-a-draw.md) (#342, #343, #344)
 - [Sixteenths, and the way round: how Windows rounds the points of an ellipse and an arc in a path](2026-12-11-sixteenths-and-the-direction-of-travel.md) (#339, #340, #341)
