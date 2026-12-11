@@ -90,15 +90,26 @@ fn ie5_installs_and_shows_a_page() {
 
     // Accept the license and Next; choose "Install Minimal, or customize"
     // and Next; untick the Internet Connection Wizard and Windows Media
-    // Player (not in this package) and Next; then Next past the list of
-    // components not installed, and Finish (which restarts Windows).
+    // Player (not in this package) and Next; then, once the install is
+    // done, Next past the list of components not installed ("Installation
+    // Incomplete") and Finish (which restarts Windows).
+    //
+    // The install is waited for in seconds (`t`), not in idle rounds of
+    // the program that holds the script (`w`): while the wizard's install
+    // thread works, its window's message loop is idle, and 300 rounds of it
+    // were over before the install had started its first program on a
+    // fast host, or once the wizard took the script back from the program
+    // it lent it to (#384). It takes under 20 s on mini2. After Finish the
+    // script still waits, so that the restart's RunOnceEx progress box
+    // (iernonce.dll, which registers MSHTML and the other DLLs) has input
+    // to wait for: with none left, a headless modal box is cancelled.
     const NEXT: &str = "m 657 511; d; u";
     let down = "k 0x28; w 1; ".repeat(13);
     std::env::set_var(
         "OTW_INPUT",
         format!(
             "w 3; m 441 432; d; u; w 1; {NEXT}; w 8; m 277 369; d; u; w 1; {NEXT}; w 6; \
-             m 320 407; d; u; w 2; {down}m 320 343; d; u; w 2; {NEXT}; w 300; {NEXT}; w 5; {NEXT}; w 60"
+             m 320 407; d; u; w 2; {down}m 320 343; d; u; w 2; {NEXT}; t 60; {NEXT}; w 5; {NEXT}; t 120"
         ),
     );
     run(b"C:\\IE5\\ie5setup.exe", "\"C:\\IE5\\ie5setup.exe\"");
