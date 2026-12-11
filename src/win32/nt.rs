@@ -295,6 +295,26 @@ fn dpi_context(value: u64) -> Option<i32> {
 /// random number generator (RDRAND) where it has one, mixed with the
 /// time-stamp counter, the clock and a count of calls (SplitMix64): never
 /// the same bytes twice (NSS fails when its source repeats).
+/// `len` random bytes written at `va` a piece at a time (a length the
+/// program got wrong makes no buffer that big, #348); None at the first
+/// piece that cannot be written.
+/// The attributes `UpdateProcThreadAttribute` knows on Windows 11
+/// (`ProcThreadAttributeMax`, with room): the most a list may be made for.
+const PROC_THREAD_ATTRIBUTES: u32 = 32;
+
+pub(crate) fn write_random<M: GuestMemory + ?Sized>(memory: &mut M, va: u64, len: u64) -> Option<()> {
+    const PIECE: u64 = 4096;
+    let mut piece = [0u8; PIECE as usize];
+    let mut done = 0u64;
+    while done < len {
+        let count = (len - done).min(PIECE) as usize;
+        fill_random(&mut piece[..count], (va + done) as u32);
+        memory.write_bytes_at(va.checked_add(done)?, &piece[..count])?;
+        done += count as u64;
+    }
+    Some(())
+}
+
 pub(crate) fn fill_random(bytes: &mut [u8], salt: u32) {
     let from_host = std::fs::File::open("/dev/urandom").ok().and_then(|mut file| {
         use std::io::Read;
@@ -558,7 +578,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(arg(0))
         }
         "memset" => {
-            let _ = memory.write_bytes(p(0), &vec![p(1) as u8; arg(2) as usize]);
+            let _ = memory.fill_bytes_at(arg(0), p(1) as u8, arg(2).min(usize::MAX as u64) as usize);
             ok(arg(0))
         }
         "memcmp" => {
@@ -708,14 +728,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(name.len() as u64 + 1)
         }
         "InitializeProcThreadAttributeList" => {
-            // (list, count, flags, &size)
+            // (list, count, flags, &size): at most one entry of each
+            // attribute Windows knows (a count past them is
+            // ERROR_INVALID_PARAMETER there, and here no list of
+            // gigabytes is zeroed, #348).
+            if p(1) > PROC_THREAD_ATTRIBUTES {
+                set_error(ctx, 87);
+                return ok(0);
+            }
             let needed = 48 + 24 * p(1).max(1);
             if p(0) == 0 {
                 let _ = memory.write_ptr(p(3), needed as u64);
                 set_error(ctx, 122); // ERROR_INSUFFICIENT_BUFFER
                 return ok(0);
             }
-            let _ = memory.write_bytes(p(0), &vec![0u8; needed as usize]);
+            let _ = memory.fill_bytes(p(0), 0, needed as usize);
             ok(1)
         }
         "UpdateProcThreadAttribute" => {
@@ -1314,17 +1341,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "ProcessPrng" | "SystemFunction036" => {
-            let mut bytes = vec![0u8; arg(1) as usize];
-            fill_random(&mut bytes, p(0));
-            let _ = memory.write_bytes(p(0), &bytes);
+            let _ = write_random(memory, arg(0), arg(1));
             ok(1)
         }
         // BCryptGenRandom(algorithm, buffer, length, flags): the system's
         // random bytes (ring's, so TLS keys, come from here).
         "BCryptGenRandom" => {
-            let mut bytes = vec![0u8; arg(2) as usize];
-            fill_random(&mut bytes, p(1));
-            let _ = memory.write_bytes(p(1), &bytes);
+            // (A ULONG length.)
+            let _ = write_random(memory, arg(1), arg(2) as u32 as u64);
             ok(STATUS_SUCCESS)
         }
         "SetThreadStackGuarantee" => ok(1),
@@ -2607,6 +2631,35 @@ mod tests {
         assert_eq!(ctx.shared.borrow().last_error, 122);
         assert_eq!(call(&mut memory, &[3, 0x3000, 0x2000]), 1);
         assert_eq!(memory.read_u32(0x3000 + 32), Some(1));
+    }
+
+    #[test]
+    fn fills_and_random_bytes_of_gigabytes_make_no_buffer_that_big() {
+        // memset, RtlGenRandom, ProcessPrng, BCryptGenRandom with a length
+        // the program got wrong (#348): what memory there is is written,
+        // a piece at a time; no block of OTW's that size is asked for.
+        use crate::kernel::memory::{TestWindow, FILL_PIECE};
+        let ctx = crate::win32::ApiContext::default();
+        let mut memory = TestWindow::new(0x1_0000, 0x2_0000);
+        let _ = super::call(&ctx, &mut memory, "memset", &[0x1_0000, 0x5A, 0xFFFF_FFFF_FFFF]);
+        assert!(memory.bytes.iter().all(|&b| b == 0x5A));
+        assert_eq!(memory.largest, FILL_PIECE);
+        for (name, args) in [
+            ("SystemFunction036", [0x1_0000u64, 0xFFFF_FFFF, 0]),
+            ("ProcessPrng", [0x1_0000, 0xFFFF_FFFF_FFFF, 0]),
+            ("BCryptGenRandom", [0, 0x1_0000, 0xFFFF_FFFF]),
+        ] {
+            let mut memory = TestWindow::new(0x1_0000, 0x2_0000);
+            let _ = super::call(&ctx, &mut memory, name, &args);
+            assert!(memory.largest <= 4096, "{name}: {}", memory.largest);
+            assert!(memory.bytes[0x1_F000..].iter().any(|&b| b != 0), "{name} wrote to the end");
+        }
+        // InitializeProcThreadAttributeList for 4 billion attributes:
+        // ERROR_INVALID_PARAMETER, not a list of 96 GiB.
+        let mut memory = TestWindow::new(0x1_0000, 0x2_0000);
+        let made = super::call(&ctx, &mut memory, "InitializeProcThreadAttributeList", &[0x1_0000, 0xFFFF_FFFF, 0, 0x1_1000]);
+        assert_eq!(made.map(|o| o.value), Some(0));
+        assert_eq!(ctx.shared.borrow().last_error, 87);
     }
 
     #[test]

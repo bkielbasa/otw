@@ -658,6 +658,9 @@ fn ascii(text: &str) -> Vec<u16> {
 
 /// Format a floating-point number for %e, %f, %g, %a.
 fn format_float(value: f64, conversion: u8, precision: Option<usize>, alternate: bool) -> String {
+    // Rust's formatting takes a precision of at most 65535 (a larger one
+    // panics); a double has 17 significant digits, the rest are zeros.
+    let precision = precision.map(|p| p.min(FLOAT_PRECISION_LARGEST));
     let upper = conversion.is_ascii_uppercase();
     let lowered = conversion.to_ascii_lowercase();
     if value.is_nan() {
@@ -753,6 +756,15 @@ fn format_float(value: f64, conversion: u8, precision: Option<usize>, alternate:
     if upper { text.to_uppercase() } else { text }
 }
 
+/// The widest field (`%*d`, `%.*f`) printf makes: a million characters.
+/// Microsoft's takes up to INT_MAX and writes the padding as it goes; OTW
+/// makes the text first, and a width a program got wrong (2^31) would be
+/// gigabytes of it (#348).
+const PRINTF_LARGEST: usize = 1 << 20;
+
+/// The most digits after the point a float is formatted with.
+const FLOAT_PRECISION_LARGEST: usize = u16::MAX as usize;
+
 /// Format `format` (code units; `wide` says whether the output is wide)
 /// with arguments from `va`. `legacy_wide` makes %s and %c mean wide in a
 /// wide format, as in the Microsoft C library by default.
@@ -792,7 +804,7 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
             i += 1;
         } else {
             while (at(i) as u8).is_ascii_digit() && at(i) < 0x80 {
-                width = width * 10 + (at(i) - b'0' as u16) as usize;
+                width = width.saturating_mul(10).saturating_add((at(i) - b'0' as u16) as usize);
                 i += 1;
             }
         }
@@ -804,14 +816,19 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                 precision = if p < 0 { None } else { Some(p as usize) };
                 i += 1;
             } else {
-                let mut p = 0;
+                let mut p = 0usize;
                 while (at(i) as u8).is_ascii_digit() && at(i) < 0x80 {
-                    p = p * 10 + (at(i) - b'0' as u16) as usize;
+                    p = p.saturating_mul(10).saturating_add((at(i) - b'0' as u16) as usize);
                     i += 1;
                 }
                 precision = Some(p);
             }
         }
+        // A width or precision is the program's, from its format or its
+        // arguments: no more than PRINTF_LARGEST characters of padding or
+        // digits are made for it (#348).
+        width = width.min(PRINTF_LARGEST);
+        precision = precision.map(|p| p.min(PRINTF_LARGEST));
         // Length: size in bytes of an integer argument; `w`ide/`h`narrow
         // for characters and strings.
         let mut size: u32 = 4;
@@ -892,8 +909,8 @@ fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u32, wide: bool, legacy
                     if p == 0 && magnitude == 0 && conversion != b'p' {
                         digits.clear();
                     }
-                    while digits.len() < p {
-                        digits.insert(0, '0');
+                    if digits.len() < p {
+                        digits = "0".repeat(p - digits.len()) + &digits;
                     }
                 }
                 let mut prefix = String::new();
@@ -2424,7 +2441,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let bytes = arg(0).saturating_mul(arg(1));
             let block = alloc_grow(ctx, memory, bytes);
             if block != 0 {
-                let _ = memory.write_bytes(block, &vec![0u8; bytes as usize]);
+                let _ = memory.fill_bytes(block, 0, bytes as usize);
             }
             ok(block as u64)
         }
@@ -2437,7 +2454,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if old == 0 {
                 let block = alloc_grow(ctx, memory, bytes);
                 if name == "_recalloc" && block != 0 {
-                    let _ = memory.write_bytes(block, &vec![0u8; bytes as usize]);
+                    let _ = memory.fill_bytes(block, 0, bytes as usize);
                 }
                 return ok(block as u64);
             }
@@ -2456,7 +2473,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let contents = memory.read_bytes(old, old_size as usize).unwrap_or_default();
             let _ = memory.write_bytes(block, &contents);
             if name == "_recalloc" {
-                let _ = memory.write_bytes(block + old_size as u32, &vec![0u8; (bytes - old_size) as usize]);
+                let _ = memory.fill_bytes(block + old_size as u32, 0, (bytes - old_size) as usize);
             }
             release(ctx, old);
             ok(block as u64)
@@ -2558,8 +2575,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "memset" => {
-            let length = arg(2).min(1 << 30) as usize;
-            let _ = memory.write_bytes(p(0), &vec![arg(1) as u8; length]);
+            let _ = memory.fill_bytes(p(0), arg(1) as u8, arg(2).min(usize::MAX as u64) as usize);
             ok(arg(0))
         }
         "memcmp" => {
@@ -2602,9 +2618,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "strncpy" | "wcsncpy" => {
             let wide = name == "wcsncpy";
-            let mut text = counted_units(memory, arg(1), arg(2), wide);
-            text.resize(arg(2) as usize, 0);
+            // The text, then zeros up to the count, written in place: a
+            // count the program got wrong makes no buffer that big (#348).
+            let text = counted_units(memory, arg(1), arg(2), wide);
             write_units(memory, p(0), &text, wide, false);
+            let unit = if wide { 2 } else { 1 };
+            let rest = arg(2).saturating_sub(text.len() as u64).saturating_mul(unit);
+            let _ = memory.fill_bytes_at(arg(0).wrapping_add(text.len() as u64 * unit), 0, rest.min(usize::MAX as u64) as usize);
             ok(arg(0))
         }
         "strcat" => {
@@ -2645,7 +2665,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(EINVAL as u64);
             }
             if length > capacity || p(2) == 0 {
-                let _ = memory.write_bytes(p(0), &vec![0u8; capacity as usize]);
+                let _ = memory.fill_bytes(p(0), 0, capacity.min(usize::MAX as u64) as usize);
                 return ok(if p(2) == 0 { EINVAL } else { ERANGE } as u64);
             }
             let bytes = memory.read_bytes(p(2), length as usize).unwrap_or_default();
@@ -4531,6 +4551,28 @@ mod tests {
         memory.write_bytes(224, &2.5f64.to_bits().to_le_bytes()).unwrap();
         let out = format(&mut memory, &fmt, 200, false, false);
         assert_eq!(String::from_utf16_lossy(&out), "[Parent 1]: hello| 2.50");
+    }
+
+    #[test]
+    fn a_width_or_precision_of_gigabytes_makes_no_text_that_long() {
+        // printf("%*d", 0x7FFFFFFF, 1), "%.*f", and 30 digits of width in
+        // the format (#348): a million characters at most, no overflow.
+        let mut memory = Flat(vec![0; 512]);
+        memory.write_bytes(200, &0x7FFF_FFFFu64.to_le_bytes()).unwrap();
+        memory.write_bytes(208, &1u64.to_le_bytes()).unwrap();
+        let fmt: Vec<u16> = "%*d".encode_utf16().collect();
+        assert_eq!(format(&mut memory, &fmt, 200, false, false).len(), PRINTF_LARGEST);
+        memory.write_bytes(208, &1.5f64.to_bits().to_le_bytes()).unwrap();
+        let fmt: Vec<u16> = "%.*f".encode_utf16().collect();
+        assert_eq!(format(&mut memory, &fmt, 200, false, false).len(), 2 + FLOAT_PRECISION_LARGEST);
+        let fmt: Vec<u16> = "%.*d".encode_utf16().collect();
+        assert_eq!(format(&mut memory, &fmt, 200, false, false).len(), PRINTF_LARGEST);
+        let fmt: Vec<u16> = "%999999999999999999999999999999d".encode_utf16().collect();
+        assert_eq!(format(&mut memory, &fmt, 208, false, false).len(), PRINTF_LARGEST);
+        // An ordinary width as it was.
+        let fmt: Vec<u16> = "%5d".encode_utf16().collect();
+        memory.write_bytes(208, &42u64.to_le_bytes()).unwrap();
+        assert_eq!(String::from_utf16_lossy(&format(&mut memory, &fmt, 208, false, false)), "   42");
     }
 
     #[test]

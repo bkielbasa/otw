@@ -1051,7 +1051,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let size = args[0].saturating_mul(args[1]);
             let address = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
             if address != 0 {
-                let _ = memory.write_bytes(address, &vec![0u8; size as usize]);
+                let _ = memory.fill_bytes(address, 0, size as usize);
             }
             cdecl(address)
         }
@@ -1162,9 +1162,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "_mbsncpy" | "_mbsnbcpy" => {
             let mut text = read_cstr(memory, args[1]);
             text.truncate(args[2] as usize);
-            let mut padded = text.clone();
-            padded.resize(args[2] as usize, 0);
-            let _ = memory.write_bytes(args[0], &padded);
+            // Zeros up to the count written in place (#348).
+            let _ = memory.write_bytes(args[0], &text);
+            let _ = memory.fill_bytes(args[0].wrapping_add(text.len() as u32), 0, (args[2] as usize).saturating_sub(text.len()));
             cdecl(args[0])
         }
         "strchr" | "_mbschr" | "strrchr" | "_mbsrchr" => {

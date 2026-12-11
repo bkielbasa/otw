@@ -261,8 +261,11 @@ pub fn free<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: 
         // Decommitted pages of a reserved section's view read as zeros
         // when committed again.
         let start = address & !(PAGE - 1);
-        let end = (address as u64 + size.max(1) as u64 + PAGE as u64 - 1) as u32 & !(PAGE - 1);
-        let _ = memory.write_bytes(start, &vec![0u8; (end - start) as usize]);
+        let end = (address as u64 + size.max(1) as u64 + PAGE as u64 - 1) & !(PAGE as u64 - 1);
+        if end > 1 << 32 {
+            return Err(87);
+        }
+        let _ = memory.fill_bytes(start, 0, (end - start as u64) as usize);
         return Ok(());
     }
     let mut shared = ctx.shared.borrow_mut();
@@ -285,11 +288,23 @@ pub fn free<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: 
         let first = ((start - base) / PAGE) as usize;
         let last = (((end.min(base + region.size)) - base) / PAGE) as usize;
         let region = shared.vmem.regions.get_mut(&base).expect("found region");
-        for page in &mut region.pages[first..last] {
+        // Only the pages committed read as zeros again, a run at a time:
+        // a region of gigabytes decommitted whole (a JIT's or GC's heap)
+        // makes no buffer that big, nor brings in pages never used (#348).
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for (index, page) in region.pages[first..last].iter_mut().enumerate() {
+            if *page != 0 {
+                match runs.last_mut() {
+                    Some((_, end)) if *end == index => *end += 1,
+                    _ => runs.push((index, index + 1)),
+                }
+            }
             *page = 0;
         }
         drop(shared);
-        let _ = memory.write_bytes(start, &vec![0u8; ((last - first) as u32 * PAGE) as usize]);
+        for (from, to) in runs {
+            let _ = memory.fill_bytes(start + from as u32 * PAGE, 0, (to - from) * PAGE as usize);
+        }
         return Ok(());
     }
     Err(87)
@@ -935,12 +950,15 @@ mod tests {
     /// ends do: a 32-bit process with its heap at HEAP_BASE.
     struct Mapped {
         ranges: BTreeMap<u32, u32>,
+        /// Bytes written, and the most in one go.
+        written: usize,
+        largest_write: usize,
     }
     impl Mapped {
         fn new() -> Self {
             let mut ranges = BTreeMap::new();
             ranges.insert(HEAP_BASE, HEAP_BASE + crate::kernel::memory::HEAP_SIZE);
-            Mapped { ranges }
+            Mapped { ranges, written: 0, largest_write: 0 }
         }
         fn free(&self, start: u32, size: u32) -> bool {
             let end = start as u64 + size as u64;
@@ -951,7 +969,9 @@ mod tests {
         fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
             Some(vec![0; len])
         }
-        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+        fn write_bytes(&mut self, _va: u32, bytes: &[u8]) -> Option<()> {
+            self.written += bytes.len();
+            self.largest_write = self.largest_write.max(bytes.len());
             Some(())
         }
         fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
@@ -1042,6 +1062,24 @@ mod tests {
         // Released again: nothing there.
         assert_eq!(kernel32(&ctx, &mut space, "VirtualFree", &[base, 0, MEM_RELEASE]), 0);
         assert_eq!(ctx.shared.borrow().last_error, 487);
+    }
+
+    #[test]
+    fn a_large_reservation_decommitted_whole_zeroes_only_its_committed_pages() {
+        // A JIT's or GC's heap: 1 GiB reserved, two pages used, then
+        // VirtualFree(base, 0, MEM_DECOMMIT). Only those pages are zeroed,
+        // in no piece larger than a fill's (#348), not a 1 GiB buffer.
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        let base = kernel32(&ctx, &mut space, "VirtualAlloc", &[0, 0x4000_0000, MEM_RESERVE, 0x04]);
+        assert_ne!(base, 0);
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualAlloc", &[base + 0x10_0000, 2 * PAGE, MEM_COMMIT, 0x04]), base + 0x10_0000);
+        space.written = 0;
+        space.largest_write = 0;
+        assert_eq!(kernel32(&ctx, &mut space, "VirtualFree", &[base, 0, MEM_DECOMMIT]), 1);
+        assert_eq!(space.written, 2 * PAGE as usize);
+        assert!(space.largest_write <= crate::kernel::memory::FILL_PIECE);
+        assert_eq!(query(&ctx, &mut space, base + 0x10_0000)[4], MEM_RESERVE);
     }
 
     #[test]

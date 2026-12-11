@@ -180,8 +180,13 @@ fn alloc_bstr<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, source:
         return 0;
     }
     let _ = memory.write_u32(block, bytes);
-    let data = if source != 0 { memory.read_bytes(source, bytes as usize).unwrap_or_default() } else { vec![0; bytes as usize] };
-    let _ = memory.write_bytes(block + 4, &data);
+    if source != 0 {
+        let data = memory.read_bytes(source, bytes as usize).unwrap_or_default();
+        let _ = memory.write_bytes(block + 4, &data);
+    } else {
+        // (Zeroed in place: no copy of the program's size, #348.)
+        let _ = memory.fill_bytes(block + 4, 0, bytes as usize);
+    }
     let _ = memory.write_bytes(block + 4 + bytes, &[0, 0]);
     block + 4
 }

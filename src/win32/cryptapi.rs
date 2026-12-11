@@ -645,9 +645,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if !ctx.shared.borrow().crypt.providers.contains_key(&args[0]) {
                 return fail(ERROR_INVALID_HANDLE);
             }
-            let mut bytes = vec![0u8; args[1] as usize];
-            crate::win32::nt::fill_random(&mut bytes, args[2]);
-            if memory.write_bytes(args[2], &bytes).is_none() {
+            if crate::win32::nt::write_random(memory, u64::from(args[2]), u64::from(args[1])).is_none() {
                 return fail(87); // ERROR_INVALID_PARAMETER
             }
             ok(1)

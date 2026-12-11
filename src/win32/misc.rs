@@ -1223,7 +1223,7 @@ pub fn vxd_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args:
         // committed when reserved.
         0x0001_0001 => {
             let (page, pages) = (arg(0), arg(1));
-            let _ = memory.write_bytes(page << 12, &vec![0u8; (pages as usize) << 12]);
+            let _ = memory.fill_bytes(page << 12, 0, (pages as usize) << 12);
             1
         }
         // PageDecommit, PageModifyPermissions.

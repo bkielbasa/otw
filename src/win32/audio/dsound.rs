@@ -679,7 +679,8 @@ fn create_buffer<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, devi
         }
         // A new buffer holds silence.
         let silence = if !format.float && format.bits == 8 { 0x80 } else { 0 };
-        let _ = memory.write_bytes(data, &vec![silence; size as usize]);
+        // (In place, a piece at a time: up to 256 MiB, #348.)
+        let _ = memory.fill_bytes(data, silence, size as usize);
         let (owner, name) = (super::pid(ctx), super::stream_name(ctx));
         let stream = mixer::with(|m| m.open(owner, format.rate, &name));
         Buffer {

@@ -644,6 +644,42 @@ pub enum ThreadRun {
     Exited(u32),
 }
 
+/// For tests: `bytes.len()` bytes of memory at `base` and none elsewhere,
+/// noting the most written in one go (a buffer of OTW's that size).
+#[cfg(test)]
+pub(crate) struct TestWindow {
+    pub base: u32,
+    pub bytes: Vec<u8>,
+    pub largest: usize,
+}
+
+#[cfg(test)]
+impl TestWindow {
+    pub fn new(base: u32, len: usize) -> Self {
+        Self { base, bytes: vec![0; len], largest: 0 }
+    }
+}
+
+#[cfg(test)]
+impl GuestMemory for TestWindow {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        let start = va.checked_sub(self.base)? as usize;
+        self.bytes.get(start..start.checked_add(len)?).map(<[u8]>::to_vec)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.largest = self.largest.max(bytes.len());
+        let start = va.checked_sub(self.base)? as usize;
+        self.bytes.get_mut(start..start.checked_add(bytes.len())?)?.copy_from_slice(bytes);
+        Some(())
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.write_bytes(va, &value.to_le_bytes())
+    }
+}
+
+/// The piece `GuestMemory::fill_bytes_at` writes at a time: 64 KiB.
+pub const FILL_PIECE: usize = 64 << 10;
+
 /// Minimal guest-memory view available to API handlers.
 pub trait GuestMemory {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>>;
@@ -735,6 +771,26 @@ pub trait GuestMemory {
     /// Write guest memory at a full 64-bit address.
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         self.write_bytes(u32::try_from(va).ok()?, bytes)
+    }
+
+    /// Write `len` copies of `value` at `va` (memset, a block zeroed) a
+    /// piece at a time: a length a program got wrong, gigabytes, makes no
+    /// buffer that size of OTW's (#348). As far as the memory goes, then
+    /// None at the first piece that cannot be written.
+    fn fill_bytes_at(&mut self, va: u64, value: u8, len: usize) -> Option<()> {
+        let piece = vec![value; len.min(FILL_PIECE)];
+        let mut done = 0;
+        while done < len {
+            let count = (len - done).min(FILL_PIECE);
+            self.write_bytes_at(va.checked_add(done as u64)?, &piece[..count])?;
+            done += count;
+        }
+        Some(())
+    }
+
+    /// `fill_bytes_at` below 4 GiB.
+    fn fill_bytes(&mut self, va: u32, value: u8, len: usize) -> Option<()> {
+        self.fill_bytes_at(u64::from(va), value, len)
     }
 
     /// Map `size` bytes at exactly `va` if that range is free.
@@ -1296,6 +1352,26 @@ mod tests {
         assert_eq!(read_cstr(&mut memory, 0x1010).len(), 4096);
         // No terminator before the end of what is mapped.
         assert_eq!(read_long_cstr(&mut memory, 0x2900).len(), 0x700);
+    }
+
+    #[test]
+    fn a_fill_of_gigabytes_writes_what_is_mapped_in_pieces_and_then_fails() {
+        // memset/RtlZeroMemory with a length the program got wrong (#348):
+        // no 4 GiB buffer of OTW's, the memory there filled, then None.
+        let mut memory = TestWindow::new(0x1000, 0x30000);
+        assert_eq!(memory.fill_bytes(0x1000, 0xAA, 0xFFFF_FFFF), None);
+        assert_eq!(memory.largest, FILL_PIECE);
+        assert!(memory.bytes[..0x30000].iter().all(|&b| b == 0xAA));
+        // A fill within the memory: exactly its bytes, the rest left.
+        let mut memory = TestWindow::new(0x1000, 0x30000);
+        assert_eq!(memory.fill_bytes(0x1003, 7, 0x1_0005), Some(()));
+        assert_eq!(memory.bytes[2], 0);
+        assert!(memory.bytes[3..0x1_0008].iter().all(|&b| b == 7));
+        assert_eq!(memory.bytes[0x1_0008], 0);
+        // Nothing to fill: nothing written.
+        assert_eq!(memory.fill_bytes(0x9999_0000, 1, 0), Some(()));
+        // Past the end of a 32-bit address space: refused.
+        assert_eq!(memory.fill_bytes_at(0xFFFF_F000, 0, 0x2000), None);
     }
 
     #[test]

@@ -217,7 +217,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if size < 32 {
                 return Some(fail(ctx, 122));
             }
-            let _ = memory.write_bytes(p(2) + 4, &vec![0u8; size as usize - 4]);
+            // Only the structure's own 28 bytes after its size: the size
+            // is the program's, and may be anything (#348).
+            let _ = memory.write_bytes(p(2) + 4, &[0u8; 28]);
             1
         }
         "GetCalendarInfoEx" => {

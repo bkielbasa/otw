@@ -635,11 +635,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(0)
         }
         "RtlFillMemory" => {
-            let _ = memory.write_bytes(args[0], &vec![args[2] as u8; args[1] as usize]);
+            let _ = memory.fill_bytes(args[0], args[2] as u8, args[1] as usize);
             ok(0)
         }
         "RtlZeroMemory" => {
-            let _ = memory.write_bytes(args[0], &vec![0u8; args[1] as usize]);
+            let _ = memory.fill_bytes(args[0], 0, args[1] as usize);
             ok(0)
         }
 
@@ -652,7 +652,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let address = crate::win32::vmem::heap_alloc(ctx, memory, size.max(1)).unwrap_or(0);
             if address != 0 && flags & 0x40 != 0 {
-                let _ = memory.write_bytes(address, &vec![0u8; size as usize]);
+                let _ = memory.fill_bytes(address, 0, size as usize);
             }
             if address == 0 {
                 set_error(ctx, 8);
@@ -704,7 +704,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 return ok(0);
             }
             if flags & 0x40 != 0 {
-                let _ = memory.write_bytes(address, &vec![0u8; size as usize]);
+                let _ = memory.fill_bytes(address, 0, size as usize);
             }
             if handle != 0 {
                 if let Some(bytes) = memory.read_bytes(handle, old_size.min(size) as usize) {
