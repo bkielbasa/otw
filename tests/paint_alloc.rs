@@ -1,13 +1,16 @@
 //! Windows 95 Paint, headless, asks OTW for no memory the bare-metal
 //! kernel's heap could not give (#336).
 //!
-//! Paint's picture is a 24-bit DIB section whose header has a biClrUsed
-//! Paint never set. OTW made room for that many colours: 8 GiB. On Linux
-//! the allocation succeeded (the pages are only promised until they are
-//! touched), so the headless runner went on as if nothing had happened,
-//! while on bare metal it stopped the whole machine. This test's
-//! allocator notes the largest block OTW asks for while Paint starts, so
-//! the runner shows what only the bare-metal kernel showed.
+//! On bare metal, Paint's picture is a 24-bit DIB section whose header
+//! has a biClrUsed Paint never set, and OTW made room for that many
+//! colours: 8 GiB, which stopped the machine. On Linux an allocation that
+//! big succeeds (the pages are only promised until they are touched), so
+//! the headless runner shows nothing of it. This test's allocator notes
+//! the largest block OTW asks for while Paint starts and draws, so a
+//! request the bare-metal heap would refuse fails here too. (Under the
+//! runner Paint's leftover biClrUsed happens to be small, so #336's own
+//! value is pinned by the unit test
+//! `a_24_bit_section_takes_no_room_for_the_colours_its_header_leaves_as_it_was`.)
 
 mod common;
 
