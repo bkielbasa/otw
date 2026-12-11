@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Tests that passed by not running: a missing folder, an idle-round wait, and a crash that made IE5's test pass](2026-12-12-tests-that-passed-by-not-running.md) (#384, #386)
 - [Dec[gl frames]oder wait done: a regression that was a torn log line](2026-12-11-dec-gl-frames-oder-wait-done.md) (#366, #220)
 - [A surface you borrow a texture from: DirectComposition's BeginDraw, a million-pixel virtual surface, and what Firefox 161 actually calls](2026-12-11-a-surface-you-borrow-a-texture-from.md) (#235, #206)
 - [D3DReflect: parts that are not COM objects, a pointer that is never null, and a buffer that is a cbuffer](2026-12-11-reflection-parts-that-are-not-objects.md) (#193)
