@@ -5239,7 +5239,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else {
                 None
             };
-            if let Some((r, g, b)) = masks.filter(|_| header_size >= 40) {
+            // Only where the caller has room for them: after a header
+            // asking for BI_BITFIELDS (its BITMAPINFO carries three masks),
+            // or in a V4/V5 header's own mask fields. A BI_RGB request's
+            // BITMAPINFOHEADER may end at the first colour: Qt's 32-bit
+            // GetDIBits into a 44-byte BITMAPINFO on its stack got 8 bytes
+            // past it, broke the /GS cookie and NotepadNext ended with
+            // 0xC0000409 when it made a message box's icon (#383).
+            if let Some((r, g, b)) = masks.filter(|_| header_size >= 40 && (compression == 3 || header_size >= 52)) {
                 for (at, mask) in [(40, r), (44, g), (48, b)] {
                     let _ = memory.write_u32(info_va + at, mask);
                 }
@@ -7427,7 +7434,7 @@ mod tests {
         assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x3000, 0x2000, 0]), 1);
         assert_eq!(words(&mut memory, 0x2000 + 40, 3), [0xF800, 0x07E0, 0x001F]);
         assert_eq!(halfwords(&mut memory, 0x3000, 2), [0xF800, 0x001F]);
-        // Asked for BI_RGB: 555 pixels (the masks still written).
+        // Asked for BI_RGB: 555 pixels (no masks written past the header, #383).
         memory.write_bytes(0x2000 + 16, &0u32.to_le_bytes());
         gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x3000, 0x2000, 0]);
         assert_eq!(halfwords(&mut memory, 0x3000, 2), [0x7C00, 0x001F]);
@@ -7439,6 +7446,32 @@ mod tests {
         // BI_BITFIELDS at 24 bits fails.
         memory.write_bytes(0x4000, &bitfields_header(40, 2, 1, 24, Some((0xFF, 0xFF00, 0xFF_0000))));
         assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x5000, 0x4000, 0]), 0);
+    }
+
+    #[test]
+    fn get_dibits_asked_for_bi_rgb_writes_nothing_past_a_bitmapinfoheader() {
+        // #383: Qt (qt_imageFromWinIconHBITMAP) reads its own 32-bit
+        // BI_RGB section back with GetDIBits into a BITMAPINFO on its
+        // stack (a 40-byte header and one colour); the masks written at
+        // +40..+52 ran over the /GS cookie after it.
+        let (ctx, mut memory) = setup();
+        let (dc, section, bits) = bitfields_section(&ctx, &mut memory, &bitfields_header(40, 2, 1, 32, None), 0x1000);
+        memory.write_bytes(bits, &le_words(&[0x0012_3456, 0x00AB_CDEF]));
+        memory.write_bytes(0x2000, &bitfields_header(40, 2, 1, 32, None));
+        memory.write_bytes(0x2000 + 40, &le_words(&[0xC0C0_C0C0, 0xC0C0_C0C0, 0xC0C0_C0C0]));
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x3000, 0x2000, 0]), 1);
+        assert_eq!(words(&mut memory, 0x2000 + 40, 3), [0xC0C0_C0C0; 3], "nothing written past the header");
+        assert_eq!(words(&mut memory, 0x3000, 2), [0x0012_3456, 0x00AB_CDEF]);
+        // A 16-bit one too.
+        let (dc, section, _) = bitfields_section(&ctx, &mut memory, &bitfields_header(40, 2, 1, 16, Some((0xF800, 0x07E0, 0x001F))), 0x5000);
+        memory.write_bytes(0x2000, &bitfields_header(40, 2, 1, 16, None));
+        memory.write_bytes(0x2000 + 40, &le_words(&[0xC0C0_C0C0, 0xC0C0_C0C0, 0xC0C0_C0C0]));
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x3000, 0x2000, 0]), 1);
+        assert_eq!(words(&mut memory, 0x2000 + 40, 3), [0xC0C0_C0C0; 3]);
+        // A V5 header has the masks as its own fields: they are filled in.
+        memory.write_bytes(0x6000, &bitfields_header(124, 2, 1, 16, None));
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, section, 0, 1, 0x3000, 0x6000, 0]), 1);
+        assert_eq!(words(&mut memory, 0x6000 + 40, 3), [0xF800, 0x07E0, 0x001F]);
     }
 
     #[test]
