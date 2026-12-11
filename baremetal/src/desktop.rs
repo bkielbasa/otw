@@ -717,21 +717,8 @@ impl Desktop {
                     // window is yet. (Rare and small: a popup; the
                     // layers of the windows below are drawn with this
                     // program's lock held.)
-                    for (layer, x, y, after) in layers.drain(..) {
-                        layer.draw_on(frame, x, y, &Region { rects: drawn[after..].to_vec() });
-                    }
-                    let behind = Region { rects: place.clone() }.subtract(&Region { rects: drawn.iter().chain(&ghosted).copied().collect() });
-                    for rect in behind.rects {
-                        let rect = rect.intersect(&frame.bounds());
-                        if rect.is_empty() {
-                            continue;
-                        }
-                        for y in rect.top..rect.bottom {
-                            let row = (y * frame.width) as usize;
-                            frame.pixels[row + rect.left as usize..row + rect.right as usize]
-                                .copy_from_slice(&background.pixels[row + rect.left as usize..row + rect.right as usize]);
-                        }
-                    }
+                    let covered: Vec<Rect> = drawn.iter().chain(&ghosted).copied().collect();
+                    otw_vm::win32::gdi::put_behind(frame, background, &place, &covered, &drawn, &mut layers);
                 }
                 let layer = otw_vm::win32::gdi::compose_window(shared, window.hwnd, frame, window.x, window.y, !hung);
                 drawn.extend(place);
