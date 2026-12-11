@@ -64,9 +64,14 @@ pub enum Kind {
     ReflectionBuffer,
     ReflectionVariable,
     ReflectionType,
+    /// IDCompositionSurface: pixels a program draws into (#235).
+    DcompSurface,
+    /// IDCompositionVirtualSurface: a surface that may be resized and
+    /// trimmed.
+    DcompVirtualSurface,
 }
 
-pub const KINDS: [Kind; 41] = [
+pub const KINDS: [Kind; 43] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -108,6 +113,8 @@ pub const KINDS: [Kind; 41] = [
     Kind::ReflectionBuffer,
     Kind::ReflectionVariable,
     Kind::ReflectionType,
+    Kind::DcompSurface,
+    Kind::DcompVirtualSurface,
 ];
 
 /// Whether an interface starts with IUnknown's three methods (all but a
@@ -485,6 +492,8 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
             "SetOpacityMode",
             "SetBackFaceVisibility",
         ],
+        Kind::DcompSurface => SURFACE.to_vec(),
+        Kind::DcompVirtualSurface => join(&[&SURFACE, &["Resize", "Trim"]]),
         Kind::DcompClip => CLIP_SETTERS.iter().flat_map(|(animation, value)| [*animation, *value]).collect(),
         Kind::InputLayout
         | Kind::VertexShader
@@ -495,6 +504,9 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         | Kind::ComputeShader => CHILD.to_vec(),
     }
 }
+
+/// IDCompositionSurface's methods.
+const SURFACE: [&str; 5] = ["BeginDraw", "EndDraw", "SuspendDraw", "ResumeDraw", "Scroll"];
 
 /// IDCompositionRectangleClip's setters: each property's
 /// IDCompositionAnimation* overload, then its float one.
@@ -517,7 +529,7 @@ pub const CLIP_SETTERS: [(&str, &str); 12] = [
 /// every argument of these interfaces is one stack slot (pointers,
 /// handles, UINTs, enums, BOOLs, and FLOATs by value).
 pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
-    if matches!(kind, Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip) {
+    if matches!(kind, Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip | Kind::DcompSurface | Kind::DcompVirtualSurface) {
         return dcomp_arg_count(kind, method);
     }
     if matches!(kind, Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType) {
@@ -634,7 +646,11 @@ fn dcomp_arg_count(kind: Kind, method: &str) -> Option<usize> {
     }
     Some(match method {
         "QueryInterface" => 2,
-        "AddRef" | "Release" | "Commit" | "WaitForCommitCompletion" | "RemoveAllVisuals" => 0,
+        "AddRef" | "Release" | "Commit" | "WaitForCommitCompletion" | "RemoveAllVisuals" | "EndDraw" | "SuspendDraw"
+        | "ResumeDraw" => 0,
+        // (rect, iid, &object, &offset); (scroll, clip, dx, dy)
+        "BeginDraw" | "Scroll" => 4,
+        "Resize" | "Trim" => 2,
         "CreateSurface" | "CreateVirtualSurface" => 5,
         "AddVisual" | "CreateTransformGroup" | "CreateTransform3DGroup" | "CreateTargetForHwnd" => 3,
         "CreateSurfaceFactory" | "CreateSurfaceFromHandle" | "CreateSurfaceFromHwnd" => 2,
@@ -689,6 +705,8 @@ pub const IDXGIKEYEDMUTEX: &str = "9d8e1289-d7b3-465f-8126-250e349af85d";
 pub const ID3D10MULTITHREAD: &str = "9b7e4e00-342c-4106-a19f-4f2704f689f0";
 pub const IDCOMPOSITIONDEVICE2: &str = "75f6468d-1b8e-447c-9bc6-75fea80b5b25";
 pub const IDCOMPOSITIONDESKTOPDEVICE: &str = "5f4633fe-1e08-4cb8-8c75-ce24333f5602";
+pub const IDCOMPOSITIONSURFACE: &str = "bb8a4953-2c99-4f5a-96f5-4819027fa3ac";
+pub const IDCOMPOSITIONVIRTUALSURFACE: &str = "ae471c51-5f53-4a24-8d3e-d0c39c30b3f0";
 
 /// The interfaces an object answers QueryInterface for with itself.
 pub fn interfaces(kind: Kind) -> &'static [&'static str] {
@@ -737,6 +755,8 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::DcompClip => &["64ac3703-9d3f-45ec-a109-7cac0e7a13a7", "9842ad7d-d9cf-4908-aed7-48b51da5e7c2"],
         Kind::ShaderReflection => &[ID3D11SHADERREFLECTION, ID3D11SHADERREFLECTION_43],
         Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => &[],
+        Kind::DcompSurface => &[IDCOMPOSITIONSURFACE],
+        Kind::DcompVirtualSurface => &[IDCOMPOSITIONSURFACE, IDCOMPOSITIONVIRTUALSURFACE],
     }
 }
 
@@ -837,6 +857,10 @@ mod tests {
         assert_eq!(at(Kind::ShaderReflection, "GetRequiresFlags"), 21);
         assert_eq!(at(Kind::ReflectionVariable, "GetType"), 1);
         assert_eq!(at(Kind::ReflectionType, "GetMemberTypeName"), 3);
+        // IDCompositionSurface's 5; IDCompositionVirtualSurface's 2 more
+        // (#235).
+        assert_eq!(total(Kind::DcompSurface), 8);
+        assert_eq!(total(Kind::DcompVirtualSurface), 10);
     }
 
     #[test]
@@ -863,6 +887,15 @@ mod tests {
         assert_eq!(at(Kind::DcompVisual, "AddVisual"), 16);
         assert_eq!(at(Kind::DcompClip, "SetLeft"), 4);
         assert_eq!(at(Kind::DcompClip, "SetBottomRightRadiusY"), 26);
+        assert_eq!(at(Kind::DcompDevice, "CreateSurface"), 8);
+        assert_eq!(at(Kind::DcompDevice, "CreateVirtualSurface"), 9);
+        assert_eq!(at(Kind::DcompVirtualSurface, "BeginDraw"), 3);
+        assert_eq!(at(Kind::DcompVirtualSurface, "EndDraw"), 4);
+        assert_eq!(at(Kind::DcompVirtualSurface, "Scroll"), 7);
+        assert_eq!(at(Kind::DcompVirtualSurface, "Resize"), 8);
+        assert_eq!(at(Kind::DcompVirtualSurface, "Trim"), 9);
+        assert_eq!(arg_count(Kind::DcompSurface, "BeginDraw"), Some(4));
+        assert_eq!(arg_count(Kind::DcompVirtualSurface, "Trim"), Some(2));
     }
 
     #[test]

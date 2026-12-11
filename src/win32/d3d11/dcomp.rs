@@ -121,6 +121,159 @@ impl Visual {
     }
 }
 
+/// A side of a surface's tiles.
+pub const TILE: u32 = 256;
+
+/// A rectangle of whole pixels (left, top, right, bottom), as a RECT.
+pub type Rect = [u32; 4];
+
+/// The pixels of an IDCompositionSurface or IDCompositionVirtualSurface
+/// (#235): ARGB words, kept in [`TILE`]-sized tiles so that a virtual
+/// surface may be as large as DirectComposition allows (Firefox makes
+/// them 1M x 1M and draws near the middle) while only what was drawn
+/// takes memory. A pixel never drawn (or trimmed away) is transparent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    tiles: std::collections::BTreeMap<(u32, u32), Vec<u32>>,
+}
+
+impl Pixels {
+    pub fn new(width: u32, height: u32) -> Self {
+        Self { width, height, tiles: Default::default() }
+    }
+
+    /// The tiles that hold pixels.
+    pub fn tile_count(&self) -> usize {
+        self.tiles.len()
+    }
+
+    /// `r` cut to the surface.
+    fn clamp(&self, r: &Rect) -> Rect {
+        [r[0].min(self.width), r[1].min(self.height), r[2].min(self.width), r[3].min(self.height)]
+    }
+
+    /// Put `src` (a `r`-sized picture, rows top first) at `r`; what is
+    /// outside the surface is dropped.
+    pub fn write(&mut self, r: &Rect, src: &[u32]) {
+        let stride = r[2].saturating_sub(r[0]) as usize;
+        let c = self.clamp(r);
+        for y in c[1]..c[3] {
+            let mut x = c[0];
+            while x < c[2] {
+                let (tx, ty) = (x / TILE, y / TILE);
+                let end = ((tx + 1) * TILE).min(c[2]);
+                let tile = self.tiles.entry((tx, ty)).or_insert_with(|| vec![0; (TILE * TILE) as usize]);
+                let row = ((y % TILE) * TILE) as usize;
+                let from = (y - r[1]) as usize * stride + (x - r[0]) as usize;
+                let n = (end - x) as usize;
+                if let Some(s) = src.get(from..from + n) {
+                    tile[row + (x % TILE) as usize..row + (x % TILE) as usize + n].copy_from_slice(s);
+                }
+                x = end;
+            }
+        }
+    }
+
+    /// The pixels in `r` (transparent where nothing is), rows top first.
+    pub fn read(&self, r: &Rect) -> Vec<u32> {
+        let (w, h) = (r[2].saturating_sub(r[0]), r[3].saturating_sub(r[1]));
+        let mut out = vec![0u32; w as usize * h as usize];
+        let c = self.clamp(r);
+        for y in c[1]..c[3] {
+            let mut x = c[0];
+            while x < c[2] {
+                let (tx, ty) = (x / TILE, y / TILE);
+                let end = ((tx + 1) * TILE).min(c[2]);
+                if let Some(tile) = self.tiles.get(&(tx, ty)) {
+                    let row = ((y % TILE) * TILE + x % TILE) as usize;
+                    let to = (y - r[1]) as usize * w as usize + (x - r[0]) as usize;
+                    let n = (end - x) as usize;
+                    out[to..to + n].copy_from_slice(&tile[row..row + n]);
+                }
+                x = end;
+            }
+        }
+        out
+    }
+
+    /// Keep only the pixels for which `keep(x, y)` holds; tiles left
+    /// with nothing go.
+    fn retain(&mut self, keep: impl Fn(u32, u32) -> bool) {
+        self.tiles.retain(|&(tx, ty), tile| {
+            let mut any = false;
+            for (i, p) in tile.iter_mut().enumerate() {
+                let (x, y) = (tx * TILE + i as u32 % TILE, ty * TILE + i as u32 / TILE);
+                if !keep(x, y) {
+                    *p = 0;
+                } else if *p != 0 {
+                    any = true;
+                }
+            }
+            any
+        });
+    }
+
+    /// IDCompositionVirtualSurface::Resize: pixels beyond the new size
+    /// are discarded; those within it stay.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.width = width;
+        self.height = height;
+        self.retain(|x, y| x < width && y < height);
+    }
+
+    /// IDCompositionVirtualSurface::Trim: only the pixels inside one of
+    /// `rects` stay (none: all go).
+    pub fn trim(&mut self, rects: &[Rect]) {
+        self.retain(|x, y| rects.iter().any(|r| x >= r[0] && x < r[2] && y >= r[1] && y < r[3]));
+    }
+
+    /// IDCompositionSurface::Scroll: the pixels of `scroll` (within
+    /// `clip`) move by (dx, dy); what they leave keeps its pixels, what
+    /// they land on outside `clip` does not change.
+    pub fn scroll(&mut self, scroll: &Rect, clip: &Rect, dx: i32, dy: i32) {
+        let src = self.read(scroll);
+        let (w, h) = (scroll[2].saturating_sub(scroll[0]) as i64, scroll[3].saturating_sub(scroll[1]) as i64);
+        let c = self.clamp(clip);
+        for y in 0..h {
+            for x in 0..w {
+                let (tx, ty) = (scroll[0] as i64 + x + dx as i64, scroll[1] as i64 + y + dy as i64);
+                if tx < c[0] as i64 || ty < c[1] as i64 || tx >= c[2] as i64 || ty >= c[3] as i64 {
+                    continue;
+                }
+                let p = src[(y * w + x) as usize];
+                self.write(&[tx as u32, ty as u32, tx as u32 + 1, ty as u32 + 1], &[p]);
+            }
+        }
+    }
+
+    /// The tiles as pictures: (left, top, width, height, pixels), each
+    /// cut to the surface.
+    pub fn pieces(&self) -> Vec<(u32, u32, u32, u32, Vec<u32>)> {
+        let mut out = Vec::new();
+        for (&(tx, ty), tile) in &self.tiles {
+            let (x, y) = (tx * TILE, ty * TILE);
+            let (w, h) = (TILE.min(self.width.saturating_sub(x)), TILE.min(self.height.saturating_sub(y)));
+            if w == 0 || h == 0 {
+                continue;
+            }
+            let pixels = if w == TILE {
+                tile[..(TILE * h) as usize].to_vec()
+            } else {
+                tile.chunks_exact(TILE as usize).take(h as usize).flat_map(|row| row[..w as usize].iter().copied()).collect()
+            };
+            out.push((x, y, w, h, pixels));
+        }
+        out
+    }
+}
+
+/// A visual's content: pictures in its own space, (left, top, width,
+/// height, pixels, blend) each. A swap chain is one at (0, 0); a surface
+/// is one per tile it holds.
+pub type Content = Vec<(u32, u32, u32, u32, Vec<u32>, bool)>;
+
 /// A picture placed in the target: its pixels (ARGB, premultiplied when
 /// `blend`), the transform from its space to the target's, and the clip
 /// in the target's space.
@@ -137,12 +290,12 @@ pub struct Layer {
 
 /// The layers of `visual`'s tree, bottom first. `visual(va)` looks a
 /// visual up, `clip_of(va)` a clip object's rectangle, `content(va)` a
-/// swap chain's picture (width, height, pixels, blend).
+/// swap chain's or a surface's pictures.
 pub fn layers(
     root: u32,
     visual: &dyn Fn(u32) -> Option<Visual>,
     clip_of: &dyn Fn(u32) -> Option<Bounds>,
-    content: &dyn Fn(u32) -> Option<(u32, u32, Vec<u32>, bool)>,
+    content: &dyn Fn(u32) -> Option<Content>,
 ) -> Vec<Layer> {
     let mut out = Vec::new();
     let everything = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
@@ -157,7 +310,7 @@ fn walk(
     parent_clip: &Bounds,
     visual: &dyn Fn(u32) -> Option<Visual>,
     clip_of: &dyn Fn(u32) -> Option<Bounds>,
-    content: &dyn Fn(u32) -> Option<(u32, u32, Vec<u32>, bool)>,
+    content: &dyn Fn(u32) -> Option<Content>,
     out: &mut Vec<Layer>,
     depth: usize,
 ) {
@@ -179,8 +332,9 @@ fn walk(
         return;
     }
     if v.content != 0 {
-        if let Some((width, height, pixels, blend)) = content(v.content) {
-            out.push(Layer { width, height, pixels, to_target: m, clip, blend });
+        for (x, y, width, height, pixels, blend) in content(v.content).unwrap_or_default() {
+            let to_target = then(&[1.0, 0.0, 0.0, 1.0, x as f32, y as f32], &m);
+            out.push(Layer { width, height, pixels, to_target, clip, blend });
         }
     }
     for child in &v.children {
@@ -322,8 +476,8 @@ mod tests {
         };
         let clips = |va: u32| (va == 30).then_some([0.0, 0.0, 0.5, 1.0]);
         let contents = |va: u32| match va {
-            10 => Some((4, 4, solid(4, 4, 0xFFFF_0000), false)),
-            20 => Some((1, 1, vec![0x8000_0080], true)),
+            10 => Some(vec![(0, 0, 4, 4, solid(4, 4, 0xFFFF_0000), false)]),
+            20 => Some(vec![(0, 0, 1, 1, vec![0x8000_0080], true)]),
             _ => None,
         };
         let list = layers(1, &visuals, &clips, &contents);
@@ -350,7 +504,72 @@ mod tests {
                 _ => None,
             }
         };
-        let contents = |_| Some((1, 1, vec![0xFFFF_FFFF], false));
+        let contents = |_| Some(vec![(0, 0, 1, 1, vec![0xFFFF_FFFF], false)]);
         assert!(layers(1, &visuals, &|_| None, &contents).is_empty());
+    }
+
+    #[test]
+    fn a_virtual_surface_takes_memory_only_where_it_was_drawn() {
+        // Firefox's: 1M x 1M, its tiles drawn near (512K, 512K) (#235).
+        let far = 512 * 1024 - 3;
+        let mut s = Pixels::new(1 << 20, 1 << 20);
+        let rect = [far, far + 2, far + 6, far + 4];
+        let picture: Vec<u32> = (1..=12).collect();
+        s.write(&rect, &picture);
+        // Six by two pixels across a tile corner: four tiles.
+        assert_eq!(s.tile_count(), 4);
+        assert_eq!(s.read(&rect), picture);
+        // Around them, nothing (transparent).
+        assert_eq!(s.read(&[far - 1, far + 2, far + 1, far + 3]), [0, 1]);
+        assert_eq!(s.read(&[0, 0, 2, 1]), [0, 0]);
+        // Beyond its size: dropped on writing, transparent on reading.
+        let mut small = Pixels::new(2, 2);
+        small.write(&[1, 1, 3, 2], &[5, 6]);
+        assert_eq!(small.read(&[0, 0, 3, 2]), [0, 0, 0, 0, 5, 0]);
+    }
+
+    #[test]
+    fn resize_and_trim_discard_pixels_outside_what_stays() {
+        let mut s = Pixels::new(600, 4);
+        s.write(&[0, 0, 600, 1], &vec![7; 600]);
+        assert_eq!(s.tile_count(), 3);
+        // Trim to two rectangles: everything else goes, and tiles left
+        // empty with it.
+        s.trim(&[[0, 0, 2, 1], [10, 0, 11, 4]]);
+        assert_eq!(s.read(&[0, 0, 12, 1]), [7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0]);
+        assert_eq!(s.tile_count(), 1);
+        s.resize(1, 4);
+        assert_eq!(s.read(&[0, 0, 12, 1]), [7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        // Growing again does not bring them back.
+        s.resize(600, 4);
+        assert_eq!(s.read(&[0, 0, 2, 1]), [7, 0]);
+        s.trim(&[]);
+        assert_eq!(s.tile_count(), 0);
+    }
+
+    #[test]
+    fn scroll_moves_pixels_within_the_clip() {
+        let mut s = Pixels::new(4, 1);
+        s.write(&[0, 0, 4, 1], &[1, 2, 3, 4]);
+        // The first three one right, clipped to the first three columns:
+        // the third pixel's move is cut off; the first keeps its pixel.
+        s.scroll(&[0, 0, 3, 1], &[0, 0, 3, 1], 1, 0);
+        assert_eq!(s.read(&[0, 0, 4, 1]), [1, 1, 2, 4]);
+    }
+
+    #[test]
+    fn a_surface_composes_tile_by_tile_where_its_visual_puts_it() {
+        // A surface with a 2x1 picture at (300, 10), its visual moved back
+        // by (299, 9): the picture lands at (1, 1).
+        let mut s = Pixels::new(1024, 1024);
+        s.write(&[300, 10, 302, 11], &[0xFFFF_0000, 0xFF00_FF00]);
+        let pieces: Content = s.pieces().into_iter().map(|(x, y, w, h, p)| (x, y, w, h, p, true)).collect();
+        assert_eq!(pieces.len(), 1);
+        assert_eq!((pieces[0].0, pieces[0].1, pieces[0].2, pieces[0].3), (256, 0, 256, 256));
+        let visuals = |va: u32| (va == 1).then(|| Visual { offset: (-299.0, -9.0), content: 10, ..Visual::default() });
+        let list = layers(1, &visuals, &|_| None, &|_| Some(pieces.clone()));
+        let out = compose(4, 3, &list);
+        assert_eq!(&out[4..8], &[0, 0xFFFF_0000, 0xFF00_FF00, 0]);
+        assert!(out[..4].iter().chain(&out[8..]).all(|p| *p == 0));
     }
 }

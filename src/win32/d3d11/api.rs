@@ -91,8 +91,9 @@ enum Object {
     KeyedMutex { resource: u32 },
     /// The ID3D10Multithread of `device`, and whether it is protected.
     Multithread { device: u32, protected: bool },
-    /// A DirectComposition device.
-    DcompDevice,
+    /// A DirectComposition device, over the Direct3D device `rendering`
+    /// (0: none) whose textures its surfaces hand out to draw in.
+    DcompDevice { rendering: u32 },
     /// A composition target: `hwnd`'s, made by the DirectComposition
     /// device `device`, showing the visual `root`.
     DcompTarget { device: u32, hwnd: u32, root: u32 },
@@ -104,6 +105,8 @@ enum Object {
     ReflectionBuffer(Arc<reflection::BufferPart>),
     ReflectionVariable(Arc<reflection::VariablePart>),
     ReflectionType(Arc<reflection::TypePart>),
+    /// An IDCompositionSurface or IDCompositionVirtualSurface (#235).
+    DcompSurface(composition::Surface),
 }
 
 /// An ID3D11ClassInstance: its linkage, its name (none when created by
@@ -143,7 +146,7 @@ impl Object {
             Object::DxgiResource { .. } => Kind::DxgiResource,
             Object::KeyedMutex { .. } => Kind::KeyedMutex,
             Object::Multithread { .. } => Kind::Multithread,
-            Object::DcompDevice => Kind::DcompDevice,
+            Object::DcompDevice { .. } => Kind::DcompDevice,
             Object::DcompTarget { .. } => Kind::DcompTarget,
             Object::DcompVisual(_) => Kind::DcompVisual,
             Object::DcompClip(_) => Kind::DcompClip,
@@ -151,6 +154,7 @@ impl Object {
             Object::ReflectionBuffer(_) => Kind::ReflectionBuffer,
             Object::ReflectionVariable(_) => Kind::ReflectionVariable,
             Object::ReflectionType(_) => Kind::ReflectionType,
+            Object::DcompSurface(s) => if s.virtual_ { Kind::DcompVirtualSurface } else { Kind::DcompSurface },
         }
     }
 }
@@ -938,7 +942,7 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                 drop(shared);
                 release(ctx, resource);
             }
-            Object::DcompVisual(_) | Object::DcompTarget { .. } => {
+            Object::DcompVisual(_) | Object::DcompTarget { .. } | Object::DcompSurface(_) => {
                 let held = composition::held(object);
                 state.objects.remove(&this);
                 drop(shared);
@@ -991,7 +995,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
         Kind::Device => making(ctx, Some(this), || device(ctx, memory, method, this, a)),
         Kind::Context => context(ctx, memory, method, this, a),
-        Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip => composition::call(ctx, memory, kind, method, this, a),
+        Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip | Kind::DcompSurface | Kind::DcompVirtualSurface => composition::call(ctx, memory, kind, method, this, a),
         Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => {
             reflection::call(ctx, memory, kind, method, this, a)
         }
