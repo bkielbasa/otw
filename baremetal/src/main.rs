@@ -772,7 +772,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
         let mut said = String::new();
         let _ = core::fmt::write(&mut said, format_args!("{}", info.message()));
         let stopped = otw_vm::kernel::contain::Stopped {
-            message: &said,
+            failed_block: otw_vm::kernel::contain::allocation_failed(&said),
             serving_call: call != 0 && runner_at != 0,
             pid,
             locks_held,

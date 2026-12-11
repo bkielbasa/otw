@@ -26,7 +26,8 @@ enum State {
     Sleeping,
     Dead,
     /// Given up in the middle of a program's call (#349): never run
-    /// again, never freed (what lives on its stack may be pointed at).
+    /// again; freed only once every thread of its process has stopped and
+    /// nothing waits on its stack (#364, `free_when_stopped`).
     Abandoned,
 }
 
@@ -312,7 +313,82 @@ fn finish_switch() {
             }
         }
         State::Dead => drop(unsafe { Box::from_raw(previous) }),
-        State::Running | State::Abandoned => {}
+        State::Abandoned => {
+            GIVEN_UP.lock().push(TaskPtr(previous));
+            free_given_up();
+        }
+        State::Running => {}
+    }
+}
+
+/// Tasks given up (`abandon`), switched away from for good.
+static GIVEN_UP: SpinLock<Vec<TaskPtr>> = SpinLock::new(Vec::new());
+/// Given-up tasks to free once they are switched away from: every thread
+/// of their process has stopped (#364).
+static TO_FREE: SpinLock<Vec<u64>> = SpinLock::new(Vec::new());
+
+/// Free the given-up tasks `tasks` (by id) and their stacks once each is
+/// switched away from (#364): every thread of their process has stopped,
+/// so nothing of the process runs on them or looks into them again. A
+/// task something still waits on (a word on its stack, or the task itself
+/// still listed as waiting) is kept for good instead.
+pub fn free_when_stopped(tasks: &[u64]) {
+    TO_FREE.lock().extend_from_slice(tasks);
+}
+
+/// Free what `free_when_stopped` named and is switched away from (on
+/// another task's stack: a task cannot free its own).
+fn free_given_up() {
+    let freed: Vec<TaskPtr> = {
+        let mut to_free = TO_FREE.lock();
+        if to_free.is_empty() {
+            return;
+        }
+        let mut given_up = GIVEN_UP.lock();
+        let ready: Vec<TaskPtr> = given_up.iter().copied().filter(|t| to_free.contains(&unsafe { (*t.0).id })).collect();
+        if ready.is_empty() {
+            return;
+        }
+        // (A task without a stack of its own is a CPU's start: kept.)
+        let stacks: Vec<(u64, core::ops::Range<usize>)> = ready
+            .iter()
+            .filter_map(|t| unsafe { (*t.0).stack.as_ref().map(|s| ((*t.0).id, s.as_ptr() as usize..s.as_ptr() as usize + s.len())) })
+            .collect();
+        let waits: Vec<(usize, u64)> = WAITERS.lock().iter().map(|&(word, t)| (word, unsafe { (*t.0).id })).collect();
+        let (free, kept) = otw_vm::kernel::contain::stacks_to_free(&stacks, &waits);
+        for id in &kept {
+            crate::log!("OTW kernel: the stack of given-up task {id} is kept: something waits on it");
+        }
+        // Done with: freed now, or kept for good.
+        let done = |id: u64| free.contains(&id) || kept.contains(&id) || ready.iter().any(|t| unsafe { (*t.0).id == id && (*t.0).stack.is_none() });
+        to_free.retain(|&id| !done(id));
+        given_up.retain(|t| !done(unsafe { (*t.0).id }));
+        ready.into_iter().filter(|t| free.contains(&unsafe { (*t.0).id })).collect()
+    };
+    let count = freed.len();
+    for task in freed {
+        drop(unsafe { Box::from_raw(task.0) });
+    }
+    if count > 0 {
+        crate::log!("OTW kernel: freed {count} given-up tasks and their stacks ({} KiB; heap: {} KiB free)", count * STACK_SIZE / 1024, crate::memory().1 >> 10);
+    }
+}
+
+/// Wake every task of process `pid` asleep (#364): the process was given
+/// up, and a thread of it waiting for something only the given-up thread
+/// would have done must come back to stop where it takes the process's
+/// lock again. (A wait may end early: its callers look again.)
+pub fn wake_process(pid: u32) {
+    let mut woken = 0;
+    for task in SLEEPING.lock().iter() {
+        if unsafe { (*task.0).pid } == pid {
+            unsafe { (*task.0).wake_at.store(0, Ordering::SeqCst) };
+            woken += 1;
+        }
+    }
+    if woken > 0 {
+        wake_sleepers();
+        wake_halted_cpus(woken);
     }
 }
 
@@ -466,9 +542,10 @@ fn wake_halted_cpus(tasks: usize) {
     }
 }
 
-/// Give the running task up for good (#349): it never runs again, and it
-/// and its stack are never freed (nothing below it is dropped: anything
-/// there may be pointed at still).
+/// Give the running task up for good (#349): it never runs again, and
+/// nothing below it is dropped. It and its stack are freed only when
+/// `free_when_stopped` names it (#364: every thread of its process has
+/// stopped), else kept (anything there may be pointed at still).
 pub fn abandon() -> ! {
     let index = cpu();
     let next = next_ready().unwrap_or(IDLE[index].load(Ordering::SeqCst));

@@ -882,8 +882,16 @@ impl AddressSpace {
     }
 }
 
-impl Drop for AddressSpace {
-    fn drop(&mut self) {
+impl AddressSpace {
+    /// Free the program's pages and tables, leaving an empty space: what
+    /// `Drop` does, without dropping (#364: the space of a process given
+    /// up lives in its runner, on a task's stack that is never unwound).
+    /// Returns how many 4 KiB frames went.
+    ///
+    /// # Safety
+    /// No other CPU may have this space's tables loaded, or run or look at
+    /// anything in it, from here on (this one leaves them if it has).
+    pub unsafe fn release(&self) -> usize {
         if current_root() == self.root {
             let fallback = page_table_root();
             if fallback != 0 && fallback != self.root {
@@ -891,7 +899,7 @@ impl Drop for AddressSpace {
             }
         }
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
-        unsafe fn free_level(physical: u64, level: u32, layout: core::alloc::Layout) {
+        unsafe fn free_level(physical: u64, level: u32, layout: core::alloc::Layout, freed: &mut usize) {
             let t = table(physical);
             for i in 0..512 {
                 let entry = *t.add(i);
@@ -900,23 +908,36 @@ impl Drop for AddressSpace {
                 }
                 if level > 1 {
                     if (entry & DESC_TABLE) != 0 {
-                        free_level(entry & ADDR_MASK_4K, level - 1, layout);
+                        free_level(entry & ADDR_MASK_4K, level - 1, layout, freed);
                     }
                 } else if (entry & SOFTWARE_SHARED) == 0 {
                     alloc::alloc::dealloc(to_virtual(entry & ADDR_MASK_4K) as *mut u8, layout);
+                    *freed += 1;
                 }
             }
             alloc::alloc::dealloc(t as *mut u8, layout);
+            *freed += 1;
         }
+        let mut freed = 0;
         unsafe {
             let root = table(self.root);
             for i in 0..512 {
                 let entry = *root.add(i);
                 if (entry & (DESC_VALID | DESC_TABLE)) == (DESC_VALID | DESC_TABLE) {
-                    free_level(entry & ADDR_MASK_4K, 3, layout);
+                    *root.add(i) = 0;
+                    free_level(entry & ADDR_MASK_4K, 3, layout, &mut freed);
                 }
             }
-            alloc::alloc::dealloc(root as *mut u8, layout);
+        }
+        freed
+    }
+}
+
+impl Drop for AddressSpace {
+    fn drop(&mut self) {
+        unsafe {
+            self.release();
+            alloc::alloc::dealloc(table(self.root) as *mut u8, core::alloc::Layout::from_size_align(4096, 4096).unwrap());
         }
     }
 }

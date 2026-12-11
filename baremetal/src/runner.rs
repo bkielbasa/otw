@@ -517,6 +517,9 @@ pub(crate) struct Runner {
     /// OTW_TEST_NO_MEMORY: the imports (by name, `;` between) whose calls
     /// ask the heap for a block it cannot give (#349).
     no_memory: Option<String>,
+    /// Its threads not stopped yet (#364: the memory of a process given
+    /// up goes once none is left).
+    threads: otw_vm::kernel::contain::Threads,
     /// Each thread's last call, when it was made, and its calls so far.
     last_call: PerTask<(alloc::collections::VecDeque<String>, u64, u64)>,
     /// Each thread's stack pointer at its last call (OTW_TRACE_STATUS:
@@ -1397,6 +1400,8 @@ impl Runner {
             // (Its process from the start: a thread that finds the lock
             // of its process abandoned is given up by it, #349.)
             let pid = crate::sched::current().pid;
+            // (Counted before it can run, #364.)
+            self.threads.started();
             let task = crate::sched::spawn(move || {
                 crate::sched::current().pid = pid;
                 worker_main(runner, id, regs, tib)
@@ -1826,7 +1831,21 @@ fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
     if !runner.has_ended() {
         runner.release_thread(id);
     }
+    // Counted as stopped while it holds the lock: a process that ends as
+    // processes do drops its runner once its first thread has the lock
+    // again, so nothing of the runner is touched after `drop(hold)`...
+    let last = runner.threads.stopped();
+    let at = runner as *const Runner as usize;
     drop(hold);
+    // ...unless this was the last thread of a process given up (it held
+    // the lock when another thread failed outside it): its memory goes
+    // now (#364).
+    if last {
+        let pid = ABANDONED.lock().iter().find(|g| g.runner == at).map(|g| g.pid);
+        if let Some(pid) = pid {
+            free_gone(pid);
+        }
+    }
 }
 
 /// Each module's static TLS template (its TLS directory's data and zero
@@ -1908,6 +1927,7 @@ pub(crate) fn contain(runner: usize, call: usize, bytes: usize) -> ! {
     task.containing = true;
     let pid = task.pid;
     // SAFETY: see above.
+    let runner_at = runner;
     let runner = unsafe { &*(runner as *const Runner) };
     let call = unsafe { &*(call as *const IatEntry) };
     let why = otw_vm::kernel::contain::reason(bytes, &otw_vm::kernel::iat::call_name(call));
@@ -1916,25 +1936,102 @@ pub(crate) fn contain(runner: usize, call: usize, bytes: usize) -> ! {
     // kernel already, or back from program code: woken on their CPUs);
     // the desktop and status reports, looking, get nothing.
     runner.ended_flag.store(true, core::sync::atomic::Ordering::Release);
+    // (Listed first: a thread that finds the lock abandoned looks here.)
+    ABANDONED.lock().push(Gone { pid, runner: runner_at, stopped: Vec::new() });
     runner.lock.abandon();
-    ABANDONED.lock().push(pid);
     let me = apic::cpu_index();
     for index in (0..apic::cpu_count()).filter(|&i| i != me) {
         apic::wake_cpu(index);
     }
-    RUNNERS.lock().unwrap().retain(|&r| r != runner as *const Runner as usize);
+    RUNNERS.lock().unwrap().retain(|&r| r != runner_at);
     crate::desktop::program_gone(&runner.lock, &runner.name, &why);
     otw_vm::win32::spawn::ended_pid(pid, NO_MEMORY, None);
     crate::load::forget(pid);
-    // (Its memory stays taken: its address space is the stopped task's,
-    // and its other threads may run in it until they come back.)
-    task.pid = 0;
-    crate::sched::abandon()
+    // Its threads asleep come back, to stop at the lock (#364).
+    crate::sched::wake_process(pid);
+    // Its memory goes once the last of its threads has stopped (#364):
+    // until then they may run in it.
+    runner.threads.give_up();
+    stop_thread(pid)
+}
+
+/// A process given up (`contain`): its threads that have stopped so far,
+/// and its runner (on its first thread's stack; 0 once its memory went).
+struct Gone {
+    pid: u32,
+    runner: usize,
+    /// The tasks given up so far (their stacks go with its memory).
+    stopped: Vec<u64>,
 }
 
 /// The processes given up (`contain`): a task of one of them that finds
 /// its lock abandoned is given up too.
-static ABANDONED: crate::sync::SpinLock<Vec<u32>> = crate::sync::SpinLock::new(Vec::new());
+static ABANDONED: crate::sync::SpinLock<Vec<Gone>> = crate::sync::SpinLock::new(Vec::new());
+
+/// The running task, a thread of process `pid` that was given up, stops
+/// for good (#349); the last of its threads to stop frees the process's
+/// memory (#364).
+fn stop_thread(pid: u32) -> ! {
+    let task = crate::sched::current();
+    // Off the program's tables before it counts as stopped: once the last
+    // has, no CPU has them.
+    Arch::clear_thread_block();
+    let id = task.id;
+    task.pid = 0;
+    task.call = 0;
+    task.runner = 0;
+    let runner = {
+        let mut gone = ABANDONED.lock();
+        let Some(gone) = gone.iter_mut().find(|g| g.pid == pid) else { crate::fatal("a thread of a process given up that was never given up") };
+        gone.stopped.push(id);
+        gone.runner
+    };
+    // SAFETY: the runner lives (on its first thread's stack) until the
+    // last thread has stopped: this one has not yet.
+    if runner != 0 && unsafe { &*(runner as *const Runner) }.threads.stopped() {
+        free_gone(pid);
+    }
+    crate::sched::abandon()
+}
+
+/// Every thread of process `pid`, given up, has stopped (#364): its
+/// address space goes, its sections, and (once each is switched away
+/// from) its given-up tasks with their stacks. Its runner and Win32 state
+/// stay (borrowed on a given-up stack: never dropped), but its runner's
+/// memory goes with its first thread's stack: nothing looks at it after
+/// this.
+fn free_gone(pid: u32) {
+    let (runner, tasks) = {
+        let mut gone = ABANDONED.lock();
+        let Some(gone) = gone.iter_mut().find(|g| g.pid == pid) else { return };
+        (core::mem::replace(&mut gone.runner, 0), core::mem::take(&mut gone.stopped))
+    };
+    if runner == 0 {
+        return;
+    }
+    // SAFETY: as in `stop_thread`; no thread of the process runs, and none
+    // was left on its tables.
+    let runner = unsafe { &*(runner as *const Runner) };
+    let frames = unsafe { runner.space.release() };
+    // The sections it mapped (shared with others: those keep theirs);
+    // one borrowed on a given-up stack stays.
+    let mut sections = 0;
+    if let Ok(mut shared) = runner.shared.try_borrow_mut() {
+        sections += shared.len();
+        shared.clear();
+    }
+    if let Ok(mut shared) = runner.shared_pages.try_borrow_mut() {
+        sections += shared.len();
+        shared.clear();
+    }
+    log!(
+        "OTW kernel: process {pid:#x}'s memory is freed: {} KiB of pages and tables, {sections} sections; {} given-up threads (heap: {} KiB free)",
+        frames * 4,
+        tasks.len(),
+        crate::memory().1 >> 10
+    );
+    crate::sched::free_when_stopped(&tasks);
+}
 
 /// A thread found its process's lock abandoned (`BigLock::abandon`): one
 /// of the process's goes no further. Anything else (the desktop, another
@@ -1943,11 +2040,9 @@ static ABANDONED: crate::sync::SpinLock<Vec<u32>> = crate::sync::SpinLock::new(V
 pub(crate) fn on_abandoned_lock() {
     let task = crate::sched::current();
     let pid = task.pid;
-    if pid != 0 && ABANDONED.lock().contains(&pid) {
+    if pid != 0 && ABANDONED.lock().iter().any(|g| g.pid == pid) {
         log!("OTW kernel: a thread of process {pid:#x} (task {}) stops: the process was ended", task.id);
-        task.pid = 0;
-        task.call = 0;
-        crate::sched::abandon();
+        stop_thread(pid);
     }
     crate::fatal(&format!("task {} (process {pid:#x}) waited for the lock of a process that was ended", task.id))
 }
@@ -2069,6 +2164,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         last_rsp: PerTask::new(),
         trace_status: otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0"),
         no_memory: otw_vm::platform::env::var("OTW_TEST_NO_MEMORY").ok().filter(|v| !v.is_empty()),
+        threads: otw_vm::kernel::contain::Threads::new(),
         resume: PerTask::new(),
         resume_full: PerTask::new(),
         levels: PerTask::new(),

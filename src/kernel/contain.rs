@@ -24,9 +24,11 @@ use crate::platform::prelude::*;
 
 /// What the kernel knows where it stopped (its panic handler).
 #[derive(Clone, Copy, Debug)]
-pub struct Stopped<'a> {
-    /// The panic's message.
-    pub message: &'a str,
+pub struct Stopped {
+    /// The block that could not be had (its size), if that is why the
+    /// kernel stopped: `allocation_failed` of the panic's message (None:
+    /// any other panic).
+    pub failed_block: Option<usize>,
     /// Whether the task serves a program's call (`sched::current_call`).
     pub serving_call: bool,
     /// The process the task runs a thread of (0: the kernel's own work,
@@ -61,8 +63,8 @@ pub fn allocation_failed(message: &str) -> Option<usize> {
 }
 
 /// Whether the kernel may end only the program (see the module's text).
-pub fn verdict(stopped: &Stopped<'_>) -> Verdict {
-    let Some(bytes) = allocation_failed(stopped.message) else {
+pub fn verdict(stopped: &Stopped) -> Verdict {
+    let Some(bytes) = stopped.failed_block else {
         // A bug (an index out of range, a borrow taken twice): the state
         // it left may be anyone's.
         return Verdict::StopKernel("not a block that could not be had");
@@ -101,14 +103,84 @@ fn amount(bytes: usize) -> String {
     }
 }
 
+/// The threads of a process that have not stopped yet, and whether the
+/// process was given up (#364): counted up as each is made (the first
+/// counts from the start), down as each stops, whether it ends as threads
+/// do or is given up where it stands. Once the process was given up, the
+/// one call that finds no thread left says so: that one frees what the
+/// threads ran in (the address space, the given-up tasks' stacks). Never
+/// earlier: a thread not yet stopped may still run in it.
+#[derive(Debug)]
+pub struct Threads(std::sync::atomic::AtomicU32);
+
+/// The bit of [`Threads`] that says the process was given up.
+const GIVEN_UP: u32 = 1 << 31;
+
+impl Default for Threads {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Threads {
+    /// A process's count: its first thread.
+    pub const fn new() -> Self {
+        Self(std::sync::atomic::AtomicU32::new(1))
+    }
+
+    /// One more thread (counted before it can run: a thread that may run
+    /// but is not counted could find the memory gone).
+    pub fn started(&self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// A thread stopped (it runs nothing of the process any more): true
+    /// if it was the last of a process given up, whose memory may go now.
+    pub fn stopped(&self) -> bool {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == GIVEN_UP | 1
+    }
+
+    /// The process is given up: true if no thread of it is left (then
+    /// its memory may go now; otherwise the last to stop says so).
+    pub fn give_up(&self) -> bool {
+        self.0.fetch_or(GIVEN_UP, std::sync::atomic::Ordering::SeqCst) == 0
+    }
+
+    /// Threads not stopped yet.
+    pub fn left(&self) -> u32 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst) & !GIVEN_UP
+    }
+}
+
+/// Which given-up tasks' stacks may be freed (#364), once every thread of
+/// their process has stopped: `stacks` are the tasks' ids and the
+/// addresses their stacks take, `waits` what tasks wait on (the address
+/// of the word, and the waiting task). A stack something still waits on
+/// (a word in it), or whose task is still listed as waiting, is kept:
+/// freed, the wait's next wake would write to memory that is someone
+/// else's. Returns (freed, kept), in the order given.
+pub fn stacks_to_free(stacks: &[(u64, core::ops::Range<usize>)], waits: &[(usize, u64)]) -> (Vec<u64>, Vec<u64>) {
+    let mut freed = Vec::new();
+    let mut kept = Vec::new();
+    for (task, stack) in stacks {
+        let pointed_at = waits.iter().any(|(word, waiter)| waiter == task || stack.contains(word));
+        if pointed_at {
+            kept.push(*task);
+        } else {
+            freed.push(*task);
+        }
+    }
+    (freed, kept)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn paint() -> Stopped<'static> {
+    fn paint() -> Stopped {
         // #336: Paint's CreateDIBSection asked for 8,570,923,464 bytes.
         Stopped {
-            message: "memory allocation of 8570923464 bytes failed",
+            failed_block: allocation_failed("memory allocation of 8570923464 bytes failed"),
             serving_call: true,
             pid: 0x1c,
             locks_held: 0,
@@ -133,7 +205,7 @@ mod tests {
 
     #[test]
     fn the_kernel_stops_when_ending_the_program_is_not_safe() {
-        let other_panic = Stopped { message: "already borrowed: BorrowMutError", ..paint() };
+        let other_panic = Stopped { failed_block: allocation_failed("already borrowed: BorrowMutError"), ..paint() };
         assert!(matches!(verdict(&other_panic), Verdict::StopKernel(_)));
         // The desktop's own work, or the kernel's.
         assert!(matches!(verdict(&Stopped { serving_call: false, ..paint() }), Verdict::StopKernel(_)));
@@ -153,5 +225,71 @@ mod tests {
         );
         assert_eq!(reason(100 << 20, "x!y"), "out of memory in x!y: a block of 100 MiB could not be had");
         assert_eq!(reason(4096, "x!y"), "out of memory in x!y: a block of 4096 bytes could not be had");
+    }
+
+    #[test]
+    fn the_last_thread_of_a_process_given_up_frees_its_memory() {
+        // #364: THREADS64 on four CPUs: the first thread and four workers.
+        let threads = Threads::new();
+        for _ in 0..4 {
+            threads.started();
+        }
+        assert_eq!(threads.left(), 5);
+        // One worker's call cannot have its block: the process is given
+        // up while its threads run (no memory goes yet).
+        assert!(!threads.give_up());
+        // The failing worker, then the other three and the first thread,
+        // each where it next comes for the process's lock: only the last
+        // frees the memory.
+        let freed: Vec<bool> = (0..5).map(|_| threads.stopped()).collect();
+        assert_eq!(freed, [false, false, false, false, true]);
+        assert_eq!(threads.left(), 0);
+    }
+
+    #[test]
+    fn threads_that_end_as_threads_do_count_down_too() {
+        // A worker that ended before the process was given up, and one
+        // that ends after it (it held the lock when another thread failed
+        // outside it): neither frees anything until the last has stopped.
+        let threads = Threads::new();
+        threads.started();
+        threads.started();
+        assert!(!threads.stopped(), "not given up: nothing to free");
+        assert!(!threads.give_up());
+        assert!(!threads.stopped());
+        assert!(threads.stopped(), "the first thread, the last");
+    }
+
+    #[test]
+    fn a_process_with_no_thread_left_when_given_up_is_freed_at_once() {
+        let threads = Threads::new();
+        assert!(!threads.stopped(), "a process that ends as processes do frees its memory itself");
+        assert!(threads.give_up());
+        // Said once.
+        assert!(!threads.give_up());
+    }
+
+    #[test]
+    fn a_process_that_ends_normally_never_says_free() {
+        // The threads of a process not given up count down as they end;
+        // its memory goes the usual way (dropped as the process ends).
+        let threads = Threads::new();
+        threads.started();
+        assert!(!threads.stopped());
+        assert_eq!(threads.left(), 1);
+    }
+
+    #[test]
+    fn a_stack_something_waits_on_is_kept() {
+        let stacks = [(13, 0x1000..0x2000), (15, 0x3000..0x4000), (16, 0x5000..0x6000)];
+        // Nothing waits: all three go.
+        assert_eq!(stacks_to_free(&stacks, &[]), (vec![13, 15, 16], vec![]));
+        // A task waits on a word in task 15's stack; task 16 is still
+        // listed as waiting (on a word elsewhere); another wait is on a
+        // word of no given-up task.
+        let waits = [(0x3ff8, 2), (0x9000, 16), (0x8000, 7)];
+        assert_eq!(stacks_to_free(&stacks, &waits), (vec![13], vec![15, 16]));
+        // The end of a stack is not in it.
+        assert_eq!(stacks_to_free(&stacks[..1], &[(0x2000, 2)]), (vec![13], vec![]));
     }
 }

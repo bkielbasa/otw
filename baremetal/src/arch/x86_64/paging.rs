@@ -612,11 +612,18 @@ impl AddressSpace {
     }
 }
 
-impl Drop for AddressSpace {
-    fn drop(&mut self) {
-        // Free the program's pages and tables (the lower half).
+impl AddressSpace {
+    /// Free the program's pages and tables (the lower half), leaving an
+    /// empty space: what `Drop` does, without dropping (#364: the space of
+    /// a process given up lives in its runner, on a task's stack that is
+    /// never unwound). Returns how many 4 KiB frames went.
+    ///
+    /// # Safety
+    /// No CPU may have this space's tables loaded, or run or look at
+    /// anything in it, from here on.
+    pub unsafe fn release(&self) -> usize {
         let layout = core::alloc::Layout::from_size_align(4096, 4096).unwrap();
-        unsafe fn free_level(physical: u64, level: u32, layout: core::alloc::Layout) {
+        unsafe fn free_level(physical: u64, level: u32, layout: core::alloc::Layout, freed: &mut usize) {
             let t = table(physical);
             for i in 0..512 {
                 let entry = *t.add(i);
@@ -624,23 +631,36 @@ impl Drop for AddressSpace {
                     continue;
                 }
                 if level > 1 {
-                    free_level(entry & ADDRESS, level - 1, layout);
+                    free_level(entry & ADDRESS, level - 1, layout, freed);
                 } else if entry & SHARED == 0 {
                     alloc::alloc::dealloc(to_virtual(entry & ADDRESS) as *mut u8, layout);
+                    *freed += 1;
                 }
             }
             alloc::alloc::dealloc(t as *mut u8, layout);
+            *freed += 1;
         }
+        let mut freed = 0;
         unsafe {
             let root = table(self.root);
             for i in 0..256 {
                 let entry = *root.add(i);
                 if entry & PRESENT != 0 {
-                    free_level(entry & ADDRESS, 3, layout);
+                    *root.add(i) = 0;
+                    free_level(entry & ADDRESS, 3, layout, &mut freed);
                 }
             }
-            // The kernel's tables become current again before this.
-            alloc::alloc::dealloc(root as *mut u8, layout);
+        }
+        freed
+    }
+}
+
+impl Drop for AddressSpace {
+    fn drop(&mut self) {
+        // The kernel's tables become current again before this.
+        unsafe {
+            self.release();
+            alloc::alloc::dealloc(table(self.root) as *mut u8, core::alloc::Layout::from_size_align(4096, 4096).unwrap());
         }
     }
 }
