@@ -133,6 +133,56 @@ fn methods(kind: Kind) -> &'static [&'static str] {
             "GetRecommendedRenderingMode",
             "GetGdiCompatibleMetrics",
             "GetGdiCompatibleGlyphMetrics",
+            // IDWriteFontFace1 (Firefox asks every face for it, #358). Its
+            // GetMetrics, GetGdiCompatibleMetrics and
+            // GetRecommendedRenderingMode are new slots, not the base
+            // interface's: named with the interface's number here.
+            "GetMetrics1",
+            "GetGdiCompatibleMetrics1",
+            "GetCaretMetrics",
+            "GetUnicodeRanges",
+            "IsMonospacedFont",
+            "GetDesignGlyphAdvances",
+            "GetGdiCompatibleGlyphAdvances",
+            "GetKerningPairAdjustments",
+            "HasKerningPairs",
+            "GetRecommendedRenderingMode1",
+            "GetVerticalGlyphVariants",
+            "HasVerticalGlyphVariants",
+            // IDWriteFontFace2
+            "IsColorFont",
+            "GetColorPaletteCount",
+            "GetPaletteEntryCount",
+            "GetPaletteEntries",
+            "GetRecommendedRenderingMode2",
+            // IDWriteFontFace3
+            "GetFontFaceReference",
+            "GetPanose",
+            "GetWeight",
+            "GetStretch",
+            "GetStyle",
+            "GetFamilyNames",
+            "GetFaceNames",
+            "GetInformationalStrings",
+            "HasCharacter",
+            "GetRecommendedRenderingMode3",
+            "IsCharacterLocal",
+            "IsGlyphLocal",
+            "AreCharactersLocal",
+            "AreGlyphsLocal",
+            // IDWriteFontFace4. Its two GetGlyphImageFormats are overloads
+            // of one class: MSVC puts the later-declared one (no
+            // arguments) first, as Wine's dwrite_3.idl has them.
+            "GetGlyphImageFormats",
+            "GetGlyphImageFormatsOfGlyph",
+            "GetGlyphImageData",
+            "ReleaseGlyphImageData",
+            // IDWriteFontFace5 (Firefox's font variations, #358)
+            "GetFontAxisValueCount",
+            "GetFontAxisValues",
+            "HasVariations",
+            "GetFontResource",
+            "Equals",
         ],
         Kind::File => &["GetReferenceKey", "GetLoader", "Analyze"],
         Kind::Loader => &["CreateStreamFromKey", "GetFilePathLengthFromKey", "GetFilePathFromKey", "GetLastWriteTimeFromKey"],
@@ -197,7 +247,15 @@ fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::FontList => &["1a0d8438-1d97-4ec1-aef9-a2fb86ed6acb"],
         Kind::Font => &["acd16696-8c14-4f5d-877e-fe3fc1d32737", "acd16696-8c14-4f5d-877e-fe3fc1d32738"],
         Kind::Strings => &["08eb5d8f-0ae8-4d6e-a1b2-2f21b72c7c5b"],
-        Kind::Face => &["5f49804d-7024-4d43-bfa9-d25984f53849"],
+        Kind::Face => &[
+            "5f49804d-7024-4d43-bfa9-d25984f53849",
+            // IDWriteFontFace1 to IDWriteFontFace5
+            "a71efdb4-9fdb-4838-ad90-cfc3be8c3daf",
+            "d8b768ff-64bc-4e66-982b-ec8e87f693f7",
+            "d37d7598-09be-4222-a236-2081341cc1f2",
+            "27f2a904-4eb8-441d-9678-0563f53e3e2f",
+            "98eff3a5-b667-479a-b145-e2fa5b9fdc29",
+        ],
         Kind::File => &["739d886a-cef5-47dc-8769-1a8b41bebbb0"],
         Kind::Loader => &["b2d9f3ec-c9fe-4a11-a2ec-d86208f7c0a2", "727cad4e-d6af-4c9e-8a08-d695b11caa49"],
         Kind::Stream => &["6d4865fe-0ab8-4d91-8f62-5dd6be34a3e0"],
@@ -338,7 +396,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if name == "DWriteCreateFactory" {
         return Some(3);
     }
-    if name == "DW_Fallback_MapCharacters" {
+    if matches!(name, "DW_Fallback_MapCharacters" | "DW_Face_GetRecommendedRenderingMode2" | "DW_Face_GetRecommendedRenderingMode3") {
         return Some(12);
     }
     name.starts_with("DW_").then_some(10)
@@ -390,13 +448,22 @@ fn method_args(kind: Kind, method: &str) -> Option<usize> {
             _ => return None,
         },
         (Kind::Face, name) => match name {
-            "GetType" | "GetIndex" | "GetSimulations" | "IsSymbolFont" | "GetGlyphCount" => 0,
-            "GetMetrics" | "ReleaseFontTable" => 1,
-            "GetFiles" => 2,
-            "GetGlyphIndices" => 3,
-            "GetDesignGlyphMetrics" | "GetGdiCompatibleMetrics" => 4,
-            "TryGetFontTable" | "GetRecommendedRenderingMode" => 5,
-            "GetGlyphRunOutline" | "GetGdiCompatibleGlyphMetrics" => 8,
+            "GetType" | "GetIndex" | "GetSimulations" | "IsSymbolFont" | "GetGlyphCount" | "IsMonospacedFont"
+            | "HasKerningPairs" | "HasVerticalGlyphVariants" | "IsColorFont" | "GetColorPaletteCount"
+            | "GetPaletteEntryCount" | "GetWeight" | "GetStretch" | "GetStyle" | "GetGlyphImageFormats"
+            | "GetFontAxisValueCount" | "HasVariations" => 0,
+            "GetMetrics" | "ReleaseFontTable" | "GetMetrics1" | "GetCaretMetrics" | "GetFontFaceReference" | "GetPanose"
+            | "GetFamilyNames" | "GetFaceNames" | "HasCharacter" | "IsCharacterLocal" | "IsGlyphLocal"
+            | "ReleaseGlyphImageData" | "GetFontResource" | "Equals" => 1,
+            "GetFiles" | "GetFontAxisValues" => 2,
+            "GetGlyphIndices" | "GetUnicodeRanges" | "GetKerningPairAdjustments" | "GetVerticalGlyphVariants"
+            | "GetInformationalStrings" => 3,
+            "GetDesignGlyphMetrics" | "GetGdiCompatibleMetrics" | "GetGdiCompatibleMetrics1" | "GetDesignGlyphAdvances"
+            | "GetPaletteEntries" | "AreCharactersLocal" | "AreGlyphsLocal" | "GetGlyphImageFormatsOfGlyph" => 4,
+            "TryGetFontTable" | "GetRecommendedRenderingMode" | "GetGlyphImageData" => 5,
+            "GetGlyphRunOutline" | "GetGdiCompatibleGlyphMetrics" | "GetGdiCompatibleGlyphAdvances"
+            | "GetRecommendedRenderingMode1" => 8,
+            "GetRecommendedRenderingMode2" | "GetRecommendedRenderingMode3" => 10,
             _ => return None,
         },
         (Kind::File, name) => match name {
@@ -685,6 +752,122 @@ fn mapped_range(data: &fonts::FaceData) -> (u32, u32) {
     let first = (0x20..0x100).find(|&c| data.glyph_index(c) != 0).unwrap_or(0x20);
     let last = (0x100..=0xFFFF).rev().find(|&c| data.glyph_index(c) != 0).unwrap_or(0xFF);
     (first, last)
+}
+
+/// The position of an integer or pointer argument that follows `floats`
+/// FLOAT ones (`this` is 0): its own slot in 32-bit and x64 code, its
+/// integer register in ARM64 code, which counts the FLOATs (S registers)
+/// apart.
+fn int_at(memory: &dyn GuestMemory, position: usize, floats: usize) -> usize {
+    if memory.is_arm64() {
+        position - floats
+    } else {
+        position
+    }
+}
+
+fn be16(table: &[u8], at: usize) -> u16 {
+    table.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]))
+}
+
+fn be32(table: &[u8], at: usize) -> u32 {
+    table.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// The `kern` table's horizontal format-0 subtables (the only kerning
+/// IDWriteFontFace1 reports; GPOS is the text layout's): each one's pairs
+/// as (offset of the first pair, count).
+fn kern_subtables(kern: &[u8]) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    if be16(kern, 0) != 0 {
+        return found; // Apple's version 1 table
+    }
+    let mut at = 4;
+    for _ in 0..be16(kern, 2) {
+        let (length, coverage) = (be16(kern, at + 2) as usize, be16(kern, at + 4));
+        if coverage >> 8 == 0 && coverage & 7 == 1 {
+            let count = (be16(kern, at + 6) as usize).min(kern.len().saturating_sub(at + 14) / 6);
+            found.push((at + 14, count));
+        }
+        if length == 0 {
+            break;
+        }
+        at += length;
+    }
+    found
+}
+
+/// The kerning of the pair (`left`, `right`) in design units: the sum of
+/// the subtables' values (pairs are sorted by the two glyphs together).
+fn kern_adjustment(kern: &[u8], left: u16, right: u16) -> i32 {
+    let wanted = u32::from(left) << 16 | u32::from(right);
+    let mut sum = 0;
+    for (first, count) in kern_subtables(kern) {
+        let pair = |i: usize| be32(kern, first + i * 6);
+        let (mut low, mut high) = (0, count);
+        while low < high {
+            let middle = (low + high) / 2;
+            match pair(middle).cmp(&wanted) {
+                std::cmp::Ordering::Less => low = middle + 1,
+                std::cmp::Ordering::Greater => high = middle,
+                std::cmp::Ordering::Equal => {
+                    sum += i32::from(be16(kern, first + middle * 6 + 4) as i16);
+                    break;
+                }
+            }
+        }
+    }
+    sum
+}
+
+/// DWRITE_CARET_METRICS: the hhea table's caret slope rise, run and
+/// offset; upright (1, 0, 0) without one.
+fn caret_metrics(hhea: Option<&[u8]>) -> [i16; 3] {
+    match hhea.filter(|t| t.len() >= 24) {
+        Some(t) => [be16(t, 18) as i16, be16(t, 20) as i16, be16(t, 22) as i16],
+        None => [1, 0, 0],
+    }
+}
+
+/// DWRITE_GLYPH_IMAGE_FORMATS of a face (and of each of its glyphs): its
+/// outlines, TrueType 1 or CFF 2. No colour layers, SVG or bitmaps: OTW's
+/// DirectWrite draws no colour glyphs (TranslateColorGlyphRun is
+/// DWRITE_E_NOCOLOR), so it reports none.
+fn image_formats(data: &fonts::FaceData) -> u32 {
+    let has = |tag: &[u8; 4]| data.tables.contains_key(tag);
+    u32::from(has(b"glyf")) | if has(b"CFF ") || has(b"CFF2") { 2 } else { 0 }
+}
+
+/// A design-unit advance as GDI-compatible measuring has it: rounded to
+/// whole pixels at `ppem` pixels per em, and back.
+fn gdi_advance(advance: i32, units_per_em: u16, ppem: f32) -> i32 {
+    if ppem.is_nan() || ppem <= 0.0 || units_per_em == 0 {
+        return advance;
+    }
+    let pixels = (advance as f32 * ppem / f32::from(units_per_em)).round();
+    (pixels * f32::from(units_per_em) / ppem).round() as i32
+}
+
+/// Each of the program's `count` glyphs at `indices` with the one after it
+/// (None after the last), a piece at a time (#350: its count, up to 4 Gi,
+/// sized nothing up front), its `width` bytes of answer written in turn
+/// at `out`.
+fn per_glyph(memory: &mut dyn GuestMemory, indices: u32, count: u32, out: u32, width: u32, answer: impl Fn(u16, Option<u16>) -> Vec<u8>) {
+    const PIECE: u32 = 4096;
+    for first in (0..count).step_by(PIECE as usize) {
+        let n = (count - first).min(PIECE);
+        // One glyph more where there is one, for the last pair's right.
+        let more = u32::from(first + n < count);
+        let Some(bytes) = memory.read_bytes(indices.wrapping_add(first * 2), (n + more) as usize * 2) else { break };
+        let glyphs: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let mut written = Vec::with_capacity((n * width) as usize);
+        for i in 0..n as usize {
+            written.extend(answer(glyphs[i], glyphs.get(i + 1).copied()));
+        }
+        if memory.write_bytes(out.wrapping_add(first * width), &written).is_none() {
+            break;
+        }
+    }
 }
 
 fn f32_at(value: u64) -> f32 {
@@ -1621,16 +1804,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_ptr(memory, p(1), family);
             ok(S_OK)
         }
-        (Object::Font(face), "GetWeight") => ok(db.faces[face].weight as u64),
-        (Object::Font(face), "GetStretch") => ok(db.faces[face].stretch as u64),
-        (Object::Font(face), "GetStyle") => ok(db.faces[face].style as u64),
+        (Object::Font(face) | Object::Face(face, _), "GetWeight") => ok(db.faces[face].weight as u64),
+        (Object::Font(face) | Object::Face(face, _), "GetStretch") => ok(db.faces[face].stretch as u64),
+        (Object::Font(face) | Object::Face(face, _), "GetStyle") => ok(db.faces[face].style as u64),
         (Object::Font(face) | Object::Face(face, _), "IsSymbolFont") => ok(u64::from(db.faces[face].symbol)),
-        (Object::Font(face), "GetFaceNames") => {
+        (Object::Font(face) | Object::Face(face, _), "GetFaceNames") => {
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), db.faces[face].face_name.clone())]));
             put_ptr(memory, p(1), strings);
             ok(S_OK)
         }
-        (Object::Font(face), "GetInformationalStrings") => {
+        (Object::Font(face) | Object::Face(face, _), "GetInformationalStrings") => {
             let info = &db.faces[face];
             let text = match p(1) {
                 11 => Some(info.win_family.clone()),
@@ -1659,19 +1842,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(1), &font_metrics(&db.faces[face]));
             ok(S_OK)
         }
-        (Object::Font(face), "GetMetrics1") => {
+        (Object::Font(face) | Object::Face(face, _), "GetMetrics1") => {
             let data = face_data(ctx, db, face);
             let _ = memory.write_bytes(p(1), &font_metrics1(&db.faces[face], data.table(b"head"), data.table(b"OS/2")));
             ok(S_OK)
         }
-        (Object::Font(face), "GetPanose") => {
+        (Object::Font(face) | Object::Face(face, _), "GetPanose") => {
             // DWRITE_PANOSE: the OS/2 table's ten bytes.
             let data = face_data(ctx, db, face);
             let panose = data.table(b"OS/2").and_then(|t| t.get(32..42)).map(<[u8]>::to_vec).unwrap_or_else(|| vec![0; 10]);
             let _ = memory.write_bytes(p(1), &panose);
             ok(S_OK)
         }
-        (Object::Font(face), "GetUnicodeRanges") => {
+        (Object::Font(face) | Object::Face(face, _), "GetUnicodeRanges") => {
             // (max, ranges, &count): one range, the characters the font
             // maps (first to last).
             let data = face_data(ctx, db, face);
@@ -1684,7 +1867,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put32(memory, p(2) + 4, last);
             ok(S_OK)
         }
-        (Object::Font(face), "IsMonospacedFont") => {
+        (Object::Font(face) | Object::Face(face, _), "IsMonospacedFont") => {
             // The post table's isFixedPitch.
             let data = face_data(ctx, db, face);
             let fixed = data.table(b"post").and_then(|t| t.get(12..16)).is_some_and(|b| b != [0, 0, 0, 0]);
@@ -1866,6 +2049,130 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let out = if memory.is_arm64() { p(2) } else { p(4) };
             let _ = memory.write_bytes(out, &font_metrics(&db.faces[face]));
             ok(S_OK)
+        }
+        // ── IDWriteFontFace1 to IDWriteFontFace5 (#358) ──
+        (Object::Face(face, _), "GetGdiCompatibleMetrics1") => {
+            // (em size, pixels per dip, transform, &metrics1)
+            let out = p(int_at(memory, 4, 2));
+            let data = face_data(ctx, db, face);
+            let _ = memory.write_bytes(out, &font_metrics1(&db.faces[face], data.table(b"head"), data.table(b"OS/2")));
+            ok(S_OK)
+        }
+        (Object::Face(face, _), "GetCaretMetrics") => {
+            let data = face_data(ctx, db, face);
+            let bytes: Vec<u8> = caret_metrics(data.table(b"hhea")).iter().flat_map(|v| v.to_le_bytes()).collect();
+            let _ = memory.write_bytes(p(1), &bytes);
+            ok(0)
+        }
+        (Object::Face(face, _), "GetDesignGlyphAdvances") => {
+            // (count, indices, &advances, sideways): advance widths, or
+            // heights sideways, in design units.
+            let data = face_data(ctx, db, face);
+            let at = if p(4) != 0 { 4 } else { 1 };
+            per_glyph(memory, p(2), p(1), p(3), 4, |g, _| data.glyph_metrics(g)[at].to_le_bytes().to_vec());
+            ok(S_OK)
+        }
+        (Object::Face(face, _), "GetGdiCompatibleGlyphAdvances") => {
+            // (em size, pixels per dip, transform, natural, sideways,
+            // count, indices, &advances)
+            let (em, ppd) = (float_arg(memory, a, 1, 0), float_arg(memory, a, 2, 1));
+            let at = |position: usize| p(int_at(memory, position, 2));
+            let (sideways, count, indices, out) = (at(5) != 0, at(6), at(7), at(8));
+            let data = face_data(ctx, db, face);
+            let (metric, ppem) = (if sideways { 4 } else { 1 }, em * if ppd > 0.0 { ppd } else { 1.0 });
+            per_glyph(memory, indices, count, out, 4, |g, _| {
+                gdi_advance(data.glyph_metrics(g)[metric], data.units_per_em, ppem).to_le_bytes().to_vec()
+            });
+            ok(S_OK)
+        }
+        (Object::Face(face, _), "GetKerningPairAdjustments") => {
+            // (count, indices, &adjustments): each glyph's kerning with the
+            // next; the last's 0.
+            let data = face_data(ctx, db, face);
+            let kern = data.table(b"kern").unwrap_or(&[]);
+            per_glyph(memory, p(2), p(1), p(3), 4, |g, next| next.map_or(0, |n| kern_adjustment(kern, g, n)).to_le_bytes().to_vec());
+            ok(S_OK)
+        }
+        (Object::Face(face, _), "HasKerningPairs") => {
+            let data = face_data(ctx, db, face);
+            let kern = data.table(b"kern").unwrap_or(&[]);
+            ok(u64::from(kern_subtables(kern).iter().any(|&(_, count)| count > 0)))
+        }
+        (Object::Face(..), "GetRecommendedRenderingMode1") => {
+            // (em size, dpi x, dpi y, transform, sideways, threshold,
+            // measuring mode, &mode)
+            let out = p(int_at(memory, 8, 3));
+            put32(memory, out, 5); // NATURAL_SYMMETRIC
+            ok(S_OK)
+        }
+        (Object::Face(..), "GetRecommendedRenderingMode2" | "GetRecommendedRenderingMode3") => {
+            // (em size, dpi x, dpi y, transform, sideways, threshold,
+            // measuring mode, params, &mode, &grid fit): grid fitting
+            // for the GDI measuring modes only.
+            let at = |position: usize| p(int_at(memory, position, 3));
+            let (measuring, mode, grid) = (at(7), at(9), at(10));
+            put32(memory, mode, 5); // NATURAL_SYMMETRIC
+            put32(memory, grid, if measuring == 0 { 1 } else { 2 }); // DISABLED, ENABLED
+            ok(S_OK)
+        }
+        (Object::Face(..), "GetVerticalGlyphVariants") => {
+            // (count, nominal, &vertical): no vertical forms (no GSUB
+            // 'vert' lookups are applied): each glyph is its own.
+            per_glyph(memory, p(2), p(1), p(3), 2, |g, _| g.to_le_bytes().to_vec());
+            ok(S_OK)
+        }
+        (Object::Face(..), "HasVerticalGlyphVariants") => ok(0),
+        // No colour glyphs (as the factory's TranslateColorGlyphRun):
+        // not a colour font, no palettes.
+        (Object::Face(..), "IsColorFont" | "GetColorPaletteCount" | "GetPaletteEntryCount") => ok(0),
+        (Object::Face(..), "GetPaletteEntries") => ok(DWRITE_E_NOCOLOR),
+        // No IDWriteFontFaceReference or IDWriteFontResource objects (yet):
+        // a program makes faces of other variation values through the
+        // latter, so faces report no axes (below).
+        (Object::Face(..), "GetFontFaceReference" | "GetFontResource") => {
+            put_ptr(memory, p(1), 0);
+            ok(E_NOTIMPL)
+        }
+        (Object::Face(face, _), "GetFamilyNames") => {
+            let name = db.families.get(family_of(db, face)).map_or_else(|| db.faces[face].family.clone(), |f| f.name.clone());
+            let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), name)]));
+            put_ptr(memory, p(1), strings);
+            ok(S_OK)
+        }
+        (Object::Face(face, _), "HasCharacter") => ok(u64::from(face_data(ctx, db, face).glyph_index(p(1)) != 0)),
+        // Every font is on the machine: nothing is downloaded.
+        (Object::Face(..), "IsCharacterLocal" | "IsGlyphLocal") => ok(1),
+        (Object::Face(..), "AreCharactersLocal" | "AreGlyphsLocal") => {
+            put32(memory, p(4), 1);
+            ok(S_OK)
+        }
+        (Object::Face(face, _), "GetGlyphImageFormats") => ok(u64::from(image_formats(&face_data(ctx, db, face)))),
+        (Object::Face(face, _), "GetGlyphImageFormatsOfGlyph") => {
+            // (glyph, first ppem, last ppem, &formats)
+            let formats = image_formats(&face_data(ctx, db, face));
+            put32(memory, p(4), formats);
+            ok(S_OK)
+        }
+        (Object::Face(..), "GetGlyphImageData") => {
+            // (glyph, ppem, format, &data, &context): no glyph images are
+            // handed out; the data cleared (DWRITE_GLYPH_IMAGE_DATA: a
+            // pointer, three UINT32s, a size and four points).
+            let size = if memory.ptr_size() == 8 { 64 } else { 56 };
+            if p(4) != 0 {
+                let _ = memory.write_bytes(p(4), &vec![0; size]);
+            }
+            put_ptr(memory, p(5), 0);
+            ok(E_NOTIMPL)
+        }
+        (Object::Face(..), "ReleaseGlyphImageData") => ok(0),
+        // No axes: without IDWriteFontResource a program could not make
+        // a face of other values, and a variable font's face is its
+        // defaults (as a face of a font with no fvar table).
+        (Object::Face(..), "GetFontAxisValueCount" | "HasVariations") => ok(0),
+        (Object::Face(..), "GetFontAxisValues") => ok(S_OK),
+        (Object::Face(face, simulations), "Equals") => {
+            let same = matches!(object_in(ctx, arg(1)), Some((Object::Face(f, s), of)) if f == face && s == simulations && of == set);
+            ok(u64::from(same))
         }
         // ── Files, the loader, streams ──
         (Object::File(file), "GetReferenceKey") => {
@@ -3233,5 +3540,386 @@ mod tests {
         assert_eq!(families, [("Caladea", 2), ("Gelasio", 1)]);
         assert_eq!(db.file_data(1).len(), fonts[0].len(), "read from the bytes given");
         assert_eq!(db.face_data(0).table(b"head").map(<[u8]>::len), Some(54));
+    }
+
+    // ── IDWriteFontFace1 to IDWriteFontFace5 (#358) ──
+
+    /// A face of one committed font, in a set of its own: (face, its data).
+    fn face_of<M: GuestMemory>(ctx: &ApiContext, m: &mut M, name: &str) -> (u64, std::sync::Arc<fonts::FaceData>) {
+        let bytes = std::sync::Arc::new(committed_font(name));
+        let set = add_set(ctx, vec![(name.to_uppercase(), bytes.clone(), Origin::Local)]);
+        (u64::from(face_object(ctx, m, set, 0, 0)), std::sync::Arc::new(fonts::FaceData::parse(bytes, 0)))
+    }
+
+    fn x64_call(ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]) -> u64 {
+        super::call(ctx, m, name, args).and_then(|o| o.wide).unwrap_or_else(|| panic!("{name} not handled"))
+    }
+
+    /// The first kerning pair of a font's kern table and its value.
+    fn first_kern_pair(data: &fonts::FaceData) -> (u16, u16, i32) {
+        let kern = data.table(b"kern").unwrap();
+        let (first, count) = kern_subtables(kern)[0];
+        assert!(count > 0);
+        (be16(kern, first), be16(kern, first + 2), i32::from(be16(kern, first + 4) as i16))
+    }
+
+    #[test]
+    fn a_face_answers_idwritefontface1_to_5_with_the_methods_in_their_slots() {
+        // Firefox asks every face for IDWriteFontFace1 and 5 (#358).
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, _) = face_of(&ctx, &mut m, "Caladea-Regular.ttf");
+        for iid in [
+            "a71efdb4-9fdb-4838-ad90-cfc3be8c3daf",
+            "d8b768ff-64bc-4e66-982b-ec8e87f693f7",
+            "d37d7598-09be-4222-a236-2081341cc1f2",
+            "27f2a904-4eb8-441d-9678-0563f53e3e2f",
+            "98eff3a5-b667-479a-b145-e2fa5b9fdc29",
+        ] {
+            let _ = m.write_bytes(0x200, &guid_bytes(iid));
+            let _ = m.write_u64(0x300, 0);
+            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_QueryInterface", &[face, 0x200, 0x300]), S_OK, "{iid}");
+            assert_eq!(m.read_u64(0x300), Some(face));
+        }
+        // IUnknown's 3, IDWriteFontFace's 15, then 12, 5, 14, 4 and 5 more.
+        let slot = |name: &str| 3 + methods(Kind::Face).iter().position(|m| *m == name).unwrap();
+        assert_eq!(slot("GetGdiCompatibleGlyphMetrics"), 17);
+        assert_eq!(slot("GetMetrics1"), 18);
+        assert_eq!(slot("GetRecommendedRenderingMode1"), 27);
+        assert_eq!(slot("HasVerticalGlyphVariants"), 29);
+        assert_eq!(slot("IsColorFont"), 30);
+        assert_eq!(slot("GetRecommendedRenderingMode2"), 34);
+        assert_eq!(slot("GetFontFaceReference"), 35);
+        assert_eq!(slot("HasCharacter"), 43);
+        assert_eq!(slot("AreGlyphsLocal"), 48);
+        // IDWriteFontFace4's overloads: the one without arguments first.
+        assert_eq!(slot("GetGlyphImageFormats"), 49);
+        assert_eq!(slot("GetGlyphImageFormatsOfGlyph"), 50);
+        assert_eq!(slot("ReleaseGlyphImageData"), 52);
+        assert_eq!(slot("GetFontAxisValueCount"), 53);
+        assert_eq!(slot("Equals"), 57);
+        assert_eq!(methods(Kind::Face).len() + 3, 58);
+        // The vtable in memory has an entry for each, the method's own.
+        let table = ctx.shared.borrow().dwrite.vtables[&Kind::Face];
+        assert_eq!(m.read_u64(face as u32), Some(u64::from(table)));
+        for name in ["GetMetrics1", "GetGlyphImageFormatsOfGlyph", "Equals"] {
+            let entry = m.read_u64(table + 8 * slot(name) as u32).unwrap();
+            assert_eq!(entry, u64::from(ctx.builtin_proc(&format!("DW_Face_{name}"))), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_faces_metrics1_caret_and_ranges_are_its_fonts() {
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, data) = face_of(&ctx, &mut m, "DejaVuSans.ttf");
+        let db = db_of(&ctx, ctx.shared.borrow().dwrite.objects[&(face as u32)].2);
+        let want = font_metrics1(&db.faces[0], data.table(b"head"), data.table(b"OS/2"));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetMetrics1", &[face, 0x400]), S_OK);
+        assert_eq!(m.read_bytes(0x400, want.len()).unwrap(), want);
+        // GetGdiCompatibleMetrics1 (em size, pixels per dip in XMM1, XMM2).
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGdiCompatibleMetrics1", &[face, 0, 0, 0, 0x500]), S_OK);
+        assert_eq!(m.read_bytes(0x500, want.len()).unwrap(), want);
+        // The caret: hhea's slope rise, run and offset (DejaVu Sans upright).
+        let hhea = data.table(b"hhea").unwrap();
+        x64_call(&ctx, &mut m, "DW_Face_GetCaretMetrics", &[face, 0x600]);
+        let caret: Vec<i16> = m.read_bytes(0x600, 6).unwrap().chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(caret, [be16(hhea, 18) as i16, be16(hhea, 20) as i16, be16(hhea, 22) as i16]);
+        assert_eq!(caret[0], 1, "upright");
+        assert_eq!(caret_metrics(None), [1, 0, 0]);
+        // Unicode ranges as the font's: one, first to last mapped.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetUnicodeRanges", &[face, 1, 0x700, 0x710]), S_OK);
+        assert_eq!(m.read_u32(0x710), Some(1));
+        assert_eq!((m.read_u32(0x700).unwrap(), m.read_u32(0x704).unwrap()), mapped_range(&data));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetUnicodeRanges", &[face, 0, 0x700, 0x710]), E_NOT_SUFFICIENT_BUFFER);
+        // Monospaced: DejaVu Sans Mono, not DejaVu Sans.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_IsMonospacedFont", &[face]), 0);
+        let (mono, _) = face_of(&ctx, &mut m, "DejaVuSansMono.ttf");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_IsMonospacedFont", &[mono]), 1);
+    }
+
+    #[test]
+    fn a_faces_design_and_gdi_advances_are_its_glyphs() {
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, data) = face_of(&ctx, &mut m, "DejaVuSans.ttf");
+        let glyphs: Vec<u16> = "AWo".chars().map(|c| data.glyph_index(c as u32)).collect();
+        let _ = m.write_bytes(0x100, &glyphs.iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<u8>>());
+        let read = |m: &mut Sparse, at: u32| (0..3).map(|i| m.read_u32(at + 4 * i).unwrap() as i32).collect::<Vec<i32>>();
+        // (count, indices, &advances, sideways)
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetDesignGlyphAdvances", &[face, 3, 0x100, 0x200, 0]), S_OK);
+        assert_eq!(read(&mut m, 0x200), glyphs.iter().map(|&g| data.glyph_metrics(g)[1]).collect::<Vec<_>>());
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetDesignGlyphAdvances", &[face, 3, 0x100, 0x200, 1]), S_OK);
+        assert_eq!(read(&mut m, 0x200), glyphs.iter().map(|&g| data.glyph_metrics(g)[4]).collect::<Vec<_>>(), "sideways: heights");
+        // GDI-compatible at 13 px: each advance rounded to whole pixels.
+        let mut x = Xmm { inner: m, xmm: [0, 13.0f32.to_bits() as u64, 1.0f32.to_bits() as u64] };
+        let hr = super::call(&ctx, &mut x, "DW_Face_GetGdiCompatibleGlyphAdvances", &[face, 0, 0, 0, 0, 0, 3, 0x100, 0x300]);
+        assert_eq!(hr.and_then(|o| o.wide), Some(S_OK));
+        let mut m = x.inner;
+        let upem = data.units_per_em;
+        let gdi = read(&mut m, 0x300);
+        for (i, &g) in glyphs.iter().enumerate() {
+            let advance = data.glyph_metrics(g)[1];
+            assert_eq!(gdi[i], gdi_advance(advance, upem, 13.0));
+            let pixels = gdi[i] as f32 * 13.0 / f32::from(upem);
+            assert!((pixels - pixels.round()).abs() < 0.05, "{} design units are whole pixels", gdi[i]);
+        }
+        // Vertical variants: each glyph its own.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetVerticalGlyphVariants", &[face, 3, 0x100, 0x400]), S_OK);
+        assert_eq!(m.read_bytes(0x400, 6), m.read_bytes(0x100, 6));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasVerticalGlyphVariants", &[face]), 0);
+    }
+
+    #[test]
+    fn gdi_advances_round_to_whole_pixels_and_back() {
+        // 2048 units per em at 13 px: 1401 units are 8.89 px, so 9 px,
+        // and 9 px are 1418 units.
+        assert_eq!(gdi_advance(1401, 2048, 13.0), 1418);
+        assert_eq!(gdi_advance(1401, 2048, 0.0), 1401, "no size: the design advance");
+        assert_eq!(gdi_advance(1401, 0, 13.0), 1401);
+    }
+
+    /// A 64-bit caller with FLOAT arguments in XMM registers.
+    struct Xmm {
+        inner: Sparse,
+        xmm: [u64; 3],
+    }
+
+    impl GuestMemory for Xmm {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.inner.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.inner.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.inner.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn xmm(&mut self, index: usize) -> u64 {
+            self.xmm.get(index).copied().unwrap_or(0)
+        }
+    }
+
+    /// A kern table of version 0 with these subtables (coverage, pairs).
+    fn kern_table(subtables: &[(u16, &[(u16, u16, i16)])]) -> Vec<u8> {
+        let mut t = Vec::new();
+        t.extend_from_slice(&0u16.to_be_bytes());
+        t.extend_from_slice(&(subtables.len() as u16).to_be_bytes());
+        for (coverage, pairs) in subtables {
+            let length = 14 + 6 * pairs.len();
+            t.extend_from_slice(&0u16.to_be_bytes());
+            t.extend_from_slice(&(length as u16).to_be_bytes());
+            t.extend_from_slice(&coverage.to_be_bytes());
+            t.extend_from_slice(&(pairs.len() as u16).to_be_bytes());
+            t.extend_from_slice(&[0; 6]); // search range, entry selector, range shift
+            for (l, r, v) in pairs.iter() {
+                t.extend_from_slice(&l.to_be_bytes());
+                t.extend_from_slice(&r.to_be_bytes());
+                t.extend_from_slice(&v.to_be_bytes());
+            }
+        }
+        t
+    }
+
+    #[test]
+    fn kerning_sums_the_horizontal_format_0_subtables_pairs() {
+        let pairs: &[(u16, u16, i16)] = &[(3, 7, -40), (3, 9, -10), (5, 1, 25), (40, 2, -1)];
+        let t = kern_table(&[(1, pairs), (1, &[(3, 7, -2)]), (0x0101, &[(3, 7, -1000)]), (3, &[(3, 7, -1000)])]);
+        assert_eq!(kern_adjustment(&t, 3, 7), -42, "two horizontal subtables; format 1 and minimum values skipped");
+        assert_eq!(kern_adjustment(&t, 5, 1), 25);
+        assert_eq!(kern_adjustment(&t, 40, 2), -1);
+        assert_eq!(kern_adjustment(&t, 7, 3), 0, "pairs have an order");
+        assert_eq!(kern_adjustment(&t, 4, 4), 0);
+        assert_eq!(kern_subtables(&t).len(), 2);
+        // A count past the table's end is cut to the pairs there.
+        let mut short = kern_table(&[(1, pairs)]);
+        short.truncate(short.len() - 6);
+        assert_eq!(kern_subtables(&short), [(18, 3)]);
+        assert_eq!(kern_adjustment(&short, 40, 2), 0);
+        assert!(kern_subtables(&[0, 1, 0, 0]).is_empty(), "Apple's version 1");
+        assert!(kern_subtables(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_faces_kerning_is_each_glyph_with_the_next_across_pieces() {
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, data) = face_of(&ctx, &mut m, "DejaVuSans.ttf");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasKerningPairs", &[face]), 1);
+        let (left, right, value) = first_kern_pair(&data);
+        assert_ne!(value, 0);
+        let _ = m.write_bytes(0x100, &[left.to_le_bytes(), right.to_le_bytes(), left.to_le_bytes()].concat());
+        // (count, indices, &adjustments): the pair's, the next none, the
+        // last 0 whatever follows it.
+        let _ = m.write_bytes(0x106, &right.to_le_bytes());
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetKerningPairAdjustments", &[face, 3, 0x100, 0x200]), S_OK);
+        let got: Vec<i32> = (0..3).map(|i| m.read_u32(0x200 + 4 * i).unwrap() as i32).collect();
+        assert_eq!(got, [value, kern_adjustment(data.table(b"kern").unwrap(), right, left), 0]);
+        // A pair split between two pieces of 4096 glyphs.
+        let (indices, out) = (0x10_0000u32, 0x20_0000u32);
+        let _ = m.write_bytes(indices + 2 * 4095, &[left.to_le_bytes(), right.to_le_bytes()].concat());
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetKerningPairAdjustments", &[face, 5000, indices.into(), out.into()]), S_OK);
+        assert_eq!(m.read_u32(out + 4 * 4095).map(|v| v as i32), Some(value));
+        assert_eq!(m.read_u32(out + 4 * 4999), Some(0));
+        // A font without a kern table.
+        let (mono, _) = face_of(&ctx, &mut m, "DejaVuSansMono.ttf");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasKerningPairs", &[mono]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetKerningPairAdjustments", &[mono, 3, 0x100, 0x200]), S_OK);
+        assert_eq!(m.read_bytes(0x200, 12), Some(vec![0; 12]));
+    }
+
+    #[test]
+    fn a_face_has_no_colour_no_axes_and_its_fonts_properties() {
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, data) = face_of(&ctx, &mut m, "Caladea-Bold.ttf");
+        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        let db = db_of(&ctx, set);
+        // IDWriteFontFace2: no colour.
+        for name in ["IsColorFont", "GetColorPaletteCount", "GetPaletteEntryCount"] {
+            assert_eq!(x64_call(&ctx, &mut m, &format!("DW_Face_{name}"), &[face]), 0, "{name}");
+        }
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetPaletteEntries", &[face, 0, 0, 1, 0x100]), DWRITE_E_NOCOLOR);
+        // IDWriteFontFace3: the font's weight, names and characters.
+        assert_eq!(db.faces[0].weight, 700);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetWeight", &[face]), 700);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetStretch", &[face]), u64::from(db.faces[0].stretch));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetStyle", &[face]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFamilyNames", &[face, 0x100]), S_OK);
+        let names = m.read_u64(0x100).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Strings_GetString", &[names, 0, 0x200, 64]), S_OK);
+        assert_eq!(crate::win32::nt6::testing::read_wide(&mut m, 0x200), "Caladea");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFaceNames", &[face, 0x100]), S_OK);
+        let names = m.read_u64(0x100).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Strings_GetString", &[names, 0, 0x200, 64]), S_OK);
+        assert_eq!(crate::win32::nt6::testing::read_wide(&mut m, 0x200), db.faces[0].face_name);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetInformationalStrings", &[face, 17, 0x100, 0x108]), S_OK);
+        assert_eq!(m.read_u32(0x108), Some(1), "the PostScript name");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasCharacter", &[face, 'A' as u64]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasCharacter", &[face, 0x10_FFFD]), 0);
+        let panose = data.table(b"OS/2").unwrap()[32..42].to_vec();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetPanose", &[face, 0x300]), S_OK);
+        assert_eq!(m.read_bytes(0x300, 10), Some(panose));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_IsCharacterLocal", &[face, 'A' as u64]), 1);
+        let _ = m.write_u32(0x310, 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_AreGlyphsLocal", &[face, 0x100, 1, 0, 0x310]), S_OK);
+        assert_eq!(m.read_u32(0x310), Some(1));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontFaceReference", &[face, 0x318]), E_NOTIMPL);
+        assert_eq!(m.read_u64(0x318), Some(0));
+        // IDWriteFontFace4: TrueType outlines, no glyph images.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormats", &[face]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormatsOfGlyph", &[face, 3, 0, 100, 0x320]), S_OK);
+        assert_eq!(m.read_u32(0x320), Some(1));
+        let _ = m.write_bytes(0x400, &[0xEE; 72]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageData", &[face, 3, 16, 1, 0x400, 0x480]), E_NOTIMPL);
+        assert_eq!(m.read_bytes(0x400, 64), Some(vec![0; 64]));
+        assert_eq!(m.read_bytes(0x440, 8), Some(vec![0xEE; 8]), "nothing past DWRITE_GLYPH_IMAGE_DATA");
+        // IDWriteFontFace5: no axes, even of a variable font (Noto Emoji
+        // has fvar); equal to itself only.
+        let (emoji, emoji_data) = face_of(&ctx, &mut m, "NotoEmoji-Regular.ttf");
+        assert!(emoji_data.table(b"fvar").is_some());
+        for f in [face, emoji] {
+            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValueCount", &[f]), 0);
+            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasVariations", &[f]), 0);
+            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValues", &[f, 0x500, 0]), S_OK);
+        }
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x328]), E_NOTIMPL);
+        assert_eq!(m.read_u64(0x328), Some(0));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, face]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, emoji]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, 0]), 0);
+        let simulated = u64::from(face_object(&ctx, &mut m, set, 0, 1));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, simulated]), 0, "other simulations");
+    }
+
+    #[test]
+    fn rendering_modes_2_and_3_write_the_mode_and_grid_fitting_after_three_floats() {
+        // 64-bit: every argument in its own position (the FLOATs in XMM1
+        // to XMM3): (em, dpi x, dpi y, transform, sideways, threshold,
+        // measuring mode, params, &mode, &grid fit).
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, data) = face_of(&ctx, &mut m, "Caladea-Regular.ttf");
+        for (name, measuring, grid) in [("GetRecommendedRenderingMode2", 0, 1), ("GetRecommendedRenderingMode3", 1, 2)] {
+            let _ = m.write_bytes(0x100, &[0xEE; 8]);
+            let args = [face, 0, 0, 0, 0, 0, 0, measuring, 0, 0x100, 0x104];
+            assert_eq!(x64_call(&ctx, &mut m, &format!("DW_Face_{name}"), &args), S_OK);
+            assert_eq!((m.read_u32(0x100), m.read_u32(0x104)), (Some(5), Some(grid)), "{name}");
+        }
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetRecommendedRenderingMode1", &[face, 0, 0, 0, 0, 0, 0, 0, 0x108]), S_OK);
+        assert_eq!(m.read_u32(0x108), Some(5));
+        // ARM64: the FLOATs in S0 to S2, the rest in X1 on.
+        struct Arm64(Sparse);
+        impl GuestMemory for Arm64 {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn is_arm64(&self) -> bool {
+                true
+            }
+        }
+        let mut a = Arm64(m);
+        // (this, transform, sideways, threshold, measuring, params, &mode, &grid)
+        let hr = super::call(&ctx, &mut a, "DW_Face_GetRecommendedRenderingMode2", &[face, 0, 0, 0, 1, 0, 0x200, 0x204]);
+        assert_eq!(hr.and_then(|o| o.wide), Some(S_OK));
+        assert_eq!((a.0.read_u32(0x200), a.0.read_u32(0x204)), (Some(5), Some(2)));
+        let hr = super::call(&ctx, &mut a, "DW_Face_GetGdiCompatibleMetrics1", &[face, 0, 0x300]);
+        assert_eq!(hr.and_then(|o| o.wide), Some(S_OK));
+        assert_eq!(a.0.read_bytes(0x300, 2), Some(data.units_per_em.to_le_bytes().to_vec()), "the metrics at X2");
+    }
+
+    #[test]
+    fn a_32_bit_program_calls_the_newer_face_methods_with_their_own_slots() {
+        // stdcall: each removes exactly its prototype's slots; FLOATs come
+        // in slots of their own.
+        for (name, slots) in [
+            ("DW_Face_GetMetrics1", 2),
+            ("DW_Face_GetGdiCompatibleMetrics1", 5),
+            ("DW_Face_GetCaretMetrics", 2),
+            ("DW_Face_GetDesignGlyphAdvances", 5),
+            ("DW_Face_GetGdiCompatibleGlyphAdvances", 9),
+            ("DW_Face_GetKerningPairAdjustments", 4),
+            ("DW_Face_GetRecommendedRenderingMode1", 9),
+            ("DW_Face_GetPaletteEntries", 5),
+            ("DW_Face_GetRecommendedRenderingMode2", 11),
+            ("DW_Face_GetRecommendedRenderingMode3", 11),
+            ("DW_Face_GetInformationalStrings", 4),
+            ("DW_Face_HasCharacter", 2),
+            ("DW_Face_AreCharactersLocal", 5),
+            ("DW_Face_GetGlyphImageFormats", 1),
+            ("DW_Face_GetGlyphImageFormatsOfGlyph", 5),
+            ("DW_Face_GetGlyphImageData", 6),
+            ("DW_Face_ReleaseGlyphImageData", 2),
+            ("DW_Face_GetFontAxisValues", 3),
+            ("DW_Face_Equals", 2),
+        ] {
+            assert_eq!(arg_count32(name), Some(slots), "{name}");
+        }
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let (face, data) = face_of(&ctx, &mut m, "DejaVuSans.ttf");
+        let face = face as u32;
+        let (em, one) = (13.0f32.to_bits(), 1.0f32.to_bits());
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_GetRecommendedRenderingMode2", &[face, em, 96, 96, 0, 0, 0, 1, 0, 0x100, 0x104]), (OK, 11));
+        assert_eq!((m.read_u32(0x100), m.read_u32(0x104)), (Some(5), Some(2)));
+        let glyph = data.glyph_index('W' as u32);
+        let _ = m.write_bytes(0x200, &glyph.to_le_bytes());
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_GetGdiCompatibleGlyphAdvances", &[face, em, one, 0, 0, 0, 1, 0x200, 0x300]), (OK, 9));
+        assert_eq!(m.read_u32(0x300).map(|v| v as i32), Some(gdi_advance(data.glyph_metrics(glyph)[1], data.units_per_em, 13.0)));
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_GetMetrics1", &[face, 0x400]), (0, 2));
+        assert_eq!(m.read_bytes(0x400, 2), Some(data.units_per_em.to_le_bytes().to_vec()));
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_Equals", &[face, face]), (1, 2));
+        // GetGlyphImageData's DWRITE_GLYPH_IMAGE_DATA is 56 bytes here.
+        let _ = m.write_bytes(0x500, &[0xEE; 80]);
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_GetGlyphImageData", &[face, 3, 16, 1, 0x500, 0x540]), (E_NOTIMPL as u32, 6));
+        assert_eq!(m.read_bytes(0x500, 56), Some(vec![0; 56]));
+        assert_eq!(m.read_u32(0x538), Some(0xEEEE_EEEE), "nothing past the 56 bytes");
+        assert_eq!(m.read_u32(0x540), Some(0), "the context pointer, 4 bytes");
+        assert_eq!(m.read_u32(0x544), Some(0xEEEE_EEEE));
     }
 }
