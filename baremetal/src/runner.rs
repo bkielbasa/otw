@@ -1821,11 +1821,9 @@ fn tls_templates(image: &Image, runner: &Runner) -> Vec<Vec<u8>> {
         let (start, end, index_va) = (field(0), field(1), field(2));
         let zero_fill = read32(at + 4 * width).unwrap_or(0);
         let base = module.image.image_base;
-        let mut template = memory
-            .get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default();
-        template.extend(core::iter::repeat_n(0, zero_fill as usize));
+        let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
+        // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
+        let template = otw_vm::kernel::sized::tls_template(data, zero_fill);
         runner.write(index_va as u64, &(templates.len() as u32).to_le_bytes());
         templates.push(template);
     }

@@ -79,8 +79,9 @@ fn setup_tls<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> Vec<u32> {
     let field = |memory: &mut M, index: u32| memory.read_u32(base + rva + index * width).unwrap_or(0);
     let (start, end, index_va, callbacks) = (field(memory, 0), field(memory, 1), field(memory, 2), field(memory, 3));
     let zero_fill = memory.read_u32(base + rva + 4 * width).unwrap_or(0);
-    let mut template = if end > start { memory.read_bytes(start, (end - start) as usize).unwrap_or_default() } else { Vec::new() };
-    template.extend(std::iter::repeat_n(0, zero_fill as usize));
+    let data = if end > start { memory.read_bytes(start, (end - start) as usize).unwrap_or_default() } else { Vec::new() };
+    // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
+    let template = crate::kernel::sized::tls_template(&data, zero_fill);
     if let Some(index) = memory.add_tls(&template) {
         let _ = memory.write_u32(index_va, index);
     }

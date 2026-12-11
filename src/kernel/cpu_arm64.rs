@@ -370,11 +370,9 @@ fn tls_templates(process: &Image, uc: &mut Unicorn<'_, ()>) -> Vec<Vec<u8>> {
         let (start, end, index_va) = (field(0), field(1), field(2));
         let zero_fill = read32(at + 32).unwrap_or(0);
         let base = module.image.image_base;
-        let mut template = memory
-            .get((start.wrapping_sub(base)) as usize..(end.wrapping_sub(base)) as usize)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default();
-        template.extend(std::iter::repeat_n(0, zero_fill as usize));
+        let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
+        // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
+        let template = crate::kernel::sized::tls_template(data, zero_fill);
         let _ = uc.mem_write(index_va as u64, &(templates.len() as u32).to_le_bytes());
         templates.push(template);
     }
@@ -815,7 +813,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
 
 impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        self.uc.mem_read_as_vec(va as u64, len).ok()
+        crate::kernel::cpu::read_guest(self.uc, va as u64, len)
     }
 
     fn protection_changed(&mut self, va: u32, size: u32) {
@@ -856,7 +854,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
-        self.uc.mem_read_as_vec(va, len).ok()
+        crate::kernel::cpu::read_guest(self.uc, va, len)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {

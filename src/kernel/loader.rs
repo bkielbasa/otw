@@ -43,6 +43,9 @@ pub enum LoadError {
     UnknownDll(String),
     MissingExport(String, String),
     BadForwarder(String),
+    /// An image whose SizeOfImage is more than OTW can lay it out in
+    /// (#348): Windows fails to map it, the program does not start.
+    TooLarge(String, u32),
 }
 
 impl fmt::Display for LoadError {
@@ -61,6 +64,7 @@ impl fmt::Display for LoadError {
             Self::UnknownDll(dll) => write!(f, "no loaded module provides {dll}"),
             Self::MissingExport(dll, name) => write!(f, "{dll} has no export {name}"),
             Self::BadForwarder(text) => write!(f, "malformed export forwarder {text:?}"),
+            Self::TooLarge(module, size) => write!(f, "{module} is {size:#x} bytes in memory, more than there is room for"),
         }
     }
 }
@@ -333,7 +337,9 @@ pub fn map_image(name: &str, image: &PeImage) -> Result<Vec<u8>, LoadError> {
             "headers".to_owned(),
         ));
     }
-    let mut memory = vec![0u8; size];
+    // SizeOfImage is the file's: a garbage one fails the load, not the
+    // kernel's heap (#348).
+    let mut memory = super::sized::zeroed(size).ok_or_else(|| LoadError::TooLarge(name.to_owned(), image.size_of_image))?;
     let header_bytes = (image.size_of_headers as usize).min(image.bytes.len());
     memory[..header_bytes].copy_from_slice(&image.bytes[..header_bytes]);
     for section in &image.sections {
@@ -718,6 +724,21 @@ mod window_tests {
             is64,
             preferred_base,
         }
+    }
+
+    #[test]
+    fn an_image_too_large_to_lay_out_fails_its_load_not_the_kernel() {
+        // A garbage SizeOfImage (#348): the load fails, naming the
+        // module, with no block that size made.
+        let mut image = relocated(false, 0x1000_0000, 0x1000_0000);
+        image.size_of_image = 0xFFFF_0000;
+        match map_image("x.dll", &image) {
+            Err(LoadError::TooLarge(name, size)) => assert_eq!((name.as_str(), size), ("x.dll", 0xFFFF_0000)),
+            other => panic!("{:?}", other.map(|bytes| bytes.len())),
+        }
+        // As it was: laid out.
+        image.size_of_image = 0x3000;
+        assert_eq!(map_image("x.dll", &image).unwrap().len(), 0x3000);
     }
 
     /// What `map_image` and `relocate`/`relocate64` make of it at `base`.

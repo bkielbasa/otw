@@ -524,11 +524,9 @@ fn tls_templates(process: &Image, uc: &mut Unicorn<'_, ()>) -> Vec<Vec<u8>> {
         let (start, end, index_va) = (field(0), field(1), field(2));
         let zero_fill = read32(at + 4 * width).unwrap_or(0);
         let base = module.image.image_base;
-        let mut template = memory
-            .get((start.wrapping_sub(base)) as usize..(end.wrapping_sub(base)) as usize)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default();
-        template.extend(std::iter::repeat_n(0, zero_fill as usize));
+        let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
+        // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
+        let template = crate::kernel::sized::tls_template(data, zero_fill);
         let _ = uc.mem_write(index_va as u64, &(templates.len() as u32).to_le_bytes());
         templates.push(template);
     }
@@ -1240,9 +1238,20 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
     }
 }
 
+/// A program's memory, read for the subsystem: the buffer is made only if
+/// a program may have it (`sized`), and Unicorn checks every page before
+/// it copies. A length the program got wrong, gigabytes, fails the read
+/// here as on bare metal (`memory::range_usable`), instead of Linux
+/// promising the buffer (#348).
+pub(crate) fn read_guest(uc: &Unicorn<'_, ()>, va: u64, len: usize) -> Option<Vec<u8>> {
+    let mut bytes = super::sized::zeroed(len)?;
+    uc.mem_read(va, &mut bytes).ok()?;
+    Some(bytes)
+}
+
 impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        self.uc.mem_read_as_vec(va as u64, len).ok()
+        crate::kernel::cpu::read_guest(self.uc, va as u64, len)
     }
 
     fn protection_changed(&mut self, va: u32, size: u32) {
@@ -1290,7 +1299,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
-        self.uc.mem_read_as_vec(va, len).ok()
+        crate::kernel::cpu::read_guest(self.uc, va, len)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
@@ -3596,6 +3605,21 @@ fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_of_gigabytes_fails_under_the_runner_as_on_bare_metal() {
+        // #336/#348: a length a program got wrong (Paint's 8,570,923,464
+        // bytes) fails the read, with no buffer that big made; a read
+        // past the memory mapped fails too; one within it is read.
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        uc.mem_map(0x1000, 0x2000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_write(0x1FFE, &[1, 2, 3, 4]).unwrap();
+        assert_eq!(read_guest(&uc, 0x1FFE, 4), Some(vec![1, 2, 3, 4]));
+        assert_eq!(read_guest(&uc, 0x1000, 8_570_923_464), None);
+        assert_eq!(read_guest(&uc, 0x1000, 0x7000_0000), None);
+        assert_eq!(read_guest(&uc, 0x2FFF, 2), None);
+        assert_eq!(read_guest(&uc, 0x2000, 0), Some(vec![]));
+    }
 
     #[test]
     fn dep_stops_a_block_for_its_own_page_or_the_next() {
