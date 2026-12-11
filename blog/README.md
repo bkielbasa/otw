@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 - [A fragment shader with no vertices: glDrawPixels and glBitmap under a GLSL program](2026-12-11-a-fragment-shader-with-no-vertices.md) (#357)
 - [Four bytes of padding that x86 doesn't have: a completion port, mio, and a mutex at 0xffffffff](2026-12-11-four-bytes-of-padding-that-x86-does-not-have.md) (#248, #236)
+- [Ending one program without unwinding: giving up a task in the middle of a call](2026-12-11-ending-one-program-without-unwinding.md) (#349, #348, #361)
 - [A drive letter in the environment: two VLC tests, one OTW_DRIVE_C](2026-12-11-a-drive-letter-in-the-environment.md) (#183, #168)
 - [Measured from the end it belongs to: all 951 of Windows' path points](2026-12-11-measured-from-the-end-it-belongs-to.md) (#353)
 - [Callbacks that come later: APCs, work items, timer queues and SendMessageCallback, and a timer id that was a pointer](2026-12-10-callbacks-that-come-later.md) (#307, #308, #309)
