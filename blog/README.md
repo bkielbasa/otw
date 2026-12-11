@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A surface you borrow a texture from: DirectComposition's BeginDraw, a million-pixel virtual surface, and what Firefox 161 actually calls](2026-12-11-a-surface-you-borrow-a-texture-from.md) (#235, #206)
 - [D3DReflect: parts that are not COM objects, a pointer that is never null, and a buffer that is a cbuffer](2026-12-11-reflection-parts-that-are-not-objects.md) (#193)
 - [A glyph made of glyphs: COLR layers, TranslateColorGlyphRun, and four bytes only x64 pads](2026-12-11-a-glyph-made-of-glyphs.md) (#369)
 - [Freeing what a given-up program held, and giving up a host thread from inside malloc](2026-12-11-freeing-what-a-given-up-program-held.md) (#364, #366)
