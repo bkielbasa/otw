@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The broker nobody asked: three reasons a 32-bit Firefox GPU process could not write its shader cache](2026-12-11-the-broker-nobody-asked.md) (#360)
 - [A Ctrl+C that came during a call: the stop nobody made, and a guest that spun on](2026-12-11-a-ctrl-c-that-came-during-a-call.md) (#363)
 - [Grey is every other pixel: what GrayString really draws, and what a metafile sees of it](2026-12-11-grey-is-every-other-pixel.md) (#359, #356)
 - [A fragment shader with no vertices: glDrawPixels and glBitmap under a GLSL program](2026-12-11-a-fragment-shader-with-no-vertices.md) (#357)
