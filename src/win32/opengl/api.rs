@@ -1544,6 +1544,9 @@ const UNLOCKED_UPLOAD_BYTES: usize = 64 * 1024;
 /// Windows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn unpack_texels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, pixels: u32, unpack: &super::packing::Unpack, internal: u32, unlocked: bool) -> Result<Vec<u32>, u32> {
+    if too_many_texels(unpack.size) {
+        return Err(gl::GL_OUT_OF_MEMORY);
+    }
     let span = unpack.span();
     let buffer = with_current(ctx, thread, |c, _| pixel_buffer(c, true)).unwrap_or(0);
     if unlocked && buffer == 0 && pixels != 0 && span >= UNLOCKED_UPLOAD_BYTES {
@@ -1564,9 +1567,19 @@ pub(super) fn unpack_texels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thre
 /// swapped; None: no data, white) as 0xAARRGGBB, x fastest, then rows,
 /// then images; each group where `packing::Layout::offset` puts it, so
 /// every unpack mode counts (section 3.6.4, the mirror of the pack path).
+/// The most texels an image a program uploads or draws may have: 16 Mi,
+/// GL_MAX_TEXTURE_SIZE squared. A 2D array at the advertised limits is
+/// 4096 x 4096 x 256, 4 Gi texels made several times over (their count
+/// wrapped in u32 too, #351); past it is GL_OUT_OF_MEMORY.
+pub const TEXELS_LARGEST: usize = 1 << 24;
+
+pub(super) fn too_many_texels(size: [u32; 3]) -> bool {
+    size.iter().fold(1usize, |n, &v| n.saturating_mul(v.max(1) as usize)) > TEXELS_LARGEST
+}
+
 pub(super) fn texels_of(bytes: Option<&[u8]>, unpack: &super::packing::Unpack, internal: u32) -> Vec<u32> {
     let [width, height, depth] = unpack.size;
-    let count = (width * height * depth) as usize;
+    let count = width as usize * height as usize * depth as usize;
     let kind = unpack.kind;
     let layout = unpack.layout();
     let components = super::packing::components(unpack.format).unwrap_or(1);
@@ -2303,7 +2316,9 @@ fn write_packed(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, out
     if out == 0 {
         return;
     }
-    let mut bytes = memory.read_bytes(out, span).unwrap_or_else(|| vec![0; span]);
+    // (Memory the program does not have is not written: its span was
+    // made as zeros first, any size, #351.)
+    let Some(mut bytes) = memory.read_bytes(out, span) else { return };
     fill(&mut bytes);
     let _ = memory.write_bytes(out, &bytes);
 }
@@ -2341,6 +2356,12 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
             return None;
         }
         let (w, h) = (w as u32, h as u32);
+        // (Each pixel's value is made before it is packed: w * h was
+        // unbounded, #351.)
+        if too_many_texels([w, h, 1]) {
+            c.set_error(gl::GL_OUT_OF_MEMORY);
+            return None;
+        }
         let span = Pack { store: &client.pack, size: [w, h, 1], format, kind, three_d: false }.span();
         let buffer = match pack_buffer(c, out, span, kind) {
             Ok(buffer) => buffer,
@@ -2799,7 +2820,9 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             if a.i(2) < 0 || a.i(3) < 0 {
                 return Some(Cmd::Error(gl::GL_INVALID_VALUE));
             }
-            Cmd::CopyPixels(a.i(0), a.i(1), a.u(2).min(8192), a.u(3).min(8192), a.u(4))
+            // (A copy is no larger than a texture may be: 8192 x 8192 was
+            // 64 Mi pixels made several times over, #351.)
+            Cmd::CopyPixels(a.i(0), a.i(1), a.u(2).min(super::proxy::MAX_TEXTURE_SIZE), a.u(3).min(super::proxy::MAX_TEXTURE_SIZE), a.u(4))
         }
         "glDrawBuffer" => Cmd::DrawBuffers(vec![a.u(0)]),
         "glReadBuffer" => Cmd::ReadBuffer(a.u(0)),
@@ -2927,11 +2950,11 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 // A depth texture's copy is of depth (`copy_to_target`).
                 let depth = if whole { super::packing::is_depth(a.u(2)) } else { c.textures.get(&c.bound_texture).is_some_and(|t| super::packing::is_depth(t.internal)) };
                 if target == gl::GL_TEXTURE_2D && !bordered && !depth {
-                    c.copy_to_texture(level, x0, y0, x, y, w.min(8192), h.min(8192), whole)
+                    c.copy_to_texture(level, x0, y0, x, y, w.min(super::proxy::MAX_TEXTURE_SIZE), h.min(super::proxy::MAX_TEXTURE_SIZE), whole)
                 } else {
                     // A cube map's face, a rectangle, a 1D array's layers.
                     let (internal, offset) = if whole { (Some(a.u(2)), None) } else { (None, Some([x0, y0, 0])) };
-                    c.copy_to_target(target, level, internal, offset, x, y, w.min(8192), h.min(8192), copy_border)
+                    c.copy_to_target(target, level, internal, offset, x, y, w.min(super::proxy::MAX_TEXTURE_SIZE), h.min(super::proxy::MAX_TEXTURE_SIZE), copy_border)
                 }
             });
             // The image, then its internal format and border.
@@ -2955,7 +2978,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 if target != super::textures::GL_TEXTURE_1D {
                     return c.set_error(gl::GL_INVALID_ENUM);
                 }
-                c.copy_to_target(target, level, internal, offset, x, y, w.min(8192), 1, border)
+                c.copy_to_target(target, level, internal, offset, x, y, w.min(super::proxy::MAX_TEXTURE_SIZE), 1, border)
             });
             Cmd::Nop
         }
@@ -3077,6 +3100,9 @@ pub(super) fn tex_upload(
     // GL_TEXTURE_3D and GL_TEXTURE_2D_ARRAY (and their proxies): the
     // image modes count.
     let three_d = matches!(target, 0x806F | 0x8070 | 0x8C1A | 0x8C1B);
+    if too_many_texels(size) {
+        return Cmd::Error(gl::GL_OUT_OF_MEMORY);
+    }
     let unpack = Unpack { store: &store, size, format, kind, three_d };
     let bytes = match unpack_bytes(ctx, memory, thread, &unpack, pixels) {
         Ok(bytes) => bytes,

@@ -521,3 +521,16 @@ fn angles_shaders_compile_and_run() {
     // The fake texel: (u + texture, 2v + sampler, lod, 0.5).
     near(inv.outputs[element(&ps.outputs, "SV_TARGET", 0)].map(f32::from_bits), [0.25, 0.75, 0.0, 1.0]);
 }
+
+#[test]
+fn array_sizes_past_hlsls_are_refused_not_made() {
+    // #351: an array's sizes were any i64 cut to u32, and their product
+    // overflowed or was made as buffers of initialisers and registers.
+    let ps = |decl: &str| compile(&format!("{decl}\nfloat4 main() : SV_Target {{ return 1; }}"), &[], "main", "ps_5_0", 0);
+    assert!(ps("static float a[4] = { 1, 2, 3, 4 };").is_ok());
+    assert!(ps("groupshared float g[8192];").is_ok());
+    for decl in ["static float a[0];", "static float a[-1];", "static float a[65537];", "static float4 a[65536][65536];", "static float a[2048][2048];"] {
+        let e = ps(decl).unwrap_err();
+        assert!(e.contains("X3059"), "{decl}: {e}");
+    }
+}

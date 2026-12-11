@@ -243,6 +243,9 @@ impl Context {
                 return;
             }
         };
+        if mesh_points(i1, i2, 0, 0) > EVAL_POINTS_LARGEST {
+            return self.set_error(super::context::GL_OUT_OF_MEMORY);
+        }
         self.execute(Cmd::Begin(primitive));
         for i in i1..=i2 {
             self.eval_point(i, None);
@@ -253,6 +256,9 @@ impl Context {
     /// glEvalMesh2: grid points (i1..=i2, j1..=j2) as points, as line
     /// strips along u and along v, or filled: a quad strip a row.
     pub fn eval_mesh2(&mut self, mode: u32, (i1, i2): (i32, i32), (j1, j2): (i32, i32)) {
+        if matches!(mode, GL_POINT | GL_LINE | GL_FILL) && mesh_points(i1, i2, j1, j2) > EVAL_POINTS_LARGEST {
+            return self.set_error(super::context::GL_OUT_OF_MEMORY);
+        }
         match mode {
             GL_POINT => {
                 self.execute(Cmd::Begin(GL_POINTS));
@@ -292,4 +298,15 @@ impl Context {
             _ => self.set_error(GL_INVALID_ENUM),
         }
     }
+}
+
+/// The most grid points a glEvalMesh evaluates: 4 Mi, as many vertices as
+/// a draw takes. Its ranges are any i32, 2^64 points at most, each a
+/// vertex kept until the primitive's end (#351).
+const EVAL_POINTS_LARGEST: u64 = 1 << 22;
+
+/// Grid points of i1..=i2 by j1..=j2 (none for an empty range).
+fn mesh_points(i1: i32, i2: i32, j1: i32, j2: i32) -> u64 {
+    let span = |a: i32, b: i32| (i64::from(b) - i64::from(a) + 1).max(0) as u64;
+    span(i1, i2).saturating_mul(span(j1, j2))
 }

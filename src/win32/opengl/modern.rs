@@ -1658,6 +1658,23 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 "glCompressedTexSubImage3D" => (a.u(8), [a.u(5), a.u(6), a.u(7)], Some([a.i(2), a.i(3), a.i(4)]), a.u(9), a.u(10)),
                 _ => (a.u(2), [a.u(3), a.u(4), 1], None, a.u(6), a.u(7)),
             };
+            // The advertised limits, and no more texels than are decoded
+            // (each side was 8192: 8 TiB of texels in 3D, #351).
+            let dims = match name {
+                "glCompressedTexImage3D" => 3,
+                "glCompressedTexImage1D" => 1,
+                _ => 2,
+            };
+            let border = if name == "glCompressedTexImage3D" { a.i(6) } else if name == "glCompressedTexImage1D" { a.i(4) } else { a.i(5) };
+            let error = if offset.is_some() { None } else { super::proxy::tex_image_error(dims, target, level as i32, size.map(|v| v as i32), border) };
+            let error = error.or_else(|| {
+                let texels = size.iter().fold(1usize, |n, &v| n.saturating_mul(v.max(1) as usize));
+                (texels > crate::win32::d3d11::bc::DECODED_TEXELS_LARGEST).then_some(gl::GL_OUT_OF_MEMORY)
+            });
+            if let Some(error) = error {
+                cur(ctx, thread, |c, _| set_error(c, error));
+                return Some(0);
+            }
             let size = size.map(|v| v.min(8192));
             // The format, the size of the data and where a sub-image goes
             // (#344), before anything is read.
@@ -1720,7 +1737,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             // (target, level, xoffset, yoffset, zoffset, x, y, width, height).
             let (target, level) = (a.u(0), a.u(1));
             let offset = [a.i(2), a.i(3), a.i(4)];
-            let (x, y, w, h) = (a.i(5), a.i(6), a.u(7).min(8192), a.u(8).min(8192));
+            let (x, y, w, h) = (a.i(5), a.i(6), a.u(7).min(super::proxy::MAX_TEXTURE_SIZE), a.u(8).min(super::proxy::MAX_TEXTURE_SIZE));
             cur(ctx, thread, |c, _| {
                 if !matches!(target, super::textures::GL_TEXTURE_3D | super::textures::GL_TEXTURE_2D_ARRAY) {
                     return set_error(c, gl::GL_INVALID_ENUM);

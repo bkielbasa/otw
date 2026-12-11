@@ -63,12 +63,21 @@ pub fn storage_samples(samples: u32) -> u32 {
     }
 }
 
+/// Levels a texture may have: a level past 31 is no texel wide.
+pub const LEVELS: usize = 32;
+
+/// The most texels a multisample texture's samples take in all: 32 Mi.
+pub const MULTISAMPLE_TEXELS_LARGEST: usize = 32 << 20;
+
 /// glTexImage2DMultisample and glTexImage3DMultisample (`layers` 0):
 /// the texture's storage of each sample, zeroed. The error it
 /// raises, if any.
 pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, internal: u32, size: [u32; 3], fixed: bool) -> Result<(), u32> {
-    use super::context::{GL_INVALID_OPERATION, GL_INVALID_VALUE};
-    if samples == 0 || size[0] == 0 || size[1] == 0 || size[0] > 16384 || size[1] > 16384 || size[2] > 2048 {
+    use super::context::{GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_OUT_OF_MEMORY};
+    use super::proxy::{MAX_ARRAY_TEXTURE_LAYERS, MAX_TEXTURE_SIZE};
+    // (The advertised limits: 16384 x 16384 x 2048 layers was asked of the
+    // heap, its texel count wrapping in u32, #351.)
+    if samples == 0 || size[0] == 0 || size[1] == 0 || size[0] > MAX_TEXTURE_SIZE || size[1] > MAX_TEXTURE_SIZE || size[2] > MAX_ARRAY_TEXTURE_LAYERS {
         return Err(GL_INVALID_VALUE);
     }
     if samples > MAX_SAMPLES {
@@ -76,7 +85,10 @@ pub fn multisample_upload(texture: &mut Texture, target: u32, samples: u32, inte
     }
     let samples = storage_samples(samples);
     let layers = if target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY { size[2].max(1) } else { 1 };
-    let n = (size[0] * size[1] * layers) as usize;
+    let n = size[0] as usize * size[1] as usize * layers as usize;
+    if n * samples as usize > MULTISAMPLE_TEXELS_LARGEST {
+        return Err(GL_OUT_OF_MEMORY);
+    }
     let up = TexUpload { target, level: 0, internal, size: [size[0], size[1], layers], offset: None, texels: vec![0; n], floats: None, border: 0, stencil: None };
     texture.levels.clear();
     texture.float_levels.clear();
@@ -412,6 +424,9 @@ impl Texture {
     /// `level` (after its image: a new image forgets them).
     pub fn set_level_format(&mut self, level: u32, internal: u32, border: u32) {
         let level = level as usize;
+        if level >= LEVELS {
+            return;
+        }
         if self.level_formats.len() <= level {
             self.level_formats.resize(level + 1, None);
         }
@@ -662,6 +677,11 @@ impl Texture {
         let face = up.target.wrapping_sub(GL_TEXTURE_CUBE_MAP_POSITIVE_X);
         let face = (face < 6).then_some(face);
         let level = up.level as usize;
+        // (A level number a call did not check: the levels were made up to
+        // it, 4 Gi of them, #351.)
+        if level >= LEVELS {
+            return false;
+        }
         if let Some(offset) = up.offset {
             if let Some(stencil) = &up.stencil {
                 self.sub_stencil(level, face, offset, up.size, stencil);

@@ -43,12 +43,34 @@ pub struct Texture {
     pub data: Vec<Vec<u8>>,
 }
 
+/// The most bytes a texture's levels and slices take in all: 512 MiB.
+/// They are made at once, from the program's description (16384 x 16384 x
+/// 2048 slices was terabytes, #351); past it is E_OUTOFMEMORY.
+pub const TEXTURE_LARGEST: u64 = 512 << 20;
+
 impl Texture {
-    pub fn new(format: u32, width: u32, height: u32, depth: u32, array: u32, mips: u32) -> Self {
+    /// A texture with no data yet: its levels' sizes from its description.
+    fn shape(format: u32, width: u32, height: u32, depth: u32, array: u32, mips: u32) -> Self {
         let (width, height, depth, array) = (width.max(1), height.max(1), depth.max(1), array.max(1));
         let full = 32 - width.max(height).max(depth).leading_zeros();
         let mips = if mips == 0 { full } else { mips.min(full) };
-        let mut texture = Texture { format, width, height, depth, array, mips, data: Vec::new() };
+        Texture { format, width, height, depth, array, mips, data: Vec::new() }
+    }
+
+    /// The bytes a texture of this description takes, all its levels and
+    /// slices.
+    pub fn bytes_of(format: u32, width: u32, height: u32, depth: u32, array: u32, mips: u32) -> u64 {
+        let t = Texture::shape(format, width, height, depth, array, mips);
+        let slice: u64 = (0..t.mips).map(|mip| {
+            let (w, h, d) = t.mip_elements(mip);
+            w as u64 * h as u64 * d as u64 * t.element_size() as u64
+        }).sum();
+        slice * t.array as u64
+    }
+
+    pub fn new(format: u32, width: u32, height: u32, depth: u32, array: u32, mips: u32) -> Self {
+        let mut texture = Texture::shape(format, width, height, depth, array, mips);
+        let (array, mips) = (texture.array, texture.mips);
         let size = texture.element_size();
         for _slice in 0..array {
             for mip in 0..mips {
@@ -1147,16 +1169,23 @@ fn fill_ps_inputs(inputs: &mut [[u32; 4]], links: &[PsInput], values: &[f32], x:
     }
 }
 
+/// The most vertices a draw without an index buffer takes: 16 Mi. Its
+/// count is the program's, up to 4 Gi (16 GiB of indices, #351).
+pub const DRAW_LARGEST: u32 = 1 << 24;
+
 /// The vertex indices of a draw, with u32::MAX for a strip cut.
 fn indices(resources: &HashMap<u32, Resource>, pipeline: &Pipeline, call: DrawCall) -> Vec<u32> {
     match call {
-        DrawCall::Vertices(count, first, ..) => (first..first.saturating_add(count)).collect(),
+        DrawCall::Vertices(count, first, ..) => (first..first.saturating_add(count.min(DRAW_LARGEST))).collect(),
         DrawCall::Indexed(count, first, base, ..) => {
             let Some((buffer, format, offset)) = pipeline.index_buffer else { return Vec::new() };
             let Some(bytes) = resources.get(&buffer).and_then(Resource::buffer) else { return Vec::new() };
             let wide = format == format::R32_UINT;
             let size = if wide { 4 } else { 2 };
-            (0..count)
+            // No more than the buffer holds (past its end an index reads
+            // as 0, and there could be 4 Gi of those).
+            let held = (bytes.len().saturating_sub(offset as usize) / size).saturating_sub(first as usize);
+            (0..count.min(held.min(u32::MAX as usize) as u32))
                 .map(|i| {
                     let at = offset as usize + (first as usize + i as usize) * size;
                     let raw = match bytes.get(at..at + size) {

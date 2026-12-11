@@ -164,6 +164,9 @@ fn images_are_decoded_block_by_block_with_partial_blocks_cut() {
     }
     let image = decode_image(BC4_UNORM, &data, 6, 5, 1);
     assert_eq!(image.len(), 30);
+    // #351: 8192 x 8192 x 8192 blocks' worth is not decoded.
+    assert!(decode_image(BC4_UNORM, &data, 8192, 8192, 8192).is_empty());
+    assert!(decode_image(BC4_UNORM, &data, 4097, 4096, 1).is_empty());
     let at = |x: usize, y: usize| (image[y * 6 + x][0] * 255.0).round() as u8;
     assert_eq!((at(0, 0), at(3, 3), at(4, 0), at(5, 3), at(0, 4), at(5, 4)), (10, 10, 20, 20, 30, 40));
 }

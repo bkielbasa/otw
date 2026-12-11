@@ -261,6 +261,29 @@ fn mip_levels_follow_the_samplers_filter_and_range() {
 }
 
 #[test]
+fn a_draws_indices_are_no_more_than_it_can_have() {
+    // #351: Draw(0xFFFFFFFF) collected 16 GiB of vertex numbers, and
+    // DrawIndexed as many indices past a 3-index buffer.
+    let (resources, pipeline) = setup(vec![0; 36 * 3], &[0, 1, 2]);
+    assert_eq!(indices(&resources, &pipeline, DrawCall::Vertices(3, 5, 1, 0)), [5, 6, 7]);
+    assert_eq!(indices(&resources, &pipeline, DrawCall::Vertices(u32::MAX, 0, 1, 0)).len(), DRAW_LARGEST as usize);
+    assert_eq!(indices(&resources, &pipeline, DrawCall::Indexed(3, 0, 1, 1, 0)), [1, 2, 3]);
+    assert_eq!(indices(&resources, &pipeline, DrawCall::Indexed(u32::MAX, 1, 0, 1, 0)), [1, 2]);
+    assert!(indices(&resources, &pipeline, DrawCall::Indexed(u32::MAX, u32::MAX, 0, 1, 0)).is_empty());
+}
+
+#[test]
+fn a_textures_bytes_are_counted_before_it_is_made() {
+    // #351: CreateTexture2D's 16384 x 16384 x 2048 slices, every level
+    // made at once, were terabytes; it is counted first, in u64.
+    assert_eq!(Texture::bytes_of(format::R8G8B8A8_UNORM, 4, 4, 1, 1, 0), (16 + 4 + 1) * 4);
+    assert_eq!(Texture::bytes_of(bc::BC1_UNORM, 10, 6, 1, 1, 0), Texture::new(bc::BC1_UNORM, 10, 6, 1, 1, 0).data.iter().map(|l| l.len() as u64).sum::<u64>());
+    assert!(Texture::bytes_of(format::R8G8B8A8_UNORM, 16384, 16384, 1, 2048, 1) > TEXTURE_LARGEST);
+    assert!(Texture::bytes_of(format::R8G8B8A8_UNORM, 2048, 2048, 2048, 1, 1) > TEXTURE_LARGEST);
+    assert!(Texture::bytes_of(format::R8G8B8A8_UNORM, 4096, 4096, 1, 1, 0) <= TEXTURE_LARGEST);
+}
+
+#[test]
 fn block_compressed_textures_are_stored_in_blocks() {
     let t = Texture::new(bc::BC1_UNORM, 10, 6, 1, 1, 0);
     assert_eq!(t.mips, 4);

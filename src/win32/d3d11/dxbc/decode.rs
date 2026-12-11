@@ -541,6 +541,18 @@ pub fn executable(opcode: u16) -> bool {
 }
 
 /// The register an operand names, for declarations.
+/// D3D11's limits on what a shader declares.
+mod limits {
+    /// Temporary registers, r# and x# together.
+    pub const TEMPS: usize = 4096;
+    /// Input and output registers of a stage.
+    pub const IO: u32 = 32;
+    /// Group shared memory: 32 KiB.
+    pub const SHARED_WORDS: u64 = 32 << 10 >> 2;
+    /// Labels, function bodies and function tables.
+    pub const LABELS: usize = 1 << 16;
+}
+
 fn register(op: &Operand) -> u32 {
     op.index[op.dims.saturating_sub(1) as usize]
 }
@@ -641,6 +653,9 @@ impl Program {
                 let label = operand.map_or(0, |o| o.index[0]) as usize;
                 // A function body (label fb#) or a subroutine (label l#).
                 let list = if operand.is_some_and(|o| o.file == file::FUNCTION_BODY) { &mut program.function_bodies } else { &mut program.labels };
+                if label >= limits::LABELS {
+                    return Err(format!("DXBC: label {label}"));
+                }
                 if list.len() <= label {
                     list.resize(label + 1, u32::MAX);
                 }
@@ -652,7 +667,32 @@ impl Program {
             }
         }
         program.link()?;
+        program.validate()?;
         Ok(program)
+    }
+
+    /// What D3D11 allows a shader to declare. Its numbers are raw tokens:
+    /// a shader of 40 bytes asked for 64 GiB of temps (#351).
+    fn validate(&self) -> Result<(), String> {
+        let temps = self.indexable.iter().fold(self.temp_count as u64, |n, &size| n + size as u64);
+        if temps > limits::TEMPS as u64 {
+            return Err(format!("DXBC: {temps} temporary registers"));
+        }
+        if self.input_count > limits::IO || self.output_count > limits::IO {
+            return Err(format!("DXBC: {} inputs, {} outputs", self.input_count, self.output_count));
+        }
+        let shared = self.shared.iter().fold(0u64, |n, s| n + s.2 as u64);
+        if shared > limits::SHARED_WORDS {
+            return Err(format!("DXBC: {shared} words of group shared memory"));
+        }
+        let [x, y, z] = self.thread_group;
+        if x > 1024 || y > 1024 || z > 64 || x as u64 * y as u64 * z as u64 > 1024 {
+            return Err(format!("DXBC: thread group {x} x {y} x {z}"));
+        }
+        if self.max_output_vertices > 1024 || self.gs_instances > 32 {
+            return Err(format!("DXBC: {} vertices, {} instances", self.max_output_vertices, self.gs_instances));
+        }
+        Ok(())
     }
 
     /// A declaration: noted, and true (it is no instruction).
@@ -662,6 +702,9 @@ impl Program {
             op::DCL_TEMPS => self.temp_count = self.temp_count.max(cursor.next()?),
             op::DCL_INDEXABLE_TEMP => {
                 let (index, size) = (cursor.next()? as usize, cursor.next()?);
+                if index >= limits::TEMPS {
+                    return Err(format!("DXBC: indexable temp x{index}"));
+                }
                 if self.indexable.len() <= index {
                     self.indexable.resize(index + 1, 0);
                 }
@@ -743,6 +786,9 @@ impl Program {
             op::DCL_FUNCTION_BODY => {}
             op::DCL_FUNCTION_TABLE => {
                 let (table, count) = (cursor.next()? as usize, cursor.next()?);
+                if table >= limits::LABELS {
+                    return Err(format!("DXBC: function table ft{table}"));
+                }
                 let bodies = (0..count).map(|_| cursor.next()).collect::<Result<Vec<u32>, String>>()?;
                 if self.function_tables.len() <= table {
                     self.function_tables.resize(table + 1, Vec::new());

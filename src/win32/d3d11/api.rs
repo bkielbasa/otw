@@ -39,6 +39,12 @@ const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_POINTER: u64 = 0x8000_4003;
 const E_FAIL: u64 = 0x8000_4005;
 const E_INVALIDARG: u64 = 0x8007_0057;
+const E_OUTOFMEMORY: u64 = 0x8007_000E;
+/// A stage's shader resource slots (constant buffers and samplers have
+/// fewer, and are kept to them where they are set).
+const SLOTS: u32 = 128;
+/// Unordered access view slots (D3D11.1's 64).
+const UAV_SLOTS: u32 = 64;
 const DXGI_ERROR_NOT_FOUND: u64 = 0x887A_0002;
 const DXGI_ERROR_UNSUPPORTED: u64 = 0x887A_0004;
 const DXGI_ERROR_INVALID_CALL: u64 = 0x887A_0001;
@@ -418,10 +424,13 @@ fn f32_at(memory: &mut dyn GuestMemory, at: u32) -> f32 {
 }
 
 fn bytes(memory: &mut dyn GuestMemory, at: u32, size: usize) -> Vec<u8> {
+    // Unreadable: zeros for a description, nothing for a program's
+    // buffer (its size may be 4 GiB of zeros, #351).
+    let fallback = || if size <= 4096 { vec![0; size] } else { Vec::new() };
     if at == 0 {
-        return vec![0; size];
+        return fallback();
     }
-    memory.read_bytes(at, size).unwrap_or_else(|| vec![0; size])
+    memory.read_bytes(at, size).unwrap_or_else(fallback)
 }
 
 fn le32(bytes: &[u8], at: usize) -> u32 {
@@ -739,7 +748,18 @@ fn compiler_export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
         }
         "D3DCreateBlob" => {
-            let blob = new_blob(ctx, memory, &vec![0; p(0) as usize]);
+            // (size, &blob): made in the program's heap and zeroed there,
+            // not first as a buffer of its size (#351).
+            let size = p(0);
+            let data = ctx.shared.borrow_mut().heap.alloc(size.max(1)).unwrap_or(0);
+            if data == 0 || memory.fill_bytes(data, 0, size as usize).is_none() {
+                if data != 0 {
+                    ctx.shared.borrow_mut().heap.free(data);
+                }
+                put_ptr(memory, p(1), 0);
+                return E_OUTOFMEMORY;
+            }
+            let blob = new_object(ctx, memory, Object::Blob { data, size });
             put_ptr(memory, p(1), blob);
             S_OK
         }
@@ -1236,12 +1256,18 @@ fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, de
         Kind::Texture2D => (le32(&desc, 0), le32(&desc, 4), 1, le32(&desc, 8), le32(&desc, 12), le32(&desc, 16), 28),
         _ => (le32(&desc, 0), le32(&desc, 4), le32(&desc, 8), le32(&desc, 12), 1, le32(&desc, 16), 20),
     };
-    if !format::is_known(format) || width == 0 || width > 16384 || height > 16384 || depth > 2048 || array > 2048 {
+    // (3D textures are 2048 a side in D3D11.)
+    let largest = if kind == Kind::Texture3D { 2048 } else { 16384 };
+    if !format::is_known(format) || width == 0 || width > largest || height > largest || depth > 2048 || array > 2048 {
         if trace() {
             eprintln!("[d3d] Create{kind:?}: format {format}, {width}x{height}x{depth} [{array}]: refused");
         }
         put_ptr(memory, out, 0);
         return E_INVALIDARG;
+    }
+    if Texture::bytes_of(format, width, height, depth, array, mips) > pipeline::TEXTURE_LARGEST {
+        put_ptr(memory, out, 0);
+        return E_OUTOFMEMORY;
     }
     if out == 0 {
         return S_FALSE;
@@ -1542,6 +1568,11 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
                 put_ptr(memory, p(3), 0);
                 return E_INVALIDARG;
             }
+            // (As a texture: no more than OTW's heap can give, #351.)
+            if u64::from(size) > pipeline::TEXTURE_LARGEST {
+                put_ptr(memory, p(3), 0);
+                return E_OUTOFMEMORY;
+            }
             if p(3) == 0 {
                 return S_FALSE;
             }
@@ -1827,6 +1858,11 @@ fn set_stage(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, metho
     // The vertex, geometry and pixel stages draw; the others are
     // remembered.
     let (start, count, at) = (p(1), p(2), p(3));
+    // Past a stage's 128 slots the call is ignored, as D3D11 does: the
+    // slots were made up to the program's StartSlot (#351).
+    if start.checked_add(count).is_none_or(|end| end > SLOTS) {
+        return;
+    }
     let slot = bound_slot(method);
     let items = pointers(memory, at, count);
     for (i, &va) in items.iter().enumerate() {
@@ -1902,7 +1938,10 @@ fn stage_mut<'a>(pipeline: &'a mut Pipeline, stage: &str) -> &'a mut pipeline::S
 /// from `counts` (-1: kept) for append and counter UAVs.
 #[allow(clippy::too_many_arguments)]
 fn set_uavs(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: &'static str, start: u32, count: u32, at: u32, counts: u32) -> Vec<(usize, Option<View>)> {
-    let items = pointers(memory, at, count.min(64));
+    if start.checked_add(count.min(UAV_SLOTS)).is_none_or(|end| end > UAV_SLOTS) {
+        return Vec::new();
+    }
+    let items = pointers(memory, at, count.min(UAV_SLOTS));
     let mut views = Vec::new();
     for (i, &va) in items.iter().enumerate() {
         let index = start + i as u32;
@@ -2834,11 +2873,21 @@ fn swap_chain_desc(memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32, u32
 }
 
 /// A swap chain for a window: (width, height, format, buffer count, window).
+/// Whether a swap chain's buffers may be `width` by `height`: D3D11's
+/// 16384 a side (#351; they were any u32, made at once).
+fn swap_chain_fits(width: u32, height: u32) -> bool {
+    width <= 16384 && height <= 16384
+}
+
 fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: (u32, u32, u32, u32, u32), out: u32) -> u64 {
     let (width, height, format, count, hwnd) = desc;
     let format = if format::is_known(format) { format } else { format::B8G8R8A8_UNORM };
     let (cw, ch) = client_size(ctx, hwnd);
     let (width, height) = (if width == 0 { cw } else { width }, if height == 0 { ch } else { height });
+    if !swap_chain_fits(width, height) {
+        put_ptr(memory, out, 0);
+        return DXGI_ERROR_INVALID_CALL;
+    }
     let buffer = making(ctx, device_of(ctx, device), || back_buffer(ctx, memory, width, height, format));
     // The chain's reference on its device, given back with the chain.
     add_ref(ctx, device);
@@ -3145,6 +3194,9 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             let width = if p(2) == 0 { cw } else { p(2) };
             let height = if p(3) == 0 { ch } else { p(3) };
             let format = if p(4) == 0 || !format::is_known(p(4)) { chain.format } else { p(4) };
+            if !swap_chain_fits(width, height) {
+                return DXGI_ERROR_INVALID_CALL;
+            }
             if let Some(id) = resource_id(ctx, chain.buffer) {
                 let mut shared = ctx.shared.borrow_mut();
                 if let Some(resource) = shared.d3d11.resources.get_mut(&id) {
@@ -3211,6 +3263,70 @@ mod tests {
         };
         assert_eq!(check(com::IDXGIDEVICE), (S_OK, DRIVER_VERSION));
         assert_eq!(check(com::ID3D11DEVICE).0, DXGI_ERROR_UNSUPPORTED);
+    }
+
+    #[test]
+    fn textures_and_swap_chains_past_what_may_be_made_are_refused() {
+        // #351: CreateTexture2D took 16384 x 16384 x 2048 slices and
+        // made every level at once; CreateTexture3D 16384 a side; a swap
+        // chain any u32 size.
+        let (ctx, mut m) = x64();
+        let (device, _) = create_device(&ctx, &mut m, 0);
+        let texture = |m: &mut Sparse, kind: &str, fields: &[u32]| {
+            let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
+            let _ = m.write_bytes(0x8000, &bytes);
+            let _ = m.write_u64(0x8100, 0xDEAD);
+            let hr = call(&ctx, m, &format!("D3D_Device_Create{kind}"), &[u64::from(device), 0x8000, 0, 0x8100]).unwrap().wide.unwrap();
+            (hr, get_ptr(m, 0x8100))
+        };
+        let rgba = format::R8G8B8A8_UNORM;
+        assert_eq!(texture(&mut m, "Texture2D", &[64, 64, 1, 1, rgba, 1, 0, 0, 0x28, 0, 0]).0, S_OK);
+        assert_eq!(texture(&mut m, "Texture2D", &[16384, 16384, 1, 2048, rgba, 1, 0, 0, 0x28, 0, 0]), (E_OUTOFMEMORY, 0));
+        assert_eq!(texture(&mut m, "Texture3D", &[4096, 4096, 4, 1, rgba, 0, 0x28, 0, 0]), (E_INVALIDARG, 0));
+        let factory = singleton(&ctx, &mut m, Kind::Factory);
+        let chain = |m: &mut Sparse, width: u32, height: u32| {
+            let mut desc = vec![0u8; 48];
+            desc[0..4].copy_from_slice(&width.to_le_bytes());
+            desc[4..8].copy_from_slice(&height.to_le_bytes());
+            desc[8..12].copy_from_slice(&rgba.to_le_bytes());
+            desc[28..32].copy_from_slice(&2u32.to_le_bytes());
+            let _ = m.write_bytes(0x8000, &desc);
+            let _ = m.write_u64(0x8100, 0xDEAD);
+            let hr = call(&ctx, m, "D3D_Factory_CreateSwapChainForHwnd", &[u64::from(factory), u64::from(device), 0, 0x8000, 0, 0, 0x8100]).unwrap().wide.unwrap();
+            (hr, get_ptr(m, 0x8100))
+        };
+        assert_eq!(chain(&mut m, 0x10_0000, 0x10_0000), (DXGI_ERROR_INVALID_CALL, 0));
+        assert_eq!(chain(&mut m, 32, 32).0, S_OK);
+    }
+
+    #[test]
+    fn a_blob_is_made_in_the_programs_heap_or_not_at_all() {
+        // #351: D3DCreateBlob(0xFFFFFFFF) made a buffer of 4 GiB to copy.
+        let (ctx, mut m) = x64();
+        let _ = m.write_u64(0x8100, 0xDEAD);
+        assert_eq!(call(&ctx, &mut m, "D3DCreateBlob", &[0xFFFF_FFFF, 0x8100]).unwrap().wide.unwrap(), E_OUTOFMEMORY);
+        assert_eq!(get_ptr(&mut m, 0x8100), 0);
+        assert_eq!(call(&ctx, &mut m, "D3DCreateBlob", &[64, 0x8100]).unwrap().wide.unwrap(), S_OK);
+        let blob = get_ptr(&mut m, 0x8100);
+        assert!(matches!(object(&ctx, blob), Some(Object::Blob { size: 64, data }) if data != 0));
+    }
+
+    #[test]
+    fn views_bound_past_a_stages_slots_are_ignored() {
+        // #351: PSSetShaderResources(0xFFFFFFF0, 1, ...) grew the stage's
+        // slots to 4 Gi.
+        let (ctx, mut m) = x64();
+        let (_, context) = create_device(&ctx, &mut m, 0);
+        let _ = m.write_u64(0x8000, 0);
+        let set = |m: &mut Sparse, start: u32| call(&ctx, m, "D3D_Context_PSSetShaderResources", &[u64::from(context), u64::from(start), 1, 0x8000]);
+        set(&mut m, 5);
+        set(&mut m, 0xFFFF_FFF0);
+        set(&mut m, 128);
+        assert_eq!(with_pipeline(&ctx, context, |pl| pl.ps.resources.len()), Some(6));
+        let mut views = Vec::new();
+        assert!(set_uavs(&ctx, &mut m, context, "CSUnorderedAccessViews", 0xFFFF_FFF0, 1, 0x8000, 0).is_empty());
+        bind_uavs(&mut views, set_uavs(&ctx, &mut m, context, "CSUnorderedAccessViews", 3, 1, 0x8000, 0));
+        assert_eq!(views.len(), 4);
     }
 
     #[test]

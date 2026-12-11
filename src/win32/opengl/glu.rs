@@ -219,6 +219,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
             if width == 0 || height == 0 || width > 8192 || height > 8192 {
                 return 100901; // GLU_INVALID_VALUE
             }
+            // (8192 x 8192 is 64 Mi texels, made several times, #351.)
+            if super::api::too_many_texels([width, height, 1]) {
+                return 100902; // GLU_OUT_OF_MEMORY
+            }
             // GLU reads the program's memory under the unpack modes
             // (GLU 1.3 section 3.1), as Mesa's GLU fetches them.
             let store = super::api::unpack_store(ctx, thread);

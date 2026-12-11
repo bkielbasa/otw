@@ -366,6 +366,9 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     // popup's rounded corners and shadow (#288). A window that shows
     // what is behind it keeps it; others drop it.
     let picture = dcomp::compose(width, height, &layers);
+    if picture.is_empty() {
+        return;
+    }
     show(ctx, memory, hwnd, width as i32, height as i32, &picture, true);
 }
 

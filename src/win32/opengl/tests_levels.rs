@@ -311,6 +311,34 @@ fn a_compressed_level_reads_compressed_with_its_size_in_bytes() {
 }
 
 #[test]
+fn a_compressed_image_past_the_limits_is_an_error_not_a_decode() {
+    // #351: each side was capped at 8192 only, the level not checked.
+    let mut gl = Gl::new();
+    let data = 0x0060_2000u32;
+    gl.memory.write_bytes(data, &[0; 64]).unwrap();
+    let image = |gl: &mut Gl, name: &str, args: &[u32]| {
+        gl.call(name, &args.iter().map(|&v| u64::from(v)).collect::<Vec<_>>());
+        gl.error()
+    };
+    let dxt1 = GL_COMPRESSED_RGB_S3TC_DXT1;
+    assert_eq!(image(&mut gl, "glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, dxt1, 8, 8, 0, 32, data]), 0);
+    assert_eq!(image(&mut gl, "glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, dxt1, 8192, 8192, 0, 32, data]), GL_INVALID_VALUE);
+    assert_eq!(image(&mut gl, "glCompressedTexImage2D", &[GL_TEXTURE_2D, 0xFFFF_FF00, dxt1, 8, 8, 0, 32, data]), GL_INVALID_VALUE);
+    assert_eq!(image(&mut gl, "glCompressedTexImage3D", &[0x8C1A, 0, dxt1, 4096, 4096, 256, 0, 32, data]), GL_OUT_OF_MEMORY);
+    // A 2D array at the advertised limits is 4 Gi texels.
+    assert_eq!(image(&mut gl, "glTexImage3D", &[0x8C1A, 0, GL_RGBA8, 4096, 4096, 256, 0, 0x1908, 0x1401, 0]), GL_OUT_OF_MEMORY);
+    assert!(super::api::too_many_texels([4097, 4096, 1]) && !super::api::too_many_texels([4096, 4096, 1]));
+    assert!(super::api::too_many_texels([u32::MAX, u32::MAX, u32::MAX]));
+    // glReadPixels of 64 Ki x 64 Ki made every pixel's value first.
+    assert_eq!(image(&mut gl, "glReadPixels", &[0, 0, 0x1_0000, 0x1_0000, 0x1908, 0x1401, data]), GL_OUT_OF_MEMORY);
+    // An upload of a level no texture has stores nothing.
+    let mut t = Texture::default();
+    let up = super::textures::TexUpload { target: GL_TEXTURE_2D, level: 0xFFFF_FFF0, internal: GL_RGBA8, size: [1, 1, 1], offset: None, texels: vec![0], floats: None, border: 0, stencil: None };
+    assert!(!t.upload(up));
+    assert!(t.levels.is_empty());
+}
+
+#[test]
 fn an_uncompressed_level_reads_not_compressed_and_has_no_compressed_size() {
     let mut gl = Gl::new();
     // A generic compressed format OTW keeps uncompressed, a plain one,

@@ -29,6 +29,8 @@ use crate::win32::d3d11::dxbc::{file, op, Instruction, Operand, Program, Relativ
 type R<T> = Result<T, String>;
 
 const TRUE: u32 = 0xFFFF_FFFF;
+/// The most registers a variable may take: 64 Ki (a vec4 each).
+const REGS_LARGEST: u32 = 1 << 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StageKind {
@@ -672,6 +674,11 @@ impl<'a> Gen<'a> {
                 return Err("bad array size".into());
             }
             ty = Type::Array(Box::new(ty), n as u32);
+            // Nested arrays: their registers in all, which uniforms and
+            // temporaries are made of (65536 x 65536 overflowed, #351).
+            if ty.regs() > REGS_LARGEST {
+                return Err("array too large".into());
+            }
         }
         Ok(ty)
     }

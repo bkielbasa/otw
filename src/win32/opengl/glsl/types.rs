@@ -82,8 +82,8 @@ impl Type {
             Type::Void | Type::Sampler(_) => 0,
             Type::Vec(..) => 1,
             Type::Mat(c, _) => u32::from(*c),
-            Type::Struct(s) => s.fields.iter().map(|(_, t)| t.regs()).sum(),
-            Type::Array(t, n) => t.regs() * n,
+            Type::Struct(s) => s.fields.iter().fold(0u32, |n, (_, t)| n.saturating_add(t.regs())),
+            Type::Array(t, n) => t.regs().saturating_mul(*n),
         }
     }
 

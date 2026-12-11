@@ -28,6 +28,7 @@ pub const GL_INVALID_VALUE: u32 = 0x0501;
 pub const GL_INVALID_OPERATION: u32 = 0x0502;
 pub const GL_STACK_OVERFLOW: u32 = 0x0503;
 pub const GL_STACK_UNDERFLOW: u32 = 0x0504;
+pub const GL_OUT_OF_MEMORY: u32 = 0x0505;
 
 // Primitives.
 pub const GL_POINTS: u32 = 0;
@@ -907,6 +908,11 @@ impl Context {
         }
         // A draw has the framebuffer (`Pass`): it changes size after.
         if self.color.len() != (self.width * self.height) as usize {
+            return;
+        }
+        // The window's client size, any i32 a side: no larger than a
+        // surface may be (#351).
+        if !crate::win32::gfx::surface_fits(width.min(i32::MAX as u32) as i32, height.min(i32::MAX as u32) as i32) {
             return;
         }
         let mut color = vec![0u32; (width * height) as usize];

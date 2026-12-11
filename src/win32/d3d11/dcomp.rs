@@ -209,8 +209,13 @@ fn over(src: u32, dst: u32) -> u32 {
 /// Draw `layers` bottom first into a `width` x `height` picture (ARGB,
 /// transparent black where nothing is). Each target pixel takes the
 /// layer pixel under its centre (nearest).
+/// Nothing for a window larger than a surface may be (its client size
+/// is the window's, any i32, #351).
 pub fn compose(width: u32, height: u32, layers: &[Layer]) -> Vec<u32> {
-    let mut out = vec![0u32; (width * height) as usize];
+    if !crate::win32::gfx::surface_fits(width.min(i32::MAX as u32) as i32, height.min(i32::MAX as u32) as i32) {
+        return Vec::new();
+    }
+    let mut out = vec![0u32; width as usize * height as usize];
     for layer in layers {
         let Some(back) = invert(&layer.to_target) else { continue };
         let area = intersect(&layer.clip, &transform_bounds(&layer.to_target, &[0.0, 0.0, layer.width as f32, layer.height as f32]));
@@ -324,6 +329,9 @@ mod tests {
         let list = layers(1, &visuals, &clips, &contents);
         assert_eq!(list.len(), 2);
         let out = compose(4, 4, &list);
+        // #351: a window's client size of 64Ki x 64Ki is no picture, not
+        // 16 GiB of one.
+        assert!(compose(0x1_0000, 0x1_0000, &list).is_empty());
         let at = |x: u32, y: u32| out[(y * 4 + x) as usize];
         assert_eq!(at(0, 0), 0xFFFF_0000);
         // (2,1) and (2,2): blue over red; (3,1) is clipped off.

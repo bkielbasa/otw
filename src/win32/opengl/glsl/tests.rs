@@ -495,3 +495,11 @@ fn constant_expressions_size_arrays() {
     let c = frag("const int N = 2 * 2; #define M (N + 1)\nvoid main() { float a[M]; for (int i = 0; i < M; i++) a[i] = float(i); gl_FragColor = vec4(a[4], float(a.length()), float(gl_MaxLights), 0.0); }".replace("; #define", ";\n#define").as_str(), &[], &[]);
     assert_close(c, [4.0, 5.0, 8.0, 0.0]);
 }
+
+#[test]
+fn nested_arrays_of_more_registers_than_may_be_made_are_an_error() {
+    // #351: 65536 x 65536 vec4s overflowed their register count in u32.
+    assert!(compile(StageKind::Fragment, "uniform vec4 u[4]; void main() { gl_FragColor = u[1]; }").is_ok());
+    let e = compile(StageKind::Fragment, "uniform vec4 u[65536][65536]; void main() { gl_FragColor = u[1][1]; }").unwrap_err();
+    assert!(e.contains("too large"), "{e}");
+}

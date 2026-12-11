@@ -27,6 +27,9 @@ pub(super) type R<T> = Result<T, String>;
 
 pub(super) const TRUE: u32 = 0xFFFF_FFFF;
 const ID: [u8; 4] = [0, 1, 2, 3];
+/// The most scalars an array may hold in all: 1 Mi (its initialisers and
+/// registers are made for each, #351).
+const ARRAY_SCALARS_LARGEST: u32 = 1 << 20;
 
 /// A register read or written: its file, indices ([register] for r#, v#
 /// and o#; [slot, register] for cb# and x#), a relative index on the
@@ -1022,10 +1025,21 @@ impl Gen {
     pub fn with_arrays(&mut self, mut ty: Ty, arrays: &[Option<Expr>]) -> R<Ty> {
         for size in arrays.iter().rev() {
             let n = match size {
-                Some(e) => self.const_int(e)? as u32,
+                Some(e) => {
+                    // (fxc's limits: the sizes were any i64, cut to u32,
+                    // and their product made in buffers, #351.)
+                    let n = self.const_int(e)?;
+                    if !(1..=65536).contains(&n) {
+                        return err("X3059: array dimension must be between 1 and 65536");
+                    }
+                    n as u32
+                }
                 None => 0,
             };
             ty = Ty::Array(Box::new(ty), n);
+            if ty.scalar_count() > ARRAY_SCALARS_LARGEST {
+                return err("X3059: array dimension must be between 1 and 65536");
+            }
         }
         Ok(ty)
     }

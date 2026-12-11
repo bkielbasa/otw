@@ -611,6 +611,10 @@ fn multisample_textures_keep_a_sample_and_check_their_counts() {
     let mut a = Texture { target: GL_TEXTURE_2D_MULTISAMPLE_ARRAY, ..Texture::default() };
     assert_eq!(multisample_upload(&mut a, GL_TEXTURE_2D_MULTISAMPLE_ARRAY, 2, 0x8814, [2, 2, 3], false), Ok(()));
     assert_eq!((a.layers_of(0), a.samples, a.fixed_samples, a.floats.as_ref().map(Vec::len)), (3, 2, false, Some(12)));
+    // #351: past the advertised sizes, or more samples than may be made.
+    assert_eq!(multisample_upload(&mut t, GL_TEXTURE_2D_MULTISAMPLE, 4, 0x8058, [16384, 16384, 1], true), Err(GL_INVALID_VALUE));
+    assert_eq!(multisample_upload(&mut a, GL_TEXTURE_2D_MULTISAMPLE_ARRAY, 4, 0x8058, [4096, 4096, 2048], true), Err(GL_INVALID_VALUE));
+    assert_eq!(multisample_upload(&mut a, GL_TEXTURE_2D_MULTISAMPLE_ARRAY, 4, 0x8058, [4096, 4096, 256], true), Err(GL_OUT_OF_MEMORY));
 }
 
 #[test]

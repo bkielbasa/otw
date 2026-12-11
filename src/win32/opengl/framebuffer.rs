@@ -528,6 +528,11 @@ impl Context {
         if samples > super::textures::MAX_SAMPLES {
             return self.set_error(GL_INVALID_VALUE);
         }
+        // (16384 x 16384 x 8 samples is 2 Gi of each of colour, depth and
+        // stencil, #351.)
+        if width as usize * height as usize * samples.max(1) as usize > super::textures::MULTISAMPLE_TEXELS_LARGEST {
+            return self.set_error(super::context::GL_OUT_OF_MEMORY);
+        }
         let rb = self.objects.renderbuffers.entry(name).or_default();
         rb.format = format;
         rb.width = width;

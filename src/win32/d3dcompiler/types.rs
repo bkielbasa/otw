@@ -156,8 +156,8 @@ impl Ty {
             Ty::Scalar(_) => 1,
             Ty::Vector(_, n) => u32::from(*n),
             Ty::Matrix(_, r, c) => u32::from(*r) * u32::from(*c),
-            Ty::Array(e, n) => e.scalar_count() * n,
-            Ty::Struct(s) => s.fields.iter().map(|f| f.ty.scalar_count()).sum(),
+            Ty::Array(e, n) => e.scalar_count().saturating_mul(*n),
+            Ty::Struct(s) => s.fields.iter().fold(0u32, |n, f| n.saturating_add(f.ty.scalar_count())),
             _ => 0,
         }
     }
@@ -168,8 +168,8 @@ impl Ty {
         match self {
             Ty::Scalar(_) | Ty::Vector(..) => 1,
             Ty::Matrix(_, r, _) => u32::from(*r),
-            Ty::Array(e, n) => e.regs() * n,
-            Ty::Struct(s) => s.fields.iter().map(|f| f.ty.regs()).sum(),
+            Ty::Array(e, n) => e.regs().saturating_mul(*n),
+            Ty::Struct(s) => s.fields.iter().fold(0u32, |n, f| n.saturating_add(f.ty.regs())),
             _ => 0,
         }
     }

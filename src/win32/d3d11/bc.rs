@@ -110,10 +110,19 @@ pub fn decode(format: u32, bytes: &[u8]) -> Block {
     out
 }
 
+/// The most texels an image of blocks is decoded to: 16 Mi (256 MiB of
+/// floats). A texture's blocks take an eighth of a texel's floats or less,
+/// so its size may be a decoded one many times the heap (#351).
+pub const DECODED_TEXELS_LARGEST: usize = 16 << 20;
+
 /// A whole `width` x `height` (x `depth`) image of blocks, as RGBA
-/// texels row by row (`(z * height + y) * width + x`).
+/// texels row by row (`(z * height + y) * width + x`); none past
+/// [`DECODED_TEXELS_LARGEST`].
 pub fn decode_image(format: u32, data: &[u8], width: u32, height: u32, depth: u32) -> Vec<[f32; 4]> {
     let (w, h, d) = (width.max(1) as usize, height.max(1) as usize, depth.max(1) as usize);
+    if w.saturating_mul(h).saturating_mul(d) > DECODED_TEXELS_LARGEST {
+        return Vec::new();
+    }
     let mut out = vec![[0.0f32; 4]; w * h * d];
     let Some(size) = block_bytes(format) else { return out };
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));

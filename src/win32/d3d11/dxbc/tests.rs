@@ -1464,3 +1464,23 @@ fn a_quads_uav_writes_are_its_pixels_runs_in_lane_order() {
         assert_eq!(quads.writes.get(), written, "round {round}: only pixels not discarded write");
     }
 }
+
+#[test]
+fn declarations_past_d3d11s_limits_are_refused_not_allocated() {
+    // #351: DCL_TEMPS, DCL_INDEXABLE_TEMP and DCL_THREAD_GROUP take raw
+    // tokens; a shader of a few words asked for gigabytes of registers.
+    use super::decode::Program;
+    const RET: u32 = 62 | 1 << 24;
+    let temps = |n: u32| Program::decode(&[104 | 2 << 24, n, RET]);
+    assert_eq!(temps(3).unwrap().temp_count, 3);
+    assert!(temps(4096).is_ok());
+    assert!(temps(0x1000_0000).is_err());
+    let indexable = |index: u32, size: u32| Program::decode(&[105 | 4 << 24, index, size, 4, RET]);
+    assert_eq!(indexable(1, 16).unwrap().indexable, [0, 16]);
+    assert!(indexable(0xFFFF_FFF0, 4).is_err());
+    assert!(indexable(0, 0x4000_0000).is_err());
+    let group = |x: u32, y: u32, z: u32| Program::decode(&[155 | 4 << 24, x, y, z, RET]);
+    assert!(group(64, 16, 1).is_ok());
+    assert!(group(0x10000, 0x10000, 1).is_err());
+    assert!(group(1024, 2, 1).is_err());
+}

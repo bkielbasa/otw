@@ -197,6 +197,15 @@ fn eval_mesh1_draws_the_curve_as_a_line_strip_or_its_points() {
     // GL_FILL is not a 1D mesh's.
     c.command(Cmd::EvalMesh1(GL_FILL, 0, 8));
     assert_eq!(c.error, GL_INVALID_ENUM);
+    // #351: the whole i32 range is 4 Gi points (2^64 for a 2D mesh),
+    // each kept as a vertex until the primitive ends.
+    let mut c = context();
+    map(&mut c, GL_MAP1_VERTEX_3, arch());
+    c.command(Cmd::EvalMesh1(GL_POINT, i32::MIN, i32::MAX));
+    assert_eq!(c.error, 0x0505); // GL_OUT_OF_MEMORY
+    let mut c = context();
+    c.command(Cmd::EvalMesh2(GL_FILL, (0, 0x10_0000), (0, 0x10_0000)));
+    assert_eq!(c.error, 0x0505);
 }
 
 /// The square [0, 16]^2 as a bilinear patch.
