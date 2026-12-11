@@ -29,6 +29,9 @@ mod desktop;
 mod dhcp_hold;
 mod disk;
 mod hda;
+#[cfg(target_arch = "x86_64")]
+#[path = "arch/x86_64/index_source.rs"]
+mod index_source;
 mod heap;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/io.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/io.rs")]
