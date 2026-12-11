@@ -3620,6 +3620,9 @@ mod kernel32_base {
             "DisableThreadLibraryCalls" => ApiOutcome::new(1, count),
             "ExitProcess" | "ExitThread" => {
                 registry::flush();
+                if name == "ExitProcess" {
+                    ucrt::flush_stderr();
+                }
                 ApiOutcome {
                     wide: None,
                     value: 0,

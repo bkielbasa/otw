@@ -1408,7 +1408,7 @@ fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
             Some(bytes.len())
         }
         Fd::Std(2) => {
-            let write = || std::io::stderr().write_all(bytes).ok();
+            let write = || to_stderr(bytes);
             if bytes.contains(&b'\n') {
                 crate::win32::slow::blocking(ctx, write)?;
             } else {
@@ -1419,6 +1419,70 @@ fn fd_write(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<usize> {
         Fd::Std(_) => None,
         Fd::File(handle) => crt::write_file(ctx, handle, bytes),
     }
+}
+
+/// A program's stderr with no console, gathered into whole lines before
+/// it reaches the runner's own stderr (`lockless`'s `fputc` too).
+///
+/// msvcrt's stderr is unbuffered: VLC writes its log a character a call
+/// (#220). The runner's own diagnostics (`[gl frames]`, `[class]`) go to
+/// the same stderr from other host threads, a whole line a write, and one
+/// landed in the middle of VLC's "Decoder wait done" line: the log said
+/// `main input debug: Dec[gl frames] draws are...` and then `oder wait
+/// done in 2646 ms`, and vlc_play's test, which looks for the line, failed
+/// as though VLC had stalled (#366). Written a line at a time, under
+/// stderr's lock as a diagnostic is, neither cuts the other.
+pub struct StderrLines(std::sync::Mutex<crate::platform::lines::Lines>);
+
+impl StderrLines {
+    pub const fn new() -> Self {
+        Self(std::sync::Mutex::new(crate::platform::lines::Lines::new()))
+    }
+
+    /// Take `bytes`; `out` gets the lines they complete, each with its
+    /// line break, all in one write (outside this gatherer's lock).
+    pub fn write(&self, bytes: &[u8], out: impl FnOnce(&[u8]) -> Option<()>) -> Option<()> {
+        let mut whole = Vec::new();
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).write(bytes, &mut |line| {
+            whole.extend_from_slice(line);
+            whole.push(b'\n');
+        });
+        if whole.is_empty() {
+            return Some(());
+        }
+        out(&whole)
+    }
+
+    /// Hand out a line not ended yet (the program ends).
+    pub fn flush(&self, out: impl FnOnce(&[u8]) -> Option<()>) -> Option<()> {
+        let mut rest = Vec::new();
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).flush(&mut |line| rest.extend_from_slice(line));
+        if rest.is_empty() {
+            return Some(());
+        }
+        rest.push(b'\n');
+        out(&rest)
+    }
+}
+
+impl Default for StderrLines {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The programs' stderr ([`StderrLines`]).
+static STDERR_LINES: StderrLines = StderrLines::new();
+
+/// Write `bytes` of a program's stderr (no console) to the runner's
+/// stderr, a whole line at a time ([`StderrLines`]).
+pub(crate) fn to_stderr(bytes: &[u8]) -> Option<()> {
+    STDERR_LINES.write(bytes, |lines| std::io::stderr().write_all(lines).ok())
+}
+
+/// A program ends: what it wrote to stderr after its last line break.
+pub(crate) fn flush_stderr() {
+    let _ = STDERR_LINES.flush(|rest| std::io::stderr().write_all(rest).ok());
 }
 
 fn fd_read(ctx: &ApiContext, fd: i32, length: usize) -> Option<Vec<u8>> {
@@ -2409,6 +2473,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if name == "exit" {
                 run_atexit(ctx, memory);
             }
+            flush_stderr();
             Some(ApiOutcome { value: p(0), wide: None, arg_count: count, exit_code: Some(p(0)) })
         }
         "abort" | "terminate" | "_purecall" | "_invalid_parameter_noinfo_noreturn" | "_wassert"
@@ -3838,6 +3903,43 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_program_s_stderr_reaches_the_log_a_whole_line_at_a_time() {
+        // #366: VLC's log came a character a call, and a line of the
+        // runner's own, written by another thread between two of them,
+        // cut "Decoder wait done" in two. Each completed line is now one
+        // write, so a diagnostic falls between lines.
+        let gather = StderrLines::new();
+        let log = std::cell::RefCell::new(Vec::<u8>::new());
+        let sink = |bytes: &[u8]| {
+            log.borrow_mut().extend_from_slice(bytes);
+            Some(())
+        };
+        let text = b"main input debug: Decoder wait done in 2646 ms\n";
+        for (i, c) in text.iter().enumerate() {
+            gather.write(&[*c], sink).unwrap();
+            if i == 23 {
+                // The runner's diagnostic, a whole line under stderr's lock.
+                log.borrow_mut().extend_from_slice(b"[gl frames] draws are whole rectangles in integers\n");
+            }
+        }
+        let log = String::from_utf8(log.into_inner()).unwrap();
+        assert_eq!(log, "[gl frames] draws are whole rectangles in integers\nmain input debug: Decoder wait done in 2646 ms\n");
+    }
+
+    #[test]
+    fn several_lines_in_one_write_go_out_together_and_the_rest_waits_for_its_end() {
+        let gather = StderrLines::new();
+        let mut writes = Vec::new();
+        gather.write(b"one\r\ntwo\nthr", |b| { writes.push(b.to_vec()); Some(()) }).unwrap();
+        assert_eq!(writes, [b"one\ntwo\n".to_vec()]);
+        gather.write(b"ee", |_| panic!("no line ended")).unwrap();
+        // The program ends: its last words without a line break.
+        gather.flush(|b| { writes.push(b.to_vec()); Some(()) }).unwrap();
+        assert_eq!(writes[1], b"three\n");
+        gather.flush(|_| panic!("nothing is left")).unwrap();
+    }
 
     #[test]
     fn standard_output_goes_to_the_pipe_a_parent_gave() {
