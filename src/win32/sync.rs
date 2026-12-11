@@ -2017,6 +2017,7 @@ fn set_from_outside(ctx: &ApiContext, wait: &Wait) -> bool {
 }
 
 /// How a wait ended.
+#[cfg_attr(test, derive(Debug))]
 enum Outcome {
     /// The object at this index (or a message, one past the last).
     Signaled(u32),
@@ -3983,8 +3984,13 @@ mod tests {
     /// thread's QThreadData while the thread was using it).
     #[test]
     fn a_copy_of_the_current_threads_pseudo_handle_is_signalled_when_it_ends() {
+        // Thread ids of its own: the ids are system-wide, and ending one
+        // that another test was given (a literal id here once) abandoned
+        // that test's mutexes in the shared kernel objects (#354).
+        use crate::kernel::syscall::SystemCalls;
         let ctx = ApiContext::default();
-        let mut memory = Flat(vec![0; 0x100], 0x1018, 0);
+        let (thread, watcher) = (ctx.new_thread_id(2), ctx.new_thread_id(3));
+        let mut memory = Flat(vec![0; 0x100], thread, 0);
         let duplicate = |ctx: &ApiContext, memory: &mut Flat, handle: u32| {
             let name = crate::kernel::pe::ImportName::ByName("DuplicateHandle".into());
             let done = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &name, &[u32::MAX, handle, u32::MAX, 0x40, 0, 0, 2], 0).unwrap().value;
@@ -3993,17 +3999,17 @@ mod tests {
         };
         let watched = duplicate(&ctx, &mut memory, 0xFFFF_FFFE);
         assert_ne!(watched, 0xFFFF_FFFE, "a real handle");
-        assert_eq!(thread_id_of(&ctx, &memory, watched), Some(0x1018), "to the thread that asked");
+        assert_eq!(thread_id_of(&ctx, &memory, watched), Some(thread), "to the thread that asked");
         // Another thread (Qt's watcher) waits on it: the thread runs.
-        memory.1 = 0x1020;
+        memory.1 = watcher;
         assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[watched, 0]).unwrap().value, 0x102, "WAIT_TIMEOUT");
         // A copy of that handle names the same thread.
         let copy = duplicate(&ctx, &mut memory, watched);
         assert_ne!(copy, watched);
-        assert_eq!(thread_id_of(&ctx, &memory, copy), Some(0x1018));
+        assert_eq!(thread_id_of(&ctx, &memory, copy), Some(thread));
         assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]).unwrap().value, 0x102);
         // The thread ends: both are signalled.
-        thread_exited(&ctx, 0x1018, 0);
+        thread_exited(&ctx, thread, 0);
         assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[watched, 0]).unwrap().value, 0);
         assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[copy, 0]).unwrap().value, 0);
     }
@@ -4640,11 +4646,16 @@ mod tests {
         assert!(matches!(outcome, Outcome::Signaled(0)));
     }
 
-    /// A thread alone in its process (nothing off the CPU, nothing under
-    /// it), whose process stops after 10 s; `meanwhile` is done at each
-    /// look once `after` has passed.
-    fn alone_with(after: std::time::Duration, meanwhile: impl Fn() + 'static) -> Nested {
+    /// Thread `thread`, alone in its process (nothing off the CPU, nothing
+    /// under it), whose process stops after 10 s; `meanwhile` is done at
+    /// each look once `after` has passed. A thread that waits on objects
+    /// the processes share (the kernel objects, `kobj`) is one the test
+    /// was given (`two_processes`): thread ids are system-wide there, and
+    /// a mutex a literal id like 2 took was abandoned whenever another
+    /// test's thread 2 ended (#354).
+    fn alone_with(thread: u32, after: std::time::Duration, meanwhile: impl Fn() + 'static) -> Nested {
         let mut memory = nested(Vec::new());
+        memory.memory.1 = thread;
         memory.stop_after += std::time::Duration::from_secs(10);
         let at = std::time::Instant::now() + after;
         memory.meanwhile = Some(Box::new(move || {
@@ -4660,7 +4671,7 @@ mod tests {
     /// which `outside` sets after 50 ms: it waits for it (#281).
     fn waits_for_what_comes_from_outside(ctx: &ApiContext, handles: Vec<u32>, outside: impl Fn() + 'static) {
         let after = std::time::Duration::from_millis(50);
-        let mut memory = alone_with(after, outside);
+        let mut memory = alone_with(b_main_of(ctx), after, outside);
         let start = std::time::Instant::now();
         let outcome = wait(ctx, &mut memory, Wait { handles, ..Wait::default() }, INFINITE);
         assert!(matches!(outcome, Outcome::Signaled(0)));
@@ -4726,7 +4737,7 @@ mod tests {
         let ctx = ApiContext::default();
         let timer = create_timer(&ctx, false, None, false);
         assert!(set_timer(&ctx, timer, 100, 0));
-        let mut memory = alone_with(std::time::Duration::ZERO, || {});
+        let mut memory = alone_with(2, std::time::Duration::ZERO, || {});
         let start = std::time::Instant::now();
         let outcome = wait(&ctx, &mut memory, Wait { handles: vec![timer], ..Wait::default() }, INFINITE);
         assert!(matches!(outcome, Outcome::Signaled(0)));
@@ -4788,7 +4799,7 @@ mod tests {
         assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT, "auto-reset: the wait in B took it");
         // A lone thread of A waits for B to set it, and is woken.
         let setter = b.shared.clone();
-        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+        let mut memory = alone_with(a_main, std::time::Duration::from_millis(50), move || {
             let b = ApiContext { shared: setter.clone(), ..ApiContext::default() };
             call_with(&b, b_main, "SetEvent", &[theirs], "");
         });
@@ -4867,7 +4878,7 @@ mod tests {
         assert!(ours != 0 && theirs != 0);
         let a_pid = a.shared.borrow().pid;
         // B's lone thread waits for good; A ends holding it.
-        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+        let mut memory = alone_with(b_main_of(&b), std::time::Duration::from_millis(50), move || {
             crate::win32::kobj::with(|k| k.close_all(a_pid));
         });
         let outcome = wait(&b, &mut memory, Wait { handles: vec![theirs], ..Wait::default() }, INFINITE);
@@ -4932,13 +4943,13 @@ mod tests {
         assert_eq!(object_kind(&a, mutex), Some(ObjectKind::Mutex));
         assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT, "A owns it");
         let releaser = a.shared.clone();
-        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+        let mut memory = alone_with(b_main, std::time::Duration::from_millis(50), move || {
             let a = ApiContext { shared: releaser.clone(), ..ApiContext::default() };
             call_with(&a, a_main, "ReleaseMutex", &[mutex], "");
         });
         let start = std::time::Instant::now();
         let outcome = wait(&b, &mut memory, Wait { handles: vec![theirs], ..Wait::default() }, INFINITE);
-        assert!(matches!(outcome, Outcome::Signaled(0)));
+        assert!(matches!(outcome, Outcome::Signaled(0)), "{outcome:?} after {:?}", start.elapsed());
         assert!(start.elapsed() >= std::time::Duration::from_millis(50), "it succeeded at once, owned by A");
         assert_eq!(poll(&a, a_main, mutex), WAIT_TIMEOUT, "B's now");
     }
@@ -4951,7 +4962,7 @@ mod tests {
         let process = open_process(&a, b_pid);
         let (theirs, _) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, alive, process, 0x200, 0, 0, 2], "");
         assert_ne!(theirs, 0);
-        let mut memory = alone_with(std::time::Duration::from_millis(50), move || {
+        let mut memory = alone_with(b_main_of(&b), std::time::Duration::from_millis(50), move || {
             crate::win32::kobj::with(|k| k.close_all(a_pid));
         });
         let outcome = wait(&b, &mut memory, Wait { handles: vec![theirs], ..Wait::default() }, INFINITE);
