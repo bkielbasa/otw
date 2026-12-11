@@ -271,6 +271,100 @@ fn lines_and_points_draw_bit_for_bit_as_a_fragment_at_a_time() {
     }
 }
 
+/// Wide lines, sloped both ways and steep, crossing one another at equal
+/// depths (GL_LEQUAL) and blended, stippled or not, into a `w` x `h`
+/// window with program `fs`: colours, depths, and the quads, helper lanes
+/// and pixel lanes run.
+fn wide_lines(fs: &str, w: u32, h: u32, stipple: bool, by_fragment: bool) -> (Vec<u32>, Vec<f32>, (u32, u32, u32)) {
+    FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+    QUADS.with(|n| n.set((0, 0, 0)));
+    let mut c = context(w, h);
+    mipmapped(&mut c, 32, 0x2703); // LINEAR_MIPMAP_LINEAR
+    c.command(Cmd::Enable(GL_TEXTURE_2D, true));
+    c.command(Cmd::Enable(GL_DEPTH_TEST, true));
+    c.command(Cmd::DepthFunc(0x0203)); // LEQUAL
+    c.command(Cmd::Enable(GL_BLEND, true));
+    c.command(Cmd::BlendFunc(0x0302, 0x0303, 0x0302, 0x0303)); // SRC_ALPHA, ONE_MINUS_SRC_ALPHA
+    c.command(Cmd::Enable(super::fixed::GL_LINE_STIPPLE, stipple));
+    c.command(Cmd::LineStipple(3, 0x7F3D));
+    use_program(&mut c, fs);
+    let (wf, hf) = (w as f32, h as f32);
+    for width in [2.0, 3.0, 4.0, 5.0, 8.0] {
+        c.command(Cmd::LineWidth(width));
+        let o = width * 2.3;
+        primitives(
+            &mut c,
+            GL_LINES,
+            &[
+                // Slightly sloped up, slightly down, steep, and diagonal.
+                (0.3, o, 0.0, 0.0, 0.1),
+                (wf - 0.7, o + hf * 0.2, 0.0, 1.0, 0.4),
+                (1.1, hf - o, 0.0, 0.2, 0.9),
+                (wf - 1.3, hf * 0.6 - o, 0.0, 0.9, 0.3),
+                (o * 2.0, 0.6, 0.0, 0.3, 0.0),
+                (o * 2.0 + wf * 0.15, hf - 0.4, 0.0, 0.6, 1.0),
+                (0.5, 0.5, 0.0, 0.0, 0.0),
+                (wf - o, hf - 0.5, 0.0, 1.0, 1.0),
+            ],
+        );
+    }
+    FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+    (c.color.clone(), c.depth.clone(), QUADS.with(core::cell::Cell::get))
+}
+
+#[test]
+fn wide_sloped_lines_fill_whole_quads_bit_for_bit() {
+    // #346: a wide line's copies, drawn one after another, gathered into
+    // the same quads across rows: whole quads, the same bits as a
+    // fragment at a time (the order of a pixel's fragments under blending
+    // and GL_LEQUAL, the stipple per copy).
+    for (i, (fs, _)) in PROGRAMS.iter().enumerate() {
+        for stipple in [false, true] {
+            let (colour, depth, (quads, helpers, lanes)) = wide_lines(fs, 61, 53, stipple, false);
+            let (colour_f, depth_f, (none, ..)) = wide_lines(fs, 61, 53, stipple, true);
+            assert_eq!(none, 0, "a fragment at a time runs no quads");
+            assert!(quads > 100 && helpers == 0, "program {i}: {quads} quads, {helpers} helper lanes");
+            let drawn = colour.iter().filter(|&&p| p != 0).count();
+            assert!(drawn > 300, "program {i}, stipple {stipple}: {drawn} pixels drawn");
+            // Short lines of odd widths in a small window: their ends and
+            // odd edges leave quads part full (the whole-quad case is
+            // `wide_lines_copies_share_their_quads`).
+            assert!(lanes as f32 / quads as f32 > 1.8, "program {i}, stipple {stipple}: {lanes} lanes in {quads} quads");
+            let differ = colour.iter().zip(&colour_f).filter(|(a, b)| a != b).count();
+            assert_eq!(differ, 0, "program {i} ({fs}), stipple {stipple}: {differ} pixels differ");
+            assert!(depth.iter().zip(&depth_f).all(|(a, b)| a.to_bits() == b.to_bits()), "program {i}: depths differ");
+        }
+    }
+}
+
+#[test]
+fn wide_lines_copies_share_their_quads() {
+    // #346: 8-wide, slightly sloped lines (`gl_quads_bench`'s, smaller):
+    // the copies of a line, drawn one after another, fill the same quads,
+    // not two lanes of four as a pair of rows at a time did.
+    let fs = PROGRAMS[5].0;
+    let mut pictures = Vec::new();
+    let mut counts = (0, 0, 0);
+    for by_fragment in [false, true] {
+        FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+        QUADS.with(|n| n.set((0, 0, 0)));
+        let mut c = context(160, 128);
+        use_program(&mut c, fs);
+        c.command(Cmd::LineWidth(8.0));
+        let v: Vec<_> = (0..16).flat_map(|k| [(0.0, k as f32 * 8.0 + 4.3, 0.0, 0.0, k as f32 / 16.0), (160.0, k as f32 * 8.0 + 2.1, 0.0, 1.0, k as f32 / 16.0)]).collect();
+        primitives(&mut c, GL_LINES, &v);
+        pictures.push(c.color.clone());
+        if !by_fragment {
+            counts = QUADS.with(core::cell::Cell::get);
+        }
+    }
+    FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+    let (quads, helpers, lanes) = counts;
+    assert!(quads > 1000 && helpers == 0, "{quads} quads, {helpers} helper lanes");
+    assert!(lanes as f32 / quads as f32 > 3.3, "{lanes} lanes in {quads} quads");
+    assert!(pictures[0] == pictures[1], "the same picture as a fragment at a time");
+}
+
 /// Fragment programs over a 512 x 512 window, a fragment at a time and a
 /// quad at a time (`cargo test --profile profiling gl_quads_bench --
 /// --ignored --nocapture`).
@@ -309,7 +403,7 @@ fn gl_quads_bench() {
         for lines in [true, false] {
             let mut times = Vec::new();
             let mut pictures = Vec::new();
-            let mut fragments = 0;
+            let (mut fragments, mut quads) = (0, 0);
             for by_fragment in [true, false] {
                 FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
                 QUADS.with(|n| n.set((0, 0, 0)));
@@ -329,7 +423,7 @@ fn gl_quads_bench() {
                 times.push(started.elapsed());
                 pictures.push(c.color.clone());
                 if !by_fragment {
-                    fragments = QUADS.with(core::cell::Cell::get).2;
+                    (quads, _, fragments) = QUADS.with(core::cell::Cell::get);
                 }
             }
             FRAGMENT_AT_A_TIME.with(|f| f.set(false));
@@ -337,7 +431,8 @@ fn gl_quads_bench() {
             let us = |t: std::time::Duration| t.as_secs_f64() * 1e6 / fragments.max(1) as f64;
             let kind = if lines { "lines 8 wide" } else { "points 16 across" };
             eprintln!(
-                "{name:20} {kind:16} ({fragments} fragments) fragments {:7.1} ms ({:.2} µs/fragment), quads {:7.1} ms ({:.2} µs/fragment): {:.1} x, same picture: {same}",
+                "{name:20} {kind:16} ({fragments} fragments, {:.2} lanes/quad) fragments {:7.1} ms ({:.2} µs/fragment), quads {:7.1} ms ({:.2} µs/fragment): {:.1} x, same picture: {same}",
+                fragments as f64 / quads.max(1) as f64,
                 times[0].as_secs_f64() * 1e3,
                 us(times[0]),
                 times[1].as_secs_f64() * 1e3,

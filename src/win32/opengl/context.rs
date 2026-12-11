@@ -2210,6 +2210,12 @@ impl Pass {
         // The stipple's pixel count: along a strip, anew each line of
         // GL_LINES.
         let mut count = 0u32;
+        // A wide line's copies come one after another, each crossing the
+        // pairs of rows the others do: gathered across rows, they fill the
+        // same quads (#346).
+        if let Some(quads) = pending.as_mut() {
+            quads.set_spanning(wide > 1);
+        }
         for (line, &(a, b)) in lines.iter().enumerate() {
             let (offset, front) = line_info.get(line).copied().unwrap_or((0.0, true));
             target.depth_offset = offset;
@@ -2249,8 +2255,12 @@ impl Pass {
                 count = count.max(n);
             }
             // A wide line's copies are rows (or columns) next to each
-            // other, so their fragments share quads: shaded together.
+            // other, so their fragments share quads: shaded together, at
+            // the end of the line (before the next one's depth offset).
             target.flush(&mut pending, None);
+        }
+        if let Some(quads) = pending.as_mut() {
+            quads.set_spanning(false);
         }
         // Filled polygons' offset is the rasterizer's (Setup::depth_bias).
         target.depth_offset = 0.0;
