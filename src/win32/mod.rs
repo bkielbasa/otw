@@ -1277,15 +1277,13 @@ pub struct SharedState {
     /// The functions OTW lacks that the process called, stubbed
     /// (`OTW_STUB_MISSING`), with how often: told as it ends (`stubs`).
     pub stubbed: std::collections::BTreeMap<String, u64>,
-    /// The wait threads' code (RegisterWaitForSingleObject, `waits`), and
-    /// the waits registered.
-    pub wait_stub: Option<u32>,
     /// Low jumps to a 64-bit program's code above 4 GiB, which the 32-bit
     /// subsystem keeps and calls in their place (`x64::code`, #280).
     pub code_thunks: x64::Thunks,
     /// The upper halves of a 64-bit program's data values on their way
     /// through the subsystem (`x64::whole`, #283).
     pub wide_data: x64::WideData,
+    /// The waits (RegisterWaitForSingleObject) and timers registered (`waits`, `workers`).
     pub waits: std::collections::HashSet<u32>,
     /// Waits UnregisterWaitEx(INVALID_HANDLE_VALUE) has stopped and still
     /// waits for the thread of (a call made again after the caller came
@@ -1389,7 +1387,6 @@ impl Default for SharedState {
             current_thread: 1,
             main_thread: 1,
             stubbed: Default::default(),
-            wait_stub: None,
             code_thunks: Default::default(),
             wide_data: Default::default(),
             waits: Default::default(),
@@ -1767,6 +1764,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.push(("KERNEL32.dll".to_owned(), "OTW_CtrlRoutine".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), workers::TIMER_THREAD.to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), workers::POOL_CALL.to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), workers::WAIT_THREAD.to_owned()));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
     );

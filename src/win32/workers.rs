@@ -35,6 +35,9 @@
 //! - Each thread-pool object has an event that is set while none of its
 //!   callbacks is queued or under way: `WaitForThreadpool*Callbacks` waits
 //!   for it.
+//! - A registered wait (`RegisterWaitForSingleObject`, `waits`) is the
+//!   same thread (`OTW_WaitThread`) waiting on its object, with its
+//!   timeout, calling `WAITORTIMERCALLBACK(context, timed out)` (#313).
 //! - A queued APC waits in `apc` for the thread's next alertable wait.
 //!
 //! A 64-bit program's callbacks and their context arguments arrive here
@@ -49,7 +52,7 @@ use crate::platform::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 use crate::kernel::pe::ImportName;
-use crate::win32::waits::{BLOCK_SIZE, CALLBACK, COMPLETION, CONTEXT, EXITED, STOP, THREAD};
+use crate::win32::waits::{BLOCK_SIZE, CALLBACK, COMPLETION, CONTEXT, EXITED, FLAGS, STOP, THREAD, TIMEOUT};
 use crate::win32::{own_code, ApiContext, ApiOutcome, GuestMemory};
 
 /// WT_EXECUTEONLYONCE.
@@ -57,6 +60,9 @@ const EXECUTE_ONLY_ONCE: u64 = 8;
 /// The thread function of a timer-queue timer, a thread-pool timer and a
 /// thread-pool wait.
 pub const TIMER_THREAD: &str = "OTW_TimerQueueTimer";
+/// The thread function of a registered wait (RegisterWaitForSingleObject,
+/// #313).
+pub const WAIT_THREAD: &str = "OTW_WaitThread";
 /// The thread function of a thread-pool callback submitted
 /// (`SubmitThreadpoolWork`, `TrySubmitThreadpoolCallback`).
 pub const POOL_CALL: &str = "OTW_ThreadpoolCallback";
@@ -70,7 +76,8 @@ const PERIOD: u32 = BLOCK_SIZE + 8;
 const KIND: u32 = BLOCK_SIZE + 0xC;
 /// ... and the handles its thread waits on, pointer-sized and side by
 /// side for WaitForMultipleObjects (#309): the stop event, the change
-/// event, and a thread-pool wait's object (0: none set).
+/// event (a registered wait's: its object), and a thread-pool wait's
+/// object (0: none set).
 const HANDLES: u32 = BLOCK_SIZE + 0x10;
 const TIMER_BLOCK: u32 = BLOCK_SIZE + 0x28;
 const NEVER: u64 = u64::MAX;
@@ -93,12 +100,24 @@ enum Kind {
     PoolTimer = 1,
     /// CreateThreadpoolWait: `callback(instance, context, wait, result)`.
     PoolWait = 2,
+    /// RegisterWaitForSingleObject: `callback(context, timed out)` each
+    /// time the object is signalled or the timeout runs out, until
+    /// unregistered (or once, with WT_EXECUTEONLYONCE).
+    RegisteredWait = 3,
+}
+
+impl Kind {
+    /// Its thread's function.
+    fn entry(self) -> &'static str {
+        if self == Kind::RegisteredWait { WAIT_THREAD } else { TIMER_THREAD }
+    }
 }
 
 fn kind_of(memory: &mut dyn GuestMemory, block: u32) -> Kind {
     match memory.read_u32(block + KIND) {
         Some(1) => Kind::PoolTimer,
         Some(2) => Kind::PoolWait,
+        Some(3) => Kind::RegisteredWait,
         _ => Kind::QueueTimer,
     }
 }
@@ -150,7 +169,7 @@ struct Call {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CreateTimerQueue" => 0,
-        "DeleteTimerQueue" | "OTW_TimerQueueTimer" | "OTW_ThreadpoolCallback" | "SubmitThreadpoolWork"
+        "DeleteTimerQueue" | "OTW_TimerQueueTimer" | "OTW_WaitThread" | "OTW_ThreadpoolCallback" | "SubmitThreadpoolWork"
         | "CloseThreadpoolWork" | "CloseThreadpoolTimer" | "CloseThreadpoolWait" | "IsThreadpoolTimerSet" => 1,
         "DeleteTimerQueueEx" | "CancelTimerQueueTimer" | "WaitForThreadpoolWorkCallbacks"
         | "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" => 2,
@@ -226,7 +245,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let period = if arg(6) & EXECUTE_ONLY_ONCE != 0 { 0 } else { p(5) };
             let due_at = ctx.shared.borrow().ticks() + u64::from(p(4));
-            let Some(timer) = create_block(ctx, memory, Kind::QueueTimer, arg(2), arg(3), due_at, period) else {
+            let Some(timer) = create_block(ctx, memory, Block { period, ..Block::new(Kind::QueueTimer, arg(2), arg(3), due_at) }) else {
                 return fail(ERROR_NOT_ENOUGH_MEMORY);
             };
             ctx.shared.borrow_mut().timer_queues.timers.insert(timer, p(1));
@@ -286,7 +305,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(1)
         }
-        TIMER_THREAD => ok(u64::from(timer_thread(ctx, memory, p(0)))),
+        TIMER_THREAD | WAIT_THREAD => ok(u64::from(timer_thread(ctx, memory, p(0)))),
         POOL_CALL => ok(u64::from(pool_call(ctx, memory, p(0)))),
         // ── The thread pool (#312) ──
         // (callback, context, environment)
@@ -335,7 +354,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_INVALID_PARAMETER);
             }
             let kind = if name == "CreateThreadpoolTimer" { Kind::PoolTimer } else { Kind::PoolWait };
-            let Some(block) = create_block(ctx, memory, kind, arg(0), arg(1), IDLE, 0) else {
+            let Some(block) = create_block(ctx, memory, Block::new(kind, arg(0), arg(1), IDLE)) else {
                 return fail(ERROR_NOT_ENOUGH_MEMORY);
             };
             new_object(ctx, memory, block, arg(0), arg(1), false);
@@ -428,16 +447,55 @@ fn set_due(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, due_at: u
     win32(ctx, memory, "SetEvent", &[change]);
 }
 
-/// A timer's block and thread: `kind`, due at `due_at`, then every
-/// `period` ms.
-fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, callback: u64, context: u64, due_at: u64, period: u32) -> Option<u32> {
-    let entry = ctx.builtin_proc(TIMER_THREAD);
+/// What a timer's block is made with.
+struct Block {
+    kind: Kind,
+    callback: u64,
+    context: u64,
+    /// When it is first due (NEVER, IDLE: see DUE_AT).
+    due_at: u64,
+    /// A timer's period (ms).
+    period: u32,
+    /// A registered wait's object, timeout (ms) and WT_* flags.
+    object: u32,
+    timeout: u32,
+    flags: u32,
+}
+
+impl Block {
+    fn new(kind: Kind, callback: u64, context: u64, due_at: u64) -> Self {
+        Self { kind, callback, context, due_at, period: 0, object: 0, timeout: INFINITE, flags: 0 }
+    }
+}
+
+/// RegisterWaitForSingleObject(&wait, object, callback, context, timeout,
+/// flags): the wait's handle (its block), or `None` (#313). Its thread is
+/// a built-in entry, as a timer's: it waits in OTW and goes on in the
+/// callback as its own code, on any of the three architectures. (It ran
+/// x64 or i386 code OTW wrote into the process, which an ARM64 program's
+/// thread could not run.)
+pub fn register_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, callback: u64, context: u64, timeout: u32, flags: u32) -> Option<u32> {
+    let due_at = deadline(ctx, timeout);
+    create_block(ctx, memory, Block { object, timeout, flags, ..Block::new(Kind::RegisteredWait, callback, context, due_at) })
+}
+
+/// When a wait of `timeout` ms from now times out (IDLE: never).
+fn deadline(ctx: &ApiContext, timeout: u32) -> u64 {
+    if timeout == INFINITE { IDLE } else { ctx.shared.borrow().ticks() + u64::from(timeout) }
+}
+
+/// A timer's block and thread.
+fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block) -> Option<u32> {
+    let Block { kind, callback, context, due_at, period, .. } = spec;
+    let entry = ctx.builtin_proc(kind.entry());
     if entry == 0 {
         return None;
     }
     let block = ctx.shared.borrow_mut().heap.alloc(TIMER_BLOCK)?;
     let stop = win32(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
-    let change = win32(ctx, memory, "CreateEventW", &[0, 0, 0, 0]);
+    // A registered wait waits on its object where a timer waits on its
+    // change event.
+    let change = if kind == Kind::RegisteredWait { spec.object } else { win32(ctx, memory, "CreateEventW", &[0, 0, 0, 0]) };
     let size = memory.ptr_size() as usize;
     let mut bytes = vec![0u8; TIMER_BLOCK as usize];
     let mut put = |at: u32, value: u64, width: usize| bytes[at as usize..at as usize + width].copy_from_slice(&value.to_le_bytes()[..width]);
@@ -447,6 +505,8 @@ fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, call
     put(DUE_AT, due_at, 8);
     put(PERIOD, u64::from(period), 4);
     put(KIND, kind as u64, 4);
+    put(TIMEOUT, u64::from(spec.timeout), 4);
+    put(FLAGS, u64::from(spec.flags), 4);
     put(HANDLES, u64::from(stop), size);
     put(HANDLES + size as u32, u64::from(change), size);
     memory.write_bytes(block, &bytes)?;
@@ -510,6 +570,13 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
         let count = if object != 0 { 3 } else { 2 };
         let result = win32(ctx, memory, "WaitForMultipleObjects", &[count, block + HANDLES, 0, remaining]);
         match result {
+            WAIT_TIMEOUT | 1 if kind == Kind::RegisteredWait => {
+                // Waited for again once the callback returns (`rearm`),
+                // unless only once.
+                let once = memory.read_u32(block + FLAGS).unwrap_or(0) & EXECUTE_ONLY_ONCE as u32 != 0;
+                let _ = memory.write_u64(block + DUE_AT, if once { NEVER } else { IDLE });
+                return Next::Fire(if result == WAIT_TIMEOUT { WAIT_TIMEOUT } else { 0 });
+            }
             WAIT_TIMEOUT => {
                 let period = u64::from(memory.read_u32(block + PERIOD).unwrap_or(0));
                 let next = if kind == Kind::PoolWait {
@@ -577,21 +644,33 @@ fn callback_args(memory: &mut dyn GuestMemory, block: u32, result: u32) -> Vec<u
         // The instance: the object (opaque to the program).
         Kind::PoolTimer => vec![object, context, object],
         Kind::PoolWait => vec![object, context, object, u64::from(result)],
+        Kind::RegisteredWait => vec![context, u64::from(result == WAIT_TIMEOUT)],
     }
 }
 
-/// `OTW_TimerQueueTimer(block)`: a timer's thread, at its start and each
-/// time its callback returns into it. It goes on in the callback as its own
-/// code, returning here, until the timer is deleted or has made its one
-/// call; then it ends.
+/// The timer's callback returned: one less under way; a registered wait
+/// waits again, for its whole timeout.
+fn returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) {
+    done(ctx, memory, block);
+    if kind_of(memory, block) == Kind::RegisteredWait && memory.read_u64(block + DUE_AT) != Some(NEVER) {
+        let timeout = memory.read_u32(block + TIMEOUT).unwrap_or(INFINITE);
+        let _ = memory.write_u64(block + DUE_AT, deadline(ctx, timeout));
+    }
+}
+
+/// `OTW_TimerQueueTimer(block)`, `OTW_WaitThread(block)`: a timer's or a
+/// registered wait's thread, at its start and each time its callback
+/// returns into it. It goes on in the callback as its own code, returning
+/// here, until the timer is deleted or has made its one call; then it
+/// ends.
 pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> u32 {
     let thread = memory.current_thread();
-    let (start, block, returned) = match own_code::running(ctx, thread) {
+    let (start, block, back_from_callback) = match own_code::running(ctx, thread) {
         Some(running) => (Some(running.start), running.state[0] as u32, running.state[1] != 0),
         None => (own_code::start(memory), block, false),
     };
-    if returned {
-        done(ctx, memory, block);
+    if back_from_callback {
+        returned(ctx, memory, block);
     }
     let keep = |busy: bool| {
         if let Some(start) = start {
@@ -599,7 +678,7 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
         }
     };
     keep(false);
-    let back = u64::from(ctx.builtin_proc(TIMER_THREAD));
+    let back = u64::from(ctx.builtin_proc(kind_of(memory, block).entry()));
     loop {
         match next(ctx, memory, block) {
             Next::OffCpu => return 0,
@@ -615,7 +694,7 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                     keep(false);
                 }
                 call_back(memory, callback, &args);
-                done(ctx, memory, block);
+                returned(ctx, memory, block);
             }
             Next::Stop => {
                 exited(ctx, memory, block);

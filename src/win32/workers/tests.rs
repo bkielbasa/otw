@@ -249,7 +249,7 @@ const DUE_TIME: u32 = 0x9100;
 fn pool_ctx(wide: bool) -> (ApiContext, Noting) {
     use crate::kernel::syscall::SystemCalls;
     let (ctx, _) = if wide { x64() } else { x86() };
-    let entries = [(TIMER_THREAD.to_string(), ENTRY), (POOL_CALL.to_string(), POOL_ENTRY)];
+    let entries = [(TIMER_THREAD.to_string(), ENTRY), (POOL_CALL.to_string(), POOL_ENTRY), (WAIT_THREAD.to_string(), WAIT_ENTRY)];
     let ctx = ApiContext { builtin: std::rc::Rc::new(entries.into_iter().collect()), ..ctx };
     let mut memory = Noting::new(wide);
     // Thread ids of its own (#354).
@@ -533,4 +533,107 @@ fn bad_thread_pool_arguments_are_refused() {
     api(&ctx, &mut memory, "SetThreadpoolTimer", &[0x1234, 0, 0, 0]);
     assert_eq!(api(&ctx, &mut memory, "IsThreadpoolTimerSet", &[0x1234]), 0);
     assert!(memory.threads.is_empty());
+}
+
+// ── RegisterWaitForSingleObject (#313) ──
+
+/// Where registered waits' threads start (`OTW_WaitThread`).
+const WAIT_ENTRY: u32 = 0x7000_0420;
+
+/// RegisterWaitForSingleObject(&wait, object, callback, context, timeout,
+/// flags): the wait, its thread started at [`WAIT_ENTRY`].
+fn register(ctx: &ApiContext, memory: &mut Noting, object: u32, callback: u64, context: u64, timeout: u32, flags: u32) -> u32 {
+    let at: u32 = 0x9000;
+    let args = [u64::from(at), u64::from(object), callback, context, u64::from(timeout), u64::from(flags)];
+    assert_eq!(api(ctx, memory, "RegisterWaitForSingleObject", &args), 1);
+    let wait = memory.read_ptr(at).unwrap() as u32;
+    assert_eq!(memory.threads.last().copied(), Some((WAIT_ENTRY, wait)), "a built-in entry, no code of OTW's in the process");
+    wait
+}
+
+fn event(ctx: &ApiContext, memory: &mut Noting, manual: u32) -> u32 {
+    crate::win32::sync::dispatch(ctx, memory, "CreateEventW", &[0, manual, 0, 0]).unwrap().value
+}
+
+fn set_event(ctx: &ApiContext, memory: &mut Noting, event: u32) {
+    crate::win32::sync::dispatch(ctx, memory, "SetEvent", &[event]).unwrap();
+}
+
+#[test]
+fn a_registered_wait_goes_on_in_its_callback_each_time_its_object_is_signalled() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let object = event(&ctx, &mut memory, 0);
+    let wait = register(&ctx, &mut memory, object, HIGH, DATA, INFINITE, 0);
+    set_event(&ctx, &mut memory, object);
+    run(&ctx, &mut memory, wait);
+    // WAITORTIMERCALLBACK(context, FALSE): signalled, not timed out;
+    // returning into the entry.
+    assert_eq!(went_to(&memory), (HIGH, DATA, 0));
+    let rsp = memory.resumed_full.clone().unwrap().gpr[4];
+    assert_eq!(memory.read_u64(rsp as u32), Some(u64::from(WAIT_ENTRY)));
+    assert!(memory.calls.is_empty(), "nothing called from inside OTW");
+    // Back from it: it waits again.
+    memory.suspends = true;
+    run(&ctx, &mut memory, wait);
+    assert!(memory.resumed_full.is_none());
+    assert!(ctx.shared.borrow().sync.waits_for_thread(memory.thread));
+    memory.suspends = false;
+    set_event(&ctx, &mut memory, object);
+    run(&ctx, &mut memory, wait);
+    assert_eq!(went_to(&memory), (HIGH, DATA, 0), "again");
+    // UnregisterWaitEx(wait, event) from another thread, the callback
+    // under way: the thread sets the event on its way out (#128).
+    let done = event(&ctx, &mut memory, 1);
+    let thread = memory.thread;
+    memory.thread = other_thread(&ctx);
+    assert_eq!(api(&ctx, &mut memory, "UnregisterWaitEx", &[u64::from(wait), u64::from(done)]), 1);
+    assert!(!signaled(&ctx, done));
+    memory.thread = thread;
+    set_event(&ctx, &mut memory, object);
+    run(&ctx, &mut memory, wait);
+    assert_eq!(went_to(&memory).0, END, "stopped, though its object is signalled");
+    assert!(signaled(&ctx, done));
+}
+
+#[test]
+fn a_registered_wait_that_times_out_says_so_and_once_calls_back_once() {
+    let (ctx, mut memory) = pool_ctx(true);
+    let object = event(&ctx, &mut memory, 0);
+    let wait = register(&ctx, &mut memory, object, 0x0040_1000, 5, 0, EXECUTE_ONLY_ONCE as u32);
+    run(&ctx, &mut memory, wait);
+    assert_eq!(went_to(&memory), (0x0040_1000, 5, 1), "timed out: TRUE");
+    run(&ctx, &mut memory, wait);
+    assert_eq!(went_to(&memory).0, END, "WT_EXECUTEONLYONCE");
+    assert_eq!(memory.read_u32(wait + COMPLETION), Some(EXITED));
+}
+
+#[test]
+fn a_32_bit_registered_wait_finds_its_arguments_on_the_stack() {
+    let (ctx, mut memory) = pool_ctx(false);
+    let object = event(&ctx, &mut memory, 1);
+    set_event(&ctx, &mut memory, object);
+    let wait = register(&ctx, &mut memory, object, 0x0040_1000, 0xC0FFEE, 500, 0);
+    run(&ctx, &mut memory, wait);
+    let resume = memory.resumed.expect("the thread goes on");
+    assert_eq!(resume.eip, 0x0040_1000);
+    assert_eq!(memory.read_u32(resume.esp), Some(WAIT_ENTRY));
+    assert_eq!((memory.read_u32(resume.esp + 4), memory.read_u32(resume.esp + 8)), (Some(0xC0FFEE), Some(0)));
+}
+
+#[test]
+fn an_arm64_registered_wait_goes_on_in_its_callback_with_arm64_registers() {
+    // #313: its thread ran x64 code OTW wrote into the process.
+    let (ctx, mut memory) = pool_ctx(true);
+    memory.arm64 = true;
+    let object = event(&ctx, &mut memory, 1);
+    set_event(&ctx, &mut memory, object);
+    let wait = register(&ctx, &mut memory, object, HIGH, DATA, INFINITE, 0);
+    let mut full = crate::kernel::memory::FullRegisters::default();
+    full.arm64_sp = u64::from(SP);
+    full.arm64_x[30] = END;
+    memory.full = Some(full);
+    api(&ctx, &mut memory, WAIT_THREAD, &[u64::from(wait)]);
+    let full = memory.resumed_full.clone().expect("the thread goes on");
+    assert_eq!((full.arm64_pc, full.arm64_x[0], full.arm64_x[1]), (HIGH, DATA, 0));
+    assert_eq!((full.arm64_x[30], full.arm64_sp), (u64::from(WAIT_ENTRY), u64::from(SP)), "returns into the entry");
 }
