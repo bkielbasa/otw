@@ -593,7 +593,7 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32, String> {
 }
 
 /// The chunks of a DXBC container: (four-character tag, data).
-fn container(bytes: &[u8]) -> Result<Vec<([u8; 4], &[u8])>, String> {
+pub(crate) fn container(bytes: &[u8]) -> Result<Vec<([u8; 4], &[u8])>, String> {
     if bytes.get(..4) != Some(b"DXBC") {
         return Err("not a DXBC container".into());
     }

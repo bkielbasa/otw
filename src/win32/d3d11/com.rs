@@ -56,9 +56,17 @@ pub enum Kind {
     DcompVisual,
     /// IDCompositionRectangleClip.
     DcompClip,
+    /// ID3D11ShaderReflection: what D3DReflect hands out.
+    ShaderReflection,
+    /// ID3D11ShaderReflectionConstantBuffer, ...Variable, ...Type: a
+    /// reflection's parts. They have no IUnknown (their vtables start
+    /// with their own methods) and live as long as the reflection.
+    ReflectionBuffer,
+    ReflectionVariable,
+    ReflectionType,
 }
 
-pub const KINDS: [Kind; 37] = [
+pub const KINDS: [Kind; 41] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -96,7 +104,24 @@ pub const KINDS: [Kind; 37] = [
     Kind::DcompTarget,
     Kind::DcompVisual,
     Kind::DcompClip,
+    Kind::ShaderReflection,
+    Kind::ReflectionBuffer,
+    Kind::ReflectionVariable,
+    Kind::ReflectionType,
 ];
+
+/// Whether an interface starts with IUnknown's three methods (all but a
+/// shader reflection's parts).
+pub fn has_unknown(kind: Kind) -> bool {
+    !matches!(kind, Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType)
+}
+
+/// Every method of an interface in vtable order, IUnknown's included
+/// when it has them.
+pub fn vtable_methods(kind: Kind) -> Vec<&'static str> {
+    let unknown: &[&'static str] = if has_unknown(kind) { &UNKNOWN } else { &[] };
+    unknown.iter().copied().chain(methods(kind)).collect()
+}
 
 pub const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
 const OBJECT: [&str; 4] = ["SetPrivateData", "SetPrivateDataInterface", "GetPrivateData", "GetParent"];
@@ -358,6 +383,43 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         Kind::ClassLinkage => join(&[&CHILD, &["GetClassInstance", "CreateClassInstance"]]),
         Kind::ClassInstance => join(&[&CHILD, &["GetClassLinkage", "GetDesc", "GetInstanceName", "GetTypeName"]]),
         Kind::Blob => vec!["GetBufferPointer", "GetBufferSize"],
+        // d3d11shader.h
+        Kind::ShaderReflection => vec![
+            "GetDesc",
+            "GetConstantBufferByIndex",
+            "GetConstantBufferByName",
+            "GetResourceBindingDesc",
+            "GetInputParameterDesc",
+            "GetOutputParameterDesc",
+            "GetPatchConstantParameterDesc",
+            "GetVariableByName",
+            "GetResourceBindingDescByName",
+            "GetMovInstructionCount",
+            "GetMovcInstructionCount",
+            "GetConversionInstructionCount",
+            "GetBitwiseInstructionCount",
+            "GetGSInputPrimitive",
+            "IsSampleFrequencyShader",
+            "GetNumInterfaceSlots",
+            "GetMinFeatureLevel",
+            "GetThreadGroupSize",
+            "GetRequiresFlags",
+        ],
+        Kind::ReflectionBuffer => vec!["GetDesc", "GetVariableByIndex", "GetVariableByName"],
+        Kind::ReflectionVariable => vec!["GetDesc", "GetType", "GetBuffer", "GetInterfaceSlot"],
+        Kind::ReflectionType => vec![
+            "GetDesc",
+            "GetMemberTypeByIndex",
+            "GetMemberTypeByName",
+            "GetMemberTypeName",
+            "IsEqual",
+            "GetSubType",
+            "GetBaseClass",
+            "GetNumInterfaces",
+            "GetInterfaceByIndex",
+            "IsOfType",
+            "ImplementsInterface",
+        ],
         // IDXGIObject, IDXGIDeviceSubObject, IDXGIResource
         Kind::DxgiResource => {
             join(&[
@@ -457,6 +519,9 @@ pub const CLIP_SETTERS: [(&str, &str); 12] = [
 pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
     if matches!(kind, Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip) {
         return dcomp_arg_count(kind, method);
+    }
+    if matches!(kind, Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType) {
+        return reflection_arg_count(kind, method);
     }
     Some(match method {
         "QueryInterface" => 2,
@@ -577,6 +642,26 @@ fn dcomp_arg_count(kind: Kind, method: &str) -> Option<usize> {
     })
 }
 
+/// A shader reflection's methods' arguments after `this`.
+fn reflection_arg_count(kind: Kind, method: &str) -> Option<usize> {
+    if !vtable_methods(kind).contains(&method) {
+        return None;
+    }
+    Some(match method {
+        "QueryInterface" | "GetResourceBindingDesc" | "GetInputParameterDesc" | "GetOutputParameterDesc"
+        | "GetPatchConstantParameterDesc" | "GetResourceBindingDescByName" => 2,
+        "GetThreadGroupSize" => 3,
+        "AddRef" | "Release" | "GetMovInstructionCount" | "GetMovcInstructionCount" | "GetConversionInstructionCount"
+        | "GetBitwiseInstructionCount" | "GetGSInputPrimitive" | "IsSampleFrequencyShader" | "GetNumInterfaceSlots"
+        | "GetRequiresFlags" | "GetType" | "GetBuffer" | "GetSubType" | "GetBaseClass" | "GetNumInterfaces" => 0,
+        _ => 1,
+    })
+}
+
+/// ID3D11ShaderReflection's IIDs: d3dcompiler_47's and d3dcompiler_43's.
+pub const ID3D11SHADERREFLECTION: &str = "8d536ca1-0cca-4956-a837-786963755584";
+pub const ID3D11SHADERREFLECTION_43: &str = "0a233719-3960-4578-9d7c-203b8b1d9cc1";
+
 pub const IUNKNOWN: &str = "00000000-0000-0000-c000-000000000046";
 pub const IDXGIOBJECT: &str = "aec22fb8-76f3-4639-9be0-28eb43a67a2e";
 pub const IDXGIDEVICE: &str = "54ec77fa-1377-44e6-8c32-88fd5f44c84c";
@@ -650,6 +735,8 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::DcompTarget => &["eacdd04c-117e-4e17-88f4-d1b12b0e3d89"],
         Kind::DcompVisual => &["4d93059d-097b-4651-9a60-f0f25116e2f3", "e8de1639-4331-4b26-bc5f-6a321d347a85"],
         Kind::DcompClip => &["64ac3703-9d3f-45ec-a109-7cac0e7a13a7", "9842ad7d-d9cf-4908-aed7-48b51da5e7c2"],
+        Kind::ShaderReflection => &[ID3D11SHADERREFLECTION, ID3D11SHADERREFLECTION_43],
+        Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => &[],
     }
 }
 
@@ -679,7 +766,7 @@ pub const COMPILER_EXPORTS: [&str; 8] =
 pub fn entry_names() -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for kind in KINDS {
-        for method in UNKNOWN.iter().copied().chain(methods(kind)) {
+        for method in vtable_methods(kind) {
             names.push(format!("{}{method}", prefix(kind)));
         }
     }
@@ -737,6 +824,19 @@ mod tests {
         // IDCompositionVisual's 20 and IDCompositionVisual2's 2.
         assert_eq!(total(Kind::DcompVisual), 22);
         assert_eq!(total(Kind::DcompClip), 27);
+        // d3d11shader.h: ID3D11ShaderReflection's 3 and 19; its parts
+        // have no IUnknown.
+        assert_eq!(vtable_methods(Kind::ShaderReflection).len(), 22);
+        assert_eq!(vtable_methods(Kind::ReflectionBuffer).len(), 3);
+        assert_eq!(vtable_methods(Kind::ReflectionVariable).len(), 4);
+        assert_eq!(vtable_methods(Kind::ReflectionType).len(), 11);
+        let at = |k, m: &str| vtable_methods(k).iter().position(|x| *x == m).unwrap();
+        assert_eq!(at(Kind::ShaderReflection, "GetConstantBufferByName"), 5);
+        assert_eq!(at(Kind::ShaderReflection, "GetResourceBindingDescByName"), 11);
+        assert_eq!(at(Kind::ShaderReflection, "GetThreadGroupSize"), 20);
+        assert_eq!(at(Kind::ShaderReflection, "GetRequiresFlags"), 21);
+        assert_eq!(at(Kind::ReflectionVariable, "GetType"), 1);
+        assert_eq!(at(Kind::ReflectionType, "GetMemberTypeName"), 3);
     }
 
     #[test]
@@ -768,7 +868,7 @@ mod tests {
     #[test]
     fn every_method_has_its_32_bit_argument_count() {
         for kind in KINDS {
-            for method in UNKNOWN.iter().copied().chain(methods(kind)) {
+            for method in vtable_methods(kind) {
                 assert!(arg_count(kind, method).is_some(), "{kind:?}.{method}");
             }
         }

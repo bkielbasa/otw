@@ -31,6 +31,7 @@ use crate::kernel::pe::ImportName;
 use crate::win32::{raster, ApiContext, ApiOutcome, GuestMemory};
 
 mod composition;
+mod reflection;
 
 const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
@@ -98,6 +99,11 @@ enum Object {
     DcompVisual(super::dcomp::Visual),
     /// A rectangle clip: left, top, right, bottom.
     DcompClip([f32; 4]),
+    /// ID3D11ShaderReflection, and its parts (see `reflection`).
+    ShaderReflection(Arc<reflection::Reflected>),
+    ReflectionBuffer(Arc<reflection::BufferPart>),
+    ReflectionVariable(Arc<reflection::VariablePart>),
+    ReflectionType(Arc<reflection::TypePart>),
 }
 
 /// An ID3D11ClassInstance: its linkage, its name (none when created by
@@ -141,6 +147,10 @@ impl Object {
             Object::DcompTarget { .. } => Kind::DcompTarget,
             Object::DcompVisual(_) => Kind::DcompVisual,
             Object::DcompClip(_) => Kind::DcompClip,
+            Object::ShaderReflection(_) => Kind::ShaderReflection,
+            Object::ReflectionBuffer(_) => Kind::ReflectionBuffer,
+            Object::ReflectionVariable(_) => Kind::ReflectionVariable,
+            Object::ReflectionType(_) => Kind::ReflectionType,
         }
     }
 }
@@ -265,7 +275,7 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
     if let Some(&table) = ctx.shared.borrow().d3d11.vtables.get(&kind) {
         return table;
     }
-    let names: Vec<String> = com::UNKNOWN.iter().copied().chain(com::methods(kind)).map(|m| format!("{}{m}", com::prefix(kind))).collect();
+    let names: Vec<String> = com::vtable_methods(kind).into_iter().map(|m| format!("{}{m}", com::prefix(kind))).collect();
     let size = ptr(memory);
     let table = ctx.shared.borrow_mut().heap.alloc(size * names.len() as u32).unwrap_or(0);
     for (index, name) in names.iter().enumerate() {
@@ -747,6 +757,8 @@ fn compiler_export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 }
             }
         }
+        // (code, size, iid, &reflection)
+        "D3DReflect" => reflection::d3d_reflect(ctx, memory, p(0), p(1), p(2), p(3)),
         "D3DCreateBlob" => {
             // (size, &blob): made in the program's heap and zeroed there,
             // not first as a buffer of its size (#351).
@@ -907,6 +919,17 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                     shared.heap.free(data);
                 }
             }
+            // A reflection takes its parts and their strings with it.
+            Object::ShaderReflection(r) => {
+                let (parts, owned) = reflection::leftovers(r);
+                state.objects.remove(&this);
+                for part in &parts {
+                    state.objects.remove(part);
+                }
+                for va in parts.into_iter().chain(owned) {
+                    shared.heap.free(va);
+                }
+            }
             // A view holds its resource (CreateXView took a reference),
             // as do a resource's DXGI side and keyed mutex.
             Object::DxgiResource { resource } | Object::KeyedMutex { resource } | Object::View { resource, .. } => {
@@ -969,6 +992,9 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::Device => making(ctx, Some(this), || device(ctx, memory, method, this, a)),
         Kind::Context => context(ctx, memory, method, this, a),
         Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip => composition::call(ctx, memory, kind, method, this, a),
+        Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => {
+            reflection::call(ctx, memory, kind, method, this, a)
+        }
         _ => child(ctx, memory, method, this, a),
     }
 }
