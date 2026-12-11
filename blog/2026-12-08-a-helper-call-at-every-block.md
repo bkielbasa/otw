@@ -132,8 +132,10 @@ The helper was not only a check. When it saw a request it:
 3. cleared `tcg_exit_req`, and made the JIT region writable again for the
    outermost `uc_emu_start` on Apple Silicon (`tb_exec_unlock`).
 
-The first point matters more than it looks. On AArch64, a chained jump
-(`goto_tb`) does not write the guest PC: the PC in the CPU state is
+The first point matters more than it looks. A chained jump does not
+write the guest PC, on x86 or AArch64: `gen_goto_tb` emits the
+`goto_tb` first and the store of the PC after it, for the case the jump
+is not (yet) patched. The PC in the CPU state is
 whatever was last stored, often the start of an earlier block. If the
 check exits without setting it, emulation resumes at the wrong place.
 
@@ -304,8 +306,8 @@ Unit tests of OTW's Unicorn alone, for both guests (`src/kernel/cpu.rs`,
 
 Run against a build that leaves out the PC update in `cpu_tb_exec`, the
 stop tests fail on both guests and the AArch64 timeout test fails (stopped
-at an address that is not a block's start; on x86 a chained jump writes
-`eip` first, so only the stop tests catch it there). Against a build that
+at an address that is not a block's start; the x86 one, then with three
+runs, happened to stop where the stale `eip` was right). Against a build that
 ignores `skip_sync_pc_on_exit`, the PC-moving hook tests fail.
 
 ## What it teaches
