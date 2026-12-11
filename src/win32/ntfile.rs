@@ -275,6 +275,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             let handle = win32(ctx, memory, "CreateFileW", &[text, p(1), share, 0, creation, flags, 0]);
             free(ctx, text);
+            if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                let (pid, error) = (ctx.shared.borrow().pid, ctx.shared.borrow().last_error);
+                eprintln!("[access] process {pid:#x}: {name} {native} access {:#x} disposition {disposition}: handle {handle:#x}, error {error}", p(1));
+            }
             if handle == u32::MAX {
                 let status = status_of(ctx.shared.borrow().last_error);
                 write_io_status(memory, p(3), status, 0);
@@ -486,18 +490,55 @@ fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, 
     result
 }
 
-/// Where NTDLL's stub for `name` is, if NTDLL has it (a 64-bit process).
-fn stub_of(ctx: &ApiContext, name: &str) -> Option<u32> {
+/// Where NTDLL's stub for `name` is, if NTDLL has it: 32 bytes each in a
+/// 64-bit process, 16 in a 32-bit one (`nt::STUB_SIZE32`).
+fn stub_of(ctx: &ApiContext, name: &str, wide: bool) -> Option<u32> {
     let index = ctx.shared.borrow().nt.services.iter().position(|&n| n == name)? as u32;
-    Some(crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * 32)
+    let size = if wide { 32 } else { crate::win32::nt::STUB_SIZE32 };
+    Some(crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * size)
 }
 
 /// Whether the process's NTDLL stub for `name` was patched (a sandbox's
-/// broker intercepts it): its code is no longer OTW's.
+/// broker intercepts it): its code is no longer OTW's. A 64-bit stub
+/// begins `mov r10, rcx; mov eax`. A 32-bit one (#360) is `mov eax,
+/// index; mov edx, Wow64SystemServiceCall; call edx`, and Chromium's
+/// 32-bit interception keeps its `mov eax, index` and `mov edx`: it puts
+/// its own thunk in EDX and jumps (`jmp edx`), so the stub is OTW's only
+/// while EDX is still the service call and the call a `call edx`.
 pub fn intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<u32> {
-    let stub = stub_of(ctx, name)?;
-    let code = memory.read_bytes(stub, 4)?;
-    (code != [0x4C, 0x8B, 0xD1, 0xB8]).then_some(stub)
+    let wide = memory.ptr_size() == 8;
+    let stub = stub_of(ctx, name, wide)?;
+    if wide {
+        let code = memory.read_bytes(stub, 4)?;
+        return (code != [0x4C, 0x8B, 0xD1, 0xB8]).then_some(stub);
+    }
+    let code = memory.read_bytes(stub, 12)?;
+    let service_call = crate::kernel::memory::NTDLL_HANDLE + crate::win32::nt::SERVICE_CALL32;
+    let ours = code[5] == 0xBA && code[6..10] == service_call.to_le_bytes() && code[10..12] == [0xFF, 0xD2];
+    (!ours).then_some(stub)
+}
+
+/// The head of `brokered_open`'s block at `block`: the name's
+/// UNICODE_STRING (its `length` bytes at `text`), and at 0x10 the
+/// OBJECT_ATTRIBUTES naming it (no root, OBJ_CASE_INSENSITIVE), each with
+/// pointers of the process's width (`wide`: 8 bytes; else 4, and the
+/// attributes 24 bytes long, not 48).
+fn object_attributes(wide: bool, block: u32, text: u32, length: u16) -> Vec<u8> {
+    let mut head = vec![0u8; 0x80];
+    head[0..2].copy_from_slice(&length.to_le_bytes());
+    head[2..4].copy_from_slice(&(length + 2).to_le_bytes());
+    if wide {
+        head[8..16].copy_from_slice(&u64::from(text).to_le_bytes());
+        head[0x10..0x14].copy_from_slice(&48u32.to_le_bytes());
+        head[0x20..0x28].copy_from_slice(&u64::from(block).to_le_bytes());
+        head[0x28..0x2C].copy_from_slice(&0x40u32.to_le_bytes());
+    } else {
+        head[4..8].copy_from_slice(&text.to_le_bytes());
+        head[0x10..0x14].copy_from_slice(&24u32.to_le_bytes());
+        head[0x18..0x1C].copy_from_slice(&block.to_le_bytes());
+        head[0x1C..0x20].copy_from_slice(&0x40u32.to_le_bytes());
+    }
+    head
 }
 
 /// CreateFile of a file the process may not open itself, in a sandboxed
@@ -506,9 +547,10 @@ pub fn intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, na
 /// the broker). The handle, or `None` (then CreateFile fails as it
 /// would have, access denied).
 pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> Option<u32> {
-    if ctx.shared.borrow().nt.in_service || memory.ptr_size() != 8 {
+    if ctx.shared.borrow().nt.in_service {
         return None;
     }
+    let wide = memory.ptr_size() == 8;
     let stub = intercepted(ctx, memory, "NtCreateFile")?;
     let absolute = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, path.as_bytes())).into_owned();
     let native = if absolute.starts_with("\\\\.\\") || absolute.starts_with("\\\\?\\") {
@@ -524,15 +566,7 @@ pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
     let block = ctx.shared.borrow_mut().heap.alloc(0x80 + units.len() as u32 * 2 + 2)?;
     let text = block + 0x80;
     let bytes: Vec<u8> = units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect();
-    let mut head = vec![0u8; 0x80];
-    let length = (units.len() * 2) as u16;
-    head[0..2].copy_from_slice(&length.to_le_bytes());
-    head[2..4].copy_from_slice(&(length + 2).to_le_bytes());
-    head[8..16].copy_from_slice(&u64::from(text).to_le_bytes());
-    // OBJECT_ATTRIBUTES at 0x10: length 48, no root, the name, OBJ_CASE_INSENSITIVE.
-    head[0x10..0x14].copy_from_slice(&48u32.to_le_bytes());
-    head[0x20..0x28].copy_from_slice(&u64::from(block).to_le_bytes());
-    head[0x28..0x2C].copy_from_slice(&0x40u32.to_le_bytes());
+    let head = object_attributes(wide, block, text, (units.len() * 2) as u16);
     memory.write_bytes(block, &head)?;
     memory.write_bytes(text, &bytes)?;
     let (attributes, io_status, handle) = (block + 0x10, block + 0x40, block + 0x50);
@@ -554,7 +588,7 @@ pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         0,
     ];
     let status = memory.call_guest_at(u64::from(stub), &args).unwrap_or(u64::from(STATUS_ACCESS_DENIED)) as u32;
-    let opened = memory.read_u64(handle).unwrap_or(0) as u32;
+    let opened = memory.read_ptr(handle).unwrap_or(0) as u32;
     free(ctx, block);
     if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
         eprintln!("[access] {native} through the broker: status {status:#x}, handle {opened:#x}");
@@ -694,5 +728,92 @@ mod tests {
         assert_eq!(status_of(2), STATUS_OBJECT_NAME_NOT_FOUND);
         assert_eq!(status_of(32), STATUS_SHARING_VIOLATION);
         assert_eq!(status_of(0), 0);
+    }
+
+    /// A 32-bit sandboxed process whose broker intercepts NtCreateFile:
+    /// the interception's calls, and the handle it gives.
+    struct Sandboxed32 {
+        inner: crate::win32::nt6::testing::Sparse,
+        calls: Vec<(u64, Vec<u64>, Vec<u8>, String)>,
+    }
+
+    impl GuestMemory for Sandboxed32 {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.inner.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.inner.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.inner.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            4
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            // What the interception reads: OBJECT_ATTRIBUTES (24 bytes),
+            // and the name through its UNICODE_STRING.
+            let attributes = self.read_bytes(args[2] as u32, 24)?;
+            let name_at = u32::from_le_bytes(attributes[8..12].try_into().ok()?);
+            let length = u16::from_le_bytes(self.read_bytes(name_at, 2)?.try_into().ok()?);
+            let text = self.read_u32(name_at + 4)?;
+            let units: Vec<u16> = self.read_bytes(text, length as usize)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            self.calls.push((func, args.to_vec(), attributes, String::from_utf16_lossy(&units)));
+            // The handle, four bytes, and the next four left alone.
+            self.write_u32(args[0] as u32, 0x1234)?;
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn a_32_bit_processs_patched_nt_create_file_is_called_with_4_byte_structures() {
+        // #360: 32-bit Firefox's GPU process could not write WebRender's
+        // shader cache: CreateFile of a file its restricted token may not
+        // write never reached its broker, as in a 64-bit process.
+        use crate::kernel::memory::NTDLL_HANDLE;
+        use crate::win32::nt::{export_stub32, STUB_SIZE32, SERVICE_CALL32};
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().nt.services = vec!["NtClose", "NtCreateFile"];
+        let mut m = Sandboxed32 { inner: crate::win32::nt6::testing::x86().1, calls: Vec::new() };
+        let stub = NTDLL_HANDLE + 0x8000 + STUB_SIZE32;
+        let _ = m.write_bytes(stub, &export_stub32("NtCreateFile", 1, 0, NTDLL_HANDLE, stub, 11));
+        assert_eq!(intercepted(&ctx, &mut m, "NtCreateFile"), None, "OTW's own stub");
+        assert_eq!(brokered_open(&ctx, &mut m, "C:\\profile\\shader-cache\\x", 0x4000_0000, 7, 2, 0x80), None);
+        assert!(m.calls.is_empty());
+        // Chromium's patch: the same `mov eax, 1`, its thunk in EDX, `jmp edx`.
+        let mut patched = vec![0xB8, 1, 0, 0, 0, 0xBA];
+        patched.extend_from_slice(&0x0123_4560u32.to_le_bytes());
+        patched.extend_from_slice(&[0xFF, 0xE2]);
+        let _ = m.write_bytes(stub, &patched);
+        assert_eq!(intercepted(&ctx, &mut m, "NtCreateFile"), Some(stub));
+        assert_ne!(0x0123_4560, NTDLL_HANDLE + SERVICE_CALL32);
+        let opened = brokered_open(&ctx, &mut m, "C:\\profile\\shader-cache\\x", 0x4000_0000, 7, 2, 0x80);
+        assert_eq!(opened, Some(0x1234));
+        let (func, args, attributes, name) = m.calls.pop().unwrap();
+        assert_eq!(func, u64::from(stub));
+        assert_eq!(args.len(), 11);
+        assert_eq!(name, "\\??\\C:\\profile\\shader-cache\\x");
+        // Length 24, no root, the name, OBJ_CASE_INSENSITIVE.
+        assert_eq!(u32::from_le_bytes(attributes[0..4].try_into().unwrap()), 24);
+        assert_eq!(u32::from_le_bytes(attributes[4..8].try_into().unwrap()), 0);
+        assert_eq!(u32::from_le_bytes(attributes[12..16].try_into().unwrap()), 0x40);
+        // GENERIC_WRITE with SYNCHRONIZE and FILE_READ_ATTRIBUTES; share;
+        // FILE_OVERWRITE_IF; synchronous, not a directory.
+        assert_eq!(args[1], 0x4010_0080);
+        assert_eq!((args[6], args[7], args[8]), (7, 5, 0x60));
+    }
+
+    #[test]
+    fn object_attributes_have_the_processs_pointer_width() {
+        let wide = object_attributes(true, 0x1000, 0x1080, 10);
+        assert_eq!(&wide[0..4], &[10, 0, 12, 0]);
+        assert_eq!(u64::from_le_bytes(wide[8..16].try_into().unwrap()), 0x1080);
+        assert_eq!(u32::from_le_bytes(wide[0x10..0x14].try_into().unwrap()), 48);
+        assert_eq!(u64::from_le_bytes(wide[0x20..0x28].try_into().unwrap()), 0x1000);
+        let narrow = object_attributes(false, 0x1000, 0x1080, 10);
+        assert_eq!(&narrow[0..8], &[10, 0, 12, 0, 0x80, 0x10, 0, 0]);
+        assert_eq!(u32::from_le_bytes(narrow[0x10..0x14].try_into().unwrap()), 24);
+        assert_eq!(u32::from_le_bytes(narrow[0x18..0x1C].try_into().unwrap()), 0x1000);
+        assert_eq!(u32::from_le_bytes(narrow[0x1C..0x20].try_into().unwrap()), 0x40);
     }
 }

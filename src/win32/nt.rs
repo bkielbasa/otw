@@ -3341,6 +3341,59 @@ mod tests {
     }
 
     #[test]
+    fn a_32_bit_service_is_not_handed_to_the_sandboxs_interception_again() {
+        // #360: 32-bit Firefox's GPU process writes WebRender's shader
+        // cache. CreateFileW is denied its low-integrity token and calls its
+        // broker's interception of NtCreateFile; the interception first
+        // calls the original stub, a system service. That one, denied too,
+        // must fail, not call the interception again (it did, 48 levels
+        // deep, until the callbacks ran out: never asking the broker).
+        use crate::kernel::{memory::NTDLL_HANDLE, pe::ImportName, syscall::{Args, SystemCalls}};
+        use crate::win32::security::{token, Sid, Token};
+        let root = crate::win32::crt::TestDir::drive("nt-service-again").kept();
+        std::fs::create_dir_all(root.join("profile/shader-cache")).unwrap();
+        let (ctx, sparse) = process32_with_exports();
+        let user = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let mut low = user.restricted(&[], true, &[]);
+        assert!(low.set_integrity(token::LOW));
+        ctx.shared.borrow_mut().token = low;
+        let mut m = crate::win32::nt6::testing::Calls::new(sparse);
+        m.result = 0xC000_0022;
+        // The broker's patch of NtCreateFile: `mov edx, its thunk; jmp edx`.
+        let stub = NTDLL_HANDLE + export_rva(&mut m.memory, NTDLL_HANDLE, "NtCreateFile").unwrap();
+        let _ = m.write_bytes(stub + 5, &[0xBA, 0x60, 0x45, 0x23, 0x01, 0xFF, 0xE2]);
+        assert_eq!(crate::win32::ntfile::intercepted(&ctx, &mut m, "NtCreateFile"), Some(stub));
+        let path = "C:\\profile\\shader-cache\\startup_shaders";
+        let units: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes(0x2000, &units);
+        let call = |m: &mut crate::win32::nt6::testing::Calls, dll: &str, name: &str, args: &[u32]| {
+            let import = ImportName::ByName(name.into());
+            SystemCalls::call(&ctx, m, dll, &import, &Args::narrow(args), 0).unwrap().value
+        };
+        // The service: NtCreateFile(&handle, GENERIC_WRITE, attributes,
+        // &io, 0, 0x80, share, FILE_OPEN_IF, synchronous, 0, 0); the
+        // UNICODE_STRING and 24-byte OBJECT_ATTRIBUTES of a 32-bit process.
+        let native = format!("\\??\\{path}");
+        let name: Vec<u8> = native.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let _ = m.write_bytes(0x3000, &name);
+        let _ = m.write_bytes(0x1000, &[&(name.len() as u16).to_le_bytes()[..], &(name.len() as u16 + 2).to_le_bytes(), &0x3000u32.to_le_bytes()].concat());
+        let _ = m.write_bytes(0x1010, &[24u32, 0, 0x1000, 0x40, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+        let service = ctx.shared.borrow().nt.services.iter().position(|&n| n == "NtCreateFile").unwrap() as u32;
+        let slot = super::service_thunk(&ctx, service).unwrap();
+        let index = (slot - 0x7000_0000) / crate::kernel::iat::THUNK_STRIDE;
+        let status = call(&mut m, crate::win32::DYNAMIC_DLL, &format!("slot{index}"), &[0x1100, 0x4000_0000, 0x1010, 0x1108, 0, 0x80, 7, 3, 0x60, 0, 0]);
+        assert_eq!(status, 0xC000_0022, "denied");
+        assert!(m.calls.is_empty(), "the service did not call the interception: {:x?}", m.calls);
+        assert!(!ctx.shared.borrow().nt.in_service, "and the mark is gone after it");
+        // The program's own CreateFileW: through the interception, once.
+        let status = call(&mut m, "KERNEL32.dll", "CreateFileW", &[0x2000, 0x4000_0000, 7, 0, 4, 0x80, 0]);
+        assert_eq!(status, u32::MAX);
+        assert_eq!(m.calls.len(), 1);
+        assert_eq!(m.calls[0].0, u64::from(stub));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    }
+
+    #[test]
     fn a_32_bit_systems_other_exports_jump_to_their_thunks() {
         use crate::kernel::memory::{KERNEL32_HANDLE32, NTDLL_HANDLE};
         use crate::win32::GuestMemory;

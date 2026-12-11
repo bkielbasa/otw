@@ -1656,6 +1656,8 @@ impl ApiContext {
 
     /// Whether a call is a system service: a `syscall` of NTDLL's stubs
     /// (`nt::service_thunk`).
+    /// Whether a call came through the thunk of a system service
+    /// (`nt::SERVICE_DLL`).
     fn is_service(&self, dll: &str, name: &ImportName) -> bool {
         if dll != DYNAMIC_DLL {
             return false;
@@ -1794,6 +1796,12 @@ impl ApiContext {
         self.shared.borrow_mut().current_thread = memory.current_thread();
         // What other processes asked of this one's memory.
         remote::serve(self, memory);
+        // A system service (a `syscall` of a 64-bit NTDLL's stubs, a
+        // 32-bit one's `call edx` through its service table): marked while
+        // it runs, so that what it does is not handed to a sandbox's
+        // interception again (#360: a 32-bit process's denied CreateFile
+        // went back into the interception it came from, 48 levels deep).
+        let _service = self.is_service(dll_in, name_in).then(|| ServiceMark::enter(self));
         if args.x64() {
             // Each thread has its own last error, in its TEB (where the
             // program's own GetLastError and SetLastError read and write
@@ -1806,18 +1814,10 @@ impl ApiContext {
                 shared.last_error = own;
                 shared.sync.tebs.insert(thread, teb);
             }
-            // A system service (a `syscall` of NTDLL's stubs): marked, so
-            // that what it does is not handed to a sandbox's interception
-            // again.
-            let service = self.is_service(dll_in, name_in);
-            let outer = service.then(|| std::mem::replace(&mut self.shared.borrow_mut().nt.in_service, true));
             let outcome = match name.as_str().and_then(|text| sync::tls64(self, memory, teb, text, args)) {
                 Some(outcome) => Some(outcome),
                 None => x64::call(self, memory, &dll, &name, args, caller),
             };
-            if let Some(outer) = outer {
-                self.shared.borrow_mut().nt.in_service = outer;
-            }
             let error = self.shared.borrow().last_error;
             let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
             return outcome;
@@ -4209,6 +4209,26 @@ fn xmsg_dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
             Sent::TimedOut => fail(xmsg::ERROR_TIMEOUT, 0),
             Sent::NoWindow => fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0),
         },
+    }
+}
+
+/// A system service running (`nt.in_service`), until dropped: then what
+/// was there before (services call services).
+struct ServiceMark {
+    shared: Rc<RefCell<SharedState>>,
+    outer: bool,
+}
+
+impl ServiceMark {
+    fn enter(ctx: &ApiContext) -> Self {
+        let outer = std::mem::replace(&mut ctx.shared.borrow_mut().nt.in_service, true);
+        Self { shared: ctx.shared.clone(), outer }
+    }
+}
+
+impl Drop for ServiceMark {
+    fn drop(&mut self) {
+        self.shared.borrow_mut().nt.in_service = self.outer;
     }
 }
 
