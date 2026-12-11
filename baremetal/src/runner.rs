@@ -624,7 +624,11 @@ impl otw_vm::win32::lockless::Memory for StackMemory<'_> {
 
     fn read_present(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
         // The page tables only (a page not brought in yet, which `touch`
-        // would bring in with the runner's state, is not read).
+        // would bring in with the runner's state, is not read), and only
+        // once they are all there (#336).
+        if !memory::range_usable(va, len, crate::protection::USER_END, |page| self.space.is_mapped(page)) {
+            return None;
+        }
         let mut bytes = vec![0u8; len];
         self.space.read(va, &mut bytes).then_some(bytes)
     }
@@ -671,21 +675,30 @@ impl Runner {
         self.reserved_at(address) && !self.space.is_mapped(address) && self.space.map(address & !(PAGE - 1), PAGE)
     }
 
-    /// Make every page of a range (before the kernel writes there).
-    fn touch(&self, address: u64, size: usize) -> bool {
-        let mut page = address & !(PAGE - 1);
-        while page < address + size as u64 {
-            if !self.space.is_mapped(page) && !self.fault_in(page) {
-                return false;
-            }
-            page += PAGE;
+    /// Where the program's part of the address space ends.
+    fn user_end(&self) -> u64 {
+        if self.x64 {
+            crate::protection::USER_END
+        } else {
+            1 << 32
         }
-        true
     }
 
+    /// Make every page of a range (before the kernel reads or writes
+    /// there): none past the program's address space.
+    fn touch(&self, address: u64, size: usize) -> bool {
+        memory::range_usable(address, size, self.user_end(), |page| self.space.is_mapped(page) || self.fault_in(page))
+    }
+
+    /// The program's memory, read: its pages made first, the buffer
+    /// after (a length the program got wrong, gigabytes, fails the read,
+    /// not the kernel's heap: #336).
     pub(crate) fn read(&self, address: u64, len: usize) -> Option<Vec<u8>> {
+        if !self.touch(address, len) {
+            return None;
+        }
         let mut bytes = vec![0u8; len];
-        (self.touch(address, len) && self.space.read(address, &mut bytes)).then_some(bytes)
+        self.space.read(address, &mut bytes).then_some(bytes)
     }
 
     pub(crate) fn write(&self, address: u64, bytes: &[u8]) -> bool {
@@ -1471,6 +1484,9 @@ impl GuestMemory for NativeMemory<'_> {
         // The page tables only, as the lockless calls read a stack
         // (`try_lockless_call`): a page not there yet (`touch` brings it
         // in, with the runner's state) is read again with the lock.
+        if !memory::range_usable(va as u64, len, 1 << 32, |page| self.runner.space.is_mapped(page)) {
+            return None;
+        }
         let mut bytes = vec![0u8; len];
         self.runner.space.read(va as u64, &mut bytes).then_some(bytes)
     }

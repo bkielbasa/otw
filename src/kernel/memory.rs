@@ -308,6 +308,29 @@ pub fn first_free(reserved: &[(u64, u64)], from: u64, size: u64, limit: u64) -> 
     }
 }
 
+/// Whether the `len` bytes at `address` are memory a program may have:
+/// they end by `end` (where its part of the address space ends: 4 GiB
+/// for a 32-bit program) and every page of them is there or can be
+/// brought in (`page`, asked from the first page up, and not past the
+/// first it refuses). What reads and writes of a program's memory ask
+/// before they make a buffer of `len` bytes: a length a program got
+/// wrong, gigabytes, then fails the call as Windows fails it, instead of
+/// the kernel running out of memory for the buffer (#336).
+pub fn range_usable(address: u64, len: usize, end: u64, mut page: impl FnMut(u64) -> bool) -> bool {
+    let Some(last) = address.checked_add(len as u64) else { return false };
+    if last > end {
+        return false;
+    }
+    let mut at = address & !0xFFF;
+    while at < last {
+        if !page(at) {
+            return false;
+        }
+        at += 0x1000;
+    }
+    true
+}
+
 /// More heap for 64-bit processes, whose programs allocate far more. (Not
 /// at the pool's start: a program linked without relocations at
 /// 0x1_4000_0000, MinGW's default, is mapped at 0x4000_0000 too, #129.)
@@ -1151,6 +1174,45 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_range_past_a_32_bit_programs_memory_is_refused_before_any_page_is_asked() {
+        // Paint's 8,570,923,464-byte read (#336): no 32-bit program has
+        // that much, and not one page is made for it.
+        let mut asked = Vec::new();
+        assert!(!range_usable(0x0040_0000, 8_570_923_464, 1 << 32, |page| {
+            asked.push(page);
+            true
+        }));
+        assert!(asked.is_empty());
+        // Nor a range that wraps around the end of the address space.
+        assert!(!range_usable(u64::MAX - 0x10, 0x20, u64::MAX, |_| true));
+        // Up to the end exactly is the program's.
+        assert!(range_usable(0xFFFF_F000, 0x1000, 1 << 32, |_| true));
+        assert!(!range_usable(0xFFFF_F000, 0x1001, 1 << 32, |_| true));
+    }
+
+    #[test]
+    fn a_range_is_asked_page_by_page_and_not_past_the_first_missing_one() {
+        // Two pages there, then a hole: a long read stops at the hole,
+        // asking no page after it.
+        let mut asked = Vec::new();
+        let there = |page: u64| page < 0x3000;
+        assert!(!range_usable(0x1800, 0x7000_0000, 1 << 32, |page| {
+            asked.push(page);
+            there(page)
+        }));
+        assert_eq!(asked, [0x1000, 0x2000, 0x3000]);
+        // Within the pages there: every page the bytes touch, once.
+        let mut asked = Vec::new();
+        assert!(range_usable(0x1FFF, 2, 1 << 32, |page| {
+            asked.push(page);
+            there(page)
+        }));
+        assert_eq!(asked, [0x1000, 0x2000]);
+        // Nothing to read: no page.
+        assert!(range_usable(0x5000, 0, 1 << 32, |_| false));
+    }
 
     /// `first_free` as the bare-metal kernel did it before #220: all the
     /// ranges looked through again after each one stepped over.
