@@ -758,15 +758,15 @@ fn set_pos(ctx: &ApiContext, hdc: u32, pos: Point) {
 fn count(name: &str) -> usize {
     match name {
         "BeginPath" | "EndPath" | "CloseFigure" | "FlattenPath" | "WidenPath" | "AbortPath" | "FillPath" | "StrokePath" | "StrokeAndFillPath" | "SetMetaRgn" => 1,
-        "SelectClipPath" | "InvertRgn" | "PaintRgn" | "InvertRect" => 2,
+        "SelectClipPath" | "InvertRgn" | "PaintRgn" | "InvertRect" | "DrawFocusRect" => 2,
         "LineTo" | "Polyline" | "Polygon" | "PolyBezier" | "PolylineTo" | "PolyBezierTo" | "FillRgn" | "GdiComment" | "FillRect" | "FrameRect" => 3,
-        "SetPixel" | "SetPixelV" | "PolyPolyline" | "PolyPolygon" | "PolyDraw" => 4,
+        "SetPixel" | "SetPixelV" | "PolyPolyline" | "PolyPolygon" | "PolyDraw" | "DrawEdge" | "DrawIcon" => 4,
         "Rectangle" | "Ellipse" | "FrameRgn" | "TextOutA" | "TextOutW" => 5,
         "PatBlt" | "AngleArc" => 6,
         "RoundRect" => 7,
         "ExtTextOutA" | "ExtTextOutW" => 8,
         "GdiGradientFill" => 6,
-        "Arc" | "Chord" | "Pie" | "ArcTo" | "BitBlt" => 9,
+        "Arc" | "Chord" | "Pie" | "ArcTo" | "BitBlt" | "DrawIconEx" => 9,
         "PlgBlt" => 10,
         "StretchBlt" | "GdiAlphaBlend" | "GdiTransparentBlt" => 11,
         "SetDIBitsToDevice" | "MaskBlt" => 12,
@@ -783,7 +783,7 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll:
         return None;
     }
     let user = dll.eq_ignore_ascii_case("user32.dll");
-    if user && !matches!(name, "FillRect" | "FrameRect" | "InvertRect") {
+    if user && !matches!(name, "FillRect" | "FrameRect" | "InvertRect" | "DrawFocusRect" | "DrawEdge" | "DrawIcon" | "DrawIconEx") {
         return None;
     }
     // A deleted object leaves the metafiles that have it.
@@ -1298,8 +1298,148 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll:
             record(ctx, hdc, Record::Value { kind: emr::SELECTOBJECT, value: back });
             ok(1)
         }
+        // USER32's other drawing goes through GDI32, as on Windows, so
+        // the metafile gets the records those calls make (#301).
+        "DrawFocusRect" => {
+            let Some(r) = read_rect(memory, args[1]) else { return ok(0) };
+            ok(draw_focus_rect(ctx, memory, hdc, r) as u32)
+        }
+        "DrawEdge" => {
+            let Some(r) = read_rect(memory, args[1]) else { return ok(0) };
+            ok(draw_edge(ctx, memory, hdc, r, args[2]) as u32)
+        }
+        "DrawIcon" | "DrawIconEx" => {
+            // DrawIcon is DrawIconEx at the system's icon size
+            // (DI_DEFAULTSIZE), 32 x 32; DrawIconEx's 0 is the icon's own
+            // size, or with DI_DEFAULTSIZE the system's.
+            let (size, flags) = if name == "DrawIconEx" {
+                let default = |v: i32| if v == 0 && args[8] & 8 != 0 { 32 } else { v };
+                ((default(a(4)), default(a(5))), args[8])
+            } else {
+                ((32, 32), 3)
+            };
+            ok(draw_icon(ctx, memory, hdc, (a(1), a(2)), args[3], size, flags) as u32)
+        }
         _ => None,
     }
+}
+
+/// DrawFocusRect on a metafile DC: its four sides PATINVERTed with a
+/// brush of alternate pixels (Wine's DrawFocusRect of old), so the
+/// metafile has the brush, four PATBLTs and the old brush back.
+fn draw_focus_rect<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, r: RectL) -> bool {
+    let mut s = Scratch::new();
+    // 8 x 8, one bit a pixel, rows a WORD each.
+    let rows: Vec<u8> = (0..8).flat_map(|y| [if y % 2 == 0 { 0xAA } else { 0x55 }, 0]).collect();
+    let bits = s.put(ctx, memory, &rows);
+    let bitmap = call(ctx, memory, "CreateBitmap", &[8, 8, 1, 1, bits]);
+    let brush = call(ctx, memory, "CreatePatternBrush", &[bitmap]);
+    let old = call(ctx, memory, "SelectObject", &[hdc, brush]);
+    let (w, h) = (r[2] - r[0], r[3] - r[1]);
+    // Top and bottom whole, the sides between them: a corner inverted
+    // twice would be put back.
+    for (x, y, cx, cy) in [(r[0], r[1], w, 1), (r[0], r[3] - 1, w, 1), (r[0], r[1] + 1, 1, h - 2), (r[2] - 1, r[1] + 1, 1, h - 2)] {
+        call(ctx, memory, "PatBlt", &[hdc, x as u32, y as u32, cx as u32, cy as u32, 0x005A_0049]);
+    }
+    call(ctx, memory, "SelectObject", &[hdc, old]);
+    call(ctx, memory, "DeleteObject", &[brush]);
+    call(ctx, memory, "DeleteObject", &[bitmap]);
+    s.free(ctx);
+    true
+}
+
+/// DrawEdge on a metafile DC: the edge's lines as FillRects of the
+/// system colours' brushes, the lines OTW's own DrawEdge paints (outer
+/// top and left, outer bottom and right, then the inner ones).
+fn draw_edge<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, r: RectL, edge: u32) -> bool {
+    const COLOR_BTNSHADOW: u32 = 16;
+    const COLOR_3DDKSHADOW: u32 = 21;
+    const COLOR_3DLIGHT: u32 = 22;
+    const COLOR_BTNHIGHLIGHT: u32 = 20;
+    let (otl, obr) = if edge & 0x1 != 0 { (COLOR_3DLIGHT, COLOR_3DDKSHADOW) } else { (COLOR_BTNSHADOW, COLOR_BTNHIGHLIGHT) };
+    let (itl, ibr) = if edge & 0x4 != 0 { (COLOR_BTNHIGHLIGHT, COLOR_BTNSHADOW) } else { (COLOR_3DDKSHADOW, COLOR_3DLIGHT) };
+    let [left, top, right, bottom] = r;
+    let lines = [
+        ([left, top, right - 1, top + 1], otl),
+        ([left, top, left + 1, bottom - 1], otl),
+        ([left, bottom - 1, right, bottom], obr),
+        ([right - 1, top, right, bottom], obr),
+        ([left + 1, top + 1, right - 2, top + 2], itl),
+        ([left + 1, top + 1, left + 2, bottom - 2], itl),
+        ([left + 1, bottom - 2, right - 1, bottom - 1], ibr),
+        ([right - 2, top + 1, right - 1, bottom - 1], ibr),
+    ];
+    let mut s = Scratch::new();
+    for (line, color) in lines {
+        if line[2] <= line[0] || line[3] <= line[1] {
+            continue;
+        }
+        let va = s.put(ctx, memory, &words(&line.map(|v| v as u32)));
+        let _ = try_call(ctx, memory, "USER32.dll", "FillRect", &[hdc, va, color + 1]);
+    }
+    s.free(ctx);
+    true
+}
+
+/// DrawIcon and DrawIconEx on a metafile DC: the icon's mask ANDed and
+/// its colours XORed in from a memory DC (Wine's DrawIconEx with
+/// DI_NORMAL), so the metafile has two STRETCHBLTs with the bitmaps.
+/// A size of 0 is the icon's own.
+fn draw_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, at: Point, icon: u32, size: (i32, i32), flags: u32) -> bool {
+    let mut s = Scratch::new();
+    let info = s.put(ctx, memory, &[0; 20]);
+    let drawn = 'draw: {
+        if try_call(ctx, memory, "USER32.dll", "GetIconInfo", &[icon, info]).unwrap_or(0) == 0 {
+            break 'draw false;
+        }
+        let (mask, colour) = (memory.read_u32(info + 12).unwrap_or(0), memory.read_u32(info + 16).unwrap_or(0));
+        let bm = s.put(ctx, memory, &[0; 24]);
+        call(ctx, memory, "GetObjectA", &[mask, 24, bm]);
+        let (w, h) = (memory.read_u32(bm + 4).unwrap_or(0) as i32, memory.read_u32(bm + 8).unwrap_or(0) as i32);
+        let (cx, cy) = (if size.0 > 0 { size.0 } else { w }, if size.1 > 0 { size.1 } else { h });
+        let dc = call(ctx, memory, "CreateCompatibleDC", &[0]);
+        let old = call(ctx, memory, "SelectObject", &[dc, mask]);
+        let blit = |memory: &mut M, rop: u32| {
+            call(ctx, memory, "StretchBlt", &[hdc, at.0 as u32, at.1 as u32, cx as u32, cy as u32, dc, 0, 0, w as u32, h as u32, rop]);
+        };
+        // DI_MASK: the mask, ANDed (SRCAND).
+        if flags & 1 != 0 {
+            blit(memory, 0x0088_00C6);
+        }
+        // DI_IMAGE: the colours, XORed (SRCINVERT) or, alone, copied.
+        if flags & 2 != 0 {
+            call(ctx, memory, "SelectObject", &[dc, colour]);
+            blit(memory, if flags & 1 != 0 { 0x0066_0046 } else { 0x00CC_0020 });
+        }
+        call(ctx, memory, "SelectObject", &[dc, old]);
+        call(ctx, memory, "DeleteDC", &[dc]);
+        call(ctx, memory, "DeleteObject", &[mask]);
+        call(ctx, memory, "DeleteObject", &[colour]);
+        true
+    };
+    s.free(ctx);
+    drawn
+}
+
+/// One line of DrawText on a metafile DC: EXTTEXTOUTW at (`x`, `y`),
+/// clipped to `clip` (ETO_CLIPPED) unless it is None (DT_NOCLIP), as
+/// Wine's DrawTextExW writes each line (#301).
+pub fn record_text_line<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, x: i32, y: i32, clip: Option<RectL>, line: &[u8]) -> bool {
+    let options = if clip.is_some() { 4 } else { 0 };
+    record_text(ctx, memory, hdc, x, y, options, clip, unicode::ansi_to_wide(line), None)
+}
+
+/// DrawText's underline of a prefixed letter on a metafile DC: a line
+/// of a pen in the text colour from (`x0`, `y`) to (`x1`, `y`), as
+/// Wine's TEXT_DrawUnderscore draws it.
+pub fn record_underline<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, x0: i32, x1: i32, y: i32) {
+    let color = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.text_color);
+    let pen = call(ctx, memory, "CreatePen", &[0, 1, color]);
+    let old = call(ctx, memory, "SelectObject", &[hdc, pen]);
+    call(ctx, memory, "MoveToEx", &[hdc, x0 as u32, y as u32, 0]);
+    call(ctx, memory, "LineTo", &[hdc, x1 as u32, y as u32]);
+    call(ctx, memory, "SelectObject", &[hdc, old]);
+    call(ctx, memory, "DeleteObject", &[pen]);
 }
 
 /// A blit with no source: BITBLT without a bitmap.

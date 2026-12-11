@@ -2775,6 +2775,32 @@ pub fn draw_text_api<M: GuestMemory + ?Sized>(
     }
     let _ = attrs;
     let clip_rect = rect;
+    let x_of = |width: i32| {
+        if format & DT_CENTER != 0 {
+            rect.left + (rect.width() - width) / 2
+        } else if format & DT_RIGHT != 0 {
+            rect.right - width
+        } else {
+            rect.left
+        }
+    };
+    // On a metafile DC each line is an ExtTextOut, clipped to the
+    // rectangle unless DT_NOCLIP, and a prefixed letter's underline a
+    // line of a pen, as Wine's DrawTextExW writes them (#301).
+    if crate::win32::emfdc::is_recording(ctx, hdc) {
+        let clip = (format & DT_NOCLIP == 0).then_some([rect.left, rect.top, rect.right, rect.bottom]);
+        let mut line_y = y;
+        for (line, underline) in &lines {
+            let x = x_of(face.text_width(line));
+            crate::win32::emfdc::record_text_line(ctx, memory, hdc, x, line_y, clip, line);
+            if let Some(position) = underline.filter(|&p| p < line.len()) {
+                let ux = x + face.text_width(&line[..position]);
+                crate::win32::emfdc::record_underline(ctx, memory, hdc, ux, ux + face.advance(line[position]), line_y + face.ascent + 1);
+            }
+            line_y += line_height;
+        }
+        return total_height;
+    }
     with_dc(ctx, memory, hdc, |target, dctx| {
         let device_clip = dctx.rect(
             clip_rect.left,
@@ -2793,14 +2819,7 @@ pub fn draw_text_api<M: GuestMemory + ?Sized>(
         };
         let mut line_y = y;
         for (line, underline) in &lines {
-            let width = face.text_width(line);
-            let x = if format & DT_CENTER != 0 {
-                rect.left + (rect.width() - width) / 2
-            } else if format & DT_RIGHT != 0 {
-                rect.right - width
-            } else {
-                rect.left
-            };
+            let x = x_of(face.text_width(line));
             let (sx, sy) = dctx.pt(x, line_y);
             text_run(&mut sub, dctx, sx, sy, line, None, None);
             if let Some(position) = underline {

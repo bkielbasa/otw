@@ -758,3 +758,120 @@ fn a_played_metafile_draws_its_mask_blits_and_gradients() {
         assert_eq!(g, w, "pixel ({}, {})", i % 40, i / 40);
     }
 }
+
+// ── USER32 drawing on a metafile DC (#301) ──
+
+#[test]
+fn draw_text_records_an_ext_text_out_a_line() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    memory.write_bytes(0x7000, b"Ab\nC&d\0");
+    put_words(&mut memory, 0x6000, &[5, 6, 100, 60]);
+    let height = user(&ctx, &mut memory, "DrawTextA", &[hdc, 0x7000, u32::MAX, 0x6000, 0]);
+    assert!(height > 0);
+    // DT_NOCLIP: not clipped.
+    put_words(&mut memory, 0x6000, &[5, 70, 100, 90]);
+    user(&ctx, &mut memory, "DrawTextA", &[hdc, 0x7000, 2, 0x6000, 0x100]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let texts: Vec<&emf::Text> = records.iter().filter_map(|r| if let Record::Text(t) = r { Some(&**t) } else { None }).collect();
+    assert_eq!(texts.len(), 3);
+    let line = height as i32 / 2;
+    assert_eq!(texts[0].chars, "Ab".encode_utf16().collect::<Vec<_>>());
+    assert_eq!((texts[0].reference, texts[0].options, texts[0].rect), ((5, 6), 4, [5, 6, 100, 60]));
+    // The prefix is not drawn; its letter is underlined.
+    assert_eq!(texts[1].chars, "Cd".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(texts[1].reference, (5, 6 + line));
+    assert_eq!((texts[2].reference, texts[2].options, texts[2].rect), ((5, 70), 0, emf::EMPTY));
+    let underline: Vec<u32> = records.iter().filter_map(|r| if let Record::Point { kind, .. } = r { Some(*kind) } else { None }).collect();
+    assert_eq!(underline, vec![emr::MOVETOEX, emr::LINETO]);
+}
+
+#[test]
+fn draw_text_w_records_its_text() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    let wide: Vec<u8> = "Hi".encode_utf16().chain([0]).flat_map(|c| c.to_le_bytes()).collect();
+    // Above 0x10000: lower, the W wrapper takes the pointer for an atom.
+    memory.write_bytes(0x1_7000, &wide);
+    put_words(&mut memory, 0x6000, &[0, 0, 50, 20]);
+    user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x1_7000, u32::MAX, 0x6000, 0x20]);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    assert!(records.iter().any(|r| matches!(r, Record::Text(t) if t.chars == "Hi".encode_utf16().collect::<Vec<_>>())), "{records:?}");
+}
+
+fn blits(records: &[Record]) -> Vec<(u32, u32)> {
+    records.iter().filter_map(|r| if let Record::Blt(b) = r { Some((b.kind, b.rop)) } else { None }).collect()
+}
+
+#[test]
+fn draw_edge_and_draw_focus_rect_record_their_blits() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    put_words(&mut memory, 0x6000, &[2, 2, 20, 12]);
+    // EDGE_RAISED, BF_RECT: eight lines, each a FillRect of a system
+    // colour's brush.
+    assert_eq!(user(&ctx, &mut memory, "DrawEdge", &[hdc, 0x6000, 5, 15]), 1);
+    assert_eq!(user(&ctx, &mut memory, "DrawFocusRect", &[hdc, 0x6000]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let b = blits(&records);
+    assert_eq!(b.iter().filter(|&&r| r == (emr::BITBLT, 0x00F0_0021)).count(), 8, "{b:?}");
+    // The focus rectangle: its sides PATINVERTed with a pattern brush.
+    assert_eq!(b.iter().filter(|&&r| r == (emr::BITBLT, 0x005A_0049)).count(), 4, "{b:?}");
+    assert!(records.iter().any(|r| matches!(r, Record::PatternBrush { .. })));
+}
+
+fn test_icon(ctx: &ApiContext, colour: u32) -> u32 {
+    let icon = 0x0050_1234;
+    let image = crate::win32::icon::IconImage { width: 4, height: 4, pixels: (0..16).map(|i| if i % 3 == 0 { None } else { Some(colour) }).collect() };
+    ctx.shared.borrow_mut().gui.icons.insert(icon, crate::win32::icon::Icon { large: image.clone(), small: image });
+    icon
+}
+
+#[test]
+fn draw_icon_records_its_mask_and_colours() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let icon = test_icon(&ctx, 0xFF_0000);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    // DrawIcon: at the system's icon size, 32 x 32.
+    assert_eq!(user(&ctx, &mut memory, "DrawIcon", &[hdc, 3, 4, icon]), 1);
+    // DrawIconEx at 8 x 8, DI_NORMAL.
+    assert_eq!(user(&ctx, &mut memory, "DrawIconEx", &[hdc, 10, 4, icon, 8, 8, 0, 0, 3]), 1);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let records = emf::parse_all(&bits_of(&ctx, &mut memory, hemf));
+    let b: Vec<(i32, i32, i32, i32, u32)> = records.iter().filter_map(|r| if let Record::Blt(b) = r { Some((b.dst[0], b.dst[1], b.dst[2], b.dst[3], b.rop)) } else { None }).collect();
+    assert_eq!(b, vec![(3, 4, 32, 32, 0x0088_00C6), (3, 4, 32, 32, 0x0066_0046), (10, 4, 8, 8, 0x0088_00C6), (10, 4, 8, 8, 0x0066_0046)]);
+}
+
+#[test]
+fn a_played_metafile_draws_user32s_edges_focus_rects_and_icons() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let icon = test_icon(&ctx, 0x00_80FF);
+    let draw = |ctx: &ApiContext, memory: &mut Sparse, hdc: u32| {
+        put_words(memory, 0x6000, &[2, 2, 20, 12]);
+        user(ctx, memory, "DrawEdge", &[hdc, 0x6000, 5, 15]);
+        put_words(memory, 0x6000, &[4, 16, 30, 30]);
+        user(ctx, memory, "DrawFocusRect", &[hdc, 0x6000]);
+        user(ctx, memory, "DrawIcon", &[hdc, 24, 3, icon]);
+    };
+    let direct = canvas(&ctx, &mut memory);
+    draw(&ctx, &mut memory, direct);
+    let hdc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+    draw(&ctx, &mut memory, hdc);
+    let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[hdc]);
+    let played = canvas(&ctx, &mut memory);
+    let rect = frame_rect(&ctx, &mut memory, hemf).map(|v| v as u32);
+    put_words(&mut memory, 0x6100, &rect);
+    assert_eq!(gdi(&ctx, &mut memory, "PlayEnhMetaFile", &[played, hemf, 0x6100]), 1);
+    let (want, got) = (pixels(&ctx, &mut memory, direct), pixels(&ctx, &mut memory, played));
+    assert!(want.iter().any(|&p| p != 0xFF_FFFF));
+    let wrong: Vec<String> = want.iter().zip(&got).enumerate().filter(|(_, (w, g))| w != g).map(|(i, (w, g))| format!("({},{}) {g:06x} want {w:06x}", i % 40, i / 40)).collect();
+    assert!(wrong.is_empty(), "{} pixels differ: {}", wrong.len(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("; "));
+}
