@@ -20,6 +20,7 @@ the templates in `_layouts/` and `_includes/`.
 - [A drive letter in the environment: two VLC tests, one OTW_DRIVE_C](2026-12-11-a-drive-letter-in-the-environment.md) (#183, #168)
 - [Measured from the end it belongs to: all 951 of Windows' path points](2026-12-11-measured-from-the-end-it-belongs-to.md) (#353)
 - [Callbacks that come later: APCs, work items, timer queues and SendMessageCallback, and a timer id that was a pointer](2026-12-10-callbacks-that-come-later.md) (#307, #308, #309)
+- [Callbacks from the right place: thread-pool timers that fire, a wait thread with no machine code, and APCs on the way out of a wait](2026-12-11-callbacks-from-the-right-place.md) (#312, #313, #314)
 - [A pixel rectangle is a draw: glDrawPixels and glBitmap through the depth test, and depth read from the framebuffer it was asked of](2026-12-11-a-pixel-rectangle-is-a-draw.md) (#342, #343, #344)
 - [Four GiB for a 32-bit process: why a 1 GiB reservation needed KERNEL32 to move](2026-12-11-four-gib-for-a-32-bit-process.md) (#250)
 - [A mailbox called DBWIN_BUFFER: how OutputDebugString reaches DbgView with no debugger attached](2026-12-11-a-mailbox-called-dbwin-buffer.md) (#285)
