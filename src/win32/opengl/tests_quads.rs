@@ -1,7 +1,7 @@
 //! Fragment shaders a 2x2 quad at a time (#323): the same pictures as a
 //! fragment at a time, derivatives between the lanes (y upwards, as GL's
-//! window), a discarded fragment that goes on as a helper, and what it
-//! costs (`gl_quads_bench`).
+//! window), a discarded fragment that goes on as a helper, lines and
+//! points in quads too (#334), and what it costs (`gl_quads_bench`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -99,7 +99,7 @@ const PROGRAMS: &[(&str, bool)] = &[
 /// pictures, and the quads and helper lanes run.
 fn draw_all(w: u32, h: u32, by_fragment: bool) -> (Vec<Vec<u32>>, (u32, u32)) {
     FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
-    QUADS.with(|n| n.set((0, 0)));
+    QUADS.with(|n| n.set((0, 0, 0)));
     let mut pictures = Vec::new();
     for (fs, _) in PROGRAMS {
         let mut c = context(w, h);
@@ -124,7 +124,8 @@ fn draw_all(w: u32, h: u32, by_fragment: bool) -> (Vec<Vec<u32>>, (u32, u32)) {
         pictures.push(c.color.clone());
     }
     FRAGMENT_AT_A_TIME.with(|f| f.set(false));
-    (pictures, QUADS.with(core::cell::Cell::get))
+    let (quads, helpers, _) = QUADS.with(core::cell::Cell::get);
+    (pictures, (quads, helpers))
 }
 
 #[test]
@@ -199,6 +200,77 @@ fn a_discarded_fragment_still_gives_its_neighbours_their_derivatives() {
     }
 }
 
+/// Vertices `(x, y, z, s, t)` drawn as `mode`, colour by vertex.
+fn primitives(c: &mut Context, mode: u32, vertices: &[(f32, f32, f32, f32, f32)]) {
+    c.command(Cmd::Begin(mode));
+    for (i, &(x, y, z, s, t)) in vertices.iter().enumerate() {
+        c.command(Cmd::Color([s, t, (i % 3) as f32 * 0.5, 1.0]));
+        c.command(Cmd::TexCoord([s, t, s * t, 1.0]));
+        c.command(Cmd::Vertex([x, y, z, 1.0]));
+    }
+    c.command(Cmd::End);
+}
+
+/// Points of several sizes, lines of several widths (strips, separate,
+/// stippled) and a triangle drawn as offset lines, overlapping at equal
+/// and different depths (GL_LEQUAL: the order fragments of a pixel come
+/// in shows), into a `w` x `h` window with program `fs`, a fragment at a
+/// time or a quad at a time: colours, depths, and the quads, helper lanes
+/// and pixel lanes run.
+fn lines_and_points(fs: &str, w: u32, h: u32, by_fragment: bool) -> (Vec<u32>, Vec<f32>, (u32, u32, u32)) {
+    FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+    QUADS.with(|n| n.set((0, 0, 0)));
+    let mut c = context(w, h);
+    mipmapped(&mut c, 32, 0x2703); // LINEAR_MIPMAP_LINEAR
+    c.command(Cmd::Enable(GL_TEXTURE_2D, true));
+    c.command(Cmd::Enable(GL_DEPTH_TEST, true));
+    c.command(Cmd::DepthFunc(0x0203)); // LEQUAL
+    use_program(&mut c, fs);
+    let (wf, hf) = (w as f32, h as f32);
+    for size in [1.0, 3.0, 4.0, 7.5] {
+        c.command(Cmd::PointSize(size));
+        let k = size * 0.1;
+        primitives(&mut c, GL_POINTS, &[(3.5 + size * 4.0, 5.2, 0.0, k, 0.3), (4.1 + size * 4.0, 6.0, 0.0, 0.7, k), (wf * 0.5 + size, hf * 0.5 + size * 0.7, -0.2, k, k), (wf * 0.5, hf * 0.5, 0.3, 0.9, 0.1)]);
+    }
+    for (width, stipple) in [(1.0, false), (2.0, false), (3.0, true), (6.0, false), (5.0, true)] {
+        c.command(Cmd::LineWidth(width));
+        c.command(Cmd::Enable(super::fixed::GL_LINE_STIPPLE, stipple));
+        c.command(Cmd::LineStipple(2, 0x3F1D));
+        let o = width * 1.7;
+        primitives(&mut c, GL_LINE_STRIP, &[(1.3, o, 0.1, 0.0, 0.0), (wf - 2.1, o + 9.4, 0.1, 1.0, 0.3), (wf * 0.6, hf - 1.7, -0.1, 0.4, 1.0), (o, hf * 0.3, 0.2, 0.1, 0.6)]);
+        primitives(&mut c, GL_LINES, &[(o + 2.0, 1.0, 0.0, 0.2, 0.9), (o + 5.5, hf - 1.0, 0.0, 0.8, 0.1), (wf - o, hf - 3.0, 0.0, 0.5, 0.5), (3.0, hf - o, 0.0, 0.0, 1.0)]);
+    }
+    c.command(Cmd::Enable(super::fixed::GL_LINE_STIPPLE, false));
+    c.command(Cmd::LineWidth(2.0));
+    c.command(Cmd::PolygonMode(GL_FRONT_AND_BACK, GL_LINE));
+    c.command(Cmd::Enable(super::clip::GL_POLYGON_OFFSET_LINE, true));
+    c.command(Cmd::PolygonOffset(1.0, -64.0));
+    primitives(&mut c, GL_TRIANGLES, &[(2.5, 3.5, 0.0, 0.0, 0.0), (wf - 4.0, hf * 0.4, 0.4, 1.0, 0.2), (wf * 0.3, hf - 2.5, -0.3, 0.3, 1.0)]);
+    FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+    (c.color.clone(), c.depth.clone(), QUADS.with(core::cell::Cell::get))
+}
+
+#[test]
+fn lines_and_points_draw_bit_for_bit_as_a_fragment_at_a_time() {
+    // #334: a line's or a point's fragments in quads. No plane, so no
+    // helpers and derivatives of 0, as a fragment at a time: every
+    // program draws the same bits, colour and depth.
+    for (i, (fs, _)) in PROGRAMS.iter().enumerate() {
+        let (colour, depth, (quads, helpers, lanes)) = lines_and_points(fs, 45, 37, false);
+        let (colour_f, depth_f, (none, ..)) = lines_and_points(fs, 45, 37, true);
+        assert_eq!(none, 0, "a fragment at a time runs no quads");
+        assert!(quads > 100 && helpers == 0, "program {i}: {quads} quads, {helpers} helper lanes");
+        let drawn = colour.iter().filter(|&&p| p != 0).count();
+        assert!(drawn > 300, "program {i}: {drawn} pixels drawn");
+        // Wide lines and big points share quads (one-pixel diagonal
+        // lines hardly do).
+        assert!(lanes as f32 / quads as f32 > 1.5, "program {i}: {lanes} lanes in {quads} quads");
+        let differ = colour.iter().zip(&colour_f).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0, "program {i} ({fs}): {differ} pixels differ");
+        assert!(depth.iter().zip(&depth_f).all(|(a, b)| a.to_bits() == b.to_bits()), "program {i}: depths differ");
+    }
+}
+
 /// Fragment programs over a 512 x 512 window, a fragment at a time and a
 /// quad at a time (`cargo test --profile profiling gl_quads_bench --
 /// --ignored --nocapture`).
@@ -230,5 +302,48 @@ fn gl_quads_bench() {
             us(times[1]),
             times[0].as_secs_f64() / times[1].as_secs_f64()
         );
+    }
+    // Lines 8 pixels wide and points 16 pixels across (#334): about as
+    // many fragments as the window has pixels.
+    for ((fs, _), name) in PROGRAMS.iter().zip(names) {
+        for lines in [true, false] {
+            let mut times = Vec::new();
+            let mut pictures = Vec::new();
+            let mut fragments = 0;
+            for by_fragment in [true, false] {
+                FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+                QUADS.with(|n| n.set((0, 0, 0)));
+                let mut c = context(512, 512);
+                mipmapped(&mut c, 256, 0x2703);
+                use_program(&mut c, fs);
+                let started = std::time::Instant::now();
+                if lines {
+                    c.command(Cmd::LineWidth(8.0));
+                    let v: Vec<_> = (0..64).flat_map(|k| [(0.0, k as f32 * 8.0 + 4.3, 0.0, 0.0, k as f32 / 64.0), (512.0, k as f32 * 8.0 + 2.1, 0.0, 1.0, k as f32 / 64.0)]).collect();
+                    primitives(&mut c, GL_LINES, &v);
+                } else {
+                    c.command(Cmd::PointSize(16.0));
+                    let v: Vec<_> = (0..32 * 32).map(|k| ((k % 32) as f32 * 16.0 + 8.0, (k / 32) as f32 * 16.0 + 8.0, 0.0, (k % 32) as f32 / 32.0, (k / 32) as f32 / 32.0)).collect();
+                    primitives(&mut c, GL_POINTS, &v);
+                }
+                times.push(started.elapsed());
+                pictures.push(c.color.clone());
+                if !by_fragment {
+                    fragments = QUADS.with(core::cell::Cell::get).2;
+                }
+            }
+            FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+            let same = pictures[0] == pictures[1];
+            let us = |t: std::time::Duration| t.as_secs_f64() * 1e6 / fragments.max(1) as f64;
+            let kind = if lines { "lines 8 wide" } else { "points 16 across" };
+            eprintln!(
+                "{name:20} {kind:16} ({fragments} fragments) fragments {:7.1} ms ({:.2} µs/fragment), quads {:7.1} ms ({:.2} µs/fragment): {:.1} x, same picture: {same}",
+                times[0].as_secs_f64() * 1e3,
+                us(times[0]),
+                times[1].as_secs_f64() * 1e3,
+                us(times[1]),
+                times[0].as_secs_f64() / times[1].as_secs_f64()
+            );
+        }
     }
 }

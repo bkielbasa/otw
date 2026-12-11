@@ -102,8 +102,8 @@ fn fast_path() -> bool {
 thread_local! {
     /// Tests: shade a fragment at a time, as before #323 (to compare).
     pub(super) static FRAGMENT_AT_A_TIME: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
-    /// Tests: the quads shaded, and their helper lanes.
-    pub(super) static QUADS: core::cell::Cell<(u32, u32)> = const { core::cell::Cell::new((0, 0)) };
+    /// Tests: the quads shaded, their helper lanes and their pixel lanes.
+    pub(super) static QUADS: core::cell::Cell<(u32, u32, u32)> = const { core::cell::Cell::new((0, 0, 0)) };
 }
 
 /// Whether interpreted programs run a quad at a time.
@@ -681,10 +681,12 @@ impl FragmentProgram {
         Some((color, invocation.depth))
     }
 
-    /// Shade a quad of a triangle's fragments (`lanes`: their places in
+    /// Shade a quad of a primitive's fragments (`lanes`: their places in
     /// `pending`, u32::MAX where the quad's pixel is not one) in lockstep
-    /// (#323): its other pixels run as helpers where `plane` puts them
-    /// when the program takes derivatives. The lanes shaded and kept (not
+    /// (#323): a triangle's other pixels run as helpers where `plane` puts
+    /// them when the program takes derivatives; a line or a point (no
+    /// plane, #334) has none, and its derivatives are 0, as a fragment at
+    /// a time. The lanes shaded and kept (not
     /// discarded); `lane` gives each one's results.
     pub(super) fn shade_quad(&mut self, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> u8 {
         let FragmentProgram { linked, quad, inputs, constants, sampler_units, units, textures, height, derivatives, .. } = self;
@@ -716,8 +718,8 @@ impl FragmentProgram {
         }
         #[cfg(test)]
         QUADS.with(|n| {
-            let (quads, helper_lanes) = n.get();
-            n.set((quads + 1, helper_lanes + if helpers.is_some() { 4 - pixels.count_ones() } else { 0 }));
+            let (quads, helper_lanes, pixel_lanes) = n.get();
+            n.set((quads + 1, helper_lanes + if helpers.is_some() { 4 - pixels.count_ones() } else { 0 }, pixel_lanes + pixels.count_ones()));
         });
         let bound = Bound { constants, textures, units, sampler_units };
         if dxbc::execute_quad(&fs.shader, quad, &bound, dxbc::Lanes4 { pixels, derivatives: helpers.is_some() }).is_err() {

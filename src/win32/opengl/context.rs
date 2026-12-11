@@ -2184,11 +2184,17 @@ impl Pass {
         if let Some(extra) = target.extra.as_mut() {
             extra.triangles = false;
         }
+        // A program that runs a quad at a time gets its fragments by 2x2
+        // quad: a triangle's (#323), a line's and a point's (#334). Each
+        // primitive's quads are shaded before the next one's begin (its
+        // depth offset, and the order fragments of a pixel are merged in).
+        let mut pending = target.program.as_ref().is_some_and(|p| p.quad.is_some()).then(|| raster::quads::Quads::new(setup.clip));
         for (n, &i) in points.iter().enumerate() {
             let size = sizes.get(i).copied().unwrap_or(1.0);
             let (offset, front) = point_info.get(n).copied().unwrap_or((0.0, true));
             target.depth_offset = offset;
-            raster::point_facing(setup, &transformed[i], size, front, &mut |f| target.fragment(f));
+            raster::point_facing(setup, &transformed[i], size, front, &mut |f| target.gather(&mut pending, f, None));
+            target.flush(&mut pending, None);
         }
         let wide = line_width.round().max(1.0) as i32;
         let stipple = target.extra.as_ref().and_then(|e| e.line_stipple);
@@ -2211,11 +2217,13 @@ impl Pass {
             for k in 0..wide {
                 let shift = k - (wide - 1) / 2;
                 let mut n = start;
+                // The stipple counts the line's fragments as they are
+                // rasterized, before any is shaded.
                 let mut draw = |f: &raster::Fragment| {
                     let on = stipple.is_none_or(|(factor, pattern)| super::fixed::line_stipple(factor, pattern, n));
                     n += 1;
                     if on {
-                        target.fragment(f);
+                        target.gather(&mut pending, f, None);
                     }
                 };
                 if shift == 0 {
@@ -2231,15 +2239,15 @@ impl Pass {
                 }
                 count = count.max(n);
             }
+            // A wide line's copies are rows (or columns) next to each
+            // other, so their fragments share quads: shaded together.
+            target.flush(&mut pending, None);
         }
         // Filled polygons' offset is the rasterizer's (Setup::depth_bias).
         target.depth_offset = 0.0;
         if let Some(extra) = target.extra.as_mut() {
             extra.triangles = true;
         }
-        // A program that runs a quad at a time gets its fragments of a
-        // triangle by 2x2 quad (#323).
-        let mut pending = target.program.as_ref().is_some_and(|p| p.quad.is_some()).then(|| raster::quads::Quads::new(setup.clip));
         for &(a, b, c, provoking) in triangles.iter() {
             // A quad's first triangle leaves out its provoking (last)
             // vertex: its third corner takes that vertex's flat values.
@@ -2254,21 +2262,8 @@ impl Pass {
             let corners = [&transformed[a], &transformed[b], third];
             // A neighbour pixel's values, for derivatives (mip levels).
             let plane = raster::Plane::new(&setup.viewport, corners);
-            match pending.as_mut() {
-                Some(pending) => {
-                    raster::triangle(setup, corners, index, &mut |f| {
-                        if !target.admits(f) {
-                            return;
-                        }
-                        if !pending.takes(f) {
-                            target.shade_quads(pending, plane.as_ref());
-                        }
-                        pending.push(f);
-                    });
-                    target.shade_quads(pending, plane.as_ref());
-                }
-                None => raster::triangle(setup, corners, index, &mut |f| target.fragment_at(f, plane.as_ref())),
-            }
+            raster::triangle(setup, corners, index, &mut |f| target.gather(&mut pending, f, plane.as_ref()));
+            target.flush(&mut pending, plane.as_ref());
         }
     }
 
@@ -2528,8 +2523,26 @@ impl Target {
         }
     }
 
-    fn fragment(&mut self, f: &raster::Fragment) {
-        self.fragment_at(f, None);
+    /// A fragment of a primitive (a triangle's whose values `plane` gives
+    /// anywhere; a line's or a point's: None): shaded now, or, with
+    /// `pending` (a program that runs quads), admitted and gathered into
+    /// its quad, the quads waiting shaded first when it can't join them.
+    fn gather(&mut self, pending: &mut Option<raster::quads::Quads>, f: &raster::Fragment, plane: Option<&raster::Plane>) {
+        let Some(quads) = pending.as_mut() else { return self.fragment_at(f, plane) };
+        if !self.admits(f) {
+            return;
+        }
+        if !quads.takes(f) {
+            self.shade_quads(quads, plane);
+        }
+        quads.push(f);
+    }
+
+    /// Shade the quads `gather` left waiting (the end of a primitive).
+    fn flush(&mut self, pending: &mut Option<raster::quads::Quads>, plane: Option<&raster::Plane>) {
+        if let Some(quads) = pending.as_mut() {
+            self.shade_quads(quads, plane);
+        }
     }
 
     /// A fragment of a triangle whose values `plane` gives anywhere (for
@@ -2571,8 +2584,9 @@ impl Target {
     }
 
     /// Shade the quads gathered in `pending` (a triangle's, whose values
-    /// `plane` gives anywhere) and put each fragment kept through the
-    /// rest of the stage; `pending` is emptied.
+    /// `plane` gives anywhere; a line's or a point's, None: no helpers)
+    /// and put each fragment kept through the rest of the stage; `pending`
+    /// is emptied.
     fn shade_quads(&mut self, pending: &mut raster::quads::Quads, plane: Option<&raster::Plane>) {
         for k in 0..pending.quads.len() {
             let lanes = pending.quads[k].1;
