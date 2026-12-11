@@ -448,6 +448,12 @@ struct uc_struct {
     // OTW: guest stores that took the slow path of a page not yet marked
     // dirty in the TLB (notdirty_write); otw_slow_writes() reads it.
     uint64_t slow_writes;
+
+    // OTW (#368): a byte the embedder sets before calling uc_emu_stop from
+    // another thread (otw_watch_stop). vm_start looks at it once it has
+    // cleared the stop and exit requests of earlier runs, so a stop asked
+    // for between the embedder's own check and that point is not lost.
+    const volatile uint8_t *stop_flag;
 };
 
 // Metadata stub for the variable-size cpu context used with uc_context_*()

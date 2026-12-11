@@ -103,9 +103,49 @@ pub struct CpuFlags {
     pub stop: std::sync::atomic::AtomicBool,
     /// It was interrupted to service an external event for its process.
     pub interrupt: std::sync::atomic::AtomicBool,
+    /// Tests: run between the stop check and the engine's start
+    /// (`run_guest`), as a host thread descheduled there would wait.
+    #[cfg(test)]
+    pub stall: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl CpuFlags {
+    /// Run guest code from `begin` (`uc_emu_start`), unless a stop was
+    /// asked for already: None, nothing ran (the run loop services the
+    /// stop). `in_guest` is set by the caller first.
+    pub fn run_guest<D>(
+        &self,
+        uc: &mut Unicorn<'_, D>,
+        begin: u64,
+        until: u64,
+        timeout: u64,
+        count: usize,
+    ) -> Option<Result<(), unicorn_engine::uc_error>> {
+        use std::sync::atomic::Ordering;
+        if self.stop.load(Ordering::SeqCst) {
+            return None;
+        }
+        #[cfg(test)]
+        if let Some(stall) = self.stall.lock().unwrap().take() {
+            stall();
+        }
+        // Unicorn clears any stop asked of it as it starts: a stop asked
+        // for after the check above (`interrupt` sets `stop` before it
+        // calls `uc_emu_stop`) would be lost if this thread were off its
+        // CPU until then (#368). The engine looks at `stop` itself once it
+        // has cleared its own requests.
+        unsafe extern "C" {
+            fn otw_watch_stop(uc: *mut std::ffi::c_void, flag: *const u8) -> *const u8;
+        }
+        let handle = uc.get_handle() as *mut std::ffi::c_void;
+        // SAFETY: `self` outlives the run (the flag is watched only until
+        // it returns); a nested run puts back the outer one's flag.
+        let previous = unsafe { otw_watch_stop(handle, self.stop.as_ptr() as *const u8) };
+        let result = uc.emu_start(begin, until, timeout, count);
+        unsafe { otw_watch_stop(handle, previous) };
+        Some(result)
+    }
+
     /// The CPU leaves a hook (an API call, a system call, a fault) for
     /// guest code again, in the same `uc_emu_start` (#363). A stop asked
     /// for while it was in the hook (`AddressSpace::interrupt`: Ctrl+C, a
@@ -543,48 +583,19 @@ impl AddressSpace {
         unsafe extern "C" {
             fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
         }
-        let running: Vec<(u32, usize, Arc<CpuFlags>)> = {
-            let inner = self.lock();
-            let mut running = Vec::new();
-            for (&id, &(handle, ref flags)) in &inner.engines {
-                flags.interrupt.store(true, Ordering::SeqCst);
-                flags.stop.store(true, Ordering::SeqCst);
-                if flags.in_guest.load(Ordering::SeqCst) {
-                    // SAFETY: an engine leaves `engines` (detach) before close;
-                    // `uc_emu_stop` is safe to call from another host thread.
-                    unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
-                    running.push((id, handle, flags.clone()));
-                }
+        // A CPU about to start guest code is not lost either: the engine
+        // looks at `stop` once Unicorn has cleared its own stop request
+        // (`CpuFlags::run_guest`, #368), and one in a hook stops itself on
+        // its way back (`back_to_guest`, #363).
+        let inner = self.lock();
+        for &(handle, ref flags) in inner.engines.values() {
+            flags.interrupt.store(true, Ordering::SeqCst);
+            flags.stop.store(true, Ordering::SeqCst);
+            if flags.in_guest.load(Ordering::SeqCst) {
+                // SAFETY: an engine leaves `engines` (detach) before close;
+                // `uc_emu_stop` is safe to call from another host thread.
+                unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
             }
-            running
-        };
-        if running.is_empty() {
-            return;
-        }
-        // Close Unicorn's tiny window in `uc_emu_start` where `stop_request`
-        // is cleared right before entering `vm_start`: if a CPU stayed in
-        // `in_guest` with `stop` still set, nudge `uc_emu_stop` again.
-        let started = std::time::Instant::now();
-        loop {
-            let still_in_guest = {
-                let inner = self.lock();
-                let mut any = false;
-                for (id, _, flags) in &running {
-                    if let Some(&(handle, _)) = inner.engines.get(id) {
-                        if flags.in_guest.load(Ordering::SeqCst)
-                            && flags.stop.load(Ordering::SeqCst)
-                        {
-                            unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
-                            any = true;
-                        }
-                    }
-                }
-                any
-            };
-            if !still_in_guest || started.elapsed() > std::time::Duration::from_millis(20) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_micros(50));
         }
     }
 

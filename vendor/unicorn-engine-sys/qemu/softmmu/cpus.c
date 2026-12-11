@@ -210,6 +210,19 @@ void resume_all_vcpus(struct uc_struct* uc)
     cpu->exit_request = 0;
     cpu->exception_index = -1;
     cpu_resume(cpu);
+    // OTW (#368): uc_emu_start cleared stop_request and the lines above
+    // exit_request, so a uc_emu_stop from another thread since the
+    // embedder last looked at its stop flag is gone. The embedder sets the
+    // flag before it calls uc_emu_stop: look at it after the clearing (a
+    // full barrier between). Either it is seen here, or the stop's
+    // cpu_exit comes after the clearing and cpu_exec sees that.
+    if (uc->stop_flag) {
+        otw_smp_mb();
+        if (*uc->stop_flag) {
+            uc->stop_request = true;
+            cpu_exit(cpu);
+        }
+    }
     /* static void qemu_tcg_cpu_loop(struct uc_struct *uc) */
     cpu->created = true;
     while (true) {

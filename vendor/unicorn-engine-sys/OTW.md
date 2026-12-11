@@ -102,3 +102,11 @@ shared host memory, and so that hooks can run guest code:
   cargo rebuild Unicorn on every run.
 
 Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
+- `uc.c`, `include/uc_priv.h`, `qemu/softmmu/cpus.c` (#368):
+  `otw_watch_stop(uc, flag)` gives the engine a byte of the embedder's to
+  watch (NULL: none; it returns the one watched before). `uc_emu_start`
+  clears `stop_request` and `resume_all_vcpus` clears `exit_request`, so a
+  `uc_emu_stop` from another thread after the embedder last looked at its
+  own stop flag and before those lines was lost; `resume_all_vcpus` now
+  looks at the flag after the clearing (a full barrier between) and stops
+  at once if it is set.

@@ -513,12 +513,10 @@ fn emulate(
             if let Some(slot) = state.borrow().denied_fetch.as_ref() {
                 slot.store(super::space::NO_FETCH, Ordering::SeqCst);
             }
-            let result = if flags.stop.load(Ordering::SeqCst) {
+            let result = flags.run_guest(uc, pc, until as u64, timeout, count).unwrap_or_else(|| {
                 let _ = uc.reg_write(Reg::PC, pc);
                 Ok(())
-            } else {
-                uc.emu_start(pc, until as u64, timeout, count)
-            };
+            });
             flags.in_guest.store(false, Ordering::SeqCst);
 
             let denied_page = state
@@ -2521,5 +2519,47 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::X1).unwrap(), 99);
         let q0 = uc.reg_read_long(Reg::Q0).unwrap();
         assert_eq!(f64::from_bits(u64::from_le_bytes(q0[..8].try_into().unwrap())), 2.0);
+    }
+
+    /// #368, as `cpu::tests` for x86: a stop asked for (and every retry of
+    /// `interrupt` over) between the run loop's check and Unicorn's start
+    /// still stops the engine before it runs a `b .`.
+    #[test]
+    fn a_stop_asked_for_between_the_check_and_the_start_is_not_lost() {
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
+        let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+        uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_write(0x1000, &0x1400_0000u32.to_le_bytes()).unwrap(); // b .
+        let space = AddressSpace::new();
+        let flags = Arc::new(super::super::space::CpuFlags::default());
+        let cursor = space.attach(&mut uc);
+        let handle = uc.get_handle() as usize;
+        space.register(cursor, handle, flags.clone());
+        let stall_space = space.clone();
+        *flags.stall.lock().unwrap() = Some(Box::new(move || {
+            std::thread::spawn(move || stall_space.interrupt()).join().unwrap();
+        }));
+        let (ended, ended_rx) = std::sync::mpsc::channel::<()>();
+        let lost = Arc::new(AtomicBool::new(false));
+        let watchdog_lost = lost.clone();
+        let watchdog = std::thread::spawn(move || {
+            if ended_rx.recv_timeout(std::time::Duration::from_secs(5)).is_err() {
+                watchdog_lost.store(true, Ordering::SeqCst);
+                // SAFETY: the engine lives until the thread is joined.
+                unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
+            }
+        });
+        flags.in_guest.store(true, Ordering::SeqCst);
+        let result = flags.run_guest(&mut uc, 0x1000, 0x2000, 0, 0);
+        flags.in_guest.store(false, Ordering::SeqCst);
+        let _ = ended.send(()); // (the watchdog is gone if it fired)
+        watchdog.join().unwrap();
+        assert!(!lost.load(Ordering::SeqCst), "the stop was lost: the guest spun until the watchdog stopped it");
+        assert_eq!(result, Some(Ok(())));
+        assert_eq!(uc.reg_read(Reg::PC).unwrap(), 0x1000);
+        assert!(flags.interrupt.load(Ordering::SeqCst) && flags.stop.load(Ordering::SeqCst));
+        space.detach(cursor);
     }
 }

@@ -594,6 +594,17 @@ void otw_set_parallel_cpus(int parallel)
     otw_parallel_cpus = parallel;
 }
 
+/* OTW (#368): watch `flag` (a byte, nonzero: stopped; NULL: none) from the
+ * next uc_emu_start on; returns the one watched before. See stop_flag in
+ * uc_priv.h and resume_all_vcpus. */
+UNICORN_EXPORT
+const uint8_t *otw_watch_stop(uc_engine *uc, const uint8_t *flag)
+{
+    const uint8_t *previous = (const uint8_t *)uc->stop_flag;
+    uc->stop_flag = flag;
+    return previous;
+}
+
 /* OTW: how many guest stores went through notdirty_write (see cputlb.c). */
 UNICORN_EXPORT
 uint64_t otw_slow_writes(uc_engine *uc)
