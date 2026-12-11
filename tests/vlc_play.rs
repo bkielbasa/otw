@@ -46,32 +46,58 @@ fn accounts(drive: &Path) {
     fs::write(sam, accounts.serialize()).unwrap();
 }
 
-/// One install at a time: the installer runs in this process, and reads
-/// its drive from the process's environment, which `install` sets (two
-/// tests installing at once ran each other's installer on the wrong drive,
-/// and NSIS failed with exit code 2).
-static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Held while this process's drive C: is one test's: an installer run in
+/// this process (as `install` runs VLC's) reads its drive from the
+/// process's environment (`OTW_DRIVE_C`) at every file it opens, so while
+/// one runs no other test of this file may point it elsewhere. Before it
+/// (#168), the two tests installed at once and one installer went on on
+/// the other test's drive: NSIS failed with exit code 2, or VLC, on a
+/// drive left half installed, found no plugins or no libvlc.dll (#183).
+static ON_DRIVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Run `f` with `drive` as this process's drive C:, no other test's drive
+/// set meanwhile.
+fn on_drive<T>(drive: &Path, f: impl FnOnce() -> T) -> T {
+    let _one = ON_DRIVE.lock().unwrap_or_else(|p| p.into_inner());
+    std::env::set_var("OTW_DRIVE_C", drive);
+    f()
+}
 
 /// Install VLC on `drive` (unless it already is there).
 fn install(drive: &Path, setup: &Path) -> PathBuf {
-    let _one = INSTALLING.lock().unwrap_or_else(|p| p.into_inner());
     let install = drive.join("Program Files/VideoLAN/VLC");
-    if install.join("plugins/plugins.dat").is_file() {
-        return install;
+    on_drive(drive, || {
+        if install.join("plugins/plugins.dat").is_file() {
+            return;
+        }
+        accounts(drive);
+        std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+        std::env::set_var("OTW_USER", "admin");
+        std::env::set_var("OTW_IDLE_EXIT", "10");
+        fs::copy(setup, drive.join(SETUP)).unwrap();
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        NestedLauncher::new().install(&shared);
+        let path = format!("C:\\{SETUP}");
+        let vm = Vm::from_drive(path.as_bytes(), format!("{SETUP} /S").as_bytes(), shared).unwrap();
+        assert_eq!(vm.run().expect("it exits cleanly").exit_code, 0, "the installer succeeds");
+    });
+    if let Err(missing) = installed(&install) {
+        panic!("{missing}");
     }
-    accounts(drive);
-    std::env::set_var("OTW_DRIVE_C", drive);
-    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
-    std::env::set_var("OTW_USER", "admin");
-    std::env::set_var("OTW_IDLE_EXIT", "10");
-    fs::copy(setup, drive.join(SETUP)).unwrap();
-    let shared = Rc::new(RefCell::new(SharedState::default()));
-    NestedLauncher::new().install(&shared);
-    let path = format!("C:\\{SETUP}");
-    let vm = Vm::from_drive(path.as_bytes(), format!("{SETUP} /S").as_bytes(), shared).unwrap();
-    assert_eq!(vm.run().expect("it exits cleanly").exit_code, 0, "the installer succeeds");
-    assert!(install.join("vlc.exe").is_file());
     install
+}
+
+/// What VLC needs to start is in `install`: the program, its two
+/// libraries and the plugin cache vlc-cache-gen.exe wrote; else what is
+/// missing (#183: runs on a drive left half installed found "libvlc.dll
+/// was not found", or "no plugins were found").
+fn installed(install: &Path) -> Result<(), String> {
+    for file in ["vlc.exe", "libvlc.dll", "libvlccore.dll", "plugins/plugins.dat"] {
+        if !fs::metadata(install.join(file)).is_ok_and(|m| m.len() > 0) {
+            return Err(format!("{file} is missing or empty in {}", install.display()));
+        }
+    }
+    Ok(())
 }
 
 /// Run vlc.exe with `file` (a path on C:) in the headless runner for the
@@ -100,6 +126,9 @@ fn play_with(
     env: &[(&str, &str)],
     limit: Duration,
 ) -> (bool, String, Option<Duration>) {
+    if let Err(missing) = installed(install) {
+        panic!("{missing}");
+    }
     // A crash of an earlier run leaves a dump, and VLC would then start
     // with its "VLC media player just crashed" question.
     let _ = fs::remove_dir_all(drive.join("Users/admin/AppData/Roaming/vlc/crashdump"));
@@ -321,6 +350,68 @@ fn vlc_plays_a_1080p_clip() {
     assert!(trace.contains("EOF reached"), "the clip did not play to its end; see {log}");
     assert!(trace.contains("[script] quit"), "the input script did not reach its `q`; see {log}");
     assert!(ended, "otw-vm did not end through the script; see {log}");
+}
+
+/// A folder of this test's own in the temporary directory, removed after.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("otw-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Scratch(path)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// While one test runs in this process on its drive C: (an installer, as
+/// `install` runs VLC's), another test setting up its own drive waits:
+/// what OTW opens on C: stays on the first test's drive to the end (#183).
+#[test]
+fn a_test_keeps_its_drive_while_another_sets_up_its_own() {
+    let root = Scratch::new("vlc-drives");
+    let drives: Vec<PathBuf> = ["a", "b"].iter().map(|name| root.0.join(name)).collect();
+    let tests: Vec<_> = drives
+        .iter()
+        .cloned()
+        .map(|drive| {
+            std::thread::spawn(move || {
+                on_drive(&drive, || {
+                    for _ in 0..50 {
+                        assert_eq!(otw_vm::win32::crt::drive_root(), drive, "C: moved to the other test's drive");
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                })
+            })
+        })
+        .collect();
+    for test in tests {
+        test.join().expect("each test's C: stays its own");
+    }
+}
+
+/// A drive VLC is only half installed on is told apart before VLC runs on
+/// it: no libvlc.dll, an empty plugin cache (#183).
+#[test]
+fn a_half_installed_vlc_is_told_apart() {
+    let root = Scratch::new("vlc-installed");
+    let install = root.0.join("VLC");
+    fs::create_dir_all(install.join("plugins")).unwrap();
+    for file in ["vlc.exe", "libvlc.dll", "libvlccore.dll", "plugins/plugins.dat"] {
+        fs::write(install.join(file), b"MZ").unwrap();
+    }
+    assert_eq!(installed(&install), Ok(()));
+    fs::remove_file(install.join("libvlc.dll")).unwrap();
+    assert!(installed(&install).unwrap_err().starts_with("libvlc.dll is missing"));
+    fs::write(install.join("libvlc.dll"), b"MZ").unwrap();
+    fs::write(install.join("plugins/plugins.dat"), b"").unwrap();
+    assert!(installed(&install).unwrap_err().starts_with("plugins/plugins.dat is missing or empty"));
 }
 
 /// The bare-metal kernel's heap refuses a block too large to give, where
