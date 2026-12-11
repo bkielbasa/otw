@@ -444,23 +444,54 @@ pub struct Surface {
     pub drawn: Option<Vec<u64>>,
 }
 
+/// The most pixels a surface may have: 64 Mi (256 MiB, 8192 by 8192). A
+/// bitmap's size is the program's (CreateBitmap, CreateCompatibleBitmap, a
+/// DIB's header, a window's size), and a garbage one would otherwise be
+/// gigabytes of the bare-metal kernel's heap (#348).
+pub const SURFACE_LARGEST: usize = 64 << 20;
+
+/// Whether a surface of `width` by `height` may be made.
+pub fn surface_fits(width: i32, height: i32) -> bool {
+    (width.max(0) as usize).checked_mul(height.max(0) as usize).is_some_and(|pixels| pixels <= SURFACE_LARGEST)
+}
+
 impl Surface {
-    pub fn new(width: i32, height: i32, bits_per_pixel: u16) -> Self {
+    /// A surface of `width` by `height` (black), or None if it is larger
+    /// than [`SURFACE_LARGEST`] or OTW's heap cannot give it: the call
+    /// fails, as Windows fails it (ERROR_NOT_ENOUGH_MEMORY).
+    pub fn try_new(width: i32, height: i32, bits_per_pixel: u16) -> Option<Self> {
         let width = width.max(0);
         let height = height.max(0);
-        let fill = if bits_per_pixel == 1 {
-            0x000000
-        } else {
-            0x000000
-        };
-        Self {
+        if !surface_fits(width, height) {
+            return None;
+        }
+        Some(Self {
             width,
             height,
             bits_per_pixel,
-            pixels: vec![fill; (width as usize) * (height as usize)],
+            pixels: crate::kernel::sized::filled(0, (width as usize) * (height as usize))?,
             alpha: false,
             drawn: None,
-        }
+        })
+    }
+
+    /// [`Surface::try_new`], or an empty surface (0 by 0) if that one
+    /// cannot be made: for the many places that cannot fail, drawing on
+    /// it then draws nothing.
+    pub fn new(width: i32, height: i32, bits_per_pixel: u16) -> Self {
+        Self::try_new(width, height, bits_per_pixel).unwrap_or(Self {
+            width: 0,
+            height: 0,
+            bits_per_pixel,
+            pixels: Vec::new(),
+            alpha: false,
+            drawn: None,
+        })
+    }
+
+    /// [`Surface::try_new`] with an alpha byte (`with_alpha`).
+    pub fn try_with_alpha(width: i32, height: i32) -> Option<Self> {
+        Some(Self { alpha: true, ..Self::try_new(width, height, 32)? })
     }
 
     /// Start noting which pixels are written (each one's bit in
@@ -538,7 +569,11 @@ impl Surface {
         if width == self.width && height == self.height {
             return;
         }
-        let mut pixels = vec![fill; (width as usize) * (height as usize)];
+        // (Too large to make: it keeps its size, #348.)
+        if !surface_fits(width, height) {
+            return;
+        }
+        let Some(mut pixels) = crate::kernel::sized::filled(fill, (width as usize) * (height as usize)) else { return };
         for y in 0..height.min(self.height) {
             for x in 0..width.min(self.width) {
                 pixels[(y * width + x) as usize] = self.pixels[(y * self.width + x) as usize];

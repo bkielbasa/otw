@@ -1477,6 +1477,9 @@ pub fn read_dib_info<M: GuestMemory + ?Sized>(
         || height == 0
         || height.unsigned_abs() > 32768
         || !matches!(bpp, 1 | 4 | 8 | 16 | 24 | 32)
+        // (A picture larger than a surface may be is not made either: up
+        // to 4 GiB of pixels from a header's numbers, #348.)
+        || !crate::win32::gfx::surface_fits(width, height.saturating_abs())
     {
         return None;
     }
@@ -3395,10 +3398,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let mono = bpp <= 1 && args[2] <= 1;
             // A 32-bit bitmap keeps each pixel's alpha byte, as on
             // Windows (#265); the other colour depths are 24-bit surfaces.
-            let mut surface = match bpp {
-                _ if mono => Surface::new(width, height, 1),
-                32 => Surface::with_alpha(width, height),
-                _ => Surface::new(width, height, 24),
+            // A size too large to make: NULL, ERROR_NOT_ENOUGH_MEMORY, as
+            // Windows (no block of gigabytes asked of OTW's heap, #348).
+            let made = match bpp {
+                _ if mono => Surface::try_new(width, height, 1),
+                32 => Surface::try_with_alpha(width, height),
+                _ => Surface::try_new(width, height, 24),
+            };
+            let Some(mut surface) = made else {
+                ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
+                return ok(0);
             };
             if args[4] != 0 {
                 let bits_per_pixel = if mono { 1 } else { bpp.max(1) };
@@ -3452,7 +3461,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else {
                 24
             };
-            let mut surface = Surface::new(a(1).max(0), a(2).max(0), bpp);
+            // Too large to make: NULL, ERROR_NOT_ENOUGH_MEMORY (#348).
+            let Some(mut surface) = Surface::try_new(a(1).max(0), a(2).max(0), bpp) else {
+                drop(shared);
+                ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
+                return ok(0);
+            };
             if bpp != 1 {
                 surface.pixels.fill(0);
             }
@@ -4977,6 +4991,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if compression == 3 && bpp != 16 && bpp != 32 {
                 return ok(0);
             }
+            // The caller's header says how its pixels are laid out: a depth
+            // GDI does not know, or a picture larger than any bitmap may
+            // be, fails the call (0) with no buffer made for it (#348).
+            if !matches!(bpp, 1 | 4 | 8 | 16 | 24 | 32) || width < 0 || !crate::win32::gfx::surface_fits(width, height.saturating_abs()) {
+                return ok(0);
+            }
             // The masks GetDIBits writes where the colours start: the
             // bitmap's own (555 or 888 for BI_RGB) when it is as deep as
             // asked, whatever compression was asked for; with BI_BITFIELDS
@@ -5044,6 +5064,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if bits_va == 0 {
                 return ok(lines);
             }
+            // (No more lines than the picture has after `start`.)
+            let lines = lines.min(info.height.unsigned_abs().saturating_sub(start));
             let bits = encode_dib(&info, &surface, start as usize, lines as usize);
             let _ = memory.write_bytes(bits_va, &bits);
             ok(lines.min(info.height.unsigned_abs().saturating_sub(start)))
@@ -6820,6 +6842,46 @@ mod tests {
         memory.write_bytes(0x3000, &header);
         let info = read_dib_info(&mut memory, 0x3000, 0, &default_palette()).expect("a valid header");
         assert_eq!((info.color_count, info.colors.len()), (256, 256));
+    }
+
+    #[test]
+    fn a_bitmap_too_large_to_make_is_null_and_not_the_kernels_heap() {
+        // CreateBitmap / CreateCompatibleBitmap with sizes a program got
+        // wrong (#348): 65535 by 65535 is 16 GiB of pixels. Windows
+        // returns NULL with ERROR_NOT_ENOUGH_MEMORY; so does OTW, without
+        // asking its heap.
+        let (ctx, mut memory) = setup();
+        let dc = gdi(&ctx, &mut memory, "CreateCompatibleDC", &[0]);
+        assert_eq!(gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[dc, 0xFFFF, 0xFFFF]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 8);
+        ctx.shared.borrow_mut().last_error = 0;
+        for bpp in [1, 24, 32] {
+            assert_eq!(gdi(&ctx, &mut memory, "CreateBitmap", &[0x7FFF_FFFF, 0x7FFF_FFFF, 1, bpp, 0]), 0, "{bpp} bits");
+            assert_eq!(ctx.shared.borrow().last_error, 8);
+        }
+        // One that fits is made.
+        assert_ne!(gdi(&ctx, &mut memory, "CreateCompatibleBitmap", &[dc, 640, 480]), 0);
+        assert_ne!(gdi(&ctx, &mut memory, "CreateBitmap", &[16, 16, 1, 32, 0]), 0);
+        // GetDIBits with a header whose numbers no bitmap has: 0, with no
+        // buffer of 8 GiB made for the lines (a width of 2^31 at 32 bits)
+        // nor for a depth of 65535 bits.
+        let bitmap = gdi(&ctx, &mut memory, "CreateBitmap", &[16, 16, 1, 32, 0]);
+        for (width, bpp) in [(0x7FFF_FFFFu32, 32u16), (16, 0xFFFF)] {
+            let header: Vec<u8> = [40u32, width, 1].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, bpp].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+            memory.write_bytes(0x1000, &header);
+            assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, bitmap, 0, 1, 0x8000, 0x1000, 0]), 0, "{width:#x} {bpp}");
+        }
+        // As it should be: the lines there are.
+        let header: Vec<u8> = [40u32, 16, 16].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        memory.write_bytes(0x1000, &header);
+        assert_eq!(gdi(&ctx, &mut memory, "GetDIBits", &[dc, bitmap, 0, 0x7FFF_FFFF, 0x8000, 0x1000, 0]), 16);
+        // A surface asked for anyway (a place that cannot fail) is empty,
+        // and a resize past the limit keeps the size it had.
+        let mut surface = crate::win32::gfx::Surface::new(1 << 20, 1 << 20, 24);
+        assert_eq!((surface.width, surface.height, surface.pixels.len()), (0, 0, 0));
+        surface.resize(4, 4, 0);
+        surface.resize(1 << 20, 1 << 20, 0);
+        assert_eq!((surface.width, surface.height), (4, 4));
     }
 
     fn bitfields_header(size: u32, w: u32, h: u32, bpp: u16, masks: Option<(u32, u32, u32)>) -> Vec<u8> {
