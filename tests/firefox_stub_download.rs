@@ -161,6 +161,26 @@ fn find_on_drive(dir: &std::path::Path, name: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// End the test binary from the watcher thread: the stub's VM runs on the
+/// test's own thread and cannot be stopped, so the watcher exits the
+/// process. libtest never gets to print its lines then, so this prints
+/// them, past its output capture (which would drop what is printed with
+/// `eprintln!` here when the process exits): a full check that looks for
+/// `test ... ok` and `test result:` would otherwise see the binary end
+/// with neither and take it for a hang or a crash (#386).
+fn end_test(passed: bool, details: &str) -> ! {
+    let verdict = if passed { "ok" } else { "FAILED" };
+    let mut out = std::io::stdout().lock();
+    let _ = write!(
+        out,
+        "{details}\ntest the_stub_installer_downloads_verifies_and_installs_firefox ... {verdict}\n\ntest result: {verdict}. {} passed; {} failed; 0 ignored; 0 measured; 0 filtered out (ended by its watcher)\n\n",
+        passed as u8,
+        !passed as u8
+    );
+    let _ = out.flush();
+    std::process::exit(if passed { 0 } else { 1 });
+}
+
 #[test]
 #[ignore = "runs Firefox's stub installer, its download and the full installer (many minutes); `make test-real`"]
 fn the_stub_installer_downloads_verifies_and_installs_firefox() {
@@ -235,17 +255,14 @@ fn the_stub_installer_downloads_verifies_and_installs_firefox() {
                     let stub_done = downloaded_to.as_ref().is_some_and(|path| !path.exists());
                     let at = *installed_at.get_or_insert_with(|| start.elapsed());
                     if stub_done || start.elapsed() > at + std::time::Duration::from_secs(120) {
-                        eprintln!("requests: {requests:#?}");
-                        eprintln!("served {served} of {size} bytes; Firefox installed ({}) after {at:?}; the stub saw it: {stub_done}", log.display());
+                        let details = format!("requests: {requests:#?}\nserved {served} of {size} bytes; Firefox installed ({}) after {at:?}; the stub saw it: {stub_done}", log.display());
                         let _ = std::fs::remove_dir_all(&drive_dir);
-                        std::process::exit(if stub_done { 0 } else { 1 });
+                        end_test(stub_done, &details);
                     }
                 }
             }
             if start.elapsed() > std::time::Duration::from_secs(1800) {
-                eprintln!("requests: {requests:#?}");
-                eprintln!("FAILED after 30 minutes: asked {asked}, redirect followed {followed}, served {served} of {size} bytes, downloaded to {downloaded_to:?}, installed {installed:?}");
-                std::process::exit(1);
+                end_test(false, &format!("requests: {requests:#?}\nFAILED after 30 minutes: asked {asked}, redirect followed {followed}, served {served} of {size} bytes, downloaded to {downloaded_to:?}, installed {installed:?}"));
             }
         }
     });
