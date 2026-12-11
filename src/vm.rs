@@ -144,6 +144,9 @@ impl Vm {
     /// Execute the program until it calls `ExitProcess` or the CPU reports
     /// an error.
     pub fn run(&self) -> Result<RunResult, RunError> {
+        if self.api_ctx.shared.borrow().pid == 1 {
+            win32::spawn::new_run();
+        }
         let syscalls = Rc::new(self.api_ctx.clone());
         let result = if self.image.main().is_arm64() {
             cpu_arm64::run_arm64(&self.image, syscalls, None)

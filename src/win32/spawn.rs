@@ -53,6 +53,18 @@ pub fn wait_for_script_holders(poll: std::time::Duration) {
     }
 }
 
+/// A new run of the headless runner: its first program (process 1, as the
+/// last run's was) starts with none of the scripted input the last run's
+/// programs gave back to process 1 (#383: a test that runs one installer
+/// after another in one process).
+pub fn new_run() {
+    kobj::with(new_run_in);
+}
+
+fn new_run_in(k: &mut kobj::Kernel) {
+    k.scripts.remove(&1);
+}
+
 /// The headless runner's first program (process 1) ended: wait until
 /// every program it started, and those they started, has ended too, as
 /// on Windows, where a launcher that starts the real program and exits
@@ -579,10 +591,12 @@ fn reclaim(state: &RefCell<SharedState>) -> bool {
 
 /// Put `script`, given back, before what this process has (what it was
 /// given meanwhile, by another child, comes after). An empty one (from a
-/// process that had handed its script on) leaves the wait under way.
+/// process that had handed its script on) leaves the wait under way, and
+/// leaves a process that has not read its script yet to read `OTW_INPUT`
+/// (#383: the headless runner's next first program, process 1 again, took
+/// the empty one the last run's programs gave back as its whole script).
 fn take_back(shared: &mut SharedState, script: Script) {
     if !script.has_input() {
-        shared.gui.script.get_or_insert_with(VecDeque::new);
         return;
     }
     let commands = shared.gui.script.get_or_insert_with(VecDeque::new);
@@ -1771,6 +1785,40 @@ mod tests {
         assert!(helper_state.borrow().helper);
         ended(&helper_state, 0);
         let _ = parent_pid;
+    }
+
+    #[test]
+    fn an_empty_script_given_back_leaves_a_program_that_has_not_read_its_own_to_read_otw_input() {
+        // #383: vc_redist (OTW_INPUT empty) lent its first program's empty
+        // script to the copies of itself it started; they gave it back to
+        // process 1 after the first program had ended. The next run's first
+        // program, process 1 again, took that up as its script before
+        // reading OTW_INPUT, and NotepadNext's installer waited on its
+        // first page for clicks that never came.
+        let mut shared = SharedState::default();
+        assert_eq!(shared.gui.script, None);
+        take_back(&mut shared, Script::default());
+        assert_eq!(shared.gui.script, None, "it still reads OTW_INPUT on first use");
+        // One that had its script (lent, waiting) keeps what it has.
+        shared.gui.script = Some(["t 3"].map(String::from).into());
+        take_back(&mut shared, Script::default());
+        assert_eq!(shared.gui.script, Some(["t 3"].map(String::from).into()));
+        // What is left of a script comes back before what it has.
+        take_back(&mut shared, Script { commands: ["d", "u"].map(String::from).into(), wait: 0, until: None });
+        assert_eq!(shared.gui.script, Some(["d", "u", "t 3"].map(String::from).into()));
+    }
+
+    #[test]
+    fn a_new_run_drops_what_the_last_runs_programs_gave_back_to_process_1() {
+        // #383: kept in the kernel objects, which outlive a run in one
+        // process (a test that runs vc_redist, then an installer, then the
+        // program), it was taken up by the next run's first program.
+        let mut k = kobj::Kernel::default();
+        k.scripts.insert(1, Script::default());
+        k.scripts.insert(0x100c, Script { commands: ["d"].map(String::from).into(), wait: 0, until: None });
+        new_run_in(&mut k);
+        assert!(!k.scripts.contains_key(&1));
+        assert!(k.scripts.contains_key(&0x100c), "a running program's is its own");
     }
 
     #[test]
