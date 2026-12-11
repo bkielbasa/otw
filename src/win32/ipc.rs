@@ -154,6 +154,14 @@ fn pipe_end(ctx: &ApiContext, handle: u32) -> Option<(u64, usize)> {
     })
 }
 
+/// The size of an `OVERLAPPED_ENTRY` (three pointer-sized fields and a
+/// DWORD, padded to the pointer): 32 bytes in a 64-bit process, 16 in a
+/// 32-bit one (#248: at 20, the second entry's key landed where a 32-bit
+/// program reads its `lpOverlapped`).
+fn overlapped_entry_size(ptr_size: u32) -> u32 {
+    (3 * ptr_size + 4).next_multiple_of(ptr_size)
+}
+
 /// Queue a completion packet on a port of this process and wake a waiter.
 fn post(ctx: &ApiContext, port: u32, bytes: u32, key: u64, overlapped: u64) {
     let mut shared = ctx.shared.borrow_mut();
@@ -725,12 +733,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // OVERLAPPED_ENTRY is key, overlapped, internal, bytes.
             poll(ctx, memory);
             let size = memory.ptr_size();
+            let stride = overlapped_entry_size(size);
             let scratch = ctx.shared.borrow_mut().heap.alloc(32).unwrap_or(0);
             let got = crate::win32::nt::call(ctx, memory, "GetQueuedCompletionStatus", &[arg(0), scratch as u64, (scratch + 8) as u64, (scratch + 16) as u64, arg(4)])?;
             let mut removed = 0u32;
             let mut first = got.value != 0 || memory.read_ptr(scratch + 16).unwrap_or(0) != 0;
             while first && removed < p(2) {
-                let entry = p(1) + removed * (3 * size + 8);
+                let entry = p(1) + removed * stride;
                 let bytes = memory.read_u32(scratch).unwrap_or(0);
                 let key = memory.read_ptr(scratch + 8).unwrap_or(0);
                 let overlapped = memory.read_ptr(scratch + 16).unwrap_or(0);
@@ -1438,6 +1447,51 @@ mod tests {
         assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x900, 64, 0, 0x980])), 0);
         assert_eq!(server.shared.borrow().last_error, ERROR_BROKEN_PIPE);
         assert!(call(&server, &mut sm, "CloseHandle", &[pipe as u64]).is_some());
+    }
+
+    /// Two packets taken at once by a 32-bit program (#248): mio's selector
+    /// in Firefox's xul (AudioIPC, IPC) reads its `OVERLAPPED_ENTRY`s 16
+    /// bytes apart. They used to be written 20 apart, so the second entry's
+    /// `lpOverlapped` was the key of the packet after it: mio's waker, key
+    /// `usize::MAX`, and xul locked a mutex at 0xffffffff.
+    #[test]
+    fn a_32_bit_program_gets_its_completion_entries_16_bytes_apart() {
+        use crate::win32::nt6::testing::{call32, x86};
+        let (ctx, mut memory) = x86();
+        let port = call32(&ctx, &mut memory, "KERNEL32.dll", "CreateIoCompletionPort", &[u32::MAX, 0, 0, 0]) as u32;
+        assert_ne!(port, 0);
+        // A socket's packet (an even key, its OVERLAPPED), then the waker's
+        // (key usize::MAX, no OVERLAPPED).
+        assert_eq!(call32(&ctx, &mut memory, "KERNEL32.dll", "PostQueuedCompletionStatus", &[port, 5, 2, 0x4000]), 1);
+        assert_eq!(call32(&ctx, &mut memory, "KERNEL32.dll", "PostQueuedCompletionStatus", &[port, 0, u32::MAX, 0]), 1);
+        memory.write_bytes(0x800, &[0xCC; 0x40]).unwrap();
+        assert_eq!(call32(&ctx, &mut memory, "KERNEL32.dll", "GetQueuedCompletionStatusEx", &[port, 0x800, 4, 0x880, 0, 0]), 1);
+        assert_eq!(memory.read_u32(0x880), Some(2));
+        // key, overlapped, internal, bytes: 4 bytes each.
+        let entry = |memory: &mut crate::win32::nt6::testing::Sparse, at: u32| {
+            (0..4).map(|i| memory.read_u32(at + 4 * i).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(entry(&mut memory, 0x800), [2, 0x4000, 0, 5]);
+        assert_eq!(entry(&mut memory, 0x810), [u32::MAX, 0, 0, 0]);
+        // Nothing past the two entries.
+        assert_eq!(memory.read_u32(0x820), Some(0xCCCC_CCCC));
+    }
+
+    /// The same in a 64-bit process: entries 32 bytes apart (8-byte key,
+    /// overlapped and internal, a DWORD and its padding).
+    #[test]
+    fn a_64_bit_program_gets_its_completion_entries_32_bytes_apart() {
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let port = wide(crate::win32::nt::call(&ctx, &mut memory, "CreateIoCompletionPort", &[u64::MAX, 0, 0, 0]));
+        for (bytes, key, overlapped) in [(5, 2, 0x4000), (0, u64::MAX, 0)] {
+            assert_eq!(wide(crate::win32::nt::call(&ctx, &mut memory, "PostQueuedCompletionStatus", &[port, bytes, key, overlapped])), 1);
+        }
+        assert_eq!(wide(call(&ctx, &mut memory, "GetQueuedCompletionStatusEx", &[port, 0x800, 4, 0x880, 0, 0])), 1);
+        assert_eq!(memory.read_u32(0x880), Some(2));
+        assert_eq!((memory.read_u64(0x800), memory.read_u64(0x808), memory.read_u32(0x818)), (Some(2), Some(0x4000), Some(5)));
+        assert_eq!((memory.read_u64(0x820), memory.read_u64(0x828), memory.read_u32(0x838)), (Some(u64::MAX), Some(0), Some(0)));
+        assert_eq!((overlapped_entry_size(4), overlapped_entry_size(8)), (16, 32));
     }
 
     /// The memory of a process whose only thread waits: `meanwhile` is
