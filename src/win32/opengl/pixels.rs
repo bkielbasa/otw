@@ -321,8 +321,9 @@ impl Context {
     /// (`pixel_fragments`).
     fn raster_fragments(&mut self, cells: &[(i32, i32, f32)]) {
         let Some((_, color)) = self.raster_pos else { return };
+        let cells: Vec<(i32, i32, f32, [f32; 4])> = cells.iter().map(|&(x, y, z)| (x, y, z, color)).collect();
         let texcoord = self.raster_extra.0;
-        self.pixel_fragments(cells, color, texcoord);
+        self.pixel_fragments(&cells, texcoord);
     }
 
     /// Write depth and stencil pairs (`width` x `height`, bottom row
@@ -384,38 +385,14 @@ impl Context {
     }
 
     /// Pixels (`width` x `height`, bottom row first) at window (x, y),
-    /// each glPixelZoom's size: pixel (i, j) covers the window pixels
-    /// whose centres fall in [x + zx·i, x + zx·(i + 1)) (and so in y).
+    /// each glPixelZoom's size (pixel (i, j) covers the window pixels
+    /// whose centres fall in [x + zx·i, x + zx·(i + 1)), and so in y), as
+    /// fragments at the raster position's depth (#342).
     fn put_zoomed(&mut self, x: f32, y: f32, width: u32, height: u32, colors: &[[f32; 4]]) {
-        let (zx, zy) = self.pixel_zoom;
-        if (zx, zy) == (1.0, 1.0) {
-            let (x0, y0) = (x.floor() as i32, y.floor() as i32);
-            for row in 0..height {
-                for column in 0..width {
-                    if let Some(&c) = colors.get((row * width + column) as usize) {
-                        self.put(x0 + column as i32, y0 + row as i32, c);
-                    }
-                }
-            }
-            return;
-        }
-        // The window pixels a span [a, b) covers (by their centres).
-        let span = |a: f32, b: f32| {
-            let (lo, hi) = (a.min(b), a.max(b));
-            ((lo - 0.5).ceil() as i32)..((hi - 0.5).ceil() as i32)
-        };
-        for row in 0..height {
-            let ys = span(y + zy * row as f32, y + zy * (row + 1) as f32);
-            for column in 0..width {
-                let Some(&c) = colors.get((row * width + column) as usize) else { continue };
-                let xs = span(x + zx * column as f32, x + zx * (column + 1) as f32);
-                for py in ys.clone() {
-                    for px in xs.clone() {
-                        self.put(px, py, c);
-                    }
-                }
-            }
-        }
+        let Some(([_, _, z], _)) = self.raster_pos else { return };
+        let cells: Vec<(i32, i32, f32, [f32; 4])> = self.zoomed_cells(x, y, width, height).into_iter().filter_map(|(px, py, at)| Some((px, py, z, *colors.get(at)?))).collect();
+        let texcoord = self.raster_extra.0;
+        self.pixel_fragments(&cells, texcoord);
     }
 
     /// glCopyPixels (OpenGL 2.1 section 4.3.3): the rectangle at (x, y)
@@ -424,8 +401,8 @@ impl Context {
     /// transfer. GL_DEPTH as GL_DEPTH_COMPONENT: fragments of those
     /// depths, through GL_DEPTH_SCALE and GL_DEPTH_BIAS. GL_STENCIL as
     /// GL_STENCIL_INDEX, and GL 3.0's GL_DEPTH_STENCIL as that format:
-    /// each sample of a multisample framebuffer copies its own. Depth
-    /// and stencil come from the framebuffer drawn into.
+    /// each sample of a multisample framebuffer copies its own. All of it
+    /// comes from the read framebuffer (#343).
     pub fn copy_pixels(&mut self, x: i32, y: i32, width: u32, height: u32, kind: u32) {
         if !matches!(kind, GL_COLOR | GL_DEPTH | GL_STENCIL | super::packing::GL_DEPTH_STENCIL) {
             return self.set_error(GL_INVALID_ENUM);
@@ -440,13 +417,24 @@ impl Context {
         let Some(([rx, ry, _], _)) = self.raster_pos else { return };
         match kind {
             GL_DEPTH => {
-                let depths: Vec<Option<f32>> = self.source_rect(x, y, width, height).iter().map(|at| at.and_then(|at| self.depth.get(at).copied())).collect();
+                let depths: Vec<Option<f32>> = self.read_rect(x, y, width, height).iter().map(|v| v.map(|v| v.0)).collect();
                 let cells: Vec<(i32, i32, f32)> = self
                     .zoomed_cells(rx, ry, width, height)
                     .into_iter()
                     .filter_map(|(px, py, at)| Some((px, py, self.pixel_maps.depth((*depths.get(at)?)?))))
                     .collect();
                 self.raster_fragments(&cells);
+            }
+            GL_STENCIL | super::packing::GL_DEPTH_STENCIL if self.read_framebuffer != self.draw_framebuffer => {
+                // From another framebuffer (#343): its values into every
+                // sample.
+                let both = kind == super::packing::GL_DEPTH_STENCIL;
+                let values: Vec<Option<DepthStencil>> = self
+                    .read_rect(x, y, width, height)
+                    .iter()
+                    .map(|v| v.map(|(d, s)| (both.then(|| self.pixel_maps.depth(d)), Some(i64::from(s)))))
+                    .collect();
+                self.for_each_sample(|c| c.write_depth_stencil(rx, ry, width, height, &values));
             }
             GL_STENCIL | super::packing::GL_DEPTH_STENCIL => {
                 let both = kind == super::packing::GL_DEPTH_STENCIL;
@@ -476,6 +464,13 @@ impl Context {
                 self.put_zoomed(rx, ry, width, height, &colors);
             }
         }
+    }
+
+    /// The read framebuffer's depth and stencil over the `width` x
+    /// `height` rectangle at window (x, y), bottom row first (None
+    /// outside it).
+    fn read_rect(&self, x: i32, y: i32, width: u32, height: u32) -> Vec<Option<(f32, u8)>> {
+        (0..height as i32).flat_map(|row| (0..width as i32).map(move |column| (x + column, y + row))).map(|(px, py)| self.read_depth_stencil(px, py)).collect()
     }
 
     /// Where each pixel of the `width` x `height` rectangle at window
@@ -551,14 +546,21 @@ impl Context {
             self.raster_pos = Some(([x + b.advance.0, y + b.advance.1, z], color));
             return;
         }
+        // Fragments of the raster colour and depth where bits are set
+        // (section 3.7), through the per-fragment operations (#342).
         let x0 = (x - b.origin.0).floor() as i32;
         let y0 = (y - b.origin.1).floor() as i32;
+        let mut cells = Vec::new();
         for row in 0..b.height {
             for column in 0..b.width {
                 if b.bit(column, row) {
-                    self.put(x0 + column as i32, y0 + row as i32, color);
+                    cells.push((x0 + column as i32, y0 + row as i32, z, color));
                 }
             }
+        }
+        if !cells.is_empty() {
+            let texcoord = self.raster_extra.0;
+            self.pixel_fragments(&cells, texcoord);
         }
         self.raster_pos = Some(([x + b.advance.0, y + b.advance.1, z], color));
     }

@@ -14,7 +14,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::context::{Context, Texture};
+use super::context::{Context, Texture, GL_INVALID_OPERATION, GL_INVALID_VALUE};
 use crate::win32::d3d11::bc::*;
 use crate::win32::raster;
 
@@ -90,22 +90,59 @@ fn upload_texture(c: &Context, target: u32) -> (u32, Option<u32>) {
 }
 
 impl Context {
-    /// Before glCompressedTexSubImage of `target`'s level `level`: the
-    /// blocks of the layer it changes (`Texture::layer_blocks`), for
-    /// `keep_compressed` to patch.
-    pub fn blocks_before(&self, target: u32, level: u32, offset: [i32; 3]) -> Option<Vec<u8>> {
+    /// The errors of glCompressedTexImage (`offset` None) and
+    /// glCompressedTexSubImage of `internal` (the sub-image's `format`)
+    /// for a `size` image of `image_size` bytes (#344; OpenGL 2.1
+    /// section 3.8.3, EXT_texture_compression_s3tc, ARB_texture_compression_rgtc
+    /// and _bptc): GL_INVALID_ENUM for a format OTW does not take;
+    /// GL_INVALID_VALUE when `image_size` is not the blocks' size or a
+    /// sub-image passes the level; GL_INVALID_OPERATION for a sub-image of
+    /// a level that has no image or another format, or that does not
+    /// start on a block, or ends inside a block short of the level's edge.
+    pub fn compressed_error(&self, target: u32, level: u32, internal: u32, size: [u32; 3], offset: Option<[i32; 3]>, image_size: u32) -> Option<u32> {
+        let [w, h, d] = size;
+        let Some(want) = super::proxy::compressed_image_size(internal, w, h, d) else { return Some(super::context::GL_INVALID_ENUM) };
+        let Some([x, y, z]) = offset else {
+            return (image_size != want).then_some(GL_INVALID_VALUE);
+        };
         let (name, face) = upload_texture(self, target);
-        let t = self.textures.get(&name)?;
-        let internal = t.level_image(level as usize)?.internal;
-        t.layer_blocks(level, face.unwrap_or(offset[2].max(0) as u32), internal)
+        let Some(image) = self.textures.get(&name).and_then(|t| t.level_image(level as usize)) else { return Some(GL_INVALID_OPERATION) };
+        let layers = if face.is_some() { 1 } else { image.layers };
+        let past = |at: i32, n: u32, end: u32| at < 0 || at as i64 + i64::from(n) > i64::from(end);
+        if past(x, w, image.width) || past(y, h, image.height) || past(z, d, layers) {
+            return Some(GL_INVALID_VALUE);
+        }
+        if image.internal != internal {
+            return Some(GL_INVALID_OPERATION);
+        }
+        let ragged = |at: i32, n: u32, end: u32| at % 4 != 0 || (n % 4 != 0 && at as u32 + n != end);
+        if ragged(x, w, image.width) || ragged(y, h, image.height) {
+            return Some(GL_INVALID_OPERATION);
+        }
+        (image_size != want).then_some(GL_INVALID_VALUE)
+    }
+
+    /// Before glCompressedTexSubImage of `target`'s level `level`: the
+    /// blocks of each layer it changes (`depth` of them from the
+    /// offset's z, or a cube map's face) as they are
+    /// (`Texture::layer_blocks`), for `keep_compressed` to patch.
+    pub fn blocks_before(&self, target: u32, level: u32, offset: [i32; 3], depth: u32) -> Vec<Option<Vec<u8>>> {
+        let (name, face) = upload_texture(self, target);
+        let Some(t) = self.textures.get(&name) else { return Vec::new() };
+        let Some(internal) = t.level_image(level as usize).map(|i| i.internal) else { return Vec::new() };
+        let layers: Vec<u32> = match face {
+            Some(face) => vec![face],
+            None => (0..depth.max(1)).map(|i| offset[2].max(0) as u32 + i).collect(),
+        };
+        layers.into_iter().map(|layer| t.layer_blocks(level, layer, internal)).collect()
     }
 
     /// After glCompressedTexImage (`offset` None) or glCompressedTexSubImage
     /// of `raw`, blocks of `internal` for a `size` image: keep them with
     /// the level, each layer's apart (a sub-image's patched into
-    /// `before`, the layer's blocks before it, when it starts on a block).
+    /// `before`, each layer's blocks before it, when it starts on a block).
     #[allow(clippy::too_many_arguments)]
-    pub fn keep_compressed(&mut self, target: u32, level: u32, internal: u32, size: [u32; 3], offset: Option<[i32; 3]>, raw: &[u8], before: Option<Vec<u8>>) {
+    pub fn keep_compressed(&mut self, target: u32, level: u32, internal: u32, size: [u32; 3], offset: Option<[i32; 3]>, raw: &[u8], before: Vec<Option<Vec<u8>>>) {
         let Some(block) = super::proxy::compressed_block_bytes(internal) else { return };
         let block = block as usize;
         let (name, face) = upload_texture(self, target);
@@ -119,25 +156,30 @@ impl Context {
             }
             return;
         };
-        let layer = face.unwrap_or(z.max(0) as u32);
-        let (Some(mut blocks), true) = (before, x >= 0 && y >= 0 && x % 4 == 0 && y % 4 == 0) else { return };
-        let Some((lw, _, _)) = t.layer_texels(level as usize, layer) else { return };
-        let per_row = lw.div_ceil(4) as usize;
+        if x < 0 || y < 0 || x % 4 != 0 || y % 4 != 0 {
+            return;
+        }
         let (rw, rh) = (size[0].div_ceil(4) as usize, size[1].div_ceil(4) as usize);
         let (bx, by) = (x as usize / 4, y as usize / 4);
-        for row in 0..rh {
-            for column in 0..rw {
-                let to = ((by + row) * per_row + bx + column) * block;
-                let from = (row * rw + column) * block;
-                if bx + column >= per_row {
-                    continue;
-                }
-                if let (Some(dst), Some(src)) = (blocks.get_mut(to..to + block), raw.get(from..from + block)) {
-                    dst.copy_from_slice(src);
+        for (i, before) in before.into_iter().enumerate() {
+            let layer = face.unwrap_or(z.max(0) as u32 + i as u32);
+            let (Some(mut blocks), Some(region)) = (before, raw.get(i * layer_bytes..(i + 1) * layer_bytes)) else { continue };
+            let Some((lw, _, _)) = t.layer_texels(level as usize, layer) else { continue };
+            let per_row = lw.div_ceil(4) as usize;
+            for row in 0..rh {
+                for column in 0..rw {
+                    if bx + column >= per_row {
+                        continue;
+                    }
+                    let to = ((by + row) * per_row + bx + column) * block;
+                    let from = (row * rw + column) * block;
+                    if let (Some(dst), Some(src)) = (blocks.get_mut(to..to + block), region.get(from..from + block)) {
+                        dst.copy_from_slice(src);
+                    }
                 }
             }
+            t.keep_blocks(level, layer, internal, blocks);
         }
-        t.keep_blocks(level, layer, internal, blocks);
     }
 }
 

@@ -84,6 +84,8 @@ mod tests_depth_pixels;
 #[cfg(test)]
 mod tests_compressed;
 #[cfg(test)]
+mod tests_pixel_ops;
+#[cfg(test)]
 mod tests_select;
 #[cfg(test)]
 mod tests_textures;

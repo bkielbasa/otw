@@ -526,7 +526,10 @@ fn stencil_pixel_operations_reach_every_sample() {
     let at = 2usize;
     assert_eq!(c.stencil[at], 5);
     assert!(c.sample_buffers.as_ref().unwrap().planes.iter().all(|p| p.stencil[at] == 5));
-    // glCopyPixels of the stencil: each sample its own.
+    // glCopyPixels of the stencil within the framebuffer (read and
+    // drawn, as glBindFramebuffer(GL_FRAMEBUFFER) binds it): each sample
+    // its own.
+    c.read_framebuffer = 1;
     c.sample_buffers.as_mut().unwrap().planes[2].stencil[at] = 9;
     c.command(Cmd::RasterPos([1.0, 1.0, 0.0, 1.0]));
     c.command(Cmd::CopyPixels(0, 0, 1, 1, 0x1802));

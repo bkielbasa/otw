@@ -629,6 +629,88 @@ impl Context {
         }
     }
 
+    /// The depth and stencil at window (x, y) from the bottom of the read
+    /// framebuffer (#343): the buffers drawn into when it is the draw
+    /// framebuffer too, else the window's kept ones or the read framebuffer
+    /// object's attachments (a depth texture's values, a renderbuffer's).
+    /// Depth 1 and stencil 0 where an attachment is missing; None outside
+    /// the framebuffer.
+    pub fn read_depth_stencil(&self, x: i32, y: i32) -> Option<(f32, u8)> {
+        let inside = |w: u32, h: u32| x >= 0 && y >= 0 && x < w as i32 && y < h as i32;
+        // Rows from the top (the context's and a renderbuffer's order).
+        let top = |w: u32, h: u32| ((h as i32 - 1 - y) as u32 * w + x as u32) as usize;
+        if self.read_framebuffer == self.draw_framebuffer {
+            if !inside(self.width, self.height) {
+                return None;
+            }
+            let at = top(self.width, self.height);
+            return Some((self.depth.get(at).copied().unwrap_or(1.0), self.stencil.get(at).copied().unwrap_or(0)));
+        }
+        if self.read_framebuffer == 0 {
+            let (w, h, _, depth) = self.window_framebuffer.as_ref()?;
+            if !inside(*w, *h) {
+                return None;
+            }
+            let at = top(*w, *h);
+            let stencil = self.window_stencil.as_ref().and_then(|s| s.get(at).copied()).unwrap_or(0);
+            return Some((depth.get(at).copied().unwrap_or(1.0), stencil));
+        }
+        let fb = self.objects.framebuffers.get(&self.read_framebuffer)?;
+        let mut size = None;
+        let depth = match fb.depth {
+            Attachment::Texture(t, level) | Attachment::Layer(t, level, _) => {
+                let texture = self.textures.get(&t)?;
+                let layer = if let Attachment::Layer(_, _, layer) = fb.depth { layer } else { 0 };
+                let (w, h, _) = texture.slice(level as usize, layer);
+                size = Some((w, h));
+                if !inside(w, h) {
+                    return None;
+                }
+                // Bottom row first.
+                let at = (layer * w * h) as usize + (y as u32 * w + x as u32) as usize;
+                match (&texture.depth, texture.level_floats(level as usize)) {
+                    (Some(d), _) if level == 0 => d.get(at).copied(),
+                    (_, Some(f)) => f.get(at).map(|t| t[0]),
+                    _ => None,
+                }
+            }
+            Attachment::Renderbuffer(r) => {
+                let rb = self.objects.renderbuffers.get(&r)?;
+                size = Some((rb.width, rb.height));
+                if !inside(rb.width, rb.height) {
+                    return None;
+                }
+                rb.depth.get(top(rb.width, rb.height)).copied()
+            }
+            Attachment::None => None,
+        };
+        let stencil = match fb.stencil {
+            Attachment::Texture(t, level) | Attachment::Layer(t, level, _) => {
+                let texture = self.textures.get(&t)?;
+                let (w, h, _) = texture.slice(level as usize, 0);
+                if !inside(w, h) {
+                    return None;
+                }
+                texture.stencil_of(level as usize).and_then(|s| s.get((y as u32 * w + x as u32) as usize).copied())
+            }
+            Attachment::Renderbuffer(r) => {
+                let rb = self.objects.renderbuffers.get(&r)?;
+                if !inside(rb.width, rb.height) {
+                    return None;
+                }
+                rb.stencil.get(top(rb.width, rb.height)).copied()
+            }
+            Attachment::None => {
+                // Neither: within the colour attachment's size.
+                if size.is_none() && self.read_framebuffer_pixel(x, y).is_none() {
+                    return None;
+                }
+                None
+            }
+        };
+        Some((depth.unwrap_or(1.0), stencil.unwrap_or(0)))
+    }
+
     /// glBlitFramebuffer's colour: the read framebuffer's rectangle
     /// scaled into the draw framebuffer's (nearest texels).
     pub fn blit(&mut self, src: [i32; 4], dst: [i32; 4], mask: u32) {
@@ -721,12 +803,11 @@ impl Context {
                     floats.push(self.read_framebuffer_pixel(px, py).unwrap_or([0.0; 4]));
                     continue;
                 }
-                let d = self.read_depth(px, py).unwrap_or(0.0);
+                // The read framebuffer's (#343).
+                let (d, s) = self.read_depth_stencil(px, py).unwrap_or((0.0, 0));
                 floats.push([d, d, d, 1.0]);
-                if let Some(s) = stencil.as_mut() {
-                    let inside = px >= 0 && py >= 0 && px < self.width as i32 && py < self.height as i32;
-                    let at = inside.then(|| ((self.height as i32 - 1 - py) as u32 * self.width + px as u32) as usize);
-                    s.push(at.and_then(|at| self.stencil.get(at).copied()).unwrap_or(0));
+                if let Some(stencil) = stencil.as_mut() {
+                    stencil.push(s);
                 }
             }
         }

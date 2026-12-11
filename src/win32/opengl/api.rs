@@ -2355,13 +2355,10 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
             // Through the index shift and offset and, with
             // GL_MAP_STENCIL, S_TO_S (as Mesa does for both).
             c.ensure_stencil();
-            let stencil = |c: &Context, px: i32, py: i32| {
-                let inside = px >= 0 && py >= 0 && px < c.width as i32 && py < c.height as i32;
-                let s = if inside { c.stencil.get(((c.height as i32 - 1 - py) as u32 * c.width + px as u32) as usize).copied().unwrap_or(0) } else { 0 };
-                c.pixel_maps.stencil(i64::from(s))
-            };
+            // The read framebuffer's (#343).
+            let stencil = |c: &Context, px: i32, py: i32| c.pixel_maps.stencil(i64::from(c.read_depth_stencil(px, py).map_or(0, |v| v.1)));
             let values = if plain == packing::GL_DEPTH_STENCIL {
-                ReadValues::DepthStencil(positions().map(|(px, py)| (c.pixel_maps.depth(c.read_depth(px, py).unwrap_or(0.0)), stencil(c, px, py))).collect())
+                ReadValues::DepthStencil(positions().map(|(px, py)| (c.pixel_maps.depth(c.read_depth_stencil(px, py).map_or(0.0, |v| v.0)), stencil(c, px, py))).collect())
             } else {
                 ReadValues::Indices(positions().map(|(px, py)| stencil(c, px, py)).collect())
             };
@@ -2374,7 +2371,7 @@ fn read_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, a: &
             .map(|(px, py)| {
                 let rgba = if plain == packing::GL_DEPTH_COMPONENT {
                     // Through GL_DEPTH_SCALE and GL_DEPTH_BIAS.
-                    let d = c.pixel_maps.depth(c.read_depth(px, py).unwrap_or(0.0));
+                    let d = c.pixel_maps.depth(c.read_depth_stencil(px, py).map_or(0.0, |v| v.0));
                     [d, d, d, d]
                 } else {
                     let p = c.read(px, py).unwrap_or([0.0; 4]);

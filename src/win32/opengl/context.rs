@@ -2446,26 +2446,28 @@ impl Pass {
 }
 
 impl Context {
-    /// The fragments of a pixel rectangle of depth (glDrawPixels of
-    /// GL_DEPTH_COMPONENT, glCopyPixels of GL_DEPTH; OpenGL 2.1 sections
-    /// 3.6.4 and 4.3.3): one at each window pixel (x, y from the bottom)
-    /// with its own depth `z`, the raster position's colour and texture
-    /// coordinates, through the per-fragment operations a fixed-function
-    /// draw takes (scissor, texturing, alpha, stencil and depth tests,
-    /// blending, the draw buffers, every sample). The depth is written
-    /// only as the depth test writes it: with the test on and
-    /// glDepthMask(GL_TRUE).
-    pub(super) fn pixel_fragments(&mut self, cells: &[(i32, i32, f32)], color: [f32; 4], texcoord: [f32; 4]) {
+    /// The fragments of a pixel rectangle or a bitmap (glDrawPixels,
+    /// glCopyPixels, glBitmap; OpenGL 2.1 sections 3.6.4, 3.7 and 4.3.3):
+    /// one at each window pixel (x, y from the bottom) with its own depth
+    /// and colour (a depth rectangle's: the raster colour; a colour one's:
+    /// its pixel's), the raster position's texture coordinates, through
+    /// the per-fragment operations a fixed-function draw takes (scissor,
+    /// texturing, alpha, stencil and depth tests, blending or the logical
+    /// operation, the colour mask, the draw buffers, every sample). The
+    /// depth is written only as the depth test writes it: with the test
+    /// on and glDepthMask(GL_TRUE).
+    pub(super) fn pixel_fragments(&mut self, cells: &[(i32, i32, f32, [f32; 4])], texcoord: [f32; 4]) {
         let size = (self.width, self.height);
         let rect = self.clip_rect();
         let setup = self.setup();
         let mut target = Target::new(self, None, &setup);
-        let values: Vec<f32> = color.iter().chain(&texcoord).copied().collect();
-        for &(x, y, z) in cells {
+        let mut values: Vec<f32> = [0.0; 4].iter().chain(&texcoord).copied().collect();
+        for &(x, y, z, color) in cells {
             let row = size.1 as i32 - 1 - y;
             if x < rect.x0 || x >= rect.x1 || row < rect.y0 || row >= rect.y1 {
                 continue;
             }
+            values[..4].copy_from_slice(&color);
             let f = raster::Fragment { x, y: row, z, inv_w: 1.0, front: true, values: &values, mask: raster::ALL_SAMPLES, dz: [0.0; 2] };
             target.fragment_at(&f, None);
         }

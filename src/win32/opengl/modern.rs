@@ -103,6 +103,8 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glTexSubImage3D" => "iiiiiiiiiii",
         "glCompressedTexImage2D" => "iiiiiiii",
         "glCompressedTexSubImage2D" => "iiiiiiiii",
+        "glCompressedTexSubImage1D" => "iiiiiii",
+        "glCompressedTexSubImage3D" => "iiiiiiiiiii",
         "glTexImage2DMultisample" | "glTexStorage2DMultisample" => "iiiiii",
         "glTexImage3DMultisample" | "glTexStorage3DMultisample" => "iiiiiii",
         "glSampleMaski" => "ii",
@@ -1643,18 +1645,26 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             cur(ctx, thread, |c, _| c.command(cmd));
             0
         }
-        "glCompressedTexImage2D" | "glCompressedTexImage3D" | "glCompressedTexImage1D" | "glCompressedTexSubImage2D" => {
+        "glCompressedTexImage2D" | "glCompressedTexImage3D" | "glCompressedTexImage1D" | "glCompressedTexSubImage2D" | "glCompressedTexSubImage1D" | "glCompressedTexSubImage3D" => {
             let (target, level) = (a.u(0), a.u(1));
             // (target, level, internal, w, h, border, size, data); 3D:
             // depth after h; 1D: no h; sub: (target, level, x, y, w, h,
-            // format, size, data).
+            // format, size, data), 1D without y and h, 3D with z and d.
             let (internal, size, offset, bytes, data) = match name {
                 "glCompressedTexImage3D" => (a.u(2), [a.u(3), a.u(4), a.u(5)], None, a.u(7), a.u(8)),
                 "glCompressedTexImage1D" => (a.u(2), [a.u(3), 1, 1], None, a.u(5), a.u(6)),
                 "glCompressedTexSubImage2D" => (a.u(6), [a.u(4), a.u(5), 1], Some([a.i(2), a.i(3), 0]), a.u(7), a.u(8)),
+                "glCompressedTexSubImage1D" => (a.u(4), [a.u(3), 1, 1], Some([a.i(2), 0, 0]), a.u(5), a.u(6)),
+                "glCompressedTexSubImage3D" => (a.u(8), [a.u(5), a.u(6), a.u(7)], Some([a.i(2), a.i(3), a.i(4)]), a.u(9), a.u(10)),
                 _ => (a.u(2), [a.u(3), a.u(4), 1], None, a.u(6), a.u(7)),
             };
             let size = size.map(|v| v.min(8192));
+            // The format, the size of the data and where a sub-image goes
+            // (#344), before anything is read.
+            if let Some(error) = cur(ctx, thread, |c, _| c.compressed_error(target, level, internal, size, offset, bytes)) {
+                cur(ctx, thread, |c, _| set_error(c, error));
+                return Some(0);
+            }
             // From a pixel unpack buffer when one is bound: `data` an
             // offset, `imageSize` bytes of it (no alignment rule).
             let raw = match super::api::unpack_raw(ctx, memory, thread, data, bytes.min(64 << 20) as usize, None) {
@@ -1671,7 +1681,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 let texels = floats.iter().map(|f| crate::win32::raster::pack_argb(*f)).collect();
                 let up = super::textures::TexUpload { target, level, internal, size, offset, texels, floats: None, border: 0, stencil: None };
                 // The blocks as given, for glGetCompressedTexImage (#328).
-                let before = offset.and_then(|o| c.blocks_before(target, level, o));
+                let before = offset.map(|o| c.blocks_before(target, level, o, size[2])).unwrap_or_default();
                 c.command(Cmd::TexUpload(Box::new(up)));
                 c.keep_compressed(target, level, internal, size, offset, &raw, before);
             });

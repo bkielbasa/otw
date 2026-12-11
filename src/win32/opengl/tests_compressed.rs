@@ -266,3 +266,92 @@ fn levels_that_are_not_compressed_and_bad_arguments_are_errors() {
     assert_eq!(gl.compressed(GL_TEXTURE_2D, 0, DXT1, 4, 4, &odd_blocks(1)), 0);
     assert_eq!(gl.get_compressed(GL_TEXTURE_2D, 1, OUT, 4).0, GL_INVALID_OPERATION);
 }
+
+// #344: the checks of compressed images and sub-images, 1D and 3D.
+
+const GL_TEXTURE_1D: u32 = 0x0DE0;
+const GL_TEXTURE_2D_ARRAY: u32 = 0x8C1A;
+
+impl Gl {
+    /// glCompressedTexSubImage2D of `data` at (x, y), `w` x `h` of
+    /// `format`, `size` bytes said: its error.
+    #[allow(clippy::too_many_arguments)]
+    fn sub2d(&mut self, x: i32, y: i32, w: u32, h: u32, format: u32, size: u32, data: &[u8]) -> u32 {
+        self.memory.write_bytes(PIXELS, data).unwrap();
+        self.call("glCompressedTexSubImage2D", &[u64::from(GL_TEXTURE_2D), 0, x as u32 as u64, y as u32 as u64, w.into(), h.into(), format.into(), size.into(), PIXELS.into()]);
+        self.error()
+    }
+}
+
+#[test]
+fn the_image_size_must_be_the_blocks_size() {
+    let mut gl = Gl::new();
+    // 8 x 8 DXT1 is 32 bytes: 31 and 33 are GL_INVALID_VALUE.
+    gl.memory.write_bytes(PIXELS, &odd_blocks(5)).unwrap();
+    for size in [31u32, 33] {
+        gl.call("glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, DXT1, 8, 8, 0, size, PIXELS].map(u64::from));
+        assert_eq!(gl.error(), GL_INVALID_VALUE, "{size}");
+    }
+    assert_eq!(gl.level_parameter(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED), 0, "nothing made");
+    // A format OTW does not take.
+    gl.call("glCompressedTexImage2D", &[GL_TEXTURE_2D, 0, 0x1908, 4, 4, 0, 16, PIXELS].map(u64::from));
+    assert_eq!(gl.error(), GL_INVALID_ENUM);
+}
+
+#[test]
+fn a_sub_image_must_start_on_a_block_and_end_on_one_or_at_the_edge() {
+    let mut gl = Gl::new();
+    // 10 x 6 of DXT1: 3 x 2 blocks.
+    assert_eq!(gl.compressed(GL_TEXTURE_2D, 0, DXT1, 10, 6, &odd_blocks(6)), 0);
+    let one: Vec<u8> = odd_blocks(1).iter().map(|b| !b).collect();
+    assert_eq!(gl.sub2d(4, 0, 4, 4, DXT1, 8, &one), 0);
+    assert_eq!(gl.sub2d(2, 0, 4, 4, DXT1, 8, &one), GL_INVALID_OPERATION, "x not on a block");
+    assert_eq!(gl.sub2d(0, 1, 4, 4, DXT1, 8, &one), GL_INVALID_OPERATION, "y not on a block");
+    assert_eq!(gl.sub2d(0, 0, 3, 4, DXT1, 8, &one), GL_INVALID_OPERATION, "ends inside a block");
+    // 8 + 2 = 10 and 4 + 2 = 6 reach the edges: a partial block is fine.
+    assert_eq!(gl.sub2d(8, 4, 2, 2, DXT1, 8, &one), 0);
+    assert_eq!(gl.sub2d(8, 4, 4, 4, DXT1, 8, &one), GL_INVALID_VALUE, "passes the level");
+    assert_eq!(gl.sub2d(-4, 0, 4, 4, DXT1, 8, &one), GL_INVALID_VALUE);
+    assert_eq!(gl.sub2d(0, 0, 4, 4, DXT5, 16, &odd_blocks(2)), GL_INVALID_OPERATION, "another format");
+    assert_eq!(gl.sub2d(0, 0, 4, 4, DXT1, 16, &odd_blocks(2)), GL_INVALID_VALUE, "the size");
+    // The two that went in, in place: blocks 1 and 5.
+    let mut want = odd_blocks(6);
+    want[8..16].copy_from_slice(&one);
+    want[40..48].copy_from_slice(&one);
+    assert_eq!(gl.get_compressed(GL_TEXTURE_2D, 0, OUT, 48), (0, want));
+    // No image at level 1.
+    gl.call("glCompressedTexSubImage2D", &[GL_TEXTURE_2D, 1, 0, 0, 4, 4, DXT1, 8, PIXELS].map(u64::from));
+    assert_eq!(gl.error(), GL_INVALID_OPERATION);
+}
+
+#[test]
+fn compressed_sub_images_of_1d_textures_and_2d_arrays() {
+    let mut gl = Gl::new();
+    // 1D: 8 texels wide, two blocks; the second replaced.
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_1D), 3]);
+    gl.memory.write_bytes(PIXELS, &odd_blocks(2)).unwrap();
+    gl.call("glCompressedTexImage1D", &[GL_TEXTURE_1D, 0, DXT1, 8, 0, 16, PIXELS].map(u64::from));
+    assert_eq!(gl.error(), 0);
+    let one: Vec<u8> = odd_blocks(1).iter().map(|b| !b).collect();
+    gl.memory.write_bytes(PIXELS, &one).unwrap();
+    gl.call("glCompressedTexSubImage1D", &[GL_TEXTURE_1D, 0, 4, 4, DXT1, 8, PIXELS].map(u64::from));
+    assert_eq!(gl.error(), 0);
+    let mut want = odd_blocks(2);
+    want[8..].copy_from_slice(&one);
+    assert_eq!(gl.get_compressed(GL_TEXTURE_1D, 0, OUT, 16), (0, want));
+    // A 2D array of three 4 x 4 layers; layers 1 and 2 replaced at once.
+    gl.call("glBindTexture", &[u64::from(GL_TEXTURE_2D_ARRAY), 4]);
+    gl.memory.write_bytes(PIXELS, &odd_blocks(3)).unwrap();
+    gl.call("glCompressedTexImage3D", &[GL_TEXTURE_2D_ARRAY, 0, DXT1, 4, 4, 3, 0, 24, PIXELS].map(u64::from));
+    assert_eq!(gl.error(), 0);
+    let two: Vec<u8> = odd_blocks(2).iter().map(|b| b ^ 0x5A).collect();
+    gl.memory.write_bytes(PIXELS, &two).unwrap();
+    gl.call("glCompressedTexSubImage3D", &[GL_TEXTURE_2D_ARRAY, 0, 0, 0, 1, 4, 4, 2, DXT1, 16, PIXELS].map(u64::from));
+    assert_eq!(gl.error(), 0);
+    let mut want = odd_blocks(3);
+    want[8..].copy_from_slice(&two);
+    assert_eq!(gl.get_compressed(GL_TEXTURE_2D_ARRAY, 0, OUT, 24), (0, want));
+    // Past the last layer.
+    gl.call("glCompressedTexSubImage3D", &[GL_TEXTURE_2D_ARRAY, 0, 0, 0, 2, 4, 4, 2, DXT1, 16, PIXELS].map(u64::from));
+    assert_eq!(gl.error(), GL_INVALID_VALUE);
+}
