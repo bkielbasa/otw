@@ -1556,6 +1556,77 @@ mod tests {
         SystemCalls::call(ctx, memory, "ADVAPI32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
     }
 
+    /// A call to `dll`, as a 32-bit program makes it.
+    fn call_in(ctx: &ApiContext, memory: &mut Sparse, dll: &str, name: &str, args: &[u32]) -> u32 {
+        let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
+        SystemCalls::call(ctx, memory, dll, &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
+    }
+
+    #[test]
+    fn duplicate_handle_of_a_keyed_event_snapshot_or_transaction_names_the_same_object() {
+        // #335: these came back as the source's own number.
+        const ZERO: u32 = 0x1400;
+        const STATUS_INVALID_HANDLE: u32 = 0xC000_0008;
+        let (ctx, mut memory) = parent(|_, _| 0);
+        let duplicate = |memory: &mut Sparse, handle: u32| {
+            assert_eq!(call(&ctx, memory, "DuplicateHandle", &[u32::MAX, handle, u32::MAX, OUT, 0, 0, 2]), 1, "{handle:#x}");
+            let copy = memory.read_u32(OUT).unwrap();
+            assert!(copy != handle && copy != 0, "{handle:#x}: a new handle");
+            copy
+        };
+        // A keyed event: released through the copy, taken through the
+        // source; the copy closed, the source works on.
+        let _ = memory.write_bytes(ZERO, &[0; 8]);
+        assert_eq!(call_in(&ctx, &mut memory, "ntdll.dll", "NtCreateKeyedEvent", &[OUT, 0xC000_0000, 0, 0]), 0);
+        let event = memory.read_u32(OUT).unwrap();
+        let copy = duplicate(&mut memory, event);
+        assert_eq!(call_in(&ctx, &mut memory, "ntdll.dll", "NtReleaseKeyedEvent", &[copy, 0x5000, 0, 0]), 0);
+        assert_eq!(call_in(&ctx, &mut memory, "ntdll.dll", "NtWaitForKeyedEvent", &[event, 0x5000, 0, ZERO]), 0, "one event");
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(call_in(&ctx, &mut memory, "ntdll.dll", "NtReleaseKeyedEvent", &[copy, 0x5000, 0, 0]), STATUS_INVALID_HANDLE);
+        assert_eq!(call_in(&ctx, &mut memory, "ntdll.dll", "NtReleaseKeyedEvent", &[event, 0x5000, 0, 0]), 0);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[event]), 1);
+        assert_eq!(call_in(&ctx, &mut memory, "ntdll.dll", "NtWaitForKeyedEvent", &[event, 0x5000, 0, ZERO]), STATUS_INVALID_HANDLE);
+        // A toolhelp snapshot: both handles read one list, from one
+        // position (as both name one section on Windows).
+        let processes = |memory: &mut Sparse, handles: &[u32]| {
+            let _ = memory.write_u32(BUFFER, 296);
+            let mut listed = u32::from(call(&ctx, memory, "Process32First", &[handles[0], BUFFER]) == 1);
+            for turn in 1.. {
+                if call(&ctx, memory, "Process32Next", &[handles[turn % handles.len()], BUFFER]) != 1 {
+                    break;
+                }
+                listed += 1;
+            }
+            listed
+        };
+        let snapshot = call(&ctx, &mut memory, "CreateToolhelp32Snapshot", &[2, 0]);
+        assert_ne!(snapshot, u32::MAX);
+        let all = processes(&mut memory, &[snapshot]);
+        assert!(all >= 1);
+        let copy = duplicate(&mut memory, snapshot);
+        assert_eq!(processes(&mut memory, &[snapshot, copy]), all, "one position for both handles");
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[snapshot]), 1);
+        assert_eq!(processes(&mut memory, &[copy]), all, "the copy works on");
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(call(&ctx, &mut memory, "Process32First", &[copy, BUFFER]), 0);
+        // A KTM transaction lives while either handle is open: the source
+        // closed, it commits through the copy.
+        let transaction = call_in(&ctx, &mut memory, "ktmw32.dll", "CreateTransaction", &[0, 0, 0, 0, 0, 0, 0]);
+        assert_ne!(transaction, u32::MAX);
+        let copy = duplicate(&mut memory, transaction);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[transaction]), 1);
+        assert_eq!(call_in(&ctx, &mut memory, "ktmw32.dll", "CommitTransaction", &[transaction]), 0, "the closed handle");
+        assert_eq!(call_in(&ctx, &mut memory, "ktmw32.dll", "CommitTransaction", &[copy]), 1);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        // And the other way round.
+        let transaction = call_in(&ctx, &mut memory, "ktmw32.dll", "CreateTransaction", &[0, 0, 0, 0, 0, 0, 0]);
+        let copy = duplicate(&mut memory, transaction);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[copy]), 1);
+        assert_eq!(call_in(&ctx, &mut memory, "ktmw32.dll", "CommitTransaction", &[transaction]), 1);
+        assert_eq!(call(&ctx, &mut memory, "CloseHandle", &[transaction]), 1);
+    }
+
     #[test]
     fn duplicate_handle_of_a_registry_key_or_token_is_a_handle_of_its_own_and_a_search_has_none() {
         // #329: these came back as the source's own number, so closing

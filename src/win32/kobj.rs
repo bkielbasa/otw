@@ -201,6 +201,9 @@ pub struct Kernel {
     /// completion routine belongs to the setting that gave it (#330).
     timer_sets: HashMap<u64, u64>,
     next_timer_set: u64,
+    /// Handles another process closed with DUPLICATE_CLOSE_SOURCE, kept
+    /// (`revoke`) until their own process closes them too (#335).
+    revoked: std::collections::HashSet<(u32, u32)>,
     next_handle: u32,
     pub pipes: HashMap<u64, Pipe>,
     pub processes: HashMap<u32, Process>,
@@ -258,6 +261,15 @@ fn kernel() -> MutexGuard<'static, Kernel> {
         .get_or_init(|| Mutex::new(Kernel::default()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// How many handles are revoked (`Kernel::revoke`): a process looks for
+/// its own among them only while there are any.
+static REVOKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether any process has a revoked handle (`Kernel::revoke`).
+pub fn any_revoked() -> bool {
+    REVOKED.load(std::sync::atomic::Ordering::Relaxed) != 0
 }
 
 /// Work on the shared state.
@@ -326,13 +338,34 @@ impl Kernel {
     }
 
     pub fn owns(&self, pid: u32, handle: u32) -> bool {
-        self.handles.contains_key(&(pid, handle))
+        self.handles.contains_key(&(pid, handle)) && !self.revoked.contains(&(pid, handle))
+    }
+
+    /// Another process closed `pid`'s handle to a shared event, mutex,
+    /// semaphore or timer (DuplicateHandle with DUPLICATE_CLOSE_SOURCE):
+    /// it is no longer `pid`'s to use or pass on, but the object stays
+    /// reachable through it until `pid` itself closes it (`sync`'s
+    /// `closed_elsewhere`): a wait under way there holds it, as on
+    /// Windows (#335).
+    pub fn revoke(&mut self, pid: u32, handle: u32) {
+        if self.handles.contains_key(&(pid, handle)) && self.revoked.insert((pid, handle)) {
+            self.inheritable.remove(&(pid, handle));
+            REVOKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Whether `pid`'s handle was revoked (`revoke`).
+    pub fn revoked(&self, pid: u32, handle: u32) -> bool {
+        self.revoked.contains(&(pid, handle))
     }
 
     /// Give `target` a handle to the object behind `pid`'s `handle`
     /// (numbered `value` when given, as an inherited handle keeps its
     /// number).
     pub fn duplicate(&mut self, pid: u32, handle: u32, target: u32, value: Option<u32>) -> Option<u32> {
+        if self.revoked.contains(&(pid, handle)) {
+            return None;
+        }
         let id = *self.handles.get(&(pid, handle))?;
         let new = value.unwrap_or_else(|| self.new_handle());
         if let Some(Object::PipeEnd { pipe, side }) = self.objects.get(&id) {
@@ -350,6 +383,9 @@ impl Kernel {
             return false;
         };
         self.inheritable.remove(&(pid, handle));
+        if self.revoked.remove(&(pid, handle)) {
+            REVOKED.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
         if let Some(Object::PipeEnd { pipe, side }) = self.objects.get(&id) {
             if let Some(p) = self.pipes.get_mut(pipe) {
                 p.handles[*side] = p.handles[*side].saturating_sub(1);

@@ -974,7 +974,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             k.set_inheritable(target, new, true);
                         }
                     }
-                    if close_here {
+                    if close_here && source != me && k.sync_kind(source, p(1)).is_some() {
+                        // Another process's event, mutex, semaphore or
+                        // timer: that process closes it when it next looks
+                        // (a wait under way there holds it, #335).
+                        k.revoke(source, p(1));
+                    } else if close_here {
                         k.close(source, p(1));
                     }
                     new

@@ -171,8 +171,10 @@ pub struct Local {
     registered: u32,
     calls: u32,
     published: Option<u64>,
-    /// Toolhelp snapshots, by handle.
-    pub snapshots: HashMap<u32, api::Snapshot>,
+    /// Toolhelp snapshots, by handle: a handle DuplicateHandle made names
+    /// the same snapshot, read position and all, as both handles name one
+    /// section on Windows (#335).
+    pub snapshots: HashMap<u32, std::rc::Rc<std::cell::RefCell<api::Snapshot>>>,
     /// When it started (Unix microseconds).
     created: Option<i64>,
 }

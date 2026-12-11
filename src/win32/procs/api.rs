@@ -322,7 +322,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                     shared.procs.snapshots.remove(&oldest);
                 }
             }
-            shared.procs.snapshots.insert(handle, snap);
+            shared.procs.snapshots.insert(handle, std::rc::Rc::new(std::cell::RefCell::new(snap)));
             handle as u64
         }
         // (snapshot, &PROCESSENTRY32)
@@ -498,22 +498,38 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
 /// The next entry of list `list` of snapshot `handle` (the first one
 /// again with `first`); None, with ERROR_NO_MORE_FILES, at the end.
 fn next<T>(ctx: &ApiContext, handle: u32, list: usize, first: bool, get: impl Fn(&Snapshot, usize) -> Option<T>) -> Option<T> {
-    let mut shared = ctx.shared.borrow_mut();
-    let Some(snap) = shared.procs.snapshots.get_mut(&handle) else {
-        shared.last_error = ERROR_INVALID_HANDLE;
+    let Some(snap) = ctx.shared.borrow().procs.snapshots.get(&handle).cloned() else {
+        set_error(ctx, ERROR_INVALID_HANDLE);
         return None;
     };
+    let mut snap = snap.borrow_mut();
     if first {
         snap.next[list] = 0;
     }
     let at = snap.next[list];
-    let item = get(snap, at);
+    let item = get(&snap, at);
     if item.is_some() {
         snap.next[list] = at + 1;
     } else {
-        shared.last_error = ERROR_NO_MORE_FILES;
+        set_error(ctx, ERROR_NO_MORE_FILES);
     }
     item
+}
+
+/// DuplicateHandle of a toolhelp snapshot in its process: a handle of its
+/// own to the same snapshot (#335). None if `handle` is no snapshot.
+pub fn duplicate_snapshot(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    let mut shared = ctx.shared.borrow_mut();
+    let snap = shared.procs.snapshots.get(&handle)?.clone();
+    let copy = shared.alloc_handle();
+    shared.procs.snapshots.insert(copy, snap);
+    Some(copy)
+}
+
+/// CloseHandle of a toolhelp snapshot. Whether it was one; the snapshot
+/// goes with its last handle.
+pub fn close_snapshot(ctx: &ApiContext, handle: u32) -> bool {
+    ctx.shared.borrow_mut().procs.snapshots.remove(&handle).is_some()
 }
 
 /// PROCESSENTRY32(W) for the process's pointer size.

@@ -384,21 +384,39 @@ pub fn was_closed(ctx: &ApiContext, handle: u32) -> bool {
 
 /// Whether this process's handle to a shared event, mutex, semaphore or
 /// timer was closed by another process: `DuplicateHandle(this process,
-/// handle, ..., DUPLICATE_CLOSE_SOURCE)` there closes it in `kobj`, which
-/// this process's state does not see (#330). It is then closed here as
-/// well: a later use fails with ERROR_INVALID_HANDLE.
+/// handle, ..., DUPLICATE_CLOSE_SOURCE)` there revokes it in `kobj`
+/// (`Kernel::revoke`), which this process's state does not see (#330).
+/// It is then closed here as if the program had closed it: a later use
+/// fails with ERROR_INVALID_HANDLE, and a wait under way on it holds the
+/// object until it ends (#335). That goes for a handle this process had
+/// not used yet, too.
 fn closed_elsewhere(ctx: &ApiContext, handle: u32) -> bool {
-    let Some(pid) = ctx.shared.borrow().sync.shared.get(&handle).copied() else {
-        return false;
+    let (me, known, closed) = {
+        let shared = ctx.shared.borrow();
+        (shared.pid, shared.sync.shared.get(&handle).copied(), shared.sync.closed.contains(&handle))
     };
-    if crate::win32::kobj::with(|k| k.owns(pid, handle)) {
+    if closed {
         return false;
     }
-    let mut shared = ctx.shared.borrow_mut();
-    let sync = &mut shared.sync;
-    sync.shared.remove(&handle);
-    sync.zombies.remove(&handle);
-    sync.closed.insert(handle);
+    let pid = match known {
+        Some(pid) => pid,
+        // (Not taken in yet: only a revoked handle is looked for, and only
+        // while there are any.)
+        None if handle >= crate::win32::kobj::FIRST_HANDLE && crate::win32::kobj::any_revoked() => me,
+        None => return false,
+    };
+    let gone = crate::win32::kobj::with(|k| k.revoked(pid, handle) || (known.is_some() && k.get(pid, handle).is_none()));
+    if !gone {
+        return false;
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let sync = &mut shared.sync;
+        sync.shared.insert(handle, pid);
+        sync.closed.insert(handle);
+        sync.zombies.insert(handle);
+    }
+    sweep(ctx);
     true
 }
 
@@ -5156,6 +5174,53 @@ mod tests {
         // A's handles to the event work on.
         assert_eq!(call_with(&a, a_main, "SetEvent", &[back], "").0, 1);
         assert_eq!(poll(&a, a_main, event), WAIT_OBJECT_0);
+    }
+
+    #[test]
+    fn a_handle_another_process_took_back_is_closed_though_never_used() {
+        // #335: B had not used its handle yet (not taken into its state),
+        // so nothing told it the handle was gone: the number counted as
+        // one B never had, and a wait on it as signalled.
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let process = open_process(&a, b.shared.borrow().pid);
+        let (event, _) = call_with(&a, a_main, "CreateEventW", &[0, 1, 0, 0], "");
+        let (theirs, _) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, event, process, 0x200, 0, 0, 2], "");
+        let (back, _) = call_with(&a, a_main, "DuplicateHandle", &[process, theirs, u32::MAX, 0x200, 0, 0, 3], "");
+        assert_ne!(back, 0);
+        // Taken back, it is no longer B's to pass on either.
+        let (again, error) = call_with(&a, a_main, "DuplicateHandle", &[process, theirs, u32::MAX, 0x200, 0, 0, 2], "");
+        assert_eq!((again, error), (0, ERROR_INVALID_HANDLE));
+        assert_eq!(call_with(&b, b_main, "WaitForSingleObject", &[theirs, 0], ""), (WAIT_FAILED, ERROR_INVALID_HANDLE));
+        assert_eq!(closes(&b, b_main, theirs), (0, ERROR_INVALID_HANDLE));
+        let b_pid = b.shared.borrow().pid;
+        assert!(crate::win32::kobj::with(|k| k.get(b_pid, theirs).is_none()), "gone from the kernel objects too");
+    }
+
+    #[test]
+    fn a_wait_under_way_on_a_handle_another_process_took_back_goes_on() {
+        // #335: on Windows a wait holds its object; B's wait, made again
+        // after A took B's handle back, took the object's absence as
+        // signalled.
+        let ((a, a_main), (b, b_main, _)) = two_processes(alice());
+        let process = open_process(&a, b.shared.borrow().pid);
+        let (event, _) = call_with(&a, a_main, "CreateEventW", &[0, 1, 0, 0], "");
+        let (theirs, _) = call_with(&a, a_main, "DuplicateHandle", &[u32::MAX, event, process, 0x200, 0, 0, 2], "");
+        assert_eq!(poll(&b, b_main, theirs), WAIT_TIMEOUT);
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &b, waiting: vec![2], run: |_, _| ThreadRun::Waiting };
+        let spec = || Wait { handles: vec![theirs], ..Wait::default() };
+        assert!(matches!(wait(&b, &mut threads, spec(), INFINITE), Outcome::Suspended));
+        let (back, _) = call_with(&a, a_main, "DuplicateHandle", &[process, theirs, u32::MAX, 0x200, 0, 0, 3], "");
+        assert_ne!(back, 0);
+        // Made again, not yet set: it goes on waiting.
+        assert!(matches!(wait(&b, &mut threads, spec(), INFINITE), Outcome::Suspended));
+        // A new use in B fails, but the wait under way holds the event.
+        assert_eq!(call_with(&b, b_main, "SetEvent", &[theirs], ""), (0, ERROR_INVALID_HANDLE));
+        assert_eq!(call_with(&a, a_main, "SetEvent", &[back], "").0, 1);
+        assert!(matches!(wait(&b, &mut threads, spec(), INFINITE), Outcome::Signaled(0)));
+        // The wait over, B's handle is gone.
+        let b_pid = b.shared.borrow().pid;
+        assert!(crate::win32::kobj::with(|k| k.get(b_pid, theirs).is_none()));
+        assert!(b.shared.borrow().sync.zombies.is_empty());
     }
 
     #[test]

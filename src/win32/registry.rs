@@ -155,6 +155,27 @@ struct Transactions {
     keys: HashMap<u32, u64>,
     /// The tree is the running transaction's (saving would write it).
     swapped: bool,
+    /// Handles DuplicateHandle made to a transaction (`transaction_id` of
+    /// the copy), with the transaction's id (its first handle's, #335).
+    copies: HashMap<u64, u64>,
+    /// Transactions whose first handle was closed while a copy keeps
+    /// them: that handle is no longer valid.
+    first_closed: std::collections::HashSet<u64>,
+}
+
+impl Transactions {
+    /// The transaction a process's handle (`transaction_id`) names: its
+    /// own, or the one it is a copy of. A closed first handle names none.
+    fn resolve(&self, handle: u64) -> u64 {
+        if self.first_closed.contains(&handle) {
+            return u64::MAX;
+        }
+        self.copies.get(&handle).copied().unwrap_or(handle)
+    }
+
+    fn known(&self, id: u64) -> bool {
+        self.active.contains_key(&id) || self.finished.contains(&id)
+    }
 }
 
 #[derive(Default)]
@@ -255,6 +276,32 @@ pub fn close_key(handle: u32) -> bool {
 }
 
 /// CreateTransaction: process `pid`'s new transaction `handle`.
+/// Whether process `pid`'s `handle` is a transaction's.
+pub fn is_transaction(pid: u32, handle: u32) -> bool {
+    if TRANSACTIONS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return false;
+    }
+    with(|r| {
+        let id = r.transactions.resolve(transaction_id(pid, handle));
+        r.transactions.known(id)
+    })
+}
+
+/// DuplicateHandle of process `pid`'s transaction `handle`: `copy` is a
+/// handle of its own to it, and the transaction lives on (not rolled
+/// back) while either is open (#335). Whether `handle` was one.
+pub fn duplicate_transaction(pid: u32, handle: u32, copy: u32) -> bool {
+    with(|r| {
+        let id = r.transactions.resolve(transaction_id(pid, handle));
+        if !r.transactions.known(id) {
+            return false;
+        }
+        r.transactions.copies.insert(transaction_id(pid, copy), id);
+        true
+    })
+}
+
+/// CreateTransaction: process `pid`'s new transaction `handle`.
 pub fn create_transaction(pid: u32, handle: u32) {
     TRANSACTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     with(|r| r.transactions.active.insert(transaction_id(pid, handle), Transaction::default()));
@@ -267,8 +314,8 @@ static TRANSACTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicU
 /// CommitTransaction: the transaction's changes go into the registry,
 /// all at once. Err is the Win32 error.
 pub fn commit_transaction(pid: u32, handle: u32) -> Result<(), u32> {
-    let id = transaction_id(pid, handle);
     with(|r| {
+        let id = r.transactions.resolve(transaction_id(pid, handle));
         let Some(transaction) = r.transactions.active.remove(&id) else {
             return Err(if r.transactions.finished.contains(&id) { TRANSACTION_NOT_ACTIVE } else { BAD_HANDLE });
         };
@@ -286,8 +333,8 @@ pub fn commit_transaction(pid: u32, handle: u32) -> Result<(), u32> {
 
 /// RollbackTransaction: its changes are let go.
 pub fn rollback_transaction(pid: u32, handle: u32) -> Result<(), u32> {
-    let id = transaction_id(pid, handle);
     with(|r| {
+        let id = r.transactions.resolve(transaction_id(pid, handle));
         if r.transactions.active.remove(&id).is_none() {
             return Err(if r.transactions.finished.contains(&id) { TRANSACTION_NOT_ACTIVE } else { BAD_HANDLE });
         }
@@ -302,10 +349,25 @@ pub fn transaction_closed(pid: u32, handle: u32) {
     if TRANSACTIONS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
         return;
     }
-    let id = transaction_id(pid, handle);
+    let closed = transaction_id(pid, handle);
     with(|r| {
-        if r.transactions.active.remove(&id).is_some() || r.transactions.finished.remove(&id) {
-            r.transactions.keys.retain(|_, t| *t != id);
+        let t = &mut r.transactions;
+        let id = t.resolve(closed);
+        if !t.known(id) {
+            return;
+        }
+        // Only the transaction's last handle ends it (#335).
+        t.copies.remove(&closed);
+        let first_open = closed != id && !t.first_closed.contains(&id);
+        if first_open || t.copies.values().any(|&other| other == id) {
+            if closed == id {
+                t.first_closed.insert(id);
+            }
+            return;
+        }
+        t.first_closed.remove(&id);
+        if t.active.remove(&id).is_some() || t.finished.remove(&id) {
+            t.keys.retain(|_, k| *k != id);
             TRANSACTIONS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         }
     });
@@ -1370,7 +1432,7 @@ fn call_transacted<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, pid: 
     };
     let transaction = match named {
         Some(handle) => {
-            let id = transaction_id(pid, handle);
+            let id = with(|r| r.transactions.resolve(transaction_id(pid, handle)));
             let known = with(|r| {
                 if r.transactions.active.contains_key(&id) {
                     Ok(())

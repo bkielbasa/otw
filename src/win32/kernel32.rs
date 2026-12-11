@@ -996,6 +996,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             crate::win32::locks::with(|locks| locks.release(pid, Some(args[0])));
             crate::win32::shares::with(|shares| shares.release(pid, Some(args[0])));
             crate::win32::registry::transaction_closed(pid, args[0]);
+            if name == "CloseHandle" && (crate::win32::keyed::close(ctx, args[0]) || crate::win32::procs::api::close_snapshot(ctx, args[0])) {
+                // A keyed event's or a toolhelp snapshot's handle (#335).
+                return ok(1);
+            }
             if name == "CloseHandle" && crate::win32::registry::close_key(args[0]) {
                 // An open registry key (a copy DuplicateHandle made, #329).
                 return ok(1);
@@ -1206,6 +1210,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else if let Some(key) = crate::win32::registry::duplicate_key(args[1]) {
                 // An open registry key: the same key opened again (#329).
                 key
+            } else if let Some(event) = crate::win32::keyed::duplicate(ctx, args[1]) {
+                // A keyed event: another handle to it (#335).
+                event
+            } else if let Some(snapshot) = crate::win32::procs::api::duplicate_snapshot(ctx, args[1]) {
+                // A toolhelp snapshot: the same one, read position and
+                // all (#335).
+                snapshot
+            } else if crate::win32::registry::is_transaction(me, args[1]) {
+                // A KTM transaction: it lives while either handle is open
+                // (#335).
+                let copy = ctx.shared.borrow_mut().alloc_handle();
+                crate::win32::registry::duplicate_transaction(me, args[1], copy);
+                copy
             } else if ctx.shared.borrow().finds.contains_key(&args[1]) {
                 // A FindFirstFile search is no kernel object on Windows
                 // (its handle points at the search's own data): it cannot

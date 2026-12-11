@@ -37,9 +37,36 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// The keyed events of a process and the releases kept for their keys.
 #[derive(Debug, Default)]
 pub struct State {
-    events: std::collections::HashSet<u32>,
+    /// The keyed event each handle names, by handle: an event is known by
+    /// its first handle's number, and DuplicateHandle gives another
+    /// handle to it (#335).
+    events: std::collections::HashMap<u32, u32>,
     /// Releases no thread has taken yet, by (event, key).
     released: std::collections::HashMap<(u32, u64), u32>,
+}
+
+/// DuplicateHandle of a keyed event in its process: a handle of its own
+/// to the same event (#335). None if `handle` is no keyed event.
+pub fn duplicate(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    let mut shared = ctx.shared.borrow_mut();
+    let event = *shared.keyed.events.get(&handle)?;
+    let copy = shared.alloc_handle();
+    shared.keyed.events.insert(copy, event);
+    Some(copy)
+}
+
+/// CloseHandle of a keyed event's handle. Whether it was one; the event
+/// goes (with the releases kept for it) with its last handle.
+pub fn close(ctx: &ApiContext, handle: u32) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let keyed = &mut shared.keyed;
+    let Some(event) = keyed.events.remove(&handle) else {
+        return false;
+    };
+    if !keyed.events.values().any(|&e| e == event) {
+        keyed.released.retain(|&(e, _), _| e != event);
+    }
+    true
 }
 
 /// The milliseconds a native timeout (`LARGE_INTEGER*`: none waits for
@@ -62,10 +89,14 @@ fn wake_key(key: u64) -> u32 {
     (key as u32).max(1)
 }
 
-fn known(ctx: &ApiContext, event: u32) -> bool {
+/// The keyed event `handle` names, if it is one.
+fn event_of(ctx: &ApiContext, handle: u32) -> Option<u32> {
     // A null handle is Windows' own keyed event (\KernelObjects\
     // CritSecOutOfMemoryEvent), there for every process.
-    event == 0 || ctx.shared.borrow().keyed.events.contains(&event)
+    if handle == 0 {
+        return Some(0);
+    }
+    ctx.shared.borrow().keyed.events.get(&handle).copied()
 }
 
 /// Take a release kept for (event, key), if there is one.
@@ -104,7 +135,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let handle = {
                 let mut shared = ctx.shared.borrow_mut();
                 let handle = shared.alloc_handle();
-                shared.keyed.events.insert(handle);
+                shared.keyed.events.insert(handle, handle);
                 handle
             };
             let _ = memory.write_ptr(p(0), u64::from(handle));
@@ -112,10 +143,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (event, key, alertable, &timeout).
         "NtWaitForKeyedEvent" => {
-            let (event, key) = (p(0), arg(1));
-            if !known(ctx, event) {
+            let key = arg(1);
+            let Some(event) = event_of(ctx, p(0)) else {
                 return done(STATUS_INVALID_HANDLE);
-            }
+            };
             let timeout = timeout_ms(memory, p(3));
             loop {
                 if take(ctx, event, key) {
@@ -148,10 +179,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (event, key, alertable, &timeout): the release is kept for the
         // key until a thread waits on it.
         "NtReleaseKeyedEvent" => {
-            let (event, key) = (p(0), arg(1));
-            if !known(ctx, event) {
+            let key = arg(1);
+            let Some(event) = event_of(ctx, p(0)) else {
                 return done(STATUS_INVALID_HANDLE);
-            }
+            };
             *ctx.shared.borrow_mut().keyed.released.entry((event, key)).or_default() += 1;
             crate::win32::sync::wake(ctx, wake_key(key), false);
             done(STATUS_SUCCESS)
