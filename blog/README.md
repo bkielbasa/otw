@@ -23,6 +23,7 @@ the templates in `_layouts/` and `_includes/`.
 - [Freeing what a given-up program held, and giving up a host thread from inside malloc](2026-12-11-freeing-what-a-given-up-program-held.md) (#364, #366)
 - [A stop Unicorn forgets: the window between looking and starting](2026-12-11-a-stop-unicorn-forgets.md) (#368, #363)
 - [Which CPU am I, for two cycles: counting held locks, rdtscp and rdpid](2026-12-11-which-cpu-am-i-for-two-cycles.md) (#367, #349, #102)
+- [Every float was a call: the soft-float kernel behind a GPU process killed for an IPC reply timeout](2026-12-11-every-float-was-a-call.md) (#289)
 - [A buffer is a place, not a register: compute and geometry shaders in OTW's HLSL compiler](2026-12-11-a-buffer-is-a-place-not-a-register.md) (#193)
 - [The broker nobody asked: three reasons a 32-bit Firefox GPU process could not write its shader cache](2026-12-11-the-broker-nobody-asked.md) (#360)
 - [A Ctrl+C that came during a call: the stop nobody made, and a guest that spun on](2026-12-11-a-ctrl-c-that-came-during-a-call.md) (#363)
