@@ -184,50 +184,40 @@ fn round_away(v: f64) -> i32 {
 enum Snap {
     /// To the nearest, halves up (Wine's `PATH_ScaleNormalizedPoint`).
     Nearest,
-    /// As Windows' paths show (#339): first to a sixteenth of a pixel
-    /// (GDI's 28.4 fixed point), down or (`x_up`, `y_up`) up, then to the
-    /// nearest pixel, halves up. Which way each axis goes depends on the
-    /// shape and the arc direction: see `Snap::ellipse` and `Snap::arc`.
-    Sixteenths { x_up: bool, y_up: bool },
+    /// As Windows' paths show (#339, #353), in GDI's 28.4 fixed point
+    /// (sixteenths of a pixel): a Bézier's ends go to the nearest
+    /// sixteenth; each control point is kept as its offset from the end
+    /// it belongs to (the first from the start, the second from the
+    /// end), and that offset goes to a whole sixteenth away from the end
+    /// in x, and in y away from it on an arc drawn clockwise but towards
+    /// it on one drawn counterclockwise. Then every point goes to the
+    /// nearest pixel, halves up. All 951 points of Wine's path tables
+    /// taken on Windows come out right this way (Ellipse(20,20,40,40) of
+    /// GM_ADVANCED: y = 24.477 is 30 − 5.5 = 24.5, 25, counterclockwise,
+    /// and 30 − 5.5625, 24, clockwise).
+    Fixed { clockwise: bool },
 }
 
-impl Snap {
-    /// Ellipse and RoundRect: x down; y up counterclockwise, down
-    /// clockwise. All 325 Ellipse points in Wine's tables taken on
-    /// Windows come out right this way, where rounding each point once to
-    /// the nearest missed 6 (y = 24.477 is 25 on Windows in the
-    /// counterclockwise Ellipse(20,20,40,40) of GM_ADVANCED, and 24 in
-    /// the clockwise one).
-    fn ellipse(clockwise: bool) -> Snap {
-        Snap::Sixteenths { x_up: false, y_up: !clockwise }
-    }
-
-    /// Arc, ArcTo, Chord and Pie: the other way from an ellipse
-    /// on both axes, as if Windows built them turned through 180 degrees
-    /// (ArcTo(200,200,400,300,...) starts at (229,215) from y = 214.498,
-    /// and its next quarter has x = 354.45 at 355).
-    fn arc(clockwise: bool) -> Snap {
-        Snap::Sixteenths { x_up: true, y_up: clockwise }
-    }
-
-    fn apply(self, v: f64, up: bool) -> i32 {
-        match self {
-            Snap::Nearest => (v + 0.5).floor() as i32,
-            Snap::Sixteenths { .. } => {
-                // A margin for the error of cos and sin, so a point that
-                // is on a sixteenth stays there.
-                let f = if up { (v * 16.0 - 1e-6).ceil() } else { (v * 16.0 + 1e-6).floor() } as i32;
-                (f + 8) >> 4
-            }
-        }
-    }
-
-    fn point(self, x: f64, y: f64) -> (i32, i32) {
-        match self {
-            Snap::Nearest => (self.apply(x, false), self.apply(y, false)),
-            Snap::Sixteenths { x_up, y_up } => (self.apply(x, x_up), self.apply(y, y_up)),
-        }
-    }
+/// A Bézier's four points, `f` in device units, as whole points the way
+/// `snap` says.
+fn snap_bezier(f: [(f64, f64); 4], snap: Snap) -> [(i32, i32); 4] {
+    let clockwise = match snap {
+        Snap::Nearest => return f.map(|(x, y)| (gdi_round(x), gdi_round(y))),
+        Snap::Fixed { clockwise } => clockwise,
+    };
+    // A margin for the error of cos and sin, so a value on a sixteenth
+    // stays there.
+    const MARGIN: f64 = 1e-6;
+    let nearest = |v: f64| (v * 16.0 + 0.5).floor() as i64;
+    // An offset in sixteenths to a whole one, away from zero or towards it.
+    let whole = |off: f64, away: bool| {
+        let m = if away { (off.abs() - MARGIN).ceil() } else { (off.abs() + MARGIN).floor() };
+        (m.max(0.0) as i64) * if off < 0.0 { -1 } else { 1 }
+    };
+    let ends = [(nearest(f[0].0), nearest(f[0].1)), (nearest(f[3].0), nearest(f[3].1))];
+    let control = |p: (f64, f64), end: (i64, i64)| (end.0 + whole(p.0 * 16.0 - end.0 as f64, true), end.1 + whole(p.1 * 16.0 - end.1 as f64, clockwise));
+    let fixed = [ends[0], control(f[1], ends[0]), control(f[2], ends[1]), ends[1]];
+    fixed.map(|(x, y)| (((x + 8) >> 4) as i32, ((y + 8) >> 4) as i32))
 }
 
 /// A Bézier's points for part of an arc in the box `corners` from angle
@@ -245,14 +235,13 @@ fn arc_part(out: &mut Vec<(i32, i32)>, corners: [(f64, f64); 2], from: f64, to: 
         xs[2] = xs[3] + a * ys[3];
         ys[2] = ys[3] - a * xs[3];
     }
-    let scale = |x: f64, y: f64| {
-        let gx = corners[0].0 + (corners[1].0 - corners[0].0) * 0.5 * (x + 1.0);
-        let gy = corners[0].1 + (corners[1].1 - corners[0].1) * 0.5 * (y + 1.0);
-        snap.point(gx, gy)
+    let scale = |i: usize| {
+        let gx = corners[0].0 + (corners[1].0 - corners[0].0) * 0.5 * (xs[i] + 1.0);
+        let gy = corners[0].1 + (corners[1].1 - corners[0].1) * 0.5 * (ys[i] + 1.0);
+        (gx, gy)
     };
-    for i in usize::from(!with_start)..4 {
-        out.push(scale(xs[i], ys[i]));
-    }
+    let points = snap_bezier([scale(0), scale(1), scale(2), scale(3)], snap);
+    out.extend_from_slice(&points[usize::from(!with_start)..]);
 }
 
 /// The outline a pen would paint along a flattened path's figures
@@ -535,7 +524,7 @@ fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: 
     let corners = [(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)];
     let mut points = Vec::with_capacity(13);
     for (i, &(from, to)) in QUARTERS.iter().enumerate() {
-        arc_part(&mut points, corners, from, to, i == 0, Snap::ellipse(attrs.arc_direction == 2));
+        arc_part(&mut points, corners, from, to, i == 0, Snap::Fixed { clockwise: attrs.arc_direction == 2 });
     }
     push_closed(path, attrs, points, |i| if i == 0 { PT_MOVETO } else { PT_BEZIERTO });
 }
@@ -572,7 +561,7 @@ fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y
     let boxes = [[(r - ew, t), (r, t + eh)], [(l, t), (l + ew, t + eh)], [(l, b - eh), (l + ew, b)], [(r - ew, b - eh), (r, b)]];
     let mut points = Vec::with_capacity(16);
     for (corner, &(from, to)) in boxes.iter().zip(QUARTERS.iter()) {
-        arc_part(&mut points, corner.map(squeeze), from, to, true, Snap::ellipse(attrs.arc_direction == 2));
+        arc_part(&mut points, corner.map(squeeze), from, to, true, Snap::Fixed { clockwise: attrs.arc_direction == 2 });
     }
     push_closed(path, attrs, points, |i| match i {
         0 => PT_MOVETO,
@@ -649,10 +638,7 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
     if kind == ArcEnd::To {
         path.start_stroke();
     }
-    // AngleArc, whose circle is not shrunk, keeps x down as an ellipse
-    // does: the second AngleArc of Wine's table has x = 271.469 at 271,
-    // which the arcs' x up would make 272.
-    let snap = if shrink { Snap::arc(clockwise) } else { Snap::Sixteenths { x_up: false, y_up: clockwise } };
+    let snap = Snap::Fixed { clockwise };
     let mut first = true;
     let mut quadrant_end = 0.0;
     loop {

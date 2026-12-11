@@ -81,10 +81,9 @@ impl Dc {
 
 /// Wine's `ok_path`: the same number of points, the same types, each
 /// point within 2 of Windows'. Beyond Wine's test, at least
-/// `at_least_exact` points must be exactly Windows' (948 of the 951 are,
-/// #339: two RoundRect points under a mapping that mirrors x, and a
-/// Chord's x of 43.44 that Windows takes down where the arcs' rule in
-/// `gdipath::Snap::arc` takes it up).
+/// `at_least_exact` points must be exactly Windows': all 951 are, with
+/// curves' points rounded through sixteenths as `gdipath::Snap::Fixed`
+/// says (#339, #353).
 fn ok_path(name: &str, got: &[(i32, i32, u8)], windows: &[(i32, i32, u8)], at_least_exact: usize) {
     let mut wrong = Vec::new();
     for (i, (g, w)) in got.iter().zip(windows).enumerate() {
@@ -243,7 +242,7 @@ fn rectangles_in_a_path_are_windows_points() {
 #[test]
 fn round_rects_in_a_path_are_windows_points() {
     let got = shapes_path("RoundRect", true);
-    ok_path("roundrect_path", &got, ROUNDRECT_PATH, 310);
+    ok_path("roundrect_path", &got, ROUNDRECT_PATH, 312);
 }
 
 #[test]
@@ -287,7 +286,7 @@ fn every_call_that_draws_in_a_path_adds_windows_points() {
     dc.i("LineTo", &[150, 150]);
     dc.call("EndPath", &[]);
     let got = dc.path();
-    ok_path("all_funcs_path", &got, ALL_FUNCS_PATH, 140);
+    ok_path("all_funcs_path", &got, ALL_FUNCS_PATH, 141);
 }
 
 // Windows' points, from Wine's dlls/gdi32/tests/path.c.
