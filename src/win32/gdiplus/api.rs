@@ -167,6 +167,9 @@ fn write_property<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, p: &image::P
 }
 
 /// Encoder parameter GUIDs.
+/// The most pixels GdipIsEqualRegion compares regions in.
+const EQUAL_REGION_AREA: f32 = 4_000_000.0;
+
 const ENCODER_QUALITY: [u8; 16] = image::guid(0x1D5B_E4B5, 0xFA4A, 0x452D, [0x9C, 0xDD, 0x5D, 0xB3, 0x51, 0x05, 0xE7, 0xEB]);
 const ENCODER_COMPRESSION: [u8; 16] = image::guid(0xE09D_739D, 0xCCD4, 0x44EE, [0x8E, 0xBA, 0x3F, 0xBF, 0x8B, 0xE4, 0xFC, 0x58]);
 const ENCODER_SAVE_FLAG: [u8; 16] = image::guid(0x2922_66FC, 0xAC40, 0x47BF, [0x8C, 0xFC, 0xA8, 0x5B, 0x89, 0xA6, 0x55, 0xDE]);
@@ -457,7 +460,9 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
             if w <= 0 || h <= 0 || w > 32768 || h > 32768 || image::bits_per_pixel(format) == 0 {
                 return Some(INVALID_PARAMETER);
             }
-            let mut b = Bitmap::blank(w as u32, h as u32, format);
+            let Some(mut b) = Bitmap::try_blank(w as u32, h as u32, format) else {
+                return Some(OUT_OF_MEMORY);
+            };
             b.palette = default_palette(format);
             if scan0 != 0 {
                 if stride == 0 {
@@ -474,7 +479,7 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
             if w <= 0 || h <= 0 || graphics_of(ctx, a.u(2)).is_none() {
                 return Some(INVALID_PARAMETER);
             }
-            new_image(ctx, memory, a.u(3), Some(Bitmap::blank(w as u32, h as u32, image::FORMAT_32BPP_PARGB)), OUT_OF_MEMORY)
+            new_image(ctx, memory, a.u(3), Bitmap::try_blank(w as u32, h as u32, image::FORMAT_32BPP_PARGB), OUT_OF_MEMORY)
         }
         // (HBITMAP, HPALETTE, &bitmap)
         "GdipCreateBitmapFromHBITMAP" => match gdi::bitmap_pixels(ctx, memory, a.u(0)) {
@@ -789,7 +794,9 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
         "GdipGetImageThumbnail" => match image(ctx, memory, a.u(0)) {
             Some(b) => {
                 let (w, h) = (if a.u(1) == 0 { 120 } else { a.u(1) }, if a.u(2) == 0 { 120 } else { a.u(2) });
-                let mut thumb = Bitmap::blank(w, h, image::FORMAT_32BPP_PARGB);
+                let Some(mut thumb) = Bitmap::try_blank(w, h, image::FORMAT_32BPP_PARGB) else {
+                    return Some(OUT_OF_MEMORY);
+                };
                 draw_image(&mut BitmapCanvas(&mut thumb), &b, RectF::new(0.0, 0.0, b.width as f32, b.height as f32), [(0.0, 0.0), (w as f32, 0.0), (0.0, h as f32)], 3, None, None, 0.0, true);
                 new_image(ctx, memory, a.u(3), Some(thumb), OUT_OF_MEMORY)
             }
@@ -2985,8 +2992,11 @@ fn regions<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
                 let equal = if x.is_infinite() || y.is_infinite() {
                     x.is_infinite() && y.is_infinite()
                 } else {
-                    let bounds = region::rect_bounds(x.bounds().union(&y.bounds()));
-                    let (mx, my) = (x.mask(&IDENTITY, bounds), y.mask(&IDENTITY, bounds));
+                    // Compared as masks of at most EQUAL_REGION_AREA
+                    // pixels: big regions are scaled down (their bounds
+                    // were up to 8 Mi pixels a side, 64 TiB of mask, #352).
+                    let (m, bounds) = region::sampled(x.bounds().union(&y.bounds()), EQUAL_REGION_AREA);
+                    let (mx, my) = (x.mask(&m, bounds), y.mask(&m, bounds));
                     mx.combine(&my, bounds, |p, q| u8::from((p >= 128) != (q >= 128))).cov.iter().all(|&c| c == 0)
                 };
                 put_bool(memory, a.u(3), equal)

@@ -248,6 +248,17 @@ fn pattern(len: usize, seed: u32) -> Vec<u8> {
 // ── Mounting ──
 
 #[test]
+fn only_windows_compression_unit_is_read() {
+    // #352: 16 clusters of up to 4 KiB, 64 KiB; the 2^16 clusters a
+    // record's byte may say were 256 MiB a unit.
+    assert_eq!(compression_unit_bytes(4, 4096).unwrap(), 64 << 10);
+    assert_eq!(compression_unit_bytes(4, 512).unwrap(), 8 << 10);
+    assert!(compression_unit_bytes(16, 4096).is_err());
+    assert!(compression_unit_bytes(0, 4096).is_err());
+    assert!(compression_unit_bytes(4, 8192).is_err());
+}
+
+#[test]
 fn a_new_volume_mounts_writable_with_its_geometry() {
     let (_, fs) = fresh();
     assert!(fs.writable(), "{:?}", fs.read_only_reason());

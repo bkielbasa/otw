@@ -234,6 +234,14 @@ pub fn transformed_bounds(r: &RectF, m: &Matrix) -> RectF {
 }
 
 /// The pixel box holding a rectangle.
+/// A scale that brings `r` down to no more than `area` pixels (none when
+/// it already is), and the pixel bounds it scales `r` to.
+pub fn sampled(r: RectF, area: f32) -> (Matrix, Bounds) {
+    let full = r.w.max(0.0) * r.h.max(0.0);
+    let s = if full > area { (area / full).sqrt() } else { 1.0 };
+    (Matrix::scale(s, s), rect_bounds(RectF::new(r.x * s, r.y * s, r.w * s, r.h * s)))
+}
+
 pub fn rect_bounds(r: RectF) -> Bounds {
     let clamp = |v: f32| v.clamp(-4_194_304.0, 4_194_304.0);
     (clamp(r.x).floor() as i32, clamp(r.y).floor() as i32, clamp(r.right()).ceil() as i32, clamp(r.bottom()).ceil() as i32)
@@ -250,6 +258,21 @@ mod tests {
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Region {
         Region::Rect(RectF::new(x, y, w, h))
+    }
+
+    #[test]
+    fn big_regions_are_compared_in_a_mask_of_a_few_million_pixels() {
+        // #352: GdipIsEqualRegion's mask was the regions' bounds in
+        // pixels, up to 8 Mi a side.
+        let whole = rect(-4e6, -4e6, 8e6, 8e6);
+        let halves = rect(-4e6, -4e6, 4e6, 8e6).combine(UNION, rect(0.0, -4e6, 4e6, 8e6)).unwrap();
+        let (m, b) = sampled(whole.bounds().union(&halves.bounds()), 4e6);
+        assert!((b.2 - b.0) as i64 * (b.3 - b.1) as i64 <= 4_100_000, "{b:?}");
+        let (x, y) = (whole.mask(&m, b), halves.mask(&m, b));
+        assert!(x.combine(&y, b, |p, q| u8::from((p >= 128) != (q >= 128))).cov.iter().all(|&c| c == 0));
+        assert!(!x.is_empty());
+        // Small ones keep their pixels.
+        assert_eq!(sampled(RectF::new(1.0, 2.0, 3.0, 4.0), 4e6).1, (1, 2, 4, 6));
     }
 
     #[test]

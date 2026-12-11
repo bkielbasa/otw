@@ -134,7 +134,8 @@ impl Archive {
             directory_size = u64_at(&zip64, 40);
             directory_offset = u64_at(&zip64, 48);
         }
-        if directory_offset + directory_size > end_offset {
+        // (Zip64's numbers are 64-bit: their sum wrapped, and passed, #352.)
+        if directory_offset.checked_add(directory_size).is_none_or(|end| end > end_offset) {
             return error("The ZIP file is damaged (the central directory is out of place).");
         }
         // Data before the archive (a self-extractor's program, say) moves

@@ -1229,16 +1229,16 @@ fn parse_image(b: &[u8]) -> Option<Bitmap> {
             if w == 0 || h == 0 || w > 16384 || h > 16384 || !image::lockable(format) {
                 return None;
             }
+            // (The record's sizes: 16384 x 16384 was gigabytes of pixels
+            // and as many again of rows, #352. A row at a time.)
             let row = image::stride_of(w, format);
-            let mut bitmap = Bitmap::blank(w, h, format);
-            let mut rows = Vec::with_capacity(row * h as usize);
-            for y in 0..h as usize {
-                let start = y * stride.unsigned_abs() as usize;
+            let mut bitmap = Bitmap::try_blank(w, h, format)?;
+            for y in 0..h {
+                let start = y as usize * stride.unsigned_abs() as usize;
                 let mut r = data.get(start..start + row).unwrap_or_default().to_vec();
                 r.resize(row, 0);
-                rows.extend(r);
+                bitmap.decode_rows((0, y, w, 1), format, row, &r);
             }
-            bitmap.decode_rows((0, 0, w, h), format, row, &rows);
             Some(bitmap)
         }
         2 => {
@@ -2589,7 +2589,9 @@ impl Recording {
             return;
         }
         self.grow(RectF::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32));
-        let mut bitmap = Bitmap::blank((x1 - x0) as u32, (y1 - y0) as u32, image::FORMAT_32BPP_ARGB);
+        // (A recorded frame may be millions of pixels a side: a fill
+        // larger than a bitmap may be is not recorded, #352.)
+        let Some(mut bitmap) = Bitmap::try_blank((x1 - x0) as u32, (y1 - y0) as u32, image::FORMAT_32BPP_ARGB) else { return };
         let mut r = Render::of(g);
         let d = r.offset;
         r.clip = Region::Infinite;
@@ -2783,6 +2785,22 @@ mod tests {
     use crate::platform::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn an_image_object_larger_than_a_bitmap_is_not_read() {
+        // #352: an EMF+ image of raw pixels, 2 x 1 at 32 bits, then the
+        // same header saying 16384 x 16384 with the same 8 bytes.
+        let raw = |w: u32, h: u32| {
+            let mut b = Vec::new();
+            for v in [PLUS_VERSION, 1, w, h, w * 4, image::FORMAT_32BPP_ARGB, 0] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            b.extend_from_slice(&[1, 2, 3, 0xFF, 4, 5, 6, 0xFF]);
+            b
+        };
+        assert_eq!(parse_image(&raw(2, 1)).expect("read").pixels, [0xFF03_0201, 0xFF06_0504]);
+        assert!(parse_image(&raw(16384, 16384)).is_none());
+    }
 
     fn record_scene() -> Bitmap {
         let mut b = recording(TYPE_EMF_PLUS_ONLY, Sink::Memory, Some(RectF::new(0.0, 0.0, 40.0, 30.0)));

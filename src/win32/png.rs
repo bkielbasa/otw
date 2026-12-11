@@ -67,9 +67,10 @@ pub fn decode(data: &[u8]) -> Option<Rgba> {
         _ => return None,
     };
     // zlib: a 2-byte header, the deflate stream, a checksum.
-    let raw = crate::win32::cab::inflate(idat.get(2..)?).ok()?;
     let bits = channels * depth as usize;
     let stride = (width as usize * bits).div_ceil(8);
+    // No more than the rows take (a deflate bomb unpacked whole, #352).
+    let raw = crate::archive::inflate::inflate_at_most(idat.get(2..)?, (stride + 1) * height as usize).ok()?;
     let step = bits.div_ceil(8).max(1);
     let mut rows: Vec<Vec<u8>> = Vec::with_capacity(height as usize);
     let mut previous = vec![0u8; stride];
@@ -174,6 +175,28 @@ mod tests {
         chunk(b"IDAT", &z);
         chunk(b"IEND", &[]);
         out
+    }
+
+    #[test]
+    fn a_deflate_bomb_unpacks_no_more_than_the_rows() {
+        // #352: 1x1 grey whose IDAT unpacks to 16 MiB: two bytes are
+        // unpacked, not the rest.
+        let mut f = file(1, 1, 8, 0, &[0, 77], &[]);
+        let idat = f.windows(4).position(|w| w == b"IDAT").unwrap();
+        f.truncate(idat - 4);
+        let mut z = vec![0x78, 0x01];
+        let mut rows = vec![0u8; 16 << 20];
+        rows[1] = 77;
+        z.extend(crate::archive::deflate::deflate(&rows, 6));
+        f.extend((z.len() as u32).to_be_bytes());
+        f.extend(b"IDAT");
+        f.extend(&z);
+        f.extend([0; 4]);
+        f.extend([0, 0, 0, 0]);
+        f.extend(b"IEND");
+        f.extend([0; 4]);
+        let image = decode(&f).unwrap();
+        assert_eq!(image.pixels, vec![[77, 77, 77, 255]]);
     }
 
     #[test]

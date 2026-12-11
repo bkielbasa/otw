@@ -22,6 +22,9 @@ pub const TAG_GLOBAL_PALETTE: u32 = 0x5102;
 pub const TAG_INDEX_BACKGROUND: u32 = 0x5103;
 pub const TAG_INDEX_TRANSPARENT: u32 = 0x5104;
 
+/// The most pixels an animation's frames have in all: 16 Mi (64 MiB).
+const FRAME_PIXELS_LARGEST: usize = 16 << 20;
+
 pub fn is_gif(data: &[u8]) -> bool {
     data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a")
 }
@@ -187,7 +190,9 @@ pub fn decode(data: &[u8]) -> Option<Bitmap> {
         return None;
     }
     let (sw, sh) = (u16::from_le_bytes([data[6], data[7]]) as u32, u16::from_le_bytes([data[8], data[9]]) as u32);
-    if sw == 0 || sh == 0 {
+    // (The file's numbers: a screen or a frame larger than a bitmap may
+    // be is not decoded, #352.)
+    if sw == 0 || sh == 0 || !super::image::fits(sw, sh) {
         return None;
     }
     let flags = data[10];
@@ -240,6 +245,16 @@ pub fn decode(data: &[u8]) -> Option<Bitmap> {
                 let min = *data.get(at)? as u32;
                 let (packed, next) = sub_blocks(data, at + 1);
                 at = next;
+                if !super::image::fits(w, h) {
+                    return None;
+                }
+                // Every frame is kept whole: no more of them than
+                // FRAME_PIXELS_LARGEST pixels in all (a few thousand
+                // frames of a large screen were gigabytes, #352). The rest
+                // are not shown.
+                if (frames.len() + 1).saturating_mul(screen.len()) > FRAME_PIXELS_LARGEST {
+                    break;
+                }
                 let indices = lzw_decode(&packed, min, (w * h) as usize);
                 let palette = local.as_ref().unwrap_or(&global);
                 if frames.is_empty() {
@@ -477,6 +492,36 @@ mod tests {
     use crate::platform::prelude::*;
 
     use super::*;
+
+    /// A GIF of a `sw` by `sh` screen and `frames` frames of `w` by `h`
+    /// at (0, 0), each one LZW block of a clear code and the end.
+    fn gif(sw: u16, sh: u16, w: u16, h: u16, frames: usize) -> Vec<u8> {
+        let mut data = b"GIF89a".to_vec();
+        data.extend_from_slice(&sw.to_le_bytes());
+        data.extend_from_slice(&sh.to_le_bytes());
+        data.extend_from_slice(&[0, 0, 0]);
+        for _ in 0..frames {
+            data.extend_from_slice(&[0x2C, 0, 0, 0, 0]);
+            data.extend_from_slice(&w.to_le_bytes());
+            data.extend_from_slice(&h.to_le_bytes());
+            data.extend_from_slice(&[0, 2, 1, 0x44, 0]);
+        }
+        data.push(0x3B);
+        data
+    }
+
+    #[test]
+    fn a_gif_whose_numbers_are_gigabytes_is_not_decoded() {
+        // #352: the header's sizes are the file's. A 65535 by 65535 screen
+        // is 16 GiB of pixels; so is a frame that size in a small one.
+        assert!(decode(&gif(4, 4, 4, 4, 1)).is_some());
+        assert!(decode(&gif(0xFFFF, 0xFFFF, 1, 1, 1)).is_none());
+        assert!(decode(&gif(4, 4, 0xFFFF, 0xFFFF, 1)).is_none());
+        // Thousands of frames of a large screen: kept up to a bitmap's
+        // pixels in all, not one copy of the screen each.
+        let many = decode(&gif(1024, 1024, 1, 1, 32)).expect("decoded");
+        assert_eq!(many.frames.len(), 16);
+    }
 
     #[test]
     fn lzw_round_trips_through_every_width() {

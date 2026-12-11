@@ -339,6 +339,8 @@ pub(crate) fn win32_error_of(error: &std::io::Error) -> u32 {
         std::io::ErrorKind::NotFound => 2,
         std::io::ErrorKind::PermissionDenied => 5,
         std::io::ErrorKind::AlreadyExists => 183,
+        // An in-memory file grown past what OTW can give.
+        std::io::ErrorKind::OutOfMemory => 112, // ERROR_DISK_FULL
         _ => 31, // ERROR_GEN_FAILURE
     }
 }
@@ -4647,6 +4649,13 @@ mod tests {
         call(&ctx, &mut m, "frexp", &[0x200, 0]).unwrap();
         assert_eq!(f64::from_bits(m.out_d0), 0.75);
         assert_eq!(m.read_u32(0x200), Some(3));
+    }
+
+    #[test]
+    fn a_file_grown_past_what_otw_can_give_is_a_full_disk() {
+        // #352: the bare-metal file system's set_len and write refuse a
+        // size the kernel's heap cannot give with OutOfMemory.
+        assert_eq!(win32_error_of(&std::io::Error::from(std::io::ErrorKind::OutOfMemory)), 112);
     }
 
     #[test]

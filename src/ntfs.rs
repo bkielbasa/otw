@@ -854,11 +854,8 @@ impl NtfsFileSystem {
 
     fn read_compressed(&self, nr: &NonResident, offset: u64, out: &mut [u8]) -> Result<(), NtfsError> {
         let cs = self.cluster_size as u64;
-        if cs > 4096 {
-            return Err(NtfsError::Unsupported("compression with clusters over 4 KiB".into()));
-        }
+        let unit_bytes = compression_unit_bytes(nr.compression_unit, cs)?;
         let unit_clusters = 1u64 << nr.compression_unit;
-        let unit_bytes = unit_clusters * cs;
         let end = offset + out.len() as u64;
         let mut unit = offset / unit_bytes;
         while unit * unit_bytes < end {
@@ -1249,4 +1246,18 @@ impl Blocks for DirBlocks<'_> {
         let mut block = self.fs.read_attr(allocation, offset, self.block_size)?;
         index::parse_block(&mut block, vcn)
     }
+}
+
+/// The bytes of a compression unit of 2^`unit` clusters of `cs` bytes.
+/// Windows compresses in units of 16 clusters of at most 4 KiB; a unit of
+/// 2^16 clusters, which the record's byte allows, was 256 MiB of buffers
+/// three times over for each unit read (#352).
+fn compression_unit_bytes(unit: u8, cs: u64) -> Result<u64, NtfsError> {
+    if cs > 4096 {
+        return Err(NtfsError::Unsupported("compression with clusters over 4 KiB".into()));
+    }
+    if unit != 4 {
+        return Err(NtfsError::Unsupported(format!("compression units of 2^{unit} clusters")));
+    }
+    Ok(cs << unit)
 }

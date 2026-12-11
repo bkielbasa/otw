@@ -161,8 +161,23 @@ pub struct Lock {
     pub owned: bool,
 }
 
+/// Whether a `width` by `height` bitmap may be made: as many pixels as a
+/// GDI surface at most (64 Mi). Its size is a program's or a file's
+/// numbers, and a bitmap past it is GDI+'s OutOfMemory, not gigabytes of
+/// the bare-metal kernel's heap (#348, #352).
+pub fn fits(width: u32, height: u32) -> bool {
+    (width as usize).checked_mul(height as usize).is_some_and(|pixels| pixels <= crate::win32::gfx::SURFACE_LARGEST)
+}
+
 impl Bitmap {
+    /// A blank bitmap, or None if it is larger than may be made.
+    pub fn try_blank(width: u32, height: u32, format: u32) -> Option<Bitmap> {
+        fits(width, height).then(|| Bitmap::blank(width, height, format))
+    }
+
     pub fn new(width: u32, height: u32, format: u32, pixels: Vec<u32>) -> Bitmap {
+        // (Too large: an empty bitmap, for the places that cannot fail.)
+        let (width, height) = if fits(width, height) { (width, height) } else { (0, 0) };
         let mut b = Bitmap {
             width,
             height,
@@ -180,7 +195,7 @@ impl Bitmap {
             metafile: None,
             jpeg: None,
         };
-        b.pixels.resize((width * height) as usize, 0);
+        b.pixels.resize(width as usize * height as usize, 0);
         if !has_alpha(format) {
             b.make_opaque();
         }
@@ -189,7 +204,8 @@ impl Bitmap {
 
     pub fn blank(width: u32, height: u32, format: u32) -> Bitmap {
         // A new bitmap is transparent black (opaque black without alpha).
-        Bitmap::new(width, height, format, vec![0; (width * height) as usize])
+        let pixels = if fits(width, height) { vec![0; width as usize * height as usize] } else { Vec::new() };
+        Bitmap::new(width, height, format, pixels)
     }
 
     pub fn make_opaque(&mut self) {
@@ -390,6 +406,12 @@ fn decode_bmp(bytes: &[u8]) -> Option<Bitmap> {
         if width == 0 || height == 0 || width > 16384 || height > 16384 {
             return None;
         }
+        // The file holds every pixel (16384 x 16384 is 1 GiB of pixels
+        // from a file of 60 bytes, #352).
+        let end = (width as usize * height as usize).checked_mul(4).and_then(|n| n.checked_add(offset));
+        if end.is_none_or(|end| end > bytes.len()) {
+            return None;
+        }
         let mut pixels = vec![0u32; (width * height) as usize];
         for y in 0..height {
             let src_row = if h > 0 { height - 1 - y } else { y };
@@ -430,6 +452,12 @@ fn decode_ico(bytes: &[u8]) -> Option<Bitmap> {
         let w = u32_at(data, 4);
         let h = u32_at(data, 8) / 2;
         let header = u32_at(data, 0) as usize;
+        // The icon's data holds every pixel: its sizes are the file's, and
+        // w * h overflowed (#352).
+        let end = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)).and_then(|n| n.checked_add(header));
+        if w == 0 || h == 0 || !fits(w, h) || end.is_none_or(|end| end > data.len()) {
+            return None;
+        }
         let mut pixels = vec![0u32; (w * h) as usize];
         for y in 0..h {
             for x in 0..w {
@@ -721,6 +749,47 @@ mod tests {
         let back = decode(&encode_bmp(&opaque)).unwrap();
         assert_eq!(back.pixels, [0xFF11_2233, 0xFF44_5566, 0xFF77_8899]);
         assert_eq!(back.format, FORMAT_24BPP_RGB);
+    }
+
+    #[test]
+    fn a_bmp_or_icon_whose_sizes_the_file_cannot_hold_is_not_decoded() {
+        // #352: a 32-bit BMP that says 16384 x 16384 (1 GiB of pixels) in
+        // a file of a few dozen bytes.
+        let mut bmp = encode_bmp(&sample());
+        assert!(decode(&bmp).is_some());
+        bmp[18..22].copy_from_slice(&16384u32.to_le_bytes());
+        bmp[22..26].copy_from_slice(&16384u32.to_le_bytes());
+        assert!(decode(&bmp).is_none());
+        // An icon of one 32-bit DIB: 2 x 2 decodes, sizes past its data or
+        // whose product overflows do not.
+        let icon = |w: u32, h: u32| {
+            let mut f = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
+            let mut dib = vec![0u8; 40];
+            dib[0..4].copy_from_slice(&40u32.to_le_bytes());
+            dib[4..8].copy_from_slice(&w.to_le_bytes());
+            dib[8..12].copy_from_slice(&(h.wrapping_mul(2)).to_le_bytes());
+            dib[14..16].copy_from_slice(&32u16.to_le_bytes());
+            dib.extend_from_slice(&[0xFF; 16]);
+            f.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+            f.extend_from_slice(&22u32.to_le_bytes());
+            f.extend_from_slice(&dib);
+            f
+        };
+        assert_eq!(decode(&icon(2, 2)).expect("decoded").pixels, [0xFFFF_FFFF; 4]);
+        assert!(decode(&icon(0x1_0000, 0x1_0000 / 2)).is_none());
+        assert!(decode(&icon(0x7FFF_FFFF, 0x4000_0000)).is_none());
+        assert!(decode(&icon(4096, 4096)).is_none());
+    }
+
+    #[test]
+    fn a_bitmap_larger_than_a_surface_is_not_made() {
+        // #352: GdipCreateBitmapFromScan0 and friends take sizes of up to
+        // 32768 x 32768, 4 GiB of pixels.
+        assert!(Bitmap::try_blank(32768, 32768, FORMAT_32BPP_ARGB).is_none());
+        assert!(fits(8192, 8192) && !fits(8193, 8192) && !fits(u32::MAX, u32::MAX));
+        assert!(Bitmap::try_blank(64, 64, FORMAT_32BPP_ARGB).is_some());
+        let b = Bitmap::blank(32768, 32768, FORMAT_32BPP_ARGB);
+        assert_eq!((b.width, b.height, b.pixels.len()), (0, 0, 0));
     }
 
     #[test]

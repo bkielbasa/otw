@@ -475,6 +475,18 @@ mod tests {
     }
 
     #[test]
+    fn a_zip64_directory_whose_offset_and_size_wrap_is_refused() {
+        // #352: offset near 2^64 and 512 MiB of directory add up to a few
+        // bytes, which passed the check and then made 512 MiB to read into.
+        let mut zip = make(&[("a.txt", b"zip64".to_vec())], true);
+        assert!(Archive::read(&mut Cursor::new(&zip)).is_ok());
+        let at = zip.windows(4).rposition(|w| w == ZIP64_END.to_le_bytes()).unwrap();
+        zip[at + 40..at + 48].copy_from_slice(&(512u64 << 20).to_le_bytes());
+        zip[at + 48..at + 56].copy_from_slice(&0u64.wrapping_sub(512 << 20).wrapping_add(16).to_le_bytes());
+        assert!(Archive::read(&mut Cursor::new(&zip)).is_err());
+    }
+
+    #[test]
     fn many_entries_take_zip64_counts() {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()), 1);
         for i in 0..70_000u32 {

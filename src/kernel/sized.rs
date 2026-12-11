@@ -86,6 +86,16 @@ pub fn reserve<T>(vector: &mut Vec<T>, more: usize) -> Option<()> {
     vector.try_reserve_exact(more).ok()
 }
 
+/// Make `vector` `len` long (zeros or cut), or `None` and leave it be:
+/// for an in-memory file a program grows (#352). `len` is a u64, a file
+/// size, which may be past what a usize holds.
+pub fn resize(vector: &mut Vec<u8>, len: u64) -> Option<()> {
+    let len = usize::try_from(len).ok()?;
+    reserve(vector, len.saturating_sub(vector.len()))?;
+    vector.resize(len, 0);
+    Some(())
+}
+
 /// The most a module's TLS template may be: 16 MiB. Every thread gets a
 /// copy, and a real module's is a few kilobytes; its SizeOfZeroFill is a
 /// field of the file, and a garbage one would otherwise ask for up to
@@ -198,6 +208,15 @@ mod tests {
         assert!(reserve(&mut v, 100).is_some());
         assert!(v.capacity() >= 110);
         assert!(reserve(&mut v, LARGEST).is_none(), "what it holds counts");
+        // A file grown, cut, and grown past what may be made.
+        let mut file = vec![1u8; 4];
+        assert!(resize(&mut file, 6).is_some());
+        assert_eq!(file, [1, 1, 1, 1, 0, 0]);
+        assert!(resize(&mut file, 2).is_some());
+        assert_eq!(file, [1, 1]);
+        assert!(resize(&mut file, 1 << 40).is_none());
+        assert!(resize(&mut file, u64::MAX).is_none());
+        assert_eq!(file, [1, 1], "left as it was");
     }
 
     #[test]

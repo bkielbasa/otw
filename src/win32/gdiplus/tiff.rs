@@ -386,9 +386,29 @@ pub fn is_tiff(data: &[u8]) -> bool {
 pub const FRAME_PAGE: [u8; 16] = image::guid(0x7462_DC86, 0x6180, 0x4C7E, [0x8E, 0x3F, 0xEE, 0x73, 0x33, 0xA7, 0xA4, 0x83]);
 
 /// Every page of a TIFF file, the first with the others as its frames.
+/// The most bytes a page's samples, or one strip or tile of them, take
+/// once unpacked: 256 MiB. They are the file's numbers (#352).
+const RAW_LARGEST: usize = 256 << 20;
+
 pub fn decode(data: &[u8]) -> Option<Bitmap> {
+    decode_within(data, crate::win32::gfx::SURFACE_LARGEST)
+}
+
+fn decode_within(data: &[u8], budget: usize) -> Option<Bitmap> {
     let (r, first) = Reader::header(data)?;
-    let pages: Vec<Bitmap> = r.chain(first).iter().filter_map(|ifd| decode_page(&r, ifd)).collect();
+    // Every page is kept decoded: no more of them than a bitmap's pixels
+    // in all (up to 1024 pages of 64 Mi pixels each were 256 GiB, #352).
+    // The rest are not shown.
+    let mut pixels = 0usize;
+    let mut pages: Vec<Bitmap> = Vec::new();
+    for ifd in r.chain(first) {
+        let size = |tag| find(&ifd, tag).and_then(|e| e.uint(0)).unwrap_or(0) as usize;
+        pixels = pixels.saturating_add(size(256).saturating_mul(size(257)));
+        if !pages.is_empty() && pixels > budget {
+            break;
+        }
+        pages.extend(decode_page(&r, &ifd));
+    }
     let mut first = pages.first()?.clone();
     if pages.len() > 1 {
         first.frames = pages;
@@ -417,10 +437,17 @@ fn decode_page(r: &Reader, ifd: &[Entry]) -> Option<Bitmap> {
     // The pieces: strips (the whole width) or tiles.
     let tiled = get(322).is_some();
     let (tw, th) = if tiled { (num(322, width), num(323, height)) } else { (width, num(278, height).min(height).max(1)) };
+    if tw == 0 || th == 0 {
+        return None;
+    }
     let offsets = get(if tiled { 324 } else { 273 })?.uints();
     let counts = get(if tiled { 325 } else { 279 }).map(|e| e.uints()).unwrap_or_default();
     let tile_row = (tw as usize * spp * bps as usize).div_ceil(8);
-    let mut raw = vec![0u8; row_bytes * height as usize];
+    let raw_len = row_bytes.checked_mul(height as usize).filter(|&n| n <= RAW_LARGEST)?;
+    if tile_row.checked_mul(if tiled { th as usize } else { 1 }).is_none_or(|n| n > RAW_LARGEST) {
+        return None;
+    }
+    let mut raw = crate::kernel::sized::zeroed(raw_len)?;
     let across = width.div_ceil(tw) as usize;
     for (i, &offset) in offsets.iter().enumerate() {
         let (tx, ty) = ((i % across) as u32 * tw, (i / across) as u32 * th);
@@ -436,7 +463,7 @@ fn decode_page(r: &Reader, ifd: &[Entry]) -> Option<Bitmap> {
             1 => src.to_vec(),
             5 => lzw_decode(src, want),
             32773 => unpack_bits(src, want),
-            8 | 32946 => crate::archive::inflate::inflate(src.get(2..).unwrap_or_default()).unwrap_or_default(),
+            8 | 32946 => crate::archive::inflate::inflate_at_most(src.get(2..).unwrap_or_default(), want).unwrap_or_default(),
             _ => return None,
         };
         piece.resize(want, 0);
@@ -624,6 +651,53 @@ mod tests {
         assert_eq!(lzw_decode(&packed, run.len()), run);
         // The first code is Clear, 9 bits most significant first.
         assert_eq!(packed[0], 0x80);
+    }
+
+    /// A little-endian TIFF of one IFD of (tag, kind, count, value)
+    /// entries, then `body` at offset 0x100.
+    fn tiff(entries: &[(u16, u16, u32, u32)], body: &[u8]) -> Vec<u8> {
+        let mut f = b"II\x2A\0\x08\0\0\0".to_vec();
+        f.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for &(tag, kind, count, value) in entries {
+            f.extend_from_slice(&tag.to_le_bytes());
+            f.extend_from_slice(&kind.to_le_bytes());
+            f.extend_from_slice(&count.to_le_bytes());
+            f.extend_from_slice(&value.to_le_bytes());
+        }
+        f.extend_from_slice(&0u32.to_le_bytes());
+        f.resize(0x100, 0);
+        f.extend_from_slice(body);
+        f
+    }
+
+    #[test]
+    fn a_tiff_whose_numbers_are_gigabytes_is_not_decoded() {
+        // #352: a 4x4 grey page in one tile of the given size.
+        let tiled = |tw: u32, th: u32| tiff(&[(256, 4, 1, 4), (257, 4, 1, 4), (258, 3, 1, 8), (262, 3, 1, 1), (322, 4, 1, tw), (323, 4, 1, th), (324, 4, 1, 0x100), (325, 4, 1, 16)], &[0x80; 16]);
+        assert!(decode(&tiled(4, 4)).is_some());
+        // A tile of no width was a division by zero; one 4 Gi wide or tall
+        // was gigabytes of tile.
+        assert!(decode(&tiled(0, 4)).is_none());
+        assert!(decode(&tiled(0xFFFF_FFF0, 4)).is_none());
+        assert!(decode(&tiled(4, 0xFFFF_FFF0)).is_none());
+        // 8192 x 8192 at eight 16-bit samples a pixel is 1 GiB of samples
+        // from a file of a few hundred bytes.
+        assert!(decode(&tiff(&[(256, 4, 1, 8192), (257, 4, 1, 8192), (258, 3, 1, 16), (277, 3, 1, 8), (273, 4, 1, 0x100)], &[0; 16])).is_none());
+        // A deflated strip that unpacks to far more than the page.
+        let bomb = crate::archive::deflate::deflate(&vec![0x80u8; 8 << 20], 6);
+        let mut zlib = vec![0x78, 0x01];
+        zlib.extend_from_slice(&bomb);
+        let b = decode(&tiff(&[(256, 4, 1, 4), (257, 4, 1, 4), (258, 3, 1, 8), (259, 3, 1, 8), (262, 3, 1, 1), (273, 4, 1, 0x100), (279, 4, 1, zlib.len() as u32)], &zlib)).unwrap();
+        assert_eq!(b.pixels.len(), 16);
+    }
+
+    #[test]
+    fn pages_past_the_budget_are_not_decoded() {
+        let page = Bitmap::new(2, 2, image::FORMAT_24BPP_RGB, vec![0xFF00_0000; 4]);
+        let file = encode(&[&page; 10], false);
+        assert_eq!(decode(&file).unwrap().frames.len(), 10);
+        // 16 pixels: four pages of four, the rest are not shown.
+        assert_eq!(decode_within(&file, 16).unwrap().frames.len(), 4);
     }
 
     #[test]

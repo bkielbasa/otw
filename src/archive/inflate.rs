@@ -452,6 +452,23 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, InflateError> {
     Ok(out)
 }
 
+/// The first `limit` bytes of a raw deflate stream held in memory: for
+/// data whose size is known, so that a few kilobytes that unpack to
+/// gigabytes (a deflate bomb) make no more than was wanted (#352).
+pub fn inflate_at_most(data: &[u8], limit: usize) -> Result<Vec<u8>, InflateError> {
+    let mut out = Vec::new();
+    let mut source = data;
+    let mut inflater = Inflater::new();
+    while out.len() < limit {
+        let left = limit - out.len();
+        if inflater.inflate(&mut source, &mut out, left)? {
+            break;
+        }
+    }
+    out.truncate(limit);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -476,6 +493,14 @@ mod tests {
         assert!(inflate(&[0x07]).is_err(), "block type 3");
         assert!(inflate(&[0x01, 0x02, 0x00, 0x00, 0x00]).is_err(), "LEN and NLEN disagree");
         assert!(inflate(&[0xCB, 0x48]).is_err(), "ends early");
+    }
+
+    #[test]
+    fn inflate_at_most_stops_a_bomb_at_its_limit() {
+        let bomb = crate::archive::deflate::deflate(&vec![0u8; 8 << 20], 6);
+        assert_eq!(inflate_at_most(&bomb, 1000).unwrap(), vec![0u8; 1000]);
+        let small = crate::archive::deflate::deflate(b"hello", 6);
+        assert_eq!(inflate_at_most(&small, 1000).unwrap(), b"hello");
     }
 
     #[test]

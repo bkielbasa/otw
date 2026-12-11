@@ -301,7 +301,9 @@ impl File {
     pub fn set_len(&self, size: u64) -> io::Result<()> {
         let file = self.0.lock().unwrap_or_else(super::sync::PoisonError::into_inner);
         let mut contents = file.contents();
-        contents.data.resize(size as usize, 0);
+        // (A program's size: past what the kernel's heap can give, the
+        // disk is full, not the kernel stopped, #352.)
+        crate::kernel::sized::resize(&mut contents.data, size).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
         contents.dirty = true;
         Ok(())
     }
@@ -351,8 +353,9 @@ impl Write for &File {
         let start = file.position as usize;
         {
             let mut contents = file.contents();
-            if contents.data.len() < start + buffer.len() {
-                contents.data.resize(start + buffer.len(), 0);
+            let end = (file.position).checked_add(buffer.len() as u64).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+            if (contents.data.len() as u64) < end {
+                crate::kernel::sized::resize(&mut contents.data, end).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
             }
             contents.data[start..start + buffer.len()].copy_from_slice(buffer);
             contents.dirty = true;

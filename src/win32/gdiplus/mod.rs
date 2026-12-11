@@ -561,17 +561,16 @@ pub fn write_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, s
 /// Read a bitmap's pixels from the program's memory when they live there.
 pub fn sync_in<M: GuestMemory + ?Sized>(memory: &mut M, bitmap: &mut Bitmap) {
     if let Some((scan0, stride)) = bitmap.external {
-        let rect = (0, 0, bitmap.width, bitmap.height);
+        // A row at a time: the rows read in one buffer were up to the
+        // whole picture again (512 MiB at 64 bits a pixel, #352).
         let row_bytes = image::stride_of(bitmap.width, bitmap.format);
-        let mut bytes = Vec::with_capacity(row_bytes * bitmap.height as usize);
+        let format = bitmap.format;
         for y in 0..bitmap.height {
             let va = (scan0 as i64 + y as i64 * stride as i64) as u32;
             let mut row = memory.read_bytes(va, row_bytes).unwrap_or_default();
             row.resize(row_bytes, 0);
-            bytes.extend(row);
+            bitmap.decode_rows((0, y, bitmap.width, 1), format, row_bytes, &row);
         }
-        let format = bitmap.format;
-        bitmap.decode_rows(rect, format, row_bytes, &bytes);
     }
 }
 

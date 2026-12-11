@@ -35,7 +35,7 @@ impl Mask {
 
     pub fn full(bounds: Bounds) -> Mask {
         let (w, h) = ((bounds.2 - bounds.0).max(0), (bounds.3 - bounds.1).max(0));
-        Mask { x: bounds.0, y: bounds.1, w, h, cov: vec![255; (w * h) as usize] }
+        Mask { x: bounds.0, y: bounds.1, w, h, cov: vec![255; w as usize * h as usize] }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -57,7 +57,7 @@ impl Mask {
     /// box `bounds`.
     pub fn combine(&self, other: &Mask, bounds: Bounds, op: impl Fn(u8, u8) -> u8) -> Mask {
         let (w, h) = ((bounds.2 - bounds.0).max(0), (bounds.3 - bounds.1).max(0));
-        let mut cov = Vec::with_capacity((w * h) as usize);
+        let mut cov = Vec::with_capacity(w as usize * h as usize);
         for y in bounds.1..bounds.3 {
             for x in bounds.0..bounds.2 {
                 cov.push(op(self.get(x, y), other.get(x, y)));

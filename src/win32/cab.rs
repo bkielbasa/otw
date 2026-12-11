@@ -263,7 +263,7 @@ impl CabSet {
                         return error("bad MSZIP block");
                     }
                     let start = out.len();
-                    mszip_block(&mut inflater, &block[2..], &mut out)?;
+                    mszip_block(&mut inflater, &block[2..], &mut out, *size as usize)?;
                     if out.len() - start != *size as usize {
                         return error("MSZIP block size mismatch");
                     }
@@ -327,11 +327,22 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, CabError> {
 
 /// MSZIP: each block a deflate stream of its own, whose matches may reach
 /// back into the blocks before it.
-fn mszip_block(inflater: &mut Inflater, block: &[u8], out: &mut Vec<u8>) -> Result<(), CabError> {
+/// Unpack one MSZIP block, which the folder says is `size` bytes: no more
+/// than that is unpacked (a deflate bomb in a block was unpacked whole
+/// before its size was checked, #352).
+fn mszip_block(inflater: &mut Inflater, block: &[u8], out: &mut Vec<u8>, size: usize) -> Result<(), CabError> {
     inflater.next_stream();
     let mut source = block;
-    while !inflater.inflate(&mut source, out, usize::MAX).map_err(|e| CabError(e.0))? {}
-    Ok(())
+    let start = out.len();
+    loop {
+        let grown = out.len() - start;
+        if grown > size {
+            return error("MSZIP block size mismatch");
+        }
+        if inflater.inflate(&mut source, out, size.saturating_add(1) - grown).map_err(|e| CabError(e.0))? {
+            return Ok(());
+        }
+    }
 }
 
 /// A canonical Huffman code: (code, length) to symbol lookups by length.
@@ -767,13 +778,28 @@ mod tests {
         // "hello hello hello" with fixed Huffman codes (zlib.compressobj(wbits=-15)).
         let data = [0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x90, 0x00];
         let mut out = Vec::new();
-        mszip_block(&mut Inflater::new(), &data, &mut out).unwrap();
+        mszip_block(&mut Inflater::new(), &data, &mut out, usize::MAX).unwrap();
         assert_eq!(out, b"hello hello hello");
         // The next block may refer back into this one.
         let data = crate::archive::deflate::deflate(b"hello hello hello", 6);
         let mut inflater = Inflater::new();
-        mszip_block(&mut inflater, &data, &mut out).unwrap();
-        mszip_block(&mut inflater, &[0x03, 0x00], &mut out).unwrap();
+        mszip_block(&mut inflater, &data, &mut out, usize::MAX).unwrap();
+        mszip_block(&mut inflater, &[0x03, 0x00], &mut out, usize::MAX).unwrap();
         assert_eq!(out.len(), 34);
+    }
+
+    #[test]
+    fn an_mszip_block_unpacks_no_more_than_its_folder_says() {
+        // #352: a block of a few KiB that unpacks to 16 MiB, in a folder
+        // that says 32 KiB, is refused after about 32 KiB, not unpacked.
+        let bomb = crate::archive::deflate::deflate(&vec![0u8; 16 << 20], 6);
+        let mut out = Vec::new();
+        assert!(mszip_block(&mut Inflater::new(), &bomb, &mut out, 0x8000).is_err());
+        assert!(out.len() < 0x8000 + 1024, "{} bytes unpacked", out.len());
+        // A block of exactly its size is unpacked.
+        let data = crate::archive::deflate::deflate(&[7u8; 0x8000], 6);
+        let mut out = Vec::new();
+        mszip_block(&mut Inflater::new(), &data, &mut out, 0x8000).unwrap();
+        assert_eq!(out, [7u8; 0x8000]);
     }
 }

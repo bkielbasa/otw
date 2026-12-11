@@ -459,11 +459,18 @@ impl Fat32FileSystem {
         if size as u64 > self.volume.size() {
             return Err(Fat32Error::InvalidFileSize(entry.size));
         }
-        let mut contents = Vec::with_capacity(size);
         if size == 0 {
-            return Ok(contents);
+            return Ok(Vec::new());
         }
-        for cluster in self.cluster_chain(entry.cluster)? {
+        // No more than its clusters hold: the entry's size is the disk's
+        // number, up to 4 GiB for a file of one cluster (#352).
+        let chain = self.cluster_chain(entry.cluster)?;
+        let cluster_bytes = self.sectors_per_cluster as usize * self.bytes_per_sector as usize;
+        if chain.len().saturating_mul(cluster_bytes) < size {
+            return Err(Fat32Error::BrokenChain(entry.cluster));
+        }
+        let mut contents = Vec::with_capacity(size);
+        for cluster in chain {
             let cluster_data = self.read_cluster(cluster)?;
             let remaining = size - contents.len();
             if remaining == 0 {
@@ -992,6 +999,15 @@ pub(crate) mod tests {
         set_fat(&mut image, 2, 0x0fff_fff8);
         let fs = Fat32FileSystem::new(image).unwrap();
         assert_eq!(fs.list("/").unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_file_larger_than_its_clusters_is_a_broken_chain() {
+        // #352: HELLO.TXT's two clusters hold 1024 bytes, not 20000.
+        let mut image = test_image();
+        put_u32(&mut image, cluster_offset_for_test(2) + 4 * DIR_ENTRY_SIZE + 28, 20000);
+        let fs = Fat32FileSystem::new(image).unwrap();
+        assert_eq!(fs.read_file("/HELLO.TXT"), Err(Fat32Error::BrokenChain(4)));
     }
 
     #[test]

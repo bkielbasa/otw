@@ -80,10 +80,20 @@ impl Cfb {
             entries: Vec::new(),
         };
         // The FAT's sectors: 109 in the header, the rest in DIFAT sectors.
+        // No more of them than the file has sectors, nor DIFAT sectors: a
+        // header of 12 KiB that said 4 Gi FAT sectors, or a DIFAT sector
+        // that named itself, grew the FAT by gigabytes (#352).
+        let sectors = file.sectors();
+        if fat_sectors > sectors {
+            return Err(format!("{fat_sectors} FAT sectors in a file of {sectors}"));
+        }
         let mut fat_list: Vec<u32> = (0..109).map(|i| u32_at(&file.data, 0x4C + i * 4)).collect();
         let per = sector_size / 4;
         let mut guard = 0;
-        while difat_sector < 0xFFFF_FFFA && fat_list.len() < fat_sectors + 109 && guard < 1 << 16 {
+        while difat_sector < 0xFFFF_FFFA && fat_list.len() < fat_sectors + 109 {
+            if guard >= sectors {
+                return Err("the DIFAT loops".into());
+            }
             let at = file.offset(difat_sector).ok_or("bad DIFAT sector")?;
             for i in 0..per - 1 {
                 fat_list.push(u32_at(&file.data, at + i * 4));
@@ -125,6 +135,11 @@ impl Cfb {
         Ok(file)
     }
 
+    /// The sectors the file holds after its header.
+    fn sectors(&self) -> usize {
+        (self.data.len() / self.sector_size).saturating_sub(1)
+    }
+
     fn offset(&self, sector: u32) -> Option<usize> {
         let at = (sector as usize + 1).checked_mul(self.sector_size)?;
         (at < self.data.len()).then_some(at)
@@ -134,7 +149,9 @@ impl Cfb {
     fn chain(&self, start: u32, size: Option<u64>) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
         let mut sector = start;
-        let limit = self.fat.len() + 1;
+        // (A chain has no more sectors than the file: one that loops is
+        // found before it is many times the file, #352.)
+        let limit = self.fat.len().min(self.sectors()) + 1;
         let mut steps = 0;
         while sector != END_OF_CHAIN && sector != FREE {
             if size.is_some_and(|s| out.len() as u64 >= s) {
@@ -168,7 +185,7 @@ impl Cfb {
             out.extend_from_slice(bytes);
             sector = *self.mini_fat.get(sector as usize).ok_or("mini sector outside the mini FAT")?;
             steps += 1;
-            if steps > self.mini_fat.len() + 1 {
+            if steps > self.mini_fat.len().min(self.mini_stream.len() / self.mini_size) + 1 {
                 return Err("a mini sector chain loops".into());
             }
         }
@@ -360,5 +377,24 @@ mod tests {
         file.truncate(1024);
         let cfb = Cfb::parse(file);
         assert!(cfb.is_err() || cfb.unwrap().stream(&name("x")).is_none());
+    }
+
+    #[test]
+    fn a_fat_or_difat_larger_than_the_file_is_refused() {
+        // #352: a header that says 4 Gi FAT sectors.
+        let good = build(&[(name("x"), vec![7; 5000])]);
+        assert!(Cfb::parse(good.clone()).is_ok());
+        let mut file = good.clone();
+        file[0x2C..0x30].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Cfb::parse(file).is_err());
+        // A FAT of as many sectors as the file has, its sectors in a DIFAT
+        // sector that names itself: read twice at most, not 65536 times.
+        let mut file = good;
+        file.resize(512 * 300, 0);
+        file[0x2C..0x30].copy_from_slice(&250u32.to_le_bytes());
+        file[0x44..0x48].copy_from_slice(&1u32.to_le_bytes());
+        file[1024..1024 + 508].fill(0xFE);
+        file[1024 + 508..1024 + 512].copy_from_slice(&1u32.to_le_bytes());
+        assert!(Cfb::parse(file).is_err());
     }
 }
