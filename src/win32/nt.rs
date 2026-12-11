@@ -903,6 +903,37 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let closed = win32(ctx, memory, "KERNEL32.dll", "CloseHandle", &[p(0)]) != 0;
             ok(if closed { STATUS_SUCCESS } else { 0xC000_0008 }) // STATUS_INVALID_HANDLE
         }
+        "NtQueryObject" if p(1) == 0 => {
+            // (handle, ObjectBasicInformation, buffer, length, &returned):
+            // what a process may do with a handle to a shared object. Firefox's
+            // hook of NtMapViewOfSection asks it of each section it maps and
+            // undoes the mapping, STATUS_ACCESS_DENIED, if it cannot learn
+            // whether the view may be executable: its sandbox's IPC memory
+            // among them (#360).
+            const SIZE: u32 = 0x38;
+            let me = ctx.shared.borrow().pid;
+            let access = crate::win32::kobj::with(|k| {
+                k.get(me, p(0)).map(|object| match object {
+                    // SECTION_QUERY | MAP_WRITE | MAP_READ and the standard
+                    // rights: OTW's shared sections are data, never images.
+                    crate::win32::kobj::Object::Section { .. } | crate::win32::kobj::Object::ReservedSection { .. } => 0x000F_0007u32,
+                    _ => 0x001F_FFFF,
+                })
+            });
+            let Some(access) = access else { return ok(STATUS_NOT_IMPLEMENTED) };
+            if p(4) != 0 {
+                let _ = memory.write_u32(p(4), SIZE);
+            }
+            if p(3) < SIZE {
+                return ok(STATUS_INFO_LENGTH_MISMATCH);
+            }
+            let mut info = vec![0u8; SIZE as usize];
+            info[4..8].copy_from_slice(&access.to_le_bytes());
+            info[8..12].copy_from_slice(&1u32.to_le_bytes()); // HandleCount
+            info[12..16].copy_from_slice(&1u32.to_le_bytes()); // PointerCount
+            let _ = memory.write_bytes(p(2), &info);
+            ok(STATUS_SUCCESS)
+        }
         "NtDuplicateObject" | "NtMapViewOfSection" | "NtUnmapViewOfSection" | "NtOpenFile" | "NtQueryObject" => {
             ok(STATUS_NOT_IMPLEMENTED)
         }
@@ -3338,6 +3369,37 @@ mod tests {
             assert_eq!(thunk_target(&ctx, thunk), Some((super::SERVICE_DLL.to_owned(), name.to_owned())));
             assert_eq!(super::service_thunk(&ctx, service), Some(thunk), "{name}: the service number is its index");
         }
+    }
+
+    #[test]
+    fn a_sections_basic_information_says_it_may_be_read_and_written_not_run() {
+        // #360: Firefox's hook of NtMapViewOfSection asks each section it
+        // maps for ObjectBasicInformation, tests SECTION_MAP_EXECUTE in its
+        // GrantedAccess, and undoes the mapping if it cannot ask: the
+        // sandbox's IPC memory never mapped, the broker never asked.
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let (ctx, mut memory) = with_thunks(false);
+        ctx.shared.borrow_mut().pid = 0x7360;
+        let import = |memory: &mut crate::win32::nt6::testing::Sparse, dll: &str, name: &str, args: &[u32]| {
+            SystemCalls::call(&ctx, memory, dll, &ImportName::ByName(name.into()), &Args::narrow(args), 0).unwrap().value
+        };
+        // CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0x1000, NULL)
+        let section = import(&mut memory, "KERNEL32.dll", "CreateFileMappingW", &[u32::MAX, 0, 4, 0, 0x1000, 0]);
+        assert_ne!(section, 0);
+        let query = |memory: &mut crate::win32::nt6::testing::Sparse, handle: u32, length: u32| {
+            let _ = memory.write_u32(0x900, 0);
+            let status = super::call(&ctx, memory, "NtQueryObject", &[handle.into(), 0, 0x800, length.into(), 0x900]).unwrap().value;
+            (status, memory.read_u32(0x900).unwrap())
+        };
+        assert_eq!(query(&mut memory, section, 0x10), (0xC000_0004, 0x38), "STATUS_INFO_LENGTH_MISMATCH, and the size wanted");
+        assert_eq!(query(&mut memory, section, 0x38), (0, 0x38));
+        let access = memory.read_u32(0x804).unwrap();
+        assert_eq!(access & 0x7, 0x7, "query, map for writing and reading: {access:#x}");
+        assert_eq!(access & 0x8, 0, "not SECTION_MAP_EXECUTE");
+        assert_eq!(memory.read_u32(0x808).unwrap(), 1, "one handle");
+        assert_eq!(query(&mut memory, 0x7777_0000, 0x38).0, 0xC000_0002, "a handle it does not know");
+        import(&mut memory, "KERNEL32.dll", "CloseHandle", &[section]);
+        crate::win32::kobj::with(|k| k.close_all(0x7360));
     }
 
     #[test]
