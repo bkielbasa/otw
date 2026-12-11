@@ -25,6 +25,7 @@ the templates in `_layouts/` and `_includes/`.
 - [Sixteenths, and the way round: how Windows rounds the points of an ellipse and an arc in a path](2026-12-11-sixteenths-and-the-direction-of-travel.md) (#339, #340, #341)
 - [A helper call at every block: putting QEMU's inline exit check back into Unicorn](2026-12-08-a-helper-call-at-every-block.md) (#163, #147, #173)
 - [Where a window shows nothing: clicks through a layered window's holes, a picture over its own window, and glass in bands](2026-12-11-where-a-window-shows-nothing.md) (#337, #338)
+- [A file of a few hundred bytes that asks for gigabytes: image headers, deflate bombs and a tile of no width](2026-12-11-a-file-of-a-few-hundred-bytes.md) (#350, #351, #352)
 - [A kernel that cannot say no to one program: allocations sized by a program, and why a failed one stopped the whole OS](2026-12-11-a-kernel-cannot-say-no-to-one-program.md) (#348, #336)
 - [Tests that failed only in small runs: thread ids that were someone else's, and a clock that starts at its first reading](2026-12-11-two-tests-that-shared-a-clock-and-a-thread.md) (#354, #347)
 - [Room for colours nobody asked for: an 8 GiB colour table that only bare metal noticed](2026-12-11-room-for-colours-nobody-asked-for.md) (#336)
