@@ -1762,7 +1762,8 @@ fn shade_pixels(
         })
         .collect();
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    crate::platform::parallel::run(parts.len(), &|i| {
+    let started = std::time::Instant::now();
+    let shared = crate::platform::parallel::run(parts.len(), &|i| {
         let Some((mut rows, mut depth_rows)) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
         let _doing = std::doing("d3d11 pixels");
         let clip = raster::Rect::new(stage.setup.clip.x0, bands[i].0, stage.setup.clip.x1, bands[i].1);
@@ -1771,6 +1772,10 @@ fn shade_pixels(
             failed.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(e);
         }
     });
+    let ms = started.elapsed().as_millis() as u64;
+    if !shared && crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
+        eprintln!("[d3d] a pixel stage of {} bands ran on its own thread alone ({ms} ms): the helpers had another job", parts.len());
+    }
     let failed = failed.lock().unwrap_or_else(|p| p.into_inner()).take();
     match failed {
         Some(e) => Err(e),

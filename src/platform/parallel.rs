@@ -85,12 +85,13 @@ fn spawn(f: Box<dyn FnOnce() + Send + 'static>) -> bool {
 }
 
 /// Run `job(i)` for every `i` below `parts`, spread over `threads()`
-/// threads; returns when all are done.
-pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) {
+/// threads; returns when all are done, and whether the helpers took
+/// part (false: the caller ran every part itself).
+pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) -> bool {
     let threads = threads();
     if parts <= 1 || threads <= 1 {
         (0..parts).for_each(job);
-        return;
+        return false;
     }
     let next = AtomicUsize::new(0);
     {
@@ -107,7 +108,7 @@ pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) {
             // Another thread's job has them (or there are none).
             drop(state);
             (0..parts).for_each(job);
-            return;
+            return false;
         }
         // Safety: the lifetime is erased; `run` does not return until no
         // helper holds the job (`inside` is 0 and it is no longer posted).
@@ -133,6 +134,7 @@ pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) {
     if panicked {
         panic!("a part of a parallel job panicked");
     }
+    true
 }
 
 /// Take parts of a job until none is left, counting them into `done`
