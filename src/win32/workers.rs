@@ -46,8 +46,9 @@ pub const TIMER_THREAD: &str = "OTW_TimerQueueTimer";
 const DUE_AT: u32 = BLOCK_SIZE;
 /// ... its period (ms, 0: once), ...
 const PERIOD: u32 = BLOCK_SIZE + 8;
-/// ... and the stop and change events side by side as 4-byte handles, as
-/// the subsystem's WaitForMultipleObjects reads them.
+/// ... and, in a 32-bit process, the stop and change events side by side
+/// as its 4-byte HANDLEs (a 64-bit process's 8-byte ones are STOP and
+/// OBJECT), for WaitForMultipleObjects.
 const HANDLES32: u32 = BLOCK_SIZE + 0x10;
 const TIMER_BLOCK: u32 = BLOCK_SIZE + 0x18;
 const NEVER: u64 = u64::MAX;
@@ -287,7 +288,8 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
         let remaining = due_at.saturating_sub(now).min(0xFFFF_FFFE) as u32;
         // The stop event first: a stopped timer makes no more calls, even
         // when it is due.
-        let result = win32(ctx, memory, "WaitForMultipleObjects", &[2, block + HANDLES32, 0, remaining]);
+        let handles = if memory.ptr_size() == 8 { block + STOP } else { block + HANDLES32 };
+        let result = win32(ctx, memory, "WaitForMultipleObjects", &[2, handles, 0, remaining]);
         match result {
             WAIT_TIMEOUT => {
                 let period = u64::from(memory.read_u32(block + PERIOD).unwrap_or(0));
