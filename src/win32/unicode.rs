@@ -79,6 +79,13 @@ fn extra() -> impl Iterator<Item = &'static (u16, u8)> {
 /// invalid sequence an error (ERROR_NO_UNICODE_TRANSLATION) instead of
 /// U+FFFD; the only flag UTF-8 takes (any other: ERROR_INVALID_FLAGS).
 pub const CP_UTF8: u32 = 65001;
+
+/// The most characters a text copied between a W function and its ANSI
+/// version has room for: 32768, a path's limit and more than any window
+/// text. The program's count may be anything; Windows writes only what
+/// the text needs, and OTW's copy is not made gigabytes long for it
+/// (#348).
+pub const TEXT_LARGEST: u32 = 32768;
 pub const MB_ERR_INVALID_CHARS: u32 = 8;
 
 /// UTF-8 as UTF-16, as MultiByteToWideChar(CP_UTF8) converts it, and
@@ -205,7 +212,9 @@ impl Temps {
 
     fn zeroed<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, size: u32) -> u32 {
         let block = self.alloc(ctx, size);
-        let _ = memory.write_bytes(block, &vec![0; size.max(4) as usize]);
+        if block != 0 {
+            let _ = memory.fill_bytes(block, 0, size.max(4) as usize);
+        }
         block
     }
 
@@ -467,7 +476,11 @@ fn wrap<M: GuestMemory + ?Sized>(
             }
             P::Out(index, size) => {
                 if args[index] != 0 {
-                    let capacity = args[size];
+                    // The program's count may be anything (#348): the ANSI
+                    // copy has room for TEXT_LARGEST characters at most,
+                    // and the ANSI function is told so.
+                    let capacity = args[size].min(TEXT_LARGEST);
+                    a_args[size] = capacity;
                     a_args[index] = temps.zeroed(ctx, memory, capacity + 1);
                     outputs.push((args[index], a_args[index], capacity));
                 }
@@ -571,7 +584,8 @@ pub fn convert_message<M: GuestMemory + ?Sized>(
         call(memory, wparam, converted)
     } else if lparam != 0 && matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT) {
         let capacity = match msg {
-            WM_GETTEXT => wparam,
+            // (As many characters as a text may have here, #348.)
+            WM_GETTEXT => wparam.min(TEXT_LARGEST),
             EM_GETLINE => memory.read_bytes(lparam, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0),
             _ => 1024,
         };
@@ -580,7 +594,8 @@ pub fn convert_message<M: GuestMemory + ?Sized>(
         if msg == EM_GETLINE {
             let _ = memory.write_bytes(temp, &(capacity as u16).to_le_bytes());
         }
-        let copied = call(memory, wparam, temp);
+        // (WM_GETTEXT: the count the copy has room for.)
+        let copied = call(memory, if msg == WM_GETTEXT { capacity } else { wparam }, temp);
         if to_wide {
             let units = read_wide_n(memory, temp, copied.min(capacity.max(1)) as usize);
             let bytes = wide_to_ansi(&units);
@@ -1601,6 +1616,22 @@ mod tests {
         }
         fn current_tib(&self) -> u32 {
             0
+        }
+    }
+
+    #[test]
+    fn a_w_function_given_a_count_of_gigabytes_copies_only_what_the_text_needs() {
+        // GetCurrentDirectoryW(0x7FFFFFFF, buffer) (#348): the ANSI copy
+        // made for it had room for the count, 2 GiB of OTW's heap; and a
+        // count of 0xFFFFFFFF overflowed. Windows writes the directory.
+        let ctx = ApiContext::default();
+        for count in [0x7FFF_FFFF, 0xFFFF_FFFF] {
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            let length = dispatch(&ctx, &mut memory, "KERNEL32.dll", "GetCurrentDirectoryW", &[count, 0x5000], 0).unwrap().value;
+            assert!(length > 0, "{count:#x}");
+            let text = read_wstr(&mut memory, 0x5000);
+            assert_eq!(text.len() as u32, length);
+            assert_eq!(text.get(1), Some(&(b':' as u16)), "{}", String::from_utf16_lossy(&text));
         }
     }
 

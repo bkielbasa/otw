@@ -304,11 +304,18 @@ fn take_answer(ctx: &ApiContext, handle: u32) -> Result<Box<Answer>, u32> {
     })
 }
 
+/// The most `read_body` reads in one call.
+const READ_LARGEST: usize = 1 << 20;
+
 /// Read up to `count` bytes of a request's body (waiting for them, but not
 /// past its end).
 fn read_body(ctx: &ApiContext, handle: u32, count: usize) -> Result<Vec<u8>, u32> {
     let mut answer = take_answer(ctx, handle)?;
-    let out = vec![0u8; count];
+    // At most a megabyte a call: the count is the program's buffer, which
+    // may be gigabytes (or garbage), and WinINet returns fewer bytes than
+    // asked for; programs read until it returns none (#348).
+    let out = vec![0u8; count.min(READ_LARGEST)];
+    let count = out.len();
     let (mut answer, result, mut out) = if answer.body.buffered() >= count || answer.body.ended() {
         let mut out = out;
         let taken = answer.body.take(&mut out);
@@ -1385,7 +1392,9 @@ mod server_tests {
         assert_eq!(ctx.shared.borrow().last_error, errors::HEADER_NOT_FOUND);
         assert_eq!(api(&ctx, &mut m, "InternetQueryDataAvailable", &[request, 0x3300, 0, 0]), 1);
         assert_eq!(m.read_u32(0x3300), Some(2));
-        assert_eq!(api(&ctx, &mut m, "InternetReadFile", &[request, 0x3400, 100, 0x3500]), 1);
+        // (A count of 4 GiB, a buffer the program says it has: what the
+        // body has is read, with no 4 GiB buffer of OTW's, #348.)
+        assert_eq!(api(&ctx, &mut m, "InternetReadFile", &[request, 0x3400, 0xFFFF_FFFF, 0x3500]), 1);
         assert_eq!((m.read_u32(0x3500), m.read_bytes(0x3400, 2)), (Some(2), Some(b"ok".to_vec())));
         assert_eq!(api(&ctx, &mut m, "InternetReadFile", &[request, 0x3400, 100, 0x3500]), 1);
         assert_eq!(m.read_u32(0x3500), Some(0), "the end");

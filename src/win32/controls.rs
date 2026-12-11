@@ -4716,8 +4716,12 @@ pub fn run_modal_keep<M: GuestMemory + ?Sized>(
 
 // ── printf ───────────────────────────────────────────────────────────────
 
+/// The widest field `format_printf` makes: a million characters (#348).
+const PRINTF_LARGEST: usize = 1 << 20;
+
 /// Format a C printf string. Arguments come from `args` (stack words) or,
 /// when `va_list` is set, from guest memory starting at that address.
+
 pub fn format_printf<M: GuestMemory + ?Sized>(
     memory: &mut M,
     format: &[u8],
@@ -4775,11 +4779,17 @@ pub fn format_printf<M: GuestMemory + ?Sized>(
         }
         let mut width = 0usize;
         if i < format.len() && format[i] == b'*' {
-            width = next(memory) as i32 as usize;
+            // A negative width is the '-' flag and its size, as in C (it
+            // was about 2^64 here, #348).
+            let w = next(memory) as i32;
+            if w < 0 {
+                left = true;
+            }
+            width = w.unsigned_abs() as usize;
             i += 1;
         }
         while i < format.len() && format[i].is_ascii_digit() {
-            width = width * 10 + (format[i] - b'0') as usize;
+            width = width.saturating_mul(10).saturating_add((format[i] - b'0') as usize);
             i += 1;
         }
         let mut precision: Option<usize> = None;
@@ -4791,11 +4801,16 @@ pub fn format_printf<M: GuestMemory + ?Sized>(
                 i += 1;
             }
             while i < format.len() && format[i].is_ascii_digit() {
-                p = p * 10 + (format[i] - b'0') as usize;
+                p = p.saturating_mul(10).saturating_add((format[i] - b'0') as usize);
                 i += 1;
             }
             precision = Some(p);
         }
+        // The program's numbers: no field longer than PRINTF_LARGEST
+        // characters is made, and a float's digits stop at 65535 (Rust's
+        // formatting panics past them), #348.
+        let width = width.min(PRINTF_LARGEST);
+        let precision = precision.map(|p| p.min(PRINTF_LARGEST));
         let mut long_double = false;
         // `l` and `w` make %s and %c wide; %S and %C are always wide.
         let mut wide = false;
@@ -4818,8 +4833,8 @@ pub fn format_printf<M: GuestMemory + ?Sized>(
                 let v = next(memory) as i32;
                 let mut s = v.unsigned_abs().to_string().into_bytes();
                 if let Some(p) = precision {
-                    while s.len() < p {
-                        s.insert(0, b'0');
+                    if s.len() < p {
+                        s.splice(0..0, std::iter::repeat_n(b'0', p - s.len()));
                     }
                 }
                 if v < 0 {
@@ -4842,8 +4857,8 @@ pub fn format_printf<M: GuestMemory + ?Sized>(
                 }
                 .into_bytes();
                 if let Some(p) = precision {
-                    while s.len() < p {
-                        s.insert(0, b'0');
+                    if s.len() < p {
+                        s.splice(0..0, std::iter::repeat_n(b'0', p - s.len()));
                     }
                 }
                 if alt && v != 0 && spec != b'o' {
@@ -4880,7 +4895,7 @@ pub fn format_printf<M: GuestMemory + ?Sized>(
                 let lo_word = next(memory) as u64;
                 let hi_word = next(memory) as u64;
                 let value = f64::from_bits(lo_word | (hi_word << 32));
-                let p = precision.unwrap_or(6);
+                let p = precision.unwrap_or(6).min(u16::MAX as usize);
                 let s = match spec {
                     b'f' => format!("{value:.p$}"),
                     b'e' => format!("{value:.p$e}"),
@@ -5461,6 +5476,21 @@ mod tests {
             None,
         );
         assert_eq!(out, b"Paint -5% 00ab z  |");
+    }
+
+    #[test]
+    fn printf_widths_a_program_got_wrong_make_no_text_of_gigabytes() {
+        // #348: wsprintf("%*d", -3, 7) is "7  " (a negative width is the
+        // '-' flag), not 2^64 spaces; a width of 2^31 and a precision of
+        // 2^31 make a million characters at most; %.*f past 65535 digits
+        // does not panic.
+        let mut memory = Flat(vec![0; 64]);
+        assert_eq!(format_printf(&mut memory, b"%*d|", &[(-3i32) as u32, 7], None), b"7  |");
+        assert_eq!(format_printf(&mut memory, b"%*d", &[0x7FFF_FFFF, 7], None).len(), PRINTF_LARGEST);
+        assert_eq!(format_printf(&mut memory, b"%99999999999999999999999d", &[7], None).len(), PRINTF_LARGEST);
+        let bits = 1.5f64.to_bits();
+        let out = format_printf(&mut memory, b"%.*f", &[0x7FFF_FFFF, bits as u32, (bits >> 32) as u32], None);
+        assert_eq!(out.len(), 2 + u16::MAX as usize);
     }
 
     /// A program's memory: its procedures (at [`PROGRAM_PROC`]) note every

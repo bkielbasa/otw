@@ -945,6 +945,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ctx.shared.borrow_mut().msi.handles.retain(|_, h| matches!(h, Handle::Session(_)));
             0
         }
+        // At most 65535 fields, as on Windows (NULL past them): the count
+        // is the program's (#348).
+        "MsiCreateRecord" if args[0] > 0xFFFF => 0,
         "MsiCreateRecord" => new_handle(ctx, Handle::Record(vec![Field::Null; args[0] as usize + 1])),
         "MsiRecordGetFieldCount" => match ctx.shared.borrow().msi.handles.get(&args[0]) {
             Some(Handle::Record(fields)) => fields.len() as u32 - 1,
@@ -1255,6 +1258,10 @@ mod tests {
         let ctx = ApiContext::default();
         let mut memory = Sparse::new(4);
         let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        // A count past 65535 fields: NULL, not 4 billion fields of OTW's
+        // memory (#348).
+        assert_eq!(call(&mut memory, "MsiCreateRecord", &[0xFFFF_FFFF]), 0);
+        assert_eq!(call(&mut memory, "MsiCreateRecord", &[0x1_0000]), 0);
         let record = call(&mut memory, "MsiCreateRecord", &[2]);
         assert_eq!(call(&mut memory, "MsiRecordGetFieldCount", &[record]), 2);
         unicode::write_wide(&mut memory, 0x100, &"Copying [1] to [2]".encode_utf16().collect::<Vec<_>>(), true);

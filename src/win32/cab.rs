@@ -101,6 +101,10 @@ fn parse(data: &[u8]) -> Result<Cabinet, CabError> {
         at = cstr_at(data, after)?.1;
     }
     let mut folders = Vec::with_capacity(folder_count);
+    // The data blocks copied, in all: no more than the cabinet holds, so
+    // folders that name the same blocks again and again (a corrupt or
+    // hostile header) are refused, not copied gigabytes' worth (#348).
+    let mut copied = 0usize;
     for _ in 0..folder_count {
         let start = u32_at(data, at)? as usize;
         let block_count = u16_at(data, at + 4)? as usize;
@@ -111,6 +115,15 @@ fn parse(data: &[u8]) -> Result<Cabinet, CabError> {
         for _ in 0..block_count {
             let compressed = u16_at(data, block + 4)? as usize;
             let uncompressed = u16_at(data, block + 6)?;
+            // CB_MAX_CHUNK: a block uncompresses to 32 KiB at most, as
+            // FDI requires (FDIERROR_CORRUPT_CABINET past it).
+            if uncompressed > 0x8000 {
+                return Err(CabError("a data block larger than 32 KiB".into()));
+            }
+            copied += compressed + 8;
+            if copied > data.len() {
+                return Err(CabError("folders overlap".into()));
+            }
             let body = block + 8 + data_reserve;
             let bytes = data
                 .get(body..body + compressed)
@@ -712,6 +725,41 @@ mod tests {
             assert!(ours == theirs, "{name} differs");
         }
         let _ = std::fs::remove_dir_all(out);
+    }
+
+    /// A cabinet of `folders` stored folders that all start at the same
+    /// one data block, holding "hi", which says it uncompresses to
+    /// `uncompressed` bytes; no files.
+    fn cabinet(folders: u16, uncompressed: u16) -> Vec<u8> {
+        let header = 36;
+        let block = header + 8 * folders as usize;
+        let mut data = vec![0u8; block];
+        data[0..4].copy_from_slice(b"MSCF");
+        data[16..20].copy_from_slice(&((block + 10) as u32).to_le_bytes());
+        data[26..28].copy_from_slice(&folders.to_le_bytes());
+        for folder in 0..folders as usize {
+            let at = header + folder * 8;
+            data[at..at + 4].copy_from_slice(&(block as u32).to_le_bytes());
+            data[at + 4..at + 6].copy_from_slice(&1u16.to_le_bytes());
+        }
+        // CFDATA: checksum, compressed and uncompressed sizes, the bytes.
+        data.extend_from_slice(&[0, 0, 0, 0, 2, 0]);
+        data.extend_from_slice(&uncompressed.to_le_bytes());
+        data.extend_from_slice(b"hi");
+        data
+    }
+
+    #[test]
+    fn a_corrupt_cabinet_is_refused_before_it_is_copied_or_unpacked() {
+        // #348: the header's numbers are the file's, and a program hands
+        // OTW the file (FDICopy, an installer's cabinet).
+        let one = parse(&cabinet(1, 2)).unwrap();
+        assert_eq!(one.folders[0].blocks, [(b"hi".to_vec(), 2)]);
+        // 65535 folders naming the same block: refused, not 65535 copies.
+        assert!(parse(&cabinet(0xFFFF, 2)).is_err());
+        // A block that says it unpacks to more than 32 KiB.
+        assert!(parse(&cabinet(1, 0x8001)).is_err());
+        assert!(parse(&cabinet(1, 0x8000)).is_ok());
     }
 
     #[test]

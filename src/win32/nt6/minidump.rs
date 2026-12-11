@@ -276,10 +276,14 @@ pub fn write_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
     if streams != 0 {
         let count = memory.read_u32(streams).unwrap_or(0).min(256);
         let array = memory.read_ptr(streams + 4).unwrap_or(0) as u32;
+        // 64 MiB of the program's streams in all (256 could name the same
+        // 64 MiB buffer: 16 GiB of copies, #348).
+        let mut left: u32 = 64 << 20;
         for index in 0..count {
             let entry = array + index * (8 + memory.ptr_size());
             let kind = memory.read_u32(entry).unwrap_or(0);
-            let size = memory.read_u32(entry + 4).unwrap_or(0).min(64 << 20);
+            let size = memory.read_u32(entry + 4).unwrap_or(0).min(left);
+            left -= size;
             let buffer = memory.read_ptr(entry + 8).unwrap_or(0) as u32;
             dump.user.push((kind, memory.read_bytes(buffer, size as usize).unwrap_or_default()));
         }

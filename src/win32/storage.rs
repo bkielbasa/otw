@@ -19,6 +19,20 @@ const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const STG_E_FILENOTFOUND: u32 = 0x8003_0002;
 const STG_E_FILEALREADYEXISTS: u32 = 0x8003_0050;
 const STG_E_INVALIDFUNCTION: u32 = 0x8003_0001;
+const STG_E_MEDIUMFULL: u32 = 0x8003_0070;
+
+/// Make a stream's or lock bytes' memory `len` bytes long (zeros after
+/// what it holds), if OTW can: a size or position the program gives may
+/// be anything, and what does not fit is STG_E_MEDIUMFULL, as on Windows
+/// when its HGLOBAL cannot grow (#348).
+fn grow(data: &mut Vec<u8>, len: Option<usize>) -> bool {
+    let Some(len) = len else { return false };
+    if len > data.len() && crate::kernel::sized::reserve(data, len - data.len()).is_none() {
+        return false;
+    }
+    data.resize(len, 0);
+    true
+}
 
 const STGM_CREATE: u32 = 0x1000;
 
@@ -446,8 +460,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 let stream = shared.storage.streams.get_mut(&args[0]).unwrap();
                 let pos = stream.pos as usize;
                 let mut data = stream.data.borrow_mut();
-                if data.len() < pos + 16 {
-                    data.resize(pos + 16, 0);
+                if data.len() < pos.saturating_add(16) && !grow(&mut data, pos.checked_add(16)) {
+                    return ok(STG_E_MEDIUMFULL);
                 }
                 data[pos..pos + 16].copy_from_slice(&clsid);
                 drop(data);
@@ -494,7 +508,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let done = if name == "Lkb_ReadAt" {
                 let data = buffer.borrow();
-                let end = (offset + args[4] as usize).min(data.len());
+                let end = offset.saturating_add(args[4] as usize).min(data.len());
                 let chunk = if offset < end {
                     data[offset..end].to_vec()
                 } else {
@@ -508,8 +522,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     .read_bytes(args[3], args[4] as usize)
                     .unwrap_or_default();
                 let mut data = buffer.borrow_mut();
-                if data.len() < offset + chunk.len() {
-                    data.resize(offset + chunk.len(), 0);
+                if data.len() < offset.saturating_add(chunk.len()) && !grow(&mut data, offset.checked_add(chunk.len())) {
+                    return ok(STG_E_MEDIUMFULL);
                 }
                 data[offset..offset + chunk.len()].copy_from_slice(&chunk);
                 chunk.len()
@@ -520,7 +534,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "Lkb_Flush" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => ok(S_OK),
         "Lkb_SetSize" => {
             if let Some((buffer, _)) = ctx.shared.borrow().storage.lockbytes.get(&args[0]) {
-                buffer.borrow_mut().resize(args[1] as usize, 0);
+                if !grow(&mut buffer.borrow_mut(), Some(args[1] as usize)) {
+                    return ok(STG_E_MEDIUMFULL);
+                }
             }
             ok(S_OK)
         }
@@ -711,7 +727,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             };
             let done = if name == "Stm_Read" {
                 let data = buffer.borrow();
-                let end = (pos + args[2] as usize).min(data.len());
+                let end = pos.saturating_add(args[2] as usize).min(data.len());
                 let chunk = if pos < end {
                     data[pos..end].to_vec()
                 } else {
@@ -725,8 +741,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     .read_bytes(args[1], args[2] as usize)
                     .unwrap_or_default();
                 let mut data = buffer.borrow_mut();
-                if data.len() < pos + chunk.len() {
-                    data.resize(pos + chunk.len(), 0);
+                if data.len() < pos.saturating_add(chunk.len()) && !grow(&mut data, pos.checked_add(chunk.len())) {
+                    return ok(STG_E_MEDIUMFULL);
                 }
                 data[pos..pos + chunk.len()].copy_from_slice(&chunk);
                 chunk.len()
@@ -763,7 +779,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "Stm_SetSize" => {
             if let Some(stream) = ctx.shared.borrow().storage.streams.get(&args[0]) {
-                stream.data.borrow_mut().resize(args[1] as usize, 0);
+                if !grow(&mut stream.data.borrow_mut(), Some(args[1] as usize)) {
+                    return ok(STG_E_MEDIUMFULL);
+                }
             }
             ok(S_OK)
         }
@@ -854,5 +872,26 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(S_OK)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn a_stream_grows_as_asked_but_not_past_what_otw_can_give() {
+        // IStream::SetSize / a write at a position the program sought to
+        // (#348): gigabytes are STG_E_MEDIUMFULL, not the kernel's heap.
+        let mut data = vec![1u8, 2];
+        assert!(grow(&mut data, Some(5)));
+        assert_eq!(data, [1, 2, 0, 0, 0]);
+        assert!(grow(&mut data, Some(1)));
+        assert_eq!(data, [1]);
+        assert!(!grow(&mut data, Some(0xFFFF_FFFF)));
+        assert!(!grow(&mut data, None), "a position past usize");
+        assert_eq!(data, [1]);
     }
 }
