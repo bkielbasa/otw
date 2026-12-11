@@ -1,7 +1,7 @@
 ---
 title: "A routine belongs to the timer: completion routines kept by handle, and a close no one told the source about"
 date: 2026-12-10
-issue: [329, 330]
+issue: [329, 330, 335]
 tags: [kernel32, concurrency, processes, registry, testing]
 description: "Once a waitable timer could have several handles, OTW still kept its completion routine under the handle number it was set through, so closing that one handle dropped the routine. A DUPLICATE_CLOSE_SOURCE made from another process had a similar problem: it closed the handle in the shared object table, and the source process never found out."
 ---
@@ -132,8 +132,57 @@ source's number for every kind it did not know:
   closing a "copy" can no longer end the search.
 
 Console handles keep their old behaviour: OTW's are pseudo values, as on
-Windows 7. Keyed events, toolhelp snapshots and KTM transaction handles
-still come back as the source's number. They are tracked as a follow-up.
+Windows 7.
+
+## #335: the last three kinds, and a handle taken back mid-wait
+
+Three more kinds still returned the source's own number. Each one kept
+its state under the handle number, so each needed the same fix: state
+keyed by an object id, with handles that point at it.
+
+- **Keyed events.** Releases were kept per (handle, key). A handle now
+  maps to an event id, and releases are kept per (event, key). A release
+  through one handle is then taken by a wait through another.
+- **Toolhelp snapshots.** On Windows a snapshot is a section, and the
+  read position lives inside it. Two handles to one snapshot share one
+  position, so alternating `Process32Next` between them walks the list
+  once. OTW's handles now share the snapshot itself. Before this change
+  `CloseHandle` did not close a snapshot at all.
+- **KTM transactions.** Closing a transaction's last handle rolls it back
+  if it was never committed. With a copy, the first close must leave the
+  transaction alive and only invalidate that handle. The transaction is
+  rolled back only when its last handle closes.
+
+The #330 fix for `DUPLICATE_CLOSE_SOURCE` from another process had two
+gaps:
+
+1. The source process might never have used the handle, so the handle
+   was not yet in its state. Once `kobj` had removed it, nothing showed
+   that the number had ever been valid there.
+2. On Windows, a wait already under way in the source holds its object.
+   Removing the handle outright made that wait's next try find nothing,
+   which counted as signalled.
+
+`kobj` now *revokes* the handle instead of removing it. A revoked handle
+cannot be used or passed on: `owns` and `duplicate` refuse it, and a child
+does not inherit it. It still resolves to the object, though, so a wait
+under way keeps working. When the source process next touches the number,
+it closes the handle as if the program had closed it: the number becomes
+a zombie that waits under way still hold, and the object is released once
+the last of those waits ends:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open
+    Open --> Revoked: another process, DUPLICATE_CLOSE_SOURCE
+    Revoked --> Zombie: the owner's next call on it (ERROR_INVALID_HANDLE)
+    Zombie --> [*]: no wait holds it any more (kobj close)
+    Open --> Zombie: the owner's CloseHandle
+```
+
+Handles that a process never adopted are only checked against `kobj`
+while some revoked handle exists anywhere. A global counter tracks this,
+so the usual path takes no extra lock.
 
 ## The tests
 

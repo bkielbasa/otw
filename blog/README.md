@@ -31,7 +31,7 @@ the templates in `_layouts/` and `_includes/`.
 - [A compare-and-swap the wrong way round: Unicorn's atomics under MSVC](2026-12-11-a-compare-and-swap-the-wrong-way-round.md) (#295, #331)
 - [Helpers leave no trace: a pixel counter that counted three times, and OpenGL's fragments in quads](2026-12-10-helpers-leave-no-trace.md) (#322, #323)
 - [A wait holds what it waits on: CloseHandle that closed nothing, and a timer that could not be copied](2026-12-10-a-wait-holds-what-it-waits-on.md) (#305, #306)
-- [A routine belongs to the timer: completion routines kept by handle, and a close no one told the source about](2026-12-10-a-routine-belongs-to-the-timer.md) (#329, #330)
+- [A routine belongs to the timer: completion routines kept by handle, and a close no one told the source about](2026-12-10-a-routine-belongs-to-the-timer.md) (#329, #330, #335)
 - [Four pixels in lockstep: a software pixel shader that runs 2 × 2 quads, and the neighbours that were never where the rasterizer put them](2026-12-10-four-pixels-in-lockstep.md) (#293, #292)
 - [The handle that means "me": what a child inherits, and a copy that was its original](2026-12-10-the-handle-that-means-me.md) (#298, #299, #300)
 - [Drawn in the colour it had: telling a drawn pixel from an untouched one by asking, not by comparing](2026-12-10-drawn-in-the-colour-it-had.md) (#321)
