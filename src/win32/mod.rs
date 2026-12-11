@@ -24,6 +24,7 @@ pub mod d3d11;
 pub mod embed;
 pub mod gpu;
 pub mod d3dcompiler;
+pub mod colr;
 pub mod dwrite;
 pub mod opengl;
 pub mod raster;

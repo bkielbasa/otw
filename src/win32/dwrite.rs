@@ -5,10 +5,12 @@
 //! lookup, font tables), font files with the local loader and streams,
 //! rendering parameters, glyph-run analyses that draw glyphs into alpha
 //! textures, glyph outlines, and GDI interop for LOGFONTs. Of the
-//! interfaces added after Windows 7, IDWriteFactory2's glyph-run analysis
-//! (no colour glyphs) and its system font fallback (IDWriteFontFallback:
-//! the fonts a character the asked-for family lacks comes from, as GDI
-//! links them, `fontlink`).
+//! interfaces added after Windows 7, IDWriteFactory2's glyph-run analysis,
+//! its colour glyph runs (COLR layers coloured from CPAL palettes,
+//! `colr`), and its system font fallback (IDWriteFontFallback: the fonts
+//! a character the asked-for family lacks comes from, as GDI links them,
+//! `fontlink`); font faces up to IDWriteFontFace5, with their font
+//! resources and face references.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -18,6 +20,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use crate::win32::{
+    colr,
     fonts::{self, FontDb},
     unicode, ApiContext, ApiOutcome, GuestMemory,
 };
@@ -33,6 +36,7 @@ const DWRITE_E_NOFONT: u64 = 0x8898_5002;
 const DWRITE_E_FILENOTFOUND: u64 = 0x8898_5003;
 const DWRITE_E_ALREADYREGISTERED: u64 = 0x8898_5006;
 const DWRITE_E_NOCOLOR: u64 = 0x8898_500C;
+const E_NOT_VALID_STATE: u64 = 0x8007_139F;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
@@ -50,6 +54,9 @@ enum Kind {
     Analysis,
     Interop,
     Fallback,
+    Resource,
+    Reference,
+    ColorRuns,
 }
 
 const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -197,10 +204,49 @@ fn methods(kind: Kind) -> &'static [&'static str] {
             "CreateBitmapRenderTarget",
         ],
         Kind::Fallback => &["MapCharacters"],
+        // IDWriteFontResource (#369)
+        Kind::Resource => &[
+            "GetFontFile",
+            "GetFontFaceIndex",
+            "GetFontAxisCount",
+            "GetDefaultFontAxisValues",
+            "GetFontAxisRanges",
+            "GetFontAxisAttributes",
+            "GetAxisNames",
+            "GetAxisValueNameCount",
+            "GetAxisValueNames",
+            "HasVariations",
+            "CreateFontFace",
+            "CreateFontFaceReference",
+        ],
+        // IDWriteFontFaceReference and IDWriteFontFaceReference1, whose
+        // CreateFontFace (of an IDWriteFontFace5) is a new slot.
+        Kind::Reference => &[
+            "CreateFontFace",
+            "CreateFontFaceWithSimulations",
+            "Equals",
+            "GetFontFaceIndex",
+            "GetSimulations",
+            "GetFontFile",
+            "GetLocalFileSize",
+            "GetFileSize",
+            "GetFileTime",
+            "GetLocality",
+            "EnqueueFontDownloadRequest",
+            "EnqueueCharacterDownloadRequest",
+            "EnqueueGlyphDownloadRequest",
+            "EnqueueFileFragmentDownloadRequest",
+            "CreateFontFace1",
+            "GetFontAxisValueCount",
+            "GetFontAxisValues",
+        ],
+        // IDWriteColorGlyphRunEnumerator and ...Enumerator1, whose
+        // GetCurrentRun (of a DWRITE_COLOR_GLYPH_RUN1) is a new slot.
+        Kind::ColorRuns => &["MoveNext", "GetCurrentRun", "GetCurrentRun1"],
     }
 }
 
-const KINDS: [Kind; 14] = [
+const KINDS: [Kind; 17] = [
     Kind::Factory,
     Kind::Collection,
     Kind::Family,
@@ -215,6 +261,9 @@ const KINDS: [Kind; 14] = [
     Kind::Analysis,
     Kind::Interop,
     Kind::Fallback,
+    Kind::Resource,
+    Kind::Reference,
+    Kind::ColorRuns,
 ];
 
 fn prefix(kind: Kind) -> String {
@@ -263,6 +312,9 @@ fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Analysis => &["7d97dbf7-e085-42d4-81e3-6a883bded118"],
         Kind::Interop => &["1edd9491-9853-4299-898f-6432983b6f3a"],
         Kind::Fallback => &["efa008f9-f7a1-48bf-b05c-f224713cc0ff"],
+        Kind::Resource => &["1f803a76-6871-48e8-987f-b975551c50f2"],
+        Kind::Reference => &["5e7fa7ca-dde3-424c-89f0-9fcd6fed58cd", "c081fe77-2fd1-41ac-a5a3-34983c4ba61a"],
+        Kind::ColorRuns => &["d31fbe17-f157-41a2-8d24-cb779e0560e8", "7c5f86da-c7a1-4f05-b8e1-55a179fe5a35"],
     }
 }
 
@@ -296,6 +348,15 @@ enum Object {
     Analysis { rendered: fonts::Rendered, aliased: bool },
     Interop,
     Fallback,
+    /// A face's font resource: the face of its file, whatever its
+    /// simulations.
+    Resource(usize),
+    /// A reference to a face and its simulations.
+    Reference(usize, u32),
+    /// A glyph run's colour runs (TranslateColorGlyphRun): `count` of
+    /// them, `stride` bytes apart from `block` (the runs' arrays after
+    /// them), and the one MoveNext came to (None before the first).
+    ColorRuns { block: u32, count: u32, stride: u32, current: Option<u32> },
 }
 
 impl Object {
@@ -315,6 +376,9 @@ impl Object {
             Object::Analysis { .. } => Kind::Analysis,
             Object::Interop => Kind::Interop,
             Object::Fallback => Kind::Fallback,
+            Object::Resource(_) => Kind::Resource,
+            Object::Reference(..) => Kind::Reference,
+            Object::ColorRuns { .. } => Kind::ColorRuns,
         }
     }
 }
@@ -498,6 +562,22 @@ fn method_args(kind: Kind, method: &str) -> Option<usize> {
             "MapCharacters" => 11,
             _ => return None,
         },
+        (Kind::Resource, name) => match name {
+            "GetFontFaceIndex" | "GetFontAxisCount" | "HasVariations" => 0,
+            "GetFontFile" | "GetFontAxisAttributes" | "GetAxisValueNameCount" => 1,
+            "GetDefaultFontAxisValues" | "GetFontAxisRanges" | "GetAxisNames" => 2,
+            "GetAxisValueNames" | "CreateFontFace" | "CreateFontFaceReference" => 4,
+            _ => return None,
+        },
+        (Kind::Reference, name) => match name {
+            "GetFontFaceIndex" | "GetSimulations" | "GetLocalFileSize" | "GetFileSize" | "GetLocality"
+            | "EnqueueFontDownloadRequest" | "GetFontAxisValueCount" => 0,
+            "CreateFontFace" | "Equals" | "GetFontFile" | "GetFileTime" | "CreateFontFace1" => 1,
+            "CreateFontFaceWithSimulations" | "EnqueueCharacterDownloadRequest" | "EnqueueGlyphDownloadRequest"
+            | "EnqueueFileFragmentDownloadRequest" | "GetFontAxisValues" => 2,
+            _ => return None,
+        },
+        (Kind::ColorRuns, name) => methods(Kind::ColorRuns).contains(&name).then_some(1)?,
     })
 }
 
@@ -507,6 +587,8 @@ fn joined(name: &str) -> &'static [usize] {
     match name {
         // (&start, UINT64 offset, UINT64 size, &context)
         "DW_Stream_ReadFileFragment" => &[2, 3],
+        // (offset, size)
+        "DW_Reference_EnqueueFileFragmentDownloadRequest" => &[1, 2],
         _ => &[],
     }
 }
@@ -829,13 +911,45 @@ fn caret_metrics(hhea: Option<&[u8]>) -> [i16; 3] {
     }
 }
 
-/// DWRITE_GLYPH_IMAGE_FORMATS of a face (and of each of its glyphs): its
-/// outlines, TrueType 1 or CFF 2. No colour layers, SVG or bitmaps: OTW's
-/// DirectWrite draws no colour glyphs (TranslateColorGlyphRun is
-/// DWRITE_E_NOCOLOR), so it reports none.
+/// DWRITE_GLYPH_IMAGE_FORMATS' TRUETYPE, CFF, COLR and SVG.
+const FORMAT_TRUETYPE: u32 = 1;
+const FORMAT_CFF: u32 = 2;
+const FORMAT_COLR: u32 = 4;
+const FORMAT_SVG: u32 = 8;
+
+/// The outline format of a face's glyphs: TrueType or CFF.
+fn outline_format(data: &fonts::FaceData) -> u32 {
+    let has = |tag: &[u8; 4]| data.tables.contains_key(tag);
+    if has(b"glyf") {
+        FORMAT_TRUETYPE
+    } else if has(b"CFF ") || has(b"CFF2") {
+        FORMAT_CFF
+    } else {
+        0
+    }
+}
+
+/// Whether a face has colour layers and a palette (IsColorFont).
+fn is_colour(data: &fonts::FaceData) -> bool {
+    colr::is_colour_font(data.table(b"COLR"), data.table(b"CPAL"))
+}
+
+/// DWRITE_GLYPH_IMAGE_FORMATS of a face: its outlines, TrueType 1 or CFF
+/// 2; COLR layers 4 (#369); SVG documents 8. No bitmaps (sbix, CBDT):
+/// OTW hands none out.
 fn image_formats(data: &fonts::FaceData) -> u32 {
     let has = |tag: &[u8; 4]| data.tables.contains_key(tag);
-    u32::from(has(b"glyf")) | if has(b"CFF ") || has(b"CFF2") { 2 } else { 0 }
+    let outlines = u32::from(has(b"glyf")) | if has(b"CFF ") || has(b"CFF2") { FORMAT_CFF } else { 0 };
+    outlines | if is_colour(data) { FORMAT_COLR } else { 0 } | if has(b"SVG ") { FORMAT_SVG } else { 0 }
+}
+
+/// The formats of one glyph: the face's outlines, and its layers and SVG
+/// document when it has them.
+fn glyph_image_formats(data: &fonts::FaceData, glyph: u16) -> u32 {
+    let formats = image_formats(data);
+    let colour = is_colour(data) && data.table(b"COLR").and_then(|t| colr::layers(t, glyph)).is_some();
+    let svg = data.table(b"SVG ").and_then(|t| colr::svg_document(t, glyph)).is_some();
+    (formats & (FORMAT_TRUETYPE | FORMAT_CFF)) | if colour { FORMAT_COLR } else { 0 } | if svg { FORMAT_SVG } else { 0 }
 }
 
 /// A design-unit advance as GDI-compatible measuring has it: rounded to
@@ -1423,6 +1537,136 @@ pub(crate) fn map_characters(
     (mapped, chosen.and_then(|k| faces.get(k)).map(|f| f.1))
 }
 
+/// The size of DWRITE_COLOR_GLYPH_RUN1 (DWRITE_COLOR_GLYPH_RUN and the
+/// format and measuring mode after it) for pointers of `ps` bytes: 96
+/// for 64-bit programs, 72 for 32-bit ones.
+fn colour_run_size(ps: u32) -> u32 {
+    colour_run_base(ps) + 8
+}
+
+/// The size of DWRITE_COLOR_GLYPH_RUN: a DWRITE_GLYPH_RUN, the
+/// description's pointer, the origin, a DWRITE_COLOR_F and a UINT16
+/// palette index, padded to a pointer: 88 or 64.
+fn colour_run_base(ps: u32) -> u32 {
+    (glyph_run_size(ps) + ps + 26).div_ceil(ps) * ps
+}
+
+/// The size of DWRITE_GLYPH_RUN: the face, a FLOAT, a count, three
+/// pointers, two UINT32s: 48 or 32.
+fn glyph_run_size(ps: u32) -> u32 {
+    4 * ps + 16
+}
+
+/// IDWriteFactory2::TranslateColorGlyphRun (#369): (x, y, run,
+/// description, measuring mode, transform, palette, &enumerator). The
+/// run's glyphs broken into colour runs (`colr::translate`), laid out in
+/// one block as DWRITE_COLOR_GLYPH_RUN1s with their arrays after them,
+/// for an enumerator to hand out. Glyphs go at their natural places (the
+/// transform is not applied: it changes only GDI-measured ones).
+fn translate_colour_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let origin = (float_arg(memory, a, 1, 0), float_arg(memory, a, 2, 1));
+    let arm64 = memory.is_arm64();
+    let at = |position: usize| a.get(if arm64 { position - 2 } else { position }).copied().unwrap_or(0) as u32;
+    let (run, measuring, palette, out) = (at(3), at(5), at(7), at(8));
+    put_ptr(memory, out, 0);
+    let ps = memory.ptr_size();
+    let field = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(run.wrapping_add(offset)).unwrap_or(0);
+    let face_va = memory.read_ptr(run).unwrap_or(0);
+    let em = f32::from_bits(field(memory, ps));
+    let count = field(memory, ps + 4).min(1 << 16);
+    let pointer = |memory: &mut dyn GuestMemory, offset: u32| memory.read_ptr(run.wrapping_add(offset)).unwrap_or(0) as u32;
+    let (indices, advances_at, offsets_at) = (pointer(memory, ps + 8), pointer(memory, 2 * ps + 8), pointer(memory, 3 * ps + 8));
+    let (sideways, bidi) = (field(memory, 4 * ps + 8), field(memory, 4 * ps + 12));
+    let Some((Object::Face(face, _), set)) = object_in(ctx, face_va) else { return E_INVALIDARG };
+    if run == 0 || (count > 0 && indices == 0) {
+        return E_INVALIDARG;
+    }
+    let db = db_of(ctx, set);
+    let data = face_data(ctx, &db, face);
+    let (Some(colr_table), Some(cpal)) = (data.table(b"COLR"), data.table(b"CPAL")) else { return DWRITE_E_NOCOLOR };
+    if !is_colour(&data) {
+        return DWRITE_E_NOCOLOR;
+    }
+    if palette >= u32::from(colr::palettes(cpal).map_or(0, |p| p.0)) {
+        return E_INVALIDARG;
+    }
+    let bytes = memory.read_bytes(indices, count as usize * 2).unwrap_or_default();
+    let glyphs: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let floats = |memory: &mut dyn GuestMemory, at: u32, n: usize| -> Vec<f32> {
+        memory.read_bytes(at, n * 4).unwrap_or_default().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    };
+    let advances: Vec<f32> = if advances_at != 0 {
+        floats(memory, advances_at, glyphs.len())
+    } else {
+        let scale = em / f32::from(data.units_per_em.max(1));
+        glyphs.iter().map(|&g| data.glyph_metrics(g)[if sideways != 0 { 4 } else { 1 }] as f32 * scale).collect()
+    };
+    let offsets: Vec<(f32, f32)> = if offsets_at != 0 { floats(memory, offsets_at, glyphs.len() * 2).chunks_exact(2).map(|c| (c[0], c[1])).collect() } else { Vec::new() };
+    let Some(runs) = colr::translate(&glyphs, &advances, &offsets, bidi & 1 != 0, sideways != 0, |g| colr::layers(colr_table, g)) else {
+        if trace() {
+            eprintln!("[dwrite] TranslateColorGlyphRun {glyphs:?}: no colour glyphs");
+        }
+        return DWRITE_E_NOCOLOR;
+    };
+    // The runs, then each one's advances, offsets and glyphs.
+    let stride = colour_run_size(ps);
+    let arrays: u32 = runs.iter().map(|r| (r.glyphs.len() as u32 * 14).next_multiple_of(4)).sum();
+    let size = stride * runs.len() as u32 + arrays;
+    let block = ctx.shared.borrow_mut().heap.alloc(size.max(1)).unwrap_or(0);
+    if block == 0 {
+        return 0x8007_000E; // E_OUTOFMEMORY
+    }
+    let mut bytes = vec![0u8; size as usize];
+    let mut array = stride * runs.len() as u32;
+    let base = colour_run_base(ps);
+    let outline = outline_format(&data);
+    for (i, r) in runs.iter().enumerate() {
+        let n = r.glyphs.len() as u32;
+        let (advances, offsets, glyphs) = (array, array + 4 * n, array + 12 * n);
+        let mut put = |offset: u32, value: &[u8]| {
+            let at = offset as usize;
+            bytes[at..at + value.len()].copy_from_slice(value);
+        };
+        for (j, &advance) in r.advances.iter().enumerate() {
+            put(advances + 4 * j as u32, &advance.to_le_bytes());
+        }
+        for (j, &(x, y)) in r.offsets.iter().enumerate() {
+            put(offsets + 8 * j as u32, &[x.to_le_bytes(), y.to_le_bytes()].concat());
+        }
+        for (j, &glyph) in r.glyphs.iter().enumerate() {
+            put(glyphs + 2 * j as u32, &glyph.to_le_bytes());
+        }
+        array += (n * 14).next_multiple_of(4);
+        let s = i as u32 * stride;
+        let pointer = |value: u64| if ps == 8 { value.to_le_bytes().to_vec() } else { (value as u32).to_le_bytes().to_vec() };
+        put(s, &pointer(face_va));
+        put(s + ps, &em.to_le_bytes());
+        put(s + ps + 4, &n.to_le_bytes());
+        put(s + ps + 8, &pointer(u64::from(block + glyphs)));
+        put(s + 2 * ps + 8, &pointer(u64::from(block + advances)));
+        put(s + 3 * ps + 8, &pointer(u64::from(block + offsets)));
+        put(s + 4 * ps + 8, &sideways.to_le_bytes());
+        put(s + 4 * ps + 12, &bidi.to_le_bytes());
+        // No description: it would be of the original run's text.
+        let g = s + glyph_run_size(ps) + ps;
+        put(g, &(origin.0 + r.origin.0).to_le_bytes());
+        put(g + 4, &(origin.1 + r.origin.1).to_le_bytes());
+        let colour = if r.entry == colr::FOREGROUND { None } else { colr::colour(cpal, palette as u16, r.entry) };
+        let colour: Vec<u8> = colour.unwrap_or_default().iter().flat_map(|v| v.to_le_bytes()).collect();
+        put(g + 8, &colour);
+        put(g + 24, &r.entry.to_le_bytes());
+        put(s + base, &(if r.layer { FORMAT_COLR } else { outline }).to_le_bytes());
+        put(s + base + 4, &measuring.to_le_bytes());
+    }
+    let _ = memory.write_bytes(block, &bytes);
+    if trace() {
+        eprintln!("[dwrite] TranslateColorGlyphRun {} glyphs: {} colour runs", glyphs.len(), runs.len());
+    }
+    let enumerator = new_object(ctx, memory, set, Object::ColorRuns { block, count: runs.len() as u32, stride, current: None });
+    put_ptr(memory, out, enumerator);
+    S_OK
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     // What the callee removes: nothing for x64 and ARM64 code, the stack
     // slots for 32-bit code (`stdcall`).
@@ -1474,6 +1718,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 *r
             });
+            // A colour run enumerator's runs go with its last reference
+            // (a program translates a run for each colour glyph it draws).
+            if let (Some(0), Object::ColorRuns { block, .. }) = (refs, &object_here) {
+                shared.dwrite.objects.remove(&this);
+                shared.heap.free(*block);
+                shared.heap.free(this);
+                return ok(0);
+            }
             return ok(refs.unwrap_or(0).max(1) as u64);
         }
         _ => {}
@@ -1660,13 +1912,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => ok(E_INVALIDARG),
             }
         }
-        (Object::Factory, "TranslateColorGlyphRun") => {
-            // (x, y, run, description, measuring mode, transform, palette,
-            // &enumerator): no font here has colour glyphs.
-            let out = if memory.is_arm64() { p(6) } else { p(8) };
-            put_ptr(memory, out, 0);
-            ok(DWRITE_E_NOCOLOR)
-        }
+        (Object::Factory, "TranslateColorGlyphRun") => ok(translate_colour_run(ctx, memory, a)),
         (Object::Factory, "GetSystemFontFallback") => {
             let fallback = singleton(ctx, memory, SYSTEM, Object::Fallback);
             put_ptr(memory, p(1), fallback);
@@ -2122,16 +2368,42 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Face(..), "HasVerticalGlyphVariants") => ok(0),
-        // No colour glyphs (as the factory's TranslateColorGlyphRun):
-        // not a colour font, no palettes.
-        (Object::Face(..), "IsColorFont" | "GetColorPaletteCount" | "GetPaletteEntryCount") => ok(0),
-        (Object::Face(..), "GetPaletteEntries") => ok(DWRITE_E_NOCOLOR),
-        // No IDWriteFontFaceReference or IDWriteFontResource objects (yet):
-        // a program makes faces of other variation values through the
-        // latter, so faces report no axes (below).
-        (Object::Face(..), "GetFontFaceReference" | "GetFontResource") => {
-            put_ptr(memory, p(1), 0);
-            ok(E_NOTIMPL)
+        // Colour glyphs (#369): COLR layers coloured from CPAL palettes.
+        (Object::Face(face, _), "IsColorFont") => ok(u64::from(is_colour(&face_data(ctx, db, face)))),
+        (Object::Face(face, _), "GetColorPaletteCount" | "GetPaletteEntryCount") => {
+            let data = face_data(ctx, db, face);
+            let (palettes, entries) = data.table(b"CPAL").and_then(colr::palettes).unwrap_or((0, 0));
+            ok(u64::from(if method == "GetColorPaletteCount" { palettes } else { entries }))
+        }
+        (Object::Face(face, _), "GetPaletteEntries") => {
+            // (palette, first entry, count, &DWRITE_COLOR_F entries)
+            let data = face_data(ctx, db, face);
+            let Some(cpal) = data.table(b"CPAL") else { return ok(DWRITE_E_NOCOLOR) };
+            let (palettes, entries) = colr::palettes(cpal).unwrap_or((0, 0));
+            if p(1) >= u32::from(palettes) {
+                return ok(DWRITE_E_NOCOLOR);
+            }
+            if u64::from(p(2)) + u64::from(p(3)) > u64::from(entries) {
+                return ok(E_INVALIDARG);
+            }
+            let bytes: Vec<u8> = (p(2)..p(2) + p(3))
+                .flat_map(|e| colr::colour(cpal, p(1) as u16, e as u16).unwrap_or_default())
+                .flat_map(f32::to_le_bytes)
+                .collect();
+            let _ = memory.write_bytes(p(4), &bytes);
+            ok(S_OK)
+        }
+        // A reference to the face, and its font resource (whose faces
+        // have no axes either: OTW makes no instances of variable fonts).
+        (Object::Face(face, simulations), "GetFontFaceReference") => {
+            let reference = new_object(ctx, memory, set, Object::Reference(face, simulations));
+            put_ptr(memory, p(1), reference);
+            ok(S_OK)
+        }
+        (Object::Face(face, _), "GetFontResource") => {
+            let resource = new_object(ctx, memory, set, Object::Resource(face));
+            put_ptr(memory, p(1), resource);
+            ok(S_OK)
         }
         (Object::Face(face, _), "GetFamilyNames") => {
             let name = db.families.get(family_of(db, face)).map_or_else(|| db.faces[face].family.clone(), |f| f.name.clone());
@@ -2149,27 +2421,129 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(face, _), "GetGlyphImageFormats") => ok(u64::from(image_formats(&face_data(ctx, db, face)))),
         (Object::Face(face, _), "GetGlyphImageFormatsOfGlyph") => {
             // (glyph, first ppem, last ppem, &formats)
-            let formats = image_formats(&face_data(ctx, db, face));
+            let formats = glyph_image_formats(&face_data(ctx, db, face), p(1) as u16);
             put32(memory, p(4), formats);
             ok(S_OK)
         }
-        (Object::Face(..), "GetGlyphImageData") => {
-            // (glyph, ppem, format, &data, &context): no glyph images are
-            // handed out; the data cleared (DWRITE_GLYPH_IMAGE_DATA: a
-            // pointer, three UINT32s, a size and four points).
+        (Object::Face(face, _), "GetGlyphImageData") => {
+            // (glyph, ppem, format, &data, &context). Only SVG and bitmap
+            // data: outlines and COLR layers are E_INVALIDARG, as is more
+            // than one format; a glyph without the format has empty data.
+            // DWRITE_GLYPH_IMAGE_DATA: a pointer, three UINT32s, a size
+            // and four points.
             let size = if memory.ptr_size() == 8 { 64 } else { 56 };
             if p(4) != 0 {
                 let _ = memory.write_bytes(p(4), &vec![0; size]);
             }
             put_ptr(memory, p(5), 0);
-            ok(E_NOTIMPL)
+            let format = p(3);
+            if format.count_ones() != 1 || format & (FORMAT_TRUETYPE | FORMAT_CFF | FORMAT_COLR) != 0 {
+                return ok(E_INVALIDARG);
+            }
+            let data = face_data(ctx, db, face);
+            let document = data.table(b"SVG ").and_then(|t| colr::svg_document(t, p(1) as u16));
+            if let (FORMAT_SVG, Some((offset, length, id)), true) = (format, document, p(4) != 0) {
+                if let Some((table, _)) = font_table(ctx, memory, set, db, face, b"SVG ") {
+                    // The document, in design units: its em is the font's.
+                    let ps = memory.ptr_size();
+                    let upem = u32::from(data.units_per_em);
+                    put_ptr(memory, p(4), table + offset as u32);
+                    for (at, value) in [(0, length as u32), (4, id as u32), (8, upem), (12, upem), (16, upem)] {
+                        put32(memory, p(4) + ps + at, value);
+                    }
+                    put_ptr(memory, p(5), table + offset as u32);
+                }
+            }
+            ok(S_OK)
         }
         (Object::Face(..), "ReleaseGlyphImageData") => ok(0),
         // No axes: without IDWriteFontResource a program could not make
         // a face of other values, and a variable font's face is its
         // defaults (as a face of a font with no fvar table).
-        (Object::Face(..), "GetFontAxisValueCount" | "HasVariations") => ok(0),
-        (Object::Face(..), "GetFontAxisValues") => ok(S_OK),
+        (Object::Face(..) | Object::Reference(..) | Object::Resource(_), "GetFontAxisValueCount" | "HasVariations" | "GetFontAxisCount") => ok(0),
+        (Object::Face(..) | Object::Reference(..), "GetFontAxisValues") => ok(S_OK),
+        // ── Font resources and face references (#369) ──
+        (Object::Resource(face) | Object::Reference(face, _), "GetFontFile") => {
+            let file = new_object(ctx, memory, set, Object::File(db.faces[face].file));
+            put_ptr(memory, p(1), file);
+            ok(S_OK)
+        }
+        (Object::Resource(face) | Object::Reference(face, _), "GetFontFaceIndex") => ok(db.faces[face].index as u64),
+        // (values or ranges, count): no axes, so nothing to write.
+        (Object::Resource(_), "GetDefaultFontAxisValues" | "GetFontAxisRanges") => ok(S_OK),
+        (Object::Resource(_), "GetFontAxisAttributes" | "GetAxisValueNameCount") => ok(0),
+        (Object::Resource(_), "GetAxisNames") => {
+            put_ptr(memory, p(2), 0);
+            ok(E_INVALIDARG)
+        }
+        (Object::Resource(_), "GetAxisValueNames") => {
+            // (axis, value, &range, &names)
+            if p(3) != 0 {
+                let _ = memory.write_bytes(p(3), &[0; 12]);
+            }
+            put_ptr(memory, p(4), 0);
+            ok(E_INVALIDARG)
+        }
+        (Object::Resource(face), "CreateFontFace" | "CreateFontFaceReference") => {
+            // (simulations, axis values, count, &face or &reference): the
+            // values change nothing (no instances).
+            let object = if method == "CreateFontFace" {
+                face_object(ctx, memory, set, face, p(1))
+            } else {
+                new_object(ctx, memory, set, Object::Reference(face, p(1)))
+            };
+            put_ptr(memory, p(4), object);
+            ok(S_OK)
+        }
+        (Object::Reference(face, simulations), "CreateFontFace" | "CreateFontFace1") => {
+            let object = face_object(ctx, memory, set, face, simulations);
+            put_ptr(memory, p(1), object);
+            ok(S_OK)
+        }
+        (Object::Reference(face, _), "CreateFontFaceWithSimulations") => {
+            let object = face_object(ctx, memory, set, face, p(1));
+            put_ptr(memory, p(2), object);
+            ok(S_OK)
+        }
+        (Object::Reference(face, simulations), "Equals") => {
+            let same = matches!(object_in(ctx, arg(1)), Some((Object::Reference(f, s), of)) if f == face && s == simulations && of == set);
+            ok(u64::from(same))
+        }
+        (Object::Reference(_, simulations), "GetSimulations") => ok(u64::from(simulations)),
+        (Object::Reference(face, _), "GetLocalFileSize" | "GetFileSize") => ok(db.files.get(db.faces[face].file).map_or(0, |f| f.size)),
+        (Object::Reference(..), "GetFileTime") => {
+            let _ = memory.write_u64(p(1), 0x01D0_0000_0000_0000);
+            ok(S_OK)
+        }
+        // Every font is on the machine: DWRITE_LOCALITY_LOCAL, nothing to
+        // download.
+        (Object::Reference(..), "GetLocality") => ok(2),
+        (Object::Reference(..), "EnqueueFontDownloadRequest" | "EnqueueCharacterDownloadRequest" | "EnqueueGlyphDownloadRequest" | "EnqueueFileFragmentDownloadRequest") => ok(S_OK),
+        // ── Colour glyph runs (#369) ──
+        (Object::ColorRuns { count, .. }, "MoveNext") => {
+            let mut shared = ctx.shared.borrow_mut();
+            let next = match shared.dwrite.objects.get_mut(&this) {
+                Some((Object::ColorRuns { current, .. }, ..)) => {
+                    let next = current.map_or(0, |c| c.saturating_add(1)).min(count);
+                    *current = Some(next);
+                    next
+                }
+                _ => count,
+            };
+            drop(shared);
+            put32(memory, p(1), u32::from(next < count));
+            ok(S_OK)
+        }
+        (Object::ColorRuns { block, count, stride, current }, "GetCurrentRun" | "GetCurrentRun1") => match current {
+            Some(index) if index < count => {
+                put_ptr(memory, p(1), block + index * stride);
+                ok(S_OK)
+            }
+            _ => {
+                put_ptr(memory, p(1), 0);
+                ok(E_NOT_VALID_STATE)
+            }
+        },
         (Object::Face(face, simulations), "Equals") => {
             let same = matches!(object_in(ctx, arg(1)), Some((Object::Face(f, s), of)) if f == face && s == simulations && of == set);
             ok(u64::from(same))
@@ -2639,8 +3013,10 @@ mod tests {
         assert_eq!(slot("CreateGlyphRunAnalysis"), 23);
         assert_eq!(slot("TranslateColorGlyphRun"), 28);
         assert_eq!(slot("CreateGlyphRunAnalysis2"), 30);
-        // No colour glyphs.
-        assert_eq!(call(&mut memory, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x400, 0, 0, 0, 0, 0x500]), DWRITE_E_NOCOLOR);
+        // A run with no font face of OTW's: no colour runs.
+        let _ = memory.write_u64(0x500, 0xEE);
+        assert_eq!(call(&mut memory, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x400, 0, 0, 0, 0, 0x500]), E_INVALIDARG);
+        assert_eq!(memory.read_u64(0x500), Some(0));
     }
 
     /// OTW's committed set of fonts.
@@ -3773,7 +4149,7 @@ mod tests {
         let (face, data) = face_of(&ctx, &mut m, "Caladea-Bold.ttf");
         let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
         let db = db_of(&ctx, set);
-        // IDWriteFontFace2: no colour.
+        // IDWriteFontFace2: no colour (no COLR or CPAL table).
         for name in ["IsColorFont", "GetColorPaletteCount", "GetPaletteEntryCount"] {
             assert_eq!(x64_call(&ctx, &mut m, &format!("DW_Face_{name}"), &[face]), 0, "{name}");
         }
@@ -3802,14 +4178,12 @@ mod tests {
         let _ = m.write_u32(0x310, 0);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_AreGlyphsLocal", &[face, 0x100, 1, 0, 0x310]), S_OK);
         assert_eq!(m.read_u32(0x310), Some(1));
-        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontFaceReference", &[face, 0x318]), E_NOTIMPL);
-        assert_eq!(m.read_u64(0x318), Some(0));
         // IDWriteFontFace4: TrueType outlines, no glyph images.
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormats", &[face]), 1);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormatsOfGlyph", &[face, 3, 0, 100, 0x320]), S_OK);
         assert_eq!(m.read_u32(0x320), Some(1));
         let _ = m.write_bytes(0x400, &[0xEE; 72]);
-        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageData", &[face, 3, 16, 1, 0x400, 0x480]), E_NOTIMPL);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageData", &[face, 3, 16, 1, 0x400, 0x480]), E_INVALIDARG, "outlines are not images");
         assert_eq!(m.read_bytes(0x400, 64), Some(vec![0; 64]));
         assert_eq!(m.read_bytes(0x440, 8), Some(vec![0xEE; 8]), "nothing past DWRITE_GLYPH_IMAGE_DATA");
         // IDWriteFontFace5: no axes, even of a variable font (Noto Emoji
@@ -3821,8 +4195,6 @@ mod tests {
             assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasVariations", &[f]), 0);
             assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValues", &[f, 0x500, 0]), S_OK);
         }
-        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x328]), E_NOTIMPL);
-        assert_eq!(m.read_u64(0x328), Some(0));
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, face]), 1);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, emoji]), 0);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, 0]), 0);
@@ -3916,10 +4288,451 @@ mod tests {
         assert_eq!(call32(&ctx, &mut m, "DW_Face_Equals", &[face, face]), (1, 2));
         // GetGlyphImageData's DWRITE_GLYPH_IMAGE_DATA is 56 bytes here.
         let _ = m.write_bytes(0x500, &[0xEE; 80]);
-        assert_eq!(call32(&ctx, &mut m, "DW_Face_GetGlyphImageData", &[face, 3, 16, 1, 0x500, 0x540]), (E_NOTIMPL as u32, 6));
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_GetGlyphImageData", &[face, 3, 16, 16, 0x500, 0x540]), (OK, 6), "no PNG: empty data");
         assert_eq!(m.read_bytes(0x500, 56), Some(vec![0; 56]));
         assert_eq!(m.read_u32(0x538), Some(0xEEEE_EEEE), "nothing past the 56 bytes");
         assert_eq!(m.read_u32(0x540), Some(0), "the context pointer, 4 bytes");
         assert_eq!(m.read_u32(0x544), Some(0xEEEE_EEEE));
+    }
+
+    // ── Colour glyphs, font resources and face references (#369) ──
+
+    /// A font with these tables added to its directory (offsets moved,
+    /// checksums left: nothing reads them).
+    fn with_tables(font: &[u8], extra: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let count = be16(font, 4) as usize;
+        let shift = (16 * extra.len()) as u32;
+        let mut out = font[..12].to_vec();
+        out[4..6].copy_from_slice(&((count + extra.len()) as u16).to_be_bytes());
+        for i in 0..count {
+            let record = &font[12 + i * 16..28 + i * 16];
+            out.extend(&record[..8]);
+            out.extend((be32(record, 8) + shift).to_be_bytes());
+            out.extend(&record[12..]);
+        }
+        let mut end = (font.len() as u32 + shift).next_multiple_of(4);
+        let mut tables = Vec::new();
+        for (tag, table) in extra {
+            out.extend(tag.as_slice());
+            out.extend(0u32.to_be_bytes());
+            out.extend(end.to_be_bytes());
+            out.extend((table.len() as u32).to_be_bytes());
+            tables.extend(table);
+            tables.resize(tables.len().next_multiple_of(4), 0);
+            end += table.len().next_multiple_of(4) as u32;
+        }
+        out.extend(&font[12 + count * 16..]);
+        out.resize(out.len().next_multiple_of(4), 0);
+        out.extend(tables);
+        out
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const TEAL: [u8; 4] = [0, 128, 128, 102];
+
+    /// Caladea Regular made a colour font: 'A' is 'B' in entry 0 under
+    /// 'C' in the text's colour, 'D' is 'E' in entry 1; two palettes of
+    /// two entries.
+    fn colour_face<M: GuestMemory>(ctx: &ApiContext, m: &mut M, svg: Option<Vec<u8>>) -> (u64, std::sync::Arc<fonts::FaceData>, [u16; 5]) {
+        let font = committed_font("Caladea-Regular.ttf");
+        let plain = fonts::FaceData::parse(std::sync::Arc::new(font.clone()), 0);
+        let g = ['A', 'B', 'C', 'D', 'E'].map(|c| plain.glyph_index(c as u32));
+        assert!(g[0] < g[3], "base glyphs sorted");
+        let colr = colr::tests::colr(&[(g[0], &[(g[1], 0), (g[2], colr::FOREGROUND)]), (g[3], &[(g[4], 1)])]);
+        let cpal = colr::tests::cpal(&[&[RED, TEAL], &[[0, 0, 255, 255], [0, 255, 0, 255]]]);
+        let mut extra = vec![(b"COLR", colr), (b"CPAL", cpal)];
+        if let Some(svg) = svg {
+            extra.push((b"SVG ", svg));
+        }
+        let bytes = std::sync::Arc::new(with_tables(&font, &extra));
+        let set = add_set(ctx, vec![("COLOUR.TTF".into(), bytes.clone(), Origin::Local)]);
+        (u64::from(face_object(ctx, m, set, 0, 0)), std::sync::Arc::new(fonts::FaceData::parse(bytes, 0)), g)
+    }
+
+    #[test]
+    fn a_colour_face_has_its_palettes_and_says_which_glyphs_have_layers() {
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, _, g) = colour_face(&ctx, &mut m, None);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_IsColorFont", &[face]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetColorPaletteCount", &[face]), 2);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetPaletteEntryCount", &[face]), 2);
+        // (palette, first, count, &DWRITE_COLOR_F)
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetPaletteEntries", &[face, 0, 0, 2, 0x100]), S_OK);
+        let entry = |m: &mut Sparse, at: u32| (0..4).map(|i| f32::from_bits(m.read_u32(at + i * 4).unwrap())).collect::<Vec<_>>();
+        assert_eq!(entry(&mut m, 0x100), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(entry(&mut m, 0x110), [0.0, 128.0 / 255.0, 128.0 / 255.0, 0.4]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetPaletteEntries", &[face, 1, 1, 1, 0x200]), S_OK);
+        assert_eq!(entry(&mut m, 0x200), [0.0, 1.0, 0.0, 1.0]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetPaletteEntries", &[face, 2, 0, 1, 0x200]), DWRITE_E_NOCOLOR, "no such palette");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetPaletteEntries", &[face, 0, 1, 2, 0x200]), E_INVALIDARG, "past the entries");
+        // TrueType outlines and COLR layers; per glyph, layers only where
+        // they are.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormats", &[face]), 1 | 4);
+        for (glyph, formats) in [(g[0], 5), (g[1], 1), (g[3], 5)] {
+            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormatsOfGlyph", &[face, u64::from(glyph), 0, 100, 0x300]), S_OK);
+            assert_eq!(m.read_u32(0x300), Some(formats), "glyph {glyph}");
+        }
+    }
+
+    /// A DWRITE_GLYPH_RUN of `face` at `at` for pointers of `ps` bytes:
+    /// its glyphs, advances and offsets after it.
+    fn glyph_run<M: GuestMemory>(m: &mut M, ps: u32, at: u32, face: u64, em: f32, glyphs: &[u16], advances: &[f32], rtl: bool) {
+        let n = glyphs.len() as u32;
+        let (indices, adv) = (at + 0x100, at + 0x200);
+        let _ = m.write_bytes(indices, &glyphs.iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<u8>>());
+        let _ = m.write_bytes(adv, &advances.iter().flat_map(|a| a.to_le_bytes()).collect::<Vec<u8>>());
+        let _ = m.write_bytes(at, &vec![0; glyph_run_size(ps) as usize]);
+        let _ = m.write_ptr(at, face);
+        let _ = m.write_u32(at + ps, em.to_bits());
+        let _ = m.write_u32(at + ps + 4, n);
+        let _ = m.write_ptr(at + ps + 8, u64::from(indices));
+        let _ = m.write_ptr(at + 2 * ps + 8, if advances.is_empty() { 0 } else { u64::from(adv) });
+        let _ = m.write_u32(at + 4 * ps + 12, u32::from(rtl));
+    }
+
+    /// A DWRITE_COLOR_GLYPH_RUN1 as a program reads it: glyphs, advances,
+    /// origin, colour, palette entry, format, measuring mode.
+    #[derive(Debug, PartialEq)]
+    struct ColourRun {
+        glyphs: Vec<u16>,
+        advances: Vec<f32>,
+        origin: (f32, f32),
+        colour: [f32; 4],
+        entry: u16,
+        format: u32,
+        measuring: u32,
+    }
+
+    fn read_colour_run<M: GuestMemory>(m: &mut M, ps: u32, at: u32, face: u64) -> ColourRun {
+        assert_eq!(m.read_ptr(at), Some(face), "the original run's face");
+        let n = m.read_u32(at + ps + 4).unwrap() as usize;
+        let indices = m.read_ptr(at + ps + 8).unwrap() as u32;
+        let advances = m.read_ptr(at + 2 * ps + 8).unwrap() as u32;
+        let f = |m: &mut M, a: u32| f32::from_bits(m.read_u32(a).unwrap());
+        let g = at + glyph_run_size(ps);
+        assert_eq!(m.read_ptr(g), Some(0), "no description");
+        let base = colour_run_base(ps);
+        ColourRun {
+            glyphs: m.read_bytes(indices, n * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(),
+            advances: (0..n as u32).map(|i| f(m, advances + 4 * i)).collect(),
+            origin: (f(m, g + ps), f(m, g + ps + 4)),
+            colour: [0, 1, 2, 3].map(|i| f(m, g + ps + 8 + 4 * i)),
+            entry: m.read_bytes(g + ps + 24, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap(),
+            format: m.read_u32(at + base).unwrap(),
+            measuring: m.read_u32(at + base + 4).unwrap(),
+        }
+    }
+
+    #[test]
+    fn colour_run_structures_are_laid_out_as_windows_has_them() {
+        // DWRITE_COLOR_GLYPH_RUN1's x64 _pad after paletteIndex (mingw's
+        // dwrite_3.idl): the format at 88; on x86 at 64.
+        assert_eq!((glyph_run_size(8), colour_run_base(8), colour_run_size(8)), (48, 88, 96));
+        assert_eq!((glyph_run_size(4), colour_run_base(4), colour_run_size(4)), (32, 64, 72));
+    }
+
+    /// A 64-bit program's memory and its XMM registers.
+    struct Floats {
+        m: Sparse,
+        xmm: [u64; 4],
+    }
+
+    impl GuestMemory for Floats {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.m.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.m.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.m.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn xmm(&mut self, index: usize) -> u64 {
+            self.xmm[index]
+        }
+    }
+
+    #[test]
+    fn a_run_with_colour_glyphs_becomes_its_plain_glyphs_then_each_layer() {
+        let (ctx, m) = crate::win32::nt6::testing::x64();
+        let mut m = Floats { m, xmm: [0; 4] };
+        let x64_call = |ctx: &ApiContext, m: &mut Floats, name: &str, args: &[u64]| super::call(ctx, m, name, args).and_then(|o| o.wide).unwrap();
+        let (face, _, g) = colour_face(&ctx, &mut m, None);
+        assert_eq!(x64_call(&ctx, &mut m, "DWriteCreateFactory", &[0, 0, 0x100]), S_OK);
+        let factory = m.read_u64(0x100).unwrap();
+        // 'E', 'A' (colour), 'B', at (100, 50): the FLOATs in XMM1, XMM2.
+        glyph_run(&mut m, 8, 0x1000, face, 20.0, &[g[4], g[0], g[1]], &[10.0, 12.0, 9.0], false);
+        m.xmm[1] = u64::from(100.0f32.to_bits());
+        m.xmm[2] = u64::from(50.0f32.to_bits());
+        // (x, y, run, description, measuring, transform, palette, &enum)
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x1000, 0, 1, 0, 0, 0x180]), S_OK);
+        let runs = m.read_u64(0x180).unwrap();
+        let _ = m.write_bytes(0x200, &guid_bytes("7c5f86da-c7a1-4f05-b8e1-55a179fe5a35"));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_QueryInterface", &[runs, 0x200, 0x208]), S_OK, "an IDWriteColorGlyphRunEnumerator1");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun", &[runs, 0x210]), E_NOT_VALID_STATE, "before MoveNext");
+        let mut got = Vec::new();
+        loop {
+            assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_MoveNext", &[runs, 0x218]), S_OK);
+            if m.read_u32(0x218) == Some(0) {
+                break;
+            }
+            assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun1", &[runs, 0x210]), S_OK);
+            let at = m.read_u64(0x210).unwrap() as u32;
+            assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun", &[runs, 0x220]), S_OK);
+            assert_eq!(m.read_u64(0x220), Some(u64::from(at)), "the same run for both");
+            got.push(read_colour_run(&mut m, 8, at, face));
+        }
+        let red = [1.0, 0.0, 0.0, 1.0];
+        assert_eq!(
+            got,
+            [
+                // The plain glyphs, E taking A's advance to keep B's place.
+                ColourRun { glyphs: vec![g[4], g[1]], advances: vec![22.0, 9.0], origin: (100.0, 50.0), colour: [0.0; 4], entry: 0xFFFF, format: 1, measuring: 1 },
+                ColourRun { glyphs: vec![g[1]], advances: vec![12.0], origin: (110.0, 50.0), colour: red, entry: 0, format: 4, measuring: 1 },
+                ColourRun { glyphs: vec![g[2]], advances: vec![12.0], origin: (110.0, 50.0), colour: [0.0; 4], entry: 0xFFFF, format: 4, measuring: 1 },
+            ]
+        );
+        assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_MoveNext", &[runs, 0x218]), S_OK);
+        assert_eq!(m.read_u32(0x218), Some(0), "still at the end");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun", &[runs, 0x210]), E_NOT_VALID_STATE);
+        // The second palette; no advances given: the design ones at 20.
+        glyph_run(&mut m, 8, 0x1000, face, 20.0, &[g[0], g[3]], &[], false);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x1000, 0, 0, 0, 1, 0x188]), S_OK);
+        let second = m.read_u64(0x188).unwrap();
+        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        let data = face_data(&ctx, &db_of(&ctx, set), 0);
+        let a_advance = data.glyph_metrics(g[0])[1] as f32 * 20.0 / f32::from(data.units_per_em);
+        let mut origins = Vec::new();
+        while x64_call(&ctx, &mut m, "DW_ColorRuns_MoveNext", &[second, 0x218]) == S_OK && m.read_u32(0x218) == Some(1) {
+            x64_call(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun", &[second, 0x210]);
+            let at = m.read_u64(0x210).unwrap() as u32;
+            let run = read_colour_run(&mut m, 8, at, face);
+            origins.push((run.glyphs[0], run.origin.0, run.colour));
+        }
+        let blue = [0.0, 0.0, 1.0, 1.0];
+        assert_eq!(origins, [(g[1], 100.0, blue), (g[2], 100.0, [0.0; 4]), (g[4], 100.0 + a_advance, [0.0, 1.0, 0.0, 1.0])]);
+        // Released for the last time: its runs go.
+        let used = ctx.shared.borrow().heap.blocks().len();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_Release", &[second]), 0);
+        assert_eq!(ctx.shared.borrow().heap.blocks().len(), used - 2, "the runs and the object");
+        assert!(object_in(&ctx, second).is_none());
+        // Kept while a reference is left.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_AddRef", &[runs]), 2);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_ColorRuns_Release", &[runs]), 1);
+        assert!(object_in(&ctx, runs).is_some());
+    }
+
+    #[test]
+    fn a_run_without_colour_glyphs_or_of_a_plain_font_is_nocolor() {
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, _, g) = colour_face(&ctx, &mut m, None);
+        let (plain, _) = face_of(&ctx, &mut m, "Caladea-Regular.ttf");
+        assert_eq!(x64_call(&ctx, &mut m, "DWriteCreateFactory", &[0, 0, 0x100]), S_OK);
+        let factory = m.read_u64(0x100).unwrap();
+        let translate = |m: &mut Sparse, palette: u64| {
+            let _ = m.write_u64(0x180, 0xEE);
+            let hr = x64_call(&ctx, m, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x1000, 0, 0, 0, palette, 0x180]);
+            (hr, m.read_u64(0x180))
+        };
+        glyph_run(&mut m, 8, 0x1000, face, 20.0, &[g[1], g[2]], &[1.0, 1.0], false);
+        assert_eq!(translate(&mut m, 0), (DWRITE_E_NOCOLOR, Some(0)));
+        glyph_run(&mut m, 8, 0x1000, plain, 20.0, &[g[0]], &[1.0], false);
+        assert_eq!(translate(&mut m, 0), (DWRITE_E_NOCOLOR, Some(0)));
+        glyph_run(&mut m, 8, 0x1000, face, 20.0, &[g[0]], &[1.0], false);
+        assert_eq!(translate(&mut m, 2), (E_INVALIDARG, Some(0)), "no third palette");
+    }
+
+    #[test]
+    fn a_32_bit_program_translates_a_run_with_its_floats_in_slots() {
+        assert_eq!(arg_count32("DW_Factory_TranslateColorGlyphRun"), Some(9));
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let (face, _, g) = colour_face(&ctx, &mut m, None);
+        assert_eq!(call32(&ctx, &mut m, "DWriteCreateFactory", &[0, 0, 0x100]), (OK, 3));
+        let factory = m.read_u32(0x100).unwrap();
+        glyph_run(&mut m, 4, 0x1000, face, 16.0, &[g[0]], &[8.0], true);
+        let (x, y) = (5.0f32.to_bits(), 7.0f32.to_bits());
+        assert_eq!(call32(&ctx, &mut m, "DW_Factory_TranslateColorGlyphRun", &[factory, x, y, 0x1000, 0, 0, 0, 0, 0x180]), (OK, 9));
+        let runs = m.read_u32(0x180).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "DW_ColorRuns_MoveNext", &[runs, 0x188]), (OK, 2));
+        assert_eq!(call32(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun1", &[runs, 0x18C]), (OK, 2));
+        let at = m.read_u32(0x18C).unwrap();
+        let run = read_colour_run(&mut m, 4, at, u64::from(face as u32));
+        assert_eq!(run, ColourRun { glyphs: vec![g[1]], advances: vec![8.0], origin: (5.0, 7.0), colour: [1.0, 0.0, 0.0, 1.0], entry: 0, format: 4, measuring: 0 });
+        assert_eq!(m.read_u32(at + 28), Some(1), "the bidi level kept");
+        assert_eq!(call32(&ctx, &mut m, "DW_ColorRuns_MoveNext", &[runs, 0x188]), (OK, 2));
+        assert_eq!(call32(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun", &[runs, 0x18C]), (OK, 2));
+        assert_eq!(m.read_u32(0x18C), Some(at + 72), "72 bytes a run");
+    }
+
+    #[test]
+    fn glyph_image_data_is_svg_or_bitmaps_only_and_empty_when_missing() {
+        let doc = b"<svg xmlns='http://www.w3.org/2000/svg'/>";
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let plain = fonts::FaceData::parse(std::sync::Arc::new(committed_font("Caladea-Regular.ttf")), 0);
+        let a = plain.glyph_index('A' as u32);
+        let mut svg = vec![0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 1];
+        svg.extend([a.to_be_bytes(), a.to_be_bytes()].concat());
+        svg.extend(14u32.to_be_bytes());
+        svg.extend((doc.len() as u32).to_be_bytes());
+        svg.extend(doc);
+        let (face, data, g) = colour_face(&ctx, &mut m, Some(svg));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormats", &[face]), 1 | 4 | 8);
+        let image = |m: &mut Sparse, glyph: u16, format: u64| {
+            let _ = m.write_bytes(0x400, &[0xEE; 72]);
+            let _ = m.write_u64(0x480, 0xEE);
+            x64_call(&ctx, m, "DW_Face_GetGlyphImageData", &[face, u64::from(glyph), 32, format, 0x400, 0x480])
+        };
+        // Outlines and layers are drawn, not handed out; one format at a time.
+        for format in [1, 2, 4, 8 | 16, 0] {
+            assert_eq!(image(&mut m, g[0], format), E_INVALIDARG, "{format}");
+            assert_eq!((m.read_bytes(0x400, 64), m.read_u64(0x480)), (Some(vec![0; 64]), Some(0)));
+        }
+        // A format the glyph has not: empty data, no context.
+        assert_eq!(image(&mut m, g[0], 16), S_OK);
+        assert_eq!((m.read_bytes(0x400, 64), m.read_u64(0x480)), (Some(vec![0; 64]), Some(0)));
+        assert_eq!(image(&mut m, g[1], 8), S_OK);
+        assert_eq!(m.read_bytes(0x400, 64), Some(vec![0; 64]));
+        // 'A's SVG document, in design units.
+        assert_eq!(image(&mut m, g[0], 8), S_OK);
+        let at = m.read_u64(0x400).unwrap() as u32;
+        assert_eq!(m.read_bytes(at, doc.len()), Some(doc.to_vec()));
+        let upem = u32::from(data.units_per_em);
+        assert_eq!([0x408, 0x40C, 0x410, 0x414, 0x418].map(|a| m.read_u32(a).unwrap()), [doc.len() as u32, 0, upem, upem, upem]);
+        assert_ne!(m.read_u64(0x480), Some(0), "a context to release");
+        assert_eq!(m.read_bytes(0x440, 8), Some(vec![0xEE; 8]), "nothing past the 64 bytes");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_ReleaseGlyphImageData", &[face, at as u64]), 0);
+        assert_eq!(image(&mut m, g[0], 8), S_OK);
+        assert_eq!(m.read_u64(0x400), Some(u64::from(at)), "the same copy again");
+    }
+
+    #[test]
+    fn a_face_gives_its_font_resource_and_a_reference_that_make_it_again() {
+        // Firefox makes faces of other variation values through the
+        // resource (#358): IDWriteFontFace5::GetFontResource.
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, _) = face_of(&ctx, &mut m, "Caladea-Bold.ttf");
+        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        let size = committed_font("Caladea-Bold.ttf").len() as u64;
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x100]), S_OK);
+        let resource = m.read_u64(0x100).unwrap();
+        let _ = m.write_bytes(0x200, &guid_bytes("1f803a76-6871-48e8-987f-b975551c50f2"));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_QueryInterface", &[resource, 0x200, 0x208]), S_OK);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontFaceIndex", &[resource]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontAxisCount", &[resource]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_HasVariations", &[resource]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetDefaultFontAxisValues", &[resource, 0x300, 0]), S_OK);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetAxisNames", &[resource, 0, 0x310]), E_INVALIDARG);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontFile", &[resource, 0x318]), S_OK);
+        let file = m.read_u64(0x318).unwrap();
+        assert!(matches!(object_in(&ctx, file), Some((Object::File(0), s)) if s == set));
+        // (simulations, axis values, count, &face): bold simulated.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFace", &[resource, 1, 0, 0, 0x320]), S_OK);
+        assert_eq!(m.read_u64(0x320), Some(u64::from(face_object(&ctx, &mut m, set, 0, 1))));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFace", &[resource, 0, 0, 0, 0x320]), S_OK);
+        assert_eq!(m.read_u64(0x320), Some(face), "the face itself");
+        // A reference: its face again, its file and simulations.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontFaceReference", &[face, 0x330]), S_OK);
+        let reference = m.read_u64(0x330).unwrap();
+        for iid in ["5e7fa7ca-dde3-424c-89f0-9fcd6fed58cd", "c081fe77-2fd1-41ac-a5a3-34983c4ba61a"] {
+            let _ = m.write_bytes(0x200, &guid_bytes(iid));
+            assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_QueryInterface", &[reference, 0x200, 0x208]), S_OK, "{iid}");
+        }
+        for method in ["CreateFontFace", "CreateFontFace1"] {
+            let _ = m.write_u64(0x338, 0);
+            assert_eq!(x64_call(&ctx, &mut m, &format!("DW_Reference_{method}"), &[reference, 0x338]), S_OK);
+            assert_eq!(m.read_u64(0x338), Some(face), "{method}");
+        }
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_CreateFontFaceWithSimulations", &[reference, 2, 0x338]), S_OK);
+        assert_eq!(m.read_u64(0x338), Some(u64::from(face_object(&ctx, &mut m, set, 0, 2))));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetSimulations", &[reference]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetFontFaceIndex", &[reference]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetFileSize", &[reference]), size);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetLocalFileSize", &[reference]), size);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetLocality", &[reference]), 2, "local");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetFontAxisValueCount", &[reference]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_EnqueueFontDownloadRequest", &[reference]), S_OK);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFaceReference", &[resource, 1, 0, 0, 0x340]), S_OK);
+        let simulated = m.read_u64(0x340).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetSimulations", &[simulated]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontFaceReference", &[face, 0x348]), S_OK);
+        let again = m.read_u64(0x348).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, again]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, simulated]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, face]), 0, "a face is no reference");
+    }
+
+    #[test]
+    fn references_and_resources_have_their_slots_and_32_bit_stack_slots() {
+        let slot = |kind: Kind, name: &str| 3 + methods(kind).iter().position(|m| *m == name).unwrap();
+        assert_eq!(slot(Kind::Resource, "CreateFontFaceReference"), 14);
+        assert_eq!(slot(Kind::Reference, "EnqueueFileFragmentDownloadRequest"), 16);
+        assert_eq!(slot(Kind::Reference, "CreateFontFace1"), 17, "IDWriteFontFaceReference1's first");
+        assert_eq!(slot(Kind::Reference, "GetFontAxisValues"), 19);
+        assert_eq!(slot(Kind::ColorRuns, "GetCurrentRun1"), 5);
+        for (name, slots) in [
+            ("DW_Resource_GetFontFile", 2),
+            ("DW_Resource_GetAxisValueNames", 5),
+            ("DW_Resource_CreateFontFace", 5),
+            ("DW_Reference_CreateFontFaceWithSimulations", 3),
+            ("DW_Reference_GetFileSize", 1),
+            ("DW_Reference_EnqueueCharacterDownloadRequest", 3),
+            // Two UINT64s by value: two slots each.
+            ("DW_Reference_EnqueueFileFragmentDownloadRequest", 5),
+            ("DW_ColorRuns_MoveNext", 2),
+            ("DW_ColorRuns_GetCurrentRun1", 2),
+        ] {
+            assert_eq!(arg_count32(name), Some(slots), "{name}");
+        }
+        // A UINT64 result: all of it (EDX:EAX for a 32-bit caller).
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let (face, _) = face_of(&ctx, &mut m, "Caladea-Regular.ttf");
+        assert_eq!(call32(&ctx, &mut m, "DW_Face_GetFontFaceReference", &[face as u32, 0x100]), (OK, 2));
+        let reference = m.read_u32(0x100).unwrap();
+        let outcome = super::call(&ctx, &mut m, "DW_Reference_GetFileSize", &[u64::from(reference)]).unwrap();
+        assert_eq!((outcome.wide, outcome.arg_count), (Some(committed_font("Caladea-Regular.ttf").len() as u64), 1));
+        assert_eq!(call32(&ctx, &mut m, "DW_Reference_EnqueueFileFragmentDownloadRequest", &[reference, 0, 1, 16, 0]), (OK, 5));
+    }
+
+    /// Firefox's own colour emoji font, as OTW reads it: set
+    /// OTW_FIREFOX_DIR to Firefox's program folder.
+    #[test]
+    #[ignore = "needs Firefox's program folder (OTW_FIREFOX_DIR)"]
+    fn twemoji_mozilla_is_a_colour_font_whose_emoji_translate_to_layers() {
+        let Some(dir) = std::env::var_os("OTW_FIREFOX_DIR") else { return };
+        let bytes = std::fs::read(std::path::Path::new(&dir).join("fonts").join("TwemojiMozilla.ttf")).expect("TwemojiMozilla.ttf");
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let set = add_set(&ctx, vec![("TWEMOJIMOZILLA.TTF".into(), std::sync::Arc::new(bytes), Origin::Local)]);
+        let face = u64::from(face_object(&ctx, &mut m, set, 0, 0));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_IsColorFont", &[face]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetColorPaletteCount", &[face]), 1);
+        let entries = x64_call(&ctx, &mut m, "DW_Face_GetPaletteEntryCount", &[face]);
+        assert!(entries > 100, "{entries} entries");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormats", &[face]), 1 | 4);
+        // U+1F600 GRINNING FACE: its glyph and its layers.
+        let _ = m.write_u32(0x100, 0x1F600);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphIndices", &[face, 0x100, 1, 0x110]), S_OK);
+        let glyph = m.read_bytes(0x110, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap();
+        assert_ne!(glyph, 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageFormatsOfGlyph", &[face, u64::from(glyph), 0, 100, 0x120]), S_OK);
+        assert_eq!(m.read_u32(0x120), Some(1 | 4));
+        assert_eq!(x64_call(&ctx, &mut m, "DWriteCreateFactory", &[0, 0, 0x130]), S_OK);
+        let factory = m.read_u64(0x130).unwrap();
+        glyph_run(&mut m, 8, 0x1000, face, 32.0, &[glyph], &[], false);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x1000, 0, 0, 0, 0, 0x140]), S_OK);
+        let runs = m.read_u64(0x140).unwrap();
+        let mut layers = Vec::new();
+        while x64_call(&ctx, &mut m, "DW_ColorRuns_MoveNext", &[runs, 0x148]) == S_OK && m.read_u32(0x148) == Some(1) {
+            x64_call(&ctx, &mut m, "DW_ColorRuns_GetCurrentRun1", &[runs, 0x150]);
+            let at = m.read_u64(0x150).unwrap() as u32;
+            let run = read_colour_run(&mut m, 8, at, face);
+            assert_eq!((run.format, run.glyphs.len()), (4, 1));
+            assert!(run.entry == 0xFFFF || run.colour[3] > 0.0, "{run:?}");
+            layers.push(run.glyphs[0]);
+        }
+        eprintln!("U+1F600: glyph {glyph}, layers {layers:?}");
+        assert!(layers.len() >= 2, "{layers:?}");
     }
 }
