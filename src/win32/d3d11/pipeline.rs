@@ -1774,7 +1774,7 @@ fn shade_pixels(
     });
     let ms = started.elapsed().as_millis() as u64;
     if !shared && crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
-        eprintln!("[d3d] a pixel stage of {} bands ran on its own thread alone ({ms} ms): the helpers had another job", parts.len());
+        eprintln!("[d3d] a pixel stage of {} bands ran on its own thread alone ({ms} ms): no helpers", parts.len());
     }
     let failed = failed.lock().unwrap_or_else(|p| p.into_inner()).take();
     match failed {

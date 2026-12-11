@@ -3,16 +3,22 @@
 //! thread and on helper threads, and returns when every part is done.
 //!
 //! The helpers are made once and then wait for work: host threads with
-//! `std`, kernel tasks on bare metal (`System::spawn`). One job runs on
-//! them at a time; a caller that finds them busy (another thread's job)
-//! does its parts itself. A part should be a few milliseconds of work: on
-//! bare metal kernel code is not pre-empted, so a helper gives way to
-//! other ready tasks (the desktop) between parts.
+//! `std`, kernel tasks on bare metal (`System::spawn`). Several jobs may
+//! be posted at once (from different threads): a helper takes parts of
+//! the oldest job that still has parts nobody took, and when that one has
+//! none left, of the next. A caller always takes parts of its own job too.
+//! (Until #289 a caller that found the helpers on another thread's job did
+//! all its parts alone: a 512x512 WebRender draw that came while the
+//! desktop copied a frame ran on one processor for its whole length.) A
+//! part should be a few milliseconds of work: on bare metal kernel code
+//! is not pre-empted, so a helper gives way to other ready tasks (the
+//! desktop) between parts.
 //!
 //! OTW_DRAW_CPUS caps how many processors one job uses (1: the caller
 //! alone); it is read once.
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::sync::{Condvar, Mutex};
@@ -33,23 +39,36 @@ struct Posted {
 // Only shared while `run` waits for the helpers (see `run`).
 unsafe impl Send for Posted {}
 
-struct State {
-    posted: Option<Posted>,
-    /// Bumped for each job posted (a helper takes each one once).
-    generation: u64,
-    /// Helpers that hold the posted job.
+impl Posted {
+    /// Whether some part is not taken yet.
+    fn has_parts(&self) -> bool {
+        // Safety: a posted job's counter lives until `run` removes it.
+        unsafe { (*self.next).load(Ordering::Relaxed) < self.parts }
+    }
+}
+
+/// A job posted by a `run` under way.
+struct Slot {
+    id: u64,
+    posted: Posted,
+    /// Helpers that hold the job.
     inside: usize,
     /// Parts finished.
     done: usize,
-    /// A job is running on the helpers.
-    busy: bool,
-    /// Helpers made.
-    helpers: usize,
     /// A part panicked on a helper (`std`): `run` panics too.
     panicked: bool,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { posted: None, generation: 0, inside: 0, done: 0, busy: false, helpers: 0, panicked: false });
+struct State {
+    /// The jobs under way, oldest first.
+    jobs: Vec<Slot>,
+    /// The last job's id.
+    last: u64,
+    /// Helpers made.
+    helpers: usize,
+}
+
+static STATE: Mutex<State> = Mutex::new(State { jobs: Vec::new(), last: 0, helpers: 0 });
 /// A job was posted.
 static POSTED: Condvar = Condvar::new();
 /// A helper finished parts or let a job go.
@@ -85,8 +104,9 @@ fn spawn(f: Box<dyn FnOnce() + Send + 'static>) -> bool {
 }
 
 /// Run `job(i)` for every `i` below `parts`, spread over `threads()`
-/// threads; returns when all are done, and whether the helpers took
-/// part (false: the caller ran every part itself).
+/// threads; returns when all are done, and whether the job was posted to
+/// the helpers (false: the caller ran every part itself, for one part,
+/// one processor or no helpers).
 pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) -> bool {
     let threads = threads();
     if parts <= 1 || threads <= 1 {
@@ -94,9 +114,9 @@ pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) -> bool {
         return false;
     }
     let next = AtomicUsize::new(0);
-    {
+    let id = {
         let mut state = STATE.lock().unwrap_or_else(|p| p.into_inner());
-        // Helpers for this job: made on first use.
+        // Helpers: made on first use.
         let wanted = threads - 1;
         while state.helpers < wanted {
             if !spawn(Box::new(helper)) {
@@ -104,34 +124,33 @@ pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) -> bool {
             }
             state.helpers += 1;
         }
-        if state.busy || state.helpers == 0 {
-            // Another thread's job has them (or there are none).
+        if state.helpers == 0 {
             drop(state);
             (0..parts).for_each(job);
             return false;
         }
         // Safety: the lifetime is erased; `run` does not return until no
-        // helper holds the job (`inside` is 0 and it is no longer posted).
+        // helper holds the job (`inside` is 0) and it is removed.
         let erased: *const (dyn Fn(usize) + Sync + 'static) = unsafe { core::mem::transmute(job as *const (dyn Fn(usize) + Sync)) };
-        state.posted = Some(Posted { job: erased, parts, next: &next });
-        state.generation += 1;
-        state.done = 0;
-        state.busy = true;
-        state.panicked = false;
-    }
+        state.last += 1;
+        let id = state.last;
+        state.jobs.push(Slot { id, posted: Posted { job: erased, parts, next: &next }, inside: 0, done: 0, panicked: false });
+        id
+    };
     POSTED.notify_all();
     let mut mine = 0;
     take_parts(job, parts, &next, &mut mine);
     let mut state = STATE.lock().unwrap_or_else(|p| p.into_inner());
-    state.done += mine;
-    while state.done < parts || state.inside > 0 {
+    let at = |state: &State| state.jobs.iter().position(|s| s.id == id).expect("a posted job stays until its run removes it");
+    let mut i = at(&state);
+    state.jobs[i].done += mine;
+    while state.jobs[i].done < parts || state.jobs[i].inside > 0 {
         state = FINISHED.wait(state).unwrap_or_else(|p| p.into_inner());
+        i = at(&state);
     }
-    state.posted = None;
-    state.busy = false;
-    let panicked = core::mem::take(&mut state.panicked);
+    let slot = state.jobs.remove(i);
     drop(state);
-    if panicked {
+    if slot.panicked {
         panic!("a part of a parallel job panicked");
     }
     true
@@ -154,19 +173,21 @@ fn take_parts(job: &(dyn Fn(usize) + Sync), parts: usize, next: &AtomicUsize, do
     }
 }
 
-/// A helper: waits for a job, takes parts of it, and waits again.
+/// A helper: waits for a job with parts nobody took, takes them, and
+/// looks again.
 fn helper() {
     let _doing = super::doing("parallel");
-    let mut seen = 0u64;
     loop {
-        let posted = {
+        let (id, posted) = {
             let mut state = STATE.lock().unwrap_or_else(|p| p.into_inner());
-            while state.posted.is_none() || state.generation == seen {
+            let found = loop {
+                if let Some(slot) = state.jobs.iter_mut().find(|s| s.posted.has_parts()) {
+                    slot.inside += 1;
+                    break (slot.id, slot.posted);
+                }
                 state = POSTED.wait(state).unwrap_or_else(|p| p.into_inner());
-            }
-            seen = state.generation;
-            state.inside += 1;
-            state.posted.unwrap()
+            };
+            found
         };
         // Safety: `run` keeps the job and its counter alive while
         // `inside` counts this helper.
@@ -180,13 +201,15 @@ fn helper() {
             false
         };
         let mut state = STATE.lock().unwrap_or_else(|p| p.into_inner());
-        state.done += done;
-        state.inside -= 1;
-        if panicked {
-            state.panicked = true;
-            // The part that panicked counts as done: `run` must not wait
-            // for it for ever.
-            state.done += 1;
+        if let Some(slot) = state.jobs.iter_mut().find(|s| s.id == id) {
+            slot.done += done;
+            slot.inside -= 1;
+            if panicked {
+                slot.panicked = true;
+                // The part that panicked counts as done: `run` must not
+                // wait for it for ever.
+                slot.done += 1;
+            }
         }
         drop(state);
         FINISHED.notify_all();
@@ -277,6 +300,46 @@ mod tests {
             finished.fetch_add(1, Ordering::SeqCst);
         });
         assert_eq!(finished.load(Ordering::SeqCst), 4);
+    }
+
+    #[test]
+    fn a_job_posted_while_the_helpers_are_on_another_still_gets_them() {
+        // #289: a long job from one thread holds the helpers; a job from a
+        // second thread, posted meanwhile, used to run on that thread
+        // alone. Now the helpers come over once the first job's parts are
+        // all taken, so its parts run on several threads.
+        if threads() < 2 {
+            return;
+        }
+        let mut threads_seen = 0;
+        for _ in 0..20 {
+            let first_started = core::sync::atomic::AtomicBool::new(false);
+            let ids = Mutex::new(Vec::new());
+            ::std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    run(threads(), &|_| {
+                        first_started.store(true, Ordering::SeqCst);
+                        ::std::thread::sleep(::std::time::Duration::from_millis(150));
+                    });
+                });
+                while !first_started.load(Ordering::SeqCst) {
+                    ::std::thread::yield_now();
+                }
+                let shared = run(threads() * 8, &|_| {
+                    ids.lock().unwrap().push(::std::thread::current().id());
+                    ::std::thread::sleep(::std::time::Duration::from_millis(40));
+                });
+                assert!(shared, "the job was not posted to the helpers");
+            });
+            let mut ids = ids.into_inner().unwrap();
+            ids.sort_by_key(|id| alloc::format!("{id:?}"));
+            ids.dedup();
+            threads_seen = ids.len();
+            if threads_seen > 1 {
+                break;
+            }
+        }
+        assert!(threads_seen > 1, "the second job ran on one thread alone");
     }
 
     #[test]
