@@ -22,6 +22,7 @@ the templates in `_layouts/` and `_includes/`.
 - [A helper call at every block: putting QEMU's inline exit check back into Unicorn](2026-12-08-a-helper-call-at-every-block.md) (#163, #147, #173)
 - [Where a window shows nothing: clicks through a layered window's holes, a picture over its own window, and glass in bands](2026-12-11-where-a-window-shows-nothing.md) (#337, #338)
 - [A kernel that cannot say no to one program: allocations sized by a program, and why a failed one stopped the whole OS](2026-12-11-a-kernel-cannot-say-no-to-one-program.md) (#348, #336)
+- [Tests that failed only in small runs: thread ids that were someone else's, and a clock that starts at its first reading](2026-12-11-two-tests-that-shared-a-clock-and-a-thread.md) (#354, #347)
 - [Room for colours nobody asked for: an 8 GiB colour table that only bare metal noticed](2026-12-11-room-for-colours-nobody-asked-for.md) (#336)
 - [Black is see-through on glass: Firefox's popup corners, the alpha nobody kept, and a desktop that blends only where asked](2026-12-11-black-is-see-through-on-glass.md) (#288)
 - [Pixels that are not colours: depth rectangles that make fragments, depth-and-stencil ones that do not, and compressed blocks given back as they came](2026-12-11-pixels-that-are-not-colours.md) (#327, #328)
