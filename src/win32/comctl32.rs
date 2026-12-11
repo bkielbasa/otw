@@ -820,11 +820,147 @@ impl ListItem {
     }
 }
 
+/// A list view's rows. A list that keeps its items has one ListItem a
+/// row. A virtual one (LVS_OWNERDATA) keeps, as Windows does, only how
+/// many rows its owner has and the state (selection, focus) of the rows
+/// that have one: the owner gives the rest when asked (LVN_GETDISPINFO),
+/// so 100 million rows cost nothing (#356).
+#[derive(Clone, Debug, Default)]
+struct Rows {
+    kept: Vec<ListItem>,
+    /// LVS_OWNERDATA: the owner's row count, and the states not 0.
+    virtual_rows: Option<(usize, std::collections::BTreeMap<usize, u32>)>,
+}
+
+impl Rows {
+    /// A virtual list's row: everything asked of the owner.
+    fn owner_row(state: u32) -> ListItem {
+        ListItem { callback: u64::MAX, state, ..ListItem::default() }
+    }
+
+    fn is_virtual(&self) -> bool {
+        self.virtual_rows.is_some()
+    }
+
+    fn len(&self) -> usize {
+        match &self.virtual_rows {
+            Some((count, _)) => *count,
+            None => self.kept.len(),
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<ListItem> {
+        match &self.virtual_rows {
+            Some((count, states)) => (index < *count).then(|| Rows::owner_row(states.get(&index).copied().unwrap_or(0))),
+            None => self.kept.get(index).cloned(),
+        }
+    }
+
+    fn state(&self, index: usize) -> Option<u32> {
+        match &self.virtual_rows {
+            Some((count, states)) => (index < *count).then(|| states.get(&index).copied().unwrap_or(0)),
+            None => self.kept.get(index).map(|item| item.state),
+        }
+    }
+
+    /// Set row `index`'s state; its old one, or None past the rows.
+    fn set_state(&mut self, index: usize, state: u32) -> Option<u32> {
+        match &mut self.virtual_rows {
+            Some((count, states)) => {
+                if index >= *count {
+                    return None;
+                }
+                let old = if state == 0 { states.remove(&index) } else { states.insert(index, state) };
+                Some(old.unwrap_or(0))
+            }
+            None => self.kept.get_mut(index).map(|item| core::mem::replace(&mut item.state, state)),
+        }
+    }
+
+    /// The rows whose state may be other than 0, with it: every row of a
+    /// list that keeps its items, only those with one of a virtual list.
+    fn states(&self) -> Vec<(usize, u32)> {
+        match &self.virtual_rows {
+            Some((_, states)) => states.iter().map(|(&i, &s)| (i, s)).collect(),
+            None => self.kept.iter().map(|item| item.state).enumerate().collect(),
+        }
+    }
+
+    /// The first row from `start` on with any of the `wanted` state bits
+    /// (all rows when 0).
+    fn next(&self, start: usize, wanted: u32) -> Option<usize> {
+        if wanted == 0 {
+            return (start < self.len()).then_some(start);
+        }
+        match &self.virtual_rows {
+            Some((_, states)) => states.range(start..).find(|(_, s)| **s & wanted != 0).map(|(&i, _)| i),
+            None => self.kept.iter().enumerate().skip(start).find(|(_, item)| item.state & wanted != 0).map(|(i, _)| i),
+        }
+    }
+
+    /// Insert a row at `at` (at the end if past it); where it went. A
+    /// virtual list's new row is its last, as on Windows.
+    fn insert(&mut self, at: usize, item: ListItem) -> usize {
+        match &mut self.virtual_rows {
+            Some((count, _)) => {
+                *count += 1;
+                *count - 1
+            }
+            None => {
+                let at = at.min(self.kept.len());
+                self.kept.insert(at, item);
+                at
+            }
+        }
+    }
+
+    /// Remove row `index`; the rows after it move up one.
+    fn remove(&mut self, index: usize) -> bool {
+        match &mut self.virtual_rows {
+            Some((count, states)) => {
+                if index >= *count {
+                    return false;
+                }
+                *count -= 1;
+                let after = states.split_off(&index);
+                states.extend(after.into_iter().filter(|(i, _)| *i != index).map(|(i, s)| (i - 1, s)));
+                true
+            }
+            None => index < self.kept.len() && {
+                self.kept.remove(index);
+                true
+            },
+        }
+    }
+
+    fn clear(&mut self) {
+        self.kept.clear();
+        if let Some((count, states)) = &mut self.virtual_rows {
+            *count = 0;
+            states.clear();
+        }
+    }
+
+    /// LVM_SETITEMCOUNT on a virtual list: `count` rows, the states of
+    /// those past them gone.
+    fn set_virtual_count(&mut self, count: usize) {
+        let (rows, states) = self.virtual_rows.get_or_insert_with(Default::default);
+        *rows = count;
+        let _ = states.split_off(&count);
+        self.kept = Vec::new();
+    }
+
+    /// Row `index` of a list that keeps its items, to change.
+    fn kept_mut(&mut self, index: usize) -> Option<&mut ListItem> {
+        if self.is_virtual() { None } else { self.kept.get_mut(index) }
+    }
+}
+
 /// A report-view list view: columns, rows, checkboxes and one selection.
 #[derive(Clone, Debug, Default)]
 pub struct ListView {
     columns: Vec<(Vec<u8>, i32)>,
-    items: Vec<ListItem>,
+    items: Rows,
     ex_style: u32,
     top: usize,
 }
@@ -860,7 +996,7 @@ fn item_text_or_callback<M: GuestMemory + ?Sized>(memory: &mut M, item: u32, wid
 /// Subitem `sub` of item `index`'s text: kept, or asked of the parent
 /// (LVN_GETDISPINFO, in the parent's character set).
 fn display_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, index: usize, sub: usize) -> Vec<u8> {
-    let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index).cloned()) else {
+    let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
         return Vec::new();
     };
     if !item.is_callback(sub) {
@@ -938,7 +1074,7 @@ fn list_notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: 
     if parent == 0 {
         return;
     }
-    let lparam = with_list(ctx, hwnd, |list| list.items.get(item.max(0) as usize).map(|i| i.lparam).unwrap_or(0));
+    let lparam = if item < 0 { 0 } else { with_list(ctx, hwnd, |list| list.items.get(item as usize).map(|i| i.lparam).unwrap_or(0)) };
     // NMLISTVIEW in the process's layout.
     let block = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMLISTVIEW, block);
@@ -980,19 +1116,19 @@ fn set_state<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u3
         // Selecting one item clears the others (single selection).
         let mut changes = Vec::new();
         if mask & state & LVIS_SELECTED != 0 {
-            for (i, item) in list.items.iter_mut().enumerate() {
-                if i != index && item.state & (LVIS_SELECTED | LVIS_FOCUSED) != 0 {
-                    let old = item.state;
-                    item.state &= !(LVIS_SELECTED | LVIS_FOCUSED);
-                    changes.push((i, item.state, old));
+            for (i, old) in list.items.states() {
+                if i != index && old & (LVIS_SELECTED | LVIS_FOCUSED) != 0 {
+                    let new = old & !(LVIS_SELECTED | LVIS_FOCUSED);
+                    list.items.set_state(i, new);
+                    changes.push((i, new, old));
                 }
             }
         }
-        if let Some(item) = list.items.get_mut(index) {
-            let old = item.state;
-            item.state = (item.state & !mask) | (state & mask);
-            if item.state != old {
-                changes.push((index, item.state, old));
+        if let Some(old) = list.items.state(index) {
+            let new = (old & !mask) | (state & mask);
+            list.items.set_state(index, new);
+            if new != old {
+                changes.push((index, new, old));
             }
         }
         changes
@@ -1001,6 +1137,29 @@ fn set_state<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u3
         list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, index as i32, new, old);
     }
     invalidate_control(ctx, hwnd);
+}
+
+/// LVM_SETITEMSTATE of every row (-1) of a virtual list: the rows that
+/// have a state are changed, and the parent hears of it once, of row -1,
+/// as Windows tells it. Setting a state on every row is FALSE: focus on
+/// all of them is not allowed, and this list keeps one selection.
+fn set_virtual_states<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, state: u32, mask: u32) -> u32 {
+    if state & mask != 0 {
+        return 0;
+    }
+    let old = with_list(ctx, hwnd, |list| {
+        let mut old = 0;
+        for (i, s) in list.items.states() {
+            old |= s & mask;
+            list.items.set_state(i, s & !mask);
+        }
+        old
+    });
+    if old != 0 {
+        list_notify(ctx, memory, hwnd, LVN_ITEMCHANGED, -1, 0, old);
+    }
+    invalidate_control(ctx, hwnd);
+    1
 }
 
 fn invalidate_control(ctx: &ApiContext, hwnd: u32) {
@@ -1045,29 +1204,30 @@ fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
 fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
-    let mut list = with_list(ctx, hwnd, |list| list.clone());
     let (width, height) = client_size(ctx, hwnd);
     let header = header_height(ctx, hwnd);
     let rows = visible_rows(ctx, hwnd);
-    // The parent gives the texts it keeps itself (only the rows shown).
-    let columns = list.columns.len().max(1);
-    for index in list.top..(list.top + rows).min(list.items.len()) {
-        {
-            for sub in 0..columns {
-                if list.items[index].is_callback(sub) {
-                    let value = display_text(ctx, memory, hwnd, index, sub);
-                    let item = &mut list.items[index];
-                    if item.texts.len() <= sub {
-                        item.texts.resize(sub + 1, Vec::new());
-                    }
-                    item.texts[sub] = value;
+    // Only the rows shown are copied (a virtual list's others do not
+    // exist), and the parent gives the texts it keeps itself.
+    let (columns_kept, ex_style, top, total, mut shown) = with_list(ctx, hwnd, |list| {
+        let shown: Vec<ListItem> = (list.top..(list.top + rows).min(list.items.len())).filter_map(|i| list.items.get(i)).collect();
+        (list.columns.clone(), list.ex_style, list.top, list.items.len(), shown)
+    });
+    let columns = columns_kept.len().max(1);
+    for (offset, item) in shown.iter_mut().enumerate() {
+        for sub in 0..columns {
+            if item.is_callback(sub) {
+                let value = display_text(ctx, memory, hwnd, top + offset, sub);
+                if item.texts.len() <= sub {
+                    item.texts.resize(sub + 1, Vec::new());
                 }
+                item.texts[sub] = value;
             }
         }
     }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
-    let checkboxes = list.ex_style & LVS_EX_CHECKBOXES != 0;
-    let scrollbar = list.items.len() > rows;
+    let checkboxes = ex_style & LVS_EX_CHECKBOXES != 0;
+    let scrollbar = total > rows;
     let list_width = if scrollbar { width - crate::win32::user::SCROLL_SIZE } else { width };
     let mut shared = ctx.shared.borrow_mut();
     user::with_painter(&mut shared, hwnd, true, |p| {
@@ -1076,7 +1236,7 @@ fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         // Column headers.
         let mut x = 0;
         if header > 0 {
-            for (title, column_width) in &list.columns {
+            for (title, column_width) in &columns_kept {
                 let cell = Rect::new(x, 0, (x + column_width).min(list_width), header);
                 p.fill(cell, sys_color(15));
                 p.raised_button(cell);
@@ -1089,8 +1249,8 @@ fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
                 p.raised_button(rest);
             }
         }
-        for (row, item) in list.items.iter().enumerate().skip(list.top).take(rows) {
-            let y = header + (row - list.top) as i32 * ROW_HEIGHT;
+        for (row, item) in shown.iter().enumerate() {
+            let y = header + row as i32 * ROW_HEIGHT;
             let selected = item.state & LVIS_SELECTED != 0;
             let mut x = 2;
             if checkboxes {
@@ -1108,7 +1268,7 @@ fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
                 }
                 x += 17;
             }
-            let first_width = list.columns.first().map(|c| c.1).unwrap_or(list_width) - x;
+            let first_width = columns_kept.first().map(|c| c.1).unwrap_or(list_width) - x;
             let label = item.texts.first().cloned().unwrap_or_default();
             let label_width = crate::win32::user::text_width(&label) + 4;
             let label_rect = Rect::new(x, y, x + label_width.min(first_width.max(0)), y + ROW_HEIGHT);
@@ -1122,13 +1282,13 @@ fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
                 paint(p);
                 p.clip = saved;
             };
-            let first_end = list.columns.first().map(|c| c.1).unwrap_or(list_width);
+            let first_end = columns_kept.first().map(|c| c.1).unwrap_or(list_width);
             let color = if selected && focused { sys_color(14) } else { sys_color(8) };
             clip_to(p, Rect::new(x, y, first_end - 2, y + ROW_HEIGHT), &|p| {
                 p.text(x + 2, y + 1, &label, color, false);
             });
             let mut column_x = first_end;
-            for (index, (_, column_width)) in list.columns.iter().enumerate().skip(1) {
+            for (index, (_, column_width)) in columns_kept.iter().enumerate().skip(1) {
                 if let Some(sub) = item.texts.get(index) {
                     let start = column_x;
                     clip_to(p, Rect::new(start, y, start + column_width - 2, y + ROW_HEIGHT), &|p| {
@@ -1140,7 +1300,7 @@ fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         }
         if scrollbar {
             let bar = Rect::new(list_width, 0, width, height);
-            crate::win32::user::draw_scroll_bar(p, bar, true, 0, list.items.len() as i32 - 1, list.top as i32, rows as u32);
+            crate::win32::user::draw_scroll_bar(p, bar, true, 0, total.min(i32::MAX as usize) as i32 - 1, top.min(i32::MAX as usize) as i32, rows as u32);
         }
     });
     drop(shared);
@@ -1151,6 +1311,15 @@ fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
 /// The SysListView32 window procedure (report view).
 pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let count = || with_list(ctx, hwnd, |list| list.items.len());
+    // A virtual list (LVS_OWNERDATA) keeps no items, from the start.
+    let owner_data = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_OWNERDATA != 0);
+    if owner_data && msg != 0x0002 {
+        with_list(ctx, hwnd, |list| {
+            if !list.items.is_virtual() {
+                list.items.set_virtual_count(0);
+            }
+        });
+    }
     match msg {
         // LVM_GETITEMCOUNT
         0x1004 => count() as u32,
@@ -1164,15 +1333,13 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
             let state = if mask & 8 != 0 { lvi(memory, lparam, 3) & state_mask } else { 0 };
             let item_lparam = if mask & 4 != 0 { lvi(memory, lparam, 8) } else { 0 };
             let at = with_list(ctx, hwnd, |list| {
-                let at = index.min(list.items.len());
                 let mut state = state;
                 if list.ex_style & LVS_EX_CHECKBOXES != 0 && state & LVIS_STATEIMAGEMASK == 0 {
                     state |= 1 << 12; // unchecked
                 }
                 let mut item = ListItem { state, lparam: item_lparam, ..ListItem::default() };
                 item.set_text(0, label);
-                list.items.insert(at, item);
-                at
+                list.items.insert(index, item)
             });
             invalidate_control(ctx, hwnd);
             at as u32
@@ -1187,6 +1354,11 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
                 return 0;
             }
             if msg == 0x1006 || msg == 0x104C {
+                // A virtual list keeps only its rows' states (LVIF_STATE):
+                // the rest is the owner's, as on Windows.
+                if mask & !8 != 0 && with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                    return 0;
+                }
                 // A subitem's text is a column's: past them it fails (its
                 // texts were made up to the program's iSubItem, #350).
                 if mask & 1 != 0 && !with_list(ctx, hwnd, |list| list.is_subitem(sub)) {
@@ -1194,11 +1366,11 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
                 }
                 if mask & 1 != 0 {
                     let value = item_text_or_callback(memory, lparam, wide);
-                    with_list(ctx, hwnd, |list| list.items[index].set_text(sub, value));
+                    with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.set_text(sub, value)));
                 }
                 if mask & 4 != 0 {
                     let value = lvi(memory, lparam, 8);
-                    with_list(ctx, hwnd, |list| list.items[index].lparam = value);
+                    with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.lparam = value));
                 }
                 if mask & 8 != 0 {
                     let (state, state_mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
@@ -1206,7 +1378,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
                 }
                 invalidate_control(ctx, hwnd);
             } else {
-                let item = with_list(ctx, hwnd, |list| list.items[index].clone());
+                let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { return 0 };
                 if mask & 1 != 0 {
                     let (va, capacity) = (lvi(memory, lparam, 5), lvi(memory, lparam, 6));
                     let value = display_text(ctx, memory, hwnd, index, sub);
@@ -1224,7 +1396,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         }
         // LVM_DELETEITEM, LVM_DELETEALLITEMS
         0x1008 => {
-            let removed = with_list(ctx, hwnd, |list| (wparam as usize) < list.items.len() && { list.items.remove(wparam as usize); true });
+            let removed = with_list(ctx, hwnd, |list| list.items.remove(wparam as usize));
             invalidate_control(ctx, hwnd);
             u32::from(removed)
         }
@@ -1239,14 +1411,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         // LVM_GETNEXTITEM(start, flags): LVNI_ALL 0, LVNI_FOCUSED 1, LVNI_SELECTED 2
         0x100C => with_list(ctx, hwnd, |list| {
             let start = if wparam as i32 == -1 { 0 } else { wparam as usize + 1 };
-            let wanted = lparam & 3;
-            list.items
-                .iter()
-                .enumerate()
-                .skip(start)
-                .find(|(_, item)| wanted == 0 || item.state & wanted != 0)
-                .map(|(i, _)| i as u32)
-                .unwrap_or(u32::MAX)
+            list.items.next(start, lparam & 3).map_or(u32::MAX, |i| i as u32)
         }),
         // LVM_ENSUREVISIBLE
         0x1013 => {
@@ -1340,13 +1505,16 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         // LVM_SETITEMSTATE (index -1: all), LVM_GETITEMSTATE
         0x102B => {
             let (state, mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
+            if wparam as i32 == -1 && with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                return set_virtual_states(ctx, memory, hwnd, state, mask);
+            }
             let indices: Vec<usize> = if wparam as i32 == -1 { (0..count()).collect() } else { vec![wparam as usize] };
             for index in indices {
                 set_state(ctx, memory, hwnd, index, state, mask);
             }
             1
         }
-        0x102C => with_list(ctx, hwnd, |list| list.items.get(wparam as usize).map(|i| i.state & lparam).unwrap_or(0)),
+        0x102C => with_list(ctx, hwnd, |list| list.items.state(wparam as usize).map(|state| state & lparam).unwrap_or(0)),
         // LVM_GETITEMTEXTA/W, LVM_SETITEMTEXTA/W
         0x102D | 0x1073 => {
             let sub = lvi(memory, lparam, 2) as usize;
@@ -1359,7 +1527,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
             let value = item_text_or_callback(memory, lparam, msg == 0x1074);
             let set = with_list(ctx, hwnd, |list| {
                 let column = list.is_subitem(sub);
-                match list.items.get_mut(wparam as usize) {
+                match list.items.kept_mut(wparam as usize) {
                     Some(item) if column => {
                         item.set_text(sub, value);
                         true
@@ -1377,7 +1545,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
                 let mask = if wparam == 0 { u32::MAX } else { wparam };
                 list.ex_style = (list.ex_style & !mask) | (lparam & mask);
                 if list.ex_style & LVS_EX_CHECKBOXES != 0 {
-                    for item in &mut list.items {
+                    for item in &mut list.items.kept {
                         if item.state & LVIS_STATEIMAGEMASK == 0 {
                             item.state |= 1 << 12;
                         }
@@ -1390,7 +1558,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         }
         0x1037 => with_list(ctx, hwnd, |list| list.ex_style),
         // LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_GETCOUNTPERPAGE
-        0x1032 => with_list(ctx, hwnd, |list| list.items.iter().filter(|i| i.state & LVIS_SELECTED != 0).count() as u32),
+        0x1032 => with_list(ctx, hwnd, |list| list.items.states().iter().filter(|(_, s)| s & LVIS_SELECTED != 0).count() as u32),
         0x1027 => with_list(ctx, hwnd, |list| list.top as u32),
         0x1028 => visible_rows(ctx, hwnd) as u32,
         // LVM_SETITEMCOUNT: a list that asks its parent for its items
@@ -1398,19 +1566,15 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         0x102F => {
             let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
             if style & LVS_OWNERDATA != 0 {
-                // (Each item is kept: as many as OTW can give, and FALSE
-                // past them, not the kernel's heap, #350.)
-                let made = with_list(ctx, hwnd, |list| {
-                    let callback = ListItem { callback: u64::MAX, ..ListItem::default() };
-                    let count = wparam as usize;
-                    let more = count.saturating_sub(list.items.len());
-                    crate::kernel::sized::reserve(&mut list.items, more)?;
-                    list.items.resize(count, callback);
-                    list.top = list.top.min(list.items.len().saturating_sub(1));
-                    Some(())
+                // Only the count is kept (#356); an int's, so a
+                // negative one is FALSE.
+                let Ok(count) = usize::try_from(wparam as i32) else { return 0 };
+                with_list(ctx, hwnd, |list| {
+                    list.items.set_virtual_count(count);
+                    list.top = list.top.min(count.saturating_sub(1));
                 });
                 invalidate_control(ctx, hwnd);
-                return u32::from(made.is_some());
+                return 1;
             }
             1
         }
@@ -1453,7 +1617,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
             }
             let checkboxes = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_CHECKBOXES != 0);
             if checkboxes && x < 18 {
-                let state = with_list(ctx, hwnd, |list| list.items[index].state);
+                let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
                 let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
                 set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
             }
@@ -1484,7 +1648,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
             if total == 0 {
                 return 0;
             }
-            let current = with_list(ctx, hwnd, |list| list.items.iter().position(|i| i.state & LVIS_SELECTED != 0));
+            let current = with_list(ctx, hwnd, |list| list.items.next(0, LVIS_SELECTED));
             // Enter opens the selected item.
             if wparam == 0x0D {
                 list_notify(ctx, memory, hwnd, NM_RETURN, current.map_or(-1, |c| c as i32), 0, 0);
@@ -1500,7 +1664,7 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
                 0x23 => total - 1,
                 0x20 => {
                     if let Some(index) = current {
-                        let state = with_list(ctx, hwnd, |list| list.items[index].state);
+                        let state = with_list(ctx, hwnd, |list| list.items.state(index).unwrap_or(0));
                         let checked = (state & LVIS_STATEIMAGEMASK) >> 12 == 2;
                         set_state(ctx, memory, hwnd, index, if checked { 1 << 12 } else { 2 << 12 }, LVIS_STATEIMAGEMASK);
                     }
@@ -1590,7 +1754,7 @@ mod tests {
             memory.write_u32(item + offset, value);
         }
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x104D, 0, item), 0);
-        let kept = with_list(&ctx, hwnd, |list| list.items[0].clone());
+        let kept = with_list(&ctx, hwnd, |list| list.items.get(0).unwrap());
         assert!(kept.is_callback(0));
         // A plain text is kept and given back as it is.
         let text = 0x2_0100;
@@ -1607,14 +1771,16 @@ mod tests {
         let ctx = ApiContext::default();
         let mut memory = Sparse::default();
         let hwnd = list(&ctx, 0x1 | LVS_OWNERDATA);
-        listview_proc(&ctx, &mut memory, hwnd, 0x102F, 4, 0); // LVM_SETITEMCOUNT
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102F, 4, 0), 1); // LVM_SETITEMCOUNT
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 4); // LVM_GETITEMCOUNT
-        assert!(with_list(&ctx, hwnd, |list| list.items.iter().all(|i| i.is_callback(0) && i.is_callback(3))));
-        // #350: 4 Gi items (48 bytes each) are FALSE, and the list keeps
-        // its count.
+        assert!(with_list(&ctx, hwnd, |list| (0..4).all(|i| list.items.get(i).is_some_and(|i| i.is_callback(0) && i.is_callback(3)))));
+        assert!(with_list(&ctx, hwnd, |list| list.items.get(4).is_none()));
+        // The count is an int: a negative one is FALSE, and the list
+        // keeps its count.
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102F, u32::MAX, 0), 0);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 4);
-        // A subitem that is no column's: FALSE, not 2 Gi texts.
+        // A virtual list keeps no text (LVM_SETITEMTEXT, LVM_SETITEM with
+        // LVIF_TEXT): FALSE, as on Windows.
         let item = 0x2_0000;
         let text = 0x2_0100;
         memory.write_bytes(text, b"x\0");
@@ -1623,11 +1789,60 @@ mod tests {
         }
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102E, 0, item), 0); // LVM_SETITEMTEXTA
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1006, 0, item), 0); // LVM_SETITEMA
-        assert!(with_list(&ctx, hwnd, |list| list.items[0].texts.len() <= 1));
+        assert!(with_list(&ctx, hwnd, |list| list.items.get(0).is_some_and(|i| i.texts.is_empty())));
         // A list that keeps its items only makes room.
         let ctx = ApiContext::default();
         let hwnd = list(&ctx, 0x1);
         listview_proc(&ctx, &mut memory, hwnd, 0x102F, 4, 0);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 0);
+    }
+
+    /// LVITEM with only LVIF_STATE: `state` under `mask`.
+    fn state_item(memory: &mut Sparse, state: u32, mask: u32) -> u32 {
+        let item = 0x3_0000;
+        for (offset, value) in [(0, 8), (12, state), (16, mask)] {
+            memory.write_u32(item + offset, value);
+        }
+        item
+    }
+
+    #[test]
+    fn a_virtual_list_of_100_million_rows_keeps_only_its_count_and_states() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = list(&ctx, 0x1 | LVS_OWNERDATA);
+        // #356: a hundred million rows, and nothing kept a row.
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102F, 100_000_000, 0), 1);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 100_000_000);
+        assert!(with_list(&ctx, hwnd, |list| list.items.kept.capacity() == 0 && list.items.states().is_empty()));
+        // Selecting a row far down keeps its state, and only its.
+        let item = state_item(&mut memory, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102B, 99_999_998, item), 1); // LVM_SETITEMSTATE
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102C, 99_999_998, LVIS_SELECTED), LVIS_SELECTED); // LVM_GETITEMSTATE
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1032, 0, 0), 1); // LVM_GETSELECTEDCOUNT
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x100C, u32::MAX, 2), 99_999_998); // LVM_GETNEXTITEM(LVNI_SELECTED)
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x100C, 5, 0), 6); // LVNI_ALL
+        // Selecting another clears it (one selection).
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102B, 7, item), 1);
+        assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(7, LVIS_SELECTED | LVIS_FOCUSED)]);
+        // A row deleted above it moves it up; one inserted is the last.
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1008, 3, 0), 1); // LVM_DELETEITEM
+        assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(6, LVIS_SELECTED | LVIS_FOCUSED)]);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 99_999_999);
+        let blank = state_item(&mut memory, 0, 0);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1007, 0, blank), 99_999_999); // LVM_INSERTITEMA
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1004, 0, 0), 100_000_000);
+        // Every row (-1): clearing is done to the rows that have a state;
+        // setting one on every row is FALSE.
+        let all = state_item(&mut memory, LVIS_SELECTED, LVIS_SELECTED);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102B, u32::MAX, all), 0);
+        let none = state_item(&mut memory, 0, LVIS_SELECTED);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102B, u32::MAX, none), 1);
+        assert_eq!(with_list(&ctx, hwnd, |list| list.items.states()), vec![(6, LVIS_FOCUSED)]);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1032, 0, 0), 0);
+        // A smaller count drops the states past it.
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102F, 5, 0), 1);
+        assert!(with_list(&ctx, hwnd, |list| list.items.states().is_empty()));
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102C, 6, u32::MAX), 0);
     }
 }
