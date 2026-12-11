@@ -1506,7 +1506,12 @@ pub fn read_dib_info<M: GuestMemory + ?Sized>(
     } else {
         clr_used as usize
     };
-    let mut colors = Vec::with_capacity(color_count);
+    // Only a table of 2, 16 or 256 colours is read. Above 8 bits a pixel
+    // biClrUsed counts an optional table GDI does not use, and programs
+    // leave it as it was: Windows 95 Paint's 24-bit section came with
+    // 0x7FB77A72, and room for that many colours, 8 GiB asked of the
+    // bare-metal kernel's heap, stopped OTW (#336).
+    let mut colors = Vec::with_capacity(if bpp <= 8 { color_count } else { 0 });
     if bpp <= 8 {
         if usage == 1 {
             for index in 0..color_count {
@@ -6789,6 +6794,34 @@ mod tests {
     /// A BITMAPINFOHEADER (`size` bytes, the rest of a V4/V5 header 0) of
     /// a `w` by `h` (top-down) DIB with `bpp` bits and `masks`
     /// (BI_BITFIELDS, at offset 40 whatever the header's size).
+    #[test]
+    fn a_24_bit_section_takes_no_room_for_the_colours_its_header_leaves_as_it_was() {
+        // Windows 95 Paint's picture: a 24-bit BITMAPINFOHEADER whose
+        // biClrUsed it never set (0x7FB77A72 on OTW). Room for that many
+        // colours was 8,570,923,464 bytes, and the bare-metal kernel
+        // stopped when its heap could not give them (#336). Windows makes
+        // the section; only a table of up to 256 colours is read.
+        let (ctx, mut memory) = setup();
+        let mut header = bitfields_header(40, 4, 2, 24, None);
+        header[32..36].copy_from_slice(&0x7FB7_7A72u32.to_le_bytes());
+        memory.write_bytes(0x1000, &header);
+        let info = read_dib_info(&mut memory, 0x1000, 0, &default_palette()).expect("a valid header");
+        assert!(info.colors.is_empty());
+        assert_eq!(info.colors.capacity(), 0, "no room asked for the colours above 8 bits a pixel");
+        let (dc, _, bits) = bitfields_section(&ctx, &mut memory, &header, 0x1000);
+        assert_ne!(bits, 0);
+        gdi(&ctx, &mut memory, "SetPixelV", &[dc, 1, 0, 0x00_33_22_11]);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 1, 0]), 0x00_33_22_11);
+        // (Top-down: the first row's second pixel, as blue, green, red.)
+        assert_eq!(memory.read_bytes(bits + 3, 3).unwrap(), [0x33, 0x22, 0x11]);
+        // An 8-bit header's biClrUsed past 256 means the whole table.
+        let mut header = bitfields_header(40, 4, 2, 8, None);
+        header[32..36].copy_from_slice(&0x7FB7_7A72u32.to_le_bytes());
+        memory.write_bytes(0x3000, &header);
+        let info = read_dib_info(&mut memory, 0x3000, 0, &default_palette()).expect("a valid header");
+        assert_eq!((info.color_count, info.colors.len()), (256, 256));
+    }
+
     fn bitfields_header(size: u32, w: u32, h: u32, bpp: u16, masks: Option<(u32, u32, u32)>) -> Vec<u8> {
         let compression = if masks.is_some() { 3u32 } else { 0 };
         let mut header: Vec<u8> = [size, w, (-(h as i32)) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, bpp].iter().flat_map(|v| v.to_le_bytes())).chain(compression.to_le_bytes()).chain([0u8; 20]).collect();
