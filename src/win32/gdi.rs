@@ -536,6 +536,10 @@ pub struct GlLayer {
     /// The frame's top byte is its alpha (a DirectComposition picture of
     /// another process): a see-through window is composed with it (#288).
     pub alpha: bool,
+    /// With `alpha`, some of its pixels are not opaque: it is composed
+    /// over its window's own pixels, in any window (#338), as the DWM
+    /// composes a child's DirectComposition visual over its parent.
+    pub translucent: bool,
 }
 
 impl GlLayer {
@@ -558,6 +562,7 @@ impl GlLayer {
             height: self.height,
             region: self.clip.intersect_rect(&dest.intersect(&within)),
             alpha: self.alpha,
+            translucent: self.translucent,
         }
     }
 }
@@ -576,6 +581,8 @@ pub struct LayerShot {
     pub region: Region,
     /// Its top byte is its alpha, premultiplied.
     alpha: bool,
+    /// Some of its pixels are not opaque: composed over what is under it.
+    translucent: bool,
 }
 
 impl LayerShot {
@@ -589,6 +596,12 @@ impl LayerShot {
         let mut clip = self.region.clone();
         clip.offset(ox, oy);
         let clip = clip.subtract(hidden);
+        if self.translucent {
+            // Over the window's own pixels, put there by compose_window
+            // (#338).
+            crate::win32::see_through::blend_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels, true, &crate::win32::see_through::Look::Opaque);
+            return;
+        }
         copy_frame(surface, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels, self.alpha);
     }
 
@@ -622,7 +635,11 @@ pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i3
         Some(region) => region.intersect_rect(&surface.bounds()),
         None => Region::from_rect(surface.bounds()),
     };
-    let look = shared.gui.window(top).map_or(crate::win32::see_through::Look::Opaque, crate::win32::see_through::look);
+    let mut look = shared.gui.window(top).map_or(crate::win32::see_through::Look::Opaque, crate::win32::see_through::look);
+    if let crate::win32::see_through::Look::Glass { backdrop: Some(colour), .. } = &mut look {
+        // (The frame's colour as it is drawn: active or not.)
+        *colour = crate::win32::theme::caption(shared.gui.active_hwnd == top);
+    }
     if !look.is_opaque() {
         crate::win32::see_through::blend_surface(frame, surface, x, y, &whole, &look);
         if let Some(layer) = shown_layer(shared, top) {
@@ -647,7 +664,9 @@ pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i3
         shot.draw_on(frame, x, y, &Region::empty());
         return None;
     }
-    blit_surface(frame, surface, x, y, &whole.subtract(&shot.region));
+    // (A translucent layer goes over the surface: all of it is copied.)
+    let under = if shot.translucent { whole } else { whole.subtract(&shot.region) };
+    blit_surface(frame, surface, x, y, &under);
     Some(shot)
 }
 
@@ -655,7 +674,7 @@ pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i3
 /// desktop then has what is behind it in the frame before
 /// [`compose_window`] blends it over.
 pub fn see_through(shared: &SharedState, top: u32) -> bool {
-    shared.gui.window(top).is_some_and(|window| !crate::win32::see_through::look(window).is_opaque())
+    shared.gui.window(top).is_some_and(|window| crate::win32::see_through::look(window).shows_behind())
 }
 
 /// What a desktop that draws windows back to front, and leaves for the
@@ -1124,6 +1143,7 @@ pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M,
     layer.back = std::sync::Arc::try_unwrap(shown).ok();
     (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, 0, x, y, width, height, clip);
     layer.alpha = false;
+    layer.translucent = false;
     shared.gui.mark_dirty();
     Some(true)
 }
@@ -1137,23 +1157,35 @@ pub fn shown_layer(shared: &SharedState, top: u32) -> Option<&GlLayer> {
 
 /// Copy pixels, only the bits `keep` (0xFF_FFFF: 0RGB, the top byte
 /// cleared), in bands on the processors for a big frame.
-fn copy_pixels(to: &mut [u32], from: &[u32], keep: u32) {
+///
+/// Returns whether every pixel copied has a top byte of 0xFF (opaque, for
+/// a frame with alpha).
+fn copy_pixels(to: &mut [u32], from: &[u32], keep: u32) -> bool {
     let threads = crate::platform::parallel::threads();
     if threads <= 1 || to.len() < FRAME_PARALLEL_PIXELS {
+        let mut all = 0xFF;
         for (d, s) in to.iter_mut().zip(from) {
             *d = s & keep;
+            all &= s >> 24;
         }
-        return;
+        return all == 0xFF;
     }
+    let opaque = std::sync::atomic::AtomicBool::new(true);
     let per = to.len().div_ceil(threads * 2);
     let parts: Vec<std::sync::Mutex<Option<&mut [u32]>>> = to.chunks_mut(per).map(|c| std::sync::Mutex::new(Some(c))).collect();
     crate::platform::parallel::run(parts.len(), &|i| {
         let Some(part) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
         let _doing = std::doing("gdi frame copy");
+        let mut all = 0xFF;
         for (d, s) in part.iter_mut().zip(&from[i * per..]) {
             *d = s & keep;
+            all &= s >> 24;
+        }
+        if all != 0xFF {
+            opaque.store(false, std::sync::atomic::Ordering::Relaxed);
         }
     });
+    opaque.into_inner()
 }
 
 /// Put top-level window `top`'s OpenGL layer into its surface and drop
@@ -1199,11 +1231,13 @@ pub fn show_hosted(shared: &mut SharedState, top: u32, window: u32, hosted: u32,
     let layer = shared.gdi.layers.entry(top).or_default();
     let mut back = layer.back.take().unwrap_or_default();
     back.resize(count, 0);
-    copy_pixels(&mut back, &pixels[..count], if alpha { u32::MAX } else { 0xFF_FFFF });
+    let opaque = copy_pixels(&mut back, &pixels[..count], if alpha { u32::MAX } else { 0xFF_FFFF });
     let shown = core::mem::replace(&mut layer.front, std::sync::Arc::new(back));
     layer.back = std::sync::Arc::try_unwrap(shown).ok();
     (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, hosted, x, y, width, height, clip);
     layer.alpha = alpha;
+    // (Opaque throughout: copied over the window as before, #338.)
+    layer.translucent = alpha && !opaque;
     shared.gui.mark_dirty();
 }
 
@@ -5908,7 +5942,7 @@ mod tests {
         let mut frame = Surface::new(6, 1, 24);
         frame.pixels.fill(0xDE_AD00); // last frame's
         let back = Rect::new(0, 0, 4, 1);
-        let layer = LayerShot { pixels: std::sync::Arc::new(vec![0x0000_00AA; 4]), x: 0, y: 0, width: 4, height: 1, region: Region::from_rect(Rect::new(0, 0, 4, 1)), alpha: false };
+        let layer = LayerShot { pixels: std::sync::Arc::new(vec![0x0000_00AA; 4]), x: 0, y: 0, width: 4, height: 1, region: Region::from_rect(Rect::new(0, 0, 4, 1)), alpha: false, translucent: false };
         let drawn = vec![back];
         let mut layers = vec![(layer, 0, 0, drawn.len())];
         let popup = [Rect::new(2, 0, 6, 1)];
@@ -5918,7 +5952,7 @@ mod tests {
         // Then the popup is blended: what is behind shows through it.
         let mut surface = Surface::with_alpha(4, 1);
         surface.pixels = vec![0, 0, 0x8000_0000, 0xFF12_3456];
-        let look = crate::win32::see_through::Look::Glass { client: surface.bounds() };
+        let look = crate::win32::see_through::Look::Glass { client: surface.bounds(), inner: None, backdrop: None };
         crate::win32::see_through::blend_surface(&mut frame, &surface, 2, 0, &Region::from_rect(surface.bounds()), &look);
         // (Black glass at 2 and 3: the layer behind; 0x11 at 127/255 = 8.)
         assert_eq!(frame.pixels, [0xAA, 0xAA, 0xAA, 0xAA, 0x08_0808, 0x12_3456]);

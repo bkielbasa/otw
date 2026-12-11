@@ -137,25 +137,25 @@ pub struct View {
     /// window region (`SetWindowRgn`, relative to the window), outside
     /// which the pointer is not over it.
     pub windows: Vec<(Rect, Option<Region>)>,
+    /// Where each of `windows` lets the pointer through (a layered
+    /// window's transparent pixels, #337).
+    pub through: Vec<crate::win32::see_through::Through>,
     /// It shows a top-level window the user can see ([`shows_a_window`]).
     pub has_window: bool,
 }
 
 impl View {
     pub fn of(gui: &GuiState, background: bool) -> Self {
-        let windows = gui
-            .windows
-            .iter()
-            .filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.minimized)
-            .map(|w| (Rect::sized(w.x, w.y, w.width, w.height), w.region.clone()))
-            .collect();
-        Self { shown: gui.shown.share(), background, windows, has_window: shows_a_window(gui) }
+        let shown: Vec<&crate::win32::GuestWindow> = gui.windows.iter().filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.minimized).collect();
+        let windows = shown.iter().map(|w| (Rect::sized(w.x, w.y, w.width, w.height), w.region.clone())).collect();
+        let through = shown.iter().map(|w| crate::win32::see_through::mouse_through(w)).collect();
+        Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui) }
     }
 
     fn at(&self, x: i32, y: i32) -> bool {
-        self.windows
-            .iter()
-            .any(|(r, region)| r.contains(x, y) && region.as_ref().is_none_or(|region| region.contains(x - r.left, y - r.top)))
+        self.windows.iter().zip(&self.through).any(|((r, region), through)| {
+            r.contains(x, y) && region.as_ref().is_none_or(|region| region.contains(x - r.left, y - r.top)) && !through.at(x - r.left, y - r.top)
+        })
     }
 }
 

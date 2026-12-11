@@ -538,9 +538,12 @@ pub struct GuestWindow {
     /// What SetLayeredWindowAttributes or UpdateLayeredWindow last asked:
     /// in effect while the window is WS_EX_LAYERED (#288).
     pub layering: Option<see_through::Layering>,
-    /// DwmExtendFrameIntoClientArea with negative margins: its client
-    /// area is a sheet of glass, composed with its pixels' alpha (#288).
-    pub glass: bool,
+    /// DwmExtendFrameIntoClientArea's margins: its client area (or bands
+    /// of it) is glass, composed with its pixels' alpha (#288, #338).
+    pub glass: Option<see_through::Glass>,
+    /// Where a layered window lets the mouse through (its key colour,
+    /// alpha 0 per pixel), found when it is painted or updated (#337).
+    pub holes: Option<std::sync::Arc<see_through::Holes>>,
 }
 
 /// State kept by the built-in control classes.

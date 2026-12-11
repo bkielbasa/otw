@@ -556,13 +556,14 @@ pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
 }
 
 /// Topmost visible top-level window under a screen point (inside its
-/// window region, if it has one).
+/// window region, if it has one; not where a layered window lets the
+/// mouse through, #337).
 pub fn top_level_at(gui: &GuiState, sx: i32, sy: i32) -> Option<u32> {
     gui.windows
         .iter()
         .rev()
         .filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.minimized)
-        .find(|w| Rect::sized(w.x, w.y, w.width, w.height).contains(sx, sy) && in_window_region(w, sx - w.x, sy - w.y))
+        .find(|w| Rect::sized(w.x, w.y, w.width, w.height).contains(sx, sy) && in_window_region(w, sx - w.x, sy - w.y) && !crate::win32::see_through::lets_mouse_through(w, sx - w.x, sy - w.y))
         .map(|w| w.hwnd)
 }
 
@@ -3629,8 +3630,10 @@ pub fn begin_paint<M: GuestMemory + ?Sized>(
     hdc
 }
 
-pub fn end_paint(ctx: &ApiContext, _hwnd: u32, hdc: u32) {
-    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+pub fn end_paint(ctx: &ApiContext, hwnd: u32, hdc: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gdi.dcs.remove(&hdc);
+    crate::win32::see_through::update_holes(&mut shared, hwnd);
 }
 
 // ── Input routing ────────────────────────────────────────────────────────
@@ -6550,7 +6553,9 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             ok(ctx.shared.borrow_mut().gdi.new_dc(target))
         }
         "ReleaseDC" => {
-            ctx.shared.borrow_mut().gdi.dcs.remove(&args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gdi.dcs.remove(&args[1]);
+            crate::win32::see_through::update_holes(&mut shared, args[0]);
             ok(1)
         }
         "InvalidateRect" => {
@@ -8503,6 +8508,116 @@ mod tests {
         let _ = m.write_bytes(0x7210, &[0, 0, 255, 0]);
         api(&mut m, "USER32.dll", "UpdateLayeredWindow", &[hwnd, 0, 0, 0, 0, 0, 0, 0x7210, 4]);
         assert_eq!(composed_over(&ctx, hwnd, 0x0000FF)[..3], [0x800000, 0x00FF00, 0]);
+        end_process(&ctx);
+    }
+
+    #[test]
+    fn the_mouse_goes_through_a_layered_window_where_it_shows_nothing() {
+        // Issue #337: "the areas of the window that are color-keyed or
+        // whose alpha value is zero will let the mouse messages through".
+        // A layered window over another of the same program, both at
+        // (100, 100), 10x10.
+        let (ctx, back) = process_with_window("OTW_Holes_337", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let params = CreateParams { class: "OTW_Holes_337".into(), style: WS_POPUP, ex_style: crate::win32::see_through::WS_EX_LAYERED, width: 10, height: 10, ..CreateParams::default() };
+        let front = create_window(&ctx, &mut m, params);
+        let api = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, m, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        for hwnd in [back, front] {
+            // SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW
+            api(&mut m, "USER32.dll", "SetWindowPos", &[hwnd, 0, 100, 100, 10, 10, 0x54]);
+        }
+        let at = |x: i32, y: i32| top_level_at(&ctx.shared.borrow().gui, x, y);
+        let paint = |m: &mut Sparse, x: u32, colour: u32| {
+            let hdc = api(m, "USER32.dll", "GetDC", &[front]);
+            api(m, "GDI32.dll", "SetPixel", &[hdc, x, 0, colour]);
+            api(m, "USER32.dll", "ReleaseDC", &[front, hdc]);
+        };
+        let hdc = api(&mut m, "USER32.dll", "GetDC", &[front]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        let white = api(&mut m, "GDI32.dll", "GetStockObject", &[0]);
+        api(&mut m, "USER32.dll", "FillRect", &[hdc, 0x6000, white]);
+        api(&mut m, "USER32.dll", "ReleaseDC", &[front, hdc]);
+        paint(&mut m, 0, 0x00FF_00FF);
+        assert_eq!(at(100, 100), Some(front), "not layered yet: hit everywhere");
+        // Magenta is its colour key.
+        api(&mut m, "USER32.dll", "SetLayeredWindowAttributes", &[front, 0x00FF_00FF, 255, 1]);
+        assert_eq!(at(100, 100), Some(back), "the key: through to the window behind");
+        assert_eq!(at(101, 100), Some(front));
+        assert_eq!(api(&mut m, "USER32.dll", "WindowFromPoint", &[100, 100]), back);
+        // It paints (1, 0) magenta too: found when it lets the DC go.
+        paint(&mut m, 1, 0x00FF_00FF);
+        assert_eq!(at(101, 100), Some(back));
+        // The desktop's view between frames agrees.
+        let view = crate::win32::published::View::of(&ctx.shared.borrow().gui, false);
+        let through: Vec<bool> = view.through.iter().map(|t| t.at(1, 0)).collect();
+        assert_eq!(through, [false, true], "the back window, the layered one");
+        // WS_EX_TRANSPARENT: through everywhere.
+        api(&mut m, "USER32.dll", "SetWindowLongW", &[front, (-20i32) as u32, crate::win32::see_through::WS_EX_LAYERED | crate::win32::see_through::WS_EX_TRANSPARENT]);
+        assert_eq!(at(105, 105), Some(back));
+        end_process(&ctx);
+    }
+
+    #[test]
+    fn a_translucent_frame_from_another_process_goes_over_its_opaque_window() {
+        // Issue #338: the DWM composes a child's DirectComposition visual
+        // over its parent's own pixels, in any window: where the picture
+        // has alpha 0 the parent's drawing shows, not black.
+        let (browser, window) = process_with_window("OTW_Opaque_338", WS_POPUP, 0, "");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_338", WS_POPUP, 0, "");
+        let pid = browser.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let api = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&browser, m, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        assert_ne!(api(&mut m, "USER32.dll", "SetParent", &[compositor, window]), 0);
+        api(&mut m, "USER32.dll", "ShowWindow", &[window, 4]);
+        let hdc = api(&mut m, "USER32.dll", "GetDC", &[window]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        let white = api(&mut m, "GDI32.dll", "GetStockObject", &[0]);
+        api(&mut m, "USER32.dll", "FillRect", &[hdc, 0x6000, white]);
+        api(&mut m, "USER32.dll", "ReleaseDC", &[window, hdc]);
+        let post = |pixels: Vec<u32>| {
+            let frame = crate::win32::embed::Frame { target: window, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels, alpha: true };
+            crate::win32::embed::post(pid, frame);
+            crate::win32::xmsg::take(&browser);
+        };
+        // Transparent, half-transparent black, then opaque green.
+        let mut pixels = vec![0xFF00_FF00u32; 100];
+        pixels[0] = 0;
+        pixels[1] = 0x8000_0000;
+        post(pixels);
+        let shown = composed_over(&browser, window, 0x2060A0);
+        // (White at 127/255: 0x7F.)
+        assert_eq!(shown[..3], [0xFF_FFFF, 0x7F_7F7F, 0x00_FF00], "the window's white under the picture, not black or what is behind");
+        // All opaque: copied as before.
+        post(vec![0xFF12_3456; 100]);
+        assert!(!browser.shared.borrow().gdi.layers[&window].translucent);
+        assert_eq!(composed_over(&browser, window, 0x2060A0)[0], 0x12_3456);
+        end_process(&gpu);
+        end_process(&browser);
+    }
+
+    #[test]
+    fn positive_dwm_margins_make_bands_of_glass() {
+        // Issue #338: margins of their own size extend the frame into the
+        // client area in bands; a popup's band shows what is behind it.
+        let (ctx, popup) = process_with_window("OTW_Bands_338", WS_POPUP, 0, "");
+        ctx.shared.borrow_mut().x64 = true;
+        let pid = ctx.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        // MARGINS: left 0, right 0, top 2, bottom 0.
+        let _ = m.write_bytes(0x6100, &[0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(crate::win32::nt6::display::call(&ctx, &mut m, "DwmExtendFrameIntoClientArea", &[u64::from(popup), 0x6100]), Some(0));
+        let glass = ctx.shared.borrow().gui.window(popup).unwrap().glass;
+        assert_eq!(glass, Some(crate::win32::see_through::Glass::Margins { left: 0, right: 0, top: 2, bottom: 0 }));
+        assert!(ctx.shared.borrow().gdi.surfaces[&popup].alpha);
+        // GDI's black everywhere (alpha 0): the top two rows show what is
+        // behind, the rest is black.
+        dispatch(&ctx, &mut m, &ImportName::ByName("ShowWindow".into()), &[popup, 4], 0);
+        let hdc = dispatch(&ctx, &mut m, &ImportName::ByName("GetDC".into()), &[popup], 0).unwrap().value;
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        dispatch(&ctx, &mut m, &ImportName::ByName("FillRect".into()), &[hdc, 0x6000, 9], 0);
+        let shown = composed_over(&ctx, popup, 0x2060A0);
+        assert_eq!((shown[0], shown[19], shown[20], shown[99]), (0x2060A0, 0x2060A0, 0, 0));
         end_process(&ctx);
     }
 

@@ -1141,6 +1141,7 @@ fn set_layering<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
     let Some(window) = shared.gui.window_mut(hwnd) else { return 1 };
     window.layering = Some(layering);
     crate::win32::user::sync_surface_alpha(shared, hwnd);
+    crate::win32::see_through::update_holes(shared, hwnd);
     shared.gui.mark_dirty();
     1
 }

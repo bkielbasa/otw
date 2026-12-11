@@ -322,8 +322,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (DwmIsCompositionEnabled). Negative margins make the client
         // area a sheet of glass: composed with its pixels' alpha, so
         // what GDI paints black there shows what is behind (Firefox's
-        // popups, #288). Margins of their own size draw no glass on OTW:
-        // the frame extends into a client area the program paints.
+        // popups, #288). Positive margins make bands of glass along the
+        // client area's edges (#338). A window with a frame has its glass
+        // over the frame's colour, as Windows 10 draws it.
         "DwmExtendFrameIntoClientArea" => {
             if !ctx.shared.borrow().x64 {
                 return Some(DWM_E_COMPOSITIONDISABLED);
@@ -342,7 +343,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let mut shared = ctx.shared.borrow_mut();
             let shared = &mut *shared;
             if let Some(window) = shared.gui.window_mut(p(0)) {
-                let glass = margins.iter().any(|&m| m < 0);
+                let glass = crate::win32::see_through::Glass::from_margins([margins[0], margins[1], margins[2], margins[3]]);
                 if window.glass != glass {
                     window.glass = glass;
                     crate::win32::user::sync_surface_alpha(shared, p(0));

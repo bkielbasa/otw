@@ -33,6 +33,9 @@ use crate::win32::GuestWindow;
 
 /// WS_EX_LAYERED.
 pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+/// WS_EX_TRANSPARENT: a layered window with it lets all mouse input
+/// through.
+pub const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
 /// SetLayeredWindowAttributes' flags.
 pub const LWA_COLORKEY: u32 = 1;
 pub const LWA_ALPHA: u32 = 2;
@@ -99,16 +102,55 @@ pub enum Look {
     Opaque,
     /// A layered window (`WS_EX_LAYERED`) as its `Layering` says.
     Layered(Layering),
-    /// A sheet of DWM glass over the client area (`client`, in the
-    /// window's coordinates): its pixels premultiplied with their own
-    /// alpha (0 where GDI drew); the frame around it opaque.
-    Glass { client: Rect },
+    /// DWM glass in the client area (`client`, in the window's
+    /// coordinates), all of it or (positive margins) the bands around
+    /// `inner`: its pixels premultiplied with their own alpha (0 where GDI
+    /// drew) over what is behind the window, or for a window with a frame
+    /// over the frame's colour (`backdrop`: Windows 10 draws the caption
+    /// there, nothing behind shows, #338); the rest opaque.
+    Glass { client: Rect, inner: Option<Rect>, backdrop: Option<u32> },
 }
 
 impl Look {
     pub fn is_opaque(&self) -> bool {
         matches!(self, Look::Opaque)
     }
+
+    /// Whether what is behind the window shows through it: the desktop
+    /// then puts it in first (`gdi::put_behind`).
+    pub fn shows_behind(&self) -> bool {
+        !matches!(self, Look::Opaque | Look::Glass { backdrop: Some(_), .. })
+    }
+}
+
+/// DwmExtendFrameIntoClientArea's MARGINS, as the window keeps them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glass {
+    /// Negative margins: a sheet of glass over the whole client area.
+    Sheet,
+    /// Positive margins: glass in bands this wide along the client
+    /// area's edges.
+    Margins { left: i32, right: i32, top: i32, bottom: i32 },
+}
+
+impl Glass {
+    /// From MARGINS (cxLeftWidth, cxRightWidth, cyTopHeight,
+    /// cyBottomHeight): None for all 0, no glass.
+    pub fn from_margins(m: [i32; 4]) -> Option<Self> {
+        if m.iter().any(|&v| v < 0) {
+            Some(Glass::Sheet)
+        } else if m.iter().all(|&v| v == 0) {
+            None
+        } else {
+            Some(Glass::Margins { left: m[0], right: m[1], top: m[2], bottom: m[3] })
+        }
+    }
+}
+
+/// Whether a window has a frame the DWM draws (a caption or a sizing
+/// border): its glass is composed over the frame's colour.
+fn framed(window: &GuestWindow) -> bool {
+    window.style & (crate::win32::user::WS_CAPTION | crate::win32::user::WS_THICKFRAME) != 0
 }
 
 /// How `window` is composed.
@@ -118,9 +160,15 @@ pub fn look(window: &GuestWindow) -> Look {
             return Look::Layered(layering);
         }
     }
-    if window.glass {
+    if let Some(glass) = window.glass {
         let (l, t, r, b) = crate::win32::user::nc_insets(window);
-        return Look::Glass { client: Rect::new(l, t, (window.width - r).max(l), (window.height - b).max(t)) };
+        let client = Rect::new(l, t, (window.width - r).max(l), (window.height - b).max(t));
+        let inner = match glass {
+            Glass::Sheet => None,
+            Glass::Margins { left, right, top, bottom } => Some(Rect::new(client.left + left, client.top + top, client.right - right, client.bottom - bottom)),
+        };
+        let backdrop = framed(window).then(|| crate::win32::theme::caption(true));
+        return Look::Glass { client, inner, backdrop };
     }
     Look::Opaque
 }
@@ -149,6 +197,112 @@ pub fn set_surface_alpha(surface: &mut Surface, alpha: bool) -> bool {
         }
     }
     true
+}
+
+/// The pixels of a layered window's picture the mouse goes through
+/// (#337): those of its colour key, and those with alpha 0 in a picture
+/// with an alpha per pixel. "Hit testing of a layered window is based on
+/// the shape and transparency of the window": a click there goes to the
+/// window behind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Holes {
+    width: i32,
+    height: i32,
+    bits: Vec<u64>,
+}
+
+impl Holes {
+    /// Whether (x, y), in the window's coordinates, is a hole.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        if x < 0 || y < 0 || x >= self.width || y >= self.height {
+            return false;
+        }
+        let at = (y * self.width + x) as usize;
+        self.bits[at / 64] & (1 << (at % 64)) != 0
+    }
+}
+
+/// The holes `layering` makes in `surface` (a layered window's): None
+/// when it makes none (no key, no alpha per pixel, or none of its pixels
+/// is see-through).
+pub fn holes_of(layering: &Layering, surface: &Surface) -> Option<Holes> {
+    if layering.key.is_none() && !(layering.per_pixel && surface.alpha) {
+        return None;
+    }
+    let mut bits = vec![0u64; surface.pixels.len().div_ceil(64)];
+    let mut any = false;
+    for (at, &p) in surface.pixels.iter().enumerate() {
+        let hole = layering.key == Some(p & 0xFF_FFFF) || (layering.per_pixel && surface.alpha && p >> 24 == 0);
+        if hole {
+            bits[at / 64] |= 1 << (at % 64);
+            any = true;
+        }
+    }
+    any.then_some(Holes { width: surface.width, height: surface.height, bits })
+}
+
+/// Whether the mouse goes through top-level window `window` at (x, y), in
+/// its coordinates (#337): a layered window that is WS_EX_TRANSPARENT,
+/// has an alpha of 0, or has a hole there (its key colour, or alpha 0 per
+/// pixel). Other windows (glass included) are hit everywhere.
+pub fn lets_mouse_through(window: &GuestWindow, x: i32, y: i32) -> bool {
+    mouse_through(window).at(x, y)
+}
+
+/// Where the mouse goes through a top-level window (#337), as kept by
+/// the desktop's view of a program between frames (`published::View`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Through {
+    /// Nowhere: it is hit everywhere (most windows).
+    Nowhere,
+    /// Everywhere (WS_EX_LAYERED | WS_EX_TRANSPARENT, or alpha 0).
+    Everywhere,
+    /// At its holes.
+    Holes(std::sync::Arc<Holes>),
+}
+
+impl Through {
+    pub fn at(&self, x: i32, y: i32) -> bool {
+        match self {
+            Through::Nowhere => false,
+            Through::Everywhere => true,
+            Through::Holes(holes) => holes.contains(x, y),
+        }
+    }
+}
+
+/// Where the mouse goes through `window`.
+pub fn mouse_through(window: &GuestWindow) -> Through {
+    if window.ex_style & WS_EX_LAYERED == 0 {
+        return Through::Nowhere;
+    }
+    if window.ex_style & WS_EX_TRANSPARENT != 0 {
+        return Through::Everywhere;
+    }
+    match (window.layering, &window.holes) {
+        (Some(layering), _) if layering.alpha == 0 => Through::Everywhere,
+        (Some(_), Some(holes)) => Through::Holes(holes.clone()),
+        _ => Through::Nowhere,
+    }
+}
+
+/// Find the holes of window `hwnd`'s top-level window again from its
+/// surface (#337): after UpdateLayeredWindow or SetLayeredWindowAttributes,
+/// and after the program painted it (EndPaint, ReleaseDC). Costs a pass
+/// over the surface only for a layered window with a key or an alpha per
+/// pixel.
+pub fn update_holes(shared: &mut crate::win32::SharedState, hwnd: u32) {
+    let Some(top) = shared.gui.top_level_for(hwnd) else { return };
+    let Some(window) = shared.gui.window(top) else { return };
+    let holes = match (window.ex_style & WS_EX_LAYERED != 0, window.layering, shared.gdi.surfaces.get(&top)) {
+        (true, Some(layering), Some(surface)) => holes_of(&layering, surface).map(std::sync::Arc::new),
+        _ => None,
+    };
+    if let Some(window) = shared.gui.window_mut(top) {
+        if window.holes.is_some() || holes.is_some() {
+            window.holes = holes;
+        }
+    }
 }
 
 /// `(s * a + d * (255 - a)) / 255` a channel, rounded: a pixel `src` at
@@ -196,9 +350,10 @@ fn pixel(look: &Look, dst: u32, src: u32, x: i32, y: i32) -> u32 {
                 mix(dst, src, u32::from(l.alpha))
             }
         }
-        Look::Glass { client } => {
-            if x >= client.left && x < client.right && y >= client.top && y < client.bottom {
-                over(dst, src, 255)
+        Look::Glass { client, inner, backdrop } => {
+            let inside = |r: &Rect| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+            if inside(client) && !inner.as_ref().is_some_and(inside) {
+                over(backdrop.unwrap_or(dst), src, 255)
             } else {
                 src & 0xFF_FFFF
             }
@@ -330,8 +485,8 @@ mod tests {
         assert_eq!(look(&w), Look::Opaque);
         // Glass: its client area (all of a popup).
         let mut g = window(0);
-        g.glass = true;
-        assert_eq!(look(&g), Look::Glass { client: Rect::new(0, 0, 4, 2) });
+        g.glass = Some(Glass::Sheet);
+        assert_eq!(look(&g), Look::Glass { client: Rect::new(0, 0, 4, 2), inner: None, backdrop: None });
         assert!(wants_alpha(&g));
     }
 
@@ -339,7 +494,7 @@ mod tests {
     fn glass_lets_black_gdi_pixels_through_and_keeps_the_frame_opaque() {
         // A captioned window of 4x2 whose client area is the right 2x1
         // (insets as if): glass there only.
-        let look = Look::Glass { client: Rect::new(2, 1, 4, 2) };
+        let look = Look::Glass { client: Rect::new(2, 1, 4, 2), inner: None, backdrop: None };
         let mut surface = Surface::with_alpha(4, 2);
         // GDI drew black (alpha 0) everywhere, but a red at (3, 1), and a
         // premultiplied half-transparent blue at (2, 1).
@@ -389,7 +544,7 @@ mod tests {
         // Firefox's popup: the window black (alpha 0), a 3x1 WebRender
         // frame over it with a transparent corner, a shadow at 1/4 and
         // the menu's opaque grey.
-        let look = Look::Glass { client: Rect::new(0, 0, 3, 1) };
+        let look = Look::Glass { client: Rect::new(0, 0, 3, 1), inner: None, backdrop: None };
         let mut frame = Surface::new(3, 1, 24);
         frame.pixels = vec![0x2060A0; 3];
         let mut surface = Surface::with_alpha(3, 1);
@@ -405,6 +560,87 @@ mod tests {
         let half = Look::Layered(Layering::attributes(0, 128, LWA_ALPHA));
         blend_frame(&mut frame, &Region::from_rect(Rect::new(0, 0, 1, 1)), 0, 0, 1, 1, &[0x00FF_FFFF], false, &half);
         assert_eq!(frame.pixels, [0x808080]);
+    }
+
+    #[test]
+    fn dwm_margins_say_where_the_glass_is() {
+        // MARGINS: cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight.
+        assert_eq!(Glass::from_margins([-1, -1, -1, -1]), Some(Glass::Sheet));
+        assert_eq!(Glass::from_margins([0, 0, -1, 0]), Some(Glass::Sheet), "any negative one");
+        assert_eq!(Glass::from_margins([0; 4]), None);
+        assert_eq!(Glass::from_margins([1, 2, 3, 4]), Some(Glass::Margins { left: 1, right: 2, top: 3, bottom: 4 }));
+        // A popup (no frame) with a band of 1 at its top: glass there, over
+        // what is behind; the rest of its client area opaque.
+        let mut w = window(0);
+        w.width = 4;
+        w.height = 3;
+        w.glass = Glass::from_margins([0, 0, 1, 0]);
+        let look = look(&w);
+        assert_eq!(look, Look::Glass { client: Rect::new(0, 0, 4, 3), inner: Some(Rect::new(0, 1, 4, 3)), backdrop: None });
+        assert!(look.shows_behind());
+        let mut surface = Surface::with_alpha(4, 3);
+        surface.pixels.fill(0x0012_3456); // GDI's: alpha 0
+        let mut frame = Surface::new(4, 3, 24);
+        frame.pixels.fill(0x10_1010);
+        blend_surface(&mut frame, &surface, 0, 0, &Region::from_rect(surface.bounds()), &look);
+        assert_eq!(frame.pixels[..4], [0x22_4466; 4], "the band: GDI's colour added to what is behind");
+        assert_eq!(frame.pixels[4..], [0x12_3456; 8], "below it: opaque");
+    }
+
+    #[test]
+    fn glass_in_a_framed_window_is_over_the_frame_s_colour() {
+        // Windows 10 draws the caption's colour under a framed window's
+        // glass: nothing behind the window shows (#338).
+        let mut w = window(0);
+        w.style = crate::win32::user::WS_CAPTION;
+        w.width = 40;
+        w.height = 40;
+        w.glass = Some(Glass::Sheet);
+        let Look::Glass { backdrop, .. } = look(&w) else { panic!("glass") };
+        assert_eq!(backdrop, Some(crate::win32::theme::caption(true)));
+        assert!(!look(&w).shows_behind(), "the desktop need not put in what is behind");
+        let look = Look::Glass { client: Rect::new(0, 0, 2, 1), inner: None, backdrop: Some(0x1B_1B1F) };
+        let mut surface = Surface::with_alpha(2, 1);
+        surface.pixels = vec![0, 0xFF20_2020];
+        let mut frame = Surface::new(2, 1, 24);
+        frame.pixels.fill(0xFF_FFFF);
+        blend_surface(&mut frame, &surface, 0, 0, &Region::from_rect(surface.bounds()), &look);
+        assert_eq!(frame.pixels, [0x1B_1B1F, 0x20_2020], "GDI's black: the caption's colour, not the white behind");
+    }
+
+    #[test]
+    fn a_layered_window_s_holes_are_its_key_and_its_transparent_pixels() {
+        // #337: the mouse goes through where a layered window shows
+        // nothing.
+        let mut surface = Surface::with_alpha(3, 1);
+        surface.pixels = vec![0xFF00_FF00, 0x0000_0000, 0x80FF_00FF];
+        // Per-pixel alpha: (1, 0) is a hole; the half-transparent (2, 0) is not.
+        let holes = holes_of(&Layering::picture(0, 255, AC_SRC_ALPHA, ULW_ALPHA), &surface).unwrap();
+        assert_eq!((0..3).map(|x| holes.contains(x, 0)).collect::<Vec<_>>(), [false, true, false]);
+        assert!(!holes.contains(3, 0) && !holes.contains(-1, 0), "outside it: not a hole");
+        // A key (magenta, COLORREF 0x00FF00FF): (2, 0).
+        let holes = holes_of(&Layering::attributes(0x00FF_00FF, 0, LWA_COLORKEY), &surface).unwrap();
+        assert_eq!((0..3).map(|x| holes.contains(x, 0)).collect::<Vec<_>>(), [false, false, true]);
+        // A constant alpha makes none; neither does a key no pixel has.
+        assert_eq!(holes_of(&Layering::attributes(0, 128, LWA_ALPHA), &surface), None);
+        assert_eq!(holes_of(&Layering::attributes(0x0000_00FF, 0, LWA_COLORKEY), &surface), None);
+        // Where a window lets the mouse through.
+        let mut w = window(WS_EX_LAYERED);
+        assert_eq!(mouse_through(&w), Through::Nowhere, "layered, nothing asked yet");
+        w.layering = Some(Layering::attributes(0x00FF_00FF, 0, LWA_COLORKEY));
+        w.holes = holes_of(&w.layering.unwrap(), &surface).map(std::sync::Arc::new);
+        assert!(lets_mouse_through(&w, 2, 0) && !lets_mouse_through(&w, 0, 0));
+        w.layering = Some(Layering::attributes(0, 0, LWA_ALPHA));
+        assert_eq!(mouse_through(&w), Through::Everywhere, "alpha 0");
+        w.layering = Some(Layering::attributes(0, 255, LWA_ALPHA));
+        w.holes = None;
+        w.ex_style |= WS_EX_TRANSPARENT;
+        assert_eq!(mouse_through(&w), Through::Everywhere, "WS_EX_TRANSPARENT");
+        w.ex_style = WS_EX_TRANSPARENT;
+        assert_eq!(mouse_through(&w), Through::Nowhere, "not layered: WS_EX_TRANSPARENT alone does not");
+        let mut g = window(0);
+        g.glass = Some(Glass::Sheet);
+        assert_eq!(mouse_through(&g), Through::Nowhere, "glass is hit everywhere");
     }
 
     #[test]
