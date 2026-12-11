@@ -1,11 +1,12 @@
 //! Colour pixel rectangles and bitmaps as fragments (#342: OpenGL 2.1
 //! sections 3.6.4, 3.7 and 4.3.3: the raster position's depth, through
 //! the depth, alpha and stencil tests, blending and the colour mask), and
-//! depth and stencil read from the read framebuffer (#343). Values
+//! depth and stencil read from the read framebuffer (#343), and those
+//! fragments shaded by a bound program's fragment shader (#357). Values
 //! computed by hand.
 
 use super::context::*;
-use super::objects::Attachment;
+use super::objects::{Attachment, ProgramObject, ShaderObject, GL_FRAGMENT_SHADER, GL_VERTEX_SHADER};
 use super::pixels::Bitmap;
 
 const LESS: u32 = 0x0201;
@@ -182,4 +183,83 @@ fn a_framebuffer_object_read_while_the_window_is_drawn() {
     c.copy_to_target(0x0DE1, 0, Some(DEPTH24_STENCIL8), None, 2, 1, 1, 1, 0);
     let t = &c.textures[&5];
     assert_eq!((t.level_floats(0).map(|f| f[0][0]), t.stencil_of(0)), (Some(0.5), Some(&[3u8][..])));
+}
+
+// #357
+
+/// Program `fs` (and `vs`, when not empty), linked and made current.
+fn use_program(c: &mut Context, vs: &str, fs: &str) {
+    let mut units = Vec::new();
+    for (kind, source) in [(GL_VERTEX_SHADER, vs), (GL_FRAGMENT_SHADER, fs)] {
+        if source.is_empty() {
+            continue;
+        }
+        let mut s = ShaderObject { kind, source: source.to_string(), ..ShaderObject::default() };
+        s.compile();
+        assert!(s.status, "{}", s.log);
+        units.push((s.stage(), s.compiled.clone()));
+    }
+    let mut p = ProgramObject::default();
+    p.link(&units);
+    assert!(p.status, "{}", p.log);
+    c.objects.next_shader += 1;
+    let name = c.objects.next_shader;
+    c.objects.programs.insert(name, p);
+    c.program = name;
+}
+
+const PASS_VS: &str = "#version 120
+void main() { gl_FrontColor = gl_Color; gl_Position = ftransform(); }";
+
+/// Green and red swapped, blue from the first texture coordinate's s.
+const SWAP_FS: &str = "#version 120
+void main() { gl_FragColor = vec4(gl_Color.g, gl_Color.r, gl_TexCoord[0].s, 1.0); }";
+
+#[test]
+fn a_program_shades_draw_pixels_with_the_pixel_colour() {
+    // With a vertex shader the fragments still read gl_Color as the
+    // pixel's colour (no vertex runs): green becomes red.
+    let mut c = context_at(0.0, 0.0, 0.0);
+    use_program(&mut c, PASS_VS, SWAP_FS);
+    c.command(Cmd::DrawPixels(2, 1, vec![GREEN, 0xFF80_0000]));
+    // (1, 0): red 0x80 (128 / 255) becomes green 0x80.
+    assert_eq!([c.color[at(0, 0)], c.color[at(1, 0)]], [0xFFFF_0000, 0xFF00_8000]);
+    // Without a fragment shader the fixed function colours them.
+    let mut c = context_at(0.0, 0.0, 0.0);
+    use_program(&mut c, PASS_VS, "");
+    c.command(Cmd::DrawPixels(1, 1, vec![GREEN]));
+    assert_eq!(c.color[at(0, 0)], GREEN);
+}
+
+#[test]
+fn a_program_shades_bitmaps_with_the_raster_colour_and_coordinates() {
+    // Raster colour red and s = 0.5 at the raster position: green from
+    // red, blue 0.5 (127.5 + 0.5: 0x80).
+    let mut c = Context::new(4, 4);
+    c.command(Cmd::Color(RED));
+    c.command(Cmd::TexCoord([0.5, 0.0, 0.0, 1.0]));
+    c.command(Cmd::WindowPos([1.0, 2.0, 0.0]));
+    use_program(&mut c, "", SWAP_FS);
+    c.command(Cmd::Bitmap(one_bit()));
+    assert_eq!(c.color[at(1, 2)], 0xFF00_FF80);
+    assert_eq!(c.color.iter().filter(|&&p| p != 0).count(), 1);
+}
+
+#[test]
+fn a_program_shades_copy_pixels_and_reads_the_raster_depth() {
+    // gl_FragCoord.z is the raster position's depth (0.25: red 63.75 +
+    // 0.5, 0x40), its x the pixel centre's; a discarded fragment writes
+    // nothing.
+    let fs = "#version 120
+void main() {
+    if (gl_FragCoord.x > 3.0) discard;
+    gl_FragColor = vec4(gl_FragCoord.z, gl_Color.g, 0.0, 1.0);
+}";
+    let mut c = context_at(2.0, 0.0, 0.25);
+    c.color[at(0, 0)] = GREEN;
+    c.color[at(1, 0)] = GREEN;
+    use_program(&mut c, "", fs);
+    c.command(Cmd::CopyPixels(0, 0, 2, 1, 0x1800));
+    // (2, 0): x 2.5, drawn; (3, 0): x 3.5, discarded.
+    assert_eq!([c.color[at(2, 0)], c.color[at(3, 0)]], [0xFF40_FF00, 0]);
 }

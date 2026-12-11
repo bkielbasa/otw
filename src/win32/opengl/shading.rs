@@ -484,72 +484,7 @@ impl Context {
             flat = if self.shade_flat { vec![true; 4] } else { Vec::new() };
         }
         // The fragment stage.
-        let fragment = linked.fragment.as_ref().map(|fs| {
-            let inputs = fragment_sources(fs, linked.vertex.as_ref());
-            // A program that only mixes its texels by constants (VLC's
-            // YUV to RGB): shaded by its affine forms, not interpreted.
-            let mut affine = if fast_path() && !self.interpret {
-                let none = HashMap::new();
-                let bound = Bound { constants: &constants, textures: &none, units: &units, sampler_units: &sampler_units };
-                Affine::analyse(&fs.shader.program, &bound)
-            } else {
-                None
-            };
-            if super::api::frames::trace() {
-                // Said once a program.
-                static LAST: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
-                let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
-                let this = Rc::as_ptr(&linked) as usize;
-                if *last != this {
-                    *last = this;
-                    eprintln!("[gl frames] program {:#x}: {}", this, if affine.is_some() { "affine" } else { "interpreted" });
-                }
-            }
-            // Derivatives cost three runs a fragment: only when the
-            // program takes them itself or a texture's level depends on
-            // them.
-            let explicit = fs.shader.program.instructions.iter().any(|i| matches!(i.opcode, dxbc::op::DERIV_RTX | dxbc::op::DERIV_RTY | dxbc::op::DERIV_RTX_COARSE..=dxbc::op::DERIV_RTY_FINE | dxbc::op::LOD));
-            let slot_textures = || sampler_units.iter().filter_map(|u| units.get(*u as usize)).filter_map(|n| self.textures.get(n));
-            // A texture's filters, or its unit's sampler object's.
-            let needs_lod = sampler_units.iter().enumerate().any(|(slot, u)| {
-                let Some(t) = units.get(*u as usize).and_then(|n| self.textures.get(n)) else { return false };
-                match sampler_objects.get(slot).copied().flatten() {
-                    Some(p) => t.width > 0 && p.needs_lod(t.level_count() > 1),
-                    None => t.needs_lod(),
-                }
-            });
-            let derivatives = fs.shader.uses_derivatives() && (explicit || needs_lod);
-            let plain = slot_textures().all(|t| t.kind() == super::textures::Kind::D2 && t.floats.is_none())
-                && units.iter().all(|&n| n == 0 || !self.textures.get(&n).is_some_and(|t| t.kind() != super::textures::Kind::D2))
-                && sampler_objects.iter().all(Option::is_none)
-                && !derivatives;
-            // The affine forms sample 2D textures at their base level by
-            // two coordinates: other textures and levels interpret.
-            if !plain {
-                affine = None;
-            }
-            let quad = (affine.is_none() && fs.shader.runs_quads() && quads_on()).then(|| {
-                let mut quad = dxbc::Quad::new(&fs.shader);
-                quad.y_up = true;
-                quad
-            });
-            FragmentProgram {
-                derivatives,
-                quad,
-                plain,
-                invocation: Invocation::new(&fs.shader),
-                inputs,
-                constants,
-                sampler_units,
-                units,
-                affine,
-                scratch: Vec::new(),
-                textures: HashMap::new(),
-                height: self.height,
-                early_depth: !fs.writes_depth && !fs.uses_discard,
-                linked: linked.clone(),
-            }
-        });
+        let fragment = linked.fragment.as_ref().map(|fs| self.fragment_program(&linked, fs, linked.vertex.as_ref(), constants, sampler_units, units, &sampler_objects));
         let mut setup = self.setup_public();
         setup.flat = flat;
         let program = fragment.map(Box::new);
@@ -560,6 +495,97 @@ impl Context {
             (extras.two_side, extras.back) = program_back_colours(vs, linked.fragment.is_some(), self.is_enabled(GL_VERTEX_PROGRAM_TWO_SIDE));
         }
         self.begin_pass(mode, transformed, sizes, setup, program, extras)
+    }
+
+    /// The fragment stage of a draw with program `linked`'s fragment
+    /// shader `fs`, its inputs from vertex shader `vs`'s outputs (None:
+    /// the fixed function's layout of values, a pixel rectangle's).
+    #[allow(clippy::too_many_arguments)]
+    fn fragment_program(&self, linked: &Rc<Linked>, fs: &StageCode, vs: Option<&StageCode>, constants: Vec<[u32; 4]>, sampler_units: Vec<u32>, units: [u32; 16], sampler_objects: &[Option<super::textures::SamplerParams>]) -> FragmentProgram {
+        let inputs = fragment_sources(fs, vs);
+        // A program that only mixes its texels by constants (VLC's
+        // YUV to RGB): shaded by its affine forms, not interpreted.
+        let mut affine = if fast_path() && !self.interpret {
+            let none = HashMap::new();
+            let bound = Bound { constants: &constants, textures: &none, units: &units, sampler_units: &sampler_units };
+            Affine::analyse(&fs.shader.program, &bound)
+        } else {
+            None
+        };
+        if super::api::frames::trace() {
+            // Said once a program.
+            static LAST: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+            let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+            let this = Rc::as_ptr(&linked) as usize;
+            if *last != this {
+                *last = this;
+                eprintln!("[gl frames] program {:#x}: {}", this, if affine.is_some() { "affine" } else { "interpreted" });
+            }
+        }
+        // Derivatives cost three runs a fragment: only when the
+        // program takes them itself or a texture's level depends on
+        // them.
+        let explicit = fs.shader.program.instructions.iter().any(|i| matches!(i.opcode, dxbc::op::DERIV_RTX | dxbc::op::DERIV_RTY | dxbc::op::DERIV_RTX_COARSE..=dxbc::op::DERIV_RTY_FINE | dxbc::op::LOD));
+        let slot_textures = || sampler_units.iter().filter_map(|u| units.get(*u as usize)).filter_map(|n| self.textures.get(n));
+        // A texture's filters, or its unit's sampler object's.
+        let needs_lod = sampler_units.iter().enumerate().any(|(slot, u)| {
+            let Some(t) = units.get(*u as usize).and_then(|n| self.textures.get(n)) else { return false };
+            match sampler_objects.get(slot).copied().flatten() {
+                Some(p) => t.width > 0 && p.needs_lod(t.level_count() > 1),
+                None => t.needs_lod(),
+            }
+        });
+        let derivatives = fs.shader.uses_derivatives() && (explicit || needs_lod);
+        let plain = slot_textures().all(|t| t.kind() == super::textures::Kind::D2 && t.floats.is_none())
+            && units.iter().all(|&n| n == 0 || !self.textures.get(&n).is_some_and(|t| t.kind() != super::textures::Kind::D2))
+            && sampler_objects.iter().all(Option::is_none)
+            && !derivatives;
+        // The affine forms sample 2D textures at their base level by
+        // two coordinates: other textures and levels interpret.
+        if !plain {
+            affine = None;
+        }
+        let quad = (affine.is_none() && fs.shader.runs_quads() && quads_on()).then(|| {
+            let mut quad = dxbc::Quad::new(&fs.shader);
+            quad.y_up = true;
+            quad
+        });
+        FragmentProgram {
+            derivatives,
+            quad,
+            plain,
+            invocation: Invocation::new(&fs.shader),
+            inputs,
+            constants,
+            sampler_units,
+            units,
+            affine,
+            scratch: Vec::new(),
+            textures: HashMap::new(),
+            height: self.height,
+            early_depth: !fs.writes_depth && !fs.uses_discard,
+            linked: linked.clone(),
+        }
+    }
+
+    /// The fragment stage of the current program for a pixel rectangle's
+    /// or a bitmap's fragments (#357; OpenGL 2.1 sections 3.6.4, 3.7 and
+    /// 3.11): its fragment shader, reading gl_Color, gl_TexCoord and
+    /// gl_FogFragCoord where the fixed function puts them (no vertex
+    /// shader runs: they are the raster position's and the pixel's).
+    /// None without a program or without a fragment shader.
+    pub(super) fn pixel_program(&self) -> Option<Box<FragmentProgram>> {
+        let program = self.objects.programs.get(&self.program)?;
+        let linked = program.linked.clone()?;
+        let fs = linked.fragment.as_ref()?;
+        let constants = self.program_constants(&linked, program.constants.clone(), &program.block_bindings);
+        let (sampler_units, units) = self.resolve_samplers(&linked, &program.sampler_units);
+        let sampler_objects: Vec<Option<super::textures::SamplerParams>> = program
+            .sampler_units
+            .iter()
+            .map(|&unit| self.objects.samplers.get(&self.unit_samplers.get(unit as usize).copied().unwrap_or(0)).copied())
+            .collect();
+        Some(Box::new(self.fragment_program(&linked, fs, None, constants, sampler_units, units, &sampler_objects)))
     }
 
     /// Where a program's samplers read: a sampler slot's unit to a

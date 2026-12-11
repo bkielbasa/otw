@@ -2458,15 +2458,19 @@ impl Context {
     /// and colour (a depth rectangle's: the raster colour; a colour one's:
     /// its pixel's), the raster position's texture coordinates, through
     /// the per-fragment operations a fixed-function draw takes (scissor,
-    /// texturing, alpha, stencil and depth tests, blending or the logical
-    /// operation, the colour mask, the draw buffers, every sample). The
+    /// texturing or a bound program's fragment shader, alpha, stencil
+    /// and depth tests, blending or the logical operation, the colour mask,
+    /// the draw buffers, every sample). The
     /// depth is written only as the depth test writes it: with the test
     /// on and glDepthMask(GL_TRUE).
     pub(super) fn pixel_fragments(&mut self, cells: &[(i32, i32, f32, [f32; 4])], texcoord: [f32; 4]) {
         let size = (self.width, self.height);
         let rect = self.clip_rect();
         let setup = self.setup();
-        let mut target = Target::new(self, None, &setup);
+        // A bound program's fragment shader shades them (#357), reading
+        // the colour and coordinates where the fixed function has them.
+        let program = self.pixel_program();
+        let mut target = Target::new(self, program, &setup);
         let mut values: Vec<f32> = [0.0; 4].iter().chain(&texcoord).copied().collect();
         for &(x, y, z, color) in cells {
             let row = size.1 as i32 - 1 - y;
