@@ -31,6 +31,11 @@ env:
   # Smaller caches and faster builds: nothing here debugs a test binary.
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  # The test profile keeps line tables on a developer's machine (backtraces
+  # with lines). CI prints no backtraces (a panic's message has its file and
+  # line without debug info), and the line tables cost memory the 7 GB macOS
+  # ARM64 runner does not have: the lib test build swapped there (#400).
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 defaults:
   run:
@@ -74,8 +79,34 @@ jobs:
         if: runner.os == 'macOS'
         # scripts/cargo.sh finds Homebrew's LLVM and OpenSSL 3 (the system
         # openssl is LibreSSL, which cannot make Ed25519 keys).
+        #
+        # Only what the runner image lacks, and nothing upgraded (#400):
+        # Intel Macs are a Homebrew Tier 3 platform with no bottles, so
+        # `brew install` there built cmake, OpenSSL, Python and LLVM from
+        # source for over an hour (or failed at `brew link`). On Intel, LLVM
+        # is left out (bindgen uses Xcode's libclang, as scripts/cargo.sh
+        # finds it) and so are cmake/ninja (the image has cmake, and
+        # scripts/toolchain.sh fetches a portable ninja when it is missing).
+        timeout-minutes: 15
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
         run: |
-          brew install cmake ninja llvm openssl@3
+          want=(openssl@3)
+          if [[ "$RUNNER_ARCH" == ARM64 ]]; then
+            want+=(cmake ninja llvm)
+          fi
+          missing=()
+          for formula in "${want[@]}"; do
+            brew list --formula --versions "$formula" >/dev/null 2>&1 || missing+=("$formula")
+          done
+          echo "wanted: ${want[*]}; missing: ${missing[*]:-none}"
+          if (( ${#missing[@]} )); then
+            brew install "${missing[@]}"
+          fi
           brew install --cask font-dejavu || true
           echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
           which -a openssl; openssl version
@@ -107,23 +138,56 @@ jobs:
           rustup default stable
           rustc -vV
 
-      - uses: actions/cache@v4
+      # The compiler's version is in the key: a new stable Rust rebuilds
+      # every dependency, and a key that only follows Cargo.lock would keep
+      # restoring the old compiler's build without ever saving a new one.
+      - name: Cache key
+        id: key
+        run: echo "rustc=$(rustc -vV | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # Restore and save are separate steps so that the cache is saved even
+      # when the tests fail or the job runs out of time (#400): with
+      # actions/cache alone it is saved only after a successful job, and a
+      # job that never finished never filled its cache.
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: test-${{ matrix.runner }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: test-${{ matrix.runner }}-
+          key: test-${{ matrix.runner }}-${{ steps.key.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            test-${{ matrix.runner }}-${{ steps.key.outputs.rustc }}-
+            test-${{ matrix.runner }}-
 
       - name: Tests
+        id: tests
         # --no-fail-fast: every failing test target shows, not the first.
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
             cargo test --locked --no-fail-fast
           else
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              # The lib's unit tests first, on their own: built together
+              # with the lib for the integration tests, two of the biggest
+              # rustc processes ran at once and the 7 GB ARM64 runner
+              # swapped for most of an hour (#400).
+              scripts/cargo.sh test --locked --lib --no-run
+            fi
             scripts/cargo.sh test --locked --no-fail-fast
           fi
+
+      - uses: actions/cache/save@v4
+        # Also after a failure or a timeout (but not when the tests never
+        # started: an empty target would be saved under the key for good).
+        if: always() && steps.cache.outputs.cache-hit != 'true' && steps.tests.outcome != 'skipped'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   kernel:
     name: Kernel ${{ matrix.arch }} (${{ matrix.host }})
