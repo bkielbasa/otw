@@ -69,9 +69,18 @@ pub enum Kind {
     /// IDCompositionVirtualSurface: a surface that may be resized and
     /// trimmed.
     DcompVirtualSurface,
+    /// IDCompositionSurfaceFactory: surfaces whose draw textures are
+    /// another Direct3D device's (#379).
+    DcompSurfaceFactory,
+    /// What CreateSurfaceFromHandle and CreateSurfaceFromHwnd hand out:
+    /// an IUnknown a visual shows, and nothing else (#379).
+    DcompSource,
+    /// IDXGIFactoryMedia: swap chains for a composition surface handle
+    /// (#379).
+    FactoryMedia,
 }
 
-pub const KINDS: [Kind; 43] = [
+pub const KINDS: [Kind; 46] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -115,6 +124,9 @@ pub const KINDS: [Kind; 43] = [
     Kind::ReflectionType,
     Kind::DcompSurface,
     Kind::DcompVirtualSurface,
+    Kind::DcompSurfaceFactory,
+    Kind::DcompSource,
+    Kind::FactoryMedia,
 ];
 
 /// Whether an interface starts with IUnknown's three methods (all but a
@@ -494,6 +506,9 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         ],
         Kind::DcompSurface => SURFACE.to_vec(),
         Kind::DcompVirtualSurface => join(&[&SURFACE, &["Resize", "Trim"]]),
+        Kind::DcompSurfaceFactory => vec!["CreateSurface", "CreateVirtualSurface"],
+        Kind::DcompSource => Vec::new(),
+        Kind::FactoryMedia => vec!["CreateSwapChainForCompositionSurfaceHandle", "CreateDecodeSwapChainForCompositionSurfaceHandle"],
         Kind::DcompClip => CLIP_SETTERS.iter().flat_map(|(animation, value)| [*animation, *value]).collect(),
         Kind::InputLayout
         | Kind::VertexShader
@@ -529,7 +544,17 @@ pub const CLIP_SETTERS: [(&str, &str); 12] = [
 /// every argument of these interfaces is one stack slot (pointers,
 /// handles, UINTs, enums, BOOLs, and FLOATs by value).
 pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
-    if matches!(kind, Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip | Kind::DcompSurface | Kind::DcompVirtualSurface) {
+    if matches!(
+        kind,
+        Kind::DcompDevice
+            | Kind::DcompTarget
+            | Kind::DcompVisual
+            | Kind::DcompClip
+            | Kind::DcompSurface
+            | Kind::DcompVirtualSurface
+            | Kind::DcompSurfaceFactory
+            | Kind::DcompSource
+    ) {
         return dcomp_arg_count(kind, method);
     }
     if matches!(kind, Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType) {
@@ -579,6 +604,10 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "RegisterStereoStatusWindow" | "RegisterOcclusionStatusWindow" => 3,
         "UnregisterStereoStatus" | "UnregisterOcclusionStatus" => 1,
         "CreateSwapChainForComposition" => 4,
+        // IDXGIFactoryMedia: (device, surface handle, desc, [decode
+        // buffers,] output, &swap chain)
+        "CreateSwapChainForCompositionSurfaceHandle" => 5,
+        "CreateDecodeSwapChainForCompositionSurfaceHandle" => 6,
         // IDXGIAdapter, IDXGIOutput, IDXGIDevice
         "EnumOutputs" | "CheckInterfaceSupport" => 2,
         "GetDisplayModeList" => 4,
@@ -707,6 +736,8 @@ pub const IDCOMPOSITIONDEVICE2: &str = "75f6468d-1b8e-447c-9bc6-75fea80b5b25";
 pub const IDCOMPOSITIONDESKTOPDEVICE: &str = "5f4633fe-1e08-4cb8-8c75-ce24333f5602";
 pub const IDCOMPOSITIONSURFACE: &str = "bb8a4953-2c99-4f5a-96f5-4819027fa3ac";
 pub const IDCOMPOSITIONVIRTUALSURFACE: &str = "ae471c51-5f53-4a24-8d3e-d0c39c30b3f0";
+pub const IDCOMPOSITIONSURFACEFACTORY: &str = "e334bc12-3937-4e02-85eb-fcf4eb30d2c8";
+pub const IDXGIFACTORYMEDIA: &str = "41e7d1f2-a591-4f7b-a2e5-fa9c843e1c12";
 
 /// The interfaces an object answers QueryInterface for with itself.
 pub fn interfaces(kind: Kind) -> &'static [&'static str] {
@@ -757,6 +788,9 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => &[],
         Kind::DcompSurface => &[IDCOMPOSITIONSURFACE],
         Kind::DcompVirtualSurface => &[IDCOMPOSITIONSURFACE, IDCOMPOSITIONVIRTUALSURFACE],
+        Kind::DcompSurfaceFactory => &[IDCOMPOSITIONSURFACEFACTORY],
+        Kind::DcompSource => &[],
+        Kind::FactoryMedia => &[IDXGIFACTORYMEDIA],
     }
 }
 
@@ -775,7 +809,8 @@ pub const EXPORTS: [&str; 6] = [
 ];
 
 /// dcomp.dll's functions.
-pub const DCOMP_EXPORTS: [&str; 3] = ["DCompositionCreateDevice", "DCompositionCreateDevice2", "DCompositionCreateDevice3"];
+pub const DCOMP_EXPORTS: [&str; 4] =
+    ["DCompositionCreateDevice", "DCompositionCreateDevice2", "DCompositionCreateDevice3", "DCompositionCreateSurfaceHandle"];
 
 /// d3dcompiler's functions (`d3dcompiler_47.dll`, and the older names
 /// programs try first or after it).
@@ -861,6 +896,11 @@ mod tests {
         // (#235).
         assert_eq!(total(Kind::DcompSurface), 8);
         assert_eq!(total(Kind::DcompVirtualSurface), 10);
+        // dcomp.h's IDCompositionSurfaceFactory, dxgi1_3.h's
+        // IDXGIFactoryMedia (#379).
+        assert_eq!(total(Kind::DcompSurfaceFactory), 5);
+        assert_eq!(total(Kind::DcompSource), 3);
+        assert_eq!(total(Kind::FactoryMedia), 5);
     }
 
     #[test]
@@ -896,6 +936,14 @@ mod tests {
         assert_eq!(at(Kind::DcompVirtualSurface, "Trim"), 9);
         assert_eq!(arg_count(Kind::DcompSurface, "BeginDraw"), Some(4));
         assert_eq!(arg_count(Kind::DcompVirtualSurface, "Trim"), Some(2));
+        assert_eq!(at(Kind::DcompDevice, "CreateSurfaceFactory"), 7);
+        assert_eq!(at(Kind::DcompDevice, "CreateSurfaceFromHandle"), 25);
+        assert_eq!(at(Kind::DcompDevice, "CreateSurfaceFromHwnd"), 26);
+        assert_eq!(at(Kind::DcompSurfaceFactory, "CreateVirtualSurface"), 4);
+        assert_eq!(arg_count(Kind::DcompSurfaceFactory, "CreateSurface"), Some(5));
+        assert_eq!(at(Kind::FactoryMedia, "CreateSwapChainForCompositionSurfaceHandle"), 3);
+        assert_eq!(arg_count(Kind::FactoryMedia, "CreateSwapChainForCompositionSurfaceHandle"), Some(5));
+        assert_eq!(arg_count(Kind::FactoryMedia, "CreateDecodeSwapChainForCompositionSurfaceHandle"), Some(6));
     }
 
     #[test]

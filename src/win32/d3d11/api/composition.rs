@@ -42,6 +42,18 @@ pub(super) struct Surface {
     suspended: bool,
 }
 
+/// What IDCompositionDevice's CreateSurfaceFromHandle and
+/// CreateSurfaceFromHwnd make (#379): an IUnknown a visual shows. It has
+/// no pixels of its own: it shows the swap chain made for the
+/// composition surface handle (by its `surface_handles` id; Firefox's
+/// video overlay presents its decoded frames so), or the window's
+/// picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    Handle(u32),
+    Window(u32),
+}
+
 /// The formats a composition surface may have.
 fn surface_format(format: u32) -> bool {
     matches!(format, format::B8G8R8A8_UNORM | format::R8G8B8A8_UNORM | format::R16G16B16A16_FLOAT)
@@ -61,6 +73,32 @@ pub(super) fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, rend
     let hr = query(ctx, memory, va, iid, out);
     release(ctx, va);
     hr
+}
+
+/// DCompositionCreateSurfaceHandle(access, security attributes,
+/// &handle): an NT handle the program closes with CloseHandle, for
+/// IDXGIFactoryMedia to make a swap chain for and
+/// CreateSurfaceFromHandle to make a surface showing it (#379).
+pub(super) fn create_surface_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32) -> u64 {
+    if out == 0 {
+        return E_POINTER;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let handle = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = &mut shared.d3d11;
+        state.next_surface_handle += 1;
+        let id = state.next_surface_handle;
+        state.surface_handles.insert(handle, id);
+    }
+    put_ptr(memory, out, handle);
+    S_OK
+}
+
+/// The id of a composition surface handle, if `handle` is one.
+fn surface_handle(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    ctx.shared.borrow().d3d11.surface_handles.get(&handle).copied()
 }
 
 /// What a visual or a target holds a reference to.
@@ -128,6 +166,15 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
         },
         Kind::DcompVisual => visual_call(ctx, memory, method, this, a),
         Kind::DcompSurface | Kind::DcompVirtualSurface => surface_call(ctx, memory, method, this, a),
+        // (width, height, format, alpha mode, &surface)
+        Kind::DcompSurfaceFactory => {
+            let rendering = match object(ctx, this) {
+                Some(Object::DcompSurfaceFactory { rendering }) => rendering,
+                _ => 0,
+            };
+            create_surface(ctx, memory, rendering, method == "CreateVirtualSurface", a)
+        }
+        Kind::FactoryMedia => media_call(ctx, memory, method, a),
         Kind::DcompClip => {
             let Some(index) = com::CLIP_SETTERS.iter().position(|(_, value)| *value == method) else {
                 // The animated setters; the radii are not kept (corners
@@ -180,29 +227,52 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             put_ptr(memory, p(1), va);
             S_OK
         }
-        // (width, height, format, alpha mode, &surface)
         "CreateSurface" | "CreateVirtualSurface" => {
-            let virtual_ = method == "CreateVirtualSurface";
-            let (width, height, format, alpha, out) = (p(1), p(2), p(3), p(4), p(5));
-            put_ptr(memory, out, 0);
-            if out == 0 {
-                return E_POINTER;
-            }
-            let largest = if virtual_ { VIRTUAL_LARGEST } else { 16384 };
-            if !surface_format(format) || alpha > ALPHA_IGNORE || alpha == 2 || width > largest || height > largest {
-                return E_INVALIDARG;
-            }
-            // A surface has pixels; a virtual one may start empty.
-            if !virtual_ && (width == 0 || height == 0) {
-                return E_INVALIDARG;
-            }
             let rendering = match object(ctx, this) {
                 Some(Object::DcompDevice { rendering }) => rendering,
                 _ => 0,
             };
-            let surface = Surface { virtual_, format, alpha, rendering, pixels: Pixels::new(width, height), drawing: None, suspended: false };
-            let va = new_object(ctx, memory, Object::DcompSurface(surface));
-            put_ptr(memory, out, va);
+            create_surface(ctx, memory, rendering, method == "CreateVirtualSurface", a)
+        }
+        // (rendering device, &factory): surfaces whose draw textures are
+        // that device's, not the composition device's (#379).
+        "CreateSurfaceFactory" => {
+            put_ptr(memory, p(2), 0);
+            if p(2) == 0 {
+                return E_POINTER;
+            }
+            if p(1) == 0 {
+                return E_INVALIDARG;
+            }
+            let rendering = device_of(ctx, p(1)).unwrap_or(0);
+            let va = new_object(ctx, memory, Object::DcompSurfaceFactory { rendering });
+            put_ptr(memory, p(2), va);
+            S_OK
+        }
+        // (composition surface handle, &surface): shows the swap chain
+        // made for the handle, from its next Present on (#379).
+        "CreateSurfaceFromHandle" => {
+            put_ptr(memory, p(2), 0);
+            if p(2) == 0 {
+                return E_POINTER;
+            }
+            let Some(id) = surface_handle(ctx, p(1)) else { return E_INVALIDARG };
+            let va = new_object(ctx, memory, Object::DcompSource(Source::Handle(id)));
+            put_ptr(memory, p(2), va);
+            S_OK
+        }
+        // (window, &surface): shows what the window shows, as of each
+        // Commit (#379).
+        "CreateSurfaceFromHwnd" => {
+            put_ptr(memory, p(2), 0);
+            if p(2) == 0 {
+                return E_POINTER;
+            }
+            if !ctx.shared.borrow().gui.windows.iter().any(|w| w.hwnd == p(1)) {
+                return E_INVALIDARG;
+            }
+            let va = new_object(ctx, memory, Object::DcompSource(Source::Window(p(1))));
+            put_ptr(memory, p(2), va);
             S_OK
         }
         // (window, topmost, &target)
@@ -215,12 +285,75 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             // Transforms, effects and animations are not there.
             let out = match method {
                 "CreateTransformGroup" | "CreateTransform3DGroup" => p(3),
-                "CreateSurfaceFactory" | "CreateSurfaceFromHandle" | "CreateSurfaceFromHwnd" => p(2),
                 _ => p(1),
             };
             put_ptr(memory, out, 0);
             E_NOTIMPL
         }
+    }
+}
+
+/// IDCompositionDevice2's and IDCompositionSurfaceFactory's
+/// CreateSurface and CreateVirtualSurface (`a`: this, width, height,
+/// format, alpha mode, &surface), drawn in with textures of `rendering`.
+fn create_surface(ctx: &ApiContext, memory: &mut dyn GuestMemory, rendering: u32, virtual_: bool, a: &[u64]) -> u64 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let (width, height, format, alpha, out) = (p(1), p(2), p(3), p(4), p(5));
+    put_ptr(memory, out, 0);
+    if out == 0 {
+        return E_POINTER;
+    }
+    let largest = if virtual_ { VIRTUAL_LARGEST } else { 16384 };
+    if !surface_format(format) || alpha > ALPHA_IGNORE || alpha == 2 || width > largest || height > largest {
+        return E_INVALIDARG;
+    }
+    // A surface has pixels; a virtual one may start empty.
+    if !virtual_ && (width == 0 || height == 0) {
+        return E_INVALIDARG;
+    }
+    let surface = Surface { virtual_, format, alpha, rendering, pixels: Pixels::new(width, height), drawing: None, suspended: false };
+    let va = new_object(ctx, memory, Object::DcompSurface(surface));
+    put_ptr(memory, out, va);
+    S_OK
+}
+
+/// IDXGIFactoryMedia (#379).
+fn media_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64]) -> u64 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    match method {
+        // (device, surface handle, desc1, output, &swap chain): a swap
+        // chain for composition that every surface made from the handle
+        // shows (Firefox's DCSurfaceVideo).
+        "CreateSwapChainForCompositionSurfaceHandle" => {
+            let Some(id) = surface_handle(ctx, p(2)) else {
+                put_ptr(memory, p(5), 0);
+                return E_INVALIDARG;
+            };
+            let hr = composition_swap_chain(ctx, memory, p(1), p(3), p(5));
+            if hr != S_OK {
+                return hr;
+            }
+            let chain = get_ptr(memory, p(5));
+            // The handle's newest swap chain is the one it shows.
+            for (va, (o, _)) in ctx.shared.borrow_mut().d3d11.objects.iter_mut() {
+                if let Object::SwapChain(c) = o {
+                    if *va == chain {
+                        c.surface = id;
+                    } else if c.surface == id {
+                        c.surface = 0;
+                    }
+                }
+            }
+            S_OK
+        }
+        // (device, surface handle, DXGI_DECODE_SWAP_CHAIN_DESC, YUV
+        // decode buffers, output, &decode swap chain): there is no video
+        // decoder, so no decode buffers to present.
+        "CreateDecodeSwapChainForCompositionSurfaceHandle" => {
+            put_ptr(memory, p(6), 0);
+            DXGI_ERROR_UNSUPPORTED
+        }
+        _ => E_NOTIMPL,
     }
 }
 
@@ -464,6 +597,12 @@ pub(super) fn presented(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: u
     let targets: Vec<u32> = {
         let shared = ctx.shared.borrow();
         let objects = &shared.d3d11.objects;
+        // A swap chain made for a composition surface handle shows
+        // through the surfaces made from the handle too (#379).
+        let surface = match objects.get(&chain) {
+            Some((Object::SwapChain(c), _)) => c.surface,
+            _ => 0,
+        };
         let shows = |root: u32| {
             let mut stack = vec![root];
             let mut seen = 0;
@@ -473,7 +612,8 @@ pub(super) fn presented(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: u
                     break;
                 }
                 if let Some((Object::DcompVisual(v), _)) = objects.get(&va) {
-                    if v.content == chain {
+                    let from_handle = matches!(objects.get(&v.content), Some((Object::DcompSource(Source::Handle(id)), _)) if *id != 0 && *id == surface);
+                    if v.content == chain || from_handle {
                         return true;
                     }
                     stack.extend(&v.children);
@@ -516,6 +656,7 @@ fn describe_tree(state: &State, root: u32) -> Vec<String> {
                 };
                 format!("chain {}x{} alpha {} presents {} texture {texture:?}", c.width, c.height, c.alpha, c.presents)
             }
+            Some((Object::DcompSource(source), _)) => format!("{source:?}"),
             Some((Object::DcompSurface(s), _)) => format!(
                 "surface {}x{} virtual {} alpha {} tiles {} drawing {:?}",
                 s.pixels.width,
@@ -542,6 +683,18 @@ fn surface_content(s: &Surface) -> dcomp::Content {
     s.pixels.pieces().into_iter().map(|(x, y, w, h, pixels)| (x, y, w, h, pixels, blend)).collect()
 }
 
+/// What a window shows (CreateSurfaceFromHwnd, #379): its picture,
+/// opaque.
+fn window_content(gdi: &crate::win32::gdi::GdiState, hwnd: u32) -> Option<dcomp::Content> {
+    let surface = gdi.surfaces.get(&hwnd)?;
+    let (width, height) = (surface.width.max(0) as u32, surface.height.max(0) as u32);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let pixels = surface.pixels.iter().map(|p| p | 0xFF00_0000).collect();
+    Some(vec![(0, 0, width, height, pixels, false)])
+}
+
 /// Compose a target's visual tree into its window.
 fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     let Some(Object::DcompTarget { hwnd, root, .. }) = object(ctx, target) else { return };
@@ -560,13 +713,23 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
             Some((Object::DcompClip(r), _)) => Some(*r),
             _ => None,
         };
+        let chain_content = |chain: &SwapChain| {
+            let Some((Object::Resource { id, .. }, _)) = state.objects.get(&chain.buffer) else { return None };
+            let texture = state.resources.get(id).and_then(Resource::texture)?;
+            Some(vec![(0, 0, texture.width, texture.height, pipeline::picture_argb(texture), chain.alpha == ALPHA_PREMULTIPLIED)])
+        };
         let content = |va: u32| match state.objects.get(&va) {
-            Some((Object::SwapChain(chain), _)) => {
-                let Some((Object::Resource { id, .. }, _)) = state.objects.get(&chain.buffer) else { return None };
-                let texture = state.resources.get(id).and_then(Resource::texture)?;
-                Some(vec![(0, 0, texture.width, texture.height, pipeline::picture_argb(texture), chain.alpha == ALPHA_PREMULTIPLIED)])
-            }
+            Some((Object::SwapChain(chain), _)) => chain_content(chain),
             Some((Object::DcompSurface(s), _)) => Some(surface_content(s)),
+            Some((Object::DcompSource(Source::Handle(id)), _)) => state
+                .objects
+                .values()
+                .find_map(|(o, _)| match o {
+                    Object::SwapChain(c) if c.surface == *id => Some(c),
+                    _ => None,
+                })
+                .and_then(chain_content),
+            Some((Object::DcompSource(Source::Window(window)), _)) => window_content(&shared.gdi, *window),
             _ => None,
         };
         let layers = dcomp::layers(root, &visual, &clip_of, &content);
@@ -887,5 +1050,185 @@ mod tests {
         // The visual lets it go, and with it the surface.
         assert_eq!(call(&mut m, Kind::DcompVisual, "SetContent", &[u64::from(visual), 0]), S_OK);
         assert!(object(&ctx, surface).is_none());
+    }
+
+    /// A DXGI_SWAP_CHAIN_DESC1 at `at`: `width` x `height` BGRA, two
+    /// buffers, premultiplied (as Firefox's DCSurfaceVideo asks).
+    fn chain_desc(m: &mut Sparse, at: u32, width: u32, height: u32) {
+        let mut desc = vec![0u8; 48];
+        for (offset, v) in [(0, width), (4, height), (8, format::B8G8R8A8_UNORM), (16, 1), (24, 0x20), (28, 2), (40, ALPHA_PREMULTIPLIED)] {
+            desc[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let _ = m.write_bytes(at, &desc);
+    }
+
+    /// A swap chain's back buffer, filled with `argb` (BGRA texels).
+    fn fill_chain(ctx: &ApiContext, chain: u32, argb: u32) {
+        let Some(Object::SwapChain(c)) = object(ctx, chain) else { panic!("a swap chain") };
+        let id = resource_id(ctx, c.buffer).unwrap();
+        if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&id).map(|r| &mut r.data) {
+            for texel in t.data[0].chunks_exact_mut(4) {
+                texel.copy_from_slice(&argb.to_le_bytes());
+            }
+        }
+    }
+
+    /// A target on the 8x4 window and its root visual.
+    fn target_and_root(ctx: &ApiContext, m: &mut Sparse, dcomp: u32, hwnd: u32) -> u32 {
+        assert_eq!(invoke(ctx, m, Kind::DcompDevice, "CreateTargetForHwnd", &[u64::from(dcomp), u64::from(hwnd), 1, 0x9200]), S_OK);
+        let target = get_ptr(m, 0x9200);
+        assert_eq!(invoke(ctx, m, Kind::DcompDevice, "CreateVisual", &[u64::from(dcomp), 0x9210]), S_OK);
+        let root = get_ptr(m, 0x9210);
+        assert_eq!(invoke(ctx, m, Kind::DcompTarget, "SetRoot", &[u64::from(target), u64::from(root)]), S_OK);
+        root
+    }
+
+    fn window_pixel(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> u32 {
+        let shared = ctx.shared.borrow();
+        let window = shared.gdi.surfaces.get(&hwnd).unwrap();
+        window.pixels[(y * window.width + x) as usize] & 0xFF_FFFF
+    }
+
+    /// Firefox's DCSurfaceVideo and DCSurfaceHandle (#379):
+    /// DCompositionCreateSurfaceHandle, the adapter's parent asked for
+    /// IDXGIFactoryMedia, a swap chain made for the handle, and a visual
+    /// showing a surface made from the handle. Each Present shows the
+    /// frame without a Commit, as a swap chain for composition does.
+    #[test]
+    fn a_swap_chain_for_a_surface_handle_shows_through_the_surface_made_from_the_handle() {
+        let (ctx, mut m) = x64();
+        let (device, dcomp, hwnd) = window_and_device(&ctx, &mut m);
+        let root = target_and_root(&ctx, &mut m, dcomp, hwnd);
+        // COMPOSITIONOBJECT_ALL_ACCESS, no security attributes.
+        let export = |m: &mut Sparse, args: &[u64]| super::super::call(&ctx, m, "DCompositionCreateSurfaceHandle", args).unwrap().wide.unwrap();
+        assert!(handles("dcomp.dll", "DCompositionCreateSurfaceHandle"));
+        assert_eq!(export(&mut m, &[3, 0, 0]), E_POINTER);
+        assert_eq!(export(&mut m, &[3, 0, 0x9700]), S_OK);
+        let handle = get_ptr(&mut m, 0x9700);
+        assert_ne!(handle, 0);
+        // DCSurfaceVideo::CreateVideoSwapChain: adapter->GetParent(IDXGIFactoryMedia).
+        let adapter = singleton(&ctx, &mut m, Kind::Adapter);
+        let _ = m.write_bytes(0x9000, &com::guid_bytes(com::IDXGIFACTORYMEDIA));
+        assert_eq!(invoke(&ctx, &mut m, Kind::Adapter, "GetParent", &[u64::from(adapter), 0x9000, 0x9010]), S_OK);
+        let media = get_ptr(&mut m, 0x9010);
+        assert!(matches!(object(&ctx, media), Some(Object::FactoryMedia)));
+        // It answers for the factory's interfaces as the factory.
+        let _ = m.write_bytes(0x9020, &com::guid_bytes(com::IDXGIFACTORY2));
+        assert_eq!(invoke(&ctx, &mut m, Kind::FactoryMedia, "QueryInterface", &[u64::from(media), 0x9020, 0x9030]), S_OK);
+        assert_eq!(get_ptr(&mut m, 0x9030), singleton(&ctx, &mut m, Kind::Factory));
+        chain_desc(&mut m, 0x8000, 4, 2);
+        let make = |m: &mut Sparse, handle: u32, out: u32| {
+            invoke(&ctx, m, Kind::FactoryMedia, "CreateSwapChainForCompositionSurfaceHandle", &[u64::from(media), u64::from(device), u64::from(handle), 0x8000, 0, u64::from(out)])
+        };
+        // A handle DCompositionCreateSurfaceHandle did not give is refused.
+        let _ = m.write_bytes(0x9040, &[0xAA; 8]);
+        assert_eq!(make(&mut m, 0x1234, 0x9040), E_INVALIDARG);
+        assert_eq!(get_ptr(&mut m, 0x9040), 0);
+        assert_eq!(make(&mut m, handle, 0x9040), S_OK);
+        let first = get_ptr(&mut m, 0x9040);
+        assert!(matches!(object(&ctx, first), Some(Object::SwapChain(_))));
+        // There is no video decoder: no decode swap chain.
+        let decode = [u64::from(media), u64::from(device), u64::from(handle), 0x8000, 0, 0, 0x9050];
+        let _ = m.write_bytes(0x9050, &[0xAA; 8]);
+        assert_eq!(invoke(&ctx, &mut m, Kind::FactoryMedia, "CreateDecodeSwapChainForCompositionSurfaceHandle", &decode), DXGI_ERROR_UNSUPPORTED);
+        assert_eq!(get_ptr(&mut m, 0x9050), 0);
+
+        // The surface from the handle: a visual's content, which the
+        // visual keeps when the program lets it go.
+        let _ = m.write_bytes(0x9060, &[0xAA; 8]);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateSurfaceFromHandle", &[u64::from(dcomp), 0x1234, 0x9060]), E_INVALIDARG);
+        assert_eq!(get_ptr(&mut m, 0x9060), 0);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateSurfaceFromHandle", &[u64::from(dcomp), u64::from(handle), 0x9060]), S_OK);
+        let surface = get_ptr(&mut m, 0x9060);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompVisual, "SetContent", &[u64::from(root), u64::from(surface)]), S_OK);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSource, "Release", &[u64::from(surface)]), 1);
+
+        // Present: the frame shows, no Commit needed.
+        fill_chain(&ctx, first, 0xFF00_FF00);
+        assert_eq!(invoke(&ctx, &mut m, Kind::SwapChain, "Present", &[u64::from(first), 0, 0]), S_OK);
+        assert_eq!((window_pixel(&ctx, hwnd, 0, 0), window_pixel(&ctx, hwnd, 3, 1), window_pixel(&ctx, hwnd, 4, 0)), (0x00FF00, 0x00FF00, 0));
+
+        // DCSurfaceVideo makes a new swap chain for a new size or format
+        // on the same handle: the newest is the one the surface shows.
+        assert_eq!(make(&mut m, handle, 0x9070), S_OK);
+        let second = get_ptr(&mut m, 0x9070);
+        fill_chain(&ctx, second, 0xFFFF_0000);
+        assert_eq!(invoke(&ctx, &mut m, Kind::SwapChain, "Present", &[u64::from(second), 0, 0]), S_OK);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0xFF0000);
+        // The old one presenting changes nothing.
+        fill_chain(&ctx, first, 0xFF00_00FF);
+        assert_eq!(invoke(&ctx, &mut m, Kind::SwapChain, "Present", &[u64::from(first), 0, 0]), S_OK);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0xFF0000);
+
+        // The visual lets the surface go.
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompVisual, "SetContent", &[u64::from(root), 0]), S_OK);
+        assert!(object(&ctx, surface).is_none());
+    }
+
+    /// IDCompositionDevice2::CreateSurfaceFactory (#379): its surfaces
+    /// hand out draw textures of the factory's device, not of the
+    /// composition device's (ANGLE takes only its own device's).
+    #[test]
+    fn a_surface_factory_makes_surfaces_drawn_with_its_own_device() {
+        let (ctx, mut m) = x64();
+        let (composition_device, dcomp, hwnd) = window_and_device(&ctx, &mut m);
+        let (other, _) = create_device_pair(&ctx, &mut m);
+        assert_ne!(other, composition_device);
+        let Some(Object::Device { dxgi, .. }) = object(&ctx, other) else { panic!("a device") };
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateSurfaceFactory", &[u64::from(dcomp), 0, 0x9000]), E_INVALIDARG);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateSurfaceFactory", &[u64::from(dcomp), u64::from(dxgi), 0x9000]), S_OK);
+        let factory = get_ptr(&mut m, 0x9000);
+        let _ = m.write_bytes(0x9010, &com::guid_bytes(com::IDCOMPOSITIONSURFACEFACTORY));
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSurfaceFactory, "QueryInterface", &[u64::from(factory), 0x9010, 0x9020]), S_OK);
+        assert_eq!(get_ptr(&mut m, 0x9020), factory);
+        // The same rules as the device's: no empty plain surface.
+        let args = |w: u64, h: u64| [u64::from(factory), w, h, u64::from(format::R8G8B8A8_UNORM), u64::from(ALPHA_PREMULTIPLIED), 0x9030];
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSurfaceFactory, "CreateSurface", &args(0, 2)), E_INVALIDARG);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSurfaceFactory, "CreateVirtualSurface", &args(0, 0)), S_OK);
+        assert!(matches!(object(&ctx, get_ptr(&mut m, 0x9030)), Some(Object::DcompSurface(Surface { virtual_: true, .. }))));
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSurfaceFactory, "CreateSurface", &args(8, 4)), S_OK);
+        let surface = get_ptr(&mut m, 0x9030);
+        let _ = m.write_bytes(0x9520, &com::guid_bytes(com::ID3D11TEXTURE2D));
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSurface, "BeginDraw", &[u64::from(surface), 0, 0x9520, 0x9530, 0]), S_OK);
+        let texture = get_ptr(&mut m, 0x9530);
+        assert_eq!(owner(&ctx, texture), Some(other));
+        paint(&ctx, texture, 0xFF00_00FF);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSurface, "EndDraw", &[u64::from(surface)]), S_OK);
+        // The composition device shows it like its own surfaces.
+        let root = target_and_root(&ctx, &mut m, dcomp, hwnd);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompVisual, "SetContent", &[u64::from(root), u64::from(surface)]), S_OK);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        assert_eq!(window_pixel(&ctx, hwnd, 7, 3), 0xFF);
+    }
+
+    /// IDCompositionDevice2::CreateSurfaceFromHwnd (#379): a surface
+    /// showing another window's picture, as of each Commit.
+    #[test]
+    fn a_surface_from_a_window_shows_the_window_at_each_commit() {
+        let (ctx, mut m) = x64();
+        let (_, dcomp, hwnd) = window_and_device(&ctx, &mut m);
+        let shown = 0x1_3000;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: shown, style: 0x9000_0000, visible: true, width: 4, height: 2, ..Default::default() });
+        let mut red = crate::win32::gfx::Surface::new(4, 2, 32);
+        red.pixels.fill(0xFF_0000);
+        ctx.shared.borrow_mut().gdi.surfaces.insert(shown, red);
+        let _ = m.write_bytes(0x9000, &[0xAA; 8]);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateSurfaceFromHwnd", &[u64::from(dcomp), 0x7777, 0x9000]), E_INVALIDARG);
+        assert_eq!(get_ptr(&mut m, 0x9000), 0);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateSurfaceFromHwnd", &[u64::from(dcomp), u64::from(shown), 0x9000]), S_OK);
+        let surface = get_ptr(&mut m, 0x9000);
+        // An IUnknown only.
+        let _ = m.write_bytes(0x9010, &com::guid_bytes(com::IDCOMPOSITIONSURFACE));
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompSource, "QueryInterface", &[u64::from(surface), 0x9010, 0x9020]), E_NOINTERFACE);
+        let root = target_and_root(&ctx, &mut m, dcomp, hwnd);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompVisual, "SetContent", &[u64::from(root), u64::from(surface)]), S_OK);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        assert_eq!((window_pixel(&ctx, hwnd, 0, 0), window_pixel(&ctx, hwnd, 3, 1), window_pixel(&ctx, hwnd, 4, 0)), (0xFF0000, 0xFF0000, 0));
+        // The window draws again: the next Commit shows it.
+        ctx.shared.borrow_mut().gdi.surfaces.get_mut(&shown).unwrap().pixels.fill(0x00_00FF);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0xFF0000);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x0000FF);
     }
 }

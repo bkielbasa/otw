@@ -107,6 +107,14 @@ enum Object {
     ReflectionType(Arc<reflection::TypePart>),
     /// An IDCompositionSurface or IDCompositionVirtualSurface (#235).
     DcompSurface(composition::Surface),
+    /// An IDCompositionSurfaceFactory, over the Direct3D device
+    /// `rendering` its surfaces' draw textures belong to (#379).
+    DcompSurfaceFactory { rendering: u32 },
+    /// A surface from a composition surface handle or a window (#379).
+    DcompSource(composition::Source),
+    /// IDXGIFactoryMedia: the factory's side for swap chains bound to a
+    /// composition surface handle (#379).
+    FactoryMedia,
 }
 
 /// An ID3D11ClassInstance: its linkage, its name (none when created by
@@ -155,6 +163,9 @@ impl Object {
             Object::ReflectionVariable(_) => Kind::ReflectionVariable,
             Object::ReflectionType(_) => Kind::ReflectionType,
             Object::DcompSurface(s) => if s.virtual_ { Kind::DcompVirtualSurface } else { Kind::DcompSurface },
+            Object::DcompSurfaceFactory { .. } => Kind::DcompSurfaceFactory,
+            Object::DcompSource(_) => Kind::DcompSource,
+            Object::FactoryMedia => Kind::FactoryMedia,
         }
     }
 }
@@ -172,6 +183,9 @@ struct SwapChain {
     presents: u32,
     /// DXGI_ALPHA_MODE: 1 (premultiplied) blends in a composition.
     alpha: u32,
+    /// The composition surface handle (its `surface_handles` id) it was
+    /// made for with IDXGIFactoryMedia, 0 for none (#379).
+    surface: u32,
 }
 
 /// What a context has bound, as objects (for the Get* methods).
@@ -193,6 +207,12 @@ pub struct State {
     /// NT handles IDXGIResource1::CreateSharedHandle gave out (kernel
     /// event objects, so CloseHandle works), and their resources' objects.
     nt_shared: HashMap<u32, u32>,
+    /// DCompositionCreateSurfaceHandle's handles (kernel event objects,
+    /// so CloseHandle works), each with an id of its own that the swap
+    /// chain made for it and the surfaces made from it keep: a handle
+    /// closed and its number given out again names a new surface (#379).
+    surface_handles: HashMap<u32, u32>,
+    next_surface_handle: u32,
     /// The device each device child (resource, view, state, shader, back
     /// buffer) was made by, for GetDevice: a program with several devices
     /// checks a texture's is the one it uses (ANGLE's
@@ -239,7 +259,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "D3D11CreateDeviceAndSwapChain" => 12,
         "CreateDXGIFactory" | "CreateDXGIFactory1" | "DXGIGetDebugInterface1" => 3,
         "CreateDXGIFactory2" => 3,
-        "DCompositionCreateDevice" | "DCompositionCreateDevice2" | "DCompositionCreateDevice3" => 3,
+        "DCompositionCreateDevice" | "DCompositionCreateDevice2" | "DCompositionCreateDevice3" | "DCompositionCreateSurfaceHandle" => 3,
         "D3DCompile" => 11,
         "D3DCompile2" => 14,
         "D3DPreprocess" => 7,
@@ -258,7 +278,7 @@ pub fn arg_count32(name: &str) -> Option<usize> {
         "D3D11CreateDeviceAndSwapChain" => 12,
         "CreateDXGIFactory" | "CreateDXGIFactory1" => 2,
         "CreateDXGIFactory2" | "DXGIGetDebugInterface1" => 3,
-        "DCompositionCreateDevice" | "DCompositionCreateDevice2" | "DCompositionCreateDevice3" => 3,
+        "DCompositionCreateDevice" | "DCompositionCreateDevice2" | "DCompositionCreateDevice3" | "DCompositionCreateSurfaceHandle" => 3,
         "D3DCompile" | "D3DCompile2" | "D3DPreprocess" | "D3DDisassemble" | "D3DGetBlobPart" | "D3DReflect" | "D3DStripShader"
         | "D3DCreateBlob" => arg_count(name)?,
         _ => {
@@ -657,6 +677,7 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             S_OK
         }
         _ if com::COMPILER_EXPORTS.contains(&name) => compiler_export(ctx, memory, name, a),
+        "DCompositionCreateSurfaceHandle" => composition::create_surface_handle(ctx, memory, p(2)),
         _ if com::DCOMP_EXPORTS.contains(&name) => composition::create_device(ctx, memory, p(0), p(1), p(2)),
         _ => E_NOTIMPL,
     }
@@ -859,6 +880,18 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
             return S_OK;
         }
         Object::DxgiResource { resource } | Object::KeyedMutex { resource } => return query(ctx, memory, resource, iid_at, out),
+        // The factory's media side (Firefox's DCSurfaceVideo asks the
+        // adapter's parent for it, #379): an object of its own, which
+        // answers for the factory's other interfaces.
+        Object::Factory if is(com::IDXGIFACTORYMEDIA) => {
+            let media = new_object(ctx, memory, Object::FactoryMedia);
+            put_ptr(memory, out, media);
+            return S_OK;
+        }
+        Object::FactoryMedia => {
+            let factory = singleton(ctx, memory, Kind::Factory);
+            return query(ctx, memory, factory, iid_at, out);
+        }
         _ => {}
     }
     if trace() {
@@ -999,7 +1032,15 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
         Kind::Device => making(ctx, Some(this), || device(ctx, memory, method, this, a)),
         Kind::Context => context(ctx, memory, method, this, a),
-        Kind::DcompDevice | Kind::DcompTarget | Kind::DcompVisual | Kind::DcompClip | Kind::DcompSurface | Kind::DcompVirtualSurface => composition::call(ctx, memory, kind, method, this, a),
+        Kind::DcompDevice
+        | Kind::DcompTarget
+        | Kind::DcompVisual
+        | Kind::DcompClip
+        | Kind::DcompSurface
+        | Kind::DcompVirtualSurface
+        | Kind::DcompSurfaceFactory
+        | Kind::DcompSource
+        | Kind::FactoryMedia => composition::call(ctx, memory, kind, method, this, a),
         Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => {
             reflection::call(ctx, memory, kind, method, this, a)
         }
@@ -2925,10 +2966,32 @@ fn create_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32
     let buffer = making(ctx, device_of(ctx, device), || back_buffer(ctx, memory, width, height, format));
     // The chain's reference on its device, given back with the chain.
     add_ref(ctx, device);
-    let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0, alpha: 0 };
+    let chain = SwapChain { device, hwnd, buffer, width, height, format, count, presents: 0, alpha: 0, surface: 0 };
     let va = new_object(ctx, memory, Object::SwapChain(chain));
     put_ptr(memory, out, va);
     S_OK
+}
+
+/// A swap chain no window shows, only DirectComposition (#206): for
+/// the device (or its DXGI side) `device`, as the DXGI_SWAP_CHAIN_DESC1
+/// at `desc_at` asks, into `out`.
+fn composition_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc_at: u32, out: u32) -> u64 {
+    let Some(device) = device_of(ctx, device) else {
+        put_ptr(memory, out, 0);
+        return E_INVALIDARG;
+    };
+    let desc = bytes(memory, desc_at, 48);
+    let (width, height) = (le32(&desc, 0), le32(&desc, 4));
+    if width == 0 || height == 0 {
+        put_ptr(memory, out, 0);
+        return DXGI_ERROR_INVALID_CALL;
+    }
+    let hr = create_swap_chain(ctx, memory, device, (width, height, le32(&desc, 8), le32(&desc, 28), 0), out);
+    let chain = get_ptr(memory, out);
+    if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&chain) {
+        c.alpha = le32(&desc, 40);
+    }
+    hr
 }
 
 /// Show the back buffer in the window.
@@ -3027,21 +3090,7 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
         }
         // (device, desc1, output, &swap chain): a swap chain no window
         // shows, only a DirectComposition visual (#206).
-        (Kind::Factory, "CreateSwapChainForComposition") => {
-            let Some(device) = device_of(ctx, p(1)) else { return E_INVALIDARG };
-            let desc = bytes(memory, p(2), 48);
-            let (width, height) = (le32(&desc, 0), le32(&desc, 4));
-            if width == 0 || height == 0 {
-                put_ptr(memory, p(4), 0);
-                return DXGI_ERROR_INVALID_CALL;
-            }
-            let hr = create_swap_chain(ctx, memory, device, (width, height, le32(&desc, 8), le32(&desc, 28), 0), p(4));
-            let chain = get_ptr(memory, p(4));
-            if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&chain) {
-                c.alpha = le32(&desc, 40);
-            }
-            hr
-        }
+        (Kind::Factory, "CreateSwapChainForComposition") => composition_swap_chain(ctx, memory, p(1), p(2), p(4)),
         (Kind::Factory, "CreateSwapChainForCoreWindow") => {
             put_ptr(memory, p(5), 0);
             DXGI_ERROR_UNSUPPORTED
