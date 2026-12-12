@@ -127,7 +127,7 @@ jobs:
       - name: The parts
         run: |
           mkdir -p dist
-          cp baremetal/target/x86_64-unknown-uefi/release/otw-kernel.efi dist/otw-kernel.efi
+          cp baremetal/target/x86_64-otw-uefi/release/otw-kernel.efi dist/otw-kernel.efi  # the SSE kernel the image boots (#289)
           apps_x64=apps/app-center/target/x86_64-pc-windows-gnullvm/release
           cp "$apps_x64"/app-center.exe "$apps_x64"/app-center-gui.exe "$apps_x64"/otw-update.exe "$apps_x64"/libunwind.dll dist/
 
