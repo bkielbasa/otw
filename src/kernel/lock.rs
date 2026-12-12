@@ -246,6 +246,20 @@ thread_local! {
     static LONG_WAIT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For each last hold this thread gave back of a lock that can tell:
+    /// whether the process's state was in use then.
+    static GIVEN_BACK: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+}
+
+/// What this thread's last holds found when they went (see
+/// `BigLock::check_given_back`), since the last time asked.
+#[cfg(test)]
+pub fn take_given_back() -> Vec<bool> {
+    GIVEN_BACK.with(|g| std::mem::take(&mut *g.borrow_mut()))
+}
+
 /// What a process keeps about the call a thread is in, though it is the
 /// thread's own (its last error, which thread it is, whether in a system
 /// service; the subsystem says what it is: `set_call_state`). While the
@@ -571,6 +585,29 @@ impl BigLock {
         }
     }
 
+    /// Before this host thread's last hold goes (`Hold`'s drop): the
+    /// process's state must not be in use then, as another thread may take
+    /// the lock at once and borrow it (#387: a desktop's borrow that
+    /// outlived its hold). Said once, in the log; for the tests, noted
+    /// ([`take_given_back`]).
+    fn check_given_back(&self) {
+        let Some(&(check, argument)) = self.in_use.get() else { return };
+        let last = {
+            let owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+            owner.thread == Some(std::thread::current().id()) && owner.depth == 1
+        };
+        if !last {
+            return;
+        }
+        let in_use = check(argument);
+        #[cfg(test)]
+        GIVEN_BACK.with(|g| g.borrow_mut().push(in_use));
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if in_use && !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("[lock] a hold given back while the process state is in use");
+        }
+    }
+
     /// Give up every hold this host thread has; returns how many, for
     /// `reacquire`.
     #[track_caller]
@@ -727,6 +764,23 @@ impl Hold {
         Some(Self(lock.clone()))
     }
 
+    /// Look at `state`, the Win32 state of the process whose lock is
+    /// `lock`, as [`Hold::look`] does (the desktop, a status report): None
+    /// if the process was given up. The borrow goes back before the lock
+    /// does, however the result is used (#387; see [`Looked`]).
+    #[track_caller]
+    pub fn look_at<'a, T>(lock: &Arc<BigLock>, state: &'a RefCell<T>) -> Option<Looked<'a, T>> {
+        let hold = Self::look(lock)?;
+        Some(Looked { state: state.borrow(), _hold: hold })
+    }
+
+    /// As [`Hold::look_at`], to change `state`.
+    #[track_caller]
+    pub fn look_at_mut<'a, T>(lock: &Arc<BigLock>, state: &'a RefCell<T>) -> Option<LookedMut<'a, T>> {
+        let hold = Self::look(lock)?;
+        Some(LookedMut { state: state.borrow_mut(), _hold: hold })
+    }
+
     /// Take the lock as [`Hold::urgent`] does if that needs no wait
     /// ([`BigLock::try_acquire_urgent`]); None if it is busy.
     #[track_caller]
@@ -739,6 +793,51 @@ impl Hold {
     }
 }
 
+/// A process's state borrowed under its lock ([`Hold::look_at`]): the
+/// borrow is given back first, then the lock, whatever the borrow is
+/// used in.
+///
+/// Written out by hand, `let Some(_hold) = look(lock) else { .. };
+/// state.borrow().pid == pid` as a block's last expression gave the lock
+/// up first: Rust (before the 2024 edition) drops the temporaries of a
+/// block's tail expression after the block's own variables, so the
+/// `Ref` outlived `_hold`. The desktop did so for every program while
+/// following the foreground window, and a thread of the program that took
+/// the lock in that moment found the state still borrowed at its call's
+/// first `borrow_mut` (`procs::tick`): "RefCell already borrowed" (#387).
+/// Struct fields are dropped in the order they are declared: `state`
+/// before `_hold`.
+pub struct Looked<'a, T> {
+    state: std::cell::Ref<'a, T>,
+    _hold: Hold,
+}
+
+impl<T> core::ops::Deref for Looked<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.state
+    }
+}
+
+/// [`Looked`], to change the state ([`Hold::look_at_mut`]).
+pub struct LookedMut<'a, T> {
+    state: std::cell::RefMut<'a, T>,
+    _hold: Hold,
+}
+
+impl<T> core::ops::Deref for LookedMut<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.state
+    }
+}
+
+impl<T> core::ops::DerefMut for LookedMut<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.state
+    }
+}
+
 impl Drop for Hold {
     fn drop(&mut self) {
         ACTIVE.with(|active| {
@@ -747,6 +846,7 @@ impl Drop for Hold {
                 active.remove(index);
             }
         });
+        self.0.check_given_back();
         self.0.release();
     }
 }
@@ -1359,5 +1459,87 @@ mod tests {
         unlocked(|| other_call(&lock, state));
         assert_eq!(*state.lock().unwrap(), Some([9, 0, 1]));
         drop(hold);
+    }
+
+    /// A lock that can tell whether `state`, its process's state, is in
+    /// use (as the bare-metal kernel's runner sets one up).
+    fn lock_with_state() -> (Arc<BigLock>, &'static RefCell<u32>) {
+        fn in_use(state: usize) -> bool {
+            unsafe { &*(state as *const RefCell<u32>) }.try_borrow_mut().is_err()
+        }
+        let state: &'static RefCell<u32> = Box::leak(Box::new(RefCell::new(0x1134)));
+        let lock = BigLock::new();
+        lock.set_in_use_check(in_use, state as *const RefCell<u32> as usize);
+        take_given_back();
+        (lock, state)
+    }
+
+    #[test]
+    fn a_borrow_in_a_blocks_last_expression_outlives_a_hold_written_out() {
+        // What the desktop did following the foreground window (#387):
+        // Rust (before the 2024 edition) drops the tail expression's
+        // temporary `Ref` after the block's `_hold`, so the lock went back
+        // with the state still borrowed.
+        let (lock, state) = lock_with_state();
+        let is = |pid: u32| {
+            let Some(_hold) = Hold::look(&lock) else { return false };
+            *state.borrow() == pid
+        };
+        assert!(is(0x1134));
+        assert_eq!(take_given_back(), [true]);
+        // A statement's temporaries go at its end, before the hold.
+        let is = |pid: u32| {
+            let Some(_hold) = Hold::look(&lock) else { return false };
+            let same = *state.borrow() == pid;
+            drop(_hold);
+            same
+        };
+        assert!(is(0x1134));
+        assert_eq!(take_given_back(), [false]);
+    }
+
+    #[test]
+    fn a_state_looked_at_is_given_back_before_the_lock() {
+        let (lock, state) = lock_with_state();
+        assert!(Hold::look_at(&lock, state).is_some_and(|shared| *shared == 0x1134));
+        // As the last expression of a block too.
+        let is = |pid: u32| {
+            let Some(shared) = Hold::look_at(&lock, state) else { return false };
+            *shared == pid
+        };
+        assert!(is(0x1134));
+        *Hold::look_at_mut(&lock, state).unwrap() = 0x1004;
+        assert_eq!(*state.borrow(), 0x1004);
+        assert_eq!(take_given_back(), [false, false, false]);
+        assert!(!lock.held());
+    }
+
+    #[test]
+    fn the_thread_that_takes_the_lock_next_finds_the_state_free() {
+        // A thread of the program waits for the lock while the desktop
+        // looks; once it has the lock, its call borrows the state at once
+        // (`procs::tick`, #387).
+        let (lock, state) = lock_with_state();
+        let at = state as *const RefCell<u32> as usize;
+        let looked = Hold::look_at(&lock, state).unwrap();
+        let other = lock.clone();
+        let thread = std::thread::spawn(move || {
+            other.acquire();
+            let free = unsafe { &*(at as *const RefCell<u32>) }.try_borrow_mut().is_ok();
+            other.release();
+            free
+        });
+        wait_for_waiters(&lock, 1);
+        drop(looked);
+        assert!(thread.join().unwrap());
+    }
+
+    #[test]
+    fn a_process_given_up_is_not_looked_at() {
+        let (lock, state) = lock_with_state();
+        lock.abandon();
+        assert!(Hold::look_at(&lock, state).is_none());
+        assert!(Hold::look_at_mut(&lock, state).is_none());
+        assert!(state.try_borrow_mut().is_ok());
     }
 }

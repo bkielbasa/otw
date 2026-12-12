@@ -75,8 +75,8 @@ fn programs(only: Option<&otw_vm::win32::security::Token>) -> Vec<Program> {
     let running = RUNNING.lock().unwrap();
     let mut out: Vec<Program> = Vec::new();
     for r in &running.0 {
-        let _hold = super::look(&r.lock, super::Look::Other);
-        let shared = unsafe { &*r.shared }.borrow();
+        // (Not a program given up: its state is no one's to look at.)
+        let Some(shared) = super::look_state(r, super::Look::Other) else { continue };
         if only.is_some_and(|user| shared.token.user.sid != user.user.sid) || services.contains(&shared.pid) {
             continue;
         }
