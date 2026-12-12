@@ -266,6 +266,7 @@ pub fn close_key(handle: u32) -> bool {
     if !may_be_key(handle) {
         return false;
     }
+    brokered_keys().remove(&handle);
     with(|r| {
         if r.handles.remove(&handle).is_none() {
             return false;
@@ -1406,7 +1407,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
     }
     let pid = ctx.shared.borrow().pid;
-    let status = call_transacted(memory, &token, pid, base, wide, args);
+    // A key its broker opened for a sandboxed process is read (and
+    // written, if opened so) through its handle as the broker allowed.
+    let token = match granted(args[0]) {
+        Some(access) if acts_on_the_key(base, access) => unconfined(&token),
+        _ => token,
+    };
+    let mut status = call_transacted(memory, &token, pid, base, wide, args);
+    if status == ACCESS_DENIED && matches!(base, "RegOpenKey" | "RegOpenKeyEx" | "RegCreateKey" | "RegCreateKeyEx") {
+        // A sandboxed process: its broker may open it for it.
+        if brokered_open(ctx, memory, base, wide, args) {
+            status = SUCCESS;
+        }
+    }
     if std::env::var_os("OTW_TRACE_REGISTRY").is_some() {
         let sub = match base {
             "RegCloseKey" | "RegFlushKey" | "RegEnumKey" | "RegEnumKeyEx" | "RegEnumValue"
@@ -1423,6 +1436,99 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
 /// (`Reg*Transacted`) or its key was opened in, if any: what it reads
 /// and changes is the transaction's view of the tree, and the keys it
 /// opens are in the transaction too.
+/// Keys a sandboxed process's broker opened for it, with the access the
+/// process asked for: the broker checked the access when it opened the
+/// key, and the handle keeps it (Windows checks a key's access when it
+/// is opened, not at each use).
+fn brokered_keys() -> std::sync::MutexGuard<'static, HashMap<u32, u32>> {
+    static KEYS: std::sync::OnceLock<std::sync::Mutex<HashMap<u32, u32>>> = std::sync::OnceLock::new();
+    KEYS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The access a sandbox's broker opened `handle` with for its process.
+pub fn granted(handle: u32) -> Option<u32> {
+    if !may_be_key(handle) {
+        return None;
+    }
+    brokered_keys().get(&handle).copied()
+}
+
+/// Note that the broker opened `handle` with `access` for its process.
+pub fn grant(handle: u32, access: u32) {
+    brokered_keys().insert(handle, access);
+}
+
+/// KEY_SET_VALUE, or MAXIMUM_ALLOWED / GENERIC_ALL / GENERIC_WRITE: the
+/// key's values may be changed through the handle.
+const SET_VALUE_ACCESS: u32 = 0x0002 | 0x0200_0000 | 0x1000_0000 | 0x4000_0000;
+
+/// Whether `base` reads or writes the key `handle` names itself (not a
+/// subkey of it, which is checked as it is opened), and `access` allows
+/// it.
+fn acts_on_the_key(base: &str, access: u32) -> bool {
+    match base {
+        "RegQueryValueEx" | "RegEnumKey" | "RegEnumKeyEx" | "RegEnumValue" | "RegQueryInfoKey" | "RegNotifyChangeKeyValue" => true,
+        "RegSetValueEx" | "RegDeleteValue" => access & SET_VALUE_ACCESS != 0,
+        _ => false,
+    }
+}
+
+/// The token without what a sandbox took away: what its broker's
+/// handles are used as.
+fn unconfined(token: &Token) -> Token {
+    let mut token = token.clone();
+    token.limits = Default::default();
+    token
+}
+
+/// A key's native name (`HKEY_LOCAL_MACHINE\X` is `\REGISTRY\MACHINE\X`,
+/// `HKEY_USERS\X` `\REGISTRY\USER\X`, `HKEY_CLASSES_ROOT\X` the
+/// machine's classes' X), as ADVAPI32 hands it to NtOpenKey.
+pub fn native_key_name(path: &[String]) -> Option<String> {
+    let (root, rest) = path.split_first()?;
+    let mut native = match root.to_ascii_uppercase().as_str() {
+        "HKEY_LOCAL_MACHINE" => String::from("\\REGISTRY\\MACHINE"),
+        "HKEY_USERS" => String::from("\\REGISTRY\\USER"),
+        "HKEY_CLASSES_ROOT" => String::from("\\REGISTRY\\MACHINE\\SOFTWARE\\Classes"),
+        _ => return None,
+    };
+    for part in rest {
+        native.push('\\');
+        native.push_str(part);
+    }
+    Some(native)
+}
+
+/// RegOpenKey(Ex) or RegCreateKey(Ex) its token refused, in a sandboxed
+/// process whose broker intercepts NtOpenKey(Ex)/NtCreateKey: asked of
+/// the broker, as Windows' ADVAPI32 would through NTDLL. Whether the
+/// broker opened it (the handle written where the call asked).
+fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, base: &str, wide: bool, args: &[u32]) -> bool {
+    let Some(mut path) = with(|r| r.path(args[0])) else {
+        return false;
+    };
+    path.extend(split(&read_name(memory, args[1], wide).replace('/', "\\")));
+    let Some(native) = native_key_name(&path) else {
+        return false;
+    };
+    // MAXIMUM_ALLOWED for the old forms.
+    let (access, out, create) = match base {
+        "RegOpenKey" => (0x0200_0000, args[2], None),
+        "RegCreateKey" => (0x0200_0000, args[2], Some(0)),
+        "RegOpenKeyEx" => (args[3], args[4], None),
+        _ => (args[5], args[7], Some(args[4])),
+    };
+    let Some((handle, disposition)) = crate::win32::ntfile::brokered_key(ctx, memory, &native, access, create) else {
+        return false;
+    };
+    grant(handle, access);
+    let _ = memory.write_ptr(out, u64::from(handle));
+    if base == "RegCreateKeyEx" && args[8] != 0 {
+        let _ = memory.write_u32(args[8], if disposition == 0 { 2 } else { disposition });
+    }
+    true
+}
+
 fn call_transacted<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, pid: u32, name: &str, wide: bool, args: &[u32]) -> u32 {
     let (name, args, named) = match name {
         "RegCreateKeyTransacted" => ("RegCreateKeyEx", &args[..9], Some(args[9])),
@@ -1610,6 +1716,7 @@ fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide
     match name {
         "RegCloseKey" => with(|r| {
             r.handles.remove(&args[0]);
+            brokered_keys().remove(&args[0]);
             r.save_soon();
             SUCCESS
         }),

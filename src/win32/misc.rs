@@ -417,10 +417,22 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     },
                     (Err(code), _) => Err(code),
                 });
-                if let Err(code) = result {
-                    ctx.shared.borrow_mut().last_error = code;
+                match result {
+                    // A sandboxed process: its broker may move it.
+                    Err(5) if !to.is_empty() && crate::win32::kernel32::brokered_move(ctx, memory, &from, &to, replace) => {
+                        ctx.shared.borrow_mut().last_error = 0;
+                        1
+                    }
+                    Err(5) if to.is_empty() && crate::win32::kernel32::brokered_delete(ctx, memory, &from) => {
+                        ctx.shared.borrow_mut().last_error = 0;
+                        1
+                    }
+                    Err(code) => {
+                        ctx.shared.borrow_mut().last_error = code;
+                        0
+                    }
+                    Ok(()) => 1,
                 }
-                u32::from(result.is_ok())
             }
         }
         "EnumResourceTypesA" => 1,

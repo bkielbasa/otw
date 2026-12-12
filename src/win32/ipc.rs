@@ -907,20 +907,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 shared.ipc.ports.remove(&p(0));
                 shared.ipc.skip_on_success.remove(&p(0));
             }
-            kobj::with(|k| k.close(me, p(0)));
-            crate::win32::shares::with(|s| s.release(me, Some(p(0))));
-            crate::win32::locks::with(|locks| locks.release(me, Some(p(0))));
-            kobj::notify();
-            let file = {
-                let mut shared = ctx.shared.borrow_mut();
-                shared.file_paths.remove(&p(0));
-                shared.own_inheritable.remove(&p(0));
-                shared.files.remove(&p(0))
-            };
-            // Written back without the process's lock (`slow`).
-            if let Some(file) = file {
-                crate::win32::crt::drop_file(ctx, file);
-            }
+            close_object(ctx, p(0));
             if trace(ctx) {
                 eprintln!("[ipc {me}] CloseHandle {:#x}", p(0));
             }
@@ -1072,6 +1059,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return ok(1);
                 }
             }
+            if let Some(copy) = crate::win32::registry::duplicate_key(p(1)) {
+                // An open registry key (a sandbox's broker gives its target
+                // the keys it opened for it so): key handles name the one
+                // registry's keys in every process, and the copy is a
+                // handle of its own to the same key.
+                if close_source {
+                    crate::win32::registry::close_key(p(1));
+                }
+                if trace(ctx) {
+                    eprintln!("[ipc {me}] DuplicateHandle key {:#x} of {source} into {target} = {copy:#x}", p(1));
+                }
+                if p(3) != 0 {
+                    let _ = memory.write_ptr(p(3), u64::from(copy));
+                }
+                return ok(1);
+            }
             eprintln!("[ipc {me}] DuplicateHandle {:#x} of {source} into {target}: not shareable", p(1));
             if source == me && close_source {
                 return None;
@@ -1201,6 +1204,35 @@ pub fn pipe_read(ctx: &ApiContext, handle: u32, len: u32) -> Option<Result<Vec<u
         }
         crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(50)));
     }
+}
+
+/// Close this process's handle to a kernel object other processes may
+/// share (a file another process opened for it, a section, a job): the
+/// object goes when its last handle does, and the handle's share modes,
+/// locks and file with it.
+pub fn close_object(ctx: &ApiContext, handle: u32) {
+    let me = pid(ctx);
+    kobj::with(|k| k.close(me, handle));
+    crate::win32::shares::with(|s| s.release(me, Some(handle)));
+    crate::win32::locks::with(|locks| locks.release(me, Some(handle)));
+    kobj::notify();
+    let file = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.file_paths.remove(&handle);
+        shared.own_inheritable.remove(&handle);
+        shared.files.remove(&handle)
+    };
+    // Written back without the process's lock (`slow`).
+    if let Some(file) = file {
+        crate::win32::crt::drop_file(ctx, file);
+    }
+}
+
+/// Whether `handle` is one of this process's handles to a kernel object
+/// other processes may share.
+pub fn is_shared_object(ctx: &ApiContext, handle: u32) -> bool {
+    let me = pid(ctx);
+    kobj::with(|k| k.owns(me, handle))
 }
 
 /// Take files other processes passed to this one into its file table,

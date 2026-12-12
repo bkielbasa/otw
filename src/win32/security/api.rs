@@ -442,12 +442,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
                         let token = token(ctx);
                         eprintln!(
-                            "[access] process {:#x}: token {:#x} at integrity {rid:#x}; the process runs at {:#x}, restricted to {:?}, {} SIDs deny-only",
+                            "[access] process {:#x}: token {:#x} at integrity {rid:#x}; the process runs at {:#x}, restricted to {:?}, {} SIDs deny-only; its broker intercepts {:?}",
                             ctx.shared.borrow().pid,
                             args[0],
                             token.integrity_rid(),
                             token.limits.restricting.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
-                            token.limits.deny_only.len()
+                            token.limits.deny_only.len(),
+                            crate::win32::ntfile::interceptions(ctx, memory)
                         );
                     }
                     true

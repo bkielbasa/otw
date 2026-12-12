@@ -1334,6 +1334,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     ok(INVALID)
                 }
                 Err(code) => {
+                    // A sandboxed process: its broker may ask for it
+                    // (through its interception of NtQueryFullAttributesFile).
+                    let text = String::from_utf8_lossy(&path).into_owned();
+                    if let Some(found) = (code == 5).then(|| crate::win32::ntfile::brokered_attributes(ctx, memory, &text)).flatten() {
+                        set_error(ctx, 0);
+                        return ok(found.attributes);
+                    }
                     set_error(ctx, code);
                     ok(INVALID)
                 }
@@ -1377,6 +1384,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     }
                     ok(removed as u32)
                 }
+                // A sandboxed process: its broker may delete it.
+                Err((5, false)) if brokered_delete(ctx, memory, &path) => {
+                    set_error(ctx, 0);
+                    ok(1)
+                }
                 Err((code, sharing)) => {
                     if sharing {
                         trace_io_path(&path, format_args!("not deleted: sharing violation"));
@@ -1417,10 +1429,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     Ok(std::fs::copy(from, to).is_ok())
                 }
             });
-            let done = done.unwrap_or_else(|code| {
-                set_error(ctx, code);
-                false
-            });
+            let done = match done {
+                // A sandboxed process: its broker may move it.
+                Err(5) if moving && brokered_move(ctx, memory, &from, &to, false) => {
+                    set_error(ctx, 0);
+                    true
+                }
+                Err(code) => {
+                    set_error(ctx, code);
+                    false
+                }
+                Ok(done) => done,
+            };
             ok(done as u32)
         }
         "CreateDirectoryA" | "RemoveDirectoryA" => {
@@ -1513,8 +1533,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let host_dir = match crt::resolve(ctx, dir, FileOp::List) {
                 Ok(host) => host,
                 Err(code) => {
-                    set_error(ctx, code);
-                    return ok(INVALID);
+                    // A sandboxed process: its broker may open the folder
+                    // for it (through its interception of NtOpenFile), and
+                    // what a handle to it lists is the process's to see.
+                    match (code == 5).then(|| brokered_folder(ctx, memory, dir)).flatten() {
+                        Some(host) => host,
+                        None => {
+                            set_error(ctx, code);
+                            return ok(INVALID);
+                        }
+                    }
                 }
             };
             let list = |d: &std::path::Path| -> Vec<(Vec<u8>, std::fs::Metadata)> {
@@ -1833,6 +1861,56 @@ fn finish_overlapped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
     if event & !1 != 0 {
         crate::win32::sync::signal(ctx, event & !1);
     }
+}
+
+/// DeleteFile of a file a sandboxed process's token may not delete: what
+/// Windows' DeleteFile does, open it to delete with NtOpenFile (the
+/// broker's interception, which asks the broker) and delete it through
+/// that handle. Whether it was deleted.
+pub fn brokered_delete<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &[u8]) -> bool {
+    use crate::win32::ntfile;
+    let text = String::from_utf8_lossy(path).into_owned();
+    let Some(handle) = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_DELETE, 7, ntfile::FOR_A_FILE | 0x4000) else {
+        return false;
+    };
+    // The handle may delete it: deleted as its disposition would on its
+    // close (unless another open handle does not share deleting).
+    ntfile::close_handle(ctx, memory, handle);
+    let Some(host) = crt::host_path(&crt::absolute(ctx, path)) else {
+        return false;
+    };
+    crate::win32::slow::io(ctx, || {
+        crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).is_ok() && std::fs::remove_file(&host).is_ok()
+    })
+}
+
+/// MoveFile(Ex) of a file a sandboxed process's token may not move: what
+/// Windows' MoveFileEx does, open it to delete with NtOpenFile and rename
+/// it with NtSetInformationFile(FileRenameInformation), both through the
+/// broker's interceptions (which ask the broker). Whether it was moved.
+pub fn brokered_move<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, from: &[u8], to: &[u8], replace: bool) -> bool {
+    use crate::win32::ntfile;
+    let text = String::from_utf8_lossy(from).into_owned();
+    let Some(handle) = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_DELETE, 7, ntfile::FOR_A_FILE | 0x4000) else {
+        return false;
+    };
+    // A handle another process (the broker) gave is taken in first.
+    crate::win32::ipc::adopt_files(ctx, &[u64::from(handle)]);
+    let moved = ntfile::brokered_rename(ctx, memory, handle, &String::from_utf8_lossy(to), replace);
+    ntfile::close_handle(ctx, memory, handle);
+    moved
+}
+
+/// The host folder of `dir` (a guest path) when a sandboxed process's
+/// broker opened it for listing for the process (FindFirstFile opens the
+/// folder with NtOpenFile, which the broker intercepts).
+fn brokered_folder<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dir: &[u8]) -> Option<std::path::PathBuf> {
+    use crate::win32::ntfile;
+    let text = String::from_utf8_lossy(dir).into_owned();
+    // FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE.
+    let handle = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_LIST, 7, ntfile::FOR_A_FOLDER)?;
+    ntfile::close_handle(ctx, memory, handle);
+    crt::host_path(&crt::absolute(ctx, dir)).filter(|host| host.is_dir())
 }
 
 #[cfg(test)]

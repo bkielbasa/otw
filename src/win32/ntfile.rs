@@ -149,6 +149,16 @@ fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u3
     win32(ctx, memory, name, args)
 }
 
+/// CloseHandle of a handle the process holds (its own, or one another
+/// process, its broker, gave it).
+pub fn close_handle<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) {
+    if crate::win32::ipc::is_shared_object(ctx, handle) {
+        crate::win32::ipc::close_object(ctx, handle);
+    } else {
+        win32(ctx, memory, "CloseHandle", &[handle]);
+    }
+}
+
 /// A UTF-16 copy of `text` with its terminator in the process's heap.
 fn wide_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> Option<u32> {
     let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
@@ -491,31 +501,55 @@ fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, 
 }
 
 /// Where NTDLL's stub for `name` is, if NTDLL has it: 32 bytes each in a
-/// 64-bit process, 16 in a 32-bit one (`nt::STUB_SIZE32`).
-fn stub_of(ctx: &ApiContext, name: &str, wide: bool) -> Option<u32> {
+/// 64-bit x64 process, 16 in an ARM64 one, 16 in a 32-bit one
+/// (`nt::STUB_SIZE32`).
+fn stub_of<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, name: &str) -> Option<u32> {
     let index = ctx.shared.borrow().nt.services.iter().position(|&n| n == name)? as u32;
-    let size = if wide { 32 } else { crate::win32::nt::STUB_SIZE32 };
+    let size = if memory.ptr_size() != 8 {
+        crate::win32::nt::STUB_SIZE32
+    } else if arm64(ctx, memory) {
+        16
+    } else {
+        32
+    };
     Some(crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * size)
+}
+
+fn arm64<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> bool {
+    memory.is_arm64() || ctx.shared.borrow().arm64
 }
 
 /// Whether the process's NTDLL stub for `name` was patched (a sandbox's
 /// broker intercepts it): its code is no longer OTW's. A 64-bit stub
-/// begins `mov r10, rcx; mov eax`. A 32-bit one (#360) is `mov eax,
+/// begins `mov r10, rcx; mov eax`; an ARM64 one `ldr x16, #8; br x16`.
+/// A 32-bit one (#360) is `mov eax,
 /// index; mov edx, Wow64SystemServiceCall; call edx`, and Chromium's
 /// 32-bit interception keeps its `mov eax, index` and `mov edx`: it puts
 /// its own thunk in EDX and jumps (`jmp edx`), so the stub is OTW's only
 /// while EDX is still the service call and the call a `call edx`.
 pub fn intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<u32> {
-    let wide = memory.ptr_size() == 8;
-    let stub = stub_of(ctx, name, wide)?;
-    if wide {
-        let code = memory.read_bytes(stub, 4)?;
-        return (code != [0x4C, 0x8B, 0xD1, 0xB8]).then_some(stub);
+    let stub = stub_of(ctx, memory, name)?;
+    if memory.ptr_size() == 8 {
+        let code = memory.read_bytes(stub, 8)?;
+        let ours = if arm64(ctx, memory) { code == [0x50, 0, 0, 0x58, 0, 0x02, 0x1F, 0xD6] } else { code[..4] == [0x4C, 0x8B, 0xD1, 0xB8] };
+        return (!ours).then_some(stub);
     }
     let code = memory.read_bytes(stub, 12)?;
     let service_call = crate::kernel::memory::NTDLL_HANDLE + crate::win32::nt::SERVICE_CALL32;
     let ours = code[5] == 0xBA && code[6..10] == service_call.to_le_bytes() && code[10..12] == [0xFF, 0xD2];
     (!ours).then_some(stub)
+}
+
+/// The NTDLL functions a sandbox's broker may intercept in its target to
+/// broker what the target's token refuses.
+pub const BROKERED: &[&str] = &[
+    "NtCreateFile", "NtOpenFile", "NtQueryAttributesFile", "NtQueryFullAttributesFile", "NtSetInformationFile",
+    "NtOpenKey", "NtOpenKeyEx", "NtCreateKey", "NtCreateSection", "NtOpenProcess", "NtOpenThread",
+];
+
+/// Which of [`BROKERED`] the process's broker intercepts.
+pub fn interceptions<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Vec<&'static str> {
+    BROKERED.iter().copied().filter(|name| intercepted(ctx, memory, name).is_some()).collect()
 }
 
 /// The head of `brokered_open`'s block at `block`: the name's
@@ -541,44 +575,104 @@ fn object_attributes(wide: bool, block: u32, text: u32, length: u16) -> Vec<u8> 
     head
 }
 
+/// A native file name for a Win32 path, as KERNEL32 makes it: `C:\x` is
+/// `\??\C:\x`, `\\.\pipe\x` is `\??\pipe\x`, `\\server\share` is
+/// `\??\UNC\server\share` (relative paths made absolute first).
+pub fn native_file_name(ctx: &ApiContext, path: &str) -> String {
+    let absolute = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, path.as_bytes())).into_owned();
+    if absolute.starts_with("\\\\.\\") || absolute.starts_with("\\\\?\\") {
+        format!("\\??\\{}", &absolute[4..])
+    } else if let Some(unc) = absolute.strip_prefix("\\\\") {
+        format!("\\??\\UNC\\{unc}")
+    } else {
+        format!("\\??\\{absolute}")
+    }
+}
+
+/// The block an intercepted call is made with, in the process's heap: at
+/// 0x10 the OBJECT_ATTRIBUTES naming the object (none: zeros), at 0x40
+/// the IO_STATUS_BLOCK, at 0x50 the handle (or key) the call gives, at
+/// 0x58 a disposition, 0x80..0x100 for what the call writes back
+/// (FILE_NETWORK_OPEN_INFORMATION, FILE_RENAME_INFORMATION's head), the
+/// name's UTF-16 after it (the rename's target name too).
+struct Block(u32);
+
+impl Block {
+    const HEAD: u32 = 0x100;
+
+    fn new<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<Self> {
+        let wide = memory.ptr_size() == 8;
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let block = ctx.shared.borrow_mut().heap.alloc(Self::HEAD + units.len() as u32 * 2 + 2)?;
+        let text = block + Self::HEAD;
+        let mut head = object_attributes(wide, block, text, (units.len() * 2) as u16);
+        head.resize(Self::HEAD as usize, 0);
+        if units.is_empty() {
+            // No name: no OBJECT_ATTRIBUTES either.
+            head[..0x40].fill(0);
+        }
+        let bytes: Vec<u8> = units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect();
+        memory.write_bytes(block, &head)?;
+        memory.write_bytes(text, &bytes)?;
+        Some(Self(block))
+    }
+    fn attributes(&self) -> u32 {
+        self.0 + 0x10
+    }
+    fn io_status(&self) -> u32 {
+        self.0 + 0x40
+    }
+    fn handle(&self) -> u32 {
+        self.0 + 0x50
+    }
+    fn disposition(&self) -> u32 {
+        self.0 + 0x58
+    }
+    fn out(&self) -> u32 {
+        self.0 + 0x80
+    }
+    fn free(self, ctx: &ApiContext) {
+        free(ctx, self.0);
+    }
+}
+
+/// Call the process's patched NTDLL function `name` (its broker's
+/// interception), which asks the broker for what the process's token
+/// refuses: its NTSTATUS. `None` when the broker does not intercept it,
+/// or when this is already a system service the interception called (the
+/// original it calls must not go to the broker again).
+fn call_intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u64]) -> Option<u32> {
+    if ctx.shared.borrow().nt.in_service {
+        return None;
+    }
+    let stub = intercepted(ctx, memory, name)?;
+    let status = memory.call_guest_at(u64::from(stub), args).unwrap_or(u64::from(STATUS_ACCESS_DENIED)) as u32;
+    if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        eprintln!("[access] process {:#x}: {name} through the broker: status {status:#x}", ctx.shared.borrow().pid);
+    }
+    Some(status)
+}
+
 /// CreateFile of a file the process may not open itself, in a sandboxed
 /// process whose NtCreateFile its broker intercepts: what Windows'
 /// CreateFile would do, call NtCreateFile (the interception, which asks
 /// the broker). The handle, or `None` (then CreateFile fails as it
 /// would have, access denied).
 pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> Option<u32> {
-    if ctx.shared.borrow().nt.in_service {
+    if ctx.shared.borrow().nt.in_service || intercepted(ctx, memory, "NtCreateFile").is_none() {
         return None;
     }
-    let wide = memory.ptr_size() == 8;
-    let stub = intercepted(ctx, memory, "NtCreateFile")?;
-    let absolute = String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, path.as_bytes())).into_owned();
-    let native = if absolute.starts_with("\\\\.\\") || absolute.starts_with("\\\\?\\") {
-        format!("\\??\\{}", &absolute[4..])
-    } else if let Some(unc) = absolute.strip_prefix("\\\\") {
-        format!("\\??\\UNC\\{unc}")
-    } else {
-        format!("\\??\\{absolute}")
-    };
-    let units: Vec<u16> = native.encode_utf16().collect();
-    // The name, its UNICODE_STRING, OBJECT_ATTRIBUTES, the IO status and
-    // the handle, in one block.
-    let block = ctx.shared.borrow_mut().heap.alloc(0x80 + units.len() as u32 * 2 + 2)?;
-    let text = block + 0x80;
-    let bytes: Vec<u8> = units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect();
-    let head = object_attributes(wide, block, text, (units.len() * 2) as u16);
-    memory.write_bytes(block, &head)?;
-    memory.write_bytes(text, &bytes)?;
-    let (attributes, io_status, handle) = (block + 0x10, block + 0x40, block + 0x50);
+    let native = native_file_name(ctx, path);
+    let block = Block::new(ctx, memory, &native)?;
     // As KERNEL32 asks: SYNCHRONIZE and FILE_READ_ATTRIBUTES too,
     // synchronous, not a directory unless asked for one.
     let directory = flags & 0x0200_0000 != 0;
     let options: u32 = 0x20 | if directory { 0 } else { 0x40 };
     let args = [
-        u64::from(handle),
+        u64::from(block.handle()),
         u64::from(access | 0x10_0000 | 0x80),
-        u64::from(attributes),
-        u64::from(io_status),
+        u64::from(block.attributes()),
+        u64::from(block.io_status()),
         0,
         u64::from(flags & 0xFFFF),
         u64::from(share),
@@ -587,13 +681,174 @@ pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         0,
         0,
     ];
-    let status = memory.call_guest_at(u64::from(stub), &args).unwrap_or(u64::from(STATUS_ACCESS_DENIED)) as u32;
-    let opened = memory.read_ptr(handle).unwrap_or(0) as u32;
-    free(ctx, block);
+    let status = call_intercepted(ctx, memory, "NtCreateFile", &args).unwrap_or(STATUS_ACCESS_DENIED);
+    let opened = memory.read_ptr(block.handle()).unwrap_or(0) as u32;
+    block.free(ctx);
     if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
         eprintln!("[access] {native} through the broker: status {status:#x}, handle {opened:#x}");
     }
     (status == 0 && opened != 0).then_some(opened)
+}
+
+/// DELETE, SYNCHRONIZE, FILE_READ_ATTRIBUTES: how DeleteFile and MoveFile
+/// open the file they delete or move.
+pub const OPEN_TO_DELETE: u32 = 0x1_0000 | 0x10_0000 | 0x80;
+/// FILE_LIST_DIRECTORY, SYNCHRONIZE: how FindFirstFile opens the folder
+/// it lists.
+pub const OPEN_TO_LIST: u32 = 0x1 | 0x10_0000;
+/// FILE_READ_DATA, FILE_EXECUTE, SYNCHRONIZE: how the loader opens a DLL
+/// to map it.
+pub const OPEN_TO_LOAD: u32 = 0x1 | 0x20 | 0x10_0000;
+/// NtOpenFile's options: FILE_DIRECTORY_FILE, FILE_SYNCHRONOUS_IO_NONALERT,
+/// FILE_NON_DIRECTORY_FILE, FILE_OPEN_FOR_BACKUP_INTENT.
+pub const FOR_A_FOLDER: u32 = 0x1 | 0x20 | 0x4000;
+pub const FOR_A_FILE: u32 = 0x20 | 0x40;
+
+/// What Windows' KERNEL32 or loader opens with NtOpenFile (to delete a
+/// file, list a folder, map a DLL), for a sandboxed process whose token
+/// refuses it: the open through the broker's interception of NtOpenFile
+/// (or of NtCreateFile, FILE_OPEN). The handle, valid in this process,
+/// or `None` (then the call fails as it would have, access denied).
+pub fn brokered_open_existing<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, access: u32, share: u32, options: u32) -> Option<u32> {
+    if ctx.shared.borrow().nt.in_service {
+        return None;
+    }
+    let by_open = intercepted(ctx, memory, "NtOpenFile").is_some();
+    if !by_open && intercepted(ctx, memory, "NtCreateFile").is_none() {
+        return None;
+    }
+    let block = Block::new(ctx, memory, &native_file_name(ctx, path))?;
+    let (handle, attributes, io_status) = (u64::from(block.handle()), u64::from(block.attributes()), u64::from(block.io_status()));
+    let status = if by_open {
+        call_intercepted(ctx, memory, "NtOpenFile", &[handle, u64::from(access), attributes, io_status, u64::from(share), u64::from(options)])
+    } else {
+        call_intercepted(ctx, memory, "NtCreateFile", &[handle, u64::from(access), attributes, io_status, 0, 0x80, u64::from(share), 1, u64::from(options), 0, 0])
+    };
+    let opened = memory.read_ptr(block.handle()).unwrap_or(0) as u32;
+    block.free(ctx);
+    (status == Some(0) && opened != 0).then_some(opened)
+}
+
+/// What NtQueryAttributesFile and NtQueryFullAttributesFile say of a
+/// file: GetFileAttributesEx's WIN32_FILE_ATTRIBUTE_DATA.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Attributes {
+    pub attributes: u32,
+    pub created: u64,
+    pub accessed: u64,
+    pub written: u64,
+    pub size: u64,
+}
+
+impl Attributes {
+    /// WIN32_FILE_ATTRIBUTE_DATA (36 bytes).
+    pub fn win32_data(&self) -> Vec<u8> {
+        let mut data = self.attributes.to_le_bytes().to_vec();
+        for time in [self.created, self.accessed, self.written] {
+            data.extend_from_slice(&time.to_le_bytes());
+        }
+        data.extend_from_slice(&((self.size >> 32) as u32).to_le_bytes());
+        data.extend_from_slice(&(self.size as u32).to_le_bytes());
+        data
+    }
+}
+
+/// GetFileAttributes(Ex) of a file a sandboxed process's token may not
+/// ask about: what Windows' KERNEL32 does, NtQueryFullAttributesFile (or
+/// NtQueryAttributesFile, which has no size) through the broker's
+/// interception, which asks the broker. `None` when the broker does not
+/// intercept them or refuses.
+pub fn brokered_attributes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str) -> Option<Attributes> {
+    if ctx.shared.borrow().nt.in_service {
+        return None;
+    }
+    let full = intercepted(ctx, memory, "NtQueryFullAttributesFile").is_some();
+    if !full && intercepted(ctx, memory, "NtQueryAttributesFile").is_none() {
+        return None;
+    }
+    let block = Block::new(ctx, memory, &native_file_name(ctx, path))?;
+    let name = if full { "NtQueryFullAttributesFile" } else { "NtQueryAttributesFile" };
+    let status = call_intercepted(ctx, memory, name, &[u64::from(block.attributes()), u64::from(block.out())]);
+    // FILE_BASIC_INFORMATION: four times, the attributes;
+    // FILE_NETWORK_OPEN_INFORMATION: four times, allocation size, end of
+    // file, the attributes.
+    let info = memory.read_bytes(block.out(), 56).unwrap_or_else(|| vec![0; 56]);
+    block.free(ctx);
+    if status != Some(0) {
+        return None;
+    }
+    let u64_at = |at: usize| u64::from_le_bytes(info[at..at + 8].try_into().expect("8 bytes"));
+    let (attributes_at, size) = if full { (48, u64_at(40)) } else { (32, 0) };
+    Some(Attributes {
+        attributes: u32::from_le_bytes(info[attributes_at..attributes_at + 4].try_into().expect("4 bytes")),
+        created: u64_at(0),
+        accessed: u64_at(8),
+        written: u64_at(16),
+        size,
+    })
+}
+
+/// A rename the process's token refuses, of a file it has a handle to
+/// that may delete it (one the broker opened for it): what Windows'
+/// MoveFileEx does, NtSetInformationFile(FileRenameInformation) through
+/// the broker's interception, which asks the broker. Whether it was
+/// moved.
+pub fn brokered_rename<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, to: &str, replace: bool) -> bool {
+    if ctx.shared.borrow().nt.in_service || intercepted(ctx, memory, "NtSetInformationFile").is_none() {
+        return false;
+    }
+    let target: Vec<u16> = native_file_name(ctx, to).encode_utf16().collect();
+    // FILE_RENAME_INFORMATION: ReplaceIfExists, the root directory (none),
+    // the name's length in bytes, the name; after the block's head.
+    let ptr = memory.ptr_size();
+    let Some(block) = Block::new(ctx, memory, &String::from_utf16_lossy(&target)) else {
+        return false;
+    };
+    let info = block.0 + Block::HEAD - (2 * ptr + 4);
+    let mut head = vec![0u8; (2 * ptr + 4) as usize];
+    head[0] = u8::from(replace);
+    head[2 * ptr as usize..].copy_from_slice(&(target.len() as u32 * 2).to_le_bytes());
+    if memory.write_bytes(info, &head).is_none() {
+        block.free(ctx);
+        return false;
+    }
+    let length = 2 * ptr + 4 + target.len() as u32 * 2;
+    let args = [u64::from(handle), u64::from(block.io_status()), u64::from(info), u64::from(length), 10];
+    let status = call_intercepted(ctx, memory, "NtSetInformationFile", &args);
+    block.free(ctx);
+    status == Some(0)
+}
+
+/// RegOpenKeyEx or RegCreateKeyEx of a key a sandboxed process's token
+/// refuses (`native`: `\REGISTRY\MACHINE\...`): what Windows' ADVAPI32
+/// does, NtOpenKeyEx or NtOpenKey (NtCreateKey, `create`) through the
+/// broker's interception, which asks the broker. The key's handle and,
+/// for a key made, REG_CREATED_NEW_KEY (1) or REG_OPENED_EXISTING_KEY (2);
+/// `None` when the broker does not intercept it or refuses.
+pub fn brokered_key<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, native: &str, access: u32, create: Option<u32>) -> Option<(u32, u32)> {
+    if ctx.shared.borrow().nt.in_service {
+        return None;
+    }
+    let name = match create {
+        Some(_) => "NtCreateKey",
+        None if intercepted(ctx, memory, "NtOpenKeyEx").is_some() => "NtOpenKeyEx",
+        None => "NtOpenKey",
+    };
+    intercepted(ctx, memory, name)?;
+    let block = Block::new(ctx, memory, native)?;
+    let (key, attributes) = (u64::from(block.handle()), u64::from(block.attributes()));
+    let args: Vec<u64> = match (name, create) {
+        // (&key, access, attributes, title index, class, options, &disposition)
+        ("NtCreateKey", options) => vec![key, u64::from(access), attributes, 0, 0, u64::from(options.unwrap_or(0)), u64::from(block.disposition())],
+        // (&key, access, attributes, options)
+        ("NtOpenKeyEx", _) => vec![key, u64::from(access), attributes, 0],
+        _ => vec![key, u64::from(access), attributes],
+    };
+    let status = call_intercepted(ctx, memory, name, &args);
+    let handle = memory.read_ptr(block.handle()).unwrap_or(0) as u32;
+    let disposition = memory.read_u32(block.disposition()).unwrap_or(0);
+    block.free(ctx);
+    (status == Some(0) && handle != 0).then_some((handle, if create.is_some() { disposition } else { 0 }))
 }
 
 #[cfg(test)]
@@ -803,6 +1058,177 @@ mod tests {
         assert_eq!((args[6], args[7], args[8]), (7, 5, 0x60));
     }
 
+    /// KERNEL32's or ADVAPI32's `name`, with `strings` written at 0x1000,
+    /// 0x1400, ... and their addresses before `rest`.
+    fn api(ctx: &ApiContext, m: &mut testing::Brokered, dll: &str, name: &str, strings: &[&str], rest: &[u32]) -> (u32, u32) {
+        let mut args = Vec::new();
+        for (i, text) in strings.iter().enumerate() {
+            let at = 0x1000 + 0x400 * i as u32;
+            let _ = m.write_bytes(at, &[text.as_bytes(), &[0]].concat());
+            args.push(at);
+        }
+        args.extend_from_slice(rest);
+        ctx.shared.borrow_mut().last_error = 0;
+        let value = crate::win32::dispatch_with_memory(ctx, m, dll, &ImportName::ByName(name.into()), &args, 0).unwrap().value;
+        (value, ctx.shared.borrow().last_error)
+    }
+
+    /// A drive with Firefox's folder, a profile and a user's secret, and a
+    /// content process (`testing::user_and_lockdown`) on it.
+    fn sandboxed_drive(tag: &str) -> (crate::win32::crt::TestDir, ApiContext, crate::win32::security::Token) {
+        let drive = crate::win32::crt::TestDir::drive(tag);
+        let root = drive.to_path_buf();
+        for dir in ["Program Files/Mozilla Firefox/fonts", "profile/cache", "Users/U", "WINDOWS"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("Program Files/Mozilla Firefox/fonts/TwemojiMozilla.ttf"), [7u8; 1234]).unwrap();
+        std::fs::write(root.join("Program Files/Mozilla Firefox/late.dll"), b"MZ late").unwrap();
+        std::fs::write(root.join("profile/cache/old.bin"), b"old").unwrap();
+        std::fs::write(root.join("profile/cache/gone.bin"), b"gone").unwrap();
+        std::fs::write(root.join("Users/U/secret.txt"), b"secret").unwrap();
+        let (user, lockdown) = testing::user_and_lockdown();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x6801;
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().token = lockdown;
+        (drive, ctx, user)
+    }
+
+    const FONT: &str = "C:\\Program Files\\Mozilla Firefox\\fonts\\TwemojiMozilla.ttf";
+    const FIREFOX: &str = "\\??\\C:\\Program Files\\Mozilla Firefox\\";
+
+    #[test]
+    fn file_attributes_a_sandbox_refuses_are_asked_of_its_broker() {
+        // #68: GetFileAttributes(Ex) of a file its token may not ask about
+        // goes through the broker's interception of
+        // NtQueryFullAttributesFile, as Windows' KERNEL32 does, and is
+        // answered as far as the broker's policy allows.
+        let (_drive, ctx, user) = sandboxed_drive("ntfile-broker-attributes");
+        // No interception: refused, and nobody asked.
+        let mut m = testing::Brokered::new(&ctx, user.clone(), &[], &[FIREFOX]);
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "GetFileAttributesA", &[FONT], &[]), (u32::MAX, 5));
+        assert!(m.calls.is_empty());
+        let mut m = testing::Brokered::new(&ctx, user, &["NtQueryFullAttributesFile"], &[FIREFOX]);
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "GetFileAttributesA", &[FONT], &[]), (0x20, 0));
+        assert_eq!(m.calls, [("NtQueryFullAttributesFile".to_string(), format!("\\??\\{FONT}"))]);
+        // GetFileAttributesExW: the size too.
+        let units: Vec<u8> = FONT.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+        let _ = m.write_bytes(0x3000, &units);
+        let ex = crate::win32::dispatch_with_memory(&ctx, &mut m, "KERNEL32.dll", &ImportName::ByName("GetFileAttributesExW".into()), &[0x3000, 0, 0x3800], 0).unwrap();
+        assert_eq!(ex.value, 1);
+        assert_eq!(m.read_u32(0x3800), Some(0x20));
+        assert_eq!(m.read_u32(0x3800 + 32), Some(1234), "nFileSizeLow");
+        // What the policy does not allow stays refused.
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "GetFileAttributesA", &["C:\\Users\\U\\secret.txt"], &[]), (u32::MAX, 5));
+        assert_eq!(m.calls.len(), 3);
+        // A file that is not there is not found, without asking.
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "GetFileAttributesA", &["C:\\Program Files\\Mozilla Firefox\\none.txt"], &[]), (u32::MAX, 2));
+        assert_eq!(m.calls.len(), 3);
+    }
+
+    #[test]
+    fn deletes_and_moves_a_sandbox_refuses_are_asked_of_its_broker() {
+        // #68: DeleteFile and MoveFileEx open the file to delete with
+        // NtOpenFile, and MoveFileEx renames it with
+        // NtSetInformationFile(FileRenameInformation), each through the
+        // broker's interception.
+        let (drive, ctx, user) = sandboxed_drive("ntfile-broker-moves");
+        let root = drive.to_path_buf();
+        let mut m = testing::Brokered::new(&ctx, user, &["NtOpenFile", "NtSetInformationFile"], &["\\??\\C:\\profile\\"]);
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "DeleteFileA", &["C:\\profile\\cache\\gone.bin"], &[]), (1, 0));
+        assert!(!root.join("profile/cache/gone.bin").exists());
+        assert_eq!(m.calls, [("NtOpenFile".to_string(), "\\??\\C:\\profile\\cache\\gone.bin".to_string())]);
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "DeleteFileA", &["C:\\Users\\U\\secret.txt"], &[]), (0, 5));
+        assert!(root.join("Users/U/secret.txt").exists());
+        // MOVEFILE_REPLACE_EXISTING.
+        m.calls.clear();
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "MoveFileExA", &["C:\\profile\\cache\\old.bin", "C:\\profile\\cache\\new.bin"], &[1]), (1, 0));
+        assert!(!root.join("profile/cache/old.bin").exists());
+        assert_eq!(std::fs::read(root.join("profile/cache/new.bin")).unwrap(), b"old");
+        let names: Vec<&str> = m.calls.iter().map(|(f, _)| f.as_str()).collect();
+        assert_eq!(names, ["NtOpenFile", "NtSetInformationFile"]);
+        assert_eq!(m.calls[1].1, "\\??\\C:\\profile\\cache\\new.bin");
+        // Out of the profile: the broker refuses the rename.
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "MoveFileExA", &["C:\\profile\\cache\\new.bin", "C:\\Users\\U\\stolen.bin"], &[1]), (0, 5));
+        assert!(root.join("profile/cache/new.bin").exists());
+        assert!(!root.join("Users/U/stolen.bin").exists());
+    }
+
+    #[test]
+    fn a_folder_a_sandbox_may_not_list_is_opened_by_its_broker() {
+        // #68: FindFirstFile opens the folder with NtOpenFile: Firefox's
+        // processes list its bundled fonts (`C:\Program Files\Mozilla
+        // Firefox\fonts`), which their tokens may not.
+        let (_drive, ctx, user) = sandboxed_drive("ntfile-broker-find");
+        let pattern = "C:\\Program Files\\Mozilla Firefox\\fonts\\*.ttf";
+        let mut m = testing::Brokered::new(&ctx, user.clone(), &[], &[FIREFOX]);
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "FindFirstFileA", &[pattern], &[0x3000]), (u32::MAX, 5));
+        let mut m = testing::Brokered::new(&ctx, user, &["NtOpenFile"], &[FIREFOX]);
+        let (search, _) = api(&ctx, &mut m, "KERNEL32.dll", "FindFirstFileA", &[pattern], &[0x3000]);
+        assert_ne!(search, u32::MAX);
+        assert_eq!(crate::win32::read_cstr(&mut m, 0x3000 + 44), b"TwemojiMozilla.ttf");
+        assert_eq!(m.calls, [("NtOpenFile".to_string(), "\\??\\C:\\Program Files\\Mozilla Firefox\\fonts".to_string())]);
+        // Elsewhere: refused by the policy.
+        assert_eq!(api(&ctx, &mut m, "KERNEL32.dll", "FindFirstFileA", &["C:\\Users\\U\\*"], &[0x3000]), (u32::MAX, 5));
+    }
+
+    #[test]
+    fn registry_keys_a_sandbox_refuses_are_asked_of_its_broker() {
+        // #68: RegOpenKeyEx of a key its token refuses goes through the
+        // broker's interception of NtOpenKeyEx; the key the broker opens
+        // is read through its handle, not written.
+        let (_drive, ctx, user) = sandboxed_drive("ntfile-broker-keys");
+        let lockdown = ctx.shared.borrow().token.clone();
+        // An administrator registers a class.
+        let mut admin = user.clone();
+        admin.user.admin = true;
+        admin.elevated = true;
+        ctx.shared.borrow_mut().token = admin;
+        let mut m = testing::Brokered::new(&ctx, user.clone(), &[], &[]);
+        const HKLM: u32 = 0x8000_0002;
+        const OUT: u32 = 0x3000;
+        let clsid = "SOFTWARE\\Classes\\CLSID\\{5d2d43f1-0001-4c1e-9b39-c0d8e4f1a2b3}";
+        let _ = m.write_bytes(0x1000, &[clsid.as_bytes(), &[0]].concat());
+        let made = crate::win32::dispatch_with_memory(&ctx, &mut m, "ADVAPI32.dll", &ImportName::ByName("RegCreateKeyExA".into()), &[HKLM, 0x1000, 0, 0, 0, 0xF003F, 0, OUT, 0], 0).unwrap().value;
+        assert_eq!(made, 0);
+        let key = m.read_u32(OUT).unwrap();
+        let _ = m.write_bytes(0x2000, b"InprocServer32\0");
+        let _ = m.write_bytes(0x1400, b"C:\\mf.dll\0");
+        let set = crate::win32::dispatch_with_memory(&ctx, &mut m, "ADVAPI32.dll", &ImportName::ByName("RegSetValueExA".into()), &[key, 0x2000, 0, 1, 0x1400, 10], 0).unwrap().value;
+        assert_eq!(set, 0);
+        ctx.shared.borrow_mut().token = lockdown;
+
+        let open = |m: &mut testing::Brokered, path: &str| {
+            let _ = m.write_bytes(0x1000, &[path.as_bytes(), &[0]].concat());
+            let _ = m.write_u64(OUT, 0);
+            // KEY_READ.
+            let status = crate::win32::dispatch_with_memory(&ctx, m, "ADVAPI32.dll", &ImportName::ByName("RegOpenKeyExA".into()), &[HKLM, 0x1000, 0, 0x2_0019, OUT], 0).unwrap().value;
+            (status, m.read_u32(OUT).unwrap())
+        };
+        // No interception: refused.
+        let mut m = testing::Brokered::new(&ctx, user.clone(), &[], &["\\registry\\machine\\software\\classes\\clsid\\"]);
+        assert_eq!(open(&mut m, clsid).0, 5);
+        let mut m = testing::Brokered::new(&ctx, user, &["NtOpenKeyEx"], &["\\registry\\machine\\software\\classes\\clsid\\"]);
+        let (status, key) = open(&mut m, clsid);
+        assert_eq!(status, 0);
+        assert_eq!(m.calls, [("NtOpenKeyEx".to_string(), format!("\\REGISTRY\\MACHINE\\{clsid}"))]);
+        // Read through the handle; KEY_READ does not write.
+        let _ = m.write_bytes(0x2000, b"InprocServer32\0");
+        let _ = m.write_bytes(0x1400, b"C:\\mf.dll\0");
+        let _ = m.write_u32(0x3100, 0x100);
+        let query = crate::win32::dispatch_with_memory(&ctx, &mut m, "ADVAPI32.dll", &ImportName::ByName("RegQueryValueExA".into()), &[key, 0x2000, 0, 0, 0x3200, 0x3100], 0).unwrap().value;
+        assert_eq!(query, 0);
+        assert_eq!(crate::win32::read_cstr(&mut m, 0x3200), b"C:\\mf.dll");
+        let set = crate::win32::dispatch_with_memory(&ctx, &mut m, "ADVAPI32.dll", &ImportName::ByName("RegSetValueExA".into()), &[key, 0x2000, 0, 1, 0x1400, 10], 0).unwrap().value;
+        assert_eq!(set, 5);
+        // Outside the policy: refused.
+        assert_eq!(open(&mut m, "SOFTWARE\\Microsoft").0, 5);
+        assert_eq!(m.calls.len(), 2);
+        // Closed, the handle's grant goes with it.
+        assert_eq!(crate::win32::dispatch_with_memory(&ctx, &mut m, "ADVAPI32.dll", &ImportName::ByName("RegCloseKey".into()), &[key], 0).unwrap().value, 0);
+        assert_eq!(crate::win32::registry::granted(key), None);
+    }
+
     #[test]
     fn object_attributes_have_the_processs_pointer_width() {
         let wide = object_attributes(true, 0x1000, 0x1080, 10);
@@ -815,5 +1241,131 @@ mod tests {
         assert_eq!(u32::from_le_bytes(narrow[0x10..0x14].try_into().unwrap()), 24);
         assert_eq!(u32::from_le_bytes(narrow[0x18..0x1C].try_into().unwrap()), 0x1000);
         assert_eq!(u32::from_le_bytes(narrow[0x1C..0x20].try_into().unwrap()), 0x40);
+    }
+}
+
+/// A sandboxed process and its broker, for tests: the process's NTDLL
+/// stubs, some patched as Chromium's broker patches them, and the broker
+/// behind them, deciding by a policy of name prefixes as Chromium's
+/// policy rules do.
+#[cfg(test)]
+pub(crate) mod testing {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use super::*;
+    use crate::kernel::memory::NTDLL_HANDLE;
+    use crate::win32::nt6::testing::Sparse;
+    use crate::win32::security::{token, Sid, Token};
+
+    pub const SERVICES: &[&str] = &[
+        "NtClose", "NtCreateFile", "NtOpenFile", "NtQueryAttributesFile", "NtQueryFullAttributesFile", "NtSetInformationFile",
+        "NtOpenKey", "NtOpenKeyEx", "NtCreateKey",
+    ];
+
+    /// The user, and the token Firefox's sandbox (content, level 8 and
+    /// up) leaves its content process with: every group deny-only, the
+    /// NULL SID (and a random one) restricting, untrusted integrity.
+    pub fn user_and_lockdown() -> (Token, Token) {
+        let user = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let groups: Vec<Sid> = user.groups().into_iter().map(|(sid, _)| sid).filter(|sid| sid.authority != 16).collect();
+        let mut lockdown = user.restricted(&groups, true, &[Sid::new(0, &[0]), Sid::new(5, &[21, 9, 9, 9, 4242])]);
+        assert!(lockdown.set_integrity(token::UNTRUSTED));
+        (user, lockdown)
+    }
+
+    /// A 64-bit sandboxed process whose broker intercepts `patched`.
+    pub struct Brokered {
+        pub memory: Sparse,
+        ctx: ApiContext,
+        /// The token the broker opens things with (the user's).
+        user: Token,
+        /// What the broker's policy allows: native names beginning so
+        /// (case ignored).
+        allows: Vec<String>,
+        /// Each call that reached an interception: the function and the
+        /// name it asked about.
+        pub calls: Vec<(String, String)>,
+    }
+
+    impl Brokered {
+        pub fn new(ctx: &ApiContext, user: Token, patched: &[&str], allows: &[&str]) -> Self {
+            ctx.shared.borrow_mut().nt.services = SERVICES.to_vec();
+            let mut memory = Sparse::new(8);
+            for (index, name) in SERVICES.iter().enumerate() {
+                let stub = NTDLL_HANDLE + 0x8000 + index as u32 * 32;
+                let code = if patched.contains(name) { vec![0x48, 0xB8, 1, 2, 3, 4] } else { crate::win32::nt::export_stub(name, index as u32, 0x1000) };
+                let _ = memory.write_bytes(stub, &code);
+            }
+            Self { memory, ctx: ctx.clone(), user, allows: allows.iter().map(|a| a.to_ascii_lowercase()).collect(), calls: Vec::new() }
+        }
+
+        /// `name`'s original (OTW's system service), as the process with
+        /// its token (`as_broker`: as the broker, with the user's).
+        fn original(&mut self, name: &str, args: &[u64], as_broker: bool) -> u32 {
+            let ctx = self.ctx.clone();
+            let mine = ctx.shared.borrow().token.clone();
+            if as_broker {
+                ctx.shared.borrow_mut().token = self.user.clone();
+            }
+            let outer = std::mem::replace(&mut ctx.shared.borrow_mut().nt.in_service, true);
+            let outcome = super::call(&ctx, self, name, args).or_else(|| crate::win32::ntnative::call(&ctx, self, name, args));
+            ctx.shared.borrow_mut().nt.in_service = outer;
+            ctx.shared.borrow_mut().token = mine;
+            outcome.and_then(|o| o.wide).unwrap_or(u64::from(STATUS_INVALID_PARAMETER)) as u32
+        }
+    }
+
+    impl GuestMemory for Brokered {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        /// An interception, as Chromium's: the original first; refused,
+        /// the broker, which does it itself if its policy allows the name
+        /// and gives the process what it opened.
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            let index = (func as u32).checked_sub(NTDLL_HANDLE + 0x8000)? / 32;
+            let name = *SERVICES.get(index as usize)?;
+            let named = match name {
+                "NtQueryAttributesFile" | "NtQueryFullAttributesFile" => object_name(self, args[0] as u32),
+                "NtSetInformationFile" => {
+                    let length = self.read_u32(args[2] as u32 + 16).unwrap_or(0) as usize;
+                    let units: Vec<u16> = self.read_bytes(args[2] as u32 + 20, length)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                    Some(String::from_utf16_lossy(&units))
+                }
+                _ => object_name(self, args[2] as u32),
+            }
+            .unwrap_or_default();
+            self.calls.push((name.to_string(), named.clone()));
+            let status = self.original(name, args, false);
+            if status != STATUS_ACCESS_DENIED {
+                return Some(u64::from(status));
+            }
+            let lower = named.to_ascii_lowercase();
+            if !self.allows.iter().any(|allowed| lower.starts_with(allowed.as_str())) {
+                return Some(u64::from(STATUS_ACCESS_DENIED));
+            }
+            let status = self.original(name, args, true);
+            if status == 0 && matches!(name, "NtOpenKey" | "NtOpenKeyEx" | "NtCreateKey") {
+                // The broker's key, duplicated into the process (and its
+                // own closed), as Chromium's broker hands it over.
+                let key = self.read_ptr(args[0] as u32).unwrap_or(0) as u32;
+                let copy = crate::win32::registry::duplicate_key(key)?;
+                crate::win32::registry::close_key(key);
+                let _ = self.write_ptr(args[0] as u32, u64::from(copy));
+            }
+            Some(u64::from(status))
+        }
     }
 }

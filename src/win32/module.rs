@@ -160,7 +160,7 @@ fn load_library_from<M: GuestMemory + ?Sized>(
     if subsystem_only(&file) {
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     }
-    let Some((guest_path, bytes, identity)) = find_dll(ctx, requested) else {
+    let Some((guest_path, bytes, identity)) = find_dll(ctx, requested, &mut |guest| brokered_read(ctx, memory, guest)) else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     };
@@ -177,7 +177,7 @@ fn load_library_from<M: GuestMemory + ?Sized>(
     }
     // Everything it needs is there, or nothing of it is loaded.
     if flags & AS_DATAFILE == 0 {
-        if let Some(missing) = missing_dependency(ctx, &image) {
+        if let Some(missing) = missing_dependency(ctx, memory, &image) {
             if trace() {
                 eprintln!("[module] {file}: {missing}");
             }
@@ -272,7 +272,7 @@ fn load_library_from<M: GuestMemory + ?Sized>(
 
 /// What a DLL about to be loaded needs that is missing: a DLL that is
 /// neither loaded, on disk, nor the system's, or a function one lacks.
-fn missing_dependency(ctx: &ApiContext, image: &PeImage) -> Option<dlls::Missing> {
+fn missing_dependency<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, image: &PeImage) -> Option<dlls::Missing> {
     let x64 = image.is64;
     dlls::missing_dependency(image, &mut |dll| {
         let file = file_name(dll);
@@ -291,7 +291,7 @@ fn missing_dependency(ctx: &ApiContext, image: &PeImage) -> Option<dlls::Missing
                 }
             })));
         }
-        let (_, bytes) = find_file(ctx, dll)?;
+        let (_, bytes, _) = find_dll(ctx, dll, &mut |guest| brokered_read(ctx, memory, guest))?;
         let found = PeImage::parse(bytes).ok().filter(|found| found.is64 == x64 && found.is_arm64() == image.is_arm64())?;
         Some(dlls::Found::File(found))
     })
@@ -354,14 +354,32 @@ fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
 /// NT's `System32`), then the Windows folder.
 pub const SYSTEM_FOLDERS: [&str; 3] = ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS"];
 
-/// The DLL's guest path and contents, searched for as Windows does.
-fn find_file(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>)> {
-    find_dll(ctx, requested).map(|(guest, bytes, _)| (guest, bytes))
+/// Whether a sandboxed process whose token may not read the DLL at
+/// `guest` may load it all the same: Windows' loader opens a DLL with
+/// NtOpenFile, which the process's broker intercepts, and the broker
+/// opens it for the process when its policy allows (the program's and
+/// the system's folders). OTW's loader reads the file itself; it asks the
+/// broker the same way, and reads the file when the broker opened it.
+fn brokered_read<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, guest: &[u8]) -> bool {
+    use crate::win32::ntfile;
+    let path = String::from_utf8_lossy(guest).into_owned();
+    // FILE_SHARE_READ, FILE_SHARE_DELETE, as the loader shares it.
+    let Some(handle) = ntfile::brokered_open_existing(ctx, memory, &path, ntfile::OPEN_TO_LOAD, 5, ntfile::FOR_A_FILE) else {
+        return false;
+    };
+    ntfile::close_handle(ctx, memory, handle);
+    if trace() {
+        eprintln!("[module] {path}: opened through the sandbox's broker");
+    }
+    true
 }
 
-/// `find_file`, and for a big DLL what tells its file apart (path, size,
-/// time), under which processes share its image (`load_library`).
-fn find_dll(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>, Option<String>)> {
+/// The DLL's guest path, contents and, for a big DLL, what tells its file
+/// apart (path, size, time), under which processes share its image
+/// (`load_library`), searched for as Windows does. A file there that the
+/// process's token may not read is read when `broker` says the process's
+/// sandbox broker opened it for the process ([`brokered_read`]).
+fn find_dll(ctx: &ApiContext, requested: &str, broker: &mut dyn FnMut(&[u8]) -> bool) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>, Option<String>)> {
     let has_dir = requested.contains(['\\', '/', ':']);
     let mut candidates: Vec<Vec<u8>> = Vec::new();
     let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
@@ -400,8 +418,14 @@ fn find_dll(ctx: &ApiContext, requested: &str) -> Option<(Vec<u8>, std::sync::Ar
         }
     }
     for guest in candidates {
-        let Some(host) = crt::host_path_in(ctx, &guest) else {
-            continue;
+        let host = match crt::resolve(ctx, &guest, crate::win32::security::FileOp::Read) {
+            Ok(host) => host,
+            // There, and refused: its broker may open it.
+            Err(5) => match crt::host_path(&crt::absolute(ctx, &guest)) {
+                Some(host) if host.is_file() && broker(&guest) => host,
+                _ => continue,
+            },
+            Err(_) => continue,
         };
         if let Some((bytes, identity)) = read_dll(&host) {
             return Some((guest, bytes, identity));
@@ -766,5 +790,45 @@ mod tests {
         drop(modules);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod broker_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use super::*;
+    use crate::win32::ntfile::testing::{user_and_lockdown, Brokered};
+
+    #[test]
+    fn a_dll_a_sandbox_may_not_read_is_loaded_when_its_broker_opens_it() {
+        // #68: after its process lowered its token, Firefox's loader opens
+        // a DLL with NtOpenFile, which the broker intercepts and allows
+        // for the program's folder. OTW's loader reads the file itself; it
+        // asks the broker the same way.
+        let drive = crate::win32::crt::TestDir::drive("module-broker");
+        std::fs::create_dir_all(drive.join("Program Files/Mozilla Firefox")).unwrap();
+        std::fs::create_dir_all(drive.join("Users/U")).unwrap();
+        std::fs::write(drive.join("Program Files/Mozilla Firefox/late.dll"), b"MZ late").unwrap();
+        std::fs::write(drive.join("Users/U/planted.dll"), b"MZ planted").unwrap();
+        let (user, lockdown) = user_and_lockdown();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().token = lockdown;
+        ctx.shared.borrow_mut().program_path = b"C:\\Program Files\\Mozilla Firefox\\firefox.exe".to_vec();
+        let mut m = Brokered::new(&ctx, user.clone(), &[], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
+        assert!(find_dll(&ctx, "late.dll", &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none(), "no interception: refused");
+        let mut m = Brokered::new(&ctx, user, &["NtOpenFile"], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
+        let (guest, bytes, _) = find_dll(&ctx, "late.dll", &mut |guest| brokered_read(&ctx, &mut m, guest)).expect("loaded");
+        assert_eq!(guest, b"C:\\Program Files\\Mozilla Firefox\\late.dll");
+        assert_eq!(bytes.as_slice(), b"MZ late");
+        // Only the file that is there was asked for.
+        assert_eq!(m.calls, [("NtOpenFile".to_string(), "\\??\\C:\\Program Files\\Mozilla Firefox\\late.dll".to_string())]);
+        // Outside the policy: not loaded.
+        assert!(find_dll(&ctx, "C:\\Users\\U\\planted.dll", &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none());
+        assert_eq!(m.calls.len(), 2);
     }
 }

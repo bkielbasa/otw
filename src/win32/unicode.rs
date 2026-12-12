@@ -1038,8 +1038,17 @@ fn native<M: GuestMemory + ?Sized>(
             let found = crate::win32::slow::io(ctx, || paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(p).ok()));
             match found {
                 Err(code) => {
-                    set_last_error(ctx, code);
-                    0
+                    // A sandboxed process: its broker may ask for it
+                    // (through its interception of NtQueryFullAttributesFile).
+                    let text = String::from_utf8_lossy(&path).into_owned();
+                    if let Some(found) = (code == 5).then(|| crate::win32::ntfile::brokered_attributes(ctx, memory, &text)).flatten() {
+                        let _ = memory.write_bytes(args[2], &found.win32_data());
+                        set_last_error(ctx, 0);
+                        1
+                    } else {
+                        set_last_error(ctx, code);
+                        0
+                    }
                 }
                 Ok(None) => {
                     set_last_error(ctx, 2);
