@@ -694,6 +694,41 @@ pub(crate) fn x64_only(name: &str) -> Option<usize> {
     })
 }
 
+/// A call's 32-bit arguments: on the stack up to `NarrowArgs::INLINE`.
+struct NarrowArgs {
+    inline: [u32; NarrowArgs::INLINE],
+    len: usize,
+    heap: Vec<u32>,
+}
+
+impl NarrowArgs {
+    const INLINE: usize = 32;
+
+    fn new() -> Self {
+        NarrowArgs { inline: [0; Self::INLINE], len: 0, heap: Vec::new() }
+    }
+
+    fn push(&mut self, value: u32) {
+        if self.len < Self::INLINE {
+            self.inline[self.len] = value;
+        } else {
+            if self.heap.is_empty() {
+                self.heap.extend_from_slice(&self.inline);
+            }
+            self.heap.push(value);
+        }
+        self.len += 1;
+    }
+
+    fn as_slice(&self) -> &[u32] {
+        if self.len <= Self::INLINE {
+            &self.inline[..self.len]
+        } else {
+            &self.heap
+        }
+    }
+}
+
 fn by_name(name: &ImportName) -> Option<&str> {
     name.as_str()
 }
@@ -835,31 +870,39 @@ pub fn call(
     if let Some(outcome) = by_name(name).and_then(|text| crate::win32::nt6::call(ctx, memory, text, args)) {
         return Some(outcome);
     }
-    let text = by_name(name).map(str::to_owned);
-    if let Some(text) = text.as_deref() {
+    // Borrowed, and the import's own name passed on unless it has an
+    // alias: copies of them, and a list of the 32-bit arguments on the
+    // heap, were three heap allocations on every call (#390).
+    let text = by_name(name);
+    if let Some(text) = text {
         if let Some(value) = x64_function(ctx, memory, text, args) {
             return Some(ApiOutcome::wide(value, count));
         }
     }
-    let x64_name = text.as_deref().unwrap_or("");
+    let x64_name = text.unwrap_or("");
     // Code above 4 GiB: thunks (most calls have no argument up there, and
     // skip the lookup).
     let code_args = if args.iter().any(|&value| is_high_code(value)) { code_args(x64_name, args) } else { &[] };
     let returns_code = returns_code(x64_name, args);
-    let text = text.as_deref().map(alias);
-    let name = match text {
-        Some(text) => ImportName::ByName(text.to_owned()),
-        None => name.clone(),
+    let text = text.map(alias);
+    let aliased;
+    let name: &ImportName = match text {
+        Some(text) if Some(text) != by_name(name) => {
+            aliased = ImportName::ByName(text.to_owned());
+            &aliased
+        }
+        _ => name,
     };
     // 64-bit values by value become their two halves.
     let splits = text.map(split_args).unwrap_or(&[]);
-    let mut narrow_args: Vec<u32> = Vec::with_capacity(args.len() + splits.len());
+    let mut narrow_args = NarrowArgs::new();
     for (index, &value) in args.iter().enumerate() {
         narrow_args.push(if code_args.contains(&index) { code(ctx, memory, value) } else { value as u32 });
         if splits.contains(&index) {
             narrow_args.push((value >> 32) as u32);
         }
     }
+    let narrow_args = narrow_args.as_slice();
     if trace() {
         eprintln!("[x64] {dll}!{} {:x?} -> {:x?}", name.display(), args, narrow_args);
     }
@@ -872,7 +915,7 @@ pub fn call(
         data.result = None;
         (!wide.is_empty() || !data.args.is_empty()).then(|| std::mem::replace(&mut data.args, wide))
     };
-    let outcome: Option<ApiOutcome> = crate::win32::dispatch_with_memory(ctx, memory, dll, &name, &narrow_args, caller);
+    let outcome: Option<ApiOutcome> = crate::win32::dispatch_with_memory(ctx, memory, dll, name, narrow_args, caller);
     if let Some(saved) = saved {
         ctx.shared.borrow_mut().wide_data.args = saved;
     }
@@ -1808,6 +1851,46 @@ mod tests {
             let shared = ctx.shared.borrow();
             let data = &shared.wide_data;
             assert!(data.args.is_empty() && data.in_flight.is_empty() && data.result.is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod heap_calls {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use crate::kernel::pe::ImportName;
+    use crate::kernel::syscall::{Args, SystemCalls};
+    use crate::win32::nt6::testing::{x64, Calls};
+
+    #[test]
+    fn a_64_bit_call_is_dispatched_without_heap_allocations() {
+        // On the bare-metal kernel every heap allocation takes one lock,
+        // shared by all processors. While Firefox draws, its processes
+        // make tens of thousands of calls a second, and the dispatch of
+        // each one lowered DLL names, copied the function's name and
+        // built argument lists on the heap: about ten allocations a call,
+        // before the function did anything (#390). What is left here: the
+        // test memory's own read of the thread's last error (a Vec in
+        // `Calls`, not in the kernel's memory), and for the W functions
+        // the A function they wrap, looked up by an owned name.
+        let (ctx, sparse) = x64();
+        let mut memory = Calls::new(sparse);
+        for (dll, name, args, most) in [
+            ("KERNEL32.dll", "GetTickCount", vec![], 1),
+            ("api-ms-win-core-synch-l1-2-0.dll", "WakeByAddressSingle", vec![0x5000], 1),
+            ("USER32.dll", "PeekMessageW", vec![0x5000u64, 0, 0, 0, 1], 5),
+            ("USER32.dll", "PostMessageW", vec![0, 0x400, 0, 0], 5),
+        ] {
+            let import = ImportName::ByName(name.into());
+            let args = Args::from_wide(&args, true);
+            // The first call may set things up for the process.
+            SystemCalls::call(&ctx, &mut memory, dll, &import, &args, 0);
+            let (outcome, made) = crate::kernel::sized::TestHeap::counted(|| SystemCalls::call(&ctx, &mut memory, dll, &import, &args, 0));
+            assert!(outcome.is_some(), "{name}");
+            assert!(made <= most, "{name}: {made} allocations");
         }
     }
 }

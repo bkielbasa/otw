@@ -246,7 +246,7 @@ fn disabled() -> bool {
 
 /// The DLLs and names served here.
 pub fn handles(dll: &str, name: &str) -> bool {
-    let dll = dll.rsplit(['\\', '/']).next().unwrap_or(dll).to_ascii_lowercase();
+    let dll = crate::win32::AsciiLower::new(dll.rsplit(['\\', '/']).next().unwrap_or(dll));
     let dll = dll.strip_suffix(".dll").unwrap_or(&dll);
     ((dll == "d3d11" || dll == "dxgi") && (com::EXPORTS.contains(&name) || name.starts_with("D3D_")))
         || (dll.starts_with("d3dcompiler_") && com::COMPILER_EXPORTS.contains(&name))

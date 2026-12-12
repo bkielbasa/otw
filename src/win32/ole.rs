@@ -315,7 +315,8 @@ fn format_enumerator<M: GuestMemory + ?Sized>(
 }
 
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
-    let dll = dll.to_ascii_lowercase();
+    // On the stack: looked at on every system call (#390).
+    let dll = crate::win32::AsciiLower::new(dll);
     match (dll.as_str(), name) {
         ("ole32.dll", ImportName::ByName(name)) => crate::win32::storage::method_args(name)
             .or_else(|| crate::win32::shelllink::arg_count(name))

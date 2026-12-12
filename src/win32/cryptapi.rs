@@ -280,7 +280,8 @@ fn crypt32_arg_count(name: &str) -> Option<usize> {
 
 /// The functions of `dll` served here, with their argument counts.
 pub fn serves(dll: &str, name: &str) -> Option<usize> {
-    match dll.to_ascii_lowercase().as_str() {
+    // On the stack: looked at on every system call (#390).
+    match crate::win32::AsciiLower::new(dll).as_str() {
         "advapi32.dll" => arg_count(name),
         "bcrypt.dll" => cng_arg_count(name),
         "crypt32.dll" => crypt32_arg_count(name),

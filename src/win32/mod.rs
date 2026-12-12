@@ -2234,6 +2234,49 @@ pub const BUILTIN_COM: &[&str] = &[
 
 /// Number of stack arguments an API reads. For `wsprintfA` this is a fixed
 /// upper bound; the handler pops zero words because it is cdecl.
+/// A DLL's name in lower case, on the stack up to `AsciiLower::INLINE`
+/// bytes (the heap past that). The dispatch of every system call looks a
+/// DLL's name up several times, and a `to_ascii_lowercase` each time was
+/// a heap allocation, one call of the kernel heap's lock, per lookup
+/// (#390).
+pub struct AsciiLower {
+    inline: [u8; AsciiLower::INLINE],
+    len: usize,
+    heap: Option<String>,
+}
+
+impl AsciiLower {
+    pub const INLINE: usize = 64;
+
+    pub fn new(text: &str) -> Self {
+        let mut lower = AsciiLower { inline: [0; Self::INLINE], len: text.len(), heap: None };
+        if text.len() <= Self::INLINE {
+            for (to, from) in lower.inline.iter_mut().zip(text.bytes()) {
+                *to = from.to_ascii_lowercase();
+            }
+        } else {
+            lower.heap = Some(text.to_ascii_lowercase());
+        }
+        lower
+    }
+
+    pub fn as_str(&self) -> &str {
+        match &self.heap {
+            Some(text) => text,
+            // ASCII letters lowered in valid UTF-8 stay valid UTF-8.
+            None => core::str::from_utf8(&self.inline[..self.len]).unwrap_or(""),
+        }
+    }
+}
+
+impl core::ops::Deref for AsciiLower {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
 /// The DLL behind a Windows 7+ API set name (`api-ms-win-core-*`,
 /// `ext-ms-win-*`): KERNEL32 for the core, ADVAPI32 for security and the
 /// registry, the universal C runtime for `api-ms-win-crt-*`.
@@ -2242,7 +2285,7 @@ pub fn is_ucrt(dll: &str) -> bool {
 }
 
 pub fn api_set_host(dll: &str) -> Option<&'static str> {
-    let lower = dll.to_ascii_lowercase();
+    let lower = AsciiLower::new(dll);
     // DLLs of later Windows whose functions Windows 95 kept elsewhere.
     match lower.as_str() {
         "combase.dll" | "combase" => return Some("OLE32.dll"),
@@ -4257,6 +4300,26 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::{input_delay_take, is_rust_backed_dll, GuiState, RawInput};
+
+    #[test]
+    fn a_dll_name_is_lowered_without_allocating() {
+        use super::{api_set_host, AsciiLower};
+        // Every system call's dispatch looks its DLL's name up several
+        // times; each `to_ascii_lowercase` was a heap allocation (#390).
+        let (found, made) = crate::kernel::sized::TestHeap::counted(|| {
+            let lower = AsciiLower::new("API-MS-Win-Core-Synch-L1-2-0.DLL");
+            (lower.as_str() == "api-ms-win-core-synch-l1-2-0.dll", api_set_host("KernelBase.dll"), api_set_host("api-ms-win-crt-math-l1-1-0.dll"))
+        });
+        assert_eq!(found, (true, Some("KERNEL32.dll"), Some("ucrtbase.dll")));
+        assert_eq!(made, 0);
+        assert_eq!(crate::kernel::sized::TestHeap::counted(|| api_set_host("USER32.dll")), (None, 0));
+        assert_eq!(crate::kernel::sized::TestHeap::counted(|| crate::win32::d3d11::handles("D3D11.DLL", "D3D_Context_Draw")), (true, 0));
+        assert_eq!(crate::kernel::sized::TestHeap::counted(|| crate::win32::ole::arg_count("KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("GetTickCount".into())).is_none()).0, true);
+        // Past the inline buffer: still lowered, on the heap.
+        let long = "X".repeat(AsciiLower::INLINE + 1);
+        assert_eq!(&*AsciiLower::new(&long), "x".repeat(AsciiLower::INLINE + 1));
+        assert_eq!(AsciiLower::new("Ünï.DLL").as_str(), "Ünï.dll", "non-ASCII stays as it is");
+    }
 
     #[test]
     fn otw_fail_api_names_a_function_and_its_value() {

@@ -81,9 +81,18 @@ pub fn busy(ctx: &ApiContext) -> bool {
 }
 
 /// The DLL's name without its extension, in lower case.
-fn stem(dll: &str) -> String {
-    let lower = dll.to_ascii_lowercase();
-    lower.strip_suffix(".dll").unwrap_or(&lower).to_owned()
+fn stem(dll: &str) -> Stem {
+    Stem(crate::win32::AsciiLower::new(dll))
+}
+
+/// A DLL's name in lower case, without ".dll" (no heap allocation: it
+/// is looked at on every system call, #390).
+struct Stem(crate::win32::AsciiLower);
+
+impl Stem {
+    fn as_str(&self) -> &str {
+        self.0.strip_suffix(".dll").unwrap_or(&self.0)
+    }
 }
 
 /// The functions here, by DLL: their argument counts.
