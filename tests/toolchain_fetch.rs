@@ -1,7 +1,12 @@
-//! scripts/toolchain.sh's `otw_unzip`, which extracts llvm-mingw's Windows
-//! zip: Git for Windows has no `unzip`, so the ARM64 guests' build failed
-//! there with "unzip: command not found" (#331). It uses `unzip`, else
-//! Windows' own `tar.exe`, else Python's zipfile.
+//! scripts/toolchain.sh's fetch of llvm-mingw, which the ARM64 guests' and
+//! the App Center's builds share (#331):
+//! - `otw_unzip` extracts llvm-mingw's Windows zip: Git for Windows has no
+//!   `unzip` ("unzip: command not found"). It uses `unzip`, else Windows'
+//!   own `tar.exe`, else Python's zipfile.
+//! - `ensure_llvm_mingw` from several processes at once fetches it once:
+//!   the two builds, started by tests running in parallel, downloaded into
+//!   one file and unpacked over each other, which Windows refused ("Can't
+//!   unlink already-existing object").
 
 use std::{
     fs,
@@ -163,4 +168,84 @@ fn a_zip_is_extracted_without_unzip() {
     std::os::unix::fs::symlink(&python, bin.join("python3")).unwrap();
     extracts("python", &format!("unset SYSTEMROOT; PATH={}; if command -v unzip; then exit 9; fi", bin.display()));
     let _ = fs::remove_dir_all(&bin);
+}
+
+/// Four builds asking for llvm-mingw at once (from an archive at a
+/// `file://` URL): one fetches it, the others wait and find it, and all
+/// four get the same complete installation.
+#[test]
+fn builds_asking_at_once_fetch_llvm_mingw_once() {
+    let dir = scratch("fetch");
+    let exe = if cfg!(windows) { ".exe" } else { "" };
+    let tools = [format!("aarch64-w64-mingw32-clang{exe}"), format!("x86_64-w64-mingw32-clang{exe}")];
+    let archive = if cfg!(windows) {
+        let names: Vec<String> = tools.iter().map(|tool| format!("llvm-mingw-test/bin/{tool}")).collect();
+        let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &b"MZ"[..])).collect();
+        let zip = dir.join("llvm-mingw-test-ucrt-x86_64.zip");
+        fs::write(&zip, stored_zip(&files)).unwrap();
+        zip
+    } else {
+        let bin = dir.join("src/llvm-mingw-test/bin");
+        fs::create_dir_all(&bin).unwrap();
+        for tool in &tools {
+            fs::write(bin.join(tool), "#!/bin/sh\n").unwrap();
+        }
+        let tar = dir.join("llvm-mingw-test-ucrt-ubuntu-22.04-x86_64.tar.xz");
+        let made = bash()
+            .arg("-c")
+            .arg("chmod +x \"$1\"/llvm-mingw-test/bin/* && tar -cJf \"$2\" -C \"$1\" llvm-mingw-test")
+            .arg("tar")
+            .arg(shell_path(&dir.join("src")))
+            .arg(shell_path(&tar))
+            .status()
+            .expect("run tar");
+        assert!(made.success(), "tar -cJf: {made}");
+        tar
+    };
+    let toolchain = dir.join("toolchain");
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/toolchain.sh");
+    let builds: Vec<_> = (0..4)
+        .map(|_| {
+            bash()
+                .arg("-c")
+                .arg(concat!(
+                    "set -eu; source \"$1\"; ",
+                    "if command -v cygpath >/dev/null; then url=\"file:///$(cygpath -m \"$2\")\"; else url=\"file://$2\"; fi; ",
+                    "OTW_LLVM_MINGW_URL=\"$url\" ensure_llvm_mingw; echo \"$MINGW\"",
+                ))
+                .arg("ensure-llvm-mingw")
+                .arg(shell_path(&script))
+                .arg(shell_path(&archive))
+                .env("OTW_TOOLCHAIN_DIR", shell_path(&toolchain))
+                .env_remove("OTW_LLVM_MINGW")
+                .env_remove("OTW_NO_FETCH")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("run bash")
+        })
+        .collect();
+    let mut found = Vec::new();
+    let mut fetches = 0;
+    for build in builds {
+        let output = build.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "ensure_llvm_mingw failed ({}): {stderr}", output.status);
+        fetches += stderr.matches("==> fetching").count();
+        found.push(String::from_utf8_lossy(&output.stdout).trim().to_owned());
+    }
+    assert_eq!(fetches, 1, "fetched once, by one of the four");
+    assert!(found.iter().all(|mingw| mingw.ends_with("/llvm-mingw-test")), "{found:?}");
+    assert!(found.windows(2).all(|pair| pair[0] == pair[1]), "{found:?}");
+    let installed = toolchain.join("llvm-mingw-test");
+    for tool in &tools {
+        assert!(installed.join("bin").join(tool).is_file(), "{tool}");
+    }
+    assert!(!installed.join("llvm-mingw-test").exists(), "moved into itself");
+    let left: Vec<String> = fs::read_dir(&toolchain)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["llvm-mingw-test"], "no lock or unpacking folder left");
+    let _ = fs::remove_dir_all(&dir);
 }

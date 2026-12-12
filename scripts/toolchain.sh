@@ -9,6 +9,8 @@
 # Set OTW_LLVM_MINGW to use a specific llvm-mingw checkout, OTW_TOOLCHAIN_DIR
 # to relocate the cache (default ~/.local/share/otw-toolchain), or
 # OTW_NO_FETCH=1 to forbid network downloads (returns 2 when missing).
+# OTW_LLVM_MINGW_URL fetches llvm-mingw from that URL (a .zip or .tar.xz)
+# instead of the latest release.
 
 OTW_TOOLCHAIN_DIR="${OTW_TOOLCHAIN_DIR:-$HOME/.local/share/otw-toolchain}"
 
@@ -92,16 +94,67 @@ llvm_mingw_asset_suffix() {
   esac
 }
 
+otw_llvm_mingw_complete() {
+  [[ -n "$1" && -x "$1/bin/aarch64-w64-mingw32-clang" && -x "$1/bin/x86_64-w64-mingw32-clang" ]]
+}
+
+# otw_fetch_llvm_mingw URL: download and unpack llvm-mingw into
+# $OTW_TOOLCHAIN_DIR, one process at a time. Several builds may ask at once
+# (the ARM64 guests' and the App Center's, from tests running in parallel):
+# they used to download into the same file and unpack over each other,
+# which Windows refuses ("Can't unlink already-existing object", #331).
+# The first takes a lock (a directory: mkdir is atomic) and unpacks into a
+# hidden folder of its own, then moves the result into place; the others
+# wait for the lock and find it there.
+otw_fetch_llvm_mingw() {
+  local url="$1" lock="$OTW_TOOLCHAIN_DIR/.fetch.lock" waited=0 status=0
+  mkdir -p "$OTW_TOOLCHAIN_DIR"
+  until mkdir "$lock" 2>/dev/null; do
+    if ((waited >= ${OTW_FETCH_WAIT:-1800})); then
+      echo "taking over $lock, held for ${waited}s" >&2
+      break
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if ! otw_llvm_mingw_complete "$(find_llvm_mingw)"; then
+    otw_unpack_llvm_mingw "$url" || status=2
+  fi
+  rmdir "$lock" 2>/dev/null || true
+  return "$status"
+}
+
+otw_unpack_llvm_mingw() {
+  local url="$1" staging extracted name
+  staging="$(mktemp -d "$OTW_TOOLCHAIN_DIR/.fetch.XXXXXX")" || return 2
+  echo "==> fetching $url" >&2
+  if [[ "$url" == *.zip ]]; then
+    curl -fL -o "$staging/llvm-mingw.zip" "$url" &&
+      otw_unzip "$staging/llvm-mingw.zip" "$staging" &&
+      rm -f "$staging/llvm-mingw.zip" || { rm -rf "$staging"; return 2; }
+  else
+    curl -fL "$url" | tar -xJ -C "$staging" || { rm -rf "$staging"; return 2; }
+  fi
+  for extracted in "$staging"/llvm-mingw-*; do
+    [[ -d "$extracted" ]] || continue
+    name="${extracted##*/}"
+    # An incomplete one left by an older, unlocked fetch makes way.
+    rm -rf "${OTW_TOOLCHAIN_DIR:?}/$name"
+    mv "$extracted" "$OTW_TOOLCHAIN_DIR/$name" || { rm -rf "$staging"; return 2; }
+  done
+  rm -rf "$staging"
+}
+
 ensure_llvm_mingw() {
   MINGW="$(find_llvm_mingw)"
-  if [[ -z "$MINGW" || ! -x "$MINGW/bin/aarch64-w64-mingw32-clang" || ! -x "$MINGW/bin/x86_64-w64-mingw32-clang" ]]; then
+  if ! otw_llvm_mingw_complete "$MINGW"; then
     if [[ "${OTW_NO_FETCH:-0}" == 1 ]]; then
       echo "llvm-mingw not found in $OTW_TOOLCHAIN_DIR (unset OTW_NO_FETCH to download it)" >&2
       return 2
     fi
-    local suffix api_json="" url="" fallback_tag
+    local suffix api_json="" url="${OTW_LLVM_MINGW_URL:-}" fallback_tag
     suffix="$(llvm_mingw_asset_suffix)" || return 2
-    api_json="$(curl -fsSL https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest 2>/dev/null || true)"
+    [[ -n "$url" ]] || api_json="$(curl -fsSL https://api.github.com/repos/mstorsjo/llvm-mingw/releases/latest 2>/dev/null || true)"
     if [[ -n "$api_json" ]]; then
       url="$(printf '%s\n' "$api_json" |
         grep -o "\"browser_download_url\": *\"[^\"]*${suffix}\"" |
@@ -112,16 +165,7 @@ ensure_llvm_mingw() {
       fallback_tag="${OTW_LLVM_MINGW_TAG:-20261202}"
       url="https://github.com/mstorsjo/llvm-mingw/releases/download/${fallback_tag}/llvm-mingw-${fallback_tag}-${suffix}"
     fi
-    mkdir -p "$OTW_TOOLCHAIN_DIR"
-    echo "==> fetching $url" >&2
-    if [[ "$url" == *.zip ]]; then
-      local zip="$OTW_TOOLCHAIN_DIR/llvm-mingw.zip"
-      curl -fL -o "$zip" "$url"
-      otw_unzip "$zip" "$OTW_TOOLCHAIN_DIR" || return 2
-      rm -f "$zip"
-    else
-      curl -fL "$url" | tar -xJ -C "$OTW_TOOLCHAIN_DIR"
-    fi
+    otw_fetch_llvm_mingw "$url" || return 2
     MINGW="$(find_llvm_mingw)"
   fi
   if [[ -z "$MINGW" || ! -d "$MINGW/bin" ]]; then
