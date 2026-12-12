@@ -169,6 +169,8 @@ jobs:
             cargo test --locked --no-fail-fast
           else
             if [[ "$RUNNER_OS" == macOS ]]; then
+              sysctl hw.memsize hw.ncpu
+              (while sleep 120; do echo "[mem] $(date +%T) $(sysctl -n vm.swapusage) | $(memory_pressure -Q 2>/dev/null | tail -1) | top-rss: $(ps -axo rss=,comm= | sort -rn | head -3 | awk '{printf "%dM %s; ", $1/1024, $2}')"; done) &
               # The lib's unit tests first, on their own: built together
               # with the lib for the integration tests, two of the biggest
               # rustc processes ran at once and the 7 GB ARM64 runner
