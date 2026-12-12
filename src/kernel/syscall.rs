@@ -179,21 +179,52 @@ pub trait SystemCalls {
 /// The arguments of a call: one 64-bit value per argument from 64-bit
 /// code (the x64 convention), one 32-bit value per stack slot from 32-bit
 /// code. Dereferences to the 32-bit values (each argument's low half).
+///
+/// Up to `Args::INLINE` arguments are kept in the value itself: every
+/// call a program makes builds one, and on the bare-metal kernel two
+/// lists on the heap were four calls to its one lock per system call
+/// (#390). More spill to the heap.
 #[derive(Clone, Debug, Default)]
 pub struct Args {
-    wide: Vec<u64>,
-    narrow: Vec<u32>,
+    inline_wide: [u64; Args::INLINE],
+    inline_narrow: [u32; Args::INLINE],
+    len: usize,
+    /// More than `INLINE` arguments.
+    spilled: Option<(Vec<u64>, Vec<u32>)>,
     x64: bool,
 }
 
 impl Args {
+    /// Arguments kept without allocating.
+    pub const INLINE: usize = 16;
+
     pub fn new(wide: Vec<u64>, x64: bool) -> Self {
-        let narrow = wide.iter().map(|&value| value as u32).collect();
-        Self { wide, narrow, x64 }
+        Self::from_wide(&wide, x64)
+    }
+
+    /// Arguments from 64-bit values (copied).
+    pub fn from_wide(wide: &[u64], x64: bool) -> Self {
+        let mut args = Args { len: wide.len(), x64, ..Args::default() };
+        if wide.len() <= Self::INLINE {
+            for (i, &value) in wide.iter().enumerate() {
+                args.inline_wide[i] = value;
+                args.inline_narrow[i] = value as u32;
+            }
+        } else {
+            args.spilled = Some((wide.to_vec(), wide.iter().map(|&value| value as u32).collect()));
+        }
+        args
     }
 
     /// Arguments of a call from 32-bit code.
     pub fn narrow(values: &[u32]) -> Self {
+        if values.len() <= Self::INLINE {
+            let mut wide = [0u64; Self::INLINE];
+            for (to, &value) in wide.iter_mut().zip(values) {
+                *to = u64::from(value);
+            }
+            return Self::from_wide(&wide[..values.len()], false);
+        }
         Self::new(values.iter().map(|&value| value as u64).collect(), false)
     }
 
@@ -204,11 +235,14 @@ impl Args {
 
     /// Argument `index` in full.
     pub fn wide(&self, index: usize) -> u64 {
-        self.wide.get(index).copied().unwrap_or(0)
+        self.all_wide().get(index).copied().unwrap_or(0)
     }
 
     pub fn all_wide(&self) -> &[u64] {
-        &self.wide
+        match &self.spilled {
+            Some((wide, _)) => wide,
+            None => &self.inline_wide[..self.len],
+        }
     }
 }
 
@@ -216,7 +250,10 @@ impl std::ops::Deref for Args {
     type Target = [u32];
 
     fn deref(&self) -> &[u32] {
-        &self.narrow
+        match &self.spilled {
+            Some((_, narrow)) => narrow,
+            None => &self.inline_narrow[..self.len],
+        }
     }
 }
 
@@ -339,6 +376,37 @@ pub fn widen(value: u32) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_calls_arguments_are_kept_without_allocating() {
+        // Every system call builds its Args: on bare metal, two lists on
+        // the heap per call were millions of heap calls a second (#390).
+        let (args, made) = crate::kernel::sized::TestHeap::counted(|| Args::from_wide(&[0x1_2345_6789, 7, u64::MAX], true));
+        assert_eq!(made, 0);
+        assert_eq!(&args[..], [0x2345_6789, 7, u32::MAX]);
+        assert_eq!(args.all_wide(), [0x1_2345_6789, 7, u64::MAX]);
+        assert_eq!((args.wide(0), args.wide(3)), (0x1_2345_6789, 0));
+        assert!(args.x64());
+        let (narrow, made) = crate::kernel::sized::TestHeap::counted(|| Args::narrow(&[1, 2]));
+        assert_eq!(made, 0);
+        assert_eq!((&narrow[..], narrow.all_wide(), narrow.x64()), (&[1u32, 2][..], &[1u64, 2][..], false));
+        assert!(Args::default().is_empty());
+        let full: Vec<u64> = (0..Args::INLINE as u64).collect();
+        assert_eq!(crate::kernel::sized::TestHeap::counted(|| Args::from_wide(&full, false).len()), (Args::INLINE, 0));
+    }
+
+    #[test]
+    fn more_arguments_than_fit_inline_spill_to_the_heap() {
+        let many: Vec<u64> = (0..40u64).map(|i| i << 32 | i).collect();
+        let args = Args::new(many.clone(), true);
+        assert_eq!(args.all_wide(), many);
+        assert_eq!(args.len(), 40);
+        assert_eq!(args[39], 39);
+        assert_eq!(args.wide(39), 39 << 32 | 39);
+        let narrow: Vec<u32> = (0..20).collect();
+        assert_eq!(&Args::narrow(&narrow)[..], narrow);
+        assert_eq!(args.clone().all_wide(), many);
+    }
 
     #[test]
     fn the_first_thread_enters_base_thread_init_thunk_as_if_called() {

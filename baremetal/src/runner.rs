@@ -1181,13 +1181,24 @@ impl Runner {
             self.end(Ended::Missing(missing));
             return Some(Stop::Ended);
         };
-        let mut args = Vec::with_capacity(arg_count);
-        for i in 0..arg_count {
+        // On the stack (a call with more spills to the heap): every
+        // system call reads its arguments, and a list on the heap for each
+        // was calls to the kernel heap's one lock (#390).
+        let mut inline = [0u64; Args::INLINE];
+        let mut spilled: Vec<u64> = Vec::new();
+        let args: &mut [u64] = if arg_count <= Args::INLINE {
+            &mut inline[..arg_count]
+        } else {
+            spilled.resize(arg_count, 0);
+            &mut spilled
+        };
+        for (i, slot) in args.iter_mut().enumerate() {
             match Arch::read_arg(self, regs, x64, i) {
-                Some(v) => args.push(v),
+                Some(v) => *slot = v,
                 None => return Some(self.fail(format!("cannot read argument {i} of {}", entry.dll))),
             }
         }
+        let args: &[u64] = args;
         if self.no_memory.as_deref().is_some_and(|names| names.split(';').any(|name| entry.name.as_str() == Some(name))) {
             // OTW_TEST_NO_MEMORY: a block the heap cannot give, asked for
             // in the middle of the call (the process's state borrowed), as
@@ -1204,13 +1215,13 @@ impl Runner {
                 // The 64-bit dispatcher is the subsystem's (it unwinds
                 // through the modules' function tables).
                 let name = ImportName::ByName(String::from("OTW_DispatchException64"));
-                self.syscalls.call(&mut memory, "KERNEL32.dll", &name, &Args::new(args, true), return_address as u32)
+                self.syscalls.call(&mut memory, "KERNEL32.dll", &name, &Args::from_wide(args, true), return_address as u32)
             } else if kernel_entry {
                 // With the process's vectored handlers and top-level filter.
                 let handlers = self.syscalls.exception_handlers();
                 Some(eh::dispatcher_with(&mut memory, args[0] as u32, args[1] as u32, &handlers))
             } else {
-                self.syscalls.call(&mut memory, &entry.dll, &entry.name, &Args::new(args, x64), return_address as u32)
+                self.syscalls.call(&mut memory, &entry.dll, &entry.name, &Args::from_wide(args, x64), return_address as u32)
             }
         };
         if let Some(started) = started {
