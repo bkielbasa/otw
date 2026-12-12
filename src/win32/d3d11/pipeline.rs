@@ -1671,46 +1671,109 @@ impl Target {
     }
 }
 
-/// The fewest pixels a draw covers for its pixel stage to be split
-/// across the processors.
-const PARALLEL_PIXELS: i64 = 16 * 1024;
+/// The fewest pixels (as the primitives' boxes count them) a draw covers
+/// for its pixel stage to be split across the processors. (#382: at 16K,
+/// a fifth of the time Firefox's GPU process drew went to draws below it,
+/// on one processor, 2.3 ms each on average.)
+const PARALLEL_PIXELS: i64 = 4 * 1024;
 
-/// The fewest rows in a band of a draw split across the processors.
-const BAND_ROWS: i32 = 16;
+/// Bands per processor a split draw is cut into: they are taken as
+/// processors come free, so a band that costs more than its estimate
+/// is made up for by the others.
+const BANDS_PER_THREAD: usize = 4;
 
-/// Roughly how many pixels a primitive covers: its screen box within
-/// `clip` (all of `clip` for one crossing w = 0).
-fn screen_area(setup: &Setup, primitive: &Primitive) -> i64 {
-    let corners = corners(primitive);
+/// The fewest rows in a band: a pair, the rows of a 2x2 quad.
+const BAND_ROWS: i32 = 2;
+
+/// The rows `y0..y1` of `setup.clip` a primitive may cover, and the width
+/// of its box on them, both a pixel wider on every side than it can be;
+/// None if it lies outside the clip rectangle. One crossing w = 0 (or
+/// with a corner not a number) may cover all of it.
+fn screen_box(setup: &Setup, primitive: &Primitive) -> Option<(i32, i32, i64)> {
     let clip = setup.clip;
-    let full = (clip.x1 - clip.x0).max(0) as i64 * (clip.y1 - clip.y0).max(0) as i64;
-    if corners.iter().any(|v| v.position[3] <= 0.0) {
-        return full;
+    if clip.is_empty() {
+        return None;
     }
+    let corners = corners(primitive);
+    let all = Some((clip.y0, clip.y1, (clip.x1 - clip.x0) as i64));
     let vp = &setup.viewport;
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for v in &corners {
-        let x = vp.x + (v.position[0] / v.position[3] + 1.0) * 0.5 * vp.width;
-        let y = vp.y + (1.0 - v.position[1] / v.position[3]) * 0.5 * vp.height;
+        let w = v.position[3];
+        if !(w > 0.0) {
+            return all;
+        }
+        let x = vp.x + (v.position[0] / w + 1.0) * 0.5 * vp.width;
+        let y = vp.y + (1.0 - v.position[1] / w) * 0.5 * vp.height;
+        if !x.is_finite() || !y.is_finite() {
+            return all;
+        }
         (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
     }
-    let point = matches!(primitive, Primitive::Line(_) | Primitive::Point(_));
-    let w = (x1.min(clip.x1 as f32) - x0.max(clip.x0 as f32)).max(if point { 1.0 } else { 0.0 });
-    let h = (y1.min(clip.y1 as f32) - y0.max(clip.y0 as f32)).max(if point { 1.0 } else { 0.0 });
-    ((w.ceil() as i64 + 1) * (h.ceil() as i64 + 1)).min(full)
+    let (x0, y0) = (x0.floor() as i64 - 1, y0.floor() as i64 - 1);
+    let (x1, y1) = (x1.ceil() as i64 + 2, y1.ceil() as i64 + 2);
+    let (x0, x1) = (x0.max(clip.x0 as i64), x1.min(clip.x1 as i64));
+    let (y0, y1) = (y0.max(clip.y0 as i64), y1.min(clip.y1 as i64));
+    if x0 >= x1 || y0 >= y1 {
+        return None;
+    }
+    Some((y0 as i32, y1 as i32, x1 - x0))
 }
 
-/// The bands of rows of `clip` a draw covering `pixels` is split into
-/// for `threads` processors: none (draw it on this thread) for a small
-/// draw or one processor.
-fn bands(clip: raster::Rect, pixels: i64, threads: usize) -> Vec<(i32, i32)> {
-    let rows = clip.y1 - clip.y0;
-    if threads <= 1 || pixels < PARALLEL_PIXELS || rows < 2 * BAND_ROWS {
+/// How much of a draw lies on each row of `clip`: the widths of its
+/// primitives' boxes (`screen_box`) summed, row by row.
+fn row_weights(clip: raster::Rect, boxes: &[Option<(i32, i32, i64)>]) -> Vec<i64> {
+    let rows = (clip.y1 - clip.y0).max(0) as usize;
+    let mut change = vec![0i64; rows + 1];
+    for &(y0, y1, width) in boxes.iter().flatten() {
+        change[(y0 - clip.y0).clamp(0, rows as i32) as usize] += width;
+        change[(y1 - clip.y0).clamp(0, rows as i32) as usize] -= width;
+    }
+    let mut weight = 0;
+    change[..rows]
+        .iter()
+        .map(|c| {
+            weight += c;
+            weight
+        })
+        .collect()
+}
+
+/// The bands of rows of `clip` a draw is split into for `threads`
+/// processors, from how much of it lies on each row (`row_weights`):
+/// none (draw it on this thread) for a small draw or one processor.
+/// The bands cover only the rows the draw touches, about the same weight
+/// each, cut between pairs of rows (a 2x2 quad stays in one band). (#382:
+/// bands of equal height over the whole target left 43% of the threads'
+/// time waiting for the last band: WebRender's draws into a 2048x2048
+/// texture cache or a 1280x946 frame cover a part of it.)
+fn bands(clip: raster::Rect, weights: &[i64], threads: usize) -> Vec<(i32, i32)> {
+    let total: i64 = weights.iter().sum();
+    if threads <= 1 || total < PARALLEL_PIXELS {
         return Vec::new();
     }
-    let count = (threads * 2).min((rows / BAND_ROWS) as usize).max(1) as i32;
-    let per = (rows + count - 1) / count;
-    (0..count).map(|i| (clip.y0 + i * per, (clip.y0 + (i + 1) * per).min(clip.y1))).filter(|(a, b)| a < b).collect()
+    let (Some(first), Some(last)) = (weights.iter().position(|&w| w > 0), weights.iter().rposition(|&w| w > 0)) else { return Vec::new() };
+    let (from, to) = (clip.y0 + first as i32, clip.y0 + last as i32 + 1);
+    if to - from < 2 * BAND_ROWS {
+        return Vec::new();
+    }
+    let count = (threads * BANDS_PER_THREAD).min(((to - from) / BAND_ROWS) as usize) as i64;
+    let mut out = Vec::new();
+    let (mut start, mut run, mut next) = (from, 0i64, 1i64);
+    for y in from..to {
+        run += weights[(y - clip.y0) as usize];
+        let end = y + 1;
+        // The next cut: where the weight so far passes next/count of it.
+        if next < count && run * count >= total * next && end.rem_euclid(2) == 0 && end - start >= BAND_ROWS && to - end >= BAND_ROWS {
+            out.push((start, end));
+            start = end;
+            while next < count && run * count >= total * next {
+                next += 1;
+            }
+        }
+    }
+    out.push((start, to));
+    out
 }
 
 /// The pixel stage and output merger of a draw: `primitives` rasterized,
@@ -1728,27 +1791,34 @@ fn shade_pixels(
     targets: &mut [(usize, Target)],
     depth: &mut Option<Target>,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<super::stats::Pixels, String> {
+    use super::stats::{Alone, Part, Pixels, Split};
     if primitives.is_empty() {
-        return Ok(());
+        return Ok(Pixels::None);
     }
     let has_uavs = uavs.borrow().iter().any(Option::is_some);
+    let mut alone = Alone::Uavs;
+    let mut boxes: Vec<Option<(i32, i32, i64)>> = Vec::new();
     let bands = if has_uavs || stage.ps.is_none() {
         Vec::new()
     } else {
-        let mut pixels = 0i64;
-        for (primitive, _) in primitives {
-            pixels += screen_area(stage.setup, primitive);
-            if pixels >= PARALLEL_PIXELS {
-                break;
-            }
-        }
-        bands(stage.setup.clip, pixels, threads)
+        boxes = primitives.iter().map(|(p, _)| screen_box(stage.setup, p)).collect();
+        let weights = row_weights(stage.setup.clip, &boxes);
+        alone = if threads <= 1 {
+            Alone::OneCpu
+        } else if weights.iter().sum::<i64>() < PARALLEL_PIXELS {
+            Alone::Small
+        } else {
+            Alone::FewRows
+        };
+        bands(stage.setup.clip, &weights, threads)
     };
     if bands.is_empty() {
+        let started = std::time::Instant::now();
         let mut rows: Vec<Rows> = targets.iter_mut().flat_map(|(i, t)| t.rows(*i, &[])).collect();
         let mut depth_rows = depth.as_mut().and_then(|d| d.rows(0, &[]).pop());
-        return shade_band(stage, primitives, stage.setup.clip, uavs, &mut rows, &mut depth_rows);
+        shade_band(stage, primitives, None, stage.setup.clip, uavs, &mut rows, &mut depth_rows)?;
+        return Ok(Pixels::Alone(alone, started.elapsed().as_micros() as u64));
     }
     // Each target's rows, band by band.
     let mut per_target: Vec<_> = targets.iter_mut().map(|(i, t)| t.rows(*i, &bands).into_iter()).collect();
@@ -1762,32 +1832,45 @@ fn shade_pixels(
         })
         .collect();
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let stats = super::stats::on();
+    let timed: std::sync::Mutex<Vec<Part>> = std::sync::Mutex::new(Vec::new());
     let started = std::time::Instant::now();
     let shared = crate::platform::parallel::run(parts.len(), &|i| {
         let Some((mut rows, mut depth_rows)) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
         let _doing = std::doing("d3d11 pixels");
+        let start = if stats { started.elapsed().as_micros() as u64 } else { 0 };
         let clip = raster::Rect::new(stage.setup.clip.x0, bands[i].0, stage.setup.clip.x1, bands[i].1);
         let none = core::cell::RefCell::new(Vec::new());
-        if let Err(e) = shade_band(stage, primitives, clip, &none, &mut rows, &mut depth_rows) {
+        if let Err(e) = shade_band(stage, primitives, Some(&boxes), clip, &none, &mut rows, &mut depth_rows) {
             failed.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(e);
         }
+        if stats {
+            let thread = super::stats::thread_key();
+            let end = started.elapsed().as_micros() as u64;
+            timed.lock().unwrap_or_else(|p| p.into_inner()).push(Part { thread, start, end });
+        }
     });
-    let ms = started.elapsed().as_millis() as u64;
+    let us = started.elapsed().as_micros() as u64;
+    let ms = us / 1000;
     if !shared && crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
         eprintln!("[d3d] a pixel stage of {} bands ran on its own thread alone ({ms} ms): no helpers", parts.len());
     }
     let failed = failed.lock().unwrap_or_else(|p| p.into_inner()).take();
     match failed {
         Some(e) => Err(e),
-        None => Ok(()),
+        None if !shared => Ok(Pixels::Alone(Alone::OneCpu, us)),
+        None => Ok(Pixels::Split(Split::of(&timed.into_inner().unwrap_or_else(|p| p.into_inner()), us, threads.min(parts.len())))),
     }
 }
 
 /// Rasterize `primitives` within `clip` (a band of rows, or all of the
-/// draw's) into `targets` and `depth`.
+/// draw's) into `targets` and `depth`. With `boxes` (each primitive's
+/// `screen_box`), a primitive whose box misses the band's rows is passed
+/// over without being set up.
 fn shade_band(
     stage: &PixelStage,
     primitives: &[(Primitive, u32)],
+    boxes: Option<&[Option<(i32, i32, i64)>]>,
     clip: raster::Rect,
     uavs: &core::cell::RefCell<Uavs>,
     targets: &mut [Rows],
@@ -1963,8 +2046,15 @@ fn shade_band(
     };
 
 
-    for (primitive, id) in primitives {
+    for (n, (primitive, id)) in primitives.iter().enumerate() {
         let id = *id;
+        if let Some(boxes) = boxes {
+            match boxes.get(n) {
+                Some(None) => continue,
+                Some(Some((y0, y1, _))) if *y1 <= setup.clip.y0 || *y0 >= setup.clip.y1 => continue,
+                _ => {}
+            }
+        }
         if by_quads {
             // Each fragment passes the early depth test (if any) and waits
             // for its quad; a primitive's quads all run before the next
@@ -2034,6 +2124,25 @@ pub fn draw(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: D
 
 /// `draw`, its pixel stage split across at most `threads` processors.
 fn draw_on(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: DrawCall, threads: usize) -> Result<(), String> {
+    if !super::stats::on() {
+        return draw_timed(resources, pipeline, call, threads, None);
+    }
+    let started = std::time::Instant::now();
+    let mut pixels = (0, super::stats::Pixels::None);
+    let result = draw_timed(resources, pipeline, call, threads, Some((started, &mut pixels)));
+    super::stats::draw(super::stats::Draw { total: started.elapsed().as_micros() as u64, before_pixels: pixels.0, pixels: pixels.1 });
+    result
+}
+
+/// `draw_on`; with `timed`, when it started, and where to put how long it
+/// took to come to the pixel stage and what that did (OTW_D3D_STATS).
+fn draw_timed(
+    resources: &mut HashMap<u32, Resource>,
+    pipeline: &Pipeline,
+    call: DrawCall,
+    threads: usize,
+    timed: Option<(std::time::Instant, &mut (u64, super::stats::Pixels))>,
+) -> Result<(), String> {
     let Some(vs) = pipeline.vs.shader.clone() else { return Ok(()) };
     // Tessellation: a hull and a domain shader, and a patch list drawn
     // (a patch list without them draws nothing).
@@ -2209,7 +2318,12 @@ fn draw_on(resources: &mut HashMap<u32, Resource>, pipeline: &Pipeline, call: Dr
             rasterize.extend(assembled.into_iter().filter(|(_, _, stream)| *stream == rasterized).map(|(primitive, id, _)| (primitive, id)));
         }
         let stage = PixelStage { pipeline, resources: &*resources, ps: ps.as_deref(), links: &links, setup: &setup };
-        shade_pixels(&stage, &rasterize, &ps_uavs, &mut targets, &mut depth, threads)
+        let before = timed.as_ref().map(|(started, _)| started.elapsed().as_micros() as u64);
+        let pixels = shade_pixels(&stage, &rasterize, &ps_uavs, &mut targets, &mut depth, threads)?;
+        if let (Some(before), Some((_, out))) = (before, timed) {
+            *out = (before, pixels);
+        }
+        Ok(())
     })();
 
     for (_, target) in targets {

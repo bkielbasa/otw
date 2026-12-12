@@ -1142,17 +1142,112 @@ fn a_draw_split_into_bands_writes_what_one_processor_writes() {
     }
 }
 
+/// #382: many small triangles in one corner of a big target, as
+/// WebRender draws into its texture cache: the bands cover only the rows
+/// they touch, and primitives outside a band are passed over. Each pixel
+/// still comes out as it does on one processor.
 #[test]
-fn small_draws_stay_on_one_processor_and_big_ones_split_into_whole_rows() {
+fn a_draw_in_a_corner_split_into_weighted_bands_writes_what_one_processor_writes() {
+    let mut v = Vec::new();
+    let mut indices = Vec::new();
+    let mut n = 0u16;
+    for row in 0..12 {
+        for col in 0..12 {
+            let (x, y) = (-0.98 + col as f32 * 0.035, 0.98 - row as f32 * 0.03);
+            let f = (row * 12 + col) as f32;
+            let color = [(f * 0.13).fract(), (f * 0.29).fract(), (f * 0.07).fract(), 0.5];
+            let z = 0.1 + (f * 0.37).fract() * 0.8;
+            vertex(&mut v, [x, y, z], color, [0.0, 0.0]);
+            vertex(&mut v, [x + 0.06, y - 0.01, z], color, [0.0, 0.0]);
+            vertex(&mut v, [x + 0.01, y - 0.05, z], color, [0.0, 0.0]);
+            indices.extend([n, n + 1, n + 2]);
+            n += 3;
+        }
+    }
+    let count = indices.len() as u32;
+    let mut results = Vec::new();
+    for threads in [1, 4, 8] {
+        let (mut resources, mut pipeline) = big_setup(v.clone(), &indices, 512);
+        pipeline.depth_state.depth = true;
+        pipeline.depth_state.depth_write = true;
+        pipeline.depth_state.depth_func = 2; // LESS
+        draw_on(&mut resources, &pipeline, DrawCall::Indexed(count, 0, 0, 1, 0), threads).unwrap();
+        let color = resources[&4].texture().unwrap().data[0].clone();
+        let depth = resources[&5].texture().unwrap().data[0].clone();
+        results.push((threads, color, depth));
+    }
+    let (_, color, depth) = &results[0];
+    let covered = color.chunks(4).filter(|p| p[3] != 0).count();
+    assert!(covered > 4_000, "the triangles cover {covered} pixels");
+    assert!(color[512 * 4 * 300..].iter().all(|&b| b == 0), "nothing below the corner");
+    for (threads, other_color, other_depth) in &results[1..] {
+        assert!(color == other_color, "colours on {threads} processors differ from one");
+        assert!(depth == other_depth, "depths on {threads} processors differ from one");
+    }
+}
+
+/// Row weights of `rows` rows of `clip` from (y0, y1, width) boxes.
+fn weights(clip: raster::Rect, boxes: &[(i32, i32, i64)]) -> Vec<i64> {
+    row_weights(clip, &boxes.iter().copied().map(Some).collect::<Vec<_>>())
+}
+
+#[test]
+fn row_weights_add_up_the_widths_of_the_boxes_on_each_row() {
+    let clip = raster::Rect::new(0, 10, 100, 16);
+    let w = row_weights(clip, &[Some((10, 13, 5)), None, Some((12, 16, 2)), Some((0, 100, 1))]);
+    assert_eq!(w, [6, 6, 8, 3, 3, 3]);
+}
+
+#[test]
+fn small_draws_and_one_processor_stay_on_one_thread() {
     let clip = raster::Rect::new(0, 0, 512, 512);
-    assert!(bands(clip, PARALLEL_PIXELS - 1, 4).is_empty(), "a small draw is not split");
-    assert!(bands(clip, 1 << 20, 1).is_empty(), "one processor: not split");
-    assert!(bands(raster::Rect::new(0, 0, 512, 20), 1 << 20, 4).is_empty(), "too few rows to split");
-    let split = bands(raster::Rect::new(0, 7, 512, 509), 1 << 20, 4);
-    assert_eq!(split.len(), 8);
-    assert_eq!(split.first().unwrap().0, 7);
-    assert_eq!(split.last().unwrap().1, 509);
+    assert!(bands(clip, &weights(clip, &[(0, 64, PARALLEL_PIXELS / 64 - 1)]), 4).is_empty(), "a small draw is not split");
+    assert!(bands(clip, &weights(clip, &[(0, 512, 512)]), 1).is_empty(), "one processor: not split");
+    assert!(bands(clip, &weights(clip, &[(100, 102, 1 << 20)]), 4).is_empty(), "too few rows to split");
+}
+
+#[test]
+fn bands_cover_only_the_rows_a_draw_touches_cut_between_row_pairs() {
+    // #382: a draw into rows 101..300 of a 2048x2048 target.
+    let clip = raster::Rect::new(0, 0, 2048, 2048);
+    let split = bands(clip, &weights(clip, &[(101, 300, 400)]), 4);
+    assert_eq!(split.len(), 4 * BANDS_PER_THREAD);
+    assert_eq!(split.first().unwrap().0, 101);
+    assert_eq!(split.last().unwrap().1, 300);
     assert!(split.windows(2).all(|w| w[0].1 == w[1].0), "the bands follow on: {split:?}");
+    assert!(split[..split.len() - 1].iter().all(|b| b.1 % 2 == 0), "cut between pairs of rows: {split:?}");
+    assert!(split.iter().all(|b| b.1 - b.0 >= BAND_ROWS), "{split:?}");
+}
+
+#[test]
+fn bands_carry_about_the_same_weight_each() {
+    // The top 64 rows hold most of the draw: they get most of the bands.
+    let clip = raster::Rect::new(0, 0, 512, 512);
+    let w = weights(clip, &[(0, 64, 1000), (0, 512, 10)]);
+    let split = bands(clip, &w, 4);
+    let total: i64 = w.iter().sum();
+    let per = total / split.len() as i64;
+    let band_weight = |b: &(i32, i32)| w[b.0 as usize..b.1 as usize].iter().sum::<i64>();
+    for b in &split {
+        // Within a pair of the heaviest rows of the estimate.
+        assert!((band_weight(b) - per).abs() <= 2 * 1010, "band {b:?} weighs {} of {per}: {split:?}", band_weight(b));
+    }
+    assert!(split.iter().filter(|b| b.1 <= 64).count() >= split.len() - 2, "the heavy rows get the bands: {split:?}");
+}
+
+#[test]
+fn a_primitive_s_box_is_a_pixel_wider_than_it_and_clipped() {
+    let mut setup = Setup::new(Convention::Direct3D, 100, 100);
+    let at = |x: f32, y: f32, w: f32| Vertex { position: [x * w, y * w, 0.5, w], values: Vec::new() };
+    // NDC (-1, 1)..(0, 0): pixels 0..50 across and down.
+    let t = Primitive::Triangle([at(-1.0, 1.0, 1.0), at(0.0, 1.0, 1.0), at(-1.0, 0.0, 2.0)]);
+    assert_eq!(screen_box(&setup, &t), Some((0, 52, 52)));
+    // Outside the clip rectangle.
+    setup.clip = raster::Rect::new(0, 60, 100, 100);
+    assert_eq!(screen_box(&setup, &t), None);
+    // A corner behind the eye: all of it.
+    let behind = Primitive::Triangle([at(-1.0, 1.0, 1.0), at(0.0, 1.0, -1.0), at(-1.0, 0.0, 1.0)]);
+    assert_eq!(screen_box(&setup, &behind), Some((60, 100, 100)));
 }
 
 #[test]
