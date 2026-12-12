@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Asking the stubs who is listening: which NTDLL functions Firefox's sandbox broker really intercepts](2026-12-12-asking-the-stubs-who-is-listening.md) (#68)
 - [Who takes the heap's lock: a million allocations a second, and most of them were a DLL's name in lower case](2026-12-12-who-takes-the-heap-lock.md) (#390)
 - [Two flags and a counter: giving a 32-bit program's threads CPUs of their own](2026-12-12-thirty-two-bit-threads-on-their-own-cpus.md) (#373)
 - [A hull shader is two programs: compiling HLSL's tessellation stages into phases, with attributes in a lexer that has no strings](2026-12-12-a-hull-shader-is-two-programs.md) (#375)
