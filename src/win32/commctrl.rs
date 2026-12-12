@@ -230,12 +230,11 @@ pub fn subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 }
 
 fn def_subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let (current, original) = {
-        let shared = ctx.shared.borrow();
-        let Some(subclasses) = shared.gui.subclasses.get(&hwnd) else {
-            return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
-        };
-        (subclasses.active.last().copied(), subclasses.original)
+    // (The borrow goes before the window's own procedure runs: it was
+    // alive across it, and DefWindowProc's own borrow failed, #387.)
+    let found = ctx.shared.borrow().gui.subclasses.get(&hwnd).map(|s| (s.active.last().copied(), s.original));
+    let Some((current, original)) = found else {
+        return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     };
     let next = current.and_then(|c| c.checked_sub(1));
     // The caller speaks Unicode if the window does; the next level expects
@@ -1508,6 +1507,19 @@ mod tests {
         assert_eq!(call("ImageList_SetImageCount", &[list, 3]), 1);
         assert_eq!(call("ImageList_GetImageCount", &[list]), 3);
         assert!(images_fit(256, 256, 256) && !images_fit(256, 256, 257));
+    }
+
+    #[test]
+    fn def_subclass_proc_of_a_window_not_subclassed_is_def_window_procs() {
+        // DefSubclassProc after RemoveWindowSubclass (the usual end of a
+        // subclass's WM_NCDESTROY): DefWindowProc's WM_SETTEXT borrows the
+        // process's state mutably, and the lookup's borrow was still alive.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        memory.write_bytes(0x1000, b"title\0");
+        let set = dispatch(&ctx, &mut memory, "DefSubclassProc", &[0x1234, 0x000C, 0, 0x1000]).unwrap().value;
+        assert_eq!(set, 1);
+        assert!(ctx.shared.try_borrow_mut().is_ok());
     }
 
     #[test]
