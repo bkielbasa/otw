@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A glyph that moves with its weight: variable fonts in OTW's DirectWrite, gvar deltas and the points nobody moved](2026-12-12-a-glyph-that-moves-with-its-weight.md) (#374)
 - [Bands of equal height: why four processors drew Firefox's frames like two and a quarter](2026-12-12-bands-of-equal-height.md) (#382, #390)
 - [A surface that is only a name: composition surface handles, IDXGIFactoryMedia, and why Firefox's video overlay still won't start](2026-12-12-a-surface-that-is-only-a-name.md) (#379, #235)
 - [A borrow that outlived its lock: Rust's tail-expression temporaries and a desktop that looked at Firefox](2026-12-12-a-borrow-that-outlived-its-lock.md) (#387)
