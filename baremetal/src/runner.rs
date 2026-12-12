@@ -203,6 +203,32 @@ pub fn profile_report() {
     }
     let (calls, contended) = crate::heap::take_counts();
     log!("OTW kernel: [profile] heap: {} blocks on the ordered free list; {calls} allocations and frees, {contended} found the heap's lock taken", crate::heap_blocks());
+    // Who allocates: the sampled allocations by kernel work, and the
+    // sizes each one asks for most.
+    let (sites, lost) = crate::heap::take_sites();
+    let every = crate::heap::SAMPLE_EVERY;
+    let mut by_tag: BTreeMap<usize, (u64, Vec<(usize, u64)>)> = BTreeMap::new();
+    for &(tag, class, n) in &sites {
+        let entry = by_tag.entry(tag).or_default();
+        entry.0 += n;
+        entry.1.push((class, n));
+    }
+    let total: u64 = sites.iter().map(|s| s.2).sum();
+    let mut tags: Vec<(usize, (u64, Vec<(usize, u64)>))> = by_tag.into_iter().collect();
+    tags.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+    let top: Vec<String> = tags
+        .iter()
+        .take(20)
+        .map(|(tag, (n, sizes))| {
+            let what = if *tag == 0 { "untagged" } else { crate::profile::name(*tag) };
+            // `sites` came the most first: so do the sizes.
+            let sizes: Vec<String> = sizes.iter().take(3).map(|(class, k)| alloc::format!("<={class} B {}%", k * 100 / n.max(&1))).collect();
+            alloc::format!("{what} ~{} ({})", n * every, sizes.join(" "))
+        })
+        .collect();
+    if total > 0 {
+        log!("OTW kernel: [profile] heap allocations by work (~{} counted one in {every}, {lost} lost): {}", total * every, top.join(", "));
+    }
     let samples = crate::profile::take();
     if samples.is_empty() {
         return;

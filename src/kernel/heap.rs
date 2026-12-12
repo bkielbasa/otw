@@ -19,6 +19,7 @@
 
 use core::alloc::Layout;
 use core::ptr::null_mut;
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 /// A free block's header, at its start.
 struct Free {
@@ -340,9 +341,183 @@ unsafe fn insert(head: &mut *mut Free, block: *mut Free, size: usize) {
     }
 }
 
+/// Who allocates (OTW_PROFILE, #390): a sample of allocations counted by
+/// the kernel work they were made for (the running task's profile tag)
+/// and their size, rounded up to a power of two. Filled from the
+/// allocator without a lock and without allocating: a fixed table of
+/// (tag, size) keys claimed with a compare-and-swap, counts added
+/// atomically. A key that finds the table full is counted as `lost`.
+pub struct Sites {
+    keys: [AtomicU64; SITES],
+    tags: [AtomicUsize; SITES],
+    classes: [AtomicUsize; SITES],
+    counts: [AtomicU64; SITES],
+    lost: AtomicU64,
+}
+
+const SITES: usize = 4096;
+/// Slots looked at for a key before it counts as lost (the table stays
+/// cheap when full).
+const PROBES: usize = 64;
+
+impl Default for Sites {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Sites {
+    pub const fn new() -> Self {
+        Self {
+            keys: [const { AtomicU64::new(0) }; SITES],
+            tags: [const { AtomicUsize::new(0) }; SITES],
+            classes: [const { AtomicUsize::new(0) }; SITES],
+            counts: [const { AtomicU64::new(0) }; SITES],
+            lost: AtomicU64::new(0),
+        }
+    }
+
+    /// The size class of a request: the power of two it rounds up to.
+    pub fn size_class(size: usize) -> usize {
+        size.max(1).next_power_of_two()
+    }
+
+    /// Count an allocation of `size` bytes made for `tag`.
+    pub fn record(&self, tag: usize, size: usize) {
+        let class = Self::size_class(size);
+        // Never 0: 0 marks a free slot.
+        let key = (tag as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(7) ^ class.trailing_zeros() as u64 | 1 << 63;
+        let start = (key ^ (key >> 29)) as usize % SITES;
+        for probe in 0..PROBES {
+            let i = (start + probe) % SITES;
+            let found = match self.keys[i].compare_exchange(0, key, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => key,
+                Err(other) => other,
+            };
+            if found == key {
+                // Another CPU may have claimed the slot for the same key
+                // and not stored these yet: they are the same either way.
+                self.tags[i].store(tag, Ordering::Relaxed);
+                self.classes[i].store(class, Ordering::Relaxed);
+                self.counts[i].fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+        }
+        self.lost.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The counts since the last call, the most first: (tag, size class,
+    /// count), and how many found the table full. A key counted since
+    /// the last call keeps its slot; the others give theirs up, so the
+    /// table holds what allocates now, not every call made since boot (a
+    /// key whose probe passed a slot given up may then hold two slots:
+    /// their counts are added up here).
+    pub fn take(&self) -> (alloc::vec::Vec<(usize, usize, u64)>, u64) {
+        let mut out: alloc::vec::Vec<(usize, usize, u64)> = alloc::vec::Vec::new();
+        for i in 0..SITES {
+            let n = self.counts[i].swap(0, Ordering::Relaxed);
+            if n > 0 {
+                out.push((self.tags[i].load(Ordering::Relaxed), self.classes[i].load(Ordering::Relaxed), n));
+            } else {
+                self.keys[i].store(0, Ordering::Release);
+            }
+        }
+        out.sort_unstable_by_key(|&(tag, class, _)| (tag, class));
+        out.dedup_by(|later, kept| {
+            let same = later.0 == kept.0 && later.1 == kept.1;
+            if same {
+                kept.2 += later.2;
+            }
+            same
+        });
+        out.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
+        (out, self.lost.swap(0, Ordering::Relaxed))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sites_count_allocations_by_tag_and_size() {
+        let sites = Sites::new();
+        for _ in 0..5 {
+            sites.record(0x1000, 200);
+        }
+        sites.record(0x1000, 256);
+        sites.record(0x1000, 257);
+        sites.record(0x2000, 8);
+        sites.record(0, 0);
+        let (counts, lost) = sites.take();
+        assert_eq!(lost, 0);
+        assert_eq!(counts, vec![(0x1000, 256, 6), (0, 1, 1), (0x1000, 512, 1), (0x2000, 8, 1)]);
+        // Taken: counted again from zero.
+        sites.record(0x2000, 5);
+        assert_eq!(sites.take().0, vec![(0x2000, 8, 1)]);
+        // Keys not counted in the last window gave their slots up: the
+        // table does not fill with what allocated once at boot.
+        assert_eq!(sites.keys.iter().filter(|k| k.load(Ordering::Relaxed) != 0).count(), 1);
+        assert_eq!(sites.take().0, vec![]);
+        assert!(sites.keys.iter().all(|k| k.load(Ordering::Relaxed) == 0));
+    }
+
+    #[test]
+    fn a_key_in_two_slots_is_counted_once() {
+        // Two keys on one probe chain; the first gives its slot up, and
+        // the second, probing again, claims it while its old slot still
+        // holds its count of this window.
+        let sites = Sites::new();
+        let tags: Vec<usize> = (0..10_000usize).map(|t| t * 16).collect();
+        let start = |tag: usize| {
+            let key = (tag as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(7) ^ 6 | 1 << 63;
+            (key ^ (key >> 29)) as usize % SITES
+        };
+        let first = tags[0];
+        let second = *tags.iter().skip(1).find(|&&t| start(t) == start(first)).unwrap();
+        sites.record(first, 64);
+        sites.record(second, 64);
+        sites.take();
+        sites.record(second, 64);
+        // The first slot is free: the next record of `second` claims it.
+        sites.take();
+        sites.record(second, 64);
+        sites.record(second, 64);
+        let (counts, _) = sites.take();
+        assert_eq!(counts, vec![(second, 64, 2)]);
+    }
+
+    #[test]
+    fn sites_count_what_does_not_fit_as_lost() {
+        let sites = Sites::new();
+        for tag in 0..SITES + 3 {
+            sites.record(tag * 16, 64);
+        }
+        let (counts, lost) = sites.take();
+        assert_eq!(counts.len() as u64 + lost, SITES as u64 + 3);
+        assert!(counts.len() > SITES * 3 / 4, "{} of {SITES} slots used", counts.len());
+        assert!(lost >= 3);
+    }
+
+    #[test]
+    fn sites_count_from_many_threads_at_once() {
+        let sites = std::sync::Arc::new(Sites::new());
+        let threads: Vec<_> = (0..4)
+            .map(|t| {
+                let sites = sites.clone();
+                std::thread::spawn(move || {
+                    for n in 0..10_000 {
+                        sites.record(0x100 * (n % 3 + 1), 48 + t);
+                    }
+                })
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        let (counts, lost) = sites.take();
+        assert_eq!(lost, 0);
+        assert_eq!(counts.iter().map(|c| c.2).sum::<u64>(), 40_000);
+        assert_eq!(counts.len(), 3);
+    }
 
     /// A heap over `bytes` of host memory (kept alive by the returned Vec).
     fn heap(bytes: usize) -> (Heap, Vec<u128>) {
