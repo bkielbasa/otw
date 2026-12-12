@@ -5,5 +5,9 @@
 #define CONFIG_CPUID_H 1
 // #define CONFIG_INT128 1
 #define CONFIG_CMPXCHG128 1
-// #define CONFIG_ATOMIC64 1
+/* OTW (#331): 64-bit guest atomics are host atomics (atomic_template.h's
+   MSVC branch, otw-atomic.h). Without this a 64-bit stxr or lock cmpxchg
+   under CF_PARALLEL asked for an exclusive step (EXCP_ATOMIC) that Unicorn
+   never takes, and the CPU loop ran it again for ever. */
+#define CONFIG_ATOMIC64 1
 #define CONFIG_PLUGIN 1

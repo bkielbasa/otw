@@ -2262,6 +2262,44 @@ fn build<'a>(
 mod tests {
     use super::*;
 
+    /// #331: with CPUs in parallel (`OTW_PARALLEL_THREADS`), a 64-bit
+    /// exclusive pair (`ldaxr`/`stlxr`, every Rust atomic on a usize) is a
+    /// host 64-bit compare-and-swap. Unicorn's MSVC build (Windows hosts)
+    /// left CONFIG_ATOMIC64 undefined, so the store asked QEMU for an
+    /// exclusive step (EXCP_ATOMIC) that Unicorn never takes: the CPU loop
+    /// ran the same store again for ever. Here the engine's timeout turns
+    /// that hang into a failure.
+    #[test]
+    fn a_64_bit_exclusive_store_on_parallel_cpus_completes() {
+        unsafe extern "C" {
+            fn otw_set_parallel_cpus(parallel: i32);
+        }
+        // SAFETY: a flag Unicorn reads when it translates a block.
+        unsafe { otw_set_parallel_cpus(1) };
+        let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+        uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_map(0x10000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        // retry: ldaxr x1, [x0]; add x1, x1, #1; stlxr w2, x1, [x0]; cbnz w2, retry
+        let code: Vec<u8> = [0xC85FFC01u32, 0x91000421, 0xC802FC01, 0x35FFFFA2]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.mem_write(0x10000, &41u64.to_le_bytes()).unwrap();
+        uc.reg_write(Reg::X0, 0x10000).unwrap();
+        uc.reg_write(Reg::X2, 7).unwrap();
+        let end = 0x1000 + code.len() as u64;
+        let ran = uc.emu_start(0x1000, end, 5 * SECOND_SCALE, 0);
+        // SAFETY: as above.
+        unsafe { otw_set_parallel_cpus(0) };
+        ran.unwrap();
+        assert_eq!(uc.reg_read(Reg::PC).unwrap(), end, "the exclusive store never completed");
+        let mut stored = [0u8; 8];
+        uc.mem_read(0x10000, &mut stored).unwrap();
+        assert_eq!(u64::from_le_bytes(stored), 42);
+        assert_eq!(uc.reg_read(Reg::X2).unwrap(), 0, "stlxr's status: stored");
+    }
+
     /// #147, as for x86 (`cpu::tests`): with OTW's fault hook over the
     /// whole address space, a loop's stores to a page without code take
     /// Unicorn's fast path after the first.

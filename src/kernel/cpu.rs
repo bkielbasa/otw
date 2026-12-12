@@ -3648,6 +3648,40 @@ fn stack_returns(uc: &Unicorn<'_, ()>) -> String {
 mod tests {
     use super::*;
 
+    /// #331, as `cpu_arm64::tests` for ARM64: with CPUs in parallel, a
+    /// 64-bit `lock cmpxchg` and `lock xadd` are host 64-bit atomics. On
+    /// Unicorn's MSVC build (no CONFIG_ATOMIC64) they asked for an
+    /// exclusive step Unicorn never takes and ran again for ever.
+    #[test]
+    fn locked_64_bit_instructions_on_parallel_cpus_complete() {
+        unsafe extern "C" {
+            fn otw_set_parallel_cpus(parallel: i32);
+        }
+        // SAFETY: a flag Unicorn reads when it translates a block.
+        unsafe { otw_set_parallel_cpus(1) };
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_map(0x10000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        // mov rax, rdx; lock cmpxchg [rdi], rcx; lock xadd [rdi], rsi
+        let code = [0x48, 0x89, 0xD0, 0xF0, 0x48, 0x0F, 0xB1, 0x0F, 0xF0, 0x48, 0x0F, 0xC1, 0x37];
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.mem_write(0x10000, &0x1_0000_000Au64.to_le_bytes()).unwrap();
+        uc.reg_write(Reg::RDI, 0x10000).unwrap();
+        uc.reg_write(Reg::RDX, 0x1_0000_000A).unwrap();
+        uc.reg_write(Reg::RCX, 0x2_0000_0014).unwrap();
+        uc.reg_write(Reg::RSI, 3).unwrap();
+        let end = 0x1000 + code.len() as u64;
+        let ran = uc.emu_start(0x1000, end, 5 * SECOND_SCALE, 0);
+        // SAFETY: as above.
+        unsafe { otw_set_parallel_cpus(0) };
+        ran.unwrap();
+        assert_eq!(uc.reg_read(Reg::RIP).unwrap(), end, "a locked instruction never completed");
+        let mut stored = [0u8; 8];
+        uc.mem_read(0x10000, &mut stored).unwrap();
+        assert_eq!(u64::from_le_bytes(stored), 0x2_0000_0017);
+        assert_eq!(uc.reg_read(Reg::RSI).unwrap(), 0x2_0000_0014, "xadd's old value");
+    }
+
     #[test]
     fn a_read_of_gigabytes_fails_under_the_runner_as_on_bare_metal() {
         // #336/#348: a length a program got wrong (Paint's 8,570,923,464

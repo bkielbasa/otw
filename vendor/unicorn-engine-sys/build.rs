@@ -171,8 +171,9 @@ fn watch_source_files() {
         project_root.join("qemu/configure").display()
     );
 
-    // Directories to watch for changes
-    let watch_dirs = vec!["qemu", "include", "bindings", "glib_compat"];
+    // Directories to watch for changes. OTW (#331): msvc/ too, whose
+    // config-host.h a Windows build uses instead of qemu/configure's.
+    let watch_dirs = vec!["qemu", "include", "bindings", "glib_compat", "msvc"];
 
     let watch_extensions = vec![".c", ".h"];
 

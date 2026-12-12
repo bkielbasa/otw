@@ -52,6 +52,13 @@ shared host memory, and so that hooks can run guest code:
   reversed compare-and-swap never filled the slot; once it did, unlinking a
   block read a truncated pointer and `g_assert` aborted the process
   (0xC0000409 in `another_threads_stop_ends_a_busy_loop`).
+- `msvc/config-host.h` (#331): `CONFIG_ATOMIC64` is defined for MSVC too, as
+  the configure fix above gets it for GCC and Clang. Without it a 64-bit
+  guest atomic under `CF_PARALLEL` (an AArch64 `stxr` of an X register, an
+  x64 `lock cmpxchg` of a qword) called `exit_atomic`; Unicorn never handles
+  `EXCP_ATOMIC`, so its CPU loop ran the same instruction again for ever
+  (an ARM64 Rust program hung at its first `Once`/lazy static on Windows
+  hosts).
 - `uc.c`, `include/uc_priv.h`, `qemu/accel/tcg/translate-all.c`,
   `qemu/include/tcg/tcg-op.h`: code and block hook callbacks may run guest
   code nested (`uc_emu_start` from a hook: OTW's API calls run callbacks and
@@ -99,7 +106,8 @@ shared host memory, and so that hooks can run guest code:
 
 - `build.rs` watches the sources in this crate (upstream looks three levels
   up, where it lives in its own repository): watching missing paths made
-  cargo rebuild Unicorn on every run.
+  cargo rebuild Unicorn on every run. `msvc/` is watched too (#331): a
+  change to its `config-host.h` was not rebuilt from a cached `target/`.
 
 Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
 - `uc.c`, `include/uc_priv.h`, `qemu/softmmu/cpus.c` (#368):
