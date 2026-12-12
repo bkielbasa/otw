@@ -109,6 +109,26 @@ shared host memory, and so that hooks can run guest code:
   cargo rebuild Unicorn on every run. `msvc/` is watched too (#331): a
   change to its `config-host.h` was not rebuilt from a cached `target/`.
 
+- Windows ARM64 host (#297): the MSVC build takes its host from the
+  compiler (`CMAKE_C_COMPILER_ARCHITECTURE_ID`, else
+  `CMAKE_SYSTEM_PROCESSOR`) instead of assuming x86: `-D__aarch64__`, the
+  `qemu/tcg/aarch64` backend, `HOST_AARCH64` in `msvc/config-host.h`.
+  `qemu/util/setjmp-wrapper-win-arm64.asm` (armasm64, a custom command;
+  `cmake/bundle_static.cmake` adds such ready-made objects to the bundled
+  library, whose `$<TARGET_OBJECTS>` leave them out) is a setjmp/longjmp
+  pair that does not unwind: the CRT's ARM64 longjmp always unwinds with
+  `RtlUnwindEx`, which fails on generated code. `translate-all.c`'s
+  vectored handler for the lazily committed code buffer goes through an
+  ARM64 closure (`otw_arm64_seh_closure` in `uc.c`; it was x64 bytes).
+  `tcg-opc.h` marks andc/ctpop/shv_vec present regardless only for the
+  x86 backend (on aarch64 a present op without constraints crashed
+  `process_op_defs`). The aarch64 backend: `tcg_out_movi`'s masks are
+  `0xffffULL` (`UL` has 32 bits on Windows and cut helper addresses to 32
+  bits), a switch instead of a `[0 ... N]` range designator in
+  `tcg_out_mb`, `FlushInstructionCache` for `flush_icache_range`, no GDB
+  JIT image with MSVC. `atomic128.h` and `cacheinfo.c` skip their inline
+  assembly with MSVC; `host_cpuid` aborts on a non-x86 MSVC host.
+
 Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
 - `uc.c`, `include/uc_priv.h`, `qemu/softmmu/cpus.c` (#368):
   `otw_watch_stop(uc, flag)` gives the engine a byte of the embedder's to

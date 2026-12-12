@@ -121,13 +121,32 @@ endif()
 # we do this manually by adding flags.
 set(ATOMIC_LINKAGE_FIX FALSE)
 if(MSVC)
-    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    # OTW (#297): the host comes from the compiler (the architecture cl.exe
+    # emits code for), else from CMAKE_SYSTEM_PROCESSOR; upstream assumed
+    # x86 and took the pointer size for the choice between i386 and x86-64.
+    # An x64 CMake run emulated on an ARM64 Windows sees AMD64 in
+    # CMAKE_SYSTEM_PROCESSOR while cl.exe builds for ARM64, so the
+    # compiler's answer comes first.
+    set(UC_MSVC_HOST "${CMAKE_C_COMPILER_ARCHITECTURE_ID}")
+    if(NOT UC_MSVC_HOST)
+        set(UC_MSVC_HOST "${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+    string(TOLOWER "${UC_MSVC_HOST}" UC_MSVC_HOST)
+    if(UC_MSVC_HOST MATCHES "^(arm64|aarch64)")
+        set(UNICORN_TARGET_ARCH "aarch64")
+        set(MSVC_FLAG  -D__aarch64__)
+    elseif(UC_MSVC_HOST MATCHES "^arm")
+        message(FATAL_ERROR "Unicorn does not build with MSVC for a 32-bit ARM host")
+    elseif(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(UNICORN_TARGET_ARCH "i386")
         set(MSVC_FLAG  -D__x86_64__)
     elseif(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(UNICORN_TARGET_ARCH "i386")
         set(MSVC_FLAG  -D__i386__)
     else()
         message(FATAL_ERROR "Neither WIN64 or WIN32!")
     endif()
+    message(STATUS "Unicorn MSVC host: ${UC_MSVC_HOST} (TCG backend ${UNICORN_TARGET_ARCH})")
 
     add_compile_options(
         -Dinline=__inline
@@ -135,7 +154,7 @@ if(MSVC)
         -D_CRT_SECURE_NO_WARNINGS
         -DWIN32_LEAN_AND_MEAN
         ${MSVC_FLAG}
-        /I${CMAKE_CURRENT_SOURCE_DIR}/qemu/tcg/i386
+        /I${CMAKE_CURRENT_SOURCE_DIR}/qemu/tcg/${UNICORN_TARGET_ARCH}
     )
 
     # Disable some warnings
@@ -1214,7 +1233,30 @@ if(MSVC)
         qemu/util/oslib-win32.c
         qemu/util/qemu-thread-win32.c
     )
-    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    if(UNICORN_TARGET_ARCH STREQUAL "aarch64")
+        # OTW (#297): the ARM64 setjmp/longjmp pair that never unwinds (see
+        # the file and qemu/include/sysemu/os-win32.h), assembled with
+        # armasm64 from cl.exe's folder. A custom command rather than
+        # ASM_MARMASM: the C options above (-D..., /I...) would be handed
+        # to armasm64 too, which takes none of them.
+        get_filename_component(UC_CL_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+        find_program(UC_ARMASM64 armasm64 HINTS "${UC_CL_DIR}")
+        if(NOT UC_ARMASM64)
+            message(FATAL_ERROR "armasm64 not found next to ${CMAKE_C_COMPILER}")
+        endif()
+        set(UC_SETJMP_OBJ "${CMAKE_CURRENT_BINARY_DIR}/setjmp-wrapper-win-arm64.obj")
+        add_custom_command(OUTPUT "${UC_SETJMP_OBJ}"
+            COMMAND "${UC_ARMASM64}" -nologo -o "${UC_SETJMP_OBJ}" "${CMAKE_CURRENT_SOURCE_DIR}/qemu/util/setjmp-wrapper-win-arm64.asm"
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/qemu/util/setjmp-wrapper-win-arm64.asm"
+        )
+        # The bundled unicorn library (cmake/bundle_static.cmake) is made
+        # of each target's $<TARGET_OBJECTS>, which leaves out a ready-made
+        # object: it is named there through a global property (without it
+        # the library Rust links lacked otw_setjmp_arm64).
+        set(UNICORN_SRCS ${UNICORN_SRCS} "${UC_SETJMP_OBJ}")
+        set_source_files_properties("${UC_SETJMP_OBJ}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        set_property(GLOBAL APPEND PROPERTY UNICORN_BUNDLE_EXTERNAL_OBJECTS "${UC_SETJMP_OBJ}")
+    elseif(CMAKE_SIZEOF_VOID_P EQUAL 8)
         if(MSVC_VERSION LESS 1600 AND MSVC_IDE)
             add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/build/setjmp-wrapper-win32.dir/setjmp-wrapper-win32.obj"
                 COMMAND ml64 /c /nologo /Fo"${CMAKE_CURRENT_SOURCE_DIR}/build/setjmp-wrapper-win32.dir/setjmp-wrapper-win32.obj" /W3 /errorReport:prompt /Ta"${CMAKE_CURRENT_SOURCE_DIR}/qemu/util/setjmp-wrapper-win32.asm"

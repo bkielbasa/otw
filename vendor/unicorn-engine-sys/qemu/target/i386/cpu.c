@@ -1282,8 +1282,12 @@ void host_cpuid(uint32_t function, uint32_t count,
 {
     uint32_t vec[4];
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     __cpuidex((int*)vec, function, count);
+#elif defined(_MSC_VER)
+    /* OTW (#297): no CPUID on an ARM64 host (only the "host" CPU model
+       asks, which Unicorn does not offer). */
+    abort();
 #else
 #ifdef __x86_64__
     asm volatile("cpuid"

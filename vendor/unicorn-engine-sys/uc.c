@@ -605,6 +605,36 @@ const uint8_t *otw_watch_stop(uc_engine *uc, const uint8_t *flag)
     return previous;
 }
 
+/* OTW (#297): the code of the vectored exception handler that an ARM64
+ * Windows host registers for the code buffer (translate-all.c,
+ * alloc_code_gen_buffer): 32 bytes at `out` that keep x0 (the exception
+ * pointers), load `uc` into x1 and tail-call `handler`. Built on every host
+ * so that a test can run it as ARM64 guest code. */
+UNICORN_EXPORT
+void otw_arm64_seh_closure(uint8_t *out, void *uc, void *handler)
+{
+    static const uint32_t code[4] = {
+        0x58000081, /* ldr x1, #16 */
+        0x580000b0, /* ldr x16, #24 */
+        0xd61f0200, /* br x16 */
+        0xd503201f, /* nop */
+    };
+    uint64_t uc_value = (uint64_t)(uintptr_t)uc;
+    uint64_t handler_value = (uint64_t)(uintptr_t)handler;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        out[i * 4 + 0] = code[i] & 0xff;
+        out[i * 4 + 1] = (code[i] >> 8) & 0xff;
+        out[i * 4 + 2] = (code[i] >> 16) & 0xff;
+        out[i * 4 + 3] = code[i] >> 24;
+    }
+    for (i = 0; i < 8; i++) {
+        out[16 + i] = (uc_value >> (8 * i)) & 0xff;
+        out[24 + i] = (handler_value >> (8 * i)) & 0xff;
+    }
+}
+
 /* OTW: how many guest stores went through notdirty_write (see cputlb.c). */
 UNICORN_EXPORT
 uint64_t otw_slow_writes(uc_engine *uc)

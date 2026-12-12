@@ -2300,6 +2300,45 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::X2).unwrap(), 0, "stlxr's status: stored");
     }
 
+    /// #297: on an ARM64 Windows host Unicorn registers a vectored
+    /// exception handler (it commits the code buffer's pages as they are
+    /// first written) through a closure of ARM64 code that
+    /// `otw_arm64_seh_closure` writes; the x64 closure upstream wrote there
+    /// crashed at the first fault. Run as ARM64 guest code, the closure
+    /// keeps x0 (the exception pointers), loads the engine into x1 and
+    /// jumps to the handler without touching the link register, so the
+    /// handler returns straight to Windows' dispatcher.
+    #[test]
+    fn the_windows_arm64_code_buffer_handler_closure_tail_calls_the_handler() {
+        unsafe extern "C" {
+            fn otw_arm64_seh_closure(out: *mut u8, uc: *mut std::ffi::c_void, handler: *mut std::ffi::c_void);
+        }
+        const ENGINE: u64 = 0x1122_3344_5566_7788;
+        const HANDLER: u64 = 0x2000;
+        let mut closure = [0u8; 32];
+        // SAFETY: 32 writable bytes; the pointers are only stored.
+        unsafe {
+            otw_arm64_seh_closure(
+                closure.as_mut_ptr(),
+                ENGINE as usize as *mut std::ffi::c_void,
+                HANDLER as usize as *mut std::ffi::c_void,
+            )
+        };
+        assert_eq!(&closure[16..24], &ENGINE.to_le_bytes(), "the engine, as a literal");
+        assert_eq!(&closure[24..32], &HANDLER.to_le_bytes(), "the handler, as a literal");
+
+        let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+        uc.mem_map(0x1000, 0x2000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_write(0x1000, &closure).unwrap();
+        uc.reg_write(Reg::X0, 0xE0E0).unwrap();
+        uc.reg_write(Reg::X30, 0x3000).unwrap();
+        uc.emu_start(0x1000, HANDLER, 5 * SECOND_SCALE, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::PC).unwrap(), HANDLER, "jumped to the handler");
+        assert_eq!(uc.reg_read(Reg::X0).unwrap(), 0xE0E0, "first argument kept");
+        assert_eq!(uc.reg_read(Reg::X1).unwrap(), ENGINE, "second argument: the engine");
+        assert_eq!(uc.reg_read(Reg::X30).unwrap(), 0x3000, "a tail call: the return address is the caller's");
+    }
+
     /// #147, as for x86 (`cpu::tests`): with OTW's fault hook over the
     /// whole address space, a loop's stores to a page without code take
     /// Unicorn's fast path after the first.

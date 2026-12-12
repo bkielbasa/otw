@@ -175,7 +175,8 @@ fn watch_source_files() {
     // config-host.h a Windows build uses instead of qemu/configure's.
     let watch_dirs = vec!["qemu", "include", "bindings", "glib_compat", "msvc"];
 
-    let watch_extensions = vec![".c", ".h"];
+    // OTW (#297): .asm too (the Windows setjmp wrappers).
+    let watch_extensions = vec![".c", ".h", ".asm"];
 
     for dir in watch_dirs {
         let dir_path = project_root.join(dir);

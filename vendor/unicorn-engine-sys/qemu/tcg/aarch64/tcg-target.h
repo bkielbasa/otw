@@ -15,6 +15,8 @@
 
 #if defined(__APPLE__)
 #include <libkern/OSCacheControl.h>
+#elif defined(_WIN32)
+#include <windows.h>
 #endif
 
 #define TCG_TARGET_INSN_UNIT_SIZE  4
@@ -158,6 +160,12 @@ static inline void flush_icache_range(uintptr_t start, uintptr_t stop)
      * Source: https://developer.apple.com/documentation/apple_silicon/porting_just-in-time_compilers_to_apple_silicon?language=objc
      */
     sys_icache_invalidate((char *)start, stop - start);
+#elif defined(_WIN32)
+    /* OTW (#297): MSVC has no __builtin___clear_cache; Windows cleans the
+       data cache to the point of unification and invalidates the
+       instruction cache for the range (and on all processors). */
+    FlushInstructionCache(GetCurrentProcess(), (const void *)start,
+                          stop - start);
 #else
     __builtin___clear_cache((char *)start, (char *)stop);
 #endif

@@ -37,6 +37,12 @@
 #include "qemu-common.h"
 #include "sysemu/sysemu.h"
 
+#if defined(_MSC_VER) && defined(_M_ARM64)
+/* OTW (#297): otw_setjmp_arm64 stores 176 bytes in a jmp_buf. */
+typedef char otw_jmp_buf_holds_the_arm64_registers[
+    sizeof(jmp_buf) >= 176 ? 1 : -1];
+#endif
+
 void *qemu_oom_check(void *ptr)
 {
     if (ptr == NULL) {

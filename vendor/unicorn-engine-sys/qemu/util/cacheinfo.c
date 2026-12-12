@@ -108,7 +108,9 @@ static void sys_cache_info(int *isize, int *dsize)
  * Architecture (+ OS) specific detection mechanisms.
  */
 
-#if defined(__aarch64__)
+/* OTW (#297): not with MSVC, which has no inline assembly; Windows'
+   sys_cache_info above has the line sizes. */
+#if defined(__aarch64__) && !defined(_MSC_VER)
 
 static void arch_cache_info(int *isize, int *dsize)
 {

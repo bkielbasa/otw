@@ -31,7 +31,20 @@
 #include <winnt.h> // For vectorized handler
 #include <ws2tcpip.h>
 
-#if defined(_WIN64)
+#if defined(_MSC_VER) && defined(_M_ARM64)
+/* OTW (#297): on ARM64 the CRT's longjmp always unwinds the stack
+ * (RtlUnwindEx), which fails on the frames of generated code, and no
+ * setjmp variant turns that off (on x64 a NULL frame does). Our own pair
+ * restores the callee-saved registers and sp only: see
+ * qemu/util/setjmp-wrapper-win-arm64.asm. */
+int otw_setjmp_arm64(jmp_buf env);
+__declspec(noreturn) void otw_longjmp_arm64(jmp_buf env, int value);
+#undef setjmp
+#define setjmp(env) otw_setjmp_arm64(env)
+#undef longjmp
+#define longjmp(env, val) otw_longjmp_arm64(env, val)
+
+#elif defined(_WIN64)
 /* On w64, setjmp is implemented by _setjmp which needs a second parameter.
  * If this parameter is NULL, longjump does no stack unwinding.
  * That is what we need for QEMU. Passing the value of register rsp (default)

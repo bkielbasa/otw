@@ -927,7 +927,26 @@ static inline void *alloc_code_gen_buffer(struct uc_struct *uc)
     uc->seh_closure = closure;
     data = closure + CLOSURE_SIZE /2;
     
-#ifdef _WIN64
+#if defined(_M_ARM64)
+    /*
+     * OTW (#297): the same closure in ARM64 code. x0 already holds the
+     * exception pointers; load uc into x1 and tail-call the handler, which
+     * returns to the dispatcher itself:
+     *
+     *    0: ldr x1, 16      ; uc
+     *    4: ldr x16, 24     ; code_gen_buffer_handler
+     *    8: br  x16
+     *   12: nop
+     *   16: .quad uc
+     *   24: .quad code_gen_buffer_handler
+     *
+     * (The x64 bytes below, run on an ARM64 host, crashed at the first
+     * access to an uncommitted page of the code buffer.)
+     */
+    (void)ptr;
+    otw_arm64_seh_closure(closure, uc, handler);
+    FlushInstructionCache(GetCurrentProcess(), closure, 32);
+#elif defined(_WIN64)
     ptr = closure;
     *ptr = 0x48; // REX.w
     ptr += 1;

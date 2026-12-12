@@ -43,6 +43,11 @@ function(bundle_static_library tgt_name bundled_tgt_name library_name)
   foreach(tgt IN LISTS static_libs)
     list(APPEND static_libs_objects $<TARGET_OBJECTS:${tgt}>)
   endforeach()
+  # OTW (#297): $<TARGET_OBJECTS> leaves out objects a target takes ready
+  # made (EXTERNAL_OBJECT, such as the armasm64 setjmp wrapper); they are
+  # listed in this global property instead.
+  get_property(_external_objects GLOBAL PROPERTY UNICORN_BUNDLE_EXTERNAL_OBJECTS)
+  list(APPEND static_libs_objects ${_external_objects})
 
   add_library(${bundled_tgt_name} STATIC ${static_libs_objects})
   set_target_properties(${bundled_tgt_name} PROPERTIES

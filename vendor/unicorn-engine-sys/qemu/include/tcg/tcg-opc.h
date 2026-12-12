@@ -40,6 +40,16 @@ DEF(br, 0, 0, 1, TCG_OPF_BB_END)
 #else
 #define IMPL(X) ((X) <= 0 ? TCG_OPF_NOT_PRESENT : 0)
 #endif
+/* OTW (#297): on an x86 host the i386 backend's andc, ctpop and shv_vec
+   depend on CPUID bits read at run time (have_bmi1, have_popcnt,
+   have_avx2), which MSVC cannot put in this table's initializer; Unicorn
+   marked those ops present there. Other hosts (an ARM64 Windows host's
+   aarch64 backend) have constants, and an op marked present that the
+   backend lacks has no constraints: tcg_context_init read through a NULL
+   TCGTargetOpDef. */
+#if defined(_MSC_VER) && (defined(__x86_64__) || defined(__i386__))
+#define OTW_MSVC_RUNTIME_IMPL 1
+#endif
 #if TCG_TARGET_REG_BITS == 32
 # define IMPL64  TCG_OPF_64BIT | TCG_OPF_NOT_PRESENT
 #else
@@ -104,7 +114,7 @@ DEF(bswap16_i32, 1, 1, 0, IMPL(TCG_TARGET_HAS_bswap16_i32))
 DEF(bswap32_i32, 1, 1, 0, IMPL(TCG_TARGET_HAS_bswap32_i32))
 DEF(not_i32, 1, 1, 0, IMPL(TCG_TARGET_HAS_not_i32))
 DEF(neg_i32, 1, 1, 0, IMPL(TCG_TARGET_HAS_neg_i32))
-#ifdef _MSC_VER
+#ifdef OTW_MSVC_RUNTIME_IMPL
 DEF(andc_i32, 1, 2, 0, 0)
 #else
 DEF(andc_i32, 1, 2, 0, IMPL(TCG_TARGET_HAS_andc_i32))
@@ -117,7 +127,7 @@ DEF(nor_i32, 1, 2, 0, IMPL(TCG_TARGET_HAS_nor_i32))
 DEF(clz_i32, 1, 2, 0, IMPL(TCG_TARGET_HAS_clz_i32))
 DEF(ctz_i32, 1, 2, 0, IMPL(TCG_TARGET_HAS_ctz_i32))
 
-#ifdef _MSC_VER
+#ifdef OTW_MSVC_RUNTIME_IMPL
 DEF(ctpop_i32, 1, 1, 0, 0)
 #else
 DEF(ctpop_i32, 1, 1, 0, IMPL(TCG_TARGET_HAS_ctpop_i32))
@@ -186,7 +196,7 @@ DEF(bswap64_i64, 1, 1, 0, IMPL64 | IMPL(TCG_TARGET_HAS_bswap64_i64))
 DEF(not_i64, 1, 1, 0, IMPL64 | IMPL(TCG_TARGET_HAS_not_i64))
 DEF(neg_i64, 1, 1, 0, IMPL64 | IMPL(TCG_TARGET_HAS_neg_i64))
 
-#ifdef _MSC_VER
+#ifdef OTW_MSVC_RUNTIME_IMPL
 DEF(andc_i64, 1, 2, 0, IMPL64)
 #else
 DEF(andc_i64, 1, 2, 0, IMPL64 | IMPL(TCG_TARGET_HAS_andc_i64))
@@ -199,7 +209,7 @@ DEF(nor_i64, 1, 2, 0, IMPL64 | IMPL(TCG_TARGET_HAS_nor_i64))
 DEF(clz_i64, 1, 2, 0, IMPL64 | IMPL(TCG_TARGET_HAS_clz_i64))
 DEF(ctz_i64, 1, 2, 0, IMPL64 | IMPL(TCG_TARGET_HAS_ctz_i64))
 
-#ifdef _MSC_VER
+#ifdef OTW_MSVC_RUNTIME_IMPL
 DEF(ctpop_i64, 1, 1, 0, IMPL64)
 #else
 DEF(ctpop_i64, 1, 1, 0, IMPL64 | IMPL(TCG_TARGET_HAS_ctpop_i64))
@@ -275,7 +285,7 @@ DEF(shls_vec, 1, 2, 0, IMPLVEC | IMPL(TCG_TARGET_HAS_shs_vec))
 DEF(shrs_vec, 1, 2, 0, IMPLVEC | IMPL(TCG_TARGET_HAS_shs_vec))
 DEF(sars_vec, 1, 2, 0, IMPLVEC | IMPL(TCG_TARGET_HAS_shs_vec))
 
-#ifdef _MSC_VER
+#ifdef OTW_MSVC_RUNTIME_IMPL
 DEF(shlv_vec, 1, 2, 0, IMPLVEC)
 DEF(shrv_vec, 1, 2, 0, IMPLVEC)
 DEF(sarv_vec, 1, 2, 0, IMPLVEC)

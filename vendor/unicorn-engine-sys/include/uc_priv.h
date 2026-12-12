@@ -599,5 +599,9 @@ void trace_end(uc_tracer *tracer, trace_loc loc, const char *fmt, ...);
 #define UC_TRACE_END(loc, fmt, ...)
 #endif
 
+/* OTW (#297): see uc.c. */
+UNICORN_EXPORT
+void otw_arm64_seh_closure(uint8_t *out, void *uc, void *handler);
+
 #endif
 /* vim: set ts=4 noet:  */
