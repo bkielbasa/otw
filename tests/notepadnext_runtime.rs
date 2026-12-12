@@ -90,6 +90,12 @@ fn notepadnext_runs_on_the_runtime_vc_redist_installed() {
     std::env::set_var("OTW_ELEVATE", "yes");
     // As OTW starts programs on the computer (Qt's DirectWrite fonts).
     std::env::set_var("OTW_ENV_QT_QPA_PLATFORM", "windows:fontengine=directwrite");
+    // OTW's own fonts (bare metal's C:\WINDOWS\FONTS), whatever the host
+    // has: the menu's rows are as tall as its font, and the clicks below
+    // are where its items are with these. (mini2's shell named only
+    // DejaVu and Liberation: Exit was a row higher there, and on the Mac
+    // the click opened Recent Files instead, #383.)
+    std::env::set_var("OTW_FONT_DIRS", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
     fs::copy(&redist, drive.join(REDIST)).unwrap();
     fs::copy(&setup, drive.join(SETUP)).unwrap();
 
@@ -118,7 +124,7 @@ fn notepadnext_runs_on_the_runtime_vc_redist_installed() {
     const FILE_MENU: &str = "m 20 29; d; u; t 2";
     let saved = "C:\\Users\\admin\\Documents\\hello.txt";
     let script = format!(
-        "t 30; {}t 2; {FILE_MENU}; m 45 126; d; u; t 4; {}k 13; t 5; {FILE_MENU}; m 45 374; d; u",
+        "t 30; {}t 2; {FILE_MENU}; m 45 135; d; u; t 4; {}k 13; t 5; {FILE_MENU}; m 45 402; d; u",
         typing("hello"),
         typing(saved)
     );
