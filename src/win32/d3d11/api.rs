@@ -584,7 +584,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if trace() {
         eprintln!("[d3d]   = {value:#x}");
     }
-    let ms = started.elapsed().as_millis() as u64;
+    let us = started.elapsed().as_micros() as u64;
+    if super::stats::on() {
+        super::stats::call(name, us);
+    }
+    let ms = us / 1000;
     if crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
         let pid = ctx.shared.borrow().pid;
         eprintln!("[d3d] process {pid:#x} thread {thread}: {name} took {ms} ms");

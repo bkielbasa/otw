@@ -11,6 +11,7 @@ pub mod dcomp;
 pub mod dxbc;
 pub mod format;
 pub mod pipeline;
+pub mod stats;
 pub mod tessellator;
 
 pub use api::{arg_count, arg_count32, call, handles};
