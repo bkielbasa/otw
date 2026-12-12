@@ -138,7 +138,33 @@ pub struct TestHeap;
 static TEST_HEAP_LARGEST: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(feature = "std")]
+::std::thread_local! {
+    // `const`: no lazy set-up and nothing to drop, so the allocator can
+    // touch it at any time, while a thread starts or ends too.
+    static TEST_HEAP_ALLOCATIONS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
+/// Count an allocation on this thread (`TestHeap::counted`).
+#[cfg(feature = "std")]
+fn count_allocation() {
+    let _ = TEST_HEAP_ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+}
+
+
+#[cfg(feature = "std")]
 impl TestHeap {
+    /// How many heap allocations (reallocations too) `f` makes on this
+    /// thread, run on `TestHeap` (#390): a test pins that work done
+    /// millions of times a second (a draw's instances, its triangles in
+    /// every band) does not allocate each time. On the bare-metal kernel
+    /// every allocation takes the heap's one lock.
+    pub fn counted<T>(f: impl FnOnce() -> T) -> (T, u64) {
+        let now = || TEST_HEAP_ALLOCATIONS.with(core::cell::Cell::get);
+        let before = now();
+        let out = f();
+        (out, now() - before)
+    }
+
     /// The largest block asked for so far (refused ones too).
     pub fn largest() -> usize {
         TEST_HEAP_LARGEST.load(core::sync::atomic::Ordering::Relaxed)
@@ -153,6 +179,7 @@ impl TestHeap {
 #[cfg(feature = "std")]
 unsafe impl core::alloc::GlobalAlloc for TestHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count_allocation();
         if !Self::allowed(layout.size()) {
             // A nested process's call may end that process (#366).
             super::contain::host::refused(layout.size());
@@ -162,6 +189,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        count_allocation();
         if !Self::allowed(layout.size()) {
             super::contain::host::refused(layout.size());
             return core::ptr::null_mut();
@@ -170,6 +198,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
     }
 
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        count_allocation();
         if !Self::allowed(new_size) {
             super::contain::host::refused(new_size);
             return core::ptr::null_mut();
@@ -247,5 +276,21 @@ mod tests {
         assert!(TestHeap::largest() > LARGEST);
         let mut v: Vec<u8> = Vec::new();
         assert!(v.try_reserve_exact(1 << 20).is_ok());
+    }
+
+    #[test]
+    fn the_test_heap_counts_a_threads_allocations() {
+        let (v, n) = TestHeap::counted(|| {
+            let mut v: Vec<u32> = Vec::with_capacity(4);
+            v.push(1);
+            core::hint::black_box(Box::new(5u64));
+            v
+        });
+        assert_eq!(v, [1]);
+        assert_eq!(n, 2);
+        assert_eq!(TestHeap::counted(|| core::hint::black_box(1 + 1)).1, 0);
+        // Another thread's allocations are its own.
+        let (_, here) = TestHeap::counted(|| ::std::thread::spawn(|| (0..100).map(Box::new).count()).join().unwrap());
+        assert!(here < 100, "{here}");
     }
 }
