@@ -1,0 +1,585 @@
+# Splitting otw-vm into a workspace: the analysis (#399, step 1)
+
+OTW is one crate, `otw-vm`: 356k lines in 470 files, `src/win32` 286k of
+them. Any module can reach any other through `crate::`, so nothing says
+which programs a change can affect: every merge reruns every real-program
+test, and every build compiles one 356k-line unit. Issue #399 proposes a
+workspace that follows the layers and the DLL families. This is step 1:
+what the code looks like today, what has to change, and how much. No code
+was moved.
+
+Everything below can be rerun:
+
+- `scripts/module-deps.py` reads `src/` (no compiler) and prints the
+  module graph, its cycles, the leaves, the proposed crates and the
+  references that point the wrong way (`--crates`), the unit tests per
+  module and what `tests/*.rs` name (`--tests`), and `--json FILE` with
+  every reference site. `--self-test` checks the parser.
+- `scripts/test-dlls.sh` runs every real-program (`#[ignore]`) test with
+  `OTW_TRACE_API=1` and counts, per test, the calls into each DLL.
+
+## Summary
+
+| | |
+|---|---|
+| Units (modules; `kernel`/`win32` one level down, `nt6`/`d3d11`/`opengl` two) | 245 |
+| References found (paths, `use` names, globs, `super::`, `$crate::`) | 34,614 (10,167 in test code) |
+| win32 strongly connected component, as is | **121 of the 135 win32 modules**, 278k lines |
+| ... with dispatch, COM classes, window procedures and state behind a registry | 103 units, 178k lines: the core |
+| References from the core up to a proposed leaf crate: replaced by the registry | 218 (144 distinct items) |
+| ... and the rest, which have to move or be inverted by hand | **45 items** (~90 sites) |
+| `SharedState`/`GuiState` fields of leaf types, and their uses | 30 fields, ~700 sites |
+| Proposed crates | 17 (4 base, 1 core, 11 leaves, the top) |
+| Core size after the split | 156k lines (44%), 1,576 of 3,347 unit tests |
+| Real-program tests per leaf (from traced runs) | gfx3d / d3dcompiler 5, audio 4, gdiplus 6, msi 5 of 34; net 21, shell 20, com 22 |
+| Merges of 2026-12-11/12 that would have needed only a partial retest | 4 of 10 (#379, #382, #375, #376): 5 of 34 real tests each |
+
+Recommendation: do it, in the order of [the plan](#6-order-of-work), and
+split out the leaves that pay first. The core stays big (USER, GDI,
+KERNEL32, NTDLL, the CRTs and COM's plumbing are one tangle, and that is
+fine: every program loads them). The win is at the graphics and media
+leaves, where most of the new work of the last weeks went: otw-shader,
+d3dcompiler, gfx3d (D3D11, DXGI, DComp, OpenGL), audio, gdiplus, msi.
+Each is loaded by 4-6 of the 34 real-program tests, so a change there
+rebuilds ~10-75k lines instead of 356k and reruns a sixth of the real
+tests. The small COM/shell/comctl/net/crypto leaves are loaded by almost
+every installer; splitting them shrinks the core's build but saves
+little test time, so they can come last or stay in the core. A change to
+the core still rebuilds and retests everything, and 6 of the last 10
+merges touched the core, the kernel or the platform.
+
+The plan is about a week of agent work in 5-7 merges: the registry first
+(the only part that changes behaviour-bearing code: the dispatch order),
+then 45 small inversions, then mechanical moves.
+
+## 1. The module graph today
+
+`tests/layering.rs` already holds the top-level layers (kernel < win32 <
+vm < session < shell) and the script finds no upward reference among
+them, except `platform -> kernel::sized` (the bare-metal file system's
+`resize`, 2 sites; `sized` belongs in `platform`). Inside `win32`
+nothing holds anything:
+
+```mermaid
+flowchart TB
+  top["vm, session, machine, shell (24.8k)"]
+  subgraph w["win32: 135 modules, 286k lines"]
+    disp["win32/mod.rs, x64.rs, x86.rs<br/>dispatch: if-chains naming ~60 modules"]
+    core["user, gdi, kernel32, nt, sync, kobj,<br/>security, registry, crt, ucrt, unicode, ..."]
+    leaves["d3d11, opengl, d3dcompiler, dwrite, gdiplus,<br/>audio, msi, inet, trust, comctl32, msxml, ..."]
+    disp -->|"arg_count / dispatch / call"| leaves
+    disp --> core
+    leaves --> core
+    core -->|"state types, COM classes,<br/>window procs, helpers"| leaves
+  end
+  kernel["kernel (18.7k)"]
+  fs["fat32, ntfs, archive, acpi, audio, update (20k)"]
+  platform["platform (4.6k)"]
+  top --> w --> kernel --> platform
+  w --> fs --> platform
+```
+
+The biggest families and who uses them from outside the family (normal
+code; `--tests` lists all 245):
+
+| Family | Lines | Unit tests | Used from outside by (besides the dispatch) |
+|---|---:|---:|---|
+| opengl | 32.6k (22.5k + 10k of tests) | 480 (gfx3d, with d3d11) | d3dcompiler (the GLSL lexer) |
+| d3d11 | 20.6k | (see above) | opengl, d3dcompiler (`dxbc`, `bc`) |
+| gdiplus | 15.8k | 123 | nobody: **leaf** |
+| d3dcompiler | 10.6k | 54 | d3d11 (`compile`, `disassemble`, `reflect`) |
+| user | 9.9k | 56 | 35 modules |
+| nt6 | 9.9k | 115 | 9 modules (WinHTTP, WinTrust, display, iphlp in one family) |
+| cmd | 9.4k | 162 | console |
+| ucrt | 8.4k | 82 | 11 modules |
+| gdi | 8.0k | 66 | 25 modules |
+| audio | 5.1k | 34 | sync, user (`poll`, `busy`, `message_beep`), com, appassoc |
+| msi | 5.1k | 21 | jobs, sync (`run`, `Job`, `start`) |
+| dwrite | 5.1k | 51 | gdipath, ttfont (`outline_figures`, `Segment`), native |
+
+## 2. Cycles
+
+As the code is, 121 of the 135 win32 modules are one strongly connected
+component: `win32/mod.rs` names ~60 modules in its dispatch and holds their
+state in `SharedState`, and every module uses `win32/mod.rs`
+(`ApiContext`, `GuestMemory`, `ApiOutcome`). That cycle is the dispatch,
+not a design problem: it goes away when the leaves register. (The 14
+outside it are helpers that use nothing of win32: adapter, cab, colr,
+emf, endsession, fontvar, gpu, lnk, locks, png, raster, shares, tid,
+xml.)
+
+What a registry replaces (the script's `is_registry_ref`): references from
+the core to a leaf's **dispatch** (`arg_count*`, `dispatch*`, `call`,
+`handles`, `ordinal_name`, `entry_names`, `METHODS`: 87 items), the
+leaf's **state** kept in `SharedState`/`GuiState` (28 types), its **COM
+classes** (`create`, `is_class`, `CLSID_*`: 20) and its **window
+procedures** (9). With those taken out, three cycles are left:
+
+| SCC | Units | Lines | What it is |
+|---|---:|---:|---|
+| the core | 103 | 178k | USER, GDI, KERNEL32, NTDLL, CRTs, COM plumbing, shell32/shlwapi helpers, sync, security... |
+| opengl's own modules | 19 | 17.6k | one crate anyway |
+| `d3d11::bc` <-> `d3d11::format` | 2 | 1.4k | one crate anyway |
+
+and `d3d11 -> d3dcompiler -> d3d11` is gone once `d3d11::dxbc` (the
+shader bytecode and its interpreter), `d3d11::bc`/`format`/`tessellator`,
+`opengl::glsl` and `raster` move into a library of their own: they use
+nothing but `platform` (`otw-shader` below).
+
+The core's cycle is real (e.g. `user -> gdi` 114 references, 17 items;
+`gdi -> user` 3: `dc_geometry`, `origin_in_top`; `menu -> user` 32
+items; `emfdc -> gdi` 14). Breaking it would take 176 edges, 402 items
+(`feedback_arcs`), for no gain: every program loads USER32, GDI32 and
+KERNEL32. It stays one crate.
+
+```mermaid
+flowchart LR
+  subgraph core["otw-win32-core (one SCC, stays one crate)"]
+    user <-->|"114 refs / 3 refs"| gdi
+    menu --> user
+    sync <--> kobj
+    kernel32 <--> nt
+  end
+  comctl32 -->|"36 refs: painting, scroll bars"| user
+  user -.->|"listview_proc, sheet_proc, tab_proc<br/>(window class registry)"| comctl32
+  controls -.->|"draw_image, icon_image (2)"| commctrl
+  d3dcompiler -->|"650 refs: Shader, Instruction..."| dxbc
+  d3d11 -->|"compile, disassemble, reflect"| d3dcompiler
+  d3d11 --> dxbc
+  opengl --> dxbc
+  d3dcompiler -->|"GLSL lexer"| glsl
+  subgraph shader["otw-shader (platform only)"]
+    dxbc
+    glsl
+    raster
+  end
+  sync -.->|"audio::poll, busy, msi::run<br/>(idle hooks)"| audio
+  ttfont -.->|"dwrite::outline_figures, Segment"| dwrite
+```
+
+Dashed: references from the core up to a leaf that the split has to
+invert. All of them, with the proposed crates (`--crates`):
+
+| From the core | To | Items | What to do |
+|---|---|---:|---|
+| `gdipath`, `ttfont` | dwrite | 2 (`outline_figures`, `Segment`: 14 sites) | move the glyph outline code from dwrite down to `ttfont` |
+| `native`, `win32` | dwrite | 2 (`native32`, `widen32`) | registry (dwrite's native code) |
+| `sync`, `user`, `com`, `win32` | audio | 4 (`poll`, `busy`, `message_beep`, `guid`) | idle/wait hooks registered by the leaf; `message_beep` through a `sound` hook |
+| `appassoc` (shell) | audio | 1 (`guid`, 8 sites) | move the GUID helper to `com` |
+| `jobs`, `sync` | msi, fdi | 5 (`Job`, `start`, `run`) | jobs registry: a leaf registers its job kinds |
+| `nt`, `nt6::ui10` | winrt | 2 (`activation_factory`, `guid_bytes`) | RoGetActivationFactory through the registry |
+| `ole` | storage | 2 (`api_args`, `method_args`) | part of storage's dispatch |
+| `sync`, `netcfg`, `nt6` | winsock, inet | 4 (`select_ready`, `local_ipv4`, `Handles`) | wait hook; `local_ipv4` moves to `netcfg` |
+| `security`, `userchoice` | trust, cryptapi | 3 (`publisher`, `Md5`, `base64`) | `Md5`/`base64` to a small `hash` module in core; `publisher` via a hook (UAC prompt) |
+| `controls`, `ole`, `misc` | commdlg, filedialog | 4 (the color dialog's panel, `choose_color`, `item_from_parsing_name`) | dialog registry, or keep commdlg in core |
+| `controls` | commctrl | 2 (`draw_image`, `icon_image`) | image lists' drawing moves to core (`icon`) |
+| `nt6` (its own dispatch) | nt6::wintrust, inet, urlmon, gdiplus | 5 | nt6's sub-dispatch registers like the rest |
+| `msi` (leaf) | lnk | 2 | `lnk` to core (the shell uses it too) |
+
+Together: 45 items, about 90 sites, plus the registry itself.
+
+**Clean leaves today** (nothing outside the family uses them except
+through what a registry replaces): gdiplus (15.8k), comctl32, treeview,
+rebar, tabs, msxml, webbrowser, shelllink, appassoc, bindctx, picture,
+catmgr, advpack, rpcrt4, profile, ntnative, published, endsession (and
+`ole`, `x86`, which are dispatchers themselves).
+Nearly clean (one hook or one moved helper): d3d11 + opengl (via
+otw-shader), d3dcompiler, dwrite, audio, msi/fdi/cab, taskschd, winrt,
+inet + nt6's WinHTTP, trust + nt6's WinTrust, winsock.
+
+Modules the leaves' families pull in but the core needs too, so they
+stay in the core: `controls` (USER's built-in controls, `message_box`),
+`adapter`/`gpu` (the display adapter: `nt`, `nt6::display`, `user`),
+`fonts`, `fontvar`, `fontlink` (GDI's text), `assoc`, `explorer`,
+`shellfolder`, `userchoice` (ShellExecute lives in `unicode`, `xp_user`
+and `shell32`), `wallpaper`, `netcfg` (computer name, proxy settings).
+`xml` goes with msxml and taskschd, its only users.
+
+## 3. How a call finds its function, and a registry
+
+Today a call goes `kernel` -> `SystemCalls::call` (`ApiContext` in
+`win32/mod.rs`) -> one of two hand-written chains:
+
+- 32-bit: `dispatch_with_memory` (`win32/mod.rs`, ~190 lines) asks
+  module after module: ordinals first (winsock, commctrl, modern, fdi, msi,
+  shell, ole, mfc), cross-process messages (`xmsg`), then by name
+  (`clock::api`, `power`, `sync`, `security::api`, `services::api`,
+  `cryptapi`, then by DLL name: rpcrt4, advpack, cabinet, jobs, ktm, msi,
+  gdiplus, version, shell32, advapi32 registry, `emfdc`/`gdipath`/`ttfont`
+  intercepting GDI, comctl32, commctrl, xp_user, profile, unicode, xp,
+  misc, modern), and last the big per-DLL modules (winsock, msvcrt20,
+  kernel32_base, user, gdi, shell32, shlwapi, comdlg32). `arg_count` /
+  `own_arg_count` repeat the same chain to give the stack size, and
+  `has_implementation` a third time.
+- 64-bit: `x64::call` (~150 lines): `sandbox` first, then ucrt, msvcrt64,
+  dwrite, nt6's gdiplus, audio, opengl, d3d11, taskschd (`TS_`), winrt
+  (`WR_`), `sync::preempt`, console, procs, ipc, seh64, nt, nt6, its own
+  64-bit functions, and then the 32-bit chain with the arguments narrowed.
+- COM methods and GetProcAddress thunks: `entry_points()` lists every
+  method name per pseudo-DLL (`OLE32.dll`: storage, shelllink,
+  shellfolder, bindctx, picture, catmgr, msxml, filedialog, webbrowser,
+  audio; `d3d11.dll`, `DWrite.dll`, `combase.dll`, `taskschd.dll`), and
+  `com::create_instance` compares the CLSID against each leaf's.
+- Window classes: `user` maps class names to procedures, comctl32's and
+  commctrl's among them.
+
+The order is part of the behaviour (the sandbox's check comes first, a
+metafile DC's GDI calls are recorded before GDI draws them, a 32-bit
+program's pipes go to `ipc`). A registry must keep it, and must keep
+`arg_count` and the call agreeing.
+
+A leaf can register without the core naming it, as `kernel::contain`
+learns how a process ends (`host::on_ended`, #387):
+
+```rust
+// otw-win32-core: win32/dlls/registry.rs
+pub trait Dll: Sync {
+    /// Lower runs first (sandbox 0, interceptors 10, by-name 50, by-DLL 90).
+    fn order(&self) -> u8 { 50 }
+    /// Stack slots of a 32-bit call, or None when it is not this DLL's.
+    fn arg_count32(&self, dll: &str, name: &ImportName) -> Option<usize>;
+    fn arg_count64(&self, dll: &str, name: &str) -> Option<usize> { None }
+    fn call32(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str,
+              name: &ImportName, args: &[u32], caller: u32) -> Option<ApiOutcome>;
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str,
+              name: &str, args: &[u64]) -> Option<ApiOutcome> { None }
+    /// COM methods and other guest-callable entry points: (pseudo-DLL, name).
+    fn entry_points(&self) -> Vec<(String, String)> { Vec::new() }
+    /// CoCreateInstance: the objects this DLL makes.
+    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory,
+                       clsid: &[u8; 16], out: u32) -> Option<u32> { None }
+    /// Window classes it implements: (class name, procedure).
+    fn window_classes(&self) -> &'static [(&'static str, WndProc)] { &[] }
+    /// Called while a thread waits or idles (audio buffers, MSI's jobs).
+    fn poll(&self, ctx: &ApiContext) -> bool { false }
+}
+
+static DLLS: OnceLock<Vec<&'static dyn Dll>> = OnceLock::new();
+/// Called once, before the first program starts, by the crate that
+/// builds the system (the `otw` crate, the bare-metal kernel's main).
+pub fn register(dlls: Vec<&'static dyn Dll>) { /* sort by order(), set */ }
+```
+
+```rust
+// otw (the top crate) or baremetal/src/main.rs: the only list of leaves
+otw_win32_core::dlls::register(vec![
+    &otw_win32_gfx3d::D3D11, &otw_win32_gfx3d::OPENGL, &otw_win32_d3dcompiler::DLL,
+    &otw_win32_dwrite::DLL, &otw_win32_gdiplus::DLL, &otw_win32_audio::DLL, ...
+]);
+```
+
+The leaf's per-process state leaves `SharedState`: a type-keyed slot
+(`shared.ext::<d3d11::State>()`, a `HashMap<TypeId, Box<dyn Any>>` made
+on first use) instead of 30 named fields. That is the bulk of the
+mechanical work (~700 `shared.d3d11`-style sites, 116 of them audio's, 99
+d3d11's), but a sed-like change per field.
+
+Why not a linker-section registry (`inventory`, `linkme`): the bare-metal
+kernels are UEFI PE images built with `build-std` for a custom target; an
+explicit list in the one crate that builds the system costs one line per
+leaf and works on every target. The probe order costs what today's chain
+costs (it is the same chain, in a `Vec`); a name -> handler table could
+come later, but needs each leaf to list its names, which `match`-based
+`arg_count`s don't today.
+
+## 4. Which tests load which DLLs
+
+### Real-program tests
+
+Recorded from real runs: `scripts/test-dlls.sh` on mini2 (2026-12-12,
+20 min for all 34 `#[ignore]` tests in 28 files, three at a time, each
+under `timeout 15m`) with `OTW_TRACE_API=1`, which logs every call into
+the subsystem as `api DLL!Name`, COM methods and GetProcAddress thunks
+resolved to their (pseudo-)DLL. Tests that start the `otw-vm` binary
+(Firefox's browser, updater and tasks, VLC) send its stderr to a log in
+`target/tmp`; those logs were counted the same way. The trace slows the
+programs down, so many tests ran out of their own time limits: what is
+counted is what they called until then (Firefox's start: 1.4 million
+calls to 816 functions; Firefox 32-bit: 4.5 million to 961).
+
+A call goes to a leaf crate when its DLL is the leaf's as a whole
+(d3d11, dxgi, dcomp, opengl32, d3dcompiler_47, dwrite, gdiplus, msi,
+cabinet, advpack, wininet, winhttp, ws2_32, wsock32, crypt32, wintrust,
+taskschd, msxml), or when the only dispatch that names the function
+(`"Name" =>` in a match, or a COM method table) is in one leaf
+(`ShellLinkW_SetPath` -> shell, `Xml_Release` -> com, `ImageList_Create`
+-> comctl, `waveOutOpen` -> audio); everything else, KERNEL32, USER32,
+GDI32, ADVAPI32's registry, the CRTs, is the core's
+(`scripts/module-deps.py --test-dlls DIR`).
+
+| Test file | Tests | DLLs outside the core it calls (leaf crate: calls / functions) | Leaf crates |
+|---|---:|---|---|
+| `alt_keys` | 1 | comctl 359/8, crypto 23/9, dwrite 2/2, shell 9/9 | comctl, crypto, dwrite, shell |
+| `angle_real` | 1 | (no calls traced: skipped here) | ? |
+| `firefox32_start` | 1 | audio 1/1, crypto 30/3, d3dcompiler 14/1, dwrite 5,249/64, gfx3d 2,740/148, net 26,067/40, shell 2/2 | audio, crypto, d3dcompiler, dwrite, gfx3d, net, shell |
+| `firefox_default_browser` | 1 | core only | core |
+| `firefox_setup` | 1 | com 57/42, dwrite 8/2, net 224/33, shell 105/16 | com, dwrite, net, shell |
+| `firefox_setup_account` | 1 | com 43/35, dwrite 4/2, net 116/33, shell 69/14 | com, dwrite, net, shell |
+| `firefox_setup_service` | 1 | com 57/42, dwrite 8/2, net 224/33, shell 105/16 | com, dwrite, net, shell |
+| `firefox_sfx_speed` | 1 | core only | core |
+| `firefox_start` | 1 | audio 1/1, com 6/3, crypto 30/3, dwrite 10,417/74, gfx3d 6,423/11, net 14,430/40, shell 32/9 | audio, com, crypto, dwrite, gfx3d, net, shell |
+| `firefox_stub` | 1 | net 107/11, shell 20/15 | net, shell |
+| `firefox_stub_download` | 1 | com 43/35, crypto 12/8, dwrite 6/2, net 518/37, shell 57/20 | com, crypto, dwrite, net, shell |
+| `firefox_tasks` | 2 | com 114/42, dwrite 10/2, net 212/33, shell 70/14 | com, dwrite, net, shell |
+| `firefox_update` | 3 | crypto 10/5, net 1,128,739/1 | crypto, net |
+| `fonts_vm` | 1 | core only | core |
+| `gdiblt_vm` | 2 | core only | core |
+| `gdiplus_vm` | 2 | gdiplus 78,678/138 | gdiplus |
+| `ie5_setup` | 1 | com 268/14, comctl 20/5, crypto 32/4, msi 560/17, net 27/17, shell 6/6 | com, comctl, crypto, msi, net, shell |
+| `irfanview_setup` | 1 | comctl 9/6, shell 61/8 | comctl, shell |
+| `irfanview_x64_setup` | 1 | comctl 9/6, shell 61/8 | comctl, shell |
+| `notepadnext_keys` | 1 | com 18,831/19, comctl 5/4, dwrite 47,423/50, gdiplus 8/8, msi 1,170/15, shell 38/25 | com, comctl, dwrite, gdiplus, msi, shell |
+| `notepadnext_runtime` | 1 | com 18,831/19, comctl 3/3, dwrite 45,380/50, gdiplus 8/8, msi 1,170/15, shell 38/25 | com, comctl, dwrite, gdiplus, msi, shell |
+| `notepadnext_setup` | 1 | comctl 3/3, shell 18/9 | comctl, shell |
+| `notepadpp_setup` | 1 | comctl 3/3, shell 9/9 | comctl, shell |
+| `paint_alloc` | 1 | core only | core |
+| `vcredist_keys` | 1 | com 18,827/16, gdiplus 8/8, msi 1,276/15 | com, gdiplus, msi |
+| `vcredist_setup` | 1 | com 56,481/16, gdiplus 24/8, msi 2,308/15 | com, gdiplus, msi |
+| `vlc_play` | 2 | audio 2,606,564/8, com 4/2, crypto 1,030/1, gfx3d 35,869/53, net 18/3, shell 126/9 | audio, com, crypto, gfx3d, net, shell |
+| `vlc_setup` | 1 | com 2/2, crypto 388/1, net 8/3, shell 63/9 | com, crypto, net, shell |
+
+`angle_real` skipped on mini2 (it needs ANGLE's DLLs); by its name and
+source it loads d3d11 and d3dcompiler. `firefox_default_browser`,
+`firefox_sfx_speed`, `fonts_vm`, `gdiblt_vm` and `paint_alloc` call only
+the core.
+
+Turned around, with the proposed crates' own dependencies (a change to
+dwrite rebuilds gfx3d and gdiplus, which use it):
+
+| A change in | Rebuilds | Real-program tests to rerun | of |
+|---|---|---|---:|
+| d3dcompiler | d3dcompiler, gfx3d | `angle_real`, `firefox32_start`, `firefox_start`, `vlc_play` | 5 of 34 |
+| gfx3d | gfx3d | `angle_real`, `firefox32_start`, `firefox_start`, `vlc_play` | 5 of 34 |
+| dwrite | dwrite, gdiplus, gfx3d | `alt_keys`, `angle_real`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub_download`, `firefox_tasks`, `gdiplus_vm`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup`, `vlc_play` | 18 of 34 |
+| gdiplus | gdiplus | `gdiplus_vm`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup` | 6 of 34 |
+| audio | audio | `firefox32_start`, `firefox_start`, `vlc_play` | 4 of 34 |
+| msi | msi | `ie5_setup`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup` | 5 of 34 |
+| net | crypto, msi, net | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `firefox_update`, `ie5_setup`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup`, `vlc_play`, `vlc_setup` | 21 of 34 |
+| crypto | crypto, msi | `alt_keys`, `firefox32_start`, `firefox_start`, `firefox_stub_download`, `firefox_update`, `ie5_setup`, `notepadnext_keys`, `notepadnext_runtime`, `vcredist_keys`, `vcredist_setup`, `vlc_play`, `vlc_setup` | 15 of 34 |
+| comctl | comctl, shell | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `ie5_setup`, `irfanview_setup`, `irfanview_x64_setup`, `notepadnext_keys`, `notepadnext_runtime`, `notepadnext_setup`, `notepadpp_setup`, `vlc_play`, `vlc_setup` | 20 of 34 |
+| shell | shell | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `ie5_setup`, `irfanview_setup`, `irfanview_x64_setup`, `notepadnext_keys`, `notepadnext_runtime`, `notepadnext_setup`, `notepadpp_setup`, `vlc_play`, `vlc_setup` | 20 of 34 |
+| com | com, shell | `alt_keys`, `firefox32_start`, `firefox_setup`, `firefox_setup_account`, `firefox_setup_service`, `firefox_start`, `firefox_stub`, `firefox_stub_download`, `firefox_tasks`, `ie5_setup`, `irfanview_setup`, `irfanview_x64_setup`, `notepadnext_keys`, `notepadnext_runtime`, `notepadnext_setup`, `notepadpp_setup`, `vcredist_keys`, `vcredist_setup`, `vlc_play`, `vlc_setup` | 22 of 34 |
+
+Two kinds of leaf, then. The graphics and media ones (gfx3d,
+d3dcompiler, audio, gdiplus, msi) are loaded by 4-6 of the 34 tests, so
+a change there skips most of the real-program phase. The small COM,
+shell, common-control, networking and crypto families are loaded by
+nearly every installer (shell links, IXMLDOMDocument, image lists,
+WinVerifyTrust, sockets): splitting them out still shrinks the core and
+its build, but saves little test time.
+
+
+### The other tests
+
+- Unit tests (3,347 `#[test]` in `src/`) move with their module; the
+  counts per module are in `scripts/module-deps.py --tests`. Per proposed
+  crate: core 1,576, gfx3d 480, otw-fs 234, otw (shell, vm) 222,
+  kernel 161, otw-shader 139, gdiplus 123, net 111, dwrite 59,
+  d3dcompiler 54, audio 34, com 31, crypto 31, msi 28, shell 28,
+  platform 26, comctl 10.
+- Integration tests that run a small guest program (`tests/*_vm.rs`,
+  not ignored) belong to what their program exercises:
+  `d3d11_vm` (14 tests) -> gfx3d + d3dcompiler, `opengl_vm` (5) ->
+  gfx3d, `gdiplus_vm` -> gdiplus, `fonts_vm` -> core (fonts) + dwrite,
+  `audio_vm`, `sound_vm` -> audio, `winsock_vm` -> net, `console*_vm`,
+  `spawn_vm`, `threads*_vm`, `tids_vm`, `hello*_vm`, `eh_vm`, `seh64_vm`,
+  `dep_vm`, `dbgstr_vm`, `endsession_vm`, `tray_vm`, `window_menu`,
+  `clipboard_color`, `paint_vm`, `pe_smoke`, `arm64_guests` -> core +
+  kernel (they run whatever any program needs). `fat32_fsck`,
+  `otw_disk`, `ntfs_3g`, `own_drive` -> otw-fs; `update_release` ->
+  update; `boot_machine`, `kernel_machine`, `vga_video` -> machine/kernel;
+  `layering` -> all (to be replaced, see risks).
+
+## 5. Proposed layout
+
+```mermaid
+flowchart BT
+  platform["otw-platform 4.6k<br/>platform, std shim, print macros, sized"]
+  kernel["otw-kernel 18.7k"]
+  fs["otw-fs 20.2k<br/>fat32, ntfs, filesystem, archive, acpi, audio, update"]
+  shader["otw-shader 15.3k<br/>dxbc, bc, format, tessellator, glsl, raster"]
+  core["otw-win32-core 156k<br/>NTDLL, KERNEL32, USER32, GDI32, CRTs, COM plumbing,<br/>shell32/shlwapi helpers, registry, security, sync, dispatch"]
+  d3dc["d3dcompiler 10.6k"]
+  gfx["gfx3d 39.8k<br/>d3d11, dxgi, dcomp, opengl"]
+  dw["dwrite 5.4k"]
+  gp["gdiplus 15.9k"]
+  au["audio 5.1k"]
+  msi["msi 7.4k<br/>msi, cab, fdi, advpack, inf"]
+  net["net 10.5k<br/>wininet, winhttp, winsock, firewall"]
+  cr["crypto 4.0k<br/>cryptapi, wintrust"]
+  cc["comctl 4.9k"]
+  sh["shell 3.9k<br/>shelllink, file dialogs, commdlg, webbrowser"]
+  com["com 7.6k<br/>msxml, taskschd, winrt, storage, ..."]
+  otw["otw 24.8k<br/>vm, session, machine, shell; registers the leaves"]
+  bm["baremetal (otw-kernel binary)"]
+  kernel --> platform
+  fs --> platform
+  shader --> platform
+  core --> kernel & fs
+  d3dc --> shader
+  gfx --> core & shader & d3dc & dw
+  dw --> core
+  gp --> core & dw
+  au --> core
+  msi --> core & cr
+  net --> core
+  cr --> core & net
+  cc --> core
+  sh --> core & cc & com
+  com --> core
+  otw --> gfx & gp & au & msi & sh & net & cr & cc & com & dw & d3dc
+  bm --> otw
+```
+
+(`--crates` prints the sizes and checks the layout: with the inversions of
+section 2 done, nothing points the wrong way.)
+
+### Sizes
+
+| Crate | Lines | Files | Unit tests |
+|---|---:|---:|---:|
+| otw-platform | 4,625 | 19 | 26 |
+| otw-kernel | 18,718 | 24 | 161 |
+| otw-fs | 20,175 | 45 | 234 |
+| otw-shader | 15,310 | 22 | 139 |
+| otw-win32-core | 155,754 | 174 | 1,576 |
+| otw-win32-d3dcompiler | 10,589 | 13 | 54 |
+| otw-win32-gfx3d | 39,806 | 54 | 480 |
+| otw-win32-dwrite | 5,416 | 2 | 59 |
+| otw-win32-gdiplus | 15,854 | 16 | 123 |
+| otw-win32-audio | 5,137 | 4 | 34 |
+| otw-win32-msi | 7,395 | 15 | 28 |
+| otw-win32-net | 10,458 | 18 | 111 |
+| otw-win32-crypto | 3,980 | 8 | 31 |
+| otw-win32-comctl | 4,934 | 5 | 10 |
+| otw-win32-shell | 3,904 | 6 | 28 |
+| otw-win32-com | 7,616 | 13 | 31 |
+| otw (top) | 24,789 | 32 | 222 |
+
+## 6. Order of work
+
+Each step builds and passes the whole suite on its own; nothing moves
+before the registry exists.
+
+1. **Registry in place, in one crate** (the largest step, no file moves):
+   the `Dll` trait, `register`, the type-keyed state; turn
+   `dispatch_with_memory`, `arg_count`, `has_implementation`, `x64::call`,
+   `entry_points`, `com::create_instance` and `user`'s class table into
+   loops over it; one leaf at a time (d3dcompiler, gdiplus, dwrite, d3d11
+   + opengl, audio, msi, net, crypto, comctl, shell, com). Size: ~218
+   references in the core rewritten, 30 state fields and ~700 field
+   uses, ~13 `impl Dll`. A test per leaf pins that its functions still
+   reach it (and in the same order relative to the interceptors). Risk:
+   order and dispatch speed (#390, #397 just took allocations out of this
+   path): `cargo test --lib x64` and the allocation tests of #390 hold it.
+2. **The 45 inversions** of section 2 (move `outline_figures`, GUID/MD5
+   helpers, `local_ipv4`, image-list drawing; idle and job hooks). ~90
+   sites. Small, independent commits.
+3. **otw-platform** and **otw-shader** out (no registry needed: they use
+   nothing above them). platform: the `std` shim, `eprintln!`/`println!`/
+   `thread_local!` for no_std as `#[macro_export]` macros, `sized` moved
+   in, `TestHeap`. shader: 22 files.
+4. **otw-kernel**, **otw-fs** out. kernel has no reference above it.
+5. **otw-win32-core** and the leaves: move the directories; in each
+   leaf, `lib.rs` is `pub mod win32 { pub use otw_win32_core::win32::*;
+   pub mod d3d11; }` plus `pub use otw_win32_core::{kernel, platform};`,
+   so the leaf's `crate::win32::gdi::...` and `super::` paths keep
+   resolving and almost no path is rewritten (glob re-exports lose to the
+   local module). 14 `pub(crate)` items the leaves use become `pub`.
+6. **The top crate `otw`** (vm, session, machine, shell) keeps the name
+   `otw-vm`, so `baremetal/` and `tests/` keep `otw_vm::`, and registers the
+   leaves. Integration tests stay there.
+7. **CI selection**: `cargo metadata` gives crates -> reverse dependencies;
+   the test -> DLL table of section 4 (kept as a file, refreshed by
+   `scripts/test-dlls.sh`) gives the real-program tests per leaf.
+   verify.sh reruns everything when the core or below changed.
+
+Honest size: steps 1-2 are 2-4 agent-days of careful work (the registry
+touches the hottest path and the order matters); steps 3-6 are mostly
+mechanical moves plus fixing what the compiler finds, 2-3 days, mostly
+waiting for builds; step 7 one day. About a week, done in 5-7 merges,
+each a full verify.
+
+### Risks
+
+- **The bare-metal kernels.** `baremetal/` depends on `otw-vm` with
+  `default-features = false` and builds for two UEFI targets plus the
+  `x86_64-otw-uefi.json` target with `build-std`: every new crate must be
+  `no_std` + `alloc` without `std`, take `std`/`emulator` features and
+  forward them (`otw-win32-core/std`, ...). A feature forgotten in one
+  leaf builds on the host and fails only in the kernel build: both kernel
+  builds belong in every step's check.
+- **The std shim.** Every file starts with `use crate::platform as std;`
+  and `use crate::platform::prelude::*;`; lib.rs defines `eprintln!`,
+  `println!`, `print!`, `thread_local!` for no_std. In a leaf `crate::`
+  is the leaf, so either the leaf's lib.rs re-exports `platform` (step
+  5's shim does) or each file changes to `otw_platform`. The macros must
+  be `#[macro_export]`ed from otw-platform and imported with
+  `#[macro_use] extern crate otw_platform;`.
+- **build.rs** only sets `OTW_BUILD_VERSION` for `update::VERSION`; it
+  moves with `update` (otw-fs). `include_str!`/`include_bytes!` with
+  relative paths (fonts in `binaries/fonts/`, `scripts/fonts.manifest`:
+  6 in `fonts`, `gfx`, `fontlink`, `ttfont` tests) and 24
+  `CARGO_MANIFEST_DIR` uses (test data, `test_binary`) need their paths
+  adjusted per crate.
+- **Generics.** 907 functions are generic over `M: GuestMemory + ?Sized`.
+  Across crates they are instantiated again in each crate that calls
+  them: more code to compile than now unless the hot ones take
+  `&mut dyn GuestMemory` (540 already do).
+- **Proc macros:** none in the crate; nothing to do.
+- **tests/layering.rs** reads `src/<layer>`; after the split cargo itself
+  enforces the layers. Keep it until step 6, then replace it with a check
+  of `cargo metadata` (no leaf depends on another leaf except the allowed
+  ones; nothing depends on `otw`).
+- **Unit tests that cross families** (10k references in test code, e.g.
+  `opengl::tests_*` using d3d11's shaders, d3d11's pipeline tests using
+  d3dcompiler) become dev-dependencies; a dev-dependency on a crate that
+  depends on you (core's tests using a leaf) compiles a second copy of the
+  core and its types don't match. The script lists test edges in
+  `--json` (`test_edges`): those from the core to a leaf have to move to
+  the leaf's tests.
+- **Coverage of the parser.** `module-deps.py` resolves names, not types:
+  a method call on a value of a leaf type (`state.flush()`) has no path
+  and is not counted, and a macro that builds a path from pieces would be
+  missed. The compiler will find what it missed in step 5; the numbers
+  here are a floor for the sites, not for the items (an item is always
+  named once, where it is imported or called).
+
+### What it would change in build time and memory
+
+Estimates, not measurements (to be measured at step 3, with
+`cargo build --timings`): rustc's time and memory grow with the code in
+one crate; today the lib's test build peaks at ~8 GB and takes 5-8 min.
+
+- A change in a leaf (d3dcompiler): rebuilds d3dcompiler (10.6k), gfx3d
+  (39.8k, which uses it) and the top crate (24.8k), then relinks the test
+  binaries: ~75k lines instead of 356k, roughly 1-2 min, and the lib's
+  peak memory is that of the biggest crate built (~1-2 GB).
+- A change in the core: core (156k) then the 11 leaves in parallel
+  (the longest, gfx3d, 40k) then the top: ~220k lines on the critical
+  path, ~60% of today, with more parallelism; peak memory ~45% of today's
+  (the core alone), more if several leaves build at once (cap with `-j`).
+- No change: as now.
+
+### The merges of 2026-12-11/12, under the split
+
+| Merge | Files | Crates changed | Retest |
+|---|---|---|---|
+| #382 d3d11 split draws | d3d11 api/pipeline/stats (+ baremetal heap/runner) | gfx3d | **partial**: gfx3d's 480 unit tests, `d3d11_vm`, `opengl_vm`, 5 of 34 real tests (`firefox_start`, `firefox32_start`, `vlc_play` x2, `angle_real`); the baremetal part: the kernel builds |
+| #379 dcomp surfaces | d3d11 api, com, api/composition | gfx3d | **partial**, as #382 |
+| #375 hull/domain shaders | d3dcompiler (+ a d3d11 pipeline test) | d3dcompiler, gfx3d's tests | **partial**: d3dcompiler's and gfx3d's unit tests, the same 5 real tests |
+| #376 D3DDisassemble | d3dcompiler, d3d11 api | d3dcompiler, gfx3d | **partial**, as #375 |
+| #374 dwrite variable fonts | dwrite, fonts, fontvar, win32/mod.rs | dwrite **and core** | full (fonts/fontvar are GDI's too) |
+| #373 32-bit threads on kernel tasks | kernel32, xp, baremetal | core | full |
+| #387 kernel lock | kernel/lock.rs, commctrl | kernel, comctl | full |
+| #389 OTW's fonts on every host | fonts | core | full |
+| #390 dispatch allocations | kernel, win32/mod.rs, x64, d3d11, raster, audio, cryptapi, ole | kernel, core, ... | full |
+| #397 trace switches once | platform, x64 | platform, core | full |
+
+4 of 10 partial: each would have run 5 of the 34 real-program tests
+(Firefox 32/64-bit start, VLC's two playback tests, ANGLE) and the unit
+tests of 2-3 crates (~600 of 3,347), and skipped the installers (Firefox
+setup x7, IE5, IrfanView x2, Notepad++ x2, NotepadNext x3, vcredist x2,
+VLC setup), the updater tests and 14 crates' unit tests. The other 6
+touched the core, the kernel or the platform and need everything, as
+today.
