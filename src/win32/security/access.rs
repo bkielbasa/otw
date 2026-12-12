@@ -220,7 +220,10 @@ fn file_grants(token: &Token, parts: Option<&[String]>, op: FileOp) -> Vec<Sid> 
     match classify(token, parts) {
         Area::KernelOnly => Vec::new(),
         Area::System | Area::TopLevel | Area::PublicRoot if writes => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
-        Area::System | Area::TopLevel | Area::PublicRoot => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        // Reading the system's and the programs' folders: AppContainers
+        // too (Windows grants them all application packages).
+        Area::System | Area::TopLevel => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::ALL_APP_PACKAGES, sid::ALL_RESTRICTED_APP_PACKAGES]),
+        Area::PublicRoot => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
         Area::Shared => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
         Area::OwnProfile => {
             let mut list = sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]);
@@ -377,7 +380,7 @@ pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
     let mut granted = match (own, op) {
         (true, RegOp::Read) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::RESTRICTED]),
         (true, RegOp::Write) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
-        (false, RegOp::Read) => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::EVERYONE, sid::RESTRICTED, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        (false, RegOp::Read) => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::EVERYONE, sid::RESTRICTED, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::ALL_APP_PACKAGES, sid::ALL_RESTRICTED_APP_PACKAGES]),
         (false, RegOp::Write) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
     };
     if own {
@@ -453,6 +456,30 @@ mod tests {
 
     fn check(token: &Token, op: FileOp, path: &str) -> Decision {
         file(token, op, path, &none)
+    }
+
+    #[test]
+    fn an_app_container_reads_the_system_and_the_programs_but_not_the_users_files() {
+        // #76: a lowbox token (Firefox's media-engine CDM) is held to what
+        // objects grant its package, its capabilities or all application
+        // packages: the system's and the programs' folders and the
+        // machine's keys, read-only; not the user's own files and keys.
+        use crate::win32::security::token::AppContainer;
+        let package = crate::win32::security::sid::app_container("fx.sb.cdm.Test");
+        for lpac in [false, true] {
+            let lowbox = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac });
+            assert!(lowbox.is_limited());
+            assert_eq!(check(&lowbox, Read, r"C:\Program Files\Mozilla Firefox\xul.dll"), Decision::Allow);
+            assert_eq!(check(&lowbox, Read, r"C:\WINDOWS\SYSTEM32\mfplat.dll"), Decision::Allow);
+            assert_eq!(check(&lowbox, Write, r"C:\Program Files\Mozilla Firefox\x.dll"), Decision::Deny);
+            assert_eq!(check(&lowbox, Read, r"C:\Users\Alice\Documents\diary.txt"), Decision::Deny);
+            assert_eq!(check(&lowbox, Write, r"C:\Users\Alice\AppData\LocalLow\x"), Decision::Deny);
+            let key = |path: &str| path.split('\\').map(String::from).collect::<Vec<_>>();
+            assert_eq!(registry(&lowbox, RegOp::Read, &key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes")), Decision::Allow);
+            assert_eq!(registry(&lowbox, RegOp::Read, &key("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software")), Decision::Deny);
+        }
+        // The user's own token reads them all.
+        assert_eq!(check(&alice(), Read, r"C:\Users\Alice\Documents\diary.txt"), Decision::Allow);
     }
 
     #[test]

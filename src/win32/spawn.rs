@@ -324,6 +324,22 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     let next_handle = state.next_handle;
     // It runs as its parent (or elevated, as the user agreed).
     let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
+    // In an AppContainer (SECURITY_CAPABILITIES), as its lowbox token.
+    let token = match &options.sandbox.app_container {
+        Some(app_container) => {
+            if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                eprintln!(
+                    "[access] {}: started in AppContainer {}{} with {} capabilities",
+                    String::from_utf8_lossy(path),
+                    app_container.package,
+                    if app_container.lpac { " (less privileged)" } else { "" },
+                    app_container.capabilities.len()
+                );
+            }
+            token.lowbox(app_container.clone())
+        }
+        None => token,
+    };
     crate::win32::security::handles::register_process(pid, &token);
     let script = lent.then(|| {
         state.gui.script_lent = true;

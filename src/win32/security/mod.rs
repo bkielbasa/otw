@@ -8,6 +8,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod access;
+pub mod app_container;
 pub mod acl;
 pub mod elevation;
 pub mod handles;

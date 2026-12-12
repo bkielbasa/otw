@@ -536,7 +536,7 @@ fn create_process_attributes_are_read() {
     let options = crate::win32::sync::launch_options(&ctx, &mut memory, &args, true);
     assert_eq!(
         options.sandbox,
-        Launch { jobs: vec![0xA0_0010, 0xA0_0014], mitigations: words, child_policy: 1, desktop: Some("Service-0x0-3e5$\\sbox_alternate_desktop_0x10".into()) }
+        Launch { jobs: vec![0xA0_0010, 0xA0_0014], mitigations: words, child_policy: 1, desktop: Some("Service-0x0-3e5$\\sbox_alternate_desktop_0x10".into()), ..Launch::default() }
     );
     assert!(options.suspended);
     // One word only (Windows 7's).
@@ -706,4 +706,31 @@ fn an_unconfined_process_is_not_checked() {
     assert_eq!(call_in(&ctx, &mut memory, "KERNEL32.dll", "CreateProcessW", &[0; 10]), None);
     let _ = memory.write_bytes(0x1000, &wide("\\\\server\\share\\x.dll"));
     assert_eq!(call_in(&ctx, &mut memory, "KERNEL32.dll", "LoadLibraryW", &[0x1000]), None);
+}
+
+#[test]
+fn security_capabilities_make_the_child_an_app_container() {
+    // #76: PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES (the package's SID,
+    // its capabilities, their count) and, for a less privileged one,
+    // PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY opting out.
+    use crate::win32::security::sid;
+    let mut memory = Sparse::new(8);
+    let package = sid::app_container("fx.sb.cdm.Test");
+    let (capability, _) = sid::capability("lpacCom");
+    let _ = memory.write_bytes(0x3000, &package.to_bytes());
+    let _ = memory.write_bytes(0x3100, &capability.to_bytes());
+    // SID_AND_ATTRIBUTES (8-byte pointer, attributes, padding).
+    let _ = memory.write_u64(0x3200, 0x3100);
+    let _ = memory.write_u32(0x3208, 4);
+    // SECURITY_CAPABILITIES.
+    let _ = memory.write_u64(0x4000, 0x3000);
+    let _ = memory.write_u64(0x4008, 0x3200);
+    let _ = memory.write_u32(0x4010, 1);
+    let _ = memory.write_u32(0x4100, 1);
+    let mut launch = Launch::default();
+    attribute(&mut memory, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, 0x4000, 24, &mut launch);
+    let app_container = launch.app_container.clone().expect("an AppContainer");
+    assert_eq!((&app_container.package, &app_container.capabilities, app_container.lpac), (&package, &vec![capability], false));
+    attribute(&mut memory, PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, 0x4100, 4, &mut launch);
+    assert!(launch.app_container.as_ref().unwrap().lpac, "opted out of ALL APPLICATION PACKAGES");
 }

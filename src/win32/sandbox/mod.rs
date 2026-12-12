@@ -62,11 +62,19 @@ pub struct Launch {
     pub child_policy: u32,
     /// STARTUPINFO's lpDesktop ("WinSta\\Desktop" or "Desktop").
     pub desktop: Option<String>,
+    /// PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES: the AppContainer the
+    /// process runs in (with PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY
+    /// opting out, a less privileged one).
+    pub app_container: Option<crate::win32::security::token::AppContainer>,
+    /// PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY.
+    pub all_app_packages_policy: u32,
 }
 
 pub const PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY: u64 = 0x2_0007;
 pub const PROC_THREAD_ATTRIBUTE_JOB_LIST: u64 = 0x2_000D;
 pub const PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY: u64 = 0x2_000E;
+pub const PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES: u64 = 0x2_0009;
+pub const PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY: u64 = 0x2_000F;
 
 /// Take in one entry of a CreateProcess attribute list: `value` points to
 /// `size` bytes. Attributes that are not about confinement are left.
@@ -87,6 +95,29 @@ pub fn attribute<M: GuestMemory + ?Sized>(memory: &mut M, attribute: u64, value:
         }
         PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY if size >= 4 => {
             launch.child_policy = memory.read_u32(value).unwrap_or(0);
+        }
+        // SECURITY_CAPABILITIES: the package's SID, its capabilities
+        // (SID_AND_ATTRIBUTES), their count.
+        PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES => {
+            let width = memory.ptr_size();
+            let read_sid = |memory: &mut M, at: u32| {
+                let head = memory.read_bytes(at, 2)?;
+                crate::win32::security::Sid::from_bytes(&memory.read_bytes(at, 8 + 4 * usize::from(head[1].min(15)))?)
+            };
+            let Some(package) = memory.read_ptr(value).and_then(|at| read_sid(memory, at as u32)) else {
+                return;
+            };
+            let list = memory.read_ptr(value + width).unwrap_or(0) as u32;
+            let count = memory.read_u32(value + 2 * width).unwrap_or(0).min(64);
+            let capabilities = (0..count).filter_map(|i| memory.read_ptr(list + i * 2 * width).and_then(|at| read_sid(memory, at as u32))).collect();
+            let lpac = launch.all_app_packages_policy & 1 != 0;
+            launch.app_container = Some(crate::win32::security::token::AppContainer { package, capabilities, lpac });
+        }
+        PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY if size >= 4 => {
+            launch.all_app_packages_policy = memory.read_u32(value).unwrap_or(0);
+            if let Some(app_container) = &mut launch.app_container {
+                app_container.lpac = launch.all_app_packages_policy & 1 != 0;
+            }
         }
         _ => {}
     }

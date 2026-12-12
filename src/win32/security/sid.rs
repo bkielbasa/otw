@@ -34,6 +34,12 @@ pub const SYSTEM_INTEGRITY: &str = "S-1-16-16384";
 pub const RESTRICTED: &str = "S-1-5-12";
 /// The NULL SID: no one. A lockdown token's only restricting SID.
 pub const NULL: &str = "S-1-0-0";
+/// `APPLICATION PACKAGE AUTHORITY\ALL APPLICATION PACKAGES`: every
+/// AppContainer but a less privileged one (LPAC).
+pub const ALL_APP_PACKAGES: &str = "S-1-15-2-1";
+/// `APPLICATION PACKAGE AUTHORITY\ALL RESTRICTED APPLICATION PACKAGES`:
+/// every AppContainer, LPACs too.
+pub const ALL_RESTRICTED_APP_PACKAGES: &str = "S-1-15-2-2";
 
 /// Well-known SIDs and the (domain, name, SID_NAME_USE) LookupAccountSid
 /// gives for them: 4 is a well-known group, 5 an alias (a built-in group).
@@ -51,7 +57,33 @@ pub const WELL_KNOWN: &[(&str, &str, &str, u32)] = &[
     (SYSTEM_INTEGRITY, "Mandatory Label", "System Mandatory Level", 10),
     (RESTRICTED, "NT AUTHORITY", "RESTRICTED", 5),
     (NULL, "", "NULL SID", 5),
+    (ALL_APP_PACKAGES, "APPLICATION PACKAGE AUTHORITY", "ALL APPLICATION PACKAGES", 5),
+    (ALL_RESTRICTED_APP_PACKAGES, "APPLICATION PACKAGE AUTHORITY", "ALL RESTRICTED APPLICATION PACKAGES", 5),
 ];
+
+/// The first `count` little-endian DWORDs of the SHA-256 of `text` in
+/// UTF-16LE.
+fn hashed(text: &str, count: usize) -> Vec<u32> {
+    let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let digest = super::sha256::sha256(&bytes);
+    digest.chunks_exact(4).take(count).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+/// An AppContainer's SID, as USERENV's
+/// DeriveAppContainerSidFromAppContainerName makes it from its name
+/// (package family name or moniker): `S-1-15-2-` and the first seven
+/// DWORDs of the SHA-256 of the name in lower case.
+pub fn app_container(name: &str) -> Sid {
+    Sid::new(15, &[&[2][..], &hashed(&name.to_lowercase(), 7)].concat())
+}
+
+/// A named capability's SIDs, as DeriveCapabilitySidsFromName makes them:
+/// the capability's own, `S-1-15-3-1024-` and the SHA-256 of the name in
+/// upper case (eight DWORDs), and its group's, `S-1-5-32-` and the same.
+pub fn capability(name: &str) -> (Sid, Sid) {
+    let hash = hashed(&name.to_uppercase(), 8);
+    (Sid::new(15, &[&[3, 1024][..], &hash].concat()), Sid::new(5, &[&[32][..], &hash].concat()))
+}
 
 impl Sid {
     pub fn new(authority: u64, sub: &[u32]) -> Self {
@@ -165,6 +197,14 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn an_app_containers_sid_is_its_names_hash() {
+        // Windows' own: the Calculator's package family name.
+        let calculator = app_container("Microsoft.WindowsCalculator_8wekyb3d8bbwe");
+        assert_eq!(calculator.to_string(), "S-1-15-2-466767348-3739614953-2700836392-1801644223-4227750657-1087833535-2488631167");
+        assert_eq!(app_container("microsoft.windowscalculator_8wekyb3d8bbwe"), calculator);
+    }
 
     #[test]
     fn local_users_belong_to_the_none_group() {

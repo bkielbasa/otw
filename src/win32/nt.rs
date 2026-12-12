@@ -2114,7 +2114,7 @@ fn unicode_upper(unit: u16) -> u16 {
 /// NTDLL functions programs look up in its export table themselves
 /// (rather than with GetProcAddress); those the subsystem implements are
 /// exported.
-const NTDLL_EXPORTS: &[&str] = &[
+pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "LdrLoadDll", "LdrUnloadDll", "NtAllocateVirtualMemory", "NtClose", "NtCreateFile", "NtDuplicateObject", "NtFreeVirtualMemory",
     "NtQueryAttributesFile", "NtSignalAndWaitForSingleObject", "NtCreateSection", "NtOpenThread", "NtOpenProcessTokenEx",
     "NtSetInformationFile", "RtlCreateHeap", "RtlDestroyHeap", "NtOpenProcessToken", "NtOpenThreadToken", "NtOpenThreadTokenEx",
@@ -2134,6 +2134,8 @@ const NTDLL_EXPORTS: &[&str] = &[
     // KERNEL32's vectored handler functions forward here (#311).
     "RtlAddVectoredExceptionHandler", "RtlRemoveVectoredExceptionHandler", "RtlAddVectoredContinueHandler",
     "RtlRemoveVectoredContinueHandler",
+    // Chromium's sandbox makes its AppContainer tokens with it (#76).
+    "NtCreateLowBoxToken", "RtlDeriveCapabilitySidsFromName",
 ];
 
 /// The size of each export's stub in NTDLL's image.

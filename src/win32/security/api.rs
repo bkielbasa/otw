@@ -27,8 +27,6 @@ const CALL_NOT_IMPLEMENTED: u32 = 120;
 /// ERROR_NO_SUCH_LOGON_SESSION: a token with no linked token.
 const NO_SUCH_LOGON_SESSION: u32 = 1312;
 const E_INVALIDARG: u32 = 0x8007_0057;
-/// HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED).
-const HRESULT_NOT_SUPPORTED: u32 = 0x8007_0032;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -36,6 +34,13 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SetKernelObjectSecurity" => 3,
         "IsValidAcl" => 1,
         "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" | "DeriveAppContainerSidFromAppContainerName" => 2,
+        "CreateAppContainerProfile" => 6,
+        "DeleteAppContainerProfile" | "AppContainerUnregisterSid" | "AppContainerFreeMemory" => 1,
+        "AppContainerRegisterSid" => 3,
+        "AppContainerLookupMoniker" => 2,
+        "DeriveCapabilitySidsFromName" => 5,
+        "NtCreateLowBoxToken" => 9,
+        "RtlDeriveCapabilitySidsFromName" | "CreateAppContainerToken" => 3,
         "ImpersonateLoggedOnUser" | "ImpersonateSelf" | "IsTokenRestricted" => 1,
         "SetThreadToken" => 2,
         "SetTokenInformation" => 4,
@@ -221,6 +226,18 @@ fn sid_table(base: u32, ptr: u32, head: Vec<u8>, entries: &[(Sid, u32)]) -> Vec<
     out
 }
 
+/// The named capability that makes an AppContainer a less privileged
+/// one (not one of ALL APPLICATION PACKAGES).
+pub const LPAC_CAPABILITY: &str = "WIN://NOALLAPPPKG";
+
+/// A copy of `sid` in the process's heap, its address written at `out`.
+fn write_new_sid<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, sid: &Sid) {
+    let bytes = sid.to_bytes();
+    let at = alloc(ctx, bytes.len() as u32);
+    let _ = memory.write_bytes(at, &bytes);
+    let _ = memory.write_ptr(out, u64::from(at));
+}
+
 /// What GetTokenInformation returns for an information class, laid out
 /// at `base`; `None` for a class it does not answer.
 pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Option<Vec<u8>> {
@@ -300,8 +317,28 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
         24 => dword(u32::from(token.virtualized)),
         // TokenIntegrityLevel: a TOKEN_MANDATORY_LABEL.
         25 => Some(sid_table(base, ptr, Vec::new(), &[(token.integrity(), super::token::GROUP_INTEGRITY)])),
-        // TokenUIAccess; TokenMandatoryPolicy (no write up); TokenIsAppContainer.
-        26 | 29 => dword(0),
+        // TokenUIAccess.
+        26 => dword(0),
+        // TokenIsAppContainer; TokenAppContainerNumber.
+        29 | 32 => dword(u32::from(token.limits.app_container.is_some())),
+        // TokenCapabilities: like TokenGroups (SE_GROUP_ENABLED and the
+        // rest), none for a token that is no AppContainer's.
+        30 => {
+            let sids: Vec<(Sid, u32)> = token.limits.app_container.iter().flat_map(|ac| ac.capabilities.iter().map(|sid| (sid.clone(), 7))).collect();
+            let mut head = (sids.len() as u32).to_le_bytes().to_vec();
+            head.resize(ptr as usize, 0);
+            Some(sid_table(base, ptr, head, &sids))
+        }
+        // TokenAppContainerSid: a pointer to the package's SID (NULL for
+        // a token that is no AppContainer's).
+        31 => {
+            let Some(app_container) = &token.limits.app_container else {
+                return Some(vec![0; ptr as usize]);
+            };
+            let mut out = u64::from(base + ptr).to_le_bytes()[..ptr as usize].to_vec();
+            out.extend_from_slice(&app_container.package.to_bytes());
+            Some(out)
+        }
         27 => dword(1),
         _ => None,
     }
@@ -442,12 +479,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
                         let token = token(ctx);
                         eprintln!(
-                            "[access] process {:#x}: token {:#x} at integrity {rid:#x}; the process runs at {:#x}, restricted to {:?}, {} SIDs deny-only; its broker intercepts {:?}",
+                            "[access] process {:#x}: token {:#x} at integrity {rid:#x}; the process runs at {:#x}, restricted to {:?}, {} SIDs deny-only{}; its broker intercepts {:?}",
                             ctx.shared.borrow().pid,
                             args[0],
                             token.integrity_rid(),
                             token.limits.restricting.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
                             token.limits.deny_only.len(),
+                            token.limits.app_container.as_ref().map_or(String::new(), |ac| format!(
+                                ", in AppContainer {}{} with {} capabilities",
+                                ac.package,
+                                if ac.lpac { " (less privileged)" } else { "" },
+                                ac.capabilities.len()
+                            )),
                             crate::win32::ntfile::interceptions(ctx, memory)
                         );
                     }
@@ -726,16 +769,147 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             0
         }
         // USERENV's DeriveAppContainerSidFromAppContainerName(name, &sid):
-        // OTW has no AppContainers (no lowbox tokens, no kernelbase
-        // AppContainerRegisterSid), so it says so, with no SID. A sandbox
-        // (Firefox's broker, for its utility processes) then starts the
-        // process without one, as it does where AppContainers are missing;
-        // with a SID it goes on to register it and fails a CHECK.
+        // the AppContainer's SID (FreeSid frees it).
         "DeriveAppContainerSidFromAppContainerName" => {
-            if args[1] != 0 {
-                let _ = memory.write_ptr(args[1], 0);
+            let name = read_text(memory, args[0], true);
+            if args[1] == 0 || name.is_empty() {
+                E_INVALIDARG
+            } else {
+                write_new_sid(ctx, memory, args[1], &sid::app_container(&name));
+                0
             }
-            if args[0] == 0 || args[1] == 0 { E_INVALIDARG } else { HRESULT_NOT_SUPPORTED }
+        }
+        // CreateAppContainerProfile(name, display name, description,
+        // capabilities, count, &sid): registered, with its SID;
+        // HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS) when it is already.
+        "CreateAppContainerProfile" => {
+            let name = read_text(memory, args[0], true);
+            if name.is_empty() || args[5] == 0 {
+                E_INVALIDARG
+            } else {
+                let package = sid::app_container(&name);
+                if !super::app_container::register(&package, &name) {
+                    0x8007_00B7
+                } else {
+                    write_new_sid(ctx, memory, args[5], &package);
+                    0
+                }
+            }
+        }
+        "DeleteAppContainerProfile" => {
+            super::app_container::unregister(&sid::app_container(&read_text(memory, args[0], true)));
+            0
+        }
+        // KERNELBASE's AppContainerRegisterSid(sid, moniker, display name)
+        // and AppContainerUnregisterSid(sid): Chromium's sandbox makes its
+        // AppContainer profiles with them.
+        "AppContainerRegisterSid" => match read_sid(memory, args[0]) {
+            Some(package) => {
+                let moniker = read_text(memory, args[1], true);
+                super::app_container::register(&package, &moniker);
+                0
+            }
+            None => E_INVALIDARG,
+        },
+        "AppContainerUnregisterSid" => {
+            if let Some(package) = read_sid(memory, args[0]) {
+                super::app_container::unregister(&package);
+            }
+            0
+        }
+        // AppContainerLookupMoniker(sid, &moniker): its name, to free
+        // with AppContainerFreeMemory; HRESULT_FROM_WIN32(ERROR_NOT_FOUND).
+        "AppContainerLookupMoniker" => match read_sid(memory, args[0]).and_then(|package| super::app_container::moniker(&package)) {
+            Some(moniker) if args[1] != 0 => {
+                let units: Vec<u8> = moniker.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                let at = alloc(ctx, units.len() as u32);
+                let _ = memory.write_bytes(at, &units);
+                let _ = memory.write_ptr(args[1], u64::from(at));
+                0
+            }
+            Some(_) => E_INVALIDARG,
+            None => 0x8007_0490,
+        },
+        "AppContainerFreeMemory" => {
+            ctx.shared.borrow_mut().heap.free(args[0]);
+            1
+        }
+        // DeriveCapabilitySidsFromName(name, &group SIDs, &count, &SIDs,
+        // &count): one of each, LocalFree'd (each SID and both arrays).
+        "DeriveCapabilitySidsFromName" => {
+            let name = read_text(memory, args[0], true);
+            if name.is_empty() || args.iter().take(5).skip(1).any(|&a| a == 0) {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            }
+            let (capability, group) = sid::capability(&name);
+            for (list, count_at, sid) in [(args[1], args[2], group), (args[3], args[4], capability)] {
+                let array = alloc(ctx, ptr);
+                write_new_sid(ctx, memory, array, &sid);
+                let _ = memory.write_ptr(list, u64::from(array));
+                let _ = memory.write_u32(count_at, 1);
+            }
+            1
+        }
+        // NTDLL's RtlDeriveCapabilitySidsFromName(&UNICODE_STRING name,
+        // group SID, capability SID): both written into the caller's
+        // buffers (SECURITY_MAX_SID_SIZE each). Chromium's Sid::FromNamedCapability.
+        "RtlDeriveCapabilitySidsFromName" => {
+            let length = memory.read_bytes(args[0], 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+            let buffer = memory.read_ptr(args[0] + ptr).unwrap_or(0) as u32;
+            let units: Vec<u16> = memory.read_bytes(buffer, length as usize).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let name = String::from_utf16_lossy(&units);
+            if args[0] == 0 || name.is_empty() || args[1] == 0 || args[2] == 0 {
+                return Some(ApiOutcome::new(0xC000_000D, count)); // STATUS_INVALID_PARAMETER
+            }
+            let (capability, group) = sid::capability(&name);
+            let _ = memory.write_bytes(args[1], &group.to_bytes());
+            let _ = memory.write_bytes(args[2], &capability.to_bytes());
+            0
+        }
+        // KERNELBASE's CreateAppContainerToken(token or NULL for the
+        // process's, &SECURITY_CAPABILITIES, &new token): BOOL. Chromium's
+        // AccessToken::CreateAppContainer makes the CDM's token so.
+        "CreateAppContainerToken" => {
+            let existing = if args[0] == 0 { Some(token(ctx)) } else { token_of(ctx, args[0]) };
+            let package = memory.read_ptr(args[1]).and_then(|at| read_sid(memory, at as u32));
+            let (Some(existing), Some(package)) = (existing, package) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            };
+            let list = memory.read_ptr(args[1] + ptr).unwrap_or(0) as u32;
+            let listed = memory.read_u32(args[1] + 2 * ptr).unwrap_or(0).min(64);
+            let mut capabilities: Vec<Sid> = (0..listed)
+                .filter_map(|i| {
+                    let at = memory.read_ptr(list + i * 2 * ptr)? as u32;
+                    read_sid(memory, at)
+                })
+                .collect();
+            // The capability that opts out of ALL APPLICATION PACKAGES:
+            // a less privileged AppContainer.
+            let opt_out = sid::capability(LPAC_CAPABILITY).0;
+            let lpac = capabilities.contains(&opt_out);
+            capabilities.retain(|sid| *sid != opt_out);
+            let lowbox = existing.lowbox(super::token::AppContainer { package, capabilities, lpac });
+            let handle = super::handles::new_handle(ctx, lowbox);
+            let _ = memory.write_ptr(args[2], u64::from(handle));
+            1
+        }
+        // NtCreateLowBoxToken(&token, existing, access, attributes,
+        // package SID, capability count, capabilities (SID_AND_ATTRIBUTES),
+        // handle count, handles): the token as an AppContainer's.
+        "NtCreateLowBoxToken" => {
+            let (Some(existing), Some(package)) = (token_of(ctx, args[1]), read_sid(memory, args[4])) else {
+                return Some(ApiOutcome::new(0xC000_000D, count)); // STATUS_INVALID_PARAMETER
+            };
+            let capabilities = (0..args[5].min(64))
+                .filter_map(|i| {
+                    let at = memory.read_ptr(args[6] + i * 2 * ptr)? as u32;
+                    read_sid(memory, at)
+                })
+                .collect();
+            let lowbox = existing.lowbox(super::token::AppContainer { package, capabilities, lpac: false });
+            let handle = super::handles::new_handle(ctx, lowbox);
+            let _ = memory.write_ptr(args[0], u64::from(handle));
+            0
         }
         "EqualSid" => u32::from(matches!((read_sid(memory, args[0]), read_sid(memory, args[1])), (Some(a), Some(b)) if a == b)),
         // Pointers into the SID itself.
@@ -1127,21 +1301,171 @@ mod tests {
         assert_eq!((m.read_u32(0x4008), m.read_u32(0x4010)), (Some(0), Some(0x5000)));
     }
 
+    fn wide_at(m: &mut Sparse, at: u32, text: &str) {
+        let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(at, &units).unwrap();
+    }
+
+    fn sid_at(m: &mut Sparse, at: u32) -> Sid {
+        read_sid(m, at).expect("a SID")
+    }
+
     #[test]
-    fn app_containers_are_not_supported() {
-        // Firefox's sandbox broker asks for one when about:support starts a
-        // utility process: a failed HRESULT and no SID make it start the
-        // process without (it checks the HRESULT, then the SID).
+    fn app_container_sids_are_derived_from_their_names() {
+        // #76: Firefox's broker derives its media-engine CDM's AppContainer
+        // SID from its name; Chromium's sandbox registers it with
+        // KERNELBASE's AppContainerRegisterSid (a missing export is a
+        // CHECK failure) and looks its moniker up again.
         let ctx = ApiContext::default();
         let mut m = Sparse::default();
         let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
-        let name: Vec<u8> = "Firefox.Utility".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-        m.write_bytes(0x3000, &name).unwrap();
-        m.write_u32(0x1000, 0xDEAD_BEEF).unwrap();
-        let hr = call(&mut m, "DeriveAppContainerSidFromAppContainerName", &[0x3000, 0x1000]);
-        assert!(hr & 0x8000_0000 != 0, "FAILED({hr:#x})");
-        assert_eq!(m.read_u32(0x1000), Some(0), "no SID");
+        wide_at(&mut m, 0x3000, "fx.sb.cdm.Test");
+        assert_eq!(call(&mut m, "DeriveAppContainerSidFromAppContainerName", &[0x3000, 0x1000]), 0);
+        let package = m.read_u32(0x1000).unwrap();
+        assert_eq!(sid_at(&mut m, package), sid::app_container("fx.sb.cdm.Test"));
+        assert_eq!(sid_at(&mut m, package), sid::app_container("FX.SB.CDM.TEST"), "case does not matter");
         assert_eq!(call(&mut m, "DeriveAppContainerSidFromAppContainerName", &[0x3000, 0]), E_INVALIDARG);
+        // Registered, its moniker found again.
+        wide_at(&mut m, 0x3400, "fx.sb.cdm.Test");
+        assert_eq!(call(&mut m, "AppContainerRegisterSid", &[package, 0x3400, 0x3400]), 0);
+        assert_eq!(call(&mut m, "AppContainerLookupMoniker", &[package, 0x1100]), 0);
+        let moniker = m.read_u32(0x1100).unwrap();
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut m, moniker)), "fx.sb.cdm.Test");
+        assert_eq!(call(&mut m, "AppContainerFreeMemory", &[moniker]), 1);
+        assert_eq!(call(&mut m, "AppContainerUnregisterSid", &[package]), 0);
+        assert_eq!(call(&mut m, "AppContainerLookupMoniker", &[package, 0x1100]), 0x8007_0490, "ERROR_NOT_FOUND");
+        // CreateAppContainerProfile: made once, then "already exists".
+        wide_at(&mut m, 0x3800, "otw.test.profile");
+        assert_eq!(call(&mut m, "CreateAppContainerProfile", &[0x3800, 0x3800, 0x3800, 0, 0, 0x1200]), 0);
+        assert_eq!({ let at = m.read_u32(0x1200).unwrap(); sid_at(&mut m, at) }, sid::app_container("otw.test.profile"));
+        assert_eq!(call(&mut m, "CreateAppContainerProfile", &[0x3800, 0x3800, 0x3800, 0, 0, 0x1200]), 0x8007_00B7);
+        assert_eq!(call(&mut m, "DeleteAppContainerProfile", &[0x3800]), 0);
+        assert_eq!(call(&mut m, "CreateAppContainerProfile", &[0x3800, 0x3800, 0x3800, 0, 0, 0x1200]), 0);
+        call(&mut m, "DeleteAppContainerProfile", &[0x3800]);
+    }
+
+    #[test]
+    fn a_named_capability_has_a_sid_and_a_group_sid() {
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        wide_at(&mut m, 0x3000, "lpacCom");
+        // (name, &group SIDs, &count, &SIDs, &count)
+        assert_eq!(dispatch(&ctx, &mut m, "DeriveCapabilitySidsFromName", &[0x3000, 0x1000, 0x1004, 0x1008, 0x100C]).unwrap().value, 1);
+        assert_eq!((m.read_u32(0x1004), m.read_u32(0x100C)), (Some(1), Some(1)));
+        let group = { let at = m.read_u32(0x1000).unwrap(); m.read_u32(at) }.unwrap();
+        let capability = { let at = m.read_u32(0x1008).unwrap(); m.read_u32(at) }.unwrap();
+        let (expected, expected_group) = sid::capability("lpacCom");
+        assert_eq!(sid_at(&mut m, capability), expected);
+        assert_eq!(sid_at(&mut m, group), expected_group);
+        assert!(expected.to_string().starts_with("S-1-15-3-1024-"));
+        assert!(expected_group.to_string().starts_with("S-1-5-32-"));
+        assert_eq!(expected.sub.len(), 10);
+        assert_eq!(sid::capability("LPACCOM"), sid::capability("lpacCom"));
+    }
+
+    #[test]
+    fn chromiums_capability_and_app_container_token_calls() {
+        // What Firefox 161's broker calls on the way to its CDM's token
+        // (#76): NTDLL's RtlDeriveCapabilitySidsFromName into its own
+        // buffers, then KERNELBASE's CreateAppContainerToken, with the
+        // NOALLAPPPKG capability for a less privileged AppContainer.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(false);
+        ctx.shared.borrow_mut().needs_nt = true;
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        // UNICODE_STRING (4-byte pointers): length, maximum, buffer.
+        wide_at(&mut m, 0x3000, "lpacCom");
+        m.write_u32(0x2000, 14 | (16 << 16)).unwrap();
+        m.write_u32(0x2004, 0x3000).unwrap();
+        assert_eq!(call(&mut m, "RtlDeriveCapabilitySidsFromName", &[0x2000, 0x5000, 0x5100]), 0);
+        let (capability, group) = sid::capability("lpacCom");
+        assert_eq!((sid_at(&mut m, 0x5000), sid_at(&mut m, 0x5100)), (group, capability.clone()));
+        // SECURITY_CAPABILITIES: package, capabilities, count, reserved.
+        let package = sid::app_container("fx.sb.cdm.Test");
+        let opt_out = sid::capability(LPAC_CAPABILITY).0;
+        m.write_bytes(0x5200, &package.to_bytes()).unwrap();
+        m.write_bytes(0x5300, &opt_out.to_bytes()).unwrap();
+        for (i, at) in [0x5100u32, 0x5300].into_iter().enumerate() {
+            m.write_u32(0x5400 + 8 * i as u32, at).unwrap();
+            m.write_u32(0x5404 + 8 * i as u32, 4).unwrap();
+        }
+        m.write_u32(0x5500, 0x5200).unwrap();
+        m.write_u32(0x5504, 0x5400).unwrap();
+        m.write_u32(0x5508, 2).unwrap();
+        assert_eq!(call(&mut m, "CreateAppContainerToken", &[0, 0x5500, 0x1000]), 1);
+        let token = token_of(&ctx, m.read_u32(0x1000).unwrap()).unwrap();
+        let app_container = token.limits.app_container.expect("an AppContainer's");
+        assert_eq!((app_container.package, app_container.capabilities, app_container.lpac), (package, vec![capability], true));
+    }
+
+    #[test]
+    fn chromiums_app_container_functions_are_found() {
+        // Chromium's sandbox binds these with GetProcAddress and CHECKs
+        // each (a missing one stops Firefox's parent), then calls them
+        // with the arguments counted here.
+        use crate::kernel::pe::ImportName;
+        let ctx = ApiContext::default();
+        for (dll, name, count) in [
+            ("KERNELBASE.dll", "AppContainerRegisterSid", 3),
+            ("KERNELBASE.dll", "AppContainerUnregisterSid", 1),
+            ("KERNELBASE.dll", "AppContainerLookupMoniker", 2),
+            ("KERNELBASE.dll", "AppContainerFreeMemory", 1),
+            ("KERNELBASE.dll", "CreateAppContainerToken", 3),
+            ("KERNELBASE.dll", "DeriveCapabilitySidsFromName", 5),
+            ("USERENV.dll", "DeriveAppContainerSidFromAppContainerName", 2),
+            ("USERENV.dll", "CreateAppContainerProfile", 6),
+            ("USERENV.dll", "DeleteAppContainerProfile", 1),
+            ("ntdll.dll", "NtCreateLowBoxToken", 9),
+            ("ntdll.dll", "RtlDeriveCapabilitySidsFromName", 3),
+        ] {
+            let import = ImportName::ByName(name.into());
+            assert_eq!(crate::win32::arg_count(dll, &import), Some(count), "{dll}!{name}");
+            assert_eq!(crate::win32::x64::arg_count(&ctx, dll, &import), Some(count), "{dll}!{name} (64-bit)");
+        }
+        for name in ["NtCreateLowBoxToken", "RtlDeriveCapabilitySidsFromName"] {
+            assert!(crate::win32::nt::NTDLL_EXPORTS.contains(&name), "{name} in NTDLL's image");
+        }
+    }
+
+    #[test]
+    fn a_lowbox_token_is_an_app_containers() {
+        // NtCreateLowBoxToken: Chromium's AccessToken::CreateAppContainer
+        // makes the CDM's token so; GetTokenInformation tells it from
+        // others by TokenIsAppContainer and gives its package and
+        // capabilities.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(false);
+        ctx.shared.borrow_mut().needs_nt = true;
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let package = sid::app_container("fx.sb.cdm.Test");
+        let (capability, _) = sid::capability("lpacCom");
+        m.write_bytes(0x3000, &package.to_bytes()).unwrap();
+        m.write_bytes(0x3100, &capability.to_bytes()).unwrap();
+        // One SID_AND_ATTRIBUTES (4-byte pointers): the capability, enabled.
+        m.write_u32(0x3200, 0x3100).unwrap();
+        m.write_u32(0x3204, 4).unwrap();
+        let process = super::super::handles::CURRENT_PROCESS_TOKEN;
+        assert_eq!(call(&mut m, "NtCreateLowBoxToken", &[0x1000, process, 0x02000000, 0, 0x3000, 1, 0x3200, 0, 0]), 0);
+        let lowbox = m.read_u32(0x1000).unwrap();
+        let token = token_of(&ctx, lowbox).unwrap();
+        let app_container = token.limits.app_container.clone().expect("an AppContainer's");
+        assert_eq!((app_container.package, app_container.capabilities), (package.clone(), vec![capability.clone()]));
+        assert_eq!(token.integrity_rid(), super::super::token::LOW);
+        // TokenIsAppContainer, TokenAppContainerSid, TokenCapabilities.
+        assert_eq!(call(&mut m, "GetTokenInformation", &[lowbox, 29, 0x4000, 4, 0x4100]), 1);
+        assert_eq!(m.read_u32(0x4000), Some(1));
+        assert_eq!(call(&mut m, "GetTokenInformation", &[lowbox, 31, 0x4000, 0x100, 0x4100]), 1);
+        assert_eq!({ let at = m.read_u32(0x4000).unwrap(); sid_at(&mut m, at) }, package);
+        assert_eq!(call(&mut m, "GetTokenInformation", &[lowbox, 30, 0x4000, 0x100, 0x4100]), 1);
+        assert_eq!(m.read_u32(0x4000), Some(1));
+        assert_eq!({ let at = m.read_u32(0x4004).unwrap(); sid_at(&mut m, at) }, capability);
+        // The user's own token is no AppContainer's.
+        assert_eq!(call(&mut m, "GetTokenInformation", &[process, 29, 0x4000, 4, 0x4100]), 1);
+        assert_eq!(m.read_u32(0x4000), Some(0));
+        assert_eq!(call(&mut m, "GetTokenInformation", &[process, 31, 0x4000, 0x100, 0x4100]), 1);
+        assert_eq!(m.read_u32(0x4000), Some(0));
     }
 
     #[test]

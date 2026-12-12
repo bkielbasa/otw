@@ -92,6 +92,23 @@ pub struct Limits {
     pub impersonation: Option<u32>,
     /// The default DACL set on it (an ACL as programs lay it out).
     pub default_dacl: Option<Vec<u8>>,
+    /// An AppContainer's (lowbox) token: its package and capabilities.
+    pub app_container: Option<AppContainer>,
+}
+
+/// What makes a token an AppContainer's (NtCreateLowBoxToken, or
+/// CreateProcess with SECURITY_CAPABILITIES): access checks hold it to
+/// what objects grant its package, one of its capabilities, or all
+/// application packages, besides what they grant its user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppContainer {
+    /// The package's SID (`S-1-15-2-…`).
+    pub package: Sid,
+    /// The capability SIDs it holds (`S-1-15-3-…`).
+    pub capabilities: Vec<Sid>,
+    /// A less privileged AppContainer (LPAC): not one of ALL APPLICATION
+    /// PACKAGES, only of ALL RESTRICTED APPLICATION PACKAGES.
+    pub lpac: bool,
 }
 
 impl Default for Token {
@@ -202,7 +219,16 @@ impl Token {
     /// Whether a sandbox limited the token in a way access checks must
     /// look at.
     pub fn is_limited(&self) -> bool {
-        self.is_restricted() || !self.limits.deny_only.is_empty() || self.integrity_rid() < MEDIUM
+        self.is_restricted() || !self.limits.deny_only.is_empty() || self.integrity_rid() < MEDIUM || self.limits.app_container.is_some()
+    }
+
+    /// NtCreateLowBoxToken: the token as an AppContainer's, at low
+    /// integrity (or lower, if it is already).
+    pub fn lowbox(&self, app_container: AppContainer) -> Token {
+        let mut new = self.clone();
+        new.limits.app_container = Some(app_container);
+        let _ = new.set_integrity(LOW);
+        new
     }
 
     /// The SIDs that grant access: the user's and the enabled groups'
@@ -227,7 +253,20 @@ impl Token {
     pub fn granted_by(&self, granted: &[Sid]) -> bool {
         let normal = self.granting_sids().iter().any(|sid| granted.contains(sid));
         let restricted = !self.is_restricted() || self.limits.restricting.iter().any(|sid| granted.contains(sid));
-        normal && restricted
+        normal && restricted && self.package_granted(granted)
+    }
+
+    /// An AppContainer's third check: the object grants its package, one
+    /// of its capabilities, or the application packages it is one of.
+    fn package_granted(&self, granted: &[Sid]) -> bool {
+        let Some(app_container) = &self.limits.app_container else {
+            return true;
+        };
+        let all = |text: &str| Sid::parse(text).is_some_and(|sid| granted.contains(&sid));
+        granted.contains(&app_container.package)
+            || app_container.capabilities.iter().any(|sid| granted.contains(sid))
+            || all(sid::ALL_RESTRICTED_APP_PACKAGES)
+            || (!app_container.lpac && all(sid::ALL_APP_PACKAGES))
     }
 
     /// CreateRestrictedToken: a new primary token with `deny_only` made
