@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Four assumptions of an x86 host: building Unicorn with MSVC for Windows on ARM64](2026-12-12-four-assumptions-of-an-x86-host.md) (#297)
 - [A folder is not a file on Windows: the broker's FindFirstFile that only a Windows host refused](2026-12-12-a-folder-is-not-a-file-on-windows.md) (#398, #68)
 - [An atomic step nobody takes: a 64-bit store-exclusive that ran for ever on Windows hosts](2026-12-12-an-atomic-step-nobody-takes.md) (#331, #295)
 - [A trace switch that allocates on Windows only: why GetTickCount made 4 heap allocations on one CI host](2026-12-12-a-trace-switch-that-allocates-on-windows.md) (#397, #390)
