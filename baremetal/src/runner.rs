@@ -201,7 +201,8 @@ pub fn profile_report() {
     if !crate::profile::on() {
         return;
     }
-    log!("OTW kernel: [profile] heap: {} blocks on the ordered free list", crate::heap_blocks());
+    let (calls, contended) = crate::heap::take_counts();
+    log!("OTW kernel: [profile] heap: {} blocks on the ordered free list; {calls} allocations and frees, {contended} found the heap's lock taken", crate::heap_blocks());
     let samples = crate::profile::take();
     if samples.is_empty() {
         return;

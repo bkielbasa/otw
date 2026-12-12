@@ -4,9 +4,21 @@
 
 use core::alloc::{GlobalAlloc, Layout};
 
-use crate::sync::SpinLock;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::sync::{Guard, SpinLock};
 
 pub struct Heap(SpinLock<otw_vm::kernel::heap::Heap>);
+
+/// Allocations and frees, and how many of them found the lock taken
+/// (OTW_PROFILE's report, #382).
+static CALLS: AtomicU64 = AtomicU64::new(0);
+static CONTENDED: AtomicU64 = AtomicU64::new(0);
+
+/// Allocations and frees since the last call, and how many waited.
+pub fn take_counts() -> (u64, u64) {
+    (CALLS.swap(0, Ordering::Relaxed), CONTENDED.swap(0, Ordering::Relaxed))
+}
 
 impl Heap {
     pub const fn new() -> Self {
@@ -26,6 +38,19 @@ impl Heap {
         self.0.lock().free_bytes()
     }
 
+    /// The lock, counted.
+    fn take(&self) -> Guard<'_, otw_vm::kernel::heap::Heap> {
+        let guard = match self.0.try_lock() {
+            Some(guard) => guard,
+            None => {
+                CONTENDED.fetch_add(1, Ordering::Relaxed);
+                self.0.lock()
+            }
+        };
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        guard
+    }
+
     /// Blocks on the address-ordered free list (OTW_PROFILE).
     pub fn free_blocks(&self) -> usize {
         self.0.lock().free_blocks()
@@ -34,10 +59,10 @@ impl Heap {
 
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        self.0.lock().alloc(layout)
+        self.take().alloc(layout)
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        self.0.lock().dealloc(ptr, layout)
+        self.take().dealloc(ptr, layout)
     }
 }
