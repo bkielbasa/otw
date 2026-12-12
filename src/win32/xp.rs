@@ -393,9 +393,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "SetHandleCount" => ok(args[0]),
         "SetDllDirectoryW" | "SetDllDirectoryA" => ok(1),
         "InterlockedExchangeAdd" => {
-            let old = memory.read_u32(args[0]).unwrap_or(0);
-            let _ = memory.write_u32(args[0], old.wrapping_add(args[1]));
-            ok(old)
+            let add = args[1];
+            ok(crate::win32::kernel32::interlocked_update(memory, args[0], |value| value.wrapping_add(add)))
         }
         "GetEnvironmentStrings" | "GetEnvironmentStringsA" => {
             let mut bytes: Vec<u8> = Vec::new();

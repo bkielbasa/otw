@@ -540,7 +540,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GlobalReAlloc" | "LocalReAlloc" | "RtlMoveMemory" | "RtlFillMemory"
         | "RtlZeroMemory" | "_lread" | "_lwrite" | "_llseek" | "GlobalGetAtomNameA"
         | "GetAtomNameA" | "CopyFileA" | "HeapAlloc" | "HeapFree" | "HeapSize"
-        | "LoadLibraryExA" => match name {
+        | "LoadLibraryExA" | "InterlockedCompareExchange" => match name {
             "RtlZeroMemory" => 2,
             _ => 3,
         },
@@ -553,6 +553,19 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WideCharToMultiByte" => 8,
         _ => return None,
     })
+}
+
+/// Change the 32-bit value at `va` with `change` at once, as a `lock`
+/// instruction would (the program's other threads may change it on other
+/// CPUs meanwhile); the old value. Memory that cannot do that (an address
+/// not aligned) is read and written.
+pub fn interlocked_update<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, mut change: impl FnMut(u32) -> u32) -> u32 {
+    if let Some(old) = memory.update_u32(va, &mut change) {
+        return old;
+    }
+    let old = memory.read_u32(va).unwrap_or(0);
+    let _ = memory.write_u32(va, change(old));
+    old
 }
 
 pub fn dispatch<M: GuestMemory + ?Sized>(
@@ -636,20 +649,25 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "IsBadReadPtr" | "IsBadWritePtr" => ok((args[0] == 0 && args[1] != 0) as u32),
         "IsBadStringPtrA" | "IsBadStringPtrW" => ok((args[0] == 0) as u32),
+        // At once for the program's other threads too, which may run on
+        // other CPUs and change the value with their own `lock` instructions
+        // (a 32-bit process's threads have tasks of their own, #373).
         "InterlockedIncrement" | "InterlockedDecrement" => {
-            let value = memory.read_u32(args[0]).unwrap_or(0) as i32;
-            let next = if name == "InterlockedIncrement" {
-                value.wrapping_add(1)
-            } else {
-                value.wrapping_sub(1)
-            };
-            let _ = memory.write_u32(args[0], next as u32);
-            ok(next as u32)
+            let step = if name == "InterlockedIncrement" { 1u32 } else { u32::MAX };
+            let old = interlocked_update(memory, args[0], |value| value.wrapping_add(step));
+            ok(old.wrapping_add(step))
         }
         "InterlockedExchange" => {
-            let previous = memory.read_u32(args[0]).unwrap_or(0);
-            let _ = memory.write_u32(args[0], args[1]);
-            ok(previous)
+            let new = args[1];
+            ok(interlocked_update(memory, args[0], |_| new))
+        }
+        "InterlockedCompareExchange" => {
+            // (destination, exchange, comparand): the value found.
+            let (va, exchange, comparand) = (args[0], args[1], args[2]);
+            match memory.compare_exchange_u32(va, comparand, exchange) {
+                Some(Ok(found) | Err(found)) => ok(found),
+                None => ok(interlocked_update(memory, va, |value| if value == comparand { exchange } else { value })),
+            }
         }
         "MulDiv" => {
             let (a, b, c) = (
@@ -1896,6 +1914,92 @@ mod tests {
         assert_eq!(module_file_name(b"C:\\SETUP.EXE", 4), (b"C:\\\0".to_vec(), 4, true));
         assert_eq!(module_file_name(b"C:\\SETUP.EXE", 13), (b"C:\\SETUP.EXE\0".to_vec(), 12, false));
         assert_eq!(module_file_name(b"C:\\SETUP.EXE", 0), (vec![], 0, true));
+    }
+
+    /// Memory a program's other thread changes on another CPU: its
+    /// `lock inc` lands between the subsystem's read and its
+    /// compare-exchange (once), as it can since a 32-bit process's threads
+    /// have tasks of their own (#373).
+    struct OtherCpu {
+        memory: crate::win32::nt6::testing::Sparse,
+        /// What the other thread adds, before the next compare-exchange.
+        adds: Option<u32>,
+        exchanges: u32,
+    }
+
+    impl GuestMemory for OtherCpu {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn compare_exchange_u32(&mut self, va: u32, current: u32, new: u32) -> Option<Result<u32, u32>> {
+            self.exchanges += 1;
+            if let Some(add) = self.adds.take() {
+                let value = self.memory.read_u32(va)?;
+                self.memory.write_u32(va, value.wrapping_add(add))?;
+            }
+            let found = self.memory.read_u32(va)?;
+            if found != current {
+                return Some(Err(found));
+            }
+            self.memory.write_u32(va, new)?;
+            Some(Ok(found))
+        }
+    }
+
+    fn other_cpu(value: u32, adds: u32) -> OtherCpu {
+        let mut memory = OtherCpu { memory: crate::win32::nt6::testing::Sparse::new(4), adds: Some(adds), exchanges: 0 };
+        memory.write_u32(0x100, value).unwrap();
+        memory
+    }
+
+    #[test]
+    fn interlocked_calls_keep_what_another_cpu_changed_meanwhile() {
+        // #373: a 32-bit program's threads run on several CPUs at once; its
+        // kernel32!InterlockedIncrement (a call, where 64-bit code has an
+        // instruction) read the counter and wrote it back, losing the
+        // increment another thread's `lock inc` made between the two.
+        let ctx = ApiContext::default();
+        let mut memory = other_cpu(5, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "InterlockedIncrement", &[0x100]).unwrap().value, 7);
+        assert_eq!(memory.read_u32(0x100), Some(7));
+        assert_eq!(memory.exchanges, 2, "looked again after the other CPU's change");
+
+        let mut memory = other_cpu(5, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "InterlockedDecrement", &[0x100]).unwrap().value, 5);
+        assert_eq!(memory.read_u32(0x100), Some(5));
+
+        // InterlockedExchange gives the value it replaced: the other
+        // CPU's, not the one read before.
+        let mut memory = other_cpu(5, 1);
+        let outcome = dispatch(&ctx, &mut memory, "InterlockedExchange", &[0x100, 40]).unwrap();
+        assert_eq!((outcome.value, outcome.arg_count), (6, 2));
+        assert_eq!(memory.read_u32(0x100), Some(40));
+
+        let mut memory = other_cpu(5, 3);
+        let outcome = crate::win32::xp::dispatch(&ctx, &mut memory, "InterlockedExchangeAdd", &[0x100, 10]).unwrap();
+        assert_eq!(outcome.value, 8);
+        assert_eq!(memory.read_u32(0x100), Some(18));
+    }
+
+    #[test]
+    fn interlocked_compare_exchange_replaces_only_the_value_it_expects() {
+        // (destination, exchange, comparand) -> the value found; 32-bit
+        // programs import it from KERNEL32 (#373).
+        let ctx = ApiContext::default();
+        assert_eq!(arg_count("InterlockedCompareExchange"), Some(3));
+        let mut memory = other_cpu(5, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "InterlockedCompareExchange", &[0x100, 9, 5]).unwrap().value, 5);
+        assert_eq!(memory.read_u32(0x100), Some(9));
+        // Another CPU made it 10 first: left as it is.
+        let mut memory = other_cpu(9, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "InterlockedCompareExchange", &[0x100, 1, 9]).unwrap().value, 10);
+        assert_eq!(memory.read_u32(0x100), Some(10));
     }
 
     /// Memory of a few strings.
