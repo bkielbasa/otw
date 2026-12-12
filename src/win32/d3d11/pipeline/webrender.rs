@@ -268,3 +268,28 @@ fn webrender_bench() {
         }
     }
 }
+
+/// Heap allocations of an instanced draw of `case` (the same quad
+/// `instances` times) into a 72 x 72 target on one processor.
+fn allocations(case: &Case, instances: u32) -> u64 {
+    let (mut resources, pipeline) = setup(case, 72);
+    crate::kernel::sized::TestHeap::counted(|| draw_on(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, instances, 0), 1).unwrap()).1
+}
+
+#[test]
+fn an_instance_allocates_only_its_six_corners() {
+    // WebRender draws hundreds of instances, a quad each, per call; on
+    // the bare-metal kernel each allocation takes the heap's one lock,
+    // and a draw's instances and their triangles made millions a second
+    // (#390). An instance now costs the copies of its two triangles'
+    // corners (the primitives the pixel stage takes) and nothing else:
+    // no cache, no invocation, no list of its own, and rasterizing its
+    // triangles allocates nothing.
+    for case in cases() {
+        let few = allocations(&case, 20);
+        let many = allocations(&case, 120);
+        let per_instance = (many - few) as f64 / 100.0;
+        assert!(per_instance <= 6.1, "{}: {per_instance} allocations an instance ({few} for 20, {many} for 120)", case.name);
+    }
+}
+

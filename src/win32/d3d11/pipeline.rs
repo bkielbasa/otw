@@ -986,7 +986,16 @@ fn to_vertex(outputs: &[[u32; 4]], position_register: Option<usize>) -> Vertex {
     Vertex::new(position, values)
 }
 
-/// Run the vertex shader for vertex `id` of instance `instance`.
+/// `to_vertex` into `vertex`, reusing its values' memory.
+fn set_vertex(vertex: &mut Vertex, outputs: &[[u32; 4]], position_register: Option<usize>) {
+    vertex.position = position_register.and_then(|r| outputs.get(r)).copied().unwrap_or([0; 4]).map(f32::from_bits);
+    vertex.values.clear();
+    vertex.values.extend(outputs.iter().flat_map(|o| o.iter().map(|&bits| f32::from_bits(bits))));
+}
+
+/// Run the vertex shader for vertex `id` of instance `instance`, into
+/// `out` (its values' memory reused).
+#[allow(clippy::too_many_arguments)]
 fn shade_vertex(
     binds: &Binds,
     pipeline: &Pipeline,
@@ -995,7 +1004,8 @@ fn shade_vertex(
     id: u32,
     instance: u32,
     position_register: Option<usize>,
-) -> Result<Vertex, String> {
+    out: &mut Vertex,
+) -> Result<(), String> {
     let resources = binds.resources;
     let layout = pipeline.layout.as_deref().map(Vec::as_slice).unwrap_or(&[]);
     for slot in invocation.inputs.iter_mut() {
@@ -1032,7 +1042,8 @@ fn shade_vertex(
     }
     invocation.discarded = false;
     dxbc::execute(vs, invocation, binds)?;
-    Ok(to_vertex(&invocation.outputs, position_register))
+    set_vertex(out, &invocation.outputs, position_register);
+    Ok(())
 }
 
 /// How a geometry shader's inputs come from the vertex shader's outputs:
@@ -1296,11 +1307,11 @@ fn stencil_op(op: u32, value: u8, reference: u8) -> u8 {
 
 /// A primitive's vertices, as the last stage before the rasterizer left
 /// them (its outputs' bits are each value's `f32::to_bits`).
-fn corners(primitive: &Primitive) -> Vec<&Vertex> {
+fn corners(primitive: &Primitive) -> &[Vertex] {
     match primitive {
-        Primitive::Triangle(t) => t.iter().collect(),
-        Primitive::Line(l) => l.iter().collect(),
-        Primitive::Point(p) => vec![p],
+        Primitive::Triangle(t) => t,
+        Primitive::Line(l) => l,
+        Primitive::Point(p) => core::slice::from_ref(p),
     }
 }
 
@@ -1512,7 +1523,7 @@ fn stream_out(so: &StreamOutput, signature: &[dxbc::SignatureElement], buffers: 
             overflowed[stream as usize] = true;
             continue;
         }
-        for v in &vertices {
+        for v in vertices {
             for &slot in &slots {
                 let stride = so.stride(slot);
                 let Some(Some(resource)) = buffers.get_mut(slot as usize) else { continue };
@@ -1698,7 +1709,7 @@ fn screen_box(setup: &Setup, primitive: &Primitive) -> Option<(i32, i32, i64)> {
     let all = Some((clip.y0, clip.y1, (clip.x1 - clip.x0) as i64));
     let vp = &setup.viewport;
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for v in &corners {
+    for v in corners {
         let w = v.position[3];
         if !(w > 0.0) {
             return all;
@@ -2256,21 +2267,33 @@ fn draw_timed(
 
         let mut gs_invocation = gs.as_deref().map(Invocation::new);
         let mut tess_invocations = tessellation.as_ref().map(|(hs, ds)| (Invocation::new(hs), Invocation::new(ds)));
+        // Made once for the draw and reused by every instance: WebRender
+        // draws hundreds of instances (a quad each) a call, and these were
+        // a dozen heap allocations an instance (#390). `shaded` keeps the
+        // shaded vertices' memory from one instance to the next; `cache`
+        // finds a vertex shaded before in this instance.
+        let mut cache: HashMap<u32, usize> = HashMap::new();
+        let mut shaded: Vec<Vertex> = Vec::new();
+        let mut vs_invocation = Invocation::new(&vs);
+        // Primitives, their IDs and streams.
+        let mut assembled: Vec<(Primitive, u32, u32)> = Vec::new();
         for instance in 0..instances.max(1) {
             let instance_id = first_instance + instance;
-            let mut cache: HashMap<u32, Vertex> = HashMap::new();
-            let mut vs_invocation = Invocation::new(&vs);
+            cache.clear();
+            assembled.clear();
             let mut vertex = |position: usize| -> Result<Vertex, String> {
                 let id = list[position];
-                if let Some(v) = cache.get(&id) {
-                    return Ok(v.clone());
+                if let Some(&at) = cache.get(&id) {
+                    return Ok(shaded[at].clone());
                 }
-                let v = shade_vertex(&vs_binds, pipeline, &vs, &mut vs_invocation, id, instance_id, vs_position)?;
-                cache.insert(id, v.clone());
-                Ok(v)
+                let at = cache.len();
+                if at == shaded.len() {
+                    shaded.push(Vertex::new([0.0; 4], Vec::new()));
+                }
+                shade_vertex(&vs_binds, pipeline, &vs, &mut vs_invocation, id, instance_id, vs_position, &mut shaded[at])?;
+                cache.insert(id, at);
+                Ok(shaded[at].clone())
             };
-            // Primitives, their IDs and streams.
-            let mut assembled: Vec<(Primitive, u32, u32)> = Vec::new();
             match (&tessellation, &gs_primitives) {
                 (Some((hs, ds)), _) => {
                     let Some((hs_inv, ds_inv)) = tess_invocations.as_mut() else { return Ok(()) };
@@ -2315,7 +2338,7 @@ fn draw_timed(
             }
             // The pixel stage comes after every instance's vertices (it
             // may run on several processors, `shade_pixels`).
-            rasterize.extend(assembled.into_iter().filter(|(_, _, stream)| *stream == rasterized).map(|(primitive, id, _)| (primitive, id)));
+            rasterize.extend(assembled.drain(..).filter(|(_, _, stream)| *stream == rasterized).map(|(primitive, id, _)| (primitive, id)));
         }
         let stage = PixelStage { pipeline, resources: &*resources, ps: ps.as_deref(), links: &links, setup: &setup };
         let before = timed.as_ref().map(|(started, _)| started.elapsed().as_micros() as u64);
