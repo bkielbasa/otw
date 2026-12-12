@@ -90,12 +90,6 @@ fn notepadnext_runs_on_the_runtime_vc_redist_installed() {
     std::env::set_var("OTW_ELEVATE", "yes");
     // As OTW starts programs on the computer (Qt's DirectWrite fonts).
     std::env::set_var("OTW_ENV_QT_QPA_PLATFORM", "windows:fontengine=directwrite");
-    // OTW's own fonts (bare metal's C:\WINDOWS\FONTS), whatever the host
-    // has: the menu's rows are as tall as its font, and the clicks below
-    // are where its items are with these. (mini2's shell named only
-    // DejaVu and Liberation: Exit was a row higher there, and on the Mac
-    // the click opened Recent Files instead, #383.)
-    std::env::set_var("OTW_FONT_DIRS", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
     fs::copy(&redist, drive.join(REDIST)).unwrap();
     fs::copy(&setup, drive.join(SETUP)).unwrap();
 

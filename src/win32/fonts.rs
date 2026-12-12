@@ -1,4 +1,5 @@
-//! TrueType fonts from the host (`/usr/share/fonts` and the like): a font
+//! TrueType fonts (OTW's own set: C:\WINDOWS\FONTS on bare metal, `fonts/`
+//! on a host, or the folders OTW_FONT_DIRS names): a font
 //! database of families and faces built from the files' tables, glyph
 //! lookup and metrics, outlines, and a rasteriser — what DirectWrite
 //! (`win32::dwrite`) serves to programs. Fonts with CFF outlines are left
@@ -83,19 +84,18 @@ pub fn db() -> &'static FontDb {
 }
 
 fn font_dirs() -> Vec<PathBuf> {
-    if let Some(dirs) = std::env::var_os("OTW_FONT_DIRS") {
-        return std::env::split_paths(&dirs).collect();
-    }
-    // On bare metal, the fonts are drive C:'s (C:\WINDOWS\FONTS).
-    #[cfg(not(feature = "std"))]
-    return vec![crate::win32::crt::drive_root().join("WINDOWS").join("FONTS")];
-    #[allow(unreachable_code)]
-    let mut dirs = vec![PathBuf::from("/usr/share/fonts"), PathBuf::from("/usr/local/share/fonts")];
-    if let Some(home) = std::env::var_os("HOME") {
-        dirs.push(PathBuf::from(&home).join(".local/share/fonts"));
-        dirs.push(PathBuf::from(home).join(".fonts"));
-    }
-    dirs
+    let named = std::env::var_os("OTW_FONT_DIRS").map(|dirs| std::env::split_paths(&dirs).collect());
+    font_dirs_for(named, own_fonts_dir())
+}
+
+/// The folders fonts are read from: those OTW_FONT_DIRS names, else OTW's
+/// own set. On a host that is `fonts/` beside the sources, the files bare
+/// metal has in C:\WINDOWS\FONTS, and never the host's own fonts (#389:
+/// a menu laid out in mini2's DejaVu and Liberation had its rows in other
+/// places than on the Mac and bare metal, and clicks tuned on one host
+/// missed on the other).
+fn font_dirs_for(named: Option<Vec<PathBuf>>, own: PathBuf) -> Vec<PathBuf> {
+    named.unwrap_or_else(|| vec![own])
 }
 
 fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>, depth: usize) {
@@ -480,37 +480,20 @@ fn families_of(faces: &[Face]) -> Vec<Family> {
 }
 
 fn build() -> FontDb {
-    let dirs = font_dirs();
-    let own = if std::env::var_os("OTW_FONT_DIRS").is_some() { None } else { own_fonts_dir() };
-    FontDb::from_paths(font_paths(&dirs, own.as_deref()))
+    FontDb::load(&font_dirs())
 }
 
-/// OTW's own set of fonts (`fonts/` beside the sources: what bare metal
-/// has in C:\WINDOWS\FONTS), for a run on a host.
-fn own_fonts_dir() -> Option<PathBuf> {
-    #[cfg(feature = "std")]
-    return Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+/// OTW's own set of fonts: on bare metal drive C:'s C:\WINDOWS\FONTS, on a
+/// host `fonts/` beside the sources (the same files).
+fn own_fonts_dir() -> PathBuf {
+    #[cfg(not(feature = "std"))]
+    return crate::win32::crt::drive_root().join("WINDOWS").join("FONTS");
     #[allow(unreachable_code)]
-    None
-}
-
-/// The font files in `dirs`; when they have none, those in `own` (#167:
-/// on a host with no fonts where they are looked for, such as macOS, or
-/// NixOS outside a shell that names some, programs drew their text with
-/// no font at all: blank dialogs, buttons in other places).
-fn font_paths(dirs: &[PathBuf], own: Option<&std::path::Path>) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    for dir in dirs {
-        walk(dir, &mut paths, 0);
-    }
-    if let (true, Some(own)) = (paths.is_empty(), own) {
-        walk(own, &mut paths, 0);
-    }
-    paths
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts")
 }
 
 impl FontDb {
-    /// The fonts of these folders (and OTW's own).
+    /// The fonts of these folders.
     pub fn load(dirs: &[PathBuf]) -> FontDb {
         let mut paths = Vec::new();
         for dir in dirs {
@@ -1183,24 +1166,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_host_with_no_fonts_gets_otws_own() {
-        // #167: on macOS none of the folders looked in exist, and every
-        // program's text was drawn with no font (blank dialogs).
-        let own = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts");
-        let scratch = crate::win32::crt::TestDir::new("no-fonts").kept();
-        let empty = scratch.join("empty");
-        std::fs::create_dir_all(&empty).unwrap();
-        let dirs = [scratch.join("missing"), empty.clone()];
-        let paths = font_paths(&dirs, Some(&own));
-        assert!(paths.iter().any(|p| p.ends_with("tahoma.ttf")), "{paths:?}");
-        assert!(paths.iter().all(|p| p.starts_with(&own)));
-        let db = FontDb::from_paths(paths);
-        assert!(db.families.iter().any(|f| f.name == "Tahoma"));
-        // Without a set of its own (OTW_FONT_DIRS names the folders): none.
-        assert!(font_paths(&dirs, None).is_empty());
-        // A host with fonts keeps them and gets no others.
-        std::fs::copy(own.join("DejaVuSans.ttf"), empty.join("host.ttf")).unwrap();
-        assert_eq!(font_paths(&dirs, Some(&own)), vec![empty.join("host.ttf")]);
+    fn a_host_reads_otws_own_fonts_not_its_own() {
+        // #167: on macOS the host's font folders did not exist, and every
+        // program's text was drawn with no font (blank dialogs). #389: on
+        // mini2 they were DejaVu and Liberation only, and menus came out
+        // with other row heights than on the Mac and bare metal. Every
+        // run now reads the set bare metal has, whatever the host holds.
+        let own = own_fonts_dir();
+        assert_eq!(own, std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+        assert_eq!(font_dirs_for(None, own.clone()), vec![own.clone()]);
+        let db = FontDb::load(&font_dirs_for(None, own.clone()));
+        for family in ["Tahoma", "Selawik", "Liberation Sans", "DejaVu Sans"] {
+            assert!(db.families.iter().any(|f| f.name == family), "{family} in OTW's own set");
+        }
+        // Segoe UI, what Windows 10 programs ask for, is Selawik there.
+        let segoe = db.families.iter().find(|f| f.name == "Segoe UI").expect("Segoe UI stands in");
+        assert!(segoe.faces.iter().all(|&i| db.faces[i].family == "Selawik"), "{:?}", segoe.faces);
+    }
+
+    #[test]
+    fn otw_font_dirs_names_exactly_the_folders_read() {
+        // A test that asks for other fonts names them; OTW's own set is
+        // then not added.
+        let own = own_fonts_dir();
+        let scratch = crate::win32::crt::TestDir::new("named-fonts").kept();
+        let named = vec![scratch.join("a"), scratch.join("b")];
+        assert_eq!(font_dirs_for(Some(named.clone()), own.clone()), named);
+        std::fs::create_dir_all(&named[0]).unwrap();
+        std::fs::copy(own.join("DejaVuSans.ttf"), named[0].join("host.ttf")).unwrap();
+        let db = FontDb::load(&font_dirs_for(Some(named), own));
+        let read: Vec<_> = db.files.iter().filter(|f| f.embedded.is_none()).map(|f| f.path.clone()).collect();
+        assert_eq!(read, vec![scratch.join("a").join("host.ttf")]);
+        assert!(!db.faces.iter().any(|f| f.family == "Tahoma" || f.family == "Selawik"), "none of OTW's own set");
         let _ = std::fs::remove_dir_all(&scratch);
     }
 

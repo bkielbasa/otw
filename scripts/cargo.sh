@@ -82,5 +82,15 @@ if [[ -z "${LIBCLANG_PATH:-}" ]]; then
   done
 fi
 
+# Every run reads OTW's own fonts (fonts/, what bare metal has), whatever
+# the host is: mini2's nix shell names DejaVu and Liberation only in
+# OTW_FONT_DIRS, and menus and dialogs laid out in those had their items in
+# other places than on the Mac and bare metal (#389). A test that wants
+# other fonts sets OTW_FONT_DIRS itself; OTW_HOST_FONT_DIRS=1 keeps the
+# caller's.
+if [[ "${OTW_HOST_FONT_DIRS:-}" != 1 ]]; then
+  unset OTW_FONT_DIRS
+fi
+
 cd "$ROOT"
 exec cargo "$@"

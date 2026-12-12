@@ -162,21 +162,6 @@ fn init_env() {
     INIT.call_once(|| {
         std::env::set_var("OTW_HOST_CLIPBOARD", "0");
         std::env::set_var("OTW_PARALLEL_THREADS", "1");
-        if std::env::var_os("OTW_FONT_DIRS").is_none() {
-            let candidate_dirs: Vec<PathBuf> = [
-                repo_root().join("target/fonts"),
-                PathBuf::from("/System/Library/Fonts/Supplemental"),
-                PathBuf::from("/System/Library/Fonts"),
-                PathBuf::from("/usr/share/fonts"),
-                repo_root().join("binaries/fonts"),
-            ]
-            .into_iter()
-            .filter(|p| p.is_dir())
-            .collect();
-            if let Ok(joined) = std::env::join_paths(&candidate_dirs) {
-                std::env::set_var("OTW_FONT_DIRS", joined);
-            }
-        }
     });
 }
 
