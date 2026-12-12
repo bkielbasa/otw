@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A trace switch that allocates on Windows only: why GetTickCount made 4 heap allocations on one CI host](2026-12-12-a-trace-switch-that-allocates-on-windows.md) (#397, #390)
 - [A SID that is a hash of its name: starting Firefox's media-engine CDM in a less privileged AppContainer](2026-12-12-a-sid-that-is-a-hash-of-its-name.md) (#76, #396)
 - [Asking the stubs who is listening: which NTDLL functions Firefox's sandbox broker really intercepts](2026-12-12-asking-the-stubs-who-is-listening.md) (#68)
 - [Who takes the heap's lock: a million allocations a second, and most of them were a DLL's name in lower case](2026-12-12-who-takes-the-heap-lock.md) (#390)
