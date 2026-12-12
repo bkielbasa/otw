@@ -610,6 +610,15 @@ pub fn open_host(
         .write(write)
         .create(create && write)
         .truncate(truncate && write);
+    // A folder (CreateFile with FILE_FLAG_BACKUP_SEMANTICS, NtOpenFile
+    // with FILE_DIRECTORY_FILE: what FindFirstFile's NtOpenFile through a
+    // sandbox's broker opens, #398): a Windows host opens a directory only
+    // with FILE_FLAG_BACKUP_SEMANTICS, and is "access denied" without it.
+    #[cfg(all(feature = "std", windows))]
+    if host.is_dir() {
+        use ::std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0200_0000);
+    }
     options.open(host).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => 2,
         std::io::ErrorKind::PermissionDenied => 5,
@@ -1769,6 +1778,18 @@ mod access_tests {
         if let Some(home) = std::env::var_os("HOME") {
             assert!(!drive.starts_with(PathBuf::from(home).join(".otw")));
         }
+    }
+
+    #[test]
+    fn a_folder_opens_for_listing_on_every_host() {
+        // #398: a sandbox's broker opens the folder FindFirstFile lists
+        // (NtOpenFile, FILE_DIRECTORY_FILE) as a host file; a Windows host
+        // refused it without FILE_FLAG_BACKUP_SEMANTICS.
+        let dir = TestDir::new("open-folder");
+        std::fs::create_dir_all(dir.join("fonts")).unwrap();
+        assert!(open_host(&dir.join("fonts"), true, false, false, false, false).is_ok());
+        assert!(open_host(&dir.join("fonts"), false, false, false, false, false).is_ok());
+        assert_eq!(open_host(&dir.join("none"), true, false, false, false, false).err(), Some(2));
     }
 
     #[test]
