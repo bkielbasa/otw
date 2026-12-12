@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Bands of equal height: why four processors drew Firefox's frames like two and a quarter](2026-12-12-bands-of-equal-height.md) (#382, #390)
 - [A borrow that outlived its lock: Rust's tail-expression temporaries and a desktop that looked at Firefox](2026-12-12-a-borrow-that-outlived-its-lock.md) (#387)
 - [A script left for process 1, and three more: what real-program tests found once they stopped skipping](2026-12-11-a-script-left-for-process-one.md) (#383, #385)
 - [Tests that passed by not running: a missing folder, an idle-round wait, and a crash that made IE5's test pass](2026-12-12-tests-that-passed-by-not-running.md) (#384, #386)
