@@ -398,3 +398,33 @@ fn a_float_depth_bias_counts_steps_of_the_largest_depth() {
     let after = tilted_depths(&setup);
     assert!(after.iter().zip(&before).all(|(a, b)| (a.2 - b.2 - 1000.0 * 2f32.powi(-24)).abs() < 3e-7));
 }
+
+#[test]
+fn a_triangle_rasterizes_without_allocating() {
+    // Every band of a split draw rasterizes the draw's triangles; their
+    // fragments' values were a heap allocation a triangle, and the flat
+    // values a copy (#390). Up to 128 values they live on the stack.
+    let mut setup = Setup::new(Convention::Direct3D, 64, 64);
+    setup.flat = vec![false, true];
+    let v = |x: f32, y: f32, n: usize| Vertex::new([x, y, 0.5, 1.0], (0..n).map(|i| i as f32 + x).collect());
+    for n in [0, 2, 56, Values::STACK] {
+        let (a, b, c) = (v(-1.0, 1.0, n), v(1.0, 1.0, n), v(-1.0, -1.0, n));
+        let mut fragments = 0;
+        let ((), made) = crate::kernel::sized::TestHeap::counted(|| triangle(&setup, [&a, &b, &c], 0, &mut |f| {
+            assert_eq!(f.values.len(), n);
+            fragments += 1;
+        }));
+        assert!(fragments > 1000, "{fragments}");
+        assert_eq!(made, 0, "{n} values");
+        // A clipped triangle makes its polygon, as before, and a line
+        // still draws.
+        let ((), _) = crate::kernel::sized::TestHeap::counted(|| line(&setup, &a, &b, 0, &mut |f| assert_eq!(f.values.len(), n)));
+    }
+    // More values than the stack holds: still drawn, on the heap.
+    let n = Values::STACK + 4;
+    let (a, b, c) = (v(-1.0, 1.0, n), v(1.0, 1.0, n), v(-1.0, -1.0, n));
+    let mut last = Vec::new();
+    triangle(&setup, [&a, &b, &c], 0, &mut |f| last = f.values.to_vec());
+    assert_eq!(last.len(), n);
+    assert_eq!(last[1], a.values[1], "flat from the provoking vertex");
+}

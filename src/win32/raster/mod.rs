@@ -282,6 +282,35 @@ fn clip_polygon(convention: Convention, polygon: Vec<Vertex>) -> Vec<Vertex> {
     current
 }
 
+/// A fragment's interpolated values: on the stack up to `Values::STACK`
+/// (32 registers of four, all a Direct3D 11 pixel shader can take in),
+/// on the heap past that. Every triangle in every band of a draw needs
+/// one; on the heap that was an allocation and a free each, millions a
+/// second under one lock in the bare-metal kernel (#390).
+pub(crate) enum Values {
+    Stack([f32; Values::STACK], usize),
+    Heap(Vec<f32>),
+}
+
+impl Values {
+    pub const STACK: usize = 128;
+
+    pub fn new(count: usize) -> Self {
+        if count <= Self::STACK {
+            Values::Stack([0.0; Self::STACK], count)
+        } else {
+            Values::Heap(vec![0.0; count])
+        }
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [f32] {
+        match self {
+            Values::Stack(values, count) => &mut values[..*count],
+            Values::Heap(values) => values,
+        }
+    }
+}
+
 /// Subpixel precision: 8 bits, as Direct3D.
 const SUB: f32 = 256.0;
 
@@ -291,14 +320,16 @@ pub fn triangle(setup: &Setup, vertices: [&Vertex; 3], provoking: usize, fragmen
         return;
     }
     let inside = vertices.iter().all(|v| plane_distances(setup.convention, &v.position).iter().all(|&d| d >= 0.0));
-    let flat_values: Vec<f32> = vertices[provoking.min(2)].values.clone();
+    // Borrowed, not copied: a draw rasterizes every primitive in every
+    // band it touches, and a copy here was a heap allocation each (#390).
+    let flat_values: &[f32] = &vertices[provoking.min(2)].values;
     if inside {
         let mut screen = vertices.map(|v| to_screen(setup, v.position));
         if setup.depth_bias != 0.0 || setup.slope_bias != 0.0 {
             offset_screen(setup, &mut screen);
         }
         let values = vertices.map(|v| v.values.as_slice());
-        raster_triangle(setup, screen, values, &flat_values, fragment);
+        raster_triangle(setup, screen, values, flat_values, fragment);
         return;
     }
     let polygon = clip_polygon(setup.convention, vertices.iter().map(|v| (*v).clone()).collect());
@@ -314,7 +345,7 @@ pub fn triangle(setup: &Setup, vertices: [&Vertex; 3], provoking: usize, fragmen
             setup,
             [screen[0], screen[i], screen[i + 1]],
             [&polygon[0].values, &polygon[i].values, &polygon[i + 1].values],
-            &flat_values,
+            flat_values,
             fragment,
         );
     }
@@ -406,7 +437,8 @@ fn raster_triangle(setup: &Setup, s: [Screen; 3], values: [&[f32]; 3], flat_valu
     let bias: [i64; 3] = edges.map(|(a, b)| if top_left(x[a], y[a], x[b], y[b]) { 0 } else { -1 });
     let edge = |(a, b): (usize, usize), px: i64, py: i64| (x[b] - x[a]) * (py - y[a]) - (y[b] - y[a]) * (px - x[a]);
     let count = values[0].len().min(values[1].len()).min(values[2].len());
-    let mut out = vec![0.0f32; count];
+    let mut out = Values::new(count);
+    let out = out.as_mut_slice();
     let inv_area = 1.0 / area as f64;
     // The depth's change a pixel across and down (the edge functions'
     // slopes, 256 steps a pixel), for samples off the centre.
@@ -532,7 +564,7 @@ pub fn line(setup: &Setup, a: &Vertex, b: &Vertex, provoking: usize, fragment: &
 /// `line`, its fragments facing as `front` says (an edge of a polygon
 /// drawn as lines faces as the polygon does).
 pub fn line_facing(setup: &Setup, a: &Vertex, b: &Vertex, provoking: usize, front: bool, fragment: &mut dyn FnMut(&Fragment)) {
-    let flat_values = if provoking == 0 { a.values.clone() } else { b.values.clone() };
+    let flat_values: &[f32] = if provoking == 0 { &a.values } else { &b.values };
     // Clip the segment.
     let (da, db) = (plane_distances(setup.convention, &a.position), plane_distances(setup.convention, &b.position));
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
@@ -552,7 +584,7 @@ pub fn line_facing(setup: &Setup, a: &Vertex, b: &Vertex, provoking: usize, fron
     }
     let (a, b) = (lerp_vertex(a, b, t0), lerp_vertex(a, b, t1));
     let (sa, sb) = (to_screen(setup, a.position), to_screen(setup, b.position));
-    raster_line(setup, sa, sb, &a.values, &b.values, &flat_values, front, fragment);
+    raster_line(setup, sa, sb, &a.values, &b.values, flat_values, front, fragment);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -569,7 +601,8 @@ fn raster_line(
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let steps = dx.abs().max(dy.abs()).round() as i32;
     let count = va.len().min(vb.len());
-    let mut out = vec![0.0f32; count];
+    let mut out = Values::new(count);
+    let out = out.as_mut_slice();
     // The last pixel is left out (as both APIs' diamond rule, roughly).
     let steps = steps.max(1);
     for step in 0..steps {
