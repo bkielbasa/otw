@@ -775,7 +775,8 @@ fn compiler_export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         // (code, size, flags, comments, &text)
         "D3DDisassemble" => {
             let code = bytes(memory, p(0), p(1) as usize);
-            match d3dcompiler::disassemble(&code) {
+            let comments = if p(3) != 0 { Some(cstr(memory, p(3))) } else { None };
+            match d3dcompiler::disassemble(&code, p(2), comments.as_deref()) {
                 Ok(text) => {
                     message_blob(ctx, memory, p(4), &text);
                     S_OK
@@ -3392,6 +3393,25 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "D3DCreateBlob", &[64, 0x8100]).unwrap().wide.unwrap(), S_OK);
         let blob = get_ptr(&mut m, 0x8100);
         assert!(matches!(object(&ctx, blob), Some(Object::Blob { size: 64, data }) if data != 0));
+    }
+
+    #[test]
+    fn d3d_disassemble_returns_the_listing_with_the_comments_asked_for() {
+        // #376: a one-line summary was all D3DDisassemble gave.
+        let (ctx, mut m) = x64();
+        let code = include_bytes!("dxbc/testdata/ps_colour.dxbc");
+        let _ = m.write_bytes(0x8000, code);
+        let _ = m.write_bytes(0x8800, b"from a test\0");
+        let _ = m.write_u64(0x8F00, 0xDEAD);
+        let args = [0x8000, code.len() as u64, 0x44, 0x8800, 0x8F00];
+        assert_eq!(call(&ctx, &mut m, "D3DDisassemble", &args).unwrap().wide.unwrap(), S_OK);
+        let blob = get_ptr(&mut m, 0x8F00);
+        let Some(Object::Blob { data, size }) = object(&ctx, blob) else { panic!("no blob") };
+        let text = bytes(&mut m, data, size as usize);
+        assert_eq!(text, b"// from a test\nps_4_0\ndcl_output o0.xyzw\ndcl_input_ps linear v1.xyzw\n  0: mov o0.xyzw, v1.xyzw\n  1: ret\n\0");
+        let _ = m.write_bytes(0x8000, b"DXBCjunk");
+        assert_eq!(call(&ctx, &mut m, "D3DDisassemble", &[0x8000, 8, 0, 0, 0x8F00]).unwrap().wide.unwrap(), E_FAIL);
+        assert_eq!(get_ptr(&mut m, 0x8F00), 0);
     }
 
     #[test]

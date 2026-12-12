@@ -9,6 +9,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod disasm;
 pub mod dxbc;
 mod expr;
 mod gen;
@@ -17,6 +18,8 @@ mod objects;
 pub mod parse;
 pub mod reflect;
 pub mod types;
+#[cfg(test)]
+mod disasm_tests;
 #[cfg(test)]
 mod stage_tests;
 #[cfg(test)]
@@ -151,8 +154,8 @@ pub fn preprocess(source: &str, defines: &[(String, String)]) -> Result<String, 
     Ok(out)
 }
 
-/// A listing of compiled code.
-pub fn disassemble(code: &[u8]) -> Result<String, String> {
-    let shader = crate::win32::d3d11::dxbc::Shader::parse(code)?;
-    Ok(format!("// {:?} shader, model {}.{}\n", shader.stage, shader.version.0, shader.version.1))
+/// A listing of compiled code, as fxc writes one (see `disasm`):
+/// `flags` are D3D_DISASM_*, `comments` go first.
+pub fn disassemble(code: &[u8], flags: u32, comments: Option<&str>) -> Result<String, String> {
+    disasm::disassemble(code, flags, comments)
 }
