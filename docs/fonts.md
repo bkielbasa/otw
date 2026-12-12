@@ -70,8 +70,17 @@ family metrics are the stand-in's), all in
    Sans Serif).
 2. A font with the name itself (Wine's Tahoma is Tahoma).
 3. `ALIASES`: the stand-ins for a Windows name, the first that is there. The
-   first is always one of the set; the others are what a Linux host may
-   have, for running OTW there.
+   first is always one of the set; the others are what a folder named in
+   `OTW_FONT_DIRS` may have.
+
+Bare metal reads `C:\WINDOWS\FONTS`. The runner on a host (tests,
+`otw-vm --run`) reads the same files from `fonts/`, never the host's own
+fonts, so text is laid out alike everywhere and a click a test makes on a
+menu or dialog lands on the same item on every host (#389). A test that
+wants other fonts sets `OTW_FONT_DIRS` (folders, `:`-separated) before the
+first text is drawn. `scripts/cargo.sh` drops an `OTW_FONT_DIRS` the
+environment set (mini2's nix shell names DejaVu and Liberation only);
+`OTW_HOST_FONT_DIRS=1` keeps it.
 
 OTW writes the result into
 `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes`
