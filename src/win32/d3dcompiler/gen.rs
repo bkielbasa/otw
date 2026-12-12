@@ -43,6 +43,9 @@ pub(super) struct Reg {
     pub file: u8,
     pub index: [u32; 2],
     pub rel: Option<Relative>,
+    /// A control point's or vertex's index read from a register: `v[r0.x
+    /// + 0][1]` (2D inputs of the geometry, hull and domain stages).
+    pub vrel: Option<Relative>,
     pub swz: [u8; 4],
     pub modifier: u8,
 }
@@ -144,7 +147,7 @@ impl Val {
     }
 
     pub fn reg(ty: Ty, file: u8, index: [u32; 2]) -> Val {
-        Val { ty, at: At::Reg(Reg { file, index, rel: None, swz: ID, modifier: 0 }) }
+        Val { ty, at: At::Reg(Reg { file, index, rel: None, vrel: None, swz: ID, modifier: 0 }) }
     }
 
     pub fn as_imm(&self) -> Option<[u32; 4]> {
@@ -198,6 +201,38 @@ struct Io {
     stream: u32,
 }
 
+/// Where an entry's inputs are read from: a register file of inputs
+/// (v#, or a hull or domain shader's vicp#), a domain shader's patch
+/// constants (vpc#), or a patch constant function's output control
+/// points (vocp#, the control point phase's outputs).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    Inputs(u8),
+    Patch,
+    ControlOutputs,
+}
+
+/// A hull or domain shader's tessellation: domain (1 isoline, 2 tri, 3
+/// quad), partitioning (1 integer, 2 pow2, 3 fractional odd, 4
+/// fractional even), output primitive (1 point, 2 line, 3 triangle cw, 4
+/// triangle ccw), control points in and out, the largest factor.
+#[derive(Clone, Debug, Default)]
+struct Tess {
+    domain: u32,
+    partitioning: u32,
+    output_primitive: u32,
+    input_points: u32,
+    output_points: u32,
+    max_factor: Option<f32>,
+    /// The patch constant function took the output control points.
+    reads_output_patch: bool,
+    /// The patch constant function is being generated (the fork phase).
+    fork: bool,
+    /// Where the control point phase ends, its system value inputs and
+    /// its temporaries (each phase has its own).
+    control_point_phase: Option<(usize, Vec<(u8, u8)>, u32)>,
+}
+
 pub(super) struct Gen {
     pub stage: Stage,
     pub major: u32,
@@ -241,6 +276,13 @@ pub(super) struct Gen {
     gs_max_vertices: u32,
     gs_instances: u32,
     streams: Vec<OutStream>,
+    source: Source,
+    tess: Tess,
+    /// A domain shader's patch constants (vpc#).
+    patch: Vec<Io>,
+    /// A hull shader's output control points (its control point phase's
+    /// outputs; `outputs` are then its patch constants).
+    control_outputs: Vec<Io>,
     /// The compile flags (D3DCOMPILE_*), for the reflection.
     pub flags: u32,
     /// What D3DReflect reads (the RDEF chunk): constant buffers with
@@ -304,6 +346,10 @@ impl Gen {
             gs_max_vertices: 0,
             gs_instances: 0,
             streams: Vec::new(),
+            source: Source::Inputs(file::INPUT),
+            tess: Tess::default(),
+            patch: Vec::new(),
+            control_outputs: Vec::new(),
         }
     }
 
@@ -365,7 +411,7 @@ impl Gen {
             for (i, s) in swz.iter_mut().enumerate() {
                 *s = (comp + (i as u8).min(n.saturating_sub(1))).min(3);
             }
-            Val { ty: Ty::vec(b, n), at: At::Reg(Reg { file: m.file, index, rel: m.rel, swz, modifier: 0 }) }
+            Val { ty: Ty::vec(b, n), at: At::Reg(Reg { file: m.file, index, rel: m.rel, vrel: None, swz, modifier: 0 }) }
         };
         match ty {
             Ty::Scalar(b) => vector(1, *b, &mem).retyped(ty.clone()),
@@ -415,12 +461,22 @@ impl Gen {
             | file::INPUT_THREAD_GROUP_ID
             | file::INPUT_THREAD_ID_IN_GROUP
             | file::INPUT_THREAD_ID_IN_GROUP_FLATTENED
-            | file::INPUT_GS_INSTANCE_ID => o.dims = 0,
-            // A geometry shader's inputs: v[vertex][register].
-            file::INPUT if self.stage == Stage::Geometry => {
+            | file::INPUT_GS_INSTANCE_ID
+            | file::OUTPUT_CONTROL_POINT_ID
+            | file::INPUT_DOMAIN_POINT
+            | file::INPUT_FORK_INSTANCE_ID
+            | file::INPUT_JOIN_INSTANCE_ID => o.dims = 0,
+            // A geometry or hull shader's inputs: v[vertex][register];
+            // control points: vicp[point][register], vocp[point][register].
+            file::INPUT_CONTROL_POINT | file::OUTPUT_CONTROL_POINT => {
                 o.dims = 2;
                 o.index = [r.index[1], r.index[0], 0];
-                o.relative[1] = r.rel;
+                o.relative = [r.vrel, r.rel, None];
+            }
+            file::INPUT if matches!(self.stage, Stage::Geometry | Stage::Hull) => {
+                o.dims = 2;
+                o.index = [r.index[1], r.index[0], 0];
+                o.relative = [r.vrel, r.rel, None];
             }
             _ => {
                 o.index = [r.index[0], 0, 0];
@@ -840,6 +896,23 @@ impl Gen {
                     }
                 }
             }
+            (Ty::Array(e, _), At::Parts(parts))
+                if constant.is_none() && matches!(self.stage, Stage::Geometry | Stage::Hull | Stage::Domain) && vertex_array(parts) =>
+            {
+                // A primitive's vertices or a patch's control points by
+                // an index known when the program runs: v[r0.x + 0][1].
+                let index = self.to_index(index)?;
+                let At::Reg(r) = &index.at else { return err("relative index") };
+                let rel = if r.file == file::TEMP && r.rel.is_none() {
+                    Relative { file: file::TEMP, index: [r.index[0], 0], component: r.swz[0] }
+                } else {
+                    let t = self.tmp(&UINT);
+                    self.store(&t, &index)?;
+                    let At::Reg(tr) = &t.at else { return err("relative index") };
+                    Relative { file: file::TEMP, index: [tr.index[0], 0], component: tr.swz[0] }
+                };
+                Ok(with_vertex_index(&parts[0], rel).retyped((**e).clone()))
+            }
             (_, At::Parts(parts)) | (_, At::Select(_, parts)) if matches!(v.ty, Ty::Array(..)) => {
                 let Ty::Array(e, _) = &v.ty else { unreachable!() };
                 let all = if let At::Parts(_) = v.at { parts.clone() } else { self.parts(v)? };
@@ -1242,6 +1315,18 @@ impl Gen {
             };
             return Ok(Ty::Texture(TexInfo { dim, ret, comps }));
         }
+        if t.name == "InputPatch" || t.name == "OutputPatch" {
+            // A patch's control points: an array of them.
+            let inner = match t.args.first() {
+                Some(TemplateArg::Type(inner)) => self.resolve(inner)?,
+                _ => return err(format!("{} needs a control point type", t.name)),
+            };
+            let n = match t.args.get(1) {
+                Some(TemplateArg::Number(n)) if (1..=32).contains(n) => *n as u32,
+                _ => return err(format!("X3000: {} needs 1 to 32 control points", t.name)),
+            };
+            return Ok(Ty::Array(Box::new(inner), n));
+        }
         if let Some(name) = ["PointStream", "LineStream", "TriangleStream"].iter().position(|s| *s == t.name) {
             let inner = match t.args.first() {
                 Some(TemplateArg::Type(inner)) => self.resolve(inner)?,
@@ -1548,10 +1633,95 @@ impl Gen {
                     }
                 }
             }
+            Stage::Hull | Stage::Domain => self.tess_attributes(main)?,
             _ => {}
         }
-        // Inputs, copied into temporaries the program may change.
         self.scopes.push(HashMap::new());
+        // Registers taken before the body: the statics'.
+        let first_temp = self.next_temp;
+        self.entry_body(main)?;
+        if self.stage == Stage::Hull {
+            // The patch constant function: the fork phase, after the
+            // control point phase (main), writing the patch constants
+            // to outputs of its own.
+            let name = main
+                .attribute_words
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("patchconstantfunc"))
+                .map(|(_, w)| w.clone())
+                .ok_or("error X3526: a hull shader needs [patchconstantfunc(\"name\")]")?;
+            let constants = self
+                .functions
+                .iter()
+                .find(|f| f.name == name && f.body.is_some())
+                .cloned()
+                .ok_or_else(|| format!("error X3526: patch constant function '{name}' not found"))?;
+            let special = core::mem::take(&mut self.special_inputs);
+            self.tess.control_point_phase = Some((self.program.instructions.len(), special, self.max_temp));
+            // The fork phase's temporaries start again after the statics'.
+            self.next_temp = first_temp;
+            self.max_temp = first_temp;
+            self.control_outputs = core::mem::take(&mut self.outputs);
+            self.tess.fork = true;
+            self.entry_body(&constants)?;
+            self.tess.fork = false;
+        }
+        self.scopes.pop();
+        Ok(())
+    }
+
+    /// A hull or domain shader's attributes: the domain (both), the
+    /// partitioning, output topology, output control points and largest
+    /// factor (hull shaders).
+    fn tess_attributes(&mut self, main: &Rc<Function>) -> R<()> {
+        let word = |name: &str| main.attribute_words.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, w)| w.to_ascii_lowercase());
+        let number = |name: &str| main.attributes.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).and_then(|(_, v)| v.first().copied());
+        self.tess.domain = match word("domain").as_deref() {
+            Some("isoline") => 1,
+            Some("tri") => 2,
+            Some("quad") => 3,
+            Some(other) => return err(format!("X3000: unknown domain '{other}'")),
+            None => return err("X3526: a hull or domain shader needs [domain(\"tri\" | \"quad\" | \"isoline\")]"),
+        };
+        if self.stage == Stage::Domain {
+            return Ok(());
+        }
+        self.tess.partitioning = match word("partitioning").as_deref() {
+            Some("integer") => 1,
+            Some("pow2") => 2,
+            Some("fractional_odd") => 3,
+            Some("fractional_even") => 4,
+            Some(other) => return err(format!("X3000: unknown partitioning '{other}'")),
+            None => return err("X3526: a hull shader needs [partitioning(...)]"),
+        };
+        self.tess.output_primitive = match word("outputtopology").as_deref() {
+            Some("point") => 1,
+            Some("line") => 2,
+            Some("triangle_cw") => 3,
+            Some("triangle_ccw") => 4,
+            Some(other) => return err(format!("X3000: unknown output topology '{other}'")),
+            None => return err("X3526: a hull shader needs [outputtopology(...)]"),
+        };
+        self.tess.output_points = match number("outputcontrolpoints") {
+            Some(n) if (0..=32).contains(&n) => n as u32,
+            Some(_) => return err("X3000: [outputcontrolpoints] out of range (0 to 32)"),
+            None => return err("X3526: a hull shader needs [outputcontrolpoints(n)]"),
+        };
+        let factor = number("maxtessfactor").map(|n| n as f32).or_else(|| word("maxtessfactor").and_then(|w| w.parse::<f32>().ok()));
+        if let Some(f) = factor {
+            if !(1.0..=64.0).contains(&f) {
+                return err("X3000: [maxtessfactor] out of range (1 to 64)");
+            }
+            self.tess.max_factor = Some(f);
+        }
+        Ok(())
+    }
+
+    /// An entry function's body: its parameters bound to the stage's
+    /// inputs (copied into temporaries the program may change), the
+    /// statics set, the body, its result and out parameters written to
+    /// the outputs, and `ret`.
+    fn entry_body(&mut self, main: &Rc<Function>) -> R<()> {
         let mut args = Vec::new();
         let mut outs: Vec<(Val, Option<String>, Ty, u32)> = Vec::new();
         for p in &main.params {
@@ -1574,6 +1744,46 @@ impl Gen {
                 self.streams.push(OutStream { place, topology });
                 args.push(Val { ty: ty.clone(), at: At::Object(index) });
                 continue;
+            }
+            if p.ty.name == "InputPatch" || p.ty.name == "OutputPatch" {
+                let Ty::Array(point, n) = &ty else { return err("a patch") };
+                let output = p.ty.name == "OutputPatch";
+                let source = match (self.stage, output, self.tess.fork) {
+                    (Stage::Hull, false, false) => Source::Inputs(file::INPUT),
+                    (Stage::Hull, false, true) | (Stage::Domain, true, _) => Source::Inputs(file::INPUT_CONTROL_POINT),
+                    (Stage::Hull, true, true) => Source::ControlOutputs,
+                    _ => return err(format!("X3000: an {} here", p.ty.name)),
+                };
+                if source == Source::ControlOutputs {
+                    if *n != self.tess.output_points {
+                        return err(format!("X3000: OutputPatch of {n} points, [outputcontrolpoints({})]", self.tess.output_points));
+                    }
+                    self.tess.reads_output_patch = true;
+                } else {
+                    if self.tess.input_points != 0 && self.tess.input_points != *n {
+                        return err(format!("X3000: patches of {} and {n} control points", self.tess.input_points));
+                    }
+                    self.tess.input_points = *n;
+                }
+                self.source = source;
+                let first = self.input_value(point, p.binding.semantic.as_deref(), 0);
+                self.source = Source::Inputs(file::INPUT);
+                let first = first?;
+                let parts = (0..*n).map(|k| with_vertex(&first, k)).collect();
+                args.push(Val { ty: ty.clone(), at: At::Parts(parts) });
+                continue;
+            }
+            if self.stage == Stage::Domain && !p.modifiers.is_out {
+                // What is not the domain location or the primitive ID is
+                // the patch constants (vpc#).
+                let semantic = p.binding.semantic.as_deref().map(|s| split_semantic(s).0.to_ascii_uppercase());
+                if !matches!(semantic.as_deref(), Some("SV_DOMAINLOCATION" | "SV_PRIMITIVEID")) {
+                    self.source = Source::Patch;
+                    let value = self.input_value(&ty, p.binding.semantic.as_deref(), 0);
+                    self.source = Source::Inputs(file::INPUT);
+                    args.push(value?);
+                    continue;
+                }
             }
             if self.stage == Stage::Geometry {
                 if let Some(primitive) = &p.modifiers.primitive {
@@ -1639,7 +1849,6 @@ impl Gen {
             self.output_value(&ty, semantic.as_deref(), &v, interp)?;
         }
         self.emit(op::RET, &[]);
-        self.scopes.pop();
         Ok(())
     }
 
@@ -1662,16 +1871,29 @@ impl Gen {
             (Stage::Compute, "SV_GROUPID") => Some((file::INPUT_THREAD_GROUP_ID, 3)),
             (Stage::Compute, "SV_GROUPTHREADID") => Some((file::INPUT_THREAD_ID_IN_GROUP, 3)),
             (Stage::Compute, "SV_GROUPINDEX") => Some((file::INPUT_THREAD_ID_IN_GROUP_FLATTENED, 1)),
-            (Stage::Geometry, "SV_PRIMITIVEID") => Some((file::INPUT_PRIMITIVEID, 1)),
+            (Stage::Geometry | Stage::Hull | Stage::Domain, "SV_PRIMITIVEID") => Some((file::INPUT_PRIMITIVEID, 1)),
+            (Stage::Hull, "SV_OUTPUTCONTROLPOINTID") if !self.tess.fork => Some((file::OUTPUT_CONTROL_POINT_ID, 1)),
             (Stage::Geometry, "SV_GSINSTANCEID") => Some((file::INPUT_GS_INSTANCE_ID, 1)),
             (Stage::Compute, _) => return err(format!("X4502: invalid compute shader input semantic '{semantic}'")),
             _ => None,
         };
+        if self.stage == Stage::Domain && upper == "SV_DOMAINLOCATION" {
+            let most = if self.tess.domain == 2 { 3 } else { 2 };
+            if !ty.is_vector_like() || ty.comps() > most || ty.base() != Some(B::Float) {
+                return err(format!("'SV_DomainLocation' must be a float{most} in this domain"));
+            }
+            let m = mask(ty.comps());
+            match self.special_inputs.iter_mut().find(|(g, _)| *g == file::INPUT_DOMAIN_POINT) {
+                Some((_, have)) => *have |= m,
+                None => self.special_inputs.push((file::INPUT_DOMAIN_POINT, m)),
+            }
+            return Ok(Val::reg(ty.clone(), file::INPUT_DOMAIN_POINT, [0, 0]));
+        }
         if let Some((f, most)) = special {
             if !ty.is_vector_like() || ty.comps() > most || !matches!(ty.base(), Some(B::Uint | B::Int)) {
                 return err(format!("'{semantic}' must be a uint{}", if most > 1 { format!(" vector of at most {most}") } else { String::new() }));
             }
-            let m = if f == file::INPUT_THREAD_ID_IN_GROUP_FLATTENED || f == file::INPUT_PRIMITIVEID || f == file::INPUT_GS_INSTANCE_ID {
+            let m = if matches!(f, file::INPUT_THREAD_ID_IN_GROUP_FLATTENED | file::INPUT_PRIMITIVEID | file::INPUT_GS_INSTANCE_ID | file::OUTPUT_CONTROL_POINT_ID) {
                 1
             } else {
                 mask(ty.comps())
@@ -1691,6 +1913,15 @@ impl Gen {
                 }
                 return Ok(Val { ty: ty.clone(), at: At::Parts(rows) });
             }
+            if let Ty::Array(e, n) = ty {
+                // An array: its elements by consecutive semantic indices
+                // (SV_TessFactor[4]).
+                let mut elements = Vec::new();
+                for i in 0..*n {
+                    elements.push(self.input_value(e, Some(&format!("{name}{}", index + i)), interp)?);
+                }
+                return Ok(Val { ty: ty.clone(), at: At::Parts(elements) });
+            }
             return err(format!("an input of type {}", ty.name()));
         }
         let b = ty.base().unwrap_or(B::Float);
@@ -1704,6 +1935,47 @@ impl Gen {
             "SV_SAMPLEINDEX" => 10,
             _ => 0,
         };
+        match self.source {
+            Source::Inputs(_) if matches!(self.stage, Stage::Hull | Stage::Domain) => {
+                // A patch's control points: one signature for every
+                // phase that reads them.
+                let f = if let Source::Inputs(f) = self.source { f } else { file::INPUT };
+                let register = match self.inputs.iter_mut().find(|io| io.semantic.eq_ignore_ascii_case(&name) && io.index == index) {
+                    Some(io) => {
+                        io.comps = io.comps.max(comps);
+                        io.register
+                    }
+                    None => {
+                        let register = self.inputs.len() as u32;
+                        self.inputs.push(Io { semantic: name, index, system_value: 0, base: b, comps, register, interpolation: 0, stream: 0 });
+                        register
+                    }
+                };
+                return Ok(Val::reg(ty.clone(), f, [register, 0]));
+            }
+            Source::Patch => {
+                let system_value = tess_factor_name(&upper, self.tess.domain, index)?.unwrap_or(0);
+                if system_value != 0 && (comps != 1 || b != B::Float) {
+                    return err(format!("'{name}' must be a float or an array of them"));
+                }
+                let register = match self.patch.iter().find(|io| io.semantic.eq_ignore_ascii_case(&name) && io.index == index) {
+                    Some(io) => io.register,
+                    None => {
+                        let register = self.patch.len() as u32;
+                        self.patch.push(Io { semantic: name, index, system_value, base: b, comps, register, interpolation: 0, stream: 0 });
+                        register
+                    }
+                };
+                return Ok(Val::reg(ty.clone(), file::INPUT_PATCH_CONSTANT, [register, 0]));
+            }
+            Source::ControlOutputs => {
+                let Some(io) = self.control_outputs.iter().find(|io| io.semantic.eq_ignore_ascii_case(&name) && io.index == index) else {
+                    return err(format!("X3000: '{name}{index}' is not an output control point's"));
+                };
+                return Ok(Val::reg(ty.clone(), file::OUTPUT_CONTROL_POINT, [io.register, 0]));
+            }
+            Source::Inputs(_) => {}
+        }
         let register = self.inputs.len() as u32;
         let interpolation = if self.stage != Stage::Pixel {
             0
@@ -1784,8 +2056,28 @@ impl Gen {
             }
             return Ok(());
         }
+        if let Ty::Array(e, n) = ty {
+            // Elements by consecutive semantic indices (SV_TessFactor[4]).
+            let elements = self.parts(value)?;
+            for i in 0..*n {
+                self.output_value(e, Some(&format!("{name}{}", index + i)), &elements[i as usize], interp)?;
+            }
+            return Ok(());
+        }
         if !ty.is_vector_like() {
             return err(format!("an output of type {}", ty.name()));
+        }
+        if self.stage == Stage::Hull && self.tess.fork {
+            // A patch constant: a tessellation factor or the program's.
+            let b = ty.base().unwrap_or(B::Float);
+            let system_value = tess_factor_name(&upper, self.tess.domain, index)?.unwrap_or(0);
+            if system_value != 0 && (ty.comps() != 1 || b != B::Float) {
+                return err(format!("'{name}' must be a float or an array of them"));
+            }
+            let register = self.outputs.len() as u32;
+            self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, interpolation: 0, stream: 0 });
+            let to = Val::reg(ty.clone(), file::OUTPUT, [register, 0]);
+            return self.store(&to, value);
         }
         let b = ty.base().unwrap_or(B::Float);
         if self.stage == Stage::Pixel && upper == "SV_DEPTH" {
@@ -2223,6 +2515,30 @@ impl Gen {
             }
         }
         let mut w = Writer::default();
+        match self.stage {
+            Stage::Hull => {
+                if self.tess.input_points == 0 {
+                    return err("X3000: a hull shader needs an InputPatch<point type, count>");
+                }
+                w.phase(op::HS_DECLS);
+                w.tess_declaration(op::DCL_INPUT_CONTROL_POINT_COUNT, self.tess.input_points);
+                w.tess_declaration(op::DCL_OUTPUT_CONTROL_POINT_COUNT, self.tess.output_points);
+                w.tess_declaration(op::DCL_TESS_DOMAIN, self.tess.domain);
+                w.tess_declaration(op::DCL_TESS_PARTITIONING, self.tess.partitioning);
+                w.tess_declaration(op::DCL_TESS_OUTPUT_PRIMITIVE, self.tess.output_primitive);
+                if let Some(f) = self.tess.max_factor {
+                    w.max_tess_factor(f);
+                }
+            }
+            Stage::Domain => {
+                if self.tess.input_points == 0 {
+                    return err("X3000: a domain shader needs an OutputPatch<point type, count>");
+                }
+                w.tess_declaration(op::DCL_INPUT_CONTROL_POINT_COUNT, self.tess.input_points);
+                w.tess_declaration(op::DCL_TESS_DOMAIN, self.tess.domain);
+            }
+            _ => {}
+        }
         w.global_flags(1);
         self.cbuffers.sort_by_key(|c| c.0);
         self.cbuffers.dedup_by_key(|c| c.0);
@@ -2264,6 +2580,122 @@ impl Gen {
         if let Some(size) = self.thread_group {
             w.thread_group(size);
         }
+        if self.stage == Stage::Hull {
+            self.hull_phases(&mut w);
+        } else {
+            self.stage_declarations(&mut w)?;
+        }
+        let component = |b: B| match b {
+            B::Float => 3,
+            B::Int => 2,
+            B::Uint | B::Bool => 1,
+        };
+        let element = |io: &Io, output: bool| Element {
+            name: io.semantic.clone(),
+            index: io.index,
+            system_value: if io.system_value == 64 { 0 } else { io.system_value },
+            component_type: component(io.base),
+            register: io.register,
+            mask: mask(io.comps),
+            rw_mask: if output { !mask(io.comps) & 0xF } else { mask(io.comps) },
+        };
+        let isgn: Vec<Element> = self.inputs.iter().map(|io| element(io, false)).collect();
+        // A hull shader's outputs are its control points', its patch
+        // constants (PCSG) the fork phase's; a domain shader reads them.
+        let (control, patch): (&[Io], Option<Vec<Element>>) = match self.stage {
+            Stage::Hull => (&self.control_outputs, Some(self.outputs.iter().map(|io| element(io, true)).collect())),
+            Stage::Domain => (&self.outputs, Some(self.patch.iter().map(|io| element(io, false)).collect())),
+            _ => (&self.outputs, None),
+        };
+        let mut osgn: Vec<Element> = control.iter().map(|io| element(io, true)).collect();
+        if self.writes_depth {
+            osgn.push(Element { name: "SV_Depth".into(), index: 0, system_value: 0, component_type: 3, register: u32::MAX, mask: 1, rw_mask: 0xE });
+        }
+        let kind = match self.stage {
+            Stage::Pixel => 0,
+            Stage::Vertex => 1,
+            Stage::Geometry => 2,
+            Stage::Hull => 3,
+            Stage::Domain => 4,
+            Stage::Compute => 5,
+        };
+        let minor = 0;
+        let code = w.program(kind, self.major, minor);
+        let tag = if self.major >= 5 { *b"SHEX" } else { *b"SHDR" };
+        let outputs = if self.stage == Stage::Geometry && self.major >= 5 {
+            let streams: Vec<u32> = self.outputs.iter().map(|o| o.stream).collect();
+            (*b"OSG5", dxbc::signature5(&osgn, &streams))
+        } else {
+            (*b"OSGN", dxbc::signature(&osgn))
+        };
+        let rdef = self.rdef(kind, minor);
+        let mut chunks = vec![(*b"RDEF", rdef), (*b"ISGN", dxbc::signature(&isgn)), outputs];
+        if let Some(patch) = patch {
+            chunks.push((*b"PCSG", dxbc::signature(&patch)));
+        }
+        chunks.push((tag, code));
+        Ok(dxbc::container(&chunks))
+    }
+
+    /// A hull shader's phases: the control point phase (main) with its
+    /// inputs v[n][r], outputs and instructions, then the fork phase (the
+    /// patch constant function) with the control points as vicp (and
+    /// vocp), the patch constants as outputs, the tessellation factors
+    /// with their names.
+    fn hull_phases(&self, w: &mut Writer) {
+        let (end, control_special, control_temps) =
+            self.tess.control_point_phase.clone().unwrap_or((self.program.instructions.len(), Vec::new(), self.max_temp));
+        let n = self.tess.input_points;
+        w.phase(op::HS_CONTROL_POINT_PHASE);
+        for (f, m) in &control_special {
+            w.input_special(*f, *m);
+        }
+        for io in &self.inputs {
+            w.input_points(file::INPUT, n, io.register, mask(io.comps));
+        }
+        for io in &self.control_outputs {
+            let sv = (1..=3).contains(&io.system_value).then_some(io.system_value);
+            w.output(io.register, mask(io.comps), sv);
+        }
+        self.temporaries(w, control_temps);
+        self.instructions(w, 0, end);
+        w.phase(op::HS_FORK_PHASE);
+        for (f, m) in &self.special_inputs {
+            w.input_special(*f, *m);
+        }
+        for io in &self.inputs {
+            w.input_points(file::INPUT_CONTROL_POINT, n, io.register, mask(io.comps));
+        }
+        if self.tess.reads_output_patch {
+            for io in &self.control_outputs {
+                w.input_points(file::OUTPUT_CONTROL_POINT, self.tess.output_points, io.register, mask(io.comps));
+            }
+        }
+        for io in &self.outputs {
+            let sv = (io.system_value != 0).then(|| tess_factor_declared(io.system_value, io.index));
+            w.output(io.register, mask(io.comps), sv);
+        }
+        self.temporaries(w, self.max_temp);
+        self.instructions(w, end, self.program.instructions.len());
+    }
+
+    fn temporaries(&self, w: &mut Writer, count: u32) {
+        w.temps(count);
+        for (x, size) in self.indexable.iter().enumerate() {
+            w.indexable_temp(x as u32, *size);
+        }
+    }
+
+    fn instructions(&self, w: &mut Writer, from: usize, to: usize) {
+        for inst in &self.program.instructions[from..to] {
+            let ops = &self.program.operands[inst.first as usize..(inst.first + u32::from(inst.count)) as usize];
+            w.instruction(inst, ops);
+        }
+    }
+
+    /// The other stages' input and output declarations, temporaries and
+    /// instructions.
+    fn stage_declarations(&self, w: &mut Writer) -> R<()> {
         for (f, m) in &self.special_inputs {
             w.input_special(*f, *m);
         }
@@ -2274,6 +2706,8 @@ impl Gen {
             let m = mask(io.comps);
             if let Some((_, vertices)) = self.gs_input {
                 w.input_gs(vertices, io.register, m);
+            } else if self.stage == Stage::Domain {
+                w.input_points(file::INPUT_CONTROL_POINT, self.tess.input_points, io.register, m);
             } else if self.stage == Stage::Pixel {
                 let sv = (io.system_value != 0).then_some(io.system_value);
                 w.input_ps(io.register, m, io.interpolation, sv);
@@ -2281,6 +2715,10 @@ impl Gen {
                 let sv = (io.system_value != 0).then_some(io.system_value);
                 w.input(io.register, m, sv);
             }
+        }
+        for io in &self.patch {
+            let sv = (io.system_value != 0).then(|| tess_factor_declared(io.system_value, io.index));
+            w.input_patch(io.register, mask(io.comps), sv);
         }
         if self.stage == Stage::Geometry {
             if self.streams.is_empty() {
@@ -2317,68 +2755,9 @@ impl Gen {
         if self.writes_depth {
             w.output_depth();
         }
-        w.temps(self.max_temp);
-        for (x, size) in self.indexable.iter().enumerate() {
-            w.indexable_temp(x as u32, *size);
-        }
-        for i in 0..self.program.instructions.len() {
-            let inst = self.program.instructions[i];
-            let ops = &self.program.operands[inst.first as usize..(inst.first + u32::from(inst.count)) as usize];
-            w.instruction(&inst, ops);
-        }
-        let component = |b: B| match b {
-            B::Float => 3,
-            B::Int => 2,
-            B::Uint | B::Bool => 1,
-        };
-        let isgn: Vec<Element> = self
-            .inputs
-            .iter()
-            .map(|io| Element {
-                name: io.semantic.clone(),
-                index: io.index,
-                system_value: io.system_value,
-                component_type: component(io.base),
-                register: io.register,
-                mask: mask(io.comps),
-                rw_mask: mask(io.comps),
-            })
-            .collect();
-        let mut osgn: Vec<Element> = self
-            .outputs
-            .iter()
-            .map(|io| Element {
-                name: io.semantic.clone(),
-                index: io.index,
-                system_value: if io.system_value == 64 { 0 } else { io.system_value },
-                component_type: component(io.base),
-                register: io.register,
-                mask: mask(io.comps),
-                rw_mask: if self.stage == Stage::Pixel { !mask(io.comps) & 0xF } else { !mask(io.comps) & 0xF },
-            })
-            .collect();
-        if self.writes_depth {
-            osgn.push(Element { name: "SV_Depth".into(), index: 0, system_value: 0, component_type: 3, register: u32::MAX, mask: 1, rw_mask: 0xE });
-        }
-        let kind = match self.stage {
-            Stage::Pixel => 0,
-            Stage::Vertex => 1,
-            Stage::Geometry => 2,
-            Stage::Hull => 3,
-            Stage::Domain => 4,
-            Stage::Compute => 5,
-        };
-        let minor = 0;
-        let code = w.program(kind, self.major, minor);
-        let tag = if self.major >= 5 { *b"SHEX" } else { *b"SHDR" };
-        let outputs = if self.stage == Stage::Geometry && self.major >= 5 {
-            let streams: Vec<u32> = self.outputs.iter().map(|o| o.stream).collect();
-            (*b"OSG5", dxbc::signature5(&osgn, &streams))
-        } else {
-            (*b"OSGN", dxbc::signature(&osgn))
-        };
-        let rdef = self.rdef(kind, minor);
-        Ok(dxbc::container(&[(*b"RDEF", rdef), (*b"ISGN", dxbc::signature(&isgn)), outputs, (tag, code)]))
+        self.temporaries(w, self.max_temp);
+        self.instructions(w, 0, self.program.instructions.len());
+        Ok(())
     }
 
     /// The RDEF chunk: the constant buffers (their variables marked used
@@ -2559,7 +2938,7 @@ impl Val {
 /// `vertex`'s (v[vertex][r]).
 fn with_vertex(v: &Val, vertex: u32) -> Val {
     let at = match &v.at {
-        At::Reg(r) if r.file == file::INPUT => {
+        At::Reg(r) if is_vertex_file(r.file) => {
             let mut r = r.clone();
             r.index[1] = vertex;
             At::Reg(r)
@@ -2570,6 +2949,74 @@ fn with_vertex(v: &Val, vertex: u32) -> Val {
         other => other.clone(),
     };
     Val { ty: v.ty.clone(), at }
+}
+
+/// Register files indexed by vertex or control point first.
+fn is_vertex_file(f: u8) -> bool {
+    matches!(f, file::INPUT | file::INPUT_CONTROL_POINT | file::OUTPUT_CONTROL_POINT)
+}
+
+/// A vertex's value (vertex 0's registers) as the vertex a register
+/// holds the index of.
+fn with_vertex_index(v: &Val, rel: Relative) -> Val {
+    let at = match &v.at {
+        At::Reg(r) if is_vertex_file(r.file) => {
+            let mut r = r.clone();
+            r.index[1] = 0;
+            r.vrel = Some(rel);
+            At::Reg(r)
+        }
+        At::Parts(p) => At::Parts(p.iter().map(|x| with_vertex_index(x, rel)).collect()),
+        At::Columns(p) => At::Columns(p.iter().map(|x| with_vertex_index(x, rel)).collect()),
+        At::Gather(p) => At::Gather(p.iter().map(|x| with_vertex_index(x, rel)).collect()),
+        other => other.clone(),
+    };
+    Val { ty: v.ty.clone(), at }
+}
+
+/// Whether array parts are one value per vertex (`with_vertex` of the
+/// first), registers of a vertex-indexed file.
+fn vertex_array(parts: &[Val]) -> bool {
+    fn has_vertex_register(v: &Val) -> bool {
+        match &v.at {
+            At::Reg(r) => is_vertex_file(r.file) && r.vrel.is_none(),
+            At::Parts(p) | At::Columns(p) | At::Gather(p) => p.iter().any(has_vertex_register),
+            _ => false,
+        }
+    }
+    !parts.is_empty() && has_vertex_register(&parts[0]) && parts.iter().enumerate().all(|(k, p)| *p == with_vertex(&parts[0], k as u32))
+}
+
+/// A tessellation factor's system value in a signature (D3D_NAME): quad
+/// edges 11 and insides 12, triangle edges 13 and inside 14, an
+/// isoline's detail 15 and density 16 (its factors are density, then
+/// detail); with how many of them the domain has.
+fn tess_factor_name(semantic: &str, domain: u32, index: u32) -> R<Option<u32>> {
+    let (name, count) = match (semantic, domain) {
+        ("SV_TESSFACTOR", 3) => (11, 4),
+        ("SV_INSIDETESSFACTOR", 3) => (12, 2),
+        ("SV_TESSFACTOR", 2) => (13, 3),
+        ("SV_INSIDETESSFACTOR", 2) => (14, 1),
+        ("SV_TESSFACTOR", 1) => (if index == 0 { 16 } else { 15 }, 2),
+        ("SV_TESSFACTOR" | "SV_INSIDETESSFACTOR", _) => return err(format!("X4516: {semantic} does not belong to this domain")),
+        _ => return Ok(None),
+    };
+    if index >= count {
+        return err(format!("X4516: {semantic}{index}: the domain has {count}"));
+    }
+    Ok(Some(name))
+}
+
+/// A tessellation factor's name in a declaration (D3D10_SB_NAME).
+pub(super) fn tess_factor_declared(name: u32, index: u32) -> u32 {
+    match name {
+        11 => 11 + index.min(3),
+        12 => 15 + index.min(1),
+        13 => 17 + index.min(2),
+        14 => 20,
+        15 => 21,
+        _ => 22,
+    }
 }
 
 /// A value's bits as another component kind (constants).

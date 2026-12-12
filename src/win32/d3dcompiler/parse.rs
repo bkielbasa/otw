@@ -134,6 +134,10 @@ pub struct Function {
     pub body: Option<Vec<Stmt>>,
     /// `[numthreads(...)]`, `[maxvertexcount(n)]`, ... as (name, numbers).
     pub attributes: Vec<(String, Vec<i64>)>,
+    /// The attributes' words and other numbers: `[domain("quad")]`,
+    /// `[patchconstantfunc("constants")]`, `[maxtessfactor(15.5)]`, as
+    /// (name, its first word or non-integer number as written).
+    pub attribute_words: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -465,7 +469,13 @@ impl<'a> Parser<'a> {
 
     /// `[name(args)]` attributes, as numbers.
     fn attributes(&mut self) -> R<Vec<(String, Vec<i64>)>> {
+        Ok(self.attributes_with_words()?.0)
+    }
+
+    /// `[name(args)]` attributes: their numbers, and their words.
+    fn attributes_with_words(&mut self) -> R<(Vec<(String, Vec<i64>)>, Vec<(String, String)>)> {
         let mut out = Vec::new();
+        let mut words = Vec::new();
         while self.is("[") && matches!(self.peek_at(1), Some(Tok::Ident(_))) {
             self.at += 1;
             let name = self.ident()?;
@@ -475,6 +485,8 @@ impl<'a> Parser<'a> {
                 while !(depth == 0 && self.is(")")) {
                     match self.peek() {
                         Some(Tok::Int(v, _)) => args.push(*v),
+                        Some(Tok::Ident(w)) if !words.iter().any(|(n, _): &(String, String)| *n == name) => words.push((name.clone(), w.clone())),
+                        Some(Tok::Float(v)) if !words.iter().any(|(n, _): &(String, String)| *n == name) => words.push((name.clone(), format!("{v}"))),
                         Some(Tok::Punct("(")) => depth += 1,
                         Some(Tok::Punct(")")) => depth -= 1,
                         None => return self.error("attribute without ')'"),
@@ -487,7 +499,7 @@ impl<'a> Parser<'a> {
             self.expect("]")?;
             out.push((name, args));
         }
-        Ok(out)
+        Ok((out, words))
     }
 
     fn declarators(&mut self, modifiers: &Modifiers, ty: &TypeName) -> R<Vec<VarDecl>> {
@@ -511,7 +523,7 @@ impl<'a> Parser<'a> {
             if self.eat(";") {
                 continue;
             }
-            let attributes = self.attributes()?;
+            let (attributes, attribute_words) = self.attributes_with_words()?;
             if self.is_word("cbuffer") || self.is_word("tbuffer") {
                 self.at += 1;
                 let name = self.ident()?;
@@ -573,7 +585,7 @@ impl<'a> Parser<'a> {
                 let params = self.params()?;
                 let binding = self.binding()?;
                 let body = if self.eat(";") { None } else { Some(self.block()?) };
-                out.push(External::Function(Function { ret: ty, name, params, semantic: binding.semantic, body, attributes }));
+                out.push(External::Function(Function { ret: ty, name, params, semantic: binding.semantic, body, attributes, attribute_words }));
                 continue;
             }
             self.at -= 1;

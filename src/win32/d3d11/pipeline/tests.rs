@@ -940,6 +940,23 @@ fn hull_and_domain_shaders_tessellate_a_patch() {
 }
 
 #[test]
+fn hull_and_domain_shaders_compiled_by_otw_draw_what_vkd3ds_draw() {
+    // #375: the same HLSL through OTW's D3DCompile; every pixel alike.
+    let compiled = |name: &str, source: &str, target: &str| {
+        let code = crate::win32::d3dcompiler::compile(source, &[], "main", target, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        Arc::new(Shader::parse(&code).unwrap())
+    };
+    let (mut theirs, pipeline) = ts_setup(&PATCH);
+    draw(&mut theirs, &pipeline, DrawCall::Vertices(4, 0, 1, 0)).unwrap();
+    let (mut ours, mut pipeline) = ts_setup(&PATCH);
+    pipeline.hs.shader = Some(compiled("hs_quad", include_str!("../dxbc/testdata/hs_quad.hlsl"), "hs_5_0"));
+    pipeline.ds.shader = Some(compiled("ds_quad", include_str!("../dxbc/testdata/ds_quad.hlsl"), "ds_5_0"));
+    draw(&mut ours, &pipeline, DrawCall::Vertices(4, 0, 1, 0)).unwrap();
+    assert_eq!(pixel32(&ours, 16, 15), [128, 64, 255, 255]);
+    assert!(ours[&4].texture().unwrap().data[0] == theirs[&4].texture().unwrap().data[0]);
+}
+
+#[test]
 fn a_patch_list_without_tessellation_shaders_draws_nothing() {
     let (mut resources, mut pipeline) = ts_setup(&PATCH);
     pipeline.hs.shader = None;

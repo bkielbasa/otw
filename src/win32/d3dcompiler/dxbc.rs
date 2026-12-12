@@ -182,7 +182,13 @@ pub fn operand_tokens(o: &Operand, source: bool) -> Vec<u32> {
     let components = match o.file {
         file::SAMPLER | file::RESOURCE | file::LABEL | file::NULL if o.mask == 0 => 0,
         file::NULL => 0,
-        file::OUTPUT_DEPTH | file::OUTPUT_DEPTH_GREATER_EQUAL | file::OUTPUT_DEPTH_LESS_EQUAL | file::INPUT_PRIMITIVEID => 1,
+        file::OUTPUT_DEPTH
+        | file::OUTPUT_DEPTH_GREATER_EQUAL
+        | file::OUTPUT_DEPTH_LESS_EQUAL
+        | file::INPUT_PRIMITIVEID
+        | file::OUTPUT_CONTROL_POINT_ID
+        | file::INPUT_FORK_INSTANCE_ID
+        | file::INPUT_JOIN_INSTANCE_ID => 1,
         file::IMMEDIATE32 if !source => 1,
         _ if o.mask == 0 && !source => 0,
         _ => 2,
@@ -384,6 +390,42 @@ impl Writer {
     pub fn input_gs(&mut self, vertices: u32, r: u32, mask: u8) {
         let o = operand_tokens(&reg(file::INPUT, 2, [vertices, r, 0], mask), false);
         self.opcode(u32::from(op::DCL_INPUT), &o);
+    }
+
+    /// dcl_input of a patch's control points: v[n][r], vicp[n][r] or
+    /// vocp[n][r].
+    pub fn input_points(&mut self, f: u8, points: u32, r: u32, mask: u8) {
+        let o = operand_tokens(&reg(f, 2, [points, r, 0], mask), false);
+        self.opcode(u32::from(op::DCL_INPUT), &o);
+    }
+
+    /// dcl_input vpc<r>.mask, or dcl_input_siv with a tessellation
+    /// factor's name (D3D10_SB_NAME).
+    pub fn input_patch(&mut self, r: u32, mask: u8, name: Option<u32>) {
+        let mut body = operand_tokens(&reg(file::INPUT_PATCH_CONSTANT, 1, [r, 0, 0], mask), false);
+        match name {
+            None => self.opcode(u32::from(op::DCL_INPUT), &body),
+            Some(name) => {
+                body.push(name);
+                self.opcode(u32::from(op::DCL_INPUT_SIV), &body);
+            }
+        }
+    }
+
+    /// hs_decls, hs_control_point_phase, hs_fork_phase, hs_join_phase.
+    pub fn phase(&mut self, opcode: u16) {
+        self.opcode(u32::from(opcode), &[]);
+    }
+
+    /// A hull or domain shader's declaration with its value in the
+    /// opcode token: control point counts, domain, partitioning, output
+    /// primitive.
+    pub fn tess_declaration(&mut self, opcode: u16, value: u32) {
+        self.opcode(u32::from(opcode) | (value << 11), &[]);
+    }
+
+    pub fn max_tess_factor(&mut self, factor: f32) {
+        self.opcode(u32::from(op::DCL_HS_MAX_TESSFACTOR), &[factor.to_bits()]);
     }
 
     /// A geometry shader's input primitive (D3D10_SB_PRIMITIVE).

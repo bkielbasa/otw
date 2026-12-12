@@ -72,8 +72,8 @@ pub fn profile(target: &str) -> Result<(Stage, u32, u32), String> {
 /// Compile `source` for `target` (vs_4_0, ps_5_0, ...) from `entry`.
 pub fn compile(source: &str, defines: &[(String, String)], entry: &str, target: &str, flags: u32) -> Result<Vec<u8>, String> {
     let (stage, major, _minor) = profile(target)?;
-    if !matches!(stage, Stage::Vertex | Stage::Pixel | Stage::Geometry | Stage::Compute) {
-        return Err(format!("error X3501: '{target}': hull and domain shaders are not compiled yet"));
+    if matches!(stage, Stage::Hull | Stage::Domain) && major < 5 {
+        return Err(format!("error X3501: '{target}': hull and domain shaders are shader model 5"));
     }
     if stage == Stage::Compute && major < 5 {
         // cs_4_x is a restricted model of its own (one UAV, no atomics
@@ -102,9 +102,33 @@ fn without_quoted_directives(source: &str) -> String {
                 continue;
             }
         }
-        out.push_str(line);
+        out.push_str(&unquoted_words(line));
         out.push('\n');
     }
+    out
+}
+
+/// A line with its quoted words unquoted: `[domain("quad")]` as
+/// `[domain(quad)]`. GLSL's tokens have no strings; the attributes of
+/// hull and domain shaders take them (domain, partitioning, output
+/// topology, patch constant function). Other strings stay as they are.
+fn unquoted_words(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(open) = rest.find('"') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('"') else { break };
+        let word = &after[..close];
+        let is_word = word.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        out.push_str(&rest[..open]);
+        if is_word {
+            out.push_str(word);
+        } else {
+            out.push_str(&rest[open..open + close + 2]);
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
     out
 }
 

@@ -308,7 +308,7 @@ fn compute_shaders_are_refused_without_what_they_need() {
     let e = compile("[numthreads(1,1,1)] void main() {}", &[], "main", "cs_4_0", 0).unwrap_err();
     assert!(e.contains("cs_5_0"), "{e}");
     let e = compile("void main() {}", &[], "main", "hs_5_0", 0).unwrap_err();
-    assert!(e.contains("hull"), "{e}");
+    assert!(e.contains("domain"), "{e}");
 }
 
 // ── Geometry shaders ──────────────────────────────────────────────────
@@ -487,4 +487,244 @@ fn a_matrix_row_picked_at_run_time_is_read() {
     );
     let row: Vec<f32> = (0..4).map(|c| f32::from_bits(word(&m, 0, 4 * c))).collect();
     assert_eq!(row, [9.0, 10.0, 11.0, 12.0]);
+}
+
+// ── Hull and domain shaders ───────────────────────────────────────────
+
+/// Values by semantic (upper case name, index) of the registers a
+/// signature places, the components its mask names packed first.
+fn by_semantic(elements: &[crate::win32::d3d11::dxbc::SignatureElement], registers: &[[u32; 4]]) -> Vec<(String, u32, [f32; 4])> {
+    let mut out: Vec<(String, u32, [f32; 4])> = elements
+        .iter()
+        .filter(|e| e.register != u32::MAX)
+        .map(|e| {
+            let mut value = [0f32; 4];
+            let mut c = 0;
+            for k in 0..4 {
+                if e.mask & (1 << k) != 0 {
+                    value[c] = f32::from_bits(registers.get(e.register as usize).map_or(0, |r| r[k]));
+                    c += 1;
+                }
+            }
+            (e.name.to_ascii_uppercase(), e.semantic_index, value)
+        })
+        .collect();
+    out.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    out
+}
+
+/// Seeded values for each control point's inputs (by semantic, so two
+/// compilations with different registers get the same ones).
+fn fill_points(shader: &Shader, inv: &mut Invocation, points: usize, seed: u32) {
+    for p in 0..points {
+        for e in shader.inputs.iter().filter(|e| e.register != u32::MAX) {
+            let mut c = 0;
+            for k in 0..4 {
+                if e.mask & (1 << k) != 0 {
+                    let x = (seed * 7 + p as u32 * 13 + e.semantic_index * 5 + c * 3 + e.name.len() as u32) % 17;
+                    inv.inputs[p * inv.vertex_stride + e.register as usize][k] = (x as f32 / 4.0 - 2.0).to_bits();
+                    c += 1;
+                }
+            }
+        }
+    }
+}
+
+/// A hull shader run over one patch as the pipeline runs it: the control
+/// point phase per output point, then the fork and join phases; each
+/// output point's values and the patch constants, by semantic.
+type Values = Vec<(String, u32, [f32; 4])>;
+fn hull(shader: &Shader, seed: u32) -> (Vec<Values>, Values) {
+    let p = shader.program();
+    let mut inv = Invocation::new(shader);
+    fill_points(shader, &mut inv, p.input_control_points as usize, seed);
+    inv.primitive_id = seed;
+    let registers = shader.outputs.iter().map(|o| o.register as usize + 1).max().unwrap_or(0);
+    let control = p.phases.iter().find(|ph| ph.kind == crate::win32::d3d11::dxbc::op::HS_CONTROL_POINT_PHASE).copied().unwrap();
+    let mut points = Vec::new();
+    let mut all = Vec::new();
+    for i in 0..p.output_control_points {
+        inv.control_point = i;
+        resume(shader, &mut inv, &Memory::default(), control.start as usize, true, &mut []).unwrap();
+        let regs: Vec<[u32; 4]> = (0..registers).map(|r| inv.outputs[r]).collect();
+        points.push(by_semantic(&shader.outputs, &regs));
+        all.extend(regs);
+    }
+    inv.control_points = all;
+    inv.control_point_stride = registers;
+    for o in inv.outputs.iter_mut() {
+        *o = [0; 4];
+    }
+    inv.keep_outputs = true;
+    for phase in p.phases.iter().filter(|ph| ph.kind != crate::win32::d3d11::dxbc::op::HS_CONTROL_POINT_PHASE) {
+        for instance in 0..phase.instances.max(1) {
+            inv.instance = instance;
+            resume(shader, &mut inv, &Memory::default(), phase.start as usize, true, &mut []).unwrap();
+        }
+    }
+    (points, by_semantic(&shader.patch, &inv.outputs))
+}
+
+fn same_values(a: &Values, b: &Values) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0 && x.1 == y.1 && x.2.iter().zip(&y.2).all(|(p, q)| (p - q).abs() <= 1e-5 * p.abs().max(1.0)))
+}
+
+#[test]
+fn the_hull_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
+    for (name, source, reference) in [
+        ("hs_quad", include_str!("../d3d11/dxbc/testdata/hs_quad.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/hs_quad.dxbc")[..]),
+        ("hs_odd", include_str!("../d3d11/dxbc/testdata/hs_odd.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/hs_odd.dxbc")[..]),
+        ("hs_even", include_str!("../d3d11/dxbc/testdata/hs_even.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/hs_even.dxbc")[..]),
+    ] {
+        let code = compile(source, &[], "main", "hs_5_0", 0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let ours = Shader::parse(&code).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let theirs = Shader::parse(reference).unwrap();
+        assert_eq!(ours.stage, Stage::Hull);
+        let (a, b) = (ours.program(), theirs.program());
+        assert_eq!(
+            (a.input_control_points, a.output_control_points, a.domain, a.partitioning, a.output_primitive),
+            (b.input_control_points, b.output_control_points, b.domain, b.partitioning, b.output_primitive),
+            "{name}"
+        );
+        let phases = |p: &crate::win32::d3d11::dxbc::Program| p.phases.iter().map(|ph| ph.kind).collect::<Vec<u16>>();
+        assert_eq!(phases(a)[0], crate::win32::d3d11::dxbc::op::HS_CONTROL_POINT_PHASE, "{name}");
+        // The patch constant signature: the same factors (and colour).
+        let patch = |s: &Shader| {
+            let mut v: Vec<(String, u32, u32)> = s.patch.iter().map(|e| (e.name.to_ascii_uppercase(), e.semantic_index, e.system_value)).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(patch(&ours), patch(&theirs), "{name}");
+        for seed in 1..=4 {
+            let (our_points, our_patch) = hull(&ours, seed);
+            let (their_points, their_patch) = hull(&theirs, seed);
+            assert_eq!(our_points.len(), their_points.len(), "{name}");
+            for (x, y) in our_points.iter().zip(&their_points) {
+                assert!(same_values(x, y), "{name} seed {seed}: points {x:?} / {y:?}");
+            }
+            assert!(same_values(&our_patch, &their_patch), "{name} seed {seed}: patch {our_patch:?} / {their_patch:?}");
+        }
+    }
+}
+
+/// A domain shader run at a point of the domain with seeded control
+/// points and patch constants: its outputs by semantic.
+fn domain(shader: &Shader, seed: u32, at: [f32; 3]) -> Values {
+    let mut inv = Invocation::new(shader);
+    fill_points(shader, &mut inv, shader.program().input_control_points as usize, seed);
+    for e in &shader.patch {
+        for k in 0..4 {
+            if e.mask & (1 << k) != 0 {
+                inv.patch[e.register as usize][k] = ((seed + e.semantic_index * 3 + k as u32) as f32 * 0.375).to_bits();
+            }
+        }
+    }
+    inv.domain = at;
+    execute(shader, &mut inv, &Memory::default()).unwrap();
+    by_semantic(&shader.outputs, &inv.outputs)
+}
+
+#[test]
+fn the_domain_testdata_shader_places_points_where_vkd3ds_compilation_does() {
+    let code = compile(include_str!("../d3d11/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
+    let ours = Shader::parse(&code).unwrap();
+    let theirs = Shader::parse(include_bytes!("../d3d11/dxbc/testdata/ds_quad.dxbc")).unwrap();
+    assert_eq!(ours.stage, Stage::Domain);
+    assert_eq!((ours.program().domain, ours.program().input_control_points), (3, 4));
+    for seed in 1..=3 {
+        for at in [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.25, 0.75, 0.0], [1.0, 1.0, 0.0]] {
+            let (a, b) = (domain(&ours, seed, at), domain(&theirs, seed, at));
+            assert!(same_values(&a, &b), "seed {seed} at {at:?}: {a:?} / {b:?}");
+        }
+    }
+}
+
+#[test]
+fn a_patch_constant_function_reads_the_output_control_points_and_the_primitive() {
+    // A triangle patch: the control point phase scales its points, the
+    // patch constant function reads them back (vocp) with the
+    // primitive ID and splits the edges by them.
+    let source = r#"
+        struct P { float3 pos : POSITION; };
+        struct C { float e[3] : SV_TessFactor; float i : SV_InsideTessFactor; uint id : PRIM; };
+        C patchfn(InputPatch<P, 3> ip, OutputPatch<P, 3> op, uint id : SV_PrimitiveID) {
+            C c;
+            c.e[0] = op[0].pos.x; c.e[1] = op[1].pos.x; c.e[2] = op[2].pos.x;
+            c.i = ip[0].pos.y;
+            c.id = id;
+            return c;
+        }
+        [domain("tri")] [partitioning("fractional_odd")] [outputtopology("triangle_ccw")]
+        [outputcontrolpoints(3)] [patchconstantfunc("patchfn")] [maxtessfactor(15.5)]
+        P main(InputPatch<P, 3> ip, uint i : SV_OutputControlPointID) { P o; o.pos = ip[i].pos * 2; return o; }
+    "#;
+    let shader = Shader::parse(&compile(source, &[], "main", "hs_5_0", 0).unwrap()).unwrap();
+    let p = shader.program();
+    assert_eq!((p.domain, p.partitioning, p.output_primitive, p.max_tess_factor), (2, 3, 4, 15.5));
+    let names: Vec<(u32, u32)> = shader.patch.iter().map(|e| (e.system_value, e.semantic_index)).collect();
+    assert_eq!(names, [(13, 0), (13, 1), (13, 2), (14, 0), (0, 0)]);
+    let mut inv = Invocation::new(&shader);
+    for k in 0..3 {
+        inv.inputs[k * inv.vertex_stride] = [(k as f32 + 1.0).to_bits(), 0.75f32.to_bits(), 0, 0];
+    }
+    inv.primitive_id = 9;
+    let mut points = Vec::new();
+    for i in 0..3 {
+        inv.control_point = i;
+        resume(&shader, &mut inv, &Memory::default(), p.phases[0].start as usize, true, &mut []).unwrap();
+        points.push(inv.outputs[0]);
+    }
+    assert_eq!(f32::from_bits(points[2][0]), 6.0);
+    inv.control_points = points;
+    inv.control_point_stride = 1;
+    inv.keep_outputs = true;
+    resume(&shader, &mut inv, &Memory::default(), p.phases[1].start as usize, true, &mut []).unwrap();
+    let f = |r: usize| f32::from_bits(inv.outputs[r][0]);
+    assert_eq!([f(0), f(1), f(2), f(3)], [2.0, 4.0, 6.0, 0.75]);
+    assert_eq!(inv.outputs[4][0], 9);
+}
+
+#[test]
+fn hull_and_domain_shaders_are_refused_without_what_they_need() {
+    let ds = "struct P { float2 pos : POSITION; }; struct C { float e[4] : SV_TessFactor; float i[2] : SV_InsideTessFactor; };";
+    let e = compile(&format!("{ds} float4 main(C c, float2 uv : SV_DomainLocation, const OutputPatch<P, 4> p) : SV_Position {{ return 0; }}"), &[], "main", "ds_5_0", 0).unwrap_err();
+    assert!(e.contains("domain"), "{e}");
+    let e = compile(&format!("{ds} [domain(\"quad\")] float4 main(C c, float2 uv : SV_DomainLocation, const OutputPatch<P, 4> p) : SV_Position {{ return 0; }}"), &[], "main", "ds_4_0", 0).unwrap_err();
+    assert!(e.contains("model 5"), "{e}");
+    // Too many factors for a triangle.
+    let e = compile(&format!("{ds} [domain(\"tri\")] float4 main(C c, float3 uv : SV_DomainLocation, const OutputPatch<P, 4> p) : SV_Position {{ return 0; }}"), &[], "main", "ds_5_0", 0).unwrap_err();
+    assert!(e.contains("SV_TESSFACTOR") || e.contains("SV_TessFactor"), "{e}");
+    let hs = "struct P { float2 pos : POSITION; }; struct C { float e[4] : SV_TessFactor; float i[2] : SV_InsideTessFactor; }; C pc(InputPatch<P, 4> p) { C c = (C)0; return c; }";
+    let e = compile(&format!("{hs} [domain(\"quad\")] [partitioning(\"integer\")] [outputtopology(\"triangle_cw\")] [outputcontrolpoints(4)] P main(InputPatch<P, 4> p, uint i : SV_OutputControlPointID) {{ return p[i]; }}"), &[], "main", "hs_5_0", 0).unwrap_err();
+    assert!(e.contains("patchconstantfunc"), "{e}");
+    let e = compile(&format!("{hs} [domain(\"quad\")] [partitioning(\"wobbly\")] [outputtopology(\"triangle_cw\")] [outputcontrolpoints(4)] [patchconstantfunc(\"pc\")] P main(InputPatch<P, 4> p, uint i : SV_OutputControlPointID) {{ return p[i]; }}"), &[], "main", "hs_5_0", 0).unwrap_err();
+    assert!(e.contains("partitioning"), "{e}");
+}
+
+#[test]
+fn a_control_point_picked_at_run_time_is_read_through_a_relative_index() {
+    // patch[i] with i the output control point's ID: v[r#.x + 0][0],
+    // not a test of every point in turn.
+    let code = compile(include_str!("../d3d11/dxbc/testdata/hs_quad.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+    let listing = super::disasm::disassemble(&code, super::disasm::INSTRUCTION_ONLY, None).unwrap();
+    println!("{listing}");
+    let control = &listing[listing.find("hs_control_point_phase").unwrap()..listing.find("hs_fork_phase").unwrap()];
+    assert!(control.contains("dcl_input vOutputControlPointID"), "{listing}");
+    assert!(control.contains("dcl_input v[4][0].xy"), "{listing}");
+    assert!(control.contains("][0].x"), "{listing}");
+    assert!(control.contains("v[r"), "{listing}");
+    assert!(!control.contains("ieq"), "{listing}");
+    // Each phase declares its own temporaries.
+    let temps = |phase: &str| phase.lines().find_map(|l| l.strip_prefix("dcl_temps ")).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+    let fork = &listing[listing.find("hs_fork_phase").unwrap()..];
+    assert!(temps(control) < temps(fork) && temps(control) <= 4, "{listing}");
+    assert!(fork.contains("dcl_output_siv o0.x, finalQuadUeq0EdgeTessFactor"), "{listing}");
+    assert!(fork.contains("dcl_output_siv o5.x, finalQuadVInsideTessFactor"), "{listing}");
+    assert!(fork.contains("dcl_input vicp[4][1].xyzw"), "{listing}");
+    let ds = compile(include_str!("../d3d11/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
+    let listing = super::disasm::disassemble(&ds, super::disasm::INSTRUCTION_ONLY, None).unwrap();
+    println!("{listing}");
+    for line in ["dcl_input_control_point_count 4", "dcl_tessellator_domain domain_quad", "dcl_input vDomain.xy", "dcl_input vicp[4][0].xy", "dcl_input_siv vpc0.x, finalQuadUeq0EdgeTessFactor", "dcl_input vpc6.xyzw"] {
+        assert!(listing.lines().any(|l| l == line), "{line}:\n{listing}");
+    }
 }
