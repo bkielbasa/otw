@@ -30,6 +30,7 @@ pub mod opengl;
 pub mod raster;
 pub mod fontlink;
 pub mod fonts;
+pub mod fontvar;
 pub mod explorer;
 pub mod foreground;
 pub mod seh64;

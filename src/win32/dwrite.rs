@@ -427,7 +427,13 @@ pub struct State {
     objects: HashMap<u32, (Object, u32, usize)>,
     vtables: HashMap<Kind, u32>,
     singletons: HashMap<(Kind, usize), u32>,
-    faces: HashMap<(usize, usize, u32), u32>,
+    /// Faces by set, face, simulations and axis values (the values' bits;
+    /// none for a face at its font's defaults).
+    faces: HashMap<(usize, usize, u32, Vec<u32>), u32>,
+    /// The axis values (user units, one per `fvar` axis) of the faces and
+    /// face references of a variable font's instance other than its
+    /// default one (#374), by object.
+    instances: HashMap<u32, Vec<f32>>,
     /// Font files copied into guest memory for streams, by set and file.
     file_views: HashMap<(usize, usize), u32>,
     /// Font tables copied into guest memory (TryGetFontTable), by font
@@ -709,12 +715,107 @@ fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, object:
 }
 
 fn face_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32) -> u32 {
-    if let Some(&va) = ctx.shared.borrow().dwrite.faces.get(&(set, face, simulations)) {
+    instance_object(ctx, memory, set, face, simulations, Vec::new())
+}
+
+/// The face of a variable font's instance at axis values `values` (user
+/// units, one per axis; none, or the defaults: its default instance).
+fn instance_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32, values: Vec<f32>) -> u32 {
+    let values = canonical(ctx, set, face, values);
+    let key = (set, face, simulations, values.iter().map(|v| v.to_bits()).collect::<Vec<u32>>());
+    if let Some(&va) = ctx.shared.borrow().dwrite.faces.get(&key) {
         return va;
     }
     let va = new_object(ctx, memory, set, Object::Face(face, simulations));
-    ctx.shared.borrow_mut().dwrite.faces.insert((set, face, simulations), va);
+    let mut shared = ctx.shared.borrow_mut();
+    shared.dwrite.faces.insert(key, va);
+    if !values.is_empty() {
+        shared.dwrite.instances.insert(va, values);
+    }
     va
+}
+
+/// A face reference to a variable font's instance at `values`.
+fn reference_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32, values: Vec<f32>) -> u32 {
+    let values = canonical(ctx, set, face, values);
+    let va = new_object(ctx, memory, set, Object::Reference(face, simulations));
+    if !values.is_empty() {
+        ctx.shared.borrow_mut().dwrite.instances.insert(va, values);
+    }
+    va
+}
+
+/// Axis values as an instance keeps them: none when they are the
+/// font's defaults.
+fn canonical(ctx: &ApiContext, set: usize, face: usize, values: Vec<f32>) -> Vec<f32> {
+    if values.is_empty() {
+        return values;
+    }
+    let db = db_of(ctx, set);
+    let defaults: Vec<f32> = face_data(ctx, &db, face).axes().iter().map(|a| a.default).collect();
+    if values == defaults {
+        Vec::new()
+    } else {
+        values
+    }
+}
+
+/// The axis values of a face or face reference: its instance's, else
+/// its font's defaults (none for a font that does not vary).
+fn axis_values(ctx: &ApiContext, object: u32, data: &fonts::FaceData) -> Vec<f32> {
+    match ctx.shared.borrow().dwrite.instances.get(&object) {
+        Some(values) => values.clone(),
+        None => data.axes().iter().map(|a| a.default).collect(),
+    }
+}
+
+/// The normalized coordinates a face's glyphs are drawn at: none for
+/// its font's default instance.
+fn coords_of(ctx: &ApiContext, object: u32, data: &fonts::FaceData) -> Vec<f32> {
+    match ctx.shared.borrow().dwrite.instances.get(&object) {
+        Some(values) => data.normalize(values),
+        None => Vec::new(),
+    }
+}
+
+/// A DWRITE_FONT_AXIS_TAG: the tag's four characters, the first in the
+/// low byte.
+fn axis_tag(tag: [u8; 4]) -> u32 {
+    u32::from_le_bytes(tag)
+}
+
+/// The axis values a program asks for (`count` DWRITE_FONT_AXIS_VALUEs:
+/// a tag and a FLOAT) over the font's defaults, each in its axis's
+/// range; tags of no axis are left out.
+fn asked_values(memory: &mut dyn GuestMemory, at: u32, count: u32, axes: &[fonts::Axis]) -> Vec<f32> {
+    let mut values: Vec<f32> = axes.iter().map(|a| a.default).collect();
+    if at == 0 || axes.is_empty() {
+        return values;
+    }
+    let bytes = memory.read_bytes(at, count.min(256) as usize * 8).unwrap_or_default();
+    for pair in bytes.chunks_exact(8) {
+        let tag = u32::from_le_bytes([pair[0], pair[1], pair[2], pair[3]]);
+        let value = f32::from_le_bytes([pair[4], pair[5], pair[6], pair[7]]);
+        if let Some(i) = axes.iter().position(|a| axis_tag(a.tag) == tag) {
+            if value.is_finite() {
+                values[i] = value.clamp(axes[i].min, axes[i].max);
+            }
+        }
+    }
+    values
+}
+
+/// Whether two faces or references are of the same instance.
+fn same_instance(ctx: &ApiContext, a: u32, b: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    shared.dwrite.instances.get(&a) == shared.dwrite.instances.get(&b)
+}
+
+/// DWRITE_FONT_STRETCH of a `wdth` axis value (percent of normal).
+fn stretch_of_width(width: f32) -> u32 {
+    const WIDTHS: [f32; 9] = [50.0, 62.5, 75.0, 87.5, 100.0, 112.5, 125.0, 150.0, 200.0];
+    let nearest = WIDTHS.iter().enumerate().min_by(|a, b| (a.1 - width).abs().total_cmp(&(b.1 - width).abs())).map_or(4, |(i, _)| i);
+    nearest as u32 + 1
 }
 
 /// The fonts of set `set`.
@@ -1044,6 +1145,7 @@ fn analyse(
     let Some((Object::Face(face, _), set)) = object_in(ctx, face_va.into()) else { return None };
     let db = db_of(ctx, set);
     let data = face_data(ctx, &db, face);
+    let coords = coords_of(ctx, face_va, &data);
     let m: [f32; 6] = if transform != 0 {
         let bytes = memory.read_bytes(transform, 24)?;
         std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap_or([0; 4])))
@@ -1059,7 +1161,7 @@ fn analyse(
         let advance = if advances != 0 {
             f32::from_bits(memory.read_u32(advances + i as u32 * 4).unwrap_or(0))
         } else {
-            data.glyph_metrics(glyph)[1] as f32 * em / data.units_per_em as f32
+            data.advance_at(glyph, &coords) as f32 * em / data.units_per_em as f32
         };
         let (dx, dy) = if offsets != 0 {
             (f32::from_bits(memory.read_u32(offsets + i as u32 * 8).unwrap_or(0)), f32::from_bits(memory.read_u32(offsets + i as u32 * 8 + 4).unwrap_or(0)))
@@ -1075,7 +1177,7 @@ fn analyse(
     // Font units to pixels with the transform's 2×2 part (font y is up:
     // the y components are negated in `render`).
     let s = [scale * m[0], -scale * m[1], -scale * m[2], scale * m[3]];
-    let rendered = fonts::render(&data, &glyphs, s);
+    let rendered = fonts::render_at(&data, &glyphs, s, &coords);
     Some(Object::Analysis { rendered, aliased: mode == 1 })
 }
 
@@ -1599,7 +1701,8 @@ fn translate_colour_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64
         floats(memory, advances_at, glyphs.len())
     } else {
         let scale = em / f32::from(data.units_per_em.max(1));
-        glyphs.iter().map(|&g| data.glyph_metrics(g)[if sideways != 0 { 4 } else { 1 }] as f32 * scale).collect()
+        let coords = coords_of(ctx, face_va as u32, &data);
+        glyphs.iter().map(|&g| data.glyph_metrics_at(g, &coords)[if sideways != 0 { 4 } else { 1 }] as f32 * scale).collect()
     };
     let offsets: Vec<(f32, f32)> = if offsets_at != 0 { floats(memory, offsets_at, glyphs.len() * 2).chunks_exact(2).map(|c| (c[0], c[1])).collect() } else { Vec::new() };
     let Some(runs) = colr::translate(&glyphs, &advances, &offsets, bidi & 1 != 0, sideways != 0, |g| colr::layers(colr_table, g)) else {
@@ -2050,6 +2153,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_ptr(memory, p(1), family);
             ok(S_OK)
         }
+        // A variable font's instance: its weight and width axes' values.
+        (Object::Face(face, _), "GetWeight" | "GetStretch") if ctx.shared.borrow().dwrite.instances.contains_key(&this) => {
+            let data = face_data(ctx, db, face);
+            let values = axis_values(ctx, this, &data);
+            let tag = if method == "GetWeight" { b"wght" } else { b"wdth" };
+            let value = data.axes().iter().zip(&values).find(|(a, _)| &a.tag == tag).map(|(_, &v)| v);
+            ok(match (method, value) {
+                ("GetWeight", Some(weight)) => weight.round().clamp(1.0, 999.0) as u64,
+                (_, Some(width)) => u64::from(stretch_of_width(width)),
+                ("GetWeight", None) => db.faces[face].weight as u64,
+                _ => db.faces[face].stretch as u64,
+            })
+        }
         (Object::Font(face) | Object::Face(face, _), "GetWeight") => ok(db.faces[face].weight as u64),
         (Object::Font(face) | Object::Face(face, _), "GetStretch") => ok(db.faces[face].stretch as u64),
         (Object::Font(face) | Object::Face(face, _), "GetStyle") => ok(db.faces[face].style as u64),
@@ -2191,6 +2307,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 (p(5), p(6), p(7))
             };
             let data = face_data(ctx, db, face);
+            let coords = coords_of(ctx, this, &data);
             // A piece of the program's glyphs at a time: its count, up to
             // 4 Gi, made 28 bytes each before anything was read (#350).
             const PIECE: u32 = 4096;
@@ -2199,7 +2316,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let Some(glyphs) = memory.read_bytes(indices.wrapping_add(first * 2), n as usize * 2) else { break };
                 let mut bytes = Vec::with_capacity(n as usize * 28);
                 for chunk in glyphs.chunks_exact(2) {
-                    let metrics = data.glyph_metrics(u16::from_le_bytes([chunk[0], chunk[1]]));
+                    let metrics = data.glyph_metrics_at(u16::from_le_bytes([chunk[0], chunk[1]]), &coords);
                     for value in metrics {
                         bytes.extend_from_slice(&value.to_le_bytes());
                     }
@@ -2224,6 +2341,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(E_INVALIDARG);
             }
             let data = face_data(ctx, db, face);
+            let coords = coords_of(ctx, this, &data);
             let scale = em / data.units_per_em as f32;
             let mut figures = Vec::new();
             let mut pen = 0.0f32;
@@ -2232,7 +2350,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let advance = if advances != 0 {
                     f32::from_bits(memory.read_u32(advances + i * 4).unwrap_or(0))
                 } else {
-                    data.glyph_metrics(glyph)[1] as f32 * scale
+                    data.advance_at(glyph, &coords) as f32 * scale
                 };
                 let (dx, dy) = if offsets != 0 {
                     (f32::from_bits(memory.read_u32(offsets + i * 8).unwrap_or(0)), f32::from_bits(memory.read_u32(offsets + i * 8 + 4).unwrap_or(0)))
@@ -2242,7 +2360,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // Right to left, the pen goes left: each glyph is drawn
                 // left of where the previous one began.
                 let x = if rtl { -(pen + advance) - dx } else { pen + dx };
-                figures.extend(outline_figures(&data.outline(glyph), |fx, fy| (x + fx * scale, -dy - fy * scale)));
+                figures.extend(outline_figures(&data.outline_at(glyph, &coords), |fx, fy| (x + fx * scale, -dy - fy * scale)));
                 pen += advance;
             }
             feed_sink(ctx, memory, sink, &figures);
@@ -2314,8 +2432,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (count, indices, &advances, sideways): advance widths, or
             // heights sideways, in design units.
             let data = face_data(ctx, db, face);
+            let coords = coords_of(ctx, this, &data);
             let at = if p(4) != 0 { 4 } else { 1 };
-            per_glyph(memory, p(2), p(1), p(3), 4, |g, _| data.glyph_metrics(g)[at].to_le_bytes().to_vec());
+            per_glyph(memory, p(2), p(1), p(3), 4, |g, _| data.glyph_metrics_at(g, &coords)[at].to_le_bytes().to_vec());
             ok(S_OK)
         }
         (Object::Face(face, _), "GetGdiCompatibleGlyphAdvances") => {
@@ -2325,9 +2444,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let at = |position: usize| p(int_at(memory, position, 2));
             let (sideways, count, indices, out) = (at(5) != 0, at(6), at(7), at(8));
             let data = face_data(ctx, db, face);
+            let coords = coords_of(ctx, this, &data);
             let (metric, ppem) = (if sideways { 4 } else { 1 }, em * if ppd > 0.0 { ppd } else { 1.0 });
             per_glyph(memory, indices, count, out, 4, |g, _| {
-                gdi_advance(data.glyph_metrics(g)[metric], data.units_per_em, ppem).to_le_bytes().to_vec()
+                gdi_advance(data.glyph_metrics_at(g, &coords)[metric], data.units_per_em, ppem).to_le_bytes().to_vec()
             });
             ok(S_OK)
         }
@@ -2393,10 +2513,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(p(4), &bytes);
             ok(S_OK)
         }
-        // A reference to the face, and its font resource (whose faces
-        // have no axes either: OTW makes no instances of variable fonts).
+        // A reference to the face (and its instance), and its font
+        // resource.
         (Object::Face(face, simulations), "GetFontFaceReference") => {
-            let reference = new_object(ctx, memory, set, Object::Reference(face, simulations));
+            let values = ctx.shared.borrow().dwrite.instances.get(&this).cloned().unwrap_or_default();
+            let reference = reference_object(ctx, memory, set, face, simulations, values);
             put_ptr(memory, p(1), reference);
             ok(S_OK)
         }
@@ -2457,24 +2578,62 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Face(..), "ReleaseGlyphImageData") => ok(0),
-        // No axes: without IDWriteFontResource a program could not make
-        // a face of other values, and a variable font's face is its
-        // defaults (as a face of a font with no fvar table).
-        (Object::Face(..) | Object::Reference(..) | Object::Resource(_), "GetFontAxisValueCount" | "HasVariations" | "GetFontAxisCount") => ok(0),
-        (Object::Face(..) | Object::Reference(..), "GetFontAxisValues") => ok(S_OK),
-        // ── Font resources and face references (#369) ──
-        (Object::Resource(face) | Object::Reference(face, _), "GetFontFile") => {
-            let file = new_object(ctx, memory, set, Object::File(db.faces[face].file));
-            put_ptr(memory, p(1), file);
+        // ── Variable fonts' axes and instances (#374) ──
+        (Object::Face(face, _) | Object::Reference(face, _) | Object::Resource(face), "GetFontAxisValueCount" | "GetFontAxisCount") => {
+            ok(face_data(ctx, db, face).axes().len() as u64)
+        }
+        (Object::Face(face, _) | Object::Resource(face), "HasVariations") => {
+            ok(u64::from(face_data(ctx, db, face).axes().iter().any(|a| a.min < a.max)))
+        }
+        (Object::Face(face, _) | Object::Reference(face, _) | Object::Resource(face), "GetFontAxisValues" | "GetDefaultFontAxisValues") => {
+            // (&values, count): DWRITE_FONT_AXIS_VALUEs, a tag and a FLOAT,
+            // in the font's axis order: the face's own (a resource's:
+            // its defaults).
+            let data = face_data(ctx, db, face);
+            let axes = data.axes();
+            if (p(2) as usize) < axes.len() {
+                return ok(E_NOT_SUFFICIENT_BUFFER);
+            }
+            let values = if kind == Kind::Resource { axes.iter().map(|a| a.default).collect() } else { axis_values(ctx, this, &data) };
+            let bytes: Vec<u8> = axes.iter().zip(&values).flat_map(|(a, v)| [axis_tag(a.tag).to_le_bytes(), v.to_le_bytes()].concat()).collect();
+            let _ = memory.write_bytes(p(1), &bytes);
             ok(S_OK)
         }
-        (Object::Resource(face) | Object::Reference(face, _), "GetFontFaceIndex") => ok(db.faces[face].index as u64),
-        // (values or ranges, count): no axes, so nothing to write.
-        (Object::Resource(_), "GetDefaultFontAxisValues" | "GetFontAxisRanges") => ok(S_OK),
-        (Object::Resource(_), "GetFontAxisAttributes" | "GetAxisValueNameCount") => ok(0),
-        (Object::Resource(_), "GetAxisNames") => {
-            put_ptr(memory, p(2), 0);
-            ok(E_INVALIDARG)
+        (Object::Resource(face), "GetFontAxisRanges") => {
+            // (&ranges, count): DWRITE_FONT_AXIS_RANGEs, a tag, the
+            // minimum and the maximum.
+            let axes = face_data(ctx, db, face).axes();
+            if (p(2) as usize) < axes.len() {
+                return ok(E_NOT_SUFFICIENT_BUFFER);
+            }
+            let bytes: Vec<u8> = axes.iter().flat_map(|a| [axis_tag(a.tag).to_le_bytes(), a.min.to_le_bytes(), a.max.to_le_bytes()].concat()).collect();
+            let _ = memory.write_bytes(p(1), &bytes);
+            ok(S_OK)
+        }
+        (Object::Resource(face), "GetFontAxisAttributes") => {
+            // DWRITE_FONT_AXIS_ATTRIBUTES_VARIABLE (1) for an axis with a
+            // range, HIDDEN (2) for one fvar hides.
+            let axes = face_data(ctx, db, face).axes();
+            ok(axes.get(p(1) as usize).map_or(0, |a| u64::from(a.min < a.max) | if a.hidden { 2 } else { 0 }))
+        }
+        // Named values of axes (STAT) are not read: none.
+        (Object::Resource(_), "GetAxisValueNameCount") => ok(0),
+        (Object::Resource(face), "GetAxisNames") => {
+            // (axis, &names): the axis's name from the font's name table.
+            let data = face_data(ctx, db, face);
+            let axes = data.axes();
+            let Some(axis) = axes.get(p(1) as usize) else {
+                put_ptr(memory, p(2), 0);
+                return ok(E_INVALIDARG);
+            };
+            let name = data
+                .tables
+                .get(b"name")
+                .and_then(|&table| fonts::name_string(&data.data, table, axis.name_id))
+                .unwrap_or_else(|| String::from_utf8_lossy(&axis.tag).into_owned());
+            let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), name)]));
+            put_ptr(memory, p(2), strings);
+            ok(S_OK)
         }
         (Object::Resource(_), "GetAxisValueNames") => {
             // (axis, value, &range, &names)
@@ -2484,29 +2643,41 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_ptr(memory, p(4), 0);
             ok(E_INVALIDARG)
         }
+        // ── Font resources and face references (#369) ──
+        (Object::Resource(face) | Object::Reference(face, _), "GetFontFile") => {
+            let file = new_object(ctx, memory, set, Object::File(db.faces[face].file));
+            put_ptr(memory, p(1), file);
+            ok(S_OK)
+        }
+        (Object::Resource(face) | Object::Reference(face, _), "GetFontFaceIndex") => ok(db.faces[face].index as u64),
         (Object::Resource(face), "CreateFontFace" | "CreateFontFaceReference") => {
             // (simulations, axis values, count, &face or &reference): the
-            // values change nothing (no instances).
+            // instance at the values asked for, the rest the defaults.
+            let axes = face_data(ctx, db, face).axes();
+            let values = asked_values(memory, p(2), p(3), &axes);
             let object = if method == "CreateFontFace" {
-                face_object(ctx, memory, set, face, p(1))
+                instance_object(ctx, memory, set, face, p(1), values)
             } else {
-                new_object(ctx, memory, set, Object::Reference(face, p(1)))
+                reference_object(ctx, memory, set, face, p(1), values)
             };
             put_ptr(memory, p(4), object);
             ok(S_OK)
         }
         (Object::Reference(face, simulations), "CreateFontFace" | "CreateFontFace1") => {
-            let object = face_object(ctx, memory, set, face, simulations);
+            let values = ctx.shared.borrow().dwrite.instances.get(&this).cloned().unwrap_or_default();
+            let object = instance_object(ctx, memory, set, face, simulations, values);
             put_ptr(memory, p(1), object);
             ok(S_OK)
         }
         (Object::Reference(face, _), "CreateFontFaceWithSimulations") => {
-            let object = face_object(ctx, memory, set, face, p(1));
+            let values = ctx.shared.borrow().dwrite.instances.get(&this).cloned().unwrap_or_default();
+            let object = instance_object(ctx, memory, set, face, p(1), values);
             put_ptr(memory, p(2), object);
             ok(S_OK)
         }
         (Object::Reference(face, simulations), "Equals") => {
-            let same = matches!(object_in(ctx, arg(1)), Some((Object::Reference(f, s), of)) if f == face && s == simulations && of == set);
+            let same = matches!(object_in(ctx, arg(1)), Some((Object::Reference(f, s), of)) if f == face && s == simulations && of == set)
+                && same_instance(ctx, this, p(1));
             ok(u64::from(same))
         }
         (Object::Reference(_, simulations), "GetSimulations") => ok(u64::from(simulations)),
@@ -2545,7 +2716,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         },
         (Object::Face(face, simulations), "Equals") => {
-            let same = matches!(object_in(ctx, arg(1)), Some((Object::Face(f, s), of)) if f == face && s == simulations && of == set);
+            let same = matches!(object_in(ctx, arg(1)), Some((Object::Face(f, s), of)) if f == face && s == simulations && of == set)
+                && same_instance(ctx, this, p(1));
             ok(u64::from(same))
         }
         // ── Files, the loader, streams ──
@@ -4186,15 +4358,13 @@ mod tests {
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetGlyphImageData", &[face, 3, 16, 1, 0x400, 0x480]), E_INVALIDARG, "outlines are not images");
         assert_eq!(m.read_bytes(0x400, 64), Some(vec![0; 64]));
         assert_eq!(m.read_bytes(0x440, 8), Some(vec![0xEE; 8]), "nothing past DWRITE_GLYPH_IMAGE_DATA");
-        // IDWriteFontFace5: no axes, even of a variable font (Noto Emoji
-        // has fvar); equal to itself only.
-        let (emoji, emoji_data) = face_of(&ctx, &mut m, "NotoEmoji-Regular.ttf");
-        assert!(emoji_data.table(b"fvar").is_some());
-        for f in [face, emoji] {
-            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValueCount", &[f]), 0);
-            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasVariations", &[f]), 0);
-            assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValues", &[f, 0x500, 0]), S_OK);
-        }
+        // IDWriteFontFace5: no axes of a font without fvar (those of a
+        // variable font: `a_variable_fonts_face_has_its_axes...`); equal
+        // to itself only.
+        let (emoji, _) = face_of(&ctx, &mut m, "NotoEmoji-Regular.ttf");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValueCount", &[face]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasVariations", &[face]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValues", &[face, 0x500, 0]), S_OK);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, face]), 1);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, emoji]), 0);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[face, 0]), 0);
@@ -4662,6 +4832,169 @@ mod tests {
         assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, again]), 1);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, simulated]), 0);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, face]), 0, "a face is no reference");
+    }
+
+    // ── Variable fonts (#374) ──
+
+    /// DWRITE_FONT_AXIS_VALUEs (tag, FLOAT) at `at`.
+    fn put_axis_values(m: &mut Sparse, at: u32, values: &[(&[u8; 4], f32)]) {
+        let bytes: Vec<u8> = values.iter().flat_map(|(tag, v)| [u32::from_le_bytes(**tag).to_le_bytes(), v.to_le_bytes()].concat()).collect();
+        let _ = m.write_bytes(at, &bytes);
+    }
+
+    fn read_f32s(m: &mut Sparse, at: u32, n: usize) -> Vec<f32> {
+        (0..n).map(|i| f32::from_bits(m.read_u32(at + i as u32 * 4).unwrap())).collect()
+    }
+
+    #[test]
+    fn a_variable_fonts_resource_reports_its_axes() {
+        // Noto Emoji: one axis, weight 300 to 700, 400 by default
+        // ("Weight", name 256).
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, _) = face_of(&ctx, &mut m, "NotoEmoji-Regular.ttf");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x100]), S_OK);
+        let resource = m.read_u64(0x100).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontAxisCount", &[resource]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_HasVariations", &[resource]), 1);
+        let wght = u32::from_le_bytes(*b"wght");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetDefaultFontAxisValues", &[resource, 0x200, 1]), S_OK);
+        assert_eq!(m.read_u32(0x200), Some(wght));
+        assert_eq!(read_f32s(&mut m, 0x204, 1), [400.0]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetDefaultFontAxisValues", &[resource, 0x200, 0]), E_NOT_SUFFICIENT_BUFFER);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontAxisRanges", &[resource, 0x210, 1]), S_OK);
+        assert_eq!(m.read_u32(0x210), Some(wght));
+        assert_eq!(read_f32s(&mut m, 0x214, 2), [300.0, 700.0]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontAxisRanges", &[resource, 0x210, 0]), E_NOT_SUFFICIENT_BUFFER);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontAxisAttributes", &[resource, 0]), 1, "variable, not hidden");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetFontAxisAttributes", &[resource, 1]), 0, "no such axis");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetAxisNames", &[resource, 0, 0x220]), S_OK);
+        let names = m.read_u64(0x220).unwrap();
+        assert!(matches!(object_in(&ctx, names), Some((Object::Strings(s), _)) if s == vec![("en-us".to_string(), "Weight".to_string())]));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_GetAxisNames", &[resource, 1, 0x220]), E_INVALIDARG);
+        assert_eq!(m.read_u64(0x220), Some(0));
+        // The face from the font is the default instance.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_HasVariations", &[face]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValueCount", &[face]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValues", &[face, 0x230, 1]), S_OK);
+        assert_eq!((m.read_u32(0x230), read_f32s(&mut m, 0x234, 1)), (Some(wght), vec![400.0]));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValues", &[face, 0x230, 0]), E_NOT_SUFFICIENT_BUFFER);
+    }
+
+    #[test]
+    fn a_face_made_at_axis_values_keeps_them_and_draws_its_glyphs_there() {
+        // Firefox's font-variation-settings: IDWriteFontResource::
+        // CreateFontFace with the values; the face is that instance.
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, data) = face_of(&ctx, &mut m, "NotoEmoji-Regular.ttf");
+        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x100]), S_OK);
+        let resource = m.read_u64(0x100).unwrap();
+        // wght 700 and an axis the font lacks (left out).
+        put_axis_values(&mut m, 0x200, &[(b"wdth", 75.0), (b"wght", 700.0)]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFace", &[resource, 0, 0x200, 2, 0x300]), S_OK);
+        let bold = m.read_u64(0x300).unwrap();
+        assert_ne!(bold, face);
+        assert!(matches!(object_in(&ctx, bold), Some((Object::Face(0, 0), s)) if s == set));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontAxisValues", &[bold, 0x310, 1]), S_OK);
+        assert_eq!(read_f32s(&mut m, 0x314, 1), [700.0]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetWeight", &[bold]), 700);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetWeight", &[face]), u64::from(db_of(&ctx, set).faces[0].weight));
+        // The same values again: the same face; equal to no other.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFace", &[resource, 0, 0x200, 2, 0x308]), S_OK);
+        assert_eq!(m.read_u64(0x308), Some(bold));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[bold, face]), 0);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_Equals", &[bold, bold]), 1);
+        // Beyond the range: clamped; the default value: the default face.
+        put_axis_values(&mut m, 0x200, &[(b"wght", 2000.0)]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFace", &[resource, 0, 0x200, 1, 0x308]), S_OK);
+        assert_eq!(m.read_u64(0x308), Some(bold));
+        put_axis_values(&mut m, 0x200, &[(b"wght", 400.0)]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFace", &[resource, 0, 0x200, 1, 0x308]), S_OK);
+        assert_eq!(m.read_u64(0x308), Some(face));
+        // Its glyphs' metrics are the instance's, not the default's.
+        let glyph = data.glyph_index(u32::from('#'));
+        let coords = data.normalize(&[700.0]);
+        assert_eq!(coords, [1.0]);
+        let _ = m.write_bytes(0x400, &glyph.to_le_bytes());
+        let metrics = |m: &mut Sparse, f: u64| {
+            assert_eq!(x64_call(&ctx, m, "DW_Face_GetDesignGlyphMetrics", &[f, 0x400, 1, 0x410]), S_OK);
+            (0..7).map(|i| m.read_u32(0x410 + i * 4).unwrap() as i32).collect::<Vec<i32>>()
+        };
+        assert_eq!(metrics(&mut m, bold), data.glyph_metrics_at(glyph, &coords).to_vec());
+        assert_eq!(metrics(&mut m, face), data.glyph_metrics(glyph).to_vec());
+        assert_ne!(metrics(&mut m, bold), metrics(&mut m, face));
+        // A reference to it makes it again.
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontFaceReference", &[bold, 0x500]), S_OK);
+        let reference = m.read_u64(0x500).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetFontAxisValueCount", &[reference]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_GetFontAxisValues", &[reference, 0x510, 1]), S_OK);
+        assert_eq!(read_f32s(&mut m, 0x514, 1), [700.0]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_CreateFontFace", &[reference, 0x520]), S_OK);
+        assert_eq!(m.read_u64(0x520), Some(bold));
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontFaceReference", &[face, 0x508]), S_OK);
+        let plain = m.read_u64(0x508).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, plain]), 0);
+        // And one made from the resource with values.
+        put_axis_values(&mut m, 0x200, &[(b"wght", 700.0)]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFaceReference", &[resource, 0, 0x200, 1, 0x530]), S_OK);
+        let made = m.read_u64(0x530).unwrap();
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_Equals", &[reference, made]), 1);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Reference_CreateFontFaceWithSimulations", &[made, 0, 0x538]), S_OK);
+        assert_eq!(m.read_u64(0x538), Some(bold));
+    }
+
+    #[test]
+    fn an_instances_outline_is_its_glyphs_at_its_axis_values() {
+        // GetGlyphRunOutline of the wght 700 face: the figures of the
+        // outline at 700, not the default's.
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let (face, data) = face_of(&ctx, &mut m, "NotoEmoji-Regular.ttf");
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x100]), S_OK);
+        let resource = m.read_u64(0x100).unwrap();
+        put_axis_values(&mut m, 0x200, &[(b"wght", 700.0)]);
+        assert_eq!(x64_call(&ctx, &mut m, "DW_Resource_CreateFontFace", &[resource, 0, 0x200, 1, 0x300]), S_OK);
+        let bold = m.read_u64(0x300).unwrap() as u32;
+        let glyph = data.glyph_index(u32::from('#'));
+        let em = 26.0f32;
+        let scale = em / f32::from(data.units_per_em);
+        let expected = outline_figures(&data.outline_at(glyph, &[1.0]), |x, y| (x * scale, -y * scale));
+        assert_ne!(expected, outline_figures(&data.outline(glyph), |x, y| (x * scale, -y * scale)));
+        // The program's sink (as in a_geometry_sink_hears_each_figure_
+        // with_runs_of_lines_and_beziers), the em size in XMM1.
+        struct EmSink(Sink, f32);
+        impl GuestMemory for EmSink {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn xmm(&mut self, index: usize) -> u64 {
+                if index == 1 { u64::from(self.1.to_bits()) } else { 0 }
+            }
+            fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+                self.0.call_guest_wide(func, args)
+            }
+        }
+        let mut sink = EmSink(Sink { memory: m, calls: Vec::new() }, em);
+        let (object, table) = (0x5000u32, 0x6000u32);
+        let _ = sink.write_bytes(object, &(table as u64).to_le_bytes());
+        for slot in 0..10u32 {
+            let _ = sink.write_bytes(table + slot * 8, &(slot as u64).to_le_bytes());
+        }
+        let _ = sink.write_bytes(0x400, &glyph.to_le_bytes());
+        // (em, indices, advances, offsets, count, sideways, rtl, sink)
+        let result = super::call(&ctx, &mut sink, "DW_Face_GetGlyphRunOutline", &[u64::from(bold), 0, 0x400, 0, 0, 1, 0, 0, u64::from(object)]);
+        assert_eq!(result.and_then(|o| o.wide), Some(S_OK));
+        let point = |p: (f32, f32)| p.0.to_bits() as u64 | (p.1.to_bits() as u64) << 32;
+        let starts: Vec<u64> = sink.0.calls.iter().filter(|c| c.0 == 5).map(|c| c.1[1]).collect();
+        assert_eq!(starts, expected.iter().map(|f| point(f.start)).collect::<Vec<u64>>());
     }
 
     #[test]

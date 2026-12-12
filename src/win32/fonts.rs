@@ -635,6 +635,8 @@ impl FontDb {
     }
 }
 
+pub use crate::win32::fontvar::Axis;
+
 // ── One face's data ──────────────────────────────────────────────────────
 
 pub struct FaceData {
@@ -747,16 +749,101 @@ impl FaceData {
     /// The glyph's contours in font units (x right, y up): points with an
     /// on-curve flag.
     pub fn outline(&self, glyph: u16) -> Vec<Vec<(f32, f32, bool)>> {
+        self.outline_at(glyph, &[])
+    }
+
+    /// The axes of a variable font (none of another).
+    pub fn axes(&self) -> Vec<crate::win32::fontvar::Axis> {
+        self.table(b"fvar").map(crate::win32::fontvar::axes).unwrap_or_default()
+    }
+
+    /// Axis values (user units, one per axis) as the normalized
+    /// coordinates `outline_at` and `glyph_metrics_at` take.
+    pub fn normalize(&self, values: &[f32]) -> Vec<f32> {
+        crate::win32::fontvar::normalize(&self.axes(), self.table(b"avar"), values)
+    }
+
+    /// The glyph's contours at normalized coordinates `coords` of a
+    /// variable font's axes (none, or all 0: its default instance).
+    pub fn outline_at(&self, glyph: u16, coords: &[f32]) -> Vec<Vec<(f32, f32, bool)>> {
         let mut contours = Vec::new();
-        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0);
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords);
         contours
     }
 
-    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32) {
+    /// The glyph's advance width at `coords`: `HVAR`'s, else what `gvar`
+    /// moves its phantom points by.
+    pub fn advance_at(&self, glyph: u16, coords: &[f32]) -> i32 {
+        let advance = self.horizontal(glyph).0 as i32;
+        if coords.iter().all(|&c| c == 0.0) {
+            return advance;
+        }
+        let delta = match self.table(b"HVAR").and_then(|hvar| crate::win32::fontvar::advance_delta(hvar, glyph, coords)) {
+            Some(delta) => delta,
+            None => {
+                let mut contours = Vec::new();
+                let (left, right) = self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords);
+                right - left
+            }
+        };
+        (advance as f32 + delta).round().max(0.0) as i32
+    }
+
+    /// `glyph_metrics` at `coords`: the bearings of the glyph's outline
+    /// there and its advance.
+    pub fn glyph_metrics_at(&self, glyph: u16, coords: &[f32]) -> [i32; 7] {
+        let mut metrics = self.glyph_metrics(glyph);
+        if coords.iter().all(|&c| c == 0.0) || self.table(b"gvar").is_none() && self.table(b"HVAR").is_none() {
+            return metrics;
+        }
+        let advance = self.advance_at(glyph, coords);
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(x, y, _) in self.outline_at(glyph, coords).iter().flatten() {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        metrics[1] = advance;
+        if x0 <= x1 {
+            let (x0, y0, x1, y1) = (x0.round() as i32, y0.round() as i32, x1.round() as i32, y1.round() as i32);
+            metrics[0] = x0;
+            metrics[2] = advance - x1;
+            metrics[3] = self.vertical_origin - y1;
+            metrics[5] = y0 - (self.vertical_origin - self.advance_height as i32);
+        } else {
+            metrics[2] = advance - metrics[0];
+        }
+        metrics
+    }
+
+    /// The glyph's phantom points (left and right side, top and bottom),
+    /// which `gvar` varies after the glyph's own.
+    fn phantoms(&self, glyph: u16) -> [(f32, f32); 4] {
+        let (advance, lsb) = self.horizontal(glyph);
+        let left = (self.bounds(glyph).0 - lsb) as f32;
+        let top = self.vertical_origin as f32;
+        [(left, 0.0), (left + advance as f32, 0.0), (0.0, top), (0.0, top - self.advance_height as f32)]
+    }
+
+    /// The `gvar` deltas of a glyph's points (its own, then its phantom
+    /// points) at `coords`, if it varies there.
+    fn deltas(&self, glyph: u16, coords: &[f32], points: &[(f32, f32)], ends: &[usize]) -> Option<Vec<(f32, f32)>> {
+        if coords.iter().all(|&c| c == 0.0) {
+            return None;
+        }
+        let mut all = points.to_vec();
+        all.extend_from_slice(&self.phantoms(glyph));
+        crate::win32::fontvar::glyph_deltas(self.table(b"gvar")?, glyph, coords, &all, ends)
+    }
+
+    /// The glyph's contours, through `m`, into `out`; what `gvar` moves
+    /// its left and right phantom points by (its advance changes by their
+    /// difference).
+    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, coords: &[f32]) -> (f32, f32) {
         let g = glyph as usize;
-        let (Some(&start), Some(&end)) = (self.loca.get(g), self.loca.get(g + 1)) else { return };
+        let (Some(&start), Some(&end)) = (self.loca.get(g), self.loca.get(g + 1)) else { return (0.0, 0.0) };
         if end <= start || depth > 8 {
-            return;
+            // An empty glyph varies its phantom points only.
+            let deltas = self.deltas(glyph, coords, &[], &[]);
+            return deltas.map_or((0.0, 0.0), |d| (d[0].0, d[1].0));
         }
         let d = &self.data;
         let at = self.glyf + start as usize;
@@ -808,11 +895,20 @@ impl FaceData {
                 }
                 ys.push(value);
             }
+            let mut placed: Vec<(f32, f32)> = xs.iter().zip(&ys).map(|(&x, &y)| (x as f32, y as f32)).collect();
+            let mut phantom = (0.0, 0.0);
+            if let Some(deltas) = self.deltas(glyph, coords, &placed, &ends) {
+                for (point, delta) in placed.iter_mut().zip(&deltas) {
+                    point.0 += delta.0;
+                    point.1 += delta.1;
+                }
+                phantom = (deltas[points].0, deltas[points + 1].0);
+            }
             let mut first = 0;
             for end in ends {
                 let mut contour = Vec::new();
                 for i in first..=end.min(points.saturating_sub(1)) {
-                    let (x, y) = transform(xs[i] as f32, ys[i] as f32);
+                    let (x, y) = transform(placed[i].0, placed[i].1);
                     contour.push((x, y, flags[i] & 1 != 0));
                 }
                 first = end + 1;
@@ -820,8 +916,10 @@ impl FaceData {
                     out.push(contour);
                 }
             }
+            phantom
         } else {
             // A composite: components with offsets and transforms.
+            let mut components = Vec::new();
             let mut p = at + 10;
             loop {
                 let flags = be16(d, p);
@@ -849,6 +947,20 @@ impl FaceData {
                     c = [f2dot14(be16(d, p)), f2dot14(be16(d, p + 2)), f2dot14(be16(d, p + 4)), f2dot14(be16(d, p + 6))];
                     p += 8;
                 }
+                components.push((flags, component, (dx, dy), c));
+                if flags & 0x20 == 0 || p >= d.len() {
+                    break;
+                }
+            }
+            // A variable composite's points are its components' offsets:
+            // gvar moves them (without inferring any left out).
+            let offsets: Vec<(f32, f32)> = components.iter().map(|c| c.2).collect();
+            let deltas = self.deltas(glyph, coords, &offsets, &[]);
+            for (i, &(flags, component, (dx, dy), c)) in components.iter().enumerate() {
+                let (dx, dy) = match &deltas {
+                    Some(deltas) => (dx + deltas[i].0, dy + deltas[i].1),
+                    None => (dx, dy),
+                };
                 // Only offsets (ARGS_ARE_XY_VALUES); point matching is rare.
                 let (dx, dy) = if flags & 2 != 0 { (dx, dy) } else { (0.0, 0.0) };
                 let inner = [
@@ -859,11 +971,10 @@ impl FaceData {
                     m[0] * dx + m[2] * dy + m[4],
                     m[1] * dx + m[3] * dy + m[5],
                 ];
-                self.outline_into(component, inner, out, depth + 1);
-                if flags & 0x20 == 0 {
-                    break;
-                }
+                self.outline_into(component, inner, out, depth + 1, coords);
             }
+            let n = components.len();
+            deltas.map_or((0.0, 0.0), |d| (d[n].0, d[n + 1].0))
         }
     }
 }
@@ -1119,9 +1230,15 @@ pub struct Rendered {
 /// Draw glyphs at their positions (device pixels, the baseline's y) with
 /// a 2×2 transform of font units to pixels (font y up).
 pub fn render(face: &FaceData, glyphs: &[(u16, f32, f32)], scale: [f32; 4]) -> Rendered {
+    render_at(face, glyphs, scale, &[])
+}
+
+/// `render` of a variable font's instance at normalized coordinates
+/// `coords`.
+pub fn render_at(face: &FaceData, glyphs: &[(u16, f32, f32)], scale: [f32; 4], coords: &[f32]) -> Rendered {
     let mut contours: Vec<Vec<(f32, f32, bool)>> = Vec::new();
     for &(glyph, x, y) in glyphs {
-        for contour in face.outline(glyph) {
+        for contour in face.outline_at(glyph, coords) {
             contours.push(
                 contour
                     .into_iter()
@@ -1408,6 +1525,81 @@ mod tests {
         unique.dedup();
         assert_eq!(unique.len(), files.len());
         assert!(files.iter().all(|f| f.ends_with(".TTF")));
+    }
+
+    // ── Variable fonts (#374) ──
+
+    fn noto_emoji() -> FaceData {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts").join("NotoEmoji-Regular.ttf");
+        FaceData::parse(Arc::new(std::fs::read(path).unwrap()), 0)
+    }
+
+    fn points(contours: &[Vec<(f32, f32, bool)>]) -> Vec<(f32, f32)> {
+        contours.iter().flatten().map(|&(x, y, _)| (x, y)).collect()
+    }
+
+    fn near(got: &[(f32, f32)], want: &[(f32, f32)], within: f32) -> bool {
+        got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g.0 - w.0).abs() <= within && (g.1 - w.1).abs() <= within)
+    }
+
+    #[test]
+    fn a_variable_fonts_glyphs_at_a_weight_are_the_instance_fonttools_makes() {
+        // Noto Emoji's '#' and U+1F600 at weights 700, 300 and 550, as
+        // fontTools' instancer makes them (fontTools.varLib.instancer;
+        // it rounds each variation's inferred deltas: within half a unit).
+        let data = noto_emoji();
+        assert_eq!(data.axes().len(), 1);
+        let hash = data.glyph_index(u32::from('#'));
+        assert_eq!(hash, 4);
+        let at_700 = [(946.0, 135.0), (1004.0, 452.0), (818.0, 452.0), (818.0, 614.0), (1034.0, 614.0), (1071.0, 794.0), (874.0, 794.0), (874.0, 957.0), (1100.0, 957.0), (1161.0, 1276.0), (1332.0, 1276.0), (1271.0, 957.0), (1426.0, 957.0), (1487.0, 1276.0), (1655.0, 1276.0), (1594.0, 957.0), (1782.0, 957.0), (1782.0, 794.0), (1564.0, 794.0), (1527.0, 614.0), (1729.0, 614.0), (1729.0, 452.0), (1497.0, 452.0), (1436.0, 135.0), (1265.0, 135.0), (1326.0, 452.0), (1174.0, 452.0), (1114.0, 135.0), (1204.0, 614.0), (1358.0, 614.0), (1394.0, 794.0), (1241.0, 794.0)];
+        let at_300 = [(990.0, 135.0), (1060.0, 498.0), (828.0, 498.0), (828.0, 536.0), (1066.0, 536.0), (1132.0, 874.0), (890.0, 874.0), (890.0, 912.0), (1138.0, 912.0), (1209.0, 1277.0), (1249.0, 1277.0), (1178.0, 912.0), (1497.0, 912.0), (1567.0, 1277.0), (1607.0, 1277.0), (1537.0, 912.0), (1772.0, 912.0), (1772.0, 874.0), (1530.0, 874.0), (1465.0, 536.0), (1710.0, 536.0), (1710.0, 498.0), (1458.0, 498.0), (1388.0, 135.0), (1348.0, 135.0), (1418.0, 498.0), (1100.0, 498.0), (1030.0, 135.0), (1106.0, 536.0), (1425.0, 536.0), (1490.0, 874.0), (1172.0, 874.0)];
+        assert_eq!(data.normalize(&[700.0]), [1.0]);
+        assert_eq!(data.normalize(&[300.0]), [-1.0]);
+        assert!(near(&points(&data.outline_at(hash, &data.normalize(&[700.0]))), &at_700, 0.5));
+        assert!(near(&points(&data.outline_at(hash, &data.normalize(&[300.0]))), &at_300, 0.5));
+        assert_eq!(data.outline_at(hash, &[0.0]), data.outline(hash), "the default instance: the glyph as it is");
+        let face = data.glyph_index(0x1F600);
+        let at_550 = [(1300.0, -342.5), (1076.0, -342.5), (693.5, -185.0), (409.0, 98.0), (250.0, 477.5), (250.0, 700.0), (250.0, 922.5), (409.0, 1302.0), (693.5, 1585.0), (1076.0, 1742.5), (1300.0, 1742.5), (1524.0, 1742.5), (1906.5, 1585.0), (2191.0, 1302.0), (2350.0, 922.5), (2350.0, 700.0), (2350.0, 478.0), (2191.0, 98.0), (1906.5, -185.0), (1524.0, -342.5)];
+        let got = points(&data.outline_at(face, &data.normalize(&[550.0])));
+        assert_eq!(got.len(), 124);
+        assert!(near(&got[..20], &at_550, 0.5), "{:?}", &got[..20]);
+        // Its metrics: the instance's box, the advance (HVAR: the same at
+        // every weight in this font).
+        let metrics = data.glyph_metrics_at(hash, &[1.0]);
+        assert_eq!(metrics[..3], [818, 2600, 2600 - 1782]);
+        assert_eq!(data.advance_at(hash, &[1.0]), 2600);
+    }
+
+    #[test]
+    fn gvar_moves_a_glyphs_points_infers_the_rest_and_changes_its_advance() {
+        let data = FaceData::parse(Arc::new(crate::win32::fontvar::test_font::variable_font()), 0);
+        let square = [(0.0, 0.0), (0.0, 500.0), (500.0, 500.0), (500.0, 0.0)];
+        assert_eq!(points(&data.outline(1)), square);
+        // At 900 (+1): points 0 and 2 as given, 1 and 3 inferred from
+        // them; the right phantom point 100 further.
+        let heavy = data.normalize(&[900.0]);
+        assert_eq!(points(&data.outline_at(1, &heavy)), [(0.0, 0.0), (0.0, 550.0), (600.0, 550.0), (600.0, 0.0)]);
+        assert_eq!(data.advance_at(1, &heavy), 700);
+        assert_eq!(data.glyph_metrics_at(1, &heavy), [0, 700, 100, 250, 1000, 200, 800]);
+        // Half way (650): half the deltas.
+        let half = data.normalize(&[650.0]);
+        assert_eq!(half, [0.5]);
+        assert_eq!(points(&data.outline_at(1, &half)), [(0.0, 0.0), (0.0, 525.0), (550.0, 525.0), (550.0, 0.0)]);
+        assert_eq!(data.advance_at(1, &half), 650);
+        // Towards 100 the square has no variation.
+        assert_eq!(points(&data.outline_at(1, &data.normalize(&[100.0]))), square);
+        assert_eq!(data.advance_at(1, &data.normalize(&[100.0])), 600);
+        // The composite: its component 10 right, moved back towards 100
+        // (a shared tuple, every point); at 900 the component varies.
+        let placed: Vec<(f32, f32)> = square.iter().map(|&(x, y)| (x + 10.0, y)).collect();
+        assert_eq!(points(&data.outline(2)), placed);
+        assert_eq!(points(&data.outline_at(2, &data.normalize(&[100.0]))), square);
+        assert_eq!(points(&data.outline_at(2, &data.normalize(&[250.0]))), [(5.0, 0.0), (5.0, 500.0), (505.0, 500.0), (505.0, 0.0)]);
+        assert_eq!(points(&data.outline_at(2, &heavy)), [(10.0, 0.0), (10.0, 550.0), (610.0, 550.0), (610.0, 0.0)]);
+        // Drawn: a wider square at 900.
+        let plain = render(&data, &[(1, 0.0, 10.0)], [0.01, 0.0, 0.0, 0.01]);
+        let wide = render_at(&data, &[(1, 0.0, 10.0)], [0.01, 0.0, 0.0, 0.01], &heavy);
+        assert_eq!((plain.right - plain.left, wide.right - wide.left), (6, 7));
     }
 
     /// An sfnt of these tables.
