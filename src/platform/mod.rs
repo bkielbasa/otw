@@ -22,6 +22,15 @@ pub mod sync {
     pub use ::std::sync::*;
     pub use super::host_sync::{locks_held, Condvar, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 }
+/// The standard library's `env`, with the library's reads of variables
+/// counted per thread (#397: see `host_env`).
+#[cfg(feature = "std")]
+pub mod env {
+    pub use ::std::env::*;
+    pub use super::host_env::{reads, var, var_os};
+}
+#[cfg(feature = "std")]
+mod host_env;
 pub mod bluetooth;
 pub mod lines;
 pub mod load;

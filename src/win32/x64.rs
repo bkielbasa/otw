@@ -795,8 +795,19 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     crate::kernel::syscall::SystemCalls::arg_count(ctx, dll, name)
 }
 
+/// OTW_TRACE_X64: log each call and its arguments. Read once and kept:
+/// a read on every call cost a heap allocation each on a Windows host,
+/// where the standard library copies the name into a wide string (#397).
 fn trace() -> bool {
-    std::env::var_os("OTW_TRACE_X64").is_some()
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OTW_TRACE_X64").is_some())
+}
+
+/// OTW_TRACE_HIGH: log the calls given a value above 4 GiB. Read once,
+/// as [`trace`].
+fn trace_high() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OTW_TRACE_HIGH").is_some())
 }
 
 /// Perform a call from 64-bit code.
@@ -814,7 +825,7 @@ pub fn call(
     if let Some(outcome) = by_name(name).and_then(|text| crate::win32::sandbox::call(ctx, memory, dll, text, &args[..count.min(args.len())])) {
         return Some(outcome);
     }
-    if std::env::var_os("OTW_TRACE_HIGH").is_some() {
+    if trace_high() {
         if let Some(high) = args.iter().take(count).find(|&&a| a > u32::MAX as u64 && crate::win32::vmem::owns_high(ctx, a)) {
             eprintln!("[high] {dll}!{name:?} gets {high:#x} (args {:x?})", &args[..count.min(args.len())]);
         }
@@ -1891,6 +1902,33 @@ mod heap_calls {
             let (outcome, made) = crate::kernel::sized::TestHeap::counted(|| SystemCalls::call(&ctx, &mut memory, dll, &import, &args, 0));
             assert!(outcome.is_some(), "{name}");
             assert!(made <= most, "{name}: {made} allocations");
+        }
+    }
+
+    #[test]
+    fn a_64_bit_call_is_dispatched_without_reading_the_environment() {
+        // A trace switch read on every call (`OTW_TRACE_X64`,
+        // `OTW_TRACE_HIGH`) costs a heap allocation per read on a Windows
+        // host, where the standard library copies the name into a wide
+        // string first, and not on Linux or macOS: GetTickCount made 4
+        // allocations a call on Windows only (#397). The dispatch reads
+        // each switch once and keeps it, so this holds on every host.
+        let (ctx, sparse) = x64();
+        let mut memory = Calls::new(sparse);
+        for (dll, name, args) in [
+            ("KERNEL32.dll", "GetTickCount", vec![]),
+            ("api-ms-win-core-synch-l1-2-0.dll", "WakeByAddressSingle", vec![0x5000]),
+            ("USER32.dll", "PeekMessageW", vec![0x5000u64, 0, 0, 0, 1]),
+            ("USER32.dll", "PostMessageW", vec![0, 0x400, 0, 0]),
+        ] {
+            let import = ImportName::ByName(name.into());
+            let args = Args::from_wide(&args, true);
+            // The first call reads the switches.
+            SystemCalls::call(&ctx, &mut memory, dll, &import, &args, 0);
+            let before = std::env::reads();
+            let outcome = SystemCalls::call(&ctx, &mut memory, dll, &import, &args, 0);
+            assert!(outcome.is_some(), "{name}");
+            assert_eq!(std::env::reads() - before, 0, "{name}: variables read");
         }
     }
 }
