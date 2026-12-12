@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Two flags and a counter: giving a 32-bit program's threads CPUs of their own](2026-12-12-thirty-two-bit-threads-on-their-own-cpus.md) (#373)
 - [A hull shader is two programs: compiling HLSL's tessellation stages into phases, with attributes in a lexer that has no strings](2026-12-12-a-hull-shader-is-two-programs.md) (#375)
 - [An immediate has no type: writing D3DDisassemble's listing from raw DXBC tokens](2026-12-12-an-immediate-has-no-type.md) (#376)
 - [A glyph that moves with its weight: variable fonts in OTW's DirectWrite, gvar deltas and the points nobody moved](2026-12-12-a-glyph-that-moves-with-its-weight.md) (#374)
