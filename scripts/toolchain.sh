@@ -21,6 +21,33 @@ otw_prepend_path() {
   esac
 }
 
+# otw_unzip ZIP DIR: extract ZIP into DIR with whatever the host has. Git
+# for Windows ships no unzip (#331): there Windows' own tar.exe (bsdtar,
+# which reads zips) does it, else Python's zipfile.
+otw_unzip() {
+  local zip="$1" dir="$2" tar_exe=""
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o "$zip" -d "$dir"
+    return
+  fi
+  if [[ -n "${SYSTEMROOT:-}" ]]; then
+    tar_exe="$(cygpath -u "$SYSTEMROOT" 2>/dev/null || printf '%s' "$SYSTEMROOT")/System32/tar.exe"
+  fi
+  if [[ -n "$tar_exe" && -f "$tar_exe" ]]; then
+    "$tar_exe" -xf "$zip" -C "$dir"
+    return
+  fi
+  local py
+  for py in python3 python; do
+    if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import zipfile' >/dev/null 2>&1; then
+      "$py" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$zip" "$dir"
+      return
+    fi
+  done
+  echo "no unzip, tar.exe or Python to extract $zip" >&2
+  return 2
+}
+
 find_llvm_mingw() {
   if [[ -n "${OTW_LLVM_MINGW:-}" ]]; then
     printf '%s\n' "$OTW_LLVM_MINGW"
@@ -90,7 +117,7 @@ ensure_llvm_mingw() {
     if [[ "$url" == *.zip ]]; then
       local zip="$OTW_TOOLCHAIN_DIR/llvm-mingw.zip"
       curl -fL -o "$zip" "$url"
-      unzip -q -o "$zip" -d "$OTW_TOOLCHAIN_DIR"
+      otw_unzip "$zip" "$OTW_TOOLCHAIN_DIR" || return 2
       rm -f "$zip"
     else
       curl -fL "$url" | tar -xJ -C "$OTW_TOOLCHAIN_DIR"
