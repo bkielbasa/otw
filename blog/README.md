@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A borrow that outlived its lock: Rust's tail-expression temporaries and a desktop that looked at Firefox](2026-12-12-a-borrow-that-outlived-its-lock.md) (#387)
 - [A script left for process 1, and three more: what real-program tests found once they stopped skipping](2026-12-11-a-script-left-for-process-one.md) (#383, #385)
 - [Tests that passed by not running: a missing folder, an idle-round wait, and a crash that made IE5's test pass](2026-12-12-tests-that-passed-by-not-running.md) (#384, #386)
 - [Dec[gl frames]oder wait done: a regression that was a torn log line](2026-12-11-dec-gl-frames-oder-wait-done.md) (#366, #220)
