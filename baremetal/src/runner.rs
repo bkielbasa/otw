@@ -2175,7 +2175,8 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         first_thread: Cell::new(1),
         signal: PerTask::new(),
         lock: otw_vm::kernel::lock::BigLock::new(),
-        parallel: x64 && apic::cpu_count() > 1 && otw_vm::platform::env::var("OTW_PARALLEL_THREADS").map_or(true, |v| v != "0"),
+        // (32-bit processes' too, #373.)
+        parallel: crate::thread_tasks::own_tasks(x64, apic::cpu_count(), otw_vm::platform::env::var("OTW_PARALLEL_THREADS").ok().as_deref()),
         workers: RefCell::new(alloc::collections::BTreeMap::new()),
         tls: RefCell::new(Vec::new()),
         recent: RefCell::new(alloc::collections::VecDeque::new()),

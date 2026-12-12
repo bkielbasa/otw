@@ -72,6 +72,7 @@ mod screen;
 mod smp;
 mod sync;
 mod system;
+mod thread_tasks;
 mod tls_threads;
 mod uefi;
 mod update;
