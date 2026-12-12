@@ -1,10 +1,6 @@
 //! Host integration tests running native 64-bit ARM64 Windows (`0xAA64` PE32+)
 //! guests and `app-center.exe` on Unicorn `Arch::ARM64`.
 
-// Not yet on Windows hosts: the guests' build fails there and the App
-// Center run never finishes (#331).
-#![cfg(not(windows))]
-
 use std::{
     cell::RefCell,
     fs,
