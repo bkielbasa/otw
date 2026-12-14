@@ -12,6 +12,9 @@
 #   per test ("count DLL!Name" lines) and summary.tsv
 #   (test, status, seconds, dll, calls, functions);
 #   `scripts/module-deps.py --test-dlls OUT_DIR` maps the calls to crates.
+#   At the end the traced tests' rows of tests/real-test-dlls.tsv (which
+#   scripts/affected-tests.py reads to pick the real-program tests a
+#   change can affect, #406) are replaced with what they called now.
 #   FILTER: only test files whose name contains it.
 # Env: TEST_TIMEOUT (default 15m), JOBS (default 3). GNU xargs and awk
 # (mini2; not the Mac's BSD ones). Like verify.sh it
@@ -72,3 +75,5 @@ for log in "$ROOT"/target/tmp/*.log; do
   awk '/^api [^ ]*!/ { c[$2]++ } END { for (k in c) print c[k], k }' "$log" > "$OUT/log__$(basename "$log" .log).calls"
 done
 echo "summary: $OUT/summary.tsv ($(cut -f1 "$OUT/summary.tsv" | sort -u | wc -l) tests)"
+# The committed table (#406): the traced tests' rows, the others kept.
+python3 -I scripts/affected-tests.py --update-table "$OUT"

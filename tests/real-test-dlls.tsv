@@ -1,0 +1,40 @@
+# Real-program tests (tests/*.rs with #[ignore] tests) and the DLL families
+# outside the Win32 core that their programs call (#399, #406): read by
+# scripts/affected-tests.py to pick the real-program tests a change can
+# affect. Regenerated from real runs by scripts/test-dlls.sh (OTW_TRACE_API=1,
+# calls mapped to crates by scripts/module-deps.py: a DLL that is a leaf's
+# as a whole, or the one leaf whose dispatch names the function); a test
+# file that is not listed here always runs. docs/crate-split.md section 4.
+#
+# leaves: the leaf crates (a change in one reruns only the tests that call it)
+# leaves: otw-win32-audio,otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-d3dcompiler,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-gfx3d,otw-win32-msi,otw-win32-net,otw-win32-shell
+#
+# test file	leaf crates ("-": the core only)	calls/functions per leaf (from the trace)
+alt_keys	otw-win32-comctl,otw-win32-crypto,otw-win32-dwrite,otw-win32-shell	comctl 359/8, crypto 23/9, dwrite 2/2, shell 9/9
+angle_real	otw-win32-d3dcompiler,otw-win32-gfx3d	not traced (needs ANGLE's DLLs): d3d11 and d3dcompiler by its source
+firefox32_start	otw-win32-audio,otw-win32-crypto,otw-win32-d3dcompiler,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, crypto 30/3, d3dcompiler 14/1, dwrite 5249/64, gfx3d 2740/148, net 26067/40, shell 2/2
+firefox_default_browser	-	core only
+firefox_setup	otw-win32-com,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 57/42, dwrite 8/2, net 224/33, shell 105/16
+firefox_setup_account	otw-win32-com,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 43/35, dwrite 4/2, net 116/33, shell 69/14
+firefox_setup_service	otw-win32-com,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 57/42, dwrite 8/2, net 224/33, shell 105/16
+firefox_sfx_speed	-	core only
+firefox_start	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, com 6/3, crypto 30/3, dwrite 10417/74, gfx3d 6423/11, net 14430/40, shell 32/9
+firefox_stub	otw-win32-net,otw-win32-shell	net 107/11, shell 20/15
+firefox_stub_download	otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 43/35, crypto 12/8, dwrite 6/2, net 518/37, shell 57/20
+firefox_tasks	otw-win32-com,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 114/42, dwrite 10/2, net 212/33, shell 70/14
+firefox_update	otw-win32-crypto,otw-win32-net	crypto 10/5, net 1128739/1
+fonts_vm	-	core only
+gdiblt_vm	-	core only
+gdiplus_vm	otw-win32-gdiplus	gdiplus 78678/138
+ie5_setup	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-msi,otw-win32-net,otw-win32-shell	com 268/14, comctl 20/5, crypto 32/4, msi 560/17, net 27/17, shell 6/6
+irfanview_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
+irfanview_x64_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
+notepadnext_keys	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	com 18831/19, comctl 5/4, dwrite 47423/50, gdiplus 8/8, msi 1170/15, shell 38/25
+notepadnext_runtime	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	com 18831/19, comctl 3/3, dwrite 45380/50, gdiplus 8/8, msi 1170/15, shell 38/25
+notepadnext_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
+notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
+paint_alloc	-	core only
+vcredist_keys	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 18827/16, gdiplus 8/8, msi 1276/15
+vcredist_setup	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 56481/16, gdiplus 24/8, msi 2308/15
+vlc_play	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 2606564/8, com 4/2, crypto 1030/1, gfx3d 35869/53, net 18/3, shell 126/9
+vlc_setup	otw-win32-com,otw-win32-crypto,otw-win32-net,otw-win32-shell	com 2/2, crypto 388/1, net 8/3, shell 63/9
