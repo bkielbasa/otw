@@ -489,6 +489,8 @@ before the registry exists.
    so the leaf's `crate::win32::gdi::...` and `super::` paths keep
    resolving and almost no path is rewritten (glob re-exports lose to the
    local module). 14 `pub(crate)` items the leaves use become `pub`.
+   **The core done (#405)**, the leaves still in `otw-vm`: see
+   [step 5, the core, as done](#step-5-the-core-as-done-405).
 6. **The top crate `otw`** (vm, session, machine, shell) keeps the name
    `otw-vm`, so `baremetal/` and `tests/` keep `otw_vm::`, and registers the
    leaves. Integration tests stay there.
@@ -760,3 +762,87 @@ request's `select` job; pushes to master run everything) and by the full
 check with `OTW_SELECT=1`. Its tests: `affected-tests.py --self-test` (a
 made-up workspace and module graph, run by `tests/affected_tests.rs`, which
 also runs it on this workspace).
+
+## Step 5, the core, as done (#405)
+
+`crates/otw-win32-core` is the Win32 core: 177 files of `src/win32` (157k
+lines, 1,579 unit tests), everything `module-deps.py` does not put in a
+leaf crate. The leaves (38 modules and 7 of `nt6`'s, 116k lines) stay in
+`otw-vm` for now, under the shim of step 5: `src/win32/mod.rs` is
+`pub use otw_win32_core::win32::*;` and the leaves' `pub mod` lines,
+`src/win32/nt6/mod.rs` the same for `nt6`. No path in a leaf, the
+bare-metal kernel, the tools or the integration tests changed
+(`otw_vm::win32::gdi::...` is the core's through the glob). The core
+compiled the first time: #403 had left no reference from it to a leaf.
+`module-deps.py` reads the crate where `otw-vm` re-exports it (MOUNTS),
+so `--crates` and `--check` see the same graph.
+
+What the compiler found in `otw-vm`:
+
+- **Private items the leaves used.** A child module sees its parent's
+  private items; across a crate line it sees only the glob's `pub` ones.
+  `nt6`'s helpers for its children (`read_text`, `write_text`,
+  `text_units`, `alloc`, `fail`, `set_error`, `new_handle`, `win32`),
+  `SharedState::alloc_handle`/`bump_alloc`, `nt::write_random`,
+  `user::show_scroll_bar`, `fonts::name_string`, `FaceData::parse`
+  became `pub`, and `nt::fill_random`, which only WinINet's TLS uses on
+  bare metal: the host build never compiled that call, the kernel build
+  found it.
+- **Test helpers** (`crt::TestDir`, `nt6::testing`, `slow::testing`,
+  `adapter::tests::install_memory`, `netcfg::tests::Drive`, ...) are
+  under `#[cfg(any(test, feature = "testing"))]`, as in step 4.
+- **State that `cfg(test)` made per thread.** Ten places in the core
+  chose, by `cfg(test)`, between a process-wide value and one per test
+  thread (tests run side by side): drive C:, the display adapter, the
+  logged-on session, prompts, the wallpaper, Explorer's requests, ...
+  The shell's and the leaves' tests relied on them, and they are
+  `otw-vm`'s tests now, where the core is built without `cfg(test)`. A
+  feature cannot choose: `cargo test` builds every binary of the run with
+  the dev-dependencies' features, the `otw-vm` runner the integration
+  tests start among them, and that runner must keep one adapter for all
+  its threads. So both are compiled in with the `testing` feature and
+  chosen at run time: `otw_win32_core::testing::on()`, always true in
+  the core's own tests, and turned on by `otw-vm`'s unit tests before
+  `main` (a constructor in `.init_array`, `__mod_init_func` on macOS),
+  which also registers the leaves (the core's `cfg(test)` registration
+  could not name them any more).
+- **Core tests that need the leaves.** 11 of the core's tests asked
+  something a leaf answers (COMCTL32's argument counts, DrawIcon in a
+  metafile, `SetWindowSubclass` in a 64-bit program, MSI's jobs,
+  RoGetActivationFactory, the registry's own order and claims). Their
+  leaf parts moved to `otw-vm`'s `leaves::tests`; three tests whose
+  subject is a leaf moved to it (`winsock`: a name lookup without the
+  lock; `trust`: UAC's publisher; `d3d11`: its DLL name without
+  allocating), and SHA-1 moved to `hash` beside MD5 for the core's
+  picture tests.
+- `assoc`'s two URL tests shared one drive folder (`assoc-url-PID`);
+  in the smaller core test binary they overlapped and one removed the
+  other's drive. One is `assoc-scheme` now.
+
+Measured on mini2 as for steps 3 and 4 (`scripts/cargo.sh test
+--no-run`, all test binaries, another job in the other slot; the d3d11
+edit a constant in `d3d11::api`, the gdi edit one in `gdi`'s font
+families, each a function's body):
+
+| | before (master fd6b6170) | after |
+|---|---|---|
+| clean (dependencies included) | 7m 38s, 10.7 GB | **5m 13s, 7.9 GB** |
+| a d3d11 file edited | 1m 49s, 7.2 GB: all of otw-vm | **28 s, 1.8 GB**: otw-vm (the leaves, 116k lines) |
+| ... and edited back | 1m 44s, 7.5 GB | 26 s, 2.1 GB |
+| a gdi file edited | 2m 06s, 6.9 GB | 1m 47s, 5.7 GB: the core, then otw-vm |
+| ... and edited back | 2m 03s, 6.9 GB | 1m 43s, 5.7 GB |
+| a gdi file touched | 31 s, 4.0 GB | 21 s, 2.8 GB |
+
+Unlike steps 3 and 4, the clean build moved: the biggest unit went from
+otw-vm's 300k lines to the core's 157k, and rustc's time and memory grow
+faster than the lines of one crate. A leaf's edit no longer rebuilds the
+core; a core edit still rebuilds `otw-vm` (it sees the core's changed
+metadata), so it costs nearly what it did, until the leaves are crates
+of their own that build side by side.
+
+The bare-metal kernels grew, as the Risks section expected of generics
+instantiated per crate: `otw-kernel.efi` (release, fat LTO, one codegen
+unit) from 14.96 to 16.82 MB on x86_64 (+12%) and from 18.06 to 19.74
+MB on aarch64 (+9%). With `-Zshare-generics=y` (instances of the core's
+generic functions reused by `otw-vm` instead of made again) the x86_64
+one is 16.19 MB: a third of the growth. The rest is to be found (#407).
