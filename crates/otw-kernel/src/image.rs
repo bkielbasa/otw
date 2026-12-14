@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn data_imports_point_at_their_variables() {
-        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/binaries/guests/HELLO.EXE")).unwrap();
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../binaries/guests/HELLO.EXE")).unwrap();
         let image = PeImage::parse(bytes).unwrap();
         let memory = loader::map_image("HELLO.EXE", &image).unwrap();
         let base = image.image_base;
@@ -335,7 +335,7 @@ mod tests {
         // `_sys_nerr` and indexes `_sys_errlist` for its error messages
         // (#158): its slots held thunks, code read as a count of millions
         // and a list of pointers, and a large errno faulted.
-        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/binaries/guests/HELLO.EXE")).unwrap();
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../binaries/guests/HELLO.EXE")).unwrap();
         let image = PeImage::parse(bytes.clone()).unwrap();
         let memory = loader::map_image("HELLO.EXE", &image).unwrap();
         let base = image.image_base;

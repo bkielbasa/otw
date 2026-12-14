@@ -639,8 +639,8 @@ mod tests {
     #[test]
     fn unsupported_entries_stop_the_job_before_anything_is_made() {
         let (volume, root) = temp("unsupported");
-        fs::write(root.join("bz.zip"), include_bytes!("../archive/zip/testdata/fx-bz2.zip")).unwrap();
-        fs::write(root.join("enc.zip"), include_bytes!("../archive/zip/testdata/fx-enc.zip")).unwrap();
+        fs::write(root.join("bz.zip"), include_bytes!("../../crates/otw-fs/src/archive/zip/testdata/fx-bz2.zip")).unwrap();
+        fs::write(root.join("enc.zip"), include_bytes!("../../crates/otw-fs/src/archive/zip/testdata/fx-enc.zip")).unwrap();
         let Err(why) = Job::extract(&volume, &Token::legacy(), &path("bz.zip"), None, path("Out")) else { panic!("refused") };
         assert!(why.contains("BZip2"), "{why}");
         let Err(why) = Job::extract(&volume, &Token::legacy(), &path("enc.zip"), None, path("Out")) else { panic!("refused") };

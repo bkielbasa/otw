@@ -76,7 +76,13 @@ fn layers_only_use_the_layers_below_them() {
     let mut violations = Vec::new();
     for (index, layer) in LAYERS.iter().enumerate() {
         let mut files = Vec::new();
-        let dir = root.join(layer);
+        // The kernel is a crate of its own (#404); a reference above it
+        // would not build, but the check reads it as before.
+        let dir = if *layer == "kernel" {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/otw-kernel/src")
+        } else {
+            root.join(layer)
+        };
         if dir.is_dir() {
             sources(&dir, &mut files);
         } else {
@@ -107,7 +113,7 @@ fn the_kernel_does_not_know_win32_api_names() {
     // interface, so no Win32 function or DLL names appear in it.
     let mut files = Vec::new();
     sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/kernel"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/otw-kernel/src"),
         &mut files,
     );
     for (path, text) in files {

@@ -772,23 +772,24 @@ fn build_long_name(slots: &[Option<LfnSlot>], len: usize, short_name: &[u8]) -> 
     String::from_utf16(&units).ok()
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+/// A small FAT32 image, for the tests here and above (the updater's, the shell's).
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
 
-    fn put_u16(image: &mut [u8], offset: usize, value: u16) {
+    pub fn put_u16(image: &mut [u8], offset: usize, value: u16) {
         image[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
     }
 
-    fn put_u32(image: &mut [u8], offset: usize, value: u32) {
+    pub fn put_u32(image: &mut [u8], offset: usize, value: u32) {
         image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
 
-    fn short_entry(
+    pub fn short_entry(
         image: &mut [u8],
         cluster: u32,
         index: usize,
@@ -806,7 +807,7 @@ pub(crate) mod tests {
         image[offset + 28..offset + 32].copy_from_slice(&size.to_le_bytes());
     }
 
-    fn lfn_entry(
+    pub fn lfn_entry(
         image: &mut [u8],
         cluster: u32,
         index: usize,
@@ -829,7 +830,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn name11(text: &str) -> [u8; 11] {
+    pub fn name11(text: &str) -> [u8; 11] {
         let mut name = [b' '; 11];
         let bytes = text.as_bytes();
         let len = bytes.len().min(11);
@@ -837,21 +838,21 @@ pub(crate) mod tests {
         name
     }
 
-    fn cluster_offset_for_test(cluster: u32) -> usize {
+    pub fn cluster_offset_for_test(cluster: u32) -> usize {
         (12 * 512) + (cluster as usize - 2) * 512
     }
 
-    fn fat_offset_for_test(fat: u32, cluster: u32) -> usize {
+    pub fn fat_offset_for_test(fat: u32, cluster: u32) -> usize {
         (4 + fat as usize * 4) * 512 + cluster as usize * 4
     }
 
-    fn set_fat(image: &mut [u8], cluster: u32, value: u32) {
+    pub fn set_fat(image: &mut [u8], cluster: u32, value: u32) {
         for fat in 0..2 {
             put_u32(image, fat_offset_for_test(fat, cluster), value);
         }
     }
 
-    pub(crate) fn test_image() -> Vec<u8> {
+    pub fn test_image() -> Vec<u8> {
         let mut image = vec![0u8; 64 * 512];
         image[0..3].copy_from_slice(&[0xeb, 0x3c, 0x90]);
         image[3..11].copy_from_slice(b"OTWTEST ");
@@ -914,6 +915,16 @@ pub(crate) mod tests {
 
         image
     }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    pub use super::testing::*;
 
     #[test]
     fn long_names_in_several_entries() {

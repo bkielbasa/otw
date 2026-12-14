@@ -315,7 +315,7 @@ struct Fault {
 impl Fault {
     fn describe(&self) -> String {
         match self.code {
-            crate::kernel::eh::STATUS_ACCESS_VIOLATION => format!(
+            crate::eh::STATUS_ACCESS_VIOLATION => format!(
                 "access violation {} {:#010x} at {:#010x}",
                 match self.params[0] {
                     1 => "writing",
@@ -372,7 +372,7 @@ fn tls_templates(process: &Image, uc: &mut Unicorn<'_, ()>) -> Vec<Vec<u8>> {
         let base = module.image.image_base;
         let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
         // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
-        let template = crate::kernel::sized::tls_template(data, zero_fill);
+        let template = crate::sized::tls_template(data, zero_fill);
         let _ = uc.mem_write(index_va as u64, &(templates.len() as u32).to_le_bytes());
         templates.push(template);
     }
@@ -543,7 +543,7 @@ fn emulate(
                     continue;
                 }
                 state.borrow_mut().fault = Some(Fault {
-                    code: crate::kernel::eh::STATUS_ACCESS_VIOLATION,
+                    code: crate::eh::STATUS_ACCESS_VIOLATION,
                     pc: cur_pc,
                     params: [8, target],
                     param_count: 2,
@@ -813,7 +813,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
 
 impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        crate::kernel::cpu::read_guest(self.uc, va as u64, len)
+        crate::cpu::read_guest(self.uc, va as u64, len)
     }
 
     fn protection_changed(&mut self, va: u32, size: u32) {
@@ -854,7 +854,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
-        crate::kernel::cpu::read_guest(self.uc, va, len)
+        crate::cpu::read_guest(self.uc, va, len)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
@@ -1770,7 +1770,7 @@ fn install_hooks<'a>(
             };
             let pc = uc.reg_read(Reg::PC).unwrap_or(0);
             invalid_state.borrow_mut().fault = Some(Fault {
-                code: crate::kernel::eh::STATUS_ACCESS_VIOLATION,
+                code: crate::eh::STATUS_ACCESS_VIOLATION,
                 pc,
                 params: [kind, address],
                 param_count: 2,
@@ -2104,7 +2104,7 @@ fn build<'a>(
     {
         let (major, minor, build) = syscalls.windows_version();
         map_in(&mut uc, &state, memory::SHARED_USER_DATA as u64, PAGE_SIZE as u64)
-            .and_then(|()| uc.mem_write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data_for(crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64, major, minor, build)))
+            .and_then(|()| uc.mem_write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data_for(crate::pe::IMAGE_FILE_MACHINE_ARM64, major, minor, build)))
             .map_err(|error| RunError::Unicorn("mapping ARM64 KUSER_SHARED_DATA", error))?;
     }
 
@@ -2176,7 +2176,7 @@ fn build<'a>(
         }
     }
 
-    for module in crate::kernel::loader::init_order(&process.modules)
+    for module in crate::loader::init_order(&process.modules)
         .into_iter()
         .map(|index| &process.modules[index])
     {

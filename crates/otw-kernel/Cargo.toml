@@ -1,0 +1,25 @@
+[package]
+name = "otw-kernel"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's kernel: processes and their CPU, scheduling, the guest address space, PE loading and structured exception dispatch"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+# x86/x64 and ARM64 CPU backends for the headless runner (`cpu`, `space`).
+unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
+# The guest address space's reservations on a host (mmap).
+libc = { version = "0.2", optional = true }
+
+[features]
+default = ["std", "emulator"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["dep:libc", "otw-platform/std"]
+# The Unicorn CPU backend: processes run on the host (`cpu`, `scheduler`,
+# `space`).
+emulator = ["std", "dep:unicorn-engine"]
+# Test helpers for the tests of the crates above (`pe::testing`,
+# `resources::testing`, `memory::TestWindow`).
+testing = []

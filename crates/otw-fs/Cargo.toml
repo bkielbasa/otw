@@ -1,0 +1,23 @@
+[package]
+name = "otw-fs"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's file systems (FAT32, NTFS), archives (Deflate, ZIP), ACPI, sound formats and the mixer, and the updater of OTW's own parts"
+license = "GPL-2.0-only"
+publish = false
+# OTW's version for `update::VERSION` (OTW_BUILD_VERSION, from OTW_VERSION
+# or `git describe`).
+build = "build.rs"
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+# Checking the signature of update manifests (Ed25519; pure Rust, no_std).
+ed25519-compact = { version = "2.1", default-features = false }
+
+[features]
+default = ["std"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["otw-platform/std"]
+# Test helpers for the tests of the crates above (`fat32::testing`,
+# `update::manifest::testing`).
+testing = []

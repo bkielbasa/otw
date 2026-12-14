@@ -666,7 +666,7 @@ pub(crate) mod tests {
         let mut resources = icon_resources(1, 1, 0xFF0000);
         resources.extend(icon_resources(32, 2, 0x00FF00));
         for is64 in [true, false] {
-            let bytes = crate::kernel::resources::tests::image_with(is64, &resources);
+            let bytes = crate::kernel::resources::testing::image_with(is64, &resources);
             let first = from_pe(&bytes, 16).expect("an icon");
             assert_eq!((first.width, first.height), (16, 16));
             assert_eq!(first.pixels[0], Some(0xFF0000));

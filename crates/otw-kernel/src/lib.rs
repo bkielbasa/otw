@@ -6,6 +6,22 @@
 //! space ([`memory`]), and structured exception dispatch ([`eh`]).
 //! The kernel does not know Win32: imports that are not bound to genuine DLL
 //! code reach the environment subsystem through the system call interface.
+//!
+//! A crate of its own (#404): it uses nothing of OTW but `otw-platform`.
+//! `otw-vm` re-exports it where it was (`otw_vm::kernel`), so the code
+//! above it names it `crate::kernel` as before.
+
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+// `format!`, `vec!`, ... and without std `eprintln!` and the like: the
+// macros `otw-platform` exports at its root.
+#[allow(unused_imports)]
+#[macro_use]
+extern crate otw_platform as otw_platform_macros;
+
+/// What OTW needs from the system it runs on; every module names it `std`.
+pub use ::otw_platform as platform;
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -46,3 +62,9 @@ pub mod unwind_arm64;
 pub fn stub_missing() -> bool {
     std::env::var("OTW_STUB_MISSING").is_ok_and(|value| value != "0")
 }
+
+/// The tests run on a heap that, like the bare-metal kernel's, refuses a
+/// block too large to give, and counts a thread's allocations (#348).
+#[cfg(test)]
+#[global_allocator]
+static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;

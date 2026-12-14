@@ -539,11 +539,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
-name = "otw-kernel"
+name = "otw-baremetal"
 version = "0.1.0"
 dependencies = [
  "otw-vm",
  "smoltcp",
+]
+
+[[package]]
+name = "otw-fs"
+version = "0.1.0"
+dependencies = [
+ "ed25519-compact",
+ "otw-platform",
+]
+
+[[package]]
+name = "otw-kernel"
+version = "0.1.0"
+dependencies = [
+ "otw-platform",
 ]
 
 [[package]]
@@ -565,8 +580,9 @@ dependencies = [
 name = "otw-vm"
 version = "0.1.0"
 dependencies = [
- "ed25519-compact",
  "getrandom",
+ "otw-fs",
+ "otw-kernel",
  "otw-platform",
  "otw-shader",
  "rsa",

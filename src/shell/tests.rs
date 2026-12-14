@@ -1100,7 +1100,7 @@ fn the_log_on_screen_paints_over_everything() {
 /// A program whose manifest asks for an administrator, at `path` on the
 /// fixture's drive.
 fn admin_program(f: &Fixture, path: &str) {
-    use crate::kernel::resources::{tests as pe, RT_MANIFEST};
+    use crate::kernel::resources::{testing as pe, RT_MANIFEST};
     let file = disk(f, path);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let bytes = pe::image_with(false, &[(RT_MANIFEST, 1, pe::manifest_text("requireAdministrator").into_bytes())]);
@@ -2695,7 +2695,7 @@ fn a_shortcut_shows_the_icon_it_names_or_its_targets() {
     let mut resources = icons::tests::icon_resources(1, 1, 0xFF0000);
     resources.extend(icons::tests::icon_resources(2, 2, 0x00FF00));
     std::fs::create_dir_all(disk(&f, "Firefox")).unwrap();
-    std::fs::write(disk(&f, "Firefox/firefox.exe"), crate::kernel::resources::tests::image_with(true, &resources)).unwrap();
+    std::fs::write(disk(&f, "Firefox/firefox.exe"), crate::kernel::resources::testing::image_with(true, &resources)).unwrap();
     let target = "C:\\Firefox\\firefox.exe".to_string();
     let plain = lnk::ShellLink { target: target.clone(), ..Default::default() };
     let named = lnk::ShellLink { target: target.clone(), icon_location: target.clone(), icon_index: 1, ..Default::default() };

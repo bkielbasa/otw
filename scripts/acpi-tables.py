@@ -6,7 +6,7 @@ OTW_KERNEL_ENV=OTW_ACPI_DUMP=1 wrote to its log (lines
     scripts/acpi-tables.py SERIAL.LOG OUT_DIR
 
 Each table goes to OUT_DIR/SIG.aml (SSDT-2.aml, ... for more than one of a
-kind): what the AML interpreter's tests (src/acpi) read, and what `iasl -d`
+kind): what the AML interpreter's tests (crates/otw-fs/src/acpi) read, and what `iasl -d`
 disassembles.
 """
 import os

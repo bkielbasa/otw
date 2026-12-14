@@ -56,7 +56,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The tags: the build's version comes from `git describe`
-          # (build.rs), and the update tests expect a development build
+          # (crates/otw-fs/build.rs), and the update tests expect a development build
           # that knows its release, as on a developer's checkout. Without
           # tags it is "0.1.0+dev", which is never offered updates.
           fetch-depth: 0

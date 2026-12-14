@@ -185,14 +185,28 @@ def parse_group(text, i):
 # that re-exports each (as a path of src/).
 MOUNTS = [
     ("crates/otw-platform/src", "platform"),
+    ("crates/otw-kernel/src", "kernel"),
+    ("crates/otw-fs/src/acpi", "acpi"),
+    ("crates/otw-fs/src/archive", "archive"),
+    ("crates/otw-fs/src/audio", "audio"),
+    ("crates/otw-fs/src/fat32", "fat32"),
+    ("crates/otw-fs/src/ntfs", "ntfs"),
+    ("crates/otw-fs/src/update", "update"),
     ("crates/otw-shader/src/dxbc", "win32/d3d11/dxbc"),
     ("crates/otw-shader/src/bc", "win32/d3d11/bc"),
     ("crates/otw-shader/src/tessellator", "win32/d3d11/tessellator"),
     ("crates/otw-shader/src/glsl", "win32/opengl/glsl"),
     ("crates/otw-shader/src/raster", "win32/raster"),
 ]
+# Crates whose root is a module of otw-vm (#404): their `crate::` paths
+# are read as that module's (otw-kernel's `crate::pe` is `kernel::pe`).
+# otw-fs's modules sit at the root of both, so its paths need nothing.
+CRATE_ROOT_AT = {"crates/otw-kernel/src": "kernel"}
 # Single files of the workspace crates, as above.
 MOUNT_FILES = [
+    ("crates/otw-fs/src/fat32.rs", "fat32.rs"),
+    ("crates/otw-fs/src/ntfs.rs", "ntfs.rs"),
+    ("crates/otw-fs/src/filesystem.rs", "filesystem.rs"),
     ("crates/otw-shader/src/bc.rs", "win32/d3d11/bc.rs"),
     ("crates/otw-shader/src/format.rs", "win32/d3d11/format.rs"),
     ("crates/otw-shader/src/tessellator.rs", "win32/d3d11/tessellator.rs"),
@@ -241,14 +255,14 @@ class Crate:
         root = os.path.dirname(os.path.abspath(self.src))
         for src, at in MOUNTS:
             if os.path.isdir(os.path.join(root, src)):
-                self.load_dir(os.path.join(root, src), at, ())
+                self.load_dir(os.path.join(root, src), at, (), CRATE_ROOT_AT.get(src))
         for src, at in MOUNT_FILES:
             if os.path.isfile(os.path.join(root, src)):
                 with open(os.path.join(root, src), encoding="utf-8", errors="replace") as fh:
                     self.add_file(at, fh.read())
         self.analyse_structure()
 
-    def load_dir(self, top, at, skip):
+    def load_dir(self, top, at, skip, root_at=None):
         for dirpath, dirnames, filenames in os.walk(top):
             dirnames[:] = sorted(d for d in dirnames if not (dirpath == top and d in skip) and d != "testdata")
             for f in sorted(filenames):
@@ -260,7 +274,10 @@ class Crate:
                     if at:
                         rel = at + "/" + ("mod.rs" if rel == "lib.rs" else rel)
                     with open(full, encoding="utf-8", errors="replace") as fh:
-                        self.add_file(rel, fh.read())
+                        raw = fh.read()
+                    if root_at:
+                        raw = re.sub(r"\bcrate::(?!platform\b)", "crate::" + root_at + "::", raw)
+                    self.add_file(rel, raw)
 
     def analyse_structure(self):
         # Inline modules and test-only file modules.

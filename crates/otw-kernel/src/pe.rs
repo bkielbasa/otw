@@ -830,9 +830,9 @@ mod tests {
         assert_eq!(image.start_va(), 0x1_4000_1000, "it starts where it was linked");
         assert_eq!(image.entry_va(), 0x4000_1000);
         // Mapped as linked: nothing moved, the header keeps its base.
-        let memory = crate::kernel::loader::map_image("vlc-cache-gen.exe", &image).unwrap();
+        let memory = crate::loader::map_image("vlc-cache-gen.exe", &image).unwrap();
         assert_eq!(&memory[0x58 + 24..0x58 + 32], &0x1_4000_0000u64.to_le_bytes());
-        let loaded = crate::kernel::loader::load(vec![("vlc-cache-gen.exe".into(), image)], &crate::kernel::syscall::GenuineFirst).unwrap();
+        let loaded = crate::loader::load(vec![("vlc-cache-gen.exe".into(), image)], &crate::syscall::GenuineFirst).unwrap();
         assert_eq!(loaded.modules[0].image.image_base, 0x4000_0000, "the loader keeps it there");
 
         // Relocatable programs and those with nothing to run load low, once.
@@ -889,7 +889,7 @@ mod tests {
 
 /// Small PE files for tests: a DLL (or program) with the imports and
 /// exports a test needs, and nothing else.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing {
     #[allow(unused_imports)]
     use crate::platform as std;

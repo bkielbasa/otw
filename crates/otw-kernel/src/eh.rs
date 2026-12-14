@@ -446,7 +446,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
-    use crate::kernel::memory::Registers;
+    use crate::memory::Registers;
 
     /// The KiUserExceptionDispatcher entry point.
     const DISPATCHER: u32 = 0x7000_0000;

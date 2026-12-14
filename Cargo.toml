@@ -18,14 +18,20 @@ required-features = ["emulator"]
 # (`otw-vm`) on top, and the libraries under crates/ it builds on. Cargo
 # builds and tests all of them from here (default-members), into the one
 # target/ at the root. baremetal/ and apps/ are workspaces of their own.
-members = ["crates/otw-platform", "crates/otw-shader"]
-default-members = [".", "crates/otw-platform", "crates/otw-shader"]
+members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader"]
+default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader"]
 exclude = ["baremetal", "apps", "vendor"]
 
 [dependencies]
 # What OTW needs from the system it runs on: std, or the bare-metal
 # kernel's services (`platform`).
 otw-platform = { path = "crates/otw-platform", default-features = false }
+# The kernel: processes, CPU, scheduling, memory, PE loading, exceptions
+# (`kernel`).
+otw-kernel = { path = "crates/otw-kernel", default-features = false }
+# File systems, archives, ACPI, sound formats and the updater (`fat32`,
+# `ntfs`, `filesystem`, `archive`, `acpi`, `audio`, `update`).
+otw-fs = { path = "crates/otw-fs", default-features = false }
 # Shader bytecode and its interpreter, texture formats, the tessellator,
 # GLSL and the rasterizer (`win32::d3d11::dxbc`, ..., `win32::raster`).
 otw-shader = { path = "crates/otw-shader", default-features = false }
@@ -33,8 +39,6 @@ otw-shader = { path = "crates/otw-shader", default-features = false }
 unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
 # Local time for the taskbar clock.
 libc = { version = "0.2", optional = true }
-# Checking the signature of update manifests (Ed25519; pure Rust, no_std).
-ed25519-compact = { version = "2.1", default-features = false }
 # TLS for WinINet's https (#75): rustls without std, RustCrypto's pure-Rust
 # primitives (no C or assembly: they build for the UEFI kernels; see
 # baremetal/.cargo/config.toml for their portable code there) and
@@ -55,6 +59,10 @@ getrandom = { version = "0.2", features = ["custom"] }
 sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 
 [dev-dependencies]
+# Test helpers of the crates below, for the tests here (small PE files,
+# a FAT32 image, signed manifests, `TestWindow`).
+otw-kernel = { path = "crates/otw-kernel", default-features = false, features = ["testing"] }
+otw-fs = { path = "crates/otw-fs", default-features = false, features = ["testing"] }
 # The interpreter's test bindings and checks, for the tests that run
 # shaders OTW's HLSL compiler made (win32::d3d11::compiled_shader_tests).
 otw-shader = { path = "crates/otw-shader", default-features = false, features = ["testing"] }
@@ -67,9 +75,9 @@ default = ["std", "emulator"]
 # Host OS services: std, libc, the host's files, clock and network. Without
 # it the library builds for bare metal (baremetal/), where the kernel
 # provides those through `platform`.
-std = ["dep:libc", "otw-platform/std", "otw-shader/std"]
+std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std"]
 # The Unicorn x86/x64 CPU backend and host VM runner.
-emulator = ["std", "dep:unicorn-engine"]
+emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.
 embedded-target = []
 

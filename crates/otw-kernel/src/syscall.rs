@@ -381,18 +381,18 @@ mod tests {
     fn a_calls_arguments_are_kept_without_allocating() {
         // Every system call builds its Args: on bare metal, two lists on
         // the heap per call were millions of heap calls a second (#390).
-        let (args, made) = crate::kernel::sized::TestHeap::counted(|| Args::from_wide(&[0x1_2345_6789, 7, u64::MAX], true));
+        let (args, made) = crate::sized::TestHeap::counted(|| Args::from_wide(&[0x1_2345_6789, 7, u64::MAX], true));
         assert_eq!(made, 0);
         assert_eq!(&args[..], [0x2345_6789, 7, u32::MAX]);
         assert_eq!(args.all_wide(), [0x1_2345_6789, 7, u64::MAX]);
         assert_eq!((args.wide(0), args.wide(3)), (0x1_2345_6789, 0));
         assert!(args.x64());
-        let (narrow, made) = crate::kernel::sized::TestHeap::counted(|| Args::narrow(&[1, 2]));
+        let (narrow, made) = crate::sized::TestHeap::counted(|| Args::narrow(&[1, 2]));
         assert_eq!(made, 0);
         assert_eq!((&narrow[..], narrow.all_wide(), narrow.x64()), (&[1u32, 2][..], &[1u64, 2][..], false));
         assert!(Args::default().is_empty());
         let full: Vec<u64> = (0..Args::INLINE as u64).collect();
-        assert_eq!(crate::kernel::sized::TestHeap::counted(|| Args::from_wide(&full, false).len()), (Args::INLINE, 0));
+        assert_eq!(crate::sized::TestHeap::counted(|| Args::from_wide(&full, false).len()), (Args::INLINE, 0));
     }
 
     #[test]

@@ -222,8 +222,9 @@ pub fn verify(bytes: &[u8], signature: &[u8], key: &[u8; 32]) -> Result<Manifest
     parse(bytes).map_err(Refused::Malformed)
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+/// Signed test manifests, for the tests here and above (the shell's updates).
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
@@ -261,6 +262,16 @@ pub(crate) mod tests {
             parts.join(", ")
         )
     }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    pub use super::testing::*;
 
     #[test]
     fn a_signed_manifest_is_read() {

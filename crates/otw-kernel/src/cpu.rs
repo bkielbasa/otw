@@ -464,7 +464,7 @@ struct Fault {
 impl Fault {
     fn describe(&self) -> String {
         match self.code {
-            crate::kernel::eh::STATUS_ACCESS_VIOLATION => format!(
+            crate::eh::STATUS_ACCESS_VIOLATION => format!(
                 "access violation {} {:#010x} at {:#010x}",
                 match self.params[0] {
                     1 => "writing",
@@ -474,7 +474,7 @@ impl Fault {
                 self.params[1],
                 self.eip
             ),
-            crate::kernel::eh::STATUS_INTEGER_DIVIDE_BY_ZERO => {
+            crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO => {
                 format!("integer divide by zero at {:#010x}", self.eip)
             }
             code => format!("exception {code:#010x} at {:#010x}", self.eip),
@@ -530,7 +530,7 @@ fn tls_templates(process: &Image, uc: &mut Unicorn<'_, ()>) -> Vec<Vec<u8>> {
         let base = module.image.image_base;
         let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
         // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
-        let template = crate::kernel::sized::tls_template(data, zero_fill);
+        let template = crate::sized::tls_template(data, zero_fill);
         let _ = uc.mem_write(index_va as u64, &(templates.len() as u32).to_le_bytes());
         templates.push(template);
     }
@@ -636,7 +636,7 @@ fn current_tib(state: &RunState<'_>) -> u32 {
 /// thread's stack and continue in the exception dispatcher, which walks the
 /// SEH chain. Returns false when there is nothing to deliver.
 fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) -> bool {
-    use crate::kernel::eh::*;
+    use crate::eh::*;
     let (fault, dispatcher) = {
         let mut run = state.borrow_mut();
         if run.error.is_some() || run.exit_code.is_some() {
@@ -662,7 +662,7 @@ fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) ->
     if state.borrow().x64 {
         // x64: the record and context below the faulting frame; the
         // dispatcher gets them in RCX and RDX.
-        use crate::kernel::context64;
+        use crate::context64;
         let mut full = read_full(uc);
         full.rip = fault.eip as u64;
         let rsp = full.gpr[4] as u32;
@@ -825,7 +825,7 @@ fn emulate(
                     eprintln!("[dep] code was to run in data at {target:#x}");
                 }
                 state.borrow_mut().fault = Some(Fault {
-                    code: crate::kernel::eh::STATUS_ACCESS_VIOLATION,
+                    code: crate::eh::STATUS_ACCESS_VIOLATION,
                     eip: rip as u32,
                     params: [8, target],
                     param_count: 2,
@@ -1274,7 +1274,7 @@ pub(crate) fn read_guest(uc: &Unicorn<'_, ()>, va: u64, len: usize) -> Option<Ve
 
 impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        crate::kernel::cpu::read_guest(self.uc, va as u64, len)
+        crate::cpu::read_guest(self.uc, va as u64, len)
     }
 
     fn protection_changed(&mut self, va: u32, size: u32) {
@@ -1322,7 +1322,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
-        crate::kernel::cpu::read_guest(self.uc, va, len)
+        crate::cpu::read_guest(self.uc, va, len)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
@@ -3026,7 +3026,7 @@ fn install_hooks<'a>(
             };
             let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
             invalid_state.borrow_mut().fault = Some(Fault {
-                code: crate::kernel::eh::STATUS_ACCESS_VIOLATION,
+                code: crate::eh::STATUS_ACCESS_VIOLATION,
                 eip,
                 params: [kind, address],
                 param_count: 2,
@@ -3045,7 +3045,7 @@ fn install_hooks<'a>(
         let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;
         if intno == 0 {
             intr_state.borrow_mut().fault = Some(Fault {
-                code: crate::kernel::eh::STATUS_INTEGER_DIVIDE_BY_ZERO,
+                code: crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO,
                 eip,
                 params: [0, 0],
                 param_count: 0,
@@ -3416,7 +3416,7 @@ fn build<'a>(
     // Real MFC DLLs initialise their global state in DllMain. Call it with
     // DLL_PROCESS_ATTACH before handing control to the executable. DllMain is
     // stdcall(HMODULE, DWORD, LPVOID); returning lands on the sentinel `ret`.
-    for module in crate::kernel::loader::init_order(&process.modules).into_iter().map(|index| &process.modules[index]) {
+    for module in crate::loader::init_order(&process.modules).into_iter().map(|index| &process.modules[index]) {
         if module.image.entry_rva == 0 || state.borrow().exit_code.is_some() {
             continue;
         }

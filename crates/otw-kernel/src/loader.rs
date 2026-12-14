@@ -101,7 +101,7 @@ pub fn load(
         let movable = index != 0 && (relaid || image.relocations.is_some());
         wanted.push(Placement { base: image.image_base, size: image.size_of_image, movable });
     }
-    let bases = place(&wanted, crate::kernel::layout::SENTINEL_BASE).map_err(|(first, second)| {
+    let bases = place(&wanted, crate::layout::SENTINEL_BASE).map_err(|(first, second)| {
         let describe = |index: usize| {
             let (name, image) = &inputs[index];
             format!("{name} ({:#x}, {:#x} bytes)", image.image_base, image.size_of_image)
@@ -263,7 +263,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
-    use crate::kernel::pe::testing::pe;
+    use crate::pe::testing::pe;
 
     fn module(name: &str, imports: &[&str]) -> MappedModule {
         let imports: Vec<(&str, &[&str])> = imports.iter().map(|dll| (*dll, &["f"][..])).collect();
@@ -555,7 +555,7 @@ pub fn image_window(name: &str, image: &PeImage, start: usize, len: usize) -> Re
 /// each of its processes loads it). What `map_image` and `relocate`
 /// (`relocate64`) do, for that base. Ok(false) when the memory could not
 /// be written.
-pub fn map_image_into<M: crate::kernel::memory::GuestMemory + ?Sized>(
+pub fn map_image_into<M: crate::memory::GuestMemory + ?Sized>(
     name: &str,
     image: &PeImage,
     memory: &mut M,
@@ -564,7 +564,7 @@ pub fn map_image_into<M: crate::kernel::memory::GuestMemory + ?Sized>(
     map_image_windows(name, image, memory, base, MAP_WINDOW)
 }
 
-fn map_image_windows<M: crate::kernel::memory::GuestMemory + ?Sized>(
+fn map_image_windows<M: crate::memory::GuestMemory + ?Sized>(
     name: &str,
     image: &PeImage,
     memory: &mut M,
@@ -671,12 +671,12 @@ mod window_tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
-    use crate::kernel::pe::Section;
+    use crate::pe::Section;
 
     /// Guest memory that records what is written.
     #[derive(Default)]
     struct Flat(std::collections::BTreeMap<u32, u8>);
-    impl crate::kernel::memory::GuestMemory for Flat {
+    impl crate::memory::GuestMemory for Flat {
         fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
             Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
         }
@@ -776,7 +776,7 @@ mod window_tests {
     }
 
     struct Genuine;
-    impl crate::kernel::syscall::ImportPolicy for Genuine {
+    impl crate::syscall::ImportPolicy for Genuine {
         fn prefers_subsystem(&self, _dll: &str, _name: &ImportName) -> bool {
             false
         }
@@ -792,7 +792,7 @@ mod window_tests {
     }
 
     fn start(is64: bool, dlls: [PeImage; 2]) -> LoadResult {
-        let program = PeImage::parse(crate::kernel::pe::testing::pe(is64, false, &[], &[])).unwrap();
+        let program = PeImage::parse(crate::pe::testing::pe(is64, false, &[], &[])).unwrap();
         let [a, b] = dlls;
         load(vec![("app.exe".into(), program), ("a.dll".into(), a), ("b.dll".into(), b)], &Genuine).unwrap()
     }
@@ -829,7 +829,7 @@ mod window_tests {
     fn dlls_that_cannot_move_and_overlap_still_do_not_load() {
         let mut fixed = relocated(false, 0x1000_0000, 0x1000_0000);
         fixed.relocations = None;
-        let program = PeImage::parse(crate::kernel::pe::testing::pe(false, false, &[], &[])).unwrap();
+        let program = PeImage::parse(crate::pe::testing::pe(false, false, &[], &[])).unwrap();
         let error = load(vec![("app.exe".into(), program), ("a.dll".into(), fixed.clone()), ("b.dll".into(), fixed)], &Genuine).err().unwrap();
         assert_eq!(error.to_string(), "guest image bases overlap for a.dll (0x10000000, 0x3000 bytes) and b.dll (0x10000000, 0x3000 bytes)");
     }
@@ -837,7 +837,7 @@ mod window_tests {
     #[test]
     fn memory_that_cannot_be_written_fails_the_mapping() {
         struct Full;
-        impl crate::kernel::memory::GuestMemory for Full {
+        impl crate::memory::GuestMemory for Full {
             fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
                 None
             }

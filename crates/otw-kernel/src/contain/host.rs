@@ -25,8 +25,8 @@
 use std::cell::Cell;
 
 use super::{verdict, Stopped, Verdict};
-use crate::kernel::lock::BigLock;
-use crate::kernel::pe::ImportName;
+use crate::lock::BigLock;
+use crate::pe::ImportName;
 
 /// STATUS_NO_MEMORY: the exit code of a process given up because a block
 /// its call needed could not be had.
@@ -180,7 +180,7 @@ fn stop_for_good() -> ! {
 /// process given up stops there for good (the library's tests leave it
 /// unset: such a thread panics).
 pub fn install() {
-    crate::kernel::lock::set_on_abandoned(|| {
+    crate::lock::set_on_abandoned(|| {
         eprintln!("[process] a thread stops: its process was ended");
         stop_for_good()
     });
@@ -251,7 +251,7 @@ mod tests {
         let served = {
             let lock = lock.clone();
             std::thread::spawn(move || {
-                let _hold = crate::kernel::lock::Hold::new(&lock);
+                let _hold = crate::lock::Hold::new(&lock);
                 let name = ImportName::ByName("CreateDIBSection".into());
                 let _call = serving(pid, &lock, "GDI32.dll", &name);
                 let state = std::cell::RefCell::new(0u8);
@@ -289,7 +289,7 @@ mod tests {
             let _call = serving(pid, &lock, "KERNEL32.dll", &name);
             let _fallible = fallible();
             assert!(decide(1 << 40).is_none());
-            assert!(crate::kernel::sized::with_capacity::<u8>(2 << 30).is_none(), "refused, and the call goes on");
+            assert!(crate::sized::with_capacity::<u8>(2 << 30).is_none(), "refused, and the call goes on");
         }
         // No call served (the runner's own work).
         assert!(decide(1 << 40).is_none());

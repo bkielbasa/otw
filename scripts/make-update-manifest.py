@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write a release's update manifest (otw-update.json) and its Ed25519
 signature (otw-update.json.sig: the 64 signature bytes), as OTW reads them
-(src/update/manifest.rs).
+(crates/otw-fs/src/update/manifest.rs).
 
   make-update-manifest.py --release v0.2.0 --key signing.pem --out dist \
       [--manifest-name otw-update.json] \

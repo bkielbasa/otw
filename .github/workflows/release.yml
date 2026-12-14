@@ -9,7 +9,7 @@
 # (no third-party programs: OTW_DRIVE_C is left empty). The kernels are built
 # with the release's version (OTW_VERSION, the tag without its "v"), which
 # Settings shows and updates compare; run by hand, with a development version
-# from git describe (see build.rs).
+# from git describe (see crates/otw-fs/build.rs).
 #
 # Attached to the release:
 # - both images, compressed with xz, and their checksums:
@@ -26,7 +26,7 @@
 #   otw-update.json (+ .sig) for x86_64 and otw-update-aarch64.json (+ .sig)
 #   for ARM64, made by scripts/make-update-manifest.py with the private key in
 #   the OTW_UPDATE_SIGNING_KEY secret (PEM). OTW checks them against the
-#   public key in the kernel (src/update/mod.rs) before installing anything.
+#   public key in the kernel (crates/otw-fs/src/update/mod.rs) before installing anything.
 #
 # Run by hand (workflow_dispatch), it keeps them as a workflow artifact
 # instead (signed only if the secret is there).
@@ -139,7 +139,7 @@ jobs:
           cp "$apps_aa64/libunwind.dll" dist/libunwind-aarch64.dll
 
           # Both kernels know OTW's release key, and no test server.
-          key="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' src/update/mod.rs)"
+          key="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' crates/otw-fs/src/update/mod.rs)"
           for efi in dist/otw-kernel.efi dist/otw-kernel-aarch64.efi; do
             LC_ALL=C grep -qa "$key" "$efi"
             ! LC_ALL=C grep -qa "10.0.2.2" "$efi"
@@ -191,7 +191,7 @@ jobs:
           rm -f "$key"
 
           # Checked as OTW checks them: the release key's signature.
-          pub="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' src/update/mod.rs)"
+          pub="$(sed -n 's/^pub const RELEASE_KEY_HEX: &str = "\(.*\)";/\1/p' crates/otw-fs/src/update/mod.rs)"
           printf '302a300506032b6570032100%s' "$pub" | xxd -r -p > "$RUNNER_TEMP/release.der"
           for manifest in dist/otw-update.json dist/otw-update-aarch64.json; do
             openssl pkeyutl -verify -pubin -keyform DER -inkey "$RUNNER_TEMP/release.der" -rawin \

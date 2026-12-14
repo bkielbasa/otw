@@ -1,5 +1,8 @@
 [package]
-name = "otw-kernel"
+# Not "otw-kernel": that is the library crate of the kernel's core
+# (crates/otw-kernel, #404), and one dependency graph cannot hold two
+# packages of one name. The binary keeps its name (otw-kernel.efi).
+name = "otw-baremetal"
 version = "0.1.0"
 edition = "2021"
 description = "OTW on bare metal: the kernel a UEFI machine boots"

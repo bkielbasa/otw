@@ -7,7 +7,7 @@ OTW updates its own parts from its GitHub releases:
 | `kernel`: the kernel, with the shell and Settings | `otw-kernel.efi` (`x86_64`), `otw-kernel-aarch64.efi` (`aarch64`) | `EFI\BOOT\BOOTX64.EFI` (`x86_64`) or `EFI\BOOT\BOOTAA64.EFI` (`aarch64`) on the EFI system partition (ESP) | `OTW_VERSION` when built (the release tag without `v`), else the crate's (`otw_vm::update::VERSION`); About shows it |
 | `app-center`: the App Center and the updater | `app-center.exe`, `app-center-gui.exe`, `otw-update.exe`, `libunwind.dll` (`*-aarch64.*` in the ARM64 release assets, installed under those names via `"as"`) | `C:\Program Files\App Center` | the programs' version resource (`ProductVersion`, from `apps/app-center/Cargo.toml`, `APP_CENTER_VERSION` to override) |
 
-The code: `src/update/` (manifest, signature, versions, the kernel's staging and rollback, when to look), `src/shell/updates.rs` (the Updates page, the notifications, downloading and installing), `baremetal/src/update.rs` (the boot path), `apps/app-center/src/fetch.rs` (the updater), `scripts/make-update-manifest.py` (the release's manifest), `.github/workflows/release.yml`.
+The code: `crates/otw-fs/src/update/` (manifest, signature, versions, the kernel's staging and rollback, when to look), `src/shell/updates.rs` (the Updates page, the notifications, downloading and installing), `baremetal/src/update.rs` (the boot path), `apps/app-center/src/fetch.rs` (the updater), `scripts/make-update-manifest.py` (the release's manifest), `.github/workflows/release.yml`.
 
 ## The release
 
@@ -33,7 +33,7 @@ Each release has, besides the `x86_64` (`otw-<tag>.img.xz`) and ARM64 (`otw-<tag
 
 - `otw-update.json.sig`: the 64-byte Ed25519 signature of the manifest's exact bytes.
 
-The workflow signs with the private key in the `OTW_UPDATE_SIGNING_KEY` secret (PEM, `openssl genpkey -algorithm ed25519`); the public half is `RELEASE_KEY_HEX` in `src/update/mod.rs`, built into the kernel. `tests/update_release.rs` checks that what the script makes is what OTW accepts.
+The workflow signs with the private key in the `OTW_UPDATE_SIGNING_KEY` secret (PEM, `openssl genpkey -algorithm ed25519`); the public half is `RELEASE_KEY_HEX` in `crates/otw-fs/src/update/mod.rs`, built into the kernel. `tests/update_release.rs` checks that what the script makes is what OTW accepts.
 
 ## Downloading, and why it is safe
 
@@ -87,7 +87,7 @@ Atomicity: the installed kernel is never written until the new one has run. File
 
 ## Testing
 
-Unit tests: `src/update/*` (SHA-256, JSON, versions, manifest and signature, staging, install, rollback and the boot decisions on a FAT32 image), `src/shell/updates.rs` (looking, quiet failures, a bad signature, a tampered file, installing, the App Center replaced when it closes, the notices, the page's states and buttons), `src/shell/tests.rs` (Restart, the Updates page, the tray icon and the toast), `apps/app-center/src/fetch.rs` (the updater), `tests/update_release.rs` (the release script and the verifier).
+Unit tests: `crates/otw-fs/src/update/*` (SHA-256, JSON, versions, manifest and signature, staging, install, rollback and the boot decisions on a FAT32 image), `src/shell/updates.rs` (looking, quiet failures, a bad signature, a tampered file, installing, the App Center replaced when it closes, the notices, the page's states and buttons), `src/shell/tests.rs` (Restart, the Updates page, the tray icon and the toast), `apps/app-center/src/fetch.rs` (the updater), `tests/update_release.rs` (the release script and the verifier).
 
 In a VM, against a fake release server on this computer:
 

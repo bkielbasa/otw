@@ -30,8 +30,9 @@ pub use ::otw_platform as platform;
 // this list; `tests/layering.rs` checks the rule.
 
 /// The OTW kernel: processes and their CPU, scheduling, the guest address
-/// space, PE loading and structured exception dispatch.
-pub mod kernel;
+/// space, PE loading and structured exception dispatch (the crate
+/// `otw-kernel`).
+pub use ::otw_kernel as kernel;
 /// A desktop session: several programs running side by side.
 #[cfg(feature = "emulator")]
 pub mod session;
@@ -45,22 +46,23 @@ pub mod leaves;
 /// The Win32 environment subsystem: the API DLLs programs call.
 pub mod win32;
 
+// Below the kernel and the Win32 layers, beside them (the crate `otw-fs`):
 /// ACPI: the power hardware's tables and an AML interpreter for them.
-pub mod acpi;
+pub use ::otw_fs::acpi;
 /// Deflate, CRC-32 and ZIP files.
-pub mod archive;
+pub use ::otw_fs::archive;
 /// Sound: the mixer of every program's streams, sample formats, WAV
 /// files, and the HD Audio codec commands the kernel's driver sends.
-pub mod audio;
+pub use ::otw_fs::audio;
 /// Read-only FAT32 disk image reader.
-pub mod fat32;
+pub use ::otw_fs::fat32;
 /// Updates of OTW's own parts from its releases: the signed manifest, the
 /// kernel's staging and rollback, when to look.
-pub mod update;
+pub use ::otw_fs::update;
 /// NTFS volumes: read, and written when that is safe.
-pub mod ntfs;
+pub use ::otw_fs::ntfs;
 /// A drive's file system, FAT32 or NTFS, behind one interface.
-pub mod filesystem;
+pub use ::otw_fs::filesystem;
 /// Bare-metal PC machine for boot sectors (separate from the process VM).
 #[cfg(feature = "emulator")]
 pub mod machine;

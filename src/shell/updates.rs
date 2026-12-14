@@ -931,7 +931,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
-    use crate::update::manifest::tests::{manifest_text, public, sign};
+    use crate::update::manifest::testing::{manifest_text, public, sign};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::path::PathBuf;
@@ -994,7 +994,7 @@ mod tests {
 
     /// An App Center program of version `version` (its version resource).
     fn app_center_exe(version: &str) -> Vec<u8> {
-        use crate::kernel::resources::{tests::{image_with, version_block}, RT_VERSION};
+        use crate::kernel::resources::{testing::{image_with, version_block}, RT_VERSION};
         image_with(true, &[(RT_VERSION, 1, version_block(&[("ProductName", "OTW App Center"), ("ProductVersion", version)]))])
     }
 
@@ -1006,7 +1006,7 @@ mod tests {
         volume.create_dir(&folder).unwrap();
         volume.write(&join(&folder, "app-center.exe"), &app_center_exe("0.1.0")).unwrap();
         volume.write(&join(&folder, HELPER), b"MZ helper").unwrap();
-        let esp = crate::fat32::Fat32FileSystem::from_volume(std::sync::Arc::new(crate::fat32::MemoryVolume::new(crate::fat32::tests::test_image()))).unwrap();
+        let esp = crate::fat32::Fat32FileSystem::from_volume(std::sync::Arc::new(crate::fat32::MemoryVolume::new(crate::fat32::testing::test_image()))).unwrap();
         esp.create_dir("EFI").unwrap();
         esp.create_dir("EFI/BOOT").unwrap();
         esp.write_file(boot::BOOT_FILE, b"the kernel installed").unwrap();

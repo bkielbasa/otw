@@ -96,9 +96,9 @@ Microsoft's files are not included. Tests that need them (copied into `binaries/
 | `baremetal/` | The kernel: boot, CPUs, memory, drivers, network, running programs |
 | `src/win32/` | The Win32 API DLLs |
 | `src/shell/` | The desktop shell and Settings |
-| `src/update/` | Updates: the signed manifest, versions, the kernel's staging and rollback |
-| `src/kernel/` | PE loading, processes, scheduling, exceptions (and the test runner's CPU) |
-| `src/ntfs/`, `src/fat32.rs` | File systems |
+| `crates/otw-fs/src/update/` | Updates: the signed manifest, versions, the kernel's staging and rollback |
+| `crates/otw-kernel/src/` | PE loading, processes, scheduling, exceptions (and the test runner's CPU) |
+| `crates/otw-fs/src/ntfs/`, `crates/otw-fs/src/fat32.rs` | File systems |
 | `src/vm.rs`, `src/session.rs` | Programs and the desktop session |
 | `apps/app-center/` | The App Center |
 | `tests/` | Integration tests with real programs |

@@ -582,7 +582,7 @@ impl SharedPages {
     pub fn new(size: usize) -> Option<Self> {
         let count = size.div_ceil(0x1000);
         let mut pages = Self { pages: Vec::new() };
-        let _may_be_refused = crate::kernel::contain::fallible();
+        let _may_be_refused = crate::contain::fallible();
         pages.pages.try_reserve_exact(count).ok()?;
         for _ in 0..count {
             // SAFETY: a page-sized, page-aligned layout.
@@ -724,21 +724,21 @@ pub enum ThreadRun {
 
 /// For tests: `bytes.len()` bytes of memory at `base` and none elsewhere,
 /// noting the most written in one go (a buffer of OTW's that size).
-#[cfg(test)]
-pub(crate) struct TestWindow {
+#[cfg(any(test, feature = "testing"))]
+pub struct TestWindow {
     pub base: u32,
     pub bytes: Vec<u8>,
     pub largest: usize,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 impl TestWindow {
     pub fn new(base: u32, len: usize) -> Self {
         Self { base, bytes: vec![0; len], largest: 0 }
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 impl GuestMemory for TestWindow {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
         let start = va.checked_sub(self.base)? as usize;
@@ -1045,7 +1045,7 @@ pub trait GuestMemory {
 
     /// The running thread's TIB (FS:0).
     fn current_tib(&self) -> u32 {
-        crate::kernel::layout::TIB_BASE
+        crate::layout::TIB_BASE
     }
 
     /// Threads that are not on the CPU and have not ended.
@@ -1401,7 +1401,7 @@ pub struct ApiOutcome {
     pub value: u32,
     /// The full 64-bit result (RAX) when the function produced one; a
     /// 64-bit caller otherwise gets `value` widened (see
-    /// [`crate::kernel::syscall::widen`]).
+    /// [`crate::syscall::widen`]).
     pub wide: Option<u64>,
     /// Number of `stdcall` bytes-worth of arguments the backend must pop.
     pub arg_count: usize,
@@ -1641,7 +1641,7 @@ mod tests {
         // thunks (images and heaps there): above 2 GiB, for a
         // large-address-aware process only, whose system images are out of
         // the way.
-        let thunks = u64::from(crate::kernel::iat::THUNK_BASE);
+        let thunks = u64::from(crate::iat::THUNK_BASE);
         let images = |aware: bool| system_images32_for(aware).map(|(base, size, _)| (u64::from(base), u64::from(base) + u64::from(size)));
         let reserved = |aware: bool| [[(0x40_0000, 0x5000_0000), (0x6000_0000, 0x6800_0000), (thunks, thunks + 0x10_0000)].as_slice(), &images(aware)].concat();
         assert_eq!(first_free32(&reserved(false), 0x1000_0000, 0x4000_0000, thunks, false), None);
@@ -1822,7 +1822,7 @@ mod tests {
 
     #[test]
     fn synthetic_arm64_ntdll_and_kernel32_images_emit_16_byte_br_x16_stubs() {
-        use crate::kernel::pe::{PeArch, PeImage, IMAGE_FILE_MACHINE_ARM64};
+        use crate::pe::{PeArch, PeImage, IMAGE_FILE_MACHINE_ARM64};
 
         let ntdll = ntdll_image64_for(IMAGE_FILE_MACHINE_ARM64);
         let parsed_ntdll = PeImage::parse(ntdll).unwrap();

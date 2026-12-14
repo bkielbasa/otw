@@ -314,13 +314,14 @@ pub fn parse_version_strings(block: &[u8]) -> Vec<(String, String)> {
     strings
 }
 
-#[cfg(test)]
-pub mod tests {
+/// Small PE files with resources, for the tests here and above
+/// (`otw_vm::shell`'s icons and installed programs).
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
-    use super::*;
 
     fn wide(text: &str) -> Vec<u8> {
         text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
@@ -457,6 +458,16 @@ pub mod tests {
 </assembly>"#
         )
     }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use super::testing::*;
 
     #[test]
     fn manifests_and_their_levels_are_read_from_the_resources() {
@@ -563,7 +574,7 @@ pub mod tests {
     #[test]
     fn real_installers_ask_for_administrators() {
         // The Notepad++ installer (NSIS) asks for an administrator.
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("npp.8.9.9.1.Installer.exe");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../npp.8.9.9.1.Installer.exe");
         let Ok(bytes) = std::fs::read(&path) else {
             return;
         };
