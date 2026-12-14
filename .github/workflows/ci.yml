@@ -7,6 +7,8 @@
 #   repository (the Win95 files, installers) skip themselves.
 # - Kernel: baremetal/ builds for each UEFI target (x86_64 and ARM64) on
 #   each host OS, as the release does on Linux (scripts/build-os-image.sh).
+# - Selection: a pull request runs only the tests of the crates it can
+#   affect (scripts/affected-tests.py); master runs everything.
 # - "All checks": the one check to require before merging.
 #
 # A matrix entry with `experimental: true` is run and reported but does not
@@ -37,10 +39,40 @@ defaults:
     shell: bash
 
 jobs:
+  select:
+    name: Select tests
+    runs-on: ubuntu-24.04
+    outputs:
+      cargo: ${{ steps.select.outputs.cargo }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tests the change can affect
+        id: select
+        # A pull request tests the crates its files are in and the crates
+        # that depend on them (scripts/affected-tests.py, #406; `none` for
+        # documentation only). A push to master, or a run by hand, tests
+        # everything.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cargo=--workspace
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            python3 -I scripts/affected-tests.py "$BASE..$HEAD" || true
+            cargo=$(python3 -I scripts/affected-tests.py --format cargo "$BASE..$HEAD") || cargo=--workspace
+          fi
+          echo "cargo=${cargo:-none}" | tee -a "$GITHUB_OUTPUT"
+
   test:
     name: Tests (${{ matrix.name }})
+    needs: select
+    if: needs.select.outputs.cargo != 'none'
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.experimental || false }}
+    env:
+      SELECTED: ${{ needs.select.outputs.cargo }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -120,9 +152,9 @@ jobs:
         # --no-fail-fast: every failing test target shows, not the first.
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
-            cargo test --locked --no-fail-fast
+            cargo test --locked --no-fail-fast $SELECTED
           else
-            scripts/cargo.sh test --locked --no-fail-fast
+            scripts/cargo.sh test --locked --no-fail-fast $SELECTED
           fi
 
   kernel:
@@ -168,10 +200,11 @@ jobs:
   all:
     name: All checks
     if: always()
-    needs: [test, kernel]
+    needs: [select, test, kernel]
     runs-on: ubuntu-24.04
     steps:
       - name: Every check passed
+        # The tests are skipped when the selection found nothing to test.
         run: |
-          echo "tests: ${{ needs.test.result }}, kernel: ${{ needs.kernel.result }}"
-          [[ "${{ needs.test.result }}" == success && "${{ needs.kernel.result }}" == success ]]
+          echo "selection: ${{ needs.select.result }}, tests: ${{ needs.test.result }}, kernel: ${{ needs.kernel.result }}"
+          [[ "${{ needs.select.result }}" == success && "${{ needs.test.result }}" =~ ^(success|skipped)$ && "${{ needs.kernel.result }}" == success ]]
