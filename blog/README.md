@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Every crate its own copy: how splitting a Rust crate made a fat-LTO binary 32% larger, and -Zshare-generics](2026-12-14-every-crate-its-own-copy.md) (#407, #405)
 - [A GitHub Actions cache that can never fill: a job that always times out saves nothing, and path dependencies fill 10 GB with builds Cargo throws away](2026-12-14-a-cache-that-can-never-fill.md) (#400, #410)
 - [The lock inside eprintln!: giving up a thread that was halfway through a log line](2026-12-14-the-lock-inside-eprintln.md) (#372, #371)
 - [A test switch that cfg(test) cannot be: moving OTW's Win32 core into a crate of its own](2026-12-14-a-test-switch-that-cfg-test-cannot-be.md) (#405, #399)
