@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A GitHub Actions cache that can never fill: a job that always times out saves nothing, and path dependencies fill 10 GB with builds Cargo throws away](2026-12-14-a-cache-that-can-never-fill.md) (#400, #410)
 - [The lock inside eprintln!: giving up a thread that was halfway through a log line](2026-12-14-the-lock-inside-eprintln.md) (#372, #371)
 - [A test switch that cfg(test) cannot be: moving OTW's Win32 core into a crate of its own](2026-12-14-a-test-switch-that-cfg-test-cannot-be.md) (#405, #399)
 - [Four assumptions of an x86 host: building Unicorn with MSVC for Windows on ARM64](2026-12-12-four-assumptions-of-an-x86-host.md) (#297)
