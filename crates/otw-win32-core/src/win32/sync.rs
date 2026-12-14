@@ -327,9 +327,18 @@ pub fn nap_off_cpu<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms
 /// count drops the part of a millisecond already gone; counted from it
 /// (`ticks() + ms`), a wait made late in a millisecond ended up to 1 ms
 /// early (#221). So the count starts from the next whole millisecond.
+///
+/// A wait of no time at all only looks: its deadline is the tick count
+/// now, already reached. Counted from the next millisecond, it went
+/// round again, ran other threads and slept until the next window timer;
+/// Qt's event loop polls with `MsgWaitForMultipleObjectsEx(.., 0, ..)`
+/// right after taking a 10 ms timer's message, found that timer due again
+/// every time, and never left its loop to wait for good (#412).
 fn deadline_after(ms: u32) -> u64 {
-    crate::win32::clock::uptime_us().div_ceil(1000) + ms as u64
-}
+    let us = crate::win32::clock::uptime_us();
+    if ms == 0 {
+        return us / 1000;
+    }
 
 /// A handle to the process `pid` started (to wait for it).
 pub fn process_handle(ctx: &ApiContext, pid: u32) -> u32 {
@@ -3431,6 +3440,34 @@ mod tests {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
         ctx
+    }
+
+    #[test]
+    fn a_wait_of_no_time_has_its_deadline_reached_already() {
+        // #412: counted from the next whole millisecond, a zero timeout's
+        // deadline was ahead of the tick count nearly always, and the wait
+        // went round once more (Qt's poll found its 10 ms timer due again
+        // every time). A wait of a millisecond or more still lasts it.
+        for _ in 0..1000 {
+            assert!(deadline_after(0) <= crate::win32::clock::uptime_ms());
+            assert!(deadline_after(1) > crate::win32::clock::uptime_ms());
+        }
+    }
+
+    #[test]
+    fn a_wait_of_no_time_for_messages_runs_no_other_thread() {
+        // MsgWaitForMultipleObjectsEx(0, NULL, 0, ..): one look, nothing
+        // there, WAIT_TIMEOUT. Another thread ready to run does not run
+        // first (it used to, and the poll took as long as that thread).
+        let ctx = own_process();
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 1, 0), ctx: &ctx, waiting: vec![2], run: |ctx, _| {
+            ctx.shared.borrow_mut().gui.idle_exits = 99;
+            ThreadRun::Waiting
+        } };
+        for _ in 0..100 {
+            assert!(matches!(wait(&ctx, &mut threads, Wait { messages: true, ..Wait::default() }, 0), Outcome::Timeout));
+        }
+        assert_eq!(ctx.shared.borrow().gui.idle_exits, 0, "thread 2 did not run");
     }
 
     #[test]
