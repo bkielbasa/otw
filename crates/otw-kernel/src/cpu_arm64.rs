@@ -2271,11 +2271,7 @@ mod tests {
     /// that hang into a failure.
     #[test]
     fn a_64_bit_exclusive_store_on_parallel_cpus_completes() {
-        unsafe extern "C" {
-            fn otw_set_parallel_cpus(parallel: i32);
-        }
-        // SAFETY: a flag Unicorn reads when it translates a block.
-        unsafe { otw_set_parallel_cpus(1) };
+        let parallel = crate::cpu::ParallelCpus::hold();
         let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
         uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
         uc.mem_map(0x10000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
@@ -2290,8 +2286,7 @@ mod tests {
         uc.reg_write(Reg::X2, 7).unwrap();
         let end = 0x1000 + code.len() as u64;
         let ran = uc.emu_start(0x1000, end, 5 * SECOND_SCALE, 0);
-        // SAFETY: as above.
-        unsafe { otw_set_parallel_cpus(0) };
+        drop(parallel);
         ran.unwrap();
         assert_eq!(uc.reg_read(Reg::PC).unwrap(), end, "the exclusive store never completed");
         let mut stored = [0u8; 8];

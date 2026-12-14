@@ -443,6 +443,52 @@ fn fs_descriptor(base: u32) -> [u8; 8] {
     ]
 }
 
+/// A 32-bit process's global descriptor table, with FS based at `tib`:
+/// flat 32-bit code and data selectors, the TIB selector, and a selector
+/// based at the synthetic Win95 state page for GS. Each CPU running a
+/// thread of its own has its own copy (#395), as each Windows CPU has its
+/// own GDT: FS is per thread, the table's memory is the process's.
+fn gdt32(tib: u32) -> [u8; 40] {
+    let mut gdt = [0u8; 40];
+    gdt[8..16].copy_from_slice(&[0xFF, 0xFF, 0, 0, 0, 0x9A, 0xCF, 0]);
+    gdt[16..24].copy_from_slice(&[0xFF, 0xFF, 0, 0, 0, 0x92, 0xCF, 0]);
+    gdt[24..32].copy_from_slice(&fs_descriptor(tib));
+    let gs_base = WIN95_STATE_BASE;
+    let gs_limit = WIN95_STATE_SIZE - 1;
+    gdt[32..40].copy_from_slice(&[
+        gs_limit as u8,
+        (gs_limit >> 8) as u8,
+        gs_base as u8,
+        (gs_base >> 8) as u8,
+        (gs_base >> 16) as u8,
+        0x92,
+        0xC0, // 32-bit segment, 4 KiB granularity
+        (gs_base >> 24) as u8,
+    ]);
+    gdt
+}
+
+/// Point a 32-bit CPU at the GDT at `gdt` (`gdt32`) and load its
+/// selectors (Unicorn ignores FS_BASE writes in 32-bit mode: the FS base
+/// comes from the table).
+fn load_segments32(uc: &mut Unicorn<'_, ()>, gdt: u32) -> Result<(), uc_error> {
+    let mut gdtr = [0u8; 24];
+    gdtr[8..16].copy_from_slice(&(gdt as u64).to_le_bytes());
+    gdtr[16..20].copy_from_slice(&39u32.to_le_bytes());
+    uc.reg_write_long(Reg::GDTR, &gdtr)?;
+    for (register, selector) in [
+        (Reg::CS, CODE_SELECTOR),
+        (Reg::DS, DATA_SELECTOR),
+        (Reg::ES, DATA_SELECTOR),
+        (Reg::SS, DATA_SELECTOR),
+        (Reg::FS, FS_SELECTOR),
+        (Reg::GS, DATA_SELECTOR),
+    ] {
+        uc.reg_write(register, selector as u64)?;
+    }
+    Ok(())
+}
+
 /// Point FS at another TIB.
 fn set_fs_base(uc: &mut Unicorn<'_, ()>, base: u32) -> Result<(), uc_error> {
     uc.mem_write((GDT_BASE + FS_SELECTOR) as u64, &fs_descriptor(base))?;
@@ -1237,7 +1283,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             // A CPU and a host thread of its own.
             self.uc.context_restore(&current).ok()?;
             process.tibs().push((id, teb));
-            return spawn_worker(run, id, entry, param, rsp, teb).then_some(id);
+            return spawn_worker(run, WorkerStart { id, entry, param, sp: rsp, teb, gdt: 0 }).then_some(id);
         }
         for register in SAVED_REGISTERS_64 {
             self.uc.reg_write(register, 0).ok()?;
@@ -1331,6 +1377,25 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
 
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
         self.uc.mem_write(va as u64, &value.to_le_bytes()).ok()
+    }
+
+    /// One host atomic on the memory every CPU of the process maps: the
+    /// program's other threads may run on CPUs of their own meanwhile
+    /// (OTW_PARALLEL_THREADS), changing the value with `lock` instructions
+    /// (#395). A read and a write where that cannot be (not aligned).
+    fn compare_exchange_u32(&mut self, va: u32, current: u32, new: u32) -> Option<Result<u32, u32>> {
+        if let Some(run) = self.run {
+            let space = run.borrow().process.space.clone();
+            if let Some(outcome) = space.compare_exchange_u32(va as u64, current, new) {
+                return Some(outcome);
+            }
+        }
+        let found = self.read_u32(va)?;
+        if found != current {
+            return Some(Err(found));
+        }
+        self.write_u32(va, new)?;
+        Some(Ok(found))
     }
 
     /// Run guest code synchronously: push `args` and a sentinel return
@@ -1523,6 +1588,14 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         let mut frame = thread_return.to_le_bytes().to_vec();
         frame.extend_from_slice(&param.to_le_bytes());
         self.uc.mem_write(esp as u64, &frame).ok()?;
+        if process.parallel {
+            // A CPU and a host thread of its own (#395), with a GDT of its
+            // own whose FS selector is based at the thread's TIB.
+            let gdt = self.map_region(0x1000_0000, GDT_SIZE)?;
+            self.uc.mem_write(gdt as u64, &gdt32(tib)).ok()?;
+            process.tibs().push((id, tib));
+            return spawn_worker(run, WorkerStart { id, entry, param, sp: esp, teb: tib, gdt }).then_some(id);
+        }
         // Its registers: the running thread's, with the new stack, TIB and
         // start address.
         let mut current = self.uc.context_alloc().ok()?;
@@ -2284,6 +2357,37 @@ fn parallel_threads() -> bool {
     })
 }
 
+/// Tests: locked instructions translated as host atomics while the guard
+/// lives (`otw_set_parallel_cpus` is one flag for the whole process, read
+/// whenever a block is looked up: tests that set it take turns).
+#[cfg(test)]
+pub(crate) struct ParallelCpus(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+#[cfg(test)]
+impl ParallelCpus {
+    pub(crate) fn hold() -> Self {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        unsafe extern "C" {
+            fn otw_set_parallel_cpus(parallel: i32);
+        }
+        // SAFETY: a flag Unicorn reads when it translates a block.
+        unsafe { otw_set_parallel_cpus(1) };
+        Self(turn)
+    }
+}
+
+#[cfg(test)]
+impl Drop for ParallelCpus {
+    fn drop(&mut self) {
+        unsafe extern "C" {
+            fn otw_set_parallel_cpus(parallel: i32);
+        }
+        // SAFETY: as in `hold`.
+        unsafe { otw_set_parallel_cpus(0) };
+    }
+}
+
 /// A hook entered from guest code: the CPU is in the system (not running
 /// guest code) and holds the lock, and has applied other CPUs' memory
 /// changes; on leaving it goes back to guest code.
@@ -2326,9 +2430,24 @@ impl<T> SendBox<T> {
     }
 }
 
-/// Start thread `id` on a CPU and host thread of its own, at `entry` with
-/// `param` in RCX, its stack at `rsp` and its TEB at `teb`.
-fn spawn_worker(run: &Rc<RefCell<RunState<'_>>>, id: u32, entry: u32, param: u32, rsp: u32, teb: u32) -> bool {
+/// Where a thread on a CPU of its own starts.
+#[derive(Clone, Copy)]
+struct WorkerStart {
+    id: u32,
+    entry: u32,
+    /// In RCX for a 64-bit thread; a 32-bit one has it on its stack.
+    param: u32,
+    /// The stack pointer, a return address to the thread-end thunk at it.
+    sp: u32,
+    /// The thread block: GS base (64-bit), FS base (32-bit).
+    teb: u32,
+    /// A 32-bit thread's GDT (`gdt32`, FS based at `teb`).
+    gdt: u32,
+}
+
+/// Start a thread on a CPU and host thread of its own.
+fn spawn_worker(run: &Rc<RefCell<RunState<'_>>>, start: WorkerStart) -> bool {
+    let id = start.id;
     let (process, recipe, dispatcher, thread_return) = {
         let state = run.borrow();
         let Some(recipe) = state.recipe.clone() else { return false };
@@ -2340,7 +2459,7 @@ fn spawn_worker(run: &Rc<RefCell<RunState<'_>>>, id: u32, entry: u32, param: u32
     process.live_workers.fetch_add(1, Ordering::SeqCst);
     let spawned = std::thread::Builder::new().name(name).stack_size(64 << 20).spawn(move || {
         let recipe = boxed.into_inner();
-        run_worker(worker_process, recipe, [id, entry, param, rsp, teb, dispatcher, thread_return]);
+        run_worker(worker_process, recipe, start, [dispatcher, thread_return]);
     });
     match spawned {
         Ok(handle) => {
@@ -2355,11 +2474,11 @@ fn spawn_worker(run: &Rc<RefCell<RunState<'_>>>, id: u32, entry: u32, param: u32
 }
 
 /// The life of a thread on a CPU of its own.
-fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param, rsp, teb, dispatcher, thread_return]: [u32; 7]) {
+fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, start: WorkerStart, [dispatcher, thread_return]: [u32; 2]) {
+    let WorkerStart { id, entry, .. } = start;
+    let x64 = recipe.x64;
     // The CPU is made without the lock (it needs only the address space).
-    let made = Unicorn::new(Arch::X86, Mode::MODE_64)
-        .map_err(|error| RunError::Unicorn("creating a CPU", error))
-        .and_then(|mut uc| hide_sse42(&mut uc, true).map(|()| uc).map_err(|error| RunError::Unicorn("hooking CPUID", error)))
+    let made = thread_cpu(x64)
         .and_then(|mut uc| {
             let slot = process.space.install_dep(&mut uc).map_err(|error| RunError::Unicorn("keeping data from running", error))?;
             Ok((uc, slot))
@@ -2379,16 +2498,15 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
             s.denied_fetch = denied_fetch;
             s.subsystem = Some(recipe.syscalls.clone());
             s.worker = true;
-            s.x64 = true;
+            s.x64 = x64;
+            s.large_address_aware = recipe.large_address_aware;
             s.dispatcher = dispatcher;
             s.thread_return = thread_return;
             s.running = vec![id];
             s.recipe = Some(recipe.clone());
         }
         install_hooks(&mut uc, &state, &recipe.iat, recipe.syscalls.clone(), recipe.thunk_end)?;
-        for (register, value) in [(Reg::GS_BASE, teb as u64), (Reg::RSP, rsp as u64), (Reg::RCX, param as u64), (Reg::EFLAGS, 0x202), (Reg::FPCW, 0x027F)] {
-            uc.reg_write(register, value).map_err(|error| RunError::Unicorn("initialising a thread", error))?;
-        }
+        start_registers(&mut uc, x64, start).map_err(|error| RunError::Unicorn("initialising a thread", error))?;
         let handle = uc.get_handle() as usize;
         process.engines.lock().unwrap_or_else(|p| p.into_inner()).push(handle);
         // A thread created suspended waits to be resumed.
@@ -2438,11 +2556,41 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
     drop(hold);
 }
 
+/// A CPU for a thread of a 64-bit (`x64`) or 32-bit process, made as the
+/// first thread's (CPUID as it shows it).
+fn thread_cpu<'a>(x64: bool) -> Result<Unicorn<'a, ()>, RunError> {
+    let mut uc = Unicorn::new(Arch::X86, if x64 { Mode::MODE_64 } else { Mode::MODE_32 }).map_err(|error| RunError::Unicorn("creating a CPU", error))?;
+    hide_sse42(&mut uc, x64).map_err(|error| RunError::Unicorn("hooking CPUID", error))?;
+    Ok(uc)
+}
+
+/// A thread's registers on a CPU of its own, before its start routine
+/// runs: a 64-bit one's TEB through the GS base and its parameter in RCX;
+/// a 32-bit one's TIB through FS from its own GDT (its parameter is on
+/// its stack); the x87 state a Windows thread starts with.
+fn start_registers(uc: &mut Unicorn<'_, ()>, x64: bool, start: WorkerStart) -> Result<(), uc_error> {
+    if x64 {
+        for (register, value) in [(Reg::GS_BASE, start.teb as u64), (Reg::RSP, start.sp as u64), (Reg::RCX, start.param as u64)] {
+            uc.reg_write(register, value)?;
+        }
+    } else {
+        load_segments32(uc, start.gdt)?;
+        for (register, value) in [(Reg::ESP, start.sp), (Reg::EBP, 0)] {
+            uc.reg_write(register, value as u64)?;
+        }
+    }
+    uc.reg_write(Reg::EFLAGS, 0x202)?;
+    uc.reg_write(Reg::FPCW, 0x027F)
+}
+
 /// What a new CPU for a thread of the process needs.
 struct Recipe {
     iat: super::iat::Iat,
     syscalls: Rc<dyn SystemCalls>,
     thunk_end: u32,
+    /// A 64-bit process; a 32-bit one's is large address aware.
+    x64: bool,
+    large_address_aware: bool,
 }
 
 /// Install the hooks through which the system runs: calls through the
@@ -3098,9 +3246,10 @@ fn build<'a>(
     let mut uc = Unicorn::new(Arch::X86, if x64 { Mode::MODE_64 } else { Mode::MODE_32 })
         .map_err(|error| RunError::Unicorn("creating the CPU", error))?;
     hide_sse42(&mut uc, x64).map_err(|error| RunError::Unicorn("hooking CPUID", error))?;
-    // OTW_PARALLEL_THREADS=1: a 64-bit program's threads each get a CPU
-    // and a host thread of their own (otherwise they take turns on one).
-    let parallel = x64 && parallel_threads();
+    // OTW_PARALLEL_THREADS=1: a program's threads each get a CPU and a
+    // host thread of their own (otherwise they take turns on one); a
+    // 32-bit program's too since #395, as on bare metal (#373).
+    let parallel = parallel_threads();
     let process_shared = ProcessShared::new(parallel);
     stall_watchdog(&process_shared);
     // Loading holds the subsystem lock (except while guest code runs).
@@ -3266,42 +3415,9 @@ fn build<'a>(
         // GDT and load FS with a selector whose descriptor bases it at TIB_BASE.
         map_in(&mut uc, &state, GDT_BASE as u64, GDT_SIZE as u64)
             .map_err(|error| RunError::Unicorn("mapping guest GDT", error))?;
-        let mut gdt = vec![0u8; 40];
-        // Flat 32-bit code and data selectors, the TIB selector, and a selector
-        // based at the synthetic Win95 state page for GS.
-        gdt[8..16].copy_from_slice(&[0xFF, 0xFF, 0, 0, 0, 0x9A, 0xCF, 0]);
-        gdt[16..24].copy_from_slice(&[0xFF, 0xFF, 0, 0, 0, 0x92, 0xCF, 0]);
-        gdt[24..32].copy_from_slice(&fs_descriptor(TIB_BASE));
-        let gs_base = WIN95_STATE_BASE;
-        let gs_limit = WIN95_STATE_SIZE - 1;
-        gdt[32..40].copy_from_slice(&[
-            gs_limit as u8,
-            (gs_limit >> 8) as u8,
-            gs_base as u8,
-            (gs_base >> 8) as u8,
-            (gs_base >> 16) as u8,
-            0x92,
-            0xC0, // 32-bit segment, 4 KiB granularity
-            (gs_base >> 24) as u8,
-        ]);
-        uc.mem_write(GDT_BASE as u64, &gdt)
+        uc.mem_write(GDT_BASE as u64, &gdt32(TIB_BASE))
             .map_err(|error| RunError::Unicorn("writing guest GDT", error))?;
-        let mut gdtr = [0u8; 24];
-        gdtr[8..16].copy_from_slice(&(GDT_BASE as u64).to_le_bytes());
-        gdtr[16..20].copy_from_slice(&39u32.to_le_bytes());
-        uc.reg_write_long(Reg::GDTR, &gdtr)
-            .map_err(|error| RunError::Unicorn("initialising GDTR", error))?;
-        for (register, selector) in [
-            (Reg::CS, CODE_SELECTOR),
-            (Reg::DS, DATA_SELECTOR),
-            (Reg::ES, DATA_SELECTOR),
-            (Reg::SS, DATA_SELECTOR),
-            (Reg::FS, FS_SELECTOR),
-            (Reg::GS, DATA_SELECTOR),
-        ] {
-            uc.reg_write(register, selector as u64)
-                .map_err(|error| RunError::Unicorn("initialising guest segment selectors", error))?;
-        }
+        load_segments32(&mut uc, GDT_BASE).map_err(|error| RunError::Unicorn("initialising guest segment selectors", error))?;
     }
 
     let thunk_end = align_up(
@@ -3402,7 +3518,8 @@ fn build<'a>(
     process_shared.tibs().push((first_thread, TIB_BASE));
 
     let (code_trace, trace_code) = install_hooks(&mut uc, &state, iat, syscalls.clone(), thunk_end)?;
-    state.borrow_mut().recipe = Some(Rc::new(Recipe { iat: iat.clone(), syscalls: syscalls.clone(), thunk_end }));
+    let large_address_aware = state.borrow().large_address_aware;
+    state.borrow_mut().recipe = Some(Rc::new(Recipe { iat: iat.clone(), syscalls: syscalls.clone(), thunk_end, x64, large_address_aware }));
     {
         // Created suspended: it waits here, loaded, to be resumed.
         let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
@@ -3654,11 +3771,7 @@ mod tests {
     /// exclusive step Unicorn never takes and ran again for ever.
     #[test]
     fn locked_64_bit_instructions_on_parallel_cpus_complete() {
-        unsafe extern "C" {
-            fn otw_set_parallel_cpus(parallel: i32);
-        }
-        // SAFETY: a flag Unicorn reads when it translates a block.
-        unsafe { otw_set_parallel_cpus(1) };
+        let parallel = ParallelCpus::hold();
         let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
         uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
         uc.mem_map(0x10000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
@@ -3672,14 +3785,90 @@ mod tests {
         uc.reg_write(Reg::RSI, 3).unwrap();
         let end = 0x1000 + code.len() as u64;
         let ran = uc.emu_start(0x1000, end, 5 * SECOND_SCALE, 0);
-        // SAFETY: as above.
-        unsafe { otw_set_parallel_cpus(0) };
+        drop(parallel);
         ran.unwrap();
         assert_eq!(uc.reg_read(Reg::RIP).unwrap(), end, "a locked instruction never completed");
         let mut stored = [0u8; 8];
         uc.mem_read(0x10000, &mut stored).unwrap();
         assert_eq!(u64::from_le_bytes(stored), 0x2_0000_0017);
         assert_eq!(uc.reg_read(Reg::RSI).unwrap(), 0x2_0000_0014, "xadd's old value");
+    }
+
+    /// #395: a 32-bit program's threads on CPUs of their own, as the
+    /// runner makes them (`thread_cpu`, `start_registers`, a GDT each from
+    /// `gdt32`) over one address space. They must run at the same time: the
+    /// first sets a flag and spins for the second's answer without any
+    /// system call (taking turns, it would spin in vain), each finds its own
+    /// TIB through FS, and their `lock inc`s on one counter are not lost.
+    #[test]
+    fn two_32_bit_threads_on_cpus_of_their_own_run_at_once() {
+        const CODE: u32 = 0x10000;
+        const DATA: u32 = 0x11000;
+        const TIBS: [u32; 2] = [0x12000, 0x13000];
+        const GDTS: [u32; 2] = [0x14000, 0x15000];
+        const ROUNDS: u32 = 100_000;
+        let parallel = ParallelCpus::hold();
+        let space = crate::space::AddressSpace::new();
+        let mut setup = thread_cpu(false).unwrap();
+        let mut cursor = space.attach(&mut setup);
+        assert!(space.map(&mut setup, &mut cursor, CODE as u64, 0x8000));
+        let spins = 0x0100_0000u32.to_le_bytes();
+        let rounds = ROUNDS.to_le_bytes();
+        // mov eax, fs:[0x18]; mov [esi], eax (its TIB's self pointer);
+        // mov dword [ebx+4], 1 (the flag); then up to 2^24 times: cmp dword
+        // [ebx+16], 1; je; pause; loop (no answer: ecx 0); mov [ebx+20],
+        // ecx; then `lock inc dword [ebx]` ROUNDS times.
+        let mut first = vec![0x64, 0xA1, 0x18, 0, 0, 0, 0x89, 0x06, 0xC7, 0x43, 0x04, 1, 0, 0, 0, 0xB9];
+        first.extend_from_slice(&spins);
+        first.extend_from_slice(&[0x83, 0x7B, 0x10, 0x01, 0x74, 0x04, 0xF3, 0x90, 0xE2, 0xF6, 0x89, 0x4B, 0x14, 0xB9]);
+        first.extend_from_slice(&rounds);
+        first.extend_from_slice(&[0xF0, 0xFF, 0x03, 0xE2, 0xFB]);
+        // The second: its TIB, then waits for the flag (cmp dword [ebx+4],
+        // 1) and answers (mov dword [ebx+16], 1), then the same increments.
+        let mut second = vec![0x64, 0xA1, 0x18, 0, 0, 0, 0x89, 0x06, 0xB9];
+        second.extend_from_slice(&spins);
+        second.extend_from_slice(&[0x83, 0x7B, 0x04, 0x01, 0x74, 0x04, 0xF3, 0x90, 0xE2, 0xF6, 0xC7, 0x43, 0x10, 1, 0, 0, 0, 0xB9]);
+        second.extend_from_slice(&rounds);
+        second.extend_from_slice(&[0xF0, 0xFF, 0x03, 0xE2, 0xFB]);
+        let programs = [(CODE, first), (CODE + 0x100, second)];
+        for (index, (at, code)) in programs.iter().enumerate() {
+            setup.mem_write(*at as u64, code).unwrap();
+            setup.mem_write(TIBS[index] as u64 + 0x18, &TIBS[index].to_le_bytes()).unwrap();
+            setup.mem_write(GDTS[index] as u64, &gdt32(TIBS[index])).unwrap();
+        }
+        let ends: Vec<u64> = programs.iter().map(|(at, code)| *at as u64 + code.len() as u64).collect();
+        let together = Arc::new(std::sync::Barrier::new(2));
+        let threads: Vec<_> = (0..2usize)
+            .map(|index| {
+                let (space, together) = (space.clone(), together.clone());
+                let (begin, end) = (programs[index].0 as u64, ends[index]);
+                std::thread::spawn(move || {
+                    let mut uc = thread_cpu(false).unwrap();
+                    let _cursor = space.attach(&mut uc);
+                    let start = WorkerStart { id: index as u32 + 2, entry: begin as u32, param: 0, sp: 0x17000 - 0x800 * index as u32, teb: TIBS[index], gdt: GDTS[index] };
+                    start_registers(&mut uc, false, start).unwrap();
+                    uc.reg_write(Reg::EBX, DATA as u64).unwrap();
+                    uc.reg_write(Reg::ESI, (DATA + 0x100 + 4 * index as u32) as u64).unwrap();
+                    together.wait();
+                    let ran = uc.emu_start(begin, end, 60 * SECOND_SCALE, 0);
+                    (ran, uc.reg_read(Reg::EIP).unwrap())
+                })
+            })
+            .collect();
+        let outcomes: Vec<_> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
+        drop(parallel);
+        for (index, (ran, eip)) in outcomes.into_iter().enumerate() {
+            ran.unwrap();
+            assert_eq!(eip, ends[index], "thread {index} did not finish");
+        }
+        let word = |at: u32| {
+            let mut bytes = [0u8; 4];
+            setup.mem_read(at as u64, &mut bytes).unwrap();
+            u32::from_le_bytes(bytes)
+        };
+        assert_eq!([word(DATA + 0x100), word(DATA + 0x104)], TIBS, "each thread's FS is its own TIB");
+        assert_ne!(word(DATA + 20), 0, "the first thread got no answer while it spun: the threads took turns");
+        assert_eq!(word(DATA), 2 * ROUNDS, "`lock inc` lost increments");
     }
 
     #[test]

@@ -820,6 +820,31 @@ impl AddressSpace {
         let inner = self.lock();
         inner.mappings.range(..=address).next_back().is_some_and(|(&s, m)| address < s + m.size)
     }
+
+    /// Compare and exchange the 32-bit value at `va` in the host memory
+    /// behind it, as one host atomic (`lock cmpxchg` on another CPU sees it
+    /// whole, #395): `Ok` with the old value, `Err` with the value found.
+    /// None when `va` is not aligned or not mapped.
+    pub fn compare_exchange_u32(&self, va: u64, current: u32, new: u32) -> Option<Result<u32, u32>> {
+        if va % 4 != 0 {
+            return None;
+        }
+        let (memory, offset) = {
+            let inner = self.lock();
+            let (&start, mapping) = inner.mappings.range(..=va).next_back()?;
+            if va + 4 > start + mapping.size {
+                return None;
+            }
+            (mapping.memory.clone(), mapping.offset + (va - start) as usize)
+        };
+        if offset + 4 > memory.len() || (memory.pointer(offset) as usize) % 4 != 0 {
+            return None;
+        }
+        // SAFETY: four aligned bytes inside the mapping's memory, kept
+        // alive by `memory`; CPUs change them with host atomics too.
+        let value = unsafe { std::sync::atomic::AtomicU32::from_ptr(memory.pointer(offset) as *mut u32) };
+        Some(value.compare_exchange(current, new, std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst))
+    }
 }
 
 #[cfg(test)]
@@ -939,5 +964,30 @@ mod tests {
         let _other = space.attach(&mut second);
         assert!(space.hook_data_from_running(&mut first, &mut cursor).unwrap().is_none());
         assert!(!space.keeps_data_from_running() && !space.dep_hooked(), "the record still says data runs");
+    }
+
+    #[test]
+    fn a_compare_exchange_changes_the_memory_every_cpu_maps() {
+        // #395: the subsystem's InterlockedIncrement and critical sections
+        // (compare_exchange_u32) change a 32-bit program's memory while its
+        // other threads run on CPUs of their own: one host atomic on the
+        // memory both CPUs map, which a guest's `lock` instruction sees.
+        use unicorn_engine::{Arch, Mode};
+        let space = AddressSpace::new();
+        let mut first = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        let mut second = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        let mut cursor = space.attach(&mut first);
+        let mut other = space.attach(&mut second);
+        assert!(space.map(&mut first, &mut cursor, 0x40_0000, 0x2000));
+        space.sync(&mut second, &mut other);
+        second.mem_write(0x40_1004, &5u32.to_le_bytes()).unwrap();
+        assert_eq!(space.compare_exchange_u32(0x40_1004, 5, 6), Some(Ok(5)));
+        assert_eq!(space.compare_exchange_u32(0x40_1004, 5, 7), Some(Err(6)), "the value found");
+        let mut seen = [0u8; 4];
+        second.mem_read(0x40_1004, &mut seen).unwrap();
+        assert_eq!(u32::from_le_bytes(seen), 6, "the other CPU sees the change");
+        assert_eq!(space.compare_exchange_u32(0x40_1006, 0, 1), None, "not aligned");
+        assert_eq!(space.compare_exchange_u32(0x40_2000, 0, 1), None, "not mapped");
+        assert_eq!(space.compare_exchange_u32(0x40_1ffc, 0, 1), Some(Ok(0)), "the last word of the mapping");
     }
 }
