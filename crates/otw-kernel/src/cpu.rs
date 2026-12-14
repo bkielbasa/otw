@@ -3203,13 +3203,14 @@ fn install_hooks<'a>(
             }
         }
         if intr_state.borrow().error.is_none() {
-            if std::env::var_os("OTW_TRACE_FAULTS").is_some() && intr_state.borrow().x64 {
+            if std::env::var_os("OTW_TRACE_FAULTS").is_some() {
                 // Where it came from: the stack's words that look like
                 // return addresses into mapped code.
                 let returns = stack_returns(uc);
                 eprintln!("[eh] int {intno} at {eip:#x} ({}), stack: {}", std::thread::current().name().unwrap_or("main"), returns);
                 // A crash reason a register may point at (text).
-                for reg in [unicorn_engine::RegisterX86::R8, unicorn_engine::RegisterX86::RAX, unicorn_engine::RegisterX86::RCX, unicorn_engine::RegisterX86::RDX] {
+                let registers = if intr_state.borrow().x64 { [Reg::R8, Reg::RAX, Reg::RCX, Reg::RDX] } else { [Reg::EAX, Reg::ECX, Reg::EDX, Reg::ESI] };
+                for reg in registers {
                     let at = uc.reg_read(reg).unwrap_or(0);
                     let mut text = vec![0u8; 300];
                     if at == 0 || uc.mem_read(at, &mut text).is_err() {
