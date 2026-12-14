@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The lock inside eprintln!: giving up a thread that was halfway through a log line](2026-12-14-the-lock-inside-eprintln.md) (#372, #371)
 - [Which tests can a change reach? Picking OTW's real-program tests from the crate graph and a table of DLL calls](2026-12-14-which-tests-can-a-change-reach.md) (#406, #399)
 - [Two packages named otw-kernel, and test helpers that vanish across a crate line: moving OTW's kernel and file systems into crates](2026-12-14-two-packages-named-otw-kernel.md) (#404, #399)
 - [Twenty places a DLL plugs into: what the rest of the Win32 core asked of sound, sockets, installers and COM](2026-12-14-twenty-places-a-dll-plugs-into.md) (#399, #401)
