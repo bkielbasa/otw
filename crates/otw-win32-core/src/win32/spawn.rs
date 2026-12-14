@@ -2085,6 +2085,7 @@ mod tests {
         // is 0 x 0 and its first thread waits on a pipe). The user
         // interface's window is the foreground one: it takes the script
         // back and goes on.
+        let _turn = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (ctx, _) = parent(|_, _| 0);
         let me = ctx.shared.borrow().pid;
         ctx.shared.borrow_mut().gui.script = Some(["k 67 c"].map(String::from).into());

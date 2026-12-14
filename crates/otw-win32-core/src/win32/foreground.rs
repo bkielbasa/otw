@@ -123,6 +123,15 @@ impl Kernel {
     }
 }
 
+/// Serialises the tests that set the system's foreground themselves
+/// (`set_by_user`, `Kernel::set_foreground` on `kobj`'s kernel) and
+/// count on it staying theirs: there is one foreground for every process
+/// of the test binary, and each such test would take it from the others
+/// (#413). Tests that only show windows need not hold it: they can take
+/// the foreground only while nobody running has it.
+#[cfg(test)]
+pub static TEST_FOREGROUND: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Who has the foreground now.
 pub fn current() -> Foreground {
     kobj::with(|k| k.foreground)

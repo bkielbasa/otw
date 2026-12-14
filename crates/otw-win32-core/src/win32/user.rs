@@ -9005,6 +9005,7 @@ mod tests {
     fn set_foreground_window_follows_the_foreground_rules_and_flashes_when_refused() {
         // Issue #138: SetForegroundWindow was SetActiveWindow, and
         // GetForegroundWindow the caller's own active window.
+        let _turn = crate::win32::foreground::TEST_FOREGROUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (front, front_hwnd) = process_with_window("OTW_Front_138", WS_POPUP | WS_VISIBLE, 0, "Front");
         let front_pid = front.shared.borrow().pid;
         // The user chose it: no other process may take the foreground on
