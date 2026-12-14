@@ -35,7 +35,6 @@ use crate::platform::prelude::*;
 use std::sync::Arc;
 
 use crate::win32::{
-    dwrite::{outline_figures, Segment},
     fonts::{self, Face, FaceData},
     gdi::{self, DcAttrs, LogFont, IDENTITY},
     fontlink, gdipath, unicode, ApiContext, ApiOutcome, GuestMemory,
@@ -762,6 +761,78 @@ fn quadratic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
         curves.push((TT_PRIM_QSPLINE, controls));
     }
     (start, curves)
+}
+
+/// A piece of a glyph's outline, in the units `at` places it in (DirectWrite's DIPs, y down; GDI's
+/// device units).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Segment {
+    Line((f32, f32)),
+    /// A cubic Bézier: two control points and the end.
+    Bezier((f32, f32), (f32, f32), (f32, f32)),
+}
+
+/// A closed figure: where it starts, and its segments.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Figure {
+    pub start: (f32, f32),
+    pub segments: Vec<Segment>,
+}
+
+/// TrueType contours (points in font units with an on-curve flag;
+/// between two off-curve points an on-curve one is implied) as figures of
+/// lines and cubic Béziers, placed by `at` (font units to DIPs).
+pub fn outline_figures(contours: &[Vec<(f32, f32, bool)>], at: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Figure> {
+    let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    // A quadratic Bézier from `from` through control `c` to `end`, as a
+    // cubic one.
+    let cubic = |from: (f32, f32), c: (f32, f32), end: (f32, f32)| {
+        let c1 = (from.0 + 2.0 / 3.0 * (c.0 - from.0), from.1 + 2.0 / 3.0 * (c.1 - from.1));
+        let c2 = (end.0 + 2.0 / 3.0 * (c.0 - end.0), end.1 + 2.0 / 3.0 * (c.1 - end.1));
+        Segment::Bezier(c1, c2, end)
+    };
+    let mut figures = Vec::new();
+    for contour in contours.iter().filter(|c| !c.is_empty()) {
+        let points: Vec<((f32, f32), bool)> = contour.iter().map(|&(x, y, on)| (at(x, y), on)).collect();
+        let n = points.len();
+        // Start on an on-curve point (implied, between the last and the
+        // first, if every point is off the curve).
+        let first = points.iter().position(|p| p.1);
+        let (start, begin) = match first {
+            Some(i) => (points[i].0, i + 1),
+            None => (mid(points[n - 1].0, points[0].0), 0),
+        };
+        let mut segments = Vec::new();
+        let mut current = start;
+        let mut control: Option<(f32, f32)> = None;
+        // Every point after the start, then back to the start.
+        let rest = if first.is_some() { n - 1 } else { n };
+        let walk = (0..rest).map(|k| points[(begin + k) % n]).chain(core::iter::once((start, true)));
+        for (point, on) in walk {
+            match (control, on) {
+                (None, true) => {
+                    if point != current {
+                        segments.push(Segment::Line(point));
+                    }
+                    current = point;
+                }
+                (None, false) => control = Some(point),
+                (Some(c), true) => {
+                    segments.push(cubic(current, c, point));
+                    current = point;
+                    control = None;
+                }
+                (Some(c), false) => {
+                    let end = mid(c, point);
+                    segments.push(cubic(current, c, end));
+                    current = end;
+                    control = Some(point);
+                }
+            }
+        }
+        figures.push(Figure { start, segments });
+    }
+    figures
 }
 
 /// A TrueType contour as GGO_BEZIER's curves: runs of lines and of cubic

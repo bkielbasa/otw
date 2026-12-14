@@ -661,3 +661,56 @@ fn only_text_past_latin_1_leaves_the_bitmap_faces() {
     assert!(beyond_bitmap(&"Segoe UI: \u{4E2D}".encode_utf16().collect::<Vec<_>>()));
     assert!(beyond_bitmap(&"\u{2026}".encode_utf16().collect::<Vec<_>>()));
 }
+
+// ── Glyph outlines as figures (moved from dwrite, #403) ────────────────
+
+fn close(a: (f32, f32), b: (f32, f32)) -> bool {
+    (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
+}
+
+#[test]
+fn straight_contours_become_closed_figures_of_lines() {
+    // A square in font units, y up; DIPs have y down.
+    let square = vec![(0.0, 0.0, true), (10.0, 0.0, true), (10.0, 10.0, true), (0.0, 10.0, true)];
+    let figures = outline_figures(&[square], |x, y| (x, -y));
+    assert_eq!(figures.len(), 1);
+    assert_eq!(figures[0].start, (0.0, 0.0));
+    assert_eq!(
+        figures[0].segments,
+        [Segment::Line((10.0, 0.0)), Segment::Line((10.0, -10.0)), Segment::Line((0.0, -10.0)), Segment::Line((0.0, 0.0))]
+    );
+}
+
+#[test]
+fn curves_become_cubic_beziers() {
+    // A quadratic curve through an off-curve point: the cubic one's
+    // controls are two thirds of the way to it from each end.
+    let arch = vec![(0.0, 0.0, true), (15.0, 30.0, false), (30.0, 0.0, true)];
+    let figures = outline_figures(&[arch], |x, y| (x, y));
+    let Segment::Bezier(c1, c2, end) = figures[0].segments[0] else { panic!("{:?}", figures[0].segments) };
+    assert!(close(c1, (10.0, 20.0)) && close(c2, (20.0, 20.0)) && close(end, (30.0, 0.0)));
+    assert_eq!(figures[0].segments[1], Segment::Line((0.0, 0.0)), "closed back to the start");
+}
+
+#[test]
+fn an_on_curve_point_is_implied_between_two_off_curve_ones() {
+    // Every point off the curve (a TrueType circle can be so): the
+    // figure starts between the last and the first, and each curve
+    // ends half way between two controls.
+    let diamond = vec![(10.0, 0.0, false), (20.0, 10.0, false), (10.0, 20.0, false), (0.0, 10.0, false)];
+    let figures = outline_figures(&[diamond], |x, y| (x, y));
+    let figure = &figures[0];
+    assert!(close(figure.start, (5.0, 5.0)));
+    let ends: Vec<(f32, f32)> = figure
+        .segments
+        .iter()
+        .map(|s| match s {
+            Segment::Bezier(_, _, end) => *end,
+            Segment::Line(p) => panic!("a line to {p:?}"),
+        })
+        .collect();
+    assert_eq!(ends.len(), 4, "{ends:?}");
+    for (end, want) in ends.iter().zip([(15.0, 5.0), (15.0, 15.0), (5.0, 15.0), (5.0, 5.0)]) {
+        assert!(close(*end, want), "{ends:?}");
+    }
+}

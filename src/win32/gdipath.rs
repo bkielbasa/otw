@@ -23,10 +23,10 @@ use std::collections::HashMap;
 use crate::{
     kernel::pe::ImportName,
     win32::{
-        dwrite::{outline_figures, Segment},
         gdi::{self, DcAttrs, GdiObject, IDENTITY},
         gdipen,
         gfx::{self, Region},
+        ttfont::{outline_figures, Segment},
         ApiContext, ApiOutcome, GuestMemory,
     },
 };

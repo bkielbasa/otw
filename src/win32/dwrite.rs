@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use crate::win32::{
     colr,
     fonts::{self, FontDb},
+    ttfont::{outline_figures, Figure, Segment},
     unicode, ApiContext, ApiOutcome, GuestMemory,
 };
 
@@ -1226,77 +1227,6 @@ fn analyse(
     let s = [scale * m[0], -scale * m[1], -scale * m[2], scale * m[3]];
     let rendered = fonts::render_at(&data, &glyphs, s, &coords);
     Some(Object::Analysis { rendered, aliased: mode == 1 })
-}
-
-/// A piece of a glyph's outline, in DIPs (y down).
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Segment {
-    Line((f32, f32)),
-    /// A cubic Bézier: two control points and the end.
-    Bezier((f32, f32), (f32, f32), (f32, f32)),
-}
-
-/// A closed figure: where it starts, and its segments.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Figure {
-    pub start: (f32, f32),
-    pub segments: Vec<Segment>,
-}
-
-/// TrueType contours (points in font units with an on-curve flag;
-/// between two off-curve points an on-curve one is implied) as figures of
-/// lines and cubic Béziers, placed by `at` (font units to DIPs).
-pub(crate) fn outline_figures(contours: &[Vec<(f32, f32, bool)>], at: impl Fn(f32, f32) -> (f32, f32)) -> Vec<Figure> {
-    let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-    // A quadratic Bézier from `from` through control `c` to `end`, as a
-    // cubic one.
-    let cubic = |from: (f32, f32), c: (f32, f32), end: (f32, f32)| {
-        let c1 = (from.0 + 2.0 / 3.0 * (c.0 - from.0), from.1 + 2.0 / 3.0 * (c.1 - from.1));
-        let c2 = (end.0 + 2.0 / 3.0 * (c.0 - end.0), end.1 + 2.0 / 3.0 * (c.1 - end.1));
-        Segment::Bezier(c1, c2, end)
-    };
-    let mut figures = Vec::new();
-    for contour in contours.iter().filter(|c| !c.is_empty()) {
-        let points: Vec<((f32, f32), bool)> = contour.iter().map(|&(x, y, on)| (at(x, y), on)).collect();
-        let n = points.len();
-        // Start on an on-curve point (implied, between the last and the
-        // first, if every point is off the curve).
-        let first = points.iter().position(|p| p.1);
-        let (start, begin) = match first {
-            Some(i) => (points[i].0, i + 1),
-            None => (mid(points[n - 1].0, points[0].0), 0),
-        };
-        let mut segments = Vec::new();
-        let mut current = start;
-        let mut control: Option<(f32, f32)> = None;
-        // Every point after the start, then back to the start.
-        let rest = if first.is_some() { n - 1 } else { n };
-        let walk = (0..rest).map(|k| points[(begin + k) % n]).chain(core::iter::once((start, true)));
-        for (point, on) in walk {
-            match (control, on) {
-                (None, true) => {
-                    if point != current {
-                        segments.push(Segment::Line(point));
-                    }
-                    current = point;
-                }
-                (None, false) => control = Some(point),
-                (Some(c), true) => {
-                    segments.push(cubic(current, c, point));
-                    current = point;
-                    control = None;
-                }
-                (Some(c), false) => {
-                    let end = mid(c, point);
-                    segments.push(cubic(current, c, end));
-                    current = end;
-                    control = Some(point);
-                }
-            }
-        }
-        figures.push(Figure { start, segments });
-    }
-    figures
 }
 
 /// Hand figures to a program's ID2D1SimplifiedGeometrySink: SetFillMode,
@@ -3102,57 +3032,6 @@ mod tests {
         let _ = memory.write_bytes(0x1000 + 28, &name);
         let face = face_for_logfont(&mut memory, 0x1000).expect("a face");
         assert_eq!(db.families[family_of(db, face)].name, family.name);
-    }
-
-    fn close(a: (f32, f32), b: (f32, f32)) -> bool {
-        (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
-    }
-
-    #[test]
-    fn straight_contours_become_closed_figures_of_lines() {
-        // A square in font units, y up; DIPs have y down.
-        let square = vec![(0.0, 0.0, true), (10.0, 0.0, true), (10.0, 10.0, true), (0.0, 10.0, true)];
-        let figures = outline_figures(&[square], |x, y| (x, -y));
-        assert_eq!(figures.len(), 1);
-        assert_eq!(figures[0].start, (0.0, 0.0));
-        assert_eq!(
-            figures[0].segments,
-            [Segment::Line((10.0, 0.0)), Segment::Line((10.0, -10.0)), Segment::Line((0.0, -10.0)), Segment::Line((0.0, 0.0))]
-        );
-    }
-
-    #[test]
-    fn curves_become_cubic_beziers() {
-        // A quadratic curve through an off-curve point: the cubic one's
-        // controls are two thirds of the way to it from each end.
-        let arch = vec![(0.0, 0.0, true), (15.0, 30.0, false), (30.0, 0.0, true)];
-        let figures = outline_figures(&[arch], |x, y| (x, y));
-        let Segment::Bezier(c1, c2, end) = figures[0].segments[0] else { panic!("{:?}", figures[0].segments) };
-        assert!(close(c1, (10.0, 20.0)) && close(c2, (20.0, 20.0)) && close(end, (30.0, 0.0)));
-        assert_eq!(figures[0].segments[1], Segment::Line((0.0, 0.0)), "closed back to the start");
-    }
-
-    #[test]
-    fn an_on_curve_point_is_implied_between_two_off_curve_ones() {
-        // Every point off the curve (a TrueType circle can be so): the
-        // figure starts between the last and the first, and each curve
-        // ends half way between two controls.
-        let diamond = vec![(10.0, 0.0, false), (20.0, 10.0, false), (10.0, 20.0, false), (0.0, 10.0, false)];
-        let figures = outline_figures(&[diamond], |x, y| (x, y));
-        let figure = &figures[0];
-        assert!(close(figure.start, (5.0, 5.0)));
-        let ends: Vec<(f32, f32)> = figure
-            .segments
-            .iter()
-            .map(|s| match s {
-                Segment::Bezier(_, _, end) => *end,
-                Segment::Line(p) => panic!("a line to {p:?}"),
-            })
-            .collect();
-        assert_eq!(ends.len(), 4, "{ends:?}");
-        for (end, want) in ends.iter().zip([(15.0, 5.0), (15.0, 15.0), (5.0, 15.0), (5.0, 5.0)]) {
-            assert!(close(*end, want), "{ends:?}");
-        }
     }
 
     /// Memory that notes the program code called (a geometry sink's
