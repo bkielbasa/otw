@@ -11,9 +11,9 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use crate::win32::{
-    commctrl,
     gdi::sys_color,
     gfx::Rect,
+    icon,
     unicode, user,
     x64::{View, NMHDR, TVITEM},
     ApiContext, GuestMemory,
@@ -440,7 +440,7 @@ fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
     for (list, index, x, y) in images {
         let image = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).and_then(|l| l.images.get(index.max(0) as usize).cloned());
         if let Some(image) = image {
-            commctrl::draw_image(ctx, memory, hdc, x, y, &image, None, false);
+            icon::draw_image(ctx, memory, hdc, x, y, &image, None, false);
         }
     }
     user::end_paint(ctx, hwnd, hdc);

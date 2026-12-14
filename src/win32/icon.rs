@@ -8,7 +8,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::{
-    gfx::Rgb,
+    gdi::{self, sys_color},
+    gfx::{self, Rgb},
     user::{self, ResName},
     ApiContext, GuestMemory,
 };
@@ -314,6 +315,56 @@ pub fn system_icon(id: u32) -> Option<Icon> {
         large: scale(&small, 32),
         small,
     })
+}
+
+/// An icon handle's image `width` pixels wide (the small one for 16 or
+/// less, scaled when neither fits; 0: as it is).
+pub fn icon_image(ctx: &ApiContext, hicon: u32, width: i32) -> Option<IconImage> {
+    let shared = ctx.shared.borrow();
+    let icon = shared.gui.icons.get(&hicon)?;
+    if width > ICON_LARGEST {
+        return None;
+    }
+    let image = if width <= 16 && icon.small.width > 0 { &icon.small } else { &icon.large };
+    Some(if image.width == width || width <= 0 { image.clone() } else { scale(image, width) })
+}
+
+/// Draw an image at (x, y) of a DC, scaled to `size` when given.
+pub fn draw_image<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hdc: u32,
+    x: i32,
+    y: i32,
+    image: &IconImage,
+    size: Option<(i32, i32)>,
+    disabled: bool,
+) {
+    let (w, h) = size.filter(|(w, h)| *w > 0 && *h > 0).unwrap_or((image.width, image.height));
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        for dy in 0..h {
+            for dx in 0..w {
+                let sx = dx * image.width / w.max(1);
+                let sy = dy * image.height / h.max(1);
+                let Some(Some(colour)) = image.pixels.get((sy * image.width + sx) as usize) else {
+                    continue;
+                };
+                let colour = if disabled { grey(*colour) } else { *colour };
+                let (px, py) = dctx.pt(x + dx, y + dy);
+                target.plot(px, py, colour, gfx::R2_COPYPEN);
+            }
+        }
+    });
+}
+
+/// A disabled image's pixel: light grey, darker where the image is dark.
+fn grey(colour: Rgb) -> Rgb {
+    let (r, g, b) = ((colour >> 16) & 0xFF, (colour >> 8) & 0xFF, colour & 0xFF);
+    if (r * 30 + g * 59 + b * 11) / 100 < 160 {
+        sys_color(16)
+    } else {
+        sys_color(15)
+    }
 }
 
 #[cfg(test)]

@@ -872,7 +872,7 @@ fn paint_static_icon<M: GuestMemory + ?Sized>(
     });
     let stretch = window.style & 0x40 != 0;
     let want = if stretch { cw.max(1) } else { 32 };
-    let Some(image) = crate::win32::commctrl::icon_image(ctx, window.control.check, want) else {
+    let Some(image) = crate::win32::icon::icon_image(ctx, window.control.check, want) else {
         return;
     };
     let (w, h) = if stretch { (cw, ch) } else { (image.width, image.height) };
@@ -881,7 +881,7 @@ fn paint_static_icon<M: GuestMemory + ?Sized>(
     } else {
         (0, 0)
     };
-    crate::win32::commctrl::draw_image(ctx, memory, hdc, x, y, &image, Some((w, h)), window.disabled);
+    crate::win32::icon::draw_image(ctx, memory, hdc, x, y, &image, Some((w, h)), window.disabled);
 }
 
 // ── Edit ─────────────────────────────────────────────────────────────────
