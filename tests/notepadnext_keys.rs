@@ -80,8 +80,10 @@ fn notepadnext_saves_on_ctrl_s_and_closes_on_alt_f4() {
     };
     let _stubs = stubs::Watch::start();
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(1500));
-        eprintln!("did not finish in 25 minutes");
+        // Passes take about 3.5 minutes: a run that goes wrong fails rather
+        // than outlasting the check's own limit (#408).
+        std::thread::sleep(std::time::Duration::from_secs(540));
+        eprintln!("did not finish in 9 minutes");
         std::process::exit(1);
     });
     let (drive, keep) = match std::env::var_os("OTW_TEST_DRIVE") {
@@ -126,11 +128,17 @@ fn notepadnext_saves_on_ctrl_s_and_closes_on_alt_f4() {
     // it. Then Ctrl+S again (#136: Qt runs its shortcuts only for the window
     // that is active again, after a common dialog and after a message box
     // of its own), and Alt+F4 ends it.
+    //
+    // Each key meant for a window waits for that window (`f`: by its class,
+    // or how its title starts; "*" first while there are changes): on a
+    // busy host the Save As dialog came more than 4 s after Ctrl+S, the
+    // file name went into the document, and NotepadNext, never closed, ran
+    // on for good (#408).
     let saved = "C:\\Users\\admin\\Documents\\keys.txt";
     let _ = fs::remove_file(drive.join("Users/admin/Documents/keys.txt"));
     std::env::set_var("OTW_IDLE_EXIT", "60");
     let script = format!(
-        "t 30; {}t 2; kd 0x11; k 0x53 #19; ku 0x11; t 4; {}k 13 #13; t 5; {}t 2; kd 0x12; k 0x73; ku 0x12; t 4; k 0x1B #27; t 3; kd 0x11; k 0x53 #19; ku 0x11; t 5; kd 0x12; k 0x73; ku 0x12",
+        "f New 120; t 10; {}t 2; kd 0x11; k 0x53 #19; ku 0x11; f #32770; t 1; {}k 13 #13; f C:\\Users; t 1; {}t 2; f *C:\\Users; kd 0x12; k 0x73; ku 0x12; f Save; t 1; k 0x1B #27; f *C:\\Users; t 1; kd 0x11; k 0x53 #19; ku 0x11; f C:\\Users; t 1; kd 0x12; k 0x73; ku 0x12",
         typing("hello"),
         typing(saved),
         typing("again")

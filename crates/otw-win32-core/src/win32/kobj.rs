@@ -823,6 +823,13 @@ impl Kernel {
     }
 
     /// A top-level window's title changed.
+    /// The foreground window's class and title, when it is a top-level
+    /// window there is (the scripted input's `f` step).
+    pub fn foreground_top_level(&self) -> Option<(String, String)> {
+        let hwnd = self.foreground.hwnd;
+        self.top_levels.iter().find(|w| hwnd != 0 && w.hwnd == hwnd).map(|w| (w.class.clone(), w.title.clone()))
+    }
+
     pub fn set_top_level_title(&mut self, hwnd: u32, title: &str) {
         if let Some(window) = self.top_levels.iter_mut().find(|w| w.hwnd == hwnd) {
             window.title = title.to_string();

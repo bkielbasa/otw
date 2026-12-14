@@ -4416,12 +4416,44 @@ fn advance_timed_script<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
     }
 }
 
+/// How often the scripted input's `f` step looks at the foreground window.
+const FOREGROUND_POLL_MS: u64 = 100;
+
+/// One look of the scripted step `f text [seconds]` at the foreground
+/// window (`(class, title)`, None: none): what is left of the step, to look
+/// again in [`FOREGROUND_POLL_MS`], or None to go on with the script (the
+/// window is there, or the time is up: told, the script goes on as it
+/// was written). A fixed `t n` before a key meant for a dialog let the
+/// keys go to the window under it when the dialog came late on a busy
+/// host, and the run never ended (#408).
+pub(crate) fn foreground_step(command: &str, foreground: Option<(&str, &str)>) -> Option<String> {
+    let mut parts = command.split_whitespace().skip(1);
+    let text = parts.next().unwrap_or("");
+    let seconds = parts.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(30.0);
+    let there = foreground.is_some_and(|(class, title)| !text.is_empty() && (class.eq_ignore_ascii_case(text) || title.starts_with(text)));
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() && (there || seconds <= 0.0) {
+        eprintln!("[script] f {text}: {:?} in the foreground", foreground);
+    }
+    if there {
+        return None;
+    }
+    if seconds <= 0.0 {
+        eprintln!("[script] f {text}: not in the foreground in time ({foreground:?} is); the script goes on");
+        return None;
+    }
+    let left = (seconds - FOREGROUND_POLL_MS as f64 / 1000.0).max(0.0);
+    Some(format!("f {text} {left:.1}"))
+}
+
 /// Scripted input for headless runs (`OTW_INPUT`), e.g.
 /// `m 100 120; d; m 200 220; u; k 65 a; w 2; s /tmp/shot.ppm`:
 /// `t n` waits n seconds (and goes on even while the program is busy),
 /// `m x y` move, `d`/`u` left button, `rd`/`ru` right button, `k vk [ch]`
 /// key press and release, `w n` wait n idle rounds, `s path` screenshot,
-/// `q` end OTW (every program) at once.
+/// `f text [n]` wait (up to n seconds, 30 if not given) until the
+/// foreground window has the class `text` or a title that starts so
+/// (a dialog a key opens comes up when it comes up: #408), `q` end OTW
+/// (every program) at once.
 /// Returns true if an event was fed.
 pub fn feed_script(ctx: &ApiContext) -> bool {
     // Lent to a program this one started, until that ends (or, while this
@@ -4451,6 +4483,15 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     if let Some(to) = crate::win32::kobj::with(|k| crate::win32::spawn::script_destination(k, pid, &command)) {
         drop(shared);
         crate::win32::spawn::hand_over(ctx, to, command);
+        return true;
+    }
+    if command.split_whitespace().next() == Some("f") {
+        let foreground = crate::win32::kobj::with(|k| k.foreground_top_level());
+        if let Some(again) = foreground_step(&command, foreground.as_ref().map(|(class, title)| (class.as_str(), title.as_str()))) {
+            // Not yet: look again in a while, a timed wait as `t`.
+            script(&mut shared.gui).push_front(again);
+            shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+        }
         return true;
     }
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
@@ -9941,5 +9982,67 @@ mod tests {
         assert_eq!(user(&mut memory, "SetWindowRgn", &[0x999, other, 1]), 0);
         assert_eq!(user(&mut memory, "SetWindowRgn", &[TOP, copy + 0x1000, 1]), 0);
         assert_eq!(gdi(&mut memory, "DeleteObject", &[other]), 1);
+    }
+
+    /// #408: NotepadNext's Save As dialog came more than the script's
+    /// fixed 4 s after Ctrl+S on a busy host; the file name went into the
+    /// document, the script ran out with NotepadNext still open, and the
+    /// run never ended. The step `f` waits for the window itself: by
+    /// class, or by how its title starts.
+    #[test]
+    fn the_foreground_step_waits_for_the_window_it_names() {
+        // Not there yet: it stays, with a tenth of a second less.
+        assert_eq!(foreground_step("f #32770", Some(("Qt653QWindowIcon", "New 1 - Notepad Next"))), Some("f #32770 29.9".into()));
+        assert_eq!(foreground_step("f #32770 5", None), Some("f #32770 4.9".into()));
+        // There: the script goes on. Classes as Windows compares them,
+        // titles by how they start: NotepadNext's title once saved, not
+        // its title with changes ("*" first), nor its "Save File - Notepad
+        // Next" box.
+        assert_eq!(foreground_step("f #32770 4.9", Some(("#32770", "Save As"))), None);
+        assert_eq!(foreground_step("f qt653qwindowicon", Some(("Qt653QWindowIcon", ""))), None);
+        let saved = "C:\\Users\\admin\\Documents\\keys.txt - Notepad Next";
+        assert_eq!(foreground_step("f C:\\Users", Some(("Qt653QWindowIcon", saved))), None);
+        assert_eq!(foreground_step("f C:\\Users", Some(("Qt653QWindowIcon", &format!("*{saved}")))), Some("f C:\\Users 29.9".into()));
+        assert_eq!(foreground_step("f *C:\\Users", Some(("Qt653QWindowIcon", &format!("*{saved}")))), None);
+        assert_eq!(foreground_step("f Save", Some(("Qt653QWindowIcon", "Save File - Notepad Next"))), None);
+        assert_eq!(foreground_step("f Notepad", Some(("Qt653QWindowIcon", "Save File - Notepad Next"))), Some("f Notepad 29.9".into()));
+        assert_eq!(foreground_step("f save", Some(("#32770", "Save As"))), Some("f save 29.9".into()), "titles match case and all");
+        // Out of time: the script goes on as written (the run fails, it
+        // does not hang on the step).
+        assert_eq!(foreground_step("f #32770 0.0", Some(("Qt653QWindowIcon", ""))), None);
+        assert_eq!(foreground_step("f #32770 0.05", None), Some("f #32770 0.0".into()));
+        // A step that names nothing matches nothing.
+        assert_eq!(foreground_step("f", Some(("", ""))), Some("f  29.9".into()));
+    }
+
+    /// The step, fed from a program's script: while the window is not in
+    /// the foreground nothing after it is fed, and it looks again in a
+    /// tenth of a second, as a timed wait (`t`) that every way of waiting
+    /// for messages already honours.
+    #[test]
+    fn a_foreground_step_holds_back_the_keys_after_it() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.script = Some(["f NoSuchWindowClass408 5", "k 13"].map(String::from).into());
+        let before = std::time::Instant::now();
+        assert!(feed_script(&ctx));
+        let shared = ctx.shared.borrow();
+        assert_eq!(shared.gui.script, Some(["f NoSuchWindowClass408 4.9", "k 13"].map(String::from).into()));
+        assert!(shared.gui.input.is_empty(), "no key fed");
+        let until = shared.gui.script_until.expect("a timed wait");
+        assert!(until >= before + std::time::Duration::from_millis(FOREGROUND_POLL_MS) && until <= std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+    }
+
+    #[test]
+    fn the_foreground_window_is_looked_up_among_the_top_level_windows() {
+        use crate::win32::kobj::{Kernel, TopLevel};
+        let mut k = Kernel::default();
+        assert_eq!(k.foreground_top_level(), None);
+        k.add_top_level(TopLevel { hwnd: 0x1010, pid: 1, class: "#32770".into(), title: "Save As".into(), message_only: false });
+        k.set_foreground(1, 0x1010);
+        assert_eq!(k.foreground_top_level(), Some(("#32770".into(), "Save As".into())));
+        k.set_top_level_title(0x1010, "Open");
+        assert_eq!(k.foreground_top_level(), Some(("#32770".into(), "Open".into())));
+        k.set_foreground(1, 0x2020);
+        assert_eq!(k.foreground_top_level(), None);
     }
 }
