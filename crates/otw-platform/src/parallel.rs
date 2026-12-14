@@ -137,6 +137,11 @@ pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) -> bool {
         state.jobs.push(Slot { id, posted: Posted { job: erased, parts, next: &next }, inside: 0, done: 0, panicked: false });
         id
     };
+    // Until the job is removed, helpers may use what lives on this
+    // thread's stack (the job, its counter): counted as a lock held, so
+    // the kernel neither gives this thread up nor stops it after a wait
+    // (#349, #371), which would free its stack under the helpers.
+    let shared = SharedStack::new();
     POSTED.notify_all();
     let mut mine = 0;
     take_parts(job, parts, &next, &mut mine);
@@ -150,10 +155,35 @@ pub fn run(parts: usize, job: &(dyn Fn(usize) + Sync)) -> bool {
     }
     let slot = state.jobs.remove(i);
     drop(state);
+    drop(shared);
     if slot.panicked {
         panic!("a part of a parallel job panicked");
     }
     true
+}
+
+/// While it lives, the calling thread counts one lock more (the
+/// kernel's per-thread count, `System::note_lock`; on a host
+/// `sync::locks_held`): others use something on its stack.
+struct SharedStack(());
+
+impl SharedStack {
+    fn new() -> Self {
+        #[cfg(feature = "std")]
+        super::host_sync::note_held(true);
+        #[cfg(not(feature = "std"))]
+        super::bare::system().note_lock(true);
+        Self(())
+    }
+}
+
+impl Drop for SharedStack {
+    fn drop(&mut self) {
+        #[cfg(feature = "std")]
+        super::host_sync::note_held(false);
+        #[cfg(not(feature = "std"))]
+        super::bare::system().note_lock(false);
+    }
 }
 
 /// Take parts of a job until none is left, counting them into `done`
@@ -340,6 +370,27 @@ mod tests {
             }
         }
         assert!(threads_seen > 1, "the second job ran on one thread alone");
+    }
+
+    #[test]
+    fn a_posted_job_counts_as_a_lock_its_caller_holds() {
+        // #371: while helpers may use the job on the caller's stack, the
+        // caller is not stopped or given up (`kernel::contain`).
+        let before = crate::sync::locks_held();
+        let caller = ::std::thread::current().id();
+        let (on_caller, counted) = (AtomicU32::new(0), AtomicU32::new(0));
+        let posted = run(threads().max(2) * 4, &|_| {
+            if ::std::thread::current().id() == caller {
+                on_caller.fetch_add(1, Ordering::Relaxed);
+                if crate::sync::locks_held() > before {
+                    counted.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        });
+        if posted {
+            assert_eq!(counted.load(Ordering::Relaxed), on_caller.load(Ordering::Relaxed), "counted on the caller while its job is posted");
+        }
+        assert_eq!(crate::sync::locks_held(), before, "and no more once it is done");
     }
 
     #[test]

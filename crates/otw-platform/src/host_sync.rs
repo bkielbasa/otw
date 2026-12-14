@@ -27,6 +27,18 @@ pub fn locks_held() -> u32 {
     HELD.with(Cell::get)
 }
 
+/// Count (`taken`) or stop counting one hold of the calling thread that
+/// is not a `Mutex`'s: what others may still use while it lasts (a job
+/// posted to the helpers, `parallel::run`), or std's own lock of standard
+/// error, as a line is written (`_print_err`, #372).
+pub(crate) fn note_held(taken_now: bool) {
+    if taken_now {
+        taken();
+    } else {
+        given_back();
+    }
+}
+
 fn taken() {
     HELD.with(|held| held.set(held.get().wrapping_add(1)));
 }

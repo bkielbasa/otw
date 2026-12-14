@@ -169,6 +169,36 @@ impl Threads {
     }
 }
 
+/// What the kernel knows of a thread back from a wait (a `Condvar`'s,
+/// `wait_on`), with none of the wait's own locks held (#371).
+#[derive(Clone, Copy, Debug)]
+pub struct Woken {
+    /// The process the task runs a thread of (0: the kernel's own work,
+    /// the desktop).
+    pub pid: u32,
+    /// Whether that process was given up (`contain`).
+    pub given_up: bool,
+    /// Kernel-wide locks the task holds (or work it posted that others
+    /// may still be doing on its stack: `parallel::run`).
+    pub locks_held: u32,
+    /// Whether interrupts are on.
+    pub interrupts_on: bool,
+    /// Whether the task is giving a program up itself.
+    pub containing: bool,
+}
+
+/// Whether a thread back from a wait stops there for good (#371): its
+/// process was given up, so whatever it waited for may never come (only
+/// the given-up thread would have done it), and a wait with no time limit
+/// would go back to sleep for good, its thread never counted as stopped
+/// (`Threads`) and the process's memory never freed. It stops as a
+/// thread that finds its process's lock abandoned does, under the same
+/// rules as giving a thread up ([`verdict`]): never with a lock other
+/// programs need, nor what other threads still use on its stack.
+pub fn stops_after_wake(woken: &Woken) -> bool {
+    woken.pid != 0 && woken.given_up && woken.locks_held == 0 && woken.interrupts_on && !woken.containing
+}
+
 /// Which given-up tasks' stacks may be freed (#364), once every thread of
 /// their process has stopped: `stacks` are the tasks' ids and the
 /// addresses their stacks take, `waits` what tasks wait on (the address
@@ -294,6 +324,47 @@ mod tests {
         threads.started();
         assert!(!threads.stopped());
         assert_eq!(threads.left(), 1);
+    }
+
+    fn waiting_worker() -> Woken {
+        // #371: a worker of THREADS64 asleep in a wait with no time limit
+        // when another of its threads is given up; woken (`wake_process`).
+        Woken { pid: 0x1014, given_up: true, locks_held: 0, interrupts_on: true, containing: false }
+    }
+
+    #[test]
+    fn a_thread_of_a_given_up_process_stops_after_its_wait() {
+        assert!(stops_after_wake(&waiting_worker()));
+    }
+
+    #[test]
+    fn a_wake_goes_on_as_before_when_stopping_is_not_for_this_thread() {
+        // Its process goes on: the wait goes on (or ends) as waits do.
+        assert!(!stops_after_wake(&Woken { given_up: false, ..waiting_worker() }));
+        // The kernel's own work, the desktop, the draw's helpers.
+        assert!(!stops_after_wake(&Woken { pid: 0, ..waiting_worker() }));
+        // A lock other programs need, or a job others still do on its
+        // stack: it goes on to the process's lock and stops there.
+        assert!(!stops_after_wake(&Woken { locks_held: 1, ..waiting_worker() }));
+        assert!(!stops_after_wake(&Woken { interrupts_on: false, ..waiting_worker() }));
+        // The thread giving the process up waits too (a lock's wait): it
+        // finishes that work first.
+        assert!(!stops_after_wake(&Woken { containing: true, ..waiting_worker() }));
+    }
+
+    #[test]
+    fn a_waiting_thread_stopped_after_its_wake_lets_the_memory_go() {
+        // #371: the first thread and a worker; the worker's call cannot
+        // have its block, while the first thread sleeps in a wait with no
+        // time limit (only the worker would have ended it). Woken, the
+        // first thread stops instead of sleeping again: it is the last,
+        // and the process's memory goes.
+        let threads = Threads::new();
+        threads.started();
+        assert!(!threads.give_up());
+        assert!(!threads.stopped(), "the worker, given up where it stood");
+        assert!(stops_after_wake(&waiting_worker()));
+        assert!(threads.stopped(), "the first thread, stopped after its wake: the last");
     }
 
     #[test]

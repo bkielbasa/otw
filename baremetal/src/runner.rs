@@ -1976,6 +1976,7 @@ pub(crate) fn contain(runner: usize, call: usize, bytes: usize) -> ! {
     runner.ended_flag.store(true, core::sync::atomic::Ordering::Release);
     // (Listed first: a thread that finds the lock abandoned looks here.)
     ABANDONED.lock().push(Gone { pid, runner: runner_at, stopped: Vec::new() });
+    GIVEN_UP.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
     runner.lock.abandon();
     let me = apic::cpu_index();
     for index in (0..apic::cpu_count()).filter(|&i| i != me) {
@@ -2005,6 +2006,32 @@ struct Gone {
 /// The processes given up (`contain`): a task of one of them that finds
 /// its lock abandoned is given up too.
 static ABANDONED: crate::sync::SpinLock<Vec<Gone>> = crate::sync::SpinLock::new(Vec::new());
+/// How many processes were given up (`ABANDONED`'s length, never less):
+/// while none was, a wait's end looks no further (`after_wait`).
+static GIVEN_UP: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// The running task is back from a wait (a `Condvar`'s, the library's
+/// locks of the wait given back): a thread of a process given up stops
+/// here for good (#371). Woken when its process was given up
+/// (`sched::wake_process`), a thread in a wait with no time limit would
+/// otherwise wait again for what only the given-up thread would have
+/// done, never reaching its process's lock to stop there; the process's
+/// memory would never go (`contain::Threads`).
+pub(crate) fn after_wait() {
+    if GIVEN_UP.load(core::sync::atomic::Ordering::SeqCst) == 0 {
+        return;
+    }
+    let (pid, locks_held, containing, id) = match crate::sched::stopped_task() {
+        Some((_, _, pid, locks, containing)) if pid != 0 => (pid, locks, containing, crate::sched::current_id()),
+        _ => return,
+    };
+    let given_up = ABANDONED.lock().iter().any(|g| g.pid == pid);
+    let woken = otw_vm::kernel::contain::Woken { pid, given_up, locks_held, interrupts_on: crate::arch::interrupts_enabled(), containing };
+    if otw_vm::kernel::contain::stops_after_wake(&woken) {
+        log!("OTW kernel: a thread of process {pid:#x} (task {id}) stops after its wait: the process was ended");
+        stop_thread(pid);
+    }
+}
 
 /// The running task, a thread of process `pid` that was given up, stops
 /// for good (#349); the last of its threads to stop frees the process's

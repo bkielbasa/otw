@@ -296,6 +296,9 @@ impl System for Kernel {
 
     fn wait_on(&self, word: &core::sync::atomic::AtomicU32, expected: u32, timeout_us: u64) {
         crate::sched::wait_on(word, expected, timeout_us);
+        // A thread of a process given up meanwhile stops here rather than
+        // wait again for what may never come (#371).
+        crate::runner::after_wait();
     }
 
     fn tag(&self, name: &'static str) -> usize {
