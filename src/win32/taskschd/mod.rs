@@ -378,7 +378,7 @@ pub fn is_class(clsid: &[u8]) -> bool {
 }
 
 fn vtable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, face: Face) -> u32 {
-    if let Some(&table) = ctx.shared.borrow().taskschd.vtables.get(&face) {
+    if let Some(&table) = ctx.shared.borrow().ext.get::<State>().vtables.get(&face) {
         return table;
     }
     let names: Vec<String> = methods(face).into_iter().map(|(m, _)| entry_name(face, &m)).collect();
@@ -387,7 +387,7 @@ fn vtable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, face: Face)
     for (index, name) in names.iter().enumerate() {
         let _ = memory.write_ptr(table + size * index as u32, u64::from(ctx.builtin_proc(name)));
     }
-    ctx.shared.borrow_mut().taskschd.vtables.insert(face, table);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().vtables.insert(face, table);
     table
 }
 
@@ -399,8 +399,8 @@ fn object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, face: Face,
     let _ = memory.write_ptr(va, u64::from(table));
     let _ = memory.write_ptr(va + size, 0);
     let mut shared = ctx.shared.borrow_mut();
-    shared.taskschd.objects.insert(va, target);
-    shared.taskschd.faces.insert(va, face);
+    shared.ext.get_mut::<State>().objects.insert(va, target);
+    shared.ext.get_mut::<State>().faces.insert(va, face);
     va
 }
 
@@ -653,8 +653,8 @@ fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, folder: &str, name: 
 
 fn definition(ctx: &ApiContext, def: TaskDef) -> usize {
     let mut shared = ctx.shared.borrow_mut();
-    shared.taskschd.definitions.push(def);
-    shared.taskschd.definitions.len() - 1
+    shared.ext.get_mut::<State>().definitions.push(def);
+    shared.ext.get_mut::<State>().definitions.len() - 1
 }
 
 /// A 1-based index or a name, as collections take them.
@@ -680,7 +680,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let args = arguments(memory, spec, a);
     let p = |i: usize| args.slots.get(i).copied().unwrap_or(0);
     let q = |i: usize| p(i) as u32;
-    let target = ctx.shared.borrow().taskschd.objects.get(&this).cloned();
+    let target = ctx.shared.borrow().ext.get::<State>().objects.get(&this).cloned();
     if std::env::var_os("OTW_TRACE_COM").is_some() {
         eprintln!("[taskschd] {face:?}.{method}");
     }
@@ -722,11 +722,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 fn service(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &Args) -> u64 {
     let q = |i: usize| args.slots.get(i).copied().unwrap_or(0) as u32;
-    let connected = ctx.shared.borrow().taskschd.connected;
+    let connected = ctx.shared.borrow().ext.get::<State>().connected;
     match method {
         // (server, user, domain, password): this machine only.
         "Connect" => {
-            ctx.shared.borrow_mut().taskschd.connected = true;
+            ctx.shared.borrow_mut().ext.get_mut::<State>().connected = true;
             S_OK
         }
         "get_Connected" => {
@@ -839,9 +839,9 @@ fn folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method: &s
                     None => return MALFORMED_XML,
                 }
             } else {
-                let source = ctx.shared.borrow().taskschd.objects.get(&q(1)).cloned();
+                let source = ctx.shared.borrow().ext.get::<State>().objects.get(&q(1)).cloned();
                 let Some(Target::Definition(index)) = source else { return E_INVALIDARG };
-                ctx.shared.borrow().taskschd.definitions[index].clone()
+                ctx.shared.borrow().ext.get::<State>().definitions[index].clone()
             };
             let name = text(memory, q(0)).filter(|t| !t.is_empty());
             let user = args.variants[3].text(memory);
@@ -886,14 +886,14 @@ fn definition_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize,
     if let Some(name) = method.strip_prefix("put_") {
         if let Some(&(_, _, part)) = parts.iter().find(|(n, ..)| *n == name) {
             // Another definition's part: copied in.
-            let source = ctx.shared.borrow().taskschd.objects.get(&q(0)).cloned();
+            let source = ctx.shared.borrow().ext.get::<State>().objects.get(&q(0)).cloned();
             let Some(Target::Part(from, from_part)) = source else { return E_INVALIDARG };
             if from_part != part {
                 return E_INVALIDARG;
             }
             let mut shared = ctx.shared.borrow_mut();
-            let copy = shared.taskschd.definitions[from].clone();
-            let def = &mut shared.taskschd.definitions[index];
+            let copy = shared.ext.get_mut::<State>().definitions[from].clone();
+            let def = &mut shared.ext.get_mut::<State>().definitions[index];
             match part {
                 Part::RegInfo => def.registration = copy.registration,
                 Part::Triggers => def.triggers = copy.triggers,
@@ -909,21 +909,21 @@ fn definition_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize,
     }
     match method {
         "get_Data" => {
-            let data = ctx.shared.borrow().taskschd.definitions[index].data.clone();
+            let data = ctx.shared.borrow().ext.get::<State>().definitions[index].data.clone();
             put_bstr(ctx, memory, q(0), data.as_deref())
         }
         "put_Data" => {
             let data = text(memory, q(0)).filter(|t| !t.is_empty());
-            ctx.shared.borrow_mut().taskschd.definitions[index].data = data;
+            ctx.shared.borrow_mut().ext.get_mut::<State>().definitions[index].data = data;
             S_OK
         }
         "get_XmlText" => {
-            let xml = task::to_xml(&ctx.shared.borrow().taskschd.definitions[index]);
+            let xml = task::to_xml(&ctx.shared.borrow().ext.get::<State>().definitions[index]);
             put_bstr(ctx, memory, q(0), Some(&xml))
         }
         "put_XmlText" => match text(memory, q(0)).and_then(|t| task::from_xml(t.as_bytes())) {
             Some(def) => {
-                ctx.shared.borrow_mut().taskschd.definitions[index] = def;
+                ctx.shared.borrow_mut().ext.get_mut::<State>().definitions[index] = def;
                 S_OK
             }
             None => MALFORMED_XML,
@@ -939,7 +939,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
     match (part, method) {
         (Part::Triggers | Part::Actions, "get_Count") => {
             let shared = ctx.shared.borrow();
-            let def = &shared.taskschd.definitions[index];
+            let def = &shared.ext.get::<State>().definitions[index];
             let n = if part == Part::Triggers { def.triggers.len() } else { def.actions.len() };
             drop(shared);
             let _ = memory.write_u32(q(0), n as u32);
@@ -949,7 +949,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
         (Part::Triggers, "get_Item") => {
             let kind = usize::try_from(p(0) as u32 as i32).ok().and_then(|n| n.checked_sub(1)).and_then(|i| {
                 let shared = ctx.shared.borrow();
-                shared.taskschd.definitions[index].triggers.get(i).map(|t| (i, t.kind))
+                shared.ext.get::<State>().definitions[index].triggers.get(i).map(|t| (i, t.kind))
             });
             return match kind {
                 Some((i, kind)) => give(ctx, memory, q(1), Face::Trigger(kind), Target::Part(index, Part::Trigger(i))),
@@ -958,7 +958,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
         }
         (Part::Actions, "get_Item") => {
             let i = usize::try_from(p(0) as u32 as i32).ok().and_then(|n| n.checked_sub(1));
-            let there = i.filter(|&i| i < ctx.shared.borrow().taskschd.definitions[index].actions.len());
+            let there = i.filter(|&i| i < ctx.shared.borrow().ext.get::<State>().definitions[index].actions.len());
             return match there {
                 Some(i) => give(ctx, memory, q(1), Face::Exec, Target::Part(index, Part::Action(i))),
                 None => E_INVALIDARG,
@@ -972,7 +972,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
             }
             let i = {
                 let mut shared = ctx.shared.borrow_mut();
-                let triggers = &mut shared.taskschd.definitions[index].triggers;
+                let triggers = &mut shared.ext.get_mut::<State>().definitions[index].triggers;
                 triggers.push(Trigger { kind, props: Props::default() });
                 triggers.len() - 1
             };
@@ -985,7 +985,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
             }
             let i = {
                 let mut shared = ctx.shared.borrow_mut();
-                let actions = &mut shared.taskschd.definitions[index].actions;
+                let actions = &mut shared.ext.get_mut::<State>().definitions[index].actions;
                 actions.push(Action::default());
                 actions.len() - 1
             };
@@ -996,7 +996,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
                 return E_INVALIDARG;
             };
             let mut shared = ctx.shared.borrow_mut();
-            let def = &mut shared.taskschd.definitions[index];
+            let def = &mut shared.ext.get_mut::<State>().definitions[index];
             let len = if part == Part::Triggers { def.triggers.len() } else { def.actions.len() };
             if i >= len {
                 return E_INVALIDARG;
@@ -1010,7 +1010,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
         }
         (Part::Triggers | Part::Actions, "Clear") => {
             let mut shared = ctx.shared.borrow_mut();
-            let def = &mut shared.taskschd.definitions[index];
+            let def = &mut shared.ext.get_mut::<State>().definitions[index];
             if part == Part::Triggers {
                 def.triggers.clear();
             } else {
@@ -1019,16 +1019,16 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
             return S_OK;
         }
         (Part::Actions, "get_Context") => {
-            let context = ctx.shared.borrow().taskschd.definitions[index].actions_context.clone();
+            let context = ctx.shared.borrow().ext.get::<State>().definitions[index].actions_context.clone();
             return put_bstr(ctx, memory, q(0), context.as_deref());
         }
         (Part::Actions, "put_Context") => {
             let context = text(memory, q(0)).filter(|t| !t.is_empty());
-            ctx.shared.borrow_mut().taskschd.definitions[index].actions_context = context;
+            ctx.shared.borrow_mut().ext.get_mut::<State>().definitions[index].actions_context = context;
             return S_OK;
         }
         (Part::Trigger(i), "get_Type") => {
-            let kind = ctx.shared.borrow().taskschd.definitions[index].triggers.get(i).map_or(0, |t| t.kind);
+            let kind = ctx.shared.borrow().ext.get::<State>().definitions[index].triggers.get(i).map_or(0, |t| t.kind);
             let _ = memory.write_u32(q(0), kind);
             return S_OK;
         }
@@ -1046,15 +1046,15 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
                 "put_IdleSettings" => "IdleSettings.",
                 _ => "NetworkSettings.",
             };
-            let source = ctx.shared.borrow().taskschd.objects.get(&q(0)).cloned();
+            let source = ctx.shared.borrow().ext.get::<State>().objects.get(&q(0)).cloned();
             let Some(Target::Part(from, from_part)) = source else { return E_INVALIDARG };
             let mut shared = ctx.shared.borrow_mut();
-            let mut copy = shared.taskschd.definitions[from].clone();
+            let mut copy = shared.ext.get_mut::<State>().definitions[from].clone();
             let values: Vec<(String, String)> = match part_props(from_part, &mut copy) {
                 Some((props, ..)) => props.0.iter().filter(|(n, _)| n.starts_with(prefix)).cloned().collect(),
                 None => return E_INVALIDARG,
             };
-            let Some((props, ..)) = part_props(part, &mut shared.taskschd.definitions[index]) else { return E_INVALIDARG };
+            let Some((props, ..)) = part_props(part, &mut shared.ext.get_mut::<State>().definitions[index]) else { return E_INVALIDARG };
             props.0.retain(|(n, _)| !n.starts_with(prefix));
             props.0.extend(values);
             return S_OK;
@@ -1075,7 +1075,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
         _ => return E_NOTIMPL,
     };
     let mut shared = ctx.shared.borrow_mut();
-    let Some(def) = shared.taskschd.definitions.get_mut(index) else { return E_INVALIDARG };
+    let Some(def) = shared.ext.get_mut::<State>().definitions.get_mut(index) else { return E_INVALIDARG };
     let Some((props, specs, prefix)) = part_props(part, def) else { return E_NOTIMPL };
     let Some(spec) = find(&specs, &format!("{prefix}{name}")) else { return E_NOTIMPL };
     if getting {
@@ -1087,7 +1087,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
         drop(shared);
         put_property(memory, &mut props_copy, &spec, p(0));
         let mut shared = ctx.shared.borrow_mut();
-        if let Some((props, ..)) = part_props(part, &mut shared.taskschd.definitions[index]) {
+        if let Some((props, ..)) = part_props(part, &mut shared.ext.get_mut::<State>().definitions[index]) {
             *props = props_copy;
         }
         S_OK

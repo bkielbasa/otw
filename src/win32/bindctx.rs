@@ -39,6 +39,10 @@ pub const METHODS: &[&str] = &[
     "BindCtx_RevokeObjectParam",
 ];
 
+/// The bind contexts, by guest address: the process's
+/// (`SharedState::ext`).
+pub type BindContexts = std::collections::HashMap<u32, BindCtx>;
+
 #[derive(Clone, Debug, Default)]
 pub struct BindCtx {
     refs: u32,
@@ -77,7 +81,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 
     let mut options = vec![0u8; 32];
     options[0..4].copy_from_slice(&32u32.to_le_bytes());
     options[8..12].copy_from_slice(&2u32.to_le_bytes());
-    ctx.shared.borrow_mut().bind_contexts.insert(
+    ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().insert(
         object,
         BindCtx {
             refs: 1,
@@ -95,14 +99,14 @@ fn key<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
 pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let this = args[0];
-    if !ctx.shared.borrow().bind_contexts.contains_key(&this) {
+    if !ctx.shared.borrow().ext.get::<BindContexts>().contains_key(&this) {
         return Some(ApiOutcome::new(E_FAIL, count));
     }
     let value = match name.split_once('_')?.1 {
         "QueryInterface" => {
             let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
             if iid == IID_IUNKNOWN || iid == IID_IBINDCTX {
-                ctx.shared.borrow_mut().bind_contexts.get_mut(&this).unwrap().refs += 1;
+                ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().get_mut(&this).unwrap().refs += 1;
                 let _ = memory.write_ptr(args[2], u64::from(this));
                 S_OK
             } else {
@@ -112,19 +116,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
-            let bc = shared.bind_contexts.get_mut(&this).unwrap();
+            let bc = shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap();
             bc.refs += 1;
             bc.refs
         }
         "Release" => {
             let refs = {
                 let mut shared = ctx.shared.borrow_mut();
-                let bc = shared.bind_contexts.get_mut(&this).unwrap();
+                let bc = shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap();
                 bc.refs = bc.refs.saturating_sub(1);
                 bc.refs
             };
             if refs == 0 {
-                let bc = ctx.shared.borrow_mut().bind_contexts.remove(&this).unwrap();
+                let bc = ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().remove(&this).unwrap();
                 for object in bc.bound.iter().chain(bc.params.iter().map(|(_, o)| o)) {
                     method(memory, *object, 2, &[]);
                 }
@@ -137,13 +141,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 return Some(ApiOutcome::new(E_INVALIDARG, count));
             }
             method(memory, args[1], 1, &[]);
-            ctx.shared.borrow_mut().bind_contexts.get_mut(&this).unwrap().bound.push(args[1]);
+            ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().get_mut(&this).unwrap().bound.push(args[1]);
             S_OK
         }
         "RevokeObjectBound" => {
             let found = {
                 let mut shared = ctx.shared.borrow_mut();
-                let bc = shared.bind_contexts.get_mut(&this).unwrap();
+                let bc = shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap();
                 bc.bound.iter().position(|&o| o == args[1]).map(|i| bc.bound.remove(i))
             };
             match found {
@@ -155,7 +159,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
         }
         "ReleaseBoundObjects" => {
-            let bound = std::mem::take(&mut ctx.shared.borrow_mut().bind_contexts.get_mut(&this).unwrap().bound);
+            let bound = std::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<BindContexts>().get_mut(&this).unwrap().bound);
             for object in bound {
                 method(memory, object, 2, &[]);
             }
@@ -165,14 +169,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let size = memory.read_u32(args[1]).unwrap_or(0).min(64);
             let data = memory.read_bytes(args[1], size as usize).unwrap_or_default();
             let mut shared = ctx.shared.borrow_mut();
-            let options = &mut shared.bind_contexts.get_mut(&this).unwrap().options;
+            let options = &mut shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap().options;
             options[..data.len().min(32)].copy_from_slice(&data[..data.len().min(32)]);
             options[0..4].copy_from_slice(&32u32.to_le_bytes());
             S_OK
         }
         "GetBindOptions" => {
             let wanted = memory.read_u32(args[1]).unwrap_or(0).min(32) as usize;
-            let options = ctx.shared.borrow().bind_contexts[&this].options.clone();
+            let options = ctx.shared.borrow().ext.get::<BindContexts>()[&this].options.clone();
             if wanted > 4 {
                 let _ = memory.write_bytes(args[1] + 4, &options[4..wanted]);
             }
@@ -195,7 +199,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             let old = {
                 let mut shared = ctx.shared.borrow_mut();
-                let params = &mut shared.bind_contexts.get_mut(&this).unwrap().params;
+                let params = &mut shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap().params;
                 let old = params.iter().position(|(k, _)| *k == name).map(|i| params.remove(i).1);
                 params.push((name, args[2]));
                 old
@@ -207,7 +211,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "GetObjectParam" => {
             let name = key(memory, args[1]);
-            let found = ctx.shared.borrow().bind_contexts[&this].params.iter().find(|(k, _)| *k == name).map(|(_, o)| *o);
+            let found = ctx.shared.borrow().ext.get::<BindContexts>()[&this].params.iter().find(|(k, _)| *k == name).map(|(_, o)| *o);
             match found {
                 Some(object) if object != 0 => {
                     method(memory, object, 1, &[]);
@@ -224,7 +228,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let name = key(memory, args[1]);
             let old = {
                 let mut shared = ctx.shared.borrow_mut();
-                let params = &mut shared.bind_contexts.get_mut(&this).unwrap().params;
+                let params = &mut shared.ext.get_mut::<BindContexts>().get_mut(&this).unwrap().params;
                 params.iter().position(|(k, _)| *k == name).map(|i| params.remove(i).1)
             };
             match old {

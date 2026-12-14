@@ -131,7 +131,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
     let object = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
     crate::win32::set_vtable(ctx, memory, object, REGISTER_METHODS);
     crate::win32::set_vtable(ctx, memory, object + ps, INFORMATION_METHODS);
-    ctx.shared.borrow_mut().categories.managers.insert(object, CatManager { refs: 1 });
+    ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.insert(object, CatManager { refs: 1 });
     let _ = memory.write_ptr(out, u64::from(object + interface));
     S_OK
 }
@@ -139,7 +139,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
 fn new_enum<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: [u8; 16], items: Vec<Vec<u8>>) -> u32 {
     let object = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
     crate::win32::set_vtable(ctx, memory, object, ENUM_METHODS);
-    ctx.shared.borrow_mut().categories.enums.insert(object, CatEnum { refs: 1, iid, items, position: 0 });
+    ctx.shared.borrow_mut().ext.get_mut::<CatState>().enums.insert(object, CatEnum { refs: 1, iid, items, position: 0 });
     object
 }
 
@@ -190,13 +190,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     let value = match group {
         "CatReg" | "CatInfo" => {
             let object = if group == "CatReg" { this } else { this.wrapping_sub(crate::win32::ptr_size(ctx)) };
-            if !ctx.shared.borrow().categories.managers.contains_key(&object) {
+            if !ctx.shared.borrow().ext.get::<CatState>().managers.contains_key(&object) {
                 return Some(ApiOutcome::new(E_FAIL, count));
             }
             manager(ctx, memory, object, method, args)
         }
         _ => {
-            if !ctx.shared.borrow().categories.enums.contains_key(&this) {
+            if !ctx.shared.borrow().ext.get::<CatState>().enums.contains_key(&this) {
                 return Some(ApiOutcome::new(E_FAIL, count));
             }
             enumerator(ctx, memory, this, method, args)
@@ -217,23 +217,23 @@ fn manager<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
                 let _ = memory.write_ptr(args[2], 0);
                 return E_NOINTERFACE;
             };
-            ctx.shared.borrow_mut().categories.managers.get_mut(&object).unwrap().refs += 1;
+            ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.get_mut(&object).unwrap().refs += 1;
             let _ = memory.write_ptr(args[2], u64::from(pointer));
             S_OK
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
-            let manager = shared.categories.managers.get_mut(&object).unwrap();
+            let manager = shared.ext.get_mut::<CatState>().managers.get_mut(&object).unwrap();
             manager.refs += 1;
             manager.refs
         }
         "Release" => {
             let mut shared = ctx.shared.borrow_mut();
-            let manager = shared.categories.managers.get_mut(&object).unwrap();
+            let manager = shared.ext.get_mut::<CatState>().managers.get_mut(&object).unwrap();
             manager.refs = manager.refs.saturating_sub(1);
             let refs = manager.refs;
             if refs == 0 {
-                shared.categories.managers.remove(&object);
+                shared.ext.get_mut::<CatState>().managers.remove(&object);
                 shared.heap.free(object);
             }
             refs
@@ -362,9 +362,9 @@ fn enumerator<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u
     match method {
         "QueryInterface" => {
             let iid = read_guid(memory, args[1]);
-            let own = ctx.shared.borrow().categories.enums[&this].iid;
+            let own = ctx.shared.borrow().ext.get::<CatState>().enums[&this].iid;
             if iid == IID_IUNKNOWN || iid == own {
-                ctx.shared.borrow_mut().categories.enums.get_mut(&this).unwrap().refs += 1;
+                ctx.shared.borrow_mut().ext.get_mut::<CatState>().enums.get_mut(&this).unwrap().refs += 1;
                 let _ = memory.write_ptr(args[2], u64::from(this));
                 S_OK
             } else {
@@ -374,17 +374,17 @@ fn enumerator<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
-            let e = shared.categories.enums.get_mut(&this).unwrap();
+            let e = shared.ext.get_mut::<CatState>().enums.get_mut(&this).unwrap();
             e.refs += 1;
             e.refs
         }
         "Release" => {
             let mut shared = ctx.shared.borrow_mut();
-            let e = shared.categories.enums.get_mut(&this).unwrap();
+            let e = shared.ext.get_mut::<CatState>().enums.get_mut(&this).unwrap();
             e.refs = e.refs.saturating_sub(1);
             let refs = e.refs;
             if refs == 0 {
-                shared.categories.enums.remove(&this);
+                shared.ext.get_mut::<CatState>().enums.remove(&this);
                 shared.heap.free(this);
             }
             refs
@@ -393,7 +393,7 @@ fn enumerator<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u
             let wanted = args[1] as usize;
             let items: Vec<Vec<u8>> = {
                 let mut shared = ctx.shared.borrow_mut();
-                let e = shared.categories.enums.get_mut(&this).unwrap();
+                let e = shared.ext.get_mut::<CatState>().enums.get_mut(&this).unwrap();
                 let end = (e.position + wanted).min(e.items.len());
                 let items = e.items[e.position..end].to_vec();
                 e.position = end;
@@ -411,19 +411,19 @@ fn enumerator<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u
         }
         "Skip" => {
             let mut shared = ctx.shared.borrow_mut();
-            let e = shared.categories.enums.get_mut(&this).unwrap();
+            let e = shared.ext.get_mut::<CatState>().enums.get_mut(&this).unwrap();
             let end = e.position + args[1] as usize;
             e.position = end.min(e.items.len());
             if end <= e.items.len() { S_OK } else { S_FALSE }
         }
         "Reset" => {
-            ctx.shared.borrow_mut().categories.enums.get_mut(&this).unwrap().position = 0;
+            ctx.shared.borrow_mut().ext.get_mut::<CatState>().enums.get_mut(&this).unwrap().position = 0;
             S_OK
         }
         "Clone" => {
-            let copy = ctx.shared.borrow().categories.enums[&this].clone();
+            let copy = ctx.shared.borrow().ext.get::<CatState>().enums[&this].clone();
             let clone = new_enum(ctx, memory, copy.iid, copy.items);
-            ctx.shared.borrow_mut().categories.enums.get_mut(&clone).unwrap().position = copy.position;
+            ctx.shared.borrow_mut().ext.get_mut::<CatState>().enums.get_mut(&clone).unwrap().position = copy.position;
             let _ = memory.write_u32(args[1], clone);
             S_OK
         }

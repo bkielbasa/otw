@@ -73,7 +73,7 @@ impl Program {
     /// Authenticode signature of `file` (its bytes), when that checks out
     /// (#141). Only for the prompt: it hashes the whole file.
     pub fn signed_by(self, file: &[u8]) -> Self {
-        Self { signer: crate::win32::trust::publisher(file), ..self }
+        Self { signer: crate::win32::dlls::registry::publisher(file), ..self }
     }
 
     /// The name to show for it: its description, else its file name.

@@ -180,7 +180,7 @@ fn read_counted(memory: &mut dyn GuestMemory, va: u32, length: u32, wide: bool) 
 }
 
 fn with_handles<R>(ctx: &ApiContext, f: impl FnOnce(&mut handles::Handles) -> R) -> R {
-    f(&mut ctx.shared.borrow_mut().nt6.inet)
+    f(ctx.shared.borrow_mut().ext.get_mut::<handles::Handles>())
 }
 
 fn program(ctx: &ApiContext) -> String {

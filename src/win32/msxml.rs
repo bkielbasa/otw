@@ -363,7 +363,7 @@ fn layout_of(kind: Kind) -> &'static str {
 fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32, target: Target) -> u32 {
     let layout = match &target {
         Target::Node(node) => {
-            let kind = ctx.shared.borrow().xml.docs.get(&doc).map(|d| d.tree.nodes[*node].kind).unwrap_or(Kind::Element);
+            let kind = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.nodes[*node].kind).unwrap_or(Kind::Element);
             layout_of(kind)
         }
         Target::List(..) => "list",
@@ -375,7 +375,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u3
     if object == 0 {
         return 0;
     }
-    let cached = ctx.shared.borrow().xml.vtables.get(layout).copied();
+    let cached = ctx.shared.borrow().ext.get::<XmlState>().vtables.get(layout).copied();
     match cached {
         Some(table) => {
             let _ = memory.write_ptr(object, u64::from(table));
@@ -383,23 +383,23 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u3
         None => {
             crate::win32::set_vtable(ctx, memory, object, &vtable_names(layout));
             let table = memory.read_ptr(object).unwrap_or(0) as u32;
-            ctx.shared.borrow_mut().xml.vtables.insert(layout, table);
+            ctx.shared.borrow_mut().ext.get_mut::<XmlState>().vtables.insert(layout, table);
         }
     }
     let mut shared = ctx.shared.borrow_mut();
-    if let Some(entry) = shared.xml.docs.get_mut(&doc) {
+    if let Some(entry) = shared.ext.get_mut::<XmlState>().docs.get_mut(&doc) {
         entry.objects += 1;
     }
-    shared.xml.objects.insert(object, Object { doc, target, refs: 1 });
+    shared.ext.get_mut::<XmlState>().objects.insert(object, Object { doc, target, refs: 1 });
     object
 }
 
 fn new_document<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
     let doc = {
         let mut shared = ctx.shared.borrow_mut();
-        shared.xml.next_doc += 1;
-        let id = shared.xml.next_doc;
-        shared.xml.docs.insert(
+        shared.ext.get_mut::<XmlState>().next_doc += 1;
+        let id = shared.ext.get_mut::<XmlState>().next_doc;
+        shared.ext.get_mut::<XmlState>().docs.insert(
             id,
             Doc { tree: Document::new(), error: None, url: String::new(), preserve_space: false, objects: 0 },
         );
@@ -436,21 +436,21 @@ pub fn class_of_progid(progid: &str) -> Option<[u8; 16]> {
 
 fn release(ctx: &ApiContext, object: u32) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    let Some(entry) = shared.xml.objects.get_mut(&object) else {
+    let Some(entry) = shared.ext.get_mut::<XmlState>().objects.get_mut(&object) else {
         return 0;
     };
     entry.refs = entry.refs.saturating_sub(1);
     let left = entry.refs;
     if left == 0 {
         let doc = entry.doc;
-        shared.xml.objects.remove(&object);
+        shared.ext.get_mut::<XmlState>().objects.remove(&object);
         shared.heap.free(object);
-        let gone = shared.xml.docs.get_mut(&doc).is_some_and(|d| {
+        let gone = shared.ext.get_mut::<XmlState>().docs.get_mut(&doc).is_some_and(|d| {
             d.objects -= 1;
             d.objects == 0
         });
         if gone {
-            shared.xml.docs.remove(&doc);
+            shared.ext.get_mut::<XmlState>().docs.remove(&doc);
         }
     }
     left
@@ -461,11 +461,11 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
         return E_POINTER;
     }
     let _ = memory.write_ptr(out, 0);
-    let Some(entry) = ctx.shared.borrow().xml.objects.get(&object).cloned() else {
+    let Some(entry) = ctx.shared.borrow().ext.get::<XmlState>().objects.get(&object).cloned() else {
         return E_FAIL;
     };
     let kind = match entry.target {
-        Target::Node(node) => ctx.shared.borrow().xml.docs.get(&entry.doc).map(|d| d.tree.nodes[node].kind),
+        Target::Node(node) => ctx.shared.borrow().ext.get::<XmlState>().docs.get(&entry.doc).map(|d| d.tree.nodes[node].kind),
         _ => None,
     };
     let node_iid = |n: u32| iid == msxml_guid(n);
@@ -493,7 +493,7 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
     if !fits {
         return E_NOINTERFACE;
     }
-    if let Some(entry) = ctx.shared.borrow_mut().xml.objects.get_mut(&object) {
+    if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&object) {
         entry.refs += 1;
     }
     let _ = memory.write_ptr(out, u64::from(object));
@@ -607,7 +607,7 @@ fn give_u32<M: GuestMemory + ?Sized>(memory: &mut M, value: u32, out: u32) -> u3
 /// The node an interface pointer argument stands for, in document `doc`.
 fn node_argument(ctx: &ApiContext, doc: u32, object: u32) -> Option<usize> {
     let shared = ctx.shared.borrow();
-    match shared.xml.objects.get(&object) {
+    match shared.ext.get::<XmlState>().objects.get(&object) {
         Some(Object { doc: d, target: Target::Node(node), .. }) if *d == doc => Some(*node),
         _ => None,
     }
@@ -618,7 +618,7 @@ fn node_argument(ctx: &ApiContext, doc: u32, object: u32) -> Option<usize> {
 fn load_text(ctx: &ApiContext, doc: u32, bytes: &[u8], url: &str) -> bool {
     let parsed = Document::parse(bytes);
     let mut shared = ctx.shared.borrow_mut();
-    let Some(entry) = shared.xml.docs.get_mut(&doc) else {
+    let Some(entry) = shared.ext.get_mut::<XmlState>().docs.get_mut(&doc) else {
         return false;
     };
     entry.url = url.into();
@@ -667,7 +667,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     // TlsGetValue calls do): WiX's theme code checks it after selectNodes.
     ctx.shared.borrow_mut().last_error = 0;
     let this = args[0];
-    let Some(entry) = ctx.shared.borrow().xml.objects.get(&this).cloned() else {
+    let Some(entry) = ctx.shared.borrow().ext.get::<XmlState>().objects.get(&this).cloned() else {
         return ok(E_FAIL);
     };
     let doc = entry.doc;
@@ -679,7 +679,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
-            let entry = shared.xml.objects.get_mut(&this).expect("checked above");
+            let entry = shared.ext.get_mut::<XmlState>().objects.get_mut(&this).expect("checked above");
             entry.refs += 1;
             return ok(entry.refs);
         }
@@ -695,13 +695,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 "get_item" => give_node(ctx, memory, doc, nodes.get(args[1] as usize).copied(), args[2]),
                 "get_length" => give_u32(memory, nodes.len() as u32, args[1]),
                 "nextNode" => {
-                    if let Some(Object { target: Target::List(_, at), .. }) = ctx.shared.borrow_mut().xml.objects.get_mut(&this) {
+                    if let Some(Object { target: Target::List(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
                         *at += 1;
                     }
                     give_node(ctx, memory, doc, nodes.get(position).copied(), args[1])
                 }
                 "reset" => {
-                    if let Some(Object { target: Target::List(_, at), .. }) = ctx.shared.borrow_mut().xml.objects.get_mut(&this) {
+                    if let Some(Object { target: Target::List(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
                         *at = 0;
                     }
                     S_OK
@@ -711,19 +711,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         ("XmlMap", Target::Map(element, position)) => {
             let (element, position) = (*element, *position);
-            let attributes = ctx.shared.borrow().xml.docs.get(&doc).map(|d| d.tree.nodes[element].attributes.clone()).unwrap_or_default();
+            let attributes = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.nodes[element].attributes.clone()).unwrap_or_default();
             match method {
                 "getNamedItem" | "getQualifiedItem" => {
                     let wanted = read_text(memory, args[1]);
-                    let found = ctx.shared.borrow().xml.docs.get(&doc).and_then(|d| d.tree.attribute_node(element, &wanted));
+                    let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute_node(element, &wanted));
                     let out = if method == "getNamedItem" { args[2] } else { args[3] };
                     give_node(ctx, memory, doc, found, out)
                 }
                 "removeNamedItem" | "removeQualifiedItem" => {
                     let wanted = read_text(memory, args[1]);
                     let out = if method == "removeNamedItem" { args[2] } else { args[3] };
-                    let found = ctx.shared.borrow().xml.docs.get(&doc).and_then(|d| d.tree.attribute_node(element, &wanted));
-                    if let Some(d) = ctx.shared.borrow_mut().xml.docs.get_mut(&doc) {
+                    let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute_node(element, &wanted));
+                    if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
                         d.tree.remove_attribute(element, &wanted);
                     }
                     if out != 0 {
@@ -735,13 +735,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 "get_item" => give_node(ctx, memory, doc, attributes.get(args[1] as usize).copied(), args[2]),
                 "get_length" => give_u32(memory, attributes.len() as u32, args[1]),
                 "nextNode" => {
-                    if let Some(Object { target: Target::Map(_, at), .. }) = ctx.shared.borrow_mut().xml.objects.get_mut(&this) {
+                    if let Some(Object { target: Target::Map(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
                         *at += 1;
                     }
                     give_node(ctx, memory, doc, attributes.get(position).copied(), args[1])
                 }
                 "reset" => {
-                    if let Some(Object { target: Target::Map(_, at), .. }) = ctx.shared.borrow_mut().xml.objects.get_mut(&this) {
+                    if let Some(Object { target: Target::Map(_, at), .. }) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().objects.get_mut(&this) {
                         *at = 0;
                     }
                     S_OK
@@ -752,7 +752,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         ("XmlErr", Target::Error) => {
             let (error, url) = {
                 let shared = ctx.shared.borrow();
-                let d = shared.xml.docs.get(&doc);
+                let d = shared.ext.get::<XmlState>().docs.get(&doc);
                 (d.and_then(|d| d.error.clone()), d.map(|d| d.url.clone()).unwrap_or_default())
             };
             match method {
@@ -781,17 +781,17 @@ fn node_method<M: GuestMemory + ?Sized>(
     method: &str,
     args: &[u32],
 ) -> u32 {
-    let tree = |f: &dyn Fn(&Document) -> u32| ctx.shared.borrow().xml.docs.get(&doc).map_or(E_FAIL, |d| f(&d.tree));
-    let read = |ctx: &ApiContext| -> Option<Document> { ctx.shared.borrow().xml.docs.get(&doc).map(|d| d.tree.clone()) };
+    let tree = |f: &dyn Fn(&Document) -> u32| ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map_or(E_FAIL, |d| f(&d.tree));
+    let read = |ctx: &ApiContext| -> Option<Document> { ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.clone()) };
     let edit = |f: &mut dyn FnMut(&mut Document)| {
-        if let Some(d) = ctx.shared.borrow_mut().xml.docs.get_mut(&doc) {
+        if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
             f(&mut d.tree);
         }
     };
     // What the methods read about the node, taken out of the state first.
     let (kind, name, parent, children, text) = {
         let shared = ctx.shared.borrow();
-        let Some(d) = shared.xml.docs.get(&doc) else {
+        let Some(d) = shared.ext.get::<XmlState>().docs.get(&doc) else {
             return E_FAIL;
         };
         let Some(n) = d.tree.nodes.get(node) else {
@@ -987,7 +987,7 @@ fn node_method<M: GuestMemory + ?Sized>(
         ("XmlElem", "get_tagName") => give_text(ctx, memory, &name, args[1]),
         ("XmlElem", "getAttribute") => {
             let wanted = read_text(memory, args[1]);
-            let value = ctx.shared.borrow().xml.docs.get(&doc).and_then(|d| d.tree.attribute(node, &wanted).map(str::to_owned));
+            let value = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute(node, &wanted).map(str::to_owned));
             write_variant(ctx, memory, args[2], value.as_deref());
             if value.is_some() {
                 S_OK
@@ -1010,7 +1010,7 @@ fn node_method<M: GuestMemory + ?Sized>(
         }
         ("XmlElem", "getAttributeNode") => {
             let wanted = read_text(memory, args[1]);
-            let found = ctx.shared.borrow().xml.docs.get(&doc).and_then(|d| d.tree.attribute_node(node, &wanted));
+            let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.attribute_node(node, &wanted));
             give_node(ctx, memory, doc, found, args[2])
         }
         ("XmlElem", "setAttributeNode") => {
@@ -1096,21 +1096,21 @@ fn clone_node(tree: &mut Document, node: usize, deep: bool) -> usize {
 fn document_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32, method: &str, args: &[u32]) -> u32 {
     let create = |ctx: &ApiContext, memory: &mut M, kind: Kind, name: &str, value: &str, out: u32| -> u32 {
         let mut node = None;
-        if let Some(d) = ctx.shared.borrow_mut().xml.docs.get_mut(&doc) {
+        if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
             node = Some(d.tree.add(kind, name, value));
         }
         give_node(ctx, memory, doc, node, out)
     };
     match method {
         "get_documentElement" => {
-            let root = ctx.shared.borrow().xml.docs.get(&doc).and_then(|d| d.tree.root());
+            let root = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).and_then(|d| d.tree.root());
             give_node(ctx, memory, doc, root, args[1])
         }
         "putref_documentElement" => {
             let Some(element) = node_argument(ctx, doc, args[1]) else {
                 return E_INVALIDARG;
             };
-            if let Some(d) = ctx.shared.borrow_mut().xml.docs.get_mut(&doc) {
+            if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
                 if let Some(old) = d.tree.root() {
                     d.tree.detach(old);
                 }
@@ -1158,7 +1158,7 @@ fn document_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, do
         }
         "getElementsByTagName" => {
             let wanted = read_text(memory, args[1]);
-            let found = ctx.shared.borrow().xml.docs.get(&doc).map(|d| elements_named(&d.tree, 0, &wanted)).unwrap_or_default();
+            let found = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| elements_named(&d.tree, 0, &wanted)).unwrap_or_default();
             give_list(ctx, memory, doc, found, args[2])
         }
         // (VARIANT source: a file name, &success)
@@ -1180,7 +1180,7 @@ fn document_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, do
             let parsed = match bytes {
                 Some(bytes) => load_text(ctx, doc, &bytes, &source),
                 None => {
-                    if let Some(d) = ctx.shared.borrow_mut().xml.docs.get_mut(&doc) {
+                    if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
                         d.tree = Document::new();
                         d.url = source.clone();
                         d.error = Some(ParseError { reason: "The system cannot locate the object specified.".into(), line: 0, column: 0 });
@@ -1217,7 +1217,7 @@ fn document_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, do
                 return E_INVALIDARG;
             }
             let target = read_text(memory, args[3]);
-            let text = ctx.shared.borrow().xml.docs.get(&doc).map(|d| d.tree.xml(0)).unwrap_or_default();
+            let text = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.xml(0)).unwrap_or_default();
             let path = unicode::wide_to_ansi(&target.encode_utf16().collect::<Vec<_>>());
             match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write) {
                 Ok(host) if std::fs::write(&host, text.as_bytes()).is_ok() => S_OK,
@@ -1231,7 +1231,7 @@ fn document_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, do
             S_OK
         }
         "get_url" => {
-            let url = ctx.shared.borrow().xml.docs.get(&doc).map(|d| d.url.clone()).unwrap_or_default();
+            let url = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.url.clone()).unwrap_or_default();
             give_text(ctx, memory, &url, args[1])
         }
         // Loading is done before load returns.
@@ -1240,12 +1240,12 @@ fn document_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, do
             S_OK
         }
         "get_preserveWhiteSpace" => {
-            let preserve = ctx.shared.borrow().xml.docs.get(&doc).is_some_and(|d| d.preserve_space);
+            let preserve = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).is_some_and(|d| d.preserve_space);
             write_bool(memory, args[1], preserve);
             S_OK
         }
         "put_preserveWhiteSpace" => {
-            if let Some(d) = ctx.shared.borrow_mut().xml.docs.get_mut(&doc) {
+            if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
                 d.preserve_space = args[1] as u16 != 0;
             }
             S_OK

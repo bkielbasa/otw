@@ -742,18 +742,10 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if crate::win32::msvcrt::is_msvcrt(dll) {
         return crate::win32::msvcrt64::arg_count(by_name(name)?);
     }
-    // The leaves (DirectWrite, GDI+, OpenGL, Direct3D 11), and audio.
+    // The leaves (DirectWrite, GDI+, audio, OpenGL, Direct3D 11, the Task
+    // Scheduler, the Windows Runtime, ...).
     if let Some(count) = crate::win32::dlls::registry::arg_count64(dll, name) {
         return count;
-    }
-    if let Some(count) = by_name(name).and_then(|text| crate::win32::audio::arg_count(dll, text)) {
-        return Some(count);
-    }
-    if let Some(count) = by_name(name).and_then(crate::win32::taskschd::arg_count) {
-        return Some(count);
-    }
-    if let Some(count) = by_name(name).and_then(crate::win32::winrt::arg_count) {
-        return Some(count);
     }
     if let Some(count) = by_name(name).and_then(crate::win32::console::arg_count) {
         return Some(count);
@@ -828,18 +820,10 @@ pub fn call(
     if crate::win32::msvcrt::is_msvcrt(dll) {
         return crate::win32::msvcrt64::call(ctx, memory, by_name(name)?, args);
     }
-    // The leaves (DirectWrite, GDI+, OpenGL, Direct3D 11), and audio.
+    // The leaves (DirectWrite, GDI+, audio, OpenGL, Direct3D 11, the Task
+    // Scheduler, the Windows Runtime, ...).
     if let Some(outcome) = crate::win32::dlls::registry::call64(ctx, memory, dll, name, args) {
         return outcome;
-    }
-    if let Some(text) = by_name(name).filter(|text| crate::win32::audio::arg_count(dll, text).is_some()) {
-        return crate::win32::audio::call(ctx, memory, dll, text, args);
-    }
-    if let Some(text) = by_name(name).filter(|text| text.starts_with("TS_")) {
-        return crate::win32::taskschd::call(ctx, memory, text, args);
-    }
-    if let Some(text) = by_name(name).filter(|text| text.starts_with("WR_")) {
-        return crate::win32::winrt::call(ctx, memory, text, args);
     }
     if crate::win32::sync::preempt(ctx, memory) {
         // The thread comes off the CPU; the call is made again when it

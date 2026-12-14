@@ -17,7 +17,14 @@ pub fn register() {
     win32::dlls::register(&[
         &win32::dwrite::DLL,
         &win32::gdiplus::DLL,
+        &win32::audio::DLL,
         &win32::opengl::api::DLL,
         &win32::d3d11::api::DLL,
+        &win32::msi::DLL,
+        &win32::winsock::DLL,
+        &win32::cryptapi::DLL,
+        &win32::comctl32::DLL,
+        &win32::shelllink::DLL,
+        &win32::storage::DLL,
     ]);
 }

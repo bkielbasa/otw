@@ -69,6 +69,9 @@ pub struct ImageList {
     pub images: Vec<IconImage>,
 }
 
+/// A process's image lists, by handle (in its state: `SharedState::ext`).
+pub type ImageLists = HashMap<u32, ImageList>;
+
 /// Image list handles share the GDI handle space but live here.
 const IMAGE_LIST_BASE: u32 = 0x00A1_0000;
 
@@ -89,7 +92,7 @@ fn new_image_list(ctx: &ApiContext, width: i32, height: i32) -> u32 {
     }
     let mut shared = ctx.shared.borrow_mut();
     let handle = IMAGE_LIST_BASE + shared.alloc_handle();
-    shared.image_lists.insert(handle, ImageList { width, height, images: Vec::new() });
+    shared.ext.get_mut::<ImageLists>().insert(handle, ImageList { width, height, images: Vec::new() });
     handle
 }
 
@@ -190,7 +193,7 @@ fn call_level<M: GuestMemory + ?Sized>(
 ) -> u32 {
     let (entry, original) = {
         let shared = ctx.shared.borrow();
-        let Some(subclasses) = shared.gui.subclasses.get(&hwnd) else {
+        let Some(subclasses) = shared.gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd) else {
             return 0;
         };
         (level.and_then(|l| subclasses.chain.get(l).copied()), subclasses.original)
@@ -198,7 +201,7 @@ fn call_level<M: GuestMemory + ?Sized>(
     let Some((proc_va, id, data)) = entry else {
         return user::call_wndproc(ctx, memory, original, hwnd, msg, wparam, lparam);
     };
-    if let Some(subclasses) = ctx.shared.borrow_mut().gui.subclasses.get_mut(&hwnd) {
+    if let Some(subclasses) = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) {
         subclasses.active.push(level.unwrap_or(0));
     }
     // Subclass procedures of Unicode windows receive Unicode messages.
@@ -214,7 +217,7 @@ fn call_level<M: GuestMemory + ?Sized>(
     } else {
         call(memory, wparam, lparam)
     };
-    if let Some(subclasses) = ctx.shared.borrow_mut().gui.subclasses.get_mut(&hwnd) {
+    if let Some(subclasses) = ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) {
         subclasses.active.pop();
     }
     result
@@ -222,7 +225,7 @@ fn call_level<M: GuestMemory + ?Sized>(
 
 /// The procedure of a subclassed window: the newest subclass first.
 pub fn subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let top = ctx.shared.borrow().gui.subclasses.get(&hwnd).map(|s| s.chain.len().checked_sub(1));
+    let top = ctx.shared.borrow().gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd).map(|s| s.chain.len().checked_sub(1));
     match top {
         Some(level) => call_level(ctx, memory, hwnd, level, msg, wparam, lparam),
         None => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
@@ -232,7 +235,7 @@ pub fn subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 fn def_subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     // (The borrow goes before the window's own procedure runs: it was
     // alive across it, and DefWindowProc's own borrow failed, #387.)
-    let found = ctx.shared.borrow().gui.subclasses.get(&hwnd).map(|s| (s.active.last().copied(), s.original));
+    let found = ctx.shared.borrow().gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd).map(|s| (s.active.last().copied(), s.original));
     let Some((current, original)) = found else {
         return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     };
@@ -254,7 +257,7 @@ fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64, data: u64) -
     let Some(current) = shared.gui.window(hwnd).map(|w| w.wndproc) else {
         return 0;
     };
-    let subclasses = shared.gui.subclasses.entry(hwnd).or_insert_with(|| Subclasses { original: current, ..Default::default() });
+    let subclasses = shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.entry(hwnd).or_insert_with(|| Subclasses { original: current, ..Default::default() });
     match subclasses.chain.iter_mut().find(|(p, i, _)| *p == proc_va && *i == id) {
         Some(entry) => entry.2 = data,
         None => subclasses.chain.push((proc_va, id, data)),
@@ -267,7 +270,7 @@ fn set_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64, data: u64) -
 
 fn remove_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    let Some(subclasses) = shared.gui.subclasses.get_mut(&hwnd) else {
+    let Some(subclasses) = shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.get_mut(&hwnd) else {
         return 0;
     };
     let before = subclasses.chain.len();
@@ -275,7 +278,7 @@ fn remove_subclass(ctx: &ApiContext, hwnd: u32, proc_va: u32, id: u64) -> u32 {
     let removed = subclasses.chain.len() != before;
     if subclasses.chain.is_empty() && subclasses.active.is_empty() {
         let original = subclasses.original;
-        shared.gui.subclasses.remove(&hwnd);
+        shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().subclasses.remove(&hwnd);
         if let Some(window) = shared.gui.window_mut(hwnd) {
             window.wndproc = original;
         }
@@ -349,7 +352,7 @@ impl Default for Toolbar {
 
 fn with_toolbar<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Toolbar) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
-    f(shared.gui.toolbars.entry(hwnd).or_default())
+    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().toolbars.entry(hwnd).or_default())
 }
 
 /// TBBUTTON: iBitmap, idCommand, fsState, fsStyle, reserved bytes (2 in a
@@ -448,7 +451,7 @@ fn invalidate(ctx: &ApiContext, hwnd: u32) {
 fn notify_parent(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
     let shared = ctx.shared.borrow();
     let window = shared.gui.window(hwnd);
-    let parent = shared.gui.toolbars.get(&hwnd).map(|t| t.parent).filter(|p| *p != 0);
+    let parent = shared.gui.ext.get::<crate::win32::comctl32::Controls>().toolbars.get(&hwnd).map(|t| t.parent).filter(|p| *p != 0);
     (parent.or(window.map(|w| w.parent)).unwrap_or(0), window.map(|w| w.id).unwrap_or(0))
 }
 
@@ -531,7 +534,7 @@ fn paint_toolbar<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd
         } else {
             toolbar.own_list
         };
-        let image = ctx.shared.borrow().image_lists.get(&list).and_then(|l| l.images.get(button.image as usize).cloned());
+        let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).and_then(|l| l.images.get(button.image as usize).cloned());
         if let Some(image) = image {
             let arrow = if button.style & BTNS_DROPDOWN != 0 && toolbar.ex_style & TBSTYLE_EX_DRAWDDARROWS != 0 { DROPDOWN_ARROW } else { 0 };
             let shift = i32::from(button.state & (TBSTATE_PRESSED | TBSTATE_CHECKED) != 0);
@@ -559,7 +562,7 @@ fn add_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         with_toolbar(ctx, hwnd, |t| t.own_list = list);
         list
     };
-    let first = ctx.shared.borrow().image_lists.get(&list).map(|l| l.images.len()).unwrap_or(0) as u32;
+    let first = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| l.images.len()).unwrap_or(0) as u32;
     if list == 0 || !images_fit(bw, bh, first as usize + count as usize) {
         return u32::MAX;
     }
@@ -577,13 +580,13 @@ fn add_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
         Some(surface) => {
             // Bitmap button images use the top-left grey as see-through.
             let shared = ctx.shared.borrow();
-            let template = shared.image_lists.get(&list).cloned().unwrap_or_default();
+            let template = shared.ext.get::<ImageLists>().get(&list).cloned().unwrap_or_default();
             split(&template, &surface, None, Some(0xC0C0C0))
         }
         None => Vec::new(),
     };
     images.resize(count as usize, IconImage { width: bw, height: bh, pixels: vec![None; bw.max(0) as usize * bh.max(0) as usize] });
-    if let Some(l) = ctx.shared.borrow_mut().image_lists.get_mut(&list) {
+    if let Some(l) = ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list) {
         l.images.extend(images);
     }
     first
@@ -599,7 +602,7 @@ pub fn toolbar_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, h
             0
         }
         0x0002 => {
-            ctx.shared.borrow_mut().gui.toolbars.remove(&hwnd);
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().toolbars.remove(&hwnd);
             0
         }
         0x000F => {
@@ -1018,7 +1021,7 @@ pub struct StatusBar {
 
 fn with_status<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut StatusBar) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
-    f(shared.gui.status_bars.entry(hwnd).or_default())
+    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().status_bars.entry(hwnd).or_default())
 }
 
 fn status_rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
@@ -1125,7 +1128,7 @@ pub fn status_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hw
             0
         }
         0x0002 => {
-            ctx.shared.borrow_mut().gui.status_bars.remove(&hwnd);
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().status_bars.remove(&hwnd);
             0
         }
         // WM_SIZE (the parent forwards its own): follow the parent.
@@ -1276,6 +1279,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 .shared
                 .borrow()
                 .gui
+                .ext
+                .get::<crate::win32::comctl32::Controls>()
                 .subclasses
                 .get(&args[0])
                 .and_then(|s| s.chain.iter().find(|(p, i, _)| *p == args[1] && *i == id).map(|e| e.2));
@@ -1286,11 +1291,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "DefSubclassProc" => ok(def_subclass_proc(ctx, memory, args[0], args[1], args[2], args[3])),
         "ImageList_Create" => ok(new_image_list(ctx, args[0] as i32, args[1] as i32)),
-        "ImageList_Destroy" => ok(u32::from(ctx.shared.borrow_mut().image_lists.remove(&args[0]).is_some())),
-        "ImageList_GetImageCount" => ok(ctx.shared.borrow().image_lists.get(&args[0]).map(|l| l.images.len() as u32).unwrap_or(0)),
+        "ImageList_Destroy" => ok(u32::from(ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().remove(&args[0]).is_some())),
+        "ImageList_GetImageCount" => ok(ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| l.images.len() as u32).unwrap_or(0)),
         "ImageList_SetImageCount" => {
             let mut shared = ctx.shared.borrow_mut();
-            let Some(list) = shared.image_lists.get_mut(&args[0]) else { return ok(0) };
+            let Some(list) = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]) else { return ok(0) };
             if !images_fit(list.width, list.height, args[1] as usize) {
                 return ok(0);
             }
@@ -1300,7 +1305,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "ImageList_Remove" => {
             let mut shared = ctx.shared.borrow_mut();
-            let Some(list) = shared.image_lists.get_mut(&args[0]) else { return ok(0) };
+            let Some(list) = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]) else { return ok(0) };
             if args[1] as i32 == -1 {
                 list.images.clear();
             } else if (args[1] as usize) < list.images.len() {
@@ -1309,7 +1314,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         "ImageList_GetIconSize" => {
-            let size = ctx.shared.borrow().image_lists.get(&args[0]).map(|l| (l.width, l.height));
+            let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| (l.width, l.height));
             let Some((w, h)) = size else { return ok(0) };
             let _ = memory.write_u32(args[1], w as u32);
             let _ = memory.write_u32(args[2], h as u32);
@@ -1317,7 +1322,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "ImageList_SetIconSize" => {
             let mut shared = ctx.shared.borrow_mut();
-            let Some(list) = shared.image_lists.get_mut(&args[0]) else { return ok(0) };
+            let Some(list) = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]) else { return ok(0) };
             list.width = args[1] as i32;
             list.height = args[2] as i32;
             list.images.clear();
@@ -1329,7 +1334,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // Add(list, colour, mask), AddMasked(list, colour, key colour),
             // Replace(list, index, colour, mask)
             let (handle, colour_bitmap, extra) = if name == "ImageList_Replace" { (args[0], args[2], args[3]) } else { (args[0], args[1], args[2]) };
-            let Some(template) = ctx.shared.borrow().image_lists.get(&handle).cloned() else { return ok(u32::MAX) };
+            let Some(template) = ctx.shared.borrow().ext.get::<ImageLists>().get(&handle).cloned() else { return ok(u32::MAX) };
             let Some(colour) = gdi::bitmap_pixels(ctx, memory, colour_bitmap) else { return ok(u32::MAX) };
             let images = if name == "ImageList_AddMasked" {
                 split(&template, &colour, None, Some(extra & 0xFF_FFFF))
@@ -1338,7 +1343,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 split(&template, &colour, mask.as_ref(), None)
             };
             let mut shared = ctx.shared.borrow_mut();
-            let list = shared.image_lists.get_mut(&handle).expect("checked above");
+            let list = shared.ext.get_mut::<ImageLists>().get_mut(&handle).expect("checked above");
             if name == "ImageList_Replace" {
                 let index = args[1] as usize;
                 match (images.into_iter().next(), list.images.get_mut(index)) {
@@ -1356,10 +1361,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "ImageList_ReplaceIcon" => {
             // ReplaceIcon(list, index or -1 to add, icon)
-            let Some(width) = ctx.shared.borrow().image_lists.get(&args[0]).map(|l| l.width) else { return ok(u32::MAX) };
+            let Some(width) = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| l.width) else { return ok(u32::MAX) };
             let Some(image) = icon_image(ctx, args[2], width) else { return ok(u32::MAX) };
             let mut shared = ctx.shared.borrow_mut();
-            let list = shared.image_lists.get_mut(&args[0]).expect("checked above");
+            let list = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]).expect("checked above");
             let index = args[1] as i32;
             if index < 0 || index as usize >= list.images.len() {
                 list.images.push(image);
@@ -1371,7 +1376,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "ImageList_GetIcon" => {
             // An icon handle made from the image.
-            let image = ctx.shared.borrow().image_lists.get(&args[0]).and_then(|l| l.images.get(args[1] as usize).cloned());
+            let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| l.images.get(args[1] as usize).cloned());
             let Some(image) = image else { return ok(0) };
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle() | 0x0060_0000;
@@ -1380,7 +1385,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "ImageList_GetImageInfo" => {
             // IMAGEINFO: no separate bitmaps; the rectangle is the image.
-            let size = ctx.shared.borrow().image_lists.get(&args[0]).map(|l| (l.width, l.height));
+            let size = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| (l.width, l.height));
             let Some((w, h)) = size else { return ok(0) };
             let _ = memory.write_bytes(args[2], &[0u8; 16]);
             let _ = gdi::write_rect(memory, args[2] + 16, Rect::new(0, 0, w, h));
@@ -1388,7 +1393,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "ImageList_Draw" | "ImageList_DrawEx" => {
             // Draw(list, index, dc, x, y, style), DrawEx(list, index, dc, x, y, dx, dy, bk, fg, style)
-            let image = ctx.shared.borrow().image_lists.get(&args[0]).and_then(|l| l.images.get(args[1] as usize).cloned());
+            let image = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| l.images.get(args[1] as usize).cloned());
             let Some(image) = image else { return ok(0) };
             let size = if name == "ImageList_DrawEx" { Some((args[5] as i32, args[6] as i32)) } else { None };
             draw_image(ctx, memory, args[2], args[3] as i32, args[4] as i32, &image, size, false);

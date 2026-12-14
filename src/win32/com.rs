@@ -44,7 +44,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DllRegisterServer" => 0,
         "DllGetClassObject" => 3,
         "CoRevokeClassObject" | "CoGetState" | "CoSetState" | "PropVariantClear" | "OleRun" => 1,
-        "CoTaskMemRealloc" | "PropVariantCopy" | "FreePropVariantArray" | "CreateBindCtx"
+        "CoTaskMemRealloc" | "PropVariantCopy" | "FreePropVariantArray"
         | "StringFromCLSID" | "StringFromIID" => 2,
         "CLSIDFromProgID" | "ProgIDFromCLSID" | "OleGetAutoConvert" => 2,
         "CoCreateInstance" | "CoGetClassObject" | "CoRegisterClassObject" => 5,
@@ -219,37 +219,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "CoCreateInstance" => {
             let clsid = read_guid(memory, args[0]);
-            if clsid == crate::win32::catmgr::CLSID_CATMGR && args[1] == 0 {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::catmgr::create(ctx, memory, &iid, args[4])
-            } else if crate::win32::msxml::is_document_class(&clsid) && args[1] == 0 {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::msxml::create(ctx, memory, &iid, args[4])
-            } else if clsid == crate::win32::audio::wasapi::guid(crate::win32::audio::wasapi::CLSID_MM_DEVICE_ENUMERATOR) && args[1] == 0 {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::audio::wasapi::create(ctx, memory, &iid, args[4])
-            } else if crate::win32::audio::dsound::is_class(&clsid) && args[1] == 0 {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::audio::dsound::create(ctx, memory, &iid, args[4])
-            } else if crate::win32::webbrowser::is_web_browser(&clsid) {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::webbrowser::create(ctx, memory, args[1], &iid, 0, args[4])
-            } else if crate::win32::taskschd::is_class(&clsid) && args[1] == 0 {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::taskschd::create(ctx, memory, &iid, args[4])
-            } else if crate::win32::appassoc::is_class(&clsid) && args[1] == 0 {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::appassoc::create(ctx, memory, &clsid, &iid, args[4])
-            } else if clsid == crate::win32::shelllink::CLSID_SHELL_LINK.as_slice() && args[1] == 0 {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                crate::win32::shelllink::create(ctx, memory, &iid, args[4])
-            } else if (clsid == crate::win32::filedialog::CLSID_FILE_SAVE_DIALOG
-                || clsid == crate::win32::filedialog::CLSID_FILE_OPEN_DIALOG)
-                && args[1] == 0
-            {
-                let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                let save = clsid == crate::win32::filedialog::CLSID_FILE_SAVE_DIALOG;
-                crate::win32::filedialog::create(ctx, memory, save, &iid, args[4])
+            if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), &clsid, args[1], args[3], args[4]) {
+                // The leaves' classes (the category manager, MSXML's
+                // documents, sound's devices, the Task Scheduler, the
+                // shell's objects, ...).
+                result
             } else {
                 create_instance(ctx, memory, &clsid, args[1], args[3], args[4])
             }
@@ -300,11 +274,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             free(ctx, iid);
             free(ctx, slot);
             result
-        }
-        "CreateBindCtx" => {
-            let object = crate::win32::bindctx::create(ctx, memory);
-            let _ = memory.write_ptr(args[1], u64::from(object));
-            S_OK
         }
         "StringFromCLSID" | "StringFromIID" => {
             // A CoTaskMemAlloc'ed "{...}" string.
@@ -382,8 +351,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // (wide ProgID, &clsid): HKCR\ProgID\CLSID.
             let progid = crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, args[0]));
             let key = format!("HKEY_CLASSES_ROOT\\{}\\CLSID", String::from_utf8_lossy(&progid));
-            // MSXML's documents are built in, registered or not.
-            let builtin = crate::win32::msxml::class_of_progid(&String::from_utf8_lossy(&progid));
+            // The leaves' classes (MSXML's documents) are built in,
+            // registered or not.
+            let builtin = crate::win32::dlls::registry::class_of_progid(&String::from_utf8_lossy(&progid));
             match registry::query(&key, "").and_then(|(_, text)| shell::parse_guid(&String::from_utf8_lossy(&text))).or(builtin) {
                 Some(guid) => {
                     let _ = memory.write_bytes(args[1], &guid);

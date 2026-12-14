@@ -105,6 +105,10 @@ pub const SHELL_LINK_METHODS: &[&str] = &[
     "ShellLinkA_SetPath",
 ];
 
+/// The links being edited (CLSID_ShellLink), by guest address: the
+/// process's (`SharedState::ext`).
+pub type ShellLinks = std::collections::HashMap<u32, LinkObject>;
+
 /// A link being edited.
 #[derive(Clone, Debug, Default)]
 pub struct LinkObject {
@@ -140,10 +144,10 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
         let names: Vec<&str> = SHELL_LINK_METHODS.iter().copied().filter(|name| name.starts_with(prefix)).collect();
         crate::win32::set_vtable(ctx, memory, object + scaled(ctx, offset), &names);
     }
-    ctx.shared.borrow_mut().shell_links.insert(object, LinkObject::default());
+    ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().insert(object, LinkObject::default());
     let result = query_interface(ctx, memory, object, iid, out);
     if result != S_OK {
-        ctx.shared.borrow_mut().shell_links.remove(&object);
+        ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().remove(&object);
         ctx.shared.borrow_mut().heap.free(object);
     }
     result
@@ -159,7 +163,7 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
             return E_NOINTERFACE;
         }
     };
-    if let Some(link) = ctx.shared.borrow_mut().shell_links.get_mut(&object) {
+    if let Some(link) = ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().get_mut(&object) {
         link.refs += 1;
     }
     let _ = memory.write_ptr(out, u64::from(object + scaled(ctx, offset)));
@@ -198,14 +202,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     let (prefix, method) = name.split_once('_')?;
     let offset = INTERFACES.iter().find(|(p, _)| p.trim_end_matches('_') == prefix)?.1;
     let object = args[0].wrapping_sub(scaled(ctx, offset));
-    if !ctx.shared.borrow().shell_links.contains_key(&object) {
+    if !ctx.shared.borrow().ext.get::<ShellLinks>().contains_key(&object) {
         return ok(E_FAIL);
     }
     let wide = prefix != "ShellLinkA";
-    let get = |ctx: &ApiContext| ctx.shared.borrow().shell_links[&object].link.clone();
+    let get = |ctx: &ApiContext| ctx.shared.borrow().ext.get::<ShellLinks>()[&object].link.clone();
     let edit = |ctx: &ApiContext, change: &dyn Fn(&mut ShellLink)| {
         let mut shared = ctx.shared.borrow_mut();
-        let entry = shared.shell_links.get_mut(&object).expect("checked above");
+        let entry = shared.ext.get_mut::<ShellLinks>().get_mut(&object).expect("checked above");
         change(&mut entry.link);
         entry.dirty = true;
     };
@@ -216,17 +220,17 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
-            let entry = shared.shell_links.get_mut(&object).expect("checked above");
+            let entry = shared.ext.get_mut::<ShellLinks>().get_mut(&object).expect("checked above");
             entry.refs += 1;
             ok(entry.refs)
         }
         "Release" => {
             let mut shared = ctx.shared.borrow_mut();
-            let entry = shared.shell_links.get_mut(&object).expect("checked above");
+            let entry = shared.ext.get_mut::<ShellLinks>().get_mut(&object).expect("checked above");
             entry.refs = entry.refs.saturating_sub(1);
             let refs = entry.refs;
             if refs == 0 {
-                shared.shell_links.remove(&object);
+                shared.ext.get_mut::<ShellLinks>().remove(&object);
                 shared.heap.free(object);
             }
             ok(refs)
@@ -299,14 +303,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let _ = memory.write_bytes(args[1], &CLSID_SHELL_LINK);
             ok(S_OK)
         }
-        "IsDirty" => ok(if ctx.shared.borrow().shell_links[&object].dirty { S_OK } else { S_FALSE }),
+        "IsDirty" => ok(if ctx.shared.borrow().ext.get::<ShellLinks>()[&object].dirty { S_OK } else { S_FALSE }),
         "Load" => {
             let path = string(memory, args[1], true);
             let link = crt::host_path_in(ctx, path.as_bytes()).and_then(|p| std::fs::read(p).ok()).and_then(|b| lnk::read(&b));
             match link {
                 Some(link) => {
                     let mut shared = ctx.shared.borrow_mut();
-                    let entry = shared.shell_links.get_mut(&object).expect("checked above");
+                    let entry = shared.ext.get_mut::<ShellLinks>().get_mut(&object).expect("checked above");
                     entry.link = link;
                     entry.dirty = false;
                     ok(S_OK)
@@ -323,7 +327,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
             let saved = target.is_ok_and(|p| std::fs::write(p, bytes).is_ok());
             if saved {
-                if let Some(entry) = ctx.shared.borrow_mut().shell_links.get_mut(&object) {
+                if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().get_mut(&object) {
                     entry.dirty = false;
                 }
             }
@@ -338,6 +342,121 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     }
 }
 
+/// The shell's objects and dialogs (#401): shell links, the common item
+/// dialogs, the WebBrowser control, application associations and the
+/// color dialog, registered with the core: their COM methods through
+/// OLE32's table, their classes for CoCreateInstance and OleCreate.
+pub struct Shell;
+
+/// What `leaves` registers.
+pub static DLL: Shell = Shell;
+
+/// The color dialog's state, while it is open (`commdlg`).
+type ColorDialog = Option<crate::win32::commdlg::ColorDialogState>;
+
+impl crate::win32::dlls::Dll for Shell {
+    fn name(&self) -> &'static str {
+        "shell"
+    }
+
+    fn order(&self) -> u8 {
+        100
+    }
+
+    fn entry_points(&self, entries: &mut Vec<(String, String)>) {
+        use crate::win32::{appassoc, filedialog, webbrowser};
+        let names = SHELL_LINK_METHODS.iter().chain(filedialog::methods()).chain(webbrowser::methods()).copied().chain(appassoc::methods());
+        entries.extend(names.map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
+    }
+
+    fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
+        use crate::win32::{appassoc, filedialog, webbrowser};
+        match dll {
+            "ole32.dll" => arg_count(name).or_else(|| filedialog::arg_count(name)).or_else(|| webbrowser::arg_count(name)).or_else(|| appassoc::arg_count(name)),
+            "comdlg32.dll" if name == "ChooseColorA" => Some(1),
+            _ => None,
+        }
+    }
+
+    fn ole_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], count: usize) -> crate::win32::dlls::Answer<ApiOutcome> {
+        use crate::win32::{appassoc, commdlg, filedialog, webbrowser};
+        match dll {
+            "ole32.dll" if arg_count(name).is_some() => Some(dispatch(ctx, memory, name, args)),
+            "ole32.dll" if filedialog::arg_count(name).is_some() => Some(filedialog::dispatch(ctx, memory, name, args)),
+            "ole32.dll" if webbrowser::arg_count(name).is_some() => Some(webbrowser::dispatch(ctx, memory, name, args)),
+            "ole32.dll" if appassoc::arg_count(name).is_some() => Some(appassoc::dispatch(ctx, memory, name, args)),
+            "comdlg32.dll" if name == "ChooseColorA" => Some(Some(ApiOutcome::new(commdlg::choose_color(ctx, memory, args[0]), count))),
+            _ => None,
+        }
+    }
+
+    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u32, iid: u32, out: u32) -> Option<u32> {
+        use crate::win32::{appassoc, filedialog, webbrowser};
+        let iid_bytes = |memory: &mut dyn GuestMemory| memory.read_bytes(iid, 16).unwrap_or_default();
+        // The WebBrowser control may be aggregated; the others not.
+        if webbrowser::is_web_browser(clsid) {
+            let iid = iid_bytes(memory);
+            return Some(webbrowser::create(ctx, memory, outer, &iid, 0, out));
+        }
+        if outer != 0 {
+            return None;
+        }
+        if appassoc::is_class(clsid) {
+            let iid = iid_bytes(memory);
+            return Some(appassoc::create(ctx, memory, clsid, &iid, out));
+        }
+        if clsid == CLSID_SHELL_LINK.as_slice() {
+            let iid = iid_bytes(memory);
+            return Some(create(ctx, memory, &iid, out));
+        }
+        let save = clsid == filedialog::CLSID_FILE_SAVE_DIALOG.as_slice();
+        if save || clsid == filedialog::CLSID_FILE_OPEN_DIALOG.as_slice() {
+            let iid = iid_bytes(memory);
+            return Some(filedialog::create(ctx, memory, save, &iid, out));
+        }
+        None
+    }
+
+    fn ole_create(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid: u32, site: u32, out: u32) -> Option<u32> {
+        // The WebBrowser control is OTW's own.
+        if !crate::win32::webbrowser::is_web_browser(clsid) {
+            return None;
+        }
+        let iid = memory.read_bytes(iid, 16).unwrap_or_default();
+        Some(crate::win32::webbrowser::create(ctx, memory, 0, &iid, site, out))
+    }
+
+    fn named32_arg_count(&self, _dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
+        (name == "SHCreateItemFromParsingName").then_some(Some(4))
+    }
+
+    fn named32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
+        // (path, bind context, iid, out): a file-system shell item.
+        if name != "SHCreateItemFromParsingName" {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
+        let iid = memory.read_bytes(args[2], 16).unwrap_or_default();
+        Some(Some(ApiOutcome::new(crate::win32::filedialog::item_from_parsing_name(ctx, memory, &path, &iid, args[3]), 4)))
+    }
+
+    fn window_proc(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_name: &str, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+        (proc_name == "OTW_ColorPanelProc").then(|| crate::win32::commdlg::color_panel_proc(ctx, memory, hwnd, msg, wparam, lparam))
+    }
+
+    fn dialog_command(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: u32, code: u32) -> bool {
+        if !crate::win32::commdlg::is_color_dialog(ctx, dialog) {
+            return false;
+        }
+        crate::win32::commdlg::color_command(ctx, memory, dialog, id, code);
+        true
+    }
+
+    fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
+        shared.ext.reset::<ColorDialog>();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -345,6 +464,33 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn the_shells_objects_reach_it_through_the_dll_registry() {
+        // The shell's objects register with the core (#401): a shell
+        // link made by CoCreateInstance (OLE32's), its methods through
+        // OLE32's table and the process image, the link in the leaf's
+        // state; ChooseColorA and SHCreateItemFromParsingName by name.
+        use crate::kernel::pe::ImportName;
+        use crate::win32::nt6::testing::{call32, x86};
+        let (ctx, mut m) = x86();
+        // CoCreateInstance(CLSID_ShellLink, NULL, context, IID_IUnknown, &out).
+        let _ = m.write_bytes(0x200, &CLSID_SHELL_LINK);
+        let _ = m.write_bytes(0x300, &guid(0));
+        assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CoCreateInstance", &[0x200, 0, 1, 0x300, 0x400]), 0);
+        let object = m.read_u32(0x400).unwrap_or(0);
+        assert_ne!(object, 0);
+        assert_eq!(ctx.shared.borrow().ext.find::<ShellLinks>().map(|links| links.len()), Some(1), "the link, in the leaf's state");
+        assert_eq!(crate::win32::arg_count("ole32.dll", &ImportName::ByName("ShellLinkW_Release".into())), Some(1));
+        assert_eq!(crate::win32::arg_count("comdlg32.dll", &ImportName::ByName("ChooseColorA".into())), Some(1));
+        assert_eq!(crate::win32::arg_count("SHELL32.dll", &ImportName::ByName("SHCreateItemFromParsingName".into())), Some(4));
+        let entries = crate::win32::entry_points();
+        for name in ["ShellLinkW_GetPath", "FileDialog_Release"] {
+            assert!(entries.contains(&("OLE32.dll".to_owned(), name.to_owned())), "{name}");
+        }
+        // Not a color dialog: not the leaf's command.
+        assert!(!crate::win32::dlls::registry::dialog_command(&ctx, &mut crate::kernel::memory::AsDyn(&mut m), 0x1234, 1, 0));
+    }
 
     #[test]
     fn every_method_has_an_argument_count() {
@@ -374,7 +520,7 @@ mod tests {
         assert_eq!(memory.read_u32(index), Some(1));
         // What Save writes: the location in the link.
         let object = this.wrapping_sub(scaled(&ctx, 0));
-        let link = ctx.shared.borrow().shell_links[&object].link.clone();
+        let link = ctx.shared.borrow().ext.get::<ShellLinks>()[&object].link.clone();
         let saved = lnk::read(&lnk::write(&link)).unwrap();
         assert_eq!((saved.icon_location.as_str(), saved.icon_index), ("C:\\Firefox\\firefox.exe", 1));
     }

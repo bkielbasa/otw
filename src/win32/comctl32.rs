@@ -20,6 +20,23 @@ use crate::win32::{
     ApiContext, ApiOutcome, GuestMemory,
 };
 
+/// The common controls of a process's windows, by window (in its GUI
+/// state: `GuiState::ext`, #401).
+#[derive(Debug, Default)]
+pub struct Controls {
+    /// Open property sheets by frame window (0 while one is being created).
+    pub property_sheets: std::collections::HashMap<u32, Sheet>,
+    /// State of SysListView32 controls.
+    pub list_views: std::collections::HashMap<u32, ListView>,
+    pub tree_views: std::collections::HashMap<u32, crate::win32::treeview::TreeView>,
+    pub rebars: std::collections::HashMap<u32, crate::win32::rebar::Rebar>,
+    pub tab_controls: std::collections::HashMap<u32, crate::win32::tabs::Tabs>,
+    /// Toolbars, status bars and subclassed windows.
+    pub toolbars: std::collections::HashMap<u32, crate::win32::commctrl::Toolbar>,
+    pub status_bars: std::collections::HashMap<u32, crate::win32::commctrl::StatusBar>,
+    pub subclasses: std::collections::HashMap<u32, crate::win32::commctrl::Subclasses>,
+}
+
 const PSH_PROPTITLE: u32 = 0x1;
 const PSH_PROPSHEETPAGE: u32 = 0x8;
 const PSH_WIZARD: u32 = 0x20;
@@ -379,16 +396,16 @@ fn property_sheet<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hea
     let proc_va = ctx.builtin_proc("OTW_PropSheetProc");
     let sheet = Sheet { wizard, wide, instance, pages, current: usize::MAX, page_x, page_y };
     // The sheet is registered before WM_INITDIALOG reaches its procedure.
-    ctx.shared.borrow_mut().gui.property_sheets.insert(0, sheet);
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(0, sheet);
     let hwnd = controls::create_dialog_from(ctx, memory, instance, &frame, parent, proc_va, 0);
-    let sheet = ctx.shared.borrow_mut().gui.property_sheets.remove(&0);
+    let sheet = ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.remove(&0);
     let Some(sheet) = sheet else {
         return u32::MAX;
     };
     if hwnd == 0 {
         return u32::MAX;
     }
-    ctx.shared.borrow_mut().gui.property_sheets.insert(hwnd, sheet);
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.insert(hwnd, sheet);
     if callback != 0 {
         // PSCB_INITIALIZED
         memory.call_guest(callback, &[hwnd, 1, 0]);
@@ -399,12 +416,12 @@ fn property_sheet<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hea
         return hwnd;
     }
     let result = controls::run_modal_for(ctx, memory, hwnd, parent);
-    ctx.shared.borrow_mut().gui.property_sheets.remove(&hwnd);
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.remove(&hwnd);
     result
 }
 
 fn with_sheet<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Sheet) -> R) -> Option<R> {
-    ctx.shared.borrow_mut().gui.property_sheets.get_mut(&hwnd).map(f)
+    ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.get_mut(&hwnd).map(f)
 }
 
 /// Send a PSN_* notification to a page; returns its DWL_MSGRESULT.
@@ -426,7 +443,7 @@ fn notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet: u32,
 
 /// Make page `index` current: create it if needed, hide the old one.
 fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwnd: u32, index: usize, forward: bool) {
-    let Some(sheet) = ctx.shared.borrow().gui.property_sheets.get(&sheet_hwnd).cloned() else {
+    let Some(sheet) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).cloned() else {
         return;
     };
     let mut index = index;
@@ -512,6 +529,8 @@ fn current_page(ctx: &ApiContext, sheet_hwnd: u32) -> (usize, u32) {
     ctx.shared
         .borrow()
         .gui
+        .ext
+        .get::<Controls>()
         .property_sheets
         .get(&sheet_hwnd)
         .and_then(|sheet| sheet.pages.get(sheet.current).map(|page| (sheet.current, page.hwnd)))
@@ -525,7 +544,7 @@ fn end<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M, sheet_hwnd: u
 /// The buttons, by PSBTN_* index: Back, Next, Finish, OK, Apply, Cancel.
 fn press<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwnd: u32, button: u32) {
     let (index, page) = current_page(ctx, sheet_hwnd);
-    let Some(sheet) = ctx.shared.borrow().gui.property_sheets.get(&sheet_hwnd).cloned() else {
+    let Some(sheet) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).cloned() else {
         return;
     };
     let target_of = |answer: u32, default: usize| -> Option<usize> {
@@ -603,8 +622,8 @@ pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
         controls::set_msg_result(ctx, hwnd, value);
         1
     };
-    let wide = ctx.shared.borrow().gui.property_sheets.get(&hwnd).map(|s| s.wide).unwrap_or(false);
-    let wizard = ctx.shared.borrow().gui.property_sheets.get(&hwnd).map(|s| s.wizard).unwrap_or(true);
+    let wide = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).map(|s| s.wide).unwrap_or(false);
+    let wizard = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).map(|s| s.wizard).unwrap_or(true);
     match msg {
         WM_INITDIALOG => 0,
         WM_COMMAND if wparam >> 16 == 0 => {
@@ -628,7 +647,7 @@ pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
         // PSM_SETCURSEL
         0x465 => {
             let index = if lparam != 0 {
-                ctx.shared.borrow().gui.property_sheets.get(&hwnd).and_then(|s| s.pages.iter().position(|p| p.psp == lparam))
+                ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).and_then(|s| s.pages.iter().position(|p| p.psp == lparam))
             } else {
                 Some(wparam as usize)
             };
@@ -639,7 +658,7 @@ pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
         }
         // PSM_SETCURSELID
         0x472 => {
-            let index = ctx.shared.borrow().gui.property_sheets.get(&hwnd).and_then(|s| s.pages.iter().position(|p| p.resource_id == lparam));
+            let index = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).and_then(|s| s.pages.iter().position(|p| p.resource_id == lparam));
             if let Some(index) = index {
                 activate(ctx, memory, hwnd, index, true);
             }
@@ -688,7 +707,7 @@ pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
         }
         // PSM_QUERYSIBLINGS: forwarded to the pages until one answers.
         0x46C => {
-            let pages: Vec<u32> = ctx.shared.borrow().gui.property_sheets.get(&hwnd).map(|s| s.pages.iter().map(|p| p.hwnd).filter(|&h| h != 0).collect()).unwrap_or_default();
+            let pages: Vec<u32> = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&hwnd).map(|s| s.pages.iter().map(|p| p.hwnd).filter(|&h| h != 0).collect()).unwrap_or_default();
             for page in pages {
                 let result = user::send(ctx, memory, page, 0x46C, wparam, lparam);
                 if result != 0 {
@@ -708,7 +727,7 @@ pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
         // PSM_INDEXTOHWND, PSM_HWNDTOINDEX, PSM_INDEXTOPAGE, PSM_PAGETOINDEX, PSM_INDEXTOID, PSM_IDTOINDEX
         0x481..=0x485 => {
             let shared = ctx.shared.borrow();
-            let pages = shared.gui.property_sheets.get(&hwnd).map(|s| s.pages.clone()).unwrap_or_default();
+            let pages = shared.gui.ext.get::<Controls>().property_sheets.get(&hwnd).map(|s| s.pages.clone()).unwrap_or_default();
             drop(shared);
             let value = match msg {
                 0x481 => pages.get(wparam as usize).map(|p| p.hwnd).unwrap_or(0),
@@ -735,7 +754,7 @@ pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
 /// not drawn yet, so it answers TCM_* queries as an empty control.
 pub fn tab_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
-    if !ctx.shared.borrow().gui.property_sheets.contains_key(&parent) {
+    if !ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.contains_key(&parent) {
         return crate::win32::tabs::tab_proc(ctx, memory, hwnd, msg, wparam, lparam);
     }
     match msg {
@@ -743,7 +762,7 @@ pub fn tab_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
         0x1304 | 0x130B => {
             let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
             let shared = ctx.shared.borrow();
-            match shared.gui.property_sheets.get(&parent) {
+            match shared.gui.ext.get::<Controls>().property_sheets.get(&parent) {
                 Some(sheet) if msg == 0x1304 => sheet.pages.len() as u32,
                 Some(sheet) if sheet.current < sheet.pages.len() => sheet.current as u32,
                 _ => if msg == 0x1304 { 0 } else { u32::MAX },
@@ -974,7 +993,7 @@ impl ListView {
 
 fn with_list<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ListView) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
-    f(shared.gui.list_views.entry(hwnd).or_default())
+    f(shared.gui.ext.get_mut::<Controls>().list_views.entry(hwnd).or_default())
 }
 
 /// Read an LVITEM's text (pszText at 20), in either character set.
@@ -1683,10 +1702,62 @@ pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         0x0002 => {
-            ctx.shared.borrow_mut().gui.list_views.remove(&hwnd);
+            ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().list_views.remove(&hwnd);
             0
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+/// The common controls (#401): COMCTL32's functions by name (from any
+/// DLL, as before) and by ordinal, and its window classes, registered
+/// with the core.
+pub struct CommonControls;
+
+/// What `leaves` registers.
+pub static DLL: CommonControls = CommonControls;
+
+impl crate::win32::dlls::Dll for CommonControls {
+    fn name(&self) -> &'static str {
+        "comctl"
+    }
+
+    fn order(&self) -> u8 {
+        90
+    }
+
+    fn ordinal_arg_count(&self, dll: &str, ordinal: u16) -> crate::win32::dlls::Answer<usize> {
+        crate::win32::commctrl::ordinal_name(dll, ordinal).map(crate::win32::commctrl::arg_count)
+    }
+
+    fn ordinal_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, ordinal: u16, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        crate::win32::commctrl::ordinal_name(dll, ordinal).map(|named| crate::win32::commctrl::dispatch(ctx, memory, named, args))
+    }
+
+    fn named32_arg_count(&self, _dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
+        arg_count(name).or_else(|| crate::win32::commctrl::arg_count(name)).map(Some)
+    }
+
+    fn named32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
+        if arg_count(name).is_some() {
+            return Some(dispatch(ctx, memory, name, args));
+        }
+        crate::win32::commctrl::arg_count(name).is_some().then(|| crate::win32::commctrl::dispatch(ctx, memory, name, args))
+    }
+
+    fn window_proc(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_name: &str, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+        use crate::win32::{commctrl, rebar, treeview};
+        Some(match proc_name {
+            "OTW_PropSheetProc" => sheet_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_TabProc" => tab_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_ListViewProc" => listview_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_TreeViewProc" => treeview::treeview_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_RebarProc" => rebar::rebar_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_SubclassProc" => commctrl::subclass_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_ToolbarProc" => commctrl::toolbar_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_StatusProc" => commctrl::status_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            _ => return None,
+        })
     }
 }
 
@@ -1697,6 +1768,25 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn the_common_controls_reach_it_through_the_dll_registry() {
+        // The common controls register with the core (#401): COMCTL32's
+        // functions by name from any DLL and by ordinal, its image lists
+        // in the process's leaf state, its window classes' procedures.
+        use crate::kernel::{memory::AsDyn, pe::ImportName};
+        use crate::win32::nt6::testing::{call32, x86};
+        let (ctx, mut m) = x86();
+        assert_eq!(crate::win32::arg_count("COMCTL32.dll", &ImportName::Ordinal(17)), Some(0));
+        assert_eq!(crate::win32::arg_count("comctl32.dll", &ImportName::ByName("ImageList_Create".into())), Some(5));
+        assert_eq!(crate::win32::arg_count("COMCTL32.dll", &ImportName::ByName("PropertySheetA".into())), Some(1));
+        let list = call32(&ctx, &mut m, "COMCTL32.dll", "ImageList_Create", &[16, 16, 0, 1, 1]) as u32;
+        assert_ne!(list, 0);
+        assert!(ctx.shared.borrow().ext.find::<crate::win32::commctrl::ImageLists>().is_some_and(|lists| lists.contains_key(&list)));
+        assert_eq!(call32(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[list]), 0);
+        assert!(crate::win32::dlls::registry::window_proc(&ctx, &mut AsDyn(&mut m), "OTW_NoSuchProc", 0, 0, 0, 0).is_none());
+        assert!(ctx.shared.borrow().gui.ext.find::<Controls>().is_none(), "no control yet");
+    }
 
     #[derive(Default)]
     struct Sparse(std::collections::BTreeMap<u32, u8>);

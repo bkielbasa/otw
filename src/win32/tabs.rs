@@ -68,7 +68,7 @@ impl Default for Tabs {
 
 fn with_tabs<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Tabs) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
-    f(shared.gui.tab_controls.entry(hwnd).or_default())
+    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tab_controls.entry(hwnd).or_default())
 }
 
 fn style(ctx: &ApiContext, hwnd: u32) -> u32 {
@@ -87,7 +87,7 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
     let face = shared.gdi.font(font).face();
     let height = tab_height(tabs);
-    let icon_width = shared.image_lists.get(&tabs.image_list).map_or(16, |list| list.width);
+    let icon_width = shared.ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
     let mut x = 2;
     tabs.tabs
         .iter()
@@ -451,7 +451,7 @@ pub fn tab_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
             0
         }
         user::WM_DESTROY => {
-            ctx.shared.borrow_mut().gui.tab_controls.remove(&hwnd);
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tab_controls.remove(&hwnd);
             0
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
@@ -474,7 +474,7 @@ mod tests {
         let hwnd = 0x400;
         ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), style: TCS_OWNERDRAWFIXED, ..Default::default() });
         let list = 0x00A1_0001;
-        ctx.shared.borrow_mut().image_lists.insert(list, crate::win32::commctrl::ImageList { width: 16, height: 16, images: Vec::new() });
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(list, crate::win32::commctrl::ImageList { width: 16, height: 16, images: Vec::new() });
         let text = b"new 1".to_vec();
         let label = ctx.shared.borrow().gdi.font(0).face().text_width(&text);
         let mut tabs = Tabs { padding: (16, 0), image_list: list, ..Tabs::default() };

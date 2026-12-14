@@ -158,7 +158,6 @@ use crate::{
         pe::{ImportName, PeImage},
         syscall::{ImportPolicy, SystemCalls},
     },
-    win32::winsock::WinSockState,
 };
 
 pub use crate::kernel::memory::{
@@ -742,7 +741,7 @@ pub struct CrtGlobals {
 }
 
 /// Observable state of the emulated window system.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct GuiState {
     pub windows: Vec<GuestWindow>,
     pub classes: Vec<GuestClass>,
@@ -837,19 +836,11 @@ pub struct GuiState {
     pub tray: Vec<TrayIcon>,
     /// Window and dialog procedures that expect UTF-16 messages.
     pub unicode_procs: std::collections::HashSet<u32>,
-    /// Open property sheets by frame window (0 while one is being created).
-    pub property_sheets: HashMap<u32, comctl32::Sheet>,
     /// HPROPSHEETPAGEs made by CreatePropertySheetPageW.
     pub unicode_pages: std::collections::HashSet<u32>,
-    /// State of SysListView32 controls.
-    pub list_views: HashMap<u32, comctl32::ListView>,
-    pub tree_views: HashMap<u32, treeview::TreeView>,
-    pub rebars: HashMap<u32, rebar::Rebar>,
-    pub tab_controls: HashMap<u32, tabs::Tabs>,
-    /// Toolbars, status bars and subclassed windows.
-    pub toolbars: HashMap<u32, commctrl::Toolbar>,
-    pub status_bars: HashMap<u32, commctrl::StatusBar>,
-    pub subclasses: HashMap<u32, commctrl::Subclasses>,
+    /// The leaves' state that goes with the windows (the common
+    /// controls', `comctl32::Controls`).
+    pub ext: dlls::Ext,
     /// BeginDeferWindowPos batches.
     pub deferred: std::collections::HashMap<u32, Vec<[u32; 7]>>,
     /// Accelerator tables: (fVirt flags, key, command).
@@ -923,15 +914,8 @@ impl Default for GuiState {
             icons: HashMap::new(),
             tray: Vec::new(),
             unicode_procs: std::collections::HashSet::new(),
-            property_sheets: HashMap::new(),
             unicode_pages: std::collections::HashSet::new(),
-            list_views: HashMap::new(),
-            tree_views: HashMap::new(),
-            rebars: HashMap::new(),
-            tab_controls: HashMap::new(),
-            toolbars: HashMap::new(),
-            status_bars: HashMap::new(),
-            subclasses: HashMap::new(),
+            ext: dlls::Ext::default(),
             deferred: std::collections::HashMap::new(),
             accelerators: std::collections::HashMap::new(),
             idle_exits: 0,
@@ -1151,8 +1135,6 @@ pub struct SharedState {
     pub next_handle: u32,
     pub registered_messages: u32,
     pub last_error: u32,
-    /// Guest-visible WinSock 1.1 state backed by host sockets.
-    pub winsock: WinSockState,
     /// Win95 offers 64 per-process thread-local storage slots. `None` means
     /// the slot has not been allocated by `TlsAlloc`.
     pub tls_slots: Vec<Option<u32>>,
@@ -1182,11 +1164,6 @@ pub struct SharedState {
     pub ttfont: ttfont::State,
     /// Each DC's path (BeginPath).
     pub gdipath: gdipath::State,
-    pub winrt: winrt::State,
-    /// The Task Scheduler's objects (`taskschd`).
-    pub taskschd: taskschd::State,
-    /// Sound: waveOut devices, PlaySound, WASAPI objects.
-    pub audio: audio::State,
     pub vmem: vmem::State,
     pub env: env::State,
     /// A floating-point result the CPU backend must load into ST(0).
@@ -1203,8 +1180,6 @@ pub struct SharedState {
     pub imalloc: u32,
     /// Guest address of the running object table object.
     pub rot: u32,
-    /// In-memory OLE structured storage objects.
-    pub storage: crate::win32::storage::StorageState,
     /// C++ exceptions whose catch block is running: (object, ThrowInfo),
     /// innermost last. `throw;` rethrows the top entry.
     pub eh_current: Vec<(u32, u32)>,
@@ -1212,8 +1187,6 @@ pub struct SharedState {
     pub clipboard_object: u32,
     /// System clipboard contents (kept across process launches).
     pub clipboard: crate::win32::clipboard::Clipboard,
-    /// The open ChooseColorA dialog, if any.
-    pub color_dialog: Option<crate::win32::commdlg::ColorDialogState>,
     /// Functions handed out by GetProcAddress for Rust-backed DLLs, indexed
     /// by dynamic thunk slot: (dll, name).
     pub dynamic_imports: Vec<(String, String)>,
@@ -1241,30 +1214,12 @@ pub struct SharedState {
     pub class_objects: Vec<crate::win32::com::ClassObject>,
     /// The objects CoSetState keeps, by thread.
     pub com_state: HashMap<u32, u32>,
-    /// Image lists (COMCTL32), by handle.
-    pub image_lists: HashMap<u32, commctrl::ImageList>,
-    /// Shell link objects (CLSID_ShellLink) being edited, by address.
-    pub shell_links: HashMap<u32, shelllink::LinkObject>,
     /// Shell folder and item enumeration objects, by guest address.
     pub shell_folders: HashMap<u32, shellfolder::Folder>,
     pub shell_enumerations: HashMap<u32, shellfolder::Enumeration>,
-    /// Common item dialogs and their shell items, by guest address.
-    pub file_dialog_objects: HashMap<u32, filedialog::Object>,
-    /// WebBrowser controls (CLSID_WebBrowser), by guest address.
-    pub web_browsers: HashMap<u32, webbrowser::Browser>,
     pub desktop_folder: u32,
-    pub bind_contexts: HashMap<u32, bindctx::BindCtx>,
-    pub categories: catmgr::CatState,
-    /// MSXML documents and their objects.
-    pub xml: msxml::XmlState,
-    /// CABINET.DLL's decompression contexts.
-    pub fdi: fdi::FdiState,
     /// System calls run as jobs (see `jobs`).
     pub jobs: jobs::JobState,
-    /// Windows Installer's handles and user interface settings.
-    pub msi: msi::api::MsiState,
-    /// CryptoAPI providers and hashes.
-    pub crypt: cryptapi::CryptState,
     /// Threads and synchronisation objects.
     pub sync: sync::SyncState,
     /// Starts programs for CreateProcess.
@@ -1335,7 +1290,6 @@ impl Default for SharedState {
             next_handle: 0x200,
             registered_messages: 0xC000,
             last_error: 0,
-            winsock: WinSockState::default(),
             tls_slots: vec![None; 64],
             crt: CrtGlobals::default(),
             msvcrt: msvcrt::WideGlobals::default(),
@@ -1352,9 +1306,6 @@ impl Default for SharedState {
             seh: seh64::State::default(),
             ttfont: ttfont::State::default(),
             gdipath: gdipath::State::default(),
-            winrt: winrt::State::default(),
-            taskschd: taskschd::State::default(),
-            audio: audio::State::default(),
             vmem: vmem::State::default(),
             env: env::State::default(),
             fpu_result: None,
@@ -1364,30 +1315,19 @@ impl Default for SharedState {
             finds: HashMap::new(),
             imalloc: 0,
             rot: 0,
-            color_dialog: None,
             clipboard: crate::win32::clipboard::Clipboard::default(),
             clipboard_object: 0,
             eh_current: Vec::new(),
-            storage: crate::win32::storage::StorageState::default(),
             dynamic_imports: Vec::new(),
             dynamic_index: HashMap::new(),
             wide_strings: HashMap::new(),
             unhandled_filter: 0,
             error_mode: 0,
             current_dir: b"C:\\".to_vec(),
-            shell_links: HashMap::new(),
             shell_folders: HashMap::new(),
             shell_enumerations: HashMap::new(),
-            file_dialog_objects: HashMap::new(),
-            web_browsers: HashMap::new(),
             desktop_folder: 0,
-            bind_contexts: HashMap::new(),
-            categories: catmgr::CatState::default(),
-            xml: msxml::XmlState::default(),
-            fdi: fdi::FdiState::default(),
             jobs: jobs::JobState::default(),
-            msi: msi::api::MsiState::default(),
-            crypt: cryptapi::CryptState::default(),
             sync: sync::SyncState::default(),
             launcher: LauncherSlot::default(),
             pid: 1,
@@ -1406,7 +1346,6 @@ impl Default for SharedState {
             sandbox: sandbox::Local::default(),
             procs: procs::Local::default(),
             restart_requested: false,
-            image_lists: HashMap::new(),
             system_image_lists: [0; 2],
             class_objects: Vec::new(),
             com_state: HashMap::new(),
@@ -1441,7 +1380,8 @@ impl SharedState {
         self.next_handle = 0x200;
         self.registered_messages = 0xC000;
         self.last_error = 0;
-        self.winsock = WinSockState::default();
+        // The leaves' state that goes with the program (WinSock's).
+        dlls::registry::reset_for_process(self);
         self.tls_slots = vec![None; 64];
         self.crt = CrtGlobals::default();
         self.heap.reset();
@@ -1456,12 +1396,10 @@ impl SharedState {
         self.finds.clear();
         self.imalloc = 0;
         self.rot = 0;
-        self.color_dialog = None;
         // Clipboard data outlives the process; its handles do not.
         self.clipboard.reset_process();
         self.clipboard_object = 0;
         self.eh_current.clear();
-        self.storage = crate::win32::storage::StorageState::default();
         self.dynamic_imports.clear();
         self.dynamic_index.clear();
         self.sync = sync::SyncState::default();
@@ -1751,24 +1689,13 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.extend(
         BUILTIN_COM
             .iter()
-            .chain(storage::STORAGE_METHODS)
-            .chain(shelllink::SHELL_LINK_METHODS)
             .chain(shellfolder::METHODS)
-            .chain(bindctx::METHODS)
-            .chain(picture::METHODS)
-            .chain(catmgr::methods())
-            .chain(msxml::methods())
-            .chain(filedialog::methods())
-            .chain(webbrowser::methods())
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
-    // The leaves' COM methods (DirectWrite's, Direct3D 11's).
+    // The leaves' COM methods (DirectWrite's, Direct3D 11's, sound's, the
+    // shell's, OLE's objects', the Windows Runtime's, the Task
+    // Scheduler's).
     dlls::registry::entry_points(&mut entries);
-    entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
-    entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
-    entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
-    entries.extend(audio::dsound::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
-    entries.extend(appassoc::methods().map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
@@ -1801,8 +1728,9 @@ impl ApiContext {
         let _file_call = name.as_str().and_then(slow::file_call);
         // Now and then the process tells the others about itself (`procs`).
         procs::tick(self, memory);
-        // What its sound has done since (buffers played, events due).
-        audio::poll(self, memory);
+        // What its sound has done since (buffers played, events due): the
+        // leaves' polls.
+        dlls::registry::poll(self, memory);
         self.shared.borrow_mut().current_thread = memory.current_thread();
         // What other processes asked of this one's memory.
         remote::serve(self, memory);
@@ -1850,10 +1778,6 @@ impl ApiContext {
         if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
             return ucrt::x86::call(self, memory, name.as_str()?, args);
         }
-        if let Some(text) = name.as_str().filter(|text| audio::arg_count(&dll, text).is_some()) {
-            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
-            return audio::call(self, memory, &dll, text, &wide);
-        }
         // The leaves whose 32-bit calls run their 64-bit code: OpenGL, WGL
         // and GLU (floats and doubles on the stack), Direct3D 11 and DXGI
         // (#66) and DirectWrite (#207), whose COM methods pop their own
@@ -1872,20 +1796,13 @@ impl ApiContext {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt::call(self, memory, text, &wide);
         }
-        // The Windows Runtime (#133): HSTRINGs, activation, the objects'
-        // methods, each popping its own stack slots.
-        // The Task Scheduler's objects (#73): each method pops its own
-        // stack slots.
-        if let Some((text, count)) = name.as_str().and_then(|text| Some((text, taskschd::arg_count32(text)?))) {
-            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
-            return taskschd::call(self, memory, text, &wide).map(|outcome| ApiOutcome { arg_count: count, ..outcome });
+        // The leaves whose 32-bit calls run the 64-bit code after the NT
+        // functions: the Task Scheduler's objects (#73) and the Windows
+        // Runtime (#133), each method popping its own stack slots.
+        if let Some(outcome) = dlls::registry::late32_call(self, memory, &dll, &name, args) {
+            return outcome;
         }
-        if let Some((text, count)) = name.as_str().and_then(|text| Some((text, winrt::arg_count32(text)?))) {
-            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
-            let outcome = if text.starts_with("WR_") { winrt::call(self, memory, text, &wide) } else { nt::call(self, memory, text, &wide) };
-            return outcome.map(|outcome| ApiOutcome { arg_count: count, ..outcome });
-        }
-        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text) || nt6::is_network_function(text) || nt6::TRUST_FUNCTIONS.contains(text)) {
+        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || dlls::registry::nt6_for_32_bit(text)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt6::call(self, memory, text, &wide);
         }
@@ -2396,9 +2313,6 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
 
 /// [`arg_count`] of the 32-bit handlers alone.
 fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
-    if let Some(count) = name.as_str().and_then(|text| audio::arg_count(dll, text)) {
-        return Some(count);
-    }
     // The leaves whose 32-bit calls run their 64-bit code (OpenGL,
     // Direct3D 11, DirectWrite).
     if let Some(count) = dlls::registry::wide32_arg_count(dll, name) {
@@ -2419,13 +2333,12 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
         return nt::arg_count(text);
     }
-    if let Some(count) = name.as_str().and_then(taskschd::arg_count32) {
-        return Some(count);
+    // The leaves after the NT functions (the Task Scheduler, the Windows
+    // Runtime).
+    if let Some(count) = dlls::registry::late32_arg_count(dll, name) {
+        return count;
     }
-    if let Some(count) = name.as_str().and_then(winrt::arg_count32) {
-        return Some(count);
-    }
-    if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || nt6::INET_FUNCTIONS.contains(text) || nt6::is_network_function(text) || nt6::TRUST_FUNCTIONS.contains(text)) {
+    if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || dlls::registry::nt6_for_32_bit(text)) {
         return nt6::arg_count(text);
     }
     if let Some(text) = name.as_str().filter(|&text| text == "OpenFileMappingW" || PIPES_FOR_32_BIT.contains(&text)) {
@@ -2439,23 +2352,16 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         return Some(count);
     }
     if let ImportName::Ordinal(ordinal) = name {
-        if let Some(named) = crate::win32::winsock::ordinal_name(dll, *ordinal) {
-            return crate::win32::winsock::arg_count(named);
-        }
-        if let Some(named) = commctrl::ordinal_name(dll, *ordinal) {
-            return commctrl::arg_count(named);
+        // The leaves' DLLs' ordinals (WinSock's, COMCTL32's, CABINET's,
+        // MSI's): each keyed by its own DLL's name.
+        if let Some(count) = dlls::registry::ordinal_arg_count(dll, *ordinal) {
+            return count;
         }
         if let Some(named) = modern::comctl32_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("comctl32.dll")) {
             return modern::arg_count(named);
         }
         if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
             return modern::arg_count(named);
-        }
-        if let Some(named) = fdi::ordinal_name(dll, *ordinal) {
-            return fdi::arg_count(named);
-        }
-        if let Some(named) = msi::api::ordinal_name(dll, *ordinal) {
-            return msi::api::arg_count(named);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::arg_count(named);
@@ -2496,9 +2402,6 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = services::api::arg_count(name) {
         return Some(count);
     }
-    if let Some(count) = cryptapi::serves(dll, name) {
-        return Some(count);
-    }
     if let Some(count) = dlls::registry::arg_count32(dll, name) {
         return count;
     }
@@ -2510,20 +2413,11 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if dll.eq_ignore_ascii_case("rpcrt4.dll") {
         return rpcrt4::arg_count(name);
     }
-    if dll.eq_ignore_ascii_case("advpack.dll") {
-        return advpack::arg_count(name);
-    }
-    if dll.eq_ignore_ascii_case("cabinet.dll") {
-        return fdi::arg_count(name);
-    }
     if dll.eq_ignore_ascii_case(jobs::DLL) {
         return jobs::arg_count(name);
     }
     if dll.eq_ignore_ascii_case(ktm::DLL) {
         return ktm::arg_count(name);
-    }
-    if dll.eq_ignore_ascii_case("msi.dll") {
-        return msi::api::arg_count(name);
     }
     if dll.eq_ignore_ascii_case("version.dll") {
         if let Some(count) = version::arg_count(name) {
@@ -2540,8 +2434,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             return Some(count);
         }
     }
-    if let Some(count) = comctl32::arg_count(name)
-        .or_else(|| commctrl::arg_count(name))
+    // The leaves' functions by name from any DLL (the common controls').
+    if let Some(count) = dlls::registry::named32_arg_count(dll, name)
+        .flatten()
         .or_else(|| xp_user::arg_count(name))
         .or_else(|| profile::arg_count(name))
         .or_else(|| unicode::arg_count(dll, name))
@@ -2551,8 +2446,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     {
         return Some(count);
     }
-    if dll.eq_ignore_ascii_case("wsock32.dll") || dll.eq_ignore_ascii_case("winsock.dll") || dll.eq_ignore_ascii_case("ws2_32.dll") {
-        crate::win32::winsock::arg_count(name)
+    // The leaves' DLLs served last (WinSock's).
+    if let Some(count) = dlls::registry::fallback32_arg_count(dll, name) {
+        count
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
         msvcrt20::arg_count(name)
     } else if dll.eq_ignore_ascii_case("kernel32.dll") {
@@ -2755,23 +2651,15 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
     }
     if let ImportName::Ordinal(ordinal) = name {
-        if let Some(named) = crate::win32::winsock::ordinal_name(dll, *ordinal) {
-            return crate::win32::winsock::dispatch(ctx, memory, &ImportName::ByName(named.into()), args);
-        }
-        if let Some(named) = commctrl::ordinal_name(dll, *ordinal) {
-            return commctrl::dispatch(ctx, memory, named, args);
+        // The leaves' DLLs' ordinals (`registry::ordinal_arg_count`).
+        if let Some(outcome) = dlls::registry::ordinal_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, *ordinal, args) {
+            return outcome;
         }
         if let Some(named) = modern::comctl32_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("comctl32.dll")) {
             return modern::dispatch(ctx, memory, named, args);
         }
         if let Some(named) = modern::shlwapi_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("shlwapi.dll")) {
             return modern::dispatch(ctx, memory, named, args);
-        }
-        if let Some(named) = fdi::ordinal_name(dll, *ordinal) {
-            return fdi::dispatch(ctx, memory, named, args);
-        }
-        if let Some(named) = msi::api::ordinal_name(dll, *ordinal) {
-            return msi::api::dispatch(ctx, memory, named, args);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::dispatch(ctx, memory, named, args);
@@ -2825,33 +2713,21 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         if services::api::arg_count(text).is_some() {
             return services::api::dispatch(ctx, memory, text, args);
         }
-        if cryptapi::serves(dll, text).is_some() {
-            return cryptapi::dispatch_for(ctx, memory, dll, text, args);
-        }
-        // The leaves' DLLs served by name (GDI+). Each is keyed by its
-        // own DLL's name, as RPCRT4 to VERSION below, so asking them
-        // here, before those, answers each call as asking them among them
-        // did.
+        // The leaves' DLLs served by name (GDI+, CABINET, MSI, ADVPACK,
+        // CryptoAPI). Each is keyed by its own DLL's name, as RPCRT4 to
+        // VERSION below, so asking them here, before those, answers each
+        // call as asking them among them did.
         if let Some(outcome) = dlls::registry::call32(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, text, args, caller) {
             return outcome;
         }
         if dll.eq_ignore_ascii_case("rpcrt4.dll") {
             return rpcrt4::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case("advpack.dll") {
-            return advpack::dispatch(ctx, memory, text, args);
-        }
-        if dll.eq_ignore_ascii_case("cabinet.dll") {
-            return fdi::dispatch(ctx, memory, text, args);
-        }
         if dll.eq_ignore_ascii_case(jobs::DLL) {
             return jobs::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case(ktm::DLL) {
             return ktm::dispatch(ctx, memory, text, args);
-        }
-        if dll.eq_ignore_ascii_case("msi.dll") {
-            return msi::api::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("version.dll") {
             return version::dispatch(ctx, memory, text, args);
@@ -2883,11 +2759,10 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
                 return gdipath::dispatch(ctx, memory, text, args);
             }
         }
-        if comctl32::arg_count(text).is_some() {
-            return comctl32::dispatch(ctx, memory, text, args);
-        }
-        if commctrl::arg_count(text).is_some() {
-            return commctrl::dispatch(ctx, memory, text, args);
+        // The leaves' functions by name from any DLL (the common
+        // controls'), as `own_arg_count` asks them.
+        if let Some(outcome) = dlls::registry::named32_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, text, args, caller) {
+            return outcome;
         }
         if xp_user::arg_count(text).is_some() {
             return xp_user::dispatch(ctx, memory, text, args);
@@ -2908,8 +2783,9 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
             return modern::dispatch(ctx, memory, text, args);
         }
     }
-    if dll.eq_ignore_ascii_case("wsock32.dll") || dll.eq_ignore_ascii_case("winsock.dll") || dll.eq_ignore_ascii_case("ws2_32.dll") {
-        crate::win32::winsock::dispatch(ctx, memory, name, args)
+    // The leaves' DLLs served last (`registry::fallback32_arg_count`).
+    if let Some(outcome) = name.as_str().and_then(|text| dlls::registry::fallback32_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, text, args, caller)) {
+        outcome
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
         msvcrt20::dispatch(ctx, memory, name, args)
     } else if dll.eq_ignore_ascii_case("kernel32.dll") {

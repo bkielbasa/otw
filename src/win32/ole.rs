@@ -317,26 +317,19 @@ fn format_enumerator<M: GuestMemory + ?Sized>(
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     // On the stack: looked at on every system call (#390).
     let dll = crate::win32::AsciiLower::new(dll);
+    // The leaves' COM objects' methods and functions first (sound's, the
+    // shell's, ...): each family's names are its own.
+    if let ImportName::ByName(name) = name {
+        if let Some(count) = crate::win32::dlls::registry::ole_arg_count(dll.as_str(), name) {
+            return Some(count);
+        }
+    }
     match (dll.as_str(), name) {
-        ("ole32.dll", ImportName::ByName(name)) => crate::win32::storage::method_args(name)
-            .or_else(|| crate::win32::shelllink::arg_count(name))
-            .or_else(|| crate::win32::shellfolder::arg_count(name))
-            .or_else(|| crate::win32::bindctx::arg_count(name))
-            .or_else(|| crate::win32::picture::arg_count(name).filter(|_| name.starts_with("Picture_")))
-            .or_else(|| crate::win32::catmgr::arg_count(name))
-            .or_else(|| crate::win32::msxml::arg_count(name))
-            .or_else(|| crate::win32::filedialog::arg_count(name))
-            .or_else(|| crate::win32::webbrowser::arg_count(name))
-            .or_else(|| crate::win32::audio::wasapi::arg_count(name))
-            .or_else(|| crate::win32::audio::dsound::arg_count(name))
-            .or_else(|| crate::win32::appassoc::arg_count(name))
-            .or_else(|| crate::win32::storage::api_args(name))
+        ("ole32.dll", ImportName::ByName(name)) => crate::win32::shellfolder::arg_count(name)
             .or_else(|| crate::win32::com::arg_count(name))
             .or_else(|| ole32_args(name)),
         ("oleaut32.dll", ImportName::Ordinal(ordinal)) => oleaut32_args(*ordinal),
-        ("oleaut32.dll", ImportName::ByName(name)) => oleaut32_ordinal(name)
-            .and_then(oleaut32_args)
-            .or_else(|| crate::win32::picture::arg_count(name).filter(|_| name == "OleLoadPicturePath")),
+        ("oleaut32.dll", ImportName::ByName(name)) => oleaut32_ordinal(name).and_then(oleaut32_args),
         ("winspool.drv", ImportName::ByName(name)) => match name.as_str() {
             "ClosePrinter" => Some(1),
             "OpenPrinterA" => Some(3),
@@ -471,64 +464,23 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         },
         ImportName::ByName(name) => {
             let lower = dll.to_ascii_lowercase();
-            if lower == "ole32.dll"
-                && (crate::win32::storage::method_args(name).is_some()
-                    || crate::win32::storage::api_args(name).is_some())
-            {
-                return crate::win32::storage::dispatch(ctx, memory, name, args, count);
-            }
-            if lower == "ole32.dll" && crate::win32::catmgr::arg_count(name).is_some() {
-                return crate::win32::catmgr::dispatch(ctx, memory, name, args);
-            }
-            if lower == "ole32.dll" && crate::win32::msxml::arg_count(name).is_some() {
-                return crate::win32::msxml::dispatch(ctx, memory, name, args);
-            }
-            if (lower == "ole32.dll" && name.starts_with("Picture_")) || (lower == "oleaut32.dll" && name == "OleLoadPicturePath") {
-                return crate::win32::picture::dispatch(ctx, memory, name, args);
-            }
-            if lower == "ole32.dll" && crate::win32::bindctx::arg_count(name).is_some() {
-                return crate::win32::bindctx::dispatch(ctx, memory, name, args);
+            // The leaves' COM objects' methods (`registry::ole_arg_count`).
+            if let Some(outcome) = crate::win32::dlls::registry::ole_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), &lower, name, args, count) {
+                return outcome;
             }
             if lower == "ole32.dll" && crate::win32::shellfolder::arg_count(name).is_some() {
                 return crate::win32::shellfolder::dispatch(ctx, memory, name, args);
             }
-            if lower == "ole32.dll" && crate::win32::filedialog::arg_count(name).is_some() {
-                return crate::win32::filedialog::dispatch(ctx, memory, name, args);
-            }
-            if lower == "ole32.dll" && crate::win32::webbrowser::arg_count(name).is_some() {
-                return crate::win32::webbrowser::dispatch(ctx, memory, name, args);
-            }
             // OleCreate(clsid, iid, render option, format, client site,
-            // storage, out): the WebBrowser control is OTW's own.
+            // storage, out): the leaves' controls (the WebBrowser control).
             if lower == "ole32.dll" && name == "OleCreate" {
                 let clsid = memory.read_bytes(args[0], 16).unwrap_or_default();
-                if crate::win32::webbrowser::is_web_browser(&clsid) {
-                    let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
-                    return ok(crate::win32::webbrowser::create(ctx, memory, 0, &iid, args[4], args[6]));
+                if let Some(result) = crate::win32::dlls::registry::ole_create(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), &clsid, args[1], args[4], args[6]) {
+                    return ok(result);
                 }
-            }
-            if lower == "ole32.dll" && crate::win32::audio::wasapi::arg_count(name).is_some() {
-                return crate::win32::audio::wasapi::dispatch(ctx, memory, name, args);
-            }
-            if lower == "ole32.dll" && crate::win32::audio::dsound::arg_count(name).is_some() {
-                return crate::win32::audio::dsound::dispatch(ctx, memory, name, args);
-            }
-            if lower == "ole32.dll" && crate::win32::shelllink::arg_count(name).is_some() {
-                return crate::win32::shelllink::dispatch(ctx, memory, name, args);
-            }
-            if lower == "ole32.dll" && crate::win32::appassoc::arg_count(name).is_some() {
-                return crate::win32::appassoc::dispatch(ctx, memory, name, args);
             }
             if lower == "ole32.dll" && crate::win32::com::arg_count(name).is_some() {
                 return crate::win32::com::dispatch(ctx, memory, name, args);
-            }
-            if lower == "ole32.dll" && name == "CoCreateInstance" {
-                // CoCreateInstance(clsid, outer, context, iid, out)
-                let clsid = memory.read_bytes(args[0], 16).unwrap_or_default();
-                if clsid == crate::win32::shelllink::CLSID_SHELL_LINK && args[1] == 0 {
-                    let iid = memory.read_bytes(args[3], 16).unwrap_or_default();
-                    return ok(crate::win32::shelllink::create(ctx, memory, &iid, args[4]));
-                }
             }
             if lower == "winspool.drv" {
                 return ok(match name.as_str() {
@@ -539,9 +491,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     "DocumentPropertiesA" => u32::MAX,
                     _ => 0,
                 });
-            }
-            if lower == "comdlg32.dll" && name == "ChooseColorA" {
-                return ok(crate::win32::commdlg::choose_color(ctx, memory, args[0]));
             }
             if lower == "comdlg32.dll" || lower == "shell32.dll" {
                 return ok(0);

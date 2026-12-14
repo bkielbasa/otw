@@ -38,42 +38,37 @@ pub enum Action {
     Finish(u32),
 }
 
+/// What a job is: the state machine of one call (a leaf's: CABINET's
+/// FDICopy, Windows Installer's installs).
+pub trait Steps: core::fmt::Debug {
+    /// The function called last returned `result`: what next.
+    fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, result: u32) -> Action;
+    /// The job is over (its result given).
+    fn finish(self: Box<Self>, ctx: &ApiContext);
+}
+
 /// A job in progress.
-#[derive(Debug)]
-pub enum Job {
-    Fdi(crate::win32::fdi::Job),
-    Msi(Box<crate::win32::msi::api::Job>),
+pub type Job = Box<dyn Steps>;
+
+/// A function run as a job (a leaf's, [`crate::win32::dlls::Dll::jobs`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Api {
+    pub dll: &'static str,
+    pub name: &'static str,
+    pub ordinal: u16,
+    /// Its argument count.
+    pub args: u32,
+    /// The bytes it pops (stdcall) on return.
+    pub pops: u16,
 }
 
-impl Job {
-    fn step<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, result: u32) -> Action {
-        match self {
-            Job::Fdi(job) => job.step(ctx, memory, result),
-            Job::Msi(job) => job.step(ctx, memory, result),
-        }
-    }
-
-    fn finish(self, ctx: &ApiContext) {
-        match self {
-            Job::Fdi(job) => job.finish(ctx),
-            Job::Msi(job) => job.finish(ctx),
-        }
-    }
+/// Every leaf's functions run as jobs.
+fn apis() -> impl Iterator<Item = &'static Api> {
+    crate::win32::dlls::dlls().iter().flat_map(|leaf| leaf.jobs().iter())
 }
 
-/// The functions run as jobs: DLL, name, ordinal, argument count, bytes
-/// the function pops (stdcall) on return.
-const APIS: &[(&str, &str, u16, u32, u16)] = &[
-    ("cabinet.dll", "FDICopy", 22, 7, 0),
-    ("msi.dll", "MsiInstallProductW", 88, 2, 8),
-    ("msi.dll", "MsiConfigureProductExW", 190, 4, 16),
-    ("msi.dll", "MsiConfigureProductW", 16, 3, 12),
-];
-
-fn find(dll: &str, name: &str) -> Option<&'static (&'static str, &'static str, u16, u32, u16)> {
-    APIS.iter().find(|(d, n, ordinal, _, _)| {
-        d.eq_ignore_ascii_case(dll) && (*n == name || name.strip_prefix('#').and_then(|o| o.parse::<u16>().ok()) == Some(*ordinal))
-    })
+fn find(dll: &str, name: &str) -> Option<&'static Api> {
+    apis().find(|api| api.dll.eq_ignore_ascii_case(dll) && (api.name == name || name.strip_prefix('#').and_then(|o| o.parse::<u16>().ok()) == Some(api.ordinal)))
 }
 
 #[derive(Debug, Default)]
@@ -133,7 +128,7 @@ pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
     if memory.ptr_size() != 4 {
         return None;
     }
-    let &(_, api, _, _, pops) = find(dll, name)?;
+    let &Api { name: api, pops, .. } = find(dll, name)?;
     if let Some(&at) = ctx.shared.borrow().jobs.stubs.get(api) {
         return Some(at);
     }
@@ -163,7 +158,7 @@ pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut job: J
             Action::Finish(value) => break value,
             Action::Call(function, ref args) => {
                 let result = memory.call_guest(function, args).unwrap_or(u32::MAX);
-                action = job.step(ctx, memory, result);
+                action = job.step(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), result);
             }
         }
     };
@@ -200,18 +195,16 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "Next" => 2,
         "End" => 1,
-        _ if name.strip_prefix("Start:").is_some_and(|api| APIS.iter().any(|a| a.1 == api)) => 1,
+        _ if name.strip_prefix("Start:").is_some_and(|api| apis().any(|a| a.name == api)) => 1,
         _ => return None,
     })
 }
 
-/// A job for `api`, started on its arguments: the job and its first
-/// action (or only the result, for a call that is over at once).
+/// A job for `api`, started on its arguments by its leaf: the job and
+/// its first action (or only the result, for a call that is over at once).
 fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &str, args: &[u32]) -> (Option<Job>, Action) {
-    match api {
-        "FDICopy" => crate::win32::fdi::start(ctx, memory, args),
-        _ => crate::win32::msi::api::start(ctx, memory, api, args),
-    }
+    let mut memory = crate::kernel::memory::AsDyn(memory);
+    crate::win32::dlls::dlls().iter().find_map(|leaf| leaf.start_job(ctx, &mut memory, api, args)).unwrap_or((None, Action::Finish(0)))
 }
 
 /// A job function called directly (an import, or 64-bit code).
@@ -231,7 +224,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let job = ctx.shared.borrow_mut().jobs.jobs.remove(&args[0]);
             match job {
                 Some(mut job) => {
-                    let action = job.step(ctx, memory, args[1]);
+                    let action = job.step(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), args[1]);
                     post(ctx, memory, args[0], Some(job), action);
                 }
                 None => post(ctx, memory, args[0], None, Action::Finish(0)),
@@ -246,7 +239,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // (&the function's arguments) -> block.
         _ => {
             let api = name.strip_prefix("Start:")?;
-            let &(_, _, _, arg_count, _) = APIS.iter().find(|a| a.1 == api)?;
+            let &Api { args: arg_count, .. } = apis().find(|a| a.name == api)?;
             let block = ctx.shared.borrow_mut().heap.alloc(BLOCK_SIZE).unwrap_or(0);
             let api_args: Vec<u32> = (0..arg_count).map(|i| memory.read_u32(args[0] + i * 4).unwrap_or(0)).collect();
             let (job, action) = start(ctx, memory, api, &api_args);
@@ -275,9 +268,9 @@ mod tests {
 
     #[test]
     fn job_functions_are_found_by_name_and_ordinal() {
-        assert_eq!(find("Cabinet.dll", "#22").map(|a| a.1), Some("FDICopy"));
-        assert_eq!(find("msi.dll", "#88").map(|a| a.1), Some("MsiInstallProductW"));
-        assert_eq!(find("MSI.DLL", "MsiConfigureProductExW").map(|a| a.4), Some(16));
+        assert_eq!(find("Cabinet.dll", "#22").map(|a| a.name), Some("FDICopy"));
+        assert_eq!(find("msi.dll", "#88").map(|a| a.name), Some("MsiInstallProductW"));
+        assert_eq!(find("MSI.DLL", "MsiConfigureProductExW").map(|a| a.pops), Some(16));
         assert!(find("msi.dll", "MsiCloseHandle").is_none());
         assert_eq!(arg_count("Start:FDICopy"), Some(1));
         assert_eq!(arg_count("Start:Nothing"), None);

@@ -190,9 +190,9 @@ pub struct MsiState {
 
 fn new_handle(ctx: &ApiContext, handle: Handle) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    shared.msi.next += 1;
-    let id = 0x4D00_0000 + shared.msi.next;
-    shared.msi.handles.insert(id, handle);
+    shared.ext.get_mut::<MsiState>().next += 1;
+    let id = 0x4D00_0000 + shared.ext.get_mut::<MsiState>().next;
+    shared.ext.get_mut::<MsiState>().handles.insert(id, handle);
     id
 }
 
@@ -540,7 +540,7 @@ impl Job {
         let handle = new_handle(ctx, Handle::Session(session.clone()));
         let (external, log) = {
             let shared = ctx.shared.borrow();
-            (shared.msi.external, shared.msi.log.clone())
+            (shared.ext.get::<MsiState>().external, shared.ext.get::<MsiState>().log.clone())
         };
         Job {
             session,
@@ -574,7 +574,7 @@ impl Job {
         match std::mem::replace(&mut self.waiting, Waiting::Nothing) {
             Waiting::Message(kind, record) => {
                 if record != 0 {
-                    ctx.shared.borrow_mut().msi.handles.remove(&record);
+                    ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.remove(&record);
                 }
                 // Cancel, from the progress the user saw.
                 if result == IDCANCEL && self.finished.is_none() && matches!(kind, MESSAGE_PROGRESS | MESSAGE_ACTIONSTART | MESSAGE_ACTIONDATA) {
@@ -737,7 +737,7 @@ impl Job {
 
     pub fn finish(self, ctx: &ApiContext) {
         let mut shared = ctx.shared.borrow_mut();
-        shared.msi.handles.remove(&self.handle);
+        shared.ext.get_mut::<MsiState>().handles.remove(&self.handle);
         for file in &self.temporary {
             if let Some(block) = file.strip_prefix('#').and_then(|b| b.parse().ok()) {
                 shared.heap.free(block);
@@ -800,7 +800,7 @@ fn install(ctx: &ApiContext, path: &str, command: &str) -> Result<Job, u32> {
             properties.push(("OTW_LocalPackage".into(), cached));
         }
     }
-    properties.push(("UILevel".into(), ctx.shared.borrow().msi.ui_level.unwrap_or(5).to_string()));
+    properties.push(("UILevel".into(), ctx.shared.borrow().ext.get::<MsiState>().ui_level.unwrap_or(5).to_string()));
     let mut session = Session::new(db, path, &system_properties(ctx), &properties);
     session.begin();
     Ok(Job::new(ctx, session))
@@ -833,7 +833,7 @@ pub fn install_package<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
     match install(ctx, path, command) {
         Ok(mut job) => {
             let first = job.step(ctx, memory, 0);
-            jobs::run(ctx, memory, jobs::Job::Msi(Box::new(job)), first)
+            jobs::run(ctx, memory, Box::new(job), first)
         }
         Err(code) => code,
     }
@@ -849,9 +849,19 @@ pub fn remove_product<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
     match started {
         Ok(mut job) => {
             let first = job.step(ctx, memory, 0);
-            jobs::run(ctx, memory, jobs::Job::Msi(Box::new(job)), first)
+            jobs::run(ctx, memory, Box::new(job), first)
         }
         Err(code) => code,
+    }
+}
+
+impl jobs::Steps for Job {
+    fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, result: u32) -> Action {
+        Job::step(self, ctx, memory, result)
+    }
+
+    fn finish(self: Box<Self>, ctx: &ApiContext) {
+        Job::finish(*self, ctx);
     }
 }
 
@@ -872,7 +882,7 @@ pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &st
     match started {
         Ok(mut job) => {
             let action = job.step(ctx, memory, 0);
-            (Some(jobs::Job::Msi(Box::new(job))), action)
+            (Some(Box::new(job)), action)
         }
         Err(code) => {
             if std::env::var_os("OTW_TRACE_MSI").is_some() {
@@ -884,14 +894,14 @@ pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &st
 }
 
 fn record_field(ctx: &ApiContext, handle: u32, field: u32) -> Option<Field> {
-    match ctx.shared.borrow().msi.handles.get(&handle) {
+    match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&handle) {
         Some(Handle::Record(fields)) => Some(fields.get(field as usize).cloned().unwrap_or(Field::Null)),
         _ => None,
     }
 }
 
 fn session_of(ctx: &ApiContext, handle: u32) -> Option<Rc<RefCell<Session>>> {
-    match ctx.shared.borrow().msi.handles.get(&handle) {
+    match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&handle) {
         Some(Handle::Session(session)) => Some(session.clone()),
         _ => None,
     }
@@ -908,7 +918,7 @@ fn field_text(field: &Field) -> String {
 /// MsiFormatRecord: field 0 formatted with the record's fields (and the
 /// session's properties, with a session).
 fn format_record(ctx: &ApiContext, session: u32, record: u32) -> Option<String> {
-    let fields = match ctx.shared.borrow().msi.handles.get(&record) {
+    let fields = match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&record) {
         Some(Handle::Record(fields)) => fields.clone(),
         _ => return None,
     };
@@ -938,18 +948,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     let value = match name {
         // ── Handles and records ──
         "MsiCloseHandle" => {
-            let known = ctx.shared.borrow_mut().msi.handles.remove(&args[0]).is_some();
+            let known = ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.remove(&args[0]).is_some();
             if known || args[0] == 0 { ERROR_SUCCESS } else { ERROR_INVALID_HANDLE }
         }
         "MsiCloseAllHandles" => {
-            ctx.shared.borrow_mut().msi.handles.retain(|_, h| matches!(h, Handle::Session(_)));
+            ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.retain(|_, h| matches!(h, Handle::Session(_)));
             0
         }
         // At most 65535 fields, as on Windows (NULL past them): the count
         // is the program's (#348).
         "MsiCreateRecord" if args[0] > 0xFFFF => 0,
         "MsiCreateRecord" => new_handle(ctx, Handle::Record(vec![Field::Null; args[0] as usize + 1])),
-        "MsiRecordGetFieldCount" => match ctx.shared.borrow().msi.handles.get(&args[0]) {
+        "MsiRecordGetFieldCount" => match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&args[0]) {
             Some(Handle::Record(fields)) => fields.len() as u32 - 1,
             _ => u32::MAX,
         },
@@ -971,7 +981,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                     text => Field::Str(text),
                 },
             };
-            match ctx.shared.borrow_mut().msi.handles.get_mut(&args[0]) {
+            match ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.get_mut(&args[0]) {
                 Some(Handle::Record(fields)) => {
                     let index = args[1] as usize;
                     if index >= fields.len() {
@@ -984,7 +994,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 _ => ERROR_INVALID_HANDLE,
             }
         }
-        "MsiRecordClearData" => match ctx.shared.borrow_mut().msi.handles.get_mut(&args[0]) {
+        "MsiRecordClearData" => match ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.get_mut(&args[0]) {
             Some(Handle::Record(fields)) => {
                 fields.iter_mut().for_each(|f| *f = Field::Null);
                 ERROR_SUCCESS
@@ -999,34 +1009,34 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // ── The user interface ──
         "MsiSetInternalUI" => {
             let mut shared = ctx.shared.borrow_mut();
-            let previous = shared.msi.ui_level.unwrap_or(1);
+            let previous = shared.ext.get_mut::<MsiState>().ui_level.unwrap_or(1);
             // INSTALLUILEVEL_NOCHANGE keeps it.
             if args[0] != 0 {
-                shared.msi.ui_level = Some(args[0]);
+                shared.ext.get_mut::<MsiState>().ui_level = Some(args[0]);
             }
             previous
         }
         // (handler, filter, context): the previous handler.
         "MsiSetExternalUIW" | "MsiSetExternalUIA" => {
             let mut shared = ctx.shared.borrow_mut();
-            let previous = shared.msi.external.filter(|e| !e.record).map_or(0, |e| e.handler);
-            shared.msi.external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context: args[2], record: false });
+            let previous = shared.ext.get_mut::<MsiState>().external.filter(|e| !e.record).map_or(0, |e| e.handler);
+            shared.ext.get_mut::<MsiState>().external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context: args[2], record: false });
             previous
         }
         // (handler, filter, context, &previous)
         "MsiSetExternalUIRecord" => {
             let mut shared = ctx.shared.borrow_mut();
-            let previous = shared.msi.external.filter(|e| e.record).map_or(0, |e| e.handler);
+            let previous = shared.ext.get_mut::<MsiState>().external.filter(|e| e.record).map_or(0, |e| e.handler);
             if args[3] != 0 {
                 let _ = memory.write_u32(args[3], previous);
             }
-            shared.msi.external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context: args[2], record: true });
+            shared.ext.get_mut::<MsiState>().external = (args[0] != 0).then_some(External { handler: args[0], filter: args[1], context: args[2], record: true });
             ERROR_SUCCESS
         }
         // (mode, file, attributes)
         "MsiEnableLogW" | "MsiEnableLogA" => {
             let path = read_text(memory, args[1], wide);
-            ctx.shared.borrow_mut().msi.log = (args[0] != 0 && !path.is_empty()).then_some(path);
+            ctx.shared.borrow_mut().ext.get_mut::<MsiState>().log = (args[0] != 0 && !path.is_empty()).then_some(path);
             ERROR_SUCCESS
         }
         // ── Installing ──
@@ -1292,7 +1302,7 @@ mod tests {
         assert_eq!(call(&mut memory, "MsiSetExternalUIW", &[0x1000, 0xFFFF_FFFF, 7]), 0);
         assert_eq!(call(&mut memory, "MsiSetExternalUIW", &[0x2000, 0xFFFF_FFFF, 7]), 0x1000);
         assert_eq!(call(&mut memory, "MsiSetExternalUIRecord", &[0x3000, 0xFFFF_FFFF, 7, 0x10]), 0);
-        assert!(ctx.shared.borrow().msi.external.unwrap().record);
+        assert!(ctx.shared.borrow().ext.get::<MsiState>().external.unwrap().record);
     }
 
     #[test]

@@ -410,7 +410,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object:
     if let Some(owner) = object.owner() {
         add_ref(memory, owner);
     }
-    ctx.shared.borrow_mut().audio.objects.insert(address, object);
+    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().objects.insert(address, object);
     address
 }
 
@@ -424,7 +424,7 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
     let count = refs(memory, object).saturating_sub(1);
     set_refs(memory, object, count);
     if count == 0 {
-        let gone = ctx.shared.borrow_mut().audio.objects.remove(&object);
+        let gone = ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().objects.remove(&object);
         match gone {
             Some(Object::Client(client)) => {
                 if client.stream != 0 && client.capture {
@@ -472,12 +472,12 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
 }
 
 fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
-    let Some(kind) = ctx.shared.borrow().audio.objects.get(&object).map(Object::kind) else {
+    let Some(kind) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object).map(Object::kind) else {
         return E_NOINTERFACE;
     };
     // An endpoint's IMMEndpoint: an object of its own.
     if let (Kind::Device, true) = (kind, guid(IID_ENDPOINT) == iid) {
-        let capture = matches!(ctx.shared.borrow().audio.objects.get(&object), Some(Object::Device(true)));
+        let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object), Some(Object::Device(true)));
         let endpoint = new_object(ctx, memory, Object::Endpoint(capture));
         return give(memory, out, endpoint);
     }
@@ -525,14 +525,14 @@ fn read_format<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> Option<Forma
 }
 
 fn client(ctx: &ApiContext, object: u32) -> Option<Client> {
-    match ctx.shared.borrow().audio.objects.get(&object) {
+    match ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object) {
         Some(Object::Client(c)) => Some(c.clone()),
         _ => None,
     }
 }
 
 fn with_client<R>(ctx: &ApiContext, object: u32, f: impl FnOnce(&mut Client) -> R) -> Option<R> {
-    match ctx.shared.borrow_mut().audio.objects.get_mut(&object) {
+    match ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().objects.get_mut(&object) {
         Some(Object::Client(c)) => Some(f(c)),
         _ => None,
     }
@@ -540,7 +540,7 @@ fn with_client<R>(ctx: &ApiContext, object: u32, f: impl FnOnce(&mut Client) -> 
 
 /// The client a service object serves.
 fn served(ctx: &ApiContext, object: u32) -> u32 {
-    ctx.shared.borrow().audio.objects.get(&object).and_then(Object::owner).unwrap_or(0)
+    ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object).and_then(Object::owner).unwrap_or(0)
 }
 
 /// A float argument: 32-bit code passes it on the stack, x64 in the XMM
@@ -582,7 +582,8 @@ fn put_u64<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: u64) {
 fn streams_of(ctx: &ApiContext, client: u32) -> Vec<u32> {
     let shared = ctx.shared.borrow();
     shared
-        .audio
+        .ext
+        .get::<super::State>()
         .objects
         .iter()
         .filter(|(&address, _)| client == 0 || address == client)
@@ -663,11 +664,11 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
         // ── IMMDeviceCollection ──
         (Kind::Collection, "GetCount") => {
-            let listed = ctx.shared.borrow().audio.objects.get(&this).map(Object::listed).unwrap_or_default();
+            let listed = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this).map(Object::listed).unwrap_or_default();
             put_u32(memory, arg(1), listed.len() as u32)
         }
         (Kind::Collection, "Item") => {
-            let listed = ctx.shared.borrow().audio.objects.get(&this).map(Object::listed).unwrap_or_default();
+            let listed = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this).map(Object::listed).unwrap_or_default();
             match listed.get(arg(1) as usize) {
                 Some(&capture) => {
                     let object = new_object(ctx, memory, Object::Device(capture));
@@ -682,7 +683,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // (iid, context, parameters, &interface)
             let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
             let is = |text: &str| guid(text) == iid.as_slice();
-            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Device(true)));
+            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Device(true)));
             let object = if is(IID_AUDIO_CLIENT) || is(IID_AUDIO_CLIENT2) || is(IID_AUDIO_CLIENT3) {
                 Some(Object::Client(Client { capture, ..Client::default() }))
             } else if is(IID_ENDPOINT_VOLUME) {
@@ -706,19 +707,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
         }
         (Kind::Device, "OpenPropertyStore") => {
-            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Device(true)));
+            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Device(true)));
             let object = new_object(ctx, memory, Object::Properties(capture));
             give(memory, arg(2), object)
         }
         (Kind::Device, "GetId") => {
-            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Device(true)));
+            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Device(true)));
             let text = task_string(ctx, memory, device_id(capture));
             give(memory, arg(1), text)
         }
 
         // ── IMMEndpoint ──
         (Kind::Endpoint, "GetDataFlow") => {
-            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Endpoint(true)));
+            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Endpoint(true)));
             put_u32(memory, arg(1), u32::from(capture))
         }
         (Kind::Device, "GetState") => put_u32(memory, arg(1), 1), // DEVICE_STATE_ACTIVE
@@ -736,7 +737,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
         }
         (Kind::Properties, "GetValue") => {
-            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::Properties(true)));
+            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::Properties(true)));
             get_property(ctx, memory, capture, arg(1), arg(2))
         }
         (Kind::Properties, "SetValue") => 0x8003_0005, // STG_E_ACCESSDENIED
@@ -973,14 +974,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 let streams = streams_of(ctx, served(ctx, this));
                 mixer::with(|m| streams.iter().for_each(|&s| if let Some(s) = m.stream_mut(s) { s.volume = [level; 2] }));
                 if served(ctx, this) == 0 {
-                    ctx.shared.borrow_mut().audio.session_volume = Some(level);
+                    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().session_volume = Some(level);
                 }
                 S_OK
             }
         }
         (Kind::SimpleVolume, "GetMasterVolume") => {
             let streams = streams_of(ctx, served(ctx, this));
-            let fallback = ctx.shared.borrow().audio.session_volume.unwrap_or(1.0);
+            let fallback = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().session_volume.unwrap_or(1.0);
             let level = mixer::with(|m| streams.first().and_then(|&s| m.stream(s)).map_or(fallback, |s| s.volume[0].max(s.volume[1])));
             put_f32(memory, arg(1), level)
         }
@@ -1043,7 +1044,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
         // ── IAudioEndpointVolume: the master volume ──
         (Kind::EndpointVolume, method) => {
-            let capture = matches!(ctx.shared.borrow().audio.objects.get(&this), Some(Object::EndpointVolume(true)));
+            let capture = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&this), Some(Object::EndpointVolume(true)));
             endpoint_volume(memory, capture, method, args)
         }
 
@@ -1143,7 +1144,7 @@ fn initialize<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object:
         return E_OUTOFMEMORY;
     }
     let (owner, name) = (super::pid(ctx), super::stream_name(ctx));
-    let session = ctx.shared.borrow().audio.session_volume;
+    let session = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().session_volume;
     let stream = if existing.capture {
         crate::audio::input::with(|r| r.open(owner, format.rate, &name))
     } else {
@@ -1390,7 +1391,7 @@ fn due(signalled: u64, now: u64) -> bool {
 pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M) {
     let now = crate::audio::now_us();
     let mut shared = ctx.shared.borrow_mut();
-    let super::State { objects, notices, .. } = &mut shared.audio;
+    let super::State { objects, notices, .. } = shared.ext.get_mut::<crate::win32::audio::State>();
     for object in objects.values_mut() {
         let Object::Client(c) = object else { continue };
         if !c.running || c.event == 0 {
@@ -1450,7 +1451,7 @@ mod tests {
         fn new(ptr_size: u32) -> Self {
             let ctx = ApiContext::default();
             // The tests take the notices themselves.
-            ctx.shared.borrow_mut().audio.delivering = true;
+            ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().delivering = true;
             Self { ctx, memory: Sparse::new(ptr_size), scratch: 0x8000 }
         }
 
@@ -1605,7 +1606,7 @@ mod tests {
             assert_eq!(t.call(Kind::Device, "QueryInterface", &[device, iid, 0x7000]), E_NOINTERFACE);
             assert_eq!(t.call(Kind::Device, "Release", &[device]), 1);
             assert_eq!(t.call(Kind::Device, "Release", &[device]), 0);
-            assert!(!t.ctx.shared.borrow().audio.objects.contains_key(&device));
+            assert!(!t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.contains_key(&device));
         }
     }
 
@@ -1680,7 +1681,7 @@ mod tests {
             mixer::with(|m| m.render(&mut out));
             assert_eq!(out[0], [0.0, 0.0]);
             assert_eq!(t.call(Kind::Client, "Start", &[client]), S_OK);
-            assert_eq!(t.ctx.shared.borrow().audio.notices, vec![super::super::Notice::Event(0x5150)], "the event, at once");
+            assert_eq!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices, vec![super::super::Notice::Event(0x5150)], "the event, at once");
             mixer::with(|m| m.render(&mut out));
             assert_eq!(out[99], [0.25, -0.25]);
             t.call(Kind::Client, "GetCurrentPadding", &[client, 0x7100]);
@@ -1707,12 +1708,12 @@ mod tests {
             assert!(mixer::with(|m| m.stream(stream).is_some()));
             t.call(Kind::Clock, "Release", &[clock]);
             assert!(mixer::with(|m| m.stream(stream).is_none()));
-            assert!(t.ctx.shared.borrow().audio.objects.is_empty());
+            assert!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.is_empty());
         }
     }
 
     fn client_stream(t: &Test, client: u32) -> u32 {
-        match t.ctx.shared.borrow().audio.objects.get(&client) {
+        match t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&client) {
             Some(Object::Client(c)) => c.stream,
             _ => 0,
         }
@@ -1855,7 +1856,7 @@ mod tests {
             t.call(Kind::Capture, "GetNextPacketSize", &[capture, 0x7100]);
             assert_eq!(t.memory.read_u32(0x7100), Some(0));
             assert_eq!(t.call(Kind::Client, "Start", &[client]), S_OK);
-            assert_eq!(t.ctx.shared.borrow().audio.notices, vec![super::super::Notice::Event(0x77)]);
+            assert_eq!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices, vec![super::super::Notice::Event(0x77)]);
             // 1.5 periods: one packet (480 frames), the rest waits.
             let frames: Vec<[f32; 2]> = (0..720).map(|i| [i as f32 / 1024.0, -0.25]).collect();
             crate::audio::input::with(|r| r.push(&frames));
@@ -1942,15 +1943,15 @@ mod tests {
         poll(&t.ctx, &mut t.memory);
         // (Not again within the period, unless the clock is so slow that
         // a period passed.)
-        let notices = t.ctx.shared.borrow().audio.notices.len();
+        let notices = t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices.len();
         assert!(notices >= 1);
         with_client(&t.ctx, client, |c| c.signalled = 0);
         poll(&t.ctx, &mut t.memory);
-        assert_eq!(t.ctx.shared.borrow().audio.notices.len(), notices + 1);
+        assert_eq!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices.len(), notices + 1);
         t.call(Kind::Client, "Stop", &[client]);
         with_client(&t.ctx, client, |c| c.signalled = 0);
         poll(&t.ctx, &mut t.memory);
-        assert_eq!(t.ctx.shared.borrow().audio.notices.len(), notices + 1, "stopped: no more");
+        assert_eq!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices.len(), notices + 1, "stopped: no more");
         // A period is 10 ms.
         assert!(!due(5_000, 14_999) && due(5_000, 15_000));
         t.call(Kind::Client, "Release", &[client]);

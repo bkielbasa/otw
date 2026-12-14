@@ -257,7 +257,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "TryEnterCriticalSection" | "InitializeCriticalSection" | "DeleteCriticalSection"
         | "ReinitializeCriticalSection" | "OTW_ThreadStart" | "TlsGetValue"
         | "DisableThreadLibraryCalls" => 1,
-        "OTW_RunDll32" | "OTW_MsiExec" | "OTW_RegSvr32" => 0,
+        "OTW_RunDll32" | "OTW_RegSvr32" => 0,
         "WaitForSingleObject" | "SleepEx" | "GetExitCodeThread" | "TlsSetValue" | "TerminateThread"
         | "GetExitCodeProcess"
         | "InitializeCriticalSectionAndSpinCount" => 2,
@@ -1176,9 +1176,9 @@ fn ready<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32,
         match shared.sync.waits.get(&thread) {
             None => {
                 drop(shared);
-                // A thread in WinSock's `select` goes on when a socket is
-                // ready or its time is up.
-                return crate::win32::winsock::select_ready(&mut ctx.shared.borrow_mut(), thread).unwrap_or(true);
+                // A thread in a leaf's wait (WinSock's `select`) goes on
+                // when a socket is ready or its time is up.
+                return crate::win32::dlls::registry::wait_ready(&mut ctx.shared.borrow_mut(), thread).unwrap_or(true);
             }
             Some(wait) => wait.clone(),
         }
@@ -2292,7 +2292,7 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
         crate::win32::ipc::poll(ctx, memory);
         drop(doing);
         // Sound played meanwhile: buffers done, events set.
-        crate::win32::audio::poll(ctx, memory);
+        crate::win32::dlls::registry::poll(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory));
         let _ = crate::win32::console::poll(ctx, memory);
         if memory.stopping() {
             return Outcome::Timeout;
@@ -2377,7 +2377,7 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
             continue;
         }
         let apcs_to_come = wait.alertable && ctx.shared.borrow().sync.apcs.next_due(thread).is_some();
-        let endless = wait.deadline.is_none() && !wait.messages && !apcs_to_come && !crate::win32::audio::busy(ctx);
+        let endless = wait.deadline.is_none() && !wait.messages && !apcs_to_come && !crate::win32::dlls::registry::busy(ctx);
         if endless && alone(memory) && !set_from_outside(ctx, &wait) {
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                 eprintln!("[thread] {thread} wait on {:?}: nothing else can run; it succeeds", wait.handles);
@@ -2432,7 +2432,7 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
             let cap = next_apc.map_or(cap, |due| due.saturating_sub(now).min(cap));
             // Playing sound is looked at often (its events are due every
             // few milliseconds).
-            let cap = if crate::win32::audio::busy(ctx) { cap.min(3) } else { cap };
+            let cap = if crate::win32::dlls::registry::busy(ctx) { cap.min(3) } else { cap };
             let remaining = wait.deadline.map(|d| d.saturating_sub(now)).unwrap_or(cap).min(cap);
             // Until another process changes something, or a while.
             let _ = generation;
@@ -2856,12 +2856,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 regs,
             });
             ok(0)
-        }
-        // MSIEXEC.EXE's program.
-        "OTW_MsiExec" => {
-            let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
-            let code = crate::win32::msi::msiexec::run(ctx, memory, &line);
-            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
         // REGSVR32.EXE's program.
         "OTW_RegSvr32" => {

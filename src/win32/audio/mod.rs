@@ -77,7 +77,7 @@ impl State {
 
 /// Whether the process has sound playing (its waits then look at it often).
 pub fn busy(ctx: &ApiContext) -> bool {
-    ctx.shared.try_borrow().is_ok_and(|shared| shared.audio.busy())
+    ctx.shared.try_borrow().is_ok_and(|shared| shared.ext.find::<State>().is_some_and(State::busy))
 }
 
 /// The DLL's name without its extension, in lower case.
@@ -139,7 +139,7 @@ pub fn tracing() -> bool {
 /// notices; then give them. Cheap when the process plays nothing.
 pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
     let busy = match ctx.shared.try_borrow() {
-        Ok(shared) => shared.audio.busy() && !shared.audio.delivering,
+        Ok(shared) => shared.ext.find::<State>().is_some_and(|state| state.busy() && !state.delivering),
         Err(_) => false,
     };
     if !busy {
@@ -156,11 +156,14 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
     let notices = {
         let mut shared = ctx.shared.borrow_mut();
-        if shared.audio.delivering || shared.audio.notices.is_empty() {
+        let Some(state) = shared.ext.find_mut::<State>() else {
+            return;
+        };
+        if state.delivering || state.notices.is_empty() {
             return;
         }
-        shared.audio.delivering = true;
-        std::mem::take(&mut shared.audio.notices)
+        state.delivering = true;
+        std::mem::take(&mut state.notices)
     };
     for notice in notices {
         match notice {
@@ -178,7 +181,7 @@ pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
             }
         }
     }
-    ctx.shared.borrow_mut().audio.delivering = false;
+    ctx.shared.borrow_mut().ext.get_mut::<State>().delivering = false;
 }
 
 /// Call another function of the subsystem.
@@ -243,6 +246,138 @@ pub fn message_beep(ctx: &ApiContext) {
     winmm::play_frames(ctx, crate::audio::wav::chime(), crate::audio::mixer::RATE, false);
 }
 
+/// Sound (WinMM, DirectSound, WASAPI, AVRT, KERNEL32's Beep) in the DLL
+/// registry (#401): a 32-bit program's calls run the 64-bit code, its COM
+/// objects' methods go through OLE32's table, its devices are polled while
+/// threads call, wait and look for messages.
+pub struct Audio;
+
+/// What `leaves` registers.
+pub static DLL: Audio = Audio;
+
+fn is_ole32(dll: &str) -> bool {
+    dll == "ole32.dll"
+}
+
+impl crate::win32::dlls::Dll for Audio {
+    fn name(&self) -> &'static str {
+        "audio"
+    }
+
+    fn order(&self) -> u8 {
+        30
+    }
+
+    fn wide32_arg_count(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
+        Some(Some(arg_count(dll, name.as_str()?)?))
+    }
+
+    fn wide32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let text = name.as_str().filter(|text| arg_count(dll, text).is_some())?;
+        let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+        Some(call(ctx, memory, dll, text, &wide))
+    }
+
+    fn arg_count64(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
+        Some(Some(arg_count(dll, name.as_str()?)?))
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let text = name.as_str().filter(|text| arg_count(dll, text).is_some())?;
+        Some(call(ctx, memory, dll, text, args))
+    }
+
+    fn entry_points(&self, entries: &mut Vec<(String, String)>) {
+        entries.extend(wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
+        entries.extend(dsound::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
+    }
+
+    fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
+        is_ole32(dll).then(|| wasapi::arg_count(name).or_else(|| dsound::arg_count(name))).flatten()
+    }
+
+    fn ole_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], _count: usize) -> crate::win32::dlls::Answer<ApiOutcome> {
+        if !is_ole32(dll) {
+            return None;
+        }
+        if wasapi::arg_count(name).is_some() {
+            return Some(wasapi::dispatch(ctx, memory, name, args));
+        }
+        dsound::arg_count(name).is_some().then(|| dsound::dispatch(ctx, memory, name, args))
+    }
+
+    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u32, iid: u32, out: u32) -> Option<u32> {
+        if outer != 0 {
+            return None;
+        }
+        if clsid == wasapi::guid(wasapi::CLSID_MM_DEVICE_ENUMERATOR) {
+            let iid = memory.read_bytes(iid, 16).unwrap_or_default();
+            return Some(wasapi::create(ctx, memory, &iid, out));
+        }
+        if dsound::is_class(clsid) {
+            let iid = memory.read_bytes(iid, 16).unwrap_or_default();
+            return Some(dsound::create(ctx, memory, &iid, out));
+        }
+        None
+    }
+
+    fn poll(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        poll(ctx, memory);
+    }
+
+    fn busy(&self, ctx: &ApiContext) -> bool {
+        busy(ctx)
+    }
+
+    fn message_beep(&self, ctx: &ApiContext) -> bool {
+        message_beep(ctx);
+        true
+    }
+}
+
 /// Serialises the tests that use the system's mixer (which they share).
 #[cfg(test)]
 pub(crate) static TEST_MIXER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+mod tests {
+    use crate::kernel::pe::ImportName;
+    use crate::win32::dlls::registry;
+    use crate::win32::GuestMemory;
+    use crate::win32::nt6::testing::{call32, x64, x86};
+
+    #[test]
+    fn sound_reaches_it_through_the_dll_registry() {
+        // Sound registers with the core (#401): a 32-bit program's WinMM
+        // and AVRT calls run the 64-bit code, a 64-bit one's go with the
+        // other leaves, its COM objects' methods go through OLE32's table,
+        // its device enumerator is a class of CoCreateInstance, and the
+        // core's waits ask it whether sound is playing.
+        let (ctx, mut m) = x86();
+        assert_eq!(call32(&ctx, &mut m, "WINMM.dll", "waveOutGetNumDevs", &[]), 1);
+        assert_eq!(crate::win32::arg_count("avrt.dll", &ImportName::ByName("AvSetMmThreadCharacteristicsW".into())), Some(2));
+        assert_eq!(crate::win32::arg_count("KERNEL32.dll", &ImportName::ByName("Beep".into())), Some(2));
+        assert!(!registry::busy(&ctx), "nothing plays");
+
+        let (ctx, mut m) = x64();
+        let import = ImportName::ByName("waveOutGetNumDevs".into());
+        assert_eq!(crate::win32::x64::arg_count(&ctx, "winmm.dll", &import), Some(0));
+        let outcome = crate::kernel::syscall::SystemCalls::call(&ctx, &mut m, "winmm.dll", &import, &crate::kernel::syscall::Args::from_wide(&[], true), 0);
+        assert_eq!(outcome.map(|outcome| outcome.value), Some(1));
+
+        // CoCreateInstance(CLSID_MMDeviceEnumerator, IUnknown).
+        let (ctx, mut m) = x86();
+        let _ = m.write_bytes(0x200, &super::wasapi::guid("00000000-0000-0000-C000-000000000046"));
+        let enumerator = super::wasapi::guid(super::wasapi::CLSID_MM_DEVICE_ENUMERATOR);
+        let mut memory = crate::kernel::memory::AsDyn(&mut m);
+        assert_eq!(registry::create_instance(&ctx, &mut memory, &enumerator, 0, 0x200, 0x300), Some(0));
+        assert_eq!(registry::create_instance(&ctx, &mut memory, &enumerator, 0x10, 0x200, 0x300), None, "not aggregated");
+        assert_ne!(m.read_u32(0x300), Some(0));
+        assert_eq!(ctx.shared.borrow().ext.get::<super::State>().objects.len(), 1, "the enumerator, in the leaf's state");
+
+        let method = super::wasapi::entry_names().remove(0);
+        assert!(registry::ole_arg_count("ole32.dll", &method).is_some());
+        assert!(registry::ole_arg_count("kernel32.dll", &method).is_none());
+        assert!(crate::win32::entry_points().contains(&("OLE32.dll".to_owned(), method)));
+    }
+}

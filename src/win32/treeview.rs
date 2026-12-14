@@ -81,7 +81,7 @@ fn rd<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u32 {
 
 fn with_tree<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut TreeView) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
-    let tree = shared.gui.tree_views.entry(hwnd).or_insert_with(|| TreeView { next: 1, indent: 19, ..TreeView::default() });
+    let tree = shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.entry(hwnd).or_insert_with(|| TreeView { next: 1, indent: 19, ..TreeView::default() });
     f(tree)
 }
 
@@ -438,7 +438,7 @@ fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
         });
     }
     for (list, index, x, y) in images {
-        let image = ctx.shared.borrow().image_lists.get(&list).and_then(|l| l.images.get(index.max(0) as usize).cloned());
+        let image = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).and_then(|l| l.images.get(index.max(0) as usize).cloned());
         if let Some(image) = image {
             commctrl::draw_image(ctx, memory, hdc, x, y, &image, None, false);
         }
@@ -762,7 +762,7 @@ pub fn treeview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
         }
         user::WM_GETDLGCODE => 0x1 | 0x4, // DLGC_WANTARROWS | DLGC_WANTCHARS
         user::WM_DESTROY => {
-            ctx.shared.borrow_mut().gui.tree_views.remove(&hwnd);
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().tree_views.remove(&hwnd);
             0
         }
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),

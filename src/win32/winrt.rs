@@ -172,7 +172,7 @@ pub struct State {
 }
 
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
-    if let Some(&table) = ctx.shared.borrow().winrt.vtables.get(&kind) {
+    if let Some(&table) = ctx.shared.borrow().ext.get::<State>().vtables.get(&kind) {
         return table;
     }
     let names: Vec<String> = INSPECTABLE.iter().chain(methods(kind)).map(|m| format!("{}{m}", prefix(kind))).collect();
@@ -181,13 +181,13 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
     for (index, name) in names.iter().enumerate() {
         let _ = memory.write_ptr(table + size * index as u32, ctx.builtin_proc(name) as u64);
     }
-    ctx.shared.borrow_mut().winrt.vtables.insert(kind, table);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().vtables.insert(kind, table);
     table
 }
 
 /// The pointer to `kind`'s interface of `object` (0: a new object).
 fn interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: Kind) -> u32 {
-    if let Some(&va) = ctx.shared.borrow().winrt.faces.get(&(object, kind)) {
+    if let Some(&va) = ctx.shared.borrow().ext.get::<State>().faces.get(&(object, kind)) {
         return va;
     }
     let table = vtable(ctx, memory, kind);
@@ -197,8 +197,8 @@ fn interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, kind: 
     let _ = memory.write_ptr(va + size, 0);
     let object = if object == 0 { va } else { object };
     let mut shared = ctx.shared.borrow_mut();
-    shared.winrt.objects.insert(va, (object, kind));
-    shared.winrt.faces.insert((object, kind), va);
+    shared.ext.get_mut::<State>().objects.insert(va, (object, kind));
+    shared.ext.get_mut::<State>().faces.insert((object, kind), va);
     va
 }
 
@@ -233,7 +233,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let rest = name.strip_prefix("WR_")?;
     let (_, method) = rest.split_once('_')?;
     let this = p(0);
-    let Some((object, kind)) = ctx.shared.borrow().winrt.objects.get(&this).copied() else {
+    let Some((object, kind)) = ctx.shared.borrow().ext.get::<State>().objects.get(&this).copied() else {
         return ok(E_INVALIDARG);
     };
     if std::env::var_os("OTW_TRACE_COM").is_some() {
@@ -302,8 +302,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "AddTextScaleFactorChanged" | "AddColorValuesChanged" => {
             let token = {
                 let mut shared = ctx.shared.borrow_mut();
-                shared.winrt.next_token += 1;
-                shared.winrt.next_token
+                shared.ext.get_mut::<State>().next_token += 1;
+                shared.ext.get_mut::<State>().next_token
             };
             let _ = memory.write_u64(p(2), token);
             ok(S_OK)

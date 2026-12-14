@@ -25,29 +25,27 @@ use crate::{
 mod alloc2;
 pub mod clr;
 mod com;
-mod crypt;
+pub(crate) mod crypt;
 pub mod display;
 mod geo;
-mod inet;
-mod iphlp;
+pub(crate) mod inet;
+pub(crate) mod iphlp;
 mod kernel;
 mod locale_names;
-mod net;
+pub(crate) mod net;
 mod nls;
 mod path;
 mod process;
 mod sspi;
 mod minidump;
 mod ui10;
-mod urlmon;
+pub(crate) mod urlmon;
 pub mod win10;
-mod winhttp;
-mod wintrust;
+pub(crate) mod winhttp;
+pub(crate) mod wintrust;
 
 pub use display::set_graphics_mode;
 pub use process::Counters;
-pub use inet::FUNCTIONS as INET_FUNCTIONS;
-pub use wintrust::FUNCTIONS as TRUST_FUNCTIONS;
 
 #[derive(Debug, Default)]
 pub struct State {
@@ -74,8 +72,6 @@ pub struct State {
     /// Function tables looked up through a callback
     /// (RtlInstallFunctionTableCallback).
     pub table_callbacks: Vec<clr::TableCallback>,
-    /// URLMON's feature controls the process set.
-    pub features: urlmon::Features,
     /// CoIncrementMTAUsage's cookies held, and how many were handed out.
     pub mta_usage: HashSet<u32>,
     pub mta_cookies: u32,
@@ -83,36 +79,21 @@ pub struct State {
     pub input_scopes: HashMap<u32, Vec<u32>>,
     /// A 32-bit process's DEP (SetProcessDEPPolicy), once asked or set.
     pub dep: Option<win10::Dep>,
-    /// WinINet's handles (sessions, connections, requests).
-    pub inet: crate::win32::inet::handles::Handles,
-    /// WinVerifyTrust's results, signed messages and their certificates.
-    pub trust: wintrust::State,
-}
-
-/// IP Helper, DNS and WinHTTP's proxy functions (`iphlp`, `net`,
-/// `winhttp`), for the 32-bit programs' list (`NT6_FOR_32_BIT`): they write
-/// their results in the process's layout (`GuestMemory::ptr_size`).
-pub fn is_network_function(name: &str) -> bool {
-    net::arg_count(name).is_some() || iphlp::arg_count(name).is_some() || winhttp::arg_count(name).is_some()
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
     process::arg_count(name)
         .or_else(|| geo::arg_count(name))
         .or_else(|| display::arg_count(name))
-        .or_else(|| inet::arg_count(name))
-        .or_else(|| net::arg_count(name))
-        .or_else(|| iphlp::arg_count(name))
-        .or_else(|| winhttp::arg_count(name))
-        .or_else(|| wintrust::arg_count(name))
-        .or_else(|| crypt::arg_count(name))
+        // The leaves' (WinINet, IP Helper, DNS, WinHTTP, URLMON;
+        // WinTrust, CryptoAPI's newer functions).
+        .or_else(|| crate::win32::dlls::registry::nt6_arg_count(name))
         .or_else(|| com::arg_count(name))
         .or_else(|| path::arg_count(name))
         .or_else(|| sspi::arg_count(name))
         .or_else(|| kernel::arg_count(name))
         .or_else(|| clr::arg_count(name))
         .or_else(|| nls::arg_count(name))
-        .or_else(|| urlmon::arg_count(name))
         .or_else(|| win10::arg_count(name))
         .or_else(|| ui10::arg_count(name))
         .or_else(|| minidump::arg_count(name))
@@ -131,19 +112,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let value = process::call(ctx, memory, name, &a)
         .or_else(|| geo::call(ctx, memory, name, &a))
         .or_else(|| display::call(ctx, memory, name, &a))
-        .or_else(|| inet::call(ctx, memory, name, &a))
-        .or_else(|| net::call(ctx, memory, name, &a))
-        .or_else(|| iphlp::call(ctx, memory, name, &a))
-        .or_else(|| winhttp::call(ctx, memory, name, &a))
-        .or_else(|| wintrust::call(ctx, memory, name, &a))
-        .or_else(|| crypt::call(ctx, memory, name, &a))
+        .or_else(|| crate::win32::dlls::registry::nt6_call(ctx, memory, name, &a))
         .or_else(|| com::call(ctx, memory, name, &a))
         .or_else(|| path::call(ctx, memory, name, &a))
         .or_else(|| sspi::call(ctx, memory, name, &a))
         .or_else(|| kernel::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| nls::call(ctx, memory, name, &a))
-        .or_else(|| urlmon::call(ctx, memory, name, &a))
         .or_else(|| win10::call(ctx, memory, name, &a))
         .or_else(|| ui10::call(ctx, memory, name, &a))
         .or_else(|| minidump::call(ctx, memory, name, &a))?;

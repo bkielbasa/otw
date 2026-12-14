@@ -76,7 +76,7 @@ impl Program {
     /// passes them; the HRESULT. Checks the stack slots a 32-bit caller
     /// pops.
     fn call(&mut self, object: u32, method: &str, args: &[Arg]) -> u64 {
-        let face = *self.ctx.shared.borrow().taskschd.faces.get(&object).expect("an object");
+        let face = *self.ctx.shared.borrow().ext.get::<State>().faces.get(&object).expect("an object");
         let name = entry_name(face, method);
         let mut slots = vec![u64::from(object)];
         for &arg in args {

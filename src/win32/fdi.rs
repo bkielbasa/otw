@@ -423,14 +423,24 @@ fn is_cabinet<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, context
     1
 }
 
+impl jobs::Steps for Job {
+    fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, result: u32) -> Action {
+        Job::step(self, ctx, memory, result)
+    }
+
+    fn finish(self: Box<Self>, ctx: &ApiContext) {
+        Job::finish(*self, ctx);
+    }
+}
+
 /// FDICopy(context, cabinet, path, flags, notify, decrypt, user) as a job.
 pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> (Option<jobs::Job>, Action) {
-    let Some(context) = ctx.shared.borrow().fdi.contexts.get(&args[0]).copied() else {
+    let Some(context) = ctx.shared.borrow().ext.get::<FdiState>().contexts.get(&args[0]).copied() else {
         return (None, Action::Finish(0));
     };
     let mut job = Job::new(ctx, memory, context, args);
     let action = job.start(ctx, memory);
-    (Some(jobs::Job::Fdi(job)), action)
+    (Some(Box::new(job)), action)
 }
 
 pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -440,18 +450,18 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "FDICreate" => {
             let handle = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
             let context = Context { open: args[2], read: args[3], write: args[4], close: args[5], seek: args[6], erf: args[8] };
-            ctx.shared.borrow_mut().fdi.contexts.insert(handle, context);
+            ctx.shared.borrow_mut().ext.get_mut::<FdiState>().contexts.insert(handle, context);
             handle
         }
         "FDIDestroy" => {
-            let known = ctx.shared.borrow_mut().fdi.contexts.remove(&args[0]).is_some();
+            let known = ctx.shared.borrow_mut().ext.get_mut::<FdiState>().contexts.remove(&args[0]).is_some();
             if known {
                 free(ctx, args[0]);
             }
             u32::from(known)
         }
         "FDIIsCabinet" => {
-            let Some(context) = ctx.shared.borrow().fdi.contexts.get(&args[0]).copied() else {
+            let Some(context) = ctx.shared.borrow().ext.get::<FdiState>().contexts.get(&args[0]).copied() else {
                 return Some(ApiOutcome::cdecl(0));
             };
             is_cabinet(ctx, memory, &context, args[1], args[2])

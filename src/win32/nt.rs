@@ -2076,7 +2076,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if std::env::var_os("OTW_TRACE_COM").is_some() {
                 eprintln!("[winrt] RoGetActivationFactory {class}");
             }
-            ok(crate::win32::winrt::activation_factory(ctx, memory, &class, p(1), p(2)))
+            ok(crate::win32::dlls::registry::activation_factory(ctx, memory, &class, p(1), p(2)).unwrap_or_else(|| {
+                // Not a class OTW has.
+                if p(2) != 0 {
+                    let _ = memory.write_ptr(p(2), 0);
+                }
+                0x8004_0154 // REGDB_E_CLASSNOTREG
+            }))
         }
         _ => None,
     }
@@ -2848,7 +2854,8 @@ mod tests {
         // could not be read.
         use crate::win32::GuestMemory;
         let (ctx, mut memory) = x64();
-        let class = crate::win32::winrt::UI_SETTINGS;
+        // The Windows Runtime class OTW has (`winrt`).
+        let class = "Windows.UI.ViewManagement.UISettings";
         let units: Vec<u8> = class.encode_utf16().flat_map(u16::to_le_bytes).collect();
         let _ = memory.write_bytes(0x2000, &units);
         let _ = memory.write_u32(0x1000, 0);
@@ -2861,7 +2868,7 @@ mod tests {
         assert_eq!(memory.read_u64(0x3100), Some(0x3000));
         assert_eq!(super::hstring_text(&mut memory, 0x3000), class);
         // The class is registered: its activation factory comes back.
-        let _ = memory.write_bytes(0x4000, &crate::win32::winrt::guid_bytes("00000035-0000-0000-c000-000000000046"));
+        let _ = memory.write_bytes(0x4000, &crate::win32::shell::parse_guid("00000035-0000-0000-c000-000000000046").unwrap());
         let got = super::call(&ctx, &mut memory, "RoGetActivationFactory", &[0x1000, 0x4000, 0x4100]).unwrap();
         assert_eq!(got.wide, Some(0));
         assert_ne!(memory.read_u64(0x4100), Some(0));

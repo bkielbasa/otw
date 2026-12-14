@@ -3195,9 +3195,6 @@ pub fn control_proc<M: GuestMemory + ?Sized>(
         "OTW_ListBoxProc" => listbox_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ComboBoxProc" => combo_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ScrollBarProc" => scrollbar_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_ColorPanelProc" => {
-            crate::win32::commdlg::color_panel_proc(ctx, memory, hwnd, msg, wparam, lparam)
-        }
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }
@@ -3303,16 +3300,8 @@ pub fn def_dlg_proc<M: GuestMemory + ?Sized>(
             send(ctx, memory, hwnd, WM_COMMAND, make_long(2, 0), cancel);
             0
         }
-        WM_COMMAND if crate::win32::commdlg::is_color_dialog(ctx, hwnd) => {
-            crate::win32::commdlg::color_command(
-                ctx,
-                memory,
-                hwnd,
-                lo(wparam) as u32,
-                hi(wparam) as u32,
-            );
-            0
-        }
+        // A leaf's dialog (the color dialog).
+        WM_COMMAND if crate::win32::dlls::registry::dialog_command(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), hwnd, lo(wparam) as u32, hi(wparam) as u32) => 0,
         WM_COMMAND if is_file_dialog(ctx, hwnd) => {
             file_dialog_command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
             0

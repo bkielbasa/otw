@@ -152,7 +152,7 @@ pub fn hls_to_rgb(hue: i32, lum: i32, sat: i32) -> Rgb {
 // ── State helpers ────────────────────────────────────────────────────────
 
 fn with_state<R>(ctx: &ApiContext, f: impl FnOnce(&mut ColorDialogState) -> R) -> Option<R> {
-    ctx.shared.borrow_mut().color_dialog.as_mut().map(f)
+    ctx.shared.borrow_mut().ext.get_mut::<Option<ColorDialogState>>().as_mut().map(f)
 }
 
 fn panel(ctx: &ApiContext, id: u32) -> u32 {
@@ -604,10 +604,10 @@ pub fn color_command<M: GuestMemory + ?Sized>(
 pub fn is_color_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
     ctx.shared
         .borrow()
-        .color_dialog
-        .as_ref()
-        .map(|s| s.dialog == hwnd)
-        .unwrap_or(false)
+        .ext
+        .find::<Option<ColorDialogState>>()
+        .and_then(Option::as_ref)
+        .is_some_and(|s| s.dialog == hwnd)
 }
 
 /// `ChooseColorA(CHOOSECOLORA*)`.
@@ -685,7 +685,7 @@ pub fn choose_color<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, c
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
         window.extra.resize(12, 0);
     }
-    ctx.shared.borrow_mut().color_dialog = Some(ColorDialogState {
+    *ctx.shared.borrow_mut().ext.get_mut::<Option<ColorDialogState>>() = Some(ColorDialogState {
         dialog,
         color,
         hue,
@@ -924,7 +924,7 @@ pub fn choose_color<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, c
     user::show_window(ctx, memory, dialog, 5);
     user::set_focus(ctx, memory, ok);
     let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
-    let state = ctx.shared.borrow_mut().color_dialog.take();
+    let state = ctx.shared.borrow_mut().ext.get_mut::<Option<ColorDialogState>>().take();
     user::destroy_window(ctx, memory, dialog);
     if owner_top != 0 && user::is_window(ctx, owner_top) {
         user::activate(ctx, memory, owner_top, 1);

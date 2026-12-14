@@ -72,6 +72,33 @@ impl Ext {
         self.slots[index].get().and_then(|state| state.downcast_ref()).expect("the slot holds T")
     }
 
+    /// The state of type `T` if it has been made (nothing is made: for
+    /// the questions asked on every call).
+    pub fn find<T: Any>(&self) -> Option<&T> {
+        self.slots.iter().map_while(|slot| slot.get()).find_map(|state| state.downcast_ref())
+    }
+
+    /// The state of type `T` to change, if it has been made.
+    pub fn find_mut<T: Any>(&mut self) -> Option<&mut T> {
+        self.slots.iter_mut().map_while(|slot| slot.get_mut()).find_map(|state| state.downcast_mut())
+    }
+
+    /// `T` back to its default, if it has been made (a new program in the
+    /// process's place).
+    pub fn reset<T: Any + Default>(&mut self) {
+        for slot in self.slots.iter_mut() {
+            match slot.get_mut() {
+                Some(state) => {
+                    if let Some(state) = state.downcast_mut::<T>() {
+                        *state = T::default();
+                        return;
+                    }
+                }
+                None => return,
+            }
+        }
+    }
+
     /// The state of type `T`, to change.
     pub fn get_mut<T: Any + Default>(&mut self) -> &mut T {
         let index = self.index::<T>();
@@ -102,6 +129,12 @@ mod tests {
         assert_eq!(ext.get::<A>().0, 7);
         assert_eq!(ext.get::<B>().0, [1]);
         assert_eq!(ext.len(), 2);
+        ext.reset::<A>();
+        assert!(ext.find::<A>().is_some() && ext.find_mut::<B>().is_some());
+        assert!(ext.find::<u64>().is_none(), "not made by asking");
+        assert_eq!(ext.len(), 2);
+        assert_eq!(ext.get::<A>().0, 0);
+        assert_eq!(ext.get::<B>().0, [1], "only A");
         // Read before ever written: made by the read, through `&self`.
         let other = Ext::default();
         assert_eq!(other.get::<B>().0.len(), 0);

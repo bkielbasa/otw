@@ -55,7 +55,7 @@ pub struct Rebar {
 
 fn with_rebar<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Rebar) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
-    f(shared.gui.rebars.entry(hwnd).or_default())
+    f(shared.gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.entry(hwnd).or_default())
 }
 
 /// Read a REBARBANDINFO's fields its mask names into `band`.
@@ -257,7 +257,7 @@ pub fn rebar_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
             0
         }
         user::WM_DESTROY => {
-            ctx.shared.borrow_mut().gui.rebars.remove(&hwnd);
+            ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.remove(&hwnd);
             0
         }
         user::WM_ERASEBKGND => {

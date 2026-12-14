@@ -468,7 +468,7 @@ fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u32, dat
     let state_action = field(memory, data, WINTRUST_DATA, 7);
     if state_action == WTD_STATEACTION_CLOSE {
         let handle = read_pointer(memory, state_slot);
-        ctx.shared.borrow_mut().nt6.trust.states.remove(&handle);
+        ctx.shared.borrow_mut().ext.get_mut::<State>().states.remove(&handle);
         return 0;
     }
     let choice = field(memory, data, WINTRUST_DATA, 5);
@@ -597,7 +597,7 @@ fn keep_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, verifie
     let chain: Vec<Vec<u8>> = verified.as_ref().map(|v| v.chain.clone()).unwrap_or_default();
     // A store of the chain's certificates, for their contexts.
     let store = super::alloc(ctx, 16);
-    ctx.shared.borrow_mut().nt6.trust.stores.insert(store, chain.clone());
+    ctx.shared.borrow_mut().ext.get_mut::<State>().stores.insert(store, chain.clone());
     let signed = verified.is_some();
     let timestamp = verified.as_ref().and_then(|v| v.timestamp);
     let now = crate::win32::clock::now_secs();
@@ -628,7 +628,7 @@ fn keep_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, verifie
         }
         at
     });
-    ctx.shared.borrow_mut().nt6.trust.states.insert(block, block);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().states.insert(block, block);
     block
 }
 
@@ -710,13 +710,13 @@ fn query_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u6
     write_out(memory, a[6], content);
     write_out(memory, a[7], 1); // CERT_QUERY_FORMAT_BINARY
     let store = super::alloc(ctx, 16);
-    ctx.shared.borrow_mut().nt6.trust.stores.insert(store, certificates);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().stores.insert(store, certificates);
     if a[8] != 0 {
         write_handle(memory, a[8], store);
     }
     if content != CONTENT_CERT {
         let message = super::alloc(ctx, 16);
-        ctx.shared.borrow_mut().nt6.trust.messages.insert(message, found);
+        ctx.shared.borrow_mut().ext.get_mut::<State>().messages.insert(message, found);
         write_handle(memory, a[9], message);
     } else {
         write_handle(memory, a[9], 0);
@@ -730,9 +730,9 @@ fn query_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u6
 
 /// A context for the `index`th certificate of `store`.
 fn context_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, store: u32, index: usize) -> u32 {
-    let Some(der) = ctx.shared.borrow().nt6.trust.stores.get(&store).and_then(|s| s.get(index)).cloned() else { return 0 };
+    let Some(der) = ctx.shared.borrow().ext.get::<State>().stores.get(&store).and_then(|s| s.get(index)).cloned() else { return 0 };
     let at = place(ctx, memory, |b| cert_context(b, &der, store));
-    ctx.shared.borrow_mut().nt6.trust.contexts.insert(at, (store, index));
+    ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.insert(at, (store, index));
     at
 }
 
@@ -748,7 +748,7 @@ const CMSG_ENCODED_MESSAGE: u32 = 29;
 
 /// CryptMsgGetParam(message, parameter, index, data, &size).
 fn message_param(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let Some(message) = ctx.shared.borrow().nt6.trust.messages.get(&a[0]).cloned() else {
+    let Some(message) = ctx.shared.borrow().ext.get::<State>().messages.get(&a[0]).cloned() else {
         return fail(ctx, E_INVALIDARG);
     };
     let Some(signed) = SignedData::parse(&message) else {
@@ -851,12 +851,12 @@ fn found(memory: &mut dyn GuestMemory, certificate: &Certificate<'_>, kind: u32,
 
 /// CertFindCertificateInStore(store, encoding, flags, type, parameter, previous).
 fn find_certificate(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u32]) -> u64 {
-    let Some(certificates) = ctx.shared.borrow().nt6.trust.stores.get(&a[0]).cloned() else {
+    let Some(certificates) = ctx.shared.borrow().ext.get::<State>().stores.get(&a[0]).cloned() else {
         return fail(ctx, CRYPT_E_NOT_FOUND);
     };
     let start = match a[5] {
         0 => 0,
-        previous => ctx.shared.borrow().nt6.trust.contexts.get(&previous).map_or(certificates.len(), |&(_, index)| index + 1),
+        previous => ctx.shared.borrow().ext.get::<State>().contexts.get(&previous).map_or(certificates.len(), |&(_, index)| index + 1),
     };
     for (index, der) in certificates.iter().enumerate().skip(start) {
         let Some(certificate) = Certificate::parse(der) else { continue };
@@ -929,7 +929,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     Some(match name {
         "WinVerifyTrust" | "WinVerifyTrustEx" => u64::from(verify_trust(ctx, memory, a[1], a[2])),
         // The state handle is the provider data's address.
-        "WTHelperProvDataFromStateData" => match ctx.shared.borrow().nt6.trust.states.get(&a[0]) {
+        "WTHelperProvDataFromStateData" => match ctx.shared.borrow().ext.get::<State>().states.get(&a[0]) {
             Some(&data) => u64::from(data),
             None => 0,
         },
@@ -958,17 +958,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "CryptQueryObject" => query_object(ctx, memory, &a),
         "CryptMsgGetParam" => message_param(ctx, memory, &a),
         "CryptMsgClose" => {
-            ctx.shared.borrow_mut().nt6.trust.messages.remove(&a[0]);
+            ctx.shared.borrow_mut().ext.get_mut::<State>().messages.remove(&a[0]);
             1
         }
         "CertFindCertificateInStore" => find_certificate(ctx, memory, &a),
         "CertEnumCertificatesInStore" => {
-            if !ctx.shared.borrow().nt6.trust.stores.contains_key(&a[0]) {
+            if !ctx.shared.borrow().ext.get::<State>().stores.contains_key(&a[0]) {
                 return None; // a system store (`crypt`)
             }
             let next = match a[1] {
                 0 => 0,
-                previous => ctx.shared.borrow().nt6.trust.contexts.get(&previous).map_or(usize::MAX, |&(_, i)| i + 1),
+                previous => ctx.shared.borrow().ext.get::<State>().contexts.get(&previous).map_or(usize::MAX, |&(_, i)| i + 1),
             };
             match context_of(ctx, memory, a[0], next) {
                 0 => fail(ctx, CRYPT_E_NOT_FOUND),
@@ -984,12 +984,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             give_text(memory, &text, a[3], a[4], name.ends_with('W'))
         }
         "CertFreeCertificateContext" => {
-            ctx.shared.borrow_mut().nt6.trust.contexts.remove(&a[0]);
+            ctx.shared.borrow_mut().ext.get_mut::<State>().contexts.remove(&a[0]);
             1
         }
         "CertDuplicateCertificateContext" => args[0],
         "CertCloseStore" => {
-            if ctx.shared.borrow_mut().nt6.trust.stores.remove(&a[0]).is_none() {
+            if ctx.shared.borrow_mut().ext.get_mut::<State>().stores.remove(&a[0]).is_none() {
                 return None; // a system store (`crypt`)
             }
             1
@@ -1115,7 +1115,7 @@ mod tests {
         assert_eq!(signer_names(&ctx, &mut memory, SIGNED32), expected);
         let (ctx, mut memory) = x64();
         assert_eq!(signer_names(&ctx, &mut memory, SIGNED64), expected);
-        assert!(ctx.shared.borrow().nt6.trust.stores.is_empty());
+        assert!(ctx.shared.borrow().ext.get::<State>().stores.is_empty());
     }
 
     #[test]

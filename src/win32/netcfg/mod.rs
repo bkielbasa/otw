@@ -229,7 +229,7 @@ pub fn cards() -> Vec<CardStatus> {
             return cards;
         }
         // On Linux: the host's address, as one card.
-        crate::win32::winsock::local_ipv4()
+        local_ipv4()
             .map(|address| CardStatus {
                 driver: "Host network".into(),
                 mac: [0x52, 0x54, 0x00, 0x12, 0x34, 0x56],
@@ -538,5 +538,17 @@ pub(crate) mod tests {
         // What DHCP gave is recorded.
         record_dhcp(&guid(&qemu_card().mac), &qemu_card());
         assert_eq!(registry::query(&interface_key(&guid(&qemu_card().mac)), "DhcpIPAddress").unwrap().1, b"10.0.2.15");
+    }
+}
+
+/// The machine's own IPv4 address, the one it reaches the internet from
+/// (asking the network which way it would go; nothing is sent). None
+/// without a network.
+pub fn local_ipv4() -> Option<Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("1.1.1.1:53").ok()?;
+    match socket.local_addr().ok()? {
+        std::net::SocketAddr::V4(address) if !address.ip().is_unspecified() && !address.ip().is_loopback() => Some(*address.ip()),
+        _ => None,
     }
 }

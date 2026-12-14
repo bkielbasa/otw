@@ -95,12 +95,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (feature, flags, enable)
         "CoInternetSetFeatureEnabled" => {
             let thread = memory.current_thread();
-            ctx.shared.borrow_mut().nt6.features.set(thread, p(0), p(1), p(2) != 0)
+            ctx.shared.borrow_mut().ext.get_mut::<Features>().set(thread, p(0), p(1), p(2) != 0)
         }
         // (feature, flags)
         "CoInternetIsFeatureEnabled" => {
             let thread = memory.current_thread();
-            ctx.shared.borrow().nt6.features.is_enabled(thread, p(0), p(1))
+            ctx.shared.borrow().ext.get::<Features>().is_enabled(thread, p(0), p(1))
         }
         _ => return None,
     })

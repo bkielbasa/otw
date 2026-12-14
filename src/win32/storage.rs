@@ -10,6 +10,7 @@ use crate::platform::prelude::*;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+use crate::kernel::pe::ImportName;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 const S_OK: u32 = 0;
@@ -177,7 +178,8 @@ fn new_storage<M: GuestMemory + ?Sized>(
     if object != 0 {
         ctx.shared
             .borrow_mut()
-            .storage
+            .ext
+            .get_mut::<StorageState>()
             .storages
             .insert(object, (node, name.to_owned()));
     }
@@ -192,7 +194,7 @@ fn new_stream<M: GuestMemory + ?Sized>(
 ) -> u32 {
     let object = object(ctx, memory, "Stm_");
     if object != 0 {
-        ctx.shared.borrow_mut().storage.streams.insert(
+        ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.insert(
             object,
             StreamObject {
                 data,
@@ -216,7 +218,8 @@ pub fn stream_on_bytes<M: GuestMemory + ?Sized>(
 pub fn stream_bytes(ctx: &ApiContext, stream: u32) -> Option<Vec<u8>> {
     ctx.shared
         .borrow()
-        .storage
+        .ext
+        .get::<StorageState>()
         .streams
         .get(&stream)
         .map(|s| s.data.borrow().clone())
@@ -326,7 +329,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             }
             ctx.shared
                 .borrow_mut()
-                .storage
+                .ext
+                .get_mut::<StorageState>()
                 .lockbytes
                 .insert(object, (Rc::new(RefCell::new(initial)), None));
             out(memory, args[2], object);
@@ -337,7 +341,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let existing = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .lockbytes
                 .get(&lockbytes)
                 .and_then(|(_, root)| root.clone());
@@ -350,7 +355,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             if let Some(entry) = ctx
                 .shared
                 .borrow_mut()
-                .storage
+                .ext
+                .get_mut::<StorageState>()
                 .lockbytes
                 .get_mut(&lockbytes)
             {
@@ -381,7 +387,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let has_root = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .lockbytes
                 .get(&args[0])
                 .map(|(_, r)| r.is_some())
@@ -407,7 +414,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             } else {
                 ctx.shared
                     .borrow()
-                    .storage
+                    .ext
+                    .get::<StorageState>()
                     .lockbytes
                     .get(&args[0])
                     .map(|(b, _)| b.borrow().clone())
@@ -429,7 +437,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let node = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .storages
                 .get(&args[0])
                 .map(|(n, _)| n.clone());
@@ -448,7 +457,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "WriteClassStm" | "ReadClassStm" => {
             let mut shared = ctx.shared.borrow_mut();
-            let Some(stream) = shared.storage.streams.get_mut(&args[0]) else {
+            let Some(stream) = shared.ext.get_mut::<StorageState>().streams.get_mut(&args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             if name == "WriteClassStm" {
@@ -457,7 +466,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     .read_bytes(args[1], 16)
                     .unwrap_or_else(|| vec![0; 16]);
                 let mut shared = ctx.shared.borrow_mut();
-                let stream = shared.storage.streams.get_mut(&args[0]).unwrap();
+                let stream = shared.ext.get_mut::<StorageState>().streams.get_mut(&args[0]).unwrap();
                 let pos = stream.pos as usize;
                 let mut data = stream.data.borrow_mut();
                 if data.len() < pos.saturating_add(16) && !grow(&mut data, pos.checked_add(16)) {
@@ -499,7 +508,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let buffer = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .lockbytes
                 .get(&args[0])
                 .map(|(b, _)| b.clone());
@@ -533,7 +543,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "Lkb_Flush" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => ok(S_OK),
         "Lkb_SetSize" => {
-            if let Some((buffer, _)) = ctx.shared.borrow().storage.lockbytes.get(&args[0]) {
+            if let Some((buffer, _)) = ctx.shared.borrow().ext.get::<StorageState>().lockbytes.get(&args[0]) {
                 if !grow(&mut buffer.borrow_mut(), Some(args[1] as usize)) {
                     return ok(STG_E_MEDIUMFULL);
                 }
@@ -544,7 +554,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let size = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .lockbytes
                 .get(&args[0])
                 .map(|(b, _)| b.borrow().len())
@@ -564,7 +575,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let node = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .storages
                 .get(&args[0])
                 .map(|(n, _)| n.clone());
@@ -600,7 +612,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let node = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .storages
                 .get(&args[0])
                 .map(|(n, _)| n.clone());
@@ -633,12 +646,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "Stg_CopyTo" => {
             let shared = ctx.shared.borrow();
             let from = shared
-                .storage
+                .ext
+                .get::<StorageState>()
                 .storages
                 .get(&args[0])
                 .map(|(n, _)| n.clone());
             let to = shared
-                .storage
+                .ext
+                .get::<StorageState>()
                 .storages
                 .get(&args[4])
                 .map(|(n, _)| n.clone());
@@ -662,7 +677,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "Stg_Commit" | "Stg_Revert" | "Stg_SetElementTimes" => ok(S_OK),
         "Stg_DestroyElement" => {
             let element = read_wide(memory, args[1]);
-            if let Some((node, _)) = ctx.shared.borrow().storage.storages.get(&args[0]) {
+            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
                 let mut node = node.borrow_mut();
                 let removed = node.streams.remove(&element).is_some()
                     | node.children.remove(&element).is_some();
@@ -672,7 +687,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "Stg_RenameElement" => {
             let (from, to) = (read_wide(memory, args[1]), read_wide(memory, args[2]));
-            if let Some((node, _)) = ctx.shared.borrow().storage.storages.get(&args[0]) {
+            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
                 let mut node = node.borrow_mut();
                 if let Some(stream) = node.streams.remove(&from) {
                     node.streams.insert(to, stream);
@@ -689,13 +704,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let clsid = memory
                 .read_bytes(args[1], 16)
                 .unwrap_or_else(|| vec![0; 16]);
-            if let Some((node, _)) = ctx.shared.borrow().storage.storages.get(&args[0]) {
+            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
                 node.borrow_mut().clsid.copy_from_slice(&clsid);
             }
             ok(S_OK)
         }
         "Stg_SetStateBits" => {
-            if let Some((node, _)) = ctx.shared.borrow().storage.storages.get(&args[0]) {
+            if let Some((node, _)) = ctx.shared.borrow().ext.get::<StorageState>().storages.get(&args[0]) {
                 let mut node = node.borrow_mut();
                 node.state_bits = (node.state_bits & !args[2]) | (args[1] & args[2]);
             }
@@ -705,7 +720,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let entry = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .storages
                 .get(&args[0])
                 .map(|(n, name)| (n.borrow().clsid, name.clone()));
@@ -720,7 +736,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "Stm_Read" | "Stm_Write" => {
             let (buffer, pos) = {
                 let shared = ctx.shared.borrow();
-                let Some(stream) = shared.storage.streams.get(&args[0]) else {
+                let Some(stream) = shared.ext.get::<StorageState>().streams.get(&args[0]) else {
                     return ok(STG_E_INVALIDFUNCTION);
                 };
                 (stream.data.clone(), stream.pos as usize)
@@ -747,7 +763,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 data[pos..pos + chunk.len()].copy_from_slice(&chunk);
                 chunk.len()
             };
-            if let Some(stream) = ctx.shared.borrow_mut().storage.streams.get_mut(&args[0]) {
+            if let Some(stream) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.get_mut(&args[0]) {
                 stream.pos += done as u64;
             }
             out(memory, args[3], done as u32);
@@ -760,7 +776,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "Stm_Seek" => {
             let offset = (args[1] as u64 | (args[2] as u64) << 32) as i64;
             let mut shared = ctx.shared.borrow_mut();
-            let Some(stream) = shared.storage.streams.get_mut(&args[0]) else {
+            let Some(stream) = shared.ext.get_mut::<StorageState>().streams.get_mut(&args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let base = match args[3] {
@@ -778,7 +794,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ok(S_OK)
         }
         "Stm_SetSize" => {
-            if let Some(stream) = ctx.shared.borrow().storage.streams.get(&args[0]) {
+            if let Some(stream) = ctx.shared.borrow().ext.get::<StorageState>().streams.get(&args[0]) {
                 if !grow(&mut stream.data.borrow_mut(), Some(args[1] as usize)) {
                     return ok(STG_E_MEDIUMFULL);
                 }
@@ -788,7 +804,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         "Stm_CopyTo" => {
             let (source, pos) = {
                 let shared = ctx.shared.borrow();
-                let Some(stream) = shared.storage.streams.get(&args[0]) else {
+                let Some(stream) = shared.ext.get::<StorageState>().streams.get(&args[0]) else {
                     return ok(STG_E_INVALIDFUNCTION);
                 };
                 (stream.data.clone(), stream.pos as usize)
@@ -803,7 +819,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     Vec::new()
                 }
             };
-            if let Some(stream) = ctx.shared.borrow_mut().storage.streams.get_mut(&args[0]) {
+            if let Some(stream) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.get_mut(&args[0]) {
                 stream.pos += chunk.len() as u64;
             }
             // Write through the destination's own Write method.
@@ -834,7 +850,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let entry = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .streams
                 .get(&args[0])
                 .map(|s| (s.data.borrow().len(), s.name.clone()));
@@ -857,7 +874,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             let entry = ctx
                 .shared
                 .borrow()
-                .storage
+                .ext
+                .get::<StorageState>()
                 .streams
                 .get(&args[0])
                 .map(|s| (s.data.clone(), s.pos, s.name.clone()));
@@ -865,7 +883,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let clone = new_stream(ctx, memory, data, &element);
-            if let Some(stream) = ctx.shared.borrow_mut().storage.streams.get_mut(&clone) {
+            if let Some(stream) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.get_mut(&clone) {
                 stream.pos = pos;
             }
             out(memory, args[1], clone);
@@ -893,5 +911,187 @@ mod tests {
         assert!(!grow(&mut data, Some(0xFFFF_FFFF)));
         assert!(!grow(&mut data, None), "a position past usize");
         assert_eq!(data, [1]);
+    }
+}
+
+/// OLE's and COM's objects outside the core (#401): structured storage,
+/// bind contexts, pictures, the category manager, MSXML, the Task
+/// Scheduler and the Windows Runtime, registered with the core: their
+/// methods through OLE32's table (and the Task Scheduler's and the Windows
+/// Runtime's own), their classes for CoCreateInstance and
+/// RoGetActivationFactory.
+pub struct Com;
+
+/// What `leaves` registers.
+pub static DLL: Com = Com;
+
+impl crate::win32::dlls::Dll for Com {
+    fn name(&self) -> &'static str {
+        "com"
+    }
+
+    fn order(&self) -> u8 {
+        110
+    }
+
+    fn entry_points(&self, entries: &mut Vec<(String, String)>) {
+        use crate::win32::{bindctx, catmgr, msxml, picture, taskschd, winrt};
+        let methods = STORAGE_METHODS.iter().chain(bindctx::METHODS).chain(picture::METHODS).chain(catmgr::methods()).chain(msxml::methods());
+        entries.extend(methods.map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
+        entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
+        entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
+    }
+
+    fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
+        use crate::win32::{bindctx, catmgr, msxml, picture};
+        match dll {
+            "ole32.dll" => method_args(name)
+                .or_else(|| bindctx::arg_count(name))
+                .or_else(|| picture::arg_count(name).filter(|_| name.starts_with("Picture_")))
+                .or_else(|| catmgr::arg_count(name))
+                .or_else(|| msxml::arg_count(name))
+                .or_else(|| api_args(name))
+                .or_else(|| (name == "CreateBindCtx").then_some(2)),
+            "oleaut32.dll" if name == "OleLoadPicturePath" => picture::arg_count(name),
+            _ => None,
+        }
+    }
+
+    fn ole_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], count: usize) -> crate::win32::dlls::Answer<ApiOutcome> {
+        use crate::win32::{bindctx, catmgr, msxml, picture};
+        match dll {
+            "ole32.dll" if method_args(name).is_some() || api_args(name).is_some() => Some(dispatch(ctx, memory, name, args, count)),
+            "ole32.dll" if catmgr::arg_count(name).is_some() => Some(catmgr::dispatch(ctx, memory, name, args)),
+            "ole32.dll" if msxml::arg_count(name).is_some() => Some(msxml::dispatch(ctx, memory, name, args)),
+            "ole32.dll" if name.starts_with("Picture_") => Some(picture::dispatch(ctx, memory, name, args)),
+            "oleaut32.dll" if name == "OleLoadPicturePath" => Some(picture::dispatch(ctx, memory, name, args)),
+            "ole32.dll" if bindctx::arg_count(name).is_some() => Some(bindctx::dispatch(ctx, memory, name, args)),
+            // CreateBindCtx(reserved, &out).
+            "ole32.dll" if name == "CreateBindCtx" => {
+                let object = bindctx::create(ctx, memory);
+                let _ = memory.write_ptr(args[1], u64::from(object));
+                Some(Some(ApiOutcome::new(0, count)))
+            }
+            _ => None,
+        }
+    }
+
+    fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u32, iid: u32, out: u32) -> Option<u32> {
+        use crate::win32::{catmgr, msxml, taskschd};
+        if outer != 0 {
+            return None;
+        }
+        let iid = |memory: &mut dyn GuestMemory| memory.read_bytes(iid, 16).unwrap_or_default();
+        if clsid == catmgr::CLSID_CATMGR {
+            let iid = iid(memory);
+            return Some(catmgr::create(ctx, memory, &iid, out));
+        }
+        if msxml::is_document_class(clsid) {
+            let iid = iid(memory);
+            return Some(msxml::create(ctx, memory, &iid, out));
+        }
+        if taskschd::is_class(clsid) {
+            let iid = iid(memory);
+            return Some(taskschd::create(ctx, memory, &iid, out));
+        }
+        None
+    }
+
+    fn class_of_progid(&self, progid: &str) -> Option<[u8; 16]> {
+        crate::win32::msxml::class_of_progid(progid)
+    }
+
+    fn activation_factory(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u32, out: u32) -> Option<u64> {
+        use crate::win32::winrt;
+        (class == winrt::UI_SETTINGS).then(|| winrt::activation_factory(ctx, memory, class, iid, out))
+    }
+
+    fn late32_arg_count(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
+        use crate::win32::{taskschd, winrt};
+        let text = name.as_str()?;
+        Some(Some(taskschd::arg_count32(text).or_else(|| winrt::arg_count32(text))?))
+    }
+
+    fn late32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        use crate::win32::{nt, taskschd, winrt};
+        let text = name.as_str()?;
+        let wide = |args: &[u32]| -> Vec<u64> { args.iter().map(|&a| u64::from(a)).collect() };
+        if let Some(count) = taskschd::arg_count32(text) {
+            return Some(taskschd::call(ctx, memory, text, &wide(args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }));
+        }
+        let count = winrt::arg_count32(text)?;
+        let outcome = if text.starts_with("WR_") { winrt::call(ctx, memory, text, &wide(args)) } else { nt::call(ctx, memory, text, &wide(args)) };
+        Some(outcome.map(|outcome| ApiOutcome { arg_count: count, ..outcome }))
+    }
+
+    fn arg_count64(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
+        use crate::win32::{taskschd, winrt};
+        let text = name.as_str()?;
+        Some(Some(taskschd::arg_count(text).or_else(|| winrt::arg_count(text))?))
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        use crate::win32::{taskschd, winrt};
+        let text = name.as_str()?;
+        if text.starts_with("TS_") {
+            return Some(taskschd::call(ctx, memory, text, args));
+        }
+        // A Windows Runtime function by name (RoGetActivationFactory, ...)
+        // is the core's: only the objects' methods are here.
+        text.starts_with("WR_").then(|| winrt::call(ctx, memory, text, args))
+    }
+
+    fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
+        shared.ext.reset::<StorageState>();
+    }
+}
+
+#[cfg(test)]
+mod leaf_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use crate::kernel::pe::ImportName;
+    use crate::win32::dlls::registry;
+    use crate::win32::nt6::testing::{call32, x64, x86};
+    use crate::win32::GuestMemory;
+
+    #[test]
+    fn ole_and_com_objects_reach_it_through_the_dll_registry() {
+        // OLE's and COM's objects outside the core register with it
+        // (#401): a stream on global memory and a bind context through
+        // OLE32's table, their state in the leaf's; MSXML's class and
+        // ProgID; the Task Scheduler's and the Windows Runtime's methods
+        // for 32- and 64-bit programs; the Windows Runtime's activation.
+        let (ctx, mut m) = x86();
+        // CreateStreamOnHGlobal(NULL, TRUE, &stream).
+        assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateStreamOnHGlobal", &[0, 1, 0x100]), 0);
+        assert_ne!(m.read_u32(0x100), Some(0));
+        assert!(ctx.shared.borrow().ext.find::<super::StorageState>().is_some_and(|state| !state.streams.is_empty()), "the stream, in the leaf's state");
+        ctx.shared.borrow_mut().reset_for_process();
+        assert!(ctx.shared.borrow().ext.find::<super::StorageState>().is_some_and(|state| state.streams.is_empty()), "gone with the program");
+        assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateBindCtx", &[0, 0x104]), 0);
+        assert_ne!(m.read_u32(0x104), Some(0));
+        assert_eq!(crate::win32::arg_count("OLEAUT32.dll", &ImportName::ByName("OleLoadPicturePath".into())), Some(6));
+        assert_eq!(registry::class_of_progid(crate::win32::msxml::PROGIDS[0]), Some(crate::win32::msxml::CLSID_DOMDOCUMENT));
+        let entries = crate::win32::entry_points();
+        let method = crate::win32::winrt::entry_names().remove(0);
+        let task_method = crate::win32::taskschd::entry_names().remove(0);
+        for (dll, name) in [("OLE32.dll", crate::win32::bindctx::METHODS[0]), ("combase.dll", method.as_str()), ("taskschd.dll", task_method.as_str())] {
+            assert!(entries.iter().any(|(d, n)| d == dll && n == name), "{dll}!{name}");
+        }
+        assert!(registry::late32_arg_count("combase.dll", &ImportName::ByName(method.clone())).is_some());
+        assert!(registry::late32_arg_count("taskschd.dll", &ImportName::ByName(task_method.clone())).is_some());
+        assert_eq!(registry::late32_arg_count("kernel32.dll", &ImportName::ByName("GetTickCount".into())), None);
+
+        let (ctx, mut m) = x64();
+        assert!(crate::win32::x64::arg_count(&ctx, "taskschd.dll", &ImportName::ByName(task_method)).is_some());
+        let class = "Windows.UI.ViewManagement.UISettings";
+        let _ = m.write_bytes(0x200, &crate::win32::shell::parse_guid("00000000-0000-0000-C000-000000000046").unwrap());
+        let mut memory = crate::kernel::memory::AsDyn(&mut m);
+        assert_eq!(registry::activation_factory(&ctx, &mut memory, class, 0x200, 0x300), Some(0));
+        assert_eq!(registry::activation_factory(&ctx, &mut memory, "Windows.Nothing", 0x200, 0x300), None);
+        assert_ne!(m.read_u64(0x300), Some(0));
     }
 }

@@ -232,6 +232,10 @@ fn interface_index(prefix: &str) -> u32 {
     }
 }
 
+/// The WebBrowser controls (CLSID_WebBrowser), by guest address: the
+/// process's (`SharedState::ext`).
+pub type Browsers = std::collections::HashMap<u32, Browser>;
+
 /// A control's state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Browser {
@@ -263,7 +267,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Opti
     for (index, table) in INTERFACES.iter().enumerate() {
         crate::win32::set_vtable(ctx, memory, object + index as u32 * size, &names_of(table));
     }
-    ctx.shared.borrow_mut().web_browsers.insert(object, Browser { visible: true, ..Browser::default() });
+    ctx.shared.borrow_mut().ext.get_mut::<Browsers>().insert(object, Browser { visible: true, ..Browser::default() });
     Some(object)
 }
 
@@ -314,11 +318,11 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outer: 
         return E_OUTOFMEMORY;
     };
     let Some(pointer) = interface(memory, object, iid) else {
-        ctx.shared.borrow_mut().web_browsers.remove(&object);
+        ctx.shared.borrow_mut().ext.get_mut::<Browsers>().remove(&object);
         ctx.shared.borrow_mut().heap.free(object);
         return E_NOINTERFACE;
     };
-    if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+    if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
         browser.refs = 1;
     }
     if site != 0 {
@@ -334,7 +338,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outer: 
 /// Hold `site` (or none), letting go of the one held before.
 fn set_client_site<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, site: u32) {
     unknown_call(memory, site, 1);
-    let before = ctx.shared.borrow_mut().web_browsers.get_mut(&object).map(|b| std::mem::replace(&mut b.site, site)).unwrap_or(0);
+    let before = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object).map(|b| std::mem::replace(&mut b.site, site)).unwrap_or(0);
     unknown_call(memory, before, 2);
 }
 
@@ -421,7 +425,7 @@ fn activate_in_place<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 /// The control's address, from any of its interface pointers.
 fn object_of(ctx: &ApiContext, this: u32, index: u32, size: u32) -> Option<u32> {
     let object = this.wrapping_sub(index * size);
-    ctx.shared.borrow().web_browsers.contains_key(&object).then_some(object)
+    ctx.shared.borrow().ext.get::<Browsers>().contains_key(&object).then_some(object)
 }
 
 /// A wide string from a guest BSTR or `LPCWSTR`.
@@ -461,7 +465,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let iid = memory.read_bytes(arg(1), 16).unwrap_or_default();
             match interface(memory, object, &iid) {
                 Some(pointer) => {
-                    if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+                    if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                         browser.refs += 1;
                     }
                     let _ = memory.write_ptr(arg(2), u64::from(pointer));
@@ -475,19 +479,19 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "AddRef" => {
             let mut shared = ctx.shared.borrow_mut();
-            let browser = shared.web_browsers.get_mut(&object)?;
+            let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
             browser.refs += 1;
             browser.refs
         }
         "Release" => {
             let (refs, site) = {
                 let mut shared = ctx.shared.borrow_mut();
-                let browser = shared.web_browsers.get_mut(&object)?;
+                let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
                 browser.refs = browser.refs.saturating_sub(1);
                 (browser.refs, browser.site)
             };
             if refs == 0 {
-                ctx.shared.borrow_mut().web_browsers.remove(&object);
+                ctx.shared.borrow_mut().ext.get_mut::<Browsers>().remove(&object);
                 unknown_call(memory, site, 2);
                 ctx.shared.borrow_mut().heap.free(object);
             }
@@ -499,7 +503,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             S_OK
         }
         "GetClientSite" => {
-            let site = ctx.shared.borrow().web_browsers.get(&object).map_or(0, |b| b.site);
+            let site = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.site);
             unknown_call(memory, site, 1);
             let _ = memory.write_ptr(arg(1), u64::from(site));
             S_OK
@@ -508,7 +512,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "IsUpToDate" => S_OK,
         // (save option): it leaves its window.
         "Close" => {
-            let note = match ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+            let note = match ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                 Some(browser) => {
                     browser.window = 0;
                     browser.active = false;
@@ -528,7 +532,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let rect: Vec<i32> = (0..4).map(|i| memory.read_u32(arg(6) + 4 * i).unwrap_or(0) as i32).collect();
             let needs_note = {
                 let mut shared = ctx.shared.borrow_mut();
-                let browser = shared.web_browsers.get_mut(&object)?;
+                let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
                 browser.window = arg(5);
                 if arg(6) != 0 {
                     browser.rect.copy_from_slice(&rect);
@@ -539,13 +543,13 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             };
             if let Some(rect) = needs_note {
                 let note = show_note(ctx, memory, arg(5), rect);
-                if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+                if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                     browser.note = note;
                 }
                 // In place in the container: its site is told
                 // (IOleInPlaceSite::CanInPlaceActivate, OnInPlaceActivate),
                 // and the container then sizes it (SetObjectRects).
-                let site = if arg(3) != 0 { arg(3) } else { ctx.shared.borrow().web_browsers.get(&object).map_or(0, |b| b.site) };
+                let site = if arg(3) != 0 { arg(3) } else { ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.site) };
                 activate_in_place(ctx, memory, site);
             }
             S_OK
@@ -562,7 +566,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // (aspect, &SIZEL): its size in HIMETRIC, from its rectangle.
         "SetExtent" => S_OK,
         "GetExtent" => {
-            let rect = ctx.shared.borrow().web_browsers.get(&object).map_or([0; 4], |b| b.rect);
+            let rect = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or([0; 4], |b| b.rect);
             // 96 pixels an inch, 2540 HIMETRIC.
             let himetric = |pixels: i32| (pixels.max(0) as u32) * 2540 / 96;
             let _ = memory.write_u32(arg(2), himetric(rect[2] - rect[0]));
@@ -587,7 +591,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // ── IOleWindow, IOleInPlaceObject, IOleInPlaceActiveObject ──
         // (&HWND): the window it shows in (its note's).
         "GetWindow" => {
-            let window = ctx.shared.borrow().web_browsers.get(&object).map_or(0, |b| if b.note != 0 { b.note } else { b.window });
+            let window = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| if b.note != 0 { b.note } else { b.window });
             let _ = memory.write_ptr(arg(1), u64::from(window));
             if window == 0 {
                 E_FAIL
@@ -602,7 +606,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let rect: Vec<i32> = (0..4).map(|i| memory.read_u32(arg(1) + 4 * i).unwrap_or(0) as i32).collect();
             let note = {
                 let mut shared = ctx.shared.borrow_mut();
-                let browser = shared.web_browsers.get_mut(&object)?;
+                let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
                 if arg(1) != 0 {
                     browser.rect.copy_from_slice(&rect);
                 }
@@ -627,7 +631,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if std::env::var_os("OTW_TRACE_COM").is_some() {
                 eprintln!("[com] WebBrowser control {object:#x} goes to {url} (not drawn)");
             }
-            if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+            if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                 browser.location = url;
             }
             S_OK
@@ -638,7 +642,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if vt == 8 {
                 let bstr = memory.read_ptr(arg(1) + 8).unwrap_or(0) as u32;
                 let url = wide_text(memory, bstr);
-                if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+                if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                     browser.location = url;
                 }
             }
@@ -648,38 +652,38 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "get_Busy" => put(memory, 0),
         "get_ReadyState" => put(memory, READYSTATE_COMPLETE),
         "get_Silent" => {
-            let silent = ctx.shared.borrow().web_browsers.get(&object).is_some_and(|b| b.silent);
+            let silent = ctx.shared.borrow().ext.get::<Browsers>().get(&object).is_some_and(|b| b.silent);
             put(memory, variant_bool(silent))
         }
         "put_Silent" => {
-            if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+            if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                 browser.silent = arg(1) != 0;
             }
             S_OK
         }
         "get_Visible" => {
-            let visible = ctx.shared.borrow().web_browsers.get(&object).is_some_and(|b| b.visible);
+            let visible = ctx.shared.borrow().ext.get::<Browsers>().get(&object).is_some_and(|b| b.visible);
             put(memory, variant_bool(visible))
         }
         "put_Visible" => {
-            if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+            if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                 browser.visible = arg(1) != 0;
             }
             S_OK
         }
         "get_Offline" => {
-            let offline = ctx.shared.borrow().web_browsers.get(&object).is_some_and(|b| b.offline);
+            let offline = ctx.shared.borrow().ext.get::<Browsers>().get(&object).is_some_and(|b| b.offline);
             put(memory, variant_bool(offline))
         }
         "put_Offline" => {
-            if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+            if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                 browser.offline = arg(1) != 0;
             }
             S_OK
         }
         // (&HWND): the window it is shown in.
         "get_HWND" => {
-            let window = ctx.shared.borrow().web_browsers.get(&object).map_or(0, |b| b.window);
+            let window = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.window);
             if arg(1) == 0 {
                 E_POINTER
             } else {
@@ -688,7 +692,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             }
         }
         "get_Left" | "get_Top" | "get_Width" | "get_Height" => {
-            let rect = ctx.shared.borrow().web_browsers.get(&object).map_or([0; 4], |b| b.rect);
+            let rect = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or([0; 4], |b| b.rect);
             put(
                 memory,
                 match method {
@@ -700,7 +704,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             )
         }
         "put_Left" | "put_Top" | "put_Width" | "put_Height" => {
-            if let Some(browser) = ctx.shared.borrow_mut().web_browsers.get_mut(&object) {
+            if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
                 let value = arg(1) as i32;
                 let r = &mut browser.rect;
                 match method {
@@ -756,7 +760,7 @@ mod tests {
         let iid_bytes = memory.read_bytes(IID, 16).unwrap();
         assert_eq!(create(ctx, memory, 0, &iid_bytes, 0, OUT), S_OK);
         let pointer = memory.read_u32(OUT).unwrap();
-        let object = *ctx.shared.borrow().web_browsers.keys().next().unwrap();
+        let object = *ctx.shared.borrow().ext.get::<Browsers>().keys().next().unwrap();
         (object, pointer)
     }
 
@@ -789,7 +793,7 @@ mod tests {
         let url: Vec<u8> = "C:\\TEMP\\installing.html".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
         let _ = m.write_bytes(0x400, &url);
         assert_eq!(call(&ctx, &mut m, "WebBrowser2_Navigate", &[browser2, 0x400, 0, 0, 0, 0]), S_OK);
-        let browser = ctx.shared.borrow().web_browsers[&object].clone();
+        let browser = ctx.shared.borrow().ext.get::<Browsers>()[&object].clone();
         assert_eq!(browser.location, "C:\\TEMP\\installing.html");
         assert_eq!(browser.window, 0x1234);
         assert_eq!(browser.rect, [0, 0, 0x270, 0x140]);
@@ -805,7 +809,7 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "WebOle_Close", &[object, 1]), S_OK);
         assert_eq!(call(&ctx, &mut m, "WebBrowser2_Release", &[browser2]), 1);
         assert_eq!(call(&ctx, &mut m, "WebOle_Release", &[object]), 0);
-        assert!(ctx.shared.borrow().web_browsers.is_empty());
+        assert!(ctx.shared.borrow().ext.get::<Browsers>().is_empty());
     }
 
     /// Active in a window, it shows why the page is not there: a centred
@@ -830,7 +834,7 @@ mod tests {
         let mut m = Sparse::new(4);
         let (object, _) = make(&ctx, &mut m, &IID_IOLE_OBJECT);
         assert_eq!(call(&ctx, &mut m, "WebOle_DoVerb", &[object, (-5i32) as u32, 0, 0, 0, 0, 0]), S_OK);
-        assert_eq!(ctx.shared.borrow().web_browsers[&object].note, 0);
+        assert_eq!(ctx.shared.borrow().ext.get::<Browsers>()[&object].note, 0);
         assert_eq!(call(&ctx, &mut m, "WebOle_Close", &[object, 1]), S_OK);
     }
 
@@ -843,7 +847,7 @@ mod tests {
         let iid = m.read_bytes(IID, 16).unwrap();
         assert_eq!(create(&ctx, &mut m, 0, &iid, 0, OUT), E_NOINTERFACE);
         assert_eq!(m.read_u32(OUT), Some(0));
-        assert!(ctx.shared.borrow().web_browsers.is_empty());
+        assert!(ctx.shared.borrow().ext.get::<Browsers>().is_empty());
         let (object, _) = make(&ctx, &mut m, &IID_IUNKNOWN);
         let _ = m.write_bytes(IID, &ole(0x10A));
         assert_eq!(call(&ctx, &mut m, "WebOle_QueryInterface", &[object, IID, OUT]), E_NOINTERFACE);
@@ -936,7 +940,7 @@ mod tests {
         assert_eq!(active, object + 12);
         let _ = m.write_bytes(0x300, &[0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x03, 0, 0, 0x90, 0x01, 0, 0]);
         assert_eq!(call(&ctx, &mut m, "WebInPlace_SetObjectRects", &[in_place, 0x300, 0x300]), S_OK);
-        assert_eq!(ctx.shared.borrow().web_browsers[&object].rect, [0, 0, 0x310, 0x190]);
+        assert_eq!(ctx.shared.borrow().ext.get::<Browsers>()[&object].rect, [0, 0, 0x310, 0x190]);
         assert_eq!(call(&ctx, &mut m, "WebActive_TranslateAccelerator", &[active, 0x400]), 1); // S_FALSE
         // Not yet shown anywhere: no window.
         assert_eq!(call(&ctx, &mut m, "WebInPlace_GetWindow", &[in_place, OUT]), E_FAIL);
@@ -944,7 +948,7 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "WebActive_Release", &[active]), 2);
         assert_eq!(call(&ctx, &mut m, "WebInPlace_Release", &[in_place]), 1);
         assert_eq!(call(&ctx, &mut m, "WebOle_Release", &[object]), 0);
-        assert!(ctx.shared.borrow().web_browsers.is_empty());
+        assert!(ctx.shared.borrow().ext.get::<Browsers>().is_empty());
     }
 
     #[test]

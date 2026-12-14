@@ -339,11 +339,11 @@ fn cng<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, ar
                 return STATUS_NOT_SUPPORTED; // BCRYPT_ALG_HANDLE_HMAC_FLAG
             }
             let handle = new_handle(ctx);
-            ctx.shared.borrow_mut().crypt.algorithms.insert(handle, algorithm);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().algorithms.insert(handle, algorithm);
             let _ = memory.write_ptr(args[0], u64::from(handle));
             STATUS_SUCCESS
         }
-        "BCryptCloseAlgorithmProvider" => match ctx.shared.borrow_mut().crypt.algorithms.remove(&args[0]) {
+        "BCryptCloseAlgorithmProvider" => match ctx.shared.borrow_mut().ext.get_mut::<CryptState>().algorithms.remove(&args[0]) {
             Some(_) => STATUS_SUCCESS,
             None => STATUS_INVALID_HANDLE,
         },
@@ -352,7 +352,7 @@ fn cng<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, ar
         "BCryptGetProperty" => {
             let algorithm = {
                 let shared = ctx.shared.borrow();
-                shared.crypt.algorithms.get(&args[0]).copied().or_else(|| shared.crypt.hashes.get(&args[0]).map(|h| h.algorithm))
+                shared.ext.get::<CryptState>().algorithms.get(&args[0]).copied().or_else(|| shared.ext.get::<CryptState>().hashes.get(&args[0]).map(|h| h.algorithm))
             };
             let Some(algorithm) = algorithm else {
                 return STATUS_INVALID_HANDLE;
@@ -378,7 +378,7 @@ fn cng<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, ar
         // (algorithm, &hash, object, object size, secret, secret size,
         // flags): a keyed hash (HMAC) is not served.
         "BCryptCreateHash" => {
-            let Some(algorithm) = ctx.shared.borrow().crypt.algorithms.get(&args[0]).copied() else {
+            let Some(algorithm) = ctx.shared.borrow().ext.get::<CryptState>().algorithms.get(&args[0]).copied() else {
                 return STATUS_INVALID_HANDLE;
             };
             if args[5] != 0 {
@@ -388,24 +388,24 @@ fn cng<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, ar
                 return STATUS_NOT_SUPPORTED;
             };
             let handle = new_handle(ctx);
-            ctx.shared.borrow_mut().crypt.hashes.insert(handle, hash);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
             let _ = memory.write_ptr(args[1], u64::from(handle));
             STATUS_SUCCESS
         }
         // (hash, &copy, object, object size, flags)
         "BCryptDuplicateHash" => {
-            let Some(hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+            let Some(hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
                 return STATUS_INVALID_HANDLE;
             };
             let handle = new_handle(ctx);
-            ctx.shared.borrow_mut().crypt.hashes.insert(handle, hash);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
             let _ = memory.write_ptr(args[1], u64::from(handle));
             STATUS_SUCCESS
         }
         // (hash, data, size, flags)
         "BCryptHashData" => {
             let data = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
-            match ctx.shared.borrow_mut().crypt.hashes.get_mut(&args[0]).map(|hash| hash.update(&data)) {
+            match ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.get_mut(&args[0]).map(|hash| hash.update(&data)) {
                 Some(true) => STATUS_SUCCESS,
                 Some(false) => STATUS_INVALID_PARAMETER,
                 None => STATUS_INVALID_HANDLE,
@@ -413,18 +413,18 @@ fn cng<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, ar
         }
         // (hash, out, size, flags): the size is the digest's.
         "BCryptFinishHash" => {
-            let Some(mut hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+            let Some(mut hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
                 return STATUS_INVALID_HANDLE;
             };
             if args[2] != hash.size() {
                 return STATUS_INVALID_PARAMETER;
             }
             let value = hash.value();
-            ctx.shared.borrow_mut().crypt.hashes.insert(args[0], hash);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
             let _ = memory.write_bytes(args[1], &value);
             STATUS_SUCCESS
         }
-        "BCryptDestroyHash" => match ctx.shared.borrow_mut().crypt.hashes.remove(&args[0]) {
+        "BCryptDestroyHash" => match ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.remove(&args[0]) {
             Some(_) => STATUS_SUCCESS,
             None => STATUS_INVALID_HANDLE,
         },
@@ -536,7 +536,7 @@ fn import_public_key_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
         ctx.shared.borrow_mut().last_error = code;
         0
     };
-    if !ctx.shared.borrow().crypt.providers.contains_key(&provider) {
+    if !ctx.shared.borrow().ext.get::<CryptState>().providers.contains_key(&provider) {
         return fail(ERROR_INVALID_HANDLE);
     }
     // X509_ASN_ENCODING, with or without PKCS_7_ASN_ENCODING.
@@ -564,7 +564,7 @@ fn import_public_key_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
         Err(code) => return fail(code),
     };
     let handle = new_handle(ctx);
-    ctx.shared.borrow_mut().crypt.keys.insert(handle, key);
+    ctx.shared.borrow_mut().ext.get_mut::<CryptState>().keys.insert(handle, key);
     let _ = memory.write_ptr(out, u64::from(handle));
     1
 }
@@ -630,12 +630,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 return ok(1);
             }
             let handle = new_handle(ctx);
-            ctx.shared.borrow_mut().crypt.providers.insert(handle, ());
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().providers.insert(handle, ());
             let _ = memory.write_ptr(args[0], u64::from(handle));
             ok(1)
         }
         "CryptReleaseContext" => {
-            if ctx.shared.borrow_mut().crypt.providers.remove(&args[0]).is_none() {
+            if ctx.shared.borrow_mut().ext.get_mut::<CryptState>().providers.remove(&args[0]).is_none() {
                 return fail(ERROR_INVALID_HANDLE);
             }
             ok(1)
@@ -643,7 +643,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // (provider, length, buffer): the system's random bytes (VLC's
         // vlc_rand_bytes, for its random play order and its keys).
         "CryptGenRandom" => {
-            if !ctx.shared.borrow().crypt.providers.contains_key(&args[0]) {
+            if !ctx.shared.borrow().ext.get::<CryptState>().providers.contains_key(&args[0]) {
                 return fail(ERROR_INVALID_HANDLE);
             }
             if crate::win32::nt::write_random(memory, u64::from(args[2]), u64::from(args[1])).is_none() {
@@ -653,24 +653,24 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         // (provider, algorithm, key, flags, &hash)
         "CryptCreateHash" => {
-            if !ctx.shared.borrow().crypt.providers.contains_key(&args[0]) {
+            if !ctx.shared.borrow().ext.get::<CryptState>().providers.contains_key(&args[0]) {
                 return fail(ERROR_INVALID_HANDLE);
             }
             let Some(hash) = Hash::new(args[1]) else {
                 return fail(NTE_BAD_ALGID);
             };
             let handle = new_handle(ctx);
-            ctx.shared.borrow_mut().crypt.hashes.insert(handle, hash);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
             let _ = memory.write_ptr(args[4], u64::from(handle));
             ok(1)
         }
         // (hash, reserved, flags, &copy)
         "CryptDuplicateHash" => {
-            let Some(hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+            let Some(hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
                 return fail(ERROR_INVALID_HANDLE);
             };
             let handle = new_handle(ctx);
-            ctx.shared.borrow_mut().crypt.hashes.insert(handle, hash);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
             let _ = memory.write_ptr(args[3], u64::from(handle));
             ok(1)
         }
@@ -678,7 +678,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "CryptHashData" => {
             let data = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
             let mut shared = ctx.shared.borrow_mut();
-            let Some(hash) = shared.crypt.hashes.get_mut(&args[0]) else {
+            let Some(hash) = shared.ext.get_mut::<CryptState>().hashes.get_mut(&args[0]) else {
                 drop(shared);
                 return fail(ERROR_INVALID_HANDLE);
             };
@@ -690,7 +690,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         // (hash, parameter, data, &length, flags)
         "CryptGetHashParam" => {
-            let Some(mut hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+            let Some(mut hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
                 return fail(ERROR_INVALID_HANDLE);
             };
             let bytes = match args[1] {
@@ -699,7 +699,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 HP_HASHVAL => hash.value(),
                 _ => return fail(NTE_BAD_TYPE),
             };
-            ctx.shared.borrow_mut().crypt.hashes.insert(args[0], hash);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
             let room = memory.read_u32(args[3]).unwrap_or(0) as usize;
             let _ = memory.write_u32(args[3], bytes.len() as u32);
             if args[2] == 0 {
@@ -715,10 +715,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // signature, little-endian, is the key's RSA PKCS#1 v1.5 signature
         // of the hash's value. The hash is finished by it.
         "CryptVerifySignatureA" | "CryptVerifySignatureW" => {
-            let Some(mut hash) = ctx.shared.borrow().crypt.hashes.get(&args[0]).cloned() else {
+            let Some(mut hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
                 return fail(ERROR_INVALID_HANDLE);
             };
-            let Some(key) = ctx.shared.borrow().crypt.keys.get(&args[3]).cloned() else {
+            let Some(key) = ctx.shared.borrow().ext.get::<CryptState>().keys.get(&args[3]).cloned() else {
                 return fail(ERROR_INVALID_HANDLE);
             };
             if args[1] == 0 || args[2] > 0x1_0000 {
@@ -727,7 +727,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let signature = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
             let digest = hash.value();
             let algorithm = hash.algorithm;
-            ctx.shared.borrow_mut().crypt.hashes.insert(args[0], hash);
+            ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
             match cryptkey::verify_signature(&key, algorithm, &digest, &signature, args[5]) {
                 Ok(()) => ok(1),
                 Err(code) => fail(code),
@@ -735,7 +735,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         // (key, parameter, data, &length, flags)
         "CryptGetKeyParam" => {
-            let Some(key) = ctx.shared.borrow().crypt.keys.get(&args[0]).cloned() else {
+            let Some(key) = ctx.shared.borrow().ext.get::<CryptState>().keys.get(&args[0]).cloned() else {
                 return fail(ERROR_INVALID_HANDLE);
             };
             let value = match args[1] {
@@ -755,18 +755,62 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             ok(1)
         }
         "CryptDestroyKey" => {
-            if ctx.shared.borrow_mut().crypt.keys.remove(&args[0]).is_none() {
+            if ctx.shared.borrow_mut().ext.get_mut::<CryptState>().keys.remove(&args[0]).is_none() {
                 return fail(ERROR_INVALID_HANDLE);
             }
             ok(1)
         }
         "CryptDestroyHash" => {
-            if ctx.shared.borrow_mut().crypt.hashes.remove(&args[0]).is_none() {
+            if ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.remove(&args[0]).is_none() {
                 return fail(ERROR_INVALID_HANDLE);
             }
             ok(1)
         }
         _ => None,
+    }
+}
+
+/// Cryptography (#401): CryptoAPI and CNG by name (ADVAPI32, BCRYPT,
+/// CRYPT32), and `nt6`'s WinTrust and newer CRYPT32 functions,
+/// registered with the core; Authenticode for the elevation prompt.
+pub struct Crypto;
+
+/// What `leaves` registers.
+pub static DLL: Crypto = Crypto;
+
+impl crate::win32::dlls::Dll for Crypto {
+    fn name(&self) -> &'static str {
+        "crypto"
+    }
+
+    fn order(&self) -> u8 {
+        80
+    }
+
+    fn arg_count32(&self, dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
+        serves(dll, name).map(Some)
+    }
+
+    fn call32(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
+        serves(dll, name).map(|_| dispatch_for(ctx, memory, dll, name, args))
+    }
+
+    fn nt6_arg_count(&self, name: &str) -> Option<usize> {
+        use crate::win32::nt6::{crypt, wintrust};
+        wintrust::arg_count(name).or_else(|| crypt::arg_count(name))
+    }
+
+    fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+        use crate::win32::nt6::{crypt, wintrust};
+        wintrust::call(ctx, memory, name, a).or_else(|| crypt::call(ctx, memory, name, a))
+    }
+
+    fn nt6_for_32_bit(&self, name: &str) -> bool {
+        crate::win32::nt6::wintrust::FUNCTIONS.contains(&name)
+    }
+
+    fn publisher(&self, file: &[u8]) -> Option<String> {
+        crate::win32::trust::publisher(file)
     }
 }
 
@@ -778,6 +822,26 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::nt6::testing::Sparse;
+
+    #[test]
+    fn cryptography_reaches_it_through_the_dll_registry() {
+        // CryptoAPI registers with the core (#401): ADVAPI32's, BCRYPT's
+        // and CRYPT32's functions by name, `nt6`'s WinTrust for 32-bit
+        // programs too; the providers in the leaf's state.
+        use crate::kernel::pe::ImportName;
+        use crate::win32::nt6::testing::{call32, x86};
+        let (ctx, mut m) = x86();
+        assert_eq!(crate::win32::arg_count("ADVAPI32.dll", &ImportName::ByName("CryptAcquireContextA".into())), Some(5));
+        assert_eq!(crate::win32::arg_count("crypt32.dll", &ImportName::ByName("CryptBinaryToStringA".into())), Some(5));
+        assert_eq!(call32(&ctx, &mut m, "ADVAPI32.dll", "CryptAcquireContextA", &[0x100, 0, 0, 1, 0xF000_0000]), 1);
+        assert_ne!(m.read_u32(0x100), Some(0));
+        assert!(ctx.shared.borrow().ext.find::<CryptState>().is_some(), "the provider, in the leaf's state");
+        assert_eq!(crate::win32::arg_count("wintrust.dll", &ImportName::ByName("WinVerifyTrust".into())), Some(3));
+        assert!(crate::win32::dlls::registry::nt6_for_32_bit("WinVerifyTrust"));
+        assert!(crate::win32::dlls::registry::nt6_arg_count("CertOpenStore").is_some());
+        // Not a signed file: no publisher.
+        assert_eq!(crate::win32::dlls::registry::publisher(b"MZ"), None);
+    }
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()

@@ -288,7 +288,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object:
     if let Object::Notify(buffer) = object {
         add_ref(memory, buffer);
     }
-    ctx.shared.borrow_mut().audio.dsound.insert(address, object);
+    ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().dsound.insert(address, object);
     address
 }
 
@@ -304,7 +304,7 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
     if count > 0 {
         return count;
     }
-    let gone = ctx.shared.borrow_mut().audio.dsound.remove(&object);
+    let gone = ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().dsound.remove(&object);
     match gone {
         Some(Object::Buffer(buffer)) => {
             if buffer.stream != 0 {
@@ -312,7 +312,7 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
             }
             let shared = ctx.shared.borrow_mut();
             // Its memory, once no duplicate shares it.
-            let shared_data = shared.audio.dsound.values().any(|o| matches!(o, Object::Buffer(b) if b.data == buffer.data));
+            let shared_data = shared.ext.get::<crate::win32::audio::State>().dsound.values().any(|o| matches!(o, Object::Buffer(b) if b.data == buffer.data));
             if buffer.data != 0 && !shared_data {
                 shared.heap.free(buffer.data);
             }
@@ -343,9 +343,9 @@ fn give<M: GuestMemory + ?Sized>(memory: &mut M, out: u32, object: u32) -> u32 {
 }
 
 fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
-    let Some(kind) = ctx.shared.borrow().audio.dsound.get(&object).map(Object::kind) else { return E_NOINTERFACE };
+    let Some(kind) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&object).map(Object::kind) else { return E_NOINTERFACE };
     if kind == Kind::Buffer && guid(IID_NOTIFY) == iid {
-        let notify_ok = matches!(ctx.shared.borrow().audio.dsound.get(&object), Some(Object::Buffer(b)) if !b.primary);
+        let notify_ok = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&object), Some(Object::Buffer(b)) if !b.primary);
         if !notify_ok {
             return E_NOINTERFACE;
         }
@@ -364,21 +364,21 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
 }
 
 fn buffer(ctx: &ApiContext, object: u32) -> Option<Buffer> {
-    match ctx.shared.borrow().audio.dsound.get(&object) {
+    match ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&object) {
         Some(Object::Buffer(b)) => Some(b.clone()),
         _ => None,
     }
 }
 
 fn with_buffer<R>(ctx: &ApiContext, object: u32, f: impl FnOnce(&mut Buffer) -> R) -> Option<R> {
-    match ctx.shared.borrow_mut().audio.dsound.get_mut(&object) {
+    match ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().dsound.get_mut(&object) {
         Some(Object::Buffer(b)) => Some(f(b)),
         _ => None,
     }
 }
 
 fn level(ctx: &ApiContext, device: u32) -> u32 {
-    match ctx.shared.borrow().audio.dsound.get(&device) {
+    match ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&device) {
         Some(Object::Sound { level, .. }) => *level,
         _ => 0,
     }
@@ -560,7 +560,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             if !(1..=4).contains(&arg(2)) {
                 DSERR_INVALIDPARAM
             } else {
-                if let Some(Object::Sound { level, .. }) = ctx.shared.borrow_mut().audio.dsound.get_mut(&this) {
+                if let Some(Object::Sound { level, .. }) = ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().dsound.get_mut(&this) {
                     *level = arg(2);
                 }
                 DS_OK
@@ -572,7 +572,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         (Kind::Sound, "SetSpeakerConfig") => DS_OK,
         (Kind::Sound, "Initialize") => {
             let mut shared = ctx.shared.borrow_mut();
-            match shared.audio.dsound.get_mut(&this) {
+            match shared.ext.get_mut::<crate::win32::audio::State>().dsound.get_mut(&this) {
                 Some(Object::Sound { initialised: true, .. }) => DSERR_ALREADYINITIALIZED,
                 Some(Object::Sound { initialised, .. }) => {
                     *initialised = true;
@@ -589,7 +589,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
         // ── IDirectSoundNotify ──
         (Kind::Notify, "SetNotificationPositions") => {
-            let target = match ctx.shared.borrow().audio.dsound.get(&this) {
+            let target = match ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&this) {
                 Some(Object::Notify(b)) => *b,
                 _ => 0,
             };
@@ -1005,7 +1005,7 @@ fn stop(ctx: &ApiContext, this: u32, played: u64, keep: bool) {
         });
     }
     let mut shared = ctx.shared.borrow_mut();
-    shared.audio.notices.extend(events.into_iter().map(super::Notice::Event));
+    shared.ext.get_mut::<crate::win32::audio::State>().notices.extend(events.into_iter().map(super::Notice::Event));
 }
 
 /// Read the buffer into its stream up to the lead past the play cursor.
@@ -1069,7 +1069,7 @@ fn set_notifications<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 /// notification positions their play cursors passed, and stop one-shot
 /// buffers that played to their end.
 pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
-    let playing: Vec<u32> = ctx.shared.borrow().audio.dsound.iter().filter(|(_, o)| o.playing()).map(|(&a, _)| a).collect();
+    let playing: Vec<u32> = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.iter().filter(|(_, o)| o.playing()).map(|(&a, _)| a).collect();
     for this in playing {
         let Some(b) = buffer(ctx, this) else { continue };
         if b.primary {
@@ -1093,7 +1093,7 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
             }
         }
         with_buffer(ctx, this, |b| b.notified = now);
-        ctx.shared.borrow_mut().audio.notices.extend(events.into_iter().map(super::Notice::Event));
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().notices.extend(events.into_iter().map(super::Notice::Event));
         // A one-shot buffer played to its end stops, at its start.
         if !b.looping && b.fed >= b.size && mixer::with(|m| m.drained(b.stream)) {
             stop(ctx, this, played, false);
@@ -1123,7 +1123,7 @@ mod tests {
         fn new(ptr_size: u32) -> Self {
             let ctx = ApiContext::default();
             // The tests take the notices themselves.
-            ctx.shared.borrow_mut().audio.delivering = true;
+            ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().delivering = true;
             Self { ctx, memory: Sparse::new(ptr_size) }
         }
 
@@ -1237,7 +1237,7 @@ mod tests {
             t.call(Kind::Buffer, "Stop", &[buffer]);
             t.call(Kind::Buffer, "Release", &[buffer]);
             assert_eq!(t.call(Kind::Sound, "Release", &[device]), 0);
-            assert!(t.ctx.shared.borrow().audio.dsound.is_empty());
+            assert!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.is_empty());
         }
     }
 
@@ -1262,15 +1262,15 @@ mod tests {
         assert_eq!(t.call(Kind::Notify, "SetNotificationPositions", &[notify, 2, 0x6900]), DSERR_INVALIDCALL, "not while playing");
         render(400);
         poll(&t.ctx, &mut t.memory);
-        assert!(t.ctx.shared.borrow().audio.notices.is_empty());
+        assert!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices.is_empty());
         render(200);
         poll(&t.ctx, &mut t.memory);
-        assert_eq!(t.ctx.shared.borrow().audio.notices, vec![super::super::Notice::Event(0x51)], "past the middle");
+        assert_eq!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices, vec![super::super::Notice::Event(0x51)], "past the middle");
         let out = render(500);
         assert_eq!(out[300][0], 1000.0 / 32768.0);
         assert_eq!(out[450][0], 0.0, "silence after its end");
         poll(&t.ctx, &mut t.memory);
-        assert_eq!(t.ctx.shared.borrow().audio.notices.last(), Some(&super::super::Notice::Event(0x52)), "it stopped");
+        assert_eq!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().notices.last(), Some(&super::super::Notice::Event(0x52)), "it stopped");
         t.call(Kind::Buffer, "GetStatus", &[buffer, 0x7300]);
         assert_eq!(t.memory.read_u32(0x7300), Some(0));
         assert_eq!(t.position(buffer), (0, 0), "back at its start");
@@ -1319,7 +1319,7 @@ mod tests {
     }
 
     fn buffer_stream(t: &Test, buffer: u32) -> u32 {
-        match t.ctx.shared.borrow().audio.dsound.get(&buffer) {
+        match t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&buffer) {
             Some(Object::Buffer(b)) => b.stream,
             _ => 0,
         }

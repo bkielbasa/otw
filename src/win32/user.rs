@@ -1217,6 +1217,10 @@ fn builtin_proc<M: GuestMemory + ?Sized>(
         print_client(ctx, memory, name, hwnd, wparam);
         return 0;
     }
+    // The leaves' window classes (the common controls').
+    if let Some(value) = crate::win32::dlls::registry::window_proc(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), name, hwnd, msg, wparam, lparam) {
+        return value;
+    }
     match name {
         "DefWindowProcA" | "DefMDIChildProcA" => {
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
@@ -1226,22 +1230,14 @@ fn builtin_proc<M: GuestMemory + ?Sized>(
             crate::win32::controls::def_dlg_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         "OTW_MenuProc" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_PropSheetProc" => crate::win32::comctl32::sheet_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_TabProc" => crate::win32::comctl32::tab_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_ListViewProc" => crate::win32::comctl32::listview_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ComboBoxExProc" => crate::win32::controls::combo_ex_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ProgressProc" => crate::win32::controls::progress_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_TreeViewProc" => crate::win32::treeview::treeview_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_RebarProc" => crate::win32::rebar::rebar_proc(ctx, memory, hwnd, msg, wparam, lparam),
         // Tooltips: tools are accepted and never shown.
         "OTW_TooltipProc" => match msg {
             0x0404 | 0x0432 => 1,     // TTM_ADDTOOLA/W
             0x0400..=0x04FF => 0,     // the other TTM_* messages
             _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         },
-        "OTW_SubclassProc" => crate::win32::commctrl::subclass_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_ToolbarProc" => crate::win32::commctrl::toolbar_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_StatusProc" => crate::win32::commctrl::status_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_MDIClientProc" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ConsoleProc" => crate::win32::console::host::window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         other => {
@@ -4172,7 +4168,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         // SendMessageCallback that were answered.
         send_callbacks(ctx, memory);
         // Sound played meanwhile (MM_WOM_DONE to a window).
-        crate::win32::audio::poll(ctx, memory);
+        crate::win32::dlls::registry::poll(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory));
         if memory.stopping() {
             return Some(GuestMessage {
                 hwnd: 0,
@@ -7611,7 +7607,7 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             ok(1)
         }
         "MessageBeep" => {
-            crate::win32::audio::message_beep(ctx);
+            crate::win32::dlls::registry::message_beep(ctx);
             ok(1)
         }
         "MessageBoxA" => {

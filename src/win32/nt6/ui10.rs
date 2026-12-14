@@ -110,8 +110,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(E_INVALIDARG);
             }
             let iid = alloc(ctx, 16);
-            let _ = memory.write_bytes(iid, &crate::win32::winrt::guid_bytes(IACTIVATION_FACTORY));
-            let result = crate::win32::winrt::activation_factory(ctx, memory, &class, iid, p(1));
+            let _ = memory.write_bytes(iid, &crate::win32::shell::parse_guid(IACTIVATION_FACTORY).unwrap_or_default());
+            let result = crate::win32::dlls::registry::activation_factory(ctx, memory, &class, iid, p(1)).unwrap_or_else(|| {
+                let _ = memory.write_ptr(p(1), 0);
+                REGDB_E_CLASSNOTREG
+            });
             ctx.shared.borrow_mut().heap.free(iid);
             if result == REGDB_E_CLASSNOTREG { CLASS_E_CLASSNOTAVAILABLE } else { result }
         }

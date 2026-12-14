@@ -78,7 +78,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetFileSizeEx" | "MonitorFromRect" => 2,
         "MonitorFromPoint" => 3,
         "FindFirstFileExW" | "FindFirstFileExA" => 6,
-        "EnumDisplayMonitors" | "SHGetKnownFolderPath" | "SHCreateItemFromParsingName" => 4,
+        "EnumDisplayMonitors" | "SHGetKnownFolderPath" => 4,
         "CreateActCtxW" | "CreateActCtxA" | "ReleaseActCtx" | "GetCurrentActCtx" | "AddRefActCtx" => 1,
         "ActivateActCtx" | "DeactivateActCtx" => 2,
         "FindActCtxSectionStringW" | "FindActCtxSectionStringA" => 5,
@@ -313,12 +313,6 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
                     0x8000_4005 // E_FAIL
                 }
             }
-        }
-        // (path, bind context, iid, out): a file-system shell item.
-        "SHCreateItemFromParsingName" => {
-            let path = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, args[0]));
-            let iid = memory.read_bytes(args[2], 16).unwrap_or_default();
-            crate::win32::filedialog::item_from_parsing_name(ctx, memory, &path, &iid, args[3])
         }
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => {
             crate::win32::unicode::verify_version(ctx, memory, args, name.ends_with('W'))

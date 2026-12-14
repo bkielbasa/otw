@@ -257,6 +257,10 @@ fn keep(list: &mut Vec<(u32, u32)>, id: u32, value: u32) {
     }
 }
 
+/// The common item dialogs and their shell items, by guest address: the
+/// process's (`SharedState::ext`).
+pub type Objects = std::collections::HashMap<u32, Object>;
+
 /// The objects, by guest address.
 #[derive(Clone, Debug)]
 pub enum Object {
@@ -284,7 +288,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, names: 
     if dialog {
         crate::win32::set_vtable(ctx, memory, address + size, CUSTOMIZE_METHODS);
     }
-    ctx.shared.borrow_mut().file_dialog_objects.insert(address, object);
+    ctx.shared.borrow_mut().ext.get_mut::<Objects>().insert(address, object);
     Some(address)
 }
 
@@ -335,14 +339,14 @@ pub fn item_from_parsing_name<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory:
 
 fn destroy(ctx: &ApiContext, object: u32) {
     let mut shared = ctx.shared.borrow_mut();
-    shared.file_dialog_objects.remove(&object);
+    shared.ext.get_mut::<Objects>().remove(&object);
     shared.heap.free(object);
 }
 
 fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
     let customize = iid == IID_IFILE_DIALOG_CUSTOMIZE
-        && matches!(ctx.shared.borrow().file_dialog_objects.get(&object), Some(Object::Dialog(..)));
-    let supported = customize || match ctx.shared.borrow().file_dialog_objects.get(&object) {
+        && matches!(ctx.shared.borrow().ext.get::<Objects>().get(&object), Some(Object::Dialog(..)));
+    let supported = customize || match ctx.shared.borrow().ext.get::<Objects>().get(&object) {
         Some(Object::Dialog(dialog, _)) => {
             iid == IID_IUNKNOWN
                 || iid == IID_IMODAL_WINDOW
@@ -358,7 +362,7 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
         let _ = memory.write_ptr(out, 0);
         return E_NOINTERFACE;
     }
-    if let Some(entry) = ctx.shared.borrow_mut().file_dialog_objects.get_mut(&object) {
+    if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object) {
         *entry.refs() += 1;
     }
     let interface = if customize { object + memory.ptr_size() } else { object };
@@ -399,7 +403,7 @@ fn free_all(ctx: &ApiContext, temps: &[u32]) {
 
 /// The path of a shell item the program passes in, if it is one of these.
 fn item_path(ctx: &ApiContext, item: u32) -> Option<String> {
-    match ctx.shared.borrow().file_dialog_objects.get(&item) {
+    match ctx.shared.borrow().ext.get::<Objects>().get(&item) {
         Some(Object::Item(path, _)) => Some(path.clone()),
         _ => None,
     }
@@ -439,7 +443,7 @@ pub fn ofn_flags(options: u32) -> u32 {
 
 /// `IModalWindow::Show`: run the classic dialog and keep the result.
 fn show<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, owner: u32) -> u32 {
-    let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow().file_dialog_objects.get(&object).cloned() else {
+    let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow().ext.get::<Objects>().get(&object).cloned() else {
         return E_UNEXPECTED;
     };
     let layout = crate::win32::x64::OPENFILENAME;
@@ -486,7 +490,7 @@ fn show<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, 
     let result = if chosen != 0 {
         let path = read_string(memory, file);
         let type_index = view.get32(memory, 6);
-        if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().file_dialog_objects.get_mut(&object) {
+        if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object) {
             dialog.file_name = file_part(&path).to_owned();
             dialog.result = Some(path);
             if type_index != 0 {
@@ -514,7 +518,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let (interface, method) = name.split_once('_')?;
     let object = if interface == "FileDialogCustomize" { args[0].wrapping_sub(memory.ptr_size()) } else { args[0] };
-    let Some(state) = ctx.shared.borrow().file_dialog_objects.get(&object).cloned() else {
+    let Some(state) = ctx.shared.borrow().ext.get::<Objects>().get(&object).cloned() else {
         return ok(E_FAIL);
     };
     let ptr_size = memory.ptr_size();
@@ -525,7 +529,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         }
         "AddRef" | "Release" => {
             let mut shared = ctx.shared.borrow_mut();
-            let entry = shared.file_dialog_objects.get_mut(&object).expect("checked above");
+            let entry = shared.ext.get_mut::<Objects>().get_mut(&object).expect("checked above");
             let refs = entry.refs();
             *refs = if method == "AddRef" { *refs + 1 } else { refs.saturating_sub(1) };
             let left = *refs;
@@ -538,7 +542,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         _ => {}
     }
     let edit = |change: &dyn Fn(&mut Dialog)| {
-        if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().file_dialog_objects.get_mut(&object) {
+        if let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow_mut().ext.get_mut::<Objects>().get_mut(&object) {
             change(dialog);
         }
     };
@@ -881,7 +885,7 @@ mod tests {
             call(&ctx, &mut memory, "FileDialog_Advise", &[dialog, sink, OUT]);
             assert_eq!(memory.read_u32(OUT), Some(i as u32 + 1), "cookies count from 1");
         }
-        let events = |ctx: &ApiContext| match ctx.shared.borrow().file_dialog_objects.get(&dialog) {
+        let events = |ctx: &ApiContext| match ctx.shared.borrow().ext.get::<Objects>().get(&dialog) {
             Some(Object::Dialog(d, _)) => d.events.clone(),
             _ => panic!("no dialog"),
         };
@@ -934,7 +938,7 @@ mod tests {
         let text = memory.read_u32(OUT).unwrap();
         assert_eq!(read_string(&mut memory, text), "C:\\Docs");
         assert_eq!(call(&ctx, &mut memory, "ShellItem_Release", &[item]), 0);
-        assert!(!ctx.shared.borrow().file_dialog_objects.contains_key(&item));
+        assert!(!ctx.shared.borrow().ext.get::<Objects>().contains_key(&item));
     }
 
     #[test]
