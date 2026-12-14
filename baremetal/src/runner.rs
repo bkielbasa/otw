@@ -602,6 +602,11 @@ pub(crate) struct Runner {
     /// The last calls made (for when a program ends badly).
     /// (Entries, by index: named only when shown.)
     recent: RefCell<alloc::collections::VecDeque<usize>>,
+    /// The program as loaded (its modules' bytes, its imports, its own
+    /// handle to the state): the runner's, so that dropping the runner
+    /// frees all of it (#370). Last: dropped after everything above, as
+    /// when it was the caller's.
+    vm: Vm,
 }
 
 /// How a call that may go without the process's lock went (OTW_PROFILE).
@@ -1927,7 +1932,8 @@ pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security
     let pid = kobj::with(|k| k.new_pid(0, false));
     shared.borrow_mut().pid = pid;
     KernelLauncher::install(&shared);
-    let ended = run_process(&shared, path, command_line, b"");
+    // (Handed over: once it runs, its runner holds the state, #370.)
+    let (ended, _) = run_process(shared, path, command_line, b"");
     finish_process(pid, path, &ended);
     ended
 }
@@ -2060,11 +2066,11 @@ fn stop_thread(pid: u32) -> ! {
 }
 
 /// Every thread of process `pid`, given up, has stopped (#364): its
-/// address space goes, its sections, and (once each is switched away
-/// from) its given-up tasks with their stacks. Its runner and Win32 state
-/// stay (borrowed on a given-up stack: never dropped), but its runner's
-/// memory goes with its first thread's stack: nothing looks at it after
-/// this.
+/// address space goes, its sections, its runner with everything it holds
+/// (#370: the loaded program, the per-thread maps, its Win32 state), and
+/// (once each is switched away from) its given-up tasks with their stacks.
+/// What the rest of the system kept of it went when it was given up
+/// (`spawn::ended_pid`): what is freed here was the process's alone.
 fn free_gone(pid: u32) {
     let (runner, tasks) = {
         let mut gone = ABANDONED.lock();
@@ -2074,6 +2080,7 @@ fn free_gone(pid: u32) {
     if runner == 0 {
         return;
     }
+    let runner_at = runner;
     // SAFETY: as in `stop_thread`; no thread of the process runs, and none
     // was left on its tables.
     let runner = unsafe { &*(runner as *const Runner) };
@@ -2093,6 +2100,24 @@ fn free_gone(pid: u32) {
         "OTW kernel: process {pid:#x}'s memory is freed: {} KiB of pages and tables, {sections} sections; {} given-up threads (heap: {} KiB free)",
         frames * 4,
         tasks.len(),
+        crate::memory().1 >> 10
+    );
+    // The runner lives on its first thread's stack, which is never
+    // unwound (#370): it is dropped in its place, as unwinding would
+    // have, and nothing looks at it again (it left `RUNNERS`, the
+    // desktop and this list when the process was given up; its threads
+    // have stopped). Its space, emptied above, gives back its root.
+    let state = Rc::downgrade(&runner.state);
+    let before = crate::memory().1;
+    // SAFETY: see above; `runner` is not used after this.
+    unsafe { core::ptr::drop_in_place(runner_at as *mut Runner) };
+    // A handle to the state still held on a stopped thread's stack (a
+    // call in the middle of a service keeps one) would keep it: emptied.
+    // SAFETY: every thread of the process has stopped.
+    let left = unsafe { otw_vm::win32::spawn::free_left(&state) };
+    log!(
+        "OTW kernel: process {pid:#x}'s runner and Win32 state are freed ({left:?}): {} KiB (heap: {} KiB free)",
+        crate::memory().1.saturating_sub(before) >> 10,
         crate::memory().1 >> 10
     );
     crate::sched::free_when_stopped(&tasks);
@@ -2170,7 +2195,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
             // (`SystemCalls::starting`, in run_process).
             let path = String::from_utf8_lossy(&child.path).into_owned();
             let command_line = String::from_utf8_lossy(&child.command_line).into_owned();
-            let ended = run_process(&shared, &path, &command_line, &child.directory);
+            let (ended, shared) = run_process(shared, &path, &command_line, &child.directory);
             if let Ended::Failed(why) = &ended {
                 log!("OTW kernel: process {pid:#x} failed: {why}");
             }
@@ -2184,15 +2209,22 @@ impl otw_vm::win32::Launcher for KernelLauncher {
 }
 
 /// Load the program at `path` into a process whose Win32 state is
-/// `shared`, and run it to the end.
-fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str, directory: &[u8]) -> Ended {
+/// `shared`, and run it to the end; the state comes back with how it
+/// ended.
+///
+/// Once the process runs, its runner holds every handle to its state the
+/// first thread keeps (the state itself, the loaded image with its own),
+/// and nothing else on this stack does: a process given up in the middle
+/// of a call never unwinds this stack, and the thread that frees it drops
+/// the runner in its place (`free_gone`, #370).
+fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str, directory: &[u8]) -> (Ended, Rc<RefCell<SharedState>>) {
     let started = apic::now_us();
     // The task's time is the process's from here.
     crate::sched::current().pid = shared.borrow().pid;
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
-        Err(otw_vm::vm::StartError::Missing(missing)) => return Ended::Missing(missing),
-        Err(error) => return Ended::Failed(format!("cannot load {path}: {error}")),
+        Err(otw_vm::vm::StartError::Missing(missing)) => return (Ended::Missing(missing), shared),
+        Err(error) => return (Ended::Failed(format!("cannot load {path}: {error}")), shared),
     };
     if !directory.is_empty() {
         shared.borrow_mut().current_dir = directory.to_vec();
@@ -2200,19 +2232,23 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     let image = vm.process_image();
     let main = image.main();
     if let Err(why) = Arch::supports_image(main) {
-        return Ended::Failed(String::from(why));
+        return (Ended::Failed(String::from(why)), shared);
     }
     let x64 = main.is64;
+    let (address_waiters, vectored_handlers, heap) = {
+        let state = shared.borrow();
+        (state.sync.address_waiters.clone(), state.nt.vectored_count.clone(), state.heap.same())
+    };
     let runner = Runner {
-        state: shared.clone(),
+        state: shared,
         space: AddressSpace::new(),
         x64,
         large_address_aware: !x64 && main.large_address_aware(),
         entries: vm.iat().entries.clone(),
         lockless: vm.iat().entries.iter().map(|_| core::sync::atomic::AtomicU8::new(otw_vm::win32::lockless::UNKNOWN)).collect(),
-        address_waiters: shared.borrow().sync.address_waiters.clone(),
-        vectored_handlers: shared.borrow().nt.vectored_count.clone(),
-        heap: shared.borrow().heap.same(),
+        address_waiters,
+        vectored_handlers,
+        heap,
         name: path.rsplit('\\').next().unwrap_or(path).into(),
         tags: RefCell::new(alloc::vec![0; vm.iat().entries.len()]),
         syscalls: Rc::new(vm.api_context().clone()),
@@ -2250,7 +2286,10 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         code: Cell::new((0, 0)),
         data: RefCell::new(Vec::new()),
         thread_ranges: RefCell::new(alloc::collections::BTreeMap::new()),
+        vm,
     };
+    let image = runner.vm.process_image();
+    let main = image.main();
     // The first thread's id, system-wide (#86).
     runner.first_thread.set(runner.syscalls.first_thread_id());
     // Data must not run as code (DEP), as Windows decides by default.
@@ -2269,13 +2308,13 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
             // it.
             let size = (module.memory.len() as u64 + PAGE - 1) & !(PAGE - 1);
             let Some(section) = memory::SharedMemory::new(size as usize) else {
-                return Ended::Failed(format!("no memory for {path}"));
+                return (Ended::Failed(format!("no memory for {path}")), runner.state.clone());
             };
             // SAFETY: the new memory is `size` bytes, at least the image's.
             unsafe { core::ptr::copy_nonoverlapping(module.memory.as_ptr(), section.pointer(0), module.memory.len()) };
             let physical = crate::paging::to_physical(section.pointer(0) as u64);
             if !runner.space.map_frames(base, physical, size) || !runner.space.map_frames(high, physical, size) {
-                return Ended::Failed(format!("cannot map {path} at {high:#x}"));
+                return (Ended::Failed(format!("cannot map {path} at {high:#x}")), runner.state.clone());
             }
             runner.reserve(base, size);
             runner.reserve(high, size);
@@ -2284,7 +2323,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
         }
         runner.reserve(base, module.memory.len() as u64);
         if !runner.write(base, &module.memory) {
-            return Ended::Failed(format!("cannot map {path}"));
+            return (Ended::Failed(format!("cannot map {path}")), runner.state.clone());
         }
     }
     Arch::write_thunks_and_sentinel(&runner);
@@ -2309,7 +2348,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     }
     // KUSER_SHARED_DATA, with the Windows version the program is told.
     {
-        let version = otw_vm::win32::unicode::os_version(&vm.api_context());
+        let version = otw_vm::win32::unicode::os_version(runner.vm.api_context());
         runner.reserve(memory::SHARED_USER_DATA as u64, PAGE);
         let machine = if cfg!(target_arch = "aarch64") { otw_vm::kernel::pe::IMAGE_FILE_MACHINE_ARM64 } else { otw_vm::kernel::pe::IMAGE_FILE_MACHINE_AMD64 };
         runner.write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data_for(machine, version.major, version.minor, version.build));
@@ -2330,7 +2369,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
             runner.write(tib + offset, &value.to_le_bytes());
         }
         // NT's ClientId for a program told it runs on NT (#112).
-        let nt = otw_vm::win32::unicode::os_version(&vm.api_context()).major >= 5;
+        let nt = otw_vm::win32::unicode::os_version(runner.vm.api_context()).major >= 5;
         for (offset, value) in layout::tib32_client_id(nt, runner.syscalls.process_id(), runner.first_thread.get()).into_iter().flatten() {
             runner.write(tib + offset as u64, &value.to_le_bytes());
         }
@@ -2358,7 +2397,7 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     // callback) gets its own last error and thread id back with it (#103).
     otw_vm::win32::slow::keep_call_state(&runner.lock, Rc::as_ptr(&runner.state));
     RUNNERS.lock().unwrap().push(&runner as *const Runner as usize);
-    let on_desktop = crate::desktop::program_started(shared, &runner.lock, path.rsplit('\\').next().unwrap_or(path));
+    let on_desktop = crate::desktop::program_started(&runner.state, &runner.lock, path.rsplit('\\').next().unwrap_or(path));
     // In the subsystem (until program code runs).
     let hold = otw_vm::kernel::lock::Hold::new(&runner.lock);
     // Its memory, its thread block.
@@ -2456,5 +2495,5 @@ fn run_process(shared: &Rc<RefCell<SharedState>>, path: &str, command_line: &str
     // The functions OTW lacks that it called (stubbed), in the log.
     runner.syscalls.ended();
     otw_vm::win32::registry::flush();
-    ended
+    (ended, runner.state.clone())
 }

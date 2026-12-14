@@ -496,6 +496,41 @@ pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
     kobj::notify();
 }
 
+/// What was left of a given-up process's Win32 state once its runner was
+/// dropped ([`free_left`], #370).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Left {
+    /// Nothing: the runner held the last handles, and the state went with
+    /// them.
+    Freed,
+    /// `holders` handles were left, on the stacks of its stopped threads
+    /// (a call given up in the middle of a service keeps one): the state
+    /// was emptied in its place, a new one's few bytes left behind.
+    Emptied { holders: usize },
+}
+
+/// Free what is left of the Win32 state of process given up in the middle
+/// of a call (#349), once its runner, which held the first thread's
+/// handles, was dropped (#370). Its stopped threads' stacks may still
+/// hold handles (and borrows) that are never dropped: the state is then
+/// emptied where it stands, everything it held freed, so it never stays
+/// for good. The rest of the system let the process go by its id when it
+/// was given up ([`ended_pid`]): nothing outside the process looks at it.
+///
+/// # Safety
+/// Every thread of the process has stopped for good: nothing on their
+/// stacks (a handle, a borrow of the state) is ever used again.
+pub unsafe fn free_left(state: &std::rc::Weak<RefCell<SharedState>>) -> Left {
+    let Some(shared) = state.upgrade() else { return Left::Freed };
+    let holders = Rc::strong_count(&shared) - 1;
+    // A borrow taken by a stopped thread is never given back: the state
+    // is replaced past it (see above).
+    // SAFETY: the caller's.
+    let old = unsafe { core::ptr::replace(shared.as_ptr(), SharedState::default()) };
+    drop(old);
+    Left::Emptied { holders }
+}
+
 /// Take back the scripted input a program this one started has given back
 /// (it ended). Whether this process now has it.
 pub fn reclaim_script(ctx: &ApiContext) -> bool {
@@ -827,6 +862,90 @@ mod tests {
     use super::*;
 
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+    /// A leaf's state (kept by type in `SharedState::ext`) that says when
+    /// it is dropped, and holds some memory.
+    struct Leaf {
+        bytes: Vec<u8>,
+        dropped: Option<std::sync::Arc<AtomicU32>>,
+    }
+
+    impl Default for Leaf {
+        fn default() -> Self {
+            Leaf { bytes: Vec::new(), dropped: None }
+        }
+    }
+
+    impl Drop for Leaf {
+        fn drop(&mut self) {
+            if let Some(dropped) = &self.dropped {
+                dropped.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    /// A process's state holding 1 MiB in a leaf's state and 64 KiB of
+    /// its own; the leaf's drops are counted.
+    fn busy_state() -> (Rc<RefCell<SharedState>>, std::sync::Arc<AtomicU32>) {
+        let dropped = std::sync::Arc::new(AtomicU32::new(0));
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        {
+            let mut state = shared.borrow_mut();
+            *state.ext.get_mut::<Leaf>() = Leaf { bytes: vec![7; 1 << 20], dropped: Some(dropped.clone()) };
+            state.section_bytes.insert(4, vec![1; 64 << 10]);
+        }
+        (shared, dropped)
+    }
+
+    /// What a process's first thread owns on its stack (the bare-metal
+    /// kernel's runner: the state, and the loaded program's own handle).
+    struct Owner {
+        _state: Rc<RefCell<SharedState>>,
+        _program: Rc<RefCell<SharedState>>,
+        _calls: Vec<u64>,
+    }
+
+    #[test]
+    fn a_given_up_processs_state_goes_with_its_runner() {
+        // #370: the runner lives on a stack that is never unwound; the
+        // thread that frees the process drops it in its place, and the
+        // state goes with the last handle, its leaves' states with it.
+        let (shared, dropped) = busy_state();
+        assert_eq!(shared.borrow().ext.len(), 1);
+        let state = Rc::downgrade(&shared);
+        let mut stack = std::mem::ManuallyDrop::new(Owner { _program: shared.clone(), _state: shared, _calls: vec![0; 1024] });
+        let ((), freed) = crate::platform::sized::TestHeap::net(|| unsafe { std::mem::ManuallyDrop::drop(&mut stack) });
+        assert_eq!(state.strong_count(), 0, "the runner held the last handles");
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+        assert!(freed <= -((1 << 20) + (64 << 10) + 8 * 1024), "freed {freed} bytes");
+        // Nothing left to empty, and nothing dropped twice.
+        assert_eq!(unsafe { free_left(&state) }, Left::Freed);
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_handle_left_on_a_stopped_threads_stack_still_lets_the_state_go() {
+        // A thread given up in the middle of a service keeps a handle and
+        // a borrow on its stack, never given back: the state is emptied
+        // in its place, past the borrow.
+        let (shared, dropped) = busy_state();
+        let state = Rc::downgrade(&shared);
+        let stopped: &'static Rc<RefCell<SharedState>> = Box::leak(Box::new(shared.clone()));
+        std::mem::forget(stopped.borrow_mut());
+        let stack = Owner { _program: shared.clone(), _state: shared, _calls: Vec::new() };
+        drop(stack);
+        assert_eq!(state.strong_count(), 1);
+        assert_eq!(dropped.load(Ordering::SeqCst), 0, "still held");
+        let (left, freed) = crate::platform::sized::TestHeap::net(|| unsafe { free_left(&state) });
+        assert_eq!(left, Left::Emptied { holders: 1 });
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+        assert!(freed <= -((1 << 20) + (64 << 10)), "freed {freed} bytes");
+        // What stays: a new state, empty (its leaves' states not made).
+        let kept = state.upgrade().unwrap();
+        let kept = unsafe { &*kept.as_ptr() };
+        assert_eq!(kept.ext.len(), 0);
+        assert!(kept.section_bytes.is_empty());
+    }
 
     #[test]
     fn a_programs_bitness_comes_from_its_headers() {
