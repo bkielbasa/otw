@@ -27,9 +27,12 @@
 //! (or aborts at the Unicorn hook's C frame, ending the whole run), asks
 //! the same [`super::verdict`] and gives the thread up where it stands;
 //! the process ends with `STATUS_INTERNAL_ERROR`. Std runs the hook with
-//! its lock of the hook read-held: a thread given up keeps that, so the
-//! hook may not be set again afterwards (the runner sets it once, at its
-//! start: [`install`]); other panics take it as readers and go on.
+//! its lock of the hook read-held: a thread given up keeps that for good,
+//! so once one is, `std::panic::set_hook` and `take_hook` (a write) wait
+//! for ever. The runner sets the hook once, at its start ([`install`]),
+//! and never again; other panics take the lock as readers and go on.
+//! (libtest takes the hook as its run ends: a test that gives a thread up
+//! runs in a process of its own, which ends with `process::exit`.)
 
 use std::cell::Cell;
 
@@ -367,6 +370,9 @@ mod tests {
         // the process's lock held and its state borrowed. Unset, std's
         // hook would print it and the panic would abort the whole run at
         // the Unicorn hook's C frame.
+        if !in_own_process("a_panic_in_a_nested_process_call_ends_only_that_process") {
+            return;
+        }
         install_panic_hook();
         let pid = nested_process();
         let lock = BigLock::new();
@@ -391,6 +397,58 @@ mod tests {
         assert!(std::thread::spawn(move || other.acquire()).join().is_err());
         // Other panics go on as before, after it too.
         assert!(std::thread::spawn(|| super::super::panic_on_purpose()).join().is_err());
+        own_process_passed()
+    }
+
+    /// Set in the process [`in_own_process`] starts.
+    const OWN_PROCESS: &str = "OTW_TEST_CONTAIN_OWN_PROCESS";
+
+    /// Whether to run test `name` here: false in the test run, which runs
+    /// it instead in a process of its own (this test binary, that test
+    /// alone) and checks that it passed and ended; true in that process.
+    /// A thread given up in the panic hook keeps std's lock of the hook
+    /// read-held for good, and libtest takes the hook (a write) as its run
+    /// ends: in the test run's own process the run would never end.
+    fn in_own_process(name: &str) -> bool {
+        if std::env::var_os(OWN_PROCESS).is_some() {
+            return true;
+        }
+        let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{module}::{name}"), "--nocapture", "--test-threads=1"])
+            .env(OWN_PROCESS, "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if started.elapsed().as_secs() >= 60 {
+                let _ = child.kill();
+                panic!("the test's own process did not end in 60 s");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let mut out = String::new();
+        let mut err = String::new();
+        use std::io::Read;
+        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+        assert!(status.success() && out.contains(PASSED), "{status:?}\n{out}\n{err}");
+        false
+    }
+
+    /// What the test's own process prints once its checks passed.
+    const PASSED: &str = "[test] passed in a process of its own";
+
+    /// The test's own process passed: it ends here, before libtest would
+    /// wait for the hook's lock.
+    fn own_process_passed() -> ! {
+        println!("{PASSED}");
+        std::process::exit(0)
     }
 
     #[test]
