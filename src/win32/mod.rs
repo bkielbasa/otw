@@ -1130,6 +1130,9 @@ pub struct FindSearch {
 #[derive(Debug)]
 pub struct SharedState {
     pub gui: GuiState,
+    /// The state of the DLL families outside the core, by type
+    /// (`dlls::Ext`, #401).
+    pub ext: dlls::Ext,
     /// A 64-bit process (see [`x64`]).
     pub x64: bool,
     /// An ARM64 (`0xAA64`) 64-bit process.
@@ -1175,9 +1178,6 @@ pub struct SharedState {
     pub keyed: keyed::State,
     pub nt6: nt6::State,
     pub seh: seh64::State,
-    pub dwrite: dwrite::State,
-    pub opengl: opengl::api::State,
-    pub d3d11: d3d11::api::State,
     /// Fonts the program added (AddFontResourceEx, AddFontMemResourceEx).
     pub ttfont: ttfont::State,
     /// Each DC's path (BeginPath).
@@ -1265,8 +1265,6 @@ pub struct SharedState {
     pub msi: msi::api::MsiState,
     /// CryptoAPI providers and hashes.
     pub crypt: cryptapi::CryptState,
-    /// GDI+ images.
-    pub gdiplus: gdiplus::GdiplusState,
     /// Threads and synchronisation objects.
     pub sync: sync::SyncState,
     /// Starts programs for CreateProcess.
@@ -1327,6 +1325,7 @@ impl Default for SharedState {
     fn default() -> Self {
         Self {
             gui: GuiState::default(),
+            ext: dlls::Ext::default(),
             x64: false,
             arm64: false,
             large_address_aware: false,
@@ -1351,9 +1350,6 @@ impl Default for SharedState {
             keyed: keyed::State::default(),
             nt6: nt6::State::default(),
             seh: seh64::State::default(),
-            dwrite: dwrite::State::default(),
-            opengl: opengl::api::State::default(),
-            d3d11: d3d11::api::State::default(),
             ttfont: ttfont::State::default(),
             gdipath: gdipath::State::default(),
             winrt: winrt::State::default(),
@@ -1392,7 +1388,6 @@ impl Default for SharedState {
             jobs: jobs::JobState::default(),
             msi: msi::api::MsiState::default(),
             crypt: cryptapi::CryptState::default(),
-            gdiplus: gdiplus::GdiplusState::default(),
             sync: sync::SyncState::default(),
             launcher: LauncherSlot::default(),
             pid: 1,
@@ -1767,8 +1762,8 @@ pub fn entry_points() -> Vec<(String, String)> {
             .chain(webbrowser::methods())
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
-    entries.extend(dwrite::entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));
-    entries.extend(d3d11::com::entry_names().into_iter().map(|name| ("d3d11.dll".to_owned(), name)));
+    // The leaves' COM methods (DirectWrite's, Direct3D 11's).
+    dlls::registry::entry_points(&mut entries);
     entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
     entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
     entries.extend(audio::wasapi::entry_names().into_iter().map(|name| ("OLE32.dll".to_owned(), name)));
@@ -1859,21 +1854,12 @@ impl ApiContext {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return audio::call(self, memory, &dll, text, &wide);
         }
-        // OpenGL, WGL and GLU: floats and doubles on the stack.
-        if let Some(text) = name.as_str().filter(|text| opengl::handles(&dll, text)) {
-            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
-            return opengl::call(self, memory, text, &wide, false);
-        }
-        // Direct3D 11 and DXGI (#66): their COM methods pop their own
+        // The leaves whose 32-bit calls run their 64-bit code: OpenGL, WGL
+        // and GLU (floats and doubles on the stack), Direct3D 11 and DXGI
+        // (#66) and DirectWrite (#207), whose COM methods pop their own
         // stack slots.
-        if let Some(text) = name.as_str().filter(|text| d3d11::handles(&dll, text)) {
-            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
-            return d3d11::call(self, memory, text, &wide);
-        }
-        // DirectWrite (#207): the 64-bit code, each method popping its own
-        // stack slots.
-        if let Some(text) = name.as_str().filter(|_| dll.eq_ignore_ascii_case("dwrite.dll")) {
-            return dwrite::call(self, memory, text, &dwrite::widen32(text, args));
+        if let Some(outcome) = dlls::registry::wide32_call(self, memory, &dll, &name, args) {
+            return outcome;
         }
         // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
         if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
@@ -2413,14 +2399,10 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(|text| audio::arg_count(dll, text)) {
         return Some(count);
     }
-    if let Some(text) = name.as_str().filter(|text| opengl::handles(dll, text)) {
-        return opengl::arg_count(text, false);
-    }
-    if let Some(text) = name.as_str().filter(|text| d3d11::handles(dll, text)) {
-        return d3d11::arg_count32(text);
-    }
-    if dll.eq_ignore_ascii_case("dwrite.dll") {
-        return dwrite::arg_count32(name.as_str()?);
+    // The leaves whose 32-bit calls run their 64-bit code (OpenGL,
+    // Direct3D 11, DirectWrite).
+    if let Some(count) = dlls::registry::wide32_arg_count(dll, name) {
+        return count;
     }
     if let Some(count) = name.as_str().and_then(sandbox::arg_count) {
         return Some(count);
@@ -2517,6 +2499,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = cryptapi::serves(dll, name) {
         return Some(count);
     }
+    if let Some(count) = dlls::registry::arg_count32(dll, name) {
+        return count;
+    }
     if dll.eq_ignore_ascii_case("advapi32.dll") {
         if let Some(count) = registry::arg_count(name) {
             return Some(count);
@@ -2539,9 +2524,6 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     if dll.eq_ignore_ascii_case("msi.dll") {
         return msi::api::arg_count(name);
-    }
-    if dll.eq_ignore_ascii_case("gdiplus.dll") {
-        return gdiplus::arg_count(name);
     }
     if dll.eq_ignore_ascii_case("version.dll") {
         if let Some(count) = version::arg_count(name) {
@@ -2846,6 +2828,13 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         if cryptapi::serves(dll, text).is_some() {
             return cryptapi::dispatch_for(ctx, memory, dll, text, args);
         }
+        // The leaves' DLLs served by name (GDI+). Each is keyed by its
+        // own DLL's name, as RPCRT4 to VERSION below, so asking them
+        // here, before those, answers each call as asking them among them
+        // did.
+        if let Some(outcome) = dlls::registry::call32(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, text, args, caller) {
+            return outcome;
+        }
         if dll.eq_ignore_ascii_case("rpcrt4.dll") {
             return rpcrt4::dispatch(ctx, memory, text, args);
         }
@@ -2863,9 +2852,6 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
         if dll.eq_ignore_ascii_case("msi.dll") {
             return msi::api::dispatch(ctx, memory, text, args);
-        }
-        if dll.eq_ignore_ascii_case("gdiplus.dll") {
-            return gdiplus::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("version.dll") {
             return version::dispatch(ctx, memory, text, args);

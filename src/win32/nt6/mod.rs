@@ -27,7 +27,6 @@ pub mod clr;
 mod com;
 mod crypt;
 pub mod display;
-pub mod gdiplus;
 mod geo;
 mod inet;
 mod iphlp;
@@ -75,8 +74,6 @@ pub struct State {
     /// Function tables looked up through a callback
     /// (RtlInstallFunctionTableCallback).
     pub table_callbacks: Vec<clr::TableCallback>,
-    /// GDI+'s objects.
-    pub gdiplus: gdiplus::State,
     /// URLMON's feature controls the process set.
     pub features: urlmon::Features,
     /// CoIncrementMTAUsage's cookies held, and how many were handed out.

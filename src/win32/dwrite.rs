@@ -28,6 +28,53 @@ use crate::win32::{
 const S_OK: u64 = 0;
 const E_NOTIMPL: u64 = 0x8000_4001;
 const E_NOINTERFACE: u64 = 0x8000_4002;
+
+/// DirectWrite in the DLL registry (#401): a 32-bit program's calls run
+/// the 64-bit code, each method popping its own stack slots (#207).
+pub struct DirectWrite;
+
+/// What `leaves` registers.
+pub static DLL: DirectWrite = DirectWrite;
+
+fn is_dwrite(dll: &str) -> bool {
+    dll.eq_ignore_ascii_case("dwrite.dll")
+}
+
+impl crate::win32::dlls::Dll for DirectWrite {
+    fn name(&self) -> &'static str {
+        "dwrite"
+    }
+
+    fn order(&self) -> u8 {
+        10
+    }
+
+    fn wide32_arg_count(&self, dll: &str, name: &crate::kernel::pe::ImportName) -> crate::win32::dlls::Answer<usize> {
+        is_dwrite(dll).then(|| name.as_str().and_then(arg_count32))
+    }
+
+    fn wide32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &crate::kernel::pe::ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let text = name.as_str().filter(|_| is_dwrite(dll))?;
+        Some(call(ctx, memory, text, &widen32(text, args)))
+    }
+
+    fn arg_count64(&self, dll: &str, name: &crate::kernel::pe::ImportName) -> crate::win32::dlls::Answer<usize> {
+        is_dwrite(dll).then(|| name.as_str().and_then(arg_count))
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &crate::kernel::pe::ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        is_dwrite(dll).then(|| call(ctx, memory, name.as_str()?, args))
+    }
+
+    // Its FLOAT getters' code for 32-bit processes.
+    fn native32(&self, dll: &str, name: &str) -> crate::win32::dlls::Answer<crate::kernel::syscall::Native> {
+        is_dwrite(dll).then(|| native32(name))
+    }
+
+    fn entry_points(&self, entries: &mut Vec<(String, String)>) {
+        entries.extend(entry_names().into_iter().map(|name| ("DWrite.dll".to_owned(), name)));
+    }
+}
 const E_INVALIDARG: u64 = 0x8007_0057;
 const E_FAIL: u64 = 0x8000_4005;
 const E_NOT_SUFFICIENT_BUFFER: u64 = 0x8007_007A;
@@ -670,7 +717,7 @@ fn float_arg(memory: &mut dyn GuestMemory, a: &[u64], index: usize, arm64: usize
 }
 
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
-    if let Some(&table) = ctx.shared.borrow().dwrite.vtables.get(&kind) {
+    if let Some(&table) = ctx.shared.borrow().ext.get::<State>().vtables.get(&kind) {
         return table;
     }
     let names: Vec<String> = UNKNOWN.iter().chain(methods(kind)).map(|m| format!("{}{m}", prefix(kind))).collect();
@@ -687,7 +734,7 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
         };
         let _ = memory.write_ptr(table + size * index as u32, u64::from(entry));
     }
-    ctx.shared.borrow_mut().dwrite.vtables.insert(kind, table);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().vtables.insert(kind, table);
     table
 }
 
@@ -698,7 +745,7 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, object
     let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
     let _ = memory.write_bytes(va, &[0; 16]);
     let _ = memory.write_ptr(va, u64::from(table));
-    ctx.shared.borrow_mut().dwrite.objects.insert(va, (object, 1, set));
+    ctx.shared.borrow_mut().ext.get_mut::<State>().objects.insert(va, (object, 1, set));
     va
 }
 
@@ -706,11 +753,11 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, object
 /// collection, the local loader).
 fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, object: Object) -> u32 {
     let kind = object.kind();
-    if let Some(&va) = ctx.shared.borrow().dwrite.singletons.get(&(kind, set)) {
+    if let Some(&va) = ctx.shared.borrow().ext.get::<State>().singletons.get(&(kind, set)) {
         return va;
     }
     let va = new_object(ctx, memory, set, object);
-    ctx.shared.borrow_mut().dwrite.singletons.insert((kind, set), va);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().singletons.insert((kind, set), va);
     va
 }
 
@@ -723,14 +770,14 @@ fn face_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face:
 fn instance_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32, values: Vec<f32>) -> u32 {
     let values = canonical(ctx, set, face, values);
     let key = (set, face, simulations, values.iter().map(|v| v.to_bits()).collect::<Vec<u32>>());
-    if let Some(&va) = ctx.shared.borrow().dwrite.faces.get(&key) {
+    if let Some(&va) = ctx.shared.borrow().ext.get::<State>().faces.get(&key) {
         return va;
     }
     let va = new_object(ctx, memory, set, Object::Face(face, simulations));
     let mut shared = ctx.shared.borrow_mut();
-    shared.dwrite.faces.insert(key, va);
+    shared.ext.get_mut::<State>().faces.insert(key, va);
     if !values.is_empty() {
-        shared.dwrite.instances.insert(va, values);
+        shared.ext.get_mut::<State>().instances.insert(va, values);
     }
     va
 }
@@ -740,7 +787,7 @@ fn reference_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, 
     let values = canonical(ctx, set, face, values);
     let va = new_object(ctx, memory, set, Object::Reference(face, simulations));
     if !values.is_empty() {
-        ctx.shared.borrow_mut().dwrite.instances.insert(va, values);
+        ctx.shared.borrow_mut().ext.get_mut::<State>().instances.insert(va, values);
     }
     va
 }
@@ -763,7 +810,7 @@ fn canonical(ctx: &ApiContext, set: usize, face: usize, values: Vec<f32>) -> Vec
 /// The axis values of a face or face reference: its instance's, else
 /// its font's defaults (none for a font that does not vary).
 fn axis_values(ctx: &ApiContext, object: u32, data: &fonts::FaceData) -> Vec<f32> {
-    match ctx.shared.borrow().dwrite.instances.get(&object) {
+    match ctx.shared.borrow().ext.get::<State>().instances.get(&object) {
         Some(values) => values.clone(),
         None => data.axes().iter().map(|a| a.default).collect(),
     }
@@ -772,7 +819,7 @@ fn axis_values(ctx: &ApiContext, object: u32, data: &fonts::FaceData) -> Vec<f32
 /// The normalized coordinates a face's glyphs are drawn at: none for
 /// its font's default instance.
 fn coords_of(ctx: &ApiContext, object: u32, data: &fonts::FaceData) -> Vec<f32> {
-    match ctx.shared.borrow().dwrite.instances.get(&object) {
+    match ctx.shared.borrow().ext.get::<State>().instances.get(&object) {
         Some(values) => data.normalize(values),
         None => Vec::new(),
     }
@@ -808,7 +855,7 @@ fn asked_values(memory: &mut dyn GuestMemory, at: u32, count: u32, axes: &[fonts
 /// Whether two faces or references are of the same instance.
 fn same_instance(ctx: &ApiContext, a: u32, b: u32) -> bool {
     let shared = ctx.shared.borrow();
-    shared.dwrite.instances.get(&a) == shared.dwrite.instances.get(&b)
+    shared.ext.get::<State>().instances.get(&a) == shared.ext.get::<State>().instances.get(&b)
 }
 
 /// DWRITE_FONT_STRETCH of a `wdth` axis value (percent of normal).
@@ -820,7 +867,7 @@ fn stretch_of_width(width: f32) -> u32 {
 
 /// The fonts of set `set`.
 fn db_of(ctx: &ApiContext, set: usize) -> Db {
-    match set.checked_sub(1).and_then(|i| ctx.shared.borrow().dwrite.sets.get(i).map(|s| s.db.clone())) {
+    match set.checked_sub(1).and_then(|i| ctx.shared.borrow().ext.get::<State>().sets.get(i).map(|s| s.db.clone())) {
         Some(db) => Db::Custom(db),
         None => Db::System,
     }
@@ -829,7 +876,7 @@ fn db_of(ctx: &ApiContext, set: usize) -> Db {
 /// Where file `file` of set `set` came from.
 fn origin(ctx: &ApiContext, set: usize, file: usize) -> Origin {
     set.checked_sub(1)
-        .and_then(|i| ctx.shared.borrow().dwrite.sets.get(i).and_then(|s| s.origins.get(file).cloned()))
+        .and_then(|i| ctx.shared.borrow().ext.get::<State>().sets.get(i).and_then(|s| s.origins.get(file).cloned()))
         .unwrap_or(Origin::Local)
 }
 
@@ -838,8 +885,8 @@ fn add_set(ctx: &ApiContext, files: Vec<(String, std::sync::Arc<Vec<u8>>, Origin
     let origins = files.iter().map(|f| f.2.clone()).collect();
     let db = FontDb::from_bytes(files.into_iter().map(|(name, data, _)| (name, data)).collect());
     let mut shared = ctx.shared.borrow_mut();
-    shared.dwrite.sets.push(Set { db: std::sync::Arc::new(db), origins });
-    shared.dwrite.sets.len()
+    shared.ext.get_mut::<State>().sets.push(Set { db: std::sync::Arc::new(db), origins });
+    shared.ext.get_mut::<State>().sets.len()
 }
 
 /// A face's tables, cmap and metrics. On a face's first use (by any
@@ -857,7 +904,7 @@ fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &F
     let &(at, length) = data.tables.get(tag)?;
     let table = data.table(tag)?;
     let key = (set, db.faces[face].file, at, length);
-    if let Some(&copied) = ctx.shared.borrow().dwrite.tables.get(&key) {
+    if let Some(&copied) = ctx.shared.borrow().ext.get::<State>().tables.get(&key) {
         return Some(copied);
     }
     let block = ctx.shared.borrow_mut().heap.alloc((table.len() as u32).max(1)).unwrap_or(0);
@@ -865,14 +912,14 @@ fn font_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &F
         return None;
     }
     let _ = memory.write_bytes(block, table);
-    ctx.shared.borrow_mut().dwrite.tables.insert(key, (block, table.len() as u32));
+    ctx.shared.borrow_mut().ext.get_mut::<State>().tables.insert(key, (block, table.len() as u32));
     Some((block, table.len() as u32))
 }
 
 /// An object of OTW's and the set it is of.
 fn object_in(ctx: &ApiContext, va: u64) -> Option<(Object, usize)> {
     let va = u32::try_from(va).ok()?;
-    ctx.shared.borrow().dwrite.objects.get(&va).map(|(o, _, set)| (o.clone(), *set))
+    ctx.shared.borrow().ext.get::<State>().objects.get(&va).map(|(o, _, set)| (o.clone(), *set))
 }
 
 fn put_ptr(memory: &mut dyn GuestMemory, at: u32, value: u32) {
@@ -1091,7 +1138,7 @@ fn f32_at(value: u64) -> f32 {
 
 /// Copy a font file into guest memory once (for streams).
 fn file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &FontDb, file: usize) -> u32 {
-    if let Some(&va) = ctx.shared.borrow().dwrite.file_views.get(&(set, file)) {
+    if let Some(&va) = ctx.shared.borrow().ext.get::<State>().file_views.get(&(set, file)) {
         return va;
     }
     let data = db.file_data(file);
@@ -1099,7 +1146,7 @@ fn file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, db: &Fo
     if va != 0 {
         let _ = memory.write_bytes(va, &data);
     }
-    ctx.shared.borrow_mut().dwrite.file_views.insert((set, file), va);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().file_views.insert((set, file), va);
     va
 }
 
@@ -1359,7 +1406,7 @@ fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) {
         return;
     }
     if let Ok(ours) = u32::try_from(object) {
-        if let Some(entry) = ctx.shared.borrow_mut().dwrite.objects.get_mut(&ours) {
+        if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&ours) {
             entry.1 = entry.1.saturating_sub(1);
             return;
         }
@@ -1813,7 +1860,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "AddRef" | "Release" => {
             let mut shared = ctx.shared.borrow_mut();
-            let refs = shared.dwrite.objects.get_mut(&this).map(|(_, r, _)| {
+            let refs = shared.ext.get_mut::<State>().objects.get_mut(&this).map(|(_, r, _)| {
                 if method == "AddRef" {
                     *r += 1;
                 } else {
@@ -1824,7 +1871,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // A colour run enumerator's runs go with its last reference
             // (a program translates a run for each colour glyph it draws).
             if let (Some(0), Object::ColorRuns { block, .. }) = (refs, &object_here) {
-                shared.dwrite.objects.remove(&this);
+                shared.ext.get_mut::<State>().objects.remove(&this);
                 shared.heap.free(*block);
                 shared.heap.free(this);
                 return ok(0);
@@ -1853,7 +1900,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // Firefox makes its bundled-fonts collection again and again
             // (nine times in a minute): the file is read once.
-            let known = ctx.shared.borrow().dwrite.paths.get(&path.to_uppercase()).copied();
+            let known = ctx.shared.borrow().ext.get::<State>().paths.get(&path.to_uppercase()).copied();
             if let Some(known) = known {
                 let object = new_object(ctx, memory, known, Object::File(0));
                 put_ptr(memory, p(3), object);
@@ -1865,7 +1912,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some(bytes) => {
                     let key = path.to_uppercase();
                     let added = add_set(ctx, vec![(path, std::sync::Arc::new(bytes), Origin::Local)]);
-                    ctx.shared.borrow_mut().dwrite.paths.insert(key, added);
+                    ctx.shared.borrow_mut().ext.get_mut::<State>().paths.insert(key, added);
                     let object = new_object(ctx, memory, added, Object::File(0));
                     put_ptr(memory, p(3), object);
                     ok(S_OK)
@@ -1889,7 +1936,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 put_ptr(memory, out, object);
                 return ok(S_OK);
             }
-            if loader == 0 || !ctx.shared.borrow().dwrite.file_loaders.contains(&loader) {
+            if loader == 0 || !ctx.shared.borrow().ext.get::<State>().file_loaders.contains(&loader) {
                 return ok(E_INVALIDARG);
             }
             let bytes = read_through_loader(ctx, memory, loader, &key).unwrap_or_default();
@@ -1902,7 +1949,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (loader, key, key size, &collection)
             let (loader, key, size, out) = (arg(1), arg(2), p(3).min(1 << 16), p(4));
             put_ptr(memory, out, 0);
-            if loader == 0 || !ctx.shared.borrow().dwrite.collection_loaders.contains(&loader) {
+            if loader == 0 || !ctx.shared.borrow().ext.get::<State>().collection_loaders.contains(&loader) {
                 return ok(E_INVALIDARG);
             }
             match custom_collection(ctx, memory, this, loader, key, size) {
@@ -1965,7 +2012,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let files = method.ends_with("FontFileLoader");
             let registered = {
                 let shared = ctx.shared.borrow();
-                let state = &shared.dwrite;
+                let state = shared.ext.get::<State>();
                 ours || (if files { &state.file_loaders } else { &state.collection_loaders }).contains(&loader)
             };
             if method.starts_with("Register") {
@@ -1974,7 +2021,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 program_call(memory, loader, ADD_REF, &[]);
                 let mut shared = ctx.shared.borrow_mut();
-                let list = if files { &mut shared.dwrite.file_loaders } else { &mut shared.dwrite.collection_loaders };
+                let list = if files { &mut shared.ext.get_mut::<State>().file_loaders } else { &mut shared.ext.get_mut::<State>().collection_loaders };
                 list.push(loader);
                 return ok(S_OK);
             }
@@ -1983,7 +2030,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             {
                 let mut shared = ctx.shared.borrow_mut();
-                let list = if files { &mut shared.dwrite.file_loaders } else { &mut shared.dwrite.collection_loaders };
+                let list = if files { &mut shared.ext.get_mut::<State>().file_loaders } else { &mut shared.ext.get_mut::<State>().collection_loaders };
                 list.retain(|&l| l != loader);
             }
             program_call(memory, loader, RELEASE, &[]);
@@ -2154,7 +2201,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         // A variable font's instance: its weight and width axes' values.
-        (Object::Face(face, _), "GetWeight" | "GetStretch") if ctx.shared.borrow().dwrite.instances.contains_key(&this) => {
+        (Object::Face(face, _), "GetWeight" | "GetStretch") if ctx.shared.borrow().ext.get::<State>().instances.contains_key(&this) => {
             let data = face_data(ctx, db, face);
             let values = axis_values(ctx, this, &data);
             let tag = if method == "GetWeight" { b"wght" } else { b"wdth" };
@@ -2516,7 +2563,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // A reference to the face (and its instance), and its font
         // resource.
         (Object::Face(face, simulations), "GetFontFaceReference") => {
-            let values = ctx.shared.borrow().dwrite.instances.get(&this).cloned().unwrap_or_default();
+            let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
             let reference = reference_object(ctx, memory, set, face, simulations, values);
             put_ptr(memory, p(1), reference);
             ok(S_OK)
@@ -2664,13 +2711,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Reference(face, simulations), "CreateFontFace" | "CreateFontFace1") => {
-            let values = ctx.shared.borrow().dwrite.instances.get(&this).cloned().unwrap_or_default();
+            let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
             let object = instance_object(ctx, memory, set, face, simulations, values);
             put_ptr(memory, p(1), object);
             ok(S_OK)
         }
         (Object::Reference(face, _), "CreateFontFaceWithSimulations") => {
-            let values = ctx.shared.borrow().dwrite.instances.get(&this).cloned().unwrap_or_default();
+            let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
             let object = instance_object(ctx, memory, set, face, p(1), values);
             put_ptr(memory, p(2), object);
             ok(S_OK)
@@ -2693,7 +2740,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Colour glyph runs (#369) ──
         (Object::ColorRuns { count, .. }, "MoveNext") => {
             let mut shared = ctx.shared.borrow_mut();
-            let next = match shared.dwrite.objects.get_mut(&this) {
+            let next = match shared.ext.get_mut::<State>().objects.get_mut(&this) {
                 Some((Object::ColorRuns { current, .. }, ..)) => {
                     let next = current.map_or(0, |c| c.saturating_add(1)).min(count);
                     *current = Some(next);
@@ -2994,16 +3041,16 @@ mod tests {
         assert_eq!((exists, context), (1, data));
         let table = db.face_data(face).table(b"head").unwrap().to_vec();
         assert_eq!(memory.read_bytes(data, size as usize).unwrap(), table);
-        let copies = ctx.shared.borrow().dwrite.tables.len();
+        let copies = ctx.shared.borrow().ext.get::<State>().tables.len();
         // Released, then asked for again: the same copy, nothing new.
         assert_eq!(call(&mut memory, "DW_Face_ReleaseFontTable", &[object, context as u64]), 0);
         assert_eq!(get(&mut memory, b"head"), (data, size, context, 1));
         assert_eq!(get(&mut memory, b"head"), (data, size, context, 1));
-        assert_eq!(ctx.shared.borrow().dwrite.tables.len(), copies);
+        assert_eq!(ctx.shared.borrow().ext.get::<State>().tables.len(), copies);
         assert_eq!(memory.read_bytes(data, size as usize).unwrap(), table);
         // A table the face has not: none, and nothing copied.
         assert_eq!(get(&mut memory, b"zzzz"), (0, 0, 0, 0));
-        assert_eq!(ctx.shared.borrow().dwrite.tables.len(), copies);
+        assert_eq!(ctx.shared.borrow().ext.get::<State>().tables.len(), copies);
     }
 
     #[test]
@@ -3431,7 +3478,7 @@ mod tests {
         let factory = m.read_u32(0x100).unwrap();
         assert_ne!(factory, 0);
         assert_eq!(m.read_u32(0x104), Some(0xEEEE_EEEE), "a 4-byte pointer");
-        let vtable = ctx.shared.borrow().dwrite.vtables[&Kind::Factory];
+        let vtable = ctx.shared.borrow().ext.get::<State>().vtables[&Kind::Factory];
         assert_eq!(m.read_u32(factory), Some(vtable));
         assert_eq!(call32(&ctx, &mut m, "DW_Factory_GetSystemFontCollection", &[factory, 0x104, 0]), (OK, 3));
         let collection = m.read_u32(0x104).unwrap();
@@ -3474,7 +3521,7 @@ mod tests {
         let file = db.files.iter().position(|f| f.embedded.is_some()).expect("the caption font");
         let stream = new_object(&ctx, &mut m, SYSTEM, Object::Stream(file));
         // The file's copy in the process (a Sparse memory maps nothing).
-        ctx.shared.borrow_mut().dwrite.file_views.insert((SYSTEM, file), 0x10000);
+        ctx.shared.borrow_mut().ext.get_mut::<State>().file_views.insert((SYSTEM, file), 0x10000);
         // (&start, offset, size, &context): seven slots removed.
         assert_eq!(call32(&ctx, &mut m, "DW_Stream_ReadFileFragment", &[stream, 0x100, 4, 0, 8, 0, 0x104]), (OK, 7));
         assert_eq!(m.read_u32(0x100), Some(0x10004));
@@ -4049,7 +4096,7 @@ mod tests {
         let file = m.read_ptr(0x120).unwrap();
         assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, 0x700, 0, 0x128]), S_OK);
         let again = m.read_ptr(0x128).unwrap();
-        let sets = ctx.shared.borrow().dwrite.sets.len();
+        let sets = ctx.shared.borrow().ext.get::<State>().sets.len();
         assert_eq!(sets, 1, "read once");
         m.files = vec![Given::Ours(file)];
         assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateCustomFontCollection", &[factory, u64::from(COLLECTION_LOADER), 0, 0, 0x130]), S_OK);
@@ -4147,7 +4194,7 @@ mod tests {
         assert_eq!(slot("Equals"), 57);
         assert_eq!(methods(Kind::Face).len() + 3, 58);
         // The vtable in memory has an entry for each, the method's own.
-        let table = ctx.shared.borrow().dwrite.vtables[&Kind::Face];
+        let table = ctx.shared.borrow().ext.get::<State>().vtables[&Kind::Face];
         assert_eq!(m.read_u64(face as u32), Some(u64::from(table)));
         for name in ["GetMetrics1", "GetGlyphImageFormatsOfGlyph", "Equals"] {
             let entry = m.read_u64(table + 8 * slot(name) as u32).unwrap();
@@ -4159,7 +4206,7 @@ mod tests {
     fn a_faces_metrics1_caret_and_ranges_are_its_fonts() {
         let (ctx, mut m) = crate::win32::nt6::testing::x64();
         let (face, data) = face_of(&ctx, &mut m, "DejaVuSans.ttf");
-        let db = db_of(&ctx, ctx.shared.borrow().dwrite.objects[&(face as u32)].2);
+        let db = db_of(&ctx, ctx.shared.borrow().ext.get::<State>().objects[&(face as u32)].2);
         let want = font_metrics1(&db.faces[0], data.table(b"head"), data.table(b"OS/2"));
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetMetrics1", &[face, 0x400]), S_OK);
         assert_eq!(m.read_bytes(0x400, want.len()).unwrap(), want);
@@ -4319,7 +4366,7 @@ mod tests {
     fn a_face_has_no_colour_no_axes_and_its_fonts_properties() {
         let (ctx, mut m) = crate::win32::nt6::testing::x64();
         let (face, data) = face_of(&ctx, &mut m, "Caladea-Bold.ttf");
-        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        let set = ctx.shared.borrow().ext.get::<State>().objects[&(face as u32)].2;
         let db = db_of(&ctx, set);
         // IDWriteFontFace2: no colour (no COLR or CPAL table).
         for name in ["IsColorFont", "GetColorPaletteCount", "GetPaletteEntryCount"] {
@@ -4672,7 +4719,7 @@ mod tests {
         glyph_run(&mut m, 8, 0x1000, face, 20.0, &[g[0], g[3]], &[], false);
         assert_eq!(x64_call(&ctx, &mut m, "DW_Factory_TranslateColorGlyphRun", &[factory, 0, 0, 0x1000, 0, 0, 0, 1, 0x188]), S_OK);
         let second = m.read_u64(0x188).unwrap();
-        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        let set = ctx.shared.borrow().ext.get::<State>().objects[&(face as u32)].2;
         let data = face_data(&ctx, &db_of(&ctx, set), 0);
         let a_advance = data.glyph_metrics(g[0])[1] as f32 * 20.0 / f32::from(data.units_per_em);
         let mut origins = Vec::new();
@@ -4784,7 +4831,7 @@ mod tests {
         // resource (#358): IDWriteFontFace5::GetFontResource.
         let (ctx, mut m) = crate::win32::nt6::testing::x64();
         let (face, _) = face_of(&ctx, &mut m, "Caladea-Bold.ttf");
-        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        let set = ctx.shared.borrow().ext.get::<State>().objects[&(face as u32)].2;
         let size = committed_font("Caladea-Bold.ttf").len() as u64;
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x100]), S_OK);
         let resource = m.read_u64(0x100).unwrap();
@@ -4886,7 +4933,7 @@ mod tests {
         // CreateFontFace with the values; the face is that instance.
         let (ctx, mut m) = crate::win32::nt6::testing::x64();
         let (face, data) = face_of(&ctx, &mut m, "NotoEmoji-Regular.ttf");
-        let set = ctx.shared.borrow().dwrite.objects[&(face as u32)].2;
+        let set = ctx.shared.borrow().ext.get::<State>().objects[&(face as u32)].2;
         assert_eq!(x64_call(&ctx, &mut m, "DW_Face_GetFontResource", &[face, 0x100]), S_OK);
         let resource = m.read_u64(0x100).unwrap();
         // wght 700 and an axis the font lacks (left out).
@@ -5067,5 +5114,31 @@ mod tests {
         }
         eprintln!("U+1F600: glyph {glyph}, layers {layers:?}");
         assert!(layers.len() >= 2, "{layers:?}");
+    }
+    #[test]
+    fn directwrite_calls_reach_it_through_the_dll_registry() {
+        // DirectWrite registers with the core (#401): a 32-bit program's
+        // call runs the 64-bit code, a 64-bit one's goes with the other
+        // leaves, its FLOAT getters have their own 32-bit code and its COM
+        // methods are entry points of every process image.
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let import = |name: &str| ImportName::ByName(name.into());
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        assert_eq!(call32(&ctx, &mut m, "DWriteCreateFactory", &[0, 0x50, 0x100]), (OK, 3));
+        assert_ne!(m.read_u32(0x100), Some(0));
+        assert_eq!(ctx.shared.borrow().ext.get::<State>().objects.len(), 1, "the factory, in the leaf's state");
+        // Not one of its functions by name: nothing, as before.
+        assert_eq!(crate::win32::arg_count("DWrite.dll", &ImportName::Ordinal(1)), None);
+        assert!(crate::win32::dlls::registry::native32("DWRITE.DLL", "DW_Params_GetGamma").is_some_and(|native| native.is_some()));
+        assert_eq!(crate::win32::dlls::registry::native32("DWrite.dll", "DW_Params_GetPixelGeometry").map(|native| native.is_some()), Some(false));
+        assert!(crate::win32::dlls::registry::native32("gdi32.dll", "DW_Params_GetGamma").is_none());
+
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        assert_eq!(crate::win32::x64::arg_count(&ctx, "DWrite.dll", &import("DWriteCreateFactory")), Some(3));
+        let outcome = SystemCalls::call(&ctx, &mut m, "DWrite.dll", &import("DWriteCreateFactory"), &Args::from_wide(&[0, 0x50, 0x100], true), 0);
+        assert_eq!(outcome.map(|outcome| outcome.value), Some(OK));
+        assert_ne!(m.read_u64(0x100), Some(0));
+        let entries = crate::win32::entry_points();
+        assert!(entries.contains(&("DWrite.dll".to_owned(), "DW_Factory_GetSystemFontCollection".to_owned())));
     }
 }

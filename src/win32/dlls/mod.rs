@@ -23,6 +23,12 @@ use std::collections::HashSet;
 
 use crate::kernel::pe::{ImportName, PeImage};
 
+pub mod registry;
+pub mod state;
+
+pub use registry::{dlls, register, Answer, Dll};
+pub use state::Ext;
+
 /// `STATUS_DLL_NOT_FOUND`: a process whose DLL is missing ends with it.
 pub const STATUS_DLL_NOT_FOUND: u32 = 0xC000_0135;
 /// `STATUS_ENTRYPOINT_NOT_FOUND`: a DLL lacks a function the process needs.

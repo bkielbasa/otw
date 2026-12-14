@@ -1530,3 +1530,34 @@ fn a_64_bit_streams_methods_above_4_gib_are_called_at_their_whole_address() {
     assert_eq!(called, vec![HIGH, HIGH + 0x20, HIGH + 0x10]);
     assert!(memory.calls.iter().all(|(_, args)| args[0] == stream as u64), "the stream first");
 }
+
+#[test]
+fn gdiplus_calls_reach_it_through_the_dll_registry() {
+    // GDI+ registers with the core (#401): a 32-bit program's call by
+    // name and a 64-bit one's go through the core's chains to it, and its
+    // objects live in the process's leaf state.
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::nt6::testing::call32;
+    let by_name = |name: &str| ImportName::ByName(name.into());
+    assert_eq!(crate::win32::arg_count("gdiplus.dll", &by_name("GdipCreateBitmapFromScan0")), Some(6));
+    // An ordinal of GDI+ is not one of its functions by name.
+    assert_eq!(crate::win32::arg_count("gdiplus.dll", &ImportName::Ordinal(1)), None);
+
+    let (ctx, mut memory) = x86();
+    let out = 0x10_0000;
+    assert_eq!(call32(&ctx, &mut memory, "gdiplus.dll", "GdipCreateBitmapFromScan0", &[3, 2, 0, image::FORMAT_32BPP_ARGB, 0, out]), u64::from(OK));
+    let bitmap = memory.read_u32(out).unwrap();
+    assert_eq!(call32(&ctx, &mut memory, "GDIPLUS.DLL", "GdipGetImageWidth", &[bitmap, out + 4]), u64::from(OK));
+    assert_eq!(memory.read_u32(out + 4), Some(3));
+    assert_eq!(ctx.shared.borrow().ext.get::<State>().objects.len(), 1);
+
+    let (ctx, mut memory) = x64();
+    assert_eq!(crate::win32::x64::arg_count(&ctx, "gdiplus.dll", &by_name("GdipGetImageWidth")), Some(2));
+    let call = |memory: &mut Sparse, name: &str, args: &[u64]| {
+        SystemCalls::call(&ctx, memory, "gdiplus.dll", &by_name(name), &Args::from_wide(args, true), 0).map(|outcome| outcome.value)
+    };
+    assert_eq!(call(&mut memory, "GdipCreateBitmapFromScan0", &[5, 2, 0, u64::from(image::FORMAT_32BPP_ARGB), 0, u64::from(out)]), Some(OK));
+    let bitmap = memory.read_u32(out).unwrap();
+    assert_eq!(call(&mut memory, "GdipGetImageWidth", &[u64::from(bitmap), u64::from(out + 8)]), Some(OK));
+    assert_eq!(memory.read_u32(out + 8), Some(5));
+}

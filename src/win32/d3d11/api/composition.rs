@@ -87,7 +87,7 @@ pub(super) fn create_surface_handle(ctx: &ApiContext, memory: &mut dyn GuestMemo
     let handle = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
     {
         let mut shared = ctx.shared.borrow_mut();
-        let state = &mut shared.d3d11;
+        let state = shared.ext.get_mut::<State>();
         state.next_surface_handle += 1;
         let id = state.next_surface_handle;
         state.surface_handles.insert(handle, id);
@@ -98,7 +98,7 @@ pub(super) fn create_surface_handle(ctx: &ApiContext, memory: &mut dyn GuestMemo
 
 /// The id of a composition surface handle, if `handle` is one.
 fn surface_handle(ctx: &ApiContext, handle: u32) -> Option<u32> {
-    ctx.shared.borrow().d3d11.surface_handles.get(&handle).copied()
+    ctx.shared.borrow().ext.get::<State>().surface_handles.get(&handle).copied()
 }
 
 /// What a visual or a target holds a reference to.
@@ -137,7 +137,7 @@ fn floats(memory: &mut dyn GuestMemory, at: u32, n: usize) -> Vec<f32> {
 }
 
 fn with_visual<R>(ctx: &ApiContext, va: u32, f: impl FnOnce(&mut Visual) -> R) -> Option<R> {
-    match ctx.shared.borrow_mut().d3d11.objects.get_mut(&va) {
+    match ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&va) {
         Some((Object::DcompVisual(v), _)) => Some(f(v)),
         _ => None,
     }
@@ -153,7 +153,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
                 if root != 0 {
                     add_ref(ctx, root);
                 }
-                let old = match ctx.shared.borrow_mut().d3d11.objects.get_mut(&this) {
+                let old = match ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
                     Some((Object::DcompTarget { root: r, .. }, _)) => std::mem::replace(r, root),
                     _ => 0,
                 };
@@ -183,7 +183,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             };
             if index < 4 {
                 let value = float_arg(memory, a);
-                if let Some((Object::DcompClip(r), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&this) {
+                if let Some((Object::DcompClip(r), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
                     r[index] = value;
                 }
             }
@@ -200,7 +200,7 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             let targets: Vec<u32> = ctx
                 .shared
                 .borrow()
-                .d3d11
+                .ext.get::<State>()
                 .objects
                 .iter()
                 .filter(|(_, (o, _))| matches!(o, Object::DcompTarget { device, .. } if *device == this))
@@ -335,7 +335,7 @@ fn media_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &
             }
             let chain = get_ptr(memory, p(5));
             // The handle's newest swap chain is the one it shows.
-            for (va, (o, _)) in ctx.shared.borrow_mut().d3d11.objects.iter_mut() {
+            for (va, (o, _)) in ctx.shared.borrow_mut().ext.get_mut::<State>().objects.iter_mut() {
                 if let Object::SwapChain(c) = o {
                     if *va == chain {
                         c.surface = id;
@@ -446,7 +446,7 @@ fn visual_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
 }
 
 fn with_surface<R>(ctx: &ApiContext, va: u32, f: impl FnOnce(&mut Surface) -> R) -> Option<R> {
-    match ctx.shared.borrow_mut().d3d11.objects.get_mut(&va) {
+    match ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&va) {
         Some((Object::DcompSurface(s), _)) => Some(f(s)),
         _ => None,
     }
@@ -509,7 +509,7 @@ fn surface_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
             let texture = making(ctx, rendering, || back_buffer(ctx, memory, width, height, surface.format));
             let old = surface.pixels.read(&rect);
             if let Some(id) = resource_id(ctx, texture) {
-                if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&id).map(|r| &mut r.data) {
+                if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&id).map(|r| &mut r.data) {
                     fill_texture(t, &old);
                 }
             }
@@ -531,7 +531,7 @@ fn surface_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
             let Some((texture, rect)) = surface.drawing else { return DCOMPOSITION_ERROR_SURFACE_NOT_BEING_RENDERED };
             let drawn = {
                 let shared = ctx.shared.borrow();
-                let state = &shared.d3d11;
+                let state = shared.ext.get::<State>();
                 match state.objects.get(&texture) {
                     Some((Object::Resource { id, .. }, _)) => state.resources.get(id).and_then(Resource::texture).map(pipeline::picture_argb),
                     _ => None,
@@ -596,7 +596,7 @@ fn set_clip(ctx: &ApiContext, this: u32, clip: Clip) {
 pub(super) fn presented(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: u32) {
     let targets: Vec<u32> = {
         let shared = ctx.shared.borrow();
-        let objects = &shared.d3d11.objects;
+        let objects = &shared.ext.get::<State>().objects;
         // A swap chain made for a composition surface handle shows
         // through the surfaces made from the handle too (#379).
         let surface = match objects.get(&chain) {
@@ -704,7 +704,7 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     let (width, height) = client_size(ctx, hwnd);
     let layers = {
         let shared = ctx.shared.borrow();
-        let state = &shared.d3d11;
+        let state = shared.ext.get::<State>();
         let visual = |va: u32| match state.objects.get(&va) {
             Some((Object::DcompVisual(v), _)) => Some(v.clone()),
             _ => None,
@@ -840,7 +840,7 @@ mod tests {
         // Fill the back buffer with opaque green, then present.
         let Some(Object::SwapChain(c)) = object(&ctx, chain) else { panic!("a swap chain") };
         let id = resource_id(&ctx, c.buffer).unwrap();
-        if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&id).map(|r| &mut r.data) {
+        if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&id).map(|r| &mut r.data) {
             for texel in t.data[0].chunks_exact_mut(4) {
                 texel.copy_from_slice(&0xFF00_FF00u32.to_le_bytes());
             }
@@ -872,7 +872,7 @@ mod tests {
     /// Fill a texture object's pixels with `argb` (RGBA texels).
     fn paint(ctx: &ApiContext, texture: u32, argb: u32) {
         let id = resource_id(ctx, texture).unwrap();
-        if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&id).map(|r| &mut r.data) {
+        if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&id).map(|r| &mut r.data) {
             let b = argb.to_le_bytes();
             for texel in t.data[0].chunks_exact_mut(4) {
                 texel.copy_from_slice(&[b[2], b[1], b[0], b[3]]);
@@ -952,7 +952,7 @@ mod tests {
         assert_eq!(call(&mut m, Kind::DcompVirtualSurface, "BeginDraw", &[u64::from(surface), 0x9500, 0x9520, 0x9530, 0x9540]), S_OK);
         let texture = get_ptr(&mut m, 0x9530);
         let id = resource_id(&ctx, texture).unwrap();
-        let before = pipeline::picture_argb(ctx.shared.borrow().d3d11.resources.get(&id).and_then(Resource::texture).unwrap());
+        let before = pipeline::picture_argb(ctx.shared.borrow().ext.get::<State>().resources.get(&id).and_then(Resource::texture).unwrap());
         assert_eq!(before, [0xFF00_00FF, 0]);
         paint(&ctx, texture, 0xFF00_FF00);
         assert_eq!(call(&mut m, Kind::DcompVirtualSurface, "EndDraw", &[u64::from(surface)]), S_OK);
@@ -1066,7 +1066,7 @@ mod tests {
     fn fill_chain(ctx: &ApiContext, chain: u32, argb: u32) {
         let Some(Object::SwapChain(c)) = object(ctx, chain) else { panic!("a swap chain") };
         let id = resource_id(ctx, c.buffer).unwrap();
-        if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&id).map(|r| &mut r.data) {
+        if let Some(Data::Texture(t)) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&id).map(|r| &mut r.data) {
             for texel in t.data[0].chunks_exact_mut(4) {
                 texel.copy_from_slice(&argb.to_le_bytes());
             }

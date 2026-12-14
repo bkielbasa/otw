@@ -288,6 +288,50 @@ pub fn arg_count32(name: &str) -> Option<usize> {
     })
 }
 
+
+/// Direct3D 11, DXGI, DirectComposition and the D3D compiler's exports
+/// (the shader compiler is `d3dcompiler`'s, its blobs this device's
+/// objects) in the DLL registry (#401).
+pub struct Direct3D11;
+
+/// What `leaves` registers.
+pub static DLL: Direct3D11 = Direct3D11;
+
+impl crate::win32::dlls::Dll for Direct3D11 {
+    fn name(&self) -> &'static str {
+        "d3d11"
+    }
+
+    fn order(&self) -> u8 {
+        50
+    }
+
+    fn wide32_arg_count(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        Some(arg_count32(text))
+    }
+
+    // Its COM methods pop their own stack slots (#66).
+    fn wide32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+        Some(call(ctx, memory, text, &wide))
+    }
+
+    fn arg_count64(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        Some(arg_count(text))
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        Some(call(ctx, memory, text, args))
+    }
+
+    fn entry_points(&self, entries: &mut Vec<(String, String)>) {
+        entries.extend(com::entry_names().into_iter().map(|name| ("d3d11.dll".to_owned(), name)));
+    }
+}
 /// The program's pointer size (8 for 64-bit programs, 4 for 32-bit ones).
 fn ptr(memory: &dyn GuestMemory) -> u32 {
     memory.ptr_size()
@@ -296,7 +340,7 @@ fn ptr(memory: &dyn GuestMemory) -> u32 {
 // ── Objects ─────────────────────────────────────────────────────────────
 
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
-    if let Some(&table) = ctx.shared.borrow().d3d11.vtables.get(&kind) {
+    if let Some(&table) = ctx.shared.borrow().ext.get::<State>().vtables.get(&kind) {
         return table;
     }
     let names: Vec<String> = com::vtable_methods(kind).into_iter().map(|m| format!("{}{m}", com::prefix(kind))).collect();
@@ -305,7 +349,7 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
     for (index, name) in names.iter().enumerate() {
         let _ = memory.write_ptr(table + size * index as u32, u64::from(ctx.builtin_proc(name)));
     }
-    ctx.shared.borrow_mut().d3d11.vtables.insert(kind, table);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().vtables.insert(kind, table);
     table
 }
 
@@ -315,7 +359,7 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) ->
     let _ = memory.write_bytes(va, &[0; 16]);
     let _ = memory.write_ptr(va, u64::from(table));
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.d3d11;
+    let state = shared.ext.get_mut::<State>();
     state.objects.insert(va, (object, 1));
     state.owners.remove(&va);
     if let Some(device) = state.making_for {
@@ -328,7 +372,7 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) ->
 /// was made, or the process's first.
 fn owner(ctx: &ApiContext, va: u32) -> Option<u32> {
     let shared = ctx.shared.borrow();
-    let state = &shared.d3d11;
+    let state = shared.ext.get::<State>();
     state
         .owners
         .get(&va)
@@ -339,18 +383,18 @@ fn owner(ctx: &ApiContext, va: u32) -> Option<u32> {
 
 /// Run `f` with the objects it makes recorded as `device`'s.
 fn making<R>(ctx: &ApiContext, device: Option<u32>, f: impl FnOnce() -> R) -> R {
-    let before = std::mem::replace(&mut ctx.shared.borrow_mut().d3d11.making_for, device);
+    let before = std::mem::replace(&mut ctx.shared.borrow_mut().ext.get_mut::<State>().making_for, device);
     let result = f();
-    ctx.shared.borrow_mut().d3d11.making_for = before;
+    ctx.shared.borrow_mut().ext.get_mut::<State>().making_for = before;
     result
 }
 
 fn object(ctx: &ApiContext, va: u32) -> Option<Object> {
-    ctx.shared.borrow().d3d11.objects.get(&va).map(|(o, _)| o.clone())
+    ctx.shared.borrow().ext.get::<State>().objects.get(&va).map(|(o, _)| o.clone())
 }
 
 fn add_ref(ctx: &ApiContext, va: u32) {
-    if let Some((_, refs)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&va) {
+    if let Some((_, refs)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&va) {
         *refs += 1;
     }
 }
@@ -377,9 +421,9 @@ fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 
     let existing = {
         let shared = ctx.shared.borrow();
         match kind {
-            Kind::Factory => shared.d3d11.factory,
-            Kind::Adapter => shared.d3d11.adapter,
-            _ => shared.d3d11.output,
+            Kind::Factory => shared.ext.get::<State>().factory,
+            Kind::Adapter => shared.ext.get::<State>().adapter,
+            _ => shared.ext.get::<State>().output,
         }
     };
     if let Some(va) = existing {
@@ -393,16 +437,16 @@ fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 
     let va = new_object(ctx, memory, object);
     let mut shared = ctx.shared.borrow_mut();
     match kind {
-        Kind::Factory => shared.d3d11.factory = Some(va),
-        Kind::Adapter => shared.d3d11.adapter = Some(va),
-        _ => shared.d3d11.output = Some(va),
+        Kind::Factory => shared.ext.get_mut::<State>().factory = Some(va),
+        Kind::Adapter => shared.ext.get_mut::<State>().adapter = Some(va),
+        _ => shared.ext.get_mut::<State>().output = Some(va),
     }
     va
 }
 
 fn new_resource(ctx: &ApiContext, resource: Resource) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.d3d11;
+    let state = shared.ext.get_mut::<State>();
     state.next_resource += 1;
     let id = state.next_resource;
     state.resources.insert(id, resource);
@@ -422,11 +466,11 @@ fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32) -> 
     let context = new_object(ctx, memory, Object::Context { device });
     let dxgi = new_object(ctx, memory, Object::DxgiDevice { device });
     let mut shared = ctx.shared.borrow_mut();
-    if let Some((Object::Device { context: c, dxgi: d, .. }, _)) = shared.d3d11.objects.get_mut(&device) {
+    if let Some((Object::Device { context: c, dxgi: d, .. }, _)) = shared.ext.get_mut::<State>().objects.get_mut(&device) {
         *c = context;
         *d = dxgi;
     }
-    shared.d3d11.pipelines.insert(context, Pipeline { topology: 0, ..Pipeline::default() });
+    shared.ext.get_mut::<State>().pipelines.insert(context, Pipeline { topology: 0, ..Pipeline::default() });
     (device, context)
 }
 
@@ -846,7 +890,7 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
         // it on for its compositor and decoder devices, #192): one object
         // per device, kept with it.
         Object::Device { .. } if is(com::ID3D10MULTITHREAD) => {
-            let found = ctx.shared.borrow().d3d11.objects.iter().find(|(_, (o, _))| matches!(o, Object::Multithread { device, .. } if *device == this)).map(|(va, _)| *va);
+            let found = ctx.shared.borrow().ext.get::<State>().objects.iter().find(|(_, (o, _))| matches!(o, Object::Multithread { device, .. } if *device == this)).map(|(va, _)| *va);
             let lock = match found {
                 Some(lock) => {
                     add_ref(ctx, lock);
@@ -927,7 +971,7 @@ fn open_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, reso
 
 fn release(ctx: &ApiContext, this: u32) -> u64 {
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.d3d11;
+    let state = shared.ext.get_mut::<State>();
     let Some((object, refs)) = state.objects.get_mut(&this) else { return 0 };
     *refs = refs.saturating_sub(1);
     let left = *refs;
@@ -1010,7 +1054,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         "QueryInterface" => return query(ctx, memory, this, a[1] as u32, a[2] as u32),
         "AddRef" => {
             add_ref(ctx, this);
-            return ctx.shared.borrow().d3d11.objects.get(&this).map_or(0, |(_, r)| u64::from(*r));
+            return ctx.shared.borrow().ext.get::<State>().objects.get(&this).map_or(0, |(_, r)| u64::from(*r));
         }
         "Release" => return release(ctx, this),
         "SetPrivateData" | "SetPrivateDataInterface" => return S_OK,
@@ -1095,7 +1139,7 @@ fn keyed_mutex(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: 
 /// have nothing to do; the flag is kept for what it is asked.
 fn multithread(ctx: &ApiContext, method: &str, this: u32, a: &[u64]) -> u64 {
     let mut shared = ctx.shared.borrow_mut();
-    let Some((Object::Multithread { protected, .. }, _)) = shared.d3d11.objects.get_mut(&this) else { return 0 };
+    let Some((Object::Multithread { protected, .. }, _)) = shared.ext.get_mut::<State>().objects.get_mut(&this) else { return 0 };
     match method {
         // (BOOL): the flag as it was.
         "SetMultithreadProtected" => {
@@ -1148,7 +1192,7 @@ fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, t
             }
             let pid = ctx.shared.borrow().pid;
             let handle = crate::win32::kobj::with(|k| k.create(pid, crate::win32::kobj::Object::Event { manual: true, signaled: false }));
-            ctx.shared.borrow_mut().d3d11.nt_shared.insert(handle, resource);
+            ctx.shared.borrow_mut().ext.get_mut::<State>().nt_shared.insert(handle, resource);
             put_ptr(memory, p(4), handle);
             S_OK
         }
@@ -1415,7 +1459,7 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
     };
     let (texture_format, array, mips, buffer_len) = {
         let shared = ctx.shared.borrow();
-        match shared.d3d11.resources.get(&id).map(|r| &r.data) {
+        match shared.ext.get::<State>().resources.get(&id).map(|r| &r.data) {
             Some(Data::Texture(t)) => (t.format, t.array, t.mips, 0),
             Some(Data::Buffer(b)) => (0, 1, 1, b.len() as u32),
             None => return E_INVALIDARG,
@@ -1545,7 +1589,7 @@ fn create_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, resou
             // The whole buffer, in elements of its stride or format.
             let stride = {
                 let shared = ctx.shared.borrow();
-                shared.d3d11.resources.get(&id).map_or(0, |r| r.stride)
+                shared.ext.get::<State>().resources.get(&id).map_or(0, |r| r.stride)
             };
             let size = if stride != 0 { stride } else { format::size(view.format).unwrap_or(4) };
             view.elements = buffer_len / size.max(1);
@@ -1597,7 +1641,7 @@ fn create_shader_with(
     if out == 0 {
         return S_FALSE;
     }
-    if let (Some(s), Some((Object::ClassLinkage(shaders), _))) = (&shader, ctx.shared.borrow_mut().d3d11.objects.get_mut(&linkage)) {
+    if let (Some(s), Some((Object::ClassLinkage(shaders), _))) = (&shader, ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&linkage)) {
         shaders.push(s.clone());
     }
     let va = new_object(ctx, memory, Object::Shader(kind, shader, stream_output));
@@ -1771,7 +1815,7 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
         // names the resource's object (Firefox's texture sharing check
         // opens its test texture so, #192).
         "OpenSharedResource1" => {
-            let resource = ctx.shared.borrow().d3d11.nt_shared.get(&p(1)).copied();
+            let resource = ctx.shared.borrow().ext.get::<State>().nt_shared.get(&p(1)).copied();
             match resource {
                 Some(resource) if object(ctx, resource).is_some() => open_shared(ctx, memory, this, resource, p(2), p(3)),
                 _ => {
@@ -1859,7 +1903,7 @@ fn device(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u3
 
 fn with_pipeline<R>(ctx: &ApiContext, context: u32, f: impl FnOnce(&mut Pipeline) -> R) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
-    shared.d3d11.pipelines.get_mut(&context).map(f)
+    shared.ext.get_mut::<State>().pipelines.get_mut(&context).map(f)
 }
 
 /// Bind `va` in a slot of the context. As in Direct3D 11, the context
@@ -1869,7 +1913,7 @@ fn with_pipeline<R>(ctx: &ApiContext, context: u32, f: impl FnOnce(&mut Pipeline
 fn remember(ctx: &ApiContext, context: u32, slot: &'static str, index: u32, va: u32) {
     let old = {
         let mut shared = ctx.shared.borrow_mut();
-        let bound = shared.d3d11.bound.entry(context).or_default();
+        let bound = shared.ext.get_mut::<State>().bound.entry(context).or_default();
         if va == 0 {
             bound.objects.remove(&(slot, index))
         } else {
@@ -1893,7 +1937,7 @@ fn rebind(ctx: &ApiContext, old: impl Iterator<Item = u32>, new: impl Iterator<I
 /// Everything the context has bound is unbound (ClearState, the device
 /// going away): its references released.
 fn unbind_all(ctx: &ApiContext, context: u32) {
-    let objects = ctx.shared.borrow_mut().d3d11.bound.remove(&context).map(|b| b.objects).unwrap_or_default();
+    let objects = ctx.shared.borrow_mut().ext.get_mut::<State>().bound.remove(&context).map(|b| b.objects).unwrap_or_default();
     let instances: Vec<u32> = with_pipeline(ctx, context, |pl| {
         [&mut pl.vs, &mut pl.hs, &mut pl.ds, &mut pl.gs, &mut pl.ps, &mut pl.cs].into_iter().flat_map(|s| std::mem::take(&mut s.instances)).collect()
     })
@@ -1902,7 +1946,7 @@ fn unbind_all(ctx: &ApiContext, context: u32) {
 }
 
 fn recalled(ctx: &ApiContext, context: u32, slot: &'static str, index: u32) -> u32 {
-    ctx.shared.borrow().d3d11.bound.get(&context).and_then(|b| b.objects.get(&(slot, index)).copied()).unwrap_or(0)
+    ctx.shared.borrow().ext.get::<State>().bound.get(&context).and_then(|b| b.objects.get(&(slot, index)).copied()).unwrap_or(0)
 }
 
 /// Pointers in an array (ppViews...).
@@ -2026,7 +2070,7 @@ fn set_uavs(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: u32, slot: 
         if let Some(view) = view {
             let initial = if counts != 0 { u32_at(memory, counts + 4 * i as u32) } else { u32::MAX };
             if initial != u32::MAX && view.flags & 6 != 0 {
-                if let Some(resource) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&view.resource) {
+                if let Some(resource) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&view.resource) {
                     resource.counter = initial;
                 }
             }
@@ -2074,7 +2118,7 @@ fn run_draw(ctx: &ApiContext, context: u32, call: DrawCall) {
 fn off_lock<R>(ctx: &ApiContext, context: u32, work: impl FnOnce(&mut HashMap<u32, Resource>, &Pipeline) -> R) -> Option<R> {
     let (pipeline, resources) = {
         let mut shared = ctx.shared.borrow_mut();
-        let state = &mut shared.d3d11;
+        let state = shared.ext.get_mut::<State>();
         let pipeline = state.pipelines.get(&context).cloned()?;
         state.drawing = true;
         (pipeline, std::mem::take(&mut state.resources))
@@ -2087,7 +2131,7 @@ fn off_lock<R>(ctx: &ApiContext, context: u32, work: impl FnOnce(&mut HashMap<u3
     impl Drop for Back<'_> {
         fn drop(&mut self) {
             let mut shared = self.ctx.shared.borrow_mut();
-            let state = &mut shared.d3d11;
+            let state = shared.ext.get_mut::<State>();
             // What the exports made meanwhile (a swap chain's buffers):
             // methods waited, so nothing else changed.
             let made = std::mem::take(&mut state.resources);
@@ -2102,7 +2146,7 @@ fn off_lock<R>(ctx: &ApiContext, context: u32, work: impl FnOnce(&mut HashMap<u3
     drop(back);
     let ms = since.elapsed().as_millis() as u64;
     if crate::kernel::lock::long_wait_threshold().is_some_and(|t| ms >= t) {
-        let target = pipeline.render_targets[0].and_then(|v| ctx.shared.borrow().d3d11.resources.get(&v.resource).and_then(|r| r.texture()).map(|t| (t.width, t.height)));
+        let target = pipeline.render_targets[0].and_then(|v| ctx.shared.borrow().ext.get::<State>().resources.get(&v.resource).and_then(|r| r.texture()).map(|t| (t.width, t.height)));
         let pid = ctx.shared.borrow().pid;
         eprintln!("[d3d] process {pid:#x}: a draw took {ms} ms, into {target:?}, viewport {:?}, scissor {:?}", pipeline.viewports.first(), pipeline.rasterizer.scissor.then(|| pipeline.scissors.first()).flatten());
     }
@@ -2114,13 +2158,13 @@ fn off_lock<R>(ctx: &ApiContext, context: u32, work: impl FnOnce(&mut HashMap<u3
 /// process's state, so the call waits for them, without the lock.
 /// With OTW_TRACE_LONG_WAITS=ms, a wait at least that long is logged.
 fn wait_for_draw(ctx: &ApiContext, thread: u32, name: &str) {
-    if !ctx.shared.borrow().d3d11.drawing {
+    if !ctx.shared.borrow().ext.get::<State>().drawing {
         return;
     }
     let since = std::time::Instant::now();
     let threshold = crate::kernel::lock::long_wait_threshold();
     let mut told = false;
-    while ctx.shared.borrow().d3d11.drawing {
+    while ctx.shared.borrow().ext.get::<State>().drawing {
         crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(1)));
         if !told && threshold.is_some_and(|t| since.elapsed().as_millis() as u64 >= t) {
             told = true;
@@ -2192,7 +2236,7 @@ fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subreso
     let Some(id) = resource_id(ctx, resource_va) else { return E_INVALIDARG };
     let (contents, row, depth) = {
         let shared = ctx.shared.borrow();
-        match shared.d3d11.resources.get(&id).map(|r| &r.data) {
+        match shared.ext.get::<State>().resources.get(&id).map(|r| &r.data) {
             Some(Data::Buffer(b)) => (b.clone(), b.len() as u32, b.len() as u32),
             Some(Data::Texture(t)) => {
                 let (mip, _) = t.split(subresource);
@@ -2204,7 +2248,7 @@ fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subreso
         }
     };
     let size = contents.len().max(1) as u32;
-    let existing = ctx.shared.borrow().d3d11.mapped.get(&(id, subresource)).copied();
+    let existing = ctx.shared.borrow().ext.get::<State>().mapped.get(&(id, subresource)).copied();
     let va = match existing {
         Some((va, capacity)) if capacity >= size => va,
         _ => {
@@ -2212,7 +2256,7 @@ fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subreso
             if va == 0 {
                 return 0x8007_000E; // E_OUTOFMEMORY
             }
-            ctx.shared.borrow_mut().d3d11.mapped.insert((id, subresource), (va, size));
+            ctx.shared.borrow_mut().ext.get_mut::<State>().mapped.insert((id, subresource), (va, size));
             va
         }
     };
@@ -2229,10 +2273,10 @@ fn map(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subreso
 
 fn unmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subresource: u32) {
     let Some(id) = resource_id(ctx, resource_va) else { return };
-    let Some((va, _)) = ctx.shared.borrow().d3d11.mapped.get(&(id, subresource)).copied() else { return };
+    let Some((va, _)) = ctx.shared.borrow().ext.get::<State>().mapped.get(&(id, subresource)).copied() else { return };
     let len = {
         let shared = ctx.shared.borrow();
-        match shared.d3d11.resources.get(&id).map(|r| &r.data) {
+        match shared.ext.get::<State>().resources.get(&id).map(|r| &r.data) {
             Some(Data::Buffer(b)) => b.len(),
             Some(Data::Texture(t)) => t.data.get(subresource as usize).map_or(0, Vec::len),
             None => 0,
@@ -2240,7 +2284,7 @@ fn unmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, resource_va: u32, subre
     };
     let Some(contents) = memory.read_bytes(va, len) else { return };
     let mut shared = ctx.shared.borrow_mut();
-    match shared.d3d11.resources.get_mut(&id).map(|r| &mut r.data) {
+    match shared.ext.get_mut::<State>().resources.get_mut(&id).map(|r| &mut r.data) {
         Some(Data::Buffer(b)) => b.copy_from_slice(&contents),
         Some(Data::Texture(t)) => {
             if let Some(data) = t.data.get_mut(subresource as usize) {
@@ -2258,7 +2302,7 @@ fn update_subresource(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
     let (subresource, region, from, pitch, depth_pitch) = (p(2), p(3), p(4), p(5), p(6));
     let region = (region != 0).then(|| [0, 4, 8, 12, 16, 20].map(|o| u32_at(memory, region + o)));
     let mut shared = ctx.shared.borrow_mut();
-    let Some(resource) = shared.d3d11.resources.get_mut(&id) else { return };
+    let Some(resource) = shared.ext.get_mut::<State>().resources.get_mut(&id) else { return };
     match &mut resource.data {
         Data::Buffer(buffer) => {
             let (left, right) = region.map_or((0, buffer.len() as u32), |b| (b[0], b[3]));
@@ -2298,13 +2342,13 @@ fn update_subresource(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
 fn copy_region(ctx: &ApiContext, dst: u32, dst_sub: u32, at: [u32; 3], src: u32, src_sub: u32, region: Option<[u32; 6]>) {
     let (Some(dst), Some(src)) = (resource_id(ctx, dst), resource_id(ctx, src)) else { return };
     let mut shared = ctx.shared.borrow_mut();
-    pipeline::copy_region(&mut shared.d3d11.resources, dst, dst_sub, at, src, src_sub, region);
+    pipeline::copy_region(&mut shared.ext.get_mut::<State>().resources, dst, dst_sub, at, src, src_sub, region);
 }
 
 /// GenerateMips: each level the average of the one above (2D).
 fn generate_mips(ctx: &ApiContext, view: &View) {
     let mut shared = ctx.shared.borrow_mut();
-    let Some(texture) = shared.d3d11.resources.get_mut(&view.resource).and_then(Resource::texture_mut).filter(|t| !t.is_compressed()) else {
+    let Some(texture) = shared.ext.get_mut::<State>().resources.get_mut(&view.resource).and_then(Resource::texture_mut).filter(|t| !t.is_compressed()) else {
         return;
     };
     let format = view.format_of(texture);
@@ -2416,7 +2460,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             let Some(id) = resource_id(ctx, p(1)) else { return 0 };
             let args: Vec<u32> = {
                 let shared = ctx.shared.borrow();
-                let Some(buffer) = shared.d3d11.resources.get(&id).and_then(Resource::buffer) else { return 0 };
+                let Some(buffer) = shared.ext.get::<State>().resources.get(&id).and_then(Resource::buffer) else { return 0 };
                 (0..5).map(|i| le32(buffer, p(2) as usize + i * 4)).collect()
             };
             let call = if method == "DrawInstancedIndirect" {
@@ -2431,7 +2475,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             // As many vertices as stream output wrote into the buffer
             // bound as vertex buffer 0.
             let count = with_pipeline(ctx, c, |pl| pl.vertex_buffers[0]).flatten().map(|vb| {
-                let filled = ctx.shared.borrow().d3d11.resources.get(&vb.resource).map_or(0, |r| r.filled);
+                let filled = ctx.shared.borrow().ext.get::<State>().resources.get(&vb.resource).map_or(0, |r| r.filled);
                 filled.saturating_sub(vb.offset) / vb.stride.max(1)
             });
             if let Some(count) = count {
@@ -2444,7 +2488,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 [p(1), p(2), p(3)]
             } else {
                 let shared = ctx.shared.borrow();
-                let Some(buffer) = resource_id(ctx, p(1)).and_then(|id| shared.d3d11.resources.get(&id)).and_then(Resource::buffer) else { return 0 };
+                let Some(buffer) = resource_id(ctx, p(1)).and_then(|id| shared.ext.get::<State>().resources.get(&id)).and_then(Resource::buffer) else { return 0 };
                 [0, 4, 8].map(|o| le32(buffer, p(2) as usize + o))
             };
             if let Some(Err(error)) = off_lock(ctx, c, |resources, pipeline| pipeline::dispatch(resources, pipeline, groups)) {
@@ -2471,7 +2515,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 if let Some(id) = id {
                     let offset = if offsets != 0 { u32_at(memory, offsets + 4 * i) } else { 0 };
                     if offset != u32::MAX {
-                        if let Some(resource) = ctx.shared.borrow_mut().d3d11.resources.get_mut(&id) {
+                        if let Some(resource) = ctx.shared.borrow_mut().ext.get_mut::<State>().resources.get_mut(&id) {
                             resource.filled = offset;
                         }
                     }
@@ -2493,15 +2537,15 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             let Some(view) = view_of(ctx, p(1)) else { return 0 };
             let values = [0, 4, 8, 12].map(|o| u32_at(memory, p(2) + o));
             let mut shared = ctx.shared.borrow_mut();
-            pipeline::clear_uav(&mut shared.d3d11.resources, &view, values, method.ends_with("Float"));
+            pipeline::clear_uav(&mut shared.ext.get_mut::<State>().resources, &view, values, method.ends_with("Float"));
             0
         }
         "CopyStructureCount" => {
             // (buffer, offset, UAV): the UAV's hidden counter.
             let (Some(dst), Some(view)) = (resource_id(ctx, p(1)), view_of(ctx, p(3))) else { return 0 };
             let mut shared = ctx.shared.borrow_mut();
-            let counter = shared.d3d11.resources.get(&view.resource).map_or(0, |r| r.counter);
-            if let Some(Data::Buffer(bytes)) = shared.d3d11.resources.get_mut(&dst).map(|r| &mut r.data) {
+            let counter = shared.ext.get_mut::<State>().resources.get(&view.resource).map_or(0, |r| r.counter);
+            if let Some(Data::Buffer(bytes)) = shared.ext.get_mut::<State>().resources.get_mut(&dst).map(|r| &mut r.data) {
                 if let Some(b) = bytes.get_mut(p(2) as usize..p(2) as usize + 4) {
                     b.copy_from_slice(&counter.to_le_bytes());
                 }
@@ -2656,7 +2700,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             let subresources = {
                 let shared = ctx.shared.borrow();
                 resource_id(ctx, p(2))
-                    .and_then(|id| shared.d3d11.resources.get(&id).map(|r| match &r.data {
+                    .and_then(|id| shared.ext.get::<State>().resources.get(&id).map(|r| match &r.data {
                         Data::Texture(t) => t.data.len() as u32,
                         Data::Buffer(_) => 1,
                     }))
@@ -2679,7 +2723,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
             let Some(view) = view_of(ctx, p(1)) else { return 0 };
             let color = [0, 4, 8, 12].map(|o| f32_at(memory, p(2) + o));
             let mut shared = ctx.shared.borrow_mut();
-            pipeline::clear_render_target(&mut shared.d3d11.resources, &view, color);
+            pipeline::clear_render_target(&mut shared.ext.get_mut::<State>().resources, &view, color);
             0
         }
         "ClearDepthStencilView" => {
@@ -2693,7 +2737,7 @@ fn context(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u
                 (f32::from_bits(memory.xmm(if arm64 { 0 } else { 3 }) as u32), p(if arm64 { 3 } else { 4 }) as u8)
             };
             let mut shared = ctx.shared.borrow_mut();
-            pipeline::clear_depth_stencil(&mut shared.d3d11.resources, &view, p(2), depth, stencil);
+            pipeline::clear_depth_stencil(&mut shared.ext.get_mut::<State>().resources, &view, p(2), depth, stencil);
             0
         }
         "GenerateMips" => {
@@ -2989,7 +3033,7 @@ fn composition_swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, device
     }
     let hr = create_swap_chain(ctx, memory, device, (width, height, le32(&desc, 8), le32(&desc, 28), 0), out);
     let chain = get_ptr(memory, out);
-    if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&chain) {
+    if let Some((Object::SwapChain(c), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&chain) {
         c.alpha = le32(&desc, 40);
     }
     hr
@@ -3001,7 +3045,7 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) -> u64 {
     let Some(id) = resource_id(ctx, chain.buffer) else { return E_FAIL };
     if chain.hwnd == 0 {
         // A composition swap chain: its visuals' targets show it.
-        if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&this) {
+        if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
             chain.presents += 1;
         }
         composition::presented(ctx, memory, this);
@@ -3009,11 +3053,11 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) -> u64 {
     }
     let picture = {
         let shared = ctx.shared.borrow();
-        let Some(texture) = shared.d3d11.resources.get(&id).and_then(Resource::texture) else { return E_FAIL };
+        let Some(texture) = shared.ext.get::<State>().resources.get(&id).and_then(Resource::texture) else { return E_FAIL };
         pipeline::picture(texture)
     };
     show(ctx, memory, chain.hwnd, chain.width as i32, chain.height as i32, &picture, false);
-    if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().d3d11.objects.get_mut(&this) {
+    if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
         chain.presents += 1;
     }
     S_OK
@@ -3283,15 +3327,15 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
             }
             if let Some(id) = resource_id(ctx, chain.buffer) {
                 let mut shared = ctx.shared.borrow_mut();
-                if let Some(resource) = shared.d3d11.resources.get_mut(&id) {
+                if let Some(resource) = shared.ext.get_mut::<State>().resources.get_mut(&id) {
                     resource.data = Data::Texture(Texture::new(format, width, height, 1, 1, 1));
                 }
-                if let Some((Object::Resource { desc, .. }, _)) = shared.d3d11.objects.get_mut(&chain.buffer) {
+                if let Some((Object::Resource { desc, .. }, _)) = shared.ext.get_mut::<State>().objects.get_mut(&chain.buffer) {
                     desc[0..4].copy_from_slice(&width.to_le_bytes());
                     desc[4..8].copy_from_slice(&height.to_le_bytes());
                     desc[16..20].copy_from_slice(&format.to_le_bytes());
                 }
-                if let Some((Object::SwapChain(c), _)) = shared.d3d11.objects.get_mut(&this) {
+                if let Some((Object::SwapChain(c), _)) = shared.ext.get_mut::<State>().objects.get_mut(&this) {
                     c.width = width;
                     c.height = height;
                     c.format = format;
@@ -3396,6 +3440,44 @@ mod tests {
     }
 
     #[test]
+    fn direct3d_and_the_compilers_exports_reach_it_through_the_dll_registry() {
+        // Direct3D 11 registers with the core (#401), and with it the D3D
+        // compiler DLL's exports (their blobs are this device's objects;
+        // the compiler itself, `d3dcompiler`, has no DLL entry of its
+        // own). A 32-bit program's call runs the 64-bit code, popping its
+        // own stack slots; a 64-bit one's goes with the other leaves; the
+        // COM methods are entry points of every process image.
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let import = |name: &str| ImportName::ByName(name.into());
+        for (dll, name, slots) in [
+            ("d3dcompiler_47.dll", "D3DCompile", 11),
+            ("D3DCompiler_43.dll", "D3DCreateBlob", 2),
+            ("d3d11.dll", "D3D11CreateDevice", 10),
+            ("dxgi.dll", "CreateDXGIFactory1", 2),
+            ("dcomp.dll", "DCompositionCreateDevice", 3),
+        ] {
+            assert_eq!(crate::win32::arg_count(dll, &import(name)), Some(slots), "{dll}!{name}");
+        }
+        // The compiler DLL is not the device's: its D3D11CreateDevice is no leaf's.
+        assert_eq!(crate::win32::dlls::registry::wide32_arg_count("d3dcompiler_47.dll", &import("D3D11CreateDevice")), None);
+
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let outcome = SystemCalls::call(&ctx, &mut m, "d3dcompiler_47.dll", &import("D3DCreateBlob"), &Args::narrow(&[64, 0x8100]), 0).unwrap();
+        assert_eq!((u64::from(outcome.value), outcome.arg_count), (S_OK, 2));
+        let blob = m.read_u32(0x8100).unwrap();
+        assert!(matches!(object(&ctx, blob), Some(Object::Blob { size: 64, .. })));
+
+        let (ctx, mut m) = x64();
+        assert_eq!(crate::win32::x64::arg_count(&ctx, "d3dcompiler_47.dll", &import("D3DCreateBlob")), Some(2));
+        assert_eq!(crate::win32::x64::arg_count(&ctx, "d3d11.dll", &import("D3D11CreateDevice")), Some(10));
+        let outcome = SystemCalls::call(&ctx, &mut m, "d3dcompiler_47.dll", &import("D3DCreateBlob"), &Args::from_wide(&[64, 0x8100], true), 0).unwrap();
+        assert_eq!(outcome.wide, Some(S_OK));
+        let blob = get_ptr(&mut m, 0x8100);
+        assert!(matches!(object(&ctx, blob), Some(Object::Blob { size: 64, .. })));
+        assert!(crate::win32::entry_points().iter().any(|(dll, name)| dll == "d3d11.dll" && name.starts_with("D3D_Device_")));
+    }
+
+    #[test]
     fn d3d_disassemble_returns_the_listing_with_the_comments_asked_for() {
         // #376: a one-line summary was all D3DDisassemble gave.
         let (ctx, mut m) = x64();
@@ -3458,7 +3540,7 @@ mod tests {
         // once the texture's own references are gone (1 + 1 + 1 given out).
         assert_eq!(value(&mut m, "Release", &[u64::from(side)]), 0);
         assert!(object(&ctx, side).is_none());
-        let refs = ctx.shared.borrow().d3d11.objects.get(&texture).map(|(_, r)| *r);
+        let refs = ctx.shared.borrow().ext.get::<State>().objects.get(&texture).map(|(_, r)| *r);
         assert_eq!(refs, Some(3));
     }
 
@@ -3643,7 +3725,7 @@ mod tests {
             new_object(&ctx, m, Object::ClassInstance(i))
         };
         let (a, b) = (instance(&mut m, "Lambert"), instance(&mut m, "Phong"));
-        let refs = |va: u32| ctx.shared.borrow().d3d11.objects.get(&va).map(|(_, r)| *r);
+        let refs = |va: u32| ctx.shared.borrow().ext.get::<State>().objects.get(&va).map(|(_, r)| *r);
         let method = |m: &mut Sparse, name: &str, args: &[u64]| {
             call(&ctx, m, &format!("{}{name}", com::prefix(Kind::Context)), args).unwrap().wide.unwrap()
         };
@@ -3688,7 +3770,7 @@ mod tests {
     }
 
     fn refs_of(ctx: &ApiContext, va: u32) -> Option<u32> {
-        ctx.shared.borrow().d3d11.objects.get(&va).map(|(_, r)| *r)
+        ctx.shared.borrow().ext.get::<State>().objects.get(&va).map(|(_, r)| *r)
     }
 
     /// IUnknown's methods (the same for every kind).
@@ -3793,7 +3875,7 @@ mod tests {
         let (_, context) = create_device(&ctx, &mut m, 0);
         let c = u64::from(context);
         let texture = new_object(&ctx, &mut m, Object::Resource { kind: Kind::Texture2D, id: 3, desc: vec![0; 44] });
-        ctx.shared.borrow_mut().d3d11.resources.insert(3, Resource::new_buffer(Vec::new(), 0, 0));
+        ctx.shared.borrow_mut().ext.get_mut::<State>().resources.insert(3, Resource::new_buffer(Vec::new(), 0, 0));
         let view = |m: &mut Sparse, kind: Kind| {
             add_ref(&ctx, texture);
             new_object(&ctx, m, Object::View { kind, view: View::default(), resource: texture, desc: Vec::new() })
@@ -3819,7 +3901,7 @@ mod tests {
         // Each view going lets go of the texture; the last one frees it.
         context_call(&ctx, &mut m, "ClearState", &[c]);
         assert!([rtv, dsv, srv, uav, ps, texture].iter().all(|&va| refs_of(&ctx, va).is_none()));
-        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&3));
+        assert!(!ctx.shared.borrow().ext.get::<State>().resources.contains_key(&3));
     }
 
     #[test]
@@ -3911,9 +3993,9 @@ mod tests {
         let _ = side_call(&mut m, "Release", &[u64::from(side)]);
         let release_all = |m: &mut Sparse, va: u32| while call(&ctx, m, "D3D_Texture2D_Release", &[u64::from(va)]).unwrap().wide.unwrap() > 0 {};
         release_all(&mut m, texture);
-        assert!(ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        assert!(ctx.shared.borrow().ext.get::<State>().resources.contains_key(&id));
         release_all(&mut m, opened);
-        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        assert!(!ctx.shared.borrow().ext.get::<State>().resources.contains_key(&id));
     }
 
     #[test]
@@ -3962,10 +4044,10 @@ mod tests {
         assert_eq!(refs_of(&ctx, device), Some(1));
         // The program's references go: the texture and its pixels too.
         assert_eq!(value_of(&ctx, &mut m, buffer, "Release"), 1);
-        assert!(ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        assert!(ctx.shared.borrow().ext.get::<State>().resources.contains_key(&id));
         assert_eq!(value_of(&ctx, &mut m, view, "Release"), 0);
         assert_eq!(refs_of(&ctx, buffer), None);
-        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        assert!(!ctx.shared.borrow().ext.get::<State>().resources.contains_key(&id));
     }
 
     #[test]
@@ -3978,7 +4060,7 @@ mod tests {
         let id = resource_id(&ctx, c.buffer).unwrap();
         assert_eq!(chain_call(&ctx, &mut m, "Release", &[u64::from(chain)]), 0);
         assert_eq!(refs_of(&ctx, c.buffer), None);
-        assert!(!ctx.shared.borrow().d3d11.resources.contains_key(&id));
+        assert!(!ctx.shared.borrow().ext.get::<State>().resources.contains_key(&id));
         assert_eq!(refs_of(&ctx, device), Some(1));
     }
 
@@ -4004,24 +4086,24 @@ mod tests {
         pipeline.ps.shader = compile("float4 main() : SV_Target { return float4(1.0, 0.0, 0.0, 1.0); }", "ps_4_0");
         {
             let mut shared = ctx.shared.borrow_mut();
-            shared.d3d11.pipelines.insert(5, pipeline);
-            shared.d3d11.resources.insert(4, Resource::new_texture(Texture::new(format::R8G8B8A8_UNORM, 4, 4, 1, 1, 1), 3));
-            shared.d3d11.resources.insert(9, Resource::new_buffer(vec![1, 2, 3], 0, 0));
+            shared.ext.get_mut::<State>().pipelines.insert(5, pipeline);
+            shared.ext.get_mut::<State>().resources.insert(4, Resource::new_texture(Texture::new(format::R8G8B8A8_UNORM, 4, 4, 1, 1, 1), 3));
+            shared.ext.get_mut::<State>().resources.insert(9, Resource::new_buffer(vec![1, 2, 3], 0, 0));
         }
         run_draw(&ctx, 5, DrawCall::Vertices(3, 0, 1, 0));
         assert_eq!(crate::win32::slow::take_released(), [true], "drawn without the lock");
         assert!(crate::kernel::lock::holding(), "and the lock is back for the rest of the call");
         let shared = ctx.shared.borrow();
-        assert!(!shared.d3d11.drawing);
-        let mut ids: Vec<u32> = shared.d3d11.resources.keys().copied().collect();
+        assert!(!shared.ext.get::<State>().drawing);
+        let mut ids: Vec<u32> = shared.ext.get::<State>().resources.keys().copied().collect();
         ids.sort();
         assert_eq!(ids, [4, 9], "the resources are back");
-        let target = shared.d3d11.resources[&4].texture().unwrap();
+        let target = shared.ext.get::<State>().resources[&4].texture().unwrap();
         assert_eq!(target.data[0][..4], [255, 0, 0, 255], "drawn into");
         // A pipeline that is not there draws nothing, and takes nothing out.
         drop(shared);
         run_draw(&ctx, 6, DrawCall::Vertices(3, 0, 1, 0));
         assert!(crate::win32::slow::take_released().is_empty());
-        assert_eq!(ctx.shared.borrow().d3d11.resources.len(), 2);
+        assert_eq!(ctx.shared.borrow().ext.get::<State>().resources.len(), 2);
     }
 }

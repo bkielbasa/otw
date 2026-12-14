@@ -22,7 +22,10 @@ use std::collections::HashMap;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{gfx, ApiContext, ApiOutcome, GuestMemory},
+    win32::{
+        dlls::{Answer, Dll},
+        gfx, ApiContext, ApiOutcome, GuestMemory,
+    },
 };
 
 pub mod exif;
@@ -300,7 +303,7 @@ pub type GdiplusState = State;
 
 pub fn add(ctx: &ApiContext, object: Object) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.gdiplus;
+    let state = shared.ext.get_mut::<State>();
     state.next += 1;
     let handle = 0x6E00_0000 + state.next * 0x10;
     state.objects.insert(handle, object);
@@ -308,13 +311,13 @@ pub fn add(ctx: &ApiContext, object: Object) -> u32 {
 }
 
 pub fn get(ctx: &ApiContext, handle: u32) -> Option<Object> {
-    ctx.shared.borrow().gdiplus.objects.get(&handle).cloned()
+    ctx.shared.borrow().ext.get::<State>().objects.get(&handle).cloned()
 }
 
 /// Change an object in place: INVALID_PARAMETER when there is none, or
 /// it is not what `edit` wants (it returns None).
 pub fn edit(ctx: &ApiContext, handle: u32, change: impl FnOnce(&mut Object) -> Option<u32>) -> u32 {
-    match ctx.shared.borrow_mut().gdiplus.objects.get_mut(&handle) {
+    match ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&handle) {
         Some(object) => change(object).unwrap_or(INVALID_PARAMETER),
         None => INVALID_PARAMETER,
     }
@@ -322,22 +325,55 @@ pub fn edit(ctx: &ApiContext, handle: u32, change: impl FnOnce(&mut Object) -> O
 
 pub fn remove(ctx: &ApiContext, handle: u32) -> Option<Object> {
     let mut shared = ctx.shared.borrow_mut();
-    if shared.gdiplus.generic.contains(&handle) {
+    if shared.ext.get::<State>().generic.contains(&handle) {
         return None;
     }
-    shared.gdiplus.objects.remove(&handle)
+    shared.ext.get_mut::<State>().objects.remove(&handle)
 }
 
 /// GenericDefault (0) or GenericTypographic (1).
 pub fn generic_format(ctx: &ApiContext, which: usize) -> u32 {
-    let existing = ctx.shared.borrow().gdiplus.generic[which];
+    let existing = ctx.shared.borrow().ext.get::<State>().generic[which];
     if existing != 0 {
         return existing;
     }
     let format = if which == 0 { StringFormat::default() } else { StringFormat::typographic() };
     let handle = add(ctx, Object::Format(format));
-    ctx.shared.borrow_mut().gdiplus.generic[which] = handle;
+    ctx.shared.borrow_mut().ext.get_mut::<State>().generic[which] = handle;
     handle
+}
+
+/// GDI+ in the DLL registry (#401): a 32-bit program's calls among the
+/// DLLs served by name, a 64-bit one's with the other leaves.
+pub struct Gdiplus;
+
+/// What `leaves` registers.
+pub static DLL: Gdiplus = Gdiplus;
+
+impl Dll for Gdiplus {
+    fn name(&self) -> &'static str {
+        "gdiplus"
+    }
+
+    fn order(&self) -> u8 {
+        20
+    }
+
+    fn arg_count32(&self, dll: &str, name: &str) -> Answer<usize> {
+        dll.eq_ignore_ascii_case("gdiplus.dll").then(|| arg_count(name))
+    }
+
+    fn call32(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], _caller: u32) -> Answer<ApiOutcome> {
+        dll.eq_ignore_ascii_case("gdiplus.dll").then(|| dispatch(ctx, memory, name, args))
+    }
+
+    fn arg_count64(&self, dll: &str, name: &ImportName) -> Answer<usize> {
+        is_gdiplus(dll).then(|| name.as_str().and_then(arg_count))
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> Answer<ApiOutcome> {
+        is_gdiplus(dll).then(|| call(ctx, memory, name.as_str()?, args))
+    }
 }
 
 pub fn is_gdiplus(dll: &str) -> bool {
@@ -655,21 +691,21 @@ impl Canvas for DcCanvas<'_, '_> {
 pub fn on_canvas<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: Target, draw: impl FnOnce(&mut dyn Canvas)) -> u32 {
     match target {
         Target::Image(handle) => {
-            let taken = ctx.shared.borrow_mut().gdiplus.objects.remove(&handle);
+            let taken = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.remove(&handle);
             let Some(Object::Image(mut bitmap)) = taken else {
                 if let Some(other) = taken {
-                    ctx.shared.borrow_mut().gdiplus.objects.insert(handle, other);
+                    ctx.shared.borrow_mut().ext.get_mut::<State>().objects.insert(handle, other);
                 }
                 return INVALID_PARAMETER;
             };
             if bitmap.lock.is_some() {
-                ctx.shared.borrow_mut().gdiplus.objects.insert(handle, Object::Image(bitmap));
+                ctx.shared.borrow_mut().ext.get_mut::<State>().objects.insert(handle, Object::Image(bitmap));
                 return OBJECT_BUSY;
             }
             sync_in(memory, &mut bitmap);
             draw(&mut BitmapCanvas(&mut bitmap));
             sync_out(memory, &bitmap);
-            ctx.shared.borrow_mut().gdiplus.objects.insert(handle, Object::Image(bitmap));
+            ctx.shared.borrow_mut().ext.get_mut::<State>().objects.insert(handle, Object::Image(bitmap));
             OK
         }
         Target::Dc { hdc, .. } => {

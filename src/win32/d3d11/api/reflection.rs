@@ -107,7 +107,7 @@ impl Builder<'_> {
 
     /// A part made before what it holds is known, filled in later.
     fn fill(&self, va: u32, object: Object) {
-        if let Some((o, _)) = self.ctx.shared.borrow_mut().d3d11.objects.get_mut(&va) {
+        if let Some((o, _)) = self.ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&va) {
             *o = object;
         }
     }
@@ -710,11 +710,11 @@ mod tests {
     #[test]
     fn releasing_the_reflection_takes_its_parts() {
         let (ctx, mut m) = x64();
-        let before = ctx.shared.borrow().d3d11.objects.len();
+        let before = ctx.shared.borrow().ext.get::<State>().objects.len();
         let r = reflect(&ctx, &mut m, CS_IMAGE);
-        assert!(ctx.shared.borrow().d3d11.objects.len() > before + 1);
+        assert!(ctx.shared.borrow().ext.get::<State>().objects.len() > before + 1);
         assert_eq!(method(&ctx, &mut m, "ShaderReflection", "Release", &[u64::from(r)]), 0);
-        assert_eq!(ctx.shared.borrow().d3d11.objects.len(), before);
+        assert_eq!(ctx.shared.borrow().ext.get::<State>().objects.len(), before);
     }
 
     #[test]

@@ -325,14 +325,14 @@ fn save_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, saving:
 /// Add a page to the multi-page save of `image`, and write it; the last
 /// ends the save.
 fn add_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, image: u32, page: Bitmap, last: bool) -> u32 {
-    let Some(mut saving) = ctx.shared.borrow().gdiplus.saves.get(&image).cloned() else { return WRONG_STATE };
+    let Some(mut saving) = ctx.shared.borrow().ext.get::<super::State>().saves.get(&image).cloned() else { return WRONG_STATE };
     saving.pages.push(page);
     let s = save_pages(ctx, memory, &mut saving);
     let mut shared = ctx.shared.borrow_mut();
     if last {
-        shared.gdiplus.saves.remove(&image);
+        shared.ext.get_mut::<super::State>().saves.remove(&image);
     } else {
-        shared.gdiplus.saves.insert(image, saving);
+        shared.ext.get_mut::<super::State>().saves.insert(image, saving);
     }
     s
 }
@@ -550,7 +550,7 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
                 OK
             }
             Some(other) => {
-                ctx.shared.borrow_mut().gdiplus.objects.insert(a.u(0), other);
+                ctx.shared.borrow_mut().ext.get_mut::<super::State>().objects.insert(a.u(0), other);
                 INVALID_PARAMETER
             }
             None => INVALID_PARAMETER,
@@ -933,7 +933,7 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
                 let mut saving = super::Saving { clsid, sink, pages: vec![b], params, start: 0, written: Vec::new() };
                 let s = save_pages(ctx, memory, &mut saving);
                 if s == OK {
-                    ctx.shared.borrow_mut().gdiplus.saves.insert(a.u(0), saving);
+                    ctx.shared.borrow_mut().ext.get_mut::<super::State>().saves.insert(a.u(0), saving);
                 }
                 return Some(s);
             }
@@ -945,7 +945,7 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
         // ends a multi-page save.
         "GdipSaveAdd" => {
             let params = read_params(memory, a.u(1));
-            if !ctx.shared.borrow().gdiplus.saves.contains_key(&a.u(0)) {
+            if !ctx.shared.borrow().ext.get::<super::State>().saves.contains_key(&a.u(0)) {
                 return Some(WRONG_STATE);
             }
             match params.save_flag {
@@ -955,7 +955,7 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
                 }
                 Some(image::SAVE_FLUSH | image::SAVE_LAST_FRAME) => {
                     // Every page is written already.
-                    ctx.shared.borrow_mut().gdiplus.saves.remove(&a.u(0));
+                    ctx.shared.borrow_mut().ext.get_mut::<super::State>().saves.remove(&a.u(0));
                     OK
                 }
                 _ => OK,
@@ -1303,7 +1303,7 @@ fn graphics<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &st
                 OK
             }
             Some(other) => {
-                ctx.shared.borrow_mut().gdiplus.objects.insert(h, other);
+                ctx.shared.borrow_mut().ext.get_mut::<super::State>().objects.insert(h, other);
                 INVALID_PARAMETER
             }
             None => INVALID_PARAMETER,
@@ -1643,7 +1643,7 @@ fn set_clip(ctx: &ApiContext, h: u32, mut region: Region, world: bool, mode: u32
 fn record_on(ctx: &ApiContext, g: &Graphics, change: impl FnOnce(&mut metafile::Recording)) -> Option<u32> {
     let Target::Image(img) = g.target else { return None };
     let mut shared = ctx.shared.borrow_mut();
-    let Some(Object::Image(b)) = shared.gdiplus.objects.get_mut(&img) else { return None };
+    let Some(Object::Image(b)) = shared.ext.get_mut::<super::State>().objects.get_mut(&img) else { return None };
     let rec = b.metafile.as_mut()?.recording.as_mut()?;
     change(rec);
     Some(OK)
@@ -3432,7 +3432,7 @@ fn formats<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
             _ => INVALID_PARAMETER,
         },
         "GdipDeleteStringFormat" => {
-            if ctx.shared.borrow().gdiplus.generic.contains(&h) {
+            if ctx.shared.borrow().ext.get::<super::State>().generic.contains(&h) {
                 return Some(OK);
             }
             status(matches!(remove(ctx, h), Some(Object::Format(_))))

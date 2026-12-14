@@ -62,6 +62,9 @@ impl Vm {
         shared: Rc<RefCell<SharedState>>,
         command_line: String,
     ) -> Result<Self, VmError> {
+        // The DLL families outside the core, before the image names their
+        // entry points (#401).
+        crate::leaves::register();
         win32::crt::prepare_drive();
         crate::kernel::memory::set_idle_wait(|timeout| win32::kobj::wait_change(win32::kobj::generation(), timeout));
         let image = Image::load(inputs, &command_line, &Win32Imports, &win32::entry_points())?;

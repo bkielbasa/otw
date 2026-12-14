@@ -180,7 +180,7 @@ fn error_string(error: u32) -> &'static str {
 
 /// Draw a quadric's triangles (or edges, for GLU_LINE) with the context.
 fn draw(ctx: &ApiContext, thread: u32, quadric: u32, make: impl FnOnce(&Quadric, GlVertex) -> Vec<GlVertex>) {
-    let q = ctx.shared.borrow().opengl.quadric(quadric).unwrap_or_default();
+    let q = ctx.shared.borrow().ext.get::<super::api::State>().quadric(quadric).unwrap_or_default();
     with_current(ctx, thread, |c, _| {
         let vertices = make(&q, c.current);
         if q.style == GLU_LINE {
@@ -243,15 +243,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[f64
         }
         "gluNewQuadric" => {
             let mut shared = ctx.shared.borrow_mut();
-            let state = &mut shared.opengl;
+            let state = shared.ext.get_mut::<super::api::State>();
             return u64::from(state.new_quadric());
         }
         "gluDeleteQuadric" => {
-            ctx.shared.borrow_mut().opengl.delete_quadric(u(0));
+            ctx.shared.borrow_mut().ext.get_mut::<super::api::State>().delete_quadric(u(0));
         }
         "gluQuadricNormals" | "gluQuadricTexture" | "gluQuadricDrawStyle" | "gluQuadricOrientation" => {
             let (handle, value) = (u(0), u(1));
-            ctx.shared.borrow_mut().opengl.change_quadric(handle, |q| match name {
+            ctx.shared.borrow_mut().ext.get_mut::<super::api::State>().change_quadric(handle, |q| match name {
                 "gluQuadricNormals" => q.normals = value,
                 "gluQuadricTexture" => q.texture = value & 0xFF != 0,
                 "gluQuadricDrawStyle" => q.style = value,

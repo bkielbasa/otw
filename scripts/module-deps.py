@@ -861,6 +861,23 @@ def main():
             print("WRONG %s -> %s refs=%d items=%d" % (ca, cb, n, len(items)))
             for w in sorted(why):
                 print("    " + w)
+        # What the registry (#401) is taking out, leaf by leaf: every
+        # reference from the core up to a leaf, the dispatch's and the
+        # state's included.
+        print("\n# core -> leaf: all references (normal code); registry = dispatch/state/COM/window-class ones")
+        up = defaultdict(lambda: [0, 0, set()])
+        for r in refs:
+            if r.test or crate_of(r.src_unit) != "otw-win32-core":
+                continue
+            cb = crate_of(r.dst_unit)
+            if cb in LEAF_CRATES:
+                up[cb][0] += 1
+                up[cb][1] += is_registry_ref(r)
+                up[cb][2].add(r.dst_unit + "::" + r.item)
+        for cb in LEAF_CRATES:
+            n, reg, items = up[cb]
+            print("CORE-LEAF %s refs=%d registry=%d items=%d" % (cb, n, reg, len(items)))
+        print("CORE-LEAF total refs=%d registry=%d" % (sum(v[0] for v in up.values()), sum(v[1] for v in up.values())))
 
     if args.tests:
         print("\n# unit tests (#[test] in src) per unit")

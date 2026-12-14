@@ -481,11 +481,10 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
             let native = crate::win32::ucrt::x86::native(name)?;
             return place(ctx, memory, name, native, thunk);
         }
-        // DirectWrite's FLOAT getters: the code that puts the result on
-        // the x87 stack (#207).
-        if dll.eq_ignore_ascii_case("dwrite.dll") {
-            let native = crate::win32::dwrite::native32(name)?;
-            return place(ctx, memory, name, native, thunk);
+        // A leaf's own code: DirectWrite's FLOAT getters put the result
+        // on the x87 stack (#207).
+        if let Some(native) = crate::win32::dlls::registry::native32(dll, name) {
+            return place(ctx, memory, name, native?, thunk);
         }
         // KERNEL32's own code (BaseThreadInitThunk): one copy, where the
         // threads start and GetProcAddress points (a hook placed there

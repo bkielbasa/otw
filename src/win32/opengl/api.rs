@@ -12,6 +12,44 @@ use std::collections::HashMap;
 use super::context::{self as gl, Cmd, Context, GlVertex};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
+/// OpenGL, WGL and GLU in the DLL registry (#401): floats and doubles
+/// on a 32-bit program's stack, in registers for a 64-bit one.
+pub struct OpenGl;
+
+/// What `leaves` registers.
+pub static DLL: OpenGl = OpenGl;
+
+impl crate::win32::dlls::Dll for OpenGl {
+    fn name(&self) -> &'static str {
+        "opengl"
+    }
+
+    fn order(&self) -> u8 {
+        40
+    }
+
+    fn wide32_arg_count(&self, dll: &str, name: &crate::kernel::pe::ImportName) -> crate::win32::dlls::Answer<usize> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        Some(arg_count(text, false))
+    }
+
+    fn wide32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &crate::kernel::pe::ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+        Some(call(ctx, memory, text, &wide, false))
+    }
+
+    fn arg_count64(&self, dll: &str, name: &crate::kernel::pe::ImportName) -> crate::win32::dlls::Answer<usize> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        Some(arg_count(text, true))
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &crate::kernel::pe::ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        let text = name.as_str().filter(|text| handles(dll, text))?;
+        Some(call(ctx, memory, text, args, true))
+    }
+}
+
 /// The DLLs served here.
 pub fn handles(dll: &str, name: &str) -> bool {
     let dll = dll.rsplit(['\\', '/']).next().unwrap_or(dll);
@@ -538,12 +576,13 @@ const COMPILED_KEPT: usize = 64;
 
 /// A shader compiled before from this stage and source (`glCompileShader`).
 pub(super) fn compiled_before(ctx: &ApiContext, stage: super::glsl::StageKind, source: &str) -> Option<Result<super::glsl::Unit, String>> {
-    ctx.shared.borrow().opengl.compiled.get(&(stage, source.to_string())).cloned()
+    ctx.shared.borrow().ext.get::<State>().compiled.get(&(stage, source.to_string())).cloned()
 }
 
 /// Keep a compiled shader for the next `glCompileShader` of its source.
 pub(super) fn remember_compiled(ctx: &ApiContext, stage: super::glsl::StageKind, source: String, unit: Result<super::glsl::Unit, String>) {
-    let compiled = &mut ctx.shared.borrow_mut().opengl.compiled;
+    let mut shared = ctx.shared.borrow_mut();
+    let compiled = &mut shared.ext.get_mut::<State>().compiled;
     if compiled.len() >= COMPILED_KEPT {
         compiled.clear();
     }
@@ -841,7 +880,7 @@ pub mod frames {
 
 /// A string in guest memory, kept for the process's life.
 pub(super) fn string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
-    if let Some(&va) = ctx.shared.borrow().opengl.strings.get(text) {
+    if let Some(&va) = ctx.shared.borrow().ext.get::<State>().strings.get(text) {
         return va;
     }
     let va = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
@@ -850,7 +889,7 @@ pub(super) fn string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str)
         bytes.push(0);
         let _ = memory.write_bytes(va, &bytes);
     }
-    ctx.shared.borrow_mut().opengl.strings.insert(text.to_owned(), va);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().strings.insert(text.to_owned(), va);
     va
 }
 
@@ -941,7 +980,7 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
         }
         "GetPixelFormat" | "wglGetPixelFormat" => {
             let key = format_key(ctx, a.u(0));
-            u64::from(ctx.shared.borrow().opengl.formats.get(&key).copied().unwrap_or(0))
+            u64::from(ctx.shared.borrow().ext.get::<State>().formats.get(&key).copied().unwrap_or(0))
         }
         "SetPixelFormat" | "wglSetPixelFormat" => {
             let format = a.u(1);
@@ -952,10 +991,10 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
             let key = format_key(ctx, a.u(0));
             let mut shared = ctx.shared.borrow_mut();
             // A window's format is set once.
-            match shared.opengl.formats.get(&key) {
+            match shared.ext.get_mut::<State>().formats.get(&key) {
                 Some(&set) if set != format => 0,
                 _ => {
-                    shared.opengl.formats.insert(key, format);
+                    shared.ext.get_mut::<State>().formats.insert(key, format);
                     1
                 }
             }
@@ -989,9 +1028,9 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
             if handle != 0 {
                 let mut shared = ctx.shared.borrow_mut();
                 if a.u(1) != 0 {
-                    shared.opengl.share(a.u(1), handle);
+                    shared.ext.get_mut::<State>().share(a.u(1), handle);
                 }
-                if let Some((c, _)) = shared.opengl.contexts.get_mut(&handle) {
+                if let Some((c, _)) = shared.ext.get_mut::<State>().contexts.get_mut(&handle) {
                     if major >= 3 {
                         c.version = (3, 3);
                         c.core = profile & 1 != 0 && (major, minor) >= (3, 2);
@@ -1047,32 +1086,32 @@ fn wgl(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> 
         "wglCreateContext" | "wglCreateLayerContext" => u64::from(create_context(ctx, a.u(0))),
         "wglDeleteContext" => {
             let mut shared = ctx.shared.borrow_mut();
-            shared.opengl.unshare(a.u(0));
-            let removed = shared.opengl.contexts.remove(&a.u(0)).is_some();
-            shared.opengl.current.retain(|_, (context, _)| *context != a.u(0));
+            shared.ext.get_mut::<State>().unshare(a.u(0));
+            let removed = shared.ext.get_mut::<State>().contexts.remove(&a.u(0)).is_some();
+            shared.ext.get_mut::<State>().current.retain(|_, (context, _)| *context != a.u(0));
             u64::from(removed)
         }
         "wglMakeCurrent" => {
             let (hdc, context) = (a.u(0), a.u(1));
             if context == 0 {
-                ctx.shared.borrow_mut().opengl.current.remove(&thread);
+                ctx.shared.borrow_mut().ext.get_mut::<State>().current.remove(&thread);
                 return Some(1);
             }
             let size = window_size(ctx, hdc);
             let mut shared = ctx.shared.borrow_mut();
-            let Some((c, _)) = shared.opengl.contexts.get_mut(&context) else {
+            let Some((c, _)) = shared.ext.get_mut::<State>().contexts.get_mut(&context) else {
                 shared.last_error = 2004; // ERROR_INVALID_HANDLE... ERROR_INVALID_OPERATION
                 return Some(0);
             };
             if let Some((w, h)) = size {
                 c.resize(w, h);
             }
-            shared.opengl.current.insert(thread, (context, hdc));
+            shared.ext.get_mut::<State>().current.insert(thread, (context, hdc));
             1
         }
-        "wglGetCurrentContext" => u64::from(ctx.shared.borrow().opengl.current.get(&thread).map_or(0, |c| c.0)),
-        "wglGetCurrentDC" => u64::from(ctx.shared.borrow().opengl.current.get(&thread).map_or(0, |c| c.1)),
-        "wglShareLists" => u64::from(ctx.shared.borrow_mut().opengl.share(a.u(0), a.u(1))),
+        "wglGetCurrentContext" => u64::from(ctx.shared.borrow().ext.get::<State>().current.get(&thread).map_or(0, |c| c.0)),
+        "wglGetCurrentDC" => u64::from(ctx.shared.borrow().ext.get::<State>().current.get(&thread).map_or(0, |c| c.1)),
+        "wglShareLists" => u64::from(ctx.shared.borrow_mut().ext.get_mut::<State>().share(a.u(0), a.u(1))),
         "wglCopyContext" | "wglRealizeLayerPalette" => 1,
         "wglGetProcAddress" => {
             let text = String::from_utf8_lossy(&crate::win32::read_cstr(memory, a.u(0))).into_owned();
@@ -1150,14 +1189,14 @@ pub(super) fn glyph_bitmap(font: &crate::win32::ttfont::Font, code: u32) -> supe
 /// format).
 fn create_context(ctx: &ApiContext, hdc: u32) -> u32 {
     let key = format_key(ctx, hdc);
-    let format = ctx.shared.borrow().opengl.formats.get(&key).copied();
+    let format = ctx.shared.borrow().ext.get::<State>().formats.get(&key).copied();
     let Some(format) = format else {
         ctx.shared.borrow_mut().last_error = 2000;
         return 0;
     };
     let (w, h) = window_size(ctx, hdc).unwrap_or((1, 1));
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.opengl;
+    let state = shared.ext.get_mut::<State>();
     state.next_context += 1;
     let handle = 0x0001_0000 + state.next_context;
     let client = Client {
@@ -1205,7 +1244,7 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
     // framebuffer, as while another thread draws (`Pass`).
     let (handle, width, height, color, lent) = {
         let mut shared = ctx.shared.borrow_mut();
-        let state = &mut shared.opengl;
+        let state = shared.ext.get_mut::<State>();
         // The context current on this thread, or else one current on
         // another thread for this DC.
         let handle = state.current.get(&thread).map(|c| c.0).or_else(|| state.current.values().find(|c| c.1 == hdc).map(|c| c.0));
@@ -1232,7 +1271,7 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, thread: u32
     let drawn = crate::win32::gdi::present_layer(ctx, memory, hdc, width as i32, height as i32, &color)
         .unwrap_or_else(|| crate::win32::gdi::draw_frame(ctx, memory, hdc, width as i32, height as i32, &color));
     let mut shared = ctx.shared.borrow_mut();
-    if let Some((context, _)) = shared.opengl.contexts.get_mut(&handle) {
+    if let Some((context, _)) = shared.ext.get_mut::<State>().contexts.get_mut(&handle) {
         let slot = match &mut context.window_framebuffer {
             Some((w, h, slot, _)) if (*w, *h) == (width, height) => Some(slot),
             Some(_) => None,
@@ -1402,7 +1441,7 @@ fn get_values(context: &Context, client: &Client, pname: u32) -> Option<Vec<f64>
 #[cfg(test)]
 pub(super) fn make_current(ctx: &ApiContext, thread: u32, context: Context) {
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.opengl;
+    let state = shared.ext.get_mut::<State>();
     state.next_context += 1;
     let handle = 0x0001_0000 + state.next_context;
     state.contexts.insert(handle, (context, Client::default()));
@@ -1411,7 +1450,7 @@ pub(super) fn make_current(ctx: &ApiContext, thread: u32, context: Context) {
 
 pub(super) fn with_current<R>(ctx: &ApiContext, thread: u32, f: impl FnOnce(&mut Context, &mut Client) -> R) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.opengl;
+    let state = shared.ext.get_mut::<State>();
     let handle = state.current.get(&thread)?.0;
     state.share_into(handle);
     let (context, client) = state.contexts.get_mut(&handle)?;
@@ -1420,7 +1459,7 @@ pub(super) fn with_current<R>(ctx: &ApiContext, thread: u32, f: impl FnOnce(&mut
 
 /// The DC the thread's context draws into.
 fn current_dc(ctx: &ApiContext, thread: u32) -> Option<u32> {
-    ctx.shared.borrow().opengl.current.get(&thread).map(|c| c.1)
+    ctx.shared.borrow().ext.get::<State>().current.get(&thread).map(|c| c.1)
 }
 
 /// Read `count` values of `kind` at `at`.

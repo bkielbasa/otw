@@ -1152,6 +1152,207 @@ pub trait GuestMemory {
     }
 }
 
+/// Any guest memory as a `dyn GuestMemory`: what a function generic over
+/// `M: GuestMemory + ?Sized` hands to code that takes the trait object
+/// (the DLL registry's leaves, `win32::dlls::registry`). An unsized `M`
+/// (itself a `dyn GuestMemory`) cannot be coerced; this borrows it on the
+/// stack instead, with no allocation. Every method is passed on, so the
+/// memory behind it answers as itself (a method added to the trait must be
+/// added here too: `as_dyn_passes_every_method_on` checks the count).
+pub struct AsDyn<'m, M: GuestMemory + ?Sized>(pub &'m mut M);
+
+impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.0.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.0.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.0.write_u32(va, value)
+    }
+    fn read_u32(&mut self, va: u32) -> Option<u32> {
+        self.0.read_u32(va)
+    }
+    fn read_u64(&mut self, va: u32) -> Option<u64> {
+        self.0.read_u64(va)
+    }
+    fn write_u64(&mut self, va: u32, value: u64) -> Option<()> {
+        self.0.write_u64(va, value)
+    }
+    fn compare_exchange_u32(&mut self, va: u32, current: u32, new: u32) -> Option<Result<u32, u32>> {
+        self.0.compare_exchange_u32(va, current, new)
+    }
+    fn update_u32(&mut self, va: u32, change: &mut dyn FnMut(u32) -> u32) -> Option<u32> {
+        self.0.update_u32(va, change)
+    }
+    fn ptr_size(&self) -> u32 {
+        self.0.ptr_size()
+    }
+    fn read_ptr(&mut self, va: u32) -> Option<u64> {
+        self.0.read_ptr(va)
+    }
+    fn write_ptr(&mut self, va: u32, value: u64) -> Option<()> {
+        self.0.write_ptr(va, value)
+    }
+    fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        self.0.read_bytes_at(va, len)
+    }
+    fn read_bytes_unlocked(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.0.read_bytes_unlocked(va, len)
+    }
+    fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.0.write_bytes_at(va, bytes)
+    }
+    fn fill_bytes_at(&mut self, va: u64, value: u8, len: usize) -> Option<()> {
+        self.0.fill_bytes_at(va, value, len)
+    }
+    fn fill_bytes(&mut self, va: u32, value: u8, len: usize) -> Option<()> {
+        self.0.fill_bytes(va, value, len)
+    }
+    fn map_exact(&mut self, va: u32, size: u32) -> bool {
+        self.0.map_exact(va, size)
+    }
+    fn unmap(&mut self, va: u32, size: u32) -> bool {
+        self.0.unmap(va, size)
+    }
+    fn map_shared(&mut self, va: u64, size: u64, alias: Option<u32>) -> bool {
+        self.0.map_shared(va, size, alias)
+    }
+    fn unmap_shared(&mut self, va: u64) -> bool {
+        self.0.unmap_shared(va)
+    }
+    fn map_section(&mut self, memory: std::sync::Arc<SharedMemory>, offset: usize, size: u32, preferred: u32) -> Option<u32> {
+        self.0.map_section(memory, offset, size, preferred)
+    }
+    fn unmap_section(&mut self, va: u32) -> bool {
+        self.0.unmap_section(va)
+    }
+    fn map_shared_pages(&mut self, va: u32, pages: &std::sync::Arc<SharedPages>) -> bool {
+        self.0.map_shared_pages(va, pages)
+    }
+    fn can_share_pages(&self) -> bool {
+        self.0.can_share_pages()
+    }
+    fn is_worker(&self) -> bool {
+        self.0.is_worker()
+    }
+    fn sync_memory(&mut self) {
+        self.0.sync_memory()
+    }
+    fn others_running(&self) -> bool {
+        self.0.others_running()
+    }
+    fn protection_changed(&mut self, va: u32, size: u32) {
+        self.0.protection_changed(va, size)
+    }
+    fn keeps_data_from_running(&mut self) -> Option<bool> {
+        self.0.keeps_data_from_running()
+    }
+    fn set_keep_data_from_running(&mut self, on: bool) -> bool {
+        self.0.set_keep_data_from_running(on)
+    }
+    fn flush_instruction_cache(&mut self, va: u64, size: u64) {
+        self.0.flush_instruction_cache(va, size)
+    }
+    fn mapped(&mut self) -> Vec<(u64, u64)> {
+        self.0.mapped()
+    }
+    fn add_tls(&mut self, template: &[u8]) -> Option<u32> {
+        self.0.add_tls(template)
+    }
+    fn is_arm64(&self) -> bool {
+        self.0.is_arm64()
+    }
+    fn xmm(&mut self, index: usize) -> u64 {
+        self.0.xmm(index)
+    }
+    fn set_xmm0(&mut self, bits: u64) {
+        self.0.set_xmm0(bits)
+    }
+    fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+        self.0.call_guest(func, args)
+    }
+    fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        self.0.call_guest_wide(func, args)
+    }
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        self.0.call_guest_at(func, args)
+    }
+    fn call_guest_ex(&mut self, func: u32, args: &[u32], ebp: Option<u32>, ecx: Option<u32>) -> Option<u32> {
+        self.0.call_guest_ex(func, args, ebp, ecx)
+    }
+    fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
+        self.0.map_region(preferred, size)
+    }
+    fn create_thread(&mut self, entry: u32, param: u32, stack_size: u32) -> Option<u32> {
+        self.0.create_thread(entry, param, stack_size)
+    }
+    fn current_thread(&self) -> u32 {
+        self.0.current_thread()
+    }
+    fn current_tib(&self) -> u32 {
+        self.0.current_tib()
+    }
+    fn waiting_threads(&self) -> Vec<u32> {
+        self.0.waiting_threads()
+    }
+    fn threads_beneath(&self) -> Vec<u32> {
+        self.0.threads_beneath()
+    }
+    fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+        self.0.run_thread(id)
+    }
+    fn suspend_thread(&mut self) -> bool {
+        self.0.suspend_thread()
+    }
+    fn end_thread(&mut self, code: u32) -> bool {
+        self.0.end_thread(code)
+    }
+    fn registers(&mut self) -> Option<Registers> {
+        self.0.registers()
+    }
+    fn request_resume(&mut self, resume: Resume) {
+        self.0.request_resume(resume)
+    }
+    fn request_resume_full(&mut self, registers: FullRegisters) {
+        self.0.request_resume_full(registers)
+    }
+    fn set_full_registers(&mut self, registers: &FullRegisters) {
+        self.0.set_full_registers(registers)
+    }
+    fn full_registers(&mut self) -> Option<FullRegisters> {
+        self.0.full_registers()
+    }
+    fn callback_levels(&self) -> Vec<u32> {
+        self.0.callback_levels()
+    }
+    fn resume_pending(&self) -> bool {
+        self.0.resume_pending()
+    }
+    fn exception_dispatcher(&self) -> Option<u32> {
+        self.0.exception_dispatcher()
+    }
+    fn can_yield(&self) -> bool {
+        self.0.can_yield()
+    }
+    fn yield_now(&mut self) -> bool {
+        self.0.yield_now()
+    }
+    fn pump(&mut self, block: bool) {
+        self.0.pump(block)
+    }
+    fn has_host(&self) -> bool {
+        self.0.has_host()
+    }
+    fn parks_for_messages(&self) -> bool {
+        self.0.parks_for_messages()
+    }
+    fn stopping(&self) -> bool {
+        self.0.stopping()
+    }
+}
+
 /// General registers as seen by an API thunk.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Registers {
@@ -1308,6 +1509,71 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// A memory whose answers differ from the trait's defaults.
+    struct Own;
+
+    impl GuestMemory for Own {
+        fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
+            Some(vec![7; len])
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            None
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            None
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn is_arm64(&self) -> bool {
+            true
+        }
+        fn xmm(&mut self, index: usize) -> u64 {
+            index as u64 + 40
+        }
+        fn current_thread(&self) -> u32 {
+            33
+        }
+        fn current_tib(&self) -> u32 {
+            0x7FFD_E000
+        }
+    }
+
+    fn through_dyn(memory: &mut dyn GuestMemory) -> (u32, bool, u64, u32, u32, Option<u32>) {
+        (memory.ptr_size(), memory.is_arm64(), memory.xmm(2), memory.current_thread(), memory.current_tib(), memory.read_u32(0))
+    }
+
+    fn generic<M: GuestMemory + ?Sized>(memory: &mut M) -> (u32, bool, u64, u32, u32, Option<u32>) {
+        through_dyn(&mut AsDyn(memory))
+    }
+
+    #[test]
+    fn as_dyn_answers_as_the_memory_behind_it() {
+        // A registry leaf (#401) given a generic caller's memory sees the
+        // thread, the ABI and the registers of that memory, not defaults.
+        let expected = (8, true, 42, 33, 0x7FFD_E000, Some(0x0707_0707));
+        assert_eq!(generic(&mut Own), expected);
+        let unsized_: &mut dyn GuestMemory = &mut Own;
+        assert_eq!(generic(unsized_), expected);
+    }
+
+    #[test]
+    fn as_dyn_passes_every_method_on() {
+        // Each method of the trait has its forwarding in `AsDyn`: one the
+        // trait gains and `AsDyn` lacks would answer with its default.
+        let source = include_str!("memory.rs");
+        let section = |start: &str| {
+            let from = source.find(start).unwrap();
+            let body = &source[from..];
+            let end = body.find("\n}\n").unwrap();
+            body[..end].matches("\n    fn ").count()
+        };
+        let trait_methods = section("pub trait GuestMemory {");
+        let forwarded = section("impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {");
+        assert!(trait_methods > 50);
+        assert_eq!(trait_methods, forwarded);
+    }
 
     #[test]
     fn a_range_past_a_32_bit_programs_memory_is_refused_before_any_page_is_asked() {

@@ -433,3 +433,32 @@ fn arm64_reads_float_and_double_registers_independently_of_integer_arguments() {
         }
     }
 }
+
+#[test]
+fn opengl_calls_reach_it_through_the_dll_registry() {
+    // OpenGL registers with the core (#401): OPENGL32's, GLU32's and
+    // GDI32's pixel-format functions reach it from 32-bit programs (the
+    // 64-bit code, the arguments widened: doubles take two slots) and from
+    // 64-bit ones, before GDI's own functions.
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    let import = |name: &str| ImportName::ByName(name.into());
+    for (dll, name, slots32, args64) in [
+        ("opengl32.dll", "glVertex3d", 6, 3),
+        ("OPENGL32.DLL", "wglGetCurrentContext", 0, 0),
+        ("glu32.dll", "gluOrtho2D", 8, 4),
+        ("gdi32.dll", "SwapBuffers", 1, 1),
+    ] {
+        assert_eq!(crate::win32::arg_count(dll, &import(name)), Some(slots32), "{dll}!{name}");
+        let (ctx, _) = crate::win32::nt6::testing::x64();
+        assert_eq!(crate::win32::x64::arg_count(&ctx, dll, &import(name)), Some(args64), "{dll}!{name}");
+    }
+    // GLU's names only from GLU32.
+    assert_eq!(crate::win32::arg_count("glu32.dll", &import("glVertex3d")), None);
+
+    let (ctx, mut m) = crate::win32::nt6::testing::x86();
+    let outcome = SystemCalls::call(&ctx, &mut m, "opengl32.dll", &import("wglGetCurrentContext"), &Args::narrow(&[]), 0).unwrap();
+    assert_eq!((outcome.value, outcome.arg_count), (0, 0), "no context made current");
+    let (ctx, mut m) = crate::win32::nt6::testing::x64();
+    let outcome = SystemCalls::call(&ctx, &mut m, "opengl32.dll", &import("wglGetCurrentContext"), &Args::from_wide(&[], true), 0).unwrap();
+    assert_eq!(outcome.wide, Some(0));
+}

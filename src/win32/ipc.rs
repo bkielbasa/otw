@@ -235,7 +235,8 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
     }
     ctx.shared.borrow_mut().ipc.pending.extend(keep);
     let finished = !done.is_empty();
-    let mut wide = Wide(memory);
+    // Any memory as a `dyn GuestMemory`, every method passed on.
+    let mut wide = crate::kernel::memory::AsDyn(memory);
     for (op, status, bytes) in done {
         if let Op::Read { buffer, .. } = op.op {
             let _ = wide.0.write_bytes(buffer, &bytes);
@@ -246,24 +247,6 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
         complete(ctx, &mut wide, op.handle, op.overlapped, status, bytes.len() as u32, false);
     }
     finished
-}
-
-/// A `dyn GuestMemory` over any guest memory.
-struct Wide<'m, M: GuestMemory + ?Sized>(&'m mut M);
-
-impl<M: GuestMemory + ?Sized> GuestMemory for Wide<'_, M> {
-    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        self.0.read_bytes(va, len)
-    }
-    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-        self.0.write_bytes(va, bytes)
-    }
-    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
-        self.0.write_u32(va, value)
-    }
-    fn ptr_size(&self) -> u32 {
-        self.0.ptr_size()
-    }
 }
 
 /// Whether there are overlapped operations waiting.
