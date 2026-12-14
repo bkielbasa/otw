@@ -5,9 +5,9 @@
 //! describe the adapter with `set_test_status`.
 
 #[allow(unused_imports)]
-use crate::platform as std;
+use crate as std;
 #[allow(unused_imports)]
-use crate::platform::prelude::*;
+use crate::prelude::*;
 
 /// A Bluetooth device address, as sent over the air (least significant
 /// byte first); shown most significant first ("AA:BB:CC:DD:EE:FF").
@@ -176,7 +176,7 @@ pub fn take_test_requests() -> Vec<Request> {
 pub fn status() -> Status {
     #[cfg(not(feature = "std"))]
     {
-        crate::platform::system().bluetooth().map(|b| b.status()).unwrap_or_default()
+        crate::system().bluetooth().map(|b| b.status()).unwrap_or_default()
     }
     #[cfg(feature = "std")]
     {
@@ -188,7 +188,7 @@ pub fn status() -> Status {
 pub fn request(request: Request) {
     #[cfg(not(feature = "std"))]
     {
-        if let Some(b) = crate::platform::system().bluetooth() {
+        if let Some(b) = crate::system().bluetooth() {
             b.request(request);
         }
     }

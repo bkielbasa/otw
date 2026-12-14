@@ -34,7 +34,7 @@ pub(super) fn saturate(bits: u32) -> u32 {
 }
 
 /// A float as a half's bits (round to nearest even), in the low 16 bits.
-pub(crate) fn f32_to_f16(value: f32) -> u32 {
+pub fn f32_to_f16(value: f32) -> u32 {
     let bits = value.to_bits();
     let sign = (bits >> 16) & 0x8000;
     let exponent = ((bits >> 23) & 0xFF) as i32;
@@ -65,7 +65,7 @@ pub(crate) fn f32_to_f16(value: f32) -> u32 {
 }
 
 /// A half's bits (the low 16) as a float.
-pub(crate) fn f16_to_f32(half: u32) -> f32 {
+pub fn f16_to_f32(half: u32) -> f32 {
     let sign = (half & 0x8000) << 16;
     let exponent = (half >> 10) & 0x1F;
     let mantissa = half & 0x3FF;

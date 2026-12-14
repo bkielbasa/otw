@@ -17,8 +17,8 @@
 //! OTW_DRAW_CPUS caps how many processors one job uses (1: the caller
 //! alone); it is read once.
 
-use alloc::boxed::Box;
-use alloc::vec::Vec;
+use crate::boxed::Box;
+use crate::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::sync::{Condvar, Mutex};
@@ -219,7 +219,7 @@ fn helper() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec::Vec;
+    use crate::vec::Vec;
     use core::sync::atomic::AtomicU32;
 
     #[test]
@@ -332,7 +332,7 @@ mod tests {
                 assert!(shared, "the job was not posted to the helpers");
             });
             let mut ids = ids.into_inner().unwrap();
-            ids.sort_by_key(|id| alloc::format!("{id:?}"));
+            ids.sort_by_key(|id| crate::format!("{id:?}"));
             ids.dedup();
             threads_seen = ids.len();
             if threads_seen > 1 {

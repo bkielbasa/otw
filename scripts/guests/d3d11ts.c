@@ -2,7 +2,7 @@
  * tessellation stages on OTW's software device (#149).
  *
  * Two patches of four control points (4_CONTROL_POINT_PATCHLIST) go
- * through a hull shader (src/win32/d3d11/dxbc/testdata/hs_quad.hlsl) that
+ * through a hull shader (crates/otw-shader/src/dxbc/testdata/hs_quad.hlsl) that
  * splits each edge and the inside of a quad domain in eight and averages
  * the corners' colours into a patch constant, and a domain shader
  * (ds_quad.hlsl) that places each point between the corners and bulges

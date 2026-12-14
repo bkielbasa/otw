@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile the DXBC interpreter's test shaders (src/win32/d3d11/dxbc/testdata)
+# Compile the DXBC interpreter's test shaders (crates/otw-shader/src/dxbc/testdata)
 # from their HLSL with vkd3d-shader's compiler (no Windows SDK needed):
 #     nix-shell -p vkd3d --run scripts/build-test-shaders.sh
 # Each NAME.hlsl becomes NAME.dxbc, with the profile its first line names
@@ -8,7 +8,7 @@
 # tests compare OTW's listing with it (d3dcompiler::disasm_tests).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-dir="$root/src/win32/d3d11/dxbc/testdata"
+dir="$root/crates/otw-shader/src/dxbc/testdata"
 for source in "$dir"/*.hlsl; do
     profile="$(head -1 "$source" | sed -n 's|^// \([a-z]s_[0-9]_[0-9]\):.*|\1|p')"
     [[ -n "$profile" ]] || { echo "$source: no profile comment" >&2; exit 1; }

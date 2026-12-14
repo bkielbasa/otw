@@ -30,7 +30,8 @@ pub mod memory;
 pub mod pe;
 pub mod recent;
 pub mod resources;
-pub mod sized;
+// Memory sized by a program (#348): `otw-platform`'s, here where it was.
+pub use crate::platform::sized;
 #[cfg(feature = "emulator")]
 pub mod scheduler;
 #[cfg(feature = "emulator")]

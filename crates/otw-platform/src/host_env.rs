@@ -57,7 +57,7 @@ mod tests {
         .unwrap();
         assert_eq!(reads() - before, 2, "another thread's read");
         // The library's own modules name `platform` as `std`.
-        assert_eq!(crate::platform::env::var_os("OTW_HOST_ENV_TEST_UNSET"), None);
+        assert_eq!(crate::env::var_os("OTW_HOST_ENV_TEST_UNSET"), None);
         assert_eq!(reads() - before, 3);
     }
 }

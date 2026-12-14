@@ -13,15 +13,26 @@ name = "otw-vm"
 path = "src/main.rs"
 required-features = ["emulator"]
 
+[workspace]
+# The crates OTW is split into (#399, docs/crate-split.md): this one
+# (`otw-vm`) on top, and the libraries under crates/ it builds on. Cargo
+# builds and tests all of them from here (default-members), into the one
+# target/ at the root. baremetal/ and apps/ are workspaces of their own.
+members = ["crates/otw-platform", "crates/otw-shader"]
+default-members = [".", "crates/otw-platform", "crates/otw-shader"]
+exclude = ["baremetal", "apps", "vendor"]
+
 [dependencies]
+# What OTW needs from the system it runs on: std, or the bare-metal
+# kernel's services (`platform`).
+otw-platform = { path = "crates/otw-platform", default-features = false }
+# Shader bytecode and its interpreter, texture formats, the tessellator,
+# GLSL and the rasterizer (`win32::d3d11::dxbc`, ..., `win32::raster`).
+otw-shader = { path = "crates/otw-shader", default-features = false }
 # x86/x64 and ARM64 CPU backends for the VM.
 unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
 # Local time for the taskbar clock.
 libc = { version = "0.2", optional = true }
-# Hash maps without std (the bare-metal build).
-hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }
-# Floating point functions without std.
-libm = "0.2"
 # Checking the signature of update manifests (Ed25519; pure Rust, no_std).
 ed25519-compact = { version = "2.1", default-features = false }
 # TLS for WinINet's https (#75): rustls without std, RustCrypto's pure-Rust
@@ -44,6 +55,9 @@ getrandom = { version = "0.2", features = ["custom"] }
 sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 
 [dev-dependencies]
+# The interpreter's test bindings and checks, for the tests that run
+# shaders OTW's HLSL compiler made (win32::d3d11::compiled_shader_tests).
+otw-shader = { path = "crates/otw-shader", default-features = false, features = ["testing"] }
 # The local HTTPS server WinINet's tests talk to.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["std", "tls12"] }
@@ -53,7 +67,7 @@ default = ["std", "emulator"]
 # Host OS services: std, libc, the host's files, clock and network. Without
 # it the library builds for bare metal (baremetal/), where the kernel
 # provides those through `platform`.
-std = ["dep:libc"]
+std = ["dep:libc", "otw-platform/std", "otw-shader/std"]
 # The Unicorn x86/x64 CPU backend and host VM runner.
 emulator = ["std", "dep:unicorn-engine"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.

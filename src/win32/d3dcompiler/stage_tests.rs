@@ -141,8 +141,8 @@ fn word(m: &Memory, uav: u32, byte: u32) -> u32 {
 #[test]
 fn the_compute_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
     for (name, source, reference, groups) in [
-        ("cs_image", include_str!("../d3d11/dxbc/testdata/cs_image.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/cs_image.dxbc")[..], [3, 2, 1]),
-        ("cs_gather", include_str!("../d3d11/dxbc/testdata/cs_gather.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/cs_gather.dxbc")[..], [1, 1, 1]),
+        ("cs_image", include_str!("../../../crates/otw-shader/src/dxbc/testdata/cs_image.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/cs_image.dxbc")[..], [3, 2, 1]),
+        ("cs_gather", include_str!("../../../crates/otw-shader/src/dxbc/testdata/cs_gather.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/cs_gather.dxbc")[..], [1, 1, 1]),
     ] {
         let ours = cs(source);
         let theirs = Shader::parse(reference).unwrap();
@@ -163,7 +163,7 @@ fn the_compute_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
 
 #[test]
 fn a_compute_shader_declares_its_group_memory_and_buffers() {
-    let shader = cs(include_str!("../d3d11/dxbc/testdata/cs_image.hlsl"));
+    let shader = cs(include_str!("../../../crates/otw-shader/src/dxbc/testdata/cs_image.hlsl"));
     let p = shader.program();
     assert_eq!(p.thread_group, [8, 8, 1]);
     assert_eq!(p.uavs, [(0, Access::Typed), (1, Access::Structured(4))]);
@@ -364,8 +364,8 @@ fn emitted(shader: &Shader, seed: u32, primitive_id: u32) -> Vec<(u32, Vec<(Stri
 #[test]
 fn the_geometry_testdata_shaders_emit_what_vkd3ds_compilation_emits() {
     for (name, source, reference, target) in [
-        ("gs_quad", include_str!("../d3d11/dxbc/testdata/gs_quad.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/gs_quad.dxbc")[..], "gs_4_0"),
-        ("gs_streams", include_str!("../d3d11/dxbc/testdata/gs_streams.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/gs_streams.dxbc")[..], "gs_5_0"),
+        ("gs_quad", include_str!("../../../crates/otw-shader/src/dxbc/testdata/gs_quad.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/gs_quad.dxbc")[..], "gs_4_0"),
+        ("gs_streams", include_str!("../../../crates/otw-shader/src/dxbc/testdata/gs_streams.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/gs_streams.dxbc")[..], "gs_5_0"),
     ] {
         let code = compile(source, &[], "main", target, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
         let ours = Shader::parse(&code).unwrap();
@@ -572,9 +572,9 @@ fn same_values(a: &Values, b: &Values) -> bool {
 #[test]
 fn the_hull_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
     for (name, source, reference) in [
-        ("hs_quad", include_str!("../d3d11/dxbc/testdata/hs_quad.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/hs_quad.dxbc")[..]),
-        ("hs_odd", include_str!("../d3d11/dxbc/testdata/hs_odd.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/hs_odd.dxbc")[..]),
-        ("hs_even", include_str!("../d3d11/dxbc/testdata/hs_even.hlsl"), &include_bytes!("../d3d11/dxbc/testdata/hs_even.dxbc")[..]),
+        ("hs_quad", include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/hs_quad.dxbc")[..]),
+        ("hs_odd", include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_odd.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/hs_odd.dxbc")[..]),
+        ("hs_even", include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_even.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/hs_even.dxbc")[..]),
     ] {
         let code = compile(source, &[], "main", "hs_5_0", 0).unwrap_or_else(|e| panic!("{name}: {e}"));
         let ours = Shader::parse(&code).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -626,9 +626,9 @@ fn domain(shader: &Shader, seed: u32, at: [f32; 3]) -> Values {
 
 #[test]
 fn the_domain_testdata_shader_places_points_where_vkd3ds_compilation_does() {
-    let code = compile(include_str!("../d3d11/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
+    let code = compile(include_str!("../../../crates/otw-shader/src/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
     let ours = Shader::parse(&code).unwrap();
-    let theirs = Shader::parse(include_bytes!("../d3d11/dxbc/testdata/ds_quad.dxbc")).unwrap();
+    let theirs = Shader::parse(include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ds_quad.dxbc")).unwrap();
     assert_eq!(ours.stage, Stage::Domain);
     assert_eq!((ours.program().domain, ours.program().input_control_points), (3, 4));
     for seed in 1..=3 {
@@ -705,7 +705,7 @@ fn hull_and_domain_shaders_are_refused_without_what_they_need() {
 fn a_control_point_picked_at_run_time_is_read_through_a_relative_index() {
     // patch[i] with i the output control point's ID: v[r#.x + 0][0],
     // not a test of every point in turn.
-    let code = compile(include_str!("../d3d11/dxbc/testdata/hs_quad.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+    let code = compile(include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
     let listing = super::disasm::disassemble(&code, super::disasm::INSTRUCTION_ONLY, None).unwrap();
     println!("{listing}");
     let control = &listing[listing.find("hs_control_point_phase").unwrap()..listing.find("hs_fork_phase").unwrap()];
@@ -721,7 +721,7 @@ fn a_control_point_picked_at_run_time_is_read_through_a_relative_index() {
     assert!(fork.contains("dcl_output_siv o0.x, finalQuadUeq0EdgeTessFactor"), "{listing}");
     assert!(fork.contains("dcl_output_siv o5.x, finalQuadVInsideTessFactor"), "{listing}");
     assert!(fork.contains("dcl_input vicp[4][1].xyzw"), "{listing}");
-    let ds = compile(include_str!("../d3d11/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
+    let ds = compile(include_str!("../../../crates/otw-shader/src/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
     let listing = super::disasm::disassemble(&ds, super::disasm::INSTRUCTION_ONLY, None).unwrap();
     println!("{listing}");
     for line in ["dcl_input_control_point_count 4", "dcl_tessellator_domain domain_quad", "dcl_input vDomain.xy", "dcl_input vicp[4][0].xy", "dcl_input_siv vpc0.x, finalQuadUeq0EdgeTessFactor", "dcl_input vpc6.xyzw"] {

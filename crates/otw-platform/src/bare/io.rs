@@ -261,8 +261,8 @@ impl Stderr {
 /// What was written to each (stdout, stderr), waiting for its line's end
 /// (#159: a program's unbuffered stderr came a byte a write, each byte a
 /// line of the log).
-static PENDING: [super::sync::Mutex<crate::platform::lines::Lines>; 2] =
-    [super::sync::Mutex::new(crate::platform::lines::Lines::new()), super::sync::Mutex::new(crate::platform::lines::Lines::new())];
+static PENDING: [super::sync::Mutex<crate::lines::Lines>; 2] =
+    [super::sync::Mutex::new(crate::lines::Lines::new()), super::sync::Mutex::new(crate::lines::Lines::new())];
 
 /// Write `buffer` to stream `which`'s log lines (None: flush what waits),
 /// logging outside the stream's lock.

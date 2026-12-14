@@ -24,7 +24,7 @@ use super::{
     parse::{Block, Expr, External, Field, Function, Qualifiers, Stmt, Storage, TypeName, VarDecl},
     types::{basic, std140, Base, SamplerKind, StructType, Type, BOOL, FLOAT, INT},
 };
-use crate::win32::d3d11::dxbc::{file, op, Instruction, Operand, Program, Relative, Shader, Stage};
+use crate::dxbc::{file, op, Instruction, Operand, Program, Relative, Shader, Stage};
 
 type R<T> = Result<T, String>;
 

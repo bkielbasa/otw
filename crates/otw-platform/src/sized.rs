@@ -15,11 +15,75 @@
 //! with `ERROR_NOT_ENOUGH_MEMORY`), and the program goes on.
 
 #[allow(unused_imports)]
-use crate::platform as std;
+use crate as std;
 #[allow(unused_imports)]
-use crate::platform::prelude::*;
+use crate::prelude::*;
 
+#[cfg(feature = "std")]
+use ::std::alloc::{alloc_zeroed, Layout};
+#[cfg(not(feature = "std"))]
 use alloc::alloc::{alloc_zeroed, Layout};
+
+/// Blocks asked for until the guard goes may be refused: the caller
+/// copes (it fails the call), so the headless runner's containment
+/// (`kernel::contain::host`, #366) leaves such a refusal alone. On bare
+/// metal a refusal only ever reaches the caller: nothing to count.
+#[cfg(feature = "std")]
+pub fn fallible() -> Fallible {
+    FALLIBLE.with(|f| f.set(f.get() + 1));
+    Fallible(())
+}
+
+/// (Bare metal: nothing to do.)
+#[cfg(not(feature = "std"))]
+pub fn fallible() {}
+
+/// Whether the running thread asks for blocks a caller is ready to see
+/// refused ([`fallible`]).
+#[cfg(feature = "std")]
+pub fn is_fallible() -> bool {
+    FALLIBLE.with(core::cell::Cell::get) > 0
+}
+
+#[cfg(feature = "std")]
+::std::thread_local! {
+    /// Blocks asked for now may be refused: the caller copes ([`fallible`]).
+    static FALLIBLE: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+}
+
+/// The guard of [`fallible`].
+#[cfg(feature = "std")]
+pub struct Fallible(());
+
+#[cfg(feature = "std")]
+impl Drop for Fallible {
+    fn drop(&mut self) {
+        FALLIBLE.with(|f| f.set(f.get() - 1));
+    }
+}
+
+/// What [`TestHeap`] does with a block it refuses, before it returns
+/// null: set by the kernel's containment (`kernel::contain::host`, which
+/// may end a nested process there, #366), so this crate names nothing
+/// above it. Null: nothing.
+#[cfg(feature = "std")]
+static REFUSED: core::sync::atomic::AtomicPtr<()> = core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// Say what a refused block of the tests' heap does ([`REFUSED`]).
+#[cfg(feature = "std")]
+pub fn on_refused(refused: fn(usize)) {
+    REFUSED.store(refused as *mut (), core::sync::atomic::Ordering::Release);
+}
+
+#[cfg(feature = "std")]
+fn refused(bytes: usize) {
+    let hook = REFUSED.load(core::sync::atomic::Ordering::Acquire);
+    if !hook.is_null() {
+        // SAFETY: only `on_refused` stores here, a `fn(usize)`.
+        let hook: fn(usize) = unsafe { core::mem::transmute::<*mut (), fn(usize)>(hook) };
+        hook(bytes);
+    }
+}
 
 /// The largest block a program's numbers may ask of OTW: 1 GiB. No
 /// buffer a 32-bit program needs from the subsystem comes near it, and a
@@ -47,7 +111,7 @@ pub fn pixels(width: usize, height: usize, bytes_per_pixel: usize) -> Option<usi
 pub fn with_capacity<T>(count: usize) -> Option<Vec<T>> {
     bytes(count, core::mem::size_of::<T>().max(1))?;
     let mut vector = Vec::new();
-    let _may_be_refused = super::contain::fallible();
+    let _may_be_refused = fallible();
     vector.try_reserve_exact(count).ok()?;
     Some(vector)
 }
@@ -65,7 +129,7 @@ pub fn zeroed(len: usize) -> Option<Vec<u8>> {
     // SAFETY: a layout of `len` (> 0) bytes, alignment 1: what a
     // `Vec<u8>` of capacity `len` frees.
     let block = {
-        let _may_be_refused = super::contain::fallible();
+        let _may_be_refused = fallible();
         unsafe { alloc_zeroed(layout) }
     };
     if block.is_null() {
@@ -87,7 +151,7 @@ pub fn filled<T: Clone>(value: T, len: usize) -> Option<Vec<T>> {
 /// [`with_capacity`], counting what it holds already).
 pub fn reserve<T>(vector: &mut Vec<T>, more: usize) -> Option<()> {
     bytes(vector.len().checked_add(more)?, core::mem::size_of::<T>().max(1))?;
-    let _may_be_refused = super::contain::fallible();
+    let _may_be_refused = fallible();
     vector.try_reserve_exact(more).ok()
 }
 
@@ -130,7 +194,8 @@ pub fn tls_template(data: &[u8], zero_fill: u32) -> Vec<u8> {
 /// big ends the test run with "memory allocation of N bytes failed".
 ///
 /// The library's unit tests run with it; a test crate takes it with
-/// `#[global_allocator] static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;`.
+/// `#[global_allocator] static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;`
+/// (`kernel::sized` is this module, re-exported).
 #[cfg(feature = "std")]
 pub struct TestHeap;
 
@@ -182,7 +247,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
         count_allocation();
         if !Self::allowed(layout.size()) {
             // A nested process's call may end that process (#366).
-            super::contain::host::refused(layout.size());
+            refused(layout.size());
             return core::ptr::null_mut();
         }
         unsafe { ::std::alloc::System.alloc(layout) }
@@ -191,7 +256,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         count_allocation();
         if !Self::allowed(layout.size()) {
-            super::contain::host::refused(layout.size());
+            refused(layout.size());
             return core::ptr::null_mut();
         }
         unsafe { ::std::alloc::System.alloc_zeroed(layout) }
@@ -200,7 +265,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         count_allocation();
         if !Self::allowed(new_size) {
-            super::contain::host::refused(new_size);
+            refused(new_size);
             return core::ptr::null_mut();
         }
         unsafe { ::std::alloc::System.realloc(block, layout, new_size) }
@@ -214,7 +279,7 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
-    use crate::platform::prelude::*;
+    use crate::prelude::*;
     use super::*;
 
     #[test]

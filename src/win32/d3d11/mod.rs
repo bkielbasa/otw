@@ -5,13 +5,14 @@
 //! bytecode (DXBC) interpreter its pipeline runs shaders with (`dxbc`).
 
 pub mod api;
-pub mod bc;
 pub mod com;
 pub mod dcomp;
-pub mod dxbc;
-pub mod format;
 pub mod pipeline;
 pub mod stats;
-pub mod tessellator;
+// The shader interpreter, formats and tessellator are the crate
+// `otw-shader` (#402), here where they were.
+pub use otw_shader::{bc, dxbc, format, tessellator};
+#[cfg(test)]
+mod compiled_shader_tests;
 
 pub use api::{arg_count, arg_count32, call, handles};

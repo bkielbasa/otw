@@ -16,9 +16,9 @@
 //! Built in both builds (with `std` only for its tests).
 
 #[allow(unused_imports)]
-use crate::platform as std;
+use crate as std;
 #[allow(unused_imports)]
-use crate::platform::prelude::*;
+use crate::prelude::*;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -188,9 +188,9 @@ impl OpenFiles {
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
-    use crate::platform as std;
+    use crate as std;
     #[allow(unused_imports)]
-    use crate::platform::prelude::*;
+    use crate::prelude::*;
     use super::*;
 
     fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, Contents> {

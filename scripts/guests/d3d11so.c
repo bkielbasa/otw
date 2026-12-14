@@ -2,7 +2,7 @@
  * output on OTW's software device (#149).
  *
  * Four points (a centre and a colour each) go through a geometry shader
- * with two streams (src/win32/d3d11/dxbc/testdata/gs_streams.hlsl): on
+ * with two streams (crates/otw-shader/src/dxbc/testdata/gs_streams.hlsl): on
  * stream 0 it emits a triangle's three corners, on stream 1 the point's
  * centre and number. CreateGeometryShaderWithStreamOutput sends stream 0
  * into one buffer and stream 1 into another, and rasterizes neither. Two

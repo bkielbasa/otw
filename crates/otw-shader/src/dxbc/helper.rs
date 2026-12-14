@@ -387,7 +387,7 @@ fn regions(program: &Program) -> Option<Vec<Region>> {
 
 /// The helper program of `program` (a pixel shader taking derivatives),
 /// or None when it has none (see the module's comment).
-pub(crate) fn helper(program: &Program) -> Option<Program> {
+pub fn helper(program: &Program) -> Option<Program> {
     if !program.uses_derivatives || program.instructions.is_empty() {
         return None;
     }

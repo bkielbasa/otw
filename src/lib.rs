@@ -11,50 +11,20 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-#[macro_use]
 extern crate alloc;
 
-// Without std: its printing and thread-local macros, over `platform`.
-#[cfg(not(feature = "std"))]
-macro_rules! eprintln {
-    () => { $crate::platform::_print(format_args!("\n")) };
-    ($($arg:tt)*) => { $crate::platform::_print(format_args!("{}\n", format_args!($($arg)*))) };
-}
-#[cfg(not(feature = "std"))]
-#[allow(unused_macros)]
-macro_rules! println {
-    () => { $crate::platform::_print(format_args!("\n")) };
-    ($($arg:tt)*) => { $crate::platform::_print(format_args!("{}\n", format_args!($($arg)*))) };
-}
-#[cfg(not(feature = "std"))]
-#[allow(unused_macros)]
-macro_rules! eprint {
-    ($($arg:tt)*) => { $crate::platform::_print(format_args!($($arg)*)) };
-}
-#[cfg(not(feature = "std"))]
-#[allow(unused_macros)]
-macro_rules! print {
-    ($($arg:tt)*) => { $crate::platform::_print(format_args!($($arg)*)) };
-}
-#[cfg(not(feature = "std"))]
-macro_rules! thread_local {
-    () => {};
-    ($(#[$attr:meta])* $vis:vis static $name:ident : $t:ty = const $init:block; $($rest:tt)*) => {
-        thread_local!($(#[$attr])* $vis static $name: $t = $init; $($rest)*);
-    };
-    ($(#[$attr:meta])* $vis:vis static $name:ident : $t:ty = $init:expr; $($rest:tt)*) => {
-        $(#[$attr])* $vis static $name: $crate::platform::thread::LocalKey<$t> =
-            $crate::platform::thread::LocalKey::new({ fn init() -> $t { $init } init });
-        thread_local!($($rest)*);
-    };
-    ($(#[$attr:meta])* $vis:vis static $name:ident : $t:ty = $init:expr) => {
-        thread_local!($(#[$attr])* $vis static $name: $t = $init;);
-    };
-}
+// The macros of what `platform` stands for (`format!`, `vec!`, ...: std's
+// with std, `alloc`'s without), and without std its printing and
+// thread-local macros (`eprintln!`, `println!`, `print!`,
+// `thread_local!`), all from `otw-platform`'s root.
+#[allow(unused_imports)]
+#[macro_use]
+extern crate otw_platform as otw_platform_macros;
 
 /// What the library needs from the system it runs on: `std` on Linux, the
-/// bare-metal kernel's services otherwise. Every module names it `std`.
-pub mod platform;
+/// bare-metal kernel's services otherwise (the crate `otw-platform`).
+/// Every module names it `std`.
+pub use ::otw_platform as platform;
 
 // The layers, from the bottom up. Each may use only the layers above it in
 // this list; `tests/layering.rs` checks the rule.
@@ -99,7 +69,7 @@ pub mod machine;
 /// refuses a block too large to give (Linux would promise it): #348.
 #[cfg(test)]
 #[global_allocator]
-static TEST_HEAP: kernel::sized::TestHeap = kernel::sized::TestHeap;
+static TEST_HEAP: platform::sized::TestHeap = platform::sized::TestHeap;
 
 /// Test support: a file under `binaries/`, or `None` (with a note) when it
 /// is not in the checkout. Windows 95 files are not distributed with the

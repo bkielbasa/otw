@@ -1,0 +1,23 @@
+[package]
+name = "otw-platform"
+version = "0.1.0"
+edition = "2021"
+description = "OTW: what the rest of OTW needs from the system it runs on: the standard library on a host, the bare-metal kernel's services without it"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+# Hash maps without std (the bare-metal build; unused with std).
+hashbrown = { version = "0.15", default-features = false, features = ["default-hasher"] }
+# Floating point functions without std (unused with std).
+libm = "0.2"
+
+# The host's memory figures (macOS's sysctls; Linux reads /proc).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[features]
+default = ["std"]
+# The host's standard library. Without it the crate builds for bare metal
+# (baremetal/), where the kernel provides files, clock and log (`System`).
+std = ["dep:libc"]

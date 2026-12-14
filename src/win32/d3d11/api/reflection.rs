@@ -507,9 +507,9 @@ mod tests {
     use super::*;
     use crate::win32::nt6::testing::{x64, x86, Sparse};
 
-    const CS_IMAGE: &[u8] = include_bytes!("../dxbc/testdata/cs_image.dxbc");
-    const VS_TRANSFORM: &[u8] = include_bytes!("../dxbc/testdata/vs_transform.dxbc");
-    const PS_RESOURCES: &[u8] = include_bytes!("../dxbc/testdata/ps_resources.dxbc");
+    const CS_IMAGE: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/cs_image.dxbc");
+    const VS_TRANSFORM: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/vs_transform.dxbc");
+    const PS_RESOURCES: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/ps_resources.dxbc");
 
     fn hr(ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]) -> u64 {
         let out = super::super::call(ctx, m, name, args).unwrap_or_else(|| panic!("{name}"));

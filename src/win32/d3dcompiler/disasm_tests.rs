@@ -7,7 +7,7 @@ use super::disasm::{disassemble, ENABLE_INSTRUCTION_NUMBERING, INSTRUCTION_ONLY,
 
 macro_rules! testdata {
     ($($n:literal),* $(,)?) => {
-        [$(($n, include_bytes!(concat!("../d3d11/dxbc/testdata/", $n, ".dxbc")) as &[u8], include_str!(concat!("testdata/vkd3d/", $n, ".asm")))),*]
+        [$(($n, include_bytes!(concat!("../../../crates/otw-shader/src/dxbc/testdata/", $n, ".dxbc")) as &[u8], include_str!(concat!("testdata/vkd3d/", $n, ".asm")))),*]
     };
 }
 

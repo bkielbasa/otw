@@ -547,13 +547,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "otw-platform"
+version = "0.1.0"
+dependencies = [
+ "hashbrown",
+ "libm",
+]
+
+[[package]]
+name = "otw-shader"
+version = "0.1.0"
+dependencies = [
+ "otw-platform",
+]
+
+[[package]]
 name = "otw-vm"
 version = "0.1.0"
 dependencies = [
  "ed25519-compact",
  "getrandom",
- "hashbrown",
- "libm",
+ "otw-platform",
+ "otw-shader",
  "rsa",
  "rustls",
  "rustls-rustcrypto",

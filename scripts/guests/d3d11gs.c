@@ -3,7 +3,7 @@
  * software device, written against mingw-w64's d3d11.h.
  *
  * Points go in (a centre and a half size each); the geometry shader
- * (src/win32/d3d11/dxbc/testdata/gs_quad.hlsl) makes each a quad with
+ * (crates/otw-shader/src/dxbc/testdata/gs_quad.hlsl) makes each a quad with
  * texture coordinates 0..1, and the pixel shader (ps_mip.hlsl) samples a
  * 32x32 texture with an implicit level of detail. Each of the texture's
  * six levels has its own colour, so a quad's colour on screen tells

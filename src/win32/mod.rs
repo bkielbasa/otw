@@ -27,7 +27,7 @@ pub mod d3dcompiler;
 pub mod colr;
 pub mod dwrite;
 pub mod opengl;
-pub mod raster;
+pub use otw_shader::raster;
 pub mod fontlink;
 pub mod fonts;
 pub mod fontvar;

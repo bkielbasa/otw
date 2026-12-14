@@ -45,7 +45,7 @@ use super::{
 };
 
 /// A register in the four lanes: `[lane][component]`.
-pub(crate) type Lanes = [[u32; 4]; 4];
+pub type Lanes = [[u32; 4]; 4];
 
 /// All four lanes.
 pub const ALL: u8 = 0xF;
@@ -64,7 +64,7 @@ pub struct Quad {
     pub discarded: u8,
     /// The last run took a derivative with a lane off or discarded (the
     /// value D3D leaves undefined; tests compare only the other runs).
-    pub(crate) divergent: bool,
+    pub divergent: bool,
     /// d/dy is taken upwards (OpenGL's window y, against the rows of
     /// lanes 0 1 above 2 3): its sign flips.
     pub y_up: bool,
@@ -207,7 +207,7 @@ fn map1(x: Lanes, g: impl Fn(u32) -> u32) -> Lanes {
 /// column's differences (`coarse`: the top row's and the left column's).
 /// As the pixel-at-a-time runs computed them: (neighbour - own) times 1
 /// for an even x (y), -1 for an odd one (`y_up`: y the other way).
-pub(crate) fn gradient(v: &[[f32; 4]; 4], l: usize, coarse: bool, y_up: bool) -> ([f32; 4], [f32; 4]) {
+pub fn gradient(v: &[[f32; 4]; 4], l: usize, coarse: bool, y_up: bool) -> ([f32; 4], [f32; 4]) {
     let l = if coarse { 0 } else { l };
     let d = |own: usize, other: usize, sign: f32| -> [f32; 4] { core::array::from_fn(|c| (v[other][c] - v[own][c]) * sign) };
     let sx = if l & 1 == 0 { 1.0 } else { -1.0 };

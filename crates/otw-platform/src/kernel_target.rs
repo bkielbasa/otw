@@ -6,12 +6,12 @@
 //! files the build uses; they build nothing.
 
 #[allow(unused_imports)]
-use crate::platform::prelude::*;
+use crate::prelude::*;
 
-const TARGET: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/x86_64-otw-uefi.json"));
-const CONFIG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/.cargo/config.toml"));
-const IMAGE_SCRIPT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/build-os-image.sh"));
-const ARCH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/src/arch/x86_64/mod.rs"));
+const TARGET: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/x86_64-otw-uefi.json"));
+const CONFIG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/.cargo/config.toml"));
+const IMAGE_SCRIPT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/build-os-image.sh"));
+const ARCH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/src/arch/x86_64/mod.rs"));
 
 /// A string field of the target spec, as written (`"name": "value"`).
 fn field<'a>(name: &str) -> Option<&'a str> {
@@ -79,7 +79,7 @@ fn a_fresh_kernel_task_calls_its_entry_with_an_aligned_stack() {
     // `ret` takes the seventh, and the entry's `call` then pushes onto
     // `top - 16`, so the callee starts at `top - 24`, 8 past a multiple
     // of 16.
-    const SWITCH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/baremetal/src/arch/x86_64/switch.rs"));
+    const SWITCH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/src/arch/x86_64/switch.rs"));
     assert!(SWITCH.contains("top - 9 * 8"), "the frame's size");
     assert!(SWITCH.contains("\"push rbx\", \"push rbp\", \"push r12\", \"push r13\", \"push r14\", \"push r15\""), "six registers");
     let top: u64 = 0x1000;

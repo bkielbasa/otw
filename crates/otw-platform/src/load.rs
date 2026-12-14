@@ -5,9 +5,9 @@
 //! such count, and the callers estimate (`None`).
 
 #[allow(unused_imports)]
-use crate::platform as std;
+use crate as std;
 #[allow(unused_imports)]
-use crate::platform::prelude::*;
+use crate::prelude::*;
 
 /// Microseconds the processors spent, all of them together since start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -9,9 +9,9 @@
 //! of one, so nothing waits for ever).
 
 #[allow(unused_imports)]
-use crate::platform as std;
+use crate as std;
 #[allow(unused_imports)]
-use crate::platform::prelude::*;
+use crate::prelude::*;
 
 /// A line longer than this goes out in pieces.
 pub const LONGEST: usize = 1024;

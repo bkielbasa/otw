@@ -45,8 +45,6 @@ struct Serving {
 
 thread_local! {
     static SERVING: Cell<Option<Serving>> = const { Cell::new(None) };
-    /// Blocks asked for now may be refused: the caller copes ([`fallible`]).
-    static FALLIBLE: Cell<u32> = const { Cell::new(0) };
     /// This thread is giving up a process already.
     static CONTAINING: Cell<bool> = const { Cell::new(false) };
 }
@@ -67,6 +65,10 @@ pub fn on_ended(ended: fn(u32, u32)) {
 
 /// Process `pid` was started by another program of the run.
 pub fn nested(pid: u32) {
+    // Only a nested process's call may be ended where a block is refused
+    // (`decide`): from now on the tests' heap asks here (`otw-platform`'s
+    // `sized::TestHeap`, which names nothing above it).
+    crate::platform::sized::on_refused(refused);
     NESTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(pid);
 }
 
@@ -91,24 +93,14 @@ impl Drop for ServingGuard<'_> {
 }
 
 /// Blocks asked for until the guard goes may be refused: the caller
-/// copes (`kernel::sized`: it fails the call).
-pub fn fallible() -> Fallible {
-    FALLIBLE.with(|f| f.set(f.get() + 1));
-    Fallible(())
-}
-
-pub struct Fallible(());
-
-impl Drop for Fallible {
-    fn drop(&mut self) {
-        FALLIBLE.with(|f| f.set(f.get() - 1));
-    }
-}
+/// copes (`kernel::sized`: it fails the call). The counter is
+/// `otw-platform`'s, which `sized` uses below the kernel.
+pub use crate::platform::sized::{fallible, Fallible};
 
 /// What to do with a refused block of `bytes`: the verdict, and the call
 /// served (None: nothing to decide, the block is refused as it is).
 fn decide(bytes: usize) -> Option<(Verdict, Serving)> {
-    if FALLIBLE.with(Cell::get) > 0 {
+    if crate::platform::sized::is_fallible() {
         return None;
     }
     let call = SERVING.with(Cell::get)?;

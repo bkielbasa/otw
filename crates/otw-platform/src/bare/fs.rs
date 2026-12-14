@@ -303,7 +303,7 @@ impl File {
         let mut contents = file.contents();
         // (A program's size: past what the kernel's heap can give, the
         // disk is full, not the kernel stopped, #352.)
-        crate::kernel::sized::resize(&mut contents.data, size).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+        crate::sized::resize(&mut contents.data, size).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
         contents.dirty = true;
         Ok(())
     }
@@ -355,7 +355,7 @@ impl Write for &File {
             let mut contents = file.contents();
             let end = (file.position).checked_add(buffer.len() as u64).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
             if (contents.data.len() as u64) < end {
-                crate::kernel::sized::resize(&mut contents.data, end).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
+                crate::sized::resize(&mut contents.data, end).ok_or_else(|| Error::from(ErrorKind::OutOfMemory))?;
             }
             contents.data[start..start + buffer.len()].copy_from_slice(buffer);
             contents.dirty = true;

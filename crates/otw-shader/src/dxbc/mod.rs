@@ -45,13 +45,15 @@ mod helper;
 mod quad;
 #[cfg(test)]
 mod tests;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 pub use decode::{Access, Phase};
 pub use exec::{execute, execute_helper, resume, Run};
 pub use quad::{execute_quad, Lanes4, Quad};
 /// The decoded form, for front ends that build programs themselves (the
 /// GLSL compiler of `opengl::glsl`).
-pub(crate) use decode::{file, op, Instruction, Operand, Program, Relative};
+pub use decode::{file, op, Instruction, Operand, Program, Relative};
 
 /// The pipeline stage a program is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,12 +98,12 @@ pub struct Shader {
     /// The classes and interface slots of a program with interfaces
     /// (IFCE).
     pub classes: Classes,
-    pub(crate) program: decode::Program,
+    pub program: decode::Program,
     /// A pixel shader's helper program, for the runs that only record its
     /// derivative points (see `helper`).
-    pub(crate) helper: Option<decode::Program>,
+    pub helper: Option<decode::Program>,
     /// A pixel shader that runs a 2x2 quad at a time (see `quad`).
-    pub(crate) quad: bool,
+    pub quad: bool,
 }
 
 /// A program's classes (the IFCE chunk): the class types, the class
@@ -187,7 +189,7 @@ impl Shader {
     /// A shader from a program built in its decoded form (by another front
     /// end than DXBC: OpenGL's GLSL), with its flow linked. Registers are
     /// sized by the program's counts; there are no signatures.
-    pub(crate) fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
+    pub fn assemble(stage: Stage, mut program: Program) -> Result<Shader, String> {
         program.link()?;
         let helper = if stage == Stage::Pixel { helper::helper(&program) } else { None };
         let quad = stage == Stage::Pixel && quad::supported(&program);
@@ -238,7 +240,7 @@ impl Shader {
 
     /// The decoded program's declarations (thread group, UAVs, the
     /// tessellator's, a hull shader's phases).
-    pub(crate) fn program(&self) -> &Program {
+    pub fn program(&self) -> &Program {
         &self.program
     }
 
@@ -444,12 +446,12 @@ pub struct Invocation {
     pub group: [u32; 3],
     pub group_thread: [u32; 3],
     pub group_index: u32,
-    pub(crate) derivatives: Derivatives,
+    pub derivatives: Derivatives,
     /// Emptied lists of derivative values, for reuse.
     spare: Vec<Vec<[f32; 4]>>,
-    pub(crate) temps: Vec<[u32; 4]>,
-    pub(crate) indexable: Vec<Vec<[u32; 4]>>,
-    pub(crate) calls: Vec<usize>,
+    pub temps: Vec<[u32; 4]>,
+    pub indexable: Vec<Vec<[u32; 4]>>,
+    pub calls: Vec<usize>,
 }
 
 impl Invocation {
@@ -500,7 +502,7 @@ impl Invocation {
 
 /// Where a run's screen-space derivatives come from.
 #[derive(Clone, Debug, Default)]
-pub(crate) enum Derivatives {
+pub enum Derivatives {
     /// None: every derivative is 0.
     #[default]
     Off,
@@ -515,7 +517,7 @@ pub(crate) enum Derivatives {
 impl Derivatives {
     /// The derivatives (d/dx, d/dy) of `value` at the next derivative
     /// point.
-    pub(crate) fn at(&mut self, value: [f32; 4]) -> ([f32; 4], [f32; 4]) {
+    pub fn at(&mut self, value: [f32; 4]) -> ([f32; 4], [f32; 4]) {
         match self {
             Derivatives::Off => ([0.0; 4], [0.0; 4]),
             Derivatives::Record(values) => {
@@ -593,7 +595,7 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32, String> {
 }
 
 /// The chunks of a DXBC container: (four-character tag, data).
-pub(crate) fn container(bytes: &[u8]) -> Result<Vec<([u8; 4], &[u8])>, String> {
+pub fn container(bytes: &[u8]) -> Result<Vec<([u8; 4], &[u8])>, String> {
     if bytes.get(..4) != Some(b"DXBC") {
         return Err("not a DXBC container".into());
     }

@@ -1,5 +1,5 @@
 /* Precompiled DXBC (shader model 4.0) blobs for scripts/guests/d3d11tri.c,
- * compiled from src/win32/d3d11/dxbc/testdata/tri_{vs,ps}.hlsl and
+ * compiled from crates/otw-shader/src/dxbc/testdata/tri_{vs,ps}.hlsl and
  * extracted from binaries/guests/D3D11TRI.EXE. */
 #pragma once
 

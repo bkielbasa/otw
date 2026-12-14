@@ -410,7 +410,7 @@ fn a_triangle_rasterizes_without_allocating() {
     for n in [0, 2, 56, Values::STACK] {
         let (a, b, c) = (v(-1.0, 1.0, n), v(1.0, 1.0, n), v(-1.0, -1.0, n));
         let mut fragments = 0;
-        let ((), made) = crate::kernel::sized::TestHeap::counted(|| triangle(&setup, [&a, &b, &c], 0, &mut |f| {
+        let ((), made) = crate::platform::sized::TestHeap::counted(|| triangle(&setup, [&a, &b, &c], 0, &mut |f| {
             assert_eq!(f.values.len(), n);
             fragments += 1;
         }));
@@ -418,7 +418,7 @@ fn a_triangle_rasterizes_without_allocating() {
         assert_eq!(made, 0, "{n} values");
         // A clipped triangle makes its polygon, as before, and a line
         // still draws.
-        let ((), _) = crate::kernel::sized::TestHeap::counted(|| line(&setup, &a, &b, 0, &mut |f| assert_eq!(f.values.len(), n)));
+        let ((), _) = crate::platform::sized::TestHeap::counted(|| line(&setup, &a, &b, 0, &mut |f| assert_eq!(f.values.len(), n)));
     }
     // More values than the stack holds: still drawn, on the heap.
     let n = Values::STACK + 4;

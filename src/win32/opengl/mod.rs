@@ -34,7 +34,7 @@ pub mod eval;
 pub mod fixed;
 pub mod fixed_draw;
 pub mod framebuffer;
-pub mod glsl;
+pub use otw_shader::glsl;
 pub mod modern;
 pub mod objects;
 pub mod packing;

@@ -181,6 +181,24 @@ def parse_group(text, i):
 # The module tree
 
 
+# Workspace crates (directory under the root) and the module of otw-vm
+# that re-exports each (as a path of src/).
+MOUNTS = [
+    ("crates/otw-platform/src", "platform"),
+    ("crates/otw-shader/src/dxbc", "win32/d3d11/dxbc"),
+    ("crates/otw-shader/src/bc", "win32/d3d11/bc"),
+    ("crates/otw-shader/src/tessellator", "win32/d3d11/tessellator"),
+    ("crates/otw-shader/src/glsl", "win32/opengl/glsl"),
+    ("crates/otw-shader/src/raster", "win32/raster"),
+]
+# Single files of the workspace crates, as above.
+MOUNT_FILES = [
+    ("crates/otw-shader/src/bc.rs", "win32/d3d11/bc.rs"),
+    ("crates/otw-shader/src/format.rs", "win32/d3d11/format.rs"),
+    ("crates/otw-shader/src/tessellator.rs", "win32/d3d11/tessellator.rs"),
+]
+
+
 class Crate:
     def __init__(self, src, prefix="crate"):
         self.src = src
@@ -215,17 +233,34 @@ class Crate:
                 self.children[mp[:k - 1]].add(mp[k - 1])
 
     def load(self, skip=("bin",)):
-        for dirpath, dirnames, filenames in os.walk(self.src):
-            dirnames[:] = sorted(d for d in dirnames if not (dirpath == self.src and d in skip) and d != "testdata")
+        self.load_dir(self.src, "", skip)
+        # The workspace's crates (#402), read where otw-vm re-exports them,
+        # so the graph stays that of the whole system. Their few
+        # `crate::` paths of their own (`crate::sized` in otw-platform,
+        # `crate::dxbc` in otw-shader) are not resolved.
+        root = os.path.dirname(os.path.abspath(self.src))
+        for src, at in MOUNTS:
+            if os.path.isdir(os.path.join(root, src)):
+                self.load_dir(os.path.join(root, src), at, ())
+        for src, at in MOUNT_FILES:
+            if os.path.isfile(os.path.join(root, src)):
+                with open(os.path.join(root, src), encoding="utf-8", errors="replace") as fh:
+                    self.add_file(at, fh.read())
+        self.analyse_structure()
+
+    def load_dir(self, top, at, skip):
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = sorted(d for d in dirnames if not (dirpath == top and d in skip) and d != "testdata")
             for f in sorted(filenames):
                 if f.endswith(".rs"):
                     full = os.path.join(dirpath, f)
-                    rel = os.path.relpath(full, self.src).replace(os.sep, "/")
-                    if rel == "main.rs":
+                    rel = os.path.relpath(full, top).replace(os.sep, "/")
+                    if rel == "main.rs" and not at:
                         continue
+                    if at:
+                        rel = at + "/" + ("mod.rs" if rel == "lib.rs" else rel)
                     with open(full, encoding="utf-8", errors="replace") as fh:
                         self.add_file(rel, fh.read())
-        self.analyse_structure()
 
     def analyse_structure(self):
         # Inline modules and test-only file modules.

@@ -557,13 +557,13 @@ mod tests {
             const ALL: [&str; 25] = [$($n),*];
             fn bytes(name: &str) -> &'static [u8] {
                 match name {
-                    $($n => include_bytes!(concat!("../d3d11/dxbc/testdata/", $n, ".dxbc")),)*
+                    $($n => include_bytes!(concat!("../../../crates/otw-shader/src/dxbc/testdata/", $n, ".dxbc")),)*
                     _ => panic!("no test shader {name}"),
                 }
             }
             fn source(name: &str) -> &'static str {
                 match name {
-                    $($n => include_str!(concat!("../d3d11/dxbc/testdata/", $n, ".hlsl")),)*
+                    $($n => include_str!(concat!("../../../crates/otw-shader/src/dxbc/testdata/", $n, ".hlsl")),)*
                     _ => panic!("no test shader {name}"),
                 }
             }

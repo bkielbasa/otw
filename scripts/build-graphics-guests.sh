@@ -22,7 +22,7 @@
 #                           through DirectSound (audio.c), 64-bit
 #   D3D11TRI.EXE            Direct3D 11 (d3d11tri.c, with mingw-w64's
 #                           d3d11.h; its shaders are
-#                           src/win32/d3d11/dxbc/testdata/tri_*.hlsl)
+#                           crates/otw-shader/src/dxbc/testdata/tri_*.hlsl)
 #   D3D11GS.EXE             Direct3D 11's geometry stage, block-compressed
 #                           mipmapped textures (d3d11gs.c; shaders
 #                           vs_point, gs_quad, ps_mip.hlsl)
@@ -146,7 +146,7 @@ build i686-pc-windows-msvc x86 "$work/x86" "$out/GLPICK32.EXE" scripts/guests/gl
 header="$work/d3d11tri_shaders.h"
 : > "$header"
 for stage in vs ps; do
-  vkd3d-compiler -x hlsl -b dxbc-tpf -p "${stage}_4_0" -e main -o "$work/$stage.dxbc" "src/win32/d3d11/dxbc/testdata/tri_$stage.hlsl"
+  vkd3d-compiler -x hlsl -b dxbc-tpf -p "${stage}_4_0" -e main -o "$work/$stage.dxbc" "crates/otw-shader/src/dxbc/testdata/tri_$stage.hlsl"
   {
     echo "static const unsigned char ${stage}_dxbc[] = {"
     od -An -v -tx1 "$work/$stage.dxbc" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
@@ -165,7 +165,7 @@ gs_header="$work/d3d11gs_shaders.h"
 for pair in vs:vs_point gs:gs_quad ps:ps_mip; do
   stage="${pair%%:*}"
   source="${pair#*:}"
-  vkd3d-compiler -x hlsl -b dxbc-tpf -p "${stage}_4_0" -e main -o "$work/$source.dxbc" "src/win32/d3d11/dxbc/testdata/$source.hlsl"
+  vkd3d-compiler -x hlsl -b dxbc-tpf -p "${stage}_4_0" -e main -o "$work/$source.dxbc" "crates/otw-shader/src/dxbc/testdata/$source.hlsl"
   {
     echo "static const unsigned char ${stage}_dxbc[] = {"
     od -An -v -tx1 "$work/$source.dxbc" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
@@ -185,7 +185,7 @@ shaders() {
   : > "$header"
   for triple in "$@"; do
     IFS=: read -r name source profile <<< "$triple"
-    vkd3d-compiler -x hlsl -b dxbc-tpf -p "$profile" -e main -o "$work/$name.dxbc" "src/win32/d3d11/dxbc/testdata/$source.hlsl"
+    vkd3d-compiler -x hlsl -b dxbc-tpf -p "$profile" -e main -o "$work/$name.dxbc" "crates/otw-shader/src/dxbc/testdata/$source.hlsl"
     {
       echo "static const unsigned char ${name}_dxbc[] = {"
       od -An -v -tx1 "$work/$name.dxbc" | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'

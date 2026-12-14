@@ -1,7 +1,7 @@
 /* D3D11CS.EXE (64-bit) and D3D11CS32.EXE (32-bit): Direct3D 11's compute
  * stage on OTW's software device (#149).
  *
- * A compute shader (src/win32/d3d11/dxbc/testdata/cs_image.hlsl) runs in
+ * A compute shader (crates/otw-shader/src/dxbc/testdata/cs_image.hlsl) runs in
  * groups of 8x8 threads over a texture the size of the window: each
  * group's first row puts values in group-shared memory, all of them wait
  * at a barrier, then each thread paints its pixel (red from the shared

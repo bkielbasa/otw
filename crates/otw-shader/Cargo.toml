@@ -1,0 +1,18 @@
+[package]
+name = "otw-shader"
+version = "0.1.0"
+edition = "2021"
+description = "OTW: the GPU code Direct3D 11, OpenGL and the HLSL compiler share: shader bytecode (DXBC) and its interpreter, texture formats and block compression, the tessellator, the GLSL front end and the rasterizer"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+
+[features]
+default = ["std"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["otw-platform/std"]
+# The interpreter's test bindings and checks (`dxbc::testing`), for the
+# tests of the crates above.
+testing = []

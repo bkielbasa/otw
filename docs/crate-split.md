@@ -478,7 +478,8 @@ before the registry exists.
 3. **otw-platform** and **otw-shader** out (no registry needed: they use
    nothing above them). platform: the `std` shim, `eprintln!`/`println!`/
    `thread_local!` for no_std as `#[macro_export]` macros, `sized` moved
-   in, `TestHeap`. shader: 22 files.
+   in, `TestHeap`. shader: 22 files. **Done (#402)**: see
+   [step 3 as done](#step-3-as-done-402).
 4. **otw-kernel**, **otw-fs** out. kernel has no reference above it.
 5. **otw-win32-core** and the leaves: move the directories; in each
    leaf, `lib.rs` is `pub mod win32 { pub use otw_win32_core::win32::*;

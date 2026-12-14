@@ -3481,7 +3481,7 @@ mod tests {
     fn d3d_disassemble_returns_the_listing_with_the_comments_asked_for() {
         // #376: a one-line summary was all D3DDisassemble gave.
         let (ctx, mut m) = x64();
-        let code = include_bytes!("dxbc/testdata/ps_colour.dxbc");
+        let code = include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ps_colour.dxbc");
         let _ = m.write_bytes(0x8000, code);
         let _ = m.write_bytes(0x8800, b"from a test\0");
         let _ = m.write_u64(0x8F00, 0xDEAD);

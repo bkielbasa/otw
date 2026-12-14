@@ -3,7 +3,7 @@
 
 
 use super::*;
-use crate::win32::d3d11::dxbc::{execute, Bindings, Invocation, Lod};
+use crate::dxbc::{execute, Bindings, Invocation, Lod};
 
 /// What a test shader reads: uniforms by register, and textures that
 /// return their coordinates (and the texture slot in .z).

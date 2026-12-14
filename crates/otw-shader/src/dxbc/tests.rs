@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 
+use super::testing::{bf, fb, helper_records_the_same, noise, quad_lanes_run_as_alone, quad_runs_as_pixels_do, Fake, LaneBindings};
 use super::{
     exec::{f16_to_f32, f32_to_f16},
     execute, Bindings, Invocation, Lod, Shader, Stage,
@@ -19,64 +20,9 @@ const GS_QUAD: &[u8] = include_bytes!("testdata/gs_quad.dxbc");
 const PS_DERIV: &[u8] = include_bytes!("testdata/ps_deriv.dxbc");
 const PS_MIP: &[u8] = include_bytes!("testdata/ps_mip.dxbc");
 
-fn fb(v: [f32; 4]) -> [u32; 4] {
-    v.map(f32::to_bits)
-}
-
-fn bf(v: [u32; 4]) -> [f32; 4] {
-    v.map(f32::from_bits)
-}
-
 fn close(actual: [f32; 4], expected: [f32; 4]) {
     for i in 0..4 {
         assert!((actual[i] - expected[i]).abs() < 1e-4, "{actual:?} != {expected:?}");
-    }
-}
-
-/// Constant buffers as rows of floats or bits; textures answering with
-/// what they were asked.
-#[derive(Default)]
-struct Fake {
-    constants: Vec<Vec<[u32; 4]>>,
-    sampled: Cell<Option<(u32, u32)>>,
-    /// Per interface slot: the function table and `this`.
-    interfaces: Vec<(u32, [u32; 4])>,
-}
-
-impl Bindings for Fake {
-    fn constant(&self, slot: u32, index: u32) -> [u32; 4] {
-        self.constants.get(slot as usize).and_then(|c| c.get(index as usize)).copied().unwrap_or_default()
-    }
-
-    fn sample(&self, texture: u32, sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, _offset: [i32; 3]) -> [f32; 4] {
-        self.sampled.set(Some((texture, sampler)));
-        if let Some(reference) = compare {
-            return [reference * 10.0, 0.0, 0.0, 0.0];
-        }
-        match lod {
-            Lod::Level(lod) => [lod, 0.0, coord[0], coord[1]],
-            Lod::Gradient { .. } => [coord[0], coord[1], 0.5, 1.0],
-        }
-    }
-
-    fn load(&self, _texture: u32, coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
-        fb([coord[0] as f32, coord[1] as f32, coord[2] as f32, 0.0])
-    }
-
-    fn resinfo(&self, _texture: u32, _mip: u32) -> [f32; 4] {
-        [64.0, 32.0, 1.0, 7.0]
-    }
-
-    /// What it was asked: texture and channel, the reference (-1: none),
-    /// the offset.
-    fn gather(&self, texture: u32, sampler: u32, coord: [f32; 4], channel: u32, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
-        self.sampled.set(Some((texture, sampler)));
-        assert_eq!(&coord[..2], &[0.25, 0.75]);
-        [(texture * 10 + channel) as f32, compare.unwrap_or(-1.0), offset[0] as f32, offset[1] as f32]
-    }
-
-    fn interface(&self, slot: u32) -> (u32, [u32; 4]) {
-        self.interfaces.get(slot as usize).copied().unwrap_or((u32::MAX, [0; 4]))
     }
 }
 
@@ -914,68 +860,13 @@ fn class_types_instances_and_slots_are_read_from_ifce() {
 
 // ── Helper programs (#260) ─────────────────────────────────────────────
 
-/// One of the pipeline's WebRender pixel shaders, compiled by OTW's HLSL
-/// compiler.
-fn webrender(source: &str) -> Shader {
-    let defines = [("ANGLE_ENABLE_LOOP_FLATTEN".to_string(), "1".to_string())];
-    Shader::parse(&crate::win32::d3dcompiler::compile(source, &defines, "main", "ps_5_0", 0).unwrap()).unwrap()
-}
-
-/// A pseudo-random input component from `seed`: mostly small floats,
-/// now and then 0, 1 or 2 (WebRender's flags).
-fn noise(seed: &mut u32) -> u32 {
-    *seed ^= *seed << 13;
-    *seed ^= *seed >> 17;
-    *seed ^= *seed << 5;
-    match *seed % 8 {
-        0 => *seed % 3,
-        1 => 0,
-        _ => (((*seed >> 8) % 2048) as f32 / 64.0 - 8.0).to_bits(),
-    }
-}
-
-/// The derivative points a neighbour's run records, through the whole
-/// program and through its helper: the same, bit for bit, input for
-/// input; and the pixel's own run after them gives the same outputs.
-fn helper_records_the_same(shader: &Shader, name: &str) {
-    let mut seed = 0x1234_5678u32;
-    let (mut whole, mut helper) = (Invocation::new(shader), Invocation::new(shader));
-    let bits = |v: &[[f32; 4]]| v.iter().map(|v| v.map(f32::to_bits)).collect::<Vec<_>>();
-    for round in 0..300 {
-        let inputs: Vec<[u32; 4]> = (0..whole.inputs.len()).map(|_| core::array::from_fn(|_| noise(&mut seed))).collect();
-        whole.inputs.clone_from(&inputs);
-        helper.inputs.clone_from(&inputs);
-        whole.record_derivatives();
-        helper.record_derivatives();
-        let a = execute(shader, &mut whole, &Fake::default());
-        let b = super::execute_helper(shader, &mut helper, &Fake::default());
-        assert_eq!(a.is_ok(), b.is_ok(), "{name} round {round}");
-        let (x, y) = (whole.take_recorded(), helper.take_recorded());
-        assert_eq!(bits(&x), bits(&y), "{name} round {round}");
-        whole.use_derivatives(x.clone(), x, [1.0, -1.0]);
-        helper.use_derivatives(y.clone(), y, [1.0, -1.0]);
-        let _ = execute(shader, &mut whole, &Fake::default());
-        let _ = execute(shader, &mut helper, &Fake::default());
-        assert_eq!(whole.outputs, helper.outputs, "{name} round {round}");
-        assert_eq!(whole.discarded, helper.discarded, "{name} round {round}");
-    }
-}
-
 #[test]
 fn a_helper_run_records_what_the_whole_program_does() {
     for (name, bytes) in [("ps_deriv", PS_DERIV), ("ps_mip", PS_MIP), ("ps_texture", PS_TEXTURE), ("ps_flow", PS_FLOW), ("ps_math", PS_MATH)] {
         helper_records_the_same(&Shader::parse(bytes).unwrap(), name);
     }
-    let image = webrender(include_str!("../pipeline/testdata/webrender_image_ps.hlsl"));
-    let shadow = webrender(include_str!("../pipeline/testdata/webrender_shadow_ps.hlsl"));
-    // Loops, a switch, and arrays (x#) written and read by index.
-    let gradient = webrender(include_str!("../pipeline/testdata/webrender_gradient_ps.hlsl"));
-    for (name, shader) in [("brush_image", &image), ("box_shadow", &shadow), ("gradient", &gradient)] {
-        let helper = shader.helper.as_ref().unwrap_or_else(|| panic!("{name} has a helper program"));
-        println!("{name}: helper {} of {} instructions", helper.instructions.len(), shader.program.instructions.len());
-        assert!(helper.instructions.len() < shader.program.instructions.len(), "{name}");
-        helper_records_the_same(shader, name);
-    }
+    // WebRender's shaders, compiled by OTW's HLSL compiler: in otw-vm
+    // (win32::d3d11::compiled_shader_tests).
 }
 
 #[test]
@@ -1000,204 +891,13 @@ fn a_helper_leaves_what_the_next_run_reads_before_writing_as_a_whole_run_does() 
 
 use super::{execute_quad, quad::ALL, Lanes4, Quad};
 
-/// Bindings whose samples answer with the coordinate and the gradients
-/// (so an implicit level of detail shows), constants a function of their
-/// place.
-struct LaneBindings;
-
-impl Bindings for LaneBindings {
-    fn constant(&self, slot: u32, index: u32) -> [u32; 4] {
-        fb([slot as f32 + 0.5, index as f32 * 0.25, 1.0, -(index as f32)])
-    }
-
-    fn sample(&self, _texture: u32, _sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
-        let c = compare.unwrap_or(0.0) + offset[0] as f32;
-        match lod {
-            Lod::Gradient { ddx, ddy, bias } => [coord[0] + c, ddx[0] * 3.0 + ddy[1], ddx[1] - ddy[0] * 5.0 + bias, coord[1]],
-            Lod::Level(level) => [level, coord[0] + c, coord[1], 0.25],
-        }
-    }
-
-    fn load(&self, _texture: u32, coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
-        fb([coord[0] as f32, coord[1] as f32, coord[2] as f32, 0.0])
-    }
-
-    fn resinfo(&self, _texture: u32, _mip: u32) -> [f32; 4] {
-        [64.0, 32.0, 1.0, 7.0]
-    }
-}
-
-/// A quad's inputs, `count` registers per lane. `smooth`: as a primitive
-/// gives them (each component flat across the quad, or a plane: a value
-/// plus steps across and down; WebRender's flags always flat); otherwise
-/// every lane's on its own.
-fn quad_inputs(seed: &mut u32, count: usize, smooth: bool) -> [Vec<[u32; 4]>; 4] {
-    let mut lanes: [Vec<[u32; 4]>; 4] = core::array::from_fn(|_| vec![[0; 4]; count]);
-    for r in 0..count {
-        for c in 0..4 {
-            if !smooth {
-                for lane in lanes.iter_mut() {
-                    lane[r][c] = noise(seed);
-                }
-                continue;
-            }
-            let base = noise(seed);
-            let flat = base <= 2 || noise(seed) % 2 == 0;
-            let step = |seed: &mut u32| f32::from_bits(noise(seed)).clamp(-8.0, 8.0) / 16.0;
-            let (dx, dy) = (step(seed), step(seed));
-            for (l, lane) in lanes.iter_mut().enumerate() {
-                lane[r][c] = if flat { base } else { (f32::from_bits(base) + dx * (l & 1) as f32 + dy * (l >> 1) as f32).to_bits() };
-            }
-        }
-    }
-    lanes
-}
-
-/// The four lanes of a quad give what four pixel-at-a-time runs give,
-/// each with its neighbours' runs recorded for its derivatives, bit for
-/// bit, on smooth random inputs. Runs that take a derivative with a lane
-/// off or discarded (undefined in D3D, and where the old runs went their
-/// own ways) are counted, not compared. Returns (compared, divergent).
-fn quad_runs_as_pixels_do(shader: &Shader, name: &str) -> (usize, usize) {
-    assert!(shader.runs_quads(), "{name} runs a quad at a time");
-    let mut seed = 0x9E37_79B9u32;
-    let (mut compared, mut divergent) = (0, 0);
-    let count = Invocation::new(shader).inputs.len();
-    let sign = |odd: bool| if odd { -1.0 } else { 1.0 };
-    for round in 0..300 {
-        let lanes = quad_inputs(&mut seed, count, true);
-        let mut quad = Quad::new(shader);
-        quad.inputs = lanes.clone();
-        let result = execute_quad(shader, &mut quad, &LaneBindings, Lanes4 { pixels: ALL, derivatives: true });
-        if quad.divergent {
-            divergent += 1;
-            continue;
-        }
-        compared += 1;
-        for l in 0..4 {
-            let mut inv = Invocation::new(shader);
-            let record = |inputs: &Vec<[u32; 4]>, inv: &mut Invocation| {
-                inv.inputs.clone_from(inputs);
-                inv.record_derivatives();
-                let _ = super::execute_helper(shader, inv, &LaneBindings);
-                inv.take_recorded()
-            };
-            let x = record(&lanes[l ^ 1], &mut inv);
-            let y = record(&lanes[l ^ 2], &mut inv);
-            inv.inputs.clone_from(&lanes[l]);
-            inv.use_derivatives(x, y, [sign(l & 1 != 0), sign(l & 2 != 0)]);
-            let alone = execute(shader, &mut inv, &LaneBindings);
-            assert_eq!(result.is_ok(), alone.is_ok(), "{name} round {round} lane {l}");
-            assert_eq!(quad.discarded & (1 << l) != 0, inv.discarded, "{name} round {round} lane {l}");
-            if !inv.discarded {
-                assert_eq!(quad.outputs[l], inv.outputs, "{name} round {round} lane {l}");
-                assert_eq!(quad.depth[l], inv.depth, "{name} round {round} lane {l}");
-            }
-        }
-    }
-    println!("{name}: {compared} quads compared, {divergent} with divergent derivatives");
-    (compared, divergent)
-}
-
-/// Without derivatives, each lane of a quad is a pixel on its own: with
-/// every lane's inputs random (so ifs, loops, switches and discards go
-/// different ways in different lanes), each running lane gives what a
-/// run of its own gives, and the lanes that are not pixels change
-/// nothing.
-fn quad_lanes_run_as_alone(shader: &Shader, name: &str) {
-    assert!(shader.runs_quads(), "{name} runs a quad at a time");
-    let mut seed = 0x0BAD_5EEDu32;
-    let count = Invocation::new(shader).inputs.len();
-    for round in 0..400 {
-        let lanes = quad_inputs(&mut seed, count, false);
-        let pixels = if round % 3 == 0 { ALL } else { (noise(&mut seed) % 15 + 1) as u8 };
-        let mut quad = Quad::new(shader);
-        quad.inputs = lanes.clone();
-        let result = execute_quad(shader, &mut quad, &LaneBindings, Lanes4 { pixels, derivatives: false });
-        let alone: Vec<(usize, Invocation, bool)> = (0..4)
-            .filter(|l| pixels & (1 << l) != 0)
-            .map(|l| {
-                let mut inv = Invocation::new(shader);
-                inv.inputs.clone_from(&lanes[l]);
-                inv.no_derivatives();
-                let ok = execute(shader, &mut inv, &LaneBindings).is_ok();
-                (l, inv, ok)
-            })
-            .collect();
-        // A runaway loop in one pixel fails the draw either way.
-        assert_eq!(result.is_ok(), alone.iter().all(|a| a.2), "{name} round {round}");
-        if result.is_err() {
-            continue;
-        }
-        for (l, inv, _) in alone {
-            assert_eq!(quad.discarded & (1 << l) != 0, inv.discarded, "{name} round {round} lane {l}");
-            if !inv.discarded {
-                assert_eq!(quad.outputs[l], inv.outputs, "{name} round {round} lane {l} pixels {pixels:04b}");
-            }
-        }
-    }
-}
-
-/// Flow that goes a different way in every lane: loops with a lane's own
-/// trip count, break, continue, a switch, nested ifs, an early return and
-/// a discard; then derivatives once the flow has joined again.
-const QUAD_FLOW_HLSL: &str = r#"
-Texture2D<float4> tex : register(t0);
-SamplerState smp : register(s0);
-struct PS_INPUT {
-    float4 pos : SV_Position;
-    float4 a : TEXCOORD0;
-    nointerpolation int4 n : TEXCOORD1;
-};
-float4 main(PS_INPUT i) : SV_Target {
-    float4 acc = float4(0, 0, 0, 0);
-    int count = i.n.x & 7;
-    [loop] for (int k = 0; k < 8; k++) {
-        if (k >= count) break;
-        if ((k & 1) == (i.n.y & 1)) continue;
-        acc.x += i.a.x * k;
-        [loop] for (int j = 0; j < k; j++) {
-            if (acc.x > 4.0) break;
-            acc.x += 0.5;
-        }
-    }
-    switch (i.n.z & 3) {
-        case 0: acc.y = 1.0; break;
-        case 1: acc.y = i.a.y; break;
-        case 2: { if (i.a.y > 0.0) { acc.y = 2.0; break; } acc.y = 3.0; break; }
-        default: acc.y = -1.0; break;
-    }
-    if (i.a.z > 0.5) {
-        acc.z = sqrt(i.a.z);
-        if (i.a.w < -4.0) return float4(9, 9, 9, 9);
-    } else {
-        acc.z = -i.a.z;
-    }
-    if (i.n.w == 2) discard;
-    float t = i.a.x;
-    if (i.a.y > 0.0) t = t * 2.0; else t = t + 1.0;
-    float4 c = tex.Sample(smp, float2(t, i.a.z));
-    acc.w = ddx(t) + ddy(i.a.y) * 3.0 + c.y;
-    return acc;
-}
-"#;
-
-fn quad_flow_shader() -> Shader {
-    Shader::parse(&crate::win32::d3dcompiler::compile(QUAD_FLOW_HLSL, &[], "main", "ps_5_0", 0).unwrap()).unwrap()
-}
-
 #[test]
 fn the_lanes_of_a_quad_run_as_pixels_on_their_own() {
     for (name, bytes) in [("ps_flow", PS_FLOW), ("ps_math", PS_MATH), ("ps_int", PS_INT), ("ps_texture", PS_TEXTURE), ("ps_deriv", PS_DERIV), ("ps_mip", PS_MIP)] {
         quad_lanes_run_as_alone(&Shader::parse(bytes).unwrap(), name);
     }
-    quad_lanes_run_as_alone(&quad_flow_shader(), "quad_flow");
-    let image = webrender(include_str!("../pipeline/testdata/webrender_image_ps.hlsl"));
-    let shadow = webrender(include_str!("../pipeline/testdata/webrender_shadow_ps.hlsl"));
-    let gradient = webrender(include_str!("../pipeline/testdata/webrender_gradient_ps.hlsl"));
-    for (name, shader) in [("brush_image", &image), ("box_shadow", &shadow), ("gradient", &gradient)] {
-        quad_lanes_run_as_alone(shader, name);
-    }
+    // Shaders from HLSL (flow in every lane, WebRender's): in otw-vm
+    // (win32::d3d11::compiled_shader_tests).
 }
 
 #[test]
@@ -1205,15 +905,7 @@ fn a_quad_takes_the_derivatives_the_neighbours_runs_gave() {
     for (name, bytes) in [("ps_deriv", PS_DERIV), ("ps_mip", PS_MIP), ("ps_texture", PS_TEXTURE), ("ps_flow", PS_FLOW)] {
         quad_runs_as_pixels_do(&Shader::parse(bytes).unwrap(), name);
     }
-    let (compared, _) = quad_runs_as_pixels_do(&quad_flow_shader(), "quad_flow");
-    assert!(compared > 0, "some quads of quad_flow are uniform at their derivatives");
-    let image = webrender(include_str!("../pipeline/testdata/webrender_image_ps.hlsl"));
-    let shadow = webrender(include_str!("../pipeline/testdata/webrender_shadow_ps.hlsl"));
-    let gradient = webrender(include_str!("../pipeline/testdata/webrender_gradient_ps.hlsl"));
-    for (name, shader) in [("brush_image", &image), ("box_shadow", &shadow), ("gradient", &gradient)] {
-        let (compared, divergent) = quad_runs_as_pixels_do(shader, name);
-        assert!(compared >= divergent, "{name}: most quads compared ({compared} against {divergent})");
-    }
+    // Shaders from HLSL: in otw-vm (win32::d3d11::compiled_shader_tests).
 }
 
 /// `deriv op o0.<component>, v1.x` for each of `ops` in turn, then ret.
@@ -1294,7 +986,6 @@ fn programs_with_subroutines_run_a_pixel_at_a_time() {
     // call l0; ret; label l0; ret.
     let shader = Shader::parse(&pixel_program(&[0x0300_0004, 0x0010_A000, 0, 0x0100_003E, 0x0300_002C, 0x0010_A000, 0, 0x0100_003E])).unwrap();
     assert!(!shader.runs_quads());
-    assert!(quad_flow_shader().runs_quads());
 }
 
 // ── UAVs a quad at a time (#322) ───────────────────────────────────────

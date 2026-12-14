@@ -287,7 +287,7 @@ fn clip_polygon(convention: Convention, polygon: Vec<Vertex>) -> Vec<Vertex> {
 /// on the heap past that. Every triangle in every band of a draw needs
 /// one; on the heap that was an allocation and a free each, millions a
 /// second under one lock in the bare-metal kernel (#390).
-pub(crate) enum Values {
+pub enum Values {
     Stack([f32; Values::STACK], usize),
     Heap(Vec<f32>),
 }

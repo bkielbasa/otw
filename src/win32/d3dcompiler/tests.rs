@@ -1,4 +1,4 @@
-//! The compiler against the shaders of `d3d11/dxbc/testdata` (compiled by
+//! The compiler against the shaders of `otw-shader`'s `dxbc/testdata` (compiled by
 //! vkd3d-shader there): both programs run on the same inputs and their
 //! outputs compared; the container's checksum against vkd3d's; small
 //! programs for each part of the language.
@@ -9,32 +9,32 @@ use super::{compile, dxbc, preprocess, profile};
 use crate::win32::d3d11::dxbc::{execute, Bindings, Invocation, Lod, Shader, Stage};
 
 const TESTDATA: &[(&str, &str, &[u8], &str)] = &[
-    ("tri_vs", include_str!("../d3d11/dxbc/testdata/tri_vs.hlsl"), include_bytes!("../d3d11/dxbc/testdata/tri_vs.dxbc"), "vs_4_0"),
-    ("tri_ps", include_str!("../d3d11/dxbc/testdata/tri_ps.hlsl"), include_bytes!("../d3d11/dxbc/testdata/tri_ps.dxbc"), "ps_4_0"),
+    ("tri_vs", include_str!("../../../crates/otw-shader/src/dxbc/testdata/tri_vs.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/tri_vs.dxbc"), "vs_4_0"),
+    ("tri_ps", include_str!("../../../crates/otw-shader/src/dxbc/testdata/tri_ps.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/tri_ps.dxbc"), "ps_4_0"),
     (
         "vs_transform",
-        include_str!("../d3d11/dxbc/testdata/vs_transform.hlsl"),
-        include_bytes!("../d3d11/dxbc/testdata/vs_transform.dxbc"),
+        include_str!("../../../crates/otw-shader/src/dxbc/testdata/vs_transform.hlsl"),
+        include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/vs_transform.dxbc"),
         "vs_4_0",
     ),
     (
         "ps_texture",
-        include_str!("../d3d11/dxbc/testdata/ps_texture.hlsl"),
-        include_bytes!("../d3d11/dxbc/testdata/ps_texture.dxbc"),
+        include_str!("../../../crates/otw-shader/src/dxbc/testdata/ps_texture.hlsl"),
+        include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ps_texture.dxbc"),
         "ps_4_0",
     ),
-    ("ps_flow", include_str!("../d3d11/dxbc/testdata/ps_flow.hlsl"), include_bytes!("../d3d11/dxbc/testdata/ps_flow.dxbc"), "ps_4_0"),
-    ("ps_int", include_str!("../d3d11/dxbc/testdata/ps_int.hlsl"), include_bytes!("../d3d11/dxbc/testdata/ps_int.dxbc"), "ps_5_0"),
-    ("vs_index", include_str!("../d3d11/dxbc/testdata/vs_index.hlsl"), include_bytes!("../d3d11/dxbc/testdata/vs_index.dxbc"), "vs_4_0"),
-    ("ps_math", include_str!("../d3d11/dxbc/testdata/ps_math.hlsl"), include_bytes!("../d3d11/dxbc/testdata/ps_math.dxbc"), "ps_4_0"),
+    ("ps_flow", include_str!("../../../crates/otw-shader/src/dxbc/testdata/ps_flow.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ps_flow.dxbc"), "ps_4_0"),
+    ("ps_int", include_str!("../../../crates/otw-shader/src/dxbc/testdata/ps_int.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ps_int.dxbc"), "ps_5_0"),
+    ("vs_index", include_str!("../../../crates/otw-shader/src/dxbc/testdata/vs_index.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/vs_index.dxbc"), "vs_4_0"),
+    ("ps_math", include_str!("../../../crates/otw-shader/src/dxbc/testdata/ps_math.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ps_math.dxbc"), "ps_4_0"),
     (
         "ps_resources",
-        include_str!("../d3d11/dxbc/testdata/ps_resources.hlsl"),
-        include_bytes!("../d3d11/dxbc/testdata/ps_resources.dxbc"),
+        include_str!("../../../crates/otw-shader/src/dxbc/testdata/ps_resources.hlsl"),
+        include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ps_resources.dxbc"),
         "ps_4_1",
     ),
-    ("ps_mip", include_str!("../d3d11/dxbc/testdata/ps_mip.hlsl"), include_bytes!("../d3d11/dxbc/testdata/ps_mip.dxbc"), "ps_4_0"),
-    ("vs_point", include_str!("../d3d11/dxbc/testdata/vs_point.hlsl"), include_bytes!("../d3d11/dxbc/testdata/vs_point.dxbc"), "vs_4_0"),
+    ("ps_mip", include_str!("../../../crates/otw-shader/src/dxbc/testdata/ps_mip.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ps_mip.dxbc"), "ps_4_0"),
+    ("vs_point", include_str!("../../../crates/otw-shader/src/dxbc/testdata/vs_point.hlsl"), include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/vs_point.dxbc"), "vs_4_0"),
 ];
 
 /// A small deterministic generator.

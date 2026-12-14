@@ -11,7 +11,7 @@
  * go of what it bound before drawing, as programs do (the context holds
  * its own references, and VSGetShader hands the shader back), and draws
  * the far quad again with a depth bias, clamped and then not. The
- * shaders (src/win32/d3d11/dxbc/testdata/tri_*.hlsl) come compiled as
+ * shaders (crates/otw-shader/src/dxbc/testdata/tri_*.hlsl) come compiled as
  * DXBC in d3d11tri_shaders.h. */
 #define COBJMACROS
 #include <windows.h>
