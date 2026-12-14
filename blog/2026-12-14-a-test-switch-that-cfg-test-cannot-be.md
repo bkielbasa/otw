@@ -127,7 +127,8 @@ binary's constructor section, which the loader calls before `main`:
 #[cfg(test)]
 #[used]
 #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
-#[cfg_attr(not(target_vendor = "apple"), link_section = ".init_array")]
+#[cfg_attr(windows, link_section = ".CRT$XCU")]
+#[cfg_attr(all(not(target_vendor = "apple"), not(windows)), link_section = ".init_array")]
 static UNIT_TESTS: extern "C" fn() = {
     extern "C" fn start() {
         otw_win32_core::testing::enable();
@@ -136,6 +137,17 @@ static UNIT_TESTS: extern "C" fn() = {
     start
 };
 ```
+
+(Correction, #417: the first version of this post, and of the code,
+had only the two lines for macOS and everything else. On Windows a
+section named `.init_array` is linked as plain data and nothing calls
+it, so the Windows test binaries silently started with no leaves and
+the per-test state off, and about a hundred tests failed there. The C
+runtime of a Windows program (MSVC's and MinGW's) calls the pointers in
+`.CRT$XCU` before `main`; OTW's crates now share one macro,
+`before_unit_tests!`, that picks the section per target, refuses to
+compile for a target it knows none for, and adds a test that fails when
+the constructor did not run.)
 
 The same constructor solves a second loss: the core's registry used to
 register the leaves on first use in tests (`#[cfg(test)]
@@ -196,4 +208,7 @@ until the next step gives each family its own.
   that changes behaviour, compile it in behind the feature and choose at
   run time.
 - A test binary can run code before its first test: a function pointer
-  in `.init_array` (`__mod_init_func` on macOS), marked `#[used]`.
+  in `.init_array` (`__mod_init_func` on macOS, `.CRT$XCU` on Windows),
+  marked `#[used]`. The section is a convention of each platform's
+  startup code, not of the linker: put it in the wrong one and nothing
+  fails at build time, so give the constructor a test that checks it ran.

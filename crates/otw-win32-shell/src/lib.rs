@@ -64,20 +64,13 @@ pub mod win32 {
 #[global_allocator]
 static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 
-/// Before `main`, as a constructor, the unit tests turn on the core's
-/// per-test state (`otw_win32_core::testing`: `cfg(test)` is a crate's
-/// own) and register this crate's DLLs, and those of the leaves it uses,
-/// as a `Vm` does.
+// Before `main`, as a constructor, the unit tests turn on the core's
+// per-test state (`otw_win32_core::testing`: `cfg(test)` is a crate's
+// own) and register this crate's DLLs, and those of the leaves it uses,
+// as a `Vm` does.
 #[cfg(test)]
-#[used]
-#[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
-#[cfg_attr(not(target_vendor = "apple"), link_section = ".init_array")]
-static UNIT_TESTS: extern "C" fn() = {
-    extern "C" fn start() {
-        otw_win32_core::testing::enable();
-        win32::dlls::register(&[
-            &win32::shelllink::DLL,
-        ]);
-    }
-    start
-};
+otw_win32_core::before_unit_tests! {
+    win32::dlls::register(&[
+        &win32::shelllink::DLL,
+    ]);
+}

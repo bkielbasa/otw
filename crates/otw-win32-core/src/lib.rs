@@ -66,6 +66,54 @@ pub mod testing {
     }
 }
 
+/// What a crate's unit tests do before `main` (libtest's, which they
+/// cannot reach): turn on the core's per-test state
+/// ([`testing::enable`]) and then run `$body` (registering the crate's
+/// DLL families, as a `Vm` does). Expands to nothing outside `cfg(test)`;
+/// callers still write `#[cfg(test)]` before it, which is how
+/// `scripts/module-deps.py` knows the references in `$body` are tests'.
+///
+/// It is a static constructor, placed where each platform's own startup
+/// code runs them (#417): `.init_array` on ELF (Linux), `__mod_init_func`
+/// on Mach-O (macOS), and `.CRT$XCU` on Windows, whose C runtime (MSVC's
+/// and MinGW's alike) calls every pointer between `.CRT$XCA` and
+/// `.CRT$XCZ` before `main`. A PE linker keeps a section named
+/// `.init_array` as plain data and nothing ever calls it, which is how
+/// the Windows tests ran with no DLL families for a while: so a target
+/// without a known section is a compile error, and the expansion carries
+/// a test that fails when the constructor did not run.
+#[macro_export]
+macro_rules! before_unit_tests {
+    ($($body:tt)*) => {
+        #[cfg(test)]
+        #[used]
+        #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+        #[cfg_attr(windows, link_section = ".CRT$XCU")]
+        #[cfg_attr(all(not(target_vendor = "apple"), not(windows), target_family = "unix"), link_section = ".init_array")]
+        static BEFORE_UNIT_TESTS: extern "C" fn() = {
+            #[cfg(not(any(target_vendor = "apple", windows, target_family = "unix")))]
+            compile_error!("before_unit_tests!: no static-constructor section known for this target");
+            extern "C" fn start() {
+                $crate::testing::enable();
+                $($body)*
+            }
+            start
+        };
+
+        #[cfg(test)]
+        mod before_unit_tests {
+            #[test]
+            fn ran_before_main() {
+                assert!(
+                    $crate::testing::on(),
+                    "the unit tests' constructor (before_unit_tests!) did not run before main: \
+                     the platform's startup code does not call its section"
+                );
+            }
+        }
+    };
+}
+
 /// Whether this process runs OTW's unit tests (see [`testing::enable`]).
 /// A build without the test helpers has neither the question nor the
 /// per-test state it chooses.

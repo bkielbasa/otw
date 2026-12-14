@@ -805,7 +805,10 @@ What the compiler found in `otw-vm`:
   its threads. So both are compiled in with the `testing` feature and
   chosen at run time: `otw_win32_core::testing::on()`, always true in
   the core's own tests, and turned on by `otw-vm`'s unit tests before
-  `main` (a constructor in `.init_array`, `__mod_init_func` on macOS),
+  `main` (a constructor, `otw_win32_core::before_unit_tests!`: in
+  `.init_array` on Linux, `__mod_init_func` on macOS and `.CRT$XCU` on
+  Windows; until #417 it used `.init_array` on Windows too, where
+  nothing calls it, and the Windows tests ran without the leaves),
   which also registers the leaves (the core's `cfg(test)` registration
   could not name them any more).
 - **Core tests that need the leaves.** 11 of the core's tests asked
