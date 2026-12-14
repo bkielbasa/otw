@@ -138,3 +138,13 @@ Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
   own stop flag and before those lines was lost; `resume_all_vcpus` now
   looks at the flag after the clearing (a full barrier between) and stops
   at once if it is set.
+- `uc.c`, `include/uc_priv.h`, `qemu/softmmu/cpus.c` (#410): `uc_emu_start`
+  clears `stop_request`, starts the timeout's thread, and only then
+  (`resume_all_vcpus`) clears `exit_request`. A thread descheduled for longer
+  than the timeout in between lost the timeout's stop (its exit request was
+  cleared), and code that loops for ever ran on; so did any other thread's
+  `uc_emu_stop` in that window. `resume_all_vcpus` now also looks at
+  `stop_request` after the clearing, and `uc_emu_stop` puts a write barrier
+  between `stop_request` and `cpu_exit`'s `exit_request`. Tests only:
+  `otw_before_start(uc, fn, data)` calls `fn(data)` as `resume_all_vcpus`
+  begins, standing in for the thread being off its CPU there.

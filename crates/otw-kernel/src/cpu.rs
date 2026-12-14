@@ -4603,4 +4603,81 @@ mod tests {
         rescuer.join().unwrap();
         assert!(uc.reg_read(Reg::EAX).unwrap() > 1000, "the loop did not go on");
     }
+
+    /// #410: `uc_emu_start` starts its timeout's thread before it clears
+    /// the CPU's exit request of earlier runs. A thread that starts the run
+    /// and is then off its CPU for longer than the timeout (a loaded host)
+    /// gets there after the timeout's `uc_emu_stop`: the clearing wiped
+    /// that stop's exit request, and `jmp $` ran until someone else
+    /// stopped it. The engine now looks at the stop request after the
+    /// clearing. `otw_before_start` holds the run where the clearing is
+    /// until the timeout has fired.
+    #[test]
+    fn a_timeout_that_fires_before_the_run_begins_is_not_lost() {
+        use core::ffi::c_void;
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut c_void) -> i32;
+            fn uc_query(uc: *mut c_void, kind: i32, result: *mut usize) -> i32;
+            fn otw_before_start(uc: *mut c_void, f: Option<extern "C" fn(*mut c_void)>, data: *mut c_void);
+        }
+        const UC_QUERY_TIMEOUT: i32 = 4;
+        /// Waits (at most 5 s) until the timeout's thread has stopped the run.
+        extern "C" fn until_timed_out(uc: *mut c_void) {
+            let started = std::time::Instant::now();
+            let mut timed_out = 0usize;
+            // SAFETY: the engine is open; uc_query only reads a field.
+            while unsafe { uc_query(uc, UC_QUERY_TIMEOUT, &mut timed_out) } == 0
+                && timed_out == 0
+                && started.elapsed() < std::time::Duration::from_secs(5)
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        let mut uc = engine32(false);
+        uc.mem_write(0x2000, &[0xEB, 0xFE]).unwrap(); // jmp $
+        let handle = uc.get_handle() as *mut c_void;
+        // SAFETY: the engine outlives the callback, which is removed below.
+        unsafe { otw_before_start(handle, Some(until_timed_out), handle) };
+        let (ended, ended_rx) = std::sync::mpsc::channel::<()>();
+        let engine = handle as usize;
+        let lost = Arc::new(AtomicBool::new(false));
+        let watchdog_lost = lost.clone();
+        let watchdog = std::thread::spawn(move || {
+            if ended_rx.recv_timeout(std::time::Duration::from_secs(10)).is_err() {
+                watchdog_lost.store(true, Ordering::SeqCst);
+                // SAFETY: the engine lives until the thread is joined.
+                unsafe { uc_emu_stop(engine as *mut c_void) };
+            }
+        });
+        let result = uc.emu_start(0x2000, 0x2002, 2_000, 0);
+        let _ = ended.send(());
+        watchdog.join().unwrap();
+        unsafe { otw_before_start(handle, None, core::ptr::null_mut()) };
+        assert!(!lost.load(Ordering::SeqCst), "the timeout's stop was lost: jmp $ ran until the watchdog stopped it");
+        assert_eq!(result, Ok(()));
+        let mut timed_out = 0usize;
+        // SAFETY: the engine is open.
+        assert_eq!(unsafe { uc_query(handle, UC_QUERY_TIMEOUT, &mut timed_out) }, 0);
+        assert_eq!(timed_out, 1, "ended by its timeout");
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x2000);
+    }
+
+    /// A stop asked for while no run is going (it has nothing to stop)
+    /// does not end the next run: `uc_emu_start` clears it before it
+    /// looks at the stop request (#410).
+    #[test]
+    fn a_stop_asked_for_between_runs_does_not_end_the_next_one() {
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
+        let mut uc = engine32(false);
+        // 0x1000: mov eax, 7
+        uc.mem_write(0x1000, &[0xB8, 0x07, 0x00, 0x00, 0x00]).unwrap();
+        uc.emu_start(0x1000, 0x1005, 0, 0).unwrap();
+        uc.reg_write(Reg::EAX, 0).unwrap();
+        // SAFETY: the engine is open.
+        unsafe { uc_emu_stop(uc.get_handle() as *mut std::ffi::c_void) };
+        uc.emu_start(0x1000, 0x1005, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 7, "the stale stop ended the run");
+    }
 }

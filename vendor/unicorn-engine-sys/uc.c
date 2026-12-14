@@ -605,6 +605,17 @@ const uint8_t *otw_watch_stop(uc_engine *uc, const uint8_t *flag)
     return previous;
 }
 
+/* OTW (#410), tests only: call `fn(data)` (NULL: nothing) as vm_start
+ * begins, before it clears the stop and exit requests of earlier runs,
+ * standing in for the thread that started the run being off its CPU
+ * there (a timeout's thread may stop the run meanwhile). */
+UNICORN_EXPORT
+void otw_before_start(uc_engine *uc, void (*fn)(void *), void *data)
+{
+    uc->before_start = fn;
+    uc->before_start_data = data;
+}
+
 /* OTW (#297): the code of the vectored exception handler that an ARM64
  * Windows host registers for the code buffer (translate-all.c,
  * alloc_code_gen_buffer): 32 bytes at `out` that keep x0 (the exception
@@ -1408,6 +1419,10 @@ uc_err uc_emu_stop(uc_engine *uc)
 {
     UC_INIT(uc);
     uc->stop_request = true;
+    // OTW (#410): stop_request before cpu_exit's exit_request, for
+    // resume_all_vcpus, which clears exit_request and then reads
+    // stop_request.
+    otw_smp_wmb();
     uc_err err = break_translation_loop(uc);
     restore_jit_state(uc);
     return err;

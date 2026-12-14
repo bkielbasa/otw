@@ -206,22 +206,33 @@ static inline gboolean uc_exit_invalidate_iter(gpointer key, gpointer val, gpoin
 void resume_all_vcpus(struct uc_struct* uc)
 {
     CPUState *cpu = uc->cpu;
+    if (uc->before_start) {
+        // OTW (#410), tests only: stands in for this thread being off its
+        // CPU here (see otw_before_start in uc.c).
+        uc->before_start(uc->before_start_data);
+    }
     cpu->halted = 0;
     cpu->exit_request = 0;
     cpu->exception_index = -1;
     cpu_resume(cpu);
-    // OTW (#368): uc_emu_start cleared stop_request and the lines above
-    // exit_request, so a uc_emu_stop from another thread since the
-    // embedder last looked at its stop flag is gone. The embedder sets the
-    // flag before it calls uc_emu_stop: look at it after the clearing (a
-    // full barrier between). Either it is seen here, or the stop's
-    // cpu_exit comes after the clearing and cpu_exec sees that.
-    if (uc->stop_flag) {
-        otw_smp_mb();
-        if (*uc->stop_flag) {
-            uc->stop_request = true;
-            cpu_exit(cpu);
-        }
+    otw_smp_mb();
+    // OTW (#410): uc_emu_start cleared stop_request and then started the
+    // timeout's thread; a uc_emu_stop since (that thread's, after a short
+    // timeout, or another thread's) set stop_request and then, through
+    // cpu_exit, exit_request, which the lines above have just cleared.
+    // Look at stop_request after the clearing (a full barrier between,
+    // and uc_emu_stop orders its two stores): either it is seen here, or
+    // the stop's cpu_exit comes after the clearing and cpu_exec sees that.
+    // Without this, a timeout that fired before this thread got here
+    // (it was descheduled for longer than the timeout) was lost, and
+    // guest code that loops for ever ran on.
+    //
+    // OTW (#368): a uc_emu_stop from another thread before uc_emu_start
+    // cleared stop_request is gone. The embedder sets its stop flag before
+    // it calls uc_emu_stop: look at that too, the same way.
+    if (uc->stop_request || (uc->stop_flag && *uc->stop_flag)) {
+        uc->stop_request = true;
+        cpu_exit(cpu);
     }
     /* static void qemu_tcg_cpu_loop(struct uc_struct *uc) */
     cpu->created = true;

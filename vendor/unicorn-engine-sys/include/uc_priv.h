@@ -454,6 +454,10 @@ struct uc_struct {
     // cleared the stop and exit requests of earlier runs, so a stop asked
     // for between the embedder's own check and that point is not lost.
     const volatile uint8_t *stop_flag;
+
+    // OTW (#410), tests only: called as vm_start begins (otw_before_start).
+    void (*before_start)(void *data);
+    void *before_start_data;
 };
 
 // Metadata stub for the variable-size cpu context used with uc_context_*()
