@@ -6,7 +6,7 @@ tags: [firefox, filesystem, kernel32, msvcrt, testing]
 description: "Run by a standard user, Firefox's updater stopped at once with \"Update already in progress\". It had only deleted a lock file that was not there. Windows says \"not found\" before it asks whether you may, and OTW asked first. After that, applying an update asked for elevation and stopped on a folder Windows always has."
 ---
 
-[The updater fix in #157](2026-12-07-a-heap-that-could-not-grow.md) was
+The updater fix in #157 was
 tested the way an administrator's updater runs: with full rights. The next
 check was Firefox's updater run by an administrator whom the shell started
 unelevated, the usual case on Windows. It stopped in the first millisecond.

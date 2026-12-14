@@ -129,7 +129,7 @@ own taller one. A bold LOGFONT links to DejaVu Sans Bold. ExtTextOut's
 entries.
 
 Droid Sans Fallback is a 3.8 MiB file whose cmap has some 30,000 entries.
-Following the lesson of [#110](2026-12-05-font-tables-and-new-processes-without-the-lock.md),
+Following the lesson of #110,
 the linked faces a string needs are read and parsed before the process's
 state is borrowed, without the process lock, and cached for every process.
 

@@ -8,8 +8,8 @@ description: "Firefox's background task still hung now and then on OTW's headles
 
 OTW runs unmodified Windows programs. Its headless runner, `otw-vm --run`,
 runs the same Win32 code under the Unicorn CPU emulator, and a 64-bit
-process's threads there take turns on one emulated CPU. The [previous
-post](2026-12-08-on-top-of-the-thread-it-waits-for.md) found two ways
+process's threads there take turns on one emulated CPU. The previous
+post found two ways
 that runner could put a thread on top of the thread it waited for. With
 both fixed, Firefox's background task (`default-browser-agent.exe
 register-task`, which starts `firefox.exe --backgroundtask defaultagent`)

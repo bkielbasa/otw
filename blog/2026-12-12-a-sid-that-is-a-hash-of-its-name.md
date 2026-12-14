@@ -15,7 +15,7 @@ to its own package SID, to one of its capability SIDs, or to "ALL
 RESTRICTED APPLICATION PACKAGES".
 
 Two weeks earlier (see
-[the post on #69](2026-12-01-two-runners-one-stub.md)) OTW had chosen to
+the post on #69) OTW had chosen to
 *refuse* AppContainers. `DeriveAppContainerSidFromAppContainerName` returned
 `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` and no SID. The reason was that
 returning a real SID led Chromium's sandbox into a `CHECK` on a missing

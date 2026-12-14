@@ -6,7 +6,7 @@ tags: [performance, locking, profiling, kernel, memory, msvcrt, opengl, concurre
 description: "OTW's desktop held VLC's process lock for 218 ms of every 5 seconds to draw an 8 MB video frame, and each _beginthreadex took longer than the one before, because the kernel looked for a free stack range by rescanning every range it had ever reserved. The desktop now draws the frame after it lets go of the lock, the search is one pass, and an ended thread's stack goes back: the lock is held 11.6% of the time, down from 14.3%."
 ---
 
-This post continues the [previous one](2026-12-08-the-rest-of-the-lock.md).
+This post continues the previous one.
 That post took the biggest holders off the process lock of VLC 3.0.24,
 which was playing a 1080p clip on OTW's bare-metal kernel. Each OTW
 process has one big lock. A thread holds it while it runs one of OTW's

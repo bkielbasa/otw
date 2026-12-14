@@ -10,7 +10,7 @@ OTW runs a Windows program's threads on all CPUs, but its Win32 subsystem
 is single-threaded: every call a program makes runs under its process's
 lock, taken when a thread leaves program code and given up when it goes
 back. Earlier rounds made that lock fair
-([Ctrl+L and the process lock](2026-12-01-ctrl-l-and-the-process-lock.md)),
+(Ctrl+L and the process lock),
 moved disk and network work out from under it, answered a few clock calls
 without it, and taught a thread that finds it held to spin for 40 us before
 sleeping ([slow work without the lock](2026-12-01-slow-work-without-the-lock.md)).
@@ -176,7 +176,7 @@ The other three:
   which is where the 640-740 ms longest waits came from. The lines are now
   built under the lock and written after it (the same change landed in
   parallel with the work on the profiler,
-  [the profiler in the input path](2026-12-03-the-profiler-in-the-input-path.md)).
+  the profiler in the input path).
 
 Two more cuts came from the hold counts:
 

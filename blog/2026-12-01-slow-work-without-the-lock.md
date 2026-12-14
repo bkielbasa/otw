@@ -9,7 +9,7 @@ tags: [performance, locking, concurrency, firefox, kernel32, filesystem, winsock
 OTW runs a Windows program's threads on all CPUs, but its Win32 subsystem
 is single-threaded: every call a program makes runs with its process's lock
 held (the "big lock"), taken when a thread leaves program code and given up
-when it goes back. [An earlier post](2026-12-01-ctrl-l-and-the-process-lock.md)
+when it goes back. An earlier post
 made that lock fair. Fairness bounds how long a thread waits *in line*; it
 does nothing about a holder that keeps the lock for two seconds. Three such
 holders were left over (#89, #90, #91), and Firefox's main thread waited

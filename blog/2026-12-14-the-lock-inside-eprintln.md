@@ -19,7 +19,7 @@ instead.
 
 On the runner the count lives in `otw-platform`: every `Mutex` and
 `RwLock` the library uses is std's, wrapped so that a hold is counted in a
-thread-local ([#366](2026-12-11-freeing-what-a-given-up-program-held.md)).
+thread-local (#366).
 Issue #372 is about a lock the wrappers never see.
 
 ## A lock std takes for you
@@ -142,7 +142,7 @@ The cost is one `String` per log line, next to a system call per line.
 On bare metal, when a process is given up its sleeping threads are woken
 (`wake_process`), so they come back to take the process's lock, find it
 abandoned and stop; the last one to stop frees the process's memory
-([#364](2026-12-11-freeing-what-a-given-up-program-held.md)). A wake is
+(#364). A wake is
 only a hint, though. The platform's `Condvar::wait_while` checks its
 condition again and, finding it unchanged, sleeps again. A thread in such a
 wait with no time limit, waiting for something only the given-up thread

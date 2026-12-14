@@ -10,9 +10,9 @@ OTW is an operating system that runs Windows programs: its own kernel,
 its own Win32 DLLs, and a headless runner that runs the same code on a
 Linux or macOS host for tests. It is being split from one big Rust crate
 into a workspace ([docs/crate-split.md](../docs/crate-split.md)). Steps 3
-and 4 moved the bottom layers out ([the first two
-crates](2026-12-14-the-first-two-crates.md), [the kernel and file
-systems](2026-12-14-two-packages-named-otw-kernel.md)). Step 5 (#405)
+and 4 moved the bottom layers out (the first two
+crates, the kernel and file
+systems). Step 5 (#405)
 moves the middle: the **Win32 core**, the DLLs every program loads
 (NTDLL, KERNEL32, USER32, GDI32, the C runtimes, COM's plumbing) and the
 dispatch from a system call to the function that serves it. The DLL

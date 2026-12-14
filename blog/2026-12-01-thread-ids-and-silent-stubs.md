@@ -7,7 +7,7 @@ description: "Per-process thread numbers made OpenThread open the caller's own t
 ---
 
 Two loose ends came out of the about:support investigation (#69, see
-[the post on the two runners](2026-12-01-two-runners-one-stub.md)). Both
+the post on the two runners). Both
 are about something OTW got "locally right" and globally wrong.
 
 ## Part 1: thread 3 of which process?
