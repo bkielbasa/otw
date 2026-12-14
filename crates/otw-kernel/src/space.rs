@@ -267,6 +267,10 @@ pub struct AddressSpace {
     generation: std::sync::atomic::AtomicU64,
     /// The host thread holding `inner` (0: none), see [`Held`].
     holder: std::sync::atomic::AtomicU64,
+    /// How many changes the log has had (`Inner::end`), published as the
+    /// record is let go: a CPU that has applied as many is up to date
+    /// without taking the lock ([`AddressSpace::changes`]).
+    changes: std::sync::atomic::AtomicUsize,
 }
 
 /// A number for the calling host thread (never 0).
@@ -286,6 +290,7 @@ fn thread_number() -> u64 {
 struct Held<'a> {
     guard: MutexGuard<'a, Inner>,
     holder: &'a std::sync::atomic::AtomicU64,
+    changes: &'a std::sync::atomic::AtomicUsize,
 }
 
 impl std::ops::Deref for Held<'_> {
@@ -303,6 +308,8 @@ impl std::ops::DerefMut for Held<'_> {
 
 impl Drop for Held<'_> {
     fn drop(&mut self) {
+        // Still locked: no change comes between the count and the release.
+        self.changes.store(self.guard.end(), std::sync::atomic::Ordering::SeqCst);
         self.holder.store(0, std::sync::atomic::Ordering::SeqCst);
     }
 }
@@ -319,7 +326,7 @@ impl AddressSpace {
     fn lock(&self) -> Held<'_> {
         let guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.holder.store(thread_number(), std::sync::atomic::Ordering::SeqCst);
-        Held { guard, holder: &self.holder }
+        Held { guard, holder: &self.holder, changes: &self.changes }
     }
 
     /// Bring a TLB fill hook's copy of the executable ranges up to date
@@ -491,6 +498,13 @@ impl AddressSpace {
         // given out again at once.
         self.barrier(cursor.0);
         true
+    }
+
+    /// How many changes the address space has had so far: a CPU that
+    /// applied them (`sync` after reading this) has nothing to catch up
+    /// on while the count stays the same.
+    pub fn changes(&self) -> usize {
+        self.changes.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Apply to this CPU the changes made since it last did.

@@ -230,6 +230,10 @@ struct RunState<'a> {
     process: Arc<ProcessShared>,
     /// This CPU's place in the address space's change log.
     cursor: Option<Cursor>,
+    /// The address space's change count when this CPU last applied the
+    /// changes (`sync_space`): while it is the same, the CPU's mappings
+    /// are the process's.
+    space_seen: std::cell::Cell<usize>,
     /// This CPU runs one thread on a host thread of its own.
     worker: bool,
     /// How to make a CPU for another thread.
@@ -295,6 +299,7 @@ impl<'a> RunState<'a> {
         Self {
             process,
             cursor: None,
+            space_seen: std::cell::Cell::new(0),
             worker: false,
             recipe: None,
             flags: Arc::new(super::space::CpuFlags::default()),
@@ -407,7 +412,26 @@ fn sync_space(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
         (state.process.space.clone(), state.cursor)
     };
     if let Some(mut cursor) = cursor {
+        // Counted first: what comes after the count is applied next time.
+        let seen = space.changes();
         space.sync(uc, &mut cursor);
+        state.borrow().space_seen.set(seen);
+    }
+}
+
+/// Apply the address-space changes other CPUs made, if there are any this
+/// CPU has not: before the subsystem reads or writes the program's memory
+/// through it. A call that gave the process's lock up in the middle (a
+/// sleep, slow work, a wait that did not keep up) comes back to memory
+/// other threads mapped meanwhile; through this CPU's old mappings a
+/// 32-bit Firefox thread finishing the IPC thread's pipe read wrote the
+/// message to nowhere, and the IPC thread read the buffer's old bytes
+/// ("failed to read handle payload", #414).
+fn keep_up(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
+    // (A caller changing the CPU's state meanwhile: it is left as it is.)
+    let behind = state.try_borrow().is_ok_and(|state| state.cursor.is_some() && state.process.space.changes() != state.space_seen.get());
+    if behind {
+        sync_space(uc, state);
     }
 }
 
@@ -1318,8 +1342,18 @@ pub(crate) fn read_guest(uc: &Unicorn<'_, ()>, va: u64, len: usize) -> Option<Ve
     Some(bytes)
 }
 
+impl UnicornGuestMemory<'_, '_, '_, '_> {
+    /// This CPU's mappings brought up to date (`keep_up`).
+    fn keep_up(&mut self) {
+        if let Some(run) = self.run {
+            keep_up(self.uc, run);
+        }
+    }
+}
+
 impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.keep_up();
         crate::cpu::read_guest(self.uc, va as u64, len)
     }
 
@@ -1364,18 +1398,22 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     }
 
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.keep_up();
         self.uc.mem_write(va as u64, bytes).ok()
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        self.keep_up();
         crate::cpu::read_guest(self.uc, va, len)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.keep_up();
         self.uc.mem_write(va, bytes).ok()
     }
 
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.keep_up();
         self.uc.mem_write(va as u64, &value.to_le_bytes()).ok()
     }
 
@@ -3875,6 +3913,40 @@ mod tests {
         assert_eq!([word(DATA + 0x100), word(DATA + 0x104)], TIBS, "each thread's FS is its own TIB");
         assert_ne!(word(DATA + 20), 0, "the first thread got no answer while it spun: the threads took turns");
         assert_eq!(word(DATA), 2 * ROUNDS, "`lock inc` lost increments");
+    }
+
+    /// #414: a 32-bit process has no pool every CPU maps once: each CPU
+    /// maps what the others allocate as it catches up. A thread in a call
+    /// that gave the lock up (a sleep, a wait) and came back had not: it
+    /// finished the IPC thread's pipe read into a buffer that thread had
+    /// just allocated, the write found no memory there, and 32-bit
+    /// Firefox's IPC thread parsed the buffer's old bytes ("failed to
+    /// read handle payload", an assertion's int3). The subsystem's reads
+    /// and writes through a CPU now catch it up first, unmaps included.
+    #[test]
+    fn a_cpu_back_in_a_call_reaches_memory_another_cpu_mapped_meanwhile() {
+        const BUFFER: u64 = 0x4281_1000;
+        let process = ProcessShared::new(true);
+        let mut ipc = thread_cpu(false).unwrap();
+        let mut other = thread_cpu(false).unwrap();
+        let ipc_state = RefCell::new(RunState::new(process.clone()));
+        let other_state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        ipc_state.borrow_mut().cursor = Some(process.space.attach(&mut ipc));
+        other_state.borrow_mut().cursor = Some(process.space.attach(&mut other));
+        // The other thread entered its call up to date.
+        sync_space(&mut other, &other_state);
+        // The IPC thread allocates its read buffer meanwhile.
+        map_in(&mut ipc, &ipc_state, BUFFER, 0x1000).unwrap();
+        // The other thread, back in its call, finishes the read.
+        let mut memory = UnicornGuestMemory { uc: &mut other, run: Some(&other_state) };
+        assert_eq!(memory.write_bytes(BUFFER as u32 + 0x10, b"message"), Some(()), "the message reaches the buffer");
+        assert_eq!(ipc.mem_read_as_vec(BUFFER + 0x10, 7).unwrap(), b"message", "the IPC thread reads it there");
+        assert_eq!(memory.read_bytes(BUFFER as u32 + 0x10, 7).as_deref(), Some(&b"message"[..]));
+        // Freed meanwhile: gone for the other CPU too, not its old bytes.
+        assert!(unmap_in(&mut ipc, &ipc_state, BUFFER, 0x1000));
+        let mut memory = UnicornGuestMemory { uc: &mut other, run: Some(&other_state) };
+        assert_eq!(memory.read_bytes(BUFFER as u32 + 0x10, 7), None);
+        assert_eq!(memory.write_u32(BUFFER as u32, 1), None);
     }
 
     #[test]

@@ -172,6 +172,9 @@ struct Recipe {
 struct RunState<'a> {
     process: Arc<ProcessShared>,
     cursor: Option<Cursor>,
+    /// The address space's change count when this CPU last applied the
+    /// changes (`sync_space`, `keep_up`).
+    space_seen: std::cell::Cell<usize>,
     worker: bool,
     recipe: Option<Rc<Recipe>>,
     flags: Arc<super::space::CpuFlags>,
@@ -204,6 +207,7 @@ impl<'a> RunState<'a> {
         Self {
             process,
             cursor: None,
+            space_seen: std::cell::Cell::new(0),
             worker: false,
             recipe: None,
             flags: Arc::new(super::space::CpuFlags::default()),
@@ -300,7 +304,19 @@ fn sync_space(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
         (state.process.space.clone(), state.cursor)
     };
     if let Some(mut cursor) = cursor {
+        let seen = space.changes();
         space.sync(uc, &mut cursor);
+        state.borrow().space_seen.set(seen);
+    }
+}
+
+/// Apply the address-space changes other CPUs made, if this CPU has not
+/// (before the subsystem touches the program's memory through it; as
+/// `cpu::keep_up`, #414).
+fn keep_up(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
+    let behind = state.try_borrow().is_ok_and(|state| state.cursor.is_some() && state.process.space.changes() != state.space_seen.get());
+    if behind {
+        sync_space(uc, state);
     }
 }
 
@@ -811,8 +827,18 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
     }
 }
 
+impl Arm64GuestMemory<'_, '_, '_, '_> {
+    /// This CPU's mappings brought up to date (`keep_up`).
+    fn keep_up(&mut self) {
+        if let Some(run) = self.run {
+            keep_up(self.uc, run);
+        }
+    }
+}
+
 impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.keep_up();
         crate::cpu::read_guest(self.uc, va as u64, len)
     }
 
@@ -850,18 +876,22 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     }
 
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.keep_up();
         self.uc.mem_write(va as u64, bytes).ok()
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        self.keep_up();
         crate::cpu::read_guest(self.uc, va, len)
     }
 
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.keep_up();
         self.uc.mem_write(va, bytes).ok()
     }
 
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.keep_up();
         self.uc.mem_write(va as u64, &value.to_le_bytes()).ok()
     }
 
