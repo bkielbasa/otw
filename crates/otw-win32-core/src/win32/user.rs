@@ -4470,7 +4470,14 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     if let Some(until) = shared.gui.script_until {
         if std::time::Instant::now() < until {
             drop(shared);
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            // Without the process's lock: a thread on a CPU of its own
+            // (OTW_PARALLEL_THREADS=1, bare metal) cannot make a call
+            // while it is held, and the thread feeding the script loops
+            // here for the whole timed step. NSIS's installing thread
+            // made one call every `t` of the script, the 5 s of a step,
+            // and Notepad++'s setup ran out of script before it had
+            // installed (#415).
+            crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(5)));
             return true;
         }
         shared.gui.script_until = None;
@@ -10112,6 +10119,40 @@ mod tests {
         assert!(shared.gui.input.is_empty(), "no key fed");
         let until = shared.gui.script_until.expect("a timed wait");
         assert!(until >= before + std::time::Duration::from_millis(FOREGROUND_POLL_MS) && until <= std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+    }
+
+    /// #415: the thread feeding the script loops in `feed_script` for the
+    /// whole of a timed step (`t n`), and it did so holding the process's
+    /// lock. A thread on a CPU of its own (OTW_PARALLEL_THREADS=1) could
+    /// make no call meanwhile: Notepad++'s NSIS installing thread made one
+    /// call per step of the script, five seconds each, and setup ran out
+    /// of script before it had installed. Now another thread takes the
+    /// lock while the step lasts.
+    #[test]
+    fn a_timed_script_step_waits_without_the_process_lock() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.script = Some(["k 13"].map(String::from).into());
+        ctx.shared.borrow_mut().gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
+        let (lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "GetMessageW");
+        let took = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let other = {
+            let took = took.clone();
+            std::thread::spawn(move || {
+                // The installing thread's next call.
+                lock.acquire();
+                took.store(true, std::sync::atomic::Ordering::SeqCst);
+                lock.release();
+            })
+        };
+        let started = std::time::Instant::now();
+        while !took.load(std::sync::atomic::Ordering::SeqCst) && started.elapsed() < std::time::Duration::from_secs(10) {
+            assert!(feed_script(&ctx), "the step is still under way");
+        }
+        assert!(took.load(std::sync::atomic::Ordering::SeqCst), "the other thread never got the lock during the timed step");
+        assert!(crate::kernel::lock::holding(), "the feeding thread has the lock back");
+        assert!(ctx.shared.borrow().gui.input.is_empty(), "the key after the step is not fed yet");
+        drop(hold);
+        other.join().unwrap();
     }
 
     #[test]
