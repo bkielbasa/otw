@@ -1,0 +1,9945 @@
+//! USER32: windows, messages, painting and input.
+//!
+//! This is a host-side window manager in the spirit of the Win95 USER
+//! module. Windows form a tree; each top-level window owns a backing surface
+//! (in `GdiState::surfaces`) that GDI draws into and the host display
+//! composites. Messages are delivered synchronously to guest window
+//! procedures through [`GuestMemory::call_guest`], raw host input is routed
+//! into the queue at retrieval time, and WM_PAINT/WM_TIMER are synthesised
+//! from update regions and timers exactly when the queue is otherwise empty.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::{
+    kernel::pe::ImportName,
+    win32::gdi::{self, read_rect, sys_color, write_rect, DcTarget, SYSBRUSH_BASE},
+    win32::gfx::{self, Rect, Region, Rgb, Surface, Target},
+    win32::{
+        name_of, read_cstr, write_cstr, ApiContext, ApiOutcome, GuestClass, GuestHook, GuestMemory,
+        GuestMessage, GuestTimer, GuestWindow, GuiState, RawInput, SharedState,
+    },
+};
+
+pub const DESKTOP_HWND: u32 = 0x0000_0010;
+
+// Window styles.
+pub const WS_POPUP: u32 = 0x8000_0000;
+pub const WS_CHILD: u32 = 0x4000_0000;
+pub const WS_MINIMIZE: u32 = 0x2000_0000;
+pub const WS_VISIBLE: u32 = 0x1000_0000;
+pub const WS_DISABLED: u32 = 0x0800_0000;
+pub const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
+pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+pub const WS_MAXIMIZE: u32 = 0x0100_0000;
+pub const WS_CAPTION: u32 = 0x00C0_0000;
+pub const WS_BORDER: u32 = 0x0080_0000;
+pub const WS_DLGFRAME: u32 = 0x0040_0000;
+pub const WS_VSCROLL: u32 = 0x0020_0000;
+pub const WS_HSCROLL: u32 = 0x0010_0000;
+pub const WS_SYSMENU: u32 = 0x0008_0000;
+pub const WS_THICKFRAME: u32 = 0x0004_0000;
+pub const WS_MINIMIZEBOX: u32 = 0x0002_0000;
+pub const WS_MAXIMIZEBOX: u32 = 0x0001_0000;
+pub const WS_EX_DLGMODALFRAME: u32 = 0x0000_0001;
+pub const WS_EX_NOPARENTNOTIFY: u32 = 0x0000_0004;
+pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
+pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+pub const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+pub const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
+pub const WS_EX_CLIENTEDGE: u32 = 0x0000_0200;
+pub const WS_EX_STATICEDGE: u32 = 0x0002_0000;
+
+// Messages.
+pub const WM_CREATE: u32 = 0x0001;
+pub const WM_DESTROY: u32 = 0x0002;
+pub const WM_MOVE: u32 = 0x0003;
+pub const WM_SIZE: u32 = 0x0005;
+pub const WM_ACTIVATE: u32 = 0x0006;
+pub const WM_SETFOCUS: u32 = 0x0007;
+pub const WM_KILLFOCUS: u32 = 0x0008;
+pub const WM_ENABLE: u32 = 0x000A;
+pub const WM_SETTEXT: u32 = 0x000C;
+pub const WM_GETTEXT: u32 = 0x000D;
+pub const WM_GETTEXTLENGTH: u32 = 0x000E;
+pub const WM_PAINT: u32 = 0x000F;
+pub const WM_CLOSE: u32 = 0x0010;
+pub const WM_QUIT: u32 = 0x0012;
+pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_SHOWWINDOW: u32 = 0x0018;
+pub const WM_ACTIVATEAPP: u32 = 0x001C;
+pub const WM_SETCURSOR: u32 = 0x0020;
+pub const WM_MOUSEACTIVATE: u32 = 0x0021;
+pub const WM_GETMINMAXINFO: u32 = 0x0024;
+pub const WM_SETFONT: u32 = 0x0030;
+pub const WM_GETFONT: u32 = 0x0031;
+pub const WM_WINDOWPOSCHANGING: u32 = 0x0046;
+pub const WM_WINDOWPOSCHANGED: u32 = 0x0047;
+pub const WM_CONTEXTMENU: u32 = 0x007B;
+pub const WM_NCCREATE: u32 = 0x0081;
+pub const WM_NCDESTROY: u32 = 0x0082;
+pub const WM_NCCALCSIZE: u32 = 0x0083;
+pub const WM_NCHITTEST: u32 = 0x0084;
+pub const WM_NCPAINT: u32 = 0x0085;
+pub const WM_NCACTIVATE: u32 = 0x0086;
+pub const WM_GETDLGCODE: u32 = 0x0087;
+pub const WM_NCMOUSEMOVE: u32 = 0x00A0;
+pub const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+pub const WM_NCLBUTTONUP: u32 = 0x00A2;
+pub const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+pub const WM_NCRBUTTONDOWN: u32 = 0x00A4;
+pub const WM_NCRBUTTONUP: u32 = 0x00A5;
+pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_KEYUP: u32 = 0x0101;
+pub const WM_CHAR: u32 = 0x0102;
+pub const WM_SYSKEYDOWN: u32 = 0x0104;
+pub const SC_CLOSE: u32 = 0xF060;
+/// A class whose windows have no Close command (no Alt+F4).
+pub const CS_NOCLOSE: u32 = 0x0200;
+pub const WM_SYSKEYUP: u32 = 0x0105;
+pub const WM_SYSCHAR: u32 = 0x0106;
+pub const WM_INITDIALOG: u32 = 0x0110;
+pub const WM_COMMAND: u32 = 0x0111;
+pub const WM_SYSCOMMAND: u32 = 0x0112;
+pub const WM_TIMER: u32 = 0x0113;
+pub const WM_HSCROLL: u32 = 0x0114;
+pub const WM_VSCROLL: u32 = 0x0115;
+pub const WM_INITMENU: u32 = 0x0116;
+pub const WM_INITMENUPOPUP: u32 = 0x0117;
+pub const WM_MENUSELECT: u32 = 0x011F;
+pub const WM_ENTERIDLE: u32 = 0x0121;
+pub const WM_CTLCOLORMSGBOX: u32 = 0x0132;
+pub const WM_CTLCOLOREDIT: u32 = 0x0133;
+pub const WM_CTLCOLORLISTBOX: u32 = 0x0134;
+pub const WM_CTLCOLORBTN: u32 = 0x0135;
+pub const WM_CTLCOLORDLG: u32 = 0x0136;
+pub const WM_CTLCOLORSCROLLBAR: u32 = 0x0137;
+pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
+
+/// Caps Lock (bit 0), Num Lock (1), Scroll Lock (2) on: the session's, as
+/// the desktop follows the keyboards; GetKeyState's toggle bits for
+/// VK_CAPITAL, VK_NUMLOCK and VK_SCROLL.
+static LOCK_TOGGLES: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+pub fn set_lock_toggles(caps: bool, num: bool, scroll: bool) {
+    LOCK_TOGGLES.store(caps as u8 | (num as u8) << 1 | (scroll as u8) << 2, core::sync::atomic::Ordering::Release);
+}
+
+/// A key's state as GetKeyState gives it: the lock keys' toggle bits are
+/// the session's.
+fn key_state(keys: &[u8], vk: usize) -> u8 {
+    let state = keys.get(vk).copied().unwrap_or(0);
+    let lock = match vk {
+        0x14 => 0,
+        0x90 => 1,
+        0x91 => 2,
+        _ => return state,
+    };
+    let on = LOCK_TOGGLES.load(core::sync::atomic::Ordering::Acquire) & 1 << lock != 0;
+    (state & !1) | on as u8
+}
+const SPI_GETWHEELSCROLLLINES: u32 = 0x68;
+const SPI_GETWHEELSCROLLCHARS: u32 = 0x6C;
+pub const WM_MOUSEHWHEEL: u32 = 0x020E;
+/// A wheel notch.
+pub const WHEEL_DELTA: i32 = 120;
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_LBUTTONUP: u32 = 0x0202;
+pub const WM_LBUTTONDBLCLK: u32 = 0x0203;
+pub const WM_RBUTTONDOWN: u32 = 0x0204;
+pub const WM_RBUTTONUP: u32 = 0x0205;
+pub const WM_PARENTNOTIFY: u32 = 0x0210;
+pub const WM_ENTERMENULOOP: u32 = 0x0211;
+pub const WM_EXITMENULOOP: u32 = 0x0212;
+pub const WM_CAPTURECHANGED: u32 = 0x0215;
+
+// Hit-test codes.
+pub const HTERROR: i32 = -2;
+pub const HTTRANSPARENT: i32 = -1;
+pub const HTNOWHERE: i32 = 0;
+pub const HTCLIENT: i32 = 1;
+pub const HTCAPTION: i32 = 2;
+pub const HTSYSMENU: i32 = 3;
+pub const HTMENU: i32 = 5;
+pub const HTHSCROLL: i32 = 6;
+pub const HTVSCROLL: i32 = 7;
+pub const HTMINBUTTON: i32 = 8;
+pub const HTMAXBUTTON: i32 = 9;
+pub const HTLEFT: i32 = 10;
+pub const HTRIGHT: i32 = 11;
+pub const HTTOP: i32 = 12;
+pub const HTTOPLEFT: i32 = 13;
+pub const HTTOPRIGHT: i32 = 14;
+pub const HTBOTTOM: i32 = 15;
+pub const HTBOTTOMLEFT: i32 = 16;
+pub const HTBOTTOMRIGHT: i32 = 17;
+pub const HTBORDER: i32 = 18;
+pub const HTCLOSE: i32 = 20;
+
+pub const CAPTION_HEIGHT: i32 = 18;
+pub const MENU_HEIGHT: i32 = 19;
+pub const SCROLL_SIZE: i32 = 16;
+/// Height of the shell's taskbar along the bottom of the screen: the work
+/// area (SPI_GETWORKAREA, GetMonitorInfo, maximized windows) ends above it.
+pub const TASKBAR_HEIGHT: i32 = 28;
+
+const CW_USEDEFAULT: i32 = i32::MIN;
+
+pub fn lo(value: u32) -> i32 {
+    value as u16 as i16 as i32
+}
+
+pub fn hi(value: u32) -> i32 {
+    (value >> 16) as u16 as i16 as i32
+}
+
+pub fn make_long(low: i32, high: i32) -> u32 {
+    (low as u16 as u32) | ((high as u16 as u32) << 16)
+}
+
+// ── Geometry ──────────────────────────────────────────────────────────────
+
+pub fn has_menu_bar(window: &GuestWindow) -> bool {
+    window.menu != 0 && window.style & WS_CHILD == 0
+}
+
+/// Frame width for a style: thick frame, dialog frame or thin border.
+pub fn frame_width(style: u32, ex_style: u32) -> i32 {
+    if style & WS_THICKFRAME != 0 {
+        4
+    } else if style & WS_DLGFRAME != 0 || ex_style & WS_EX_DLGMODALFRAME != 0 {
+        3
+    } else if style & WS_BORDER != 0 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Non-client insets (left, top, right, bottom) of a window.
+pub fn nc_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
+    if let Some(insets) = window.nc_override {
+        return insets;
+    }
+    nc_insets_for(scroll_style(window), window.ex_style, has_menu_bar(window))
+}
+
+/// Ask a 64-bit program's window for its client area (WM_NCCALCSIZE with
+/// the window rectangle): a program may claim the caption for itself.
+/// The standard frame is what DefWindowProc gives.
+pub fn calc_nc_size<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+    if !ctx.shared.borrow().x64 {
+        return;
+    }
+    let Some((width, height, style)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height, w.style)) else {
+        return;
+    };
+    if style & WS_CHILD != 0 {
+        return;
+    }
+    // NCCALCSIZE_PARAMS: three RECTs and a WINDOWPOS pointer, then the
+    // WINDOWPOS (hwnd, insert after, x, y, cx, cy, flags).
+    let params = scratch(ctx, 128);
+    let pos = params + 56;
+    let mut bytes = Vec::new();
+    for _ in 0..3 {
+        for value in [0, 0, width, height] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    bytes.extend_from_slice(&(pos as u64).to_le_bytes());
+    bytes.extend_from_slice(&(hwnd as u64).to_le_bytes());
+    bytes.extend_from_slice(&0u64.to_le_bytes());
+    for value in [0, 0, width, height, 0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.resize(128, 0);
+    let _ = memory.write_bytes(params, &bytes);
+    send(ctx, memory, hwnd, WM_NCCALCSIZE, 1, params);
+    let rect: Vec<i32> = memory
+        .read_bytes(params, 16)
+        .unwrap_or_default()
+        .chunks_exact(4)
+        .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    free_scratch(ctx, params);
+    if rect.len() != 4 {
+        return;
+    }
+    let insets = (rect[0], rect[1], width - rect[2], height - rect[3]);
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some(window) = shared.gui.window_mut(hwnd) {
+        let standard = nc_insets_for(scroll_style(window), window.ex_style, has_menu_bar(window));
+        let chosen = (insets != standard).then_some(insets);
+        if window.nc_override != chosen {
+            window.nc_override = chosen;
+            window.nc_dirty = true;
+        }
+    }
+}
+
+/// A window's style as far as its own scroll bars go: a combo box passes
+/// WS_VSCROLL/WS_HSCROLL on to its drop-down list and shows none itself.
+fn scroll_style(window: &GuestWindow) -> u32 {
+    if crate::win32::controls::is_combo_class(&window.class) {
+        window.style & !(WS_VSCROLL | WS_HSCROLL)
+    } else {
+        window.style
+    }
+}
+
+pub fn nc_insets_for(style: u32, ex_style: u32, menu: bool) -> (i32, i32, i32, i32) {
+    let frame = frame_width(style, ex_style);
+    let mut insets = (frame, frame, frame, frame);
+    if style & WS_CAPTION == WS_CAPTION {
+        insets.1 += if ex_style & WS_EX_TOOLWINDOW != 0 {
+            15
+        } else {
+            CAPTION_HEIGHT
+        };
+    }
+    if menu {
+        insets.1 += MENU_HEIGHT;
+    }
+    let edge = if ex_style & WS_EX_CLIENTEDGE != 0 {
+        2
+    } else if ex_style & WS_EX_STATICEDGE != 0 {
+        1
+    } else {
+        0
+    };
+    insets.0 += edge;
+    insets.1 += edge;
+    insets.2 += edge;
+    insets.3 += edge;
+    if style & WS_VSCROLL != 0 {
+        insets.2 += SCROLL_SIZE;
+    }
+    if style & WS_HSCROLL != 0 {
+        insets.3 += SCROLL_SIZE;
+    }
+    insets
+}
+
+/// Client rectangle size of a window.
+pub fn client_size(window: &GuestWindow) -> (i32, i32) {
+    let (l, t, r, b) = nc_insets(window);
+    (
+        (window.width - l - r).max(0),
+        (window.height - t - b).max(0),
+    )
+}
+
+/// Position of a window's top-left corner inside its top-level window, and
+/// that top-level window's handle.
+pub fn origin_in_top(gui: &GuiState, hwnd: u32) -> Option<(u32, i32, i32)> {
+    let window = gui.window(hwnd)?;
+    if window.parent == 0 || window.style & WS_CHILD == 0 {
+        return Some((hwnd, 0, 0));
+    }
+    let parent = gui.window(window.parent)?;
+    let (top, px, py) = origin_in_top(gui, window.parent)?;
+    let (l, t, _, _) = nc_insets(parent);
+    Some((top, px + l + window.x, py + t + window.y))
+}
+
+/// Screen position of a window's top-left corner.
+pub fn window_screen_origin(gui: &GuiState, hwnd: u32) -> (i32, i32) {
+    match origin_in_top(gui, hwnd) {
+        Some((top, x, y)) => {
+            let top = gui.window(top);
+            (
+                top.map(|w| w.x).unwrap_or(0) + x,
+                top.map(|w| w.y).unwrap_or(0) + y,
+            )
+        }
+        None => (0, 0),
+    }
+}
+
+/// Screen position of a window's client origin.
+pub fn client_screen_origin(gui: &GuiState, hwnd: u32) -> (i32, i32) {
+    if hwnd == 0 || hwnd == DESKTOP_HWND {
+        return (0, 0);
+    }
+    let (x, y) = window_screen_origin(gui, hwnd);
+    let (l, t, _, _) = gui.window(hwnd).map(nc_insets).unwrap_or((0, 0, 0, 0));
+    (x + l, y + t)
+}
+
+pub fn window_screen_rect(gui: &GuiState, hwnd: u32) -> Rect {
+    if hwnd == DESKTOP_HWND || hwnd == 0 {
+        return Rect::new(0, 0, gui.screen.0, gui.screen.1);
+    }
+    let (x, y) = window_screen_origin(gui, hwnd);
+    let (w, h) = gui
+        .window(hwnd)
+        .map(|w| (w.width, w.height))
+        .unwrap_or((0, 0));
+    Rect::sized(x, y, w, h)
+}
+
+/// A window and all its ancestors are visible.
+pub fn is_visible_chain(gui: &GuiState, hwnd: u32) -> bool {
+    let mut current = hwnd;
+    for _ in 0..32 {
+        let Some(window) = gui.window(current) else {
+            return false;
+        };
+        if !window.visible || window.minimized {
+            return false;
+        }
+        if window.parent == 0 || window.style & WS_CHILD == 0 {
+            return true;
+        }
+        current = window.parent;
+    }
+    false
+}
+
+/// Children of `parent` in z-order from bottom to top.
+pub fn children(gui: &GuiState, parent: u32) -> Vec<u32> {
+    gui.windows
+        .iter()
+        .filter(|w| w.parent == parent && w.style & WS_CHILD != 0)
+        .map(|w| w.hwnd)
+        .collect()
+}
+
+/// Geometry of a DC on `hwnd`: top-level window, device origin inside its
+/// surface and the visible clip region in surface coordinates.
+pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32, i32, Region)> {
+    let window = gui.window(hwnd)?;
+    let (top, wx, wy) = origin_in_top(gui, hwnd)?;
+    let (l, t, r, b) = nc_insets(window);
+    let area = if client {
+        Rect::new(
+            wx + l,
+            wy + t,
+            wx + window.width - r,
+            wy + window.height - b,
+        )
+    } else {
+        Rect::sized(wx, wy, window.width, window.height)
+    };
+    let (ox, oy) = (area.left, area.top);
+    if !is_visible_chain(gui, hwnd) {
+        return Some((top, ox, oy, Region::empty()));
+    }
+    let mut clip = Region::from_rect(area);
+    // A window region (SetWindowRgn) clips the window's drawing, and its
+    // children's.
+    let shaped = |clip: Region, window: &GuestWindow, x: i32, y: i32| match &window.region {
+        Some(region) => {
+            let mut region = region.clone();
+            region.offset(x, y);
+            clip.intersect(&region)
+        }
+        None => clip,
+    };
+    clip = shaped(clip, window, wx, wy);
+    // Clip to every ancestor's client area.
+    let mut current = window;
+    while current.parent != 0 && current.style & WS_CHILD != 0 {
+        let Some(parent) = gui.window(current.parent) else {
+            break;
+        };
+        let (_, px, py) = origin_in_top(gui, parent.hwnd)?;
+        let (pl, pt, pr, pb) = nc_insets(parent);
+        clip = clip.intersect_rect(&Rect::new(
+            px + pl,
+            py + pt,
+            px + parent.width - pr,
+            py + parent.height - pb,
+        ));
+        clip = shaped(clip, parent, px, py);
+        // Ancestors with WS_CLIPSIBLINGS also hide siblings above them.
+        current = parent;
+    }
+    if client && window.style & WS_CLIPCHILDREN != 0 {
+        for child in children(gui, hwnd) {
+            let Some(child_window) = gui.window(child) else {
+                continue;
+            };
+            if !child_window.visible {
+                continue;
+            }
+            let (_, cx, cy) = origin_in_top(gui, child)?;
+            clip = clip.subtract_rect(&Rect::sized(
+                cx,
+                cy,
+                child_window.width,
+                child_window.height,
+            ));
+        }
+    }
+    if window.style & WS_CHILD != 0 && window.style & WS_CLIPSIBLINGS != 0 {
+        let siblings = children(gui, window.parent);
+        let position = siblings.iter().position(|s| *s == hwnd).unwrap_or(0);
+        for sibling in &siblings[position + 1..] {
+            let Some(sibling_window) = gui.window(*sibling) else {
+                continue;
+            };
+            if !sibling_window.visible {
+                continue;
+            }
+            let (_, sx, sy) = origin_in_top(gui, *sibling)?;
+            clip = clip.subtract_rect(&Rect::sized(
+                sx,
+                sy,
+                sibling_window.width,
+                sibling_window.height,
+            ));
+        }
+    }
+    Some((top, ox, oy, clip))
+}
+
+/// Deepest visible child of `hwnd` under the screen point, or `hwnd`.
+pub fn child_at(gui: &GuiState, hwnd: u32, sx: i32, sy: i32) -> u32 {
+    let mut current = hwnd;
+    'outer: for _ in 0..32 {
+        let (cx, cy) = client_screen_origin(gui, current);
+        let Some(window) = gui.window(current) else {
+            return current;
+        };
+        let (cw, ch) = client_size(window);
+        if !Rect::sized(cx, cy, cw, ch).contains(sx, sy) {
+            return current;
+        }
+        for child in children(gui, current).into_iter().rev() {
+            let Some(child_window) = gui.window(child) else {
+                continue;
+            };
+            if !child_window.visible {
+                continue;
+            }
+            let rect = Rect::sized(
+                cx + child_window.x,
+                cy + child_window.y,
+                child_window.width,
+                child_window.height,
+            );
+            if rect.contains(sx, sy) && in_window_region(child_window, sx - rect.left, sy - rect.top) {
+                current = child;
+                continue 'outer;
+            }
+        }
+        return current;
+    }
+    current
+}
+
+/// The windows a program shows on the taskbar, in its order: visible
+/// top-level windows with a title (minimized ones too), by Windows' rule:
+/// not owned by another window and not a tool window, unless
+/// WS_EX_APPWINDOW asks for a button. A process with no such window has
+/// none (the waiting half of an installer that re-ran itself elevated).
+pub fn taskbar_windows(gui: &GuiState) -> impl Iterator<Item = &GuestWindow> {
+    gui.windows.iter().filter(|w| {
+        let own_button = w.ex_style & WS_EX_APPWINDOW != 0 || (w.owner == 0 && w.ex_style & WS_EX_TOOLWINDOW == 0);
+        w.visible && w.parent == 0 && w.style & WS_CHILD == 0 && !w.title.is_empty() && own_button
+    })
+}
+
+/// The user clicked a window's taskbar button: the program's own thread
+/// brings it back if minimized and activates it (`fetch_message`).
+pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
+    if gui.window(hwnd).is_some() {
+        gui.pending_activate = Some(hwnd);
+        gui.mark_dirty();
+    }
+}
+
+/// Topmost visible top-level window under a screen point (inside its
+/// window region, if it has one; not where a layered window lets the
+/// mouse through, #337).
+pub fn top_level_at(gui: &GuiState, sx: i32, sy: i32) -> Option<u32> {
+    gui.windows
+        .iter()
+        .rev()
+        .filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.minimized)
+        .find(|w| Rect::sized(w.x, w.y, w.width, w.height).contains(sx, sy) && in_window_region(w, sx - w.x, sy - w.y) && !crate::win32::see_through::lets_mouse_through(w, sx - w.x, sy - w.y))
+        .map(|w| w.hwnd)
+}
+
+/// Whether (x, y), relative to the window's top-left corner, is inside its
+/// window region (`SetWindowRgn`): anywhere when it has none.
+pub fn in_window_region(window: &GuestWindow, x: i32, y: i32) -> bool {
+    window.region.as_ref().is_none_or(|region| region.contains(x, y))
+}
+
+/// Where a top-level window shows on the screen, `width` by `height`
+/// (its surface's size) at its position, less what its window region
+/// leaves out: screen rectangles, banded as Windows keeps regions. The
+/// compositor copies the window's surface only there, and the desktop
+/// shows elsewhere.
+pub fn shown_rects(window: &GuestWindow, width: i32, height: i32) -> Vec<Rect> {
+    let bounds = Rect::sized(0, 0, width, height);
+    let mut rects = match &window.region {
+        None if bounds.is_empty() => Vec::new(),
+        None => vec![bounds],
+        Some(region) => region.intersect_rect(&bounds).banded(),
+    };
+    for rect in &mut rects {
+        *rect = rect.offset(window.x, window.y);
+    }
+    rects
+}
+
+/// Rectangles of the caption buttons in window coordinates:
+/// (close, maximize, minimize).
+pub fn caption_buttons(window: &GuestWindow) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
+    if window.style & WS_CAPTION != WS_CAPTION || window.style & WS_SYSMENU == 0 {
+        return (None, None, None);
+    }
+    let frame = frame_width(window.style, window.ex_style);
+    let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
+    // Flat buttons as tall as the caption, side by side at its right.
+    let (bw, bh) = if tool { (18, 14) } else { (26, CAPTION_HEIGHT - 1) };
+    let top = frame;
+    let close = Rect::sized(window.width - frame - bw, top, bw, bh);
+    if tool || window.style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX) == 0 {
+        return (Some(close), None, None);
+    }
+    let max = Rect::sized(close.left - bw, top, bw, bh);
+    let min = Rect::sized(max.left - bw, top, bw, bh);
+    (Some(close), Some(max), Some(min))
+}
+
+/// Default non-client hit test in window coordinates.
+pub fn nc_hit_test(window: &GuestWindow, x: i32, y: i32) -> i32 {
+    if x < 0 || y < 0 || x >= window.width || y >= window.height {
+        return HTNOWHERE;
+    }
+    if let Some((l, t, r, b)) = window.nc_override {
+        // The program drew its own frame: outside its client area is
+        // border, or caption above it.
+        if x >= l && y >= t && x < window.width - r && y < window.height - b {
+            return HTCLIENT;
+        }
+        return if y < t && x >= l && x < window.width - r { HTCAPTION } else { HTBORDER };
+    }
+    let frame = frame_width(window.style, window.ex_style);
+    if window.style & WS_THICKFRAME != 0 && !window.maximized {
+        if let Some(hit) = crate::win32::cursor::frame_hit(Rect::sized(0, 0, window.width, window.height), x, y, frame, crate::win32::cursor::CORNER) {
+            return hit;
+        }
+    } else if x < frame || y < frame || x >= window.width - frame || y >= window.height - frame {
+        return HTBORDER;
+    }
+    let mut top = frame;
+    if window.style & WS_CAPTION == WS_CAPTION {
+        let caption = if window.ex_style & WS_EX_TOOLWINDOW != 0 {
+            15
+        } else {
+            CAPTION_HEIGHT
+        };
+        if y < top + caption {
+            let (close, max, min) = caption_buttons(window);
+            if close.is_some_and(|r| r.contains(x, y)) {
+                return HTCLOSE;
+            }
+            if max.is_some_and(|r| r.contains(x, y)) {
+                return HTMAXBUTTON;
+            }
+            if min.is_some_and(|r| r.contains(x, y)) {
+                return HTMINBUTTON;
+            }
+            if window.style & WS_SYSMENU != 0
+                && x < frame + 18
+                && window.ex_style & WS_EX_TOOLWINDOW == 0
+            {
+                return HTSYSMENU;
+            }
+            return HTCAPTION;
+        }
+        top += caption;
+    }
+    if has_menu_bar(window) {
+        if y < top + MENU_HEIGHT {
+            return HTMENU;
+        }
+    }
+    let (l, t, r, b) = nc_insets(window);
+    if scroll_style(window) & WS_VSCROLL != 0
+        && x >= window.width - r
+        && x < window.width - r + SCROLL_SIZE
+        && y >= t
+        && y < window.height - b
+    {
+        return HTVSCROLL;
+    }
+    if scroll_style(window) & WS_HSCROLL != 0
+        && y >= window.height - b
+        && y < window.height - b + SCROLL_SIZE
+        && x >= l
+        && x < window.width - r
+    {
+        return HTHSCROLL;
+    }
+    if x >= l && y >= t && x < window.width - r && y < window.height - b {
+        return HTCLIENT;
+    }
+    HTBORDER
+}
+
+// ── Painting helpers ─────────────────────────────────────────────────────
+
+/// Draw directly into the area of a window (bypassing guest DCs). Used for
+/// non-client frames, menus and the built-in controls.
+pub struct Painter<'a> {
+    pub surface: &'a mut Surface,
+    pub clip: Region,
+    pub ox: i32,
+    pub oy: i32,
+}
+
+impl Painter<'_> {
+    fn target(&mut self) -> Target<'_> {
+        Target {
+            surface: self.surface,
+            clip: &self.clip,
+        }
+    }
+
+    pub fn fill(&mut self, rect: Rect, color: Rgb) {
+        let rect = rect.offset(self.ox, self.oy);
+        let mono = gfx::MonoColors {
+            foreground: 0,
+            background: 0xFFFFFF,
+        };
+        self.target().fill_rect(
+            rect,
+            &gfx::Fill::Solid(color),
+            gfx::R2_COPYPEN,
+            (0, 0),
+            mono,
+        );
+    }
+
+    pub fn pixel(&mut self, x: i32, y: i32, color: Rgb) {
+        let (ox, oy) = (self.ox, self.oy);
+        self.target().plot(x + ox, y + oy, color, gfx::R2_COPYPEN);
+    }
+
+    pub fn hline(&mut self, x0: i32, x1: i32, y: i32, color: Rgb) {
+        self.fill(Rect::new(x0, y, x1, y + 1), color);
+    }
+
+    pub fn vline(&mut self, x: i32, y0: i32, y1: i32, color: Rgb) {
+        self.fill(Rect::new(x, y0, x + 1, y1), color);
+    }
+
+    /// Two-pixel 3D edge: outer top-left, inner top-left, outer
+    /// bottom-right, inner bottom-right colours.
+    pub fn edge(&mut self, rect: Rect, tl_outer: Rgb, tl_inner: Rgb, br_outer: Rgb, br_inner: Rgb) {
+        let Rect {
+            left,
+            top,
+            right,
+            bottom,
+        } = rect;
+        self.hline(left, right - 1, top, tl_outer);
+        self.vline(left, top, bottom - 1, tl_outer);
+        self.hline(left, right, bottom - 1, br_outer);
+        self.vline(right - 1, top, bottom, br_outer);
+        self.hline(left + 1, right - 2, top + 1, tl_inner);
+        self.vline(left + 1, top + 1, bottom - 2, tl_inner);
+        self.hline(left + 1, right - 1, bottom - 2, br_inner);
+        self.vline(right - 2, top + 1, bottom - 1, br_inner);
+    }
+
+    /// A flat one-pixel outline in `color` just inside `rect`.
+    pub fn outline(&mut self, rect: Rect, color: Rgb) {
+        crate::win32::theme::outline(self, rect, color);
+    }
+
+    /// The edge of a panel. Flat: a one-pixel outline.
+    pub fn raised(&mut self, rect: Rect) {
+        self.outline(rect, sys_color(16));
+    }
+
+    /// The edge of a button. Flat: a one-pixel outline.
+    pub fn raised_button(&mut self, rect: Rect) {
+        self.outline(rect, sys_color(16));
+    }
+
+    /// The edge of a field. Flat: a one-pixel outline, darker than a
+    /// button's.
+    pub fn sunken(&mut self, rect: Rect) {
+        self.outline(rect, 0x7A7A7A);
+    }
+
+    pub fn text(&mut self, x: i32, y: i32, text: &[u8], color: Rgb, bold: bool) -> i32 {
+        let face = gfx::pick_face(13, bold);
+        let (ox, oy) = (self.ox, self.oy);
+        let mut target = self.target();
+        gfx::draw_text(&mut target, face, x + ox, y + oy, text, color, false)
+    }
+
+    /// Text with `&` mnemonics underlined.
+    pub fn mnemonic_text(&mut self, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
+        let face = gfx::pick_face(13, false);
+        let mut pen = x;
+        let mut index = 0;
+        while index < text.len() {
+            let byte = text[index];
+            if byte == b'&' && index + 1 < text.len() {
+                index += 1;
+                let ch = text[index];
+                let w = face.advance(ch);
+                if ch != b'&' {
+                    self.hline(pen, pen + w, y + face.ascent + 1, color);
+                }
+                self.text(pen, y, &[ch], color, false);
+                pen += w;
+            } else {
+                pen += self.text(pen, y, &[byte], color, false);
+            }
+            index += 1;
+        }
+        pen - x
+    }
+
+    /// Disabled (greyed) text: flat, in the grey-text colour.
+    pub fn disabled_text(&mut self, x: i32, y: i32, text: &[u8]) {
+        self.mnemonic_text(x, y, text, sys_color(17));
+    }
+}
+
+pub fn text_width(text: &[u8]) -> i32 {
+    let face = gfx::pick_face(13, false);
+    text.iter()
+        .filter(|b| **b != b'&')
+        .map(|b| face.advance(*b))
+        .sum()
+}
+
+/// Run `paint` with a painter on `hwnd` (client or whole window area).
+pub fn with_painter<R>(
+    shared: &mut SharedState,
+    hwnd: u32,
+    client: bool,
+    paint: impl FnOnce(&mut Painter<'_>) -> R,
+) -> Option<R> {
+    let (top, ox, oy, clip) = dc_geometry(&shared.gui, hwnd, client)?;
+    ensure_surface(shared, top);
+    let mut surface = shared.gdi.surfaces.remove(&top)?;
+    let result = {
+        let mut painter = Painter {
+            surface: &mut surface,
+            clip,
+            ox,
+            oy,
+        };
+        paint(&mut painter)
+    };
+    shared.gdi.surfaces.insert(top, surface);
+    shared.gui.mark_dirty();
+    Some(result)
+}
+
+/// Make sure a top-level window's backing surface matches its size.
+pub fn ensure_surface(shared: &mut SharedState, top: u32) {
+    let Some(window) = shared.gui.window(top) else {
+        return;
+    };
+    let (w, h) = (window.width.max(1), window.height.max(1));
+    match shared.gdi.surfaces.get_mut(&top) {
+        Some(surface) => {
+            if surface.width != w || surface.height != h {
+                surface.resize(w, h, sys_color(15));
+                shared.gui.mark_dirty();
+            }
+        }
+        None => {
+            let mut surface = Surface::new(w, h, 24);
+            surface.pixels.fill(sys_color(15));
+            shared.gdi.surfaces.insert(top, surface);
+            shared.gui.mark_dirty();
+        }
+    }
+    sync_surface_alpha(shared, top);
+}
+
+/// Make top-level window `top`'s surface keep an alpha byte when the
+/// window is composed with it (a sheet of glass, a layered window's
+/// picture with an alpha per pixel: `see_through`, #288), and drop it
+/// when no longer.
+pub fn sync_surface_alpha(shared: &mut SharedState, top: u32) {
+    let Some(want) = shared.gui.window(top).map(crate::win32::see_through::wants_alpha) else {
+        return;
+    };
+    if let Some(surface) = shared.gdi.surfaces.get_mut(&top) {
+        if crate::win32::see_through::set_surface_alpha(surface, want) {
+            shared.gui.mark_dirty();
+        }
+    }
+}
+
+/// Draw the non-client area: frame, caption, menu bar, edges and scroll bars.
+pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
+    let Some(window) = shared.gui.window(hwnd).cloned() else {
+        return;
+    };
+    let active = {
+        let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
+        shared.gui.active_hwnd == top
+            || shared
+                .gui
+                .windows
+                .iter()
+                .any(|w| w.hwnd == shared.gui.active_hwnd && w.owner == top)
+    };
+    let menu_items = if has_menu_bar(&window) {
+        shared
+            .gui
+            .menus
+            .get(&window.menu)
+            .map(|menu| menu.items.clone())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let hot = shared
+        .gui
+        .menu_bar_hot
+        .filter(|(h, _)| *h == hwnd)
+        .map(|(_, i)| i);
+    // The caption shows the window class's icon.
+    let class_icon = shared
+        .gui
+        .classes
+        .iter()
+        .find(|class| class.name.eq_ignore_ascii_case(&window.class))
+        .and_then(|class| shared.gui.small_icon(class.icon))
+        .filter(|icon| icon.width == 16 && icon.height == 16)
+        .cloned();
+    if window.nc_override.is_some() {
+        // The program draws its own frame.
+        return;
+    }
+    with_painter(shared, hwnd, false, |p| {
+        let (w, h) = (window.width, window.height);
+        let frame = frame_width(window.style, window.ex_style);
+        let mut y = 0;
+        if frame >= 3 {
+            // Flat and dark: a one-pixel outline (the accent while the
+            // window is in use), the rest of the frame the caption's colour.
+            let fill = crate::win32::theme::caption(active);
+            for inset in 1..frame {
+                p.outline(Rect::new(inset, inset, w - inset, h - inset), fill);
+            }
+            p.outline(
+                Rect::new(0, 0, w, h),
+                crate::win32::theme::frame_outline(active),
+            );
+            y = frame;
+        } else if frame == 1 {
+            p.hline(0, w, 0, sys_color(6));
+            p.hline(0, w, h - 1, sys_color(6));
+            p.vline(0, 0, h, sys_color(6));
+            p.vline(w - 1, 0, h, sys_color(6));
+            y = 1;
+        }
+        if window.style & WS_CAPTION == WS_CAPTION {
+            let tool = window.ex_style & WS_EX_TOOLWINDOW != 0;
+            let caption = if tool { 15 } else { CAPTION_HEIGHT };
+            let bar = Rect::new(frame, y, w - frame, y + caption);
+            p.fill(bar, if active { sys_color(2) } else { sys_color(3) });
+            let text_color = if active { sys_color(9) } else { sys_color(19) };
+            let mut text_x = frame + 3;
+            if window.style & WS_SYSMENU != 0 && !tool {
+                match &class_icon {
+                    Some(icon) => {
+                        for (index, pixel) in icon.pixels.iter().enumerate() {
+                            if let Some(rgb) = pixel {
+                                let (ix, iy) =
+                                    (index as i32 % icon.width, index as i32 / icon.width);
+                                p.pixel(frame + 2 + ix, y + 1 + iy, *rgb);
+                            }
+                        }
+                    }
+                    None => draw_small_icon(p, frame + 2, y + 1),
+                }
+                text_x = frame + 20;
+            }
+            let (close, max, min) = caption_buttons(&window);
+            let limit = min
+                .or(max)
+                .or(close)
+                .map(|r| r.left - 2)
+                .unwrap_or(w - frame);
+            let title = &crate::win32::unicode::string_to_ansi(&window.title)[..];
+            let face = gfx::pick_face(13, false);
+            let mut shown = title.to_vec();
+            while !shown.is_empty() && text_x + face.text_width(&shown) > limit {
+                shown.pop();
+            }
+            if shown.len() < title.len() && shown.len() > 3 {
+                shown.truncate(shown.len() - 3);
+                shown.extend_from_slice(b"...");
+            }
+            p.text(
+                text_x,
+                y + (caption - face.height) / 2,
+                &shown,
+                text_color,
+                false,
+            );
+            for (rect, glyph) in [
+                (close, 0u8),
+                (max, if window.maximized { 3 } else { 1 }),
+                (min, 2),
+            ] {
+                if let Some(rect) = rect {
+                    crate::win32::theme::caption_button(p, rect, glyph, active, false);
+                }
+            }
+            y += caption;
+        }
+        if has_menu_bar(&window) {
+            let bar = Rect::new(frame, y, w - frame, y + MENU_HEIGHT);
+            p.fill(bar, sys_color(4));
+            let mut x = frame + 6;
+            for (index, item) in menu_items.iter().enumerate() {
+                let label = item
+                    .text
+                    .split(|b| *b == b'\t')
+                    .next()
+                    .unwrap_or(&[])
+                    .to_vec();
+                let width = text_width(&label) + 12;
+                let item_rect = Rect::new(x - 6, y + 1, x - 6 + width, y + MENU_HEIGHT - 1);
+                let disabled = item.flags & 0x3 != 0;
+                if hot == Some(index as i32) {
+                    crate::win32::theme::rounded(p, item_rect, 2, crate::win32::theme::MENU_HOT);
+                    p.mnemonic_text(x, y + 3, &label, sys_color(7));
+                } else if disabled {
+                    p.mnemonic_text(x, y + 3, &label, crate::win32::theme::TEXT_DISABLED);
+                } else {
+                    p.mnemonic_text(x, y + 3, &label, sys_color(7));
+                }
+                x += width;
+            }
+            p.hline(frame, w - frame, y + MENU_HEIGHT - 1, crate::win32::theme::BORDER);
+            y += MENU_HEIGHT;
+        }
+        let edge_rect = Rect::new(frame, y, w - frame, h - frame);
+        if window.ex_style & WS_EX_CLIENTEDGE != 0 {
+            // Two pixels: a top-level window's in its frame's colour; a
+            // control's a grey line and its own (window) colour inside.
+            let (outer, inner) = if window.style & WS_CHILD == 0 {
+                let fill = crate::win32::theme::caption(active);
+                (fill, fill)
+            } else {
+                (0x7A7A7A, sys_color(5))
+            };
+            p.outline(edge_rect, outer);
+            let inside = edge_rect.inflate(-1, -1);
+            p.outline(inside, inner);
+            // Scroll bars run up to the grey line.
+            let style = scroll_style(&window);
+            if style & WS_VSCROLL != 0 {
+                p.vline(inside.right - 1, inside.top, inside.bottom, crate::win32::theme::SCROLL_TRACK);
+            }
+            if style & WS_HSCROLL != 0 {
+                p.hline(inside.left, inside.right, inside.bottom - 1, crate::win32::theme::SCROLL_TRACK);
+            }
+        } else if window.ex_style & WS_EX_STATICEDGE != 0 {
+            p.hline(
+                edge_rect.left,
+                edge_rect.right,
+                edge_rect.top,
+                sys_color(16),
+            );
+            p.vline(
+                edge_rect.left,
+                edge_rect.top,
+                edge_rect.bottom,
+                sys_color(16),
+            );
+            p.hline(
+                edge_rect.left,
+                edge_rect.right,
+                edge_rect.bottom - 1,
+                sys_color(20),
+            );
+            p.vline(
+                edge_rect.right - 1,
+                edge_rect.top,
+                edge_rect.bottom,
+                sys_color(20),
+            );
+        }
+        let (l, t, r, b) = nc_insets(&window);
+        let style = scroll_style(&window);
+        if style & WS_VSCROLL != 0 {
+            let rect = Rect::new(w - r, t, w - r + SCROLL_SIZE, h - b);
+            let (min, max, pos, page) = window.scroll[1];
+            draw_scroll_bar(p, rect, true, min, max, pos, page);
+        }
+        if style & WS_HSCROLL != 0 {
+            let rect = Rect::new(l, h - b, w - r, h - b + SCROLL_SIZE);
+            let (min, max, pos, page) = window.scroll[0];
+            draw_scroll_bar(p, rect, false, min, max, pos, page);
+        }
+        if style & WS_VSCROLL != 0 && style & WS_HSCROLL != 0 {
+            p.fill(
+                Rect::new(w - r, h - b, w - r + SCROLL_SIZE, h - b + SCROLL_SIZE),
+                crate::win32::theme::SCROLL_TRACK,
+            );
+        }
+    });
+}
+
+fn draw_small_icon(p: &mut Painter<'_>, x: i32, y: i32) {
+    // A generic application glyph: a window outline with an accent bar.
+    let window = Rect::sized(x + 2, y + 3, 12, 10);
+    p.outline(window, crate::win32::theme::TEXT_DIM);
+    p.fill(
+        Rect::sized(window.left, window.top, window.width(), 3),
+        crate::win32::theme::ACCENT,
+    );
+}
+
+/// Draw a caption button of an active window. Glyphs: 0 close,
+/// 1 maximize, 2 minimize, 3 restore.
+pub fn caption_button(p: &mut Painter<'_>, rect: Rect, glyph: u8) {
+    crate::win32::theme::caption_button(p, rect, glyph, true, false);
+}
+
+/// Scroll bar geometry: (arrow size, thumb start, thumb size) along the axis.
+pub fn scroll_thumb(length: i32, min: i32, max: i32, pos: i32, page: u32) -> Option<(i32, i32)> {
+    let arrow = SCROLL_SIZE.min(length / 2);
+    let track = length - 2 * arrow;
+    let range = max - min + 1;
+    if max <= min || track < 8 {
+        return None;
+    }
+    let size = if page == 0 {
+        SCROLL_SIZE.min(track)
+    } else {
+        ((track as i64 * page as i64 / range.max(1) as i64) as i32).clamp(8, track)
+    };
+    let span = (range - page.max(1) as i32 + if page == 0 { 0 } else { 1 }).max(1);
+    let offset =
+        ((pos - min).clamp(0, span) as i64 * (track - size) as i64 / span.max(1) as i64) as i32;
+    Some((arrow + offset, size))
+}
+
+pub fn draw_scroll_bar(
+    p: &mut Painter<'_>,
+    rect: Rect,
+    vertical: bool,
+    min: i32,
+    max: i32,
+    pos: i32,
+    page: u32,
+) {
+    let length = if vertical {
+        rect.height()
+    } else {
+        rect.width()
+    };
+    let arrow_size = SCROLL_SIZE.min(length / 2);
+    crate::win32::theme::scroll_bar(
+        p,
+        rect,
+        vertical,
+        arrow_size,
+        scroll_thumb(length, min, max, pos, page),
+        max > min,
+    );
+}
+
+// ── Messaging ────────────────────────────────────────────────────────────
+
+/// Call a window procedure. Rust-backed procedures are dispatched directly;
+/// everything else runs as guest code.
+pub fn call_wndproc<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    proc_va: u32,
+    hwnd: u32,
+    msg: u32,
+    wparam: u32,
+    lparam: u32,
+) -> u32 {
+    if proc_va == 0 {
+        return 0;
+    }
+    if let Some(name) = ctx.procs.get(&proc_va).cloned() {
+        let args = [hwnd, msg, wparam, lparam];
+        return builtin_proc(ctx, memory, &name, &args);
+    }
+    crate::win32::unicode::call_proc(ctx, memory, proc_va, hwnd, msg, wparam, lparam).unwrap_or(0)
+}
+
+fn print_client<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, hwnd: u32, target: u32) {
+    let Some((width, height)) = ctx.shared.borrow().gui.window(hwnd).map(client_size) else { return };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        invalidate(&mut shared.gui, hwnd, None, true, false);
+    }
+    builtin_proc(ctx, memory, name, &[hwnd, WM_PAINT, 0, 0]);
+    let call = |memory: &mut M, dll: &str, function: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(ctx, memory, dll, &crate::kernel::pe::ImportName::ByName(function.into()), args, 0)
+            .map(|o| o.value)
+            .unwrap_or(0)
+    };
+    let dc = call(memory, "USER32.dll", "GetDC", &[hwnd]);
+    if dc != 0 {
+        call(memory, "GDI32.dll", "BitBlt", &[target, 0, 0, width as u32, height as u32, dc, 0, 0, 0x00CC_0020]);
+        call(memory, "USER32.dll", "ReleaseDC", &[hwnd, dc]);
+    }
+}
+
+fn builtin_proc<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    name: &str,
+    args: &[u32],
+) -> u32 {
+    let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+    // WM_PRINT / WM_PRINTCLIENT to a built-in control: paint it, then copy
+    // its client area into the caller's DC (double-buffered painting).
+    if matches!(msg, 0x0317 | 0x0318)
+        && name.starts_with("OTW_")
+        && !matches!(name, "OTW_SubclassProc" | "OTW_MenuProc")
+        && (msg == 0x0318 || lparam & 0x4 != 0)
+    {
+        print_client(ctx, memory, name, hwnd, wparam);
+        return 0;
+    }
+    // The leaves' window classes (the common controls').
+    if let Some(value) = crate::win32::dlls::registry::window_proc(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), name, hwnd, msg, wparam, lparam) {
+        return value;
+    }
+    match name {
+        "DefWindowProcA" | "DefMDIChildProcA" => {
+            def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        "DefFrameProcA" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        "DefDlgProcA" => {
+            crate::win32::controls::def_dlg_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        "OTW_MenuProc" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        "OTW_ComboBoxExProc" => crate::win32::controls::combo_ex_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        "OTW_ProgressProc" => crate::win32::controls::progress_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        // Tooltips: tools are accepted and never shown.
+        "OTW_TooltipProc" => match msg {
+            0x0404 | 0x0432 => 1,     // TTM_ADDTOOLA/W
+            0x0400..=0x04FF => 0,     // the other TTM_* messages
+            _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        },
+        "OTW_MDIClientProc" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        "OTW_ConsoleProc" => crate::win32::console::host::window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+        other => {
+            crate::win32::controls::control_proc(ctx, memory, other, hwnd, msg, wparam, lparam)
+        }
+    }
+}
+
+pub const WM_DISPLAYCHANGE: u32 = 0x007E;
+/// How many values wsprintfA reads after its format.
+const WSPRINTF_VALUES: usize = 16;
+
+/// The host changed the screen's size to `width` x `height`: the program
+/// sees the new size at once (GetSystemMetrics, the work area), and each
+/// top-level window is told when its thread next looks for messages.
+pub fn screen_changed(gui: &mut GuiState, width: i32, height: i32) {
+    if gui.screen == (width, height) {
+        return;
+    }
+    gui.screen = (width, height);
+    gui.display_pending = gui.windows.iter().filter(|w| w.parent == 0 && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
+    gui.mark_dirty();
+}
+
+/// Tell this thread's top-level windows the screen changed (as Windows
+/// broadcasts it): maximized windows fill the new work area, then every
+/// one gets WM_DISPLAYCHANGE (bits a pixel; the width and height).
+fn display_changed<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    if ctx.shared.borrow().gui.display_pending.is_empty() {
+        return;
+    }
+    let thread = memory.current_thread();
+    let (mine, screen) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let gui = &mut shared.gui;
+        let mut mine = Vec::new();
+        let pending = std::mem::take(&mut gui.display_pending);
+        for hwnd in pending {
+            if owned_by(gui, hwnd, thread) {
+                mine.push(hwnd);
+            } else if gui.window(hwnd).is_some() {
+                gui.display_pending.push(hwnd);
+            }
+        }
+        (mine, gui.screen)
+    };
+    let (sw, sh) = screen;
+    for hwnd in mine {
+        let maximized = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.maximized && !w.minimized).map(|w| frame_width(w.style, 0));
+        if let Some(frame) = maximized {
+            set_window_pos(ctx, memory, hwnd, 0, -frame, -frame, sw + 2 * frame, sh - TASKBAR_HEIGHT + 2 * frame, 0x0004 | 0x0010 | 0x0020);
+        }
+        send(ctx, memory, hwnd, WM_DISPLAYCHANGE, crate::win32::adapter::BITS, make_long(sw, sh));
+    }
+}
+
+/// Synchronously send a message to a window.
+pub fn send<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    msg: u32,
+    wparam: u32,
+    lparam: u32,
+) -> u32 {
+    if hwnd == 0xFFFF {
+        let tops: Vec<u32> = {
+            let shared = ctx.shared.borrow();
+            shared
+                .gui
+                .windows
+                .iter()
+                .filter(|w| w.parent == 0 || w.style & WS_CHILD == 0)
+                .map(|w| w.hwnd)
+                .collect()
+        };
+        for top in tops {
+            send(ctx, memory, top, msg, wparam, lparam);
+        }
+        return 1;
+    }
+    let proc_va = ctx.shared.borrow().gui.wndproc_for(hwnd);
+    if std::env::var_os("OTW_TRACE_MSG").is_some() {
+        eprintln!("[msg] send {hwnd:#x} {msg:#06x} w={wparam:#x} l={lparam:#x} proc={proc_va:x?}");
+    }
+    match proc_va {
+        Some(proc_va) => call_wndproc(ctx, memory, proc_va, hwnd, msg, wparam, lparam),
+        None => 0,
+    }
+}
+
+pub fn post(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) {
+    ctx.shared.borrow_mut().gui.posted.push_back(GuestMessage {
+        hwnd,
+        message: msg,
+        wparam,
+        lparam,
+    });
+    crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+}
+
+/// The wake-up key of a thread waiting for the answer to a message it sent
+/// to another thread (above every user-mode address, so no condition
+/// variable of the program's own has it).
+fn sent_wake_key(thread: u32) -> u32 {
+    0xFFFF_0000 | (thread & 0xFFFF)
+}
+
+/// How long a sender waits for the receiving thread to come and fetch its
+/// message before delivering it itself (a receiver that never pumps, or
+/// one that cannot run until the sender returns).
+const SEND_PATIENCE_MS: u64 = 5000;
+
+/// SendMessageA/W to a window of another thread: as on Windows, the window
+/// procedure runs on the window's own thread, when its message loop next
+/// looks for messages, while the sender waits. None when the window is the
+/// caller's own (or any thread's): the caller delivers it at once.
+pub fn send_across_threads<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    wide: bool,
+    args: &[u32],
+) -> Option<u32> {
+    let (hwnd, message, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+    let me = memory.current_thread();
+    {
+        let shared = ctx.shared.borrow();
+        if hwnd == 0xFFFF || shared.x64 || shared.gui.sending_here == me {
+            return None;
+        }
+        let owner = shared.gui.window(hwnd).map(|w| w.thread).unwrap_or(0);
+        if owner == 0 || owner == me {
+            return None;
+        }
+    }
+    let owner = ctx.shared.borrow().gui.window(hwnd).map(|w| w.thread).unwrap_or(0);
+    if crate::win32::sync::thread_ended(ctx, owner) {
+        return None;
+    }
+    loop {
+        // Messages other threads send to this one's windows meanwhile.
+        deliver_sent(ctx, memory);
+        let deliver_here = {
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            let sent = &mut shared.gui.sent;
+            // The call is made again after the thread came off the CPU: its
+            // message is already on its way.
+            match sent.iter().position(|s| s.from == me && s.hwnd == hwnd && s.message == message && s.callback.is_none()) {
+                Some(index) => {
+                    let entry = sent[index];
+                    if let Some(result) = entry.result {
+                        sent.remove(index);
+                        return Some(result);
+                    }
+                    if !entry.taken && now.saturating_sub(entry.since) >= SEND_PATIENCE_MS {
+                        sent.remove(index);
+                        true
+                    } else {
+                        false
+                    }
+                }
+                None => {
+                    sent.push(crate::win32::SentMessage {
+                        from: me,
+                        hwnd,
+                        message,
+                        wparam,
+                        lparam,
+                        wide,
+                        taken: false,
+                        result: None,
+                        since: now,
+                        remote: 0,
+                        callback: None,
+                    });
+                    drop(shared);
+                    crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+                    false
+                }
+            }
+        };
+        if deliver_here {
+            if std::env::var_os("OTW_TRACE_MSG").is_some() {
+                eprintln!("[msg] thread {owner} did not fetch {message:#x} for {hwnd:#x}: thread {me} delivers it");
+            }
+            ctx.shared.borrow_mut().gui.sending_here = me;
+            let name = if wide { "SendMessageW" } else { "SendMessageA" };
+            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0)
+                .map(|o| o.value)
+                .unwrap_or(0);
+            ctx.shared.borrow_mut().gui.sending_here = 0;
+            return Some(result);
+        }
+        match crate::win32::sync::nap(ctx, memory, sent_wake_key(me), 20) {
+            // The call is made again when the thread is back on the CPU.
+            crate::win32::sync::Nap::OffCpu => return Some(0),
+            _ => continue,
+        }
+    }
+}
+
+/// Deliver the messages other threads sent to this thread's windows, and
+/// hand each sender its result. Returns whether any was delivered.
+pub fn deliver_sent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+    let me = memory.current_thread();
+    let mut delivered = false;
+    // What other processes sent this one's windows.
+    crate::win32::xmsg::take(ctx);
+    loop {
+        let entry = {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            let Some(index) = (0..gui.sent.len()).find(|&i| {
+                let s = gui.sent[i];
+                !s.taken && gui.window(s.hwnd).is_none_or(|w| w.thread == me)
+            }) else {
+                return delivered;
+            };
+            if gui.sent[index].remote != 0 {
+                gui.sent.remove(index)
+            } else {
+                gui.sent[index].taken = true;
+                gui.sent[index]
+            }
+        };
+        if entry.remote != 0 {
+            // From another process: its data copied in, its answer sent back.
+            let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
+            crate::win32::xmsg::deliver(ctx, memory, entry.remote, entry.message, entry.lparam, &mut |ctx, memory, lparam| {
+                if !is_window(ctx, entry.hwnd) {
+                    return 0;
+                }
+                let args = [entry.hwnd, entry.message, entry.wparam, lparam];
+                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &args, 0)
+                    .map(|o| o.value)
+                    .unwrap_or(0)
+            });
+            delivered = true;
+            continue;
+        }
+        let result = if is_window(ctx, entry.hwnd) {
+            let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
+            let args = [entry.hwnd, entry.message, entry.wparam, entry.lparam];
+            crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &args, 0)
+                .map(|o| o.value)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        if let Some(slot) = ctx.shared.borrow_mut().gui.sent.iter_mut().find(|s| **s == entry) {
+            slot.result = Some(result);
+        }
+        crate::win32::sync::wake(ctx, sent_wake_key(entry.from), true);
+        if entry.callback.is_some() {
+            // The sender is called back when it next looks for messages.
+            crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+        }
+        delivered = true;
+    }
+}
+
+/// HWND_BROADCAST.
+const HWND_BROADCAST: u32 = 0xFFFF;
+
+/// SendMessageCallback(hwnd, msg, wParam, lParam, callback, data) (#309):
+/// the message is sent without waiting for it, and `callback(hwnd, msg,
+/// data, result)` is called with its result. As on Windows, a window of the
+/// caller's own thread gets it at once and the callback follows at once; a
+/// window of another thread gets it when that thread next looks for
+/// messages, and the caller is called back when it next does
+/// (GetMessage, PeekMessage). HWND_BROADCAST: each top-level window, a
+/// call back for each.
+pub fn send_message_callback<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wide: bool, args: &[u32]) -> u32 {
+    let (hwnd, message, wparam, lparam, callback) = (args[0], args[1], args[2], args[3], args[4]);
+    // A 64-bit program's data, whole (#283).
+    let data = crate::win32::x64::whole(ctx, args[5]);
+    let targets: Vec<u32> = if hwnd == HWND_BROADCAST {
+        let shared = ctx.shared.borrow();
+        shared.gui.windows.iter().filter(|w| w.parent == 0 || w.style & WS_CHILD == 0).map(|w| w.hwnd).collect()
+    } else if is_window(ctx, hwnd) {
+        vec![hwnd]
+    } else {
+        ctx.shared.borrow_mut().last_error = 1400; // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    };
+    let me = memory.current_thread();
+    for target in targets {
+        let owner = {
+            let shared = ctx.shared.borrow();
+            // (A 64-bit program's messages to other threads' windows are
+            // delivered by the sender, as SendMessage's are.)
+            if shared.x64 { 0 } else { shared.gui.window(target).map_or(0, |w| w.thread) }
+        };
+        if owner != 0 && owner != me && !crate::win32::sync::thread_ended(ctx, owner) {
+            let mut shared = ctx.shared.borrow_mut();
+            let since = shared.ticks();
+            shared.gui.sent.push(crate::win32::SentMessage {
+                from: me,
+                hwnd: target,
+                message,
+                wparam,
+                lparam,
+                wide,
+                taken: false,
+                result: None,
+                since,
+                remote: 0,
+                callback: Some((callback, data)),
+            });
+            drop(shared);
+            crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+            continue;
+        }
+        let name = if wide { "SendMessageW" } else { "SendMessageA" };
+        let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &[target, message, wparam, lparam], 0)
+            .map_or(0, |o| o.value);
+        let result = crate::win32::x64::result_whole(ctx, result);
+        call_send_callback(memory, callback, target, message, data, result);
+    }
+    1
+}
+
+/// A SENDASYNCPROC: `(hwnd, msg, data, result)`.
+fn call_send_callback<M: GuestMemory + ?Sized>(memory: &mut M, callback: u32, hwnd: u32, message: u32, data: u64, result: u64) {
+    if callback != 0 {
+        let _ = memory.call_guest_wide(callback, &[u64::from(hwnd), u64::from(message), data, result]);
+    }
+}
+
+/// Call back for the messages this thread sent with SendMessageCallback
+/// that other threads have answered. Returns whether any was called.
+pub fn send_callbacks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+    let me = memory.current_thread();
+    let mut called = false;
+    loop {
+        let answered = {
+            let mut shared = ctx.shared.borrow_mut();
+            let sent = &mut shared.gui.sent;
+            let index = sent.iter().position(|s| s.from == me && s.callback.is_some() && s.result.is_some());
+            index.map(|index| sent.remove(index))
+        };
+        let Some(entry) = answered else { return called };
+        let (callback, data) = entry.callback.unwrap_or_default();
+        call_send_callback(memory, callback, entry.hwnd, entry.message, data, u64::from(entry.result.unwrap_or(0)));
+        called = true;
+    }
+}
+
+/// WH_GETMESSAGE: the message GetMessage or PeekMessage is about to return
+/// (written at `msg`) goes to the thread's hooks first, with whether it is
+/// taken off the queue (PM_REMOVE). Qt's event dispatcher has one: it is
+/// where it lets itself be woken for posted events again (#126).
+fn get_message_hooks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, msg: u32, remove: bool) {
+    if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
+        let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, 0, u32::from(remove), msg);
+    }
+}
+
+const WH_GETMESSAGE: i32 = 3;
+
+/// The most extra bytes OTW keeps for a window class.
+const MAX_CLASS_EXTRA: u32 = 0x1000;
+
+/// Read, and with `new` replace, `width` bytes (4 or 8) of the extra bytes
+/// of `hwnd`'s class at byte offset `index` (#308): the previous value. None
+/// for no such window (ERROR_INVALID_WINDOW_HANDLE) or bytes past the
+/// class's `cbClsExtra` (ERROR_INVALID_INDEX), as Windows fails then.
+pub fn class_extra(ctx: &ApiContext, hwnd: u32, index: u32, width: usize, new: Option<u64>) -> Option<u64> {
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    let Some(name) = shared.gui.window(hwnd).map(|w| w.class.clone()) else {
+        shared.last_error = 1400;
+        return None;
+    };
+    let at = index as usize;
+    let slot = shared.gui.classes.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&name)).and_then(|c| c.extra.get_mut(at..at + width));
+    let Some(slot) = slot else {
+        shared.last_error = 1413;
+        return None;
+    };
+    let mut bytes = [0u8; 8];
+    bytes[..width].copy_from_slice(slot);
+    if let Some(new) = new {
+        slot.copy_from_slice(&new.to_le_bytes()[..width]);
+    }
+    Some(u64::from_le_bytes(bytes))
+}
+
+/// Call the hook chain of `kind` starting after `after` (0 = from the top).
+fn call_hooks<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    kind: i32,
+    after: u32,
+    code: u32,
+    wparam: u32,
+    lparam: u32,
+) -> Option<u32> {
+    let thread = memory.current_thread();
+    let hook = {
+        let shared = ctx.shared.borrow();
+        // A hook set for one thread sees only that thread's calls.
+        let hooks: Vec<GuestHook> = shared
+            .gui
+            .hooks
+            .iter()
+            .rev()
+            .filter(|h| h.kind == kind && (h.thread == 0 || h.thread == thread))
+            .copied()
+            .collect();
+        let start = if after == 0 {
+            0
+        } else {
+            hooks
+                .iter()
+                .position(|h| h.handle == after)
+                .map(|p| p + 1)
+                .unwrap_or(hooks.len())
+        };
+        hooks.get(start).copied()
+    };
+    let hook = hook?;
+    if ctx.shared.borrow().x64 {
+        return crate::win32::x64::call_hook(ctx, memory, hook.proc_va, kind, code, wparam, lparam);
+    }
+    memory.call_guest(hook.proc_va, &[code, wparam, lparam])
+}
+
+// ── Invalidation ─────────────────────────────────────────────────────────
+
+/// Add `rect` (client coordinates, `None` = whole client) to the update
+/// region. Children overlapping the area are invalidated too unless the
+/// window clips its children.
+pub fn invalidate(
+    gui: &mut GuiState,
+    hwnd: u32,
+    rect: Option<Rect>,
+    erase: bool,
+    all_children: bool,
+) {
+    let Some(window) = gui.window(hwnd) else {
+        return;
+    };
+    let (cw, ch) = client_size(window);
+    let client = Rect::new(0, 0, cw, ch);
+    let area = rect
+        .map(|r| r.normalized().intersect(&client))
+        .unwrap_or(client);
+    let clip_children = window.style & WS_CLIPCHILDREN != 0;
+    if let Some(window) = gui.window_mut(hwnd) {
+        if !area.is_empty() {
+            window.update = window.update.union_rect(&area);
+            window.erase |= erase;
+        }
+        if rect.is_none() {
+            window.nc_dirty = true;
+        }
+    }
+    gui.mark_dirty();
+    if area.is_empty() {
+        return;
+    }
+    if all_children || !clip_children {
+        for child in children(gui, hwnd) {
+            let Some(child_window) = gui.window(child) else {
+                continue;
+            };
+            if !child_window.visible {
+                continue;
+            }
+            let child_rect = Rect::sized(
+                child_window.x,
+                child_window.y,
+                child_window.width,
+                child_window.height,
+            );
+            let overlap = area.intersect(&child_rect);
+            if overlap.is_empty() {
+                continue;
+            }
+            let (l, t, _, _) = nc_insets(child_window);
+            let local = overlap.offset(-child_window.x - l, -child_window.y - t);
+            if let Some(child_window) = gui.window_mut(child) {
+                child_window.nc_dirty = true;
+            }
+            // A parent that paints over its children invalidates the
+            // whole overlapping subtree, whatever the children clip.
+            invalidate(gui, child, Some(local), erase, true);
+        }
+    }
+}
+
+/// Invalidate a window completely, including its frame and descendants.
+pub fn invalidate_all(gui: &mut GuiState, hwnd: u32) {
+    if let Some(window) = gui.window_mut(hwnd) {
+        window.nc_dirty = true;
+    }
+    invalidate(gui, hwnd, None, true, true);
+}
+
+/// Invalidate the part of `parent`'s client area covered by `rect`
+/// (parent client coordinates), e.g. after a child moved away.
+fn invalidate_parent_area(gui: &mut GuiState, parent: u32, rect: Rect) {
+    if parent == 0 {
+        return;
+    }
+    invalidate(gui, parent, Some(rect), true, false);
+}
+
+fn validate(gui: &mut GuiState, hwnd: u32, rect: Option<Rect>) {
+    if let Some(window) = gui.window_mut(hwnd) {
+        match rect {
+            Some(rect) => window.update = window.update.subtract_rect(&rect.normalized()),
+            None => {
+                window.update = Region::empty();
+                window.erase = false;
+            }
+        }
+    }
+}
+
+/// Windows in painting order: top-level windows bottom to top, each followed
+/// by its descendants (parents before children).
+/// The order windows get WM_PAINT in, as Windows picks them: a window
+/// before its children, and siblings from the top of the z-order down (so
+/// where siblings that do not clip each other overlap, the lower one paints
+/// last and shows: a dialog a program puts over controls of its parent).
+fn paint_order(gui: &GuiState) -> Vec<u32> {
+    fn walk(gui: &GuiState, hwnd: u32, out: &mut Vec<u32>) {
+        out.push(hwnd);
+        for child in children(gui, hwnd).into_iter().rev() {
+            walk(gui, child, out);
+        }
+    }
+    let mut out = Vec::new();
+    for window in &gui.windows {
+        if window.parent == 0 || window.style & WS_CHILD == 0 {
+            walk(gui, window.hwnd, &mut out);
+        }
+    }
+    out
+}
+
+/// Paint pending non-client areas and pick the next window that needs
+/// WM_PAINT (optionally restricted to `filter` and its descendants).
+fn next_paint(shared: &mut SharedState, filter: u32, thread: u32) -> Option<u32> {
+    let order = paint_order(&shared.gui);
+    for hwnd in order {
+        if !is_visible_chain(&shared.gui, hwnd) || !owned_by(&shared.gui, hwnd, thread) {
+            continue;
+        }
+        if filter != 0 && hwnd != filter && !is_descendant(&shared.gui, hwnd, filter) {
+            continue;
+        }
+        let (nc_dirty, needs_paint) = match shared.gui.window(hwnd) {
+            Some(w) => (w.nc_dirty, !w.update.is_empty()),
+            None => continue,
+        };
+        if nc_dirty {
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.nc_dirty = false;
+            }
+            paint_nc(shared, hwnd);
+        }
+        if needs_paint {
+            return Some(hwnd);
+        }
+    }
+    None
+}
+
+pub fn is_descendant(gui: &GuiState, hwnd: u32, ancestor: u32) -> bool {
+    let mut current = hwnd;
+    for _ in 0..32 {
+        let Some(window) = gui.window(current) else {
+            return false;
+        };
+        if window.parent == 0 || window.style & WS_CHILD == 0 {
+            return false;
+        }
+        if window.parent == ancestor {
+            return true;
+        }
+        current = window.parent;
+    }
+    false
+}
+
+// ── Window lifecycle ─────────────────────────────────────────────────────
+
+/// Register the built-in control classes once per process.
+/// LOGFONTA of the system's MS Sans Serif 8 at `weight`.
+fn system_logfont(weight: u32) -> Vec<u8> {
+    let mut font = vec![0u8; 60];
+    font[0..4].copy_from_slice(&(-11i32).to_le_bytes());
+    font[16..20].copy_from_slice(&weight.to_le_bytes());
+    font[28..41].copy_from_slice(b"MS Sans Serif");
+    font
+}
+
+/// The common controls COMCTL32 provides; a genuine COMCTL32 registers
+/// its own.
+pub const COMMON_CONTROL_CLASSES: [&str; 9] = [
+    "msctls_progress32",
+    "ComboBoxEx32",
+    "ToolbarWindow32",
+    "msctls_statusbar32",
+    "SysListView32",
+    "SysTabControl32",
+    "SysTreeView32",
+    "tooltips_class32",
+    "ReBarWindow32",
+];
+
+fn has_genuine_comctl32(ctx: &ApiContext) -> bool {
+    ctx.modules
+        .borrow()
+        .iter()
+        .any(|m| m.name.eq_ignore_ascii_case("comctl32.dll"))
+}
+
+/// A genuine COMCTL32 is being loaded: drop the subsystem's versions of its
+/// classes so that it registers its own.
+pub fn yield_common_controls(ctx: &ApiContext) {
+    ctx.shared
+        .borrow_mut()
+        .gui
+        .classes
+        .retain(|c| !COMMON_CONTROL_CLASSES.iter().any(|n| c.name.eq_ignore_ascii_case(n)));
+}
+
+pub fn ensure_builtin_classes(ctx: &ApiContext) {
+    let mut shared = ctx.shared.borrow_mut();
+    if shared
+        .gui
+        .classes
+        .iter()
+        .any(|c| c.name.eq_ignore_ascii_case("Button"))
+    {
+        return;
+    }
+    let builtin = |name: &str| ctx.builtin_proc(name);
+    let classes: [(&str, &str, u32, u32); 25] = [
+        ("msctls_progress32", "OTW_ProgressProc", 0x08, 16),
+        ("ComboBoxEx32", "OTW_ComboBoxExProc", 0x08, 6),
+        ("SysTreeView32", "OTW_TreeViewProc", 0x08, 0),
+        ("ReBarWindow32", "OTW_RebarProc", 0x08, 0),
+        ("tooltips_class32", "OTW_TooltipProc", 0x08, 0),
+        ("RICHEDIT", "OTW_RichEditProc", 0x08, 6),
+        // RICHED20.DLL's and MSFTEDIT.DLL's classes.
+        ("RichEdit20W", "OTW_RichEditProc", 0x08, 6),
+        ("RichEdit20A", "OTW_RichEditProc", 0x08, 6),
+        ("RICHEDIT50W", "OTW_RichEditProc", 0x08, 6),
+        // COMCTL32 6's link control, shown as its text.
+        ("SysLink", "OTW_StaticProc", 0x08, 16),
+        ("OTW_ColorPanel", "OTW_ColorPanelProc", 0x08, 0),
+        ("ToolbarWindow32", "OTW_ToolbarProc", 0x08, 0),
+        ("msctls_statusbar32", "OTW_StatusProc", 0x08, 0),
+        ("SysListView32", "OTW_ListViewProc", 0x08, 0),
+        ("SysTabControl32", "OTW_TabProc", 0x08, 0),
+        ("Button", "OTW_ButtonProc", 0x0B, 16),
+        ("Edit", "OTW_EditProc", 0x08, 6),
+        ("Static", "OTW_StaticProc", 0x08, 16),
+        ("ListBox", "OTW_ListBoxProc", 0x08, 6),
+        ("ComboBox", "OTW_ComboBoxProc", 0x08, 6),
+        ("ComboLBox", "OTW_ListBoxProc", 0x08, 6),
+        ("ScrollBar", "OTW_ScrollBarProc", 0x0B, 6),
+        ("MDIClient", "OTW_MDIClientProc", 0, 0),
+        ("#32770", "DefDlgProcA", 0x08, 30),
+        ("#32768", "OTW_MenuProc", 0x08, 0),
+    ];
+    let genuine_comctl32 = has_genuine_comctl32(ctx);
+    for (name, proc_name, style, extra) in classes {
+        if genuine_comctl32 && COMMON_CONTROL_CLASSES.contains(&name) {
+            continue;
+        }
+        let atom = 0xC000 + shared.gui.classes.len() as u32;
+        shared.gui.classes.push(GuestClass {
+            name: name.to_owned(),
+            wndproc: builtin(proc_name),
+            style,
+            wnd_extra: extra,
+            background: if name == "#32770" {
+                SYSBRUSH_BASE + 15 * 4
+            } else {
+                0
+            },
+            // As Windows' own classes: the I-beam over text, else the arrow.
+            cursor: builtin_class_cursor(name).handle(),
+            atom,
+            ..GuestClass::default()
+        });
+    }
+}
+
+const SPI_SETDESKWALLPAPER: u32 = 0x14;
+const SPI_GETDESKWALLPAPER: u32 = 0x73;
+
+fn string_to_ansi(text: &str) -> Vec<u8> {
+    crate::win32::unicode::string_to_ansi(text)
+}
+
+/// The program's user's `HKEY_CURRENT_USER` key path.
+fn user_hive(ctx: &ApiContext) -> String {
+    ctx.shared.borrow().token.hkcu().join("\\")
+}
+
+/// The background on the screen (as the shell showed it), else the
+/// user's as kept.
+fn desk_wallpaper(ctx: &ApiContext) -> crate::win32::wallpaper::Wallpaper {
+    crate::win32::wallpaper::current().unwrap_or_else(|| crate::win32::wallpaper::Wallpaper::load(&user_hive(ctx)))
+}
+
+/// SPI_SETDESKWALLPAPER: the picture at `path_va` ("" for none; NULL for
+/// the default one; SETWALLPAPER_DEFAULT, -1, the user's kept one) is the
+/// background; SPIF_UPDATEINIFILE (1) keeps it as the user's. FALSE (and
+/// ERROR_FILE_NOT_FOUND) for a picture that is not there or not one OTW
+/// reads.
+fn set_desk_wallpaper<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path_va: u32, flags: u32) -> u32 {
+    use crate::win32::wallpaper::{self, Wallpaper};
+    let hive = user_hive(ctx);
+    let wallpaper = match path_va {
+        0 => Wallpaper::default(),
+        u32::MAX => Wallpaper::load(&hive),
+        _ => {
+            let path = crate::win32::unicode::ansi_to_string(&read_cstr(memory, path_va));
+            let path = path.trim().to_string();
+            if !path.is_empty() {
+                let readable = crate::win32::crt::host_path_in(ctx, path.as_bytes())
+                    .and_then(|host| std::fs::read(host).ok())
+                    .is_some_and(|bytes| crate::win32::jpeg::is_jpeg(&bytes) || crate::win32::png::is_png(&bytes) || bytes.starts_with(b"BM"));
+                if !readable {
+                    ctx.shared.borrow_mut().last_error = 2;
+                    return 0;
+                }
+            }
+            Wallpaper { image: path, ..desk_wallpaper(ctx) }
+        }
+    };
+    let keep = flags & 1 != 0;
+    if keep {
+        wallpaper.save(&hive);
+    }
+    wallpaper::request(wallpaper, keep);
+    1
+}
+
+/// The cursor of a built-in control class.
+fn builtin_class_cursor(name: &str) -> crate::win32::cursor::Shape {
+    use crate::win32::cursor::Shape;
+    if name.eq_ignore_ascii_case("Edit") || name.to_ascii_uppercase().starts_with("RICHEDIT") {
+        Shape::IBeam
+    } else {
+        Shape::Arrow
+    }
+}
+
+/// DefWindowProc's WM_SETCURSOR for a window that is not a child whose
+/// parent set the cursor: the class's cursor over the client area, the
+/// resize cursors over the sizing borders, the arrow elsewhere. Returns
+/// whether it set one (TRUE stops further processing).
+pub fn default_set_cursor(gui: &mut GuiState, hwnd: u32, hit: i32) -> bool {
+    use crate::win32::cursor::Shape;
+    if hit == HTCLIENT {
+        let class = gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
+        let cursor = find_class(gui, &class).map(|c| c.cursor).unwrap_or(0);
+        if cursor == 0 {
+            return false;
+        }
+        gui.shown.set_cursor_handle(cursor);
+        return true;
+    }
+    gui.shown.set_cursor_handle(Shape::for_hit_test(hit).unwrap_or(Shape::Arrow).handle());
+    true
+}
+
+fn find_class<'a>(gui: &'a GuiState, class_va_or_name: &str) -> Option<&'a GuestClass> {
+    gui.classes
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(class_va_or_name))
+}
+
+fn class_name_from<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> String {
+    if va < 0x10000 {
+        return class_name_of_atom(ctx, va);
+    }
+    String::from_utf8_lossy(&read_cstr(memory, va)).into_owned()
+}
+
+/// The name of the class with atom `va` (the built-in ones included).
+pub fn class_name_of_atom(ctx: &ApiContext, va: u32) -> String {
+    {
+        let shared = ctx.shared.borrow();
+        if let Some(class) = shared.gui.classes.iter().find(|c| c.atom == va) {
+            return class.name.clone();
+        }
+        return match va {
+            0x80 => "Button".into(),
+            0x81 => "Edit".into(),
+            0x82 => "Static".into(),
+            0x83 => "ListBox".into(),
+            0x84 => "ScrollBar".into(),
+            0x85 => "ComboBox".into(),
+            0x8002 => "#32770".into(),
+            _ => format!("#{va}"),
+        };
+    }
+}
+
+/// `FindWindowEx`: the first window, from the top of the z-order, among
+/// the children of `parent` (top-level windows when 0) after `after`, with
+/// the class and title asked for (any when None).
+pub fn find_window(gui: &GuiState, parent: u32, after: u32, class: Option<&str>, title: Option<&str>) -> u32 {
+    let mut siblings = gui
+        .windows
+        .iter()
+        .rev()
+        .filter(|w| if parent == 0 { w.style & WS_CHILD == 0 } else { w.parent == parent });
+    if after != 0 {
+        // Skip up to and including `after`.
+        if !siblings.by_ref().any(|w| w.hwnd == after) {
+            return 0;
+        }
+    }
+    siblings
+        .find(|w| {
+            class.is_none_or(|c| w.class.eq_ignore_ascii_case(c)) && title.is_none_or(|t| w.title == t)
+        })
+        .map(|w| w.hwnd)
+        .unwrap_or(0)
+}
+
+/// HWND_MESSAGE, the parent of message-only windows.
+pub const HWND_MESSAGE: u32 = 0xFFFF_FFFD;
+
+/// `FindWindow` / `FindWindowEx`: the process's own windows first, then,
+/// for top-level windows (`parent` 0, or HWND_MESSAGE for message-only
+/// ones), every other process's, as Windows looks through the whole
+/// desktop: a program's second instance finds the first one's window
+/// (Firefox's remote window, #120).
+pub fn find_any_window(ctx: &ApiContext, parent: u32, after: u32, class: Option<&str>, title: Option<&str>) -> u32 {
+    let (own, me) = {
+        let shared = ctx.shared.borrow();
+        (find_window(&shared.gui, parent, after, class, title), shared.pid)
+    };
+    if own != 0 || (parent != 0 && parent != HWND_MESSAGE) {
+        return own;
+    }
+    // After one of its own windows: the others' come below them.
+    let after = if after != 0 && ctx.shared.borrow().gui.window(after).is_some() { 0 } else { after };
+    crate::win32::kobj::with(|k| k.find_top_level(me, after, parent == HWND_MESSAGE, class, title))
+}
+
+/// Parameters of `CreateWindowExA`.
+#[derive(Clone, Debug, Default)]
+pub struct CreateParams {
+    pub ex_style: u32,
+    pub class: String,
+    pub class_va: u32,
+    pub title: Vec<u8>,
+    pub title_va: u32,
+    pub style: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub parent: u32,
+    pub menu: u32,
+    pub instance: u32,
+    pub param: u32,
+}
+
+/// Allocate a scratch block of guest memory for message structures.
+pub fn scratch(ctx: &ApiContext, size: u32) -> u32 {
+    ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
+}
+
+pub fn free_scratch(ctx: &ApiContext, va: u32) {
+    if va != 0 {
+        ctx.shared.borrow_mut().heap.free(va);
+    }
+}
+
+pub fn create_window<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    params: CreateParams,
+) -> u32 {
+    ensure_builtin_classes(ctx);
+    let CreateParams {
+        ex_style,
+        class,
+        style,
+        parent,
+        ..
+    } = params.clone();
+    let (class_record, screen) = {
+        let shared = ctx.shared.borrow();
+        (find_class(&shared.gui, &class).cloned(), shared.gui.screen)
+    };
+    let Some(class_record) = class_record else {
+        eprintln!("[user] CreateWindowExA: unknown class {class:?}");
+        ctx.shared.borrow_mut().last_error = 1407; // ERROR_CANNOT_FIND_WND_CLASS
+        return 0;
+    };
+    let child = style & WS_CHILD != 0;
+    if child && parent == 0 {
+        return 0;
+    }
+    let (mut x, mut y, mut width, mut height) = (params.x, params.y, params.width, params.height);
+    if let Some(closed) = closed_combo_height(&class_record.name, style) {
+        height = closed;
+    }
+    if !child {
+        let cascade = {
+            let shared = ctx.shared.borrow();
+            shared
+                .gui
+                .windows
+                .iter()
+                .filter(|w| w.parent == 0 && w.style & WS_CAPTION != 0)
+                .count() as i32
+                % 8
+        };
+        if x == CW_USEDEFAULT {
+            x = 24 + cascade * 26;
+            y = 16 + cascade * 26;
+        }
+        if width == CW_USEDEFAULT {
+            width = (screen.0 * 3 / 4).min(800);
+            height = ((screen.1 - TASKBAR_HEIGHT) * 3 / 4).min(600);
+        }
+        if y == CW_USEDEFAULT {
+            y = 16 + cascade * 26;
+        }
+    } else {
+        if x == CW_USEDEFAULT {
+            x = 0;
+            y = 0;
+        }
+        if width == CW_USEDEFAULT {
+            width = 0;
+            height = 0;
+        }
+    }
+    let menu_handle = if !child && params.menu == 0 && class_record.menu_name != 0 {
+        crate::win32::menu::load_menu(ctx, memory, class_record.instance, class_record.menu_name)
+    } else if !child {
+        params.menu
+    } else {
+        0
+    };
+    let (owner, parent_hwnd) = if child {
+        (0, parent)
+    } else {
+        let owner = if parent != 0 {
+            ctx.shared
+                .borrow()
+                .gui
+                .top_level_for(parent)
+                .unwrap_or(parent)
+        } else {
+            0
+        };
+        (owner, 0)
+    };
+
+    let hwnd = {
+        let mut shared = ctx.shared.borrow_mut();
+        let hwnd = shared.new_hwnd();
+        let wndproc = class_record.wndproc;
+        let is_edit = class.eq_ignore_ascii_case("edit");
+        if is_edit {
+            shared.gui.edit_hwnd = hwnd;
+        }
+        let window = GuestWindow {
+            hwnd,
+            thread: memory.current_thread(),
+            class: class_record.name.clone(),
+            title: crate::win32::unicode::ansi_to_string(&params.title),
+            parent: parent_hwnd,
+            x,
+            y,
+            width: width.clamp(0, WINDOW_SIZE_LARGEST),
+            height: height.clamp(0, WINDOW_SIZE_LARGEST),
+            style: style & !(WS_VISIBLE | WS_MAXIMIZE | WS_MINIMIZE),
+            ex_style,
+            wndproc,
+            owner,
+            id: if child { params.menu } else { 0 },
+            menu: menu_handle,
+            instance: params.instance,
+            extra: vec![0; class_record.wnd_extra.min(4096) as usize],
+            disabled: style & WS_DISABLED != 0,
+            nc_dirty: true,
+            text: if is_edit {
+                params.title.clone()
+            } else {
+                Vec::new()
+            },
+            ..GuestWindow::default()
+        };
+        if child {
+            // New child windows go to the bottom of their siblings' z-order.
+            let position = shared
+                .gui
+                .windows
+                .iter()
+                .position(|w| w.parent == parent_hwnd && w.style & WS_CHILD != 0)
+                .unwrap_or(shared.gui.windows.len());
+            shared.gui.windows.insert(position, window);
+        } else {
+            shared.gui.windows.push(window);
+            if shared.gui.main_hwnd == 0 && style & WS_CAPTION == WS_CAPTION {
+                shared.gui.main_hwnd = hwnd;
+            }
+        }
+        if !child {
+            ensure_surface(&mut shared, hwnd);
+        }
+        hwnd
+    };
+    // Other processes' GetWindowThreadProcessId names this thread (#111).
+    let thread = memory.current_thread();
+    if thread != 0 {
+        crate::win32::kobj::with(|k| k.set_window_thread(hwnd, thread));
+    }
+    // Other processes' FindWindow finds a top-level window (#120).
+    if !child {
+        let window = crate::win32::kobj::TopLevel {
+            hwnd,
+            pid: ctx.shared.borrow().pid,
+            class: class_record.name.clone(),
+            title: crate::win32::unicode::ansi_to_string(&params.title),
+            message_only: parent == HWND_MESSAGE,
+        };
+        crate::win32::kobj::with(|k| k.add_top_level(window));
+    }
+
+    // CREATESTRUCT in guest memory, in the process's layout, followed by
+    // the CBT_CREATEWND that points to it.
+    let cs = scratch(ctx, 112);
+    let cs_view = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, cs);
+    let fields = [
+        params.param,
+        params.instance,
+        if child { params.menu } else { menu_handle },
+        parent,
+        height as u32,
+        width as u32,
+        y as u32,
+        x as u32,
+        style,
+        params.title_va,
+        params.class_va,
+        ex_style,
+    ];
+    for (index, value) in fields.iter().enumerate() {
+        cs_view.set(memory, index, *value);
+    }
+    // lpCreateParams: a 64-bit program's pointer whole (#283).
+    cs_view.set_wide(memory, 0, crate::win32::x64::whole(ctx, params.param));
+
+    // WH_CBT HCBT_CREATEWND lets MFC subclass the window before WM_NCCREATE.
+    let cbt = cs + crate::win32::x64::CREATESTRUCT.size(memory.ptr_size() == 8);
+    let cbt_view = crate::win32::x64::View::new(memory, &crate::win32::x64::CBT_CREATEWND, cbt);
+    cbt_view.set(memory, 0, cs);
+    cbt_view.set(memory, 1, 0);
+    if let Some(result) = call_hooks(ctx, memory, 5, 0, 3, hwnd, cbt) {
+        if result != 0 {
+            destroy_window_record(ctx, hwnd);
+            free_scratch(ctx, cs);
+            return 0;
+        }
+    }
+    if memory.stopping() {
+        free_scratch(ctx, cs);
+        return 0;
+    }
+
+    if send(ctx, memory, hwnd, WM_NCCREATE, 0, cs) == 0 {
+        send(ctx, memory, hwnd, WM_NCDESTROY, 0, 0);
+        destroy_window_record(ctx, hwnd);
+        free_scratch(ctx, cs);
+        return 0;
+    }
+    calc_nc_size(ctx, memory, hwnd);
+    if send(ctx, memory, hwnd, WM_CREATE, 0, cs) as i32 == -1 {
+        destroy_window(ctx, memory, hwnd);
+        free_scratch(ctx, cs);
+        return 0;
+    }
+    free_scratch(ctx, cs);
+    if !is_window(ctx, hwnd) {
+        return 0;
+    }
+    let (cw, ch) = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map(client_size).unwrap_or((0, 0))
+    };
+    send(ctx, memory, hwnd, WM_SIZE, 0, make_long(cw, ch));
+    send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
+    if child && ex_style & WS_EX_NOPARENTNOTIFY == 0 {
+        let id = params.menu;
+        send(
+            ctx,
+            memory,
+            parent,
+            WM_PARENTNOTIFY,
+            make_long(WM_CREATE as i32, id as i32),
+            hwnd,
+        );
+    }
+    if style & WS_MAXIMIZE != 0 {
+        show_window(ctx, memory, hwnd, 3);
+    } else if style & WS_VISIBLE != 0 {
+        show_window(ctx, memory, hwnd, 5);
+    }
+    hwnd
+}
+
+/// The geometry of another process's window (None: one of ours, or not
+/// a window).
+fn foreign_geometry(ctx: &ApiContext, hwnd: u32) -> Option<crate::win32::embed::Geometry> {
+    crate::win32::xmsg::other_process(ctx, hwnd)?;
+    crate::win32::embed::geometry_of(hwnd)
+}
+
+pub fn is_window(ctx: &ApiContext, hwnd: u32) -> bool {
+    hwnd == DESKTOP_HWND || ctx.shared.borrow().gui.window(hwnd).is_some()
+}
+
+/// The process and thread a window belongs to ((0, 0): no such window).
+/// Another process's window is known by its process only (its thread is
+/// given as 1, the first).
+pub fn window_owner(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
+    let shared = ctx.shared.borrow();
+    if let Some(window) = shared.gui.window(hwnd) {
+        let thread = if window.thread == 0 { shared.main_thread } else { window.thread };
+        return (shared.pid, thread);
+    }
+    if hwnd == DESKTOP_HWND {
+        return (shared.pid, shared.main_thread);
+    }
+    let me = shared.pid;
+    drop(shared);
+    // The thread that made it (#111), as its process noted it; thread ids
+    // are system-wide (`tid`).
+    match crate::win32::kobj::with(|k| k.window_process(hwnd).filter(|&pid| pid != me && k.running(pid)).map(|pid| (pid, k.window_thread(hwnd)))) {
+        Some((pid, thread)) => (pid, thread.unwrap_or_else(|| crate::win32::tid::first_thread(pid))),
+        None => (0, 0),
+    }
+}
+
+/// For tests: [`destroy_window_record`].
+#[cfg(test)]
+pub fn testing_destroy_window_record(ctx: &ApiContext, hwnd: u32) {
+    destroy_window_record(ctx, hwnd);
+}
+
+fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
+    crate::win32::kobj::remove_window(hwnd);
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.windows.retain(|w| w.hwnd != hwnd);
+    shared.gdi.surfaces.remove(&hwnd);
+    shared.gdi.layers.retain(|&top, layer| top != hwnd && layer.window != hwnd);
+    shared.gui.timers.retain(|t| t.hwnd != hwnd);
+    shared.gui.mark_dirty();
+}
+
+pub fn destroy_window<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+) -> bool {
+    let info = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map(|w| {
+            (
+                w.parent,
+                w.style,
+                Rect::sized(w.x, w.y, w.width, w.height),
+                w.visible,
+                w.id,
+            )
+        })
+    };
+    let Some((parent, style, rect, visible, id)) = info else {
+        return false;
+    };
+    let child = style & WS_CHILD != 0;
+    // Owned popups are destroyed first.
+    let owned: Vec<u32> = {
+        let shared = ctx.shared.borrow();
+        shared
+            .gui
+            .windows
+            .iter()
+            .filter(|w| w.owner == hwnd && w.style & WS_CHILD == 0)
+            .map(|w| w.hwnd)
+            .collect()
+    };
+    for popup in owned {
+        destroy_window(ctx, memory, popup);
+    }
+    if child {
+        let ex = ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.ex_style)
+            .unwrap_or(0);
+        if ex & WS_EX_NOPARENTNOTIFY == 0 {
+            send(
+                ctx,
+                memory,
+                parent,
+                WM_PARENTNOTIFY,
+                make_long(WM_DESTROY as i32, id as i32),
+                hwnd,
+            );
+        }
+    }
+    if visible {
+        // Hide without activation changes for children; top-level windows
+        // pass activation on below.
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            window.visible = false;
+        }
+        if child {
+            invalidate_parent_area(&mut ctx.shared.borrow_mut().gui, parent, rect);
+        }
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if shared.gui.capture == hwnd {
+            shared.gui.capture = 0;
+        }
+    }
+    send(ctx, memory, hwnd, WM_DESTROY, 0, 0);
+    // Destroy children bottom-up after the parent saw WM_DESTROY.
+    let kids = children(&ctx.shared.borrow().gui, hwnd);
+    for kid in kids {
+        destroy_window(ctx, memory, kid);
+    }
+    send(ctx, memory, hwnd, WM_NCDESTROY, 0, 0);
+    let (was_active, was_focus, is_main, owner) = {
+        let shared = ctx.shared.borrow();
+        let focus_inside = shared.gui.focus_hwnd == hwnd
+            || is_descendant(&shared.gui, shared.gui.focus_hwnd, hwnd);
+        (
+            shared.gui.active_hwnd == hwnd,
+            focus_inside,
+            shared.gui.main_hwnd == hwnd,
+            shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0),
+        )
+    };
+    destroy_window_record(ctx, hwnd);
+    if !child {
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::foreground::window_gone(pid, hwnd);
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if was_focus {
+            shared.gui.focus_hwnd = 0;
+        }
+        if is_main {
+            shared.gui.main_hwnd = 0;
+        }
+        shared.gui.mark_dirty();
+    }
+    if was_active {
+        ctx.shared.borrow_mut().gui.active_hwnd = 0;
+        let next = other_window(&ctx.shared.borrow().gui, hwnd, owner);
+        if let Some(next) = next {
+            activate(ctx, memory, next, 1);
+        }
+    }
+    true
+}
+
+/// The window activated when the active window `hwnd` (owned by `owner`)
+/// is hidden or destroyed (Wine's `WINPOS_ActivateOtherWindow`): its
+/// owner's top-level window if that can be activated, else the topmost
+/// window that can (on show, enabled, not a menu), else none. (Owned by a
+/// window that is still disabled, it is not the owner: a modal dialog's
+/// owner is enabled again before the dialog goes.)
+pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+    let can_activate = |w: &GuestWindow| {
+        w.hwnd != hwnd
+            && (w.parent == 0 || w.style & WS_CHILD == 0)
+            && w.visible
+            && !w.disabled
+            && w.ex_style & WS_EX_NOACTIVATE == 0
+            && w.class != "#32768"
+    };
+    if owner != 0 {
+        let top = gui.top_level_for(owner).unwrap_or(owner);
+        if gui.window(top).is_some_and(|w| can_activate(w)) {
+            return Some(top);
+        }
+    }
+    gui.windows.iter().rev().find(|w| can_activate(w) && !w.minimized).map(|w| w.hwnd)
+}
+
+/// `ShowWindow`. Returns whether the window was previously visible.
+pub fn show_window<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    cmd: u32,
+) -> bool {
+    let info = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map(|w| {
+            (
+                w.visible,
+                w.style,
+                w.parent,
+                Rect::sized(w.x, w.y, w.width, w.height),
+                w.maximized,
+                w.minimized,
+            )
+        })
+    };
+    let Some((was_visible, style, parent, rect, maximized, minimized)) = info else {
+        return false;
+    };
+    let child = style & WS_CHILD != 0;
+    let show = cmd != 0;
+    match cmd {
+        3 if !child && !maximized => {
+            // SW_SHOWMAXIMIZED: fill the work area.
+            let (sw, sh) = ctx.shared.borrow().gui.screen;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                if let Some(window) = shared.gui.window_mut(hwnd) {
+                    window.maximized = true;
+                    window.minimized = false;
+                    window.props.retain(|(name, _)| name != "OTW_RESTORE");
+                    window.props.push((
+                        "OTW_RESTORE".into(),
+                        ((rect.left as u32 & 0xFFFF) << 16) | (rect.top as u32 & 0xFFFF),
+                    ));
+                    window.props.push((
+                        "OTW_RESTORE_SIZE".into(),
+                        ((rect.width() as u32 & 0xFFFF) << 16) | (rect.height() as u32 & 0xFFFF),
+                    ));
+                }
+            }
+            let frame = frame_width(style, 0);
+            set_window_pos(
+                ctx,
+                memory,
+                hwnd,
+                0,
+                -frame,
+                -frame,
+                sw + 2 * frame,
+                sh - TASKBAR_HEIGHT + 2 * frame,
+                0x0004 | 0x0020,
+            );
+        }
+        2 | 6 | 7 if !child => {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.minimized = true;
+            }
+            ctx.shared.borrow_mut().gui.mark_dirty();
+            send(ctx, memory, hwnd, WM_SIZE, 1, 0);
+            // A minimized window gives up the activation: the next top-level
+            // window of the program gets it, or none does.
+            let was_active = ctx.shared.borrow().gui.active_hwnd == hwnd;
+            if cmd != 7 && was_active {
+                let next = {
+                    let shared = ctx.shared.borrow();
+                    shared
+                        .gui
+                        .windows
+                        .iter()
+                        .rev()
+                        .find(|w| {
+                            w.hwnd != hwnd
+                                && w.parent == 0
+                                && w.owner == 0
+                                && w.visible
+                                && !w.minimized
+                                && w.style & WS_CHILD == 0
+                                && w.style & WS_CAPTION == WS_CAPTION
+                        })
+                        .map(|w| w.hwnd)
+                };
+                match next {
+                    Some(next) => activate(ctx, memory, next, 1),
+                    None => deactivate_program(ctx, memory),
+                }
+            }
+            return was_visible;
+        }
+        1 | 9 if !child && (maximized || minimized) => {
+            let restore = {
+                let mut shared = ctx.shared.borrow_mut();
+                let window = shared.gui.window_mut(hwnd);
+                window.map(|w| {
+                    w.minimized = false;
+                    let was_max = w.maximized;
+                    w.maximized = false;
+                    let pos = w
+                        .props
+                        .iter()
+                        .find(|(n, _)| n == "OTW_RESTORE")
+                        .map(|(_, v)| *v);
+                    let size = w
+                        .props
+                        .iter()
+                        .find(|(n, _)| n == "OTW_RESTORE_SIZE")
+                        .map(|(_, v)| *v);
+                    (was_max, pos, size)
+                })
+            };
+            if let Some((true, Some(pos), Some(size))) = restore {
+                set_window_pos(
+                    ctx,
+                    memory,
+                    hwnd,
+                    0,
+                    hi(pos),
+                    lo(pos),
+                    hi(size),
+                    lo(size),
+                    0x0004 | 0x0020,
+                );
+            } else {
+                invalidate_all(&mut ctx.shared.borrow_mut().gui, hwnd);
+            }
+        }
+        _ => {}
+    }
+    if show != was_visible {
+        send(ctx, memory, hwnd, WM_SHOWWINDOW, show as u32, 0);
+        // The first time a window is shown it gets its size and position
+        // again, so children created after WM_CREATE can be laid out.
+        let first_show = show && {
+            let mut shared = ctx.shared.borrow_mut();
+            match shared.gui.window_mut(hwnd) {
+                Some(window) if !window.props.iter().any(|(k, _)| k == "otw_shown") => {
+                    window.props.push(("otw_shown".into(), 1));
+                    true
+                }
+                _ => false,
+            }
+        };
+        if first_show {
+            let geometry = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).map(|w| {
+                    let (cw, ch) = client_size(w);
+                    let (l, t, _, _) = nc_insets(w);
+                    (cw, ch, w.x + l, w.y + t, w.maximized)
+                })
+            };
+            if let Some((cw, ch, x, y, maximized)) = geometry {
+                send(
+                    ctx,
+                    memory,
+                    hwnd,
+                    WM_SIZE,
+                    if maximized { 2 } else { 0 },
+                    make_long(cw, ch),
+                );
+                send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
+            }
+        }
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(window) = shared.gui.window_mut(hwnd) {
+                window.visible = show;
+            }
+            if show {
+                invalidate_all(&mut shared.gui, hwnd);
+            } else if child {
+                invalidate_parent_area(&mut shared.gui, parent, rect);
+            }
+            shared.gui.mark_dirty();
+        }
+        if !show {
+            if !child {
+                let pid = ctx.shared.borrow().pid;
+                crate::win32::foreground::window_gone(pid, hwnd);
+            }
+            let (focus_inside, active) = {
+                let shared = ctx.shared.borrow();
+                (
+                    shared.gui.focus_hwnd == hwnd
+                        || is_descendant(&shared.gui, shared.gui.focus_hwnd, hwnd),
+                    shared.gui.active_hwnd == hwnd,
+                )
+            };
+            if focus_inside && child {
+                set_focus(ctx, memory, parent);
+            }
+            if active && !child {
+                let next = {
+                    let shared = ctx.shared.borrow();
+                    let owner = shared.gui.window(hwnd).map(|w| w.owner).unwrap_or(0);
+                    other_window(&shared.gui, hwnd, owner)
+                };
+                ctx.shared.borrow_mut().gui.active_hwnd = 0;
+                if let Some(next) = next {
+                    activate(ctx, memory, next, 1);
+                }
+            }
+        }
+    }
+    if show && !child && !matches!(cmd, 4 | 7 | 8) {
+        activate(ctx, memory, hwnd, 1);
+    }
+    was_visible
+}
+
+/// Whether a top-level window is one the user can see: on show and with
+/// an area (a WS_VISIBLE window of size 0 x 0, such as WiX Burn's message
+/// window, is not; a minimized one is, on the taskbar).
+pub fn shown_to_the_user(window: &GuestWindow) -> bool {
+    window.visible && window.width > 0 && window.height > 0
+}
+
+/// `SetForegroundWindow(hwnd)`: whether the window is the foreground one
+/// now. As far as Windows' rules let the calling process (`foreground`),
+/// its own window is activated, another process's is activated by that
+/// process's thread; when they do not, nothing is activated and the
+/// window's taskbar button flashes instead (#138).
+pub fn set_foreground_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> bool {
+    let me = ctx.shared.borrow().pid;
+    if let Some(owner) = crate::win32::xmsg::other_process(ctx, hwnd) {
+        if !crate::win32::kobj::with(|k| k.running(owner)) {
+            ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+            return false;
+        }
+        let taken = crate::win32::kobj::with(|k| k.give_foreground(me, owner, hwnd));
+        crate::win32::xmsg::activate_in(ctx, memory, owner, hwnd, taken);
+        return taken;
+    }
+    let top = ctx.shared.borrow().gui.top_level_for(hwnd);
+    let Some(top) = top else {
+        ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+        return false;
+    };
+    if !crate::win32::kobj::with(|k| k.may_take_foreground(me)) {
+        if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+            let fg = crate::win32::foreground::current();
+            eprintln!("[input] SetForegroundWindow {top:#x} of process {me:#x} refused: the foreground is {:#x} of process {:#x}", fg.hwnd, fg.pid);
+        }
+        flash_window(ctx, top, true);
+        return false;
+    }
+    activate(ctx, memory, top, 1);
+    true
+}
+
+/// Start (`on`) or stop a top-level window's taskbar button flashing;
+/// whether the window was active (FlashWindow's result).
+pub fn flash_window(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(top) = shared.gui.top_level_for(hwnd) else { return 0 };
+    let was_active = shared.gui.active_hwnd == top;
+    let flashing = &mut shared.gui.flashing;
+    flashing.retain(|&w| w != top);
+    // The window in use does not flash.
+    if on && !was_active {
+        flashing.push(top);
+    }
+    shared.gui.mark_dirty();
+    was_active as u32
+}
+
+/// Activate a top-level window: z-order, WM_NCACTIVATE, WM_ACTIVATE, focus.
+pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, how: u32) {
+    let top = {
+        let shared = ctx.shared.borrow();
+        shared.gui.top_level_for(hwnd)
+    };
+    let Some(top) = top else {
+        return;
+    };
+    let previous = ctx.shared.borrow().gui.active_hwnd;
+    // A window on show takes the foreground too, as far as Windows' rules
+    // let its process. One nobody can see never does (#135: WiX Burn's
+    // "WixBurnMessageWindow" is a WS_VISIBLE popup of size 0 x 0, made by
+    // its elevated engine as soon as it starts).
+    let (visible, pid) = {
+        let shared = ctx.shared.borrow();
+        (shared.gui.window(top).is_some_and(shown_to_the_user), shared.pid)
+    };
+    // One the rules keep from the foreground flashes on the taskbar
+    // instead, as a background program's new window does on Windows.
+    let refused = visible && !crate::win32::foreground::take(pid, top);
+    {
+        let flashing = &mut ctx.shared.borrow_mut().gui.flashing;
+        flashing.retain(|&w| w != top);
+        if refused {
+            flashing.push(top);
+        }
+    }
+    // Bring the window and its owned popups to the top of the z-order.
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == top) {
+            let window = shared.gui.windows.remove(index);
+            shared.gui.windows.push(window);
+        }
+        let owned: Vec<u32> = shared
+            .gui
+            .windows
+            .iter()
+            .filter(|w| w.owner == top && w.style & WS_CHILD == 0)
+            .map(|w| w.hwnd)
+            .collect();
+        for popup in owned {
+            if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == popup) {
+                let window = shared.gui.windows.remove(index);
+                shared.gui.windows.push(window);
+            }
+        }
+        // Topmost windows stay above.
+        let topmost: Vec<u32> = shared
+            .gui
+            .windows
+            .iter()
+            .filter(|w| w.ex_style & WS_EX_TOPMOST != 0 && w.parent == 0)
+            .map(|w| w.hwnd)
+            .collect();
+        for hwnd in topmost {
+            if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {
+                let window = shared.gui.windows.remove(index);
+                shared.gui.windows.push(window);
+            }
+        }
+        shared.gui.mark_dirty();
+    }
+    if previous == top {
+        return;
+    }
+    if previous != 0 && is_window(ctx, previous) {
+        send(ctx, memory, previous, WM_NCACTIVATE, 0, 0);
+        send(ctx, memory, previous, WM_ACTIVATE, 0, top);
+    }
+    ctx.shared.borrow_mut().gui.active_hwnd = top;
+    if previous == 0 {
+        send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);
+    }
+    send(ctx, memory, top, WM_NCACTIVATE, 1, 0);
+    let minimized = ctx
+        .shared
+        .borrow()
+        .gui
+        .window(top)
+        .map(|w| w.minimized)
+        .unwrap_or(false);
+    send(
+        ctx,
+        memory,
+        top,
+        WM_ACTIVATE,
+        make_long(how as i32, minimized as i32),
+        previous,
+    );
+    // DefWindowProc sets focus on activation; make sure focus is inside.
+    let focus = ctx.shared.borrow().gui.focus_hwnd;
+    let inside = {
+        let shared = ctx.shared.borrow();
+        focus == top || is_descendant(&shared.gui, focus, top)
+    };
+    // A disabled window too: an owner that a modal dialog (or the
+    // program, as Qt does with WS_DISABLED) still disables when the
+    // dialog goes takes the activation and the focus (#136).
+    if !inside && is_window(ctx, top) && ctx.shared.borrow().gui.active_hwnd == top {
+        focus_window(ctx, memory, top);
+    }
+}
+
+/// This program lost the foreground to another one: its active window
+/// becomes inactive and loses the focus, as with WM_ACTIVATEAPP(FALSE).
+pub fn deactivate_program<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    let previous = ctx.shared.borrow().gui.active_hwnd;
+    if previous == 0 || !is_window(ctx, previous) {
+        return;
+    }
+    send(ctx, memory, previous, WM_NCACTIVATE, 0, 0);
+    send(ctx, memory, previous, WM_ACTIVATE, 0, 0);
+    send(ctx, memory, previous, WM_ACTIVATEAPP, 0, 0);
+    let focus = ctx.shared.borrow().gui.focus_hwnd;
+    if focus != 0 {
+        send(ctx, memory, focus, WM_KILLFOCUS, 0, 0);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.focus_hwnd = 0;
+    shared.gui.active_hwnd = 0;
+    // Its frame is drawn again as inactive.
+    if let Some(window) = shared.gui.window_mut(previous) {
+        window.nc_dirty = true;
+    }
+    shared.gui.mark_dirty();
+}
+
+pub fn set_focus<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> u32 {
+    let previous = ctx.shared.borrow().gui.focus_hwnd;
+    if hwnd == previous {
+        return previous;
+    }
+    if hwnd != 0 {
+        let (top, disabled) = {
+            let shared = ctx.shared.borrow();
+            (
+                shared.gui.top_level_for(hwnd),
+                shared.gui.window(hwnd).map(|w| w.disabled).unwrap_or(true),
+            )
+        };
+        let Some(top) = top else {
+            return 0;
+        };
+        if disabled {
+            return 0;
+        }
+        if ctx.shared.borrow().gui.active_hwnd != top {
+            activate(ctx, memory, top, 1);
+            if ctx.shared.borrow().gui.focus_hwnd == hwnd {
+                return previous;
+            }
+        }
+    }
+    focus_window(ctx, memory, hwnd)
+}
+
+/// Move the focus to `hwnd` (0: none): WM_KILLFOCUS, WM_SETFOCUS. Unlike
+/// `SetFocus` it takes a disabled window: activation gives the window
+/// activated the focus whether or not it is enabled, as Windows' does
+/// (Wine's `set_focus_window` from `set_active_window`). Returns the window
+/// that had it.
+fn focus_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> u32 {
+    let previous = ctx.shared.borrow().gui.focus_hwnd;
+    if hwnd == previous {
+        return previous;
+    }
+    ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
+        eprintln!("[input] focus {previous:#x} -> {hwnd:#x} {class:?} (thread {})", memory.current_thread());
+    }
+    if previous != 0 && is_window(ctx, previous) {
+        send(ctx, memory, previous, WM_KILLFOCUS, hwnd, 0);
+    }
+    if hwnd != 0 && ctx.shared.borrow().gui.focus_hwnd == hwnd {
+        send(ctx, memory, hwnd, WM_SETFOCUS, previous, 0);
+    }
+    ctx.shared.borrow_mut().gui.mark_dirty();
+    previous
+}
+
+/// `SetWindowPos` core. Coordinates are parent-client (child) or screen.
+#[allow(clippy::too_many_arguments)]
+/// A drop-down combo box's window is its edit field only: the height it is
+/// given sets how far its list drops down.
+fn closed_combo_height(class: &str, style: u32) -> Option<i32> {
+    const CBS_DROPDOWN: u32 = 2;
+    (crate::win32::controls::is_combo_class(class) && style & 3 >= CBS_DROPDOWN).then_some(21)
+}
+
+/// The widest and tallest a window is: SetWindowPos and CreateWindowEx
+/// clamp a size to 32767, as Windows (and Wine's `fixup_flags`) do. A
+/// window's size was any i32 the program gave (#350).
+pub const WINDOW_SIZE_LARGEST: i32 = 32767;
+
+pub fn set_window_pos<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    after: u32,
+    x: i32,
+    y: i32,
+    cx: i32,
+    cy: i32,
+    flags: u32,
+) -> bool {
+    const SWP_NOSIZE: u32 = 0x1;
+    const SWP_NOMOVE: u32 = 0x2;
+    const SWP_NOZORDER: u32 = 0x4;
+    const SWP_NOREDRAW: u32 = 0x8;
+    const SWP_NOACTIVATE: u32 = 0x10;
+    const SWP_FRAMECHANGED: u32 = 0x20;
+    const SWP_SHOWWINDOW: u32 = 0x40;
+    const SWP_HIDEWINDOW: u32 = 0x80;
+    let info = {
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map(|w| {
+            (
+                Rect::sized(w.x, w.y, w.width, w.height),
+                w.style,
+                w.parent,
+                w.visible,
+            )
+        })
+    };
+    let Some((old, style, parent, visible)) = info else {
+        return false;
+    };
+    let child = style & WS_CHILD != 0;
+    let mut new = old;
+    if flags & SWP_NOMOVE == 0 {
+        new = Rect::sized(x, y, new.width(), new.height());
+    }
+    if flags & SWP_NOSIZE == 0 {
+        let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
+        let cy = closed_combo_height(&class, style).unwrap_or(cy);
+        new = Rect::sized(new.left, new.top, cx.clamp(0, WINDOW_SIZE_LARGEST), cy.clamp(0, WINDOW_SIZE_LARGEST));
+    }
+    // WM_WINDOWPOSCHANGING lets the window adjust the new placement.
+    // WINDOWPOS in the process's layout.
+    let wp = scratch(ctx, 48);
+    let wp_view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
+    let write_wp = |memory: &mut M, rect: Rect, flags: u32| {
+        for (index, value) in [
+            hwnd,
+            after,
+            rect.left as u32,
+            rect.top as u32,
+            rect.width() as u32,
+            rect.height() as u32,
+            flags,
+        ]
+        .iter()
+        .enumerate()
+        {
+            wp_view.set(memory, index, *value);
+        }
+    };
+    let moved = new.left != old.left || new.top != old.top;
+    let sized = new.width() != old.width() || new.height() != old.height();
+    let mut effective = flags;
+    if !moved {
+        effective |= SWP_NOMOVE;
+    }
+    if !sized {
+        effective |= SWP_NOSIZE;
+    }
+    write_wp(memory, new, effective);
+    if effective & (SWP_NOMOVE | SWP_NOSIZE) != (SWP_NOMOVE | SWP_NOSIZE)
+        || effective & (SWP_SHOWWINDOW | SWP_HIDEWINDOW | SWP_FRAMECHANGED) != 0
+    {
+        send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+        let v = |memory: &mut M, index: usize| wp_view.get32(memory, index) as i32;
+        new = Rect::sized(v(memory, 2), v(memory, 3), v(memory, 4).clamp(0, WINDOW_SIZE_LARGEST), v(memory, 5).clamp(0, WINDOW_SIZE_LARGEST));
+    }
+    let moved = new.left != old.left || new.top != old.top;
+    let sized = new.width() != old.width() || new.height() != old.height();
+    if std::env::var_os("OTW_DEBUG_POS").is_some() {
+        eprintln!("[pos] {hwnd:#x} {old:?} -> {new:?} flags={flags:#x}");
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(window) = shared.gui.window_mut(hwnd) {
+            window.x = new.left;
+            window.y = new.top;
+            window.width = new.width();
+            window.height = new.height();
+            if sized || flags & SWP_FRAMECHANGED != 0 {
+                window.nc_dirty = true;
+            }
+        }
+        if flags & SWP_NOZORDER == 0 {
+            if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {
+                let window = shared.gui.windows.remove(index);
+                let position = match after {
+                    1 => {
+                        // HWND_BOTTOM: before the first sibling.
+                        shared
+                            .gui
+                            .windows
+                            .iter()
+                            .position(|w| {
+                                (w.parent == parent && child && w.style & WS_CHILD != 0)
+                                    || (!child && w.style & WS_CHILD == 0)
+                            })
+                            .unwrap_or(0)
+                    }
+                    0 | 0xFFFF_FFFF | 0xFFFF_FFFE => shared.gui.windows.len(),
+                    other => shared
+                        .gui
+                        .windows
+                        .iter()
+                        .position(|w| w.hwnd == other)
+                        .unwrap_or(shared.gui.windows.len()),
+                };
+                let position = position.min(shared.gui.windows.len());
+                shared.gui.windows.insert(position, window);
+                if after == 0xFFFF_FFFF {
+                    if let Some(window) = shared.gui.window_mut(hwnd) {
+                        window.ex_style |= WS_EX_TOPMOST;
+                    }
+                } else if after == 0xFFFF_FFFE {
+                    if let Some(window) = shared.gui.window_mut(hwnd) {
+                        window.ex_style &= !WS_EX_TOPMOST;
+                    }
+                }
+            }
+        }
+        if !child {
+            ensure_surface(&mut shared, hwnd);
+        }
+        if flags & SWP_NOREDRAW == 0
+            && (sized || moved || flags & (SWP_FRAMECHANGED | SWP_NOZORDER) != SWP_NOZORDER)
+        {
+            if child && visible && (sized || moved) {
+                invalidate_parent_area(&mut shared.gui, parent, old);
+                invalidate_all(&mut shared.gui, hwnd);
+            } else if !child && sized {
+                invalidate_all(&mut shared.gui, hwnd);
+            } else if flags & SWP_FRAMECHANGED != 0 {
+                invalidate_all(&mut shared.gui, hwnd);
+            } else if child && visible && flags & SWP_NOZORDER == 0 {
+                invalidate_all(&mut shared.gui, hwnd);
+            }
+        } else if sized && !child {
+            invalidate_all(&mut shared.gui, hwnd);
+        }
+        shared.gui.mark_dirty();
+    }
+    if flags & SWP_SHOWWINDOW != 0 && !visible {
+        show_window(
+            ctx,
+            memory,
+            hwnd,
+            if flags & SWP_NOACTIVATE != 0 { 8 } else { 5 },
+        );
+    } else if flags & SWP_HIDEWINDOW != 0 && visible {
+        show_window(ctx, memory, hwnd, 0);
+    }
+    let mut final_flags = flags;
+    if !moved {
+        final_flags |= SWP_NOMOVE;
+    }
+    if !sized {
+        final_flags |= SWP_NOSIZE;
+    }
+    write_wp(memory, new, final_flags);
+    if sized || flags & SWP_FRAMECHANGED != 0 {
+        calc_nc_size(ctx, memory, hwnd);
+    }
+    if moved || sized || flags & SWP_FRAMECHANGED != 0 {
+        send(ctx, memory, hwnd, WM_WINDOWPOSCHANGED, 0, wp);
+    }
+    free_scratch(ctx, wp);
+    if flags & SWP_NOACTIVATE == 0 && !child && flags & SWP_NOZORDER == 0 && is_window(ctx, hwnd) {
+        let visible = ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.visible)
+            .unwrap_or(false);
+        if visible {
+            activate(ctx, memory, hwnd, 1);
+        }
+    }
+    true
+}
+
+// ── DefWindowProc ────────────────────────────────────────────────────────
+
+pub fn def_window_proc<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    msg: u32,
+    wparam: u32,
+    lparam: u32,
+) -> u32 {
+    match msg {
+        WM_NCCREATE => {
+            if lparam != 0 {
+                let title_va = crate::win32::x64::View::new(memory, &crate::win32::x64::CREATESTRUCT, lparam).get32(memory, 9);
+                if title_va >= 0x10000 {
+                    let title = read_cstr(memory, title_va);
+                    let mut shared = ctx.shared.borrow_mut();
+                    if let Some(window) = shared.gui.window_mut(hwnd) {
+                        window.title = crate::win32::unicode::ansi_to_string(&title);
+                        if window.style & WS_CHILD == 0 {
+                            crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
+                        }
+                    }
+                }
+            }
+            1
+        }
+        WM_NCCALCSIZE => {
+            // The standard frame: the proposed window rectangle less the
+            // borders, caption and menu bar.
+            if wparam != 0 && lparam != 0 {
+                let standard = {
+                    let shared = ctx.shared.borrow();
+                    shared.gui.window(hwnd).map(|w| nc_insets_for(scroll_style(w), w.ex_style, has_menu_bar(w)))
+                };
+                if let (Some((l, t, r, b)), Some(rect)) = (standard, memory.read_bytes(lparam, 16)) {
+                    let v: Vec<i32> = rect.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                    let mut out = Vec::new();
+                    for value in [v[0] + l, v[1] + t, v[2] - r, v[3] - b] {
+                        out.extend_from_slice(&value.to_le_bytes());
+                    }
+                    let _ = memory.write_bytes(lparam, &out);
+                }
+            }
+            0
+        }
+        WM_NCHITTEST => {
+            let shared = ctx.shared.borrow();
+            let Some(window) = shared.gui.window(hwnd) else {
+                return HTNOWHERE as u32;
+            };
+            let (wx, wy) = window_screen_origin(&shared.gui, hwnd);
+            nc_hit_test(window, lo(lparam) - wx, hi(lparam) - wy) as u32
+        }
+        WM_NCPAINT => {
+            paint_nc(&mut ctx.shared.borrow_mut(), hwnd);
+            0
+        }
+        WM_NCACTIVATE => {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.nc_dirty = true;
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            if shared.gui.window(hwnd).is_some() {
+                shared.gui.window_mut(hwnd).unwrap().nc_dirty = false;
+                paint_nc(&mut shared, hwnd);
+            }
+            1
+        }
+        WM_ERASEBKGND => {
+            let background = {
+                let shared = ctx.shared.borrow();
+                let class = shared
+                    .gui
+                    .window(hwnd)
+                    .map(|w| w.class.clone())
+                    .unwrap_or_default();
+                shared
+                    .gui
+                    .classes
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&class))
+                    .map(|c| c.background)
+                    .unwrap_or(0)
+            };
+            if background == 0 {
+                return 0;
+            }
+            let brush = if background <= 31 {
+                SYSBRUSH_BASE + (background - 1) * 4
+            } else {
+                background
+            };
+            fill_client(ctx, memory, wparam, hwnd, brush);
+            1
+        }
+        WM_PAINT => {
+            let ps = scratch(ctx, 80);
+            let hdc = begin_paint(ctx, memory, hwnd, ps);
+            end_paint(ctx, hwnd, hdc);
+            free_scratch(ctx, ps);
+            0
+        }
+        WM_CLOSE => {
+            destroy_window(ctx, memory, hwnd);
+            0
+        }
+        WM_SETTEXT => {
+            let text = read_cstr(memory, lparam);
+            if std::env::var_os("OTW_TRACE_TITLES").is_some() {
+                eprintln!("[title] {hwnd:#x} {}", crate::win32::unicode::ansi_to_string(&text));
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(window) = shared.gui.window_mut(hwnd) {
+                window.title = crate::win32::unicode::ansi_to_string(&text);
+                window.nc_dirty = true;
+                if window.style & WS_CHILD == 0 {
+                    crate::win32::kobj::with(|k| k.set_top_level_title(hwnd, &window.title));
+                }
+            }
+            shared.gui.mark_dirty();
+            1
+        }
+        WM_GETTEXT => {
+            let title = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .map(|w| crate::win32::unicode::string_to_ansi(&w.title))
+                .unwrap_or_default();
+            if wparam == 0 {
+                return 0;
+            }
+            let mut title = title;
+            title.truncate(wparam as usize - 1);
+            let _ = write_cstr(memory, lparam, &title);
+            title.len() as u32
+        }
+        WM_GETTEXTLENGTH => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| crate::win32::unicode::string_to_ansi(&w.title).len() as u32)
+            .unwrap_or(0),
+        WM_SETFONT => {
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.font = wparam;
+            }
+            0
+        }
+        WM_GETFONT => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.font)
+            .unwrap_or(0),
+        WM_MOUSEACTIVATE => {
+            let parent = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .filter(|w| w.style & WS_CHILD != 0)
+                .map(|w| w.parent)
+                .unwrap_or(0);
+            if parent != 0 {
+                let result = send(ctx, memory, parent, WM_MOUSEACTIVATE, wparam, lparam);
+                if result != 0 {
+                    return result;
+                }
+            }
+            1 // MA_ACTIVATE
+        }
+        WM_SETCURSOR => {
+            let parent = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .filter(|w| w.style & WS_CHILD != 0)
+                .map(|w| w.parent)
+                .unwrap_or(0);
+            if parent != 0 && send(ctx, memory, parent, WM_SETCURSOR, wparam, lparam) != 0 {
+                return 1;
+            }
+            default_set_cursor(&mut ctx.shared.borrow_mut().gui, hwnd, lo(lparam)) as u32
+        }
+        WM_ACTIVATE => {
+            if lo(wparam) != 0 && hi(wparam) == 0 {
+                let focus = ctx.shared.borrow().gui.focus_hwnd;
+                let inside = focus == hwnd || is_descendant(&ctx.shared.borrow().gui, focus, hwnd);
+                if !inside {
+                    set_focus(ctx, memory, hwnd);
+                }
+            }
+            0
+        }
+        WM_WINDOWPOSCHANGED => {
+            if lparam != 0 {
+                let flags = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, lparam).get32(memory, 6);
+                let (cw, ch, x, y) = {
+                    let shared = ctx.shared.borrow();
+                    match shared.gui.window(hwnd) {
+                        Some(w) => {
+                            let (cw, ch) = client_size(w);
+                            let (l, t, _, _) = nc_insets(w);
+                            let (x, y) = if w.style & WS_CHILD != 0 {
+                                (w.x + l, w.y + t)
+                            } else {
+                                (w.x + l, w.y + t)
+                            };
+                            (cw, ch, x, y)
+                        }
+                        None => return 0,
+                    }
+                };
+                if flags & 0x2 == 0 {
+                    send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
+                }
+                if flags & 0x1 == 0 || flags & 0x20 != 0 {
+                    let (maximized, minimized) = ctx
+                        .shared
+                        .borrow()
+                        .gui
+                        .window(hwnd)
+                        .map(|w| (w.maximized, w.minimized))
+                        .unwrap_or((false, false));
+                    let kind = if minimized {
+                        1
+                    } else if maximized {
+                        2
+                    } else {
+                        0
+                    };
+                    send(ctx, memory, hwnd, WM_SIZE, kind, make_long(cw, ch));
+                }
+            }
+            0
+        }
+        WM_GETMINMAXINFO => 0,
+        WM_SYSCOMMAND => {
+            match wparam & 0xFFF0 {
+                0xF060 => {
+                    // SC_CLOSE
+                    send(ctx, memory, hwnd, WM_CLOSE, 0, 0);
+                }
+                0xF020 => {
+                    show_window(ctx, memory, hwnd, 6);
+                }
+                0xF030 => {
+                    show_window(ctx, memory, hwnd, 3);
+                }
+                0xF120 => {
+                    show_window(ctx, memory, hwnd, 9);
+                }
+                0xF100 if lparam == 0x20 => {
+                    // SC_KEYMENU with a space (Alt+Space): the window menu.
+                    crate::win32::menu::track_system_menu(ctx, memory, hwnd, None);
+                }
+                0xF100 => {
+                    // SC_KEYMENU: Alt+letter or F10 opens the menu bar.
+                    crate::win32::menu::key_menu(ctx, memory, hwnd, lparam);
+                }
+                0xF090 => {
+                    // SC_MOUSEMENU: the window menu from the caption icon.
+                    crate::win32::menu::track_system_menu(ctx, memory, hwnd, None);
+                }
+                0xF010 => keyboard_move_size(ctx, memory, hwnd, false),
+                0xF000 => keyboard_move_size(ctx, memory, hwnd, true),
+                _ => {}
+            }
+            0
+        }
+        WM_NCLBUTTONDOWN => {
+            match wparam as i32 {
+                HTMENU => {
+                    crate::win32::menu::track_menu_bar(ctx, memory, hwnd, lo(lparam), hi(lparam))
+                }
+                HTCLOSE => {
+                    if track_caption_button(ctx, memory, hwnd, HTCLOSE) {
+                        send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF060, lparam);
+                    }
+                }
+                HTMAXBUTTON => {
+                    if track_caption_button(ctx, memory, hwnd, HTMAXBUTTON) {
+                        let maximized = ctx
+                            .shared
+                            .borrow()
+                            .gui
+                            .window(hwnd)
+                            .map(|w| w.maximized)
+                            .unwrap_or(false);
+                        send(
+                            ctx,
+                            memory,
+                            hwnd,
+                            WM_SYSCOMMAND,
+                            if maximized { 0xF120 } else { 0xF030 },
+                            lparam,
+                        );
+                    }
+                }
+                HTMINBUTTON => {
+                    if track_caption_button(ctx, memory, hwnd, HTMINBUTTON) {
+                        send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF020, lparam);
+                    }
+                }
+                HTSYSMENU => {
+                    send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF090, lparam);
+                }
+                HTCAPTION => move_size_loop(ctx, memory, hwnd, HTCAPTION, lo(lparam), hi(lparam)),
+                HTLEFT..=HTBOTTOMRIGHT => {
+                    move_size_loop(ctx, memory, hwnd, wparam as i32, lo(lparam), hi(lparam))
+                }
+                HTHSCROLL | HTVSCROLL => scroll_track(
+                    ctx,
+                    memory,
+                    hwnd,
+                    wparam as i32 == HTVSCROLL,
+                    lo(lparam),
+                    hi(lparam),
+                ),
+                _ => {}
+            }
+            0
+        }
+        WM_NCLBUTTONDBLCLK => {
+            if wparam as i32 == HTSYSMENU {
+                send(ctx, memory, hwnd, WM_SYSCOMMAND, 0xF060, lparam);
+            }
+            if wparam as i32 == HTCAPTION {
+                let (style, maximized) = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(hwnd)
+                    .map(|w| (w.style, w.maximized))
+                    .unwrap_or((0, false));
+                if style & WS_MAXIMIZEBOX != 0 {
+                    send(
+                        ctx,
+                        memory,
+                        hwnd,
+                        WM_SYSCOMMAND,
+                        if maximized { 0xF120 } else { 0xF030 },
+                        lparam,
+                    );
+                }
+            }
+            0
+        }
+        WM_SYSKEYDOWN => {
+            // Alt or F10 alone arms the menu bar; any other key disarms it.
+            ctx.shared.borrow_mut().gui.alt_alone = (wparam == 0x12 || wparam == 0x79)
+                && lparam & 0x4000_0000 == 0
+                || (wparam == 0x12 && ctx.shared.borrow().gui.alt_alone);
+            if wparam == 0x73 && lparam & (1 << 29) != 0 {
+                // Alt+F4: SC_CLOSE posted to the top-level window, as
+                // Windows does, whichever of its windows has the focus.
+                // (Sent to a focused child, DefWindowProc's WM_CLOSE would
+                // destroy that child under the program: Notepad++ went on
+                // using its destroyed editor and faulted, #55.)
+                let top = {
+                    let shared = ctx.shared.borrow();
+                    let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
+                    let class = shared.gui.window(top).map(|w| w.class.clone()).unwrap_or_default();
+                    let no_close = find_class(&shared.gui, &class).is_some_and(|c| c.style & CS_NOCLOSE != 0);
+                    (!no_close).then_some(top)
+                };
+                if let Some(top) = top {
+                    post(ctx, top, WM_SYSCOMMAND, SC_CLOSE, 0);
+                }
+            }
+            0
+        }
+        WM_SYSKEYUP => {
+            let armed = std::mem::take(&mut ctx.shared.borrow_mut().gui.alt_alone);
+            if armed && (wparam == 0x12 || wparam == 0x79) {
+                let top = ctx.shared.borrow().gui.top_level_for(hwnd).unwrap_or(hwnd);
+                send(ctx, memory, top, WM_SYSCOMMAND, 0xF100, 0);
+            }
+            0
+        }
+        WM_SYSCHAR => {
+            let top = ctx.shared.borrow().gui.top_level_for(hwnd).unwrap_or(hwnd);
+            if wparam != 0x0D {
+                send(ctx, memory, top, WM_SYSCOMMAND, 0xF100, wparam);
+            }
+            0
+        }
+        WM_CTLCOLORMSGBOX..=WM_CTLCOLORSTATIC => {
+            let hdc = wparam;
+            let (text, back, brush) = match msg {
+                WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => (8, 5, SYSBRUSH_BASE + 5 * 4),
+                WM_CTLCOLORSCROLLBAR => (8, 15, SYSBRUSH_BASE + 15 * 4),
+                _ => (18, 15, SYSBRUSH_BASE + 15 * 4),
+            };
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(dc) = shared.gdi.dcs.get_mut(&hdc) {
+                dc.attrs.text_color = gfx::rgb_to_colorref(sys_color(text));
+                dc.attrs.bk_color = gfx::rgb_to_colorref(sys_color(back));
+            }
+            brush
+        }
+        WM_NCRBUTTONUP => {
+            send(ctx, memory, hwnd, WM_CONTEXTMENU, hwnd, lparam);
+            0
+        }
+        WM_CONTEXTMENU if is_caption_point(ctx, hwnd, lo(lparam), hi(lparam)) => {
+            crate::win32::menu::track_system_menu(
+                ctx,
+                memory,
+                hwnd,
+                Some((lo(lparam), hi(lparam))),
+            );
+            0
+        }
+        WM_CONTEXTMENU | WM_PARENTNOTIFY => {
+            if msg == WM_CONTEXTMENU {
+                let parent = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(hwnd)
+                    .filter(|w| w.style & WS_CHILD != 0)
+                    .map(|w| w.parent)
+                    .unwrap_or(0);
+                if parent != 0 {
+                    send(ctx, memory, parent, msg, wparam, lparam);
+                }
+            }
+            0
+        }
+        // The wheel, unused by a child: its parent's.
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            let parent = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).filter(|w| w.style & WS_CHILD != 0).map(|w| w.parent).unwrap_or(0)
+            };
+            if parent != 0 {
+                send(ctx, memory, parent, msg, wparam, lparam)
+            } else {
+                0
+            }
+        }
+        WM_RBUTTONUP => {
+            let (sx, sy) = {
+                let shared = ctx.shared.borrow();
+                let (cx, cy) = client_screen_origin(&shared.gui, hwnd);
+                (cx + lo(lparam), cy + hi(lparam))
+            };
+            send(ctx, memory, hwnd, WM_CONTEXTMENU, hwnd, make_long(sx, sy));
+            0
+        }
+        WM_QUERYENDSESSION | WM_QUERYOPEN => 1,
+        _ => 0,
+    }
+}
+
+const WM_QUERYENDSESSION: u32 = 0x0011;
+const WM_QUERYOPEN: u32 = 0x0013;
+
+fn fill_client<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hdc: u32,
+    hwnd: u32,
+    brush: u32,
+) {
+    let (cw, ch) = ctx
+        .shared
+        .borrow()
+        .gui
+        .window(hwnd)
+        .map(client_size)
+        .unwrap_or((0, 0));
+    let fill = {
+        let shared = ctx.shared.borrow();
+        let attrs = shared
+            .gdi
+            .dcs
+            .get(&hdc)
+            .map(|dc| dc.attrs.clone())
+            .unwrap_or_default();
+        shared.gdi.fill_of(&attrs, brush)
+    };
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        let rect = dctx.rect(0, 0, cw, ch);
+        target.fill_rect(rect, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+    });
+}
+
+pub fn begin_paint<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    ps: u32,
+) -> u32 {
+    let (update, erase, top_offset) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let shared = &mut *shared;
+        let Some(window) = shared.gui.window(hwnd) else {
+            return 0;
+        };
+        let update = window.update.clone();
+        let erase = window.erase;
+        let offset = dc_geometry(&shared.gui, hwnd, true)
+            .map(|(_, ox, oy, _)| (ox, oy))
+            .unwrap_or((0, 0));
+        if let Some(window) = shared.gui.window_mut(hwnd) {
+            window.update = Region::empty();
+            window.erase = false;
+        }
+        (update, erase, offset)
+    };
+    let mut paint_region = update.clone();
+    paint_region.offset(top_offset.0, top_offset.1);
+    let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Window {
+        hwnd,
+        client: true,
+        paint: Some(paint_region),
+    });
+    let erased = if erase {
+        send(ctx, memory, hwnd, WM_ERASEBKGND, hdc, 0) != 0
+    } else {
+        true
+    };
+    if ps != 0 {
+        // PAINTSTRUCT in the process's layout: hdc, fErase, rcPaint, and
+        // the reserved rest zeroed.
+        let bounds = update.bounds();
+        let view = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, ps);
+        view.set(memory, 0, hdc);
+        view.set(memory, 1, (!erased) as u32);
+        let _ = write_rect(memory, view.at(2), bounds);
+        let _ = memory.write_bytes(view.at(3), &[0u8; 40]);
+    }
+    hdc
+}
+
+pub fn end_paint(ctx: &ApiContext, hwnd: u32, hdc: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gdi.dcs.remove(&hdc);
+    crate::win32::see_through::update_holes(&mut shared, hwnd);
+}
+
+// ── Input routing ────────────────────────────────────────────────────────
+
+/// The MK_ flags of a mouse message made now (the keyboard's state as
+/// the button or move happened).
+fn key_flags(gui: &GuiState) -> u32 {
+    let keys = &gui.async_keys;
+    let mut flags = 0;
+    if keys[0x01] & 0x80 != 0 {
+        flags |= 0x1;
+    }
+    if keys[0x02] & 0x80 != 0 {
+        flags |= 0x2;
+    }
+    if keys[0x10] & 0x80 != 0 {
+        flags |= 0x4;
+    }
+    if keys[0x11] & 0x80 != 0 {
+        flags |= 0x8;
+    }
+    if keys[0x04] & 0x80 != 0 {
+        flags |= 0x10;
+    }
+    flags
+}
+
+/// The enabled top-level window that should receive input instead of a
+/// window disabled by a modal dialog.
+fn modal_popup_for(gui: &GuiState, top: u32) -> Option<u32> {
+    gui.windows
+        .iter()
+        .rev()
+        .find(|w| w.owner == top && w.visible && w.style & WS_CHILD == 0 && !w.disabled)
+        .map(|w| w.hwnd)
+}
+
+/// GetKeyState's answer for a key whose state byte is `state`: the SHORT
+/// 0xFF80 when it is down (the byte's 0x80 sign-extended, as Windows
+/// gives it), with bit 0 when it is toggled on. Programs test either bit:
+/// Qt's key mapper asks `GetKeyState(VK_LCONTROL) & 0x80`, and with only
+/// 0x8000 set it saw no Ctrl, Alt or Shift held at all (#34): Ctrl+S
+/// typed an S and Alt+F4 never reached DefWindowProc.
+fn key_state_value(state: u8) -> u32 {
+    (if state & 0x80 != 0 { 0xFFFF_FF80 } else { 0 }) | (state & 1) as u32
+}
+
+/// The state of a left or right Shift, Ctrl or Alt (VK_LSHIFT..VK_RMENU).
+/// The keyboard OTW reads gives the keys without their side, so the key
+/// held is the left one, and the right one is up: a right Alt held with a
+/// left Ctrl is AltGr to programs (Qt reads them so), and Ctrl, Alt or
+/// Shift on both sides is not something a single key press makes.
+fn side_state(keys: &[u8], vk: usize) -> Option<u8> {
+    match vk {
+        0xA0 => Some(keys[0x10]),
+        0xA2 => Some(keys[0x11]),
+        0xA4 => Some(keys[0x12]),
+        0xA1 | 0xA3 | 0xA5 => Some(0),
+        _ => None,
+    }
+}
+
+/// A key message's lParam for `vk` pressed once: repeat count 1, the
+/// key's scan code in bits 16-23 (programs such as Qt's look their key
+/// map up by it) and bit 24 for the keys of the extended set (the
+/// separate arrow and editing keys, keypad /, the logo keys). Alt, release
+/// and previous-state bits are the caller's.
+pub fn key_lparam(vk: u32) -> u32 {
+    let scan = crate::win32::xp_user::scan_of(vk) & 0xFF;
+    let extended = matches!(vk, 0x21..=0x28 | 0x2C | 0x2D | 0x2E | 0x5B..=0x5D | 0x6F | 0x90 | 0xA3 | 0xA5);
+    1 | scan << 16 | u32::from(extended) << 24
+}
+
+/// Convert one raw input event into a queued message. Returns `true` when a
+/// message was produced.
+fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: RawInput) -> bool {
+    match event {
+        RawInput::Move { x, y } | RawInput::Button { x, y, .. } => {
+            ctx.shared.borrow_mut().gui.cursor = (x, y);
+            let (button, down) = match event {
+                RawInput::Button { button, down, .. } => (Some(button), down),
+                _ => (None, false),
+            };
+            if let Some(button) = button {
+                let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
+                crate::win32::keystate::at_once(&mut ctx.shared.borrow_mut().gui, vk, down);
+            }
+            let capture = ctx.shared.borrow().gui.capture;
+            let captured = capture != 0 && is_window(ctx, capture);
+            let (target, hit) = if captured {
+                (capture, HTCLIENT)
+            } else {
+                let top = top_level_at(&ctx.shared.borrow().gui, x, y);
+                let Some(top) = top else {
+                    return false;
+                };
+                let disabled = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(top)
+                    .map(|w| w.disabled)
+                    .unwrap_or(false);
+                if disabled {
+                    // Over a window a modal dialog disabled: the arrow (as
+                    // DefWindowProc gives for HTERROR).
+                    ctx.shared.borrow_mut().gui.shown.set_cursor_handle(crate::win32::cursor::Shape::Arrow.handle());
+                    if button.is_some() && down {
+                        let popup = modal_popup_for(&ctx.shared.borrow().gui, top);
+                        if let Some(popup) = popup {
+                            activate(ctx, memory, popup, 2);
+                        }
+                    }
+                    return false;
+                }
+                let mut target = child_at(&ctx.shared.borrow().gui, top, x, y);
+                let mut hit;
+                loop {
+                    let disabled = ctx
+                        .shared
+                        .borrow()
+                        .gui
+                        .window(target)
+                        .map(|w| w.disabled)
+                        .unwrap_or(false);
+                    if disabled {
+                        return false;
+                    }
+                    hit = send(ctx, memory, target, WM_NCHITTEST, 0, make_long(x, y)) as i32;
+                    if hit == HTTRANSPARENT {
+                        let parent = ctx
+                            .shared
+                            .borrow()
+                            .gui
+                            .window(target)
+                            .filter(|w| w.style & WS_CHILD != 0)
+                            .map(|w| w.parent)
+                            .unwrap_or(0);
+                        if parent == 0 {
+                            return false;
+                        }
+                        target = parent;
+                        continue;
+                    }
+                    break;
+                }
+                (target, hit)
+            };
+            let msg_base = match (button, down) {
+                (None, _) => 0,
+                (Some(0), true) => 1,
+                (Some(0), false) => 2,
+                (Some(1), true) => 4,
+                (Some(1), false) => 5,
+                (Some(_), true) => 7,
+                (Some(_), false) => 8,
+            };
+            if down && button.is_some() {
+                // Mouse activation.
+                let top = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .top_level_for(target)
+                    .unwrap_or(target);
+                let active = ctx.shared.borrow().gui.active_hwnd;
+                let is_menu = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(top)
+                    .map(|w| w.class == "#32768")
+                    .unwrap_or(false);
+                if top != active && !is_menu {
+                    let result = send(
+                        ctx,
+                        memory,
+                        target,
+                        WM_MOUSEACTIVATE,
+                        top,
+                        make_long(hit, (WM_MOUSEMOVE + msg_base) as i32),
+                    );
+                    if result != 3 && result != 4 {
+                        activate(ctx, memory, top, 2);
+                    }
+                    if result == 4 || result == 2 {
+                        return false;
+                    }
+                }
+            }
+            // While a window has the mouse captured, the cursor is left as
+            // it is (Windows sends no WM_SETCURSOR then).
+            if !captured {
+                let _ = send(
+                    ctx,
+                    memory,
+                    target,
+                    WM_SETCURSOR,
+                    target,
+                    make_long(hit, (WM_MOUSEMOVE + msg_base) as i32),
+                );
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let flags = key_flags(&shared.gui);
+            let mut message = if hit == HTCLIENT {
+                let (cx, cy) = client_screen_origin(&shared.gui, target);
+                GuestMessage {
+                    hwnd: target,
+                    message: WM_MOUSEMOVE + msg_base,
+                    wparam: flags,
+                    lparam: make_long(x - cx, y - cy),
+                }
+            } else {
+                GuestMessage {
+                    hwnd: target,
+                    message: WM_NCMOUSEMOVE + msg_base,
+                    wparam: hit as u32,
+                    lparam: make_long(x, y),
+                }
+            };
+            if down && button.is_some() {
+                let now = shared.ticks();
+                let (last_hwnd, last_msg, lx, ly, time) = shared.gui.last_click;
+                let class_dbl = {
+                    let class = shared
+                        .gui
+                        .window(target)
+                        .map(|w| w.class.clone())
+                        .unwrap_or_default();
+                    shared
+                        .gui
+                        .classes
+                        .iter()
+                        .find(|c| c.name.eq_ignore_ascii_case(&class))
+                        .map(|c| c.style & 0x8 != 0)
+                        .unwrap_or(false)
+                };
+                let double = last_hwnd == target
+                    && last_msg == message.message
+                    && (x - lx).abs() <= 4
+                    && (y - ly).abs() <= 4
+                    && now.saturating_sub(time) <= 500;
+                if double && (class_dbl || hit != HTCLIENT) {
+                    message.message += 2;
+                    shared.gui.last_click = (0, 0, 0, 0, 0);
+                } else {
+                    shared.gui.last_click = (target, message.message, x, y, now);
+                }
+            }
+            if message.message == WM_MOUSEMOVE || message.message == WM_NCMOUSEMOVE {
+                // Coalesce consecutive moves to the same window.
+                if let Some(last) = shared.gui.queue.back_mut() {
+                    if last.hwnd == message.hwnd && last.message == message.message {
+                        *last = message;
+                        return true;
+                    }
+                }
+            }
+            shared.gui.message_pos = (x, y);
+            shared.gui.queue.push_back(message);
+            true
+        }
+        RawInput::Wheel { x, y, delta, horizontal } => {
+            // To the window under the pointer (Windows' "scroll inactive
+            // windows when I hover over them"), or the one with the mouse
+            // captured; DefWindowProc passes it up to the parents.
+            let mut shared = ctx.shared.borrow_mut();
+            let capture = shared.gui.capture;
+            let target = if capture != 0 && shared.gui.window(capture).is_some() {
+                capture
+            } else {
+                let Some(top) = top_level_at(&shared.gui, x, y) else {
+                    return false;
+                };
+                child_at(&shared.gui, top, x, y)
+            };
+            if shared.gui.window(target).is_none_or(|w| w.disabled) {
+                return false;
+            }
+            let flags = key_flags(&shared.gui);
+            shared.gui.message_pos = (x, y);
+            shared.gui.queue.push_back(GuestMessage {
+                hwnd: target,
+                message: if horizontal { WM_MOUSEHWHEEL } else { WM_MOUSEWHEEL },
+                wparam: (delta.clamp(-32768, 32767) as i16 as u16 as u32) << 16 | flags,
+                lparam: make_long(x, y),
+            });
+            true
+        }
+        RawInput::Key { vk, down, ch } => {
+            let vk = vk & 0xFF;
+            let mut shared = ctx.shared.borrow_mut();
+            // The keyboard's state now; GetKeyState's follows when the
+            // program takes the message (`keystate`).
+            crate::win32::keystate::routed(&mut shared.gui, vk, down);
+            let alt = shared.gui.async_keys[0x12] & 0x80 != 0;
+            let ctrl = shared.gui.async_keys[0x11] & 0x80 != 0;
+            let target = if shared.gui.focus_hwnd != 0 {
+                shared.gui.focus_hwnd
+            } else {
+                shared.gui.active_hwnd
+            };
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
+                eprintln!("[input] key {vk:#x} {} -> {target:#x} {class:?} (thread {})", if down { "down" } else { "up" }, memory.current_thread());
+            }
+            if target == 0 {
+                return false;
+            }
+            let sys = (alt && !ctrl) || vk == 0x79 || (vk == 0x12);
+            if down && vk != 0x12 && vk != 0x79 {
+                shared.gui.alt_alone = false;
+            }
+            if down && vk == 0x12 && shared.gui.keys[0x12] & 0x80 != 0 && !shared.gui.alt_alone {
+                // First Alt press: armed by DefWindowProc on WM_SYSKEYDOWN.
+            }
+            let message = match (down, sys) {
+                (true, false) => WM_KEYDOWN,
+                (false, false) => WM_KEYUP,
+                (true, true) => WM_SYSKEYDOWN,
+                (false, true) => WM_SYSKEYUP,
+            };
+            let mut lparam = key_lparam(vk);
+            if alt {
+                lparam |= 1 << 29;
+            }
+            if !down {
+                lparam |= 0xC000_0000;
+            }
+            shared.gui.queue.push_back(GuestMessage {
+                hwnd: target,
+                message,
+                wparam: vk,
+                lparam,
+            });
+            if down {
+                if let Some(ch) = ch {
+                    let char_message = if sys { WM_SYSCHAR } else { WM_CHAR };
+                    shared.gui.pending_chars.push_back(GuestMessage {
+                        hwnd: target,
+                        message: char_message,
+                        wparam: ch,
+                        lparam,
+                    });
+                }
+            }
+            true
+        }
+    }
+}
+
+// ── Message retrieval ────────────────────────────────────────────────────
+
+/// Whether a window's messages go to `thread`'s message loop: each thread
+/// gets the messages of the windows it created.
+pub fn owned_by(gui: &GuiState, hwnd: u32, thread: u32) -> bool {
+    hwnd == 0 || gui.window(hwnd).is_none_or(|w| w.thread == 0 || w.thread == thread)
+}
+
+/// Whether `thread` has messages waiting (posted, queued, quit, a due
+/// timer or a window to paint).
+pub fn messages_for(gui: &GuiState, now: u64, thread: u32) -> bool {
+    gui.posted.iter().chain(&gui.queue).any(|m| owned_by(gui, m.hwnd, thread))
+        || gui.thread_posted.iter().any(|(t, _)| *t == thread)
+        || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
+        || gui.sent.iter().any(|s| s.from == thread && s.callback.is_some() && s.result.is_some())
+        || input_waits_for(gui, thread)
+        || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
+        || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread))
+}
+
+/// When the first of `thread`'s window timers is due (ticks), if it has any.
+pub fn next_timer_due(gui: &GuiState, thread: u32) -> Option<u64> {
+    gui.timers.iter().filter(|t| timer_for(gui, t, thread)).map(|t| t.due).min()
+}
+
+fn timer_for(gui: &GuiState, timer: &GuestTimer, thread: u32) -> bool {
+    (timer.thread == 0 || timer.thread == thread) && owned_by(gui, timer.hwnd, thread)
+}
+
+fn matches_filter(message: &GuestMessage, hwnd: u32, min: u32, max: u32, gui: &GuiState) -> bool {
+    if hwnd != 0 && message.hwnd != hwnd && !is_descendant(gui, message.hwnd, hwnd) {
+        return false;
+    }
+    if min == 0 && max == 0 {
+        return true;
+    }
+    message.message >= min && message.message <= max
+}
+
+/// Core of GetMessageA/PeekMessageA. Returns the message, or `None` when
+/// nothing is available (only for non-blocking peeks).
+pub fn fetch_message<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    min: u32,
+    max: u32,
+    remove: bool,
+    block: bool,
+) -> Option<GuestMessage> {
+    let mut idle_rounds = 0u32;
+    let thread = memory.current_thread();
+    loop {
+        // The thread answers (`procs`: not "not responding").
+        crate::win32::procs::pumped(ctx, memory, thread);
+        advance_timed_script(ctx, memory);
+        // Messages other threads sent to this thread's windows come first.
+        deliver_sent(ctx, memory);
+        // Then the callbacks of messages this one sent with
+        // SendMessageCallback that were answered.
+        send_callbacks(ctx, memory);
+        // Sound played meanwhile (MM_WOM_DONE to a window).
+        crate::win32::dlls::registry::poll(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory));
+        if memory.stopping() {
+            return Some(GuestMessage {
+                hwnd: 0,
+                message: WM_QUIT,
+                wparam: 0,
+                lparam: 0,
+            });
+        }
+        // Another program came to the front.
+        let deactivate = std::mem::take(&mut ctx.shared.borrow_mut().gui.pending_deactivate);
+        if deactivate {
+            deactivate_program(ctx, memory);
+        }
+        // The screen changed size: this thread's windows hear of it.
+        display_changed(ctx, memory);
+        // Pending activation requested by the host (taskbar).
+        let pending = ctx.shared.borrow_mut().gui.pending_activate.take();
+        if let Some(target) = pending {
+            if is_window(ctx, target) {
+                let minimized = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(target)
+                    .map(|w| w.minimized)
+                    .unwrap_or(false);
+                if minimized {
+                    show_window(ctx, memory, target, 9);
+                }
+                activate(ctx, memory, target, 1);
+            }
+        }
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let gui = &mut shared.gui;
+            let position = gui.thread_posted.iter().position(|(t, m)| *t == thread && matches_filter(m, hwnd, min, max, gui));
+            if let Some(position) = position {
+                let message = gui.thread_posted[position].1;
+                if remove {
+                    gui.thread_posted.remove(position);
+                }
+                return Some(message);
+            }
+            for queue_index in 0..2 {
+                let queue = if queue_index == 0 {
+                    &gui.posted
+                } else {
+                    &gui.queue
+                };
+                let position = queue
+                    .iter()
+                    .position(|m| matches_filter(m, hwnd, min, max, gui) && owned_by(gui, m.hwnd, thread));
+                if let Some(position) = position {
+                    let message = if queue_index == 0 {
+                        gui.posted[position]
+                    } else {
+                        gui.queue[position]
+                    };
+                    if remove {
+                        if queue_index == 0 {
+                            gui.posted.remove(position);
+                        } else {
+                            gui.queue.remove(position);
+                            // Input taken: GetKeyState follows it.
+                            crate::win32::keystate::taken(gui, &message);
+                        }
+                    }
+                    return Some(message);
+                }
+            }
+        }
+        // Raw input is converted lazily, one event at a time, by the
+        // thread it is for.
+        let event = take_input_for(ctx, thread);
+        if let Some(event) = event {
+            route_input(ctx, memory, event);
+            continue;
+        }
+        let quit = {
+            let shared = ctx.shared.borrow();
+            let mine = shared.gui.quit_thread == 0 || shared.gui.quit_thread == thread;
+            (shared.gui.quit && mine).then_some(shared.gui.quit_code)
+        };
+        if let Some(code) = quit {
+            if remove {
+                ctx.shared.borrow_mut().gui.quit = false;
+            }
+            return Some(GuestMessage {
+                hwnd: 0,
+                message: WM_QUIT,
+                wparam: code,
+                lparam: 0,
+            });
+        }
+        let wants_paint = min == 0 && max == 0 || (min..=max).contains(&WM_PAINT);
+        if wants_paint {
+            let target = next_paint(&mut ctx.shared.borrow_mut(), hwnd, thread);
+            if let Some(target) = target {
+                return Some(GuestMessage {
+                    hwnd: target,
+                    message: WM_PAINT,
+                    wparam: 0,
+                    lparam: 0,
+                });
+            }
+        }
+        let wants_timer = min == 0 && max == 0 || (min..=max).contains(&WM_TIMER);
+        if wants_timer {
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            let due = shared
+                .gui
+                .timers
+                .iter()
+                .position(|t| t.due <= now && (hwnd == 0 || t.hwnd == hwnd) && timer_for(&shared.gui, t, thread));
+            if let Some(index) = due {
+                let timer = shared.gui.timers[index];
+                if remove {
+                    shared.gui.timers[index].due = now + timer.interval.max(10) as u64;
+                }
+                drop(shared);
+                // An id that does not fit (a 64-bit program's pointer) goes
+                // to the program whole, as a posted message's wParam does
+                // (#307).
+                crate::win32::x64::in_flight(ctx, timer.hwnd, WM_TIMER, timer.id, u64::from(timer.proc_va));
+                return Some(GuestMessage {
+                    hwnd: timer.hwnd,
+                    message: WM_TIMER,
+                    wparam: timer.id as u32,
+                    lparam: timer.proc_va,
+                });
+            }
+        }
+        if !block {
+            if idle_rounds == 0 {
+                memory.pump(false);
+                idle_rounds += 1;
+                let has_more = {
+                    let shared = ctx.shared.borrow();
+                    !shared.gui.input.is_empty()
+                        || !shared.gui.queue.is_empty()
+                        || !shared.gui.posted.is_empty()
+                        || shared.gui.pending_activate.is_some()
+                        || shared.gui.pending_deactivate
+                };
+                if has_more {
+                    continue;
+                }
+            }
+            return None;
+        }
+        // Nothing to do: other threads of the program run, then wait for
+        // host input or the next timer.
+        if crate::win32::sync::run_ready_threads(ctx, memory) {
+            idle_rounds = 0;
+            continue;
+        }
+        if !memory.has_host() && !memory.is_worker() && feed_script(ctx) {
+            idle_rounds = 0;
+            continue;
+        }
+        if !memory.has_host() && !memory.is_worker() && !ctx.shared.borrow().helper && !ctx.shared.borrow().gui.script_lent {
+            let idle_limit = std::env::var("OTW_IDLE_EXIT")
+                .ok()
+                .and_then(|v| v.parse::<u32>().ok());
+            idle_rounds += 1;
+            if let Some(limit) = idle_limit {
+                if idle_rounds >= limit {
+                    let mut shared = ctx.shared.borrow_mut();
+                    shared.gui.idle_exits += 1;
+                    drop(shared);
+                    crate::win32::user::dump_screenshot(ctx);
+                    return Some(GuestMessage {
+                        hwnd: 0,
+                        message: WM_QUIT,
+                        wparam: 0,
+                        lparam: 0,
+                    });
+                }
+            }
+        }
+        // Ended from outside (its user logged off): the kernel ends it as
+        // soon as this call returns.
+        if crate::win32::kobj::terminated(ctx.shared.borrow().pid) {
+            return Some(GuestMessage { hwnd: 0, message: WM_QUIT, wparam: 0, lparam: 0 });
+        }
+        let started = std::time::Instant::now();
+        crate::win32::procs::waits(ctx, thread);
+        if memory.parks_for_messages() {
+            // Sleep without the process's lock until a message can have
+            // come. The pump below only slept a millisecond, and the wait
+            // after it slept up to 10 ms more with the lock held: VLC's
+            // Qt thread in GetMessageW held vlc.exe's lock 60-70% of the
+            // time, and its decoder threads queued for it (#176).
+            crate::win32::sync::park_for_messages(ctx, memory, thread);
+            continue;
+        }
+        memory.sync_memory();
+        memory.pump(true);
+        // The X11 pump can return at once; never spin while idle. Wake up in
+        // time for the next timer.
+        let idle = {
+            let shared = ctx.shared.borrow();
+            !input_waits_for(&shared.gui, thread)
+                && shared.gui.queue.is_empty()
+                && shared.gui.posted.is_empty()
+                && !shared.gui.is_dirty()
+        };
+        if idle && started.elapsed() < std::time::Duration::from_millis(5) {
+            let next_timer = {
+                let shared = ctx.shared.borrow();
+                let now = shared.ticks();
+                shared
+                    .gui
+                    .timers
+                    .iter()
+                    .map(|t| t.due.saturating_sub(now))
+                    .min()
+            };
+            let wait = next_timer.unwrap_or(10).clamp(1, 10);
+            // Without the process's lock: any other thread of the program
+            // that made a call meanwhile (malloc, a wait) waited up to
+            // 10 ms for an idle thread's sleep (#204).
+            let _doing = std::doing("wait: idle in GetMessage");
+            crate::kernel::lock::unlocked(|| {
+                memory.sync_memory();
+                std::thread::sleep(std::time::Duration::from_millis(wait))
+            });
+            memory.sync_memory();
+        }
+    }
+}
+
+/// A timed scripted wait (`t n`) that is over lets the script go on even
+/// while the program keeps busy (timers, painting).
+fn advance_timed_script<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
+    let timed_out = ctx.shared.borrow().gui.script_until.is_some_and(|until| std::time::Instant::now() >= until);
+    if timed_out && !memory.has_host() {
+        while feed_script(ctx) {
+            let shared = ctx.shared.borrow();
+            if shared.gui.script_wait > 0 || shared.gui.script_until.is_some() {
+                break;
+            }
+        }
+    }
+}
+
+/// Scripted input for headless runs (`OTW_INPUT`), e.g.
+/// `m 100 120; d; m 200 220; u; k 65 a; w 2; s /tmp/shot.ppm`:
+/// `t n` waits n seconds (and goes on even while the program is busy),
+/// `m x y` move, `d`/`u` left button, `rd`/`ru` right button, `k vk [ch]`
+/// key press and release, `w n` wait n idle rounds, `s path` screenshot,
+/// `q` end OTW (every program) at once.
+/// Returns true if an event was fed.
+pub fn feed_script(ctx: &ApiContext) -> bool {
+    // Lent to a program this one started, until that ends (or, while this
+    // one's window is the foreground one, until that looks for input).
+    if !crate::win32::spawn::reclaim_script(ctx) && !crate::win32::spawn::take_back_unclaimed(ctx) {
+        return false;
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    script(&mut shared.gui);
+    if shared.gui.script_wait > 0 {
+        shared.gui.script_wait -= 1;
+        return true;
+    }
+    if let Some(until) = shared.gui.script_until {
+        if std::time::Instant::now() < until {
+            drop(shared);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            return true;
+        }
+        shared.gui.script_until = None;
+    }
+    let Some(command) = shared.gui.script.as_mut().and_then(|s| s.pop_front()) else {
+        return false;
+    };
+    // Input goes to the foreground window's process (#134).
+    let pid = shared.pid;
+    if let Some(to) = crate::win32::kobj::with(|k| crate::win32::spawn::script_destination(k, pid, &command)) {
+        drop(shared);
+        crate::win32::spawn::hand_over(ctx, to, command);
+        return true;
+    }
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        eprintln!("[script] {command}");
+    }
+    let parts: Vec<&str> = command.split_whitespace().collect();
+    let num = |i: usize| -> i32 {
+        parts
+            .get(i)
+            .map(|p| {
+                if let Some(h) = p.strip_prefix("0x") {
+                    i32::from_str_radix(h, 16).unwrap_or(0)
+                } else {
+                    p.parse().unwrap_or(0)
+                }
+            })
+            .unwrap_or(0)
+    };
+    let (x, y) = shared.gui.cursor;
+    match parts.first().copied().unwrap_or("") {
+        "m" => shared.gui.input.push_back(RawInput::Move {
+            x: num(1),
+            y: num(2),
+        }),
+        "d" => shared.gui.input.push_back(RawInput::Button {
+            x,
+            y,
+            button: 0,
+            down: true,
+        }),
+        "u" => shared.gui.input.push_back(RawInput::Button {
+            x,
+            y,
+            button: 0,
+            down: false,
+        }),
+        "rd" => shared.gui.input.push_back(RawInput::Button {
+            x,
+            y,
+            button: 1,
+            down: true,
+        }),
+        "ru" => shared.gui.input.push_back(RawInput::Button {
+            x,
+            y,
+            button: 1,
+            down: false,
+        }),
+        "kd" | "ku" | "k" => {
+            let vk = num(1) as u32;
+            let ch = parts.get(2).and_then(|c| match c.strip_prefix('#') {
+                Some(code) => code.parse::<u32>().ok(),
+                None => c.chars().next().map(|c| c as u32),
+            });
+            if parts[0] != "ku" {
+                shared
+                    .gui
+                    .input
+                    .push_back(RawInput::Key { vk, down: true, ch });
+            }
+            if parts[0] != "kd" {
+                shared.gui.input.push_back(RawInput::Key {
+                    vk,
+                    down: false,
+                    ch: None,
+                });
+            }
+        }
+        "w" => shared.gui.script_wait = num(1).max(0) as u32,
+        "t" => {
+            shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(num(1).max(0) as u64));
+        }
+        "s" => {
+            let path = parts.get(1).map(|p| p.to_string()).unwrap_or_default();
+            drop(shared);
+            debug_windows(ctx);
+            write_screenshot(ctx, &path);
+            return true;
+        }
+        "q" => {
+            // End OTW itself, with every program (a headless run done).
+            drop(shared);
+            crate::win32::registry::flush();
+            eprintln!("[script] quit");
+            std::process::exit(0);
+        }
+        _ => {}
+    }
+    // Let the cursor follow scripted moves for button events.
+    if let Some(RawInput::Move { x, y }) = shared.gui.input.back().copied() {
+        shared.gui.cursor = (x, y);
+    }
+    true
+}
+
+/// Write a PPM of all top-level windows composited on a teal desktop when
+/// `OTW_SCREENSHOT` names a file. Used for headless verification.
+pub fn dump_screenshot(ctx: &ApiContext) {
+    debug_windows(ctx);
+    let Ok(path) = std::env::var("OTW_SCREENSHOT") else {
+        return;
+    };
+    write_screenshot(ctx, &path);
+}
+
+/// With `OTW_DEBUG_WINDOWS` set, prints every window, class and menu.
+fn debug_windows(ctx: &ApiContext) {
+    if std::env::var_os("OTW_DEBUG_WINDOWS").is_some() {
+        let shared = ctx.shared.borrow();
+        for w in &shared.gui.windows {
+            eprintln!(
+                "[window] {:#x} id={:#x} class={:?} title={:?} parent={:#x} owner={:#x} rect=({},{} {}x{}) style={:#010x} ex={:#x} visible={} min={} max={} menu={:#x} proc={:#x} update={:?}",
+                w.hwnd, w.id, w.class, w.title, w.parent, w.owner, w.x, w.y, w.width, w.height, w.style, w.ex_style, w.visible, w.minimized, w.maximized, w.menu, w.wndproc, w.update.bounds()
+            );
+        }
+        for class in &shared.gui.classes {
+            eprintln!("[class] {:?} proc={:#x}", class.name, class.wndproc);
+        }
+        let mut menus: Vec<_> = shared.gui.menus.iter().collect();
+        menus.sort_by_key(|(handle, _)| **handle);
+        for (handle, menu) in menus {
+            let items: Vec<String> = menu
+                .items
+                .iter()
+                .map(|item| format!("{}#{:x}{}", String::from_utf8_lossy(&item.text), item.id, if item.submenu != 0 { format!(">{:#x}", item.submenu) } else { String::new() }))
+                .collect();
+            eprintln!("[menu] {handle:#x} {items:?}");
+        }
+    }
+}
+
+/// Composite all visible top-level windows into a PPM file.
+pub fn write_screenshot(ctx: &ApiContext, path: &str) {
+    write_screenshot_of(&ctx.shared.borrow(), path);
+}
+
+/// All visible top-level windows of a program composed on a teal
+/// desktop, as the desktop does: each with its OpenGL or DirectComposition
+/// layer (#214, #266), inside its window region (#259), and those that
+/// show what is behind them blended over it (#288).
+pub fn screen_of(shared: &SharedState) -> Surface {
+    let (w, h) = shared.gui.screen;
+    let mut screen = Surface::new(w, h, 24);
+    screen.pixels.fill(0x008080);
+    for window in &shared.gui.windows {
+        if !(window.parent == 0 || window.style & WS_CHILD == 0)
+            || !window.visible
+            || window.minimized
+        {
+            continue;
+        }
+        crate::win32::gdi::compose_window(shared, window.hwnd, &mut screen, window.x, window.y, false);
+    }
+    screen
+}
+
+/// [`write_screenshot`] of a program's state.
+pub fn write_screenshot_of(shared: &SharedState, path: &str) {
+    let screen = screen_of(shared);
+    let (w, h) = (screen.width, screen.height);
+    let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+    for pixel in screen.pixels {
+        out.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8]);
+    }
+    let _ = std::fs::write(path, out);
+}
+
+/// Dispatch one message to its window procedure.
+pub fn dispatch_message<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    message: GuestMessage,
+) -> u32 {
+    if std::env::var_os("OTW_TRACE_MSG").is_some() {
+        eprintln!(
+            "[msg] dispatch {:#x} {:#06x} w={:#x} l={:#x}",
+            message.hwnd, message.message, message.wparam, message.lparam
+        );
+    }
+    if message.message == WM_TIMER && message.lparam != 0 {
+        let now = ctx.shared.borrow().ticks() as u32;
+        // A 64-bit program's id whole (#307).
+        let (id, _) = crate::win32::x64::message_params(ctx, message.hwnd, WM_TIMER, message.wparam, message.lparam);
+        return memory
+            .call_guest_wide(
+                message.lparam,
+                &[u64::from(message.hwnd), u64::from(WM_TIMER), id, u64::from(now)],
+            )
+            .unwrap_or(0) as u32;
+    }
+    if message.hwnd == 0 {
+        return 0;
+    }
+    let result = send(
+        ctx,
+        memory,
+        message.hwnd,
+        message.message,
+        message.wparam,
+        message.lparam,
+    );
+    if message.message == WM_PAINT {
+        // A window procedure that ignored WM_PAINT must not loop forever.
+        let pending = ctx
+            .shared
+            .borrow()
+            .gui
+            .window(message.hwnd)
+            .map(|w| !w.update.is_empty())
+            .unwrap_or(false);
+        if pending {
+            let ps = scratch(ctx, 80);
+            let hdc = begin_paint(ctx, memory, message.hwnd, ps);
+            end_paint(ctx, message.hwnd, hdc);
+            free_scratch(ctx, ps);
+        }
+    }
+    result
+}
+
+// ── Modal tracking loops ─────────────────────────────────────────────────
+
+/// The next raw input event, noting when it came (GetLastInputInfo).
+/// The thread whose message loop turns raw input `event` into a message,
+/// None when any may. A mouse event goes to the thread of the window under
+/// the pointer (or of the one with the mouse captured): making its message
+/// calls that window's procedure (WM_NCHITTEST, WM_SETCURSOR,
+/// WM_MOUSEACTIVATE), and a window procedure runs on its window's thread,
+/// as Windows sends these. Taken by whichever thread looked for messages
+/// first, they ran Qt's window procedure on a thread of VLC's that was not
+/// Qt's (#137). Keys and the wheel are only queued: any thread may.
+pub fn input_thread(gui: &GuiState, event: &RawInput) -> Option<u32> {
+    let (x, y) = match *event {
+        RawInput::Move { x, y } | RawInput::Button { x, y, .. } => (x, y),
+        _ => return None,
+    };
+    let capture = gui.capture;
+    let target = if capture != 0 && gui.window(capture).is_some() {
+        capture
+    } else {
+        child_at(gui, top_level_at(gui, x, y)?, x, y)
+    };
+    gui.window(target).map(|w| w.thread).filter(|&thread| thread != 0 && crate::win32::tid::alive(thread))
+}
+
+/// Whether the next raw input event is `thread`'s to route.
+fn input_waits_for(gui: &GuiState, thread: u32) -> bool {
+    gui.input.front().is_some_and(|event| input_thread(gui, event).is_none_or(|owner| owner == thread))
+}
+
+/// The next raw input event, if it is `thread`'s to route (`input_thread`).
+pub fn take_input_for(ctx: &ApiContext, thread: u32) -> Option<RawInput> {
+    if !input_waits_for(&ctx.shared.borrow().gui, thread) {
+        return None;
+    }
+    take_input(ctx)
+}
+
+pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
+    let mut shared = ctx.shared.borrow_mut();
+    let event = shared.gui.pop_input();
+    if event.is_some() {
+        shared.gui.last_input = shared.ticks();
+    }
+    event
+}
+
+/// Wait for the next raw input event while a modal loop owns the mouse.
+/// Returns `None` if the process is stopping.
+pub fn next_raw_input<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+) -> Option<RawInput> {
+    next_raw_input_until(ctx, memory, |_| false)
+}
+
+/// The next raw input event while the left button is held (a press on a
+/// caption, a frame or a scroll bar being followed). `None` once it is
+/// up: another of the program's threads may have taken the release from
+/// the input and made it a message (any thread looking for messages takes
+/// input), and waiting for it here would drag the window until the next
+/// click.
+pub fn next_raw_input_held<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<RawInput> {
+    next_raw_input_until(ctx, memory, left_button_up)
+}
+
+fn left_button_up(gui: &GuiState) -> bool {
+    gui.keys[0x01] & 0x80 == 0
+}
+
+fn next_raw_input_until<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    stop: fn(&GuiState) -> bool,
+) -> Option<RawInput> {
+    loop {
+        if memory.stopping() || stop(&ctx.shared.borrow().gui) {
+            return None;
+        }
+        let event = take_input(ctx);
+        if let Some(event) = event {
+            let mut shared = ctx.shared.borrow_mut();
+            match event {
+                RawInput::Move { x, y } => shared.gui.cursor = (x, y),
+                RawInput::Button { x, y, button, down } => {
+                    shared.gui.cursor = (x, y);
+                    let vk = [0x01u32, 0x02, 0x04][button.min(2) as usize];
+                    crate::win32::keystate::at_once(&mut shared.gui, vk, down);
+                }
+                // Taken by the modal loop, never a message: both states
+                // follow at once.
+                RawInput::Key { vk, down, .. } => crate::win32::keystate::at_once(&mut shared.gui, vk, down),
+                RawInput::Wheel { x, y, .. } => shared.gui.cursor = (x, y),
+            }
+            return Some(event);
+        }
+        // Keep painting while the modal loop runs.
+        flush_paints(ctx, memory);
+        if !memory.has_host() {
+            if feed_script(ctx) {
+                continue;
+            }
+            return None;
+        }
+        memory.pump(true);
+    }
+}
+
+/// The scripted input (`OTW_INPUT`), read on first use.
+pub fn script(gui: &mut GuiState) -> &mut std::collections::VecDeque<String> {
+    gui.script.get_or_insert_with(|| {
+        let text = std::env::var("OTW_INPUT").unwrap_or_default();
+        text.split(';').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
+    })
+}
+
+/// A host display is attached, or scripted input is still pending.
+pub fn interactive<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> bool {
+    if memory.has_host() {
+        return true;
+    }
+    // A program its parent lent the script to takes it up when it first
+    // looks for input; a box or a dialog is that (#142: Firefox's stub
+    // installer, whose message loop only peeks and waits alertably, put
+    // up its failure box with the script still lent, waiting in the
+    // kernel objects with nothing in it, and waited for it forever).
+    crate::win32::spawn::reclaim_script(ctx);
+    let shared = ctx.shared.borrow();
+    let pending = match &shared.gui.script {
+        Some(script) => !script.is_empty() || shared.gui.script_wait > 0 || shared.gui.script_until.is_some(),
+        None => std::env::var_os("OTW_INPUT").is_some(),
+    };
+    // Lent to a program this one started, it comes back when that ends.
+    pending || shared.gui.script_lent || !shared.gui.input.is_empty()
+}
+
+/// Deliver all pending WM_PAINT messages synchronously.
+pub fn flush_paints<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+    for _ in 0..64 {
+        let target = next_paint(&mut ctx.shared.borrow_mut(), 0, memory.current_thread());
+        let Some(target) = target else {
+            break;
+        };
+        dispatch_message(
+            ctx,
+            memory,
+            GuestMessage {
+                hwnd: target,
+                message: WM_PAINT,
+                wparam: 0,
+                lparam: 0,
+            },
+        );
+    }
+}
+
+fn track_caption_button<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    which: i32,
+) -> bool {
+    let rect_of = |ctx: &ApiContext| {
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(hwnd)?;
+        let (close, max, min) = caption_buttons(window);
+        let rect = match which {
+            HTCLOSE => close,
+            HTMAXBUTTON => max,
+            _ => min,
+        }?;
+        let (wx, wy) = window_screen_origin(&shared.gui, hwnd);
+        Some((rect, rect.offset(wx, wy)))
+    };
+    let Some((local, screen)) = rect_of(ctx) else {
+        return false;
+    };
+    let draw = |ctx: &ApiContext, pressed: bool| {
+        let mut shared = ctx.shared.borrow_mut();
+        let maximized = shared
+            .gui
+            .window(hwnd)
+            .map(|w| w.maximized)
+            .unwrap_or(false);
+        with_painter(&mut shared, hwnd, false, |p| {
+            let glyph = match which {
+                HTCLOSE => 0,
+                HTMAXBUTTON => {
+                    if maximized {
+                        3
+                    } else {
+                        1
+                    }
+                }
+                _ => 2,
+            };
+            crate::win32::theme::caption_button(p, local, glyph, true, pressed);
+        });
+    };
+    draw(ctx, true);
+    let mut inside = true;
+    if !interactive(ctx, memory) {
+        draw(ctx, false);
+        return true;
+    }
+    while let Some(event) = next_raw_input_held(ctx, memory) {
+        match event {
+            RawInput::Move { x, y } => {
+                let now = screen.contains(x, y);
+                if now != inside {
+                    inside = now;
+                    draw(ctx, inside);
+                }
+            }
+            RawInput::Button {
+                x,
+                y,
+                button: 0,
+                down: false,
+            } => {
+                draw(ctx, false);
+                return screen.contains(x, y);
+            }
+            _ => {}
+        }
+    }
+    draw(ctx, false);
+    false
+}
+
+/// Modal move/size loop started from a caption or border press.
+/// Whether a screen point is on a top-level window's caption or icon.
+fn is_caption_point(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> bool {
+    let shared = ctx.shared.borrow();
+    let Some(window) = shared.gui.window(hwnd) else {
+        return false;
+    };
+    if window.style & WS_CHILD != 0 {
+        return false;
+    }
+    let (wx, wy) = window_screen_origin(&shared.gui, hwnd);
+    matches!(nc_hit_test(window, x - wx, y - wy), HTCAPTION | HTSYSMENU)
+}
+
+/// The window menu's Move and Size: arrow keys (or the mouse) move the
+/// window or its bottom-right corner; Enter or a click accepts, Escape
+/// cancels.
+fn keyboard_move_size<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    size: bool,
+) {
+    let Some((start, maximized, child, sizable)) = ({
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map(|w| {
+            (
+                Rect::sized(w.x, w.y, w.width, w.height),
+                w.maximized,
+                w.style & WS_CHILD != 0,
+                w.style & WS_THICKFRAME != 0,
+            )
+        })
+    }) else {
+        return;
+    };
+    if maximized || child || (size && !sizable) || !interactive(ctx, memory) {
+        return;
+    }
+    let mut rect = start;
+    let mut anchor: Option<(i32, i32)> = None;
+    let apply = |ctx: &ApiContext, memory: &mut M, rect: Rect| {
+        set_window_pos(
+            ctx,
+            memory,
+            hwnd,
+            0,
+            rect.left,
+            rect.top,
+            rect.width(),
+            rect.height(),
+            0x4 | 0x10,
+        );
+        flush_paints(ctx, memory);
+    };
+    let adjust = |rect: Rect, dx: i32, dy: i32| {
+        if size {
+            Rect::new(
+                rect.left,
+                rect.top,
+                (rect.right + dx).max(rect.left + 112),
+                (rect.bottom + dy).max(rect.top + 27),
+            )
+        } else {
+            rect.offset(dx, dy)
+        }
+    };
+    while let Some(event) = next_raw_input(ctx, memory) {
+        match event {
+            RawInput::Key { vk, down: true, .. } => match vk {
+                0x25..=0x28 => {
+                    let (dx, dy) = match vk {
+                        0x25 => (-8, 0),
+                        0x26 => (0, -8),
+                        0x27 => (8, 0),
+                        _ => (0, 8),
+                    };
+                    rect = adjust(rect, dx, dy);
+                    apply(ctx, memory, rect);
+                }
+                0x0D => break,
+                0x1B => {
+                    apply(ctx, memory, start);
+                    break;
+                }
+                _ => {}
+            },
+            RawInput::Move { x, y } => {
+                let (ax, ay) = *anchor.get_or_insert((x, y));
+                let moved = adjust(start, x - ax, y - ay);
+                if moved != rect {
+                    rect = moved;
+                    apply(ctx, memory, rect);
+                }
+            }
+            RawInput::Button { down: true, .. } => break,
+            _ => {}
+        }
+    }
+}
+
+fn move_size_loop<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    hit: i32,
+    sx: i32,
+    sy: i32,
+) {
+    let Some((start, maximized, child)) = ({
+        let shared = ctx.shared.borrow();
+        shared.gui.window(hwnd).map(|w| {
+            (
+                Rect::sized(w.x, w.y, w.width, w.height),
+                w.maximized,
+                w.style & WS_CHILD != 0,
+            )
+        })
+    }) else {
+        return;
+    };
+    if maximized || child || !interactive(ctx, memory) {
+        return;
+    }
+    let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
+    while let Some(event) = next_raw_input_held(ctx, memory) {
+        match event {
+            RawInput::Move { x, y } => {
+                let (dx, dy) = (x - sx, y - sy);
+                let mut rect = start;
+                match hit {
+                    HTCAPTION => rect = rect.offset(dx, dy),
+                    _ => rect = crate::win32::cursor::resized(start, hit, dx, dy, (112, 27)),
+                }
+                // Keep the caption reachable.
+                let rect = if hit == HTCAPTION {
+                    let x = rect.left.clamp(-rect.width() + 40, screen_w - 40);
+                    let y = rect.top.clamp(0, (screen_h - TASKBAR_HEIGHT - 20).max(0));
+                    Rect::sized(x, y, rect.width(), rect.height())
+                } else {
+                    rect
+                };
+                let flags = if hit == HTCAPTION {
+                    0x1 | 0x4 | 0x10
+                } else {
+                    0x4 | 0x10
+                };
+                set_window_pos(
+                    ctx,
+                    memory,
+                    hwnd,
+                    0,
+                    rect.left,
+                    rect.top,
+                    rect.width(),
+                    rect.height(),
+                    flags,
+                );
+                flush_paints(ctx, memory);
+            }
+            RawInput::Button {
+                button: 0,
+                down: false,
+                ..
+            } => break,
+            RawInput::Key {
+                vk: 0x1B,
+                down: true,
+                ..
+            } => {
+                set_window_pos(
+                    ctx,
+                    memory,
+                    hwnd,
+                    0,
+                    start.left,
+                    start.top,
+                    start.width(),
+                    start.height(),
+                    0x4 | 0x10,
+                );
+                break;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Track a press on a window's standard scroll bar.
+fn scroll_track<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    vertical: bool,
+    sx: i32,
+    sy: i32,
+) {
+    let geometry = |ctx: &ApiContext| {
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(hwnd)?.clone();
+        let (wx, wy) = window_screen_origin(&shared.gui, hwnd);
+        let (l, t, r, b) = nc_insets(&window);
+        let rect = if vertical {
+            Rect::new(
+                wx + window.width - r,
+                wy + t,
+                wx + window.width - r + SCROLL_SIZE,
+                wy + window.height - b,
+            )
+        } else {
+            Rect::new(
+                wx + l,
+                wy + window.height - b,
+                wx + window.width - r,
+                wy + window.height - b + SCROLL_SIZE,
+            )
+        };
+        Some((rect, window.scroll[vertical as usize]))
+    };
+    let Some((rect, (min, max, pos, page))) = geometry(ctx) else {
+        return;
+    };
+    let message = if vertical { WM_VSCROLL } else { WM_HSCROLL };
+    let length = if vertical {
+        rect.height()
+    } else {
+        rect.width()
+    };
+    let along = if vertical {
+        sy - rect.top
+    } else {
+        sx - rect.left
+    };
+    let arrow = SCROLL_SIZE.min(length / 2);
+    let thumb = scroll_thumb(length, min, max, pos, page);
+    let code = if along < arrow {
+        0 // SB_LINEUP
+    } else if along >= length - arrow {
+        1 // SB_LINEDOWN
+    } else if let Some((start, size)) = thumb {
+        if along < start {
+            2
+        } else if along >= start + size {
+            3
+        } else {
+            5 // SB_THUMBTRACK
+        }
+    } else {
+        return;
+    };
+    if code != 5 {
+        send(ctx, memory, hwnd, message, code, 0);
+        let mut last = ctx.shared.borrow().ticks();
+        let mut delay = 350;
+        if interactive(ctx, memory) {
+            loop {
+                let now = ctx.shared.borrow().ticks();
+                if now - last >= delay {
+                    send(ctx, memory, hwnd, message, code, 0);
+                    last = now;
+                    delay = 50;
+                    flush_paints(ctx, memory);
+                }
+                let event = take_input(ctx);
+                match event {
+                    Some(RawInput::Button {
+                        button: 0,
+                        down: false,
+                        ..
+                    }) => break,
+                    Some(RawInput::Move { x, y }) => ctx.shared.borrow_mut().gui.cursor = (x, y),
+                    Some(_) => {}
+                    // Released, the release taken by another thread.
+                    None if left_button_up(&ctx.shared.borrow().gui) => break,
+                    None => {
+                        if memory.stopping() {
+                            return;
+                        }
+                        flush_paints(ctx, memory);
+                        memory.pump(true);
+                    }
+                }
+            }
+        }
+        send(ctx, memory, hwnd, message, 8, 0); // SB_ENDSCROLL
+        return;
+    }
+    let (start, size) = thumb.unwrap();
+    let grab = along - start;
+    let mut current = pos;
+    while let Some(event) = next_raw_input_held(ctx, memory) {
+        match event {
+            RawInput::Move { x, y } => {
+                let along = if vertical {
+                    y - rect.top
+                } else {
+                    x - rect.left
+                };
+                let track = length - 2 * arrow - size;
+                let offset = (along - grab - arrow).clamp(0, track.max(0));
+                let span =
+                    (max - min + 1 - page.max(1) as i32 + if page == 0 { 0 } else { 1 }).max(1);
+                let value = min
+                    + if track > 0 {
+                        (offset as i64 * span as i64 / track as i64) as i32
+                    } else {
+                        0
+                    };
+                if value != current {
+                    current = value;
+                    send(ctx, memory, hwnd, message, make_long(5, value), 0);
+                    flush_paints(ctx, memory);
+                }
+            }
+            RawInput::Button {
+                button: 0,
+                down: false,
+                ..
+            } => break,
+            _ => {}
+        }
+    }
+    send(ctx, memory, hwnd, message, make_long(4, current), 0);
+    send(ctx, memory, hwnd, message, 8, 0);
+}
+
+// ── Resources ────────────────────────────────────────────────────────────
+
+fn mem_u16<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<u16> {
+    let bytes = memory.read_bytes(va, 2)?;
+    Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+
+/// Locate a PE32 module's resource directory in guest memory.
+pub fn resource_directory<M: GuestMemory + ?Sized>(memory: &mut M, module: u32) -> Option<u32> {
+    let pe_offset = memory.read_u32(module.wrapping_add(0x3c))?;
+    let pe = module.wrapping_add(pe_offset);
+    if memory.read_bytes(pe, 4)? != *b"PE\0\0" {
+        return None;
+    }
+    let optional = pe.wrapping_add(24);
+    // PE32 or PE32+ (whose data directories start 16 bytes later).
+    let table = match mem_u16(memory, optional)? {
+        0x10b => optional.wrapping_add(96),
+        0x20b => optional.wrapping_add(112),
+        _ => return None,
+    };
+    let directories = memory.read_u32(table.wrapping_sub(4))?;
+    if directories <= 2 {
+        return None;
+    }
+    let rva = memory.read_u32(table.wrapping_add(2 * 8))?;
+    if rva == 0 {
+        return None;
+    }
+    Some(module.wrapping_add(rva))
+}
+
+/// A resource name or type: integer id or (upper-cased) string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResName {
+    Id(u32),
+    Name(String),
+}
+
+pub fn res_name<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> ResName {
+    if va < 0x10000 {
+        return ResName::Id(va);
+    }
+    let text = read_cstr(memory, va);
+    if text.first() == Some(&b'#') {
+        if let Ok(id) = String::from_utf8_lossy(&text[1..]).parse::<u32>() {
+            return ResName::Id(id);
+        }
+    }
+    ResName::Name(String::from_utf8_lossy(&text).to_ascii_uppercase())
+}
+
+/// Find a resource: returns (data VA, size).
+pub fn find_resource<M: GuestMemory + ?Sized>(
+    memory: &mut M,
+    module: u32,
+    kind: &ResName,
+    name: &ResName,
+) -> Option<(u32, u32)> {
+    let root = resource_directory(memory, module)?;
+    let mut directory = root;
+    for (level, wanted) in [Some(kind), Some(name), None].into_iter().enumerate() {
+        let named = mem_u16(memory, directory + 12)? as u32;
+        let ids = mem_u16(memory, directory + 14)? as u32;
+        let mut found = None;
+        let mut first = None;
+        for index in 0..named + ids {
+            let entry = directory + 16 + index * 8;
+            let id = memory.read_u32(entry)?;
+            let value = memory.read_u32(entry + 4)?;
+            if first.is_none() {
+                first = Some(value);
+            }
+            let matches = match wanted {
+                None => true,
+                Some(ResName::Id(wanted)) => id & 0x8000_0000 == 0 && id == *wanted,
+                Some(ResName::Name(wanted)) => {
+                    if id & 0x8000_0000 == 0 {
+                        false
+                    } else {
+                        let string = root + (id & 0x7FFF_FFFF);
+                        let length = mem_u16(memory, string)? as usize;
+                        let bytes = memory.read_bytes(string + 2, length * 2)?;
+                        let text: String = bytes
+                            .chunks_exact(2)
+                            .map(|c| {
+                                char::from_u32(u16::from_le_bytes([c[0], c[1]]) as u32)
+                                    .unwrap_or('?')
+                            })
+                            .collect();
+                        text.to_ascii_uppercase() == *wanted
+                    }
+                }
+            };
+            if matches {
+                found = Some(value);
+                break;
+            }
+        }
+        let value = if level == 2 { found.or(first)? } else { found? };
+        if value & 0x8000_0000 != 0 {
+            directory = root + (value & 0x7FFF_FFFF);
+        } else {
+            let data = root + value;
+            let rva = memory.read_u32(data)?;
+            let size = memory.read_u32(data + 4)?;
+            return Some((module + rva, size));
+        }
+    }
+    None
+}
+
+/// Find a resource in `module`, or in any loaded module when `module` is 0.
+pub fn find_resource_any<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    module: u32,
+    kind: &ResName,
+    name: &ResName,
+) -> Option<(u32, u32)> {
+    if module != 0 {
+        if let Some(found) = find_resource(memory, module, kind, name) {
+            return Some(found);
+        }
+    }
+    let candidates: Vec<u32> = std::iter::once(ctx.image_base)
+        .chain(ctx.modules.borrow().iter().map(|m| m.image_base))
+        .collect();
+    for candidate in candidates {
+        if candidate == module {
+            continue;
+        }
+        if let Some(found) = find_resource(memory, candidate, kind, name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Read one ANSI string from a module's RT_STRING table.
+pub fn resource_string<M: GuestMemory + ?Sized>(
+    memory: &mut M,
+    module: u32,
+    id: u32,
+) -> Option<Vec<u8>> {
+    let (va, size) = find_resource(memory, module, &ResName::Id(6), &ResName::Id(id / 16 + 1))?;
+    let bytes = memory.read_bytes(va, size.min(0x1_0000) as usize)?;
+    let index = (id % 16) as usize;
+    let mut offset = 0usize;
+    for current in 0..=index {
+        if offset + 2 > bytes.len() {
+            return None;
+        }
+        let units = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]) as usize;
+        offset += 2;
+        let end = offset.checked_add(units * 2)?;
+        if end > bytes.len() {
+            return None;
+        }
+        if current == index {
+            if units == 0 {
+                return None;
+            }
+            let units: Vec<u16> = bytes[offset..end].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            return Some(crate::win32::unicode::wide_to_ansi(&units));
+        }
+        offset = end;
+    }
+    None
+}
+
+/// Load a bitmap resource as a GDI bitmap handle.
+/// `LoadIconA`: a handle whose images come from the module's icon
+/// resources, or the system icons for a null instance. A handle is returned
+/// even when no image is found, as programs rarely check.
+pub fn load_icon<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name_va: u32,
+) -> u32 {
+    let images = if instance == 0 {
+        crate::win32::icon::system_icon(name_va)
+    } else {
+        let name = res_name(memory, name_va);
+        icon_resource(ctx, memory, instance, &name)
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    if let Some(images) = images {
+        shared.gui.icons.insert(handle, images);
+    }
+    handle
+}
+
+/// An icon handle with the resource's image closest to `size` pixels
+/// (both of its images that size), as LoadIconWithScaleDown and
+/// LoadImage with a size give: 0 when there is no such icon.
+pub fn load_icon_sized<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, instance: u32, name_va: u32, size: i32) -> u32 {
+    if instance == 0 || size <= 0 {
+        return load_icon(ctx, memory, instance, name_va);
+    }
+    let name = res_name(memory, name_va);
+    let Some(image) = crate::win32::icon::load(ctx, memory, instance, &name, size) else {
+        return 0;
+    };
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, crate::win32::icon::Icon { large: image.clone(), small: image });
+    handle
+}
+
+/// The large and small images of the icon resource `name` of a module.
+fn icon_resource<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name: &ResName,
+) -> Option<crate::win32::icon::Icon> {
+    let large = crate::win32::icon::load(ctx, memory, instance, name, 32);
+    let small = crate::win32::icon::load(ctx, memory, instance, name, 16);
+    large
+        .zip(small)
+        .map(|(large, small)| crate::win32::icon::Icon { large, small })
+}
+
+/// A handle to the icon resource `name` of a module, if it has one.
+pub fn load_icon_named<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name: &ResName,
+) -> Option<u32> {
+    let images = icon_resource(ctx, memory, instance, name)?;
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, images);
+    Some(handle)
+}
+
+pub fn load_bitmap<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name_va: u32,
+) -> u32 {
+    let name = res_name(memory, name_va);
+    load_bitmap_named(ctx, memory, instance, &name)
+}
+
+/// A handle to the bitmap resource `name` of a module (0 when it has none).
+pub fn load_bitmap_named<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    instance: u32,
+    name: &ResName,
+) -> u32 {
+    if instance == 0 {
+        return 0;
+    }
+    let Some((va, _size)) = find_resource_any(ctx, memory, instance, &ResName::Id(2), name) else {
+        return 0;
+    };
+    let Some(surface) = gdi::surface_from_dib(memory, va, None) else {
+        return 0;
+    };
+    ctx.shared
+        .borrow_mut()
+        .gdi
+        .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface, dib: None }))
+}
+
+/// `LoadImage(IMAGE_BITMAP, LR_LOADFROMFILE)`: the bitmap in the `.bmp`
+/// file at `path_va`, scaled to `width` x `height` when they are not 0.
+pub fn load_bitmap_file<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    path_va: u32,
+    width: i32,
+    height: i32,
+) -> u32 {
+    let path = read_cstr(memory, path_va);
+    let Some(bytes) = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok())
+    else {
+        return 0;
+    };
+    let Some(mut surface) = gdi::surface_from_bmp_file(&bytes) else {
+        return 0;
+    };
+    if width > 0 || height > 0 {
+        let w = if width > 0 { width } else { surface.width };
+        let h = if height > 0 { height } else { surface.height };
+        // (The program's cx and cy: a picture larger than a surface may
+        // be is NULL, as Windows fails it, #350.)
+        if !crate::win32::gfx::surface_fits(w, h) {
+            ctx.shared.borrow_mut().last_error = 8; // ERROR_NOT_ENOUGH_MEMORY
+            return 0;
+        }
+        surface = gdi::scaled_surface(&surface, w, h);
+    }
+    ctx.shared
+        .borrow_mut()
+        .gdi
+        .insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface, dib: None }))
+}
+
+// ── API surface ──────────────────────────────────────────────────────────
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = crate::win32::nt6::display::modes_arg_count(name) {
+        return Some(count);
+    }
+    if crate::win32::menu::arg_count(name).is_some() {
+        return crate::win32::menu::arg_count(name);
+    }
+    if crate::win32::controls::arg_count(name).is_some() {
+        return crate::win32::controls::arg_count(name);
+    }
+    if crate::win32::clipboard::arg_count(name).is_some() {
+        return crate::win32::clipboard::arg_count(name);
+    }
+    Some(match name {
+        "GetFocus"
+        | "GetActiveWindow"
+        | "GetForegroundWindow"
+        | "GetShellWindow"
+        | "GetCapture"
+        | "ReleaseCapture"
+        | "GetDesktopWindow"
+        | "GetMessagePos"
+        | "GetMessageTime"
+        | "InSendMessage"
+        | "WaitMessage"
+        | "GetCursor"
+        | "GetDoubleClickTime"
+        | "DestroyCaret"
+        | "GetKBCodePage" => 0,
+        "GetMessageA" => 4,
+        "PeekMessageA" | "MsgWaitForMultipleObjects" => 5,
+        "CreateWindowExA" => 12,
+        "TabbedTextOutA" => 8,
+        "GetWindowRgn" | "GetWindowRgnBox" => 2,
+        "SetWindowRgn" => 3,
+        "DrawTextA" | "SetRect" | "GetTabbedTextExtentA" => 5,
+        "DrawTextExA" | "LoadImageA" => 6,
+        "MessageBoxA" | "SendMessageA" | "PostMessageA" | "WinHelpA" | "PostThreadMessageA"
+        | "CallMsgFilterA" | "SetWindowsHookExA" | "CallNextHookEx" | "SetTimer"
+        | "RedrawWindow" | "UnpackDDElParam" | "ReuseDDElParam" => {
+            if name == "RedrawWindow" || name == "UnpackDDElParam" {
+                4
+            } else if name == "ReuseDDElParam" {
+                5
+            } else if name == "CallMsgFilterA" {
+                2
+            } else {
+                4
+            }
+        }
+        "DefWindowProcA" | "DefMDIChildProcA" | "DefDlgProcA" => 4,
+        "OTW_ButtonProc" | "OTW_EditProc" | "OTW_StaticProc" | "OTW_ListBoxProc"
+        | "OTW_ComboBoxProc" | "OTW_ScrollBarProc" | "OTW_MDIClientProc" | "OTW_MenuProc"
+        | "OTW_ColorPanelProc" | "OTW_RichEditProc" | "OTW_ConsoleProc" => 4,
+        "DefFrameProcA" | "CallWindowProcA" => 5,
+        "RegisterClassA" | "RegisterClassExA" => 1,
+        "UnregisterClassA" => 2,
+        "GetClassNameA" | "GetWindowTextA" | "GetClassInfoA" | "GetClassInfoExA" => 3,
+        "SetWindowLongA"
+        | "InvalidateRect"
+        | "ChildWindowFromPoint"
+        | "ValidateRect"
+        | "GetUpdateRect"
+        | "ScrollWindowEx" => {
+            if name == "ValidateRect" {
+                2
+            } else if name == "ScrollWindowEx" {
+                8
+            } else {
+                3
+            }
+        }
+        "MoveWindow" => 6,
+        "SetWindowPos" => 7,
+        "ScrollWindow" => 5,
+        "LoadStringA" => 4,
+        "GetSystemMetrics"
+        | "UpdateWindow"
+        | "GetDC"
+        | "GetDlgCtrlID"
+        | "GetCursorPos"
+        | "PostQuitMessage"
+        | "IsIconic"
+        | "IsZoomed"
+        | "DestroyWindow"
+        | "MessageBeep"
+        | "GetLastActivePopup"
+        | "SetFocus"
+        | "SetForegroundWindow"
+        | "AllowSetForegroundWindow"
+        | "LockSetForegroundWindow"
+        | "FlashWindowEx"
+        | "SetActiveWindow"
+        | "DispatchMessageA"
+        | "TranslateMessage"
+        | "GetParent"
+        | "IsWindow"
+        | "IsWindowEnabled"
+        | "IsWindowVisible"
+        | "GetWindowDC"
+        | "GetSysColor"
+        | "SetCapture"
+        | "BringWindowToTop"
+        | "GetWindowTextLengthA"
+        | "UnhookWindowsHookEx"
+        | "SetMessageQueue"
+        | "GetKeyState"
+        | "GetAsyncKeyState"
+        | "DestroyCursor"
+        | "DestroyIcon"
+        | "RegisterClipboardFormatA"
+        | "CharUpperA"
+        | "CharLowerA"
+        | "LockWindowUpdate"
+        | "GetCaretPos"
+        | "ClipCursor"
+        | "CharNextA"
+        | "RegisterWindowMessageA"
+        | "GetTopWindow"
+        | "IsRectEmpty"
+        | "SetRectEmpty"
+        | "GetSysColorBrush"
+        | "ShowCaret"
+        | "HideCaret"
+        | "SetCursor"
+        | "GetKeyboardState" => 1,
+        "GetWindowLongA"
+        | "GetClientRect"
+        | "GetWindowRect"
+        | "ShowWindow"
+        | "EnableWindow"
+        | "ReleaseDC"
+        | "ScreenToClient"
+        | "ClientToScreen"
+        | "WindowFromPoint"
+        | "GetWindow"
+        | "IsChild"
+        | "SetParent"
+        | "CharPrevA"
+        | "LoadCursorA"
+        | "LoadIconA"
+        | "LoadBitmapA"
+        | "GetPropA"
+        | "RemovePropA"
+        | "SetCursorPos"
+        | "CopyRect"
+        | "EqualRect"
+        | "OemToCharA"
+        | "CharToOemA"
+        | "CharLowerBuffA"
+        | "CharUpperBuffA"
+        | "GetWindowPlacement"
+        | "SetWindowPlacement"
+        | "ShowOwnedPopups"
+        | "GetWindowThreadProcessId"
+        | "KillTimer"
+        | "SetWindowTextA"
+        | "FlashWindow"
+        | "SetCaretPos" => 2,
+        "SetPropA" | "GetDCEx" | "FillRect" | "FrameRect" | "InflateRect" | "IntersectRect"
+        | "OffsetRect" | "PtInRect" | "UnionRect" | "SubtractRect" | "DrawFocusRect"
+        | "InvertRect" | "wvsprintfA" | "DrawIcon" | "MapWindowPoints" | "CreateCaret"
+        | "DrawEdge" => match name {
+            "DrawFocusRect" | "InvertRect" => 2,
+            "DrawIcon" | "PtInRect" | "OffsetRect" | "InflateRect" | "SetPropA" | "GetDCEx"
+            | "FillRect" | "FrameRect" | "IntersectRect" | "UnionRect" | "SubtractRect"
+            | "wvsprintfA" => 3,
+            "MapWindowPoints" | "CreateCaret" | "DrawEdge" => 4,
+            _ => 3,
+        },
+        "GrayStringA" => 9,
+        // (buffer, format, ...): cdecl, so as many values as a format
+        // may use are read (the caller pops them).
+        "wsprintfA" => 2 + WSPRINTF_VALUES,
+        "SystemParametersInfoA" => 4,
+        "BeginPaint" | "EndPaint" => 2,
+        "BeginDeferWindowPos" => 1,
+        "DeferWindowPos" => 8,
+        "EndDeferWindowPos" => 1,
+        "ShowScrollBar" | "EnableScrollBar" | "GetScrollPos" | "SetScrollPos"
+        | "GetScrollRange" | "SetScrollRange" | "SetScrollInfo" | "GetScrollInfo" => match name {
+            "GetScrollPos" => 2,
+            "ShowScrollBar" | "EnableScrollBar" | "GetScrollInfo" => 3,
+            "SetScrollPos" | "GetScrollRange" | "SetScrollInfo" => 4,
+            _ => 5,
+        },
+        "AdjustWindowRect" => 3,
+        "AdjustWindowRectEx" => 4,
+        "TranslateMDISysAccel" => 2,
+        "CopyAcceleratorTableA" => 3,
+        "EnumWindows" | "EnumChildWindows" | "EnumThreadWindows" => {
+            if name == "EnumWindows" {
+                2
+            } else {
+                3
+            }
+        }
+        "FindWindowA" => 2,
+        "CreateIconIndirect" | "CreateIcon" => {
+            if name == "CreateIcon" {
+                7
+            } else {
+                1
+            }
+        }
+        _ => return None,
+    })
+}
+
+#[allow(clippy::cognitive_complexity)]
+pub fn dispatch<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    name: &ImportName,
+    args: &[u32],
+    caller: u32,
+) -> Option<ApiOutcome> {
+    let outcome = dispatch_call(ctx, memory, name, args, caller);
+    // Another process may ask for this one's windows' sizes at any time
+    // (Firefox's GPU process sizes a popup's drawing by the popup, #266):
+    // a window made, moved, sized, shown or hidden is told at once, not
+    // the next time this process looks for messages.
+    if outcome.is_some() && name_of(name).is_some_and(changes_geometry) {
+        crate::win32::embed::publish(ctx);
+    }
+    outcome
+}
+
+/// Whether a USER32 call can change where a window is, its size or
+/// whether it shows.
+fn changes_geometry(name: &str) -> bool {
+    matches!(
+        name,
+        "CreateWindowExA"
+            | "CreateWindowExW"
+            | "DestroyWindow"
+            | "ShowWindow"
+            | "ShowWindowAsync"
+            | "SetWindowPos"
+            | "MoveWindow"
+            | "EndDeferWindowPos"
+            | "SetWindowPlacement"
+            | "SetWindowLongA"
+            | "SetWindowLongW"
+            | "SetWindowLongPtrA"
+            | "SetWindowLongPtrW"
+            | "SetParent"
+    )
+}
+
+fn dispatch_call<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    name: &ImportName,
+    args: &[u32],
+    caller: u32,
+) -> Option<ApiOutcome> {
+    let name = name_of(name)?;
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    if crate::win32::menu::arg_count(name).is_some() {
+        return crate::win32::menu::dispatch(ctx, memory, name, args, count);
+    }
+    if crate::win32::controls::arg_count(name).is_some() {
+        return crate::win32::controls::dispatch(ctx, memory, name, args, count, caller);
+    }
+    if crate::win32::clipboard::arg_count(name).is_some() {
+        return crate::win32::clipboard::dispatch(ctx, memory, name, args, count);
+    }
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    let a = |i: usize| args[i] as i32;
+    // The display's modes: one implementation for 32- and 64-bit programs.
+    if crate::win32::nt6::display::modes_arg_count(name).is_some() {
+        let wide: Vec<u64> = args.iter().map(|&v| v as u64).collect();
+        return crate::win32::nt6::display::modes_api(ctx, memory, name, &wide).and_then(|v| ok(v as u32));
+    }
+    ensure_builtin_classes(ctx);
+
+    match name {
+        "DefWindowProcA" | "DefMDIChildProcA" | "DefDlgProcA" | "OTW_ButtonProc"
+        | "OTW_EditProc" | "OTW_StaticProc" | "OTW_ListBoxProc" | "OTW_ComboBoxProc"
+        | "OTW_ScrollBarProc" | "OTW_MDIClientProc" | "OTW_MenuProc" | "OTW_ColorPanelProc"
+        | "OTW_RichEditProc" | "OTW_ConsoleProc" => {
+            ok(builtin_proc(ctx, memory, name, args))
+        }
+        "DefFrameProcA" => ok(def_window_proc(
+            ctx, memory, args[0], args[2], args[3], args[4],
+        )),
+        "CallWindowProcA" => ok(call_wndproc(
+            ctx, memory, args[0], args[1], args[2], args[3], args[4],
+        )),
+
+        // ── Classes ──
+        "RegisterClassA" | "RegisterClassExA" => {
+            // WNDCLASS, or WNDCLASSEX (cbSize first), in the process's layout.
+            let (layout, first) = crate::win32::x64::window_class(name == "RegisterClassExA");
+            let view = crate::win32::x64::View::new(memory, &layout, args[0]);
+            let field = |memory: &mut M, index: usize| view.get32(memory, first + index);
+            let style = field(memory, 0);
+            // A 64-bit program's procedure above 4 GiB is kept as a thunk
+            // (#280).
+            let wndproc = view.get_code(ctx, memory, first + 1);
+            let cls_extra = field(memory, 2);
+            let wnd_extra = field(memory, 3);
+            let instance = field(memory, 4);
+            let icon = field(memory, 5);
+            let cursor = field(memory, 6);
+            let background = field(memory, 7);
+            let menu_name = field(memory, 8);
+            let class_va = field(memory, 9);
+            let class_name = class_name_from(ctx, memory, class_va);
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(existing) = shared
+                .gui
+                .classes
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(&class_name))
+            {
+                // Re-registering a built-in class name is allowed for apps
+                // that supersede it; others fail with ERROR_CLASS_ALREADY_EXISTS.
+                if existing.instance != 0 || existing.wndproc == wndproc {
+                    shared.last_error = 1410;
+                    return ok(0);
+                }
+            }
+            shared
+                .gui
+                .classes
+                .retain(|c| !c.name.eq_ignore_ascii_case(&class_name));
+            let atom = 0xC100 + shared.gui.classes.len() as u32 + shared.gui.atoms.len() as u32;
+            shared.gui.classes.push(GuestClass {
+                name: class_name,
+                wndproc,
+                style,
+                cls_extra,
+                wnd_extra,
+                instance,
+                icon,
+                cursor,
+                background,
+                menu_name,
+                atom,
+                // (Windows refuses more than a few hundred; a bogus count
+                // does not make a huge class.)
+                extra: vec![0; cls_extra.min(MAX_CLASS_EXTRA) as usize],
+            });
+            ok(atom)
+        }
+        "UnregisterClassA" => {
+            let class_name = class_name_from(ctx, memory, args[0]);
+            ctx.shared
+                .borrow_mut()
+                .gui
+                .classes
+                .retain(|c| !c.name.eq_ignore_ascii_case(&class_name));
+            ok(1)
+        }
+        "GetClassInfoA" | "GetClassInfoExA" => {
+            let class_name = class_name_from(ctx, memory, args[1]);
+            let class = ctx
+                .shared
+                .borrow()
+                .gui
+                .classes
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(&class_name))
+                .cloned();
+            match class {
+                Some(class) => {
+                    let (layout, first) = crate::win32::x64::window_class(name == "GetClassInfoExA");
+                    let view = crate::win32::x64::View::new(memory, &layout, args[2]);
+                    let values = [
+                        class.style,
+                        class.wndproc,
+                        class.cls_extra,
+                        class.wnd_extra,
+                        if class.instance == 0 {
+                            args[0]
+                        } else {
+                            class.instance
+                        },
+                        class.icon,
+                        class.cursor,
+                        class.background,
+                        class.menu_name,
+                        args[1],
+                    ];
+                    for (index, value) in values.iter().enumerate() {
+                        view.set(memory, first + index, *value);
+                    }
+                    // The procedure as the program gave it (#280).
+                    view.set_code(ctx, memory, first + 1, class.wndproc);
+                    ok(1)
+                }
+                None => {
+                    ctx.shared.borrow_mut().last_error = 1411;
+                    ok(0)
+                }
+            }
+        }
+        "GetClassNameA" => {
+            let class = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| w.class.as_bytes().to_vec())
+                .unwrap_or_default();
+            let mut class = class;
+            class.truncate(args[2].saturating_sub(1) as usize);
+            let _ = write_cstr(memory, args[1], &class);
+            ok(class.len() as u32)
+        }
+
+        // ── Window lifecycle ──
+        "CreateWindowExA" => {
+            let class = class_name_from(ctx, memory, args[1]);
+            let title = if args[2] >= 0x10000 {
+                read_cstr(memory, args[2])
+            } else {
+                Vec::new()
+            };
+            let params = CreateParams {
+                ex_style: args[0],
+                class,
+                class_va: args[1],
+                title,
+                title_va: args[2],
+                style: args[3],
+                x: a(4),
+                y: a(5),
+                width: a(6),
+                height: a(7),
+                parent: args[8],
+                menu: args[9],
+                instance: args[10],
+                param: args[11],
+            };
+            ok(create_window(ctx, memory, params))
+        }
+        "DestroyWindow" => ok(destroy_window(ctx, memory, args[0]) as u32),
+        "ShowWindow" => ok(show_window(ctx, memory, args[0], args[1]) as u32),
+        "IsWindow" => ok((is_window(ctx, args[0]) || window_owner(ctx, args[0]).0 != 0) as u32),
+        "IsWindowVisible" => {
+            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+                return ok(geometry.visible as u32);
+            }
+            ok(is_visible_chain(&ctx.shared.borrow().gui, args[0]) as u32)
+        }
+        "IsWindowEnabled" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| !w.disabled)
+            .unwrap_or(false) as u32),
+        "IsIconic" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| w.minimized)
+            .unwrap_or(false) as u32),
+        "IsZoomed" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| w.maximized)
+            .unwrap_or(false) as u32),
+        "EnableWindow" => {
+            let previous = {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(window) = shared.gui.window_mut(args[0]) else {
+                    return ok(0);
+                };
+                let previous = window.disabled;
+                window.disabled = args[1] == 0;
+                if previous != window.disabled {
+                    window.nc_dirty = true;
+                }
+                previous
+            };
+            if previous != (args[1] == 0) {
+                send(ctx, memory, args[0], WM_ENABLE, args[1], 0);
+                invalidate(&mut ctx.shared.borrow_mut().gui, args[0], None, true, false);
+                if args[1] == 0 {
+                    let focus = ctx.shared.borrow().gui.focus_hwnd;
+                    if focus == args[0] || is_descendant(&ctx.shared.borrow().gui, focus, args[0]) {
+                        set_focus(ctx, memory, 0);
+                    }
+                }
+            }
+            ok(previous as u32)
+        }
+        "SetWindowTextA" => {
+            let result = send(ctx, memory, args[0], WM_SETTEXT, 0, args[1]);
+            ok(result.max(1))
+        }
+        "GetWindowTextA" => {
+            if args[2] == 0 {
+                return ok(0);
+            }
+            ok(send(ctx, memory, args[0], WM_GETTEXT, args[2], args[1]))
+        }
+        "GetWindowTextLengthA" => ok(send(ctx, memory, args[0], WM_GETTEXTLENGTH, 0, 0)),
+        "GetParent" => {
+            let shared = ctx.shared.borrow();
+            ok(shared
+                .gui
+                .window(args[0])
+                .map(|w| {
+                    if w.style & WS_CHILD != 0 {
+                        w.parent
+                    } else {
+                        w.owner
+                    }
+                })
+                .unwrap_or(0))
+        }
+        "SetParent" => {
+            // Another process's window made a child of one of ours (the
+            // compositor window of Firefox's GPU process, #206): what it
+            // draws shows in ours from now on.
+            if crate::win32::xmsg::other_process(ctx, args[0]).is_some() {
+                let parent = args[1];
+                let ours = parent != 0 && parent != DESKTOP_HWND && is_window(ctx, parent);
+                crate::win32::embed::set_host(args[0], if ours { parent } else { 0 });
+                crate::win32::embed::publish(ctx);
+                return ok(DESKTOP_HWND);
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            let previous = window.parent;
+            window.parent = args[1];
+            invalidate_all(&mut shared.gui, args[0]);
+            ok(previous)
+        }
+        "IsChild" => ok(is_descendant(&ctx.shared.borrow().gui, args[1], args[0]) as u32),
+        "GetDesktopWindow" => ok(DESKTOP_HWND),
+        "GetTopWindow" => {
+            let shared = ctx.shared.borrow();
+            if args[0] == 0 || args[0] == DESKTOP_HWND {
+                ok(shared
+                    .gui
+                    .windows
+                    .iter()
+                    .rev()
+                    .find(|w| w.style & WS_CHILD == 0 && w.visible)
+                    .map(|w| w.hwnd)
+                    .unwrap_or(0))
+            } else {
+                ok(children(&shared.gui, args[0]).last().copied().unwrap_or(0))
+            }
+        }
+        "GetWindow" => {
+            let shared = ctx.shared.borrow();
+            let gui = &shared.gui;
+            let Some(window) = gui.window(args[0]) else {
+                return ok(0);
+            };
+            let siblings: Vec<u32> = if window.style & WS_CHILD != 0 {
+                children(gui, window.parent)
+            } else {
+                gui.windows
+                    .iter()
+                    .filter(|w| w.style & WS_CHILD == 0)
+                    .map(|w| w.hwnd)
+                    .collect()
+            };
+            let position = siblings.iter().position(|h| *h == args[0]);
+            ok(match args[1] {
+                0 => siblings.last().copied().unwrap_or(0),
+                1 => siblings.first().copied().unwrap_or(0),
+                2 => position
+                    .and_then(|p| p.checked_sub(1))
+                    .map(|p| siblings[p])
+                    .unwrap_or(0),
+                3 => position
+                    .and_then(|p| siblings.get(p + 1))
+                    .copied()
+                    .unwrap_or(0),
+                4 => window.owner,
+                5 => children(gui, args[0]).last().copied().unwrap_or(0),
+                _ => 0,
+            })
+        }
+        "GetLastActivePopup" => {
+            let shared = ctx.shared.borrow();
+            ok(shared
+                .gui
+                .windows
+                .iter()
+                .rev()
+                .find(|w| {
+                    w.owner == args[0]
+                        && w.visible
+                        && w.style & WS_CHILD == 0
+                        && w.class != "#32768"
+                })
+                .map(|w| w.hwnd)
+                .unwrap_or(args[0]))
+        }
+        // GetWindowThreadProcessId(window, &process): the thread that made
+        // it; another process's window names that process.
+        "GetWindowThreadProcessId" => {
+            let (pid, thread) = window_owner(ctx, args[0]);
+            if args[1] != 0 && pid != 0 {
+                let _ = memory.write_u32(args[1], pid);
+            }
+            if pid == 0 {
+                ctx.shared.borrow_mut().last_error = crate::win32::xmsg::ERROR_INVALID_WINDOW_HANDLE;
+            }
+            ok(thread)
+        }
+        "EnumWindows" | "EnumChildWindows" | "EnumThreadWindows" => {
+            let (proc_va, lparam, list) = {
+                let shared = ctx.shared.borrow();
+                match name {
+                    "EnumChildWindows" => {
+                        let mut all = Vec::new();
+                        fn walk(gui: &GuiState, hwnd: u32, out: &mut Vec<u32>) {
+                            for child in children(gui, hwnd).into_iter().rev() {
+                                out.push(child);
+                                walk(gui, child, out);
+                            }
+                        }
+                        walk(&shared.gui, args[0], &mut all);
+                        (args[1], args[2], all)
+                    }
+                    "EnumThreadWindows" => (
+                        args[1],
+                        args[2],
+                        shared
+                            .gui
+                            .windows
+                            .iter()
+                            .rev()
+                            .filter(|w| w.style & WS_CHILD == 0)
+                            .map(|w| w.hwnd)
+                            .collect(),
+                    ),
+                    _ => (
+                        args[0],
+                        args[1],
+                        shared
+                            .gui
+                            .windows
+                            .iter()
+                            .rev()
+                            .filter(|w| w.style & WS_CHILD == 0)
+                            .map(|w| w.hwnd)
+                            .collect(),
+                    ),
+                }
+            };
+            // A 64-bit program's lParam whole (#283).
+            let lparam = crate::win32::x64::whole(ctx, lparam);
+            for hwnd in list {
+                if memory.call_guest_wide(proc_va, &[u64::from(hwnd), lparam]).unwrap_or(0) as u32 == 0 {
+                    break;
+                }
+            }
+            ok(1)
+        }
+        "FindWindowA" => {
+            let class = if args[0] != 0 {
+                Some(class_name_from(ctx, memory, args[0]))
+            } else {
+                None
+            };
+            let title = if args[1] != 0 {
+                Some(crate::win32::unicode::ansi_to_string(&read_cstr(memory, args[1])))
+            } else {
+                None
+            };
+            ok(find_any_window(ctx, 0, 0, class.as_deref(), title.as_deref()))
+        }
+
+        // ── Window data ──
+        "GetWindowLongA" => {
+            let shared = ctx.shared.borrow();
+            let Some(window) = shared.gui.window(args[0]) else {
+                return ok(0);
+            };
+            let index = a(1);
+            ok(match index {
+                -4 => window.wndproc,
+                -6 => window.instance,
+                -8 => {
+                    if window.style & WS_CHILD != 0 {
+                        window.parent
+                    } else {
+                        window.owner
+                    }
+                }
+                -12 => window.id,
+                -16 => {
+                    window.style
+                        | if window.visible { WS_VISIBLE } else { 0 }
+                        | if window.disabled { WS_DISABLED } else { 0 }
+                        | if window.maximized { WS_MAXIMIZE } else { 0 }
+                        | if window.minimized { WS_MINIMIZE } else { 0 }
+                }
+                -20 => window.ex_style,
+                -21 => window.user_data as u32,
+                i if i >= 0 => {
+                    let i = i as usize;
+                    if i + 4 <= window.extra.len() {
+                        u32::from_le_bytes([
+                            window.extra[i],
+                            window.extra[i + 1],
+                            window.extra[i + 2],
+                            window.extra[i + 3],
+                        ])
+                    } else {
+                        0
+                    }
+                }
+                _ => 0,
+            })
+        }
+        "SetWindowLongA" => {
+            let index = a(1);
+            let value = args[2];
+            let mut shared = ctx.shared.borrow_mut();
+            let x64 = shared.x64;
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            let previous = match index {
+                -4 => std::mem::replace(&mut window.wndproc, value),
+                -6 => std::mem::replace(&mut window.instance, value),
+                -8 => std::mem::replace(&mut window.owner, value),
+                -12 => std::mem::replace(&mut window.id, value),
+                -16 => {
+                    // (As GetWindowLong gives it.)
+                    let previous = window.style
+                        | if window.visible { WS_VISIBLE } else { 0 }
+                        | if window.disabled { WS_DISABLED } else { 0 }
+                        | if window.maximized { WS_MAXIMIZE } else { 0 }
+                        | if window.minimized { WS_MINIMIZE } else { 0 };
+                    window.style = value & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
+                    window.visible = value & WS_VISIBLE != 0;
+                    window.disabled = value & WS_DISABLED != 0;
+                    window.nc_dirty = true;
+                    previous
+                }
+                -20 => {
+                    window.nc_dirty = true;
+                    std::mem::replace(&mut window.ex_style, value)
+                }
+                -21 => std::mem::replace(&mut window.user_data, u64::from(value)) as u32,
+                i if i >= 0 => {
+                    let i = i as usize;
+                    if i + 4 <= window.extra.len() {
+                        let previous = u32::from_le_bytes([
+                            window.extra[i],
+                            window.extra[i + 1],
+                            window.extra[i + 2],
+                            window.extra[i + 3],
+                        ]);
+                        window.extra[i..i + 4].copy_from_slice(&value.to_le_bytes());
+                        // DWL_DLGPROC: 4 in a 32-bit process (a 64-bit
+                        // one's DWLP_DLGPROC is 8, `x64::set_window_long_ptr`).
+                        if i == 4 && window.class == "#32770" && !x64 {
+                            window.dlg_proc = value;
+                        }
+                        previous
+                    } else {
+                        0
+                    }
+                }
+                _ => 0,
+            };
+            ok(previous)
+        }
+        "GetPropA" | "RemovePropA" => {
+            let key = prop_key(ctx, memory, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            let value = window
+                .props
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| *v)
+                .unwrap_or(0);
+            // A 64-bit program's value that does not fit 32 bits, whole.
+            let whole = window.wide_props.iter().find(|(k, v)| *k == key && *v as u32 == value).map(|(_, v)| *v);
+            if name == "RemovePropA" {
+                window.props.retain(|(k, _)| *k != key);
+                window.wide_props.retain(|(k, _)| *k != key);
+            }
+            drop(shared);
+            ok(match whole {
+                Some(whole) => crate::win32::x64::give_back(ctx, whole),
+                None => value,
+            })
+        }
+        "SetPropA" => {
+            let key = prop_key(ctx, memory, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            window.props.retain(|(k, _)| *k != key);
+            window.wide_props.retain(|(k, _)| *k != key);
+            drop(shared);
+            let whole = crate::win32::x64::whole(ctx, args[2]);
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(window) = shared.gui.window_mut(args[0]) else {
+                return ok(0);
+            };
+            if whole != u64::from(args[2]) {
+                window.wide_props.push((key.clone(), whole));
+            }
+            window.props.push((key, args[2]));
+            ok(1)
+        }
+        "GetDlgCtrlID" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| w.id)
+            .unwrap_or(0)),
+
+        // ── Geometry ──
+        "GetClientRect" => {
+            // Another process's window (Firefox's GPU process sizes its
+            // drawing by the browser window, #206).
+            let foreign = foreign_geometry(ctx, args[0]);
+            if std::env::var_os("OTW_TRACE_EMBED").is_some() && crate::win32::xmsg::other_process(ctx, args[0]).is_some() {
+                eprintln!("[embed] process {:#x}: GetClientRect of another process's window {:#x}: {foreign:?}", ctx.shared.borrow().pid, args[0]);
+            }
+            if let Some(geometry) = foreign {
+                let _ = write_rect(memory, args[1], Rect::new(0, 0, geometry.client.0, geometry.client.1));
+                return ok(1);
+            }
+            let size = if args[0] == DESKTOP_HWND || args[0] == 0 {
+                Some(ctx.shared.borrow().gui.screen)
+            } else {
+                ctx.shared.borrow().gui.window(args[0]).map(client_size)
+            };
+            let Some((w, h)) = size else {
+                return ok(0);
+            };
+            let _ = write_rect(memory, args[1], Rect::new(0, 0, w, h));
+            ok(1)
+        }
+        // SetWindowRgn(window, region, redraw): the window takes the
+        // region's shape (window coordinates); the system owns the region
+        // from then on and deletes it (as Wine does at once: the window
+        // keeps a copy). A null region gives the window its rectangle back.
+        "SetWindowRgn" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let shared = &mut *shared;
+            if shared.gui.window(args[0]).is_none() {
+                return ok(0);
+            }
+            let region = if args[1] == 0 {
+                None
+            } else {
+                match shared.gdi.objects.get(&args[1]) {
+                    Some(crate::win32::gdi::GdiObject::Region(region)) => Some(region.normalized()),
+                    _ => return ok(0),
+                }
+            };
+            if args[1] != 0 {
+                shared.gdi.objects.remove(&args[1]);
+            }
+            if let Some(window) = shared.gui.window_mut(args[0]) {
+                window.region = region;
+            }
+            if args[2] != 0 {
+                invalidate_all(&mut shared.gui, args[0]);
+            }
+            shared.gui.mark_dirty();
+            ok(1)
+        }
+        // GetWindowRgn(window, region): a copy of the window region into
+        // `region`, and its kind; ERROR (0) when the window has none.
+        // GetWindowRgnBox(window, RECT*): its bounding box.
+        "GetWindowRgn" | "GetWindowRgnBox" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(region) = shared.gui.window(args[0]).and_then(|w| w.region.clone()) else {
+                return ok(0);
+            };
+            let kind = crate::win32::gdi::region_kind(&region);
+            if name == "GetWindowRgnBox" {
+                drop(shared);
+                return ok(if write_rect(memory, args[1], region.bounds()).is_some() { kind } else { 0 });
+            }
+            match shared.gdi.objects.get_mut(&args[1]) {
+                Some(crate::win32::gdi::GdiObject::Region(target)) => {
+                    *target = region;
+                    ok(kind)
+                }
+                _ => ok(0),
+            }
+        }
+        "GetWindowRect" => {
+            if let Some(geometry) = foreign_geometry(ctx, args[0]) {
+                let (l, t, r, b) = geometry.rect;
+                let _ = write_rect(memory, args[1], Rect::new(l, t, r, b));
+                return ok(1);
+            }
+            if !is_window(ctx, args[0]) {
+                return ok(0);
+            }
+            let rect = window_screen_rect(&ctx.shared.borrow().gui, args[0]);
+            let _ = write_rect(memory, args[1], rect);
+            ok(1)
+        }
+        "ClientToScreen" | "ScreenToClient" => {
+            let (cx, cy) = client_screen_origin(&ctx.shared.borrow().gui, args[0]);
+            let x = memory.read_u32(args[1]).unwrap_or(0) as i32;
+            let y = memory.read_u32(args[1] + 4).unwrap_or(0) as i32;
+            let (nx, ny) = if name == "ClientToScreen" {
+                (x + cx, y + cy)
+            } else {
+                (x - cx, y - cy)
+            };
+            let _ = memory.write_u32(args[1], nx as u32);
+            let _ = memory.write_u32(args[1] + 4, ny as u32);
+            ok(1)
+        }
+        "MapWindowPoints" => {
+            let (fx, fy) = client_screen_origin(&ctx.shared.borrow().gui, args[0]);
+            let (tx, ty) = client_screen_origin(&ctx.shared.borrow().gui, args[1]);
+            let (dx, dy) = (fx - tx, fy - ty);
+            for index in 0..args[3].min(4096) {
+                let va = args[2] + index * 8;
+                let x = memory.read_u32(va).unwrap_or(0) as i32;
+                let y = memory.read_u32(va + 4).unwrap_or(0) as i32;
+                let _ = memory.write_u32(va, (x + dx) as u32);
+                let _ = memory.write_u32(va + 4, (y + dy) as u32);
+            }
+            ok(make_long(dx, dy))
+        }
+        "WindowFromPoint" => {
+            let shared = ctx.shared.borrow();
+            let (x, y) = (a(0), a(1));
+            ok(match top_level_at(&shared.gui, x, y) {
+                Some(top) => child_at(&shared.gui, top, x, y),
+                None => DESKTOP_HWND,
+            })
+        }
+        "ChildWindowFromPoint" => {
+            let shared = ctx.shared.borrow();
+            let (cx, cy) = client_screen_origin(&shared.gui, args[0]);
+            let (sx, sy) = (cx + a(1), cy + a(2));
+            let Some(window) = shared.gui.window(args[0]) else {
+                return ok(0);
+            };
+            let (cw, ch) = client_size(window);
+            if !Rect::new(0, 0, cw, ch).contains(a(1), a(2)) {
+                return ok(0);
+            }
+            for child in children(&shared.gui, args[0]).into_iter().rev() {
+                let Some(w) = shared.gui.window(child) else {
+                    continue;
+                };
+                if Rect::sized(cx + w.x, cy + w.y, w.width, w.height).contains(sx, sy) {
+                    return ok(child);
+                }
+            }
+            ok(args[0])
+        }
+        "MoveWindow" => {
+            let flags = 0x4 | 0x10 | if args[5] == 0 { 0x8 } else { 0 };
+            ok(set_window_pos(ctx, memory, args[0], 0, a(1), a(2), a(3), a(4), flags) as u32)
+        }
+        "SetWindowPos" => ok(set_window_pos(
+            ctx,
+            memory,
+            args[0],
+            args[1],
+            a(2),
+            a(3),
+            a(4),
+            a(5),
+            args[6],
+        ) as u32),
+        "BringWindowToTop" => {
+            ok(set_window_pos(ctx, memory, args[0], 0, 0, 0, 0, 0, 0x1 | 0x2) as u32)
+        }
+        "BeginDeferWindowPos" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            shared.gui.deferred.insert(handle, Vec::new());
+            ok(handle)
+        }
+        "DeferWindowPos" => {
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(list) = shared.gui.deferred.get_mut(&args[0]) {
+                list.push([
+                    args[1], args[2], args[3], args[4], args[5], args[6], args[7],
+                ]);
+                ok(args[0])
+            } else {
+                ok(0)
+            }
+        }
+        "EndDeferWindowPos" => {
+            let list = ctx
+                .shared
+                .borrow_mut()
+                .gui
+                .deferred
+                .remove(&args[0])
+                .unwrap_or_default();
+            for entry in list {
+                set_window_pos(
+                    ctx,
+                    memory,
+                    entry[0],
+                    entry[1],
+                    entry[2] as i32,
+                    entry[3] as i32,
+                    entry[4] as i32,
+                    entry[5] as i32,
+                    entry[6],
+                );
+            }
+            ok(1)
+        }
+        "GetWindowPlacement" => {
+            let shared = ctx.shared.borrow();
+            let Some(window) = shared.gui.window(args[0]) else {
+                return ok(0);
+            };
+            let show = if window.minimized {
+                2
+            } else if window.maximized {
+                3
+            } else {
+                1
+            };
+            let normal = Rect::sized(window.x, window.y, window.width, window.height);
+            let values = [
+                44u32,
+                0,
+                show,
+                u32::MAX,
+                u32::MAX,
+                u32::MAX,
+                u32::MAX,
+                normal.left as u32,
+                normal.top as u32,
+                normal.right as u32,
+                normal.bottom as u32,
+            ];
+            drop(shared);
+            for (index, value) in values.iter().enumerate() {
+                let _ = memory.write_u32(args[1] + index as u32 * 4, *value);
+            }
+            ok(1)
+        }
+        "SetWindowPlacement" => {
+            let show = memory.read_u32(args[1] + 8).unwrap_or(1);
+            let hidden = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| !w.visible);
+            if placement_shows_first(hidden, show) {
+                show_window(ctx, memory, args[0], show);
+            }
+            let rect = read_rect(memory, args[1] + 28).unwrap_or_default();
+            // USER keeps restored placements on the work area: a rectangle
+            // that would be off screen keeps the current position.
+            let (sw, sh) = ctx.shared.borrow().gui.screen;
+            let work = Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT);
+            let current = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| Rect::sized(w.x, w.y, w.width, w.height));
+            if let Some(current) = current {
+                let sane_size = rect.width() > 0
+                    && rect.height() > 0
+                    && rect.width() <= 4 * sw
+                    && rect.height() <= 4 * sh;
+                let (width, height) = if sane_size {
+                    (rect.width().min(sw), rect.height().min(sh - TASKBAR_HEIGHT))
+                } else {
+                    (current.width(), current.height())
+                };
+                let visible =
+                    rect.intersect(&work).width() >= 32 && rect.intersect(&work).height() >= 16;
+                let (x, y) = if visible && sane_size {
+                    (rect.left, rect.top)
+                } else {
+                    (current.left, current.top)
+                };
+                let x = x.clamp(work.left, (work.right - width).max(work.left));
+                let y = y.clamp(work.top, (work.bottom - height).max(work.top));
+                set_window_pos(ctx, memory, args[0], 0, x, y, width, height, 0x4 | 0x10);
+            }
+            let visible = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| w.visible)
+                .unwrap_or(false);
+            if visible || show != 0 {
+                show_window(ctx, memory, args[0], show);
+            }
+            ok(1)
+        }
+        "AdjustWindowRect" | "AdjustWindowRectEx" => {
+            let Some(rect) = read_rect(memory, args[0]) else {
+                return ok(0);
+            };
+            let ex = if name == "AdjustWindowRectEx" {
+                args[3]
+            } else {
+                0
+            };
+            let (l, t, r, b) =
+                nc_insets_for(args[1] & !(WS_VSCROLL | WS_HSCROLL), ex, args[2] != 0);
+            let _ = write_rect(
+                memory,
+                args[0],
+                Rect::new(rect.left - l, rect.top - t, rect.right + r, rect.bottom + b),
+            );
+            ok(1)
+        }
+        "ShowOwnedPopups" => ok(1),
+        "LockWindowUpdate" => ok(1),
+
+        // ── Painting ──
+        "BeginPaint" => ok(begin_paint(ctx, memory, args[0], args[1])),
+        "EndPaint" => {
+            let hdc = crate::win32::x64::View::new(memory, &crate::win32::x64::PAINTSTRUCT, args[1]).get32(memory, 0);
+            end_paint(ctx, args[0], hdc);
+            ok(1)
+        }
+        "GetDC" | "GetWindowDC" | "GetDCEx" => {
+            let window_dc = name == "GetWindowDC" || (name == "GetDCEx" && args[2] & 1 != 0);
+            let target = if args[0] == 0 || args[0] == DESKTOP_HWND {
+                DcTarget::Screen
+            } else if is_window(ctx, args[0]) {
+                DcTarget::Window {
+                    hwnd: args[0],
+                    client: !window_dc,
+                    paint: None,
+                }
+            } else {
+                return ok(0);
+            };
+            ok(ctx.shared.borrow_mut().gdi.new_dc(target))
+        }
+        "ReleaseDC" => {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gdi.dcs.remove(&args[1]);
+            crate::win32::see_through::update_holes(&mut shared, args[0]);
+            ok(1)
+        }
+        "InvalidateRect" => {
+            let rect = read_rect(memory, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            if args[0] == 0 {
+                let tops: Vec<u32> = shared
+                    .gui
+                    .windows
+                    .iter()
+                    .filter(|w| w.style & WS_CHILD == 0)
+                    .map(|w| w.hwnd)
+                    .collect();
+                for top in tops {
+                    invalidate_all(&mut shared.gui, top);
+                }
+            } else {
+                invalidate(&mut shared.gui, args[0], rect, args[2] != 0, false);
+            }
+            ok(1)
+        }
+        "ValidateRect" => {
+            let rect = read_rect(memory, args[1]);
+            validate(&mut ctx.shared.borrow_mut().gui, args[0], rect);
+            ok(1)
+        }
+        "RedrawWindow" => {
+            const RDW_INVALIDATE: u32 = 0x1;
+            const RDW_ERASE: u32 = 0x4;
+            const RDW_VALIDATE: u32 = 0x8;
+            const RDW_FRAME: u32 = 0x400;
+            const RDW_ALLCHILDREN: u32 = 0x80;
+            const RDW_UPDATENOW: u32 = 0x100;
+            let flags = args[3];
+            let rect = read_rect(memory, args[1]);
+            let rect = if args[2] != 0 {
+                match ctx.shared.borrow().gdi.objects.get(&args[2]) {
+                    Some(gdi::GdiObject::Region(region)) => Some(region.bounds()),
+                    _ => rect,
+                }
+            } else {
+                rect
+            };
+            let hwnd = if args[0] == 0 {
+                ctx.shared.borrow().gui.main_hwnd
+            } else {
+                args[0]
+            };
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                if flags & RDW_INVALIDATE != 0 {
+                    invalidate(
+                        &mut shared.gui,
+                        hwnd,
+                        rect,
+                        flags & RDW_ERASE != 0,
+                        flags & RDW_ALLCHILDREN != 0,
+                    );
+                }
+                if flags & RDW_FRAME != 0 {
+                    if let Some(window) = shared.gui.window_mut(hwnd) {
+                        window.nc_dirty = true;
+                    }
+                }
+                if flags & RDW_VALIDATE != 0 {
+                    validate(&mut shared.gui, hwnd, rect);
+                }
+            }
+            if flags & RDW_UPDATENOW != 0 {
+                update_window(ctx, memory, hwnd);
+            }
+            ok(1)
+        }
+        "UpdateWindow" => {
+            update_window(ctx, memory, args[0]);
+            ok(1)
+        }
+        "GetUpdateRect" => {
+            let bounds = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(args[0])
+                .map(|w| w.update.bounds())
+                .unwrap_or_default();
+            if args[1] != 0 {
+                let _ = write_rect(memory, args[1], bounds);
+            }
+            if args[2] != 0 && !bounds.is_empty() {
+                let erase = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(args[0])
+                    .map(|w| w.erase)
+                    .unwrap_or(false);
+                if erase {
+                    let hdc = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Window {
+                        hwnd: args[0],
+                        client: true,
+                        paint: None,
+                    });
+                    send(ctx, memory, args[0], WM_ERASEBKGND, hdc, 0);
+                    ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+                    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(args[0]) {
+                        w.erase = false;
+                    }
+                }
+            }
+            ok((!bounds.is_empty()) as u32)
+        }
+        "ScrollWindow" | "ScrollWindowEx" => {
+            let (hwnd, dx, dy) = (args[0], a(1), a(2));
+            let rect = read_rect(memory, args[3]);
+            scroll_window(ctx, hwnd, dx, dy, rect);
+            ok(1)
+        }
+
+        // ── Messages ──
+        "GetMessageA" => {
+            // On a shared desktop, wait by yielding to the other programs:
+            // the call is made again when this program next runs.
+            if memory.can_yield() {
+                if let Some(message) =
+                    fetch_message(ctx, memory, args[1], args[2], args[3], true, false)
+                {
+                    write_message(ctx, memory, args[0], message);
+                    get_message_hooks(ctx, memory, args[0], true);
+                    return ok((message.message != WM_QUIT) as u32);
+                }
+                crate::win32::procs::waits(ctx, memory.current_thread());
+                if memory.yield_now() {
+                    return ok(0);
+                }
+            }
+            // A thread with another under it comes off the CPU while it has
+            // nothing (the one under it runs: WiX's Burn has its engine's
+            // loop on the first thread, its user interface's on another).
+            if let Some(message) = fetch_message(ctx, memory, args[1], args[2], args[3], true, false) {
+                write_message(ctx, memory, args[0], message);
+                get_message_hooks(ctx, memory, args[0], true);
+                return ok((message.message != WM_QUIT) as u32);
+            }
+            if crate::win32::sync::suspend_for_messages(ctx, memory) {
+                return ok(1);
+            }
+            let message = fetch_message(ctx, memory, args[1], args[2], args[3], true, true);
+            let message = message.unwrap_or(GuestMessage {
+                hwnd: 0,
+                message: WM_QUIT,
+                wparam: 0,
+                lparam: 0,
+            });
+            write_message(ctx, memory, args[0], message);
+            get_message_hooks(ctx, memory, args[0], true);
+            ok((message.message != WM_QUIT) as u32)
+        }
+        "PeekMessageA" => {
+            let remove = args[4] & 1 != 0;
+            match fetch_message(ctx, memory, args[1], args[2], args[3], remove, false) {
+                Some(message) => {
+                    write_message(ctx, memory, args[0], message);
+                    get_message_hooks(ctx, memory, args[0], remove);
+                    ok(1)
+                }
+                None => ok(0),
+            }
+        }
+        "WaitMessage" => {
+            loop {
+                advance_timed_script(ctx, memory);
+                crate::win32::xmsg::take(ctx);
+                let thread = memory.current_thread();
+                let ready = {
+                    let mut shared = ctx.shared.borrow_mut();
+                    let now = shared.ticks();
+                    messages_for(&shared.gui, now, thread)
+                        || shared.gui.pending_activate.is_some()
+                        || shared.gui.pending_deactivate
+                        // Only windows that are shown get painted.
+                        || paint_order(&shared.gui).iter().any(|h| {
+                            owned_by(&shared.gui, *h, thread)
+                                && is_visible_chain(&shared.gui, *h)
+                                && shared
+                                    .gui
+                                    .window(*h)
+                                    .map(|w| !w.update.is_empty() || w.nc_dirty)
+                                    .unwrap_or(false)
+                        })
+                        || {
+                            let _ = &mut shared;
+                            false
+                        }
+                };
+                if ready || memory.stopping() {
+                    break;
+                }
+                // Other threads of the program run while this one waits.
+                if crate::win32::sync::run_ready_threads(ctx, memory) {
+                    continue;
+                }
+                // A thread with another under it comes off the CPU until a
+                // message comes, as in GetMessage: NSIS's Banner plug-in
+                // waits so on a thread of its own while the installer's
+                // goes on (Firefox's uninstaller hung with its banner).
+                if crate::win32::sync::suspend_for_messages(ctx, memory) {
+                    return ok(1);
+                }
+                if !memory.has_host() {
+                    // Headless: wait as GetMessage does (scripted input, idle
+                    // exit), then leave the message for the PeekMessage that
+                    // follows.
+                    if let Some(message) = fetch_message(ctx, memory, 0, 0, 0, true, true) {
+                        // A program whose loop ignores the idle WM_QUIT ends
+                        // once it has been idle a few times over.
+                        if message.message == WM_QUIT && ctx.shared.borrow().gui.idle_exits >= 3 {
+                            return Some(ApiOutcome {
+                                wide: None,
+                                value: 0,
+                                arg_count: count,
+                                exit_code: Some(0),
+                            });
+                        }
+                        ctx.shared.borrow_mut().gui.posted.push_front(message);
+                    }
+                    break;
+                }
+                crate::win32::procs::waits(ctx, thread);
+                if memory.yield_now() {
+                    return ok(0);
+                }
+                memory.pump(true);
+            }
+            crate::win32::procs::pumped(ctx, memory, memory.current_thread());
+            ok(1)
+        }
+        "MsgWaitForMultipleObjects" => {
+            crate::win32::xmsg::take(ctx);
+            let messages = {
+                let shared = ctx.shared.borrow();
+                !shared.gui.queue.is_empty()
+                    || !shared.gui.posted.is_empty()
+                    || !shared.gui.input.is_empty()
+            };
+            crate::win32::procs::pumped(ctx, memory, memory.current_thread());
+            if !messages {
+                crate::win32::procs::waits(ctx, memory.current_thread());
+                if memory.yield_now() {
+                    return ok(0);
+                }
+                memory.pump(true);
+            }
+            ok(if messages { args[0] } else { 0x0102 })
+        }
+        "TranslateMessage" => {
+            let message = read_message(memory, args[0]);
+            if message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN {
+                let mut shared = ctx.shared.borrow_mut();
+                let position = shared.gui.pending_chars.iter().position(|m| {
+                    m.hwnd == message.hwnd && m.lparam & 0x00FF_0000 == message.lparam & 0x00FF_0000
+                });
+                if let Some(position) = position {
+                    let char_message = shared.gui.pending_chars.remove(position).unwrap();
+                    shared.gui.posted.push_front(char_message);
+                    return ok(1);
+                }
+            }
+            ok(0)
+        }
+        "DispatchMessageA" => {
+            let message = read_message(memory, args[0]);
+            ok(dispatch_message(ctx, memory, message))
+        }
+        "SendMessageA" => {
+            let debug = std::env::var_os("OTW_DEBUG_REBAR").is_some() && matches!(args[1], 0x401 | 0x406 | 0x40A | 0x40B);
+            if debug {
+                let words: Vec<u32> = (0..20).map(|i| memory.read_u32(args[3] + i * 4).unwrap_or(0)).collect();
+                eprintln!("[rebar] msg={:#x} band={} info={:x?}", args[1], args[2], words);
+            }
+            let result = send(ctx, memory, args[0], args[1], args[2], args[3]);
+            if let Ok(target) = std::env::var("OTW_DEBUG_SEND") {
+                if u32::from_str_radix(target.trim_start_matches("0x"), 16).ok() == Some(args[0]) {
+                    let after: Vec<u32> = (0..4).map(|i| memory.read_u32(args[3].wrapping_add(i * 4)).unwrap_or(0)).collect();
+                    eprintln!("[send] {:#x} msg={:#x} w={:#x} l={:#x} -> {:#x} l*={:x?}", args[0], args[1], args[2], args[3], result, after);
+                }
+            }
+            ok(result)
+        }
+        "PostMessageA" => {
+            if args[0] == 0xFFFF {
+                let tops: Vec<u32> = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .windows
+                    .iter()
+                    .filter(|w| w.style & WS_CHILD == 0)
+                    .map(|w| w.hwnd)
+                    .collect();
+                for top in tops {
+                    post(ctx, top, args[1], args[2], args[3]);
+                }
+            } else {
+                post(ctx, args[0], args[1], args[2], args[3]);
+            }
+            ok(1)
+        }
+        // To a thread of this process, for its loop alone; to any other,
+        // the process's queue.
+        "PostThreadMessageA" => {
+            // A thread of another process (thread ids are system-wide):
+            // into that thread's queue there (`xmsg::take`).
+            let me = ctx.shared.borrow().pid;
+            if let Some(pid) = crate::win32::tid::process_of(args[0]).filter(|&pid| pid != me) {
+                let message = crate::win32::xmsg::Message { id: 0, from: me, thread: args[0], hwnd: 0, message: args[1], wparam: args[2], lparam: args[3], wide: false, kind: crate::win32::xmsg::Kind::Posted, data: None };
+                crate::win32::xmsg::deliver_to(pid, message);
+                return ok(1);
+            }
+            if crate::win32::sync::thread_exists(ctx, args[0]) {
+                let message = GuestMessage { hwnd: 0, message: args[1], wparam: args[2], lparam: args[3] };
+                ctx.shared.borrow_mut().gui.thread_posted.push_back((args[0], message));
+                crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
+            } else {
+                post(ctx, 0, args[1], args[2], args[3]);
+            }
+            ok(1)
+        }
+        "PostQuitMessage" => {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.quit = true;
+            shared.gui.quit_thread = memory.current_thread();
+            shared.gui.quit_code = args[0];
+            ok(0)
+        }
+        "InSendMessage" => ok(0),
+        "SetMessageQueue" => ok(1),
+        "GetMessagePos" => {
+            let (x, y) = ctx.shared.borrow().gui.message_pos;
+            ok(make_long(x, y))
+        }
+        "GetMessageTime" => ok(ctx.shared.borrow().gui.message_time),
+        "SetWindowsHookExA" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            // (kind, procedure, module, thread id: 0 for all threads)
+            shared.gui.hooks.push(GuestHook {
+                handle,
+                kind: a(0),
+                proc_va: args[1],
+                thread: args[3],
+            });
+            ok(handle)
+        }
+        "UnhookWindowsHookEx" => {
+            ctx.shared
+                .borrow_mut()
+                .gui
+                .hooks
+                .retain(|h| h.handle != args[0]);
+            ok(1)
+        }
+        "CallNextHookEx" => {
+            let kind = ctx
+                .shared
+                .borrow()
+                .gui
+                .hooks
+                .iter()
+                .find(|h| h.handle == args[0])
+                .map(|h| h.kind);
+            match kind {
+                Some(kind) => ok(
+                    call_hooks(ctx, memory, kind, args[0], args[1], args[2], args[3]).unwrap_or(0),
+                ),
+                None => ok(0),
+            }
+        }
+        "CallMsgFilterA" => {
+            let result = call_hooks(ctx, memory, -1, 0, args[1], 0, args[0]).unwrap_or(0);
+            ok(result)
+        }
+        "SetTimer" => {
+            // A UINT_PTR: a 64-bit program's id whole (#307).
+            let id = crate::win32::x64::whole(ctx, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            let id = if args[0] == 0 {
+                0x7000 + shared.gui.timers.len() as u64
+            } else {
+                id
+            };
+            shared
+                .gui
+                .timers
+                .retain(|t| !(t.hwnd == args[0] && t.id == id));
+            shared.gui.timers.push(GuestTimer {
+                hwnd: args[0],
+                thread: memory.current_thread(),
+                id,
+                interval: args[2],
+                proc_va: args[3],
+                due: now + args[2].max(10) as u64,
+            });
+            drop(shared);
+            ok(crate::win32::x64::give_back(ctx, id))
+        }
+        "KillTimer" => {
+            let id = crate::win32::x64::whole(ctx, args[1]);
+            let mut shared = ctx.shared.borrow_mut();
+            let before = shared.gui.timers.len();
+            shared
+                .gui
+                .timers
+                .retain(|t| !(t.hwnd == args[0] && t.id == id));
+            ok((before != shared.gui.timers.len()) as u32)
+        }
+
+        // ── Input state ──
+        "GetFocus" => ok(ctx.shared.borrow().gui.focus_hwnd),
+        "SetFocus" => ok(set_focus(ctx, memory, args[0])),
+        "GetActiveWindow" => ok(ctx.shared.borrow().gui.active_hwnd),
+        // The system's, whichever process's window it is (#138).
+        "GetForegroundWindow" => ok(crate::win32::kobj::with(|k| k.foreground_window())),
+        "SetActiveWindow" => {
+            let previous = ctx.shared.borrow().gui.active_hwnd;
+            activate(ctx, memory, args[0], 1);
+            ok(previous)
+        }
+        "SetForegroundWindow" => ok(set_foreground_window(ctx, memory, args[0]) as u32),
+        // FlashWindow(hwnd, invert): the previous state, whether active.
+        "FlashWindow" => ok(flash_window(ctx, args[0], args[1] != 0)),
+        // FlashWindowEx(FLASHWINFO*): cbSize, hwnd, dwFlags, uCount,
+        // dwTimeout (the handle pointer-sized).
+        "FlashWindowEx" => {
+            let x64 = memory.ptr_size() == 8;
+            let (hwnd_at, flags_at) = if x64 { (8, 16) } else { (4, 8) };
+            let hwnd = memory.read_u32(args[0] + hwnd_at).unwrap_or(0);
+            let flags = memory.read_u32(args[0] + flags_at).unwrap_or(0);
+            // FLASHW_CAPTION (1), FLASHW_TRAY (2); FLASHW_STOP is 0.
+            ok(flash_window(ctx, hwnd, flags & 2 != 0))
+        }
+        "AllowSetForegroundWindow" => {
+            let pid = ctx.shared.borrow().pid;
+            ok(crate::win32::kobj::with(|k| k.allow_foreground(pid, args[0])) as u32)
+        }
+        // (The lock only keeps background processes from taking the
+        // foreground, which they may not here anyway.)
+        "LockSetForegroundWindow" => ok(1),
+        "GetCapture" => ok(ctx.shared.borrow().gui.capture),
+        "SetCapture" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let previous = shared.gui.capture;
+            shared.gui.capture = args[0];
+            ok(previous)
+        }
+        "ReleaseCapture" => {
+            let previous = std::mem::take(&mut ctx.shared.borrow_mut().gui.capture);
+            if previous != 0 {
+                send(ctx, memory, previous, WM_CAPTURECHANGED, 0, 0);
+            }
+            ok(1)
+        }
+        "GetKeyState" | "GetAsyncKeyState" => {
+            let shared = ctx.shared.borrow();
+            let vk = (args[0] & 0xFF) as usize;
+            // GetKeyState: as of the key messages taken; GetAsyncKeyState:
+            // the keyboard now (`keystate`).
+            let keys = if name == "GetKeyState" { &shared.gui.keys } else { &shared.gui.async_keys };
+            let state = side_state(keys, vk).unwrap_or_else(|| key_state(keys, vk));
+            ok(if name == "GetKeyState" {
+                key_state_value(state)
+            } else if state & 0x80 != 0 {
+                0xFFFF_8000
+            } else {
+                0
+            })
+        }
+        "GetKeyboardState" => {
+            let mut keys = ctx.shared.borrow().gui.keys.clone();
+            for vk in [0x14, 0x90, 0x91] {
+                if vk < keys.len() {
+                    keys[vk] = key_state(&keys, vk);
+                }
+            }
+            for vk in 0xA0..=0xA5 {
+                if let Some(state) = side_state(&keys, vk) {
+                    keys[vk] = state;
+                }
+            }
+            let _ = memory.write_bytes(args[0], &keys);
+            ok(1)
+        }
+        "GetCursorPos" => {
+            let (x, y) = ctx.shared.borrow().gui.cursor;
+            let _ = memory.write_u32(args[0], x as u32);
+            let _ = memory.write_u32(args[0] + 4, y as u32);
+            ok(1)
+        }
+        "SetCursorPos" => {
+            ctx.shared.borrow_mut().gui.cursor = (a(0), a(1));
+            ok(1)
+        }
+        "ClipCursor" => ok(1),
+        "SetCursor" => {
+            let shared = ctx.shared.borrow();
+            ok(shared.gui.shown.set_cursor_handle(args[0]))
+        }
+        "GetCursor" => ok(ctx.shared.borrow().gui.shown.cursor_handle()),
+        "GetDoubleClickTime" => ok(500),
+        "GetKBCodePage" => ok(437),
+
+        // ── Caret ──
+        "CreateCaret" => {
+            ctx.shared.borrow_mut().gui.caret = (args[0], 0, 0, a(2).max(1), a(3).max(1), false);
+            ok(1)
+        }
+        "SetCaretPos" => {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.caret.1 = a(0);
+            shared.gui.caret.2 = a(1);
+            ok(1)
+        }
+        "GetCaretPos" => {
+            let (x, y) = {
+                let shared = ctx.shared.borrow();
+                (shared.gui.caret.1, shared.gui.caret.2)
+            };
+            let _ = memory.write_u32(args[0], x as u32);
+            let _ = memory.write_u32(args[0] + 4, y as u32);
+            ok(1)
+        }
+        "ShowCaret" | "HideCaret" | "DestroyCaret" => ok(1),
+
+        // ── Rectangles ──
+        "SetRect" => {
+            let _ = write_rect(memory, args[0], Rect::new(a(1), a(2), a(3), a(4)));
+            ok(1)
+        }
+        "SetRectEmpty" => {
+            let _ = write_rect(memory, args[0], Rect::default());
+            ok(1)
+        }
+        "CopyRect" => {
+            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let _ = write_rect(memory, args[0], rect);
+            ok(1)
+        }
+        "EqualRect" => ok((read_rect(memory, args[0]) == read_rect(memory, args[1])) as u32),
+        "IsRectEmpty" => ok(read_rect(memory, args[0])
+            .map(|r| r.is_empty())
+            .unwrap_or(true) as u32),
+        "InflateRect" => {
+            let rect = read_rect(memory, args[0]).unwrap_or_default();
+            let _ = write_rect(
+                memory,
+                args[0],
+                Rect::new(
+                    rect.left - a(1),
+                    rect.top - a(2),
+                    rect.right + a(1),
+                    rect.bottom + a(2),
+                ),
+            );
+            ok(1)
+        }
+        "OffsetRect" => {
+            let rect = read_rect(memory, args[0]).unwrap_or_default();
+            let _ = write_rect(memory, args[0], rect.offset(a(1), a(2)));
+            ok(1)
+        }
+        "PtInRect" => ok(read_rect(memory, args[0])
+            .map(|r| r.contains(a(1), a(2)))
+            .unwrap_or(false) as u32),
+        "IntersectRect" => {
+            let r1 = read_rect(memory, args[1]).unwrap_or_default();
+            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let result = r1.intersect(&r2);
+            let _ = write_rect(memory, args[0], result);
+            ok((!result.is_empty()) as u32)
+        }
+        "UnionRect" => {
+            let r1 = read_rect(memory, args[1]).unwrap_or_default();
+            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let result = r1.union(&r2);
+            let _ = write_rect(memory, args[0], result);
+            ok((!result.is_empty()) as u32)
+        }
+        "SubtractRect" => {
+            let r1 = read_rect(memory, args[1]).unwrap_or_default();
+            let r2 = read_rect(memory, args[2]).unwrap_or_default();
+            let region = Region::from_rect(r1).subtract_rect(&r2);
+            let result = if region.rects.len() == 1 {
+                region.rects[0]
+            } else {
+                r1
+            };
+            let _ = write_rect(memory, args[0], result);
+            ok((!result.is_empty()) as u32)
+        }
+        "FillRect" | "FrameRect" | "InvertRect" | "DrawFocusRect" => {
+            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let brush = if count > 2 { args[2] } else { 0 };
+            let brush = if brush != 0 && brush <= 31 {
+                SYSBRUSH_BASE + (brush - 1) * 4
+            } else {
+                brush
+            };
+            let fill = {
+                let shared = ctx.shared.borrow();
+                let attrs = shared
+                    .gdi
+                    .dcs
+                    .get(&args[0])
+                    .map(|dc| dc.attrs.clone())
+                    .unwrap_or_default();
+                shared.gdi.fill_of(&attrs, brush)
+            };
+            gdi::with_dc(ctx, memory, args[0], |target, dctx| {
+                let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
+                match name {
+                    "FillRect" => target.fill_rect(
+                        device,
+                        &fill,
+                        gfx::R2_COPYPEN,
+                        dctx.brush_origin(),
+                        dctx.mono,
+                    ),
+                    "FrameRect" => {
+                        let band = Region::from_rect(device).subtract_rect(&device.inflate(-1, -1));
+                        for piece in band.rects {
+                            target.fill_rect(
+                                piece,
+                                &fill,
+                                gfx::R2_COPYPEN,
+                                dctx.brush_origin(),
+                                dctx.mono,
+                            );
+                        }
+                    }
+                    "InvertRect" => {
+                        target.pat_blt(device, &gfx::Fill::Solid(0), 0x55, (0, 0), dctx.mono)
+                    }
+                    _ => {
+                        // Dotted XOR rectangle.
+                        let mut points = Vec::new();
+                        for x in device.left..device.right {
+                            points.push((x, device.top));
+                            points.push((x, device.bottom - 1));
+                        }
+                        for y in device.top + 1..device.bottom - 1 {
+                            points.push((device.left, y));
+                            points.push((device.right - 1, y));
+                        }
+                        for (x, y) in points {
+                            if (x + y) % 2 == 0 {
+                                target.plot(x, y, 0xFFFFFF, 7);
+                            }
+                        }
+                    }
+                }
+            });
+            ok(1)
+        }
+        "DrawEdge" => {
+            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let edge = args[2];
+            let colors = |outer_raised: bool| {
+                if outer_raised {
+                    (sys_color(22), sys_color(21))
+                } else {
+                    (sys_color(16), sys_color(20))
+                }
+            };
+            gdi::with_dc(ctx, memory, args[0], |target, dctx| {
+                let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
+                let mut painter = Painter {
+                    surface: target.surface,
+                    clip: target.clip.clone(),
+                    ox: 0,
+                    oy: 0,
+                };
+                let (otl, obr) = colors(edge & 0x1 != 0);
+                let (itl, ibr) = if edge & 0x4 != 0 {
+                    (sys_color(20), sys_color(16))
+                } else {
+                    (sys_color(21), sys_color(22))
+                };
+                painter.edge(device, otl, itl, obr, ibr);
+            });
+            ok(1)
+        }
+        "DrawIcon" => ok(1),
+
+        // ── Text ──
+        "DrawTextA" | "DrawTextExA" => {
+            let length = a(2);
+            let text = if length < 0 {
+                read_cstr(memory, args[1])
+            } else {
+                memory
+                    .read_bytes(args[1], length as usize)
+                    .unwrap_or_default()
+            };
+            ok(gdi::draw_text_api(ctx, memory, args[0], &text, args[3], args[4]) as u32)
+        }
+        "GrayStringA" => {
+            // GrayString(hdc, hbr, proc, data, count, x, y, cx, cy)
+            let (hdc, brush, output_proc, data, length) = (args[0], args[1], args[2], args[3], a(4));
+            let at = (a(5), a(6), a(7), a(8));
+            ok(gray_string(ctx, memory, hdc, brush, output_proc, data, length, at))
+        }
+        "TabbedTextOutA" | "GetTabbedTextExtentA" => {
+            let (hdc, text_va, length) = if name == "TabbedTextOutA" {
+                (args[0], args[3], a(4))
+            } else {
+                (args[0], args[1], a(2))
+            };
+            let (tab_count, tabs_va) = if name == "TabbedTextOutA" {
+                (args[5], args[6])
+            } else {
+                (args[3], args[4])
+            };
+            let text = memory
+                .read_bytes(text_va, length.max(0) as usize)
+                .unwrap_or_default();
+            let tabs: Vec<i32> = (0..tab_count.min(64))
+                .map(|i| memory.read_u32(tabs_va + i * 4).unwrap_or(0) as i32)
+                .collect();
+            let (_, height) = gdi::text_extent(ctx, hdc, b"X");
+            let mut x = 0;
+            let mut segments = Vec::new();
+            for (index, part) in text.split(|b| *b == b'\t').enumerate() {
+                if index > 0 {
+                    let stop = if tabs.is_empty() {
+                        (x / 64 + 1) * 64
+                    } else if tabs.len() == 1 {
+                        let step = tabs[0].max(1);
+                        (x / step + 1) * step
+                    } else {
+                        tabs.iter().copied().find(|t| *t > x).unwrap_or(x + 8)
+                    };
+                    x = stop;
+                }
+                segments.push((x, part.to_vec()));
+                x += gdi::text_extent(ctx, hdc, part).0;
+            }
+            if name == "TabbedTextOutA" && crate::win32::emfdc::is_recording(ctx, hdc) {
+                // On a metafile DC each run is an ExtTextOut, as Windows
+                // draws it (#359).
+                let (ox, oy) = (a(1), a(2));
+                for (offset, part) in segments.iter().filter(|(_, part)| !part.is_empty()) {
+                    crate::win32::emfdc::record_text_line(ctx, memory, hdc, ox + offset, oy, None, part);
+                }
+            } else if name == "TabbedTextOutA" {
+                let (ox, oy) = (a(1), a(2));
+                gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+                    for (offset, part) in &segments {
+                        let (sx, sy) = dctx.pt(ox + offset, oy);
+                        gdi::text_run(target, dctx, sx, sy, part, None, None);
+                    }
+                });
+            }
+            ok(make_long(x, height))
+        }
+
+        // ── Resources ──
+        "LoadStringA" => {
+            let module = if args[0] != 0 {
+                args[0]
+            } else {
+                ctx.modules
+                    .borrow().iter()
+                    .find(|m| caller >= m.image_base && caller < m.image_base.wrapping_add(m.size))
+                    .map(|m| m.image_base)
+                    .unwrap_or(ctx.image_base)
+            };
+            let mut text = resource_string(memory, module, args[1]).unwrap_or_default();
+            if text.is_empty() {
+                for candidate in ctx.modules.borrow().iter().map(|m| m.image_base).collect::<Vec<_>>() {
+                    if let Some(found) = resource_string(memory, candidate, args[1]) {
+                        text = found;
+                        break;
+                    }
+                }
+            }
+            if args[2] == 0 || args[3] == 0 {
+                return ok(0);
+            }
+            let copied = text.len().min(args[3] as usize - 1);
+            let _ = write_cstr(memory, args[2], &text[..copied]);
+            ok(copied as u32)
+        }
+        "LoadCursorA" => {
+            // The system cursors (IDC_ARROW, IDC_SIZEWE and so on): one
+            // shared handle each.
+            if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+                return ok(shape.handle());
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            ok(handle | 0x0050_0000)
+        }
+        "LoadIconA" => ok(load_icon(ctx, memory, args[0], args[1])),
+        "LoadImageA" => {
+            // LR_LOADFROMFILE: the name is a path to a .bmp file.
+            if args[2] == 0 && args[5] & 0x10 != 0 {
+                return ok(load_bitmap_file(ctx, memory, args[1], args[3] as i32, args[4] as i32));
+            }
+            if args[2] == 0 {
+                let handle = load_bitmap(ctx, memory, args[0], args[1]);
+                return ok(handle);
+            }
+            if args[2] == 1 {
+                // IMAGE_ICON
+                return ok(load_icon(ctx, memory, args[0], args[1]));
+            }
+            // IMAGE_CURSOR: the system's OCR_* cursors.
+            if args[2] == 2 && args[5] & 0x10 == 0 {
+                if let Some(shape) = (args[1] < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
+                    return ok(shape.handle());
+                }
+            }
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            ok(handle | 0x0050_0000)
+        }
+        "LoadBitmapA" => ok(load_bitmap(ctx, memory, args[0], args[1])),
+        "DestroyCursor" | "DestroyIcon" => ok(1),
+        "CreateIcon" | "CreateIconIndirect" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.alloc_handle();
+            ok(handle | 0x0050_0000)
+        }
+
+        // ── System ──
+        "GetSystemMetrics" => {
+            let (sw, sh) = ctx.shared.borrow().gui.screen;
+            ok(system_metric(args[0], sw, sh) as u32)
+        }
+        "GetSysColor" => ok(gfx::rgb_to_colorref(sys_color(args[0]))),
+        "GetSysColorBrush" => ok(SYSBRUSH_BASE + args[0].min(30) * 4),
+        "SystemParametersInfoA" => {
+            match args[0] {
+                0x30 => {
+                    let (sw, sh) = ctx.shared.borrow().gui.screen;
+                    let _ = write_rect(memory, args[2], Rect::new(0, 0, sw, sh - TASKBAR_HEIGHT));
+                }
+                // SPI_GETICONTITLELOGFONT
+                0x1F => {
+                    let _ = memory.write_bytes(args[2], &system_logfont(400));
+                }
+                // SPI_GETNONCLIENTMETRICS: Windows 95's standard sizes, with
+                // MS Sans Serif 8 (bold for captions).
+                0x29 => {
+                    let mut metrics = Vec::with_capacity(340);
+                    metrics.extend_from_slice(&340u32.to_le_bytes());
+                    for value in [1u32, 16, 16, 18, 18] {
+                        metrics.extend_from_slice(&value.to_le_bytes());
+                    }
+                    metrics.extend(system_logfont(700));
+                    for value in [12u32, 14] {
+                        metrics.extend_from_slice(&value.to_le_bytes());
+                    }
+                    metrics.extend(system_logfont(700));
+                    for value in [18u32, 18] {
+                        metrics.extend_from_slice(&value.to_le_bytes());
+                    }
+                    for _ in 0..3 {
+                        metrics.extend(system_logfont(400));
+                    }
+                    if args[2] != 0 {
+                        let _ = memory.write_bytes(args[2], &metrics);
+                    }
+                }
+                0x05 => {
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 1);
+                    }
+                }
+                0x26 | 0x2A => {
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 0);
+                    }
+                }
+                // SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS: three a
+                // notch, as Windows has them (0 would mean no scrolling).
+                SPI_GETWHEELSCROLLLINES | SPI_GETWHEELSCROLLCHARS => {
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 3);
+                    }
+                }
+                SPI_SETDESKWALLPAPER => return ok(set_desk_wallpaper(ctx, memory, args[2], args[3])),
+                SPI_GETDESKWALLPAPER => {
+                    if args[2] == 0 || args[1] == 0 {
+                        return ok(0);
+                    }
+                    let image = string_to_ansi(&desk_wallpaper(ctx).image);
+                    let copied = image.len().min(args[1] as usize - 1);
+                    let _ = write_cstr(memory, args[2], &image[..copied]);
+                    return ok(1);
+                }
+                _ => {
+                    if args[2] != 0 && args[0] & 0x1 == 0 && args[0] < 0x1000 {
+                        let _ = memory.write_u32(args[2], 0);
+                    }
+                }
+            }
+            ok(1)
+        }
+        "MessageBeep" => {
+            crate::win32::dlls::registry::message_beep(ctx);
+            ok(1)
+        }
+        "MessageBoxA" => {
+            let text = read_cstr(memory, args[1]);
+            let caption = read_cstr(memory, args[2]);
+            ok(crate::win32::controls::message_box(
+                ctx, memory, args[0], &text, &caption, args[3],
+            ))
+        }
+        // No help engine: HELP_QUIT (closing a help window that is not
+        // open) succeeds; requests to show help fail.
+        "WinHelpA" => ok(u32::from(args[2] == 2)),
+        "GetShellWindow" => ok(0),
+        "RegisterWindowMessageA" | "RegisterClipboardFormatA" => {
+            let text = String::from_utf8_lossy(&read_cstr(memory, args[0])).to_ascii_lowercase();
+            let mut shared = ctx.shared.borrow_mut();
+            let index = match shared.gui.atoms.iter().position(|a| *a == text) {
+                Some(index) => index,
+                None => {
+                    shared.gui.atoms.push(text);
+                    shared.gui.atoms.len() - 1
+                }
+            };
+            ok(0xC000 + index as u32)
+        }
+
+        // ── Strings ──
+        "CharNextA" => {
+            let byte = memory.read_bytes(args[0], 1).map(|b| b[0]).unwrap_or(0);
+            ok(if byte == 0 { args[0] } else { args[0] + 1 })
+        }
+        "CharPrevA" => ok(if args[1] > args[0] {
+            args[1] - 1
+        } else {
+            args[0]
+        }),
+        "CharUpperA" | "CharLowerA" => {
+            if args[0] < 0x10000 {
+                let ch = args[0] as u8;
+                return ok(if name == "CharUpperA" {
+                    ch.to_ascii_uppercase()
+                } else {
+                    ch.to_ascii_lowercase()
+                } as u32);
+            }
+            let text = read_cstr(memory, args[0]);
+            let converted = if name == "CharUpperA" {
+                text.to_ascii_uppercase()
+            } else {
+                text.to_ascii_lowercase()
+            };
+            let _ = memory.write_bytes(args[0], &converted);
+            ok(args[0])
+        }
+        "CharLowerBuffA" | "CharUpperBuffA" => {
+            let bytes = memory
+                .read_bytes(args[0], args[1] as usize)
+                .unwrap_or_default();
+            let converted = if name == "CharLowerBuffA" {
+                bytes.to_ascii_lowercase()
+            } else {
+                bytes.to_ascii_uppercase()
+            };
+            let _ = memory.write_bytes(args[0], &converted);
+            ok(args[1])
+        }
+        "OemToCharA" | "CharToOemA" => {
+            let text = read_cstr(memory, args[0]);
+            let _ = write_cstr(memory, args[1], &text);
+            ok(1)
+        }
+        "wsprintfA" => {
+            let format = read_cstr(memory, args[1]);
+            let text = crate::win32::controls::format_printf(memory, &format, &args[2..], None);
+            let _ = write_cstr(memory, args[0], &text);
+            Some(ApiOutcome::new(text.len() as u32, 0))
+        }
+        "wvsprintfA" => {
+            let format = read_cstr(memory, args[1]);
+            let text = crate::win32::controls::format_printf(memory, &format, &[], Some(args[2]));
+            let _ = write_cstr(memory, args[0], &text);
+            ok(text.len() as u32)
+        }
+
+        // ── Scroll bars ──
+        "SetScrollRange" | "SetScrollPos" | "GetScrollPos" | "GetScrollRange" | "ShowScrollBar"
+        | "EnableScrollBar" | "SetScrollInfo" | "GetScrollInfo" => {
+            scroll_api(ctx, memory, name, args, count)
+        }
+
+        // ── DDE / MDI ──
+        "UnpackDDElParam" => {
+            if args[2] != 0 {
+                let _ = memory.write_u32(args[2], args[1] & 0xFFFF);
+            }
+            if args[3] != 0 {
+                let _ = memory.write_u32(args[3], args[1] >> 16);
+            }
+            ok(1)
+        }
+        "ReuseDDElParam" => ok(make_long(args[3] as i32, args[4] as i32)),
+        "TranslateMDISysAccel" => ok(0),
+        "CopyAcceleratorTableA" => crate::win32::menu::dispatch(ctx, memory, name, args, count),
+        _ => None,
+    }
+}
+
+/// A window property's name. A global atom names the same property as its
+/// string.
+fn prop_key<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> String {
+    if va < 0x10000 {
+        let atom = va.checked_sub(0xC000).and_then(|index| ctx.shared.borrow().global_atoms.get(index as usize).cloned());
+        match atom {
+            Some(name) => name.to_ascii_lowercase(),
+            None => format!("#{va}"),
+        }
+    } else {
+        String::from_utf8_lossy(&read_cstr(memory, va)).to_ascii_lowercase()
+    }
+}
+
+pub fn write_message<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    va: u32,
+    message: GuestMessage,
+) {
+    if va == 0 {
+        return;
+    }
+    let (time, (x, y)) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let time = shared.ticks() as u32;
+        shared.gui.message_time = time;
+        (time, shared.gui.cursor)
+    };
+    // MSG in the process's layout (pointer-sized hwnd, wParam, lParam).
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, va);
+    let values = [message.hwnd, message.message, message.wparam, message.lparam, time, x as u32, y as u32];
+    for (index, value) in values.into_iter().enumerate() {
+        view.set(memory, index, value);
+    }
+}
+
+pub fn read_message<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> GuestMessage {
+    let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, va);
+    GuestMessage {
+        hwnd: view.get32(memory, 0),
+        message: view.get32(memory, 1),
+        wparam: view.get32(memory, 2),
+        lparam: view.get32(memory, 3),
+    }
+}
+
+/// Send WM_PAINT now if the window has a pending update.
+pub fn update_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+    let needs = {
+        let mut shared = ctx.shared.borrow_mut();
+        let nc = shared.gui.window(hwnd).map(|w| w.nc_dirty).unwrap_or(false);
+        if nc && is_visible_chain(&shared.gui, hwnd) {
+            if let Some(w) = shared.gui.window_mut(hwnd) {
+                w.nc_dirty = false;
+            }
+            paint_nc(&mut shared, hwnd);
+        }
+        shared
+            .gui
+            .window(hwnd)
+            .map(|w| !w.update.is_empty())
+            .unwrap_or(false)
+            && is_visible_chain(&shared.gui, hwnd)
+    };
+    if needs {
+        dispatch_message(
+            ctx,
+            memory,
+            GuestMessage {
+                hwnd,
+                message: WM_PAINT,
+                wparam: 0,
+                lparam: 0,
+            },
+        );
+    }
+}
+
+/// Scroll a window's client area by moving surface pixels and child
+/// windows, invalidating what was uncovered.
+fn scroll_window(ctx: &ApiContext, hwnd: u32, dx: i32, dy: i32, rect: Option<Rect>) {
+    let mut shared = ctx.shared.borrow_mut();
+    let shared = &mut *shared;
+    let Some(window) = shared.gui.window(hwnd).cloned() else {
+        return;
+    };
+    let (cw, ch) = client_size(&window);
+    let area = rect
+        .unwrap_or(Rect::new(0, 0, cw, ch))
+        .intersect(&Rect::new(0, 0, cw, ch));
+    if rect.is_none() {
+        for child in children(&shared.gui, hwnd) {
+            if let Some(child_window) = shared.gui.window_mut(child) {
+                child_window.x += dx;
+                child_window.y += dy;
+            }
+        }
+    }
+    if let Some((top, ox, oy, clip)) = dc_geometry(&shared.gui, hwnd, true) {
+        if let Some(surface) = shared.gdi.surfaces.get_mut(&top) {
+            let source = surface.clone();
+            let dest = area.offset(dx, dy).intersect(&area).offset(ox, oy);
+            let clip = clip.intersect_rect(&dest);
+            for band in &clip.rects {
+                for y in band.top..band.bottom {
+                    for x in band.left..band.right {
+                        if let Some(pixel) = source.get(x - dx, y - dy) {
+                            surface.put(x, y, pixel);
+                        }
+                    }
+                }
+            }
+            shared.gui.mark_dirty();
+        }
+    }
+    // Invalidate the uncovered strips.
+    let moved = area.offset(dx, dy).intersect(&area);
+    let exposed = Region::from_rect(area).subtract_rect(&moved);
+    for piece in exposed.rects {
+        invalidate(&mut shared.gui, hwnd, Some(piece), true, false);
+    }
+    // Pending update regions move with the content.
+    if let Some(w) = shared.gui.window_mut(hwnd) {
+        w.update.offset(dx, dy);
+    }
+    if rect.is_none() {
+        for child in children(&shared.gui, hwnd) {
+            invalidate_all(&mut shared.gui, child);
+        }
+    }
+    shared.gui.mark_dirty();
+}
+
+fn scroll_api<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    name: &str,
+    args: &[u32],
+    count: usize,
+) -> Option<ApiOutcome> {
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    let hwnd = args[0];
+    let bar = args[1];
+    let is_ctl = ctx
+        .shared
+        .borrow()
+        .gui
+        .window(hwnd)
+        .map(|w| w.class.eq_ignore_ascii_case("ScrollBar"))
+        .unwrap_or(false);
+    let index = if bar == 2 || is_ctl {
+        0
+    } else {
+        bar.min(1) as usize
+    };
+    let redraw = |ctx: &ApiContext| {
+        let mut shared = ctx.shared.borrow_mut();
+        if is_ctl {
+            invalidate(&mut shared.gui, hwnd, None, true, false);
+        } else if let Some(w) = shared.gui.window_mut(hwnd) {
+            w.nc_dirty = true;
+            shared.gui.mark_dirty();
+        }
+    };
+    match name {
+        "SetScrollRange" => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                let entry = &mut w.scroll[index];
+                entry.0 = args[2] as i32;
+                entry.1 = args[3] as i32;
+                entry.2 = entry.2.clamp(entry.0, entry.1.max(entry.0));
+            }
+            if args[4] != 0 {
+                redraw(ctx);
+            }
+            // Win95 shows or hides standard bars when the range changes.
+            if !is_ctl && bar != 2 {
+                let show = args[3] as i32 > args[2] as i32;
+                show_scroll_bar(ctx, memory, hwnd, bar, show);
+            }
+            ok(1)
+        }
+        "SetScrollPos" => {
+            let previous = {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window_mut(hwnd) else {
+                    return ok(0);
+                };
+                let entry = &mut w.scroll[index];
+                let previous = entry.2;
+                entry.2 = (args[2] as i32).clamp(entry.0, entry.1.max(entry.0));
+                previous
+            };
+            if args[3] != 0 {
+                redraw(ctx);
+            }
+            ok(previous as u32)
+        }
+        "GetScrollPos" => ok(ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.scroll[index].2 as u32)
+            .unwrap_or(0)),
+        "GetScrollRange" => {
+            let (min, max) = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .map(|w| (w.scroll[index].0, w.scroll[index].1))
+                .unwrap_or((0, 0));
+            let _ = memory.write_u32(args[2], min as u32);
+            let _ = memory.write_u32(args[3], max as u32);
+            ok(1)
+        }
+        "ShowScrollBar" => {
+            if bar == 3 {
+                show_scroll_bar(ctx, memory, hwnd, 0, args[2] != 0);
+                show_scroll_bar(ctx, memory, hwnd, 1, args[2] != 0);
+            } else if bar == 2 {
+                show_window(ctx, memory, hwnd, if args[2] != 0 { 5 } else { 0 });
+            } else {
+                show_scroll_bar(ctx, memory, hwnd, bar, args[2] != 0);
+            }
+            ok(1)
+        }
+        "EnableScrollBar" => ok(1),
+        "SetScrollInfo" => {
+            let mask = memory.read_u32(args[2] + 4).unwrap_or(0);
+            let min = memory.read_u32(args[2] + 8).unwrap_or(0) as i32;
+            let max = memory.read_u32(args[2] + 12).unwrap_or(0) as i32;
+            let page = memory.read_u32(args[2] + 16).unwrap_or(0);
+            let pos = memory.read_u32(args[2] + 20).unwrap_or(0) as i32;
+            let position = {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window_mut(hwnd) else {
+                    return ok(0);
+                };
+                let entry = &mut w.scroll[index];
+                if mask & 0x1 != 0 {
+                    entry.0 = min;
+                    entry.1 = max;
+                }
+                if mask & 0x2 != 0 {
+                    entry.3 = page;
+                }
+                if mask & 0x4 != 0 {
+                    entry.2 = pos;
+                }
+                entry.2 = entry.2.clamp(entry.0, entry.1.max(entry.0));
+                entry.2
+            };
+            if !is_ctl && bar != 2 && mask & 0x3 != 0 {
+                let (min, max, _, page) = ctx
+                    .shared
+                    .borrow()
+                    .gui
+                    .window(hwnd)
+                    .map(|w| w.scroll[index])
+                    .unwrap_or((0, 0, 0, 0));
+                let needed = if page > 0 {
+                    max - min + 1 > page as i32
+                } else {
+                    max > min
+                };
+                // SIF_DISABLENOSCROLL keeps an unneeded bar visible.
+                show_scroll_bar(ctx, memory, hwnd, bar, needed || mask & 0x8 != 0);
+            }
+            if args[3] != 0 {
+                redraw(ctx);
+            }
+            ok(position as u32)
+        }
+        "GetScrollInfo" => {
+            let (min, max, pos, page) = ctx
+                .shared
+                .borrow()
+                .gui
+                .window(hwnd)
+                .map(|w| w.scroll[index])
+                .unwrap_or((0, 0, 0, 0));
+            let values = [min as u32, max as u32, page, pos as u32, pos as u32];
+            for (offset, value) in values.iter().enumerate() {
+                let _ = memory.write_u32(args[2] + 8 + offset as u32 * 4, *value);
+            }
+            ok(1)
+        }
+        _ => None,
+    }
+}
+
+pub fn show_scroll_bar<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    hwnd: u32,
+    bar: u32,
+    show: bool,
+) {
+    let bit = if bar == 1 { WS_VSCROLL } else { WS_HSCROLL };
+    let changed = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(w) = shared.gui.window_mut(hwnd) else {
+            return;
+        };
+        let had = w.style & bit != 0;
+        if had == show {
+            false
+        } else {
+            if show {
+                w.style |= bit;
+            } else {
+                w.style &= !bit;
+            }
+            true
+        }
+    };
+    if changed {
+        // The client area changed size: behave like SWP_FRAMECHANGED.
+        set_window_pos(
+            ctx,
+            memory,
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0x1 | 0x2 | 0x4 | 0x10 | 0x20,
+        );
+    }
+}
+
+pub fn system_metric(index: u32, sw: i32, sh: i32) -> i32 {
+    match index {
+        0 => sw,
+        1 => sh,
+        2 | 3 | 9 | 10 | 20 | 21 => SCROLL_SIZE,
+        4 => CAPTION_HEIGHT,
+        5 | 6 => 1,
+        7 | 8 => 3,
+        11 | 12 | 13 | 14 => 32,
+        15 => MENU_HEIGHT,
+        16 => sw,
+        17 => sh - TASKBAR_HEIGHT - CAPTION_HEIGHT,
+        19 => 1,
+        28 => 112,
+        29 => 27,
+        30 | 31 => 18,
+        32 | 33 => 4,
+        34 => 112,
+        35 => 27,
+        36 | 37 => 4,
+        38 | 39 => 75,
+        43 => 3,
+        45 | 46 => 2,
+        49 | 50 => 16,
+        51 => 15,
+        52 | 53 => 15,
+        54 | 55 => 18,
+        57 => 160,
+        58 => 24,
+        59 => sw + 8,
+        60 => sh + 8,
+        61 => sw + 8,
+        62 => sh - TASKBAR_HEIGHT + 8,
+        68 | 69 => 4,
+        71 | 72 => 13,
+        // The virtual screen (all monitors: the one): Firefox takes the
+        // part of it no window covers for where its windows show, and with
+        // none stops drawing them as hidden.
+        78 => sw,
+        79 => sh,
+        // Monitors; all of the same colour format.
+        80 | 81 => 1,
+        _ => 0,
+    }
+}
+
+/// Whether SetWindowPlacement shows a window before it places it: a
+/// hidden window shown at its normal size (SW_SHOWNORMAL, SW_SHOW,
+/// SW_RESTORE, SW_SHOWDEFAULT) is visible by the time it gets the
+/// WM_SIZE of its new size. Programs lay their bars out there by what is
+/// visible (Notepad++ counts its rebar only when IsWindowVisible says so,
+/// and lays out nothing again after it is shown).
+fn placement_shows_first(hidden: bool, show: u32) -> bool {
+    hidden && matches!(show, 1 | 5 | 9 | 10)
+}
+
+/// GrayString, drawn as Windows draws it, through GDI calls (so a
+/// metafile DC records them, #359): the text (or the output procedure's
+/// drawing) white on black in a monochrome bitmap of a memory DC, ANDed
+/// with a brush of alternate pixels, then blitted (DSPDxax) so that the
+/// pixels left set take the brush's colour and the others stay as they
+/// were. `at` is x, y, cx, cy; a size of 0 is the text's. Without a
+/// brush, the window text's (COLOR_WINDOWTEXT), as the documentation says.
+#[allow(clippy::too_many_arguments)]
+fn gray_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, brush: u32, output_proc: u32, data: u32, length: i32, at: (i32, i32, i32, i32)) -> u32 {
+    let gdi_call = |memory: &mut M, name: &str, args: &[u32]| -> u32 {
+        crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+    };
+    let (x, y, mut cx, mut cy) = at;
+    // lpData is the string without an output procedure, and for the size.
+    let text = if output_proc != 0 && (length == -1 || (cx != 0 && cy != 0)) {
+        Vec::new()
+    } else if length <= 0 {
+        read_cstr(memory, data)
+    } else {
+        memory.read_bytes(data, length as usize).unwrap_or_default()
+    };
+    if cx == 0 || cy == 0 {
+        let (w, h) = gdi::text_extent(ctx, hdc, &text);
+        if cx == 0 {
+            cx = w;
+        }
+        if cy == 0 {
+            cy = h;
+        }
+    }
+    if cx <= 0 || cy <= 0 {
+        return 0;
+    }
+    let memdc = gdi_call(memory, "CreateCompatibleDC", &[hdc]);
+    if memdc == 0 {
+        return 0;
+    }
+    let bitmap = gdi_call(memory, "CreateBitmap", &[cx as u32, cy as u32, 1, 1, 0]);
+    let old_bitmap = gdi_call(memory, "SelectObject", &[memdc, bitmap]);
+    let black = gdi_call(memory, "GetStockObject", &[4]); // BLACK_BRUSH
+    let old_brush = gdi_call(memory, "SelectObject", &[memdc, black]);
+    gdi_call(memory, "PatBlt", &[memdc, 0, 0, cx as u32, cy as u32, 0x00F0_0021]); // PATCOPY
+    gdi_call(memory, "SetTextColor", &[memdc, 0xFF_FFFF]);
+    gdi_call(memory, "SetBkColor", &[memdc, 0]);
+    let font = gdi_call(memory, "GetCurrentObject", &[hdc, 6]); // OBJ_FONT
+    let old_font = if font != 0 { gdi_call(memory, "SelectObject", &[memdc, font]) } else { 0 };
+    let result = if output_proc != 0 {
+        let data = crate::win32::x64::whole(ctx, data);
+        memory.call_guest_wide(output_proc, &[u64::from(memdc), data, u64::from(length.max(0) as u32)]).unwrap_or(0) as u32
+    } else {
+        let va = scratch(ctx, text.len() as u32 + 1);
+        let _ = memory.write_bytes(va, &text);
+        gdi_call(memory, "TextOutA", &[memdc, 0, 0, va, text.len() as u32]);
+        free_scratch(ctx, va);
+        1
+    };
+    if old_font != 0 {
+        gdi_call(memory, "SelectObject", &[memdc, old_font]);
+    }
+    // The 0x55/0xAA brush, ANDed in (DPa).
+    let rows = scratch(ctx, 16);
+    let _ = memory.write_bytes(rows, &(0..8).flat_map(|y| [if y % 2 == 0 { 0x55 } else { 0xAA }, 0]).collect::<Vec<u8>>());
+    let pattern = gdi_call(memory, "CreateBitmap", &[8, 8, 1, 1, rows]);
+    free_scratch(ctx, rows);
+    let gray = gdi_call(memory, "CreatePatternBrush", &[pattern]);
+    gdi_call(memory, "SelectObject", &[memdc, gray]);
+    gdi_call(memory, "PatBlt", &[memdc, 0, 0, cx as u32, cy as u32, 0x000A_0329]);
+    gdi_call(memory, "SelectObject", &[memdc, old_brush]);
+    // Onto the DC: set pixels the brush's colour (DSPDxax), with the
+    // monochrome source's 1s white and 0s black.
+    let brush = if brush != 0 { brush } else { gdi::SYSBRUSH_BASE + 8 * 4 };
+    let saved_brush = gdi_call(memory, "SelectObject", &[hdc, brush]);
+    let fg = gdi_call(memory, "SetTextColor", &[hdc, 0]);
+    let bg = gdi_call(memory, "SetBkColor", &[hdc, 0xFF_FFFF]);
+    gdi_call(memory, "BitBlt", &[hdc, x as u32, y as u32, cx as u32, cy as u32, memdc, 0, 0, 0x00E2_0746]);
+    gdi_call(memory, "SetTextColor", &[hdc, fg]);
+    gdi_call(memory, "SetBkColor", &[hdc, bg]);
+    gdi_call(memory, "SelectObject", &[hdc, saved_brush]);
+    gdi_call(memory, "SelectObject", &[memdc, old_bitmap]);
+    gdi_call(memory, "DeleteObject", &[bitmap]);
+    gdi_call(memory, "DeleteObject", &[gray]);
+    gdi_call(memory, "DeleteObject", &[pattern]);
+    gdi_call(memory, "DeleteDC", &[memdc]);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn thread_messages_wait_for_their_thread() {
+        let mut gui = crate::win32::GuiState::default();
+        let message = crate::win32::GuestMessage { hwnd: 0, message: 0x9000, wparam: 1, lparam: 2 };
+        gui.thread_posted.push_back((1, message));
+        assert!(super::messages_for(&gui, 0, 1));
+        assert!(!super::messages_for(&gui, 0, 4), "another thread's loop does not get it");
+    }
+
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::{GuestWindow, SentMessage};
+
+    /// Memory of a thread (`thread`) that records the guest calls made.
+    #[derive(Default)]
+    struct HookedThread {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        calls: Vec<(u32, Vec<u32>)>,
+        thread: u32,
+    }
+    impl GuestMemory for HookedThread {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            self.calls.push((func, args.to_vec()));
+            Some(0)
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+    }
+
+    /// #126: Qt's event dispatcher sets a WH_GETMESSAGE hook on its thread
+    /// and is woken for posted events again only from there. Each message
+    /// PeekMessage or GetMessage returns goes to the thread's hooks first
+    /// (HC_ACTION, PM_REMOVE or not, the MSG); other threads' messages do
+    /// not.
+    #[test]
+    fn get_message_hooks_see_their_threads_messages() {
+        const HOOK: u32 = 0x5800_0ed0;
+        const MSG: u32 = 0x10_0000;
+        let ctx = ApiContext::default();
+        fn call(ctx: &ApiContext, memory: &mut HookedThread, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+            dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0)
+        }
+        let mut qt = HookedThread { thread: 4120, ..Default::default() };
+        let hook = call(&ctx, &mut qt, "SetWindowsHookExA", &[3, HOOK, 0, 4120]).unwrap().value;
+        assert_ne!(hook, 0);
+        let post = |ctx: &ApiContext, message: u32| ctx.shared.borrow_mut().gui.posted.push_back(GuestMessage { hwnd: 0, message, wparam: 0, lparam: 0 });
+
+        post(&ctx, 0x401);
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 0]).unwrap().value, 1);
+        assert_eq!(qt.calls, vec![(HOOK, vec![0, 0, MSG])], "PM_NOREMOVE");
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
+        assert_eq!(qt.calls[1], (HOOK, vec![0, 1, MSG]), "PM_REMOVE");
+        assert_eq!(qt.read_u32(MSG + 4), Some(0x401), "the hook is given the message");
+        // Nothing to return: no call.
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 0);
+        assert_eq!(qt.calls.len(), 2);
+
+        // Another thread's PeekMessage: not this hook's.
+        let mut other = HookedThread { thread: 4100, ..Default::default() };
+        post(&ctx, 0x402);
+        assert_eq!(call(&ctx, &mut other, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
+        assert!(other.calls.is_empty());
+
+        // Unhooked: no more calls.
+        assert_eq!(call(&ctx, &mut qt, "UnhookWindowsHookEx", &[hook]).unwrap().value, 1);
+        post(&ctx, 0x403);
+        assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
+        assert_eq!(qt.calls.len(), 2);
+    }
+
+    /// #137: the mouse over a window is made a message by the window's own
+    /// thread, since that calls its window procedure (WM_NCHITTEST,
+    /// WM_SETCURSOR): another thread looking for messages leaves it. VLC's
+    /// threads that looked first ran Qt's window procedure for Qt's
+    /// windows, and Qt took each for a thread of its own (an adopted
+    /// QThread) in the middle of the interface's work.
+    #[test]
+    fn the_mouse_over_a_window_is_routed_by_the_windows_thread() {
+        const PROC: u32 = 0x5800_1000;
+        const MSG: u32 = 0x10_0000;
+        let (qt, other) = (crate::win32::tid::new_thread(0x2004), crate::win32::tid::new_thread(0x2004));
+        let ctx = ApiContext::default();
+        let window = GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, wndproc: PROC, thread: qt, ..Default::default() };
+        ctx.shared.borrow_mut().gui.windows.push(window);
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Move { x: 150, y: 160 });
+        let peek = |ctx: &ApiContext, memory: &mut HookedThread| dispatch(ctx, memory, &ImportName::ByName("PeekMessageA".into()), &[MSG, 0, 0, 0, 1], 0).unwrap().value;
+
+        let mut vlc = HookedThread { thread: other, ..Default::default() };
+        assert_eq!(peek(&ctx, &mut vlc), 0, "not this thread's");
+        assert!(vlc.calls.is_empty(), "no window procedure ran on it");
+        assert_eq!(ctx.shared.borrow().gui.input.len(), 1, "the event waits");
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, other));
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, qt));
+
+        let mut gui = HookedThread { thread: qt, ..Default::default() };
+        assert_eq!(peek(&ctx, &mut gui), 1);
+        // (The test's window procedure answers HTNOWHERE: a non-client move.)
+        assert_eq!((gui.read_u32(MSG), gui.read_u32(MSG + 4)), (Some(0x10), Some(WM_NCMOUSEMOVE)));
+        assert!(gui.calls.iter().any(|(func, args)| *func == PROC && args[1] == WM_NCHITTEST), "hit-tested on the window's thread");
+
+        // Keys go to the focus's queue: any thread may.
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x10;
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: 0x41, down: true, ch: None });
+        assert_eq!(peek(&ctx, &mut vlc), 0, "the key's message is the window's");
+        assert!(ctx.shared.borrow().gui.input.is_empty());
+        // A window whose thread ended: whoever looks.
+        let ended = crate::win32::tid::new_thread(0x2004);
+        crate::win32::tid::thread_ended(ended);
+        ctx.shared.borrow_mut().gui.windows[0].thread = ended;
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Move { x: 151, y: 160 });
+        assert!(take_input_for(&ctx, other).is_some());
+    }
+
+    #[test]
+    fn a_hidden_window_placed_and_shown_is_visible_when_sized() {
+        for show in [1, 5, 9, 10] {
+            assert!(placement_shows_first(true, show));
+            // Already shown: placed as it is.
+            assert!(!placement_shows_first(false, show));
+        }
+        // Hidden, minimized or maximized: placed first (a maximized
+        // window's size is not the placement's).
+        for show in [0, 2, 3, 6, 7] {
+            assert!(!placement_shows_first(true, show));
+        }
+    }
+
+    /// Memory anywhere in the address space, as thread `.1` sees it.
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>, u32);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn current_thread(&self) -> u32 {
+            self.1
+        }
+    }
+
+    const PROGRESS_PROC: u32 = 0x7000_0100;
+    const PBM_SETPOS: u32 = 0x0402;
+    const PBM_GETPOS: u32 = 0x0408;
+
+    /// A context with a progress bar `hwnd` made by thread `thread`.
+    fn with_progress_bar(hwnd: u32, thread: u32) -> ApiContext {
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new([(PROGRESS_PROC, "OTW_ProgressProc".to_string())].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow {
+            hwnd,
+            thread,
+            class: "msctls_progress32".into(),
+            wndproc: PROGRESS_PROC,
+            width: 200,
+            height: 16,
+            extra: vec![0; 16],
+            ..Default::default()
+        });
+        ctx
+    }
+
+    /// Thread `.1`'s memory, noting the calls into the program.
+    struct Calling(Sparse, Vec<(u32, Vec<u32>)>);
+    impl Calling {
+        fn new(thread: u32) -> Self {
+            Self(Sparse(Default::default(), thread), Vec::new())
+        }
+    }
+    impl GuestMemory for Calling {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            self.0.1
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            self.1.push((func, args.to_vec()));
+            Some(0)
+        }
+    }
+
+    const SEND_CALLBACK: u32 = 0x0040_6000;
+
+    #[test]
+    fn send_message_callback_to_a_window_of_the_callers_thread_calls_back_at_once() {
+        let hwnd = 0x2000;
+        let ctx = with_progress_bar(hwnd, 1);
+        let mut memory = Calling::new(1);
+        assert_eq!(send_message_callback(&ctx, &mut memory, false, &[hwnd, PBM_SETPOS, 40, 0, SEND_CALLBACK, 0x77]), 1);
+        // (hwnd, message, data, result): PBM_SETPOS answers the old position.
+        assert_eq!(memory.1, [(SEND_CALLBACK, vec![hwnd, PBM_SETPOS, 0x77, 0])]);
+        send_message_callback(&ctx, &mut memory, true, &[hwnd, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0x78]);
+        assert_eq!(memory.1[1], (SEND_CALLBACK, vec![hwnd, PBM_GETPOS, 0x78, 40]));
+        assert!(ctx.shared.borrow().gui.sent.is_empty(), "nothing left to deliver");
+        // No such window: nothing sent, nothing called.
+        assert_eq!(send_message_callback(&ctx, &mut memory, false, &[0x5000, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 1400);
+        assert_eq!(memory.1.len(), 2);
+    }
+
+    #[test]
+    fn send_message_callback_to_another_threads_window_calls_back_on_the_senders_next_message_retrieval() {
+        // #309: SendMessageCallback was a stub; its callback never ran.
+        let hwnd = 0x2000;
+        let ctx = with_progress_bar(hwnd, 2);
+        let mut sender = Calling::new(1);
+        // Not waited for: the call returns before the window has it.
+        assert_eq!(send_message_callback(&ctx, &mut sender, false, &[hwnd, PBM_SETPOS, 40, 0, SEND_CALLBACK, 0x77]), 1);
+        assert_eq!(send_message_callback(&ctx, &mut sender, false, &[hwnd, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0x78]), 1);
+        assert!(sender.1.is_empty());
+        assert!(!send_callbacks(&ctx, &mut sender), "not answered yet");
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, 2), "the window's thread has messages");
+        // The window's thread delivers them, in order, and calls nothing.
+        let mut receiver = Calling::new(2);
+        assert!(deliver_sent(&ctx, &mut receiver));
+        assert!(receiver.1.is_empty());
+        assert!(messages_for(&ctx.shared.borrow().gui, 0, 1), "the sender is woken for its callbacks");
+        // The sender's next look for messages calls back with the results.
+        assert!(send_callbacks(&ctx, &mut sender));
+        assert_eq!(sender.1, [(SEND_CALLBACK, vec![hwnd, PBM_SETPOS, 0x77, 0]), (SEND_CALLBACK, vec![hwnd, PBM_GETPOS, 0x78, 40])]);
+        assert!(ctx.shared.borrow().gui.sent.is_empty());
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, 1));
+    }
+
+    fn sent(from: u32, hwnd: u32, message: u32, wparam: u32) -> SentMessage {
+        SentMessage { from, hwnd, message, wparam, lparam: 0, wide: false, taken: false, result: None, since: 0, remote: 0, callback: None }
+    }
+
+    /// Two processes: one with a progress bar made by its thread 2, in
+    /// its own range of window handles, and one that talks to it.
+    fn two_processes() -> (ApiContext, ApiContext, u32) {
+        let (owner, other) = crate::win32::kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let hwnd = crate::win32::kobj::window_slot(owner) << crate::win32::kobj::HWND_SLOT_SHIFT | 0x1000;
+        let receiver = with_progress_bar(hwnd, 2);
+        receiver.shared.borrow_mut().pid = owner;
+        crate::win32::kobj::with(|k| k.add_window(hwnd, owner));
+        let sender = ApiContext::default();
+        sender.shared.borrow_mut().pid = other;
+        (receiver, sender, hwnd)
+    }
+
+    #[test]
+    fn a_message_sent_from_another_process_runs_on_the_windows_thread_and_is_answered() {
+        use crate::win32::xmsg::{self, Kind, Message};
+        let (receiver, sender, hwnd) = two_processes();
+        let (owner, other) = (receiver.shared.borrow().pid, sender.shared.borrow().pid);
+        assert_eq!(xmsg::other_process(&sender, hwnd), Some(owner));
+        assert_eq!(xmsg::other_process(&receiver, hwnd), None, "its own window");
+        assert_eq!(window_owner(&sender, hwnd), (owner, crate::win32::tid::first_thread(owner)), "its thread not noted: the first thread");
+        assert_eq!(window_owner(&receiver, hwnd), (owner, 2));
+        let send = |message, wparam| Message { id: 0, from: other, thread: 1, hwnd, message, wparam, lparam: 0, wide: false, kind: Kind::Sent, data: None };
+        let id = xmsg::deliver_to(owner, send(PBM_SETPOS, 40));
+        // The receiving process's thread 1 does not deliver it: the
+        // window is thread 2's, which is told it has a message.
+        let mut thread1 = Sparse(Default::default(), 1);
+        deliver_sent(&receiver, &mut thread1);
+        assert_eq!(xmsg::take_answer(id), None);
+        assert!(messages_for(&receiver.shared.borrow().gui, 0, 2));
+        let mut thread2 = Sparse(Default::default(), 2);
+        assert!(deliver_sent(&receiver, &mut thread2));
+        assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(0), "PBM_SETPOS answers the old position");
+        let id = xmsg::deliver_to(owner, send(PBM_GETPOS, 0));
+        deliver_sent(&receiver, &mut thread2);
+        assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(40));
+        assert!(receiver.shared.borrow().gui.sent.is_empty() && receiver.shared.borrow().gui.remote.is_empty());
+    }
+
+    #[test]
+    fn another_process_is_told_the_thread_that_made_a_window() {
+        // Issue #111: a window made by a second thread of process B (an
+        // installer's progress window, Firefox's windows): process A's
+        // GetWindowThreadProcessId named B's first thread.
+        let (b, a) = crate::win32::kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let maker = ApiContext {
+            procs: std::rc::Rc::new([(PROGRESS_PROC, "OTW_ProgressProc".to_string())].into_iter().collect()),
+            builtin: std::rc::Rc::new([("OTW_ProgressProc".to_string(), PROGRESS_PROC)].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        maker.shared.borrow_mut().pid = b;
+        let asker = ApiContext::default();
+        asker.shared.borrow_mut().pid = a;
+        let first = crate::win32::tid::first_thread(b);
+        let second = crate::win32::tid::new_thread(b);
+        let params = |class: &str| CreateParams { class: class.into(), title: b"Progress".to_vec(), style: WS_POPUP, width: 100, height: 20, ..CreateParams::default() };
+        let mut on_second = Sparse(Default::default(), second);
+        let hwnd = create_window(&maker, &mut on_second, params("msctls_progress32"));
+        assert_ne!(hwnd, 0);
+        assert_eq!(window_owner(&asker, hwnd), (b, second), "the thread that made it");
+        assert_eq!(window_owner(&maker, hwnd), (b, second), "its own process agrees");
+        let mut on_first = Sparse(Default::default(), first);
+        let main = create_window(&maker, &mut on_first, params("msctls_progress32"));
+        assert_eq!(window_owner(&asker, main), (b, first));
+        // A window whose thread was not noted: the process's first thread.
+        let unnoted = crate::win32::kobj::window_slot(b) << crate::win32::kobj::HWND_SLOT_SHIFT | 0x7FF0;
+        crate::win32::kobj::with(|k| k.add_window(unnoted, b));
+        assert_eq!(window_owner(&asker, unnoted), (b, first));
+        crate::win32::kobj::with(|k| k.end(b, 0));
+    }
+
+    /// A process that registered `class` (its procedure the progress
+    /// bar's, built in) and made a window of it with `style`, `parent` and
+    /// `title` on its first thread.
+    fn process_with_window(class: &str, style: u32, parent: u32, title: &str) -> (ApiContext, u32) {
+        let pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new([(PROGRESS_PROC, "OTW_ProgressProc".to_string())].into_iter().collect()),
+            builtin: std::rc::Rc::new([("OTW_ProgressProc".to_string(), PROGRESS_PROC)].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        ctx.shared.borrow_mut().pid = pid;
+        ctx.shared.borrow_mut().gui.classes.push(crate::win32::GuestClass { name: class.into(), wndproc: PROGRESS_PROC, atom: 0xC123, ..Default::default() });
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let params = CreateParams { class: class.into(), title: title.as_bytes().to_vec(), style, parent, width: 10, height: 10, ..CreateParams::default() };
+        let hwnd = create_window(&ctx, &mut memory, params);
+        assert_ne!(hwnd, 0);
+        (ctx, hwnd)
+    }
+
+    fn another_process() -> ApiContext {
+        let asker = ApiContext::default();
+        asker.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(1, false));
+        asker
+    }
+
+    fn end_process(ctx: &ApiContext) {
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.end(pid, 0));
+    }
+
+    #[test]
+    fn a_window_of_another_process_made_our_child_shows_what_it_draws_in_ours() {
+        // Firefox's GPU process sizes its drawing by the browser window
+        // (GetClientRect of another process's window), and the browser
+        // process makes the GPU process's compositor window a child of its
+        // own (SetParent across processes): the frames drawn for that
+        // window go into the browser window (#206).
+        let (browser, browser_hwnd) = process_with_window("OTW_Browser_206", WS_POPUP | WS_VISIBLE, 0, "Browser");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_206", WS_POPUP | WS_VISIBLE, 0, "");
+        let browser_pid = browser.shared.borrow().pid;
+        browser.shared.borrow_mut().gdi.surfaces.insert(browser_hwnd, crate::win32::gfx::Surface::new(10, 10, 32));
+        let mut gpu_memory = Sparse(Default::default(), crate::win32::tid::first_thread(gpu.shared.borrow().pid));
+        let mut browser_memory = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        // The browser process publishes its top-level windows when it
+        // looks for messages.
+        crate::win32::xmsg::take(&browser);
+        assert_eq!(call(&gpu, &mut gpu_memory, "GetClientRect", &[browser_hwnd, 0x5000]), 1);
+        assert_eq!(read_rect(&mut gpu_memory, 0x5000), Some(Rect::new(0, 0, 10, 10)));
+        assert_eq!(call(&gpu, &mut gpu_memory, "IsWindowVisible", &[browser_hwnd]), 1);
+        // The browser process takes the compositor window in.
+        assert_ne!(call(&browser, &mut browser_memory, "SetParent", &[compositor, browser_hwnd]), 0);
+        assert_eq!(crate::win32::embed::route(&gpu, compositor), Some((browser_pid, browser_hwnd, 0, 0)));
+        // A frame drawn for it shows over the browser window once the
+        // browser process looks for messages.
+        let frame = crate::win32::embed::Frame { target: browser_hwnd, source: compositor, x: 2, y: 3, width: 2, height: 1, pixels: vec![0x123456, 0x654321], alpha: false };
+        crate::win32::embed::post(browser_pid, frame);
+        browser.shared.borrow_mut().gui.take_dirty();
+        crate::win32::xmsg::take(&browser);
+        assert!(browser.shared.borrow().gui.is_dirty(), "the desktop draws it");
+        let shown = shown_on_screen(&browser, browser_hwnd);
+        assert_eq!(shown[3 * 10 + 2], 0x123456);
+        assert_eq!(shown[3 * 10 + 3], 0x654321);
+        // Given back (SetParent to the desktop): it draws for itself
+        // again, and its last frame goes from the browser window.
+        call(&browser, &mut browser_memory, "SetParent", &[compositor, 0]);
+        assert_eq!(crate::win32::embed::route(&gpu, compositor), None);
+        crate::win32::xmsg::take(&browser);
+        assert!(browser.shared.borrow().gdi.layers.is_empty());
+        assert_eq!(shown_on_screen(&browser, browser_hwnd)[3 * 10 + 2], 0);
+        end_process(&gpu);
+        end_process(&browser);
+    }
+
+    /// Top-level window `top` as the desktop shows it: its surface with
+    /// its layer over it, 0RGB.
+    fn shown_on_screen(ctx: &ApiContext, top: u32) -> Vec<u32> {
+        let shared = ctx.shared.borrow();
+        let size = shared.gdi.surfaces.get(&top).map(|s| (s.width, s.height)).unwrap();
+        let mut screen = crate::win32::gfx::Surface::new(size.0, size.1, 32);
+        if let Some(shot) = crate::win32::gdi::compose_window(&shared, top, &mut screen, 0, 0, true) {
+            shot.draw_on(&mut screen, 0, 0, &crate::win32::gfx::Region::empty());
+        }
+        screen.pixels.iter().map(|p| p & 0xFF_FFFF).collect()
+    }
+
+    #[test]
+    fn a_windows_size_is_never_more_than_32767() {
+        // #350: SetWindowPos and MoveWindow kept any i32 the program gave
+        // as the window's size, and its surface followed.
+        let (ctx, hwnd) = process_with_window("OTW_Big_350", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        call(&mut memory, "SetWindowPos", &[hwnd, 0, 0, 0, 0x7FFF_FFFF, 0x7FFF_FFFF, 0x0014]);
+        let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+        assert_eq!(window, Some((WINDOW_SIZE_LARGEST, WINDOW_SIZE_LARGEST)));
+        call(&mut memory, "MoveWindow", &[hwnd, 0, 0, 0x10_0000, 200, 0]);
+        let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
+        assert_eq!(window, Some((WINDOW_SIZE_LARGEST, 200)));
+    }
+
+    #[test]
+    fn another_process_sees_a_popup_sized_and_shown_before_its_owner_looks_for_messages() {
+        // Issue #266: Firefox's browser process makes a popup panel, sizes
+        // and shows it, and the GPU process draws its first frame at once,
+        // sizing its compositor window by the popup's client area
+        // (GetClientRect of the browser's window). OTW told other
+        // processes about a window only when its own process next looked
+        // for messages: GetClientRect failed, the compositor window stayed
+        // 1x1, the panel's only frame was composed into it, and the panel
+        // stayed black.
+        let (browser, popup) = process_with_window("OTW_Panel_266", WS_POPUP, 0, "");
+        let browser_pid = browser.shared.borrow().pid;
+        let mut browser_memory = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let gpu = another_process();
+        let mut gpu_memory = Sparse(Default::default(), crate::win32::tid::first_thread(gpu.shared.borrow().pid));
+        // SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW
+        call(&browser, &mut browser_memory, "SetWindowPos", &[popup, 0, 916, 80, 373, 133, 0x0054]);
+        assert_eq!(call(&gpu, &mut gpu_memory, "GetClientRect", &[popup, 0x5000]), 1);
+        assert_eq!(read_rect(&mut gpu_memory, 0x5000), Some(Rect::new(0, 0, 373, 133)));
+        assert_eq!(call(&gpu, &mut gpu_memory, "IsWindowVisible", &[popup]), 1);
+        // Hidden again: told at once too.
+        call(&browser, &mut browser_memory, "ShowWindow", &[popup, 0]);
+        assert_eq!(call(&gpu, &mut gpu_memory, "IsWindowVisible", &[popup]), 0);
+        end_process(&gpu);
+        end_process(&browser);
+    }
+
+    #[test]
+    fn a_frame_from_another_process_stays_over_a_popup_that_paints_itself_black() {
+        // Issue #266: Firefox's GPU process draws each popup panel in a
+        // compositor window that the browser makes a child of the popup.
+        // The popup's WM_PAINT fills its client area black (on Windows,
+        // a transparent window's black is see-through, and the child's
+        // DirectComposition content is above it anyway). OTW copied the
+        // GPU process's frame into the popup's surface, so that fill drew
+        // over it; the panel is static and no frame came again: a black
+        // panel for good. A frame that came before the popup was shown
+        // was clipped away, too.
+        let (browser, popup) = process_with_window("OTW_Popup_266", WS_POPUP, 0, "");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_266", WS_POPUP, 0, "");
+        let browser_pid = browser.shared.borrow().pid;
+        let mut browser_memory = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        assert_ne!(call(&browser, &mut browser_memory, "SetParent", &[compositor, popup]), 0);
+        // The panel's frame comes while the popup is still hidden.
+        let frame = crate::win32::embed::Frame { target: popup, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels: vec![0xFF_FFFF; 100], alpha: false };
+        crate::win32::embed::post(browser_pid, frame);
+        crate::win32::xmsg::take(&browser);
+        // Then it shows, and paints itself black.
+        call(&browser, &mut browser_memory, "ShowWindow", &[popup, 4]);
+        let hdc = call(&browser, &mut browser_memory, "GetDC", &[popup]);
+        let _ = browser_memory.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        // (COLOR_WINDOWTEXT + 1: black.)
+        call(&browser, &mut browser_memory, "FillRect", &[hdc, 0x6000, 9]);
+        assert_eq!(browser.shared.borrow().gdi.surfaces[&popup].pixels[0] & 0xFF_FFFF, 0, "drawn on the popup");
+        call(&browser, &mut browser_memory, "ReleaseDC", &[popup, hdc]);
+        crate::win32::xmsg::take(&browser);
+        let shown = shown_on_screen(&browser, popup);
+        assert_eq!(shown[0], 0xFF_FFFF, "the panel, not the black under it");
+        assert_eq!(shown[99], 0xFF_FFFF);
+        // A shaped popup (SetWindowRgn, #259): the panel stops at the
+        // region like anything else the popup shows.
+        browser.shared.borrow_mut().gui.window_mut(popup).unwrap().region = Some(crate::win32::gfx::Region::from_rect(Rect::new(0, 0, 5, 10)));
+        let shown = shown_on_screen(&browser, popup);
+        assert_eq!(shown[4], 0xFF_FFFF, "inside the region");
+        assert_eq!(shown[5], 0, "outside it");
+        // The GPU process ends: its window goes, and the panel with it.
+        end_process(&gpu);
+        crate::win32::xmsg::take(&browser);
+        assert!(browser.shared.borrow().gdi.layers.is_empty());
+        end_process(&browser);
+    }
+
+    /// Top-level window `top` composed at (0, 0) of a screen of its size
+    /// filled with `behind`, as the desktop does (its layer drawn too).
+    fn composed_over(ctx: &ApiContext, top: u32, behind: u32) -> Vec<u32> {
+        let shared = ctx.shared.borrow();
+        let size = shared.gdi.surfaces.get(&top).map(|s| (s.width, s.height)).unwrap();
+        let mut screen = crate::win32::gfx::Surface::new(size.0, size.1, 24);
+        screen.pixels.fill(behind);
+        if let Some(shot) = crate::win32::gdi::compose_window(&shared, top, &mut screen, 0, 0, true) {
+            shot.draw_on(&mut screen, 0, 0, &crate::win32::gfx::Region::empty());
+        }
+        screen.pixels
+    }
+
+    #[test]
+    fn a_glass_popup_shows_what_is_behind_its_transparent_corners() {
+        // Issue #288: Firefox's popups (the app menu, panels) extend the
+        // DWM frame over their whole client area (margins -1, a sheet of
+        // glass), paint it black, and the GPU process composes the
+        // panel into a premultiplied DirectComposition swap chain on a
+        // child compositor window. Its rounded corners and shadow margin
+        // have alpha 0 (or a little): on Windows they show what is behind
+        // the popup; OTW showed them black.
+        let (browser, popup) = process_with_window("OTW_Popup_288", WS_POPUP, 0, "");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_288", WS_POPUP, 0, "");
+        browser.shared.borrow_mut().x64 = true;
+        let browser_pid = browser.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(browser_pid));
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let dwm = |m: &mut Sparse, margin: i32| {
+            let _ = m.write_bytes(0x6100, &[margin.to_le_bytes(); 4].concat());
+            crate::win32::nt6::display::call(&browser, m, "DwmExtendFrameIntoClientArea", &[u64::from(popup), 0x6100]).unwrap()
+        };
+        assert_eq!(dwm(&mut m, -1), 0, "S_OK");
+        assert!(crate::win32::gdi::see_through(&browser.shared.borrow(), popup));
+        assert!(browser.shared.borrow().gdi.surfaces[&popup].alpha, "its surface keeps alpha, as the DWM's redirection surface");
+        assert_ne!(call(&browser, &mut m, "SetParent", &[compositor, popup]), 0);
+        call(&browser, &mut m, "ShowWindow", &[popup, 4]);
+        // WM_PAINT: black (COLOR_WINDOWTEXT + 1), alpha 0 as GDI draws.
+        let hdc = call(&browser, &mut m, "GetDC", &[popup]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        call(&browser, &mut m, "FillRect", &[hdc, 0x6000, 9]);
+        call(&browser, &mut m, "ReleaseDC", &[popup, hdc]);
+        // The panel: the top row transparent (a corner), the second a
+        // shadow at alpha 0x40, the rest an opaque light grey.
+        let mut pixels = vec![0xFFF0_F0F0u32; 100];
+        pixels[..10].fill(0);
+        pixels[10..20].fill(0x4000_0000);
+        let frame = crate::win32::embed::Frame { target: popup, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels, alpha: true };
+        crate::win32::embed::post(browser_pid, frame);
+        crate::win32::xmsg::take(&browser);
+        // Over a blue-grey page (0x20, 0x60, 0xA0).
+        let shown = composed_over(&browser, popup, 0x2060A0);
+        assert_eq!(shown[0], 0x2060A0, "the corner: what is behind");
+        // The shadow: behind at (255 - 0x40) / 255: 0x18, 0x48, 0x78.
+        assert_eq!(shown[10], 0x184878);
+        assert_eq!(shown[99], 0xF0F0F0, "the panel");
+        // No glass (margins 0): an opaque window again, its corner black.
+        assert_eq!(dwm(&mut m, 0), 0);
+        assert!(!browser.shared.borrow().gdi.surfaces[&popup].alpha);
+        let shown = composed_over(&browser, popup, 0x2060A0);
+        assert_eq!((shown[0], shown[99]), (0, 0xF0F0F0));
+        end_process(&gpu);
+        end_process(&browser);
+    }
+
+    #[test]
+    fn layered_windows_blend_at_their_alpha_key_and_per_pixel_alpha() {
+        // Issue #288: WS_EX_LAYERED windows. SetLayeredWindowAttributes:
+        // the whole window at one alpha, one colour not shown at all.
+        // UpdateLayeredWindow: a picture from a 32-bit DIB section with
+        // an alpha per pixel (premultiplied, AC_SRC_ALPHA).
+        let (ctx, hwnd) = process_with_window("OTW_Layered_288", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let api = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, m, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        api(&mut m, "USER32.dll", "SetWindowLongW", &[hwnd, (-20i32) as u32, crate::win32::see_through::WS_EX_LAYERED]);
+        api(&mut m, "USER32.dll", "ShowWindow", &[hwnd, 4]);
+        // White, with one magenta pixel at (0, 0).
+        let hdc = api(&mut m, "USER32.dll", "GetDC", &[hwnd]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        let white = api(&mut m, "GDI32.dll", "GetStockObject", &[0]);
+        api(&mut m, "USER32.dll", "FillRect", &[hdc, 0x6000, white]);
+        api(&mut m, "GDI32.dll", "SetPixel", &[hdc, 0, 0, 0x00FF_00FF]);
+        api(&mut m, "USER32.dll", "ReleaseDC", &[hwnd, hdc]);
+        assert_eq!(composed_over(&ctx, hwnd, 0)[..2], [0xFF00FF, 0xFFFFFF], "opaque until it asks");
+        // LWA_ALPHA | LWA_COLORKEY: half, magenta not shown.
+        assert_eq!(api(&mut m, "USER32.dll", "SetLayeredWindowAttributes", &[hwnd, 0x00FF_00FF, 128, 3]), 1);
+        assert_eq!(api(&mut m, "USER32.dll", "GetLayeredWindowAttributes", &[hwnd, 0x6100, 0x6104, 0x6108]), 1);
+        assert_eq!((m.read_u32(0x6100), m.read_bytes(0x6104, 1).unwrap()[0], m.read_u32(0x6108)), (Some(0x00FF_00FF), 128, Some(3)));
+        assert_eq!(composed_over(&ctx, hwnd, 0x000010)[..2], [0x000010, 0x808088]);
+        // UpdateLayeredWindow from a top-down 10x10 32-bit DIB section:
+        // (0, 0) half-transparent red, (1, 0) opaque green, the rest
+        // transparent.
+        let header: Vec<u8> = [40u32, 10, (-10i32) as u32].iter().flat_map(|v| v.to_le_bytes()).chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes())).chain([0u8; 24]).collect();
+        let _ = m.write_bytes(0x7000, &header);
+        let source = api(&mut m, "GDI32.dll", "CreateCompatibleDC", &[0]);
+        let section = api(&mut m, "GDI32.dll", "CreateDIBSection", &[source, 0x7000, 0, 0x7100, 0, 0]);
+        assert_ne!(section, 0);
+        let bits = m.read_u32(0x7100).unwrap();
+        let mut picture = vec![0u32; 100];
+        picture[0] = 0x8080_0000;
+        picture[1] = 0xFF00_FF00;
+        let _ = m.write_bytes(bits, &picture.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<u8>>());
+        api(&mut m, "GDI32.dll", "SelectObject", &[source, section]);
+        // SIZE 10x10, source point (0, 0), BLENDFUNCTION {AC_SRC_OVER, 0,
+        // 255, AC_SRC_ALPHA}, ULW_ALPHA.
+        let _ = m.write_bytes(0x7200, &[10, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 1]);
+        assert_eq!(api(&mut m, "USER32.dll", "UpdateLayeredWindow", &[hwnd, 0, 0, 0x7200, source, 0x7208, 0, 0x7210, 2]), 1);
+        let shown = composed_over(&ctx, hwnd, 0x0000FF);
+        // Red 0x80, and blue behind at 127/255.
+        assert_eq!(shown[..3], [0x80007F, 0x00FF00, 0x0000FF]);
+        // ULW_OPAQUE: the picture as it is.
+        let _ = m.write_bytes(0x7210, &[0, 0, 255, 0]);
+        api(&mut m, "USER32.dll", "UpdateLayeredWindow", &[hwnd, 0, 0, 0, 0, 0, 0, 0x7210, 4]);
+        assert_eq!(composed_over(&ctx, hwnd, 0x0000FF)[..3], [0x800000, 0x00FF00, 0]);
+        end_process(&ctx);
+    }
+
+    #[test]
+    fn the_mouse_goes_through_a_layered_window_where_it_shows_nothing() {
+        // Issue #337: "the areas of the window that are color-keyed or
+        // whose alpha value is zero will let the mouse messages through".
+        // A layered window over another of the same program, both at
+        // (100, 100), 10x10.
+        let (ctx, back) = process_with_window("OTW_Holes_337", WS_POPUP, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let params = CreateParams { class: "OTW_Holes_337".into(), style: WS_POPUP, ex_style: crate::win32::see_through::WS_EX_LAYERED, width: 10, height: 10, ..CreateParams::default() };
+        let front = create_window(&ctx, &mut m, params);
+        let api = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, m, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        for hwnd in [back, front] {
+            // SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW
+            api(&mut m, "USER32.dll", "SetWindowPos", &[hwnd, 0, 100, 100, 10, 10, 0x54]);
+        }
+        let at = |x: i32, y: i32| top_level_at(&ctx.shared.borrow().gui, x, y);
+        let paint = |m: &mut Sparse, x: u32, colour: u32| {
+            let hdc = api(m, "USER32.dll", "GetDC", &[front]);
+            api(m, "GDI32.dll", "SetPixel", &[hdc, x, 0, colour]);
+            api(m, "USER32.dll", "ReleaseDC", &[front, hdc]);
+        };
+        let hdc = api(&mut m, "USER32.dll", "GetDC", &[front]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        let white = api(&mut m, "GDI32.dll", "GetStockObject", &[0]);
+        api(&mut m, "USER32.dll", "FillRect", &[hdc, 0x6000, white]);
+        api(&mut m, "USER32.dll", "ReleaseDC", &[front, hdc]);
+        paint(&mut m, 0, 0x00FF_00FF);
+        assert_eq!(at(100, 100), Some(front), "not layered yet: hit everywhere");
+        // Magenta is its colour key.
+        api(&mut m, "USER32.dll", "SetLayeredWindowAttributes", &[front, 0x00FF_00FF, 255, 1]);
+        assert_eq!(at(100, 100), Some(back), "the key: through to the window behind");
+        assert_eq!(at(101, 100), Some(front));
+        assert_eq!(api(&mut m, "USER32.dll", "WindowFromPoint", &[100, 100]), back);
+        // It paints (1, 0) magenta too: found when it lets the DC go.
+        paint(&mut m, 1, 0x00FF_00FF);
+        assert_eq!(at(101, 100), Some(back));
+        // The desktop's view between frames agrees.
+        let view = crate::win32::published::View::of(&ctx.shared.borrow().gui, false);
+        let through: Vec<bool> = view.through.iter().map(|t| t.at(1, 0)).collect();
+        assert_eq!(through, [false, true], "the back window, the layered one");
+        // WS_EX_TRANSPARENT: through everywhere.
+        api(&mut m, "USER32.dll", "SetWindowLongW", &[front, (-20i32) as u32, crate::win32::see_through::WS_EX_LAYERED | crate::win32::see_through::WS_EX_TRANSPARENT]);
+        assert_eq!(at(105, 105), Some(back));
+        end_process(&ctx);
+    }
+
+    #[test]
+    fn a_translucent_frame_from_another_process_goes_over_its_opaque_window() {
+        // Issue #338: the DWM composes a child's DirectComposition visual
+        // over its parent's own pixels, in any window: where the picture
+        // has alpha 0 the parent's drawing shows, not black.
+        let (browser, window) = process_with_window("OTW_Opaque_338", WS_POPUP, 0, "");
+        let (gpu, compositor) = process_with_window("OTW_Compositor_338", WS_POPUP, 0, "");
+        let pid = browser.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let api = |m: &mut Sparse, dll: &str, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&browser, m, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        assert_ne!(api(&mut m, "USER32.dll", "SetParent", &[compositor, window]), 0);
+        api(&mut m, "USER32.dll", "ShowWindow", &[window, 4]);
+        let hdc = api(&mut m, "USER32.dll", "GetDC", &[window]);
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        let white = api(&mut m, "GDI32.dll", "GetStockObject", &[0]);
+        api(&mut m, "USER32.dll", "FillRect", &[hdc, 0x6000, white]);
+        api(&mut m, "USER32.dll", "ReleaseDC", &[window, hdc]);
+        let post = |pixels: Vec<u32>| {
+            let frame = crate::win32::embed::Frame { target: window, source: compositor, x: 0, y: 0, width: 10, height: 10, pixels, alpha: true };
+            crate::win32::embed::post(pid, frame);
+            crate::win32::xmsg::take(&browser);
+        };
+        // Transparent, half-transparent black, then opaque green.
+        let mut pixels = vec![0xFF00_FF00u32; 100];
+        pixels[0] = 0;
+        pixels[1] = 0x8000_0000;
+        post(pixels);
+        let shown = composed_over(&browser, window, 0x2060A0);
+        // (White at 127/255: 0x7F.)
+        assert_eq!(shown[..3], [0xFF_FFFF, 0x7F_7F7F, 0x00_FF00], "the window's white under the picture, not black or what is behind");
+        // All opaque: copied as before.
+        post(vec![0xFF12_3456; 100]);
+        assert!(!browser.shared.borrow().gdi.layers[&window].translucent);
+        assert_eq!(composed_over(&browser, window, 0x2060A0)[0], 0x12_3456);
+        end_process(&gpu);
+        end_process(&browser);
+    }
+
+    #[test]
+    fn positive_dwm_margins_make_bands_of_glass() {
+        // Issue #338: margins of their own size extend the frame into the
+        // client area in bands; a popup's band shows what is behind it.
+        let (ctx, popup) = process_with_window("OTW_Bands_338", WS_POPUP, 0, "");
+        ctx.shared.borrow_mut().x64 = true;
+        let pid = ctx.shared.borrow().pid;
+        let mut m = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        // MARGINS: left 0, right 0, top 2, bottom 0.
+        let _ = m.write_bytes(0x6100, &[0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(crate::win32::nt6::display::call(&ctx, &mut m, "DwmExtendFrameIntoClientArea", &[u64::from(popup), 0x6100]), Some(0));
+        let glass = ctx.shared.borrow().gui.window(popup).unwrap().glass;
+        assert_eq!(glass, Some(crate::win32::see_through::Glass::Margins { left: 0, right: 0, top: 2, bottom: 0 }));
+        assert!(ctx.shared.borrow().gdi.surfaces[&popup].alpha);
+        // GDI's black everywhere (alpha 0): the top two rows show what is
+        // behind, the rest is black.
+        dispatch(&ctx, &mut m, &ImportName::ByName("ShowWindow".into()), &[popup, 4], 0);
+        let hdc = dispatch(&ctx, &mut m, &ImportName::ByName("GetDC".into()), &[popup], 0).unwrap().value;
+        let _ = m.write_bytes(0x6000, &[0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0]);
+        dispatch(&ctx, &mut m, &ImportName::ByName("FillRect".into()), &[hdc, 0x6000, 9], 0);
+        let shown = composed_over(&ctx, popup, 0x2060A0);
+        assert_eq!((shown[0], shown[19], shown[20], shown[99]), (0x2060A0, 0x2060A0, 0, 0));
+        end_process(&ctx);
+    }
+
+    #[test]
+    fn find_window_finds_another_processs_top_level_window_by_its_class() {
+        // Issue #120: a second firefox.exe looks for the running one's
+        // remote window, a hidden WS_CAPTION top-level window of a class
+        // named after the program and profile, with no title
+        // (FindWindowW(class, NULL)), and sends it its command line in a
+        // WM_COPYDATA. FindWindow looked only at the caller's own
+        // windows: it found none, and Firefox said the running one was
+        // not responding.
+        let class = "Firefox_Test01_RemoteWindow";
+        let (firefox, hwnd) = process_with_window(class, WS_CAPTION, 0, "");
+        let firefox_pid = firefox.shared.borrow().pid;
+        let second = another_process();
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), None), hwnd);
+        assert_eq!(find_any_window(&second, 0, 0, Some(&class.to_ascii_lowercase()), None), hwnd, "class names are not case-sensitive");
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), Some("")), hwnd, "with its (empty) title");
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), Some("Mozilla Firefox")), 0, "the title must match too");
+        assert_eq!(find_any_window(&second, 0, 0, Some("Firefox_Other_RemoteWindow"), None), 0, "another profile's");
+        // It is that process's window: a message to it goes there.
+        assert_eq!(crate::win32::xmsg::other_process(&second, hwnd), Some(firefox_pid));
+        // FindWindowEx: not among another window's children, and none
+        // after it.
+        assert_eq!(find_any_window(&second, hwnd, 0, Some(class), None), 0);
+        assert_eq!(find_any_window(&second, 0, hwnd, Some(class), None), 0);
+        // Gone with its process.
+        end_process(&firefox);
+        assert_eq!(find_any_window(&second, 0, 0, Some(class), None), 0);
+        end_process(&second);
+    }
+
+    #[test]
+    fn set_foreground_window_follows_the_foreground_rules_and_flashes_when_refused() {
+        // Issue #138: SetForegroundWindow was SetActiveWindow, and
+        // GetForegroundWindow the caller's own active window.
+        let (front, front_hwnd) = process_with_window("OTW_Front_138", WS_POPUP | WS_VISIBLE, 0, "Front");
+        let front_pid = front.shared.borrow().pid;
+        // The user chose it: no other process may take the foreground on
+        // its own while it runs.
+        crate::win32::foreground::set_by_user(front_pid, front_hwnd);
+        let (back, back_hwnd) = process_with_window("OTW_Back_138", WS_POPUP | WS_VISIBLE, 0, "Back");
+        let back_pid = back.shared.borrow().pid;
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(back_pid));
+        let foreground = || crate::win32::kobj::with(|k| k.foreground_window());
+        // Shown in the background: its button flashes.
+        assert!(back.shared.borrow().gui.flashing.contains(&back_hwnd));
+        back.shared.borrow_mut().gui.flashing.clear();
+        back.shared.borrow_mut().gui.active_hwnd = 0;
+        // Refused: FALSE, not activated, the button flashes; the
+        // foreground window is the other process's, whoever asks.
+        assert!(!set_foreground_window(&back, &mut memory, back_hwnd));
+        assert_eq!(back.shared.borrow().gui.active_hwnd, 0, "not activated");
+        assert_eq!(back.shared.borrow().gui.flashing, [back_hwnd]);
+        assert_eq!(foreground(), front_hwnd);
+        // The foreground process lets it (AllowSetForegroundWindow): it
+        // takes the foreground, and stops flashing.
+        assert!(crate::win32::kobj::with(|k| k.allow_foreground(front_pid, back_pid)));
+        assert!(set_foreground_window(&back, &mut memory, back_hwnd));
+        assert_eq!(foreground(), back_hwnd);
+        assert_eq!(back.shared.borrow().gui.active_hwnd, back_hwnd);
+        assert!(back.shared.borrow().gui.flashing.is_empty());
+        // Now the foreground process, it hands it to the other process's
+        // window: that process's thread activates it.
+        assert!(set_foreground_window(&back, &mut memory, front_hwnd));
+        assert_eq!(foreground(), front_hwnd);
+        assert!(crate::win32::xmsg::take(&front));
+        assert_eq!(front.shared.borrow().gui.pending_activate, Some(front_hwnd));
+        // It gave the foreground away: in the background again, it may
+        // not take it back.
+        assert!(!set_foreground_window(&back, &mut memory, back_hwnd));
+        assert_eq!(foreground(), front_hwnd);
+        // Not a window: FALSE.
+        assert!(!set_foreground_window(&back, &mut memory, 0x1234_5678));
+        end_process(&back);
+        end_process(&front);
+    }
+
+    #[test]
+    fn a_window_of_another_process_flashes_when_its_set_foreground_window_is_refused() {
+        let (owner, hwnd) = process_with_window("OTW_Flash_138", WS_POPUP, 0, "Flash");
+        let pid = owner.shared.borrow().pid;
+        let asker = another_process();
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(asker.shared.borrow().pid));
+        crate::win32::xmsg::activate_in(&asker, &mut memory, pid, hwnd, false);
+        assert!(crate::win32::xmsg::take(&owner));
+        assert_eq!(owner.shared.borrow().gui.flashing, [hwnd]);
+        assert_eq!(owner.shared.borrow().gui.pending_activate, None);
+        crate::win32::xmsg::activate_in(&asker, &mut memory, pid, hwnd, true);
+        assert!(crate::win32::xmsg::take(&owner));
+        assert_eq!(owner.shared.borrow().gui.pending_activate, Some(hwnd));
+        end_process(&owner);
+        end_process(&asker);
+    }
+
+    #[test]
+    fn flash_window_lights_the_taskbar_button_until_stopped_or_activated() {
+        let (ctx, hwnd) = process_with_window("OTW_FlashWindow_138", WS_POPUP, 0, "Flash");
+        ctx.shared.borrow_mut().gui.active_hwnd = 0;
+        assert_eq!(flash_window(&ctx, hwnd, true), 0, "was not active");
+        assert_eq!(ctx.shared.borrow().gui.flashing, [hwnd]);
+        assert_eq!(flash_window(&ctx, hwnd, false), 0);
+        assert!(ctx.shared.borrow().gui.flashing.is_empty(), "FLASHW_STOP");
+        flash_window(&ctx, hwnd, true);
+        // The window in use does not flash.
+        ctx.shared.borrow_mut().gui.active_hwnd = hwnd;
+        assert_eq!(flash_window(&ctx, hwnd, true), 1);
+        assert!(ctx.shared.borrow().gui.flashing.is_empty());
+        end_process(&ctx);
+    }
+
+    #[test]
+    fn find_window_prefers_the_callers_own_window_and_forgets_destroyed_ones() {
+        let class = "OTW_Shared_Class_120";
+        let (first, theirs) = process_with_window(class, WS_POPUP, 0, "Theirs");
+        let (mine_ctx, mine) = process_with_window(class, WS_POPUP, 0, "Mine");
+        assert_eq!(find_any_window(&mine_ctx, 0, 0, Some(class), None), mine, "its own window first");
+        assert_eq!(find_any_window(&mine_ctx, 0, mine, Some(class), None), theirs, "then the other process's");
+        assert_eq!(find_any_window(&first, 0, 0, Some(class), Some("Mine")), mine);
+        destroy_window_record(&mine_ctx, mine);
+        assert_eq!(find_any_window(&first, 0, 0, Some(class), Some("Mine")), 0, "destroyed");
+        end_process(&first);
+        end_process(&mine_ctx);
+    }
+
+    #[test]
+    fn find_window_passes_over_message_only_windows_and_findwindowex_hwnd_message_finds_them() {
+        let class = "OTW_MessageOnly_120";
+        let (owner, hwnd) = process_with_window(class, 0, HWND_MESSAGE, "");
+        let asker = another_process();
+        assert_eq!(find_any_window(&asker, 0, 0, Some(class), None), 0, "FindWindow does not see message-only windows");
+        assert_eq!(find_any_window(&asker, HWND_MESSAGE, 0, Some(class), None), hwnd);
+        end_process(&owner);
+        end_process(&asker);
+    }
+
+    #[test]
+    fn another_process_finds_a_window_by_the_title_it_was_given_later() {
+        let class = "OTW_Retitled_120";
+        let (owner, hwnd) = process_with_window(class, WS_POPUP, 0, "Before #120");
+        let asker = another_process();
+        assert_eq!(find_any_window(&asker, 0, 0, None, Some("Before #120")), hwnd);
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(owner.shared.borrow().pid));
+        memory.write_bytes(0x5000, b"After #120\0").unwrap();
+        def_window_proc(&owner, &mut memory, hwnd, WM_SETTEXT, 0, 0x5000);
+        assert_eq!(owner.shared.borrow().gui.window(hwnd).map(|w| w.title.clone()), Some("After #120".into()));
+        assert_eq!(find_any_window(&asker, 0, 0, None, Some("Before #120")), 0);
+        assert_eq!(find_any_window(&asker, 0, 0, None, Some("After #120")), hwnd);
+        end_process(&owner);
+        end_process(&asker);
+    }
+
+    #[test]
+    fn a_message_posted_from_another_process_lands_in_the_queue() {
+        use crate::win32::xmsg::{self, Kind};
+        let (receiver, sender, hwnd) = two_processes();
+        let owner = receiver.shared.borrow().pid;
+        let mut memory = Sparse(Default::default(), 1);
+        xmsg::post(&sender, &mut memory, Some(owner), Kind::Posted, false, [hwnd, 0x8005, 1, 2]).unwrap();
+        assert!(xmsg::take(&receiver));
+        let shared = receiver.shared.borrow();
+        assert_eq!(shared.gui.posted.back().map(|m| (m.hwnd, m.message, m.wparam, m.lparam)), Some((hwnd, 0x8005, 1, 2)));
+        // A pointer cannot be posted to another process.
+        drop(shared);
+        assert_eq!(xmsg::post(&sender, &mut memory, Some(owner), Kind::Posted, false, [hwnd, xmsg::WM_COPYDATA, 0, 0x1000]), Err(xmsg::ERROR_MESSAGE_SYNC_ONLY));
+    }
+
+    #[test]
+    fn nothing_is_sent_to_a_process_that_ended() {
+        use crate::win32::xmsg::{self, Sent};
+        let (receiver, sender, hwnd) = two_processes();
+        let owner = receiver.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.end(owner, 0));
+        let mut memory = Sparse(Default::default(), 1);
+        assert_eq!(xmsg::send(&sender, &mut memory, owner, false, [hwnd, PBM_GETPOS, 0, 0], None), Sent::NoWindow);
+        assert_eq!(window_owner(&sender, hwnd), (0, 0), "IsWindow is false");
+    }
+
+    #[test]
+    fn a_screen_change_refits_maximized_windows_thread_by_thread() {
+        let ctx = with_progress_bar(0x300, 2);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.screen = (1024, 768);
+            shared.gui.windows[0].maximized = true;
+            let other = GuestWindow { hwnd: 0x400, thread: 3, class: "msctls_progress32".into(), wndproc: PROGRESS_PROC, width: 50, height: 16, extra: vec![0; 16], ..Default::default() };
+            let child = GuestWindow { hwnd: 0x500, thread: 2, parent: 0x300, style: WS_CHILD, class: "msctls_progress32".into(), wndproc: PROGRESS_PROC, extra: vec![0; 16], ..Default::default() };
+            shared.gui.windows.push(other);
+            shared.gui.windows.push(child);
+            screen_changed(&mut shared.gui, 1280, 1024);
+            assert_eq!(shared.gui.screen, (1280, 1024));
+            // Top-level windows only are told.
+            assert_eq!(shared.gui.display_pending, vec![0x300, 0x400]);
+            // The same size again changes nothing.
+            shared.gui.display_pending.clear();
+            screen_changed(&mut shared.gui, 1280, 1024);
+            assert!(shared.gui.display_pending.is_empty());
+            screen_changed(&mut shared.gui, 1024, 768);
+            screen_changed(&mut shared.gui, 1280, 1024);
+        }
+        // Thread 2 hears of it for its own window: maximized, it fills the
+        // new work area; thread 3's waits for thread 3.
+        let mut memory = Sparse(Default::default(), 2);
+        display_changed(&ctx, &mut memory);
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(0x300).unwrap();
+        let frame = frame_width(window.style, 0);
+        assert_eq!((window.x, window.y, window.width, window.height), (-frame, -frame, 1280 + 2 * frame, 1024 - TASKBAR_HEIGHT + 2 * frame));
+        assert_eq!(shared.gui.display_pending, vec![0x400]);
+        assert_eq!(shared.gui.window(0x400).unwrap().width, 50, "not maximized: left as it is");
+    }
+
+    #[test]
+    fn thirty_two_bit_programs_reach_the_display_modes() {
+        use crate::kernel::pe::ImportName;
+        use crate::win32::adapter::{tests::install_memory, Mode, Takes};
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        install_memory(Takes::Now, Mode::new(1024, 768));
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value);
+        // DEVMODEA: dmSize at 36, the fields at 40, the size at 108 and 112.
+        memory.write_bytes(0x1000 + 36, &156u16.to_le_bytes());
+        assert_eq!(call(&mut memory, "EnumDisplaySettingsA", &[0, 2, 0x1000]), Some(1));
+        assert_eq!(memory.read_bytes(0x1000 + 108, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())), Some(1280));
+        assert_eq!(call(&mut memory, "EnumDisplaySettingsA", &[0, 3, 0x1000]), Some(0));
+        memory.write_u32(0x1000 + 40, 0x18_0000);
+        memory.write_u32(0x1000 + 108, 800);
+        memory.write_u32(0x1000 + 112, 600);
+        assert_eq!(call(&mut memory, "ChangeDisplaySettingsA", &[0x1000, 0]), Some(0));
+        assert_eq!(ctx.shared.borrow().gui.screen, (800, 600));
+        assert_eq!(call(&mut memory, "GetSystemMetrics", &[0]), Some(800));
+    }
+
+    #[test]
+    fn system_cursors_load_as_shared_handles_and_set_cursor_swaps_them() {
+        use crate::kernel::pe::ImportName;
+        use crate::win32::cursor::{Shape, IDC_ARROW, IDC_SIZENESW, IDC_SIZENS, IDC_SIZEWE};
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let we = call(&mut memory, "LoadCursorA", &[0, IDC_SIZEWE]);
+        assert_eq!(Shape::of_handle(we), Shape::SizeWe);
+        assert_eq!(call(&mut memory, "LoadCursorA", &[0, IDC_SIZEWE]), we, "one handle each");
+        assert_eq!(Shape::of_handle(call(&mut memory, "LoadCursorA", &[0, IDC_SIZENESW])), Shape::SizeNesw);
+        // LoadImage(IMAGE_CURSOR, LR_SHARED) of an OCR_ number: the same.
+        assert_eq!(call(&mut memory, "LoadImageA", &[0, IDC_SIZENS, 2, 0, 0, 0x8000]), Shape::SizeNs.handle());
+        // SetCursor returns the cursor before; GetCursor the one now.
+        assert_eq!(call(&mut memory, "GetCursor", &[]), call(&mut memory, "LoadCursorA", &[0, IDC_ARROW]));
+        assert_eq!(call(&mut memory, "SetCursor", &[we]), Shape::Arrow.handle());
+        assert_eq!(call(&mut memory, "GetCursor", &[]), we);
+        assert_eq!(call(&mut memory, "SetCursor", &[0]), we);
+        assert_eq!(crate::win32::cursor::program_shape(&ctx.shared.borrow()), Shape::Hidden);
+    }
+
+    #[test]
+    fn def_window_proc_sets_the_resize_cursor_a_border_hit_code_names() {
+        use crate::win32::cursor::Shape;
+        use crate::win32::GuestClass;
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.classes.push(GuestClass { name: "Frame".into(), cursor: Shape::Cross.handle(), ..Default::default() });
+            shared.gui.classes.push(GuestClass { name: "Bare".into(), ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: 0x300, class: "Frame".into(), style: WS_THICKFRAME, width: 300, height: 200, ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: 0x400, class: "Bare".into(), width: 300, height: 200, ..Default::default() });
+        }
+        let mut memory = Sparse(Default::default(), 1);
+        let shape = || Shape::of_handle(ctx.shared.borrow().gui.shown.cursor_handle());
+        for (hit, expected) in [
+            (HTLEFT, Shape::SizeWe),
+            (HTRIGHT, Shape::SizeWe),
+            (HTTOP, Shape::SizeNs),
+            (HTBOTTOM, Shape::SizeNs),
+            (HTTOPLEFT, Shape::SizeNwse),
+            (HTBOTTOMRIGHT, Shape::SizeNwse),
+            (HTTOPRIGHT, Shape::SizeNesw),
+            (HTBOTTOMLEFT, Shape::SizeNesw),
+            (HTCAPTION, Shape::Arrow),
+            (HTCLIENT, Shape::Cross),
+        ] {
+            let set = def_window_proc(&ctx, &mut memory, 0x300, WM_SETCURSOR, 0x300, make_long(hit, WM_MOUSEMOVE as i32));
+            assert_eq!(set, 1, "{hit}");
+            assert_eq!(shape(), expected, "{hit}");
+        }
+        // A class without a cursor leaves it to the program: unchanged,
+        // and FALSE.
+        assert_eq!(def_window_proc(&ctx, &mut memory, 0x400, WM_SETCURSOR, 0x400, make_long(HTCLIENT, WM_MOUSEMOVE as i32)), 0);
+        assert_eq!(shape(), Shape::Cross);
+    }
+
+    #[test]
+    fn edit_controls_show_the_i_beam_and_other_controls_the_arrow() {
+        use crate::win32::cursor::Shape;
+        let ctx = ApiContext::default();
+        ensure_builtin_classes(&ctx);
+        let gui = &ctx.shared.borrow().gui;
+        assert_eq!(Shape::of_handle(find_class(gui, "Edit").unwrap().cursor), Shape::IBeam);
+        assert_eq!(Shape::of_handle(find_class(gui, "Button").unwrap().cursor), Shape::Arrow);
+    }
+
+    #[test]
+    fn a_sizable_frame_reports_its_edges_and_corners() {
+        let window = GuestWindow { style: WS_THICKFRAME | WS_CAPTION, width: 300, height: 200, ..Default::default() };
+        let frame = frame_width(window.style, 0);
+        assert_eq!(nc_hit_test(&window, 0, 100), HTLEFT);
+        assert_eq!(nc_hit_test(&window, 299, 100), HTRIGHT);
+        assert_eq!(nc_hit_test(&window, 150, 0), HTTOP);
+        assert_eq!(nc_hit_test(&window, 150, 199), HTBOTTOM);
+        assert_eq!(nc_hit_test(&window, 0, 0), HTTOPLEFT);
+        assert_eq!(nc_hit_test(&window, 299, 0), HTTOPRIGHT);
+        assert_eq!(nc_hit_test(&window, 0, 199), HTBOTTOMLEFT);
+        assert_eq!(nc_hit_test(&window, 299, 199), HTBOTTOMRIGHT);
+        assert_eq!(nc_hit_test(&window, 150, frame + 5), HTCAPTION);
+        // Maximized: no borders to size by.
+        let maximized = GuestWindow { maximized: true, ..window };
+        assert_ne!(nc_hit_test(&maximized, 0, 100), HTLEFT);
+    }
+
+    #[test]
+    fn programs_set_and_read_the_desktop_wallpaper() {
+        use crate::kernel::pe::ImportName;
+        use crate::win32::wallpaper::{self, Wallpaper};
+        let root = crate::win32::crt::TestDir::drive("spi-wallpaper").kept();
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        let picture = std::fs::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("binaries/test-images/base420.jpg")).unwrap();
+        std::fs::write(root.join("lake.jpg"), picture).unwrap();
+        std::fs::write(root.join("notes.txt"), b"text").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        let call = |memory: &mut Sparse, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName("SystemParametersInfoA".into()), args, 0).map(|o| o.value).unwrap();
+        let read = |memory: &mut Sparse| String::from_utf8(read_cstr(memory, 0x3000)).unwrap();
+        // The shell shows the default; a program asks.
+        wallpaper::publish(Some(Wallpaper::default()));
+        memory.write_bytes(0x3000, &[0xAA; 8]);
+        assert_eq!(call(&mut memory, &[SPI_GETDESKWALLPAPER, 260, 0x3000, 0]), 1);
+        assert_eq!(read(&mut memory), "", "no picture");
+        // SPI_SETDESKWALLPAPER with SPIF_UPDATEINIFILE | SPIF_SENDCHANGE.
+        memory.write_bytes(0x2000, b"C:\\lake.jpg\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 3]), 1);
+        assert_eq!(read_cstr(&mut memory, 0x2000), b"C:\\lake.jpg", "the program's string is left as it is");
+        let (asked, keep, _) = wallpaper::requested_since(0).expect("the shell is told");
+        assert_eq!((asked.image.as_str(), keep), ("C:\\lake.jpg", true));
+        assert_eq!(call(&mut memory, &[SPI_GETDESKWALLPAPER, 260, 0x3000, 0]), 1);
+        assert_eq!(read(&mut memory), "C:\\lake.jpg");
+        // A small buffer gets what fits.
+        assert_eq!(call(&mut memory, &[SPI_GETDESKWALLPAPER, 4, 0x3000, 0]), 1);
+        assert_eq!(read(&mut memory), "C:\\");
+        // Kept in the user's registry.
+        assert_eq!(registry_query_desktop("Wallpaper"), Some(b"C:\\lake.jpg".to_vec()));
+        // Not there, or not a picture: FALSE, ERROR_FILE_NOT_FOUND.
+        memory.write_bytes(0x2000, b"C:\\gone.jpg\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 1]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 2);
+        memory.write_bytes(0x2000, b"C:\\notes.txt\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 1]), 0);
+        // "" removes the picture; without SPIF_UPDATEINIFILE nothing is kept.
+        memory.write_bytes(0x2000, b"\0");
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, 0x2000, 0]), 1);
+        assert_eq!(wallpaper::current().unwrap().image, "");
+        assert_eq!(registry_query_desktop("Wallpaper"), Some(b"C:\\lake.jpg".to_vec()));
+        // SETWALLPAPER_DEFAULT (-1): the user's kept one again.
+        assert_eq!(call(&mut memory, &[SPI_SETDESKWALLPAPER, 0, u32::MAX, 0]), 1);
+        assert_eq!(wallpaper::current().unwrap().image, "C:\\lake.jpg");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn registry_query_desktop(value: &str) -> Option<Vec<u8>> {
+        crate::win32::registry::query("HKEY_USERS\\.DEFAULT\\Control Panel\\Desktop", value).map(|(_, data)| data)
+    }
+
+    #[test]
+    fn wsprintf_reads_more_than_six_values() {
+        use crate::kernel::pe::ImportName;
+        let ctx = ApiContext::default();
+        let mut memory = Sparse(Default::default(), 1);
+        memory.write_bytes(0x2000, b"%d %d %d %d %d %d %d %dx%d\0");
+        let mut args = vec![0x3000, 0x2000];
+        args.extend(1..=9);
+        args.resize(2 + WSPRINTF_VALUES, 0);
+        let out = dispatch(&ctx, &mut memory, &ImportName::ByName("wsprintfA".into()), &args, 0).unwrap();
+        assert_eq!(out.arg_count, 0, "the caller pops its arguments");
+        assert_eq!(memory.read_bytes(0x3000, 18).unwrap(), b"1 2 3 4 5 6 7 8x9\0");
+    }
+
+    #[test]
+    fn messages_to_own_windows_are_delivered_at_once() {
+        let ctx = with_progress_bar(0x300, 1);
+        let mut memory = Sparse(Default::default(), 1);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
+        // Windows of any thread, and broadcasts, too.
+        ctx.shared.borrow_mut().gui.windows[0].thread = 0;
+        memory.1 = 2;
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0xFFFF, PBM_SETPOS, 5, 0]), None);
+        assert!(ctx.shared.borrow().gui.sent.is_empty());
+    }
+
+    #[test]
+    fn the_window_thread_delivers_what_others_send() {
+        let ctx = with_progress_bar(0x300, 2);
+        ctx.shared.borrow_mut().gui.sent.push(sent(3, 0x300, PBM_SETPOS, 40));
+        {
+            let shared = ctx.shared.borrow();
+            assert!(messages_for(&shared.gui, 0, 2), "the window's thread is told");
+            assert!(!messages_for(&shared.gui, 0, 3), "the sender is not");
+        }
+        // Not by another thread.
+        let mut memory = Sparse(Default::default(), 3);
+        assert!(!deliver_sent(&ctx, &mut memory));
+        // By the window's own: the procedure ran there, the sender has the
+        // result.
+        memory.1 = 2;
+        assert!(deliver_sent(&ctx, &mut memory));
+        assert_eq!(progress_pos(&ctx, &mut memory), 40);
+        let entry = ctx.shared.borrow().gui.sent[0];
+        assert!(entry.taken);
+        assert_eq!(entry.result, Some(0), "PBM_SETPOS answers the old position");
+        assert!(!messages_for(&ctx.shared.borrow().gui, 0, 2));
+        assert!(!deliver_sent(&ctx, &mut memory), "each is delivered once");
+    }
+
+    fn progress_pos(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
+        crate::win32::controls::progress_proc(ctx, memory, 0x300, PBM_GETPOS, 0, 0)
+    }
+
+    #[test]
+    fn the_sender_takes_its_answer_when_the_call_is_made_again() {
+        let ctx = with_progress_bar(0x300, 2);
+        let mut answered = sent(3, 0x300, PBM_SETPOS, 40);
+        answered.taken = true;
+        answered.result = Some(7);
+        ctx.shared.borrow_mut().gui.sent.push(answered);
+        let mut memory = Sparse(Default::default(), 3);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 40, 0]), Some(7));
+        assert!(ctx.shared.borrow().gui.sent.is_empty());
+    }
+
+    #[test]
+    fn messages_to_windows_of_ended_threads_are_delivered_at_once() {
+        let ctx = with_progress_bar(0x300, 2);
+        crate::win32::sync::new_thread_handle(&ctx, 2);
+        crate::win32::sync::thread_exited(&ctx, 2, 0);
+        let mut memory = Sparse(Default::default(), 3);
+        assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
+    }
+
+    #[test]
+    fn windows_are_found_among_a_parents_children() {
+        let mut gui = SharedState::default().gui;
+        let window = |hwnd, parent, class: &str, title: &str| GuestWindow {
+            hwnd,
+            parent,
+            class: class.into(),
+            title: title.into(),
+            style: if parent == 0 { 0 } else { WS_CHILD },
+            ..Default::default()
+        };
+        // Bottom to top: a wizard, its button, its page, a second page.
+        gui.windows = vec![
+            window(0x10, 0, "#32770", "Setup"),
+            window(0x30, 0x10, "#32770", ""),
+            window(0x20, 0x10, "Button", "Next"),
+            window(0x40, 0x10, "#32770", "Two"),
+        ];
+        assert_eq!(find_window(&gui, 0x10, 0, Some("#32770"), None), 0x40);
+        assert_eq!(find_window(&gui, 0x10, 0x40, Some("#32770"), None), 0x30);
+        assert_eq!(find_window(&gui, 0x10, 0x30, Some("#32770"), None), 0);
+        assert_eq!(find_window(&gui, 0x10, 0, Some("button"), Some("Next")), 0x20);
+        assert_eq!(find_window(&gui, 0, 0, Some("#32770"), None), 0x10);
+        assert_eq!(find_window(&gui, 0, 0, None, Some("Two")), 0);
+        assert_eq!(find_window(&gui, 0x10, 0x99, None, None), 0);
+    }
+
+    #[test]
+    fn siblings_paint_from_the_top_down_after_their_parent() {
+        let mut gui = SharedState::default().gui;
+        let child = |hwnd, parent| GuestWindow { hwnd, parent, style: WS_CHILD, ..Default::default() };
+        // The window list runs from the bottom of the z-order up; a child
+        // made later goes to the bottom of its siblings.
+        gui.windows = vec![child(0x30, 0x10), child(0x20, 0x10), child(0x21, 0x20), GuestWindow { hwnd: 0x10, ..Default::default() }];
+        assert_eq!(paint_order(&gui), vec![0x10, 0x20, 0x21, 0x30]);
+    }
+
+    #[test]
+    fn taskbar_buttons_are_titled_top_level_windows_and_bring_theirs_back() {
+        let mut gui = GuiState::default();
+        let window = |hwnd: u32, title: &str| GuestWindow { hwnd, title: title.into(), visible: true, ..Default::default() };
+        gui.windows = vec![
+            window(0x10, "Untitled - Notepad"),
+            window(0x20, ""),
+            GuestWindow { parent: 0x10, ..window(0x30, "Edit") },
+            GuestWindow { visible: false, ..window(0x40, "Hidden") },
+            GuestWindow { minimized: true, ..window(0x50, "Find") },
+        ];
+        let buttons: Vec<u32> = taskbar_windows(&gui).map(|w| w.hwnd).collect();
+        assert_eq!(buttons, [0x10, 0x50], "a minimized window keeps its button");
+        // Clicking one: the program's thread restores and activates it.
+        activate_from_taskbar(&mut gui, 0x50);
+        assert_eq!(gui.pending_activate, Some(0x50));
+        gui.pending_activate = None;
+        activate_from_taskbar(&mut gui, 0x99);
+        assert_eq!(gui.pending_activate, None, "a window gone meanwhile");
+    }
+
+    #[test]
+    fn an_installer_that_re_ran_itself_elevated_has_one_button() {
+        // Issue #100, Firefox's stub installer (NSIS with the UAC plug-in),
+        // as OTW's window trace showed it. The unelevated outer copy keeps
+        // an IPC window off screen and, while it waits, a full-screen
+        // layered tool window titled with its file name; the elevated
+        // inner copy has the wizard and, at the end, a message box it owns.
+        let window = |hwnd: u32, class: &str, title: &str, ex_style: u32, owner: u32| GuestWindow { hwnd, class: class.into(), title: title.into(), visible: true, ex_style, owner, ..Default::default() };
+        let mut outer = GuiState::default();
+        outer.windows = vec![
+            GuestWindow { visible: false, ..window(0x50_1000, "NSISUACIPC", "", WS_EX_TOOLWINDOW, 0) },
+            window(0x50_1002, "Button", "setup-stub.exe", 0x8_00A0, 0),
+        ];
+        let mut inner = GuiState::default();
+        inner.windows = vec![window(0x60_1000, "#32770", "Firefox Installer", 0, 0), window(0x60_1016, "#32770", "Firefox Installer", WS_EX_DLGMODALFRAME, 0x60_1000)];
+        let buttons: Vec<u32> = taskbar_windows(&outer).chain(taskbar_windows(&inner)).map(|w| w.hwnd).collect();
+        assert_eq!(buttons, [0x60_1000], "one button: the wizard's");
+        // WS_EX_APPWINDOW gives an owned or tool window its button.
+        inner.windows[1].ex_style |= WS_EX_APPWINDOW;
+        outer.windows[1].ex_style |= WS_EX_APPWINDOW;
+        assert_eq!(taskbar_windows(&inner).count(), 2);
+        assert_eq!(taskbar_windows(&outer).count(), 1);
+    }
+
+    /// Memory of a program on the desktop (a host is there), noting how
+    /// often it waited for input.
+    struct OnDesktop {
+        memory: crate::win32::nt6::testing::Sparse,
+        waits: u32,
+    }
+
+    impl GuestMemory for OnDesktop {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn has_host(&self) -> bool {
+            true
+        }
+        fn pump(&mut self, _block: bool) {
+            self.waits += 1;
+            assert!(self.waits < 100, "waited for input that will not come");
+        }
+    }
+
+    #[test]
+    fn the_wheel_goes_to_the_window_under_the_pointer() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let window = GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, ..Default::default() };
+        ctx.shared.borrow_mut().gui.windows.push(window);
+        // A notch towards the user, Shift held (on the keyboard: the flags
+        // tell of the keys as the wheel turned).
+        ctx.shared.borrow_mut().gui.async_keys[0x10] = 0x80;
+        assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: -WHEEL_DELTA, horizontal: false }));
+        let message = ctx.shared.borrow_mut().gui.queue.pop_back().unwrap();
+        assert_eq!((message.hwnd, message.message), (0x10, WM_MOUSEWHEEL));
+        assert_eq!(message.wparam, 0xFF88_0004, "-120 in the high word, MK_SHIFT in the low");
+        assert_eq!(message.lparam, make_long(150, 160), "screen coordinates");
+        // Two notches to the right.
+        assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: 2 * WHEEL_DELTA, horizontal: true }));
+        let message = ctx.shared.borrow_mut().gui.queue.pop_back().unwrap();
+        assert_eq!((message.message, message.wparam >> 16), (WM_MOUSEHWHEEL, 240));
+        // Over no window, or a disabled one: nobody's.
+        assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 10, y: 10, delta: WHEEL_DELTA, horizontal: false }));
+        ctx.shared.borrow_mut().gui.windows[0].disabled = true;
+        assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: WHEEL_DELTA, horizontal: false }));
+        assert!(ctx.shared.borrow().gui.queue.is_empty());
+    }
+
+    #[test]
+    fn the_lock_keys_toggle_bits_are_the_sessions() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        assert_eq!(call("GetKeyState", &[0x14]), 0);
+        set_lock_toggles(true, false, true);
+        assert_eq!(call("GetKeyState", &[0x14]), 1, "VK_CAPITAL toggled");
+        assert_eq!(call("GetKeyState", &[0x90]), 0);
+        assert_eq!(call("GetKeyState", &[0x91]), 1);
+        assert_eq!(call("GetAsyncKeyState", &[0x14]), 0, "not held");
+        assert_eq!(call("GetKeyboardState", &[0x2000]), 1);
+        set_lock_toggles(false, false, false);
+        let keys = memory.read_bytes(0x2000, 256).unwrap();
+        assert_eq!((keys[0x14], keys[0x90], keys[0x91]), (1, 0, 1));
+        assert_eq!(key_state(&[0x80; 256], 0x14), 0x80, "held, not toggled");
+        assert_eq!(key_state(&[0x81; 256], 0x41), 0x81, "other keys as they are");
+    }
+
+    #[test]
+    fn the_wheel_scrolls_three_lines_a_notch() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        for what in [SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS] {
+            memory.write_u32(0x2000, 0xAAAA).unwrap();
+            let result = dispatch(&ctx, &mut memory, &ImportName::ByName("SystemParametersInfoA".into()), &[what, 0, 0x2000, 0], 0).map(|o| o.value);
+            assert_eq!(result, Some(1));
+            assert_eq!(memory.read_bytes(0x2000, 4), Some(3u32.to_le_bytes().to_vec()));
+        }
+    }
+
+    #[test]
+    fn following_a_press_ends_when_the_button_is_up() {
+        // Another thread of the program took the release (it is a message
+        // now): the window being dragged must not follow the pointer until
+        // the next click.
+        let ctx = ApiContext::default();
+        let mut memory = OnDesktop { memory: crate::win32::nt6::testing::Sparse::new(4), waits: 0 };
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, visible: true, x: 100, y: 100, width: 300, height: 200, ..Default::default() });
+        assert_eq!(next_raw_input_held(&ctx, &mut memory), None);
+        assert_eq!(memory.waits, 0, "no wait for a release");
+        // The caption dragged: a move after the release does not move it.
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Move { x: 400, y: 300 });
+        move_size_loop(&ctx, &mut memory, 0x10, HTCAPTION, 150, 110);
+        let window = ctx.shared.borrow().gui.window(0x10).map(|w| (w.x, w.y));
+        assert_eq!(window, Some((100, 100)));
+        // Held, the press is followed until its release.
+        ctx.shared.borrow_mut().gui.keys[0x01] = 0x80;
+        ctx.shared.borrow_mut().gui.push_input(RawInput::Button { x: 400, y: 300, button: 0, down: false });
+        assert!(matches!(next_raw_input_held(&ctx, &mut memory), Some(RawInput::Move { .. })));
+        assert!(matches!(next_raw_input_held(&ctx, &mut memory), Some(RawInput::Button { down: false, .. })));
+        assert_eq!(next_raw_input_held(&ctx, &mut memory), None, "up now");
+    }
+
+    #[test]
+    fn get_key_state_answers_for_the_key_taken_not_the_keys_typed_since() {
+        // Ctrl+L typed quickly (#71): Firefox peeks for a character after
+        // each key, which turns all the input into messages at once; when
+        // it handles the L, GetKeyState must still say Ctrl is held.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(GuestWindow { hwnd: 0x10, visible: true, ..Default::default() });
+            shared.gui.focus_hwnd = 0x10;
+            for (vk, down) in [(0x11, true), (0x4C, true), (0x4C, false), (0x11, false)] {
+                shared.gui.push_input(RawInput::Key { vk, down, ch: None });
+            }
+        }
+        let state = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str| {
+            dispatch(&ctx, memory, &ImportName::ByName(name.into()), &[0x11], 0).unwrap().value & 0x8000 != 0
+        };
+        assert_eq!(fetch_message(&ctx, &mut memory, 0, WM_CHAR, WM_CHAR, false, false), None);
+        assert!(ctx.shared.borrow().gui.input.is_empty(), "all of it is messages now");
+        assert!(!state(&mut memory, "GetKeyState"), "no key taken yet");
+        assert!(!state(&mut memory, "GetAsyncKeyState"), "the keyboard: Ctrl is up again");
+        let mut seen = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut memory, 0, WM_KEYDOWN, WM_KEYUP, true, false) {
+            seen.push((m.message, m.wparam, state(&mut memory, "GetKeyState")));
+        }
+        assert_eq!(
+            seen,
+            [(WM_KEYDOWN, 0x11, true), (WM_KEYDOWN, 0x4C, true), (WM_KEYUP, 0x4C, true), (WM_KEYUP, 0x11, false)],
+            "Ctrl held from its WM_KEYDOWN to its WM_KEYUP"
+        );
+    }
+
+    /// A program's memory whose window procedure (at [`PROGRAM_PROC`])
+    /// notes every message it is sent and answers 0.
+    #[derive(Default)]
+    struct Program {
+        memory: Option<crate::win32::nt6::testing::Sparse>,
+        sent: Vec<(u32, u32, u32, u32)>,
+    }
+
+    const PROGRAM_PROC: u32 = 0x40_9000;
+
+    impl Program {
+        fn memory(&mut self) -> &mut crate::win32::nt6::testing::Sparse {
+            self.memory.get_or_insert_with(|| crate::win32::nt6::testing::Sparse::new(4))
+        }
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory().read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory().write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory().write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            self.sent.push((args[0], args[1], args[2], args[3]));
+            Some(0)
+        }
+    }
+
+    /// Every message waiting for the program, in the order it takes them.
+    fn take_all(ctx: &ApiContext, memory: &mut Program) -> Vec<(u32, u32, u32, u32)> {
+        let mut taken = Vec::new();
+        while let Some(m) = fetch_message(ctx, memory, 0, 0, 0, true, false) {
+            taken.push((m.hwnd, m.message, m.wparam, m.lparam));
+        }
+        taken
+    }
+
+    /// A main window 0x10 of class `class` with a child 0x12 (an editor)
+    /// that has the focus; both the program's.
+    fn main_window_with_editor(ctx: &ApiContext, class_style: u32) {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.classes.push(crate::win32::GuestClass { name: "Main".into(), style: class_style, ..Default::default() });
+        shared.gui.windows.push(GuestWindow { hwnd: 0x10, class: "Main".into(), wndproc: PROGRAM_PROC, visible: true, width: 400, height: 300, ..Default::default() });
+        shared.gui.windows.push(GuestWindow { hwnd: 0x12, parent: 0x10, class: "Scintilla".into(), style: WS_CHILD, wndproc: PROGRAM_PROC, visible: true, ..Default::default() });
+        shared.gui.active_hwnd = 0x10;
+        shared.gui.focus_hwnd = 0x12;
+    }
+
+    #[test]
+    fn alt_f4_on_a_focused_child_closes_its_top_level_window() {
+        // #55: Notepad++'s focus is its Scintilla editor, which hands
+        // WM_SYSKEYDOWN to DefWindowProc. SC_CLOSE must go to the
+        // top-level window (posted, lParam 0), never to the child: a
+        // child's WM_CLOSE would destroy the editor under the program.
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        for (vk, down) in [(0x12, true), (0x73, true), (0x73, false), (0x12, false)] {
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None });
+        }
+        // Alt and F4 down: WM_SYSKEYDOWN, Alt's context bit (29) set and
+        // each key's scan code (0x38, 0x3E) in bits 16-23.
+        let first = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
+        assert_eq!((first.hwnd, first.message, first.wparam, first.lparam), (0x12, WM_SYSKEYDOWN, 0x12, 0x2038_0001));
+        def_window_proc(&ctx, &mut program, 0x12, first.message, first.wparam, first.lparam);
+        let f4 = fetch_message(&ctx, &mut program, 0, 0, 0, true, false).unwrap();
+        assert_eq!((f4.hwnd, f4.message, f4.wparam, f4.lparam), (0x12, WM_SYSKEYDOWN, 0x73, 0x203E_0001));
+        def_window_proc(&ctx, &mut program, 0x12, f4.message, f4.wparam, f4.lparam);
+        assert!(program.sent.is_empty(), "nothing sent to the editor: {:x?}", program.sent);
+        // The program's queue: WM_SYSCOMMAND SC_CLOSE for the main window
+        // (posted, so before the keys' releases), then the releases.
+        let rest = take_all(&ctx, &mut program);
+        assert_eq!(
+            rest,
+            [(0x10, WM_SYSCOMMAND, SC_CLOSE, 0), (0x12, WM_SYSKEYUP, 0x73, 0xE03E_0001), (0x12, WM_SYSKEYUP, 0x12, 0xC038_0001)]
+        );
+        // The main window's procedure hands SC_CLOSE on: WM_CLOSE to it.
+        def_window_proc(&ctx, &mut program, 0x10, WM_SYSCOMMAND, SC_CLOSE, 0);
+        assert_eq!(program.sent, [(0x10, WM_CLOSE, 0, 0)]);
+        assert!(is_window(&ctx, 0x12), "the editor is still there");
+    }
+
+    #[test]
+    fn alt_f4_does_not_close_a_window_whose_class_has_no_close() {
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, CS_NOCLOSE);
+        def_window_proc(&ctx, &mut program, 0x12, WM_SYSKEYDOWN, 0x73, 0x203E_0001);
+        assert!(take_all(&ctx, &mut program).is_empty());
+        // F10 then F4 (WM_SYSKEYDOWN without Alt's bit): no close either.
+        let ctx = ApiContext::default();
+        main_window_with_editor(&ctx, 0);
+        def_window_proc(&ctx, &mut program, 0x12, WM_SYSKEYDOWN, 0x73, 0x003E_0001);
+        assert!(take_all(&ctx, &mut program).is_empty());
+        assert!(program.sent.is_empty());
+    }
+
+    #[test]
+    fn key_messages_carry_the_scan_code_and_ctrl_letters_their_control_character() {
+        // #34: Qt looks its key map up by the scan code in lParam and asks
+        // GetKeyState(VK_LCONTROL) whether Ctrl is held. Ctrl+S as the
+        // keyboard gives it (WM_CHAR 0x13), and an arrow key (extended).
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_with_editor(&ctx, 0);
+        for (vk, down, ch) in [(0x11, true, None), (0x53, true, Some(0x13)), (0x53, false, None), (0x11, false, None), (0x25, true, None)] {
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch });
+        }
+        let mut seen = Vec::new();
+        while let Some(m) = fetch_message(&ctx, &mut program, 0, WM_KEYDOWN, WM_KEYUP, true, false) {
+            let lctrl = dispatch(&ctx, &mut program, &ImportName::ByName("GetKeyState".into()), &[0xA2], 0).unwrap().value & 0x8000 != 0;
+            seen.push((m.message, m.wparam, m.lparam, lctrl));
+        }
+        assert_eq!(
+            seen,
+            [
+                (WM_KEYDOWN, 0x11, 0x001D_0001, true),
+                (WM_KEYDOWN, 0x53, 0x001F_0001, true),
+                (WM_KEYUP, 0x53, 0xC01F_0001, true),
+                (WM_KEYUP, 0x11, 0xC01D_0001, false),
+                (WM_KEYDOWN, 0x25, 0x014B_0001, false),
+            ]
+        );
+        // The S's character waits for TranslateMessage, with its lParam.
+        let chars: Vec<(u32, u32, u32)> = ctx.shared.borrow().gui.pending_chars.iter().map(|m| (m.message, m.wparam, m.lparam)).collect();
+        assert_eq!(chars, [(WM_CHAR, 0x13, 0x001F_0001)]);
+        // MapVirtualKey agrees with the lParam.
+        assert_eq!(key_lparam(0x53) >> 16 & 0xFF, crate::win32::xp_user::scan_of(0x53));
+    }
+
+    #[test]
+    fn get_key_state_answers_as_windows_does_for_each_side() {
+        // #34: Qt tests GetKeyState(VK_LCONTROL) & 0x80. Windows gives a
+        // held key as the SHORT 0xFF80 (bit 0 when toggled), so both 0x80
+        // and 0x8000 are set; the right-hand keys are up when the left
+        // ones (the only ones OTW's keyboard gives) are held.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        ctx.shared.borrow_mut().gui.keys[0x11] = 0x81;
+        ctx.shared.borrow_mut().gui.keys[0x12] = 0x80;
+        ctx.shared.borrow_mut().gui.async_keys[0x11] = 0x81;
+        let mut call = |name: &str, vk: u32| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), &[vk], 0).unwrap().value;
+        assert_eq!(call("GetKeyState", 0x11), 0xFFFF_FF81);
+        assert_eq!(call("GetKeyState", 0xA2), 0xFFFF_FF81, "VK_LCONTROL");
+        assert_eq!(call("GetKeyState", 0xA3), 0, "VK_RCONTROL");
+        assert_eq!(call("GetKeyState", 0xA4), 0xFFFF_FF80, "VK_LMENU");
+        assert_eq!(call("GetKeyState", 0xA5), 0, "VK_RMENU: no AltGr");
+        assert_eq!(call("GetKeyState", 0x41), 0);
+        assert_eq!(call("GetAsyncKeyState", 0xA2), 0xFFFF_8000);
+        assert_eq!(call("GetKeyboardState", 0x2000), 1);
+        let keys = memory.read_bytes(0x2000, 256).unwrap();
+        assert_eq!((keys[0xA2], keys[0xA3], keys[0xA4], keys[0xA5]), (0x81, 0, 0x80, 0));
+    }
+
+    /// A Qt-like main window 0x10 that disabled itself (WS_DISABLED, as Qt
+    /// blocks a window under a modal dialog) and the modal dialog 0x20 it
+    /// owns, active, with the focus on its edit box 0x22.
+    fn main_window_under_a_modal_dialog(ctx: &ApiContext) {
+        let mut shared = ctx.shared.borrow_mut();
+        let window = |hwnd: u32, class: &str| GuestWindow { hwnd, class: class.into(), wndproc: PROGRAM_PROC, visible: true, width: 300, height: 200, ..Default::default() };
+        shared.gui.windows.push(GuestWindow { disabled: true, ..window(0x10, "Qt653QWindowIcon") });
+        shared.gui.windows.push(GuestWindow { owner: 0x10, ..window(0x20, "#32770") });
+        shared.gui.windows.push(GuestWindow { parent: 0x20, style: WS_CHILD, ..window(0x22, "Edit") });
+        shared.gui.active_hwnd = 0x20;
+        shared.gui.focus_hwnd = 0x22;
+    }
+
+    #[test]
+    fn the_owner_of_a_common_dialog_that_closes_is_activated_and_focused_even_while_disabled() {
+        // #136: NotepadNext (Qt 6) disables its window itself while the Save
+        // As dialog is up and enables it only after the dialog is gone. The
+        // common dialog activates its owner as it closes (Wine's EndDialog:
+        // SetForegroundWindow(owner)); activation gives the focus to the
+        // window activated even though it is disabled, so Qt sees
+        // WM_SETFOCUS, makes it its focus window again, and runs its Ctrl
+        // shortcuts for it.
+        let ctx = ApiContext::default();
+        let mut program = Program::default();
+        main_window_under_a_modal_dialog(&ctx);
+        // What the file dialog does as it ends (controls.rs).
+        destroy_window(&ctx, &mut program, 0x20);
+        // The owner is disabled: destroying the dialog activates nothing.
+        assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0);
+        program.sent.clear();
+        activate(&ctx, &mut program, 0x10, 1);
+        assert_eq!(
+            program.sent,
+            [(0x10, WM_ACTIVATEAPP, 1, 0), (0x10, WM_NCACTIVATE, 1, 0), (0x10, WM_ACTIVATE, 1, 0), (0x10, WM_SETFOCUS, 0, 0)]
+        );
+        let shared = ctx.shared.borrow();
+        assert_eq!((shared.gui.active_hwnd, shared.gui.focus_hwnd), (0x10, 0x10));
+        drop(shared);
+        // SetFocus itself still refuses a disabled window.
+        assert_eq!(set_focus(&ctx, &mut program, 0x10), 0x10);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0;
+        assert_eq!(set_focus(&ctx, &mut program, 0x10), 0);
+        assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0);
+    }
+
+    #[test]
+    fn an_active_owned_window_that_goes_passes_the_activation_to_its_owner_if_it_can_take_it() {
+        // Wine's WINPOS_ActivateOtherWindow: the owner if it is on show and
+        // enabled, else the topmost window that can be activated.
+        for destroy in [false, true] {
+            let ctx = ApiContext::default();
+            let mut program = Program::default();
+            main_window_under_a_modal_dialog(&ctx);
+            // Another window, above the owner in the z-order.
+            ctx.shared.borrow_mut().gui.windows.insert(1, GuestWindow { hwnd: 0x30, wndproc: PROGRAM_PROC, visible: true, ..Default::default() });
+            // Enabled again first (as a modal dialog's owner is): the owner.
+            ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().disabled = false;
+            if destroy {
+                destroy_window(&ctx, &mut program, 0x20);
+            } else {
+                show_window(&ctx, &mut program, 0x20, 0);
+            }
+            let shared = ctx.shared.borrow();
+            assert_eq!((shared.gui.active_hwnd, shared.gui.focus_hwnd), (0x10, 0x10), "destroyed: {destroy}");
+            drop(shared);
+            assert!(program.sent.iter().any(|&(hwnd, message, _, _)| (hwnd, message) == (0x10, WM_SETFOCUS)));
+            // Still disabled: not the owner, but the next window that can be.
+            let ctx = ApiContext::default();
+            main_window_under_a_modal_dialog(&ctx);
+            ctx.shared.borrow_mut().gui.windows.insert(0, GuestWindow { hwnd: 0x30, wndproc: PROGRAM_PROC, visible: true, ..Default::default() });
+            if destroy {
+                destroy_window(&ctx, &mut program, 0x20);
+            } else {
+                show_window(&ctx, &mut program, 0x20, 0);
+            }
+            assert_eq!(ctx.shared.borrow().gui.active_hwnd, 0x30, "destroyed: {destroy}");
+        }
+    }
+
+    #[test]
+    fn a_window_of_size_zero_is_not_one_the_user_sees() {
+        // #135: WiX Burn's message window, CreateWindowExW(WS_EX_TOOLWINDOW,
+        // "WixBurnMessageWindow", NULL, WS_POPUP | WS_VISIBLE,
+        // CW_USEDEFAULT, 8, 0, 0, ...): on show, but nothing to see; it may
+        // not take the foreground (nor the keyboard on the desktop).
+        let burn = GuestWindow { hwnd: 0x10, style: 0x8000_0000, ex_style: 0x80, visible: true, ..Default::default() };
+        assert!(!shown_to_the_user(&burn));
+        assert!(shown_to_the_user(&GuestWindow { width: 485, height: 300, ..burn.clone() }));
+        assert!(!shown_to_the_user(&GuestWindow { width: 485, height: 300, visible: false, ..burn }));
+    }
+
+    #[test]
+    fn set_window_long_gives_back_the_style_get_window_long_gave() {
+        // Qt reads the style, sets or clears WS_DISABLED and writes it back;
+        // the value SetWindowLong returns has WS_VISIBLE and WS_DISABLED as
+        // GetWindowLong has them.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, style: 0x00CF_0000, visible: true, ..Default::default() });
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        assert_eq!(call("GetWindowLongA", &[0x10, (-16i32) as u32]), 0x10CF_0000);
+        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x10CF_0000);
+        assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]), 0x18CF_0000);
+        assert_eq!(call("IsWindowEnabled", &[0x10]), 1);
+    }
+
+    // ── SetWindowRgn (#259) ──
+
+    #[test]
+    fn a_window_region_shapes_hit_testing_drawing_and_what_shows() {
+        use crate::kernel::pe::ImportName;
+        const TOP: u32 = 0x200;
+        const CHILD: u32 = 0x300;
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.windows.push(GuestWindow { hwnd: TOP, x: 100, y: 50, width: 40, height: 30, style: WS_POPUP, visible: true, ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: CHILD, parent: TOP, width: 40, height: 30, style: WS_CHILD, visible: true, ..Default::default() });
+        }
+        let mut memory = Sparse(Default::default(), 1);
+        let user = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        let gdi = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        let words = |memory: &mut Sparse, at: u32| -> Vec<i32> { memory.read_bytes(at, 16).unwrap().chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect() };
+
+        // No region yet: ERROR.
+        let none = gdi(&mut memory, "CreateRectRgn", &[0, 0, 0, 0]);
+        assert_eq!(user(&mut memory, "GetWindowRgn", &[TOP, none]), 0);
+        assert_eq!(user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]), 0);
+        let ellipse = gdi(&mut memory, "CreateEllipticRgn", &[0, 0, 40, 30]);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[TOP, ellipse, 1]), 1);
+        // The system owns the region now: it is gone from the program's
+        // handles. bRedraw: the window is painted again.
+        assert_eq!(gdi(&mut memory, "DeleteObject", &[ellipse]), 0, "already the system's");
+        assert!(ctx.shared.borrow().gui.window(TOP).is_some_and(|w| w.nc_dirty));
+        // Window coordinates: its box is the ellipse's, not moved to (100, 50).
+        assert_eq!(user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]), 3, "COMPLEXREGION");
+        assert_eq!(words(&mut memory, 0x100), [0, 0, 39, 29]);
+        // GetWindowRgn copies it into the program's region.
+        let copy = gdi(&mut memory, "CreateRectRgn", &[0, 0, 0, 0]);
+        assert_eq!(user(&mut memory, "GetWindowRgn", &[TOP, copy]), 3);
+        assert_eq!(gdi(&mut memory, "PtInRegion", &[copy, 0, 0]), 0);
+        assert_eq!(gdi(&mut memory, "PtInRegion", &[copy, 20, 15]), 1);
+        gdi(&mut memory, "OffsetRgn", &[copy, 5, 5]);
+        user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]);
+        assert_eq!(words(&mut memory, 0x100), [0, 0, 39, 29], "a copy");
+
+        // The mouse: a corner outside the ellipse is the desktop's.
+        {
+            let shared = ctx.shared.borrow();
+            assert_eq!(top_level_at(&shared.gui, 100, 50), None);
+            assert_eq!(top_level_at(&shared.gui, 120, 65), Some(TOP));
+        }
+        assert_eq!(user(&mut memory, "WindowFromPoint", &[100, 50]), DESKTOP_HWND);
+        // Drawing: the window's DCs are clipped to it.
+        {
+            let shared = ctx.shared.borrow();
+            let (_, _, _, clip) = dc_geometry(&shared.gui, TOP, false).unwrap();
+            assert!(!clip.contains(0, 0) && clip.contains(20, 15) && !clip.contains(39, 15));
+            // What shows on the screen: the ellipse, at the window's place.
+            let rects = shown_rects(shared.gui.window(TOP).unwrap(), 40, 30);
+            let shows = |x: i32, y: i32| rects.iter().any(|r| r.contains(x, y));
+            assert!(!shows(100, 50) && shows(120, 65) && !shows(139, 65) && shows(100, 65));
+        }
+
+        // A child's region, in the child's coordinates: outside it the
+        // mouse goes to the parent, and the child's drawing stops there.
+        let square = gdi(&mut memory, "CreateRectRgn", &[0, 0, 12, 12]);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[CHILD, square, 0]), 1);
+        {
+            let shared = ctx.shared.borrow();
+            assert_eq!(child_at(&shared.gui, TOP, 110, 60), CHILD);
+            assert_eq!(child_at(&shared.gui, TOP, 125, 65), TOP);
+            let (_, _, _, clip) = dc_geometry(&shared.gui, CHILD, true).unwrap();
+            assert!(clip.contains(10, 10) && !clip.contains(12, 10) && !clip.contains(1, 1), "the child's square within the parent's ellipse");
+        }
+
+        // A null region: the whole rectangle again.
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[TOP, 0, 1]), 1);
+        assert_eq!(user(&mut memory, "GetWindowRgnBox", &[TOP, 0x100]), 0);
+        assert_eq!(top_level_at(&ctx.shared.borrow().gui, 100, 50), Some(TOP));
+        assert_eq!(shown_rects(ctx.shared.borrow().gui.window(TOP).unwrap(), 40, 30), [Rect::new(100, 50, 140, 80)]);
+        // Not a window, or not a region: FALSE, and the region stays the
+        // program's.
+        let other = gdi(&mut memory, "CreateRectRgn", &[0, 0, 5, 5]);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[0x999, other, 1]), 0);
+        assert_eq!(user(&mut memory, "SetWindowRgn", &[TOP, copy + 0x1000, 1]), 0);
+        assert_eq!(gdi(&mut memory, "DeleteObject", &[other]), 1);
+    }
+}

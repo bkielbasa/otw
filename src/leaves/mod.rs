@@ -1,0 +1,33 @@
+//! The DLL families outside the Win32 core, registered with it (#399,
+//! #401): the one place that lists them. The core asks them through
+//! `win32::dlls::registry` and never names them; what builds the system
+//! (a program's `Vm`, which the runner, the desktop session and the
+//! bare-metal kernel all make) registers them before the first program's
+//! image is made.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::win32;
+
+/// Register the leaves with the core (again: nothing).
+pub fn register() {
+    win32::dlls::register(&[
+        &win32::dwrite::DLL,
+        &win32::gdiplus::DLL,
+        &win32::audio::DLL,
+        &win32::opengl::api::DLL,
+        &win32::d3d11::api::DLL,
+        &win32::msi::DLL,
+        &win32::winsock::DLL,
+        &win32::cryptapi::DLL,
+        &win32::comctl32::DLL,
+        &win32::shelllink::DLL,
+        &win32::storage::DLL,
+    ]);
+}
+
+#[cfg(test)]
+mod tests;

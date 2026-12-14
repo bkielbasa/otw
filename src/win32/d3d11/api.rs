@@ -3373,6 +3373,13 @@ mod tests {
     use super::*;
     use crate::win32::nt6::testing::{x64, Sparse};
 
+    #[test]
+    fn its_dll_name_is_lowered_without_allocating() {
+        // As the core's dispatch looks DLL names up (#390): every system
+        // call asks whether D3D11 handles it.
+        assert_eq!(crate::kernel::sized::TestHeap::counted(|| handles("D3D11.DLL", "D3D_Context_Draw")), (true, 0));
+    }
+
     fn qi(ctx: &ApiContext, m: &mut Sparse, this: u32, iid: &str) -> (u64, u32) {
         let _ = m.write_bytes(0x9000, &com::guid_bytes(iid));
         let hr = call(ctx, m, "D3D_Texture2D_QueryInterface", &[u64::from(this), 0x9000, 0x9100]).unwrap().wide.unwrap();

@@ -1,0 +1,1982 @@
+//! MSVCRT20 runtime pieces backed by the guest heap and host files, plus the
+//! host file layer shared with KERNEL32's file APIs.
+//!
+//! Guest paths on drive C: map to a host directory (`OTW_DRIVE_C`, default
+//! `~/.otw/C`). Components are matched case-insensitively, like FAT.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::{
+    io::{Read, Seek, SeekFrom, Write},
+    path::PathBuf,
+};
+
+use crate::win32::security::{access, Decision, FileOp, Token};
+use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
+
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    /// A unit test's own drive C: (this thread only).
+    pub static TEST_DRIVE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Host directory backing guest drive C:.
+pub fn drive_root() -> PathBuf {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        if let Some(root) = TEST_DRIVE.with(|d| d.borrow().clone()) {
+            return root;
+        }
+    }
+    if let Some(root) = std::env::var_os("OTW_DRIVE_C") {
+        return PathBuf::from(root);
+    }
+    // A unit test that did not give itself a drive gets the test process's
+    // own, not the user's ~/.otw/C, which every test run on the machine and
+    // the user's own programs would share (#182).
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return test_process_drive().to_path_buf();
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".otw").join("C")
+}
+
+/// A folder of a unit test's own, `$TMPDIR/otw-NAME-PID`, made empty and
+/// removed when the guard is dropped: when the test ends, passed or failed
+/// (a failing assertion unwinds through it). A run of the unit tests leaves
+/// nothing behind (#190).
+#[cfg(any(test, feature = "testing"))]
+pub struct TestDir {
+    path: PathBuf,
+    /// It is the test thread's drive C: (`TEST_DRIVE`) until dropped.
+    drive: bool,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl TestDir {
+    /// `$TMPDIR/otw-NAME-PID`, empty.
+    pub fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("otw-{name}-{}", std::process::id()));
+        // One left by a killed run of a process with the same id.
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap_or_else(|e| panic!("make {}: {e}", path.display()));
+        Self { path, drive: false }
+    }
+
+    /// The same, as the test thread's drive C: until dropped.
+    pub fn drive(name: &str) -> Self {
+        let mut dir = Self::new(name);
+        TEST_DRIVE.with(|d| *d.borrow_mut() = Some(dir.path.clone()));
+        dir.drive = true;
+        dir
+    }
+
+    /// Keep it until the test ends, and its path. For helpers that make a
+    /// test's folder but return something else: the guard goes to the test's
+    /// thread (libtest runs each test on a thread of its own) and is dropped
+    /// with it, as the test ends, passed or failed.
+    pub fn kept(self) -> PathBuf {
+        thread_local! {
+            static KEPT: std::cell::RefCell<Vec<TestDir>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let path = self.path.clone();
+        KEPT.with(|kept| kept.borrow_mut().push(self));
+        path
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl ::core::ops::Deref for TestDir {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl AsRef<std::path::Path> for TestDir {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        if self.drive {
+            // `try_with`: a kept one is dropped as the thread ends, when
+            // TEST_DRIVE may be gone already.
+            let _ = TEST_DRIVE.try_with(|d| {
+                let mut d = d.borrow_mut();
+                if d.as_ref() == Some(&self.path) {
+                    *d = None;
+                }
+            });
+        }
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// The unit-test process's drive C: `$TMPDIR/otw-lib-tests-PID`, made
+/// empty on first use and removed as the process exits.
+#[cfg(any(test, feature = "testing"))]
+fn test_process_drive() -> &'static std::path::Path {
+    static DRIVE: ::std::sync::OnceLock<PathBuf> = ::std::sync::OnceLock::new();
+    extern "C" fn remove() {
+        if let Some(drive) = DRIVE.get() {
+            let _ = ::std::fs::remove_dir_all(drive);
+        }
+    }
+    DRIVE.get_or_init(|| {
+        let drive = ::std::env::temp_dir().join(format!("otw-lib-tests-{}", ::std::process::id()));
+        let _ = ::std::fs::remove_dir_all(&drive);
+        let _ = ::std::fs::create_dir_all(&drive);
+        extern "C" {
+            fn atexit(callback: extern "C" fn()) -> ::std::os::raw::c_int;
+        }
+        // SAFETY: the C library's atexit; `remove` does not unwind.
+        unsafe { atexit(remove) };
+        drive
+    })
+}
+
+/// The guest path (`C:\\...`) of a host file inside drive C:'s directory.
+/// Make sure drive C: has the folders every Windows installation has.
+pub fn prepare_drive() {
+    let root = drive_root();
+    for folder in ["WINDOWS/SYSTEM", "WINDOWS/TEMP", "WINDOWS/Desktop", "WINDOWS/Start Menu/Programs"] {
+        let _ = std::fs::create_dir_all(root.join(folder));
+    }
+    // Windows programs that programs run: OTW carries them out itself
+    // (see CreateProcess); installers check that the files exist.
+    for (file, what) in [
+        ("WINDOWS/RUNDLL32.EXE", "rundll32"),
+        ("WINDOWS/SYSTEM/CMD.EXE", "the command prompt"),
+        ("WINDOWS/SYSTEM/CONHOST.EXE", "the console host"),
+        ("WINDOWS/SYSTEM/regsvr32.exe", "regsvr32"),
+        ("WINDOWS/SYSTEM/sc.exe", "the service control manager's sc"),
+        ("WINDOWS/SYSTEM/services.exe", "the service control manager"),
+    ] {
+        let path = root.join(file);
+        if !path.exists() {
+            let _ = std::fs::write(path, format!("MZ OTW: {what} runs built in\r\n"));
+        }
+    }
+    let msiexec = root.join("WINDOWS/SYSTEM/msiexec.exe");
+    if !msiexec.exists() {
+        let _ = std::fs::write(msiexec, b"MZ OTW: msiexec runs built in\r\n");
+    }
+}
+
+pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
+    let host = host.canonicalize().ok()?;
+    let (letter, relative) = (b'C'..=b'Z')
+        .map(|letter| (letter, root_of(letter)))
+        .find_map(|(letter, root)| {
+            let root = root?.canonicalize().ok()?;
+            host.strip_prefix(&root).ok().map(|r| (letter, r.to_path_buf()))
+        })?;
+    let mut path = vec![letter, b':'];
+    for component in relative.components() {
+        path.push(b'\\');
+        path.extend_from_slice(component.as_os_str().to_string_lossy().as_bytes());
+    }
+    if path.len() == 2 {
+        path.push(b'\\');
+    }
+    Some(path)
+}
+
+/// Host directory backing drive D:, if any: the folder of a program
+/// started from outside drive C: (`OTW_DRIVE_D`), as if from a CD.
+pub fn drive_d_root() -> Option<PathBuf> {
+    drive_letter_root(b'D')
+}
+
+/// The directory behind another drive, D: to Z: (`OTW_DRIVE_<letter>`):
+/// a program's folder on Linux, a disk's volume (NTFS) on bare metal.
+pub fn drive_letter_root(letter: u8) -> Option<PathBuf> {
+    let letter = letter.to_ascii_uppercase();
+    if !(b'D'..=b'Z').contains(&letter) {
+        return None;
+    }
+    std::env::var_os(format!("OTW_DRIVE_{}", letter as char)).map(PathBuf::from)
+}
+
+/// The drives there are, as GetLogicalDrives says: bit 0 for A:, 2 for C:.
+pub fn drive_letters() -> u32 {
+    (b'D'..=b'Z').filter(|&l| drive_letter_root(l).is_some()).fold(1 << 2, |mask, l| mask | 1 << (l - b'A'))
+}
+
+/// The drives' roots as GetLogicalDriveStrings gives them ("C:\", ...).
+pub fn drive_strings() -> Vec<u8> {
+    let mask = drive_letters();
+    let mut list = Vec::new();
+    for letter in b'A'..=b'Z' {
+        if mask & 1 << (letter - b'A') != 0 {
+            list.extend_from_slice(&[letter, b':', b'\\', 0]);
+        }
+    }
+    list.push(0);
+    list
+}
+
+/// What a drive's file system is called and its label (FAT32 for C:).
+pub fn drive_file_system(letter: u8) -> (String, String) {
+    let letter = letter.to_ascii_uppercase() as char;
+    let kind = std::env::var(format!("OTW_DRIVE_{letter}_FS")).unwrap_or_else(|_| "FAT32".into());
+    let label = std::env::var(format!("OTW_DRIVE_{letter}_LABEL")).unwrap_or_else(|_| "OTW".into());
+    (kind, label)
+}
+
+/// The host directory behind a drive letter.
+fn root_of(drive: u8) -> Option<PathBuf> {
+    match drive.to_ascii_uppercase() {
+        b'C' => Some(drive_root()),
+        letter => drive_letter_root(letter),
+    }
+}
+
+/// Translate a guest path to a host path. Existing components are matched
+/// case-insensitively; missing ones are kept as given.
+pub fn host_path(guest: &[u8]) -> Option<PathBuf> {
+    translate(guest).map(|(host, _)| host)
+}
+
+/// `components` below `root`, each spelled as its directory stores it
+/// when it is there (any case names an entry), else as given.
+#[cfg(feature = "std")]
+fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+    let mut path = root.to_path_buf();
+    let mut names = Vec::new();
+    for component in components {
+        let matched = std::fs::read_dir(&path).ok().and_then(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(component))
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        });
+        let name = matched.unwrap_or_else(|| component.to_string());
+        path.push(&name);
+        names.push(name);
+    }
+    names
+}
+
+/// `components` below `root`, each spelled as its directory stores it
+/// when it is there, else as given. The drive matches names in any case
+/// and by 8.3 alias in one walk down the path: translating a path listed
+/// every folder on it, a component at a time (each a walk from the root),
+/// on every file call, and one of the folders was IndexedDB's, with a file
+/// per record (Firefox's first run, #93).
+#[cfg(not(feature = "std"))]
+fn stored_names(root: &std::path::Path, components: &[&str]) -> Vec<String> {
+    std::fs::spelled(root, components)
+}
+
+/// A guest path's host file and the path spelled as the drive stores it
+/// (`C:\Program Files\x` for `c:\progra~1\X`): what access is decided on.
+fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
+    let text = String::from_utf8_lossy(guest).replace('/', "\\");
+    // Win32 file namespace paths (\\?\C:\...) are the plain paths.
+    let text = text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text);
+    // The fonts folder shows the host's fonts (see `win32::fonts`).
+    let upper = text.to_ascii_uppercase();
+    if let Some(name) = upper.strip_prefix("C:\\WINDOWS\\FONTS\\") {
+        if !name.contains('\\') && std::env::var_os("OTW_NO_HOST_FONTS").is_none() {
+            if let Some(path) = crate::win32::fonts::db().host_path(name) {
+                return Some((path, format!("C:\\WINDOWS\\FONTS\\{name}")));
+            }
+        }
+    }
+    let mut rest = text.as_str();
+    let mut drive = b'C';
+    if rest.len() >= 2 && rest.as_bytes()[1] == b':' {
+        drive = rest.as_bytes()[0];
+        rest = &rest[2..];
+    }
+    let root = root_of(drive)?;
+    let _ = std::fs::create_dir_all(&root);
+    // `..` goes up (not above the drive's root), then the names are
+    // looked up as the drive spells them.
+    let mut parts: Vec<&str> = Vec::new();
+    for component in rest.split('\\').filter(|c| !c.is_empty() && *c != ".") {
+        if component == ".." {
+            parts.pop();
+        } else {
+            parts.push(component);
+        }
+    }
+    let stored = stored_names(&root, &parts);
+    let mut path = root.clone();
+    for name in &stored {
+        path.push(name);
+    }
+    let guest = format!("{}:\\{}", drive.to_ascii_uppercase() as char, stored.join("\\"));
+    Some((path, guest))
+}
+
+/// The host file behind a guest path for `op`, as the process's token
+/// allows (`security::access`): `Err(5)` (ERROR_ACCESS_DENIED) when it may
+/// not, `Err(3)` off the drives. Every file API comes through here (or
+/// [`host_path_in`] for reading), so a program cannot get around it.
+/// Redirected to the user's virtual store (an old program writing to
+/// `C:\WINDOWS`), the store's file comes back, its folder made — and for
+/// a write to a file only the original has, a copy of the original first,
+/// so the program changes its own copy of what was there.
+pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let paths = Paths::of(ctx);
+    // (Matching each component lists its folder: disk work.)
+    crate::win32::slow::io(ctx, || paths.resolve(guest, op))
+}
+
+/// What turning a process's guest paths into host files needs from the
+/// process — who it acts as and its current directory — taken out of it,
+/// so that the disk work can be done without the process's lock (`slow`).
+#[derive(Clone, Debug)]
+pub struct Paths {
+    token: Token,
+    current_dir: Vec<u8>,
+}
+
+impl Paths {
+    pub fn of(ctx: &ApiContext) -> Self {
+        let token = crate::win32::security::handles::effective(ctx);
+        Self { token, current_dir: ctx.shared.borrow().current_dir.clone() }
+    }
+
+    /// [`absolute`] against the process's current directory.
+    pub fn absolute(&self, guest: &[u8]) -> Vec<u8> {
+        absolute_in(&self.current_dir, guest)
+    }
+
+    /// [`resolve`].
+    pub fn resolve(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+        resolve_as(&self.token, &self.absolute(guest), op)
+    }
+
+    /// [`resolve_existing`].
+    pub fn resolve_existing(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+        resolve_checked(&self.token, &self.absolute(guest), op, true)
+    }
+}
+
+/// [`resolve`] for a call that only works on a file that is there (open
+/// an existing file for writing, change its attributes): a file that is
+/// not there is `ERROR_FILE_NOT_FOUND` even where the process could not
+/// write (#162).
+pub fn resolve_existing(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let paths = Paths::of(ctx);
+    crate::win32::slow::io(ctx, || paths.resolve_existing(guest, op))
+}
+
+/// [`resolve`] for a full guest path, as `token` (the shell acting for
+/// its user, a program being loaded).
+pub fn resolve_as(token: &Token, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    resolve_checked(token, guest, op, false)
+}
+
+/// What Windows answers for a denied `op` on `host` before it checks the
+/// caller's rights (#162): it looks the name up first. A folder on the way
+/// that is not there is `ERROR_PATH_NOT_FOUND`; a file that is not there
+/// is `ERROR_FILE_NOT_FOUND` for what needs the file (reading, listing,
+/// deleting, being renamed, or `existing`: opening it for writing); a
+/// folder that is there is `ERROR_ALREADY_EXISTS` for making it. `None`:
+/// the denial stands (making a new file, writing one that is there).
+pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Option<u32> {
+    let there = host.exists();
+    if !there && !host.parent().is_some_and(|parent| parent.is_dir()) {
+        return Some(3); // ERROR_PATH_NOT_FOUND
+    }
+    match op {
+        FileOp::Read | FileOp::List | FileOp::Delete if !there => Some(2), // ERROR_FILE_NOT_FOUND
+        FileOp::Write if existing && !there => Some(2),
+        FileOp::CreateFolder if there => Some(183), // ERROR_ALREADY_EXISTS
+        _ => None,
+    }
+}
+
+fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
+    let (host, stored) = translate(guest).ok_or(3u32)?;
+    let exists = |path: &str| host_path(path.as_bytes()).is_some_and(|p| p.exists());
+    match access::file(token, op, &stored, &exists) {
+        Decision::Allow => Ok(host),
+        Decision::Deny => {
+            if let Some(code) = lookup_error(&host, op, existing) {
+                return Err(code);
+            }
+            if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                eprintln!("[access] {} denied {op:?} {stored}", token.user.name);
+            }
+            Err(access::ACCESS_DENIED)
+        }
+        Decision::Redirect(store) => {
+            let target = host_path(store.as_bytes()).ok_or(3u32)?;
+            if matches!(op, FileOp::Write | FileOp::CreateFolder) {
+                if let Some(parent) = target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if !target.exists() && host.is_file() {
+                    let _ = std::fs::copy(&host, &target);
+                }
+            }
+            Ok(target)
+        }
+    }
+}
+
+/// A guest path made absolute against the process's current directory
+/// (`C:\` unless SetCurrentDirectory changed it).
+pub fn absolute(ctx: &ApiContext, guest: &[u8]) -> Vec<u8> {
+    let current = ctx.shared.borrow().current_dir.clone();
+    absolute_in(&current, guest)
+}
+
+/// [`absolute`] against `current` (a current directory).
+pub(crate) fn absolute_in(current: &[u8], guest: &[u8]) -> Vec<u8> {
+    let guest = guest.strip_prefix(b"\\\\?\\").unwrap_or(guest);
+    let has_drive = guest.len() >= 2 && guest[1] == b':';
+    if has_drive {
+        return guest.to_vec();
+    }
+    if guest.first().is_some_and(|b| *b == b'\\' || *b == b'/') {
+        // The root of the current drive.
+        let drive = if current.len() >= 2 && current[1] == b':' { current[..2].to_vec() } else { b"C:".to_vec() };
+        return [drive.as_slice(), guest].concat();
+    }
+    let mut path = current.to_vec();
+    if !path.ends_with(b"\\") {
+        path.push(b'\\');
+    }
+    path.extend_from_slice(guest);
+    path
+}
+
+/// GetFullPathName: `path` made absolute against `current_dir` with `.`
+/// and `..` resolved, as Windows does it. Device and file namespace paths
+/// (`\\?\C:\...`, `\\.\PIPE\...`) come back as they are: SQLite opens
+/// Firefox's `\\?\` paths through GetFullPathNameW, and `C:` put before
+/// one named a file that is not there.
+pub fn full_path_name(current_dir: &[u8], path: &[u8]) -> Vec<u8> {
+    if path.starts_with(b"\\\\?\\") || path.starts_with(b"\\\\.\\") {
+        return path.to_vec();
+    }
+    let path: Vec<u8> = path.iter().map(|&b| if b == b'/' { b'\\' } else { b }).collect();
+    let drive = if current_dir.len() >= 2 && current_dir[1] == b':' { current_dir[..2].to_vec() } else { b"C:".to_vec() };
+    // The root that `..` may not climb above, and the rest of the path.
+    let (root, rest): (Vec<u8>, Vec<u8>) = if path.starts_with(b"\\\\") {
+        // \\server\share is the root of a UNC path.
+        let parts: Vec<&[u8]> = path[2..].splitn(3, |&b| b == b'\\').collect();
+        let share = parts.iter().take(2).copied().collect::<Vec<_>>().join(&b'\\');
+        ([b"\\\\".as_slice(), &share].concat(), parts.get(2).map(|r| r.to_vec()).unwrap_or_default())
+    } else if path.len() >= 2 && path[1] == b':' {
+        let tail = &path[2..];
+        let tail = if tail.first() == Some(&b'\\') {
+            tail.to_vec()
+        } else if current_dir.len() >= 2 && current_dir[..2].eq_ignore_ascii_case(&path[..2]) {
+            // C:name is relative to the current directory of that drive.
+            [&current_dir[2..], b"\\".as_slice(), tail].concat()
+        } else {
+            [b"\\".as_slice(), tail].concat()
+        };
+        (path[..2].to_vec(), tail)
+    } else if path.first() == Some(&b'\\') {
+        (drive, path.clone())
+    } else {
+        let dir = if current_dir.len() >= 2 && current_dir[1] == b':' { &current_dir[2..] } else { b"\\".as_slice() };
+        (drive, [dir, b"\\".as_slice(), &path].concat())
+    };
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for part in rest.split(|&b| b == b'\\') {
+        match part {
+            b"" | b"." => {}
+            b".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    let mut full = root;
+    for part in &parts {
+        full.push(b'\\');
+        full.extend_from_slice(part);
+    }
+    // A path that names a folder keeps its closing backslash (and a
+    // drive's root is `C:\`).
+    if (parts.is_empty() || path.ends_with(b"\\")) && !full.ends_with(b"\\") {
+        full.push(b'\\');
+    }
+    full
+}
+
+/// A virtualized process's virtual-store copy of a folder, when it has
+/// one: its contents show as part of the folder (FindFirstFile).
+pub fn virtual_dir(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
+    let (_, stored) = translate(&absolute(ctx, guest))?;
+    let token = ctx.shared.borrow().token.clone();
+    let store = access::virtual_store_path(&token, &stored)?;
+    host_path(store.as_bytes()).filter(|p| p.is_dir())
+}
+
+/// The host file behind a guest path, to read or ask about (relative
+/// paths resolved against the current directory): [`resolve`] for
+/// [`FileOp::Read`], `None` when the process may not.
+pub fn host_path_in(ctx: &ApiContext, guest: &[u8]) -> Option<PathBuf> {
+    match resolve(ctx, guest, FileOp::Read) {
+        Ok(path) => Some(path),
+        Err(code) => {
+            ctx.shared.borrow_mut().last_error = code;
+            None
+        }
+    }
+}
+
+/// Why moving `from` to `to` failed, as Windows says it: no such file
+/// (2), no such folder to move it to (3), or access denied (5).
+pub fn move_error(from: &std::path::Path, to: &std::path::Path) -> u32 {
+    if !from.exists() {
+        2
+    } else if to.parent().is_some_and(|p| !p.is_dir()) {
+        3
+    } else {
+        5
+    }
+}
+
+/// What `file_paths` holds for a handle to the NUL device.
+const NUL_DEVICE: &[u8] = b"\\\\.\\NUL";
+
+/// Whether a path names the NUL device: `NUL` in any folder (Windows
+/// keeps the device names everywhere), `NUL.txt`, `\\.\NUL`.
+pub fn is_null_device(path: &[u8]) -> bool {
+    let path = path.strip_suffix(b":").unwrap_or(path);
+    let name = path.rsplit(|&b| b == b'\\' || b == b'/' || b == b':').next().unwrap_or(path);
+    let stem = name.split(|&b| b == b'.').next().unwrap_or(name);
+    let stem = stem.strip_suffix(b" ").unwrap_or(stem);
+    stem.eq_ignore_ascii_case(b"nul")
+}
+
+pub fn is_null_handle(ctx: &ApiContext, handle: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    !shared.files.contains_key(&handle) && shared.file_paths.get(&handle).is_some_and(|path| path == NUL_DEVICE)
+}
+
+/// Open a host file and register it under a new guest handle. `NUL` is
+/// the device that reads as empty and takes any writes.
+pub fn open_file(
+    ctx: &ApiContext,
+    path: &[u8],
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+) -> Result<u32, u32> {
+    if is_null_device(path) {
+        return Ok(register_null_device(ctx));
+    }
+    let op = if write || create || truncate { FileOp::Write } else { FileOp::Read };
+    let paths = Paths::of(ctx);
+    // The file is read (whole, on the bare-metal kernel) without the
+    // process's lock; the handle is made with it.
+    let file = crate::win32::slow::io(ctx, || {
+        // Opening one that is there: not there is "not found" first (#162).
+        let host = if create { paths.resolve(path, op)? } else { paths.resolve_existing(path, op)? };
+        open_host(&host, read, write, create, truncate, must_not_exist)
+    })?;
+    Ok(register_file(ctx, file))
+}
+
+/// Open a host file (no process state: what `open_file` does without the
+/// process's lock).
+pub fn open_host(
+    host: &std::path::Path,
+    read: bool,
+    write: bool,
+    create: bool,
+    truncate: bool,
+    must_not_exist: bool,
+) -> Result<std::fs::File, u32> {
+    if must_not_exist && host.exists() {
+        return Err(80); // ERROR_FILE_EXISTS
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options
+        .read(read || !write)
+        .write(write)
+        .create(create && write)
+        .truncate(truncate && write);
+    // A folder (CreateFile with FILE_FLAG_BACKUP_SEMANTICS, NtOpenFile
+    // with FILE_DIRECTORY_FILE: what FindFirstFile's NtOpenFile through a
+    // sandbox's broker opens, #398): a Windows host opens a directory only
+    // with FILE_FLAG_BACKUP_SEMANTICS, and is "access denied" without it.
+    #[cfg(all(feature = "std", windows))]
+    if host.is_dir() {
+        use ::std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0200_0000);
+    }
+    options.open(host).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => 2,
+        std::io::ErrorKind::PermissionDenied => 5,
+        _ => 31,
+    })
+}
+
+/// A new guest handle for an open file.
+pub fn register_file(ctx: &ApiContext, file: std::fs::File) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0070_0000;
+    shared.files.insert(handle, file);
+    handle
+}
+
+/// A new guest handle for the NUL device.
+pub fn register_null_device(ctx: &ApiContext) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0070_0000;
+    shared.file_paths.insert(handle, NUL_DEVICE.to_vec());
+    handle
+}
+
+/// Let go of a file a handle had: what its handles changed is written
+/// back (the whole file, on the bare-metal kernel) without the process's
+/// lock, once the handle is out of the process's tables.
+pub fn drop_file(ctx: &ApiContext, file: std::fs::File) {
+    crate::win32::slow::io(ctx, move || drop(file));
+}
+
+pub fn read_file(ctx: &ApiContext, handle: u32, length: usize) -> Option<Vec<u8>> {
+    if is_null_handle(ctx, handle) {
+        return Some(Vec::new());
+    }
+    if !ctx.shared.borrow().files.contains_key(&handle) {
+        // A pipe (a standard handle its parent gave it): what there is,
+        // nothing at its end.
+        if let Some(read) = crate::win32::ipc::pipe_read(ctx, handle, length.min(u32::MAX as usize) as u32) {
+            return Some(read.unwrap_or_default());
+        }
+        crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let file = shared.files.get_mut(&handle)?;
+    // No more than the file has left: a program reading a small file with
+    // a big buffer does not have that much memory cleared for nothing.
+    let left = match (file.stream_position(), file.metadata()) {
+        (Ok(at), Ok(metadata)) if metadata.is_file() => metadata.len().saturating_sub(at) as usize,
+        _ => length,
+    };
+    let mut buffer = vec![0u8; length.min(left).min(64 << 20)];
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match file.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(_) => return None,
+        }
+    }
+    buffer.truncate(filled);
+    Some(buffer)
+}
+
+pub fn write_file(ctx: &ApiContext, handle: u32, bytes: &[u8]) -> Option<usize> {
+    if is_null_handle(ctx, handle) {
+        return Some(bytes.len());
+    }
+    if !ctx.shared.borrow().files.contains_key(&handle) {
+        // A pipe (a standard handle its parent gave it).
+        if let Some(written) = crate::win32::ipc::pipe_write(ctx, handle, bytes) {
+            return written.ok();
+        }
+        crate::win32::ipc::adopt_files(ctx, &[handle as u64]);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let file = shared.files.get_mut(&handle)?;
+    file.write_all(bytes).ok()?;
+    Some(bytes.len())
+}
+
+pub fn seek_file(ctx: &ApiContext, handle: u32, offset: i64, whence: u32) -> Option<u64> {
+    if is_null_handle(ctx, handle) {
+        return Some(0);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let file = shared.files.get_mut(&handle)?;
+    let from = match whence {
+        // Before the start: refused (ERROR_NEGATIVE_SEEK, see
+        // SetFilePointer).
+        0 if offset < 0 => return None,
+        0 => SeekFrom::Start(offset as u64),
+        1 => SeekFrom::Current(offset),
+        _ => SeekFrom::End(offset),
+    };
+    file.seek(from).ok()
+}
+
+pub fn file_size(ctx: &ApiContext, handle: u32) -> Option<u64> {
+    if is_null_handle(ctx, handle) {
+        return Some(0);
+    }
+    let shared = ctx.shared.borrow();
+    shared.files.get(&handle)?.metadata().ok().map(|m| m.len())
+}
+
+pub fn close_file(ctx: &ApiContext, handle: u32) -> bool {
+    if is_null_handle(ctx, handle) {
+        return ctx.shared.borrow_mut().file_paths.remove(&handle).is_some();
+    }
+    let file = ctx.shared.borrow_mut().files.remove(&handle);
+    match file {
+        Some(file) => {
+            drop_file(ctx, file);
+            true
+        }
+        None => false,
+    }
+}
+
+// ── C runtime ────────────────────────────────────────────────────────────
+
+/// Guest addresses of CRT data tables, created on first use.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CrtTables {
+    pub pctype: u32,
+    pub pctype_slot: u32,
+    pub mbctype: u32,
+    pub mb_cur_max: u32,
+    pub tm: u32,
+    pub strtok: u32,
+}
+
+fn tables<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> CrtTables {
+    let existing = ctx.shared.borrow().crt_tables;
+    if existing.pctype != 0 {
+        return existing;
+    }
+    let shared = ctx.shared.borrow_mut();
+    let base = shared.heap.alloc(0x800).unwrap_or(0);
+    drop(shared);
+    let t = CrtTables {
+        pctype: base + 2, // index -1 is valid (EOF)
+        pctype_slot: base + 0x400,
+        mbctype: base + 0x410,
+        mb_cur_max: base + 0x520,
+        tm: base + 0x530,
+        strtok: base + 0x560,
+    };
+    let mut table = vec![0u8; 2 + 512];
+    for c in 0..256usize {
+        let b = c as u8;
+        let mut flags: u16 = 0;
+        if b.is_ascii_uppercase() {
+            flags |= 0x1 | 0x100;
+        }
+        if b.is_ascii_lowercase() {
+            flags |= 0x2 | 0x100;
+        }
+        if b.is_ascii_digit() {
+            flags |= 0x4;
+        }
+        if matches!(b, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r') {
+            flags |= 0x8;
+        }
+        if b.is_ascii_punctuation() {
+            flags |= 0x10;
+        }
+        if b < 0x20 || b == 0x7F {
+            flags |= 0x20;
+        }
+        if b == b' ' {
+            flags |= 0x40;
+        }
+        if b.is_ascii_hexdigit() {
+            flags |= 0x80;
+        }
+        table[2 + c * 2..4 + c * 2].copy_from_slice(&flags.to_le_bytes());
+    }
+    let _ = memory.write_bytes(base, &table);
+    let _ = memory.write_u32(t.pctype_slot, t.pctype);
+    let _ = memory.write_bytes(t.mbctype, &[0u8; 260]);
+    let _ = memory.write_u32(t.mb_cur_max, 1);
+    ctx.shared.borrow_mut().crt_tables = t;
+    t
+}
+
+fn ctype_flags(c: u32) -> u32 {
+    let b = (c & 0xFF) as u8;
+    let mut flags = 0;
+    if b.is_ascii_uppercase() {
+        flags |= 0x1;
+    }
+    if b.is_ascii_lowercase() {
+        flags |= 0x2;
+    }
+    if b.is_ascii_digit() {
+        flags |= 0x4;
+    }
+    if matches!(b, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r') {
+        flags |= 0x8;
+    }
+    if b.is_ascii_punctuation() {
+        flags |= 0x10;
+    }
+    if b < 0x20 || b == 0x7F {
+        flags |= 0x20;
+    }
+    if b == b' ' {
+        flags |= 0x40;
+    }
+    if b.is_ascii_hexdigit() {
+        flags |= 0x80;
+    }
+    if b.is_ascii_alphabetic() {
+        flags |= 0x100;
+    }
+    flags
+}
+
+fn parse_long(text: &[u8], base: u32) -> (i64, usize) {
+    let mut i = 0;
+    while i < text.len() && text[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let mut negative = false;
+    if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+        negative = text[i] == b'-';
+        i += 1;
+    }
+    let mut base = base;
+    if (base == 0 || base == 16)
+        && i + 1 < text.len()
+        && text[i] == b'0'
+        && (text[i + 1] | 0x20) == b'x'
+    {
+        base = 16;
+        i += 2;
+    } else if base == 0 && i < text.len() && text[i] == b'0' {
+        base = 8;
+    } else if base == 0 {
+        base = 10;
+    }
+    let start = i;
+    let mut value: i64 = 0;
+    while i < text.len() {
+        let digit = match text[i] {
+            b'0'..=b'9' => (text[i] - b'0') as u32,
+            b'a'..=b'z' => (text[i] - b'a' + 10) as u32,
+            b'A'..=b'Z' => (text[i] - b'A' + 10) as u32,
+            _ => break,
+        };
+        if digit >= base {
+            break;
+        }
+        value = value
+            .saturating_mul(base as i64)
+            .saturating_add(digit as i64);
+        i += 1;
+    }
+    if i == start {
+        return (0, 0);
+    }
+    (if negative { -value } else { value }, i)
+}
+
+fn parse_double(text: &[u8]) -> (f64, usize) {
+    let mut i = 0;
+    while i < text.len() && text[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let start = i;
+    if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+        i += 1;
+    }
+    while i < text.len() && text[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i < text.len() && text[i] == b'.' {
+        i += 1;
+        while i < text.len() && text[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    if i < text.len() && (text[i] | 0x20) == b'e' {
+        let mark = i;
+        i += 1;
+        if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+            i += 1;
+        }
+        let digits = i;
+        while i < text.len() && text[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == digits {
+            i = mark;
+        }
+    }
+    let value = std::str::from_utf8(&text[start..i])
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok());
+    match value {
+        Some(v) => (v, i),
+        None => (0.0, 0),
+    }
+}
+
+/// Seconds since 1970 → broken-down UTC time fields.
+fn civil(secs: i64) -> [i32; 9] {
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (hour, min, sec) = (
+        (rem / 3600) as i32,
+        ((rem % 3600) / 60) as i32,
+        (rem % 60) as i32,
+    );
+    // Howard Hinnant's days-from-civil inverse.
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as i32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as i32;
+    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
+    let wday = ((days + 4).rem_euclid(7)) as i32;
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let cumulative = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let yday = cumulative[(m - 1) as usize] + d - 1 + if leap && m > 2 { 1 } else { 0 };
+    [sec, min, hour, d, m - 1, year - 1900, wday, yday, 0]
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = month;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "__p___mb_cur_max" | "__p__mbctype" | "__p__pctype" | "__doserrno" | "_errno" | "abort"
+        | "_endthreadex" => 0,
+        "malloc"
+        | "_strdup"
+        | "_msize"
+        | "strlen"
+        | "wcslen"
+        | "time"
+        | "localtime"
+        | "gmtime"
+        | "mktime"
+        | "fclose"
+        | "fflush"
+        | "clearerr"
+        | "_get_osfhandle"
+        | "_mbclen"
+        | "_ismbcdigit"
+        | "_ismbcspace"
+        | "_setmbcp"
+        | "?set_terminate@@YAP6AXXZP6AXXZ@Z"
+        | "?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z"
+        | "toupper"
+        | "tolower"
+        | "isalpha"
+        | "isdigit"
+        | "isspace"
+        | "isalnum"
+        | "isupper"
+        | "islower"
+        | "isxdigit"
+        | "atol"
+        | "atof"
+        | "_mbsinc"
+        | "_strupr"
+        | "_strlwr"
+        | "_mbsupr"
+        | "_mbslwr"
+        | "srand"
+        | "_close"
+        | "fgetc"
+        | "_isatty"
+        | "_fileno"
+        | "ftell"
+        | "rewind"
+        | "_mbsdup" => 1,
+        "realloc" | "calloc" | "_mbschr" | "_mbsrchr" | "_mbsstr" | "_mbspbrk" | "_mbscspn"
+        | "_mbsspn" | "_mbsdec" | "_isctype" | "_open_osfhandle" | "_fdopen" | "fgetpos"
+        | "fputs" | "strtod" | "_expand" | "strcmp" | "strcpy" | "strcat" | "strchr"
+        | "strrchr" | "strstr" | "_stricmp" | "_strcmpi" | "strspn" | "strcspn" | "strpbrk"
+        | "fopen" | "_mbscpy" | "_mbscat" | "fsetpos" | "fputc" | "strtok" | "_mbstok" => 2,
+        "strtol" | "strtoul" | "fgets" | "fseek" | "_gcvt" | "vsprintf" | "memmove" | "memchr"
+        | "strncmp" | "_strnicmp" | "strncat" | "_mbsncpy" | "_mbsnbcpy" | "_mbsncmp"
+        | "_mbsnicmp" | "_mbsnbicmp" | "_read" | "_write" | "_lseek" | "_vsnprintf" => 3,
+        "fread" | "fwrite" | "strftime" | "_snprintf" => 4,
+        "sprintf" | "_beginthread" => 8,
+        "_beginthreadex" => 6,
+        _ => return None,
+    })
+}
+
+fn cdecl(value: u32) -> Option<ApiOutcome> {
+    Some(ApiOutcome::new(value, 0))
+}
+
+/// FILE* layout: we keep the host handle in `_file` (offset 16) and an
+/// error/eof flag word in `_flag` (offset 12).
+fn file_handle<M: GuestMemory + ?Sized>(memory: &mut M, stream: u32) -> u32 {
+    memory.read_u32(stream + 16).unwrap_or(0)
+}
+
+fn new_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> u32 {
+    let stream = ctx.shared.borrow_mut().heap.alloc(32).unwrap_or(0);
+    if stream != 0 {
+        let _ = memory.write_bytes(stream, &[0u8; 32]);
+        let _ = memory.write_u32(stream + 16, handle);
+    }
+    stream
+}
+
+pub fn dispatch<M: GuestMemory + ?Sized>(
+    ctx: &ApiContext,
+    memory: &mut M,
+    name: &str,
+    args: &[u32],
+) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let t = tables(ctx, memory);
+    match name {
+        "malloc" => cdecl(ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0)),
+        "calloc" => {
+            let size = args[0].saturating_mul(args[1]);
+            let address = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+            if address != 0 {
+                let _ = memory.fill_bytes(address, 0, size as usize);
+            }
+            cdecl(address)
+        }
+        "realloc" => {
+            if args[0] == 0 {
+                return cdecl(ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0));
+            }
+            if args[1] == 0 {
+                ctx.shared.borrow_mut().heap.free(args[0]);
+                return cdecl(0);
+            }
+            let old_size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0);
+            if old_size >= args[1] {
+                return cdecl(args[0]);
+            }
+            let address = ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0);
+            if address != 0 {
+                if let Some(bytes) = memory.read_bytes(args[0], old_size.min(args[1]) as usize) {
+                    let _ = memory.write_bytes(address, &bytes);
+                }
+                ctx.shared.borrow_mut().heap.free(args[0]);
+            }
+            cdecl(address)
+        }
+        "_expand" => {
+            let size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0);
+            cdecl(if size >= args[1] { args[0] } else { 0 })
+        }
+        "_msize" => cdecl(ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0)),
+        "_strdup" | "_mbsdup" => {
+            if args[0] == 0 {
+                return cdecl(0);
+            }
+            let text = read_cstr(memory, args[0]);
+            let address = ctx
+                .shared
+                .borrow_mut()
+                .heap
+                .alloc(text.len() as u32 + 1)
+                .unwrap_or(0);
+            let _ = write_cstr(memory, address, &text);
+            cdecl(address)
+        }
+        "strlen" => cdecl(read_cstr(memory, args[0]).len() as u32),
+        "wcslen" => {
+            let mut length = 0u32;
+            while let Some(bytes) = memory.read_bytes(args[0] + length * 2, 2) {
+                if bytes == [0, 0] || length > 1 << 20 {
+                    break;
+                }
+                length += 1;
+            }
+            cdecl(length)
+        }
+        "memmove" => {
+            if let Some(bytes) = memory.read_bytes(args[1], (args[2] as usize).min(64 << 20)) {
+                let _ = memory.write_bytes(args[0], &bytes);
+            }
+            cdecl(args[0])
+        }
+        "memchr" => {
+            let bytes = memory
+                .read_bytes(args[0], args[2] as usize)
+                .unwrap_or_default();
+            cdecl(
+                bytes
+                    .iter()
+                    .position(|b| *b == args[1] as u8)
+                    .map(|p| args[0] + p as u32)
+                    .unwrap_or(0),
+            )
+        }
+        "strcmp" | "_stricmp" | "_strcmpi" => {
+            let mut a = read_cstr(memory, args[0]);
+            let mut b = read_cstr(memory, args[1]);
+            if name != "strcmp" {
+                a.make_ascii_lowercase();
+                b.make_ascii_lowercase();
+            }
+            cdecl(crate::win32::cstr_cmp(&a, &b).signum() as u32)
+        }
+        "strncmp" | "_strnicmp" | "_mbsncmp" | "_mbsnicmp" | "_mbsnbicmp" => {
+            let mut a = read_cstr(memory, args[0]);
+            let mut b = read_cstr(memory, args[1]);
+            a.truncate(args[2] as usize);
+            b.truncate(args[2] as usize);
+            if name.contains('i') && name != "strncmp" {
+                a.make_ascii_lowercase();
+                b.make_ascii_lowercase();
+            }
+            cdecl(crate::win32::cstr_cmp(&a, &b).signum() as u32)
+        }
+        "strcpy" | "_mbscpy" => {
+            let text = read_cstr(memory, args[1]);
+            let _ = write_cstr(memory, args[0], &text);
+            cdecl(args[0])
+        }
+        "strcat" | "_mbscat" | "strncat" => {
+            let mut text = read_cstr(memory, args[0]);
+            let mut tail = read_cstr(memory, args[1]);
+            if name == "strncat" {
+                tail.truncate(args[2] as usize);
+            }
+            text.extend_from_slice(&tail);
+            let _ = write_cstr(memory, args[0], &text);
+            cdecl(args[0])
+        }
+        "_mbsncpy" | "_mbsnbcpy" => {
+            let mut text = read_cstr(memory, args[1]);
+            text.truncate(args[2] as usize);
+            // Zeros up to the count written in place (#348).
+            let _ = memory.write_bytes(args[0], &text);
+            let _ = memory.fill_bytes(args[0].wrapping_add(text.len() as u32), 0, (args[2] as usize).saturating_sub(text.len()));
+            cdecl(args[0])
+        }
+        "strchr" | "_mbschr" | "strrchr" | "_mbsrchr" => {
+            let text = read_cstr(memory, args[0]);
+            let ch = args[1] as u8;
+            if ch == 0 {
+                return cdecl(args[0] + text.len() as u32);
+            }
+            let found = if name.contains('r') && name != "strchr" && name != "_mbschr" {
+                text.iter().rposition(|b| *b == ch)
+            } else {
+                text.iter().position(|b| *b == ch)
+            };
+            cdecl(found.map(|p| args[0] + p as u32).unwrap_or(0))
+        }
+        "strstr" | "_mbsstr" => {
+            let hay = read_cstr(memory, args[0]);
+            let needle = read_cstr(memory, args[1]);
+            if needle.is_empty() {
+                return cdecl(args[0]);
+            }
+            cdecl(
+                hay.windows(needle.len())
+                    .position(|w| w == needle.as_slice())
+                    .map(|p| args[0] + p as u32)
+                    .unwrap_or(0),
+            )
+        }
+        "strspn" | "_mbsspn" | "strcspn" | "_mbscspn" | "strpbrk" | "_mbspbrk" => {
+            let text = read_cstr(memory, args[0]);
+            let set = read_cstr(memory, args[1]);
+            let accept = name.ends_with("spn") && !name.contains('c');
+            let position = text.iter().position(|b| set.contains(b) != accept);
+            if name.ends_with("pbrk") {
+                let p = text.iter().position(|b| set.contains(b));
+                return cdecl(p.map(|p| args[0] + p as u32).unwrap_or(0));
+            }
+            cdecl(position.unwrap_or(text.len()) as u32)
+        }
+        "strtok" | "_mbstok" => {
+            let saved = memory.read_u32(t.strtok).unwrap_or(0);
+            let start = if args[0] != 0 { args[0] } else { saved };
+            if start == 0 {
+                return cdecl(0);
+            }
+            let text = read_cstr(memory, start);
+            let delims = read_cstr(memory, args[1]);
+            let Some(begin) = text.iter().position(|b| !delims.contains(b)) else {
+                let _ = memory.write_u32(t.strtok, 0);
+                return cdecl(0);
+            };
+            let end = text[begin..]
+                .iter()
+                .position(|b| delims.contains(b))
+                .map(|p| p + begin);
+            match end {
+                Some(end) => {
+                    let _ = memory.write_bytes(start + end as u32, &[0]);
+                    let _ = memory.write_u32(t.strtok, start + end as u32 + 1);
+                }
+                None => {
+                    let _ = memory.write_u32(t.strtok, 0);
+                }
+            }
+            cdecl(start + begin as u32)
+        }
+        "_mbsinc" => cdecl(args[0] + 1),
+        "_mbsdec" => cdecl(if args[1] > args[0] { args[1] - 1 } else { 0 }),
+        "_mbclen" => cdecl(1),
+        "_ismbcdigit" => cdecl((args[0] < 0x100 && (args[0] as u8).is_ascii_digit()) as u32),
+        "_ismbcspace" => cdecl((args[0] < 0x100 && (args[0] as u8).is_ascii_whitespace()) as u32),
+        "_setmbcp" => cdecl(0),
+        "_isctype" => cdecl(ctype_flags(args[0]) & args[1]),
+        "toupper" => cdecl((args[0] as u8).to_ascii_uppercase() as u32),
+        "tolower" => cdecl((args[0] as u8).to_ascii_lowercase() as u32),
+        "isalpha" => cdecl(ctype_flags(args[0]) & 0x103),
+        "isdigit" => cdecl(ctype_flags(args[0]) & 0x4),
+        "isspace" => cdecl(ctype_flags(args[0]) & 0x8),
+        "isalnum" => cdecl(ctype_flags(args[0]) & 0x107),
+        "isupper" => cdecl(ctype_flags(args[0]) & 0x1),
+        "islower" => cdecl(ctype_flags(args[0]) & 0x2),
+        "isxdigit" => cdecl(ctype_flags(args[0]) & 0x80),
+        "_strupr" | "_mbsupr" | "_strlwr" | "_mbslwr" => {
+            let text = read_cstr(memory, args[0]);
+            let converted = if name.contains("upr") {
+                text.to_ascii_uppercase()
+            } else {
+                text.to_ascii_lowercase()
+            };
+            let _ = memory.write_bytes(args[0], &converted);
+            cdecl(args[0])
+        }
+        "__p___mb_cur_max" => cdecl(t.mb_cur_max),
+        "__p__mbctype" => cdecl(t.mbctype),
+        "__p__pctype" => cdecl(t.pctype_slot),
+        // The calling thread's, shared with the UCRT's functions MSVCRT
+        // hands on (#160).
+        "__doserrno" => cdecl(crate::win32::ucrt::errno_block(ctx, memory) + 4),
+        "_errno" => cdecl(crate::win32::ucrt::errno_block(ctx, memory)),
+        "strtol" | "strtoul" | "atol" => {
+            let text = read_cstr(memory, args[0]);
+            let base = if name == "atol" { 10 } else { args[2] };
+            let (value, used) = parse_long(&text, base);
+            if name != "atol" && args[1] != 0 {
+                let _ = memory.write_u32(args[1], args[0] + used as u32);
+            }
+            cdecl(if name == "strtoul" {
+                value as u32
+            } else {
+                value.clamp(i32::MIN as i64, i32::MAX as i64) as i32 as u32
+            })
+        }
+        "strtod" | "atof" => {
+            let text = read_cstr(memory, args[0]);
+            let (value, used) = parse_double(&text);
+            if name == "strtod" && args[1] != 0 {
+                let _ = memory.write_u32(args[1], args[0] + used as u32);
+            }
+            // Doubles return in ST(0); the CPU backend loads `fpu_result`.
+            ctx.shared.borrow_mut().fpu_result = Some(value);
+            cdecl(0)
+        }
+        "_gcvt" => {
+            let value = f64::from_bits((args[0] as u64) | ((args[1] as u64) << 32));
+            let digits = args[2] as usize;
+            let mut text = format!("{value:.*}", digits.saturating_sub(1).min(17));
+            if text.contains('.') {
+                while text.ends_with('0') {
+                    text.pop();
+                }
+            }
+            let _ = write_cstr(memory, args[3.min(args.len() - 1)], text.as_bytes());
+            cdecl(args[2])
+        }
+        "vsprintf" | "_vsnprintf" => {
+            let (buffer, limit, format_va, va_list) = if name == "vsprintf" {
+                (args[0], usize::MAX, args[1], args[2])
+            } else {
+                (
+                    args[0],
+                    args[1] as usize,
+                    args[2],
+                    args.get(3).copied().unwrap_or(0),
+                )
+            };
+            let format = read_cstr(memory, format_va);
+            let mut text =
+                crate::win32::controls::format_printf(memory, &format, &[], Some(va_list));
+            if text.len() > limit {
+                text.truncate(limit);
+            }
+            let _ = write_cstr(memory, buffer, &text);
+            cdecl(text.len() as u32)
+        }
+        "sprintf" | "_snprintf" => {
+            let (buffer, format_va, rest) = if name == "sprintf" {
+                (args[0], args[1], &args[2..])
+            } else {
+                (args[0], args[2], &args[3..])
+            };
+            let format = read_cstr(memory, format_va);
+            let text = crate::win32::controls::format_printf(memory, &format, rest, None);
+            let _ = write_cstr(memory, buffer, &text);
+            cdecl(text.len() as u32)
+        }
+        "time" => {
+            let now = crate::win32::clock::now_secs() as u32;
+            if args[0] != 0 {
+                let _ = memory.write_u32(args[0], now);
+            }
+            cdecl(now)
+        }
+        "localtime" | "gmtime" => {
+            let secs = memory.read_u32(args[0]).unwrap_or(0) as i64;
+            let fields = if name == "gmtime" {
+                civil(secs)
+            } else {
+                let (local, daylight) = crate::win32::clock::api::crt_local(secs);
+                let mut fields = civil(local);
+                fields[8] = i32::from(daylight);
+                fields
+            };
+            let mut bytes = Vec::new();
+            for field in fields {
+                bytes.extend_from_slice(&field.to_le_bytes());
+            }
+            let _ = memory.write_bytes(t.tm, &bytes);
+            cdecl(t.tm)
+        }
+        "mktime" => {
+            let bytes = memory
+                .read_bytes(args[0], 36)
+                .unwrap_or_else(|| vec![0; 36]);
+            let v = |i: usize| {
+                i32::from_le_bytes([
+                    bytes[i * 4],
+                    bytes[i * 4 + 1],
+                    bytes[i * 4 + 2],
+                    bytes[i * 4 + 3],
+                ]) as i64
+            };
+            // A local time, with tm_isdst as given (negative: found out).
+            let (year, month) = (v(5) + 1900 + v(4).div_euclid(12), v(4).rem_euclid(12) + 1);
+            let days = days_from_civil(year, month, 1) + v(3) - 1;
+            let local = days * 86400 + v(2) * 3600 + v(1) * 60 + v(0);
+            // MSVCRT's time_t is 32 bits: -1 beyond 2038 too.
+            let secs = crate::win32::clock::api::crt_utc(local, v(8) as i32);
+            cdecl(if secs > i32::MAX as i64 { u32::MAX } else { secs as u32 })
+        }
+        "strftime" => {
+            let format = read_cstr(memory, args[2]);
+            let bytes = memory
+                .read_bytes(args[3], 36)
+                .unwrap_or_else(|| vec![0; 36]);
+            let v = |i: usize| {
+                i32::from_le_bytes([
+                    bytes[i * 4],
+                    bytes[i * 4 + 1],
+                    bytes[i * 4 + 2],
+                    bytes[i * 4 + 3],
+                ])
+            };
+            let months = [
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+            ];
+            let days = [
+                "Sunday",
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+            ];
+            let mut out = String::new();
+            let mut chars = format.iter().copied().peekable();
+            while let Some(c) = chars.next() {
+                if c != b'%' {
+                    out.push(c as char);
+                    continue;
+                }
+                let mut spec = chars.next().unwrap_or(b'%');
+                if spec == b'#' {
+                    spec = chars.next().unwrap_or(b'%');
+                }
+                match spec {
+                    b'Y' => out += &(v(5) + 1900).to_string(),
+                    b'y' => out += &format!("{:02}", (v(5) + 1900) % 100),
+                    b'm' => out += &format!("{:02}", v(4) + 1),
+                    b'd' => out += &format!("{:02}", v(3)),
+                    b'H' => out += &format!("{:02}", v(2)),
+                    b'I' => out += &format!("{:02}", (v(2) + 11) % 12 + 1),
+                    b'M' => out += &format!("{:02}", v(1)),
+                    b'S' => out += &format!("{:02}", v(0)),
+                    b'p' => out += if v(2) < 12 { "AM" } else { "PM" },
+                    b'B' => out += months[(v(4).clamp(0, 11)) as usize],
+                    b'b' => out += &months[(v(4).clamp(0, 11)) as usize][..3],
+                    b'A' => out += days[(v(6).clamp(0, 6)) as usize],
+                    b'a' => out += &days[(v(6).clamp(0, 6)) as usize][..3],
+                    b'j' => out += &format!("{:03}", v(7) + 1),
+                    b'x' => {
+                        out += &format!("{:02}/{:02}/{:02}", v(4) + 1, v(3), (v(5) + 1900) % 100)
+                    }
+                    b'X' => out += &format!("{:02}:{:02}:{:02}", v(2), v(1), v(0)),
+                    b'c' => {
+                        out += &format!(
+                            "{:02}/{:02}/{:02} {:02}:{:02}:{:02}",
+                            v(4) + 1,
+                            v(3),
+                            (v(5) + 1900) % 100,
+                            v(2),
+                            v(1),
+                            v(0)
+                        )
+                    }
+                    b'%' => out.push('%'),
+                    _ => {}
+                }
+            }
+            let mut bytes = out.into_bytes();
+            if bytes.len() + 1 > args[1] as usize {
+                return cdecl(0);
+            }
+            bytes.truncate(args[1] as usize - 1);
+            let _ = write_cstr(memory, args[0], &bytes);
+            cdecl(bytes.len() as u32)
+        }
+        "srand" => {
+            ctx.shared.borrow_mut().crt.rand_state = args[0];
+            cdecl(0)
+        }
+        "?set_terminate@@YAP6AXXZP6AXXZ@Z" | "?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z" => cdecl(0),
+        "abort" => Some(ApiOutcome {
+            wide: None,
+            value: 0,
+            arg_count: 0,
+            exit_code: Some(3),
+        }),
+        "_beginthreadex" | "_beginthread" => {
+            eprintln!("[crt] {name}: threads are not supported; reporting failure");
+            cdecl(0)
+        }
+        "_endthreadex" => Some(ApiOutcome {
+            wide: None,
+            value: 0,
+            arg_count: 0,
+            exit_code: Some(0),
+        }),
+
+        // ── stdio over host files ──
+        "_open_osfhandle" => cdecl(args[0]),
+        "_get_osfhandle" | "_fileno" => cdecl(if name == "_fileno" {
+            file_handle(memory, args[0])
+        } else {
+            args[0]
+        }),
+        "_fdopen" => cdecl(new_stream(ctx, memory, args[0])),
+        "fopen" => {
+            let path = read_cstr(memory, args[0]);
+            let mode = read_cstr(memory, args[1]);
+            let write = mode.contains(&b'w') || mode.contains(&b'a') || mode.contains(&b'+');
+            let read = mode.contains(&b'r') || mode.contains(&b'+');
+            let truncate = mode.contains(&b'w');
+            match open_file(
+                ctx,
+                &path,
+                read,
+                write,
+                write && !mode.starts_with(b"r"),
+                truncate,
+                false,
+            ) {
+                Ok(handle) => {
+                    if mode.contains(&b'a') {
+                        seek_file(ctx, handle, 0, 2);
+                    }
+                    cdecl(new_stream(ctx, memory, handle))
+                }
+                // errno and _doserrno from the Win32 error (#160).
+                Err(error) => {
+                    crate::win32::ucrt::set_dos_error(ctx, memory, error);
+                    cdecl(0)
+                }
+            }
+        }
+        "fclose" => {
+            let handle = file_handle(memory, args[0]);
+            close_file(ctx, handle);
+            ctx.shared.borrow_mut().heap.free(args[0]);
+            cdecl(0)
+        }
+        "fflush" => cdecl(0),
+        "clearerr" => {
+            let _ = memory.write_u32(args[0] + 12, 0);
+            cdecl(0)
+        }
+        "fseek" => {
+            let handle = file_handle(memory, args[0]);
+            cdecl(
+                if seek_file(ctx, handle, args[1] as i32 as i64, args[2]).is_some() {
+                    0
+                } else {
+                    u32::MAX
+                },
+            )
+        }
+        "ftell" => {
+            let handle = file_handle(memory, args[0]);
+            cdecl(
+                seek_file(ctx, handle, 0, 1)
+                    .map(|p| p as u32)
+                    .unwrap_or(u32::MAX),
+            )
+        }
+        "rewind" => {
+            let handle = file_handle(memory, args[0]);
+            seek_file(ctx, handle, 0, 0);
+            cdecl(0)
+        }
+        "fgetpos" => {
+            let handle = file_handle(memory, args[0]);
+            let position = seek_file(ctx, handle, 0, 1).unwrap_or(0);
+            let _ = memory.write_u32(args[1], position as u32);
+            let _ = memory.write_u32(args[1] + 4, (position >> 32) as u32);
+            cdecl(0)
+        }
+        "fsetpos" => {
+            let handle = file_handle(memory, args[0]);
+            let position = memory.read_u32(args[1]).unwrap_or(0);
+            seek_file(ctx, handle, position as i64, 0);
+            cdecl(0)
+        }
+        "fread" => {
+            let handle = file_handle(memory, args[3]);
+            let size = args[1].max(1) as usize;
+            let bytes = read_file(ctx, handle, size * args[2] as usize).unwrap_or_default();
+            let _ = memory.write_bytes(args[0], &bytes);
+            let items = bytes.len() / size;
+            if items < args[2] as usize {
+                let _ = memory.write_u32(args[3] + 12, 0x10);
+            }
+            cdecl(items as u32)
+        }
+        "fwrite" => {
+            let handle = file_handle(memory, args[3]);
+            let size = args[1].max(1) as usize;
+            let bytes = memory
+                .read_bytes(args[0], size * args[2] as usize)
+                .unwrap_or_default();
+            let redirected = ctx.shared.borrow().std_handles[1];
+            let written = if handle == 0 && redirected != 0 {
+                // Standard output its parent gave it (a pipe, a file).
+                write_file(ctx, redirected, &bytes).unwrap_or(0)
+            } else if handle == 0 {
+                if !crate::win32::console::write_std(ctx, 1, &bytes) {
+                    let _ = std::io::stdout().write_all(&bytes);
+                }
+                bytes.len()
+            } else {
+                write_file(ctx, handle, &bytes).unwrap_or(0)
+            };
+            cdecl((written / size) as u32)
+        }
+        "fgets" => {
+            let handle = file_handle(memory, args[2]);
+            let mut line = Vec::new();
+            while line.len() + 1 < args[1] as usize {
+                let Some(byte) = read_file(ctx, handle, 1) else {
+                    break;
+                };
+                let Some(&byte) = byte.first() else { break };
+                line.push(byte);
+                if byte == b'\n' {
+                    break;
+                }
+            }
+            if line.is_empty() {
+                return cdecl(0);
+            }
+            let _ = write_cstr(memory, args[0], &line);
+            cdecl(args[0])
+        }
+        "fgetc" => {
+            let handle = file_handle(memory, args[0]);
+            cdecl(
+                read_file(ctx, handle, 1)
+                    .and_then(|b| b.first().copied())
+                    .map(|b| b as u32)
+                    .unwrap_or(u32::MAX),
+            )
+        }
+        "fputs" | "fputc" => {
+            let handle = file_handle(memory, args[1]);
+            let bytes = if name == "fputs" {
+                read_cstr(memory, args[0])
+            } else {
+                vec![args[0] as u8]
+            };
+            write_file(ctx, handle, &bytes);
+            cdecl(if name == "fputc" { args[0] & 0xFF } else { 0 })
+        }
+        "_isatty" => cdecl(0),
+        "_close" => {
+            close_file(ctx, args[0]);
+            cdecl(0)
+        }
+        "_read" => {
+            let bytes = read_file(ctx, args[0], args[2] as usize).unwrap_or_default();
+            let _ = memory.write_bytes(args[1], &bytes);
+            cdecl(bytes.len() as u32)
+        }
+        "_write" => {
+            let bytes = memory
+                .read_bytes(args[1], args[2] as usize)
+                .unwrap_or_default();
+            cdecl(write_file(ctx, args[0], &bytes).unwrap_or(0) as u32)
+        }
+        "_lseek" => cdecl(
+            seek_file(ctx, args[0], args[1] as i32 as i64, args[2])
+                .map(|p| p as u32)
+                .unwrap_or(u32::MAX),
+        ),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+
+    #[test]
+    fn civil_time_round_trips() {
+        let secs = 1_700_000_000i64;
+        let fields = civil(secs);
+        let days = days_from_civil(
+            fields[5] as i64 + 1900,
+            fields[4] as i64 + 1,
+            fields[3] as i64,
+        );
+        assert_eq!(
+            days * 86400 + fields[2] as i64 * 3600 + fields[1] as i64 * 60 + fields[0] as i64,
+            secs
+        );
+    }
+
+    #[test]
+    fn full_path_name_keeps_file_namespace_paths() {
+        let full = |dir: &str, path: &str| String::from_utf8(full_path_name(dir.as_bytes(), path.as_bytes())).unwrap();
+        assert_eq!(full("C:\\", "\\\\?\\C:\\Profile\\storage.sqlite"), "\\\\?\\C:\\Profile\\storage.sqlite");
+        assert_eq!(full("C:\\", "\\\\.\\PIPE\\x"), "\\\\.\\PIPE\\x");
+        assert_eq!(full("C:\\", "C:\\a\\.\\b\\..\\c.txt"), "C:\\a\\c.txt");
+        assert_eq!(full("C:\\Work", "x\\y.txt"), "C:\\Work\\x\\y.txt");
+        assert_eq!(full("C:\\Work", "..\\..\\..\\y.txt"), "C:\\y.txt");
+        assert_eq!(full("D:\\Work", "\\y.txt"), "D:\\y.txt");
+        assert_eq!(full("C:\\", "C:/a/b/"), "C:\\a\\b\\");
+        assert_eq!(full("C:\\Work", "."), "C:\\Work");
+        assert_eq!(full("C:\\", "C:\\"), "C:\\");
+        assert_eq!(full("C:\\", "\\\\server\\share\\a\\..\\b"), "\\\\server\\share\\b");
+    }
+
+    #[test]
+    fn the_nul_device_reads_empty_and_takes_writes() {
+        // Git opens /dev/null (its "nul") at start-up.
+        for path in ["nul", "NUL", "C:\\Git\\nul", "\\\\.\\NUL", "nul.txt", "NUL:"] {
+            assert!(is_null_device(path.as_bytes()), "{path}");
+        }
+        for path in ["null", "C:\\nulls\\x", "annul"] {
+            assert!(!is_null_device(path.as_bytes()), "{path}");
+        }
+        let ctx = ApiContext::default();
+        let handle = open_file(&ctx, b"nul", true, true, false, false, false).unwrap();
+        assert_eq!(write_file(&ctx, handle, b"gone"), Some(4));
+        assert_eq!(read_file(&ctx, handle, 16), Some(Vec::new()));
+        assert_eq!(seek_file(&ctx, handle, 10, 0), Some(0));
+        assert!(close_file(&ctx, handle));
+        assert!(!is_null_handle(&ctx, handle));
+    }
+
+    #[test]
+    fn strtol_handles_bases() {
+        assert_eq!(parse_long(b"  -42xyz", 10), (-42, 5));
+        assert_eq!(parse_long(b"0x1F", 0), (31, 4));
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::security::Sid;
+
+    struct Drive(PathBuf);
+
+    impl Drop for Drive {
+        fn drop(&mut self) {
+            TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn drive(tag: &str) -> Drive {
+        let root = std::env::temp_dir().join(format!("otw-access-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["WINDOWS/system32/config", "Program Files/Game", "Users/Alice/Documents", "Users/Bob/Documents", "Users/Public", "ProgramData"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("WINDOWS/WIN.INI"), b"[windows]\r\n").unwrap();
+        std::fs::write(root.join("WINDOWS/system32/config/SAM"), b"secret").unwrap();
+        std::fs::write(root.join("Users/Bob/Documents/diary.txt"), b"bob's").unwrap();
+        TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.clone()));
+        Drive(root)
+    }
+
+    #[test]
+    fn a_test_without_a_drive_gets_the_processs_own_not_the_users() {
+        TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        if std::env::var_os("OTW_DRIVE_C").is_some() {
+            return;
+        }
+        let drive = drive_root();
+        assert_eq!(drive, std::env::temp_dir().join(format!("otw-lib-tests-{}", std::process::id())));
+        assert!(drive.is_dir());
+        assert_eq!(drive_root(), drive, "one per process");
+        if let Some(home) = std::env::var_os("HOME") {
+            assert!(!drive.starts_with(PathBuf::from(home).join(".otw")));
+        }
+    }
+
+    #[test]
+    fn a_folder_opens_for_listing_on_every_host() {
+        // #398: a sandbox's broker opens the folder FindFirstFile lists
+        // (NtOpenFile, FILE_DIRECTORY_FILE) as a host file; a Windows host
+        // refused it without FILE_FLAG_BACKUP_SEMANTICS.
+        let dir = TestDir::new("open-folder");
+        std::fs::create_dir_all(dir.join("fonts")).unwrap();
+        assert!(open_host(&dir.join("fonts"), true, false, false, false, false).is_ok());
+        assert!(open_host(&dir.join("fonts"), false, false, false, false, false).is_ok());
+        assert_eq!(open_host(&dir.join("none"), true, false, false, false, false).err(), Some(2));
+    }
+
+    #[test]
+    fn a_tests_folder_goes_when_the_test_ends_passed_or_failed() {
+        // #190: passed.
+        let dir = TestDir::drive("testdir-passed");
+        let path = dir.to_path_buf();
+        assert!(path.is_dir());
+        assert_eq!(drive_root(), path);
+        drop(dir);
+        assert!(!path.exists());
+        assert_ne!(drive_root(), path, "no longer drive C:");
+        // Failed: the panic unwinds through the guard.
+        let failed = ::std::panic::catch_unwind(|| {
+            let dir = TestDir::new("testdir-failed");
+            std::fs::write(dir.join("file"), b"x").unwrap();
+            panic!("a failing assertion");
+        });
+        assert!(failed.is_err());
+        assert!(!std::env::temp_dir().join(format!("otw-testdir-failed-{}", std::process::id())).exists());
+    }
+
+    #[test]
+    fn a_kept_folder_goes_with_the_tests_thread() {
+        // #190: a helper's folder lives as long as the test's thread
+        // (libtest runs each test on one of its own), pass or fail.
+        let passed = ::std::thread::spawn(|| TestDir::drive("testdir-kept").kept()).join().unwrap();
+        assert!(!passed.exists());
+        let failed = ::std::thread::spawn(|| {
+            let path = TestDir::new("testdir-kept-failed").kept();
+            assert!(path.is_dir());
+            panic!("a failing assertion");
+        })
+        .join();
+        assert!(failed.is_err());
+        assert!(!std::env::temp_dir().join(format!("otw-testdir-kept-failed-{}", std::process::id())).exists());
+    }
+
+    fn alice() -> Token {
+        Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false)
+    }
+
+    fn context(token: Token) -> ApiContext {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = token;
+        ctx
+    }
+
+    #[test]
+    fn a_search_lists_its_folder_once() {
+        // FindNextFile listed the whole folder again on each call: 4,600
+        // entries of a Windows disk's System32 took minutes.
+        let drive = drive("find");
+        for i in 0..5 {
+            std::fs::write(drive.0.join(format!("ProgramData/f{i}.txt")), b"x").unwrap();
+        }
+        std::fs::write(drive.0.join("ProgramData/other.dat"), b"x").unwrap();
+        let ctx = context(alice());
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        memory.write_bytes(0x1000, b"C:\\ProgramData\\f*.txt\0");
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| crate::win32::kernel32::dispatch(&ctx, memory, name, args).unwrap().value;
+        let found = |memory: &mut crate::win32::nt6::testing::Sparse| String::from_utf8(crate::win32::read_cstr(memory, 0x2000 + 44)).unwrap();
+        let handle = call(&mut memory, "FindFirstFileA", &[0x1000, 0x2000]);
+        assert_ne!(handle, u32::MAX);
+        let mut names = vec![found(&mut memory)];
+        // What the search found stays found (no listing again): the files
+        // going away now does not change it.
+        for i in 0..5 {
+            std::fs::remove_file(drive.0.join(format!("ProgramData/f{i}.txt"))).unwrap();
+        }
+        while call(&mut memory, "FindNextFileA", &[handle, 0x2000]) == 1 {
+            names.push(found(&mut memory));
+        }
+        assert_eq!(names, ["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt"]);
+        assert_eq!(ctx.shared.borrow().last_error, 18, "ERROR_NO_MORE_FILES");
+        assert_eq!(call(&mut memory, "FindClose", &[handle]), 1);
+        assert_eq!(call(&mut memory, "FindNextFileA", &[handle, 0x2000]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 6, "ERROR_INVALID_HANDLE");
+    }
+
+    #[test]
+    fn every_open_goes_through_the_token() {
+        let drive = drive("open");
+        let ctx = context(alice());
+        // Reading the system is fine; changing it, and anything of Bob's, is not.
+        assert!(open_file(&ctx, b"C:\\WINDOWS\\WIN.INI", true, false, false, false, false).is_ok());
+        assert_eq!(open_file(&ctx, b"C:\\WINDOWS\\WIN.INI", true, true, false, false, false), Err(5));
+        assert_eq!(open_file(&ctx, b"c:\\users\\bob\\documents\\DIARY.TXT", true, false, false, false, false), Err(5));
+        assert_eq!(open_file(&ctx, b"C:\\WINDOWS\\system32\\config\\SAM", true, false, false, false, false), Err(5));
+        // Relative paths and `..` do not get around it.
+        ctx.shared.borrow_mut().current_dir = b"C:\\Users\\Alice".to_vec();
+        assert_eq!(open_file(&ctx, b"..\\Bob\\Documents\\diary.txt", true, false, false, false, false), Err(5));
+        assert!(open_file(&ctx, b"Documents\\mine.txt", true, true, true, true, false).is_ok());
+        assert!(drive.0.join("Users/Alice/Documents/mine.txt").exists());
+        // Shared places are everyone's.
+        assert!(open_file(&ctx, b"C:\\ProgramData\\app.ini", true, true, true, true, false).is_ok());
+        assert!(open_file(&ctx, b"C:\\Users\\Public\\note.txt", true, true, true, true, false).is_ok());
+        // The legacy user (the Linux runner) may change the system, but
+        // not open the account store.
+        let legacy = context(Token::legacy());
+        assert!(open_file(&legacy, b"C:\\WINDOWS\\WIN.INI", true, true, false, false, false).is_ok());
+        assert_eq!(open_file(&legacy, b"C:\\WINDOWS\\SYSTEM32\\CONFIG\\SAM", true, false, false, false, false), Err(5));
+        assert_eq!(host_path_in(&legacy, b"C:\\WINDOWS\\system32\\config\\SAM"), None);
+        assert_eq!(legacy.shared.borrow().last_error, 5);
+    }
+
+    #[test]
+    fn old_programs_write_their_own_copy_of_win_ini() {
+        let drive = drive("virtual");
+        let mut token = alice();
+        token.virtualized = true;
+        let ctx = context(token);
+        let handle = open_file(&ctx, b"C:\\WINDOWS\\WIN.INI", true, true, false, false, false).unwrap();
+        // The original's contents were copied before the program wrote.
+        assert_eq!(read_file(&ctx, handle, 100).unwrap(), b"[windows]\r\n");
+        write_file(&ctx, handle, b"[mine]\r\n").unwrap();
+        close_file(&ctx, handle);
+        let store = drive.0.join("Users/Alice/AppData/Local/VirtualStore/WINDOWS/WIN.INI");
+        assert!(std::fs::read(&store).unwrap().starts_with(b"[windows]"));
+        assert_eq!(std::fs::read(drive.0.join("WINDOWS/WIN.INI")).unwrap(), b"[windows]\r\n", "the real file is untouched");
+        // Reads now see the copy; a new file there is the program's too.
+        assert_eq!(resolve(&ctx, b"C:\\WINDOWS\\WIN.INI", FileOp::Read).unwrap(), store);
+        assert!(open_file(&ctx, b"C:\\Program Files\\Game\\scores.dat", true, true, true, true, false).is_ok());
+        assert!(drive.0.join("Users/Alice/AppData/Local/VirtualStore/Program Files/Game/scores.dat").exists());
+        assert!(virtual_dir(&ctx, b"C:\\Program Files\\Game").is_some());
+        // Executables are refused, not redirected.
+        assert_eq!(open_file(&ctx, b"C:\\Program Files\\Game\\GAME.EXE", true, true, true, true, false), Err(5));
+    }
+
+    #[test]
+    fn paths_are_spelled_as_stored() {
+        let _drive = drive("spell");
+        let (_, stored) = translate(b"c:\\program files\\GAME\\..\\game\\x.dat").unwrap();
+        assert_eq!(stored, "C:\\Program Files\\Game\\x.dat");
+    }
+
+    #[test]
+    fn a_name_is_looked_up_before_the_callers_rights_are_checked() {
+        // #162: Windows finds the file first; one that is not there is
+        // "not found" also where the caller could not touch it.
+        let drive = drive("lookup");
+        std::fs::write(drive.0.join("Program Files/Game/GAME.EXE"), b"MZ").unwrap();
+        let ctx = context(alice());
+        let missing = b"C:\\Program Files\\Game\\stale.lock".as_slice();
+        assert_eq!(resolve(&ctx, missing, FileOp::Delete), Err(2), "ERROR_FILE_NOT_FOUND");
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Gone\\stale.lock", FileOp::Delete), Err(3), "ERROR_PATH_NOT_FOUND");
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Game\\GAME.EXE", FileOp::Delete), Err(5), "there: denied");
+        // Reading another user's file.
+        assert_eq!(resolve(&ctx, b"c:\\users\\bob\\documents\\none.txt", FileOp::Read), Err(2));
+        assert_eq!(resolve(&ctx, b"c:\\users\\bob\\documents\\diary.txt", FileOp::Read), Err(5));
+        // Making a file there is denied; a folder that is there is "already
+        // there", one that is not is denied.
+        assert_eq!(resolve(&ctx, missing, FileOp::Write), Err(5));
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Gone\\new.txt", FileOp::Write), Err(3));
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\Game", FileOp::CreateFolder), Err(183));
+        assert_eq!(resolve(&ctx, b"C:\\Program Files\\New", FileOp::CreateFolder), Err(5));
+        // Writing one that must be there (opening it, not making it).
+        assert_eq!(resolve_existing(&ctx, missing, FileOp::Write), Err(2));
+        assert_eq!(resolve_existing(&ctx, b"C:\\Program Files\\Game\\GAME.EXE", FileOp::Write), Err(5));
+        assert_eq!(open_file(&ctx, missing, true, true, false, false, false), Err(2));
+        assert_eq!(open_file(&ctx, missing, true, true, true, false, false), Err(5));
+        assert_eq!(open_file(&ctx, missing, true, false, false, false, false), Err(2));
+        // What may be done still finds the file (or not) as before.
+        assert!(resolve(&ctx, b"C:\\Users\\Alice\\Documents\\none.txt", FileOp::Delete).is_ok());
+    }
+
+    #[test]
+    fn lookup_errors_by_operation() {
+        let drive = drive("lookup-ops");
+        let file = drive.0.join("WINDOWS/WIN.INI");
+        let folder = drive.0.join("WINDOWS");
+        let missing = drive.0.join("WINDOWS/none.ini");
+        let deep = drive.0.join("WINDOWS/none/none.ini");
+        for op in [FileOp::Read, FileOp::List, FileOp::Delete] {
+            assert_eq!(lookup_error(&missing, op, false), Some(2), "{op:?}");
+            assert_eq!(lookup_error(&deep, op, false), Some(3), "{op:?}");
+            assert_eq!(lookup_error(&file, op, false), None, "{op:?}");
+        }
+        assert_eq!(lookup_error(&missing, FileOp::Write, false), None, "making it: the denial stands");
+        assert_eq!(lookup_error(&missing, FileOp::Write, true), Some(2));
+        assert_eq!(lookup_error(&deep, FileOp::Write, false), Some(3));
+        assert_eq!(lookup_error(&file, FileOp::Write, true), None);
+        assert_eq!(lookup_error(&folder, FileOp::CreateFolder, false), Some(183));
+        assert_eq!(lookup_error(&missing, FileOp::CreateFolder, false), None);
+        assert_eq!(lookup_error(&deep, FileOp::CreateFolder, false), Some(3));
+    }
+}

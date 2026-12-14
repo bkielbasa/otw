@@ -633,6 +633,7 @@ dependencies = [
  "otw-kernel",
  "otw-platform",
  "otw-shader",
+ "otw-win32-core",
  "rsa",
  "rustls",
  "rustls-rustcrypto",
@@ -640,6 +641,18 @@ dependencies = [
  "sha2",
  "unicorn-engine",
  "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "otw-win32-core"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "otw-fs",
+ "otw-kernel",
+ "otw-platform",
+ "otw-shader",
+ "unicorn-engine",
 ]
 
 [[package]]

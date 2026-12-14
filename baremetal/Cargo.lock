@@ -585,12 +585,23 @@ dependencies = [
  "otw-kernel",
  "otw-platform",
  "otw-shader",
+ "otw-win32-core",
  "rsa",
  "rustls",
  "rustls-rustcrypto",
  "rustls-webpki 0.103.17",
  "sha2",
  "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "otw-win32-core"
+version = "0.1.0"
+dependencies = [
+ "otw-fs",
+ "otw-kernel",
+ "otw-platform",
+ "otw-shader",
 ]
 
 [[package]]

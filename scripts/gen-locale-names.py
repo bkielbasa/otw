@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/win32/nt6/locale_names.rs: the locale names OTW knows, as
+"""Generate crates/otw-win32-core/src/win32/nt6/locale_names.rs: the locale names OTW knows, as
 IsValidLocaleName answers for them (#114).
 
     scripts/gen-locale-names.py [--cldr DIR] [--out FILE]
@@ -86,7 +86,7 @@ def names(cldr):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cldr", help="read the CLDR files from DIR instead of downloading them")
-    parser.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "src", "win32", "nt6", "locale_names.rs"))
+    parser.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "crates", "otw-win32-core", "src", "win32", "nt6", "locale_names.rs"))
     args = parser.parse_args()
     found = names(args.cldr)
     lines = [

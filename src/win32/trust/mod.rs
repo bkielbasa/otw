@@ -82,6 +82,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_verified_publisher_is_who_signed_the_file() {
+        trust_test_root();
+        let signed = include_bytes!("testdata/signed32.exe");
+        // UAC's publisher, which the core asks the registered leaves for
+        // (#403): WinTrust's answer (a test of the core's until #405).
+        use crate::win32::security::elevation::Program;
+        let app = Program { is64: false, level: None, file_name: "SETUP.EXE".into(), version: Vec::new(), signer: None };
+        assert_eq!(app.publisher(), "Unknown");
+        assert_eq!(app.clone().signed_by(signed).publisher(), "OTW Test Signer");
+        // A file changed after signing has no verified publisher.
+        let mut tampered = signed.to_vec();
+        tampered[0x400] ^= 1; // in its code
+        assert_eq!(app.clone().signed_by(&tampered).publisher(), "Unknown");
+        assert_eq!(app.signed_by(b"MZ not a program").publisher(), "Unknown");
+    }
+
+    #[test]
     fn the_committed_roots_are_all_usable_anchors() {
         let roots = pkcs7_roots();
         assert_eq!(roots.len(), 30);

@@ -43,7 +43,8 @@ pub mod vm;
 /// The system's list of the DLL families outside the Win32 core, which
 /// it registers with the core (#401).
 pub mod leaves;
-/// The Win32 environment subsystem: the API DLLs programs call.
+/// The Win32 environment subsystem: the API DLLs programs call (the core
+/// is the crate `otw-win32-core`; the DLL families outside it are here).
 pub mod win32;
 
 // Below the kernel and the Win32 layers, beside them (the crate `otw-fs`):
@@ -72,6 +73,24 @@ pub mod machine;
 #[cfg(test)]
 #[global_allocator]
 static TEST_HEAP: platform::sized::TestHeap = platform::sized::TestHeap;
+
+/// Unit tests reach the subsystem without a `Vm`, which is what registers
+/// the DLL families with the core, and the core's `cfg(test)` is its own
+/// crate's: before `main`, as a constructor, these tests register the
+/// leaves and turn on the core's per-test state (each test thread its own
+/// drive C:, adapter, session, prompts: `otw_win32_core::testing`), as
+/// when the core was a module of this crate (#405).
+#[cfg(test)]
+#[used]
+#[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+#[cfg_attr(not(target_vendor = "apple"), link_section = ".init_array")]
+static UNIT_TESTS: extern "C" fn() = {
+    extern "C" fn start() {
+        otw_win32_core::testing::enable();
+        leaves::register();
+    }
+    start
+};
 
 /// Test support: a file under `binaries/`, or `None` (with a note) when it
 /// is not in the checkout. Windows 95 files are not distributed with the

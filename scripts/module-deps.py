@@ -198,6 +198,11 @@ MOUNTS = [
     ("crates/otw-shader/src/tessellator", "win32/d3d11/tessellator"),
     ("crates/otw-shader/src/glsl", "win32/opengl/glsl"),
     ("crates/otw-shader/src/raster", "win32/raster"),
+    # The Win32 core (#405), read last: its `win32/mod.rs` and
+    # `win32/nt6/mod.rs` stand where otw-vm's re-export them (otw-vm's
+    # own are a glob re-export and the leaves' `mod` lines). Its `crate::`
+    # paths are otw-vm's (its root re-exports the same modules).
+    ("crates/otw-win32-core/src/win32", "win32"),
 ]
 # Crates whose root is a module of otw-vm (#404): their `crate::` paths
 # are read as that module's (otw-kernel's `crate::pe` is `kernel::pe`).

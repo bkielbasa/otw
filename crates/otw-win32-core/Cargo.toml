@@ -1,0 +1,32 @@
+[package]
+name = "otw-win32-core"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's Win32 core: NTDLL, KERNEL32, USER32, GDI32, the CRTs, COM's plumbing, the registry, security, synchronisation, and the dispatch the DLL families outside it register with"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+otw-kernel = { path = "../otw-kernel", default-features = false }
+otw-fs = { path = "../otw-fs", default-features = false }
+# The rasterizer (`win32::raster`), which GDI's 3D neighbours share.
+otw-shader = { path = "../otw-shader", default-features = false }
+# Executable test pages for the CRT's and the thunks' tests.
+libc = { version = "0.2", optional = true }
+# The thunks' tests run them on a Unicorn CPU.
+unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
+
+[dev-dependencies]
+otw-kernel = { path = "../otw-kernel", default-features = false, features = ["testing"] }
+otw-fs = { path = "../otw-fs", default-features = false, features = ["testing"] }
+otw-shader = { path = "../otw-shader", default-features = false, features = ["testing"] }
+
+[features]
+default = ["std", "emulator"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std"]
+# The Unicorn CPU backend (the headless runner).
+emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator"]
+# Test helpers for the tests of the crates above.
+testing = []

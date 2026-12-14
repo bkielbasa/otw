@@ -42,86 +42,8 @@ const NTE_BAD_HASH_STATE: u32 = 0x8009_000B;
 /// CRYPT_E_BAD_ENCODE: an encoding other than X.509's.
 const CRYPT_E_BAD_ENCODE: u32 = 0x8009_2002;
 
-/// SHA-1 (FIPS 180-4).
-#[derive(Clone, Debug)]
-pub struct Sha1 {
-    state: [u32; 5],
-    buffer: Vec<u8>,
-    length: u64,
-}
-
-impl Default for Sha1 {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Sha1 {
-    pub fn new() -> Self {
-        Self { state: [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0], buffer: Vec::new(), length: 0 }
-    }
-
-    fn block(&mut self, block: &[u8]) {
-        let mut w = [0u32; 80];
-        for (i, chunk) in block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = self.state;
-        for (i, &word) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
-                _ => (b ^ c ^ d, 0xCA62_C1D6),
-            };
-            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(word);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = t;
-        }
-        for (s, v) in self.state.iter_mut().zip([a, b, c, d, e]) {
-            *s = s.wrapping_add(v);
-        }
-    }
-
-    pub fn update(&mut self, data: &[u8]) {
-        self.length += data.len() as u64;
-        self.buffer.extend_from_slice(data);
-        let full = self.buffer.len() / 64 * 64;
-        let pending: Vec<u8> = self.buffer.drain(..full).collect();
-        for block in pending.chunks_exact(64) {
-            self.block(block);
-        }
-    }
-
-    pub fn finish(mut self) -> [u8; 20] {
-        let bits = self.length * 8;
-        let mut tail = vec![0x80u8];
-        while (self.buffer.len() + tail.len()) % 64 != 56 {
-            tail.push(0);
-        }
-        tail.extend_from_slice(&bits.to_be_bytes());
-        let length = self.length;
-        self.update(&tail);
-        self.length = length;
-        let mut out = [0u8; 20];
-        for (i, word) in self.state.iter().enumerate() {
-            out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
-        }
-        out
-    }
-}
-
-pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut hash = Sha1::new();
-    hash.update(data);
-    hash.finish()
-}
+/// SHA-1, in the core since its tests hash pictures with it (#405).
+pub use crate::win32::hash::{sha1, Sha1};
 
 /// A hash being computed, or its value once it was read.
 #[derive(Clone, Debug)]

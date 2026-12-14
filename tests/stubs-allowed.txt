@@ -2,7 +2,7 @@
 #
 # On bare metal (and in tests that watch, tests/common/stubs.rs) a 64-bit
 # program that calls a function OTW lacks gets a stub: a failure of the
-# function's kind (src/win32/stubs.rs) and a line in the log. A test of a
+# function's kind (crates/otw-win32-core/src/win32/stubs.rs) and a line in the log. A test of a
 # real program fails when it needed one not listed here. List a function
 # only once it is clear the program copes with the failure; say why.
 #

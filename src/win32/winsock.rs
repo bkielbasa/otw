@@ -2188,6 +2188,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_name_is_looked_up_without_the_lock() {
+        // gethostbyname waited for the name servers with the lock held:
+        // Firefox's threads waited up to 400 ms behind it (#90). (From
+        // the core's `slow`, whose test it was until WinSock left the
+        // core, #405.)
+        let ctx = ApiContext::default();
+        const PATH: u32 = 0x1000;
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        memory.write_bytes(PATH, b"192.0.2.7\0");
+        let (_hold, _scope) = crate::win32::slow::testing::enter(&ctx, "gethostbyname");
+        let hostent = dispatch(&ctx, &mut memory, &ImportName::ByName("gethostbyname".into()), &[PATH]).unwrap().value;
+        assert_eq!(crate::win32::slow::take_released(), [true]);
+        assert_ne!(hostent, 0);
+        // hostent: name, aliases, type 2 (AF_INET) and length 4, list.
+        assert_eq!(memory.read_u32(hostent + 8), Some(0x0004_0002));
+        let list = memory.read_u32(hostent + 12).unwrap();
+        let first = memory.read_u32(list).unwrap();
+        assert_eq!(memory.read_bytes(first, 4).unwrap(), [192, 0, 2, 7]);
+        // Not a lookup: nothing done without the lock.
+        dispatch(&ctx, &mut memory, &ImportName::ByName("WSAGetLastError".into()), &[]);
+        assert!(crate::win32::slow::take_released().is_empty());
+    }
+
+    #[test]
     fn the_network_reaches_it_through_the_dll_registry() {
         // WinSock and the network functions register with the core
         // (#401): WSOCK32 by name and by ordinal (served last, as before),

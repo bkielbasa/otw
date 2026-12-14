@@ -18,8 +18,8 @@ required-features = ["emulator"]
 # (`otw-vm`) on top, and the libraries under crates/ it builds on. Cargo
 # builds and tests all of them from here (default-members), into the one
 # target/ at the root. baremetal/ and apps/ are workspaces of their own.
-members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader"]
-default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader"]
+members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core"]
+default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core"]
 exclude = ["baremetal", "apps", "vendor"]
 
 [dependencies]
@@ -35,6 +35,9 @@ otw-fs = { path = "crates/otw-fs", default-features = false }
 # Shader bytecode and its interpreter, texture formats, the tessellator,
 # GLSL and the rasterizer (`win32::d3d11::dxbc`, ..., `win32::raster`).
 otw-shader = { path = "crates/otw-shader", default-features = false }
+# The Win32 core: NTDLL, KERNEL32, USER32, GDI32, the CRTs, COM's plumbing
+# and the dispatch the DLL families here register with (`win32::*`).
+otw-win32-core = { path = "crates/otw-win32-core", default-features = false }
 # x86/x64 and ARM64 CPU backends for the VM.
 unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
 # Local time for the taskbar clock.
@@ -66,6 +69,8 @@ otw-fs = { path = "crates/otw-fs", default-features = false, features = ["testin
 # The interpreter's test bindings and checks, for the tests that run
 # shaders OTW's HLSL compiler made (win32::d3d11::compiled_shader_tests).
 otw-shader = { path = "crates/otw-shader", default-features = false, features = ["testing"] }
+# The core's test helpers, for the DLL families' tests here.
+otw-win32-core = { path = "crates/otw-win32-core", default-features = false, features = ["testing"] }
 # The local HTTPS server WinINet's tests talk to.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["std", "tls12"] }
@@ -75,9 +80,9 @@ default = ["std", "emulator"]
 # Host OS services: std, libc, the host's files, clock and network. Without
 # it the library builds for bare metal (baremetal/), where the kernel
 # provides those through `platform`.
-std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std"]
+std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std", "otw-win32-core/std"]
 # The Unicorn x86/x64 CPU backend and host VM runner.
-emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator"]
+emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator", "otw-win32-core/emulator"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.
 embedded-target = []
 
