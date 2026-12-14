@@ -120,6 +120,12 @@ pub struct SyncState {
     /// they make again keeps its deadline. (Only then: a thread that goes on
     /// does not wait any more, whatever it does next.)
     resumed: HashMap<u32, Wait>,
+    /// Threads put back on the CPU out of a wait that have not made their
+    /// call again yet: that call is not preempted (#409). Preempted there,
+    /// the thread lost the wait it went on from (`resumed`), and the call
+    /// made later counted wake-ups afresh: the wake-all that had put it
+    /// back was lost, and VLC's threads slept for good.
+    remaking: HashSet<u32>,
     /// Calls that do something before they wait, by the thread off the CPU
     /// in their wait: the call, its arguments and the step it waits at
     /// (`made_again`).
@@ -1269,6 +1275,7 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
             // `select` run again and again.
             if let Some(wait) = shared.sync.waits.remove(&thread) {
                 shared.sync.resumed.insert(thread, wait);
+                shared.sync.remaking.insert(thread);
             }
             std::mem::replace(&mut shared.last_error, own)
         };
@@ -1278,6 +1285,7 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
             let own = std::mem::replace(&mut shared.last_error, last_error);
             shared.sync.last_errors.insert(thread, own);
             shared.sync.resumed.remove(&thread);
+            shared.sync.remaking.remove(&thread);
         }
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             let wait = ctx.shared.borrow().sync.waits.get(&thread).cloned();
@@ -1326,6 +1334,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.waits.remove(&thread);
         shared.sync.resumed.remove(&thread);
+        shared.sync.remaking.remove(&thread);
         shared.sync.before_wait.remove(&thread);
         shared.sync.tls.retain(|(t, _), _| *t != thread);
         shared.sync.last_errors.remove(&thread);
@@ -1421,6 +1430,12 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let slice = time_slice();
     let preempting = {
         let mut shared = ctx.shared.borrow_mut();
+        // The call a thread put back on the CPU makes again goes on from
+        // its wait (`resumed`): taken off the CPU before it, the thread
+        // would make it afresh, its wake-up lost (#409).
+        if shared.sync.remaking.remove(&memory.current_thread()) {
+            return false;
+        }
         let now = std::time::Instant::now();
         let started = *shared.sync.slice_start.get_or_insert(now);
         if now.duration_since(started) < slice {
@@ -3871,6 +3886,53 @@ mod tests {
         memory.write_u32(section + CS_OWNER, 0).unwrap();
         assert_eq!(sleep(&mut memory), 1);
         assert_eq!(memory.read_u32(section + CS_OWNER), Some(2));
+    }
+
+    #[test]
+    fn a_thread_woken_off_the_cpu_is_not_preempted_before_its_call_made_again() {
+        // #409: VLC's thread sleeps on a condition variable, off the CPU;
+        // another wakes all its sleepers. Put back on the CPU, the thread
+        // makes SleepConditionVariableCS again, and that call (as every
+        // call of a 64-bit program) first asks whether its time slice is
+        // up. Preempted there, it lost the wait it went on from, and made
+        // the call again later counting wake-ups from the one that had
+        // woken it: it slept for good (VLC never showed a picture).
+        use crate::win32::native::{CS_OWNER, CS_RECURSION};
+        let ctx = ApiContext::default();
+        let (cv, section) = (0x60, 0x20);
+        let mut threads = Threads {
+            memory: Flat(vec![0; 0x100], 2, 0),
+            ctx: &ctx,
+            waiting: vec![2],
+            // A call of thread 2, as the 64-bit dispatcher makes it: off
+            // the CPU at its start when its slice is up (made again later),
+            // else SleepConditionVariableCS, its result at 0x80.
+            run: |ctx, threads| {
+                if preempt(ctx, threads) {
+                    return ThreadRun::Waiting;
+                }
+                let woken = crate::win32::modern::dispatch(ctx, threads, "SleepConditionVariableCS", &[0x60, 0x20, INFINITE]).unwrap().value;
+                threads.write_u32(0x80, 0x100 | woken).unwrap();
+                ThreadRun::Waiting
+            },
+        };
+        threads.write_u32(section + CS_OWNER, 2).unwrap();
+        threads.write_u32(section + CS_RECURSION, 1).unwrap();
+        crate::win32::modern::dispatch(&ctx, &mut threads, "SleepConditionVariableCS", &[cv, section, INFINITE]).unwrap();
+        assert!(ctx.shared.borrow().sync.waits_for_thread(2), "off the CPU, sleeping");
+        // Thread 1 wakes it, and has had the CPU for longer than a slice.
+        threads.memory.1 = 1;
+        wake(&ctx, cv, true);
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+        assert!(run_ready_threads(&ctx, &mut threads));
+        assert_eq!(threads.read_u32(0x80), Some(0x101), "the call made again saw the wake-up");
+        assert_eq!(threads.read_u32(section + CS_OWNER), Some(2), "and took the section back");
+        assert!(!ctx.shared.borrow().sync.waits_for_thread(2));
+        assert!(ctx.shared.borrow().sync.remaking.is_empty());
+        // Its next call is preempted as usual once its slice is up.
+        threads.memory.1 = 2;
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+        assert!(preempt(&ctx, &mut threads));
     }
 
     #[test]
