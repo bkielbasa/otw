@@ -339,6 +339,8 @@ fn deadline_after(ms: u32) -> u64 {
     if ms == 0 {
         return us / 1000;
     }
+    us.div_ceil(1000) + ms as u64
+}
 
 /// A handle to the process `pid` started (to wait for it).
 pub fn process_handle(ctx: &ApiContext, pid: u32) -> u32 {
@@ -1035,7 +1037,7 @@ pub fn nap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, 
     match wait(ctx, memory, spec, timeout) {
         Outcome::Signaled(_) | Outcome::Abandoned(_) | Outcome::Alerted => Nap::Woken,
         // (No handles: never fails.)
-        Outcome::Timeout | Outcome::Failed => Nap::Timeout,
+        Outcome::Timeout | Outcome::Failed | Outcome::IdleEnd => Nap::Timeout,
         Outcome::Suspended => Nap::OffCpu,
     }
 }
@@ -2064,6 +2066,10 @@ enum Outcome {
     /// A handle the program closed (#305): WAIT_FAILED, with
     /// ERROR_INVALID_HANDLE.
     Failed,
+    /// Headless, a thread of a program idle long enough that took the
+    /// idle WM_QUIT twice and went on (`user::IdleRound::End`): the
+    /// process ends (#412).
+    IdleEnd,
 }
 
 /// Wait as `wait` says (its deadline in milliseconds from now, or none).
@@ -2455,6 +2461,10 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
         }
         let doing = std::doing("wait: other threads");
         if run_ready_threads(ctx, memory) {
+            if wait.messages {
+                // The program did something: not idle (#412).
+                ctx.shared.borrow_mut().gui.wait_idle_rounds = 0;
+            }
             continue;
         }
         drop(doing);
@@ -2467,6 +2477,13 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
             // Started programs run while the host is pumped.
             memory.pump(true);
             continue;
+        }
+        if wait.messages {
+            match idle_round(ctx, memory, thread, &wait) {
+                crate::win32::user::IdleRound::Wait => {}
+                crate::win32::user::IdleRound::Quit => return Outcome::Signaled(wait.handles.len() as u32),
+                crate::win32::user::IdleRound::End => return Outcome::IdleEnd,
+            }
         }
         let apcs_to_come = wait.alertable && ctx.shared.borrow().sync.apcs.next_due(thread).is_some();
         let endless = wait.deadline.is_none() && !wait.messages && !apcs_to_come && !crate::win32::dlls::registry::busy(ctx);
@@ -2540,6 +2557,31 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
     }
 }
 
+/// A round of `thread`'s wait for its messages with nothing to do: headless,
+/// one that counts towards the idle exit (`user::idle_wait_counts`), told
+/// WM_QUIT or ended once idle long enough (`user::idle_round`, #412).
+/// Other threads of the program running on CPUs of their own (VLC's
+/// decoders while it plays, Firefox's loading) are not idle.
+fn idle_round<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, thread: u32, wait: &Wait) -> crate::win32::user::IdleRound {
+    use crate::win32::user::{idle_limit, idle_wait_counts, IdleRound};
+    let Some(limit) = idle_limit(&mut ctx.shared.borrow_mut().gui) else {
+        return IdleRound::Wait;
+    };
+    if memory.others_running() {
+        ctx.shared.borrow_mut().gui.wait_idle_rounds = 0;
+        return IdleRound::Wait;
+    }
+    if !idle_wait_counts(ctx, memory, thread, wait.deadline.is_none(), wait.handles.len()) {
+        return IdleRound::Wait;
+    }
+    let round = crate::win32::user::idle_round(&mut ctx.shared.borrow_mut().gui, thread, Some(limit));
+    if round != IdleRound::Wait {
+        eprintln!("[idle] thread {thread} sat idle waiting for its messages: {round:?} (OTW_IDLE_EXIT={limit})");
+        crate::win32::user::dump_screenshot(ctx);
+    }
+    round
+}
+
 fn result_of(outcome: Outcome) -> u32 {
     match outcome {
         Outcome::Signaled(index) => WAIT_OBJECT_0 + index,
@@ -2548,6 +2590,7 @@ fn result_of(outcome: Outcome) -> u32 {
         Outcome::Suspended => 0,
         Outcome::Alerted => crate::win32::apc::WAIT_IO_COMPLETION,
         Outcome::Failed => WAIT_FAILED,
+        Outcome::IdleEnd => WAIT_TIMEOUT,
     }
 }
 
@@ -2792,6 +2835,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // however long it waits. Firefox's threads wait here when idle.
             crate::win32::procs::waits(ctx, thread);
             let outcome = wait(ctx, memory, spec, timeout);
+            if matches!(outcome, Outcome::IdleEnd) {
+                // Idle on after WM_QUIT: the process ends (#412).
+                return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(0) });
+            }
             if !matches!(outcome, Outcome::Suspended) {
                 crate::win32::procs::pumped(ctx, memory, thread);
             }
@@ -3468,6 +3515,70 @@ mod tests {
             assert!(matches!(wait(&ctx, &mut threads, Wait { messages: true, ..Wait::default() }, 0), Outcome::Timeout));
         }
         assert_eq!(ctx.shared.borrow().gui.idle_exits, 0, "thread 2 did not run");
+    }
+
+    /// A 64-bit program's thread 1 with a window shown, its script played
+    /// to the end, run with `OTW_IDLE_EXIT=limit`.
+    fn idle_qt_program(limit: u32) -> ApiContext {
+        let ctx = own_process();
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = true;
+        shared.gui.idle_limit = Some(Some(limit));
+        shared.gui.script = Some(Default::default());
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x100c, thread: 1, visible: true, ..Default::default() });
+        drop(shared);
+        ctx
+    }
+
+    /// Qt's wait once it has nothing to do:
+    /// MsgWaitForMultipleObjectsEx(0, NULL, INFINITE, QS_ALLINPUT,
+    /// MWMO_ALERTABLE | MWMO_INPUTAVAILABLE).
+    fn qt_wait(ctx: &ApiContext, memory: &mut Flat) -> ApiOutcome {
+        dispatch(ctx, memory, "MsgWaitForMultipleObjectsEx", &[0, 0, INFINITE, 0x1CFF, 6]).unwrap()
+    }
+
+    #[test]
+    fn an_idle_qt_program_is_told_to_quit_and_then_ended() {
+        // #412: NotepadNext left open after its script ran on for good
+        // under OTW_IDLE_EXIT, waiting in MsgWaitForMultipleObjectsEx.
+        let ctx = idle_qt_program(3);
+        let mut memory = Flat(vec![0; 0x100], 1, 0);
+        // Idle the rounds asked for: the wait ends with a message there,
+        // WM_QUIT for this thread (Qt quits: closes its windows).
+        let outcome = qt_wait(&ctx, &mut memory);
+        assert_eq!((outcome.value, outcome.exit_code), (WAIT_OBJECT_0, None));
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            assert!(shared.gui.quit && shared.gui.quit_thread == 1 && shared.gui.quit_code == 0);
+            assert_eq!((shared.gui.idle_exits, shared.gui.wait_idle_rounds), (1, 0));
+            // Taken (a window with unsaved changes refused to close).
+            shared.gui.quit = false;
+        }
+        assert_eq!(qt_wait(&ctx, &mut memory).exit_code, None);
+        ctx.shared.borrow_mut().gui.quit = false;
+        // Idle on once more: the process ends, as GetMessage's idle exit
+        // ends a loop that ignores WM_QUIT.
+        assert_eq!(qt_wait(&ctx, &mut memory).exit_code, Some(0));
+        assert_eq!(ctx.shared.borrow().gui.idle_exits, 3);
+    }
+
+    #[test]
+    fn an_idle_wait_with_the_program_busy_elsewhere_is_not_idle() {
+        // Another thread of the program that runs meanwhile (VLC's
+        // decoders, Firefox loading) makes the program not idle: the
+        // rounds counted so far are forgotten.
+        let ctx = idle_qt_program(1000);
+        ctx.shared.borrow_mut().gui.wait_idle_rounds = 999;
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 1, 0), ctx: &ctx, waiting: vec![2], run: |ctx, _| {
+            // It posts the waiting thread a message, and waits.
+            ctx.shared.borrow_mut().gui.thread_posted.push_back((1, crate::win32::GuestMessage { hwnd: 0, message: 0x8001, wparam: 0, lparam: 0 }));
+            ThreadRun::Waiting
+        } };
+        ctx.shared.borrow_mut().sync.waits.insert(2, Wait { deadline: Some(0), ..Wait::default() });
+        assert!(matches!(wait(&ctx, &mut threads, Wait { messages: true, ..Wait::default() }, INFINITE), Outcome::Signaled(0)));
+        let shared = ctx.shared.borrow();
+        assert_eq!((shared.gui.wait_idle_rounds, shared.gui.idle_exits), (0, 0));
+        assert!(!shared.gui.quit);
     }
 
     #[test]

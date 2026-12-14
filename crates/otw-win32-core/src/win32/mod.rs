@@ -811,6 +811,14 @@ pub struct GuiState {
     /// Accelerator tables: (fVirt flags, key, command).
     pub accelerators: std::collections::HashMap<u32, Vec<(u32, u32, u32)>>,
     pub idle_exits: u32,
+    /// Rounds a headless 64-bit thread has sat in an endless wait for its
+    /// messages (`MsgWaitForMultipleObjectsEx`) with nothing to do since
+    /// the last input, counted across calls: its own timers end such a
+    /// wait every so often (Qt's caret blinks every 500 ms), yet it is
+    /// idle (#412). `user::idle_wait_round`.
+    pub wait_idle_rounds: u32,
+    /// `OTW_IDLE_EXIT` as `user::idle_limit` read it (None: not read yet).
+    pub idle_limit: Option<Option<u32>>,
     /// Scripted headless input (OTW_INPUT), parsed on first use.
     pub script: Option<VecDeque<String>>,
     pub script_wait: u32,
@@ -884,6 +892,8 @@ impl Default for GuiState {
             deferred: std::collections::HashMap::new(),
             accelerators: std::collections::HashMap::new(),
             idle_exits: 0,
+            wait_idle_rounds: 0,
+            idle_limit: None,
             script: None,
             script_wait: 0,
             script_until: None,

@@ -148,6 +148,15 @@ fn notepadnext_saves_on_ctrl_s_and_closes_on_alt_f4() {
     assert_eq!(text.ok().as_deref(), Some("helloagain"), "Ctrl+S saved the document, and again after Save As and a message box closed");
     assert_eq!(idle, 0, "Alt+F4 ended NotepadNext, not the end of the script");
     assert_eq!(code, 0, "NotepadNext ends cleanly");
+
+    // Left open with unsaved changes once the script is over, it ends
+    // all the same: idle in Qt's MsgWaitForMultipleObjectsEx, it is told
+    // WM_QUIT (its "Save file?" box comes up), and is ended if it goes on
+    // (#412: it ran on for good, and a script that went wrong hung the
+    // test instead of failing it).
+    let (code, idle) = run(PROGRAM, &format!("\"{PROGRAM}\""), &format!("f New 120; t 10; {}t 2", typing("more")));
+    assert!(idle >= 1, "the idle exit ended NotepadNext");
+    assert_eq!(code, 0);
     if !keep {
         let _ = fs::remove_dir_all(&drive);
     }

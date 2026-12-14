@@ -4756,6 +4756,8 @@ pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
     let event = shared.gui.pop_input();
     if event.is_some() {
         shared.gui.last_input = shared.ticks();
+        // Input: the program is not idle (#412).
+        shared.gui.wait_idle_rounds = 0;
     }
     event
 }
@@ -4847,6 +4849,84 @@ pub fn interactive<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> boo
     };
     // Lent to a program this one started, it comes back when that ends.
     pending || shared.gui.script_lent || !shared.gui.input.is_empty()
+}
+
+/// What a thread that waits for its messages does after a round of the
+/// wait with nothing to do (`idle_round`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleRound {
+    /// Waits on.
+    Wait,
+    /// Idle long enough: WM_QUIT is posted to it, and the wait ends.
+    Quit,
+    /// Idle long enough once more, after it took WM_QUIT twice without
+    /// ending (a Qt window with unsaved changes refuses to close): the
+    /// process ends, as GetMessage's and WaitMessage's idle exit do.
+    End,
+}
+
+/// `OTW_IDLE_EXIT=n`: the headless runner ends a program whose message
+/// loop sat idle `n` rounds (read once per process).
+pub fn idle_limit(gui: &mut GuiState) -> Option<u32> {
+    *gui.idle_limit.get_or_insert_with(|| std::env::var("OTW_IDLE_EXIT").ok().and_then(|v| v.parse::<u32>().ok()))
+}
+
+/// Whether a round of `thread`'s wait counts towards the headless idle
+/// exit (`idle_round`) when nothing came during it: an endless wait for
+/// messages only (no handles: a wait for an object waits for something),
+/// by a thread of a 64-bit program with a window shown, nothing left of
+/// the script, and nothing else of the program running meanwhile (the
+/// caller looks at that). A 64-bit Qt program waits so in
+/// MsgWaitForMultipleObjectsEx once idle, never in GetMessage, and ran on
+/// after the script for good (#412). Programs without a window (Firefox's
+/// background agent, helpers) and 32-bit ones, whose script is not fed
+/// in that wait either, are not ended there.
+pub fn idle_wait_counts<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, thread: u32, endless: bool, handles: usize) -> bool {
+    if !endless || handles != 0 || memory.has_host() || memory.is_worker() {
+        return false;
+    }
+    {
+        let shared = ctx.shared.borrow();
+        if !shared.x64 || shared.helper || shared.gui.script_lent {
+            return false;
+        }
+    }
+    if interactive(ctx, memory) {
+        ctx.shared.borrow_mut().gui.wait_idle_rounds = 0;
+        return false;
+    }
+    let shared = ctx.shared.borrow();
+    shows_window(&shared.gui, thread)
+}
+
+/// Whether `thread` has a top-level window shown.
+fn shows_window(gui: &GuiState, thread: u32) -> bool {
+    gui.windows.iter().any(|w| w.thread == thread && w.parent == 0 && w.visible)
+}
+
+/// One more idle round of `thread`'s wait for its messages (`limit`:
+/// `idle_limit`). The rounds add up across waits until input comes
+/// (`take_input`): the program's own timers end each wait now and then
+/// (NotepadNext's caret, every 500 ms) without it doing anything for
+/// anyone (#412).
+pub fn idle_round(gui: &mut GuiState, thread: u32, limit: Option<u32>) -> IdleRound {
+    let Some(limit) = limit else {
+        return IdleRound::Wait;
+    };
+    gui.wait_idle_rounds += 1;
+    if gui.wait_idle_rounds < limit {
+        return IdleRound::Wait;
+    }
+    gui.wait_idle_rounds = 0;
+    gui.idle_exits += 1;
+    if gui.idle_exits >= 3 {
+        return IdleRound::End;
+    }
+    // As PostQuitMessage(0) from the thread itself.
+    gui.quit = true;
+    gui.quit_thread = thread;
+    gui.quit_code = 0;
+    IdleRound::Quit
 }
 
 /// Deliver all pending WM_PAINT messages synchronously.
@@ -10046,5 +10126,94 @@ mod tests {
         assert_eq!(k.foreground_top_level(), Some(("#32770".into(), "Open".into())));
         k.set_foreground(1, 0x2020);
         assert_eq!(k.foreground_top_level(), None);
+    }
+
+    #[test]
+    fn idle_rounds_add_up_across_waits_until_the_limit() {
+        // #412: NotepadNext's caret timer ends its wait every 500 ms; the
+        // rounds of the waits add up all the same.
+        let mut gui = GuiState::default();
+        assert_eq!(idle_round(&mut gui, 1, None), IdleRound::Wait, "no OTW_IDLE_EXIT: never");
+        assert_eq!(gui.wait_idle_rounds, 0);
+        for _ in 0..59 {
+            assert_eq!(idle_round(&mut gui, 1, Some(60)), IdleRound::Wait);
+        }
+        assert!(!gui.quit);
+        // The 60th: WM_QUIT for the waiting thread, counted as an idle exit.
+        assert_eq!(idle_round(&mut gui, 7, Some(60)), IdleRound::Quit);
+        assert!(gui.quit && gui.quit_thread == 7 && gui.quit_code == 0);
+        assert_eq!((gui.idle_exits, gui.wait_idle_rounds), (1, 0));
+        assert_eq!(idle_round(&mut gui, 7, Some(1)), IdleRound::Quit);
+        // The third time, after two WM_QUITs it did not end on (a window
+        // with unsaved changes asks first), the process ends.
+        gui.quit = false;
+        assert_eq!(idle_round(&mut gui, 7, Some(1)), IdleRound::End);
+        assert!(!gui.quit);
+        assert_eq!(gui.idle_exits, 3);
+    }
+
+    #[test]
+    fn input_makes_the_program_not_idle() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.wait_idle_rounds = 59;
+        ctx.shared.borrow_mut().gui.input.push_back(RawInput::Move { x: 1, y: 2 });
+        assert!(take_input(&ctx).is_some());
+        assert_eq!(ctx.shared.borrow().gui.wait_idle_rounds, 0);
+    }
+
+    /// A process of its own (the script goes through the kernel objects
+    /// every test shares), 64-bit, its thread 1 with a window shown and
+    /// its script played to the end.
+    fn shown_x64_program() -> ApiContext {
+        let ctx = ApiContext::default();
+        let mut shared = ctx.shared.borrow_mut();
+        shared.pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        shared.x64 = true;
+        shared.gui.script = Some(Default::default());
+        shared.gui.windows.push(GuestWindow { hwnd: 0x100c, thread: 1, visible: true, ..Default::default() });
+        drop(shared);
+        ctx
+    }
+
+    #[test]
+    fn which_waits_for_messages_count_as_idle() {
+        let memory = Sparse(Default::default(), 1);
+        let ctx = shown_x64_program();
+        // Qt's: endless, no handles, a window shown, the script done.
+        assert!(idle_wait_counts(&ctx, &memory, 1, true, 0));
+        // A wait with a timeout expects something then; one for handles
+        // waits for them (a process, an event another thread sets).
+        assert!(!idle_wait_counts(&ctx, &memory, 1, false, 0));
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 1));
+        // A thread without a window shown (another thread's window; a
+        // hidden one; a child window only): a background program.
+        assert!(!idle_wait_counts(&ctx, &memory, 2, true, 0));
+        ctx.shared.borrow_mut().gui.windows[0].visible = false;
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0));
+        ctx.shared.borrow_mut().gui.windows[0].visible = true;
+        ctx.shared.borrow_mut().gui.windows[0].parent = 0x1000;
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0));
+        ctx.shared.borrow_mut().gui.windows[0].parent = 0;
+        // A 32-bit program (its script is not fed in this wait), a helper.
+        ctx.shared.borrow_mut().x64 = false;
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0));
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().helper = true;
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0));
+        ctx.shared.borrow_mut().helper = false;
+        // Script still to play (a timed step under way, a step, input not
+        // yet taken): not idle, and what was counted is forgotten.
+        ctx.shared.borrow_mut().gui.wait_idle_rounds = 5;
+        ctx.shared.borrow_mut().gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0));
+        assert_eq!(ctx.shared.borrow().gui.wait_idle_rounds, 0);
+        ctx.shared.borrow_mut().gui.script_until = None;
+        ctx.shared.borrow_mut().gui.script = Some(["k 13".to_string()].into());
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0));
+        ctx.shared.borrow_mut().gui.script = Some(Default::default());
+        ctx.shared.borrow_mut().gui.input.push_back(RawInput::Move { x: 1, y: 2 });
+        assert!(!idle_wait_counts(&ctx, &memory, 1, true, 0));
+        ctx.shared.borrow_mut().gui.input.clear();
+        assert!(idle_wait_counts(&ctx, &memory, 1, true, 0));
     }
 }
