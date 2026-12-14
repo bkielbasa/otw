@@ -21,16 +21,23 @@
 //! the rest of the run lets the process go by its id (the layer above
 //! says how, [`on_ended`]: `spawn::ended_pid`): its parent sees it end
 //! with `STATUS_NO_MEMORY`.
+//!
+//! Any other panic in a nested process's call does the same (#365): the
+//! panic hook, which std runs on the panicking thread before it unwinds
+//! (or aborts at the Unicorn hook's C frame, ending the whole run), asks
+//! the same [`super::verdict`] and gives the thread up where it stands;
+//! the process ends with `STATUS_INTERNAL_ERROR`. Std runs the hook with
+//! its lock of the hook read-held: a thread given up keeps that, so the
+//! hook may not be set again afterwards (the runner sets it once, at its
+//! start: [`install`]); other panics take it as readers and go on.
 
 use std::cell::Cell;
 
-use super::{verdict, Stopped, Verdict};
+use super::{verdict, Cause, Stopped, Verdict};
 use crate::lock::BigLock;
 use crate::pe::ImportName;
 
-/// STATUS_NO_MEMORY: the exit code of a process given up because a block
-/// its call needed could not be had.
-pub const NO_MEMORY: u32 = 0xC000_0017;
+pub use super::{INTERNAL_ERROR, NO_MEMORY};
 
 /// The call a host thread serves: its process, the process's lock, and
 /// the import (each lives while the call is served, and stays when the
@@ -103,14 +110,24 @@ fn decide(bytes: usize) -> Option<(Verdict, Serving)> {
     if crate::platform::sized::is_fallible() {
         return None;
     }
-    let call = SERVING.with(Cell::get)?;
+    decide_for(Some(bytes))
+}
+
+/// What to do where the call served (if any) cannot go on: a block of
+/// `failed_block` was refused, or (None) the thread panicked.
+fn decide_for(failed_block: Option<usize>) -> Option<(Verdict, Serving)> {
+    let call = SERVING.try_with(Cell::get).ok()??;
+    let locks_held = crate::platform::sync::locks_held();
     let stopped = Stopped {
-        failed_block: Some(bytes),
+        failed_block,
         serving_call: is_nested(call.pid),
         pid: call.pid,
-        locks_held: crate::platform::sync::locks_held(),
+        locks_held,
+        // (Asked only with no lock of the library held: each process
+        // lock's owner is behind one.)
+        others_locks: if locks_held == 0 { crate::lock::others_held(call.lock) } else { 0 },
         interrupts_on: true,
-        containing: CONTAINING.with(Cell::get),
+        containing: CONTAINING.try_with(Cell::get).unwrap_or(true),
     };
     Some((verdict(&stopped), call))
 }
@@ -140,7 +157,7 @@ pub fn ask_too_much() {
 pub fn refused(bytes: usize) {
     let Some((verdict, call)) = decide(bytes) else { return };
     match verdict {
-        Verdict::EndProgram { bytes } => give_up(call, bytes),
+        Verdict::EndProgram(cause) => give_up(call, cause, ""),
         Verdict::StopKernel(why) => {
             if call.pid != 0 && is_nested(call.pid) {
                 eprintln!("[process] process {:#x}: a block of {bytes} bytes could not be had; the run stops: {why}", call.pid);
@@ -149,8 +166,24 @@ pub fn refused(bytes: usize) {
     }
 }
 
+/// The thread panicked (`panic`: [`super::panic_text`]): returns (the
+/// panic goes on as panics do: std's hook prints it, and the run stops),
+/// unless the thread serves a nested process's call that may end alone
+/// (#365); then the process ends and the thread never returns.
+pub fn panicked(panic: &str) {
+    let Some((verdict, call)) = decide_for(None) else { return };
+    match verdict {
+        Verdict::EndProgram(cause) => give_up(call, cause, panic),
+        Verdict::StopKernel(why) => {
+            if call.pid != 0 && is_nested(call.pid) {
+                eprintln!("[process] process {:#x}: OTW's code serving its call panicked; the run stops: {why}", call.pid);
+            }
+        }
+    }
+}
+
 /// End process `call.pid` and give up the calling thread for good.
-fn give_up(call: Serving, bytes: usize) -> ! {
+fn give_up(call: Serving, cause: Cause, panic: &str) -> ! {
     CONTAINING.with(|c| c.set(true));
     // SAFETY: they live while the call is served, and stay: this thread,
     // which serves it, never returns.
@@ -159,12 +192,15 @@ fn give_up(call: Serving, bytes: usize) -> ! {
         ImportName::ByName(name) => format!("{dll}!{name}"),
         ImportName::Ordinal(ordinal) => format!("{dll}!#{ordinal}"),
     };
-    let why = super::reason(bytes, &name);
-    eprintln!("[process] process {:#x} is ended: {why}", call.pid);
+    let why = super::reason(cause, &name, panic);
+    match cause {
+        Cause::Panic => eprintln!("[process] BUG: process {:#x} is ended: {why}", call.pid),
+        Cause::NoMemory { .. } => eprintln!("[process] process {:#x} is ended: {why}", call.pid),
+    }
     // Its other threads stop where they next come for its lock.
     lock.abandon();
     if let Some(ended) = ENDED.get() {
-        ended(call.pid, NO_MEMORY);
+        ended(call.pid, cause.exit_code());
     }
     stop_for_good()
 }
@@ -176,13 +212,47 @@ fn stop_for_good() -> ! {
     }
 }
 
+/// OTW_TEST_PANIC=name;name: whether a call of `name` panics in the
+/// middle of the call ([`super::panic_on_purpose`]), to try ending only
+/// the program on a bug in its call (#365), as the bare-metal kernel's
+/// runner does.
+pub fn test_panic(name: &ImportName) -> bool {
+    static NAMES: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let Some(names) = NAMES.get_or_init(|| std::env::var("OTW_TEST_PANIC").ok().filter(|v| !v.is_empty())) else { return false };
+    matches!(name, ImportName::ByName(name) if super::names(names, name.as_str()))
+}
+
 /// For the runner (`otw-vm`): a thread that comes for the lock of a
 /// process given up stops there for good (the library's tests leave it
-/// unset: such a thread panics).
+/// unset: such a thread panics), and a panic in a nested process's call
+/// ends only that process ([`install_panic_hook`]).
 pub fn install() {
     crate::lock::set_on_abandoned(|| {
         eprintln!("[process] a thread stops: its process was ended");
         stop_for_good()
+    });
+    install_panic_hook();
+}
+
+/// Put [`panicked`] in front of the panic hook (once): a panic in a
+/// nested process's call that may end alone ends the process there; any
+/// other goes to the hook set before (std's: printed, then the run stops
+/// as before).
+pub fn install_panic_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let payload = info.payload();
+            let message = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("a panic with no message");
+            let at = info.location().map(|l| (l.file(), l.line(), l.column()));
+            panicked(&super::panic_text(message, at));
+            before(info)
+        }));
     });
 }
 
@@ -279,6 +349,91 @@ mod tests {
         assert!(std::thread::spawn(move || other.acquire()).join().is_err());
     }
 
+    /// Wait until process `pid` has ended (its exit code).
+    fn wait_for_end(pid: u32) -> u32 {
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(code) = exit_code(pid) {
+                return code;
+            }
+            assert!(started.elapsed().as_secs() < 20, "the process did not end");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_panic_in_a_nested_process_call_ends_only_that_process() {
+        // #365: the code serving a call indexes past a list's end, with
+        // the process's lock held and its state borrowed. Unset, std's
+        // hook would print it and the panic would abort the whole run at
+        // the Unicorn hook's C frame.
+        install_panic_hook();
+        let pid = nested_process();
+        let lock = BigLock::new();
+        let served = {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                let _hold = crate::lock::Hold::new(&lock);
+                let name = ImportName::ByName("MessageBoxW".into());
+                let _call = serving(pid, &lock, "USER32.dll", &name);
+                let state = std::cell::RefCell::new(0u8);
+                let _borrowed = state.borrow_mut();
+                super::super::panic_on_purpose();
+                "returned"
+            })
+        };
+        assert_eq!(wait_for_end(pid), INTERNAL_ERROR);
+        assert!(lock.abandoned());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!served.is_finished(), "given up where it stood: it neither returned nor unwound");
+        // Another thread of the process goes no further at the lock.
+        let other = lock.clone();
+        assert!(std::thread::spawn(move || other.acquire()).join().is_err());
+        // Other panics go on as before, after it too.
+        assert!(std::thread::spawn(|| super::super::panic_on_purpose()).join().is_err());
+    }
+
+    #[test]
+    fn a_panic_that_may_not_end_the_process_alone_goes_on_as_before() {
+        install_panic_hook();
+        // The runner's own work (no call), the first process of the run, a
+        // lock others need, another process's lock: the panic unwinds (on
+        // the runner it stops the run, as before) and no process ends.
+        let pid = nested_process();
+        let outside = std::thread::spawn(super::super::panic_on_purpose);
+        assert!(outside.join().is_err());
+        let first = std::thread::spawn(move || {
+            let lock = BigLock::new();
+            let _hold = crate::lock::Hold::new(&lock);
+            let name = ImportName::ByName("ReadFile".into());
+            let _call = serving(0x7777_0003, &lock, "KERNEL32.dll", &name);
+            super::super::panic_on_purpose();
+        });
+        assert!(first.join().is_err());
+        let table = std::thread::spawn(move || {
+            let lock = BigLock::new();
+            let _hold = crate::lock::Hold::new(&lock);
+            let name = ImportName::ByName("ReadFile".into());
+            let _call = serving(pid, &lock, "KERNEL32.dll", &name);
+            let table = crate::platform::sync::Mutex::new(());
+            let _held = table.lock().unwrap();
+            super::super::panic_on_purpose();
+        });
+        assert!(table.join().is_err());
+        let other = std::thread::spawn(move || {
+            let own = BigLock::new();
+            let other = BigLock::new();
+            let _looked = crate::lock::Hold::look(&other).unwrap();
+            let _hold = crate::lock::Hold::new(&own);
+            let name = ImportName::ByName("ReadFile".into());
+            let _call = serving(pid, &own, "KERNEL32.dll", &name);
+            assert!(matches!(decide_for(None), Some((Verdict::StopKernel("another program's lock is held"), _))));
+            super::super::panic_on_purpose();
+        });
+        assert!(other.join().is_err());
+        assert_eq!(exit_code(pid), None, "the process goes on");
+    }
+
     /// Formatted, it asks for a block no heap gives (a `Display` that
     /// allocates as it goes, as a program's name read in full would).
     struct Huge;
@@ -357,7 +512,7 @@ mod tests {
             let _held = table.lock().unwrap();
             assert!(matches!(decide(1 << 40), Some((Verdict::StopKernel(_), _))));
             drop(_held);
-            assert!(matches!(decide(1 << 40), Some((Verdict::EndProgram { bytes: 1_099_511_627_776 }, _))));
+            assert!(matches!(decide(1 << 40), Some((Verdict::EndProgram(Cause::NoMemory { bytes: 1_099_511_627_776 }), _))));
         }
         // A callback's call inside the call is named, then the outer one
         // again.

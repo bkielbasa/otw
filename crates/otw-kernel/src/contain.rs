@@ -1,21 +1,28 @@
-//! Ending only the program when a block made for it cannot be had (#349).
+//! Ending only the program when its call cannot go on: a block made for
+//! it cannot be had (#349), or OTW's code serving it panics (#365: an
+//! index out of range, an `unwrap` of a program's bad input, a `RefCell`
+//! borrowed twice).
 //!
 //! The bare-metal kernel is built with `panic = "abort"` on a stable
 //! toolchain, for UEFI targets whose prebuilt `core` cannot unwind: a
-//! panic cannot be caught at the system-call boundary. So when the heap
-//! cannot give a block that a program's call asked for, the kernel's panic
-//! handler, on the stack of the task serving the call, decides here
-//! whether it may give up that task for good (the program ends, every
-//! other program and the desktop go on) or must stop the whole OS (the
-//! blue screen, as before).
+//! panic cannot be caught at the system-call boundary. So when a
+//! program's call cannot go on, the kernel's panic handler, on the stack
+//! of the task serving the call, decides here whether it may give up that
+//! task for good (the program ends, every other program and the desktop
+//! go on) or must stop the whole OS (the blue screen, as before).
 //!
 //! Giving the task up skips every destructor below it: what it held stays
 //! held. That is acceptable only for what belonged to the program alone
 //! (its lock, its state, its address space: given up with it, see
 //! `lock::BigLock::abandon`), never for what other programs share. So the
 //! task must hold no kernel-wide lock (the kernel counts them per task),
-//! must not be in an interrupt handler, and must not have stopped while
-//! already giving up a program.
+//! no other program's lock, must not be in an interrupt handler, and must
+//! not have stopped while already giving up a program. What the panic was
+//! does not matter beyond that: whatever state it left half-changed is
+//! the program's own (anything shared sits behind a counted lock), and it
+//! is never looked at again. A bug in the subsystem then ends one program
+//! with a notice naming the panic and where it was, and a log line that
+//! says BUG, instead of the blue screen.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -44,7 +51,7 @@ pub fn fallible() {}
 pub struct Stopped {
     /// The block that could not be had (its size), if that is why the
     /// kernel stopped: `allocation_failed` of the panic's message (None:
-    /// any other panic).
+    /// any other panic, a bug).
     pub failed_block: Option<usize>,
     /// Whether the task serves a program's call (`sched::current_call`).
     pub serving_call: bool,
@@ -54,6 +61,10 @@ pub struct Stopped {
     /// Kernel-wide locks the task holds (the scheduler's, the heap's
     /// excepted: never held where a block is refused).
     pub locks_held: u32,
+    /// Locks of other processes the task holds (`lock::others_held`: a
+    /// call that looks at another program, a program started inside
+    /// another's call), which that process's threads would wait for.
+    pub others_locks: u32,
     /// Whether interrupts were on (off: an interrupt handler, or a spell
     /// that must not be cut short).
     pub interrupts_on: bool,
@@ -61,11 +72,46 @@ pub struct Stopped {
     pub containing: bool,
 }
 
+/// Why a program's call could not go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// A block of `bytes` could not be had (#349).
+    NoMemory { bytes: usize },
+    /// OTW's code serving the call panicked: a bug (#365).
+    Panic,
+}
+
+/// STATUS_NO_MEMORY: the exit code of a process given up because a block
+/// its call needed could not be had.
+pub const NO_MEMORY: u32 = 0xC000_0017;
+
+/// STATUS_INTERNAL_ERROR: the exit code of a process given up because
+/// OTW's code serving its call panicked.
+pub const INTERNAL_ERROR: u32 = 0xC000_00E5;
+
+impl Cause {
+    /// The cause of a panic whose message is `message`.
+    pub fn of(message: &str) -> Self {
+        match allocation_failed(message) {
+            Some(bytes) => Cause::NoMemory { bytes },
+            None => Cause::Panic,
+        }
+    }
+
+    /// The exit code the process ends with, for whoever waits for it.
+    pub fn exit_code(self) -> u32 {
+        match self {
+            Cause::NoMemory { .. } => NO_MEMORY,
+            Cause::Panic => INTERNAL_ERROR,
+        }
+    }
+}
+
 /// What to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// End only the program: a block of `bytes` could not be had.
-    EndProgram { bytes: usize },
+    /// End only the program, for this cause.
+    EndProgram(Cause),
     /// Stop the kernel (the blue screen), for this reason (logged).
     StopKernel(&'static str),
 }
@@ -80,12 +126,9 @@ pub fn allocation_failed(message: &str) -> Option<usize> {
 }
 
 /// Whether the kernel may end only the program (see the module's text).
+/// The same rules hold for a block that could not be had and for any
+/// other panic: what decides is what the task holds, not why it stopped.
 pub fn verdict(stopped: &Stopped) -> Verdict {
-    let Some(bytes) = stopped.failed_block else {
-        // A bug (an index out of range, a borrow taken twice): the state
-        // it left may be anyone's.
-        return Verdict::StopKernel("not a block that could not be had");
-    };
     if stopped.containing {
         return Verdict::StopKernel("stopped again while ending a program");
     }
@@ -98,13 +141,59 @@ pub fn verdict(stopped: &Stopped) -> Verdict {
     if stopped.locks_held != 0 {
         return Verdict::StopKernel("a lock other programs need is held");
     }
-    Verdict::EndProgram { bytes }
+    if stopped.others_locks != 0 {
+        return Verdict::StopKernel("another program's lock is held");
+    }
+    Verdict::EndProgram(match stopped.failed_block {
+        Some(bytes) => Cause::NoMemory { bytes },
+        None => Cause::Panic,
+    })
+}
+
+/// A panic as the log and the notice show it: its message, and where in
+/// OTW's code it was (`file:line:column`), if known.
+pub fn panic_text(message: &str, at: Option<(&str, u32, u32)>) -> String {
+    match at {
+        Some((file, line, column)) => format!("{message} (at {}:{line}:{column})", in_repository(file)),
+        None => String::from(message),
+    }
+}
+
+/// A source file's path from the repository's root (`crates/...`,
+/// `baremetal/...`), not the build machine's folder it was built in.
+fn in_repository(file: &str) -> &str {
+    const ROOTS: [&str; 3] = ["crates/", "baremetal/", "src/"];
+    if ROOTS.iter().any(|root| file.starts_with(root)) {
+        return file;
+    }
+    ROOTS
+        .iter()
+        .find_map(|root| file.find(&format!("/{root}")).map(|at| &file[at + 1..]))
+        .unwrap_or(file)
 }
 
 /// Why the program ended, for its log line and the desktop's notice:
-/// `call` names the import being served (`iat::stopped_during`'s form).
-pub fn reason(bytes: usize, call: &str) -> String {
-    format!("out of memory in {call}: a block of {} could not be had", amount(bytes))
+/// `call` names the import being served (`iat::stopped_during`'s form),
+/// `panic` the panic ([`panic_text`]; only a bug's reason shows it).
+pub fn reason(cause: Cause, call: &str, panic: &str) -> String {
+    match cause {
+        Cause::NoMemory { bytes } => format!("out of memory in {call}: a block of {} could not be had", amount(bytes)),
+        Cause::Panic => format!("a bug in OTW in {call}: {panic}"),
+    }
+}
+
+/// Whether a test setting's list (`;` between: OTW_TEST_NO_MEMORY,
+/// OTW_TEST_PANIC) names the import `name`.
+pub fn names(list: &str, name: &str) -> bool {
+    list.split(';').any(|n| !n.is_empty() && n == name)
+}
+
+/// OTW_TEST_PANIC: panic as a bug in a call's code would, by indexing
+/// past the end of a list (#365), to try ending only the program.
+pub fn panic_on_purpose() {
+    let list: Vec<u8> = Vec::new();
+    let index = core::hint::black_box(8usize);
+    core::hint::black_box(list[index]);
 }
 
 /// A byte count as people read it (MiB, GiB above a few of them).
@@ -231,9 +320,16 @@ mod tests {
             serving_call: true,
             pid: 0x1c,
             locks_held: 0,
+            others_locks: 0,
             interrupts_on: true,
             containing: false,
         }
+    }
+
+    fn bug() -> Stopped {
+        // #365: a call whose code indexes past a list's end (a program's
+        // bad input), with the process's state borrowed.
+        Stopped { failed_block: allocation_failed("index out of bounds: the len is 3 but the index is 8"), ..paint() }
     }
 
     #[test]
@@ -247,31 +343,97 @@ mod tests {
 
     #[test]
     fn a_block_a_programs_call_could_not_have_ends_only_the_program() {
-        assert_eq!(verdict(&paint()), Verdict::EndProgram { bytes: 8_570_923_464 });
+        assert_eq!(verdict(&paint()), Verdict::EndProgram(Cause::NoMemory { bytes: 8_570_923_464 }));
+    }
+
+    #[test]
+    fn any_panic_in_a_programs_call_ends_only_the_program() {
+        // #365: an index out of range, an `unwrap` on None, a `RefCell`
+        // borrowed twice, a debug assertion: the same rules as a block
+        // that could not be had.
+        for message in [
+            "index out of bounds: the len is 3 but the index is 8",
+            "called `Option::unwrap()` on a `None` value",
+            "already borrowed: BorrowMutError",
+            "assertion failed: size <= 0x1000",
+        ] {
+            let stopped = Stopped { failed_block: allocation_failed(message), ..bug() };
+            assert_eq!(verdict(&stopped), Verdict::EndProgram(Cause::Panic), "{message}");
+        }
     }
 
     #[test]
     fn the_kernel_stops_when_ending_the_program_is_not_safe() {
-        let other_panic = Stopped { failed_block: allocation_failed("already borrowed: BorrowMutError"), ..paint() };
-        assert!(matches!(verdict(&other_panic), Verdict::StopKernel(_)));
-        // The desktop's own work, or the kernel's.
-        assert!(matches!(verdict(&Stopped { serving_call: false, ..paint() }), Verdict::StopKernel(_)));
-        assert!(matches!(verdict(&Stopped { pid: 0, ..paint() }), Verdict::StopKernel(_)));
-        // The process table, the file system: other programs need them.
-        assert!(matches!(verdict(&Stopped { locks_held: 1, ..paint() }), Verdict::StopKernel(_)));
-        assert!(matches!(verdict(&Stopped { interrupts_on: false, ..paint() }), Verdict::StopKernel(_)));
-        // Out of memory again while giving the program up.
-        assert!(matches!(verdict(&Stopped { containing: true, ..paint() }), Verdict::StopKernel(_)));
+        // The same for a block that could not be had and for a bug.
+        for stopped in [paint(), bug()] {
+            // The desktop's own work, or the kernel's.
+            assert!(matches!(verdict(&Stopped { serving_call: false, ..stopped }), Verdict::StopKernel(_)));
+            assert!(matches!(verdict(&Stopped { pid: 0, ..stopped }), Verdict::StopKernel(_)));
+            // The process table, the file system: other programs need them.
+            assert!(matches!(verdict(&Stopped { locks_held: 1, ..stopped }), Verdict::StopKernel(_)));
+            // Another program's lock (a look at it, a program started
+            // inside the call): its threads would wait for good.
+            assert_eq!(
+                verdict(&Stopped { others_locks: 1, ..stopped }),
+                Verdict::StopKernel("another program's lock is held")
+            );
+            assert!(matches!(verdict(&Stopped { interrupts_on: false, ..stopped }), Verdict::StopKernel(_)));
+            // Stopped again while giving the program up.
+            assert!(matches!(verdict(&Stopped { containing: true, ..stopped }), Verdict::StopKernel(_)));
+        }
+    }
+
+    #[test]
+    fn each_cause_has_its_exit_code() {
+        assert_eq!(Cause::of("memory allocation of 4096 bytes failed"), Cause::NoMemory { bytes: 4096 });
+        assert_eq!(Cause::of("already borrowed: BorrowMutError"), Cause::Panic);
+        assert_eq!(Cause::NoMemory { bytes: 1 }.exit_code(), 0xC000_0017, "STATUS_NO_MEMORY");
+        assert_eq!(Cause::Panic.exit_code(), 0xC000_00E5, "STATUS_INTERNAL_ERROR");
     }
 
     #[test]
     fn the_reason_names_the_call_and_the_size() {
+        let no_memory = |bytes| Cause::NoMemory { bytes };
         assert_eq!(
-            reason(8_570_923_464, "GDI32.dll!CreateDIBSection"),
+            reason(no_memory(8_570_923_464), "GDI32.dll!CreateDIBSection", ""),
             "out of memory in GDI32.dll!CreateDIBSection: a block of 7 GiB could not be had"
         );
-        assert_eq!(reason(100 << 20, "x!y"), "out of memory in x!y: a block of 100 MiB could not be had");
-        assert_eq!(reason(4096, "x!y"), "out of memory in x!y: a block of 4096 bytes could not be had");
+        assert_eq!(reason(no_memory(100 << 20), "x!y", ""), "out of memory in x!y: a block of 100 MiB could not be had");
+        assert_eq!(reason(no_memory(4096), "x!y", ""), "out of memory in x!y: a block of 4096 bytes could not be had");
+    }
+
+    #[test]
+    fn a_bugs_reason_names_the_call_the_panic_and_where_it_was() {
+        let panic = panic_text("index out of bounds: the len is 0 but the index is 8", Some(("crates/otw-win32-core/src/win32/x.rs", 12, 5)));
+        assert_eq!(
+            reason(Cause::Panic, "USER32.dll!MessageBoxW", &panic),
+            "a bug in OTW in USER32.dll!MessageBoxW: index out of bounds: the len is 0 but the index is 8 (at crates/otw-win32-core/src/win32/x.rs:12:5)"
+        );
+        assert_eq!(panic_text("explicit panic", None), "explicit panic");
+        // The build machine's folder is left out.
+        assert_eq!(
+            panic_text("x", Some(("/home/b/Projects/otw-runs/a365-vm/crates/otw-kernel/src/contain.rs", 183, 31))),
+            "x (at crates/otw-kernel/src/contain.rs:183:31)"
+        );
+        assert_eq!(panic_text("x", Some(("/build/otw/baremetal/src/runner.rs", 1, 2))), "x (at baremetal/src/runner.rs:1:2)");
+        assert_eq!(panic_text("x", Some(("/build/otw/src/vm.rs", 1, 2))), "x (at src/vm.rs:1:2)");
+        assert_eq!(panic_text("x", Some(("src/vm.rs", 1, 2))), "x (at src/vm.rs:1:2)");
+    }
+
+    #[test]
+    fn a_test_setting_names_imports() {
+        assert!(names("MessageBoxW;WriteFile", "WriteFile"));
+        assert!(!names("MessageBoxW;WriteFile", "Write"));
+        assert!(!names("", ""));
+        assert!(!names("a;;b", ""));
+    }
+
+    #[test]
+    fn the_test_panic_is_an_index_out_of_range() {
+        let message = std::panic::catch_unwind(panic_on_purpose).unwrap_err();
+        let message = message.downcast_ref::<String>().unwrap();
+        assert_eq!(message, "index out of bounds: the len is 0 but the index is 8");
+        assert_eq!(Cause::of(message), Cause::Panic);
     }
 
     #[test]

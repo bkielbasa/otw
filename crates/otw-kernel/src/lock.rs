@@ -723,6 +723,31 @@ pub fn released<R>(f: impl FnOnce() -> R) -> R {
     result
 }
 
+/// How many locks of processes other than `own`'s this host thread holds
+/// (#365): a thread given up in the middle of a call of `own`'s process
+/// would keep them for good, and their processes' threads would wait for
+/// ever. `u32::MAX` if the list of them is being changed (a thread given
+/// up then could hold any). Never waits for a lock this thread holds: the
+/// caller asks only once it holds no lock of the library (each lock's
+/// owner is behind one of those).
+pub fn others_held(own: *const BigLock) -> u32 {
+    ACTIVE
+        .try_with(|active| match active.try_borrow() {
+            Ok(active) => {
+                let mut seen: Vec<*const BigLock> = Vec::new();
+                for (lock, _) in active.iter() {
+                    let at = Arc::as_ptr(lock);
+                    if at != own && !seen.contains(&at) && lock.held() {
+                        seen.push(at);
+                    }
+                }
+                seen.len() as u32
+            }
+            Err(_) => u32::MAX,
+        })
+        .unwrap_or(0)
+}
+
 /// Whether this host thread holds the lock of the process it is in the
 /// system for (false outside any).
 pub fn holding() -> bool {
@@ -887,6 +912,35 @@ mod tests {
         assert!(std::thread::spawn(move || later.acquire()).join().is_err());
         let later = lock.clone();
         assert!(std::thread::spawn(move || later.acquire_urgent()).join().is_err());
+    }
+
+    #[test]
+    fn locks_of_other_processes_held_are_counted() {
+        // #365: a call of one process that holds another's lock (a look
+        // at it, a program started inside the call) may not be given up.
+        let own = BigLock::new();
+        let other = BigLock::new();
+        assert_eq!(others_held(Arc::as_ptr(&own)), 0, "no lock held");
+        let _own = Hold::new(&own);
+        let _again = Hold::new(&own);
+        assert_eq!(others_held(Arc::as_ptr(&own)), 0, "its own lock, twice");
+        {
+            let _looked = Hold::look(&other).unwrap();
+            let _twice = Hold::new(&other);
+            assert_eq!(others_held(Arc::as_ptr(&own)), 1, "another's, once however often taken");
+        }
+        assert_eq!(others_held(Arc::as_ptr(&own)), 0, "given back");
+        // Its own lock given back while it waits: the other's still counts.
+        drop(_again);
+        drop(_own);
+        let _other = Hold::new(&other);
+        let _own = Hold::new(&own);
+        unlocked(|| assert_eq!(others_held(Arc::as_ptr(&own)), 1));
+        // The list being changed: anything may be held.
+        ACTIVE.with(|active| {
+            let _changing = active.borrow_mut();
+            assert_eq!(others_held(Arc::as_ptr(&own)), u32::MAX);
+        });
     }
 
     #[test]

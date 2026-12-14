@@ -2903,6 +2903,11 @@ fn install_hooks<'a>(
                 let _state = thunk_state.borrow_mut();
                 super::contain::host::ask_too_much();
             }
+            if super::contain::host::test_panic(&entry.name) {
+                // A bug in the call's code (#365), the process's state borrowed.
+                let _state = thunk_state.borrow_mut();
+                super::contain::panic_on_purpose();
+            }
             let outcome = {
                 let mut memory = UnicornGuestMemory {
                     uc,

@@ -130,6 +130,38 @@ fn a_block_a_child_cannot_have_ends_the_child_not_the_run() {
     assert!(stdout.contains(&format!("guest exited with status {status:#010x}")), "{stdout}\n{stderr}");
 }
 
+#[test]
+fn a_panic_in_a_childs_call_ends_the_child_not_the_run() {
+    // #365: as above, but the child's WriteFile panics (OTW_TEST_PANIC:
+    // an index out of range, as a bug in the call's code would) with the
+    // process's state borrowed. Before, the panic aborted the whole run at
+    // the Unicorn hook's C frame; now only the child ends, with
+    // STATUS_INTERNAL_ERROR, and the parent sees that.
+    let drive = drive::own("spawn-vm").join("panic");
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(drive.join("OTW/SPAWN.EXE"))
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env("OTW_TEST_PANIC", "WriteFile")
+        .env_remove("OTW_INPUT")
+        .env_remove("OTW_IDLE_EXIT")
+        .output()
+        .expect("otw-vm runs");
+    let _ = fs::remove_dir_all(&drive);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "otw-vm failed ({:?}): {stderr}", output.status);
+    assert!(
+        stderr.contains("BUG: process") && stderr.contains("is ended: a bug in OTW in KERNEL32.dll!WriteFile: index out of bounds: the len is 0 but the index is 8 (at "),
+        "{stderr}"
+    );
+    let status = 0xC000_00E5u32.wrapping_mul(1000);
+    assert!(stdout.contains(&format!("guest exited with status {status:#010x}")), "{stdout}\n{stderr}");
+}
+
 /// The bare-metal kernel's heap refuses a block too large to give, where
 /// Linux would promise it: the runner here does too (#348).
 #[global_allocator]

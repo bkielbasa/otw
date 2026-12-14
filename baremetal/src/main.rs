@@ -767,25 +767,34 @@ pub fn fatal(message: &str) -> ! {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
-    // A block a program's call needed that the heap could not give ends
-    // only that program, when that is safe (#349).
+    // A program's call that cannot go on (a block it needed that the heap
+    // could not give, #349; any other panic in OTW's code serving it, a
+    // bug, #365) ends only that program, when that is safe.
     if let Some((call, runner_at, pid, locks_held, containing)) = sched::stopped_task() {
+        use otw_vm::kernel::contain;
         let mut said = String::new();
         let _ = core::fmt::write(&mut said, format_args!("{}", info.message()));
-        let stopped = otw_vm::kernel::contain::Stopped {
-            failed_block: otw_vm::kernel::contain::allocation_failed(&said),
-            serving_call: call != 0 && runner_at != 0,
+        let serving_call = call != 0 && runner_at != 0;
+        let stopped = contain::Stopped {
+            failed_block: contain::allocation_failed(&said),
+            serving_call,
             pid,
             locks_held,
+            // (Asked only with no kernel-wide lock held: each process
+            // lock's owner is behind one.)
+            others_locks: if serving_call && locks_held == 0 && !containing { runner::others_locks_held(runner_at) } else { 0 },
             interrupts_on: arch::interrupts_enabled(),
             containing,
         };
-        match otw_vm::kernel::contain::verdict(&stopped) {
-            otw_vm::kernel::contain::Verdict::EndProgram { bytes } => runner::contain(runner_at, call, bytes),
-            otw_vm::kernel::contain::Verdict::StopKernel(why) if otw_vm::kernel::contain::allocation_failed(&said).is_some() => {
-                log!("OTW kernel: a block could not be had; the kernel stops: {why}");
+        match contain::verdict(&stopped) {
+            contain::Verdict::EndProgram(cause) => {
+                let at = info.location().map(|l| (l.file(), l.line(), l.column()));
+                runner::contain(runner_at, call, cause, &contain::panic_text(&said, at))
             }
-            otw_vm::kernel::contain::Verdict::StopKernel(_) => {}
+            contain::Verdict::StopKernel(why) if serving_call && pid != 0 => {
+                log!("OTW kernel: a program's call cannot go on; the kernel stops: {why}");
+            }
+            contain::Verdict::StopKernel(_) => {}
         }
     }
     let mut message = String::new();

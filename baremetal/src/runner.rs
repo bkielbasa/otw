@@ -544,6 +544,9 @@ pub(crate) struct Runner {
     /// OTW_TEST_NO_MEMORY: the imports (by name, `;` between) whose calls
     /// ask the heap for a block it cannot give (#349).
     no_memory: Option<String>,
+    /// OTW_TEST_PANIC: the imports whose calls panic in the middle of the
+    /// call, as a bug in their code would (#365).
+    panic_in: Option<String>,
     /// Its threads not stopped yet (#364: the memory of a process given
     /// up goes once none is left).
     threads: otw_vm::kernel::contain::Threads,
@@ -1204,13 +1207,20 @@ impl Runner {
             }
         }
         let args: &[u64] = args;
-        if self.no_memory.as_deref().is_some_and(|names| names.split(';').any(|name| entry.name.as_str() == Some(name))) {
+        let named = |list: &Option<String>| list.as_deref().zip(entry.name.as_str()).is_some_and(|(list, name)| otw_vm::kernel::contain::names(list, name));
+        if named(&self.no_memory) {
             // OTW_TEST_NO_MEMORY: a block the heap cannot give, asked for
             // in the middle of the call (the process's state borrowed), as
             // a program's numbers once did (#336): only the program ends.
             let _state = self.state.borrow_mut();
             let block: Vec<u8> = Vec::with_capacity(1 << 40);
             core::hint::black_box(&block);
+        }
+        if named(&self.panic_in) {
+            // OTW_TEST_PANIC: a bug in the call's code, the process's
+            // state borrowed (#365): only the program ends.
+            let _state = self.state.borrow_mut();
+            otw_vm::kernel::contain::panic_on_purpose();
         }
         let first_args = [0, 1, 2, 3].map(|i| args.get(i).copied().unwrap_or(0));
         let started = self.trace_status.then(crate::apic::now_us);
@@ -1953,20 +1963,27 @@ fn finish_process(pid: u32, path: &str, ended: &Ended) {
     crate::load::forget(pid);
 }
 
-/// STATUS_NO_MEMORY: the exit code of a process given up because a block
-/// its call needed could not be had (#349).
-const NO_MEMORY: u32 = 0xC000_0017;
+/// Locks of processes other than `runner`'s (the running task's, as
+/// `sched::calling` names it) that the running task holds (#365: given up,
+/// it would keep them for good). Asked by the panic handler only when the
+/// task holds no kernel-wide lock.
+pub(crate) fn others_locks_held(runner: usize) -> u32 {
+    // SAFETY: the task's runner, which lives while the call is served.
+    let runner = unsafe { &*(runner as *const Runner) };
+    otw_vm::kernel::lock::others_held(alloc::sync::Arc::as_ptr(&runner.lock))
+}
 
-/// End only the program whose call the running task serves: a block of
-/// `bytes` that call needed could not be had (the panic handler decided
-/// so: `otw_vm::kernel::contain`). The task is given up for good, with
+/// End only the program whose call the running task serves: the call
+/// cannot go on (`cause`: a block it needed could not be had, or OTW's
+/// code serving it panicked, `panic`: `contain::panic_text`), and the
+/// panic handler decided so (`otw_vm::kernel::contain`). The task is given up for good, with
 /// everything on its stack (the process's lock, its state, borrowed:
 /// never looked at again); the rest of the system lets the process go by
 /// its process id alone. Never returns.
 ///
 /// `runner` and `call`: the task's (`sched::calling`), which live while the
 /// call is served, and stay (nothing below this task is dropped).
-pub(crate) fn contain(runner: usize, call: usize, bytes: usize) -> ! {
+pub(crate) fn contain(runner: usize, call: usize, cause: otw_vm::kernel::contain::Cause, panic: &str) -> ! {
     let task = crate::sched::current();
     task.containing = true;
     let pid = task.pid;
@@ -1974,8 +1991,11 @@ pub(crate) fn contain(runner: usize, call: usize, bytes: usize) -> ! {
     let runner_at = runner;
     let runner = unsafe { &*(runner as *const Runner) };
     let call = unsafe { &*(call as *const IatEntry) };
-    let why = otw_vm::kernel::contain::reason(bytes, &otw_vm::kernel::iat::call_name(call));
-    log!("OTW kernel: {} (process {pid:#x}) is ended: {why}", runner.name);
+    let why = otw_vm::kernel::contain::reason(cause, &otw_vm::kernel::iat::call_name(call), panic);
+    match cause {
+        otw_vm::kernel::contain::Cause::Panic => log!("OTW kernel: BUG: {} (process {pid:#x}) is ended: {why}", runner.name),
+        otw_vm::kernel::contain::Cause::NoMemory { .. } => log!("OTW kernel: {} (process {pid:#x}) is ended: {why}", runner.name),
+    }
     // Its other threads stop where they next come for its lock (in the
     // kernel already, or back from program code: woken on their CPUs);
     // the desktop and status reports, looking, get nothing.
@@ -1990,7 +2010,7 @@ pub(crate) fn contain(runner: usize, call: usize, bytes: usize) -> ! {
     }
     RUNNERS.lock().unwrap().retain(|&r| r != runner_at);
     crate::desktop::program_gone(&runner.lock, &runner.name, &why);
-    otw_vm::win32::spawn::ended_pid(pid, NO_MEMORY, None);
+    otw_vm::win32::spawn::ended_pid(pid, cause.exit_code(), None);
     crate::load::forget(pid);
     // Its threads asleep come back, to stop at the lock (#364).
     crate::sched::wake_process(pid);
@@ -2265,6 +2285,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         last_rsp: PerTask::new(),
         trace_status: otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0"),
         no_memory: otw_vm::platform::env::var("OTW_TEST_NO_MEMORY").ok().filter(|v| !v.is_empty()),
+        panic_in: otw_vm::platform::env::var("OTW_TEST_PANIC").ok().filter(|v| !v.is_empty()),
         threads: otw_vm::kernel::contain::Threads::new(),
         resume: PerTask::new(),
         resume_full: PerTask::new(),
