@@ -25,6 +25,7 @@ win32/mod.rs itself (ApiContext, the dispatch). Integration tests
 
 usage:
   scripts/module-deps.py [--root DIR] [--json FILE] [--crates] [--tests]
+  scripts/module-deps.py --check     # exit 1 on a wrong-way reference (tests/layering.rs)
   scripts/module-deps.py --self-test
 
 Default output: one line per edge `FROM -> TO refs=N items=N files=N`
@@ -221,6 +222,7 @@ class Crate:
         self.children = defaultdict(set)
         self.test_files = set()
         self.spans = {}  # rel path -> [(start, end, modpath, is_test)]
+        self.test_spans = {}  # rel path -> [(start, end)]: other #[cfg(test)] items and statements
         self.prefix = prefix
         self.root_items = set()
         self.file_modules = set()
@@ -308,13 +310,14 @@ class Crate:
                 self.modules.add(path)
                 self.children[base].add(s[2])
             self.spans[rel] = resolved
+            self.test_spans[rel] = cfg_test_spans(text)
         for rel, (mp, _, _) in self.files.items():
             if any(mp[:k] in test_mods for k in range(1, len(mp) + 1)):
                 self.test_files.add(rel)
 
     def scope_at(self, rel, pos):
         mp = self.files[rel][0]
-        is_test = rel in self.test_files
+        is_test = rel in self.test_files or any(s <= pos < e for s, e in self.test_spans.get(rel, []))
         best = None
         for s in self.spans.get(rel, []):
             if s[0] < pos < s[1] and (best is None or s[0] > best[0]):
@@ -332,6 +335,51 @@ def match_braces(text):
         elif c == "}" and stack:
             pairs[stack.pop()] = i
     return pairs
+
+
+def is_cfg_test(attr):
+    """Whether an attribute's text (inside `#[...]`) is a cfg that holds
+    only in tests (not `not(test)`)."""
+    return bool(re.match(r"\s*cfg\s*\(", attr) and re.search(r"\btest\b", attr) and not re.search(r"not\s*\(\s*test\s*\)", attr))
+
+
+def cfg_test_spans(text):
+    """The items and statements other than modules that a #[cfg(test)]
+    attribute keeps out of the normal build (`#[cfg(test)] fn helper()
+    {..}`, `#[cfg(test)] crate::leaves::register();`, a field): from the
+    attribute to the `;` or `,` that ends them, or the block that does."""
+    spans = []
+    for m in re.finditer(r"#\s*\[", text):
+        close = text.find("]", m.end())
+        if close < 0 or not is_cfg_test(text[m.end():close]):
+            continue
+        i = close + 1
+        # Further attributes.
+        while True:
+            a = re.match(r"\s*#\s*\[[^\]]*\]", text[i:])
+            if not a:
+                break
+            i += a.end()
+        if re.match(r"\s*(pub(\s*\([^)]*\))?\s*)?mod\b", text[i:]):
+            continue  # a module: its span says so
+        stack, j = [], i
+        while j < len(text):
+            c = text[j]
+            if c in "([{":
+                stack.append(c)
+            elif c in ")]}":
+                if not stack:
+                    break  # the end of the block around it
+                stack.pop()
+                if c == "}" and not stack:
+                    j += 1
+                    break
+            elif c in ";," and not stack:
+                j += 1
+                break
+            j += 1
+        spans.append((m.start(), j))
+    return spans
 
 
 def cfg_test_before(text, at):
@@ -361,8 +409,7 @@ def cfg_test_before(text, at):
             s -= 1
         if s <= 0 or text[s - 1] != "#":
             return False
-        attr = text[s + 1:k - 1]
-        if re.match(r"\s*cfg\s*\(", attr) and re.search(r"\btest\b", attr) and not re.search(r"not\s*\(\s*test\s*\)", attr):
+        if is_cfg_test(text[s + 1:k - 1]):
             return True
         j = s - 1
 
@@ -688,7 +735,7 @@ CRATES = [
                        "win32::nt6::inet", "win32::nt6::iphlp", "win32::nt6::net", "win32::nt6::urlmon"]),
     ("otw-win32-crypto", ["win32::cryptapi", "win32::cryptkey", "win32::trust", "win32::nt6::wintrust", "win32::nt6::crypt"]),
     ("otw-win32-comctl", ["win32::comctl32", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs"]),
-    ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::lnk", "win32::webbrowser",
+    ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::webbrowser",
                          "win32::appassoc"]),
     ("otw-win32-com", ["win32::msxml", "win32::xml", "win32::taskschd", "win32::winrt", "win32::catmgr", "win32::bindctx",
                        "win32::picture", "win32::storage"]),
@@ -732,6 +779,44 @@ def allowed(a, b):
     if a == "otw-shader":
         return b == "otw-platform"
     return False
+
+
+def layout_violations(refs):
+    """What keeps the proposed layout from building, in normal code:
+    references between crates that point the wrong way (the registry's
+    dispatch and state aside), by (from, to) crate: [refs, items, why];
+    and every reference from the core up to a leaf, by leaf: [refs,
+    registry refs, items]."""
+    residual = edges_of(refs, residual=True)
+    bad = defaultdict(lambda: [0, set(), []])
+    for (a, b), d in residual.items():
+        ca, cb = crate_of(a), crate_of(b)
+        if not allowed(ca, cb):
+            k = (ca, cb)
+            bad[k][0] += d["refs"]
+            bad[k][1] |= {b + "::" + i for i in d["items"]}
+            bad[k][2].append("%s -> %s (%d refs, %d items)" % (a, b, d["refs"], len(d["items"])))
+    up = defaultdict(lambda: [0, 0, set()])
+    for r in refs:
+        if r.test or crate_of(r.src_unit) != "otw-win32-core":
+            continue
+        cb = crate_of(r.dst_unit)
+        if cb in LEAF_CRATES:
+            up[cb][0] += 1
+            up[cb][1] += is_registry_ref(r)
+            up[cb][2].add(r.dst_unit + "::" + r.item)
+    return bad, up
+
+
+def check_layout(refs, out=sys.stdout):
+    """--check: whether nothing points the wrong way (no WRONG edge, and
+    CORE-LEAF is 0); what does, on `out`. tests/layering.rs runs it."""
+    bad, up = layout_violations(refs)
+    for (ca, cb), (n, items, why) in sorted(bad.items()):
+        print("WRONG %s -> %s refs=%d: %s" % (ca, cb, n, "; ".join(sorted(why))), file=out)
+    for cb, (n, _reg, items) in sorted(up.items()):
+        print("CORE-LEAF %s refs=%d: %s" % (cb, n, ", ".join(sorted(items))), file=out)
+    return not bad and not up
 
 
 # --------------------------------------------------------------------------
@@ -823,6 +908,8 @@ def main():
     ap.add_argument("--tests", action="store_true", help="the units each tests/*.rs and the lib's unit tests use")
     ap.add_argument("--sites", type=int, default=0, help="list up to N reference sites per edge")
     ap.add_argument("--test-dlls", metavar="DIR", help="scripts/test-dlls.sh's output: each test's DLLs and crates")
+    ap.add_argument("--check", action="store_true",
+                    help="exit 1 if a reference points the wrong way between the proposed crates (core -> leaf included)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -837,6 +924,10 @@ def main():
             print("%s\t%s\t%s\t%s" % (key, status, leaves or "-", " ".join(sorted(dlls))))
         return
     refs = scan(crate)
+    if args.check:
+        ok = check_layout(refs)
+        print("layout: %s" % ("ok" if ok else "references point the wrong way (docs/crate-split.md, section 2)"))
+        sys.exit(0 if ok else 1)
     normal = edges_of(refs)
     tests = edges_of(refs, test=True)
     units = sorted({unit_of(crate, mp) for mp, _, _ in crate.files.values()} - {None})
@@ -901,14 +992,7 @@ def main():
             nfiles[c] += 1
         for name, _ in CRATES:
             print("crate %s lines=%d files=%d unit_tests=%d" % (name, size[name], nfiles[name], ntests[name]))
-        bad = defaultdict(lambda: [0, set(), []])
-        for (a, b), d in residual.items():
-            ca, cb = crate_of(a), crate_of(b)
-            if not allowed(ca, cb):
-                k = (ca, cb)
-                bad[k][0] += d["refs"]
-                bad[k][1] |= {b + "::" + i for i in d["items"]}
-                bad[k][2].append("%s -> %s (%d refs, %d items)" % (a, b, d["refs"], len(d["items"])))
+        bad, up = layout_violations(refs)
         for (ca, cb), (n, items, why) in sorted(bad.items(), key=lambda x: -x[1][0]):
             print("WRONG %s -> %s refs=%d items=%d" % (ca, cb, n, len(items)))
             for w in sorted(why):
@@ -917,15 +1001,6 @@ def main():
         # reference from the core up to a leaf, the dispatch's and the
         # state's included.
         print("\n# core -> leaf: all references (normal code); registry = dispatch/state/COM/window-class ones")
-        up = defaultdict(lambda: [0, 0, set()])
-        for r in refs:
-            if r.test or crate_of(r.src_unit) != "otw-win32-core":
-                continue
-            cb = crate_of(r.dst_unit)
-            if cb in LEAF_CRATES:
-                up[cb][0] += 1
-                up[cb][1] += is_registry_ref(r)
-                up[cb][2].add(r.dst_unit + "::" + r.item)
         for cb in LEAF_CRATES:
             n, reg, items = up[cb]
             print("CORE-LEAF %s refs=%d registry=%d items=%d" % (cb, n, reg, len(items)))
@@ -1083,6 +1158,37 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(crate_of("kernel::cpu"), "otw-kernel")
         self.assertFalse(allowed("otw-win32-core", "otw-win32-gfx3d"))
         self.assertTrue(allowed("otw-win32-gfx3d", "otw-win32-core"))
+
+    def test_cfg_test_statements_and_items_are_test_code(self):
+        files = {
+            "lib.rs": "pub mod win32; pub mod leaves;",
+            "leaves.rs": "pub fn register() {}",
+            "win32/mod.rs": "pub mod gdi; pub mod user;",
+            "win32/gdi.rs": "fn f() {\n    #[cfg(test)]\n    crate::leaves::register();\n    crate::win32::user::g();\n}\n"
+                            "#[cfg(test)]\nfn helper() { crate::win32::user::g(); }\n"
+                            "#[cfg(not(test))]\nfn real() { crate::leaves::register(); }",
+            "win32/user.rs": "pub fn g() {}",
+        }
+        self.assertEqual(self.edges(files), {("win32::gdi", "win32::user"): 1, ("win32::gdi", "leaves"): 1})
+        t = self.edges(files, test=True)
+        self.assertEqual(t, {("win32::gdi", "win32::user"): 1, ("win32::gdi", "leaves"): 1})
+
+    def test_check_finds_the_core_using_a_leaf(self):
+        import io
+        files = {
+            "lib.rs": "pub mod win32;",
+            "win32/mod.rs": "pub mod user; pub mod dwrite; pub mod ttfont;",
+            "win32/dwrite.rs": "pub fn outline() {} fn d() { crate::win32::ttfont::glyph(); }",
+            "win32/ttfont.rs": "pub fn glyph() {}",
+            "win32/user.rs": "fn u() { crate::win32::ttfont::glyph(); }",
+        }
+        out = io.StringIO()
+        self.assertTrue(check_layout(scan(self.crate(files)), out), out.getvalue())
+        files["win32/user.rs"] += " fn v() { crate::win32::dwrite::outline(); }"
+        out = io.StringIO()
+        self.assertFalse(check_layout(scan(self.crate(files)), out))
+        self.assertIn("CORE-LEAF otw-win32-dwrite refs=1: win32::dwrite::outline", out.getvalue())
+        self.assertIn("WRONG otw-win32-core -> otw-win32-dwrite", out.getvalue())
 
 
 if __name__ == "__main__":

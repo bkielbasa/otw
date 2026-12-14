@@ -128,3 +128,28 @@ fn the_kernel_does_not_know_win32_api_names() {
         }
     }
 }
+
+/// The core uses no leaf (#399, #403): every reference between the
+/// crates docs/crate-split.md proposes points down (a leaf may use the
+/// core, the core may reach a leaf only through the DLL registry).
+/// `scripts/module-deps.py --check` resolves the paths, imports and globs
+/// (no compiler, about a second); what it prints names each reference
+/// that points the wrong way.
+#[test]
+fn the_core_uses_no_leaf() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let python = std::env::var("OTW_PYTHON").unwrap_or_else(|_| "python3".into());
+    let output = std::process::Command::new(&python)
+        .arg(root.join("scripts/module-deps.py"))
+        .arg("--root")
+        .arg(root)
+        .arg("--check")
+        .output()
+        .unwrap_or_else(|e| panic!("{python} (set OTW_PYTHON to another): {e}"));
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
