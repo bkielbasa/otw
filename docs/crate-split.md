@@ -474,7 +474,8 @@ before the registry exists.
    path): `cargo test --lib x64` and the allocation tests of #390 hold it.
 2. **The 45 inversions** of section 2 (move `outline_figures`, GUID/MD5
    helpers, `local_ipv4`, image-list drawing; idle and job hooks). ~90
-   sites. Small, independent commits.
+   sites. Small, independent commits. **Done (#403)**: see
+   [step 2 as done](#step-2-as-done-403).
 3. **otw-platform** and **otw-shader** out (no registry needed: they use
    nothing above them). platform: the `std` shim, `eprintln!`/`println!`/
    `thread_local!` for no_std as `#[macro_export]` macros, `sized` moved
@@ -585,6 +586,28 @@ setup x7, IE5, IrfanView x2, Notepad++ x2, NotepadNext x3, vcredist x2,
 VLC setup), the updater tests and 14 crates' unit tests. The other 6
 touched the core, the kernel or the platform and need everything, as
 today.
+
+## Step 2 as done (#403)
+
+After the registry (#401) took the dispatch, state, COM classes, window
+procedures, idle/wait hooks, jobs and the UAC publisher out of the core,
+`--crates` counted 18 references from the core to a leaf (CORE-LEAF)
+and four other wrong-way edges. Each helper moved down, with its tests:
+
+| Helper | From (leaf) | To (core) | Users |
+|---|---|---|---|
+| `outline_figures`, `Segment`, `Figure` (TrueType contours as lines and cubic Béziers) | `dwrite` | `ttfont` | `ttfont` (GGO_BEZIER), `gdipath` (text in a path), `dwrite` |
+| `Md5`, `base64` | `cryptapi` | new `hash` | `userchoice` (Firefox's UserChoice hash), `cryptapi` |
+| `icon_image`, `draw_image` (an icon handle's image, drawn into a DC) | `commctrl` | `icon` | `controls` (SS_ICON), `commctrl`, `treeview` |
+| `guid` (a GUID's text as its bytes) | `audio::wasapi` | `com` | `appassoc`, `audio` |
+| `lnk` (the .LNK format) | `otw-win32-shell` | the core (no file moved) | `msi`, `shelllink`, `shell::setup` |
+
+And `registry.rs`'s `#[cfg(test)] crate::leaves::register();` was a
+statement the script counted as normal code; a `#[cfg(test)]` statement
+or item is test code now. CORE-LEAF is 0 and no edge points the wrong
+way: `scripts/module-deps.py --check` says so (exit 1 and the
+references otherwise), and `tests/layering.rs`'s `the_core_uses_no_leaf`
+runs it in `cargo test`.
 
 ## Step 3 as done (#402)
 
