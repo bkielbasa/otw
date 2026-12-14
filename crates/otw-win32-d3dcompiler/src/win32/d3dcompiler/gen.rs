@@ -25,7 +25,7 @@ use super::types::{
     cb_place, cb_size, numeric, packed_size, rw_dim, scalar_base, texture_dim, BufKind, Counter, FieldDef, StructDef, TexInfo, Ty, B, BOOL, FLOAT, INT,
     UINT,
 };
-use crate::win32::d3d11::dxbc::{file, op, Instruction, Operand, Program, Relative, Stage};
+use otw_shader::dxbc::{file, op, Instruction, Operand, Program, Relative, Stage};
 
 pub(super) type R<T> = Result<T, String>;
 

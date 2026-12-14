@@ -198,6 +198,12 @@ MOUNTS = [
     ("crates/otw-shader/src/tessellator", "win32/d3d11/tessellator"),
     ("crates/otw-shader/src/glsl", "win32/opengl/glsl"),
     ("crates/otw-shader/src/raster", "win32/raster"),
+    # The DLL families that are crates of their own (#405): their modules
+    # sit in `win32` (their `win32` is an inline module of lib.rs).
+    ("crates/otw-win32-d3dcompiler/src/win32", "win32"),
+    ("crates/otw-win32-dwrite/src/win32", "win32"),
+    ("crates/otw-win32-gdiplus/src/win32", "win32"),
+    ("crates/otw-win32-gfx3d/src/win32", "win32"),
     # The Win32 core (#405), read last: its `win32/mod.rs` and
     # `win32/nt6/mod.rs` stand where otw-vm's re-export them (otw-vm's
     # own are a glob re-export and the leaves' `mod` lines). Its `crate::`

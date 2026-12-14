@@ -3119,7 +3119,7 @@ mod tests {
 
     /// OTW's committed set of fonts.
     fn committed_fonts() -> FontDb {
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("fonts");
         assert!(dir.join("LICENSES").join("FONTS.TXT").is_file(), "no fonts in {}", dir.display());
         FontDb::load(&[dir])
     }
@@ -3704,7 +3704,7 @@ mod tests {
     }
 
     fn committed_font(name: &str) -> Vec<u8> {
-        std::fs::read(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts").join(name)).unwrap()
+        std::fs::read(std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("fonts").join(name)).unwrap()
     }
 
     /// Caladea Regular and Bold (one family) and Gelasio Regular: keys 0, 1, 2.

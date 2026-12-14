@@ -6,7 +6,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::d3d11::dxbc::{file, op, Instruction, Operand};
+use otw_shader::dxbc::{file, op, Instruction, Operand};
 
 /// One element of a signature to write.
 #[derive(Clone, Debug, PartialEq, Eq)]

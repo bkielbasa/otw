@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 use super::gen::{err, At, Gen, Val, R, TRUE};
 use super::parse::Expr;
 use super::types::{numeric, Ty, B, BOOL};
-use crate::win32::d3d11::dxbc::op;
+use otw_shader::dxbc::op;
 
 /// The kind two operands meet at: float over uint over int (bools count
 /// as int).

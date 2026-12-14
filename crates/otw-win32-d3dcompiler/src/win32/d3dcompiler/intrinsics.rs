@@ -11,7 +11,7 @@ use super::expr::{common_base, common_shape};
 use super::gen::{err, At, Gen, Val, R, TRUE};
 use super::parse::Expr;
 use super::types::{TexInfo, Ty, B, BOOL, FLOAT};
-use crate::win32::d3d11::dxbc::{file, op, Operand};
+use otw_shader::dxbc::{file, op, Operand};
 
 const PI: f32 = core::f32::consts::PI;
 const HALF_PI: f32 = core::f32::consts::FRAC_PI_2;

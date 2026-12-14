@@ -1,0 +1,26 @@
+[package]
+name = "otw-win32-gfx3d"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's 3D graphics: Direct3D 11, DXGI and DirectComposition, and OpenGL, on the software rasterizer"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+otw-win32-core = { path = "../otw-win32-core", default-features = false }
+otw-shader = { path = "../otw-shader", default-features = false }
+otw-win32-d3dcompiler = { path = "../otw-win32-d3dcompiler", default-features = false }
+
+[dev-dependencies]
+# The test helpers of the crates below.
+otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["testing"] }
+otw-kernel = { path = "../otw-kernel", default-features = false, features = ["testing"] }
+otw-shader = { path = "../otw-shader", default-features = false, features = ["testing"] }
+
+[features]
+default = ["std", "emulator"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["otw-platform/std", "otw-win32-core/std", "otw-shader/std", "otw-win32-d3dcompiler/std"]
+# The Unicorn CPU backend (the headless runner).
+emulator = ["std", "otw-win32-core/emulator", "otw-win32-d3dcompiler/emulator"]

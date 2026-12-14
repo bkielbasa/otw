@@ -8,7 +8,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::opengl::glsl::lex::{Tok, Token};
+use otw_shader::glsl::lex::{Tok, Token};
 
 type R<T> = Result<T, String>;
 

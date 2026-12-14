@@ -1,0 +1,24 @@
+[package]
+name = "otw-win32-dwrite"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's DirectWrite: fonts, text layout and glyph runs, and COLR colour glyphs"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+otw-win32-core = { path = "../otw-win32-core", default-features = false }
+
+[dev-dependencies]
+# The test helpers of the crates below.
+otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["testing"] }
+otw-kernel = { path = "../otw-kernel", default-features = false, features = ["testing"] }
+unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"] }
+
+[features]
+default = ["std", "emulator"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["otw-platform/std", "otw-win32-core/std"]
+# The Unicorn CPU backend (the headless runner).
+emulator = ["std", "otw-win32-core/emulator"]

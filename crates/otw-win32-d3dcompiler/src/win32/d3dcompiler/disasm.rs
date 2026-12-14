@@ -19,7 +19,7 @@ use crate::platform::prelude::*;
 use core::cell::Cell;
 
 use super::reflect::{parse_rdef, BoundResource, CBuffer, Rdef, VarType};
-use crate::win32::d3d11::dxbc::{container, Shader, SignatureElement};
+use otw_shader::dxbc::{container, Shader, SignatureElement};
 
 /// D3D_DISASM_* flags the listing follows.
 pub const ENABLE_INSTRUCTION_NUMBERING: u32 = 0x4;

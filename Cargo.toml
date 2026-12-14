@@ -18,8 +18,8 @@ required-features = ["emulator"]
 # (`otw-vm`) on top, and the libraries under crates/ it builds on. Cargo
 # builds and tests all of them from here (default-members), into the one
 # target/ at the root. baremetal/ and apps/ are workspaces of their own.
-members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core"]
-default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core"]
+members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d"]
+default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d"]
 exclude = ["baremetal", "apps", "vendor"]
 
 [dependencies]
@@ -38,6 +38,14 @@ otw-shader = { path = "crates/otw-shader", default-features = false }
 # The Win32 core: NTDLL, KERNEL32, USER32, GDI32, the CRTs, COM's plumbing
 # and the dispatch the DLL families here register with (`win32::*`).
 otw-win32-core = { path = "crates/otw-win32-core", default-features = false }
+# The DLL families outside the core, each a crate of its own (#405), which
+# this crate registers with the core (`leaves`) and re-exports where they
+# were (`win32::d3d11`, ...): the HLSL compiler, DirectWrite, GDI+, and
+# Direct3D 11 with OpenGL.
+otw-win32-d3dcompiler = { path = "crates/otw-win32-d3dcompiler", default-features = false }
+otw-win32-dwrite = { path = "crates/otw-win32-dwrite", default-features = false }
+otw-win32-gdiplus = { path = "crates/otw-win32-gdiplus", default-features = false }
+otw-win32-gfx3d = { path = "crates/otw-win32-gfx3d", default-features = false }
 # x86/x64 and ARM64 CPU backends for the VM.
 unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
 # Local time for the taskbar clock.
@@ -80,9 +88,9 @@ default = ["std", "emulator"]
 # Host OS services: std, libc, the host's files, clock and network. Without
 # it the library builds for bare metal (baremetal/), where the kernel
 # provides those through `platform`.
-std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std", "otw-win32-core/std"]
+std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std", "otw-win32-core/std", "otw-win32-d3dcompiler/std", "otw-win32-dwrite/std", "otw-win32-gdiplus/std", "otw-win32-gfx3d/std"]
 # The Unicorn x86/x64 CPU backend and host VM runner.
-emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator", "otw-win32-core/emulator"]
+emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator", "otw-win32-core/emulator", "otw-win32-d3dcompiler/emulator", "otw-win32-dwrite/emulator", "otw-win32-gdiplus/emulator", "otw-win32-gfx3d/emulator"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.
 embedded-target = []
 

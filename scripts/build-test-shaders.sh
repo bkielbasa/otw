@@ -4,7 +4,7 @@
 #     nix-shell -p vkd3d --run scripts/build-test-shaders.sh
 # Each NAME.hlsl becomes NAME.dxbc, with the profile its first line names
 # ("// ps_5_0: ..."). With ASM=1 vkd3d's disassembly of each is written to
-# src/win32/d3dcompiler/testdata/vkd3d/NAME.asm too: D3DDisassemble's
+# crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/vkd3d/NAME.asm too: D3DDisassemble's
 # tests compare OTW's listing with it (d3dcompiler::disasm_tests).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,6 +16,6 @@ for source in "$dir"/*.hlsl; do
     vkd3d-compiler -x hlsl -b dxbc-tpf -p "$profile" -e main -o "$out" "$source"
     if [[ "${ASM:-0}" == 1 ]]; then
         name="$(basename "$source" .hlsl)"
-        vkd3d-compiler -x dxbc-tpf -b d3d-asm "$out" | sed '/^[[:space:]]*$/d' > "$root/src/win32/d3dcompiler/testdata/vkd3d/$name.asm"
+        vkd3d-compiler -x dxbc-tpf -b d3d-asm "$out" | sed '/^[[:space:]]*$/d' > "$root/crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/vkd3d/$name.asm"
     fi
 done

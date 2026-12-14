@@ -85,10 +85,20 @@ fn layers_only_use_the_layers_below_them() {
         };
         if dir.is_dir() {
             sources(&dir, &mut files);
-            // The Win32 core is a crate of its own (#405), the DLL
-            // families are still here: the layer is both.
+            // The Win32 core is a crate of its own (#405), and so are the
+            // DLL families moved out of here so far: the layer is all of
+            // them (`crates/otw-win32-*`).
             if *layer == "win32" {
-                sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/otw-win32-core/src"), &mut files);
+                let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates");
+                let mut names: Vec<_> = std::fs::read_dir(&crates)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.starts_with("otw-win32-"))
+                    .collect();
+                names.sort();
+                for name in names {
+                    sources(&crates.join(name).join("src"), &mut files);
+                }
             }
         } else {
             sources(&root.join(format!("{layer}.rs")), &mut files);

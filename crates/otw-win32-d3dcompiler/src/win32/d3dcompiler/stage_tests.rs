@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::compile;
-use crate::win32::d3d11::dxbc::{execute, resume, Access, Bindings, Invocation, Lod, Run, Shader, Stage};
+use otw_shader::dxbc::{execute, resume, Access, Bindings, Invocation, Lod, Run, Shader, Stage};
 
 /// Memory a compute shader works on: typed UAV elements, dwords of raw
 /// and structured buffers (UAVs and resources), counters, constants;
@@ -141,8 +141,8 @@ fn word(m: &Memory, uav: u32, byte: u32) -> u32 {
 #[test]
 fn the_compute_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
     for (name, source, reference, groups) in [
-        ("cs_image", include_str!("../../../crates/otw-shader/src/dxbc/testdata/cs_image.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/cs_image.dxbc")[..], [3, 2, 1]),
-        ("cs_gather", include_str!("../../../crates/otw-shader/src/dxbc/testdata/cs_gather.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/cs_gather.dxbc")[..], [1, 1, 1]),
+        ("cs_image", include_str!("../../../../otw-shader/src/dxbc/testdata/cs_image.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/cs_image.dxbc")[..], [3, 2, 1]),
+        ("cs_gather", include_str!("../../../../otw-shader/src/dxbc/testdata/cs_gather.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/cs_gather.dxbc")[..], [1, 1, 1]),
     ] {
         let ours = cs(source);
         let theirs = Shader::parse(reference).unwrap();
@@ -163,7 +163,7 @@ fn the_compute_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
 
 #[test]
 fn a_compute_shader_declares_its_group_memory_and_buffers() {
-    let shader = cs(include_str!("../../../crates/otw-shader/src/dxbc/testdata/cs_image.hlsl"));
+    let shader = cs(include_str!("../../../../otw-shader/src/dxbc/testdata/cs_image.hlsl"));
     let p = shader.program();
     assert_eq!(p.thread_group, [8, 8, 1]);
     assert_eq!(p.uavs, [(0, Access::Typed), (1, Access::Structured(4))]);
@@ -364,8 +364,8 @@ fn emitted(shader: &Shader, seed: u32, primitive_id: u32) -> Vec<(u32, Vec<(Stri
 #[test]
 fn the_geometry_testdata_shaders_emit_what_vkd3ds_compilation_emits() {
     for (name, source, reference, target) in [
-        ("gs_quad", include_str!("../../../crates/otw-shader/src/dxbc/testdata/gs_quad.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/gs_quad.dxbc")[..], "gs_4_0"),
-        ("gs_streams", include_str!("../../../crates/otw-shader/src/dxbc/testdata/gs_streams.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/gs_streams.dxbc")[..], "gs_5_0"),
+        ("gs_quad", include_str!("../../../../otw-shader/src/dxbc/testdata/gs_quad.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/gs_quad.dxbc")[..], "gs_4_0"),
+        ("gs_streams", include_str!("../../../../otw-shader/src/dxbc/testdata/gs_streams.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/gs_streams.dxbc")[..], "gs_5_0"),
     ] {
         let code = compile(source, &[], "main", target, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
         let ours = Shader::parse(&code).unwrap();
@@ -493,7 +493,7 @@ fn a_matrix_row_picked_at_run_time_is_read() {
 
 /// Values by semantic (upper case name, index) of the registers a
 /// signature places, the components its mask names packed first.
-fn by_semantic(elements: &[crate::win32::d3d11::dxbc::SignatureElement], registers: &[[u32; 4]]) -> Vec<(String, u32, [f32; 4])> {
+fn by_semantic(elements: &[otw_shader::dxbc::SignatureElement], registers: &[[u32; 4]]) -> Vec<(String, u32, [f32; 4])> {
     let mut out: Vec<(String, u32, [f32; 4])> = elements
         .iter()
         .filter(|e| e.register != u32::MAX)
@@ -540,7 +540,7 @@ fn hull(shader: &Shader, seed: u32) -> (Vec<Values>, Values) {
     fill_points(shader, &mut inv, p.input_control_points as usize, seed);
     inv.primitive_id = seed;
     let registers = shader.outputs.iter().map(|o| o.register as usize + 1).max().unwrap_or(0);
-    let control = p.phases.iter().find(|ph| ph.kind == crate::win32::d3d11::dxbc::op::HS_CONTROL_POINT_PHASE).copied().unwrap();
+    let control = p.phases.iter().find(|ph| ph.kind == otw_shader::dxbc::op::HS_CONTROL_POINT_PHASE).copied().unwrap();
     let mut points = Vec::new();
     let mut all = Vec::new();
     for i in 0..p.output_control_points {
@@ -556,7 +556,7 @@ fn hull(shader: &Shader, seed: u32) -> (Vec<Values>, Values) {
         *o = [0; 4];
     }
     inv.keep_outputs = true;
-    for phase in p.phases.iter().filter(|ph| ph.kind != crate::win32::d3d11::dxbc::op::HS_CONTROL_POINT_PHASE) {
+    for phase in p.phases.iter().filter(|ph| ph.kind != otw_shader::dxbc::op::HS_CONTROL_POINT_PHASE) {
         for instance in 0..phase.instances.max(1) {
             inv.instance = instance;
             resume(shader, &mut inv, &Memory::default(), phase.start as usize, true, &mut []).unwrap();
@@ -572,9 +572,9 @@ fn same_values(a: &Values, b: &Values) -> bool {
 #[test]
 fn the_hull_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
     for (name, source, reference) in [
-        ("hs_quad", include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/hs_quad.dxbc")[..]),
-        ("hs_odd", include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_odd.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/hs_odd.dxbc")[..]),
-        ("hs_even", include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_even.hlsl"), &include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/hs_even.dxbc")[..]),
+        ("hs_quad", include_str!("../../../../otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/hs_quad.dxbc")[..]),
+        ("hs_odd", include_str!("../../../../otw-shader/src/dxbc/testdata/hs_odd.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/hs_odd.dxbc")[..]),
+        ("hs_even", include_str!("../../../../otw-shader/src/dxbc/testdata/hs_even.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/hs_even.dxbc")[..]),
     ] {
         let code = compile(source, &[], "main", "hs_5_0", 0).unwrap_or_else(|e| panic!("{name}: {e}"));
         let ours = Shader::parse(&code).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -586,8 +586,8 @@ fn the_hull_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
             (b.input_control_points, b.output_control_points, b.domain, b.partitioning, b.output_primitive),
             "{name}"
         );
-        let phases = |p: &crate::win32::d3d11::dxbc::Program| p.phases.iter().map(|ph| ph.kind).collect::<Vec<u16>>();
-        assert_eq!(phases(a)[0], crate::win32::d3d11::dxbc::op::HS_CONTROL_POINT_PHASE, "{name}");
+        let phases = |p: &otw_shader::dxbc::Program| p.phases.iter().map(|ph| ph.kind).collect::<Vec<u16>>();
+        assert_eq!(phases(a)[0], otw_shader::dxbc::op::HS_CONTROL_POINT_PHASE, "{name}");
         // The patch constant signature: the same factors (and colour).
         let patch = |s: &Shader| {
             let mut v: Vec<(String, u32, u32)> = s.patch.iter().map(|e| (e.name.to_ascii_uppercase(), e.semantic_index, e.system_value)).collect();
@@ -626,9 +626,9 @@ fn domain(shader: &Shader, seed: u32, at: [f32; 3]) -> Values {
 
 #[test]
 fn the_domain_testdata_shader_places_points_where_vkd3ds_compilation_does() {
-    let code = compile(include_str!("../../../crates/otw-shader/src/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
+    let code = compile(include_str!("../../../../otw-shader/src/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
     let ours = Shader::parse(&code).unwrap();
-    let theirs = Shader::parse(include_bytes!("../../../crates/otw-shader/src/dxbc/testdata/ds_quad.dxbc")).unwrap();
+    let theirs = Shader::parse(include_bytes!("../../../../otw-shader/src/dxbc/testdata/ds_quad.dxbc")).unwrap();
     assert_eq!(ours.stage, Stage::Domain);
     assert_eq!((ours.program().domain, ours.program().input_control_points), (3, 4));
     for seed in 1..=3 {
@@ -705,7 +705,7 @@ fn hull_and_domain_shaders_are_refused_without_what_they_need() {
 fn a_control_point_picked_at_run_time_is_read_through_a_relative_index() {
     // patch[i] with i the output control point's ID: v[r#.x + 0][0],
     // not a test of every point in turn.
-    let code = compile(include_str!("../../../crates/otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+    let code = compile(include_str!("../../../../otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
     let listing = super::disasm::disassemble(&code, super::disasm::INSTRUCTION_ONLY, None).unwrap();
     println!("{listing}");
     let control = &listing[listing.find("hs_control_point_phase").unwrap()..listing.find("hs_fork_phase").unwrap()];
@@ -721,7 +721,7 @@ fn a_control_point_picked_at_run_time_is_read_through_a_relative_index() {
     assert!(fork.contains("dcl_output_siv o0.x, finalQuadUeq0EdgeTessFactor"), "{listing}");
     assert!(fork.contains("dcl_output_siv o5.x, finalQuadVInsideTessFactor"), "{listing}");
     assert!(fork.contains("dcl_input vicp[4][1].xyzw"), "{listing}");
-    let ds = compile(include_str!("../../../crates/otw-shader/src/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
+    let ds = compile(include_str!("../../../../otw-shader/src/dxbc/testdata/ds_quad.hlsl"), &[], "main", "ds_5_0", 0).unwrap();
     let listing = super::disasm::disassemble(&ds, super::disasm::INSTRUCTION_ONLY, None).unwrap();
     println!("{listing}");
     for line in ["dcl_input_control_point_count 4", "dcl_tessellator_domain domain_quad", "dcl_input vDomain.xy", "dcl_input vicp[4][0].xy", "dcl_input_siv vpc0.x, finalQuadUeq0EdgeTessFactor", "dcl_input vpc6.xyzw"] {

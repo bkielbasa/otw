@@ -156,5 +156,5 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   lacks from the linked fonts, and each such character draws as itself,
   not as the missing glyph.
 * `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
-  `src/win32/dwrite.rs`: the font each character comes from, in GDI and in
+  `crates/otw-win32-dwrite/src/win32/dwrite.rs`: the font each character comes from, in GDI and in
   DirectWrite's MapCharacters; `src/win32/registry.rs`: SystemLink.

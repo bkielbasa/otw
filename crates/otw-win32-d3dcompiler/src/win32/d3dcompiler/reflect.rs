@@ -32,7 +32,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::d3d11::dxbc::{container, Shader, SignatureElement, Stage};
+use otw_shader::dxbc::{container, Shader, SignatureElement, Stage};
 
 /// A variable's or member's type (D3D11_SHADER_TYPE_DESC).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -557,13 +557,13 @@ mod tests {
             const ALL: [&str; 25] = [$($n),*];
             fn bytes(name: &str) -> &'static [u8] {
                 match name {
-                    $($n => include_bytes!(concat!("../../../crates/otw-shader/src/dxbc/testdata/", $n, ".dxbc")),)*
+                    $($n => include_bytes!(concat!("../../../../otw-shader/src/dxbc/testdata/", $n, ".dxbc")),)*
                     _ => panic!("no test shader {name}"),
                 }
             }
             fn source(name: &str) -> &'static str {
                 match name {
-                    $($n => include_str!(concat!("../../../crates/otw-shader/src/dxbc/testdata/", $n, ".hlsl")),)*
+                    $($n => include_str!(concat!("../../../../otw-shader/src/dxbc/testdata/", $n, ".hlsl")),)*
                     _ => panic!("no test shader {name}"),
                 }
             }

@@ -25,8 +25,8 @@ mod stage_tests;
 #[cfg(test)]
 mod tests;
 
-use crate::win32::d3d11::dxbc::Stage;
-use crate::win32::opengl::glsl::lex;
+use otw_shader::dxbc::Stage;
+use otw_shader::glsl::lex;
 
 /// Whether to say why a compile failed (`OTW_TRACE_D3DCOMPILER`).
 pub fn tracing() -> bool {

@@ -4,8 +4,8 @@
 
 use super::*;
 
-const VS: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/tri_vs.dxbc");
-const PS: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/tri_ps.dxbc");
+const VS: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/tri_vs.dxbc");
+const PS: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/tri_ps.dxbc");
 
 const W: u32 = 8;
 const H: u32 = 8;
@@ -209,10 +209,10 @@ fn strips_restart_at_a_cut_index() {
 
 // ── Mip selection, block-compressed textures, the geometry stage ────────
 
-const VS_POINT: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/vs_point.dxbc");
-const GS_QUAD: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/gs_quad.dxbc");
-const PS_MIP: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/ps_mip.dxbc");
-const PS_DERIV: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/ps_deriv.dxbc");
+const VS_POINT: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/vs_point.dxbc");
+const GS_QUAD: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/gs_quad.dxbc");
+const PS_MIP: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/ps_mip.dxbc");
+const PS_DERIV: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/ps_deriv.dxbc");
 
 fn sampler(filter: u32) -> Sampler {
     Sampler { filter, min_lod: 0.0, max_lod: f32::MAX, ..Sampler::default() }
@@ -704,13 +704,13 @@ fn a_neighbours_values_come_from_the_triangles_plane() {
 
 // ── Compute, stream output, tessellation, anisotropic filtering ─────────
 
-const CS_IMAGE: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/cs_image.dxbc");
-const VS_COLOUR: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/vs_colour.dxbc");
-const VS_CLIP: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/vs_clip.dxbc");
-const GS_STREAMS: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/gs_streams.dxbc");
-const PS_COLOUR: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/ps_colour.dxbc");
-const HS_QUAD: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/hs_quad.dxbc");
-const DS_QUAD: &[u8] = include_bytes!("../../../../crates/otw-shader/src/dxbc/testdata/ds_quad.dxbc");
+const CS_IMAGE: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/cs_image.dxbc");
+const VS_COLOUR: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/vs_colour.dxbc");
+const VS_CLIP: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/vs_clip.dxbc");
+const GS_STREAMS: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/gs_streams.dxbc");
+const PS_COLOUR: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/ps_colour.dxbc");
+const HS_QUAD: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/hs_quad.dxbc");
+const DS_QUAD: &[u8] = include_bytes!("../../../../../otw-shader/src/dxbc/testdata/ds_quad.dxbc");
 
 fn floats(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
@@ -949,8 +949,8 @@ fn hull_and_domain_shaders_compiled_by_otw_draw_what_vkd3ds_draw() {
     let (mut theirs, pipeline) = ts_setup(&PATCH);
     draw(&mut theirs, &pipeline, DrawCall::Vertices(4, 0, 1, 0)).unwrap();
     let (mut ours, mut pipeline) = ts_setup(&PATCH);
-    pipeline.hs.shader = Some(compiled("hs_quad", include_str!("../../../../crates/otw-shader/src/dxbc/testdata/hs_quad.hlsl"), "hs_5_0"));
-    pipeline.ds.shader = Some(compiled("ds_quad", include_str!("../../../../crates/otw-shader/src/dxbc/testdata/ds_quad.hlsl"), "ds_5_0"));
+    pipeline.hs.shader = Some(compiled("hs_quad", include_str!("../../../../../otw-shader/src/dxbc/testdata/hs_quad.hlsl"), "hs_5_0"));
+    pipeline.ds.shader = Some(compiled("ds_quad", include_str!("../../../../../otw-shader/src/dxbc/testdata/ds_quad.hlsl"), "ds_5_0"));
     draw(&mut ours, &pipeline, DrawCall::Vertices(4, 0, 1, 0)).unwrap();
     assert_eq!(pixel32(&ours, 16, 15), [128, 64, 255, 255]);
     assert!(ours[&4].texture().unwrap().data[0] == theirs[&4].texture().unwrap().data[0]);

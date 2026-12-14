@@ -586,6 +586,10 @@ dependencies = [
  "otw-platform",
  "otw-shader",
  "otw-win32-core",
+ "otw-win32-d3dcompiler",
+ "otw-win32-dwrite",
+ "otw-win32-gdiplus",
+ "otw-win32-gfx3d",
  "rsa",
  "rustls",
  "rustls-rustcrypto",
@@ -602,6 +606,42 @@ dependencies = [
  "otw-kernel",
  "otw-platform",
  "otw-shader",
+]
+
+[[package]]
+name = "otw-win32-d3dcompiler"
+version = "0.1.0"
+dependencies = [
+ "otw-platform",
+ "otw-shader",
+ "otw-win32-core",
+]
+
+[[package]]
+name = "otw-win32-dwrite"
+version = "0.1.0"
+dependencies = [
+ "otw-platform",
+ "otw-win32-core",
+]
+
+[[package]]
+name = "otw-win32-gdiplus"
+version = "0.1.0"
+dependencies = [
+ "otw-fs",
+ "otw-platform",
+ "otw-win32-core",
+]
+
+[[package]]
+name = "otw-win32-gfx3d"
+version = "0.1.0"
+dependencies = [
+ "otw-platform",
+ "otw-shader",
+ "otw-win32-core",
+ "otw-win32-d3dcompiler",
 ]
 
 [[package]]

@@ -11,7 +11,7 @@ use super::dxbc;
 use super::gen::{err, Addr, At, BufRef, Gen, Val, R};
 use super::parse::Expr;
 use super::types::{packed_size, BufKind, Counter, Ty, B, UINT};
-use crate::win32::d3d11::dxbc::{file, op, Operand};
+use otw_shader::dxbc::{file, op, Operand};
 
 /// sync's flags: threads in group, group-shared memory, UAVs in the
 /// group, UAVs everywhere.
