@@ -207,12 +207,20 @@ static TEST_HEAP_LARGEST: core::sync::atomic::AtomicUsize = core::sync::atomic::
     // `const`: no lazy set-up and nothing to drop, so the allocator can
     // touch it at any time, while a thread starts or ends too.
     static TEST_HEAP_ALLOCATIONS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+    /// Bytes made less bytes freed on this thread (`TestHeap::net`).
+    static TEST_HEAP_BYTES: core::cell::Cell<i64> = const { core::cell::Cell::new(0) };
 }
 
 /// Count an allocation on this thread (`TestHeap::counted`).
 #[cfg(feature = "std")]
 fn count_allocation() {
     let _ = TEST_HEAP_ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+}
+
+/// Count `bytes` made (less: freed) on this thread (`TestHeap::net`).
+#[cfg(feature = "std")]
+fn count_bytes(bytes: i64) {
+    let _ = TEST_HEAP_BYTES.try_with(|n| n.set(n.get() + bytes));
 }
 
 
@@ -225,6 +233,16 @@ impl TestHeap {
     /// every allocation takes the heap's one lock.
     pub fn counted<T>(f: impl FnOnce() -> T) -> (T, u64) {
         let now = || TEST_HEAP_ALLOCATIONS.with(core::cell::Cell::get);
+        let before = now();
+        let out = f();
+        (out, now() - before)
+    }
+
+    /// The bytes `f` made less those it freed, on this thread, run on
+    /// `TestHeap` (#370): negative when it frees more than it makes, as
+    /// freeing a process's state does.
+    pub fn net<T>(f: impl FnOnce() -> T) -> (T, i64) {
+        let now = || TEST_HEAP_BYTES.with(core::cell::Cell::get);
         let before = now();
         let out = f();
         (out, now() - before)
@@ -250,7 +268,11 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
             refused(layout.size());
             return core::ptr::null_mut();
         }
-        unsafe { ::std::alloc::System.alloc(layout) }
+        let block = unsafe { ::std::alloc::System.alloc(layout) };
+        if !block.is_null() {
+            count_bytes(layout.size() as i64);
+        }
+        block
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
@@ -259,7 +281,11 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
             refused(layout.size());
             return core::ptr::null_mut();
         }
-        unsafe { ::std::alloc::System.alloc_zeroed(layout) }
+        let block = unsafe { ::std::alloc::System.alloc_zeroed(layout) };
+        if !block.is_null() {
+            count_bytes(layout.size() as i64);
+        }
+        block
     }
 
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
@@ -268,10 +294,15 @@ unsafe impl core::alloc::GlobalAlloc for TestHeap {
             refused(new_size);
             return core::ptr::null_mut();
         }
-        unsafe { ::std::alloc::System.realloc(block, layout, new_size) }
+        let moved = unsafe { ::std::alloc::System.realloc(block, layout, new_size) };
+        if !moved.is_null() {
+            count_bytes(new_size as i64 - layout.size() as i64);
+        }
+        moved
     }
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        count_bytes(-(layout.size() as i64));
         unsafe { ::std::alloc::System.dealloc(block, layout) }
     }
 }
@@ -354,6 +385,10 @@ mod tests {
         assert_eq!(v, [1]);
         assert_eq!(n, 2);
         assert_eq!(TestHeap::counted(|| core::hint::black_box(1 + 1)).1, 0);
+        // Bytes: made, then given back (#370).
+        let (block, made) = TestHeap::net(|| vec![0u8; 1000]);
+        assert_eq!(made, 1000);
+        assert_eq!(TestHeap::net(|| drop(block)).1, -1000);
         // Another thread's allocations are its own.
         let (_, here) = TestHeap::counted(|| ::std::thread::spawn(|| (0..100).map(Box::new).count()).join().unwrap());
         assert!(here < 100, "{here}");
