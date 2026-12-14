@@ -1,16 +1,24 @@
-//! The system is layered; each layer may use only the layers below it:
+//! The system is layered; each layer may use only the layers below it.
 //!
-//! 1. `kernel`  — processes, CPU, scheduling, memory, loading, exceptions
-//! 2. `win32`   — the Win32 environment subsystem
-//! 3. `vm`      — a program: kernel process + Win32 system calls
-//! 4. `session` — several programs on one desktop
-//! 5. `shell`   — the desktop shell
+//! The crates (#399, docs/crate-split.md): `otw-platform` at the bottom,
+//! the kernel (`otw-kernel`) and the file systems (`otw-fs`) and the
+//! shader code (`otw-shader`) on it, the Win32 core (`otw-win32-core`) on
+//! those, the DLL families (`otw-win32-*`) on the core and on the few other
+//! families section 5 allows, and `otw-vm` on top. `cargo metadata` gives
+//! the dependencies; a reference that points up would not build, so the
+//! check is that no `Cargo.toml` makes one possible.
 //!
-//! This test reads the sources and fails on any reference upwards.
+//! Inside `otw-vm` the layers are still modules, and this test reads
+//! their sources for references upwards:
+//!
+//! 1. `win32`   — the Win32 subsystem (the crates', re-exported)
+//! 2. `vm`      — a program: kernel process + Win32 system calls
+//! 3. `session` — several programs on one desktop
+//! 4. `shell`   — the desktop shell
 
 use std::{fs, path::Path};
 
-const LAYERS: &[&str] = &["kernel", "win32", "vm", "session", "shell"];
+const LAYERS: &[&str] = &["win32", "vm", "session", "shell"];
 
 fn sources(path: &Path, out: &mut Vec<(String, String)>) {
     if path.is_dir() {
@@ -76,30 +84,9 @@ fn layers_only_use_the_layers_below_them() {
     let mut violations = Vec::new();
     for (index, layer) in LAYERS.iter().enumerate() {
         let mut files = Vec::new();
-        // The kernel is a crate of its own (#404); a reference above it
-        // would not build, but the check reads it as before.
-        let dir = if *layer == "kernel" {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/otw-kernel/src")
-        } else {
-            root.join(layer)
-        };
+        let dir = root.join(layer);
         if dir.is_dir() {
             sources(&dir, &mut files);
-            // The Win32 core is a crate of its own (#405), and so are the
-            // DLL families moved out of here so far: the layer is all of
-            // them (`crates/otw-win32-*`).
-            if *layer == "win32" {
-                let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates");
-                let mut names: Vec<_> = std::fs::read_dir(&crates)
-                    .unwrap()
-                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                    .filter(|n| n.starts_with("otw-win32-"))
-                    .collect();
-                names.sort();
-                for name in names {
-                    sources(&crates.join(name).join("src"), &mut files);
-                }
-            }
         } else {
             sources(&root.join(format!("{layer}.rs")), &mut files);
         }
@@ -120,6 +107,235 @@ fn layers_only_use_the_layers_below_them() {
         "upward references:\n{}",
         violations.join("\n")
     );
+}
+
+/// The crates below the Win32 core, each with what it may use.
+const BELOW_THE_CORE: &[(&str, &[&str])] = &[
+    ("otw-platform", &[]),
+    ("otw-kernel", &["otw-platform"]),
+    ("otw-fs", &["otw-platform", "otw-kernel"]),
+    ("otw-shader", &["otw-platform"]),
+    ("otw-win32-core", &["otw-platform", "otw-kernel", "otw-fs", "otw-shader"]),
+];
+
+/// The DLL families that may use another family, and which
+/// (docs/crate-split.md, section 5). The others use only the core and
+/// below.
+const LEAF_USES: &[(&str, &[&str])] = &[
+    ("otw-win32-gfx3d", &["otw-win32-d3dcompiler", "otw-win32-dwrite"]),
+    ("otw-win32-gdiplus", &["otw-win32-dwrite"]),
+    ("otw-win32-shell", &["otw-win32-comctl", "otw-win32-com"]),
+    ("otw-win32-crypto", &["otw-win32-net"]),
+    ("otw-win32-msi", &["otw-win32-crypto"]),
+];
+
+/// What a workspace crate may depend on; None for a crate this test does
+/// not know (a new crate is placed here first).
+fn allowed(package: &str, dependency: &str, workspace: &[String]) -> Option<bool> {
+    if package == "otw-vm" {
+        return Some(true);
+    }
+    if let Some((_, below)) = BELOW_THE_CORE.iter().find(|(name, _)| *name == package) {
+        return Some(below.contains(&dependency));
+    }
+    if package.starts_with("otw-win32-") {
+        let core_or_below = dependency == "otw-win32-core"
+            || BELOW_THE_CORE.iter().any(|(name, _)| *name == dependency);
+        let listed = LEAF_USES
+            .iter()
+            .any(|(leaf, uses)| *leaf == package && uses.contains(&dependency));
+        return Some(core_or_below || listed || !workspace.iter().any(|w| w == dependency));
+    }
+    None
+}
+
+/// The workspace's packages and the names of their dependencies (all
+/// kinds), from `cargo metadata --no-deps`.
+fn workspace_dependencies() -> Vec<(String, Vec<String>)> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let output = std::process::Command::new(&cargo)
+        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap_or_else(|e| panic!("{cargo} metadata: {e}"));
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let json = Json::parse(&String::from_utf8(output.stdout).unwrap());
+    json.get("packages")
+        .array()
+        .iter()
+        .map(|p| {
+            let deps = p.get("dependencies").array().iter().map(|d| d.get("name").string().to_owned()).collect();
+            (p.get("name").string().to_owned(), deps)
+        })
+        .collect()
+}
+
+#[test]
+fn crates_use_only_the_crates_below_them() {
+    let packages = workspace_dependencies();
+    let workspace: Vec<String> = packages.iter().map(|(name, _)| name.clone()).collect();
+    assert!(workspace.iter().any(|n| n == "otw-win32-core"), "{workspace:?}");
+    let mut wrong = Vec::new();
+    for (package, deps) in &packages {
+        for dep in deps.iter().filter(|d| workspace.contains(d)) {
+            match allowed(package, dep, &workspace) {
+                Some(true) => {}
+                Some(false) => wrong.push(format!("{package} uses {dep}")),
+                None => wrong.push(format!("{package}: not placed in tests/layering.rs")),
+            }
+        }
+    }
+    wrong.sort();
+    wrong.dedup();
+    assert!(wrong.is_empty(), "crates that use crates above them:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_dll_family_is_in_the_system() {
+    // A family crate that `otw-vm` does not depend on is not in the
+    // system: `leaves::register` cannot name it.
+    let packages = workspace_dependencies();
+    let top = &packages.iter().find(|(name, _)| name == "otw-vm").expect("otw-vm").1;
+    let families: Vec<&String> =
+        packages.iter().map(|(n, _)| n).filter(|n| n.starts_with("otw-win32-") && *n != "otw-win32-core").collect();
+    assert!(!families.is_empty());
+    for name in families {
+        assert!(top.contains(name), "otw-vm does not depend on {name}");
+    }
+}
+
+/// Just enough JSON for `cargo metadata`.
+#[derive(Debug)]
+enum Json {
+    Null,
+    Bool,
+    Number,
+    String(String),
+    Array(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+impl Json {
+    fn parse(text: &str) -> Json {
+        Self::value(text.as_bytes(), &mut 0)
+    }
+
+    fn get(&self, key: &str) -> &Json {
+        match self {
+            Json::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v).unwrap_or(&Json::Null),
+            _ => &Json::Null,
+        }
+    }
+
+    fn array(&self) -> &[Json] {
+        match self {
+            Json::Array(items) => items,
+            _ => &[],
+        }
+    }
+
+    fn string(&self) -> &str {
+        match self {
+            Json::String(s) => s,
+            _ => "",
+        }
+    }
+
+    fn skip(b: &[u8], at: &mut usize) {
+        while *at < b.len() && b[*at].is_ascii_whitespace() {
+            *at += 1;
+        }
+    }
+
+    fn value(b: &[u8], at: &mut usize) -> Json {
+        Self::skip(b, at);
+        match b[*at] {
+            b'{' => {
+                *at += 1;
+                let mut fields = Vec::new();
+                loop {
+                    Self::skip(b, at);
+                    if b[*at] == b'}' {
+                        *at += 1;
+                        return Json::Object(fields);
+                    }
+                    let Json::String(key) = Self::value(b, at) else { panic!("a key at {at}") };
+                    Self::skip(b, at);
+                    assert_eq!(b[*at], b':');
+                    *at += 1;
+                    fields.push((key, Self::value(b, at)));
+                    Self::skip(b, at);
+                    if b[*at] == b',' {
+                        *at += 1;
+                    }
+                }
+            }
+            b'[' => {
+                *at += 1;
+                let mut items = Vec::new();
+                loop {
+                    Self::skip(b, at);
+                    if b[*at] == b']' {
+                        *at += 1;
+                        return Json::Array(items);
+                    }
+                    items.push(Self::value(b, at));
+                    Self::skip(b, at);
+                    if b[*at] == b',' {
+                        *at += 1;
+                    }
+                }
+            }
+            b'"' => {
+                *at += 1;
+                let mut s = Vec::new();
+                while b[*at] != b'"' {
+                    if b[*at] == b'\\' {
+                        *at += 1;
+                        match b[*at] {
+                            b'n' => s.push(b'\n'),
+                            b't' => s.push(b'\t'),
+                            b'u' => {
+                                // Not in the names this test reads.
+                                s.push(b'?');
+                                *at += 4;
+                            }
+                            c => s.push(c),
+                        }
+                    } else {
+                        s.push(b[*at]);
+                    }
+                    *at += 1;
+                }
+                *at += 1;
+                Json::String(String::from_utf8_lossy(&s).into_owned())
+            }
+            b't' | b'f' => {
+                *at += if b[*at] == b't' { 4 } else { 5 };
+                Json::Bool
+            }
+            b'n' => {
+                *at += 4;
+                Json::Null
+            }
+            _ => {
+                while *at < b.len() && matches!(b[*at], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
+                    *at += 1;
+                }
+                Json::Number
+            }
+        }
+    }
+}
+
+#[test]
+fn the_json_reader_reads_what_cargo_writes() {
+    let json = Json::parse(r#"{"packages": [{"name": "a\"b", "n": -1.5e3, "t": true, "x": null,
+        "dependencies": [{"name": "c", "kind": null}]}], "v": 1}"#);
+    let package = &json.get("packages").array()[0];
+    assert_eq!(package.get("name").string(), "a\"b");
+    assert_eq!(package.get("dependencies").array()[0].get("name").string(), "c");
+    assert!(matches!(json.get("v"), Json::Number));
 }
 
 #[test]
