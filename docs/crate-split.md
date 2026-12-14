@@ -584,3 +584,48 @@ setup x7, IE5, IrfanView x2, Notepad++ x2, NotepadNext x3, vcredist x2,
 VLC setup), the updater tests and 14 crates' unit tests. The other 6
 touched the core, the kernel or the platform and need everything, as
 today.
+
+## Step 3 as done (#402)
+
+The repo is a Cargo workspace: `otw-vm` at the root, `crates/otw-platform`
+and `crates/otw-shader` beside it (`default-members` = all three, so
+`cargo test` at the root builds and runs all of them into the one
+`target/`; `baremetal/`, `apps/` and `vendor/` are excluded and keep their
+own). `otw-vm` re-exports both where they were (`crate::platform`,
+`kernel::sized`, `win32::d3d11::{dxbc, bc, format, tessellator}`,
+`win32::opengl::glsl`, `win32::raster`), so no call site changed; the
+dxbc test shaders moved to `crates/otw-shader/src/dxbc/testdata` and the
+`include_bytes!` paths of d3d11's and d3dcompiler's tests with them.
+`module-deps.py` reads the crates where `otw-vm` re-exports them.
+
+What the analysis did not see: `sized` used `kernel::contain` (the
+headless runner's containment of a nested process, #366), an edge inside
+`kernel` until `sized` left it. The `fallible()` counter moved down into
+`sized`; `TestHeap` calls a refusal hook that `contain::host` registers
+in `nested(pid)`. And four dxbc tests compile HLSL with `d3dcompiler`:
+their HLSL parts moved to `otw-vm` (`win32::d3d11::compiled_shader_tests`),
+sharing the interpreter's checks through otw-shader's `testing` feature
+(a dev-dependency of `otw-vm`).
+
+Measured on mini2 (16 threads, another job in the other slot), with
+`scripts/cargo.sh test --no-run` (all test binaries) unless noted; the
+edit is a constant in `dxbc/exec.rs`; peak memory is the largest
+process (GNU time's maximum RSS):
+
+| | before (master 62bc7553) | after |
+|---|---|---|
+| clean (dependencies included) | 7m 15s, 13.9 GB | 7m 32s, 13.7 GB |
+| the workspace's crates from scratch | 7m 26s, 13.7 GB (otw-vm) | 6m 54s, 13.6 GB (otw-vm alone); 6m 25s (all three) |
+| a shader file edited | 2m 58s, 9.0 GB: all of otw-vm | **41 s, 5.9 GB**: otw-shader, then otw-vm (incremental: nothing of its own changed) and the test binaries relinked |
+| ... and edited back | 3m 04s, 8.8 GB | 43 s, 5.7 GB |
+| a shader file touched | 1m 18s, 5.7 GB | 38 s, 5.6 GB |
+| a shader file edited, `test -p otw-shader --no-run` | (no such unit: the lib's 2m 58s) | **5.9 s, 0.54 GB** |
+
+The shader's 139 tests then run in their own binary
+(`cargo test -p otw-shader`, 108 s at opt-level 1, most of it the
+quad/helper property tests). The clean build does not change: `otw-vm`,
+336k lines, is still one unit, and it is the build's critical path and
+its peak memory. What changes is an edit below it: rustc's incremental
+cache sees otw-shader's interface unchanged and keeps nearly all of
+otw-vm's work, where before the same edit, inside the crate, redid 3
+minutes of it.
