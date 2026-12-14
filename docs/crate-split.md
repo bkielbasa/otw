@@ -708,3 +708,55 @@ non-generic function's body:
 The clean build stays where it was (otw-vm, 300k lines, is still its
 critical path and its peak memory); an edit in the kernel or the file
 systems no longer recompiles the Win32 layers.
+
+## Step 7 as done (#406)
+
+`scripts/affected-tests.py RANGE` (default `origin/master..HEAD`) prints
+the crates a change is in, the crates that depend on them, the
+`cargo test` arguments (`--format cargo`: `--workspace`, `-p A -p B`, or
+nothing) and the real-program test files to run (`--format real`: `ALL`
+or one per line). It reads the workspace from `cargo metadata` (a file
+belongs to the deepest package directory that holds it; dependencies of
+every kind, followed backwards), so a crate #405 adds needs no edit. The
+real-program tests come from `tests/real-test-dlls.tsv`, the table of
+section 4 as a file: per test file, the leaf crates its program calls.
+`scripts/test-dlls.sh` rewrites the rows of the tests it traced
+(`affected-tests.py --update-table DIR`, which maps each call to a crate
+with `module-deps.py`'s DLL and dispatch-name rules); a test file missing
+from the table always runs.
+
+The rules, per changed file:
+
+| A change to | runs |
+|---|---|
+| `*.md`, `docs/`, `blog/`, `LICENSE` | nothing |
+| `Cargo.toml`, `Cargo.lock`, `build.rs` (any), `.cargo/`, `vendor/`, `baremetal/`, `.github/`, `scripts/cargo.sh`, `scripts/toolchain.sh`, `tests/common/` | everything |
+| a file of crate C | `cargo test` of C and every crate that depends on it; real-program tests: if one of those crates is neither a leaf of the table nor the top crate (`otw-vm`), all of them, else those that call one of the leaves |
+| `src/win32/<family>/...` of the top crate, while the families still live there | the crate `module-deps.py` proposes for the file; if it is a leaf and no crate but leaves and the top uses it (references in normal code, followed backwards, not past the top crate), the tests that call those leaves, else all |
+| `tests/NAME.rs` | `otw-vm`'s tests, and NAME if it is a real-program test |
+| a script, `binaries/...` or test data | what uses it: the tests that name it, directly or through other scripts (`tests/d3d11_vm.rs` -> `build-graphics-guests.sh` -> `guests/d3d11tri.c`); everything if code names it (`include_str!`, a build script); nothing for a script nothing names (`run-os.sh`) |
+| anything else (`fonts/`, `Makefile`, `apps/`, ...) | everything |
+
+On the 300 commits before it (each commit's files against today's crates
+and module graph), the selection would have run 5,142 of the 10,200
+real-program test runs (34 tests each time): 112 commits none (101 of
+them documentation), 42 some, 146 all of them. Examples:
+
+| Commit | Files | cargo test | Real-program tests |
+|---|---|---|---|
+| 94d10e8e perf(d3d11) | `src/win32/d3d11/pipeline*.rs` | `-p otw-vm` | 5 of 34: `angle_real`, `firefox32_start`, `firefox_start`, `vlc_play` |
+| 6762fda2 feat(d3dcompiler) | `src/win32/d3dcompiler/*`, a d3d11 test | `-p otw-vm` | the same 5 |
+| e90c71d5 feat(dwrite) | `src/win32/dwrite.rs` | `-p otw-vm` | 11 of 34 |
+| 3e8b980e docs(blog) | `blog/` | nothing | none |
+| b873ce6e test(kernel) | a guest `.EXE`, its script, `tests/threads32_vm.rs` | `-p otw-vm` | none |
+| 7a4dbd71 perf(win32) | the dispatch (`src/win32/mod.rs`, `x64.rs`) and three leaves | `-p otw-vm` | all 34 |
+| 1a1b0c9e refactor(workspace) | `Cargo.toml`, `build.rs`, ... | `--workspace` | all 34 |
+| a kernel file today (`crates/otw-kernel/src/...`) | | `-p otw-kernel -p otw-vm` | all 34 |
+
+The unit tests are chosen per crate, so while the families are modules of
+`otw-vm` every Win32 change still runs all of `otw-vm`'s tests; #405
+narrows that without a change here. The selection is used by CI (a pull
+request's `select` job; pushes to master run everything) and by the full
+check with `OTW_SELECT=1`. Its tests: `affected-tests.py --self-test` (a
+made-up workspace and module graph, run by `tests/affected_tests.rs`, which
+also runs it on this workspace).
