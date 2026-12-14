@@ -939,3 +939,110 @@ plain size. Making the core's hot generic entry points take `&mut dyn
 GuestMemory` would also cut the copies, on stable, but it is a rewrite
 of hundreds of signatures, not a cheap fix.
 
+
+## Step 6, the other leaves, and step 7's layering check, as done (#405)
+
+Seven more leaf crates, 44.5k lines and 278 unit tests out of `otw-vm`:
+
+| crate | modules | lines | unit tests | depends on |
+|---|---|---|---|---|
+| `otw-win32-audio` | `audio` (winmm, DirectSound, WASAPI) | 5.3k | 34 | |
+| `otw-win32-net` | `inet`, `winsock`, `ws2`, `firewall`; `nt6::{winhttp, inet, iphlp, net, urlmon}` | 10.7k | 113 | rustls, webpki-roots |
+| `otw-win32-crypto` | `cryptapi`, `cryptkey`, `trust`; `nt6::{wintrust, crypt}` | 4.0k | 33 | net, rustls, rsa |
+| `otw-win32-msi` | `msi`, `cab`, `fdi`, `advpack`, `inf` | 7.6k | 29 | crypto |
+| `otw-win32-comctl` | `comctl32`, `commctrl`, `treeview`, `rebar`, `tabs` | 5.1k | 11 | |
+| `otw-win32-com` | `msxml`, `xml`, `taskschd`, `winrt`, `catmgr`, `bindctx`, `picture`, `storage` | 7.9k | 32 | |
+| `otw-win32-shell` | `shelllink`, `filedialog`, `commdlg`, `webbrowser`, `appassoc` | 3.9k | 26 | |
+
+Same layout as the first four. A crate that depends on another leaf
+re-exports that leaf's modules in its own `win32` (crypto re-exports
+net's, msi re-exports crypto's), so `crate::win32::winsock` still
+resolves in `cryptapi`. `nt6` gets the same treatment: an inline
+`pub mod nt6 { pub use otw_win32_core::win32::nt6::*; pub mod winhttp; ... }`.
+`otw-vm`'s `src/win32/mod.rs` is now only re-exports, and
+`src/win32/nt6/mod.rs` is gone. The TLS stack (rustls, its RustCrypto
+provider, webpki, the roots), `rsa`, `sha2` and the custom `getrandom`
+moved with the network and crypto crates. `otw-vm` keeps rustls only as
+a dev-dependency, for the Firefox stub download test's HTTPS server.
+Shell links (`lnk`) are used by both MSI and the shell, so they went to
+the core, not to a leaf.
+
+Two leftovers from moving the tests:
+- `otw-vm`'s shell tests lock the audio mixer that the sound tests
+  share (`win32::audio::TEST_MIXER`). It was `#[cfg(test)]`, which a
+  dependency's lib doesn't see, so it is `pub` behind the audio crate's
+  `testing` feature, which `otw-vm`'s dev-dependency turns on.
+- msi's test constructor registers Winsock through crypto
+  (`otw_win32_crypto::win32::winsock::DLL`).
+
+The counts add up: `otw-vm` 512 -> 231 unit tests, the seven leaves
+278, the core 1580 -> 1583 (lnk's). `otw-vm` itself is down to 27.2k
+lines: vm, session, machine, shell, the leaf registration and the
+re-exports.
+
+Build times, measured as before (`scripts/cargo.sh test --no-run` on
+mini2, 16 threads):
+
+| | before the split | step 5 (core) | first leaves | **all leaves** |
+|---|---|---|---|---|
+| clean | 7m 38s, 10.7 GB | 5m 13s, 7.9 GB | 5m 27s, 8.5 GB | **5m 00s, 8.5 GB** |
+| a d3d11 file edited | 1m 49s, 7.2 GB | 28 s, 1.8 GB | 17 s, 1.0 GB | **12 s, 0.7 GB** |
+| ... and edited back | 1m 44s, 7.5 GB | 26 s, 2.1 GB | 15 s, 1.0 GB | 12 s, 0.7 GB |
+| a gdi file edited | 2m 06s, 6.9 GB | 1m 47s, 5.7 GB | 1m 53s, 5.7 GB | 1m 51s, 5.7 GB |
+| ... and edited back | 2m 03s, 6.9 GB | 1m 43s, 5.7 GB | 1m 46s, 5.7 GB | 1m 44s, 5.6 GB |
+| a gdi file touched | 31 s, 4.0 GB | 21 s, 2.8 GB | 24 s, 2.7 GB | 20 s, 2.5 GB |
+
+A leaf edit got cheaper again: Direct3D's crate rebuilds, then
+`otw-vm`, which is smaller now. A core edit is still bounded by the
+core itself (about 1m 30s of the 1m 51s); splitting the core further
+is #399's later work.
+
+**Step 7: the layering check reads `cargo metadata`.** `tests/layering.rs`
+used to scan every `.rs` file for `crate::win32::...` paths. Now it
+asks cargo:
+- It runs `$CARGO metadata --format-version 1 --no-deps --offline` and
+  reads each workspace crate's dependencies (a small JSON reader, with
+  its own test).
+- `crates_use_only_the_crates_below_them` checks each crate's
+  dependencies against a table:
+  - `BELOW_THE_CORE`: platform, kernel, fs, shader.
+  - `LEAF_USES`: gfx3d -> d3dcompiler, dwrite; gdiplus -> dwrite;
+    shell -> comctl, com; crypto -> net; msi -> crypto.
+  - Anything else across leaves, or a leaf below the core, fails.
+- `every_dll_family_is_in_the_system`: `otw-vm` depends on every
+  `otw-win32-*`, so a new family can't be left out of the image.
+
+The source scan stays only for what cargo can't see: the layers inside
+`otw-vm` (win32 re-exports < vm < session < shell), the kernel not
+naming Win32 API names, and the core naming no leaf.
+
+### The kernel's size with every leaf split
+
+`-Zshare-generics=y` is on for every kernel build now. It lives in
+`baremetal/.cargo/config.toml`: the flag in the rustflags of all three
+targets, and `[env] RUSTC_BOOTSTRAP = "1"`. So `build-os-image.sh`,
+CI's and the release's kernel jobs and `verify.sh` (all `cd baremetal;
+cargo build`) get it without changes of their own. A stable `cargo
+check --target x86_64-unknown-uefi` with `RUSTC_BOOTSTRAP` unset
+builds too.
+
+The kernels with all eleven leaves split, in bytes:
+
+| | step 6, first leaves, shared (mini2) | **all leaves, shared** |
+|---|---|---|
+| x86_64-otw-uefi.json (the image's) | 15,067,648 | **15,092,736** (mini2, +0.2%) |
+| aarch64-unknown-uefi (the image's) | 12,988,416 | **12,985,856** (Mac's image build) |
+| x86_64-unknown-uefi | 16,182,272 | 16,206,336 (Mac, `--locked`) |
+| aarch64-unknown-uefi | | 13,000,704 (Mac, `--locked`) |
+
+So the whole split costs the image 1.3% on x86_64 over the unsplit
+kernel (14,899,200). On ARM64 the image is 28% smaller than the
+unsplit one (18,051,584).
+
+Both images booted on a fresh test disk to the desktop, and ran
+D3D11TRI.EXE (Direct3D 11, the gfx3d leaf) from the start menu:
+- x86_64: mini2's VM slot.
+- aarch64: the Mac's.
+
+Each drew its window: the triangle, the four colour squares and the
+green and magenta quads.
