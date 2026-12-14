@@ -279,6 +279,58 @@ mod tests {
         assert!(std::thread::spawn(move || other.acquire()).join().is_err());
     }
 
+    /// Formatted, it asks for a block no heap gives (a `Display` that
+    /// allocates as it goes, as a program's name read in full would).
+    struct Huge;
+
+    impl core::fmt::Display for Huge {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            let block: Vec<u8> = Vec::with_capacity(2 << 30);
+            std::hint::black_box(&block);
+            f.write_str("huge")
+        }
+    }
+
+    #[test]
+    fn a_block_refused_while_a_log_line_is_formatted_leaves_no_lock_of_the_log_held() {
+        // #372: the thread serving a nested process's call is given up in
+        // the middle of `eprintln!` (its line asks for 2 GiB). Std formats
+        // a line while it holds standard error's lock (or the test's
+        // capture of it), which the count of locks held does not see: the
+        // thread kept it for good and every other thread that printed
+        // waited for ever.
+        let pid = nested_process();
+        let lock = BigLock::new();
+        let served = {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                let _hold = crate::lock::Hold::new(&lock);
+                let name = ImportName::ByName("OutputDebugStringA".into());
+                let _call = serving(pid, &lock, "KERNEL32.dll", &name);
+                eprintln!("[test] the program says: {}", Huge);
+                "returned"
+            })
+        };
+        let started = std::time::Instant::now();
+        while exit_code(pid).is_none() {
+            assert!(started.elapsed().as_secs() < 20, "the process did not end");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(exit_code(pid), Some(NO_MEMORY));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!served.is_finished(), "the thread was given up");
+        // Another thread prints, and goes on.
+        let printer = std::thread::spawn(|| {
+            eprintln!("[test] another thread prints after it");
+            println!("[test] and to standard output");
+        });
+        let started = std::time::Instant::now();
+        while !printer.is_finished() {
+            assert!(started.elapsed().as_secs() < 10, "a thread waits for the log's lock the given-up thread holds");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn a_refused_block_is_left_to_the_caller_when_it_may_not_end_the_process() {
         let pid = nested_process();

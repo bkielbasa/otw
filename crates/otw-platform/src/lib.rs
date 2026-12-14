@@ -63,6 +63,77 @@ macro_rules! thread_local {
 #[cfg(feature = "std")]
 pub use ::std::*;
 
+// With std: std's printing macros, but each line formatted before std's
+// lock of the stream is taken (#372). Std formats while it holds that
+// lock (`Stderr`'s, or a test's output capture); a block refused in the
+// middle (a `Display` that allocates) may give the thread up where it
+// stands (`kernel::contain::host`, #366), and the lock, which the
+// library's count of locks held does not see, would stay held: every
+// other thread that prints would wait for ever. Formatted first, nothing
+// is held while blocks are asked for; the write, which asks for none,
+// counts as a lock held (`sync::locks_held`).
+#[cfg(feature = "std")]
+#[macro_export]
+macro_rules! eprintln {
+    () => { $crate::_print_err(::core::format_args!("\n")) };
+    ($($arg:tt)*) => { $crate::_print_err(::core::format_args!("{}\n", ::core::format_args!($($arg)*))) };
+}
+#[cfg(feature = "std")]
+#[macro_export]
+macro_rules! eprint {
+    ($($arg:tt)*) => { $crate::_print_err(::core::format_args!($($arg)*)) };
+}
+#[cfg(feature = "std")]
+#[macro_export]
+macro_rules! println {
+    () => { $crate::_print_out(::core::format_args!("\n")) };
+    ($($arg:tt)*) => { $crate::_print_out(::core::format_args!("{}\n", ::core::format_args!($($arg)*))) };
+}
+#[cfg(feature = "std")]
+#[macro_export]
+macro_rules! print {
+    ($($arg:tt)*) => { $crate::_print_out(::core::format_args!($($arg)*)) };
+}
+
+/// The line `args` makes, formatted with no lock held (see `eprintln!`).
+#[cfg(feature = "std")]
+fn formatted(args: ::core::fmt::Arguments<'_>) -> ::std::borrow::Cow<'static, str> {
+    match args.as_str() {
+        Some(text) => ::std::borrow::Cow::Borrowed(text),
+        None => ::std::borrow::Cow::Owned(::std::fmt::format(args)),
+    }
+}
+
+/// A write to std's stream, counted as a lock held while it lasts.
+#[cfg(feature = "std")]
+fn written(write: impl FnOnce()) {
+    struct Counted;
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            host_sync::note_held(false);
+        }
+    }
+    host_sync::note_held(true);
+    let _counted = Counted;
+    write();
+}
+
+/// For `eprint!` and `eprintln!` with std (see `eprintln!`).
+#[cfg(feature = "std")]
+#[doc(hidden)]
+pub fn _print_err(args: ::core::fmt::Arguments<'_>) {
+    let text = formatted(args);
+    written(|| ::std::eprint!("{text}"));
+}
+
+/// For `print!` and `println!` with std (see `eprintln!`).
+#[cfg(feature = "std")]
+#[doc(hidden)]
+pub fn _print_out(args: ::core::fmt::Arguments<'_>) {
+    let text = formatted(args);
+    written(|| ::std::print!("{text}"));
+}
+
 #[cfg(not(feature = "std"))]
 mod bare;
 #[cfg(feature = "std")]
