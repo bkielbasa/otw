@@ -1562,7 +1562,8 @@ mod tests {
     fn as_dyn_passes_every_method_on() {
         // Each method of the trait has its forwarding in `AsDyn`: one the
         // trait gains and `AsDyn` lacks would answer with its default.
-        let source = include_str!("memory.rs");
+        // A Windows checkout (Git's autocrlf) has CRLF line ends (#417).
+        let source = include_str!("memory.rs").replace("\r\n", "\n");
         let section = |start: &str| {
             let from = source.find(start).unwrap();
             let body = &source[from..];
