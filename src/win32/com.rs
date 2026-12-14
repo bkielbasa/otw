@@ -64,6 +64,25 @@ fn read_guid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> [u8; 16] {
     guid
 }
 
+/// A GUID in its usual text form (`{...}` or bare), as its 16 bytes in
+/// memory (the first three fields little-endian).
+pub fn guid(text: &str) -> [u8; 16] {
+    let hex: Vec<u8> = text
+        .bytes()
+        .filter(u8::is_ascii_hexdigit)
+        .map(|c| (c as char).to_digit(16).unwrap_or(0) as u8)
+        .collect();
+    let byte = |i: usize| hex.get(2 * i).copied().unwrap_or(0) << 4 | hex.get(2 * i + 1).copied().unwrap_or(0);
+    let mut out = [0u8; 16];
+    out[..4].copy_from_slice(&[byte(3), byte(2), byte(1), byte(0)]);
+    out[4..6].copy_from_slice(&[byte(5), byte(4)]);
+    out[6..8].copy_from_slice(&[byte(7), byte(6)]);
+    for (i, slot) in out.iter_mut().enumerate().skip(8) {
+        *slot = byte(i);
+    }
+    out
+}
+
 /// Call method `index` of a COM object's vtable.
 fn method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args: &[u32]) -> Option<u32> {
     let vtable = memory.read_u32(object)?;
@@ -379,4 +398,16 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         _ => return None,
     };
     Some(ApiOutcome::new(value, count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guids_are_laid_out_as_windows_does() {
+        // IUnknown, and IAudioClient.
+        assert_eq!(guid("00000000-0000-0000-C000-000000000046"), [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
+        assert_eq!(&guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2")[..4], &[0x4C, 0xAD, 0xB9, 0x1C]);
+    }
 }

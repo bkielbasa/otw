@@ -24,7 +24,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::wasapi::guid;
+use crate::win32::com::guid;
 use crate::{
     audio::{format::Format, mixer},
     win32::{ApiContext, ApiOutcome, GuestMemory},

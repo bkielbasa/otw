@@ -21,7 +21,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     audio::{format::Format, mixer},
-    win32::{unicode, ApiContext, ApiOutcome, GuestMemory},
+    win32::{com::guid, unicode, ApiContext, ApiOutcome, GuestMemory},
 };
 
 const S_OK: u32 = 0;
@@ -65,23 +65,6 @@ fn device_id(capture: bool) -> &'static str {
     }
 }
 
-/// GUIDs in their usual text form, as bytes.
-pub fn guid(text: &str) -> [u8; 16] {
-    let hex: Vec<u8> = text
-        .bytes()
-        .filter(u8::is_ascii_hexdigit)
-        .map(|c| (c as char).to_digit(16).unwrap_or(0) as u8)
-        .collect();
-    let byte = |i: usize| hex.get(2 * i).copied().unwrap_or(0) << 4 | hex.get(2 * i + 1).copied().unwrap_or(0);
-    let mut out = [0u8; 16];
-    out[..4].copy_from_slice(&[byte(3), byte(2), byte(1), byte(0)]);
-    out[4..6].copy_from_slice(&[byte(5), byte(4)]);
-    out[6..8].copy_from_slice(&[byte(7), byte(6)]);
-    for (i, slot) in out.iter_mut().enumerate().skip(8) {
-        *slot = byte(i);
-    }
-    out
-}
 
 pub const CLSID_MM_DEVICE_ENUMERATOR: &str = "BCDE0395-E52F-467C-8E3D-C4579291692E";
 const IID_IUNKNOWN: &str = "00000000-0000-0000-C000-000000000046";
@@ -1500,12 +1483,6 @@ mod tests {
             assert_eq!(self.call(Kind::Client, "GetMixFormat", &[client, 0x7000]), S_OK);
             self.out()
         }
-    }
-
-    #[test]
-    fn guids_are_laid_out_as_windows_does() {
-        assert_eq!(guid(IID_IUNKNOWN), [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
-        assert_eq!(&guid(IID_AUDIO_CLIENT)[..4], &[0x4C, 0xAD, 0xB9, 0x1C]);
     }
 
     /// Firefox's cubeb server (64-bit) initialises its client with the

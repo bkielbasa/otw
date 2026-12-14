@@ -22,7 +22,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{audio::wasapi::guid, unicode, userchoice, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{com::guid, unicode, userchoice, ApiContext, ApiOutcome, GuestMemory};
 
 const S_OK: u32 = 0;
 const E_NOINTERFACE: u32 = 0x8000_4002;

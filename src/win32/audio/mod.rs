@@ -310,7 +310,7 @@ impl crate::win32::dlls::Dll for Audio {
         if outer != 0 {
             return None;
         }
-        if clsid == wasapi::guid(wasapi::CLSID_MM_DEVICE_ENUMERATOR) {
+        if clsid == crate::win32::com::guid(wasapi::CLSID_MM_DEVICE_ENUMERATOR) {
             let iid = memory.read_bytes(iid, 16).unwrap_or_default();
             return Some(wasapi::create(ctx, memory, &iid, out));
         }
@@ -367,8 +367,8 @@ mod tests {
 
         // CoCreateInstance(CLSID_MMDeviceEnumerator, IUnknown).
         let (ctx, mut m) = x86();
-        let _ = m.write_bytes(0x200, &super::wasapi::guid("00000000-0000-0000-C000-000000000046"));
-        let enumerator = super::wasapi::guid(super::wasapi::CLSID_MM_DEVICE_ENUMERATOR);
+        let _ = m.write_bytes(0x200, &crate::win32::com::guid("00000000-0000-0000-C000-000000000046"));
+        let enumerator = crate::win32::com::guid(super::wasapi::CLSID_MM_DEVICE_ENUMERATOR);
         let mut memory = crate::kernel::memory::AsDyn(&mut m);
         assert_eq!(registry::create_instance(&ctx, &mut memory, &enumerator, 0, 0x200, 0x300), Some(0));
         assert_eq!(registry::create_instance(&ctx, &mut memory, &enumerator, 0x10, 0x200, 0x300), None, "not aggregated");
