@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A DLL registry without a linker trick: taking the leaves out of a dispatch chain without changing what answers a call](2026-12-14-a-dll-registry-that-keeps-the-order.md) (#399, #401)
 - [Four assumptions of an x86 host: building Unicorn with MSVC for Windows on ARM64](2026-12-12-four-assumptions-of-an-x86-host.md) (#297)
 - [A folder is not a file on Windows: the broker's FindFirstFile that only a Windows host refused](2026-12-12-a-folder-is-not-a-file-on-windows.md) (#398, #68)
 - [An atomic step nobody takes: a 64-bit store-exclusive that ran for ever on Windows hosts](2026-12-12-an-atomic-step-nobody-takes.md) (#331, #295)
