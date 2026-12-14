@@ -481,6 +481,7 @@ before the registry exists.
    in, `TestHeap`. shader: 22 files. **Done (#402)**: see
    [step 3 as done](#step-3-as-done-402).
 4. **otw-kernel**, **otw-fs** out. kernel has no reference above it.
+   **Done (#404)**: see [step 4 as done](#step-4-as-done-404).
 5. **otw-win32-core** and the leaves: move the directories; in each
    leaf, `lib.rs` is `pub mod win32 { pub use otw_win32_core::win32::*;
    pub mod d3d11; }` plus `pub use otw_win32_core::{kernel, platform};`,
@@ -629,3 +630,58 @@ its peak memory. What changes is an edit below it: rustc's incremental
 cache sees otw-shader's interface unchanged and keeps nearly all of
 otw-vm's work, where before the same edit, inside the crate, redid 3
 minutes of it.
+
+## Step 4 as done (#404)
+
+`crates/otw-kernel` is the kernel (`src/kernel`, 18.8k lines, 161 unit
+tests) and `crates/otw-fs` the file-system/update layer (`fat32`, `ntfs`,
+`filesystem`, `archive`, `acpi`, `audio`, `update`: 20.2k lines, 234
+unit tests). `module-deps.py --crates` found nothing above them, and the
+compiler agreed: neither crate needed a hook. Both take `std` (and the
+kernel `emulator`, for Unicorn's `cpu`, `space`, `scheduler`) from
+`otw-vm`'s features and build without std for the three bare-metal
+targets. `otw-vm` re-exports them where they were
+(`pub use ::otw_kernel as kernel;`, `pub use ::otw_fs::fat32;`, ...); in
+otw-kernel the 46 `crate::kernel::` paths became `crate::`, and
+`module-deps.py` reads the crate's `crate::` as `crate::kernel::`
+(`CRATE_ROOT_AT`), so the graph is unchanged (245 units, 1,637 edges).
+`build.rs` moved with `update` (`crates/otw-fs/build.rs`); the release
+workflow reads the release key from `crates/otw-fs/src/update/mod.rs`.
+
+What the analysis did not see:
+
+- **A package already named `otw-kernel`.** The bare-metal kernel's
+  package (`baremetal/`) was called `otw-kernel`, and Cargo refuses two
+  packages of one name and version in one lockfile ("package collision in
+  the lockfile"). The bare-metal package is now `otw-baremetal`; its
+  binary keeps the name `otw-kernel`, so `otw-kernel.efi` and every
+  script that boots it are unchanged.
+- **Test helpers other modules' tests used.** `#[cfg(test)]` is set only
+  for the crate under test, so helpers in the moved code that `otw-vm`'s
+  tests called (`pe::testing` for small PE files, the resource builders
+  `image_with`/`version_block`, `memory::TestWindow`, the FAT32
+  `test_image`, the signed test manifests) vanished for them. They are now
+  `#[cfg(any(test, feature = "testing"))]` modules named `testing`
+  (`resources::testing`, `fat32::testing`, `update::manifest::testing`;
+  the old `tests` modules re-export them), and `otw-vm` turns `testing` on
+  as a dev-dependency, as with otw-shader.
+- Paths: `include_bytes!` of the shell's tests into `archive`'s test data,
+  and `CARGO_MANIFEST_DIR` (`binaries/guests/HELLO.EXE`, `test_binary`)
+  now go up two directories from the crate.
+
+Measured on mini2 as for step 3 (`scripts/cargo.sh test --no-run`, all
+test binaries; another job in the other slot), the edit a string in
+`stub_missing` (`kernel/mod.rs`, now `crates/otw-kernel/src/lib.rs`), a
+non-generic function's body:
+
+| | before (master 3dcb3188) | after |
+|---|---|---|
+| clean (dependencies included) | 5m 49s, 10.6 GB | 5m 48s, 10.4 GB |
+| a kernel file edited | 1m 57s, 8.3 GB: all of otw-vm | **22 s, 4.4 GB**: otw-kernel, then otw-vm (incremental: nothing it sees changed) and the test binaries relinked |
+| ... and edited back | 2m 04s, 8.4 GB | 21 s, 4.4 GB |
+| a kernel file touched | 24 s, 4.6 GB | 21 s, 4.3 GB |
+| a kernel file edited, `test -p otw-kernel --no-run` | (no such unit: the lib's 1m 57s) | 43 s, 0.52 GB (the first time: otw-kernel's lib is built again with its own features, without `testing`) |
+
+The clean build stays where it was (otw-vm, 300k lines, is still its
+critical path and its peak memory); an edit in the kernel or the file
+systems no longer recompiles the Win32 layers.
