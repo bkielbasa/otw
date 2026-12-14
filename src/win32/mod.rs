@@ -81,6 +81,7 @@ pub mod emf;
 pub mod emfdc;
 pub mod ttfont;
 pub mod gfx;
+pub mod hash;
 pub mod see_through;
 pub mod gradient;
 pub mod icon;

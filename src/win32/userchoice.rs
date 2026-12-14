@@ -97,7 +97,7 @@ pub fn hash(ext: &str, sid: &str, prog_id: &str, filetime: u64) -> String {
     // The string in UTF-16 with its terminator.
     let mut bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     bytes.extend([0, 0]);
-    let mut md5 = crate::win32::cryptapi::Md5::default();
+    let mut md5 = crate::win32::hash::Md5::default();
     md5.update(&bytes);
     let digest = md5.finish();
     let md5 = [u32::from_le_bytes([digest[0], digest[1], digest[2], digest[3]]), u32::from_le_bytes([digest[4], digest[5], digest[6], digest[7]])];
@@ -125,7 +125,7 @@ pub fn hash(ext: &str, sid: &str, prog_id: &str, filetime: u64) -> String {
     }
     let mut out = (h0 ^ h1).to_le_bytes().to_vec();
     out.extend((h0_acc ^ h1_acc).to_le_bytes());
-    crate::win32::cryptapi::base64(&out)
+    crate::win32::hash::base64(&out)
 }
 
 fn text(path: &str, value: &str) -> Option<String> {
