@@ -491,6 +491,8 @@ before the registry exists.
    local module). 14 `pub(crate)` items the leaves use become `pub`.
    **The core done (#405)**, the leaves still in `otw-vm`: see
    [step 5, the core, as done](#step-5-the-core-as-done-405).
+   **First leaves done (#405)**: d3dcompiler, dwrite, gdiplus, gfx3d;
+   see [step 6, the first leaves, as done](#step-6-the-first-leaves-as-done-405).
 6. **The top crate `otw`** (vm, session, machine, shell) keeps the name
    `otw-vm`, so `baremetal/` and `tests/` keep `otw_vm::`, and registers the
    leaves. Integration tests stay there.
@@ -846,3 +848,94 @@ unit) from 14.96 to 16.82 MB on x86_64 (+12%) and from 18.06 to 19.74
 MB on aarch64 (+9%). With `-Zshare-generics=y` (instances of the core's
 generic functions reused by `otw-vm` instead of made again) the x86_64
 one is 16.19 MB: a third of the growth. The rest is to be found (#407).
+
+## Step 6, the first leaves, as done (#405)
+
+Four leaf crates, 72k lines and 717 unit tests out of `otw-vm`:
+
+| crate | modules | lines | unit tests |
+|---|---|---|---|
+| `otw-win32-d3dcompiler` | `d3dcompiler` | 10.7k | 54 |
+| `otw-win32-dwrite` | `dwrite`, `colr` | 5.4k | 56 |
+| `otw-win32-gdiplus` | `gdiplus` | 16.0k | 124 |
+| `otw-win32-gfx3d` | `d3d11` (with DXGI, DirectComposition), `opengl` | 40.1k | 483 |
+
+Each is the layout of section 6, item 5: the files under
+`crates/<crate>/src/win32/`, and `lib.rs` holds an inline
+`pub mod win32 { pub use otw_win32_core::win32::*; pub mod d3d11; ... }`
+with `pub use` of the core's `platform`, `kernel` and `otw-fs` modules,
+so no `crate::win32::...` or `super::` path in them changed. `otw-vm`
+re-exports them where they were (`pub use otw_win32_gfx3d::win32::{d3d11,
+opengl};` in `src/win32/mod.rs`), and `leaves::register` still names
+`win32::d3d11::api::DLL` and the others. `gfx3d` depends on
+`d3dcompiler` (its tests compile HLSL) and re-exports it in its `win32`;
+neither `gfx3d` nor `gdiplus` uses DirectWrite after all, though section
+5 allows both. The one rewrite: `d3dcompiler` named the shader crate
+through Direct3D's and OpenGL's re-exports (`crate::win32::d3d11::dxbc`,
+`crate::win32::opengl::glsl`), which would have made it depend on
+`gfx3d`; those are `otw_shader::dxbc` and `otw_shader::glsl` now.
+
+Each crate's unit tests do what `otw-vm`'s do before `main` (step 5): a
+constructor turns on the core's per-test state and registers the
+crate's own DLLs (`gfx3d`: OpenGL's and Direct3D's). None of the 717
+needed a leaf of another crate; the counts add up to what `otw-vm` had
+(1,229 passed, 5 ignored, before and after). `module-deps.py` reads
+the four where `otw-vm` re-exports them (MOUNTS), `tests/layering.rs`
+reads every `crates/otw-win32-*` as the win32 layer, and
+`affected-tests.py` needed nothing: `cargo metadata` puts a file in
+its leaf crate, and a leaf's reverse dependencies select its
+real-program tests (`crates/otw-win32-gdiplus/...`: `-p otw-vm -p
+otw-win32-gdiplus`, gdiplus_vm, notepadnext and vcredist).
+
+Build times, measured as in step 5:
+
+| | before the split | step 5 (core) | **step 6, first leaves** |
+|---|---|---|---|
+| clean | 7m 38s, 10.7 GB | 5m 13s, 7.9 GB | 5m 27s, 8.5 GB |
+| a d3d11 file edited | 1m 49s, 7.2 GB | 28 s, 1.8 GB | **17 s, 1.0 GB**: gfx3d, then otw-vm |
+| ... and edited back | 1m 44s, 7.5 GB | 26 s, 2.1 GB | 15 s, 1.0 GB |
+| a gdi file edited | 2m 06s, 6.9 GB | 1m 47s, 5.7 GB | 1m 53s, 5.7 GB |
+| ... and edited back | 2m 03s, 6.9 GB | 1m 43s, 5.7 GB | 1m 46s, 5.7 GB |
+| a gdi file touched | 31 s, 4.0 GB | 21 s, 2.8 GB | 24 s, 2.7 GB |
+
+(The clean build ran beside a kernel build in the other slot.) A core
+edit costs what it did: the core is the long pole, and the leaves now
+build side by side after it.
+
+### The kernel's size (#407)
+
+`otw-kernel.efi` (release, fat LTO, one codegen unit), all three built
+on mini2 with rustc 1.100.1, without and with `-Zshare-generics=y` (on
+the command line: `--config 'target.<triple>.rustflags=["-Zshare-generics=y"]'`,
+which adds to `baremetal/.cargo/config.toml`'s flags; `RUSTC_BOOTSTRAP=1`,
+as `build-os-image.sh` already sets for the x86_64 image), in bytes:
+
+| | before the split (552449c0) | step 5, the core (d492be96) | step 6, first leaves |
+|---|---|---|---|
+| x86_64-otw-uefi.json (the image's) | 14,899,200 | 16,355,328 | **19,695,104** |
+| ... shared generics | 15,073,792 | 15,066,624 | **15,067,648** |
+| x86_64-unknown-uefi | 14,950,400 | 16,809,984 | 19,726,848 |
+| ... shared generics | 16,193,536 | 16,185,344 | 16,182,272 |
+| aarch64-unknown-uefi | 18,051,584 | 19,729,920 | **22,993,920** |
+| ... shared generics | 12,924,416 | 12,982,272 | **12,988,416** |
+
+Each crate boundary costs more: +10% for the core, another +20% for
+four leaves, all of it code (`.text` 13.7 MB before, 18.4 MB now on
+x86_64; `.rdata` grew 0.09 MB). It is the generic functions: the core's
+~540 `fn f<M: GuestMemory + ?Sized>` and the like are instantiated
+again by every crate that calls them, with their generic callees, and
+fat LTO does not merge the copies (each was optimised in its own crate
+first). With shared generics a crate reuses the instance a crate below
+it exported, and the split costs nothing: the three columns are within
+0.5% of each other, on both architectures. Before the split, sharing
+made x86_64 1-8% bigger and aarch64 28% smaller; it is a different
+build, not only a fix for the split, so turning it on for the images
+wants a boot of each and the real-program checks. With the eleven
+leaves split, the plain builds would grow on (an estimate: +50% over
+the unsplit kernel). Turning it on is `build-os-image.sh`'s two cargo
+calls for x86_64 (already `RUSTC_BOOTSTRAP=1`) and the aarch64 one
+(stable today); the stable `cargo build --target` checks keep their
+plain size. Making the core's hot generic entry points take `&mut dyn
+GuestMemory` would also cut the copies, on stable, but it is a rewrite
+of hundreds of signatures, not a cheap fix.
+
