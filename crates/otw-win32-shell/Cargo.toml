@@ -1,0 +1,23 @@
+[package]
+name = "otw-win32-shell"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's shell APIs: shell links, the common file and colour dialogs, the web browser control and file associations"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+otw-win32-core = { path = "../otw-win32-core", default-features = false }
+
+[dev-dependencies]
+# The test helpers of the crates below.
+otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["testing"] }
+otw-kernel = { path = "../otw-kernel", default-features = false, features = ["testing"] }
+
+[features]
+default = ["std", "emulator"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["otw-platform/std", "otw-win32-core/std"]
+# The Unicorn CPU backend (the headless runner).
+emulator = ["std", "otw-win32-core/emulator"]

@@ -335,9 +335,10 @@ impl crate::win32::dlls::Dll for Audio {
     }
 }
 
-/// Serialises the tests that use the system's mixer (which they share).
-#[cfg(test)]
-pub(crate) static TEST_MIXER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Serialises the tests that use the system's mixer (which they share):
+/// this crate's, and the shell's in `otw-vm` (the `testing` feature).
+#[cfg(any(test, feature = "testing"))]
+pub static TEST_MIXER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {

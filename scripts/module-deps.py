@@ -204,6 +204,13 @@ MOUNTS = [
     ("crates/otw-win32-dwrite/src/win32", "win32"),
     ("crates/otw-win32-gdiplus/src/win32", "win32"),
     ("crates/otw-win32-gfx3d/src/win32", "win32"),
+    ("crates/otw-win32-audio/src/win32", "win32"),
+    ("crates/otw-win32-net/src/win32", "win32"),
+    ("crates/otw-win32-crypto/src/win32", "win32"),
+    ("crates/otw-win32-msi/src/win32", "win32"),
+    ("crates/otw-win32-comctl/src/win32", "win32"),
+    ("crates/otw-win32-com/src/win32", "win32"),
+    ("crates/otw-win32-shell/src/win32", "win32"),
     # The Win32 core (#405), read last: its `win32/mod.rs` and
     # `win32/nt6/mod.rs` stand where otw-vm's re-export them (otw-vm's
     # own are a glob re-export and the leaves' `mod` lines). Its `crate::`

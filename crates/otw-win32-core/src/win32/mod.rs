@@ -68,6 +68,8 @@ pub mod png;
 pub mod kernel32;
 pub mod keystate;
 pub mod kobj;
+/// Windows shell links (`.LNK`): MSI's shortcuts and the shell's.
+pub mod lnk;
 pub mod lockless;
 pub mod locks;
 pub mod shares;

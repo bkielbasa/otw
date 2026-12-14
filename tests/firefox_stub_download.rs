@@ -104,8 +104,8 @@ fn answer(host: &str, stream: &mut impl Write, head: &str, full: &[u8], seen: &S
 /// The user's proxy: CONNECT tunnels answered here over TLS.
 fn proxy(full: Arc<Vec<u8>>, seen: Arc<Seen>) -> u16 {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
-    let certificate = CertificateDer::from(include_bytes!("../src/win32/inet/testdata/mozilla.der").to_vec());
-    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(include_bytes!("../src/win32/inet/testdata/mozilla.key.der").to_vec()));
+    let certificate = CertificateDer::from(include_bytes!("../crates/otw-win32-net/src/win32/inet/testdata/mozilla.der").to_vec());
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(include_bytes!("../crates/otw-win32-net/src/win32/inet/testdata/mozilla.key.der").to_vec()));
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -192,7 +192,7 @@ fn the_stub_installer_downloads_verifies_and_installs_firefox() {
     let _ = std::fs::remove_dir_all(&drive);
     std::fs::create_dir_all(drive.join("ProgramData/OTW")).unwrap();
     std::fs::copy(&stub, drive.join(STUB)).unwrap();
-    std::fs::write(drive.join("ProgramData/OTW/ca-certificates.crt"), include_bytes!("../src/win32/inet/testdata/ca.pem")).unwrap();
+    std::fs::write(drive.join("ProgramData/OTW/ca-certificates.crt"), include_bytes!("../crates/otw-win32-net/src/win32/inet/testdata/ca.pem")).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);
     // WinVerifyTrust says what it found (#141).
     std::env::set_var("OTW_TRACE_TRUST", "1");

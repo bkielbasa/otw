@@ -18,8 +18,8 @@ required-features = ["emulator"]
 # (`otw-vm`) on top, and the libraries under crates/ it builds on. Cargo
 # builds and tests all of them from here (default-members), into the one
 # target/ at the root. baremetal/ and apps/ are workspaces of their own.
-members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d"]
-default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d"]
+members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-shell"]
+default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-shell"]
 exclude = ["baremetal", "apps", "vendor"]
 
 [dependencies]
@@ -40,46 +40,35 @@ otw-shader = { path = "crates/otw-shader", default-features = false }
 otw-win32-core = { path = "crates/otw-win32-core", default-features = false }
 # The DLL families outside the core, each a crate of its own (#405), which
 # this crate registers with the core (`leaves`) and re-exports where they
-# were (`win32::d3d11`, ...): the HLSL compiler, DirectWrite, GDI+, and
-# Direct3D 11 with OpenGL.
+# were (`win32::d3d11`, ...).
+otw-win32-audio = { path = "crates/otw-win32-audio", default-features = false }
+otw-win32-com = { path = "crates/otw-win32-com", default-features = false }
+otw-win32-comctl = { path = "crates/otw-win32-comctl", default-features = false }
+otw-win32-crypto = { path = "crates/otw-win32-crypto", default-features = false }
 otw-win32-d3dcompiler = { path = "crates/otw-win32-d3dcompiler", default-features = false }
 otw-win32-dwrite = { path = "crates/otw-win32-dwrite", default-features = false }
 otw-win32-gdiplus = { path = "crates/otw-win32-gdiplus", default-features = false }
 otw-win32-gfx3d = { path = "crates/otw-win32-gfx3d", default-features = false }
+otw-win32-msi = { path = "crates/otw-win32-msi", default-features = false }
+otw-win32-net = { path = "crates/otw-win32-net", default-features = false }
+otw-win32-shell = { path = "crates/otw-win32-shell", default-features = false }
 # x86/x64 and ARM64 CPU backends for the VM.
 unicorn-engine = { version = "2.1.5", default-features = false, features = ["arch_x86", "arch_aarch64"], optional = true }
 # Local time for the taskbar clock.
 libc = { version = "0.2", optional = true }
-# TLS for WinINet's https (#75): rustls without std, RustCrypto's pure-Rust
-# primitives (no C or assembly: they build for the UEFI kernels; see
-# baremetal/.cargo/config.toml for their portable code there) and
-# Mozilla's root certificates.
-rustls = { version = "0.23", default-features = false, features = ["tls12"] }
-rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["alloc", "tls12"] }
-webpki-roots = "0.26"
-# Certificate chains for Authenticode (WinVerifyTrust, #141): the webpki
-# rustls already uses, with RustCrypto's signature algorithms.
-webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc"] }
-# CryptoAPI's RSA keys (CryptImportPublicKeyInfo, CryptVerifySignature,
-# #148): RustCrypto's rsa, already in the tree through rustls-rustcrypto.
-rsa = { version = "0.9", default-features = false }
-# rustls's random numbers: on UEFI, OTW's own source (inet::tls).
-getrandom = { version = "0.2", features = ["custom"] }
-# SHA-2 without the CPU's SHA or SIMD instructions (the x86_64 kernel has
-# no SSE).
-sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 
 [dev-dependencies]
 # Test helpers of the crates below, for the tests here (small PE files,
 # a FAT32 image, signed manifests, `TestWindow`).
 otw-kernel = { path = "crates/otw-kernel", default-features = false, features = ["testing"] }
 otw-fs = { path = "crates/otw-fs", default-features = false, features = ["testing"] }
-# The interpreter's test bindings and checks, for the tests that run
-# shaders OTW's HLSL compiler made (win32::d3d11::compiled_shader_tests).
+# The interpreter's test bindings and checks.
 otw-shader = { path = "crates/otw-shader", default-features = false, features = ["testing"] }
 # The core's test helpers, for the DLL families' tests here.
 otw-win32-core = { path = "crates/otw-win32-core", default-features = false, features = ["testing"] }
-# The local HTTPS server WinINet's tests talk to.
+# The mixer's test lock, for the shell's sound tests.
+otw-win32-audio = { path = "crates/otw-win32-audio", default-features = false, features = ["testing"] }
+# The local HTTPS server the integration tests (Firefox's stub download) talk to.
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["std", "tls12"] }
 
@@ -88,9 +77,9 @@ default = ["std", "emulator"]
 # Host OS services: std, libc, the host's files, clock and network. Without
 # it the library builds for bare metal (baremetal/), where the kernel
 # provides those through `platform`.
-std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std", "otw-win32-core/std", "otw-win32-d3dcompiler/std", "otw-win32-dwrite/std", "otw-win32-gdiplus/std", "otw-win32-gfx3d/std"]
+std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std", "otw-win32-core/std", "otw-win32-audio/std", "otw-win32-com/std", "otw-win32-comctl/std", "otw-win32-crypto/std", "otw-win32-d3dcompiler/std", "otw-win32-dwrite/std", "otw-win32-gdiplus/std", "otw-win32-gfx3d/std", "otw-win32-msi/std", "otw-win32-net/std", "otw-win32-shell/std"]
 # The Unicorn x86/x64 CPU backend and host VM runner.
-emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator", "otw-win32-core/emulator", "otw-win32-d3dcompiler/emulator", "otw-win32-dwrite/emulator", "otw-win32-gdiplus/emulator", "otw-win32-gfx3d/emulator"]
+emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator", "otw-win32-core/emulator", "otw-win32-audio/emulator", "otw-win32-com/emulator", "otw-win32-comctl/emulator", "otw-win32-crypto/emulator", "otw-win32-d3dcompiler/emulator", "otw-win32-dwrite/emulator", "otw-win32-gdiplus/emulator", "otw-win32-gfx3d/emulator", "otw-win32-msi/emulator", "otw-win32-net/emulator", "otw-win32-shell/emulator"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.
 embedded-target = []
 

@@ -44,7 +44,8 @@ pub mod vm;
 /// it registers with the core (#401).
 pub mod leaves;
 /// The Win32 environment subsystem: the API DLLs programs call (the core
-/// is the crate `otw-win32-core`; the DLL families outside it are here).
+/// is the crate `otw-win32-core`, the DLL families crates of their own,
+/// `otw-win32-*`: all re-exported here where they were).
 pub mod win32;
 
 // Below the kernel and the Win32 layers, beside them (the crate `otw-fs`):

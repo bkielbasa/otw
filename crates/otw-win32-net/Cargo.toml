@@ -1,0 +1,30 @@
+[package]
+name = "otw-win32-net"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's network: WinSock, WinINet and WinHTTP with TLS, URL monikers, the IP helper and the firewall"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+otw-win32-core = { path = "../otw-win32-core", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["tls12"] }
+rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["alloc", "tls12"] }
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc"] }
+webpki-roots = "0.26"
+getrandom = { version = "0.2", features = ["custom"] }
+
+[dev-dependencies]
+# The test helpers of the crates below.
+otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["testing"] }
+otw-kernel = { path = "../otw-kernel", default-features = false, features = ["testing"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto = { version = "0.0.2-alpha", default-features = false, features = ["std", "tls12"] }
+
+[features]
+default = ["std", "emulator"]
+# The host's standard library; without it the crate builds for bare metal.
+std = ["otw-platform/std", "otw-win32-core/std"]
+# The Unicorn CPU backend (the headless runner).
+emulator = ["std", "otw-win32-core/emulator"]

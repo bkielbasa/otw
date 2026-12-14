@@ -18,7 +18,7 @@ All files are in `binaries/win95/dlls/`, extracted from the same Win95 RTM Engli
 
 ## Winsock artifacts
 
-The network phase uses genuine RTM Winsock files as reverse-engineering references in `binaries/win95/net/`. A `SHA256SUMS` file beside them verifies all four artifacts. They are **not mapped into the guest**: `WSOCK32.DLL` and `WINSOCK.DLL` are deliberately replaced by the Rust WinSock layer in `src/win32/winsock.rs` so guest sockets are backed by host `std::net`.
+The network phase uses genuine RTM Winsock files as reverse-engineering references in `binaries/win95/net/`. A `SHA256SUMS` file beside them verifies all four artifacts. They are **not mapped into the guest**: `WSOCK32.DLL` and `WINSOCK.DLL` are deliberately replaced by the Rust WinSock layer in `crates/otw-win32-net/src/win32/winsock.rs` so guest sockets are backed by host `std::net`.
 
 | Artifact | SHA-256 |
 |---|---|

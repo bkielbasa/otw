@@ -3,70 +3,28 @@
 //! The core (NTDLL, KERNEL32, USER32, GDI32, the CRTs, COM's plumbing, the
 //! dispatch) is the crate `otw-win32-core` (#405), re-exported here as it
 //! is. The DLL families outside it are crates of their own
-//! (`otw-win32-gfx3d`, ...), re-exported here where they were, or, until
-//! they move (#405), the modules below, which keep their
-//! `crate::win32::...` paths through the core's re-export (a module
-//! declared here wins over the glob). They register with the core
-//! (`crate::leaves`).
-
-#[allow(unused_imports)]
-use crate::platform as std;
-#[allow(unused_imports)]
-use crate::platform::prelude::*;
+//! (`otw-win32-gfx3d`, `otw-win32-net`, ...), re-exported here where they
+//! were, so `otw_vm::win32::d3d11::...` and the like keep their paths.
+//! They register with the core (`crate::leaves`).
 
 pub use otw_win32_core::win32::*;
-// The DLL families that are crates of their own (#405), where they were.
+
+// The DLL families, where they were.
+pub use otw_win32_audio::win32::audio;
+pub use otw_win32_com::win32::{bindctx, catmgr, msxml, picture, storage, taskschd, winrt, xml};
+pub use otw_win32_comctl::win32::{comctl32, commctrl, rebar, tabs, treeview};
+pub use otw_win32_crypto::win32::{cryptapi, cryptkey, trust};
 pub use otw_win32_d3dcompiler::win32::d3dcompiler;
 pub use otw_win32_dwrite::win32::{colr, dwrite};
 pub use otw_win32_gdiplus::win32::gdiplus;
 pub use otw_win32_gfx3d::win32::{d3d11, opengl};
+pub use otw_win32_msi::win32::{advpack, cab, fdi, inf, msi};
+pub use otw_win32_net::win32::{firewall, inet, winsock, ws2};
+pub use otw_win32_shell::win32::{appassoc, commdlg, filedialog, shelllink, webbrowser};
 
-// What the core's `win32` module imports for its children (`super::...`).
-#[allow(unused_imports)]
-use std::{
-    cell::RefCell,
-    collections::{HashMap, VecDeque},
-    rc::Rc,
-};
-#[allow(unused_imports)]
-use crate::kernel::{
-    image::Image,
-    pe::{ImportName, PeImage},
-    syscall::{ImportPolicy, SystemCalls},
-};
-
-/// NT 6's functions: the core's, and the network's and trust's here.
-pub mod nt6;
-
-pub mod audio;
-pub mod appassoc;
-pub mod advpack;
-pub mod bindctx;
-pub mod picture;
-pub mod tabs;
-pub mod rebar;
-pub mod catmgr;
-pub mod inet;
-pub mod cab;
-pub mod cryptapi;
-pub mod cryptkey;
-pub mod fdi;
-pub mod comctl32;
-pub mod commctrl;
-pub mod commdlg;
-pub mod inf;
-pub mod storage;
-pub mod treeview;
-pub mod webbrowser;
-pub mod winsock;
-pub mod ws2;
-pub mod firewall;
-pub mod lnk;
-pub mod filedialog;
-pub mod shelllink;
-pub mod xml;
-pub mod msxml;
-pub mod msi;
-pub mod winrt;
-pub mod taskschd;
-pub mod trust;
+/// NT 6's functions: the core's, the network's and the trust's.
+pub mod nt6 {
+    pub use otw_win32_core::win32::nt6::*;
+    pub use otw_win32_crypto::win32::nt6::{crypt, wintrust};
+    pub use otw_win32_net::win32::nt6::{inet, iphlp, net, urlmon, winhttp};
+}
