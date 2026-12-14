@@ -989,6 +989,8 @@ pub fn wake(ctx: &ApiContext, key: u32, all: bool) {
         } else {
             wakes.single = wakes.single.saturating_add(1).min(64);
         }
+        let now = *wakes;
+        note(key, || format!("wake (all {all}): {now:?}"));
     }
     wake_key(ctx, crate::win32::kobj::KEY_WAKE | key as u64);
 }
@@ -1047,6 +1049,7 @@ pub fn sleep_condition<M: GuestMemory + ?Sized>(
     const TIMED_OUT: u32 = 2;
     let thread = memory.current_thread();
     let step = made_again(ctx, thread, call, args);
+    note(args[0], || format!("thread {thread} {call} step {step:?}, lock {:#x} owner {:?}", args[1], memory.read_u32(args[1] + crate::win32::native::CS_OWNER)));
     if step.is_none() {
         release(ctx, memory);
     }
@@ -1057,15 +1060,18 @@ pub fn sleep_condition<M: GuestMemory + ?Sized>(
             Nap::Woken => true,
             Nap::Timeout => false,
             Nap::OffCpu => {
+                note(args[0], || format!("thread {thread} off the CPU sleeping"));
                 came_off_in(ctx, thread, call, args, SLEEPING);
                 return None;
             }
         },
     };
     if !acquire(ctx, memory) {
+        note(args[0], || format!("thread {thread} woken {woken}, off the CPU for the lock"));
         came_off_in(ctx, thread, call, args, if woken { WOKEN } else { TIMED_OUT });
         return None;
     }
+    note(args[0], || format!("thread {thread} returns woken {woken}"));
     Some(woken)
 }
 
@@ -2049,6 +2055,10 @@ fn wait<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, t
         waiters.enter(key as u64);
     }
     let outcome = wait_logged(ctx, memory, wait, timeout);
+    if matches!(outcome, Outcome::Suspended) && crate::kernel::lock::long_wait_threshold().is_some() {
+        let stack = crate::win32::seh64::stack_places(ctx, memory, 12);
+        OFF_CPU_STACKS.lock().unwrap().insert(memory.current_thread(), stack);
+    }
     // (A thread that came off the CPU still waits, and stays counted: the
     // count may only err towards a wake-up taking the lock.)
     if let Some(waiters) = waiters.filter(|_| !matches!(outcome, Outcome::Suspended)) {
@@ -2097,13 +2107,70 @@ pub fn log_waits_of(pid: u32) {
     }
 }
 
+/// OTW_TRACE_LONG_WAITS: the last steps on each condition variable
+/// (sleeps, wake-ups), for `log_all_waits`: a lost wake-up shows (#409).
+static SYNC_NOTES: std::sync::Mutex<std::collections::BTreeMap<u32, std::collections::VecDeque<String>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Note a step on `key` (OTW_TRACE_LONG_WAITS).
+pub fn note(key: u32, step: impl FnOnce() -> String) {
+    if crate::kernel::lock::long_wait_threshold().is_none() {
+        return;
+    }
+    let mut notes = SYNC_NOTES.lock().unwrap();
+    let list = notes.entry(key).or_default();
+    if list.len() == 24 {
+        list.pop_front();
+    }
+    list.push_back(format!("{:?} {}", std::time::Instant::now(), step()));
+}
+
+/// OTW_TRACE_LONG_WAITS: where each thread was when it last came off the
+/// CPU in a wait (`log_all_waits`).
+static OFF_CPU_STACKS: std::sync::Mutex<std::collections::BTreeMap<u32, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// OTW_TRACE_LONG_WAITS: log what every thread of this process waits for
+/// now (on the CPU or taken off it), as a scripted run ends (`q`): a run
+/// that ends stuck says on what (#409).
+pub fn log_all_waits(ctx: &ApiContext) {
+    if crate::kernel::lock::long_wait_threshold().is_none() {
+        return;
+    }
+    let pid = ctx.shared.borrow().pid;
+    log_waits_of(pid);
+    let waits: Vec<(u32, Wait)> = ctx.shared.borrow().sync.waits.iter().map(|(t, w)| (*t, w.clone())).collect();
+    let alive: Vec<u32> = ctx.shared.borrow().sync.threads.iter().filter(|(_, exit)| exit.is_none()).map(|(t, _)| *t).collect();
+    let on_cpu: Vec<u32> = WAITING.lock().unwrap().iter().filter(|w| w.0 == pid).map(|w| w.1).collect();
+    for thread in alive {
+        if !waits.iter().any(|(t, _)| *t == thread) && !on_cpu.contains(&thread) {
+            let stack = OFF_CPU_STACKS.lock().unwrap().get(&thread).cloned().unwrap_or_default();
+            eprintln!("[wait] process {pid:#x} thread {} is in no wait (running, or off the CPU between calls); last off the CPU at: {stack}", thread_label(thread));
+        }
+    }
+    for (thread, wait) in waits {
+        let wakes = ctx.shared.borrow().sync.wakes.get(&wait.wake_key).copied();
+        let stack = OFF_CPU_STACKS.lock().unwrap().get(&thread).cloned().unwrap_or_default();
+        eprintln!(
+            "[wait] process {pid:#x} thread {} is off the CPU waiting for {} (wakes {wakes:?} counted from {}): {stack}",
+            thread_label(thread),
+            describe_wait(ctx, &wait),
+            wait.wake_count
+        );
+        if wait.wake_key != 0 {
+            let notes = SYNC_NOTES.lock().unwrap();
+            for step in notes.get(&wait.wake_key).into_iter().flatten() {
+                eprintln!("[wait]     {:#x}: {step}", wait.wake_key);
+            }
+        }
+    }
+}
+
 fn wait_logged<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, timeout: u32) -> Outcome {
     let Some(threshold) = crate::kernel::lock::long_wait_threshold() else {
         return wait_for(ctx, memory, wait, timeout);
     };
     let began = std::time::Instant::now();
-    let what = describe_wait(ctx, &wait);
     let thread = memory.current_thread();
+    let what = format!("{} at {}", describe_wait(ctx, &wait), crate::win32::seh64::stack_places(ctx, memory, 12));
     let pid = ctx.shared.borrow().pid;
     WAITING.lock().unwrap().push((pid, thread, what.clone(), began));
     let outcome = wait_for(ctx, memory, wait, timeout);

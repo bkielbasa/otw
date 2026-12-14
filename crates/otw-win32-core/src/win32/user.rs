@@ -4574,6 +4574,7 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         "q" => {
             // End OTW itself, with every program (a headless run done).
             drop(shared);
+            crate::win32::sync::log_all_waits(ctx);
             crate::win32::registry::flush();
             eprintln!("[script] quit");
             std::process::exit(0);
