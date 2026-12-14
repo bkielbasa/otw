@@ -17,6 +17,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Twenty places a DLL plugs into: what the rest of the Win32 core asked of sound, sockets, installers and COM](2026-12-14-twenty-places-a-dll-plugs-into.md) (#399, #401)
 - [The first two crates: what splitting 20k lines out of a 356k-line crate bought, and the one dependency the analysis could not see](2026-12-14-the-first-two-crates.md) (#402, #399)
 - [A DLL registry without a linker trick: taking the leaves out of a dispatch chain without changing what answers a call](2026-12-14-a-dll-registry-that-keeps-the-order.md) (#399, #401)
 - [Four assumptions of an x86 host: building Unicorn with MSVC for Windows on ARM64](2026-12-12-four-assumptions-of-an-x86-host.md) (#297)
