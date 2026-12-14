@@ -151,7 +151,8 @@ pub struct SyncState {
     /// (it cannot come off the CPU there): the thread, the callback's
     /// outermost level, and since when.
     in_callback: Option<(u32, u32, std::time::Instant)>,
-    /// The last error of each thread off the CPU.
+    /// The last error of each thread off the CPU, and of each 32-bit
+    /// thread on a CPU of its own (#395).
     last_errors: HashMap<u32, u32>,
     /// The TEB of each thread of a 64-bit process that made a call (which
     /// hold their TLS slots).
@@ -3482,6 +3483,35 @@ mod tests {
         fn others_running(&self) -> bool {
             true
         }
+    }
+
+    /// A 32-bit KERNEL32 call made by `memory`'s thread.
+    fn call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
+        SystemCalls::call(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
+    }
+
+    #[test]
+    fn a_32_bit_thread_on_a_cpu_of_its_own_keeps_its_own_last_error() {
+        // #395: 32-bit Firefox's IPC thread had ReadFile leave
+        // ERROR_IO_PENDING; another thread's call, on another CPU, set the
+        // one last error the process had before the IPC thread asked for
+        // it: it read 0 and closed its pipe ("pipe error: 0").
+        let ctx = own_process();
+        let mut ipc = Worker(Flat(vec![0; 0x100], 5, 0));
+        let mut other = Worker(Flat(vec![0; 0x100], 6, 0));
+        call32(&ctx, &mut ipc, "SetLastError", &[997]);
+        call32(&ctx, &mut other, "SetLastError", &[0]);
+        assert_eq!(call32(&ctx, &mut ipc, "GetLastError", &[]), 997, "ERROR_IO_PENDING, the IPC thread's own");
+        assert_eq!(call32(&ctx, &mut other, "GetLastError", &[]), 0);
+        // Threads taking turns keep it as before: one for the thread on
+        // the CPU, swapped as threads come off it.
+        let ctx = own_process();
+        let mut alone = Flat(vec![0; 0x100], 1, 0);
+        call32(&ctx, &mut alone, "SetLastError", &[5]);
+        assert_eq!(ctx.shared.borrow().last_error, 5);
+        assert_eq!(ctx.shared.borrow().sync.last_error_of(1), 0, "not kept aside while it runs");
     }
 
     #[test]

@@ -1676,6 +1676,24 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries
 }
 
+/// A 32-bit thread's own last error, made the process's for a call while
+/// other threads of the process run on CPUs of their own (#395): its
+/// thread, to keep what the call leaves when it ends. Taking turns, the
+/// threads keep theirs as they come off the CPU (`sync::run_ready_threads`);
+/// a 64-bit thread keeps it in its TEB. With one last error for every
+/// thread at once, a thread's ReadFile left ERROR_IO_PENDING and another's
+/// call cleared it before the first asked GetLastError: 32-bit Firefox
+/// read 0, took its IPC pipe for broken and closed it.
+fn own_last_error(ctx: &ApiContext, memory: &dyn GuestMemory, x64: bool) -> Option<u32> {
+    if x64 || !(memory.is_worker() || memory.others_running()) {
+        return None;
+    }
+    let thread = memory.current_thread();
+    let mut shared = ctx.shared.borrow_mut();
+    shared.last_error = shared.sync.last_error_of(thread);
+    Some(thread)
+}
+
 /// The subsystem's entry point (`SystemCalls::call`), before what is done
 /// on the way out of a call.
 impl ApiContext {
@@ -1875,11 +1893,17 @@ impl SystemCalls for ApiContext {
         args: &crate::kernel::syscall::Args,
         caller: u32,
     ) -> Option<ApiOutcome> {
+        let own = own_last_error(self, memory, args.x64());
         let outcome = self.call_subsystem(memory, dll, name, args, caller);
         // An alertable wait that ended for calls has them made on its way
         // out (#314).
         if let Some(outcome) = &outcome {
             apc::deliver(self, memory, outcome);
+        }
+        if let Some(thread) = own {
+            let mut shared = self.shared.borrow_mut();
+            let error = shared.last_error;
+            shared.sync.set_last_error_of(thread, error);
         }
         outcome
     }
