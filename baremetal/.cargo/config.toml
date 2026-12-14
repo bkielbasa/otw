@@ -1,6 +1,21 @@
 # Target is passed explicitly via `--target x86_64-unknown-uefi` or
 # `--target aarch64-unknown-uefi`.
 
+# Every kernel build shares generic instances between crates
+# (`-Zshare-generics=y`, below for each target): a crate calling the Win32
+# core's generic functions (`fn f<M: GuestMemory + ?Sized>`) reuses the
+# core's instance instead of making its own. Without it every DLL family
+# that is a crate of its own (#405) adds its copies, and fat LTO does not
+# merge them: the image's x86_64 kernel was 32% larger with four of the
+# eleven out. With sharing the split costs nothing: that kernel is within
+# 1% of its size before the split, the ARM64 one 28% smaller (#407,
+# docs/crate-split.md). A `-Z` flag needs RUSTC_BOOTSTRAP=1 on the stable
+# toolchain; [env] gives it to every rustc this directory's builds run, so
+# `cargo build --target ...` here, scripts/build-os-image.sh, CI and the
+# release all build the same kernel.
+[env]
+RUSTC_BOOTSTRAP = "1"
+
 # The x86_64 kernel is built without SSE (soft-float): the TLS primitives
 # (RustCrypto, for WinINet's https) use their portable code, not the SIMD
 # and AES-NI paths LLVM cannot build for this target (or, where it can,
@@ -12,6 +27,7 @@ rustflags = [
     "--cfg", "poly1305_force_soft",
     "--cfg", "chacha20_force_soft",
     "--cfg", 'curve25519_dalek_backend="serial"',
+    "-Zshare-generics=y",
 ]
 
 [target.x86_64-otw-uefi]
@@ -21,4 +37,8 @@ rustflags = [
     "--cfg", "poly1305_force_soft",
     "--cfg", "chacha20_force_soft",
     "--cfg", 'curve25519_dalek_backend="serial"',
+    "-Zshare-generics=y",
 ]
+
+[target.aarch64-unknown-uefi]
+rustflags = ["-Zshare-generics=y"]
