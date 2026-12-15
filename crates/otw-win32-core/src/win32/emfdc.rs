@@ -229,11 +229,11 @@ fn apply(x: &Xform, p: (f32, f32)) -> (f32, f32) {
 // ── Guest calls ──────────────────────────────────────────────────────────
 
 /// A GDI32 (or USER32) call, as the program would make it.
-fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     try_call(ctx, memory, "GDI32.dll", name, args).unwrap_or(0)
 }
 
-fn try_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> Option<u32> {
+fn try_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> Option<u32> {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value)
 }
 
@@ -245,7 +245,7 @@ impl Scratch {
         Scratch(Vec::new())
     }
 
-    fn put<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, bytes: &[u8]) -> u32 {
+    fn put(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
         let va = ctx.shared.borrow_mut().heap.alloc(bytes.len().max(4) as u32).unwrap_or(0);
         if va != 0 {
             let _ = memory.write_bytes(va, bytes);
@@ -270,13 +270,13 @@ fn points_bytes(points: &[Point]) -> Vec<u8> {
     points.iter().flat_map(|&(x, y)| [x.to_le_bytes(), y.to_le_bytes()]).flatten().collect()
 }
 
-fn read_points<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, n: u32) -> Vec<Point> {
+fn read_points(memory: &mut dyn GuestMemory, va: u32, n: u32) -> Vec<Point> {
     let n = n.min(1 << 20) as usize;
     let bytes = memory.read_bytes(va, 8 * n).unwrap_or_default();
     bytes.chunks_exact(8).map(|c| (emf::i32_at(c, 0), emf::i32_at(c, 4))).collect()
 }
 
-fn read_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<RectL> {
+fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<RectL> {
     let b = memory.read_bytes(va, 16)?;
     Some([0, 4, 8, 12].map(|i| emf::i32_at(&b, i)))
 }
@@ -373,7 +373,7 @@ fn surface_dib(surface: &Surface, mono: bool) -> Dib {
 /// header without colours, bottom-up. A 1-bit DIB section's own bits (its
 /// colour table aside: they are the mask's indices), the bits past the
 /// width 0, as GetDIBits gives them; any other bitmap's white pixels.
-fn mask_dib<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> Option<Dib> {
+fn mask_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> Option<Dib> {
     let bitmap = match ctx.shared.borrow().gdi.objects.get(&handle)? {
         GdiObject::Bitmap(b) => b.clone(),
         _ => return None,
@@ -497,7 +497,7 @@ fn rgn_data(ctx: &ApiContext, rgn: u32) -> Option<emf::RgnData> {
 /// section's own (16 and 32 bits a pixel with their masks), a bitmap's
 /// as 32 bits a pixel. With the source DC's world transform and
 /// background colour.
-fn source_dib<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, src: u32) -> Option<(Dib, Xform, u32)> {
+fn source_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, src: u32) -> Option<(Dib, Xform, u32)> {
     let (bitmap, attrs) = {
         let shared = ctx.shared.borrow();
         let dc = shared.gdi.dcs.get(&src)?;
@@ -553,7 +553,7 @@ fn source_dib<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, src: u3
 /// A program's BITMAPINFO and bits as a record keeps them: a core header
 /// made a BITMAPINFOHEADER, the colour table as long as it says, the bits
 /// `lines` rows (all of them when None).
-fn user_dib<M: GuestMemory + ?Sized>(memory: &mut M, bmi_va: u32, bits_va: u32, usage: u32, lines: Option<u32>) -> Option<Dib> {
+fn user_dib(memory: &mut dyn GuestMemory, bmi_va: u32, bits_va: u32, usage: u32, lines: Option<u32>) -> Option<Dib> {
     let size = memory.read_u32(bmi_va)?;
     let raw = memory.read_bytes(bmi_va, if size == 12 { 12 } else { 40 })?;
     let mut h = vec![0u8; 40];
@@ -597,7 +597,7 @@ fn user_dib<M: GuestMemory + ?Sized>(memory: &mut M, bmi_va: u32, bits_va: u32, 
 }
 
 /// Text's extent on a DC (GetTextExtentPoint32W).
-fn text_extent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, chars: &[u16]) -> (i32, i32) {
+fn text_extent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, chars: &[u16]) -> (i32, i32) {
     let mut s = Scratch::new();
     let text: Vec<u8> = chars.iter().flat_map(|c| c.to_le_bytes()).collect();
     let (text, out) = (s.put(ctx, memory, &text), s.put(ctx, memory, &[0; 8]));
@@ -610,7 +610,7 @@ fn text_extent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u
     size
 }
 
-fn descent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32) -> i32 {
+fn descent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32) -> i32 {
     let mut s = Scratch::new();
     let tm = s.put(ctx, memory, &[0; 64]);
     let d = if try_call(ctx, memory, "GDI32.dll", "GetTextMetricsW", &[hdc, tm]).unwrap_or(0) != 0 { memory.read_u32(tm + 8).unwrap_or(0) as i32 } else { 0 };
@@ -621,7 +621,7 @@ fn descent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32) 
 /// ExtTextOut on a metafile DC: EXTTEXTOUTW, its advances measured when
 /// the program gave none, its bounds as Windows works them out.
 #[allow(clippy::too_many_arguments)]
-fn record_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, x: i32, y: i32, options: u32, rect: Option<RectL>, chars: Vec<u16>, dx: Option<Vec<i32>>) -> bool {
+fn record_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect: Option<RectL>, chars: Vec<u16>, dx: Option<Vec<i32>>) -> bool {
     let n = chars.len();
     let pdy = options & 0x2000 != 0;
     if dx.is_none() && pdy {
@@ -778,7 +778,7 @@ fn count(name: &str) -> usize {
 /// A GDI call on a metafile DC, recorded. Calls that only change the
 /// DC's state are recorded and then made as usual (None: the caller goes
 /// on to do it); drawing is recorded only.
-pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     if ctx.shared.borrow().gdi.emf.is_empty() || args.is_empty() {
         return None;
     }
@@ -1327,7 +1327,7 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll:
 /// DrawFocusRect on a metafile DC: its four sides PATINVERTed with a
 /// brush of alternate pixels (Wine's DrawFocusRect of old), so the
 /// metafile has the brush, four PATBLTs and the old brush back.
-fn draw_focus_rect<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, r: RectL) -> bool {
+fn draw_focus_rect(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, r: RectL) -> bool {
     let mut s = Scratch::new();
     // 8 x 8, one bit a pixel, rows a WORD each.
     let rows: Vec<u8> = (0..8).flat_map(|y| [if y % 2 == 0 { 0xAA } else { 0x55 }, 0]).collect();
@@ -1351,7 +1351,7 @@ fn draw_focus_rect<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hd
 /// DrawEdge on a metafile DC: the edge's lines as FillRects of the
 /// system colours' brushes, the lines OTW's own DrawEdge paints (outer
 /// top and left, outer bottom and right, then the inner ones).
-fn draw_edge<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, r: RectL, edge: u32) -> bool {
+fn draw_edge(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, r: RectL, edge: u32) -> bool {
     const COLOR_BTNSHADOW: u32 = 16;
     const COLOR_3DDKSHADOW: u32 = 21;
     const COLOR_3DLIGHT: u32 = 22;
@@ -1385,7 +1385,7 @@ fn draw_edge<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32
 /// its colours XORed in from a memory DC (Wine's DrawIconEx with
 /// DI_NORMAL), so the metafile has two STRETCHBLTs with the bitmaps.
 /// A size of 0 is the icon's own.
-fn draw_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, at: Point, icon: u32, size: (i32, i32), flags: u32) -> bool {
+fn draw_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, at: Point, icon: u32, size: (i32, i32), flags: u32) -> bool {
     let mut s = Scratch::new();
     let info = s.put(ctx, memory, &[0; 20]);
     let drawn = 'draw: {
@@ -1399,7 +1399,7 @@ fn draw_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32
         let (cx, cy) = (if size.0 > 0 { size.0 } else { w }, if size.1 > 0 { size.1 } else { h });
         let dc = call(ctx, memory, "CreateCompatibleDC", &[0]);
         let old = call(ctx, memory, "SelectObject", &[dc, mask]);
-        let blit = |memory: &mut M, rop: u32| {
+        let blit = |memory: &mut dyn GuestMemory, rop: u32| {
             call(ctx, memory, "StretchBlt", &[hdc, at.0 as u32, at.1 as u32, cx as u32, cy as u32, dc, 0, 0, w as u32, h as u32, rop]);
         };
         // DI_MASK: the mask, ANDed (SRCAND).
@@ -1424,7 +1424,7 @@ fn draw_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32
 /// One line of DrawText on a metafile DC: EXTTEXTOUTW at (`x`, `y`),
 /// clipped to `clip` (ETO_CLIPPED) unless it is None (DT_NOCLIP), as
 /// Wine's DrawTextExW writes each line (#301).
-pub fn record_text_line<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, x: i32, y: i32, clip: Option<RectL>, line: &[u8]) -> bool {
+pub fn record_text_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, clip: Option<RectL>, line: &[u8]) -> bool {
     let options = if clip.is_some() { 4 } else { 0 };
     record_text(ctx, memory, hdc, x, y, options, clip, unicode::ansi_to_wide(line), None)
 }
@@ -1432,7 +1432,7 @@ pub fn record_text_line<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
 /// DrawText's underline of a prefixed letter on a metafile DC: a line
 /// of a pen in the text colour from (`x0`, `y`) to (`x1`, `y`), as
 /// Wine's TEXT_DrawUnderscore draws it.
-pub fn record_underline<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, x0: i32, x1: i32, y: i32) {
+pub fn record_underline(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x0: i32, x1: i32, y: i32) {
     let color = ctx.shared.borrow().gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.text_color);
     let pen = call(ctx, memory, "CreatePen", &[0, 1, color]);
     let old = call(ctx, memory, "SelectObject", &[hdc, pen]);
@@ -1473,7 +1473,7 @@ fn insert(ctx: &ApiContext, file: Vec<u8>) -> u32 {
     ctx.shared.borrow_mut().gdi.insert(GdiObject::EnhMetaFile(file))
 }
 
-fn guest_path<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Vec<u8> {
+fn guest_path(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
     if wide {
         unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
     } else {
@@ -1489,7 +1489,7 @@ pub fn from_bits(ctx: &ApiContext, bits: &[u8]) -> Option<u32> {
     Some(insert(ctx, bits[..size].to_vec()))
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -1664,7 +1664,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 impl Playback {
     /// Ready to play a metafile with this header onto `hdc`, its frame
     /// onto `rect` (in the DC's logical units).
-    fn new<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M, hdc: u32, header: Option<&emf::Header>, rect: Option<RectL>, table: u32, handles: u32) -> Playback {
+    fn new(ctx: &ApiContext, _memory: &mut dyn GuestMemory, hdc: u32, header: Option<&emf::Header>, rect: Option<RectL>, table: u32, handles: u32) -> Playback {
         let attrs = ctx.shared.borrow().gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone());
         let mut init = emf::IDENTITY;
         let mut base_clip = None;
@@ -1728,7 +1728,7 @@ impl Playback {
 }
 
 /// Put the playback's transform on the DC.
-fn apply_transform<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &Playback) {
+fn apply_transform(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &Playback) {
     let x = p.transform();
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&p.hdc) {
         dc.attrs.advanced = true;
@@ -1746,7 +1746,7 @@ fn apply_transform<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p:
 
 /// Play a metafile: each record through `callback` (a guest
 /// ENHMFENUMPROC) or, without one, played.
-fn enumerate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, file: &[u8], callback: Option<u32>, data: u32, rect: Option<RectL>) -> bool {
+fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u8], callback: Option<u32>, data: u32, rect: Option<RectL>) -> bool {
     let Some(header) = emf::Header::parse(file) else { return false };
     let n = u32::from(header.handles).max(1);
     let ptr = memory.ptr_size();
@@ -1801,14 +1801,14 @@ fn enumerate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32
     result
 }
 
-fn table_get<M: GuestMemory + ?Sized>(memory: &mut M, p: &Playback, index: u32) -> u32 {
+fn table_get(memory: &mut dyn GuestMemory, p: &Playback, index: u32) -> u32 {
     if index == 0 || index >= p.handles {
         return 0;
     }
     memory.read_ptr(p.table + memory.ptr_size() * index).unwrap_or(0) as u32
 }
 
-fn table_set<M: GuestMemory + ?Sized>(memory: &mut M, p: &Playback, index: u32, handle: u32) {
+fn table_set(memory: &mut dyn GuestMemory, p: &Playback, index: u32, handle: u32) {
     if index > 0 && index < p.handles {
         let at = p.table + memory.ptr_size() * index;
         let _ = memory.write_ptr(at, handle as u64);
@@ -1817,7 +1817,7 @@ fn table_set<M: GuestMemory + ?Sized>(memory: &mut M, p: &Playback, index: u32, 
 
 /// A record's object made, into the table at `index` (an old one there
 /// deleted).
-fn table_put<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &Playback, index: u32, handle: u32) {
+fn table_put(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &Playback, index: u32, handle: u32) {
     let old = table_get(memory, p, index);
     if old != 0 {
         call(ctx, memory, "DeleteObject", &[old]);
@@ -1826,13 +1826,13 @@ fn table_put<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &Play
 }
 
 /// A DIB put in guest memory as a packed DIB: (BITMAPINFO, bits).
-fn put_dib<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, s: &mut Scratch, dib: &Dib) -> (u32, u32) {
+fn put_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: &mut Scratch, dib: &Dib) -> (u32, u32) {
     (s.put(ctx, memory, &dib.bmi), s.put(ctx, memory, &dib.bits))
 }
 
 /// A memory DC with a record's bitmap selected (a DIB section of it), its
 /// background colour set: a blit's source. (DC, bitmap).
-fn source_dc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &Playback, dib: &Dib, usage: u32, bk: u32) -> Option<(u32, u32)> {
+fn source_dc(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &Playback, dib: &Dib, usage: u32, bk: u32) -> Option<(u32, u32)> {
     let mut s = Scratch::new();
     let dc = call(ctx, memory, "CreateCompatibleDC", &[p.hdc]);
     let (bmi, _) = put_dib(ctx, memory, &mut s, dib);
@@ -1850,14 +1850,14 @@ fn source_dc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &Play
     Some((dc, bitmap))
 }
 
-fn drop_source<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, source: (u32, u32)) {
+fn drop_source(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: (u32, u32)) {
     call(ctx, memory, "DeleteDC", &[source.0]);
     call(ctx, memory, "DeleteObject", &[source.1]);
 }
 
 /// A monochrome bitmap of a 1-bit DIB (rows to WORD boundaries, top row
 /// first), as a mask or a monochrome brush's pattern.
-fn mono_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dib: &Dib) -> u32 {
+fn mono_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, dib: &Dib) -> u32 {
     let (w, h) = (dib.width().max(0) as usize, dib.height());
     let rows = h.unsigned_abs() as usize;
     // (The record's biWidth and biHeight: no larger than a surface, #350.)
@@ -1880,7 +1880,7 @@ fn mono_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dib: &
 }
 
 /// A region of a record's RGNDATA (`at` moved through `x` when given).
-fn make_region<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, rgn: &emf::RgnData, x: Option<&Xform>) -> u32 {
+fn make_region(ctx: &ApiContext, memory: &mut dyn GuestMemory, rgn: &emf::RgnData, x: Option<&Xform>) -> u32 {
     let mut data = emf::Record::ClipRgn { mode: 0, rgn: Some(rgn.clone()) }.bytes();
     data.drain(..16);
     let mut s = Scratch::new();
@@ -1928,10 +1928,10 @@ fn set_clip(ctx: &ApiContext, p: &Playback, rgn: Option<&emf::RgnData>, mode: u3
 }
 
 /// Play one record as its GDI call.
-fn play_record<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p: &mut Playback, rec: &Record) -> bool {
+fn play_record(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Playback, rec: &Record) -> bool {
     use emr::*;
     let hdc = p.hdc;
-    let c = |memory: &mut M, name: &str, args: &[u32]| call(ctx, memory, name, args);
+    let c = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| call(ctx, memory, name, args);
     let mut s = Scratch::new();
     let mut state_changed = false;
     // Boxes are inclusive; GDI's calls take them exclusive.

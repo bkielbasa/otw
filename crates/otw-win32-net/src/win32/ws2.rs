@@ -56,7 +56,7 @@ pub struct Socket {
     pub kind: i32,
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -147,7 +147,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // provider's DLL, unexpanded.
         "WSCGetProviderPath" => {
             let guid = memory.read_bytes(args[0], 16).unwrap_or_default();
-            let error = |memory: &mut M, code: u32| {
+            let error = |memory: &mut dyn GuestMemory, code: u32| {
                 let _ = memory.write_u32(args[3], code);
                 Some(ApiOutcome::new(SOCKET_ERROR, count))
             };
@@ -311,7 +311,7 @@ pub fn ipv6_text(bytes: &[u8]) -> String {
 
 /// Carry out a socket control code: the bytes returned, or the error and
 /// the bytes the output needs.
-fn ioctl<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], socket: &Socket) -> Result<u32, (u32, u32)> {
+fn ioctl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], socket: &Socket) -> Result<u32, (u32, u32)> {
     let (input, input_length, output, output_length) = (args[2], args[3], args[4], args[5]);
     let size = memory.ptr_size();
     match args[1] {
@@ -385,7 +385,7 @@ pub fn address_list(addresses: &[Ipv4Addr], at: u32, size: u32) -> Vec<u8> {
     bytes
 }
 
-fn read_protocols<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<i32> {
+fn read_protocols(memory: &mut dyn GuestMemory, va: u32) -> Vec<i32> {
     (0..64).map_while(|i| memory.read_u32(va + 4 * i).filter(|&p| p != 0).map(|p| p as i32)).collect()
 }
 

@@ -101,7 +101,7 @@ pub fn comctl32_ordinal(ordinal: u16) -> Option<&'static str> {
     })
 }
 
-fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
@@ -111,7 +111,7 @@ fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
 }
 
-fn counted<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<u16> {
+fn counted(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
     if count as i32 == -1 {
         return unicode::read_wstr(memory, va);
     }
@@ -119,7 +119,7 @@ fn counted<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<
     bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
-fn write_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, text: &[u16]) {
+fn write_wide(memory: &mut dyn GuestMemory, va: u32, text: &[u16]) {
     unicode::write_wide(memory, va, text, true);
 }
 
@@ -156,7 +156,7 @@ pub fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -216,14 +216,14 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let section = name == "SleepConditionVariableCS";
             let shared_mode = !section && args[3] & 1 != 0;
             let (cv, lock) = (args[0], args[1]);
-            let release = |ctx: &ApiContext, memory: &mut M| match (lock, section) {
+            let release = |ctx: &ApiContext, memory: &mut dyn GuestMemory| match (lock, section) {
                 (0, _) => {}
                 (_, true) => {
                     call(ctx, memory, "KERNEL32.dll", "LeaveCriticalSection", &[lock]);
                 }
                 (_, false) => crate::win32::sync::srw_release(ctx, memory, lock, !shared_mode),
             };
-            let acquire = |ctx: &ApiContext, memory: &mut M| match (lock, section) {
+            let acquire = |ctx: &ApiContext, memory: &mut dyn GuestMemory| match (lock, section) {
                 (0, _) => true,
                 (_, true) => call(ctx, memory, "KERNEL32.dll", "EnterCriticalSection", &[lock]) != 0,
                 (_, false) => crate::win32::sync::srw_acquire(ctx, memory, lock, !shared_mode),
@@ -996,7 +996,7 @@ pub fn locale_value(lctype: u32) -> Option<String> {
 
 /// GetLocaleInfoA/W/Ex(type, buffer, capacity): characters written (or
 /// needed, with no buffer); LOCALE_RETURN_NUMBER gives a DWORD.
-pub fn get_locale_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
+pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
     const RETURN_NUMBER: u32 = 0x2000_0000;
     // What the user changed in their region settings first.
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
@@ -1080,7 +1080,7 @@ impl Layered {
 
 /// Keep how layered window `hwnd` is composed (#288): its surface keeps
 /// an alpha byte if its picture has an alpha per pixel.
-fn set_layering<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, layering: crate::win32::see_through::Layering) -> u32 {
+fn set_layering(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, layering: crate::win32::see_through::Layering) -> u32 {
     if call(ctx, memory, "USER32.dll", "IsWindow", &[hwnd]) == 0 {
         set_error(ctx, 1400); // ERROR_INVALID_WINDOW_HANDLE
         return 0;
@@ -1100,7 +1100,7 @@ fn set_layering<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
 /// picture from the source DC into it: with its alpha per pixel when the
 /// blend says the source has one (a 32-bit DIB section's), into a surface
 /// that keeps it.
-fn update_layered<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, layered: &Layered) -> u32 {
+fn update_layered(ctx: &ApiContext, memory: &mut dyn GuestMemory, layered: &Layered) -> u32 {
     if std::env::var_os("OTW_TRACE_EMBED").is_some() {
         eprintln!("[layered] UpdateLayeredWindow {layered:x?}");
     }
@@ -1113,7 +1113,7 @@ fn update_layered<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, lay
     let (constant, format) = (blend.get(2).copied().unwrap_or(255), blend.get(3).copied().unwrap_or(0));
     let layering = crate::win32::see_through::Layering::picture(layered.key, constant, format, layered.flags);
     set_layering(ctx, memory, layered.window, layering);
-    let pair = |memory: &mut M, at: u32| (memory.read_u32(at).unwrap_or(0), memory.read_u32(at + 4).unwrap_or(0));
+    let pair = |memory: &mut dyn GuestMemory, at: u32| (memory.read_u32(at).unwrap_or(0), memory.read_u32(at + 4).unwrap_or(0));
     let (x, y) = if layered.position != 0 { pair(memory, layered.position) } else { (0, 0) };
     let (width, height) = if layered.size != 0 { pair(memory, layered.size) } else { (0, 0) };
     if layered.position != 0 || layered.size != 0 {

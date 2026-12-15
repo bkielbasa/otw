@@ -50,7 +50,7 @@ pub enum Begin {
 }
 
 /// Begin an initialisation (`flags`: CHECK_ONLY, ASYNC).
-pub fn begin<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, once: u32, flags: u32) -> Begin {
+pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u32, flags: u32) -> Begin {
     if flags & !(CHECK_ONLY | ASYNC) != 0 || flags == CHECK_ONLY | ASYNC {
         return Begin::Invalid;
     }
@@ -98,14 +98,14 @@ pub fn begin<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, once: u3
 /// Whether thread `owner`, whose initialisation `thread` would wait for,
 /// can get on with it meanwhile: it is another thread, off the CPU (it
 /// runs while this one waits), or on a CPU of its own.
-fn can_finish<M: GuestMemory + ?Sized>(memory: &mut M, owner: u32, thread: u32) -> bool {
+fn can_finish(memory: &mut dyn GuestMemory, owner: u32, thread: u32) -> bool {
     owner != thread && (memory.others_running() || memory.waiting_threads().contains(&owner))
 }
 
 /// Complete an initialisation (`flags`: ASYNC, INIT_FAILED) with
 /// `context`. False when it does not fit: an asynchronous one another
 /// thread completed first (`Err(true)`), or bad flags or context.
-pub fn complete<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, once: u32, flags: u32, context: u64) -> Result<(), bool> {
+pub fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, once: u32, flags: u32, context: u64) -> Result<(), bool> {
     if flags & !(ASYNC | INIT_FAILED) != 0 || flags == ASYNC | INIT_FAILED || context & STATE != 0 {
         return Err(false);
     }
@@ -125,7 +125,7 @@ pub fn complete<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, once:
 }
 
 /// The context a done initialisation keeps (or 0).
-pub fn context_of<M: GuestMemory + ?Sized>(memory: &mut M, once: u32) -> u64 {
+pub fn context_of(memory: &mut dyn GuestMemory, once: u32) -> u64 {
     let value = memory.read_ptr(once).unwrap_or(0);
     if value & STATE == DONE { value & !STATE } else { 0 }
 }

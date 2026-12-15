@@ -107,7 +107,7 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
         .collect()
 }
 
-fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Vec<u8> {
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
     if va == 0 || va == u32::MAX {
         return Vec::new();
     }
@@ -118,7 +118,7 @@ fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Ve
     }
 }
 
-fn apply<M: GuestMemory + ?Sized>(memory: &mut M, tab: &mut Tab, info: u32, wide: bool) {
+fn apply(memory: &mut dyn GuestMemory, tab: &mut Tab, info: u32, wide: bool) {
     let v = View::new(memory, &TCITEM, info);
     let mask = v.get32(memory, 0);
     if mask & TCIF_TEXT != 0 {
@@ -137,7 +137,7 @@ fn apply<M: GuestMemory + ?Sized>(memory: &mut M, tab: &mut Tab, info: u32, wide
     }
 }
 
-fn fill<M: GuestMemory + ?Sized>(memory: &mut M, tab: &Tab, info: u32, wide: bool) {
+fn fill(memory: &mut dyn GuestMemory, tab: &Tab, info: u32, wide: bool) {
     let v = View::new(memory, &TCITEM, info);
     let mask = v.get32(memory, 0);
     if mask & TCIF_TEXT != 0 {
@@ -174,7 +174,7 @@ fn invalidate(ctx: &ApiContext, hwnd: u32) {
 }
 
 /// Send a bare NMHDR notification to the parent.
-fn notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, code: u32) -> u32 {
+fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
         None => return 0,
@@ -192,7 +192,7 @@ fn notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, 
     result
 }
 
-fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let tabs = with_tabs(ctx, hwnd, |t| t.clone());
@@ -252,7 +252,7 @@ fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
 
 /// Select a tab as a click does: TCN_SELCHANGING (which may refuse), then
 /// TCN_SELCHANGE.
-fn click<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, index: i32) {
+fn click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32) {
     if index == with_tabs(ctx, hwnd, |t| t.current) {
         return;
     }
@@ -276,7 +276,7 @@ fn hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> i32 {
         .unwrap_or(-1)
 }
 
-pub fn tab_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let wide = matches!(msg, 0x133C..=0x133E);
     match msg {
         // TCM_GETIMAGELIST, TCM_SETIMAGELIST

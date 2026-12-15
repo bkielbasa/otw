@@ -26,7 +26,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, _memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

@@ -1119,7 +1119,7 @@ pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[
 /// (ETO_GLYPH_INDEX), or characters with the fonts linked to it; smoothed
 /// unless the font asked for NONANTIALIASED_QUALITY. `args` are
 /// ExtTextOut's.
-pub fn text_out_glyphs<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> u32 {
+pub fn text_out_glyphs(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0], args[1] as i32, args[2] as i32, args[3], args[4], args[5], args[6].min(8192), args[7]);
     let Some((_, attrs)) = dc_font(ctx, hdc) else { return 0 };
     let glyphs: Vec<u16> = read_u16s(memory, text_va, length);
@@ -1233,12 +1233,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn read_u16s<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<u16> {
+fn read_u16s(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
     memory.read_bytes(va, count.min(1 << 16) as usize * 2).unwrap_or_default().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
 /// The glyphs a call names: `count` indices at `va`, or from `first` on.
-fn glyph_list<M: GuestMemory + ?Sized>(memory: &mut M, first: u32, count: u32, va: u32) -> Vec<u16> {
+fn glyph_list(memory: &mut dyn GuestMemory, first: u32, count: u32, va: u32) -> Vec<u16> {
     if va != 0 {
         read_u16s(memory, va, count)
     } else {
@@ -1255,7 +1255,7 @@ fn code_point(code: u32, wide: bool) -> u32 {
     }
 }
 
-fn text_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+fn text_arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         String::new()
     } else if wide {
@@ -1312,7 +1312,7 @@ pub fn more_families(ctx: &ApiContext, filter: Option<&[u8]>) -> Vec<Vec<u8>> {
     out
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -1365,7 +1365,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
 /// Copy `bytes` to a buffer of `size` at `va` the GetGlyphOutline way:
 /// no buffer asks the size; a short one fails.
-fn copy_out<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, size: u32, bytes: &[u8]) -> u32 {
+fn copy_out(memory: &mut dyn GuestMemory, va: u32, size: u32, bytes: &[u8]) -> u32 {
     if va == 0 || size == 0 {
         bytes.len() as u32
     } else if (size as usize) < bytes.len() {
@@ -1376,7 +1376,7 @@ fn copy_out<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, size: u32, bytes: 
     }
 }
 
-fn font_call<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool) -> u32 {
+fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], font: &Font, attrs: &DcAttrs, wide: bool) -> u32 {
     match name {
         "GetFontData" => {
             let (table, offset, va, size) = (args[1], args[2] as usize, args[3], args[4]);
@@ -1579,7 +1579,7 @@ pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec
 /// Text GDI's bitmap faces cannot draw (`beyond_bitmap`), and text by
 /// glyph index, go here: ExtTextOut and TextOut with the TrueType font,
 /// and the extents of wide text. The rest stays with the bitmap faces.
-pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     match name {
         "ExtTextOutW" | "ExtTextOutA" if args.len() >= 8 => {
             let glyphs = args[3] & ETO_GLYPH_INDEX != 0;

@@ -135,7 +135,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// Create a shell link object and return the interface `iid` asks for.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
     let vtables: u32 = SHELL_LINK_METHODS.len() as u32 * 4;
     let Some(object) = ctx.shared.borrow_mut().heap.alloc(2 * OBJECT_SIZE + vtables) else {
         return E_OUTOFMEMORY;
@@ -153,7 +153,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
     result
 }
 
-fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
     let offset = match iid {
         _ if iid == IID_IUNKNOWN || iid == IID_ISHELL_LINK_W => 0,
         _ if iid == IID_IPERSIST_FILE || iid == IID_IPERSIST => 4,
@@ -171,7 +171,7 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
 }
 
 /// Read a string in the interface's character set.
-fn string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+fn string(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
@@ -180,7 +180,7 @@ fn string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Strin
 }
 
 /// Write `text` to a buffer of `capacity` characters, truncated, with a NUL.
-fn put<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, text: &str, wide: bool) {
+fn put(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str, wide: bool) {
     if va == 0 || capacity == 0 {
         return;
     }
@@ -193,7 +193,7 @@ fn put<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, text: &s
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

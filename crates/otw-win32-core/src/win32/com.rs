@@ -56,7 +56,7 @@ fn tracing() -> bool {
     std::env::var_os("OTW_TRACE_COM").is_some()
 }
 
-fn read_guid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> [u8; 16] {
+fn read_guid(memory: &mut dyn GuestMemory, va: u32) -> [u8; 16] {
     let mut guid = [0u8; 16];
     if let Some(bytes) = memory.read_bytes(va, 16) {
         guid.copy_from_slice(&bytes);
@@ -84,7 +84,7 @@ pub fn guid(text: &str) -> [u8; 16] {
 }
 
 /// Call method `index` of a COM object's vtable.
-fn method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args: &[u32]) -> Option<u32> {
+fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> Option<u32> {
     let vtable = memory.read_u32(object)?;
     let function = memory.read_u32(vtable + index * 4)?;
     let mut all = vec![object];
@@ -93,7 +93,7 @@ fn method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args
 }
 
 /// A guest copy of a GUID (freed by the caller).
-fn temp_guid<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, guid: &[u8; 16]) -> u32 {
+fn temp_guid(ctx: &ApiContext, memory: &mut dyn GuestMemory, guid: &[u8; 16]) -> u32 {
     let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
     let _ = memory.write_bytes(va, guid);
     va
@@ -115,9 +115,9 @@ pub fn server_of(clsid: &[u8; 16]) -> Option<String> {
 
 /// `CoGetClassObject` for an in-process class: `iid` and `out` are guest
 /// addresses.
-pub fn get_class_object<M: GuestMemory + ?Sized>(
+pub fn get_class_object(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     clsid: &[u8; 16],
     iid: u32,
     out: u32,
@@ -170,9 +170,9 @@ pub fn get_class_object<M: GuestMemory + ?Sized>(
 }
 
 /// `CoCreateInstance(clsid, outer, context, iid, out)`.
-pub fn create_instance<M: GuestMemory + ?Sized>(
+pub fn create_instance(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     clsid: &[u8; 16],
     outer: u32,
     iid: u32,
@@ -202,9 +202,9 @@ pub fn create_instance<M: GuestMemory + ?Sized>(
     result
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {
@@ -238,7 +238,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         }
         "CoCreateInstance" => {
             let clsid = read_guid(memory, args[0]);
-            if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), &clsid, args[1], args[3], args[4]) {
+            if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut *memory, &clsid, args[1], args[3], args[4]) {
                 // The leaves' classes (the category manager, MSXML's
                 // documents, sound's devices, the Task Scheduler, the
                 // shell's objects, ...).

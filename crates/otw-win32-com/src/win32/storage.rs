@@ -131,7 +131,7 @@ pub fn method_args(name: &str) -> Option<usize> {
     })
 }
 
-fn read_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn read_wide(memory: &mut dyn GuestMemory, va: u32) -> String {
     let mut out = String::new();
     if va == 0 {
         return out;
@@ -149,7 +149,7 @@ fn read_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
     out
 }
 
-fn object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, prefix: &str) -> u32 {
+fn object(ctx: &ApiContext, memory: &mut dyn GuestMemory, prefix: &str) -> u32 {
     let methods: Vec<&str> = STORAGE_METHODS
         .iter()
         .copied()
@@ -168,9 +168,9 @@ fn object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, prefix: &st
     block
 }
 
-fn new_storage<M: GuestMemory + ?Sized>(
+fn new_storage(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     node: Rc<RefCell<Node>>,
     name: &str,
 ) -> u32 {
@@ -186,9 +186,9 @@ fn new_storage<M: GuestMemory + ?Sized>(
     object
 }
 
-fn new_stream<M: GuestMemory + ?Sized>(
+fn new_stream(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     data: Buffer,
     name: &str,
 ) -> u32 {
@@ -207,9 +207,9 @@ fn new_stream<M: GuestMemory + ?Sized>(
 }
 
 /// IStream over a host buffer, for CreateStreamOnHGlobal.
-pub fn stream_on_bytes<M: GuestMemory + ?Sized>(
+pub fn stream_on_bytes(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     bytes: Vec<u8>,
 ) -> u32 {
     new_stream(ctx, memory, Rc::new(RefCell::new(bytes)), "")
@@ -226,9 +226,9 @@ pub fn stream_bytes(ctx: &ApiContext, stream: u32) -> Option<Vec<u8>> {
 }
 
 /// Write a STATSTG. Names are allocated with the task allocator.
-fn write_stat<M: GuestMemory + ?Sized>(
+fn write_stat(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     out: u32,
     name: &str,
     kind: u32,
@@ -300,15 +300,15 @@ pub fn api_args(name: &str) -> Option<usize> {
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
     count: usize,
 ) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
-    let out = |memory: &mut M, va: u32, value: u32| {
+    let out = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
         if va != 0 {
             let _ = memory.write_u32(va, value);
         }

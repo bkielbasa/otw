@@ -82,7 +82,7 @@ pub fn reports_crash(ctx: &ApiContext) -> bool {
 /// error reporting; OTW's log line, the one its dispatcher writes)
 /// unless the error mode has SEM_NOGPFAULTERRORBOX, and the answer is
 /// EXCEPTION_EXECUTE_HANDLER: the process ends with the exception's code.
-pub fn unhandled_exception_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, pointers: u64) -> i32 {
+pub fn unhandled_exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, pointers: u64) -> i32 {
     if debugger_present(ctx) {
         return eh::EXCEPTION_CONTINUE_SEARCH;
     }
@@ -100,7 +100,7 @@ pub fn unhandled_exception_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, mem
     }
     if reports_crash(ctx) {
         let wide = memory.ptr_size() == 8;
-        let read = |memory: &mut M, va: u64| -> u64 {
+        let read = |memory: &mut dyn GuestMemory, va: u64| -> u64 {
             let bytes = memory.read_bytes_at(va, if wide { 8 } else { 4 }).or_else(|| memory.read_bytes(va as u32, if wide { 8 } else { 4 }));
             bytes.map(|b| b.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte))).unwrap_or(0)
         };
@@ -133,13 +133,13 @@ fn filetime(duration: std::time::Duration) -> u64 {
     duration.as_secs() * 10_000_000 + duration.subsec_nanos() as u64 / 100 + 116_444_736_000_000_000
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
-    let write_u64 = |memory: &mut M, va: u32, value: u64| {
+    let write_u64 = |memory: &mut dyn GuestMemory, va: u32, value: u64| {
         let _ = memory.write_bytes(va, &value.to_le_bytes());
     };
     match name {
@@ -507,7 +507,7 @@ fn read_file_into(ctx: &ApiContext, file: u32, offset: u32, length: u32, out: &m
 }
 
 /// A view of an open file, read into the process's memory at `view`.
-fn read_file_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, file: u32, view: u32, offset: u32, length: u32) -> bool {
+fn read_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, view: u32, offset: u32, length: u32) -> bool {
     read_file_into(ctx, file, offset, length, &mut |at, bytes| memory.write_bytes(view + at as u32, bytes).is_some())
 }
 
@@ -515,7 +515,7 @@ fn read_file_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, fil
 /// of the same file shares (copy-on-write: what a process writes in a
 /// view stays its own, as views of files are never written back here).
 /// False where it cannot be shared.
-fn map_shared_file_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, file: u32, view: u32, offset: u32, length: u32) -> bool {
+fn map_shared_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, view: u32, offset: u32, length: u32) -> bool {
     if !memory.can_share_pages() || view & 0xFFF != 0 || length < 1 << 20 {
         return false;
     }
@@ -537,7 +537,7 @@ fn map_shared_file_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
     pages.is_some_and(|pages| memory.map_shared_pages(view, &pages))
 }
 
-fn save_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mapping: u32, view: u32, offset: u32, length: u32) {
+fn save_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, view: u32, offset: u32, length: u32) {
     let anonymous = ctx.shared.borrow().file_mappings.get(&mapping).is_some_and(|(file, _)| *file == 0);
     if !anonymous {
         return;
@@ -570,7 +570,7 @@ fn save_view<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mapping:
 }
 
 /// Bring a paging-file section up to date with its mapped views.
-fn sync_section_views<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mapping: u32) {
+fn sync_section_views(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32) {
     let views: Vec<(u32, u32, u32)> = ctx
         .shared
         .borrow()

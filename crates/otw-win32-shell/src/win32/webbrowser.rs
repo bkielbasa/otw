@@ -261,7 +261,7 @@ fn names_of(table: &[(&'static str, usize)]) -> Vec<&'static str> {
 }
 
 /// A new control with no reference yet; its address.
-fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<u32> {
+fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u32> {
     let size = memory.ptr_size();
     let object = ctx.shared.borrow_mut().heap.alloc(INTERFACES.len() as u32 * size)?;
     for (index, table) in INTERFACES.iter().enumerate() {
@@ -272,7 +272,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Opti
 }
 
 /// The interface of `object` that `iid` asks for, if it has it.
-fn interface<M: GuestMemory + ?Sized>(memory: &M, object: u32, iid: &[u8]) -> Option<u32> {
+fn interface(memory: &dyn GuestMemory, object: u32, iid: &[u8]) -> Option<u32> {
     if iid == IID_IUNKNOWN || iid == IID_IOLE_OBJECT {
         Some(object)
     } else if iid == IID_IDISPATCH || iid == IID_IWEB_BROWSER || iid == IID_IWEB_BROWSER_APP || iid == IID_IWEB_BROWSER2 {
@@ -287,7 +287,7 @@ fn interface<M: GuestMemory + ?Sized>(memory: &M, object: u32, iid: &[u8]) -> Op
 }
 
 /// Call IUnknown method `slot` (1 AddRef, 2 Release) of a guest object.
-fn unknown_call<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, slot: u32) {
+fn unknown_call(memory: &mut dyn GuestMemory, object: u32, slot: u32) {
     if object == 0 {
         return;
     }
@@ -305,7 +305,7 @@ fn unknown_call<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, slot: u32)
 
 /// `CoCreateInstance` or `OleCreate` of the control: the interface `iid`
 /// names in `*out`. A client site (OleCreate's) is given to it first.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outer: u32, iid: &[u8], site: u32, out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u32, iid: &[u8], site: u32, out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -336,7 +336,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outer: 
 }
 
 /// Hold `site` (or none), letting go of the one held before.
-fn set_client_site<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, site: u32) {
+fn set_client_site(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, site: u32) {
     unknown_call(memory, site, 1);
     let before = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object).map(|b| std::mem::replace(&mut b.site, site)).unwrap_or(0);
     unknown_call(memory, before, 2);
@@ -346,7 +346,7 @@ fn set_client_site<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
 pub const NOTE: &str = "This page cannot be shown: OTW has no web browser engine yet. The program goes on without it.";
 
 /// Call a USER32 function of the subsystem's.
-fn user32<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+fn user32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     let name = crate::kernel::pe::ImportName::ByName(name.into());
     crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &name, args, 0).map_or(0, |o| o.value)
 }
@@ -373,12 +373,12 @@ fn note_params(window: u32, rect: [i32; 4]) -> crate::win32::user::CreateParams 
 }
 
 /// Show the note in `window`; its handle (0 if none was made).
-fn show_note<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, window: u32, rect: [i32; 4]) -> u32 {
+fn show_note(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: u32, rect: [i32; 4]) -> u32 {
     crate::win32::user::create_window(ctx, memory, note_params(window, rect))
 }
 
 /// Call method `index` of a guest COM object (`this` first).
-fn guest_method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args: &[u32]) -> Option<u32> {
+fn guest_method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> Option<u32> {
     let size = memory.ptr_size();
     let vtable = memory.read_ptr(object)? as u32;
     let function = memory.read_ptr(vtable + index * size)?;
@@ -398,7 +398,7 @@ fn guest_method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32
 /// `IOleInPlaceSite` is asked (CanInPlaceActivate) and told
 /// (OnInPlaceActivate). Mozilla's plug-in takes `IOleInPlaceObject` and
 /// `IOleInPlaceActiveObject` there, and sizes the control through them.
-fn activate_in_place<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, site: u32) {
+fn activate_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, site: u32) {
     if site == 0 {
         return;
     }
@@ -429,7 +429,7 @@ fn object_of(ctx: &ApiContext, this: u32, index: u32, size: u32) -> Option<u32> 
 }
 
 /// A wide string from a guest BSTR or `LPCWSTR`.
-fn wide_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         return String::new();
     }
@@ -445,7 +445,7 @@ fn variant_bool(value: bool) -> u32 {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let size = memory.ptr_size();
     let (interface_name, method) = name.split_once('_')?;
@@ -453,7 +453,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     let Some(object) = object_of(ctx, arg(0), interface_index(interface_name), size) else {
         return Some(ApiOutcome::new(E_NOINTERFACE, count));
     };
-    let put = |memory: &mut M, value: u32| {
+    let put = |memory: &mut dyn GuestMemory, value: u32| {
         if arg(1) == 0 {
             return E_POINTER;
         }

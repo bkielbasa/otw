@@ -386,7 +386,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// A 32-bit program's call.
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let sig = sig::signature(name)?;
     let mut raw: Vec<u64> = args.iter().map(|&a| a as u64).collect();
     raw.resize(sig.len(), 0);
@@ -435,23 +435,23 @@ impl Args {
 
 // ── Guest memory ─────────────────────────────────────────────────────────
 
-pub fn read_f32<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> f32 {
+pub fn read_f32(memory: &mut dyn GuestMemory, va: u32) -> f32 {
     f32::from_bits(memory.read_u32(va).unwrap_or(0))
 }
 
-pub fn write_f32<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: f32) {
+pub fn write_f32(memory: &mut dyn GuestMemory, va: u32, value: f32) {
     if va != 0 {
         let _ = memory.write_u32(va, value.to_bits());
     }
 }
 
-pub fn write_u32<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: u32) {
+pub fn write_u32(memory: &mut dyn GuestMemory, va: u32, value: u32) {
     if va != 0 {
         let _ = memory.write_u32(va, value);
     }
 }
 
-pub fn write_handle<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, handle: u32) -> u32 {
+pub fn write_handle(memory: &mut dyn GuestMemory, va: u32, handle: u32) -> u32 {
     if va == 0 {
         return INVALID_PARAMETER;
     }
@@ -460,7 +460,7 @@ pub fn write_handle<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, handle: u3
 }
 
 /// Points (GpPointF, or GpPoint with `int`).
-pub fn read_points<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32, int: bool) -> Vec<Pt> {
+pub fn read_points(memory: &mut dyn GuestMemory, va: u32, count: u32, int: bool) -> Vec<Pt> {
     let count = count.min(1 << 20) as usize;
     let bytes = memory.read_bytes(va, count * 8).unwrap_or_default();
     bytes
@@ -477,7 +477,7 @@ pub fn read_points<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32,
         .collect()
 }
 
-pub fn write_points<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, points: &[Pt], int: bool) {
+pub fn write_points(memory: &mut dyn GuestMemory, va: u32, points: &[Pt], int: bool) {
     let mut bytes = Vec::with_capacity(points.len() * 8);
     for &(x, y) in points {
         if int {
@@ -491,7 +491,7 @@ pub fn write_points<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, points: &[
     let _ = memory.write_bytes(va, &bytes);
 }
 
-pub fn read_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, int: bool) -> RectF {
+pub fn read_rect(memory: &mut dyn GuestMemory, va: u32, int: bool) -> RectF {
     let p = read_points(memory, va, 2, int);
     match p.as_slice() {
         [a, b] => RectF::new(a.0, a.1, b.0, b.1),
@@ -499,24 +499,24 @@ pub fn read_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, int: bool) ->
     }
 }
 
-pub fn write_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, r: RectF, int: bool) {
+pub fn write_rect(memory: &mut dyn GuestMemory, va: u32, r: RectF, int: bool) {
     if va != 0 {
         write_points(memory, va, &[(r.x, r.y), (r.w, r.h)], int);
     }
 }
 
-pub fn read_floats<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<f32> {
+pub fn read_floats(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<f32> {
     let bytes = memory.read_bytes(va, count.min(1 << 20) as usize * 4).unwrap_or_default();
     bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
-pub fn read_u32s<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<u32> {
+pub fn read_u32s(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u32> {
     let bytes = memory.read_bytes(va, count.min(1 << 20) as usize * 4).unwrap_or_default();
     bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
 /// A string argument: `length` units, or to its NUL when -1.
-pub fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, length: i32) -> Vec<u16> {
+pub fn read_text(memory: &mut dyn GuestMemory, va: u32, length: i32) -> Vec<u16> {
     if va == 0 {
         return Vec::new();
     }
@@ -528,13 +528,13 @@ pub fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, length: i32) 
 }
 
 /// A GDI function, called as the program would.
-pub fn gdi<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> u32 {
+pub fn gdi(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap_or(0)
 }
 
 /// The whole of an IStream from where it is, read through its vtable
 /// (Read is method 3).
-pub fn read_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, stream: u32) -> Option<Vec<u8>> {
+pub fn read_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32) -> Option<Vec<u8>> {
     let size = memory.ptr_size();
     let vtable = memory.read_ptr(stream)? as u32;
     let read = memory.read_ptr(vtable + 3 * size)?;
@@ -559,7 +559,7 @@ pub fn read_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, st
 
 /// Move an IStream's position (Seek is method 5; origin 0 from the
 /// start, 1 from where it is, 2 from the end): where it is now.
-pub fn seek_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, stream: u32, offset: i64, origin: u32) -> Option<u64> {
+pub fn seek_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, offset: i64, origin: u32) -> Option<u64> {
     let size = memory.ptr_size();
     let vtable = memory.read_ptr(stream)? as u32;
     let seek = memory.read_ptr(vtable + 5 * size)?;
@@ -576,7 +576,7 @@ pub fn seek_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, st
 }
 
 /// Write bytes to an IStream (Write is method 4).
-pub fn write_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, stream: u32, bytes: &[u8]) -> bool {
+pub fn write_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, bytes: &[u8]) -> bool {
     let size = memory.ptr_size();
     let Some(vtable) = memory.read_ptr(stream).map(|v| v as u32) else { return false };
     let Some(write) = memory.read_ptr(vtable + 4 * size) else { return false };
@@ -595,7 +595,7 @@ pub fn write_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, s
 // ── Images in program memory ─────────────────────────────────────────────
 
 /// Read a bitmap's pixels from the program's memory when they live there.
-pub fn sync_in<M: GuestMemory + ?Sized>(memory: &mut M, bitmap: &mut Bitmap) {
+pub fn sync_in(memory: &mut dyn GuestMemory, bitmap: &mut Bitmap) {
     if let Some((scan0, stride)) = bitmap.external {
         // A row at a time: the rows read in one buffer were up to the
         // whole picture again (512 MiB at 64 bits a pixel, #352).
@@ -610,7 +610,7 @@ pub fn sync_in<M: GuestMemory + ?Sized>(memory: &mut M, bitmap: &mut Bitmap) {
     }
 }
 
-pub fn sync_out<M: GuestMemory + ?Sized>(memory: &mut M, bitmap: &Bitmap) {
+pub fn sync_out(memory: &mut dyn GuestMemory, bitmap: &Bitmap) {
     if let Some((scan0, stride)) = bitmap.external {
         let row_bytes = image::stride_of(bitmap.width, bitmap.format);
         let bytes = bitmap.encode_rows((0, 0, bitmap.width, bitmap.height), bitmap.format, row_bytes);
@@ -622,7 +622,7 @@ pub fn sync_out<M: GuestMemory + ?Sized>(memory: &mut M, bitmap: &Bitmap) {
 }
 
 /// An image, its pixels up to date.
-pub fn image<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> Option<Bitmap> {
+pub fn image(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> Option<Bitmap> {
     let mut bitmap = match get(ctx, handle)? {
         Object::Image(b) => b,
         _ => return None,
@@ -688,7 +688,7 @@ impl Canvas for DcCanvas<'_, '_> {
 }
 
 /// Run `draw` on a graphics' canvas.
-pub fn on_canvas<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: Target, draw: impl FnOnce(&mut dyn Canvas)) -> u32 {
+pub fn on_canvas(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Target, draw: impl FnOnce(&mut dyn Canvas)) -> u32 {
     match target {
         Target::Image(handle) => {
             let taken = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.remove(&handle);
@@ -720,7 +720,7 @@ pub fn on_canvas<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, targ
 }
 
 /// The device bounds a graphics can draw in (its clip box).
-pub fn canvas_bounds<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: Target) -> RectF {
+pub fn canvas_bounds(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Target) -> RectF {
     match target {
         Target::Image(handle) => match get(ctx, handle) {
             Some(Object::Image(b)) => RectF::new(0.0, 0.0, b.width as f32, b.height as f32),

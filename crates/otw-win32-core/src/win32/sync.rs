@@ -87,14 +87,14 @@ struct Wakes {
     single: u32,
 }
 
-fn address_changed<M: GuestMemory + ?Sized>(memory: &mut M, wait: &Wait) -> bool {
+fn address_changed(memory: &mut dyn GuestMemory, wait: &Wait) -> bool {
     wait.address != 0 && memory.read_bytes(wait.address, wait.compare.len()).is_some_and(|now| now != wait.compare)
 }
 
 /// WaitOnAddress: wait until the value at `address` differs from
 /// `compare` or the timeout passes. Returns whether it changed (or the
 /// thread came off the CPU, to make the call again).
-pub fn wait_on_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, compare: Vec<u8>, timeout: u32) -> bool {
+pub fn wait_on_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, compare: Vec<u8>, timeout: u32) -> bool {
     let wake_count = ctx.shared.borrow().sync.wakes.get(&address).map(|w| w.all).unwrap_or(0);
     let spec = Wait { address, compare, wake_key: address, wake_count, ..Wait::default() };
     !matches!(wait(ctx, memory, spec, timeout), Outcome::Timeout)
@@ -247,7 +247,7 @@ pub fn came_off_in(ctx: &ApiContext, thread: u32, call: &'static str, args: &[u3
 /// (the service dispatcher's), letting the process's other threads run
 /// meanwhile, as Sleep does. False when the thread came off the CPU: the
 /// call is made again when it next runs, and must go on from where it was.
-pub fn pause<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms: u32) -> bool {
+pub fn pause(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> bool {
     if memory.waiting_threads().is_empty() && is_main_thread(ctx, memory.current_thread()) && !memory.others_running() {
         // Alone: sleep a little.
         crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(ms.min(50) as u64)));
@@ -280,7 +280,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn name_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Option<String> {
+fn name_arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }
@@ -297,7 +297,7 @@ fn name_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Opt
 /// it can come off (another thread is under it): GetMessage is then made
 /// again when it next runs. A thread that cannot (the first, or one that
 /// is inside a callback) waits where it is.
-pub fn suspend_for_messages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+pub fn suspend_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let thread = memory.current_thread();
     if !memory.suspend_thread() {
         return false;
@@ -311,7 +311,7 @@ pub fn suspend_for_messages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &
 /// come off (another thread is under it): the call it is in is made again
 /// when it next runs. A blocking read of a pipe waits this way, so the
 /// thread under it (which may be the one to be written to) goes on.
-pub fn nap_off_cpu<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ms: u32) -> bool {
+pub fn nap_off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> bool {
     let thread = memory.current_thread();
     if !memory.suspend_thread() {
         return false;
@@ -704,7 +704,7 @@ pub fn cancel_timer_routine(ctx: &ApiContext, handle: u32) {
 }
 
 /// SECURITY_ATTRIBUTES.bInheritHandle of `attributes` (none: FALSE).
-pub fn inherits<M: GuestMemory + ?Sized>(memory: &mut M, attributes: u32) -> bool {
+pub fn inherits(memory: &mut dyn GuestMemory, attributes: u32) -> bool {
     let at = if memory.ptr_size() == 8 { 16 } else { 8 };
     attributes != 0 && memory.read_u32(attributes + at).unwrap_or(0) != 0
 }
@@ -801,7 +801,7 @@ pub fn create_timer(ctx: &ApiContext, manual: bool, name: Option<String>, inheri
 }
 
 /// The name a CreateWaitableTimer or OpenWaitableTimer call gives at `va`.
-pub fn timer_name<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Option<String> {
+pub fn timer_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
     name_arg(memory, va, wide)
 }
 
@@ -895,7 +895,7 @@ fn take_if_set(sync: &mut SyncState, mut kernel: Option<&mut crate::win32::kobj:
 /// Take a slim reader/writer lock if it is free. The lock's word is
 /// shared with the program's own code for it (native.rs): bit 0 an
 /// exclusive owner, bit 1 waiters here, readers from bit 2.
-fn srw_take<M: GuestMemory + ?Sized>(memory: &mut M, lock: u32, exclusive: bool) -> bool {
+fn srw_take(memory: &mut dyn GuestMemory, lock: u32, exclusive: bool) -> bool {
     use crate::win32::native::{SRW_EXCLUSIVE, SRW_READER};
     let mut current = memory.read_u32(lock).unwrap_or(0);
     loop {
@@ -916,13 +916,13 @@ fn srw_word_free(word: u32, exclusive: bool) -> bool {
     word & SRW_EXCLUSIVE == 0 && (!exclusive || word / SRW_READER == 0)
 }
 
-fn srw_free<M: GuestMemory + ?Sized>(memory: &mut M, lock: u32, exclusive: bool) -> bool {
+fn srw_free(memory: &mut dyn GuestMemory, lock: u32, exclusive: bool) -> bool {
     srw_word_free(memory.read_u32(lock).unwrap_or(0), exclusive)
 }
 
 /// One more (`true`) or one fewer thread waits here for a lock: the
 /// lock's waiters bit is set while any do.
-fn srw_waiting<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, lock: u32, more: bool) {
+fn srw_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, lock: u32, more: bool) {
     use crate::win32::native::SRW_WAITERS;
     let any = {
         let mut shared = ctx.shared.borrow_mut();
@@ -960,7 +960,7 @@ fn woken(sync: &mut SyncState, wait: &Wait) -> bool {
 }
 
 /// AcquireSRWLock*: take the lock, waiting while another holds it.
-pub fn srw_acquire<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, lock: u32, exclusive: bool) -> bool {
+pub fn srw_acquire(ctx: &ApiContext, memory: &mut dyn GuestMemory, lock: u32, exclusive: bool) -> bool {
     if srw_take(memory, lock, exclusive) {
         return true;
     }
@@ -975,12 +975,12 @@ pub fn srw_acquire<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, lo
 }
 
 /// TryAcquireSRWLock*.
-pub fn srw_try<M: GuestMemory + ?Sized>(memory: &mut M, lock: u32, exclusive: bool) -> bool {
+pub fn srw_try(memory: &mut dyn GuestMemory, lock: u32, exclusive: bool) -> bool {
     srw_take(memory, lock, exclusive)
 }
 
 /// ReleaseSRWLock*.
-pub fn srw_release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, lock: u32, exclusive: bool) {
+pub fn srw_release(ctx: &ApiContext, memory: &mut dyn GuestMemory, lock: u32, exclusive: bool) {
     use crate::win32::native::{SRW_EXCLUSIVE, SRW_READER};
     let _ = memory.update_u32(lock, &mut |word| {
         if exclusive {
@@ -1016,7 +1016,7 @@ pub fn wake(ctx: &ApiContext, key: u32, all: bool) {
 
 /// Sleep on a condition variable (or address) until woken or the timeout
 /// passes. Returns whether it was woken.
-pub fn sleep_on<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, timeout: u32) -> bool {
+pub fn sleep_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32, timeout: u32) -> bool {
     let wake_count = ctx.shared.borrow().sync.wakes.get(&key).map(|w| w.all).unwrap_or(0);
     let spec = Wait { wake_key: key, wake_count, ..Wait::default() };
     !matches!(wait(ctx, memory, spec, timeout), Outcome::Timeout)
@@ -1032,7 +1032,7 @@ pub enum Nap {
 }
 
 /// [`sleep_on`], telling a wake-up from the thread coming off the CPU.
-pub fn nap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, timeout: u32) -> Nap {
+pub fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32, timeout: u32) -> Nap {
     let wake_count = ctx.shared.borrow().sync.wakes.get(&key).map(|w| w.all).unwrap_or(0);
     let spec = Wait { wake_key: key, wake_count, ..Wait::default() };
     match wait(ctx, memory, spec, timeout) {
@@ -1053,13 +1053,13 @@ pub fn nap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: u32, 
 /// longer holds (perhaps another thread's by then), it does not sleep
 /// again once woken, and the thread does not hold the lock while it is
 /// off the CPU sleeping (#130).
-pub fn sleep_condition<M: GuestMemory + ?Sized>(
+pub fn sleep_condition(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     call: &'static str,
     args: &[u32; 4],
-    release: impl FnOnce(&ApiContext, &mut M),
-    acquire: impl FnOnce(&ApiContext, &mut M) -> bool,
+    release: impl FnOnce(&ApiContext, &mut dyn GuestMemory),
+    acquire: impl FnOnce(&ApiContext, &mut dyn GuestMemory) -> bool,
 ) -> Option<bool> {
     // The steps it comes off the CPU at: sleeping, or taking the lock
     // back after a wake-up or after its time was up.
@@ -1118,7 +1118,7 @@ pub fn thread_ended(ctx: &ApiContext, id: u32) -> bool {
     matches!(ctx.shared.borrow().sync.threads.get(&id), Some(Some(_)))
 }
 
-fn section_free<M: GuestMemory + ?Sized>(memory: &mut M, section: u32, thread: u32) -> bool {
+fn section_free(memory: &mut dyn GuestMemory, section: u32, thread: u32) -> bool {
     let owner = memory.read_u32(section + crate::win32::native::CS_OWNER).unwrap_or(0);
     owner == 0 || owner == thread
 }
@@ -1192,7 +1192,7 @@ pub fn tls64(ctx: &ApiContext, memory: &mut dyn GuestMemory, teb: u32, name: &st
 }
 
 /// Whether a thread that is off the CPU can go on.
-fn ready<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32, now: u64) -> bool {
+fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64) -> bool {
     let wait = {
         let shared = ctx.shared.borrow();
         if shared.sync.suspended.contains(&thread) {
@@ -1257,13 +1257,13 @@ fn ready<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32,
 /// is not among the waiting ones, yet the one under it goes on once it
 /// returns, and may set what it waits for: counted as alone, its wait
 /// "succeeded" with nothing set (#274).
-pub fn alone<M: GuestMemory + ?Sized>(memory: &M) -> bool {
+pub fn alone(memory: &dyn GuestMemory) -> bool {
     memory.waiting_threads().is_empty() && !memory.others_running() && memory.threads_beneath().is_empty()
 }
 
 /// Give the CPU in turn to the threads that can go on. Returns whether any
 /// ran.
-pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let mut ran = false;
     // Pipe reads whose data came from another process.
     crate::win32::ipc::poll(ctx, memory);
@@ -1319,7 +1319,7 @@ pub fn run_ready_threads<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut
 /// Run a newly created internal thread (`OTW_CtrlRoutine`) right away on a
 /// single-CPU process; on a multi-CPU process (`OTW_PARALLEL_THREADS=1` or
 /// bare metal SMP) it already runs on its own CPU.
-pub fn run_new_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+pub fn run_new_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
     if !memory.waiting_threads().contains(&thread) {
         return;
     }
@@ -1592,7 +1592,7 @@ pub fn open_process(ctx: &ApiContext, pid: u32) -> u32 {
 /// What `CreateProcess` asks for besides the program: the environment,
 /// the handles to inherit (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST` in an
 /// extended STARTUPINFO), whether to start suspended.
-pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
+pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
     let flags = args[5];
     let environment = (args[6] != 0).then(|| {
         let unicode = flags & 0x400 != 0;
@@ -1675,7 +1675,7 @@ pub(crate) fn launch_options<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
 /// (`STARTF_USESHOWWINDOW` with `SW_HIDE`).
 /// STARTUPINFO's lpTitle: the title of the console window a program in a
 /// console of its own gets (`start "title" program`).
-fn startup_title<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, wide: bool) -> Option<String> {
+fn startup_title(memory: &mut dyn GuestMemory, info: u32, wide: bool) -> Option<String> {
     let at = memory.read_ptr(info + memory.ptr_size() * 3).unwrap_or(0) as u32;
     if at == 0 {
         return None;
@@ -1688,7 +1688,7 @@ fn startup_title<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, wide: bool)
     (!text.is_empty()).then_some(text)
 }
 
-fn startup_hidden<M: GuestMemory + ?Sized>(memory: &mut M, info: u32) -> bool {
+fn startup_hidden(memory: &mut dyn GuestMemory, info: u32) -> bool {
     if info == 0 {
         return false;
     }
@@ -1700,7 +1700,7 @@ fn startup_hidden<M: GuestMemory + ?Sized>(memory: &mut M, info: u32) -> bool {
 
 /// The standard handles a STARTUPINFO at `info` gives the program
 /// (`STARTF_USESTDHANDLES`): input, output, error.
-fn startup_std_handles<M: GuestMemory + ?Sized>(memory: &mut M, info: u32) -> Option<[u32; 3]> {
+fn startup_std_handles(memory: &mut dyn GuestMemory, info: u32) -> Option<[u32; 3]> {
     const STARTF_USESTDHANDLES: u32 = 0x100;
     let x64 = memory.ptr_size() == 8;
     let flags = memory.read_u32(info + if x64 { 60 } else { 44 })?;
@@ -1751,7 +1751,7 @@ fn elevation_program(path: &[u8]) -> Option<crate::win32::security::elevation::P
 /// `verb`: asking the user first when the program needs elevation or the
 /// verb is "runas". The new process's handle, or the error (file not
 /// found, `ERROR_CANCELLED` when the user said no).
-pub(crate) fn shell_start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8]) -> Result<u32, u32> {
+pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: &[u8], file: &[u8], parameters: &[u8], directory: &[u8]) -> Result<u32, u32> {
     use crate::win32::security::elevation;
     let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(2u32)?;
     let file = String::from_utf8_lossy(file).trim().trim_matches('"').as_bytes().to_vec();
@@ -1918,7 +1918,7 @@ fn program_candidates(ctx: &ApiContext, application: &[u8], command_line: &[u8])
 /// `rundll32 dll,entry arguments`: load the DLL and call
 /// `entry(window, instance, arguments, show)`. Returns `None` when the
 /// command is another program.
-fn rundll32<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, application: &[u8], command_line: &[u8]) -> Option<u32> {
+fn rundll32(ctx: &ApiContext, memory: &mut dyn GuestMemory, application: &[u8], command_line: &[u8]) -> Option<u32> {
     let line = String::from_utf8_lossy(command_line).into_owned();
     let line = line.trim();
     let (program, rest) = if let Some(quoted) = line.strip_prefix('"') {
@@ -1940,7 +1940,7 @@ fn rundll32<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, applicati
     let Ok(module) = crate::win32::module::load_library(ctx, memory, dll.trim(), 0) else {
         return Some(1);
     };
-    let find = |memory: &mut M, name: &str| {
+    let find = |memory: &mut dyn GuestMemory, name: &str| {
         crate::win32::module::proc_address(ctx, memory, module, &crate::kernel::pe::ImportName::ByName(name.into()), 0)
     };
     let function = find(memory, entry).or_else(|| find(memory, &format!("{entry}A")));
@@ -1980,7 +1980,7 @@ fn message_park_ms(gui: &crate::win32::GuiState, thread: u32, now: u64) -> u64 {
 /// `MESSAGE_PARK_LIMIT_MS` passed (for what comes without a wake-up:
 /// a window another thread invalidated). Returns at once if one came
 /// meanwhile. For threads that park (`GuestMemory::parks_for_messages`).
-pub(crate) fn park_for_messages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
     let pid = ctx.shared.borrow().pid;
     // (Interest first: what comes after this last look wakes the park.)
     let _interest = crate::win32::kobj::interest(pid, vec![crate::win32::kobj::KEY_MESSAGES]);
@@ -2076,7 +2076,7 @@ enum Outcome {
 /// Wait as `wait` says (its deadline in milliseconds from now, or none).
 /// With OTW_TRACE_LONG_WAITS=ms, waits that took at least that long and
 /// ended because what they waited for came are logged.
-fn wait<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, timeout: u32) -> Outcome {
+fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, timeout: u32) -> Outcome {
     // Counted as waiting on its wake-up address before it first looks at
     // the address (see `lockless::AddressWaiters`): a thread that changes
     // the value and wakes it without the lock either finds it counted or
@@ -2196,7 +2196,7 @@ pub fn log_all_waits(ctx: &ApiContext) {
     }
 }
 
-fn wait_logged<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, timeout: u32) -> Outcome {
+fn wait_logged(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, timeout: u32) -> Outcome {
     let Some(threshold) = crate::kernel::lock::long_wait_threshold() else {
         return wait_for(ctx, memory, wait, timeout);
     };
@@ -2256,7 +2256,7 @@ fn describe_wait(ctx: &ApiContext, wait: &Wait) -> String {
 
 /// Wait, with the wait's handles noted as held meanwhile: an object whose
 /// handle another thread closes stays until the wait is over (#305).
-fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wait, timeout: u32) -> Outcome {
+fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, timeout: u32) -> Outcome {
     let thread = memory.current_thread();
     if !wait.handles.is_empty() {
         ctx.shared.borrow_mut().sync.active.insert(thread, wait.handles.clone());
@@ -2273,7 +2273,7 @@ fn wait_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: Wai
     outcome
 }
 
-fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut wait: Wait, timeout: u32) -> Outcome {
+fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, timeout: u32) -> Outcome {
     let thread = memory.current_thread();
     for &handle in &wait.handles {
         adopt(ctx, handle);
@@ -2391,7 +2391,7 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
         crate::win32::ipc::poll(ctx, memory);
         drop(doing);
         // Sound played meanwhile: buffers done, events set.
-        crate::win32::dlls::registry::poll(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory));
+        crate::win32::dlls::registry::poll(ctx, &mut *memory);
         let _ = crate::win32::console::poll(ctx, memory);
         if memory.stopping() {
             return Outcome::Timeout;
@@ -2563,7 +2563,7 @@ fn wait_holding<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut w
 /// WM_QUIT or ended once idle long enough (`user::idle_round`, #412).
 /// Other threads of the program running on CPUs of their own (VLC's
 /// decoders while it plays, Firefox's loading) are not idle.
-fn idle_round<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, thread: u32, wait: &Wait) -> crate::win32::user::IdleRound {
+fn idle_round(ctx: &ApiContext, memory: &dyn GuestMemory, thread: u32, wait: &Wait) -> crate::win32::user::IdleRound {
     use crate::win32::user::{idle_limit, idle_wait_counts, IdleRound};
     let Some(limit) = idle_limit(&mut ctx.shared.borrow_mut().gui) else {
         return IdleRound::Wait;
@@ -2626,7 +2626,7 @@ fn apc_pending(ctx: &ApiContext, thread: u32) -> bool {
 
 /// A wait's result; an alertable wait that ended for completion routines
 /// has them made on its way out (`apc::alerted`).
-fn finish<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outcome: Outcome) -> u32 {
+fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, outcome: Outcome) -> u32 {
     if matches!(outcome, Outcome::Alerted) {
         let thread = memory.current_thread();
         crate::win32::apc::alerted(ctx, memory, thread);
@@ -2634,7 +2634,7 @@ fn finish<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, outcome: Ou
     result_of(outcome)
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -3020,7 +3020,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             // (application, command line, process and thread security,
             //  inherit, flags, environment, directory, STARTUPINFO,
             //  PROCESS_INFORMATION*)
-            let read = |memory: &mut M, va: u32| {
+            let read = |memory: &mut dyn GuestMemory, va: u32| {
                 if va == 0 {
                     Vec::new()
                 } else if wide {

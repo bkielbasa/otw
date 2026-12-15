@@ -47,7 +47,7 @@ fn version_block(bytes: &[u8]) -> Option<Vec<u8>> {
     bytes.get(start..start + length).map(<[u8]>::to_vec)
 }
 
-fn path_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Vec<u8> {
+fn path_arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
     if wide {
         crate::win32::unicode::wide_to_ansi(&crate::win32::unicode::read_wstr(memory, va))
     } else {
@@ -120,7 +120,7 @@ fn query(block: &[u8], path: &str) -> Option<(usize, usize, bool)> {
     Some((start + value, bytes, text))
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     // The Ex forms take flags first (FILE_VER_GET_LOCALISED and the
     // like, which change nothing here).
@@ -193,7 +193,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         // folder, destination folder, current folder, temporary name,
         // &temporary length): copy the file over.
         "VerInstallFileA" => {
-            let name = |memory: &mut M, va: u32| String::from_utf8_lossy(&read_cstr(memory, va)).into_owned();
+            let name = |memory: &mut dyn GuestMemory, va: u32| String::from_utf8_lossy(&read_cstr(memory, va)).into_owned();
             let (source, target) = (name(memory, args[1]), name(memory, args[2]));
             let (from_dir, to_dir) = (name(memory, args[3]), name(memory, args[4]));
             let from = format!("{}\\{source}", from_dir.trim_end_matches('\\'));
@@ -226,7 +226,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             };
             let current = [system.clone(), windows.clone(), app_dir.clone()].into_iter().find(|dir| !dir.is_empty() && exists(dir)).unwrap_or_default();
             let destination = if args[0] & VFFF_ISSHAREDFILE != 0 || app_dir.is_empty() { system } else { app_dir };
-            let write = |memory: &mut M, buffer: u32, length: u32, text: &[u8]| {
+            let write = |memory: &mut dyn GuestMemory, buffer: u32, length: u32, text: &[u8]| {
                 let capacity = memory.read_u32(length).unwrap_or(0) as usize;
                 if buffer != 0 && capacity > text.len() {
                     let _ = memory.write_bytes(buffer, &[text, &[0]].concat());

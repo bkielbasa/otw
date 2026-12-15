@@ -94,7 +94,7 @@ pub fn exception_signal(code: u32) -> Option<(u32, Option<u32>)> {
 
 /// The calling thread's `*__pxcptinfoptrs()`: where the pointers of the
 /// exception its signal handler runs for are kept; `__fpecode()` 8 bytes on.
-pub fn exception_pointers_slot<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+pub fn exception_pointers_slot(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     errno_block(ctx, memory) + 8
 }
 
@@ -102,7 +102,7 @@ pub fn exception_pointers_slot<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory
 /// `*__pxcptinfoptrs()` set to `pointers` (and its `_fpecode` to `fpe`,
 /// passed as the second argument, for SIGFPE) while it runs, and back
 /// after (unless the handler went elsewhere, with a longjmp).
-fn call_handler<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, number: u32, handler: u64, pointers: u64, fpe: Option<u32>) {
+fn call_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, number: u32, handler: u64, pointers: u64, fpe: Option<u32>) {
     let slot = exception_pointers_slot(ctx, memory);
     let saved = memory.read_ptr(slot).unwrap_or(0);
     let saved_fpe = memory.read_u32(slot + 8).unwrap_or(0);
@@ -129,7 +129,7 @@ fn call_handler<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, numbe
 /// SIG_IGN, without a call). `None` with no signal or SIG_DFL: the
 /// caller's own answer (MSVCRT's UnhandledExceptionFilter, the UCRT's
 /// EXCEPTION_CONTINUE_SEARCH).
-pub fn exception_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, code: u32, pointers: u64) -> Option<i32> {
+pub fn exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, pointers: u64) -> Option<i32> {
     let (number, fpe) = exception_signal(code)?;
     let thread = memory.current_thread();
     let handler = handler_of(ctx, thread, number);
@@ -147,7 +147,7 @@ pub fn exception_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
 /// SIGSEGV, SIGILL and SIGFPE with no exception's pointers, SIGFPE's with
 /// `_FPE_EXPLICITGEN`) and 0; with SIG_IGN, 0; -1 for no such signal.
 /// `Err` with SIG_DFL: the process ends with 3.
-fn raise<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, number: u32) -> Result<i32, ()> {
+fn raise(ctx: &ApiContext, memory: &mut dyn GuestMemory, number: u32) -> Result<i32, ()> {
     let Some(number) = known(number) else {
         return Ok(-1);
     };

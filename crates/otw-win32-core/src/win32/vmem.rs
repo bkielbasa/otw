@@ -85,7 +85,7 @@ fn range_at(ranges: &BTreeMap<u32, (u32, u32)>, address: u32) -> Option<u32> {
 /// Whether code may run at `address` (DEP): for reservations, images,
 /// VirtualAlloc blocks and heap memory, from their protection; None for
 /// memory OTW does not describe (the CPU back end decides).
-pub fn executable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u64) -> Option<bool> {
+pub fn executable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<bool> {
     let page = u32::try_from(address).ok()? & !(PAGE - 1);
     let x64;
     {
@@ -141,7 +141,7 @@ fn find(state: &State, address: u32) -> Option<(u32, &Region)> {
 
 /// VirtualAlloc(address, size, type, protect): the region's address, or 0
 /// with the error.
-pub fn alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, size: u32, kind: u32, protect: u32) -> Result<u32, u32> {
+pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, kind: u32, protect: u32) -> Result<u32, u32> {
     if size == 0 {
         return Err(87);
     }
@@ -235,7 +235,7 @@ pub const HEAP_GROWTH: u32 = 0x100_0000;
 /// fixed heap ranges (120 MiB and 256 MiB) cannot hold both blocks
 /// Firefox's updater asks for to patch xul.dll, 172 and 174 MiB (#157). The new
 /// memory is a committed reservation from the pool, given to the heap.
-pub fn heap_alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, size: u32) -> Option<u32> {
+pub fn heap_alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u32) -> Option<u32> {
     if let Some(block) = ctx.shared.borrow_mut().heap.alloc(size) {
         return Some(block);
     }
@@ -256,7 +256,7 @@ pub fn heap_alloc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, siz
     shared.heap.alloc(size)
 }
 
-pub fn free<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, size: u32, kind: u32) -> Result<(), u32> {
+pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, kind: u32) -> Result<(), u32> {
     if kind & MEM_DECOMMIT != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
         // Decommitted pages of a reserved section's view read as zeros
         // when committed again.
@@ -311,7 +311,7 @@ pub fn free<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: 
 }
 
 /// VirtualProtect: the old protection of the first page.
-pub fn protect<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, size: u32, protect: u32) -> Option<u32> {
+pub fn protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, protect: u32) -> Option<u32> {
     let first = address & !(PAGE - 1);
     let end = ((address as u64 + size.max(1) as u64 + PAGE as u64 - 1) & !(PAGE as u64 - 1)).min(u32::MAX as u64) as u32;
     let old = protect_pages(ctx, memory, address, first, end, protect);
@@ -319,7 +319,7 @@ pub fn protect<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, addres
     old
 }
 
-fn protect_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32, first: u32, end: u32, protect: u32) -> Option<u32> {
+fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, first: u32, end: u32, protect: u32) -> Option<u32> {
     if find(&ctx.shared.borrow().vmem, address).is_none() {
         let image = ctx.modules.borrow().iter().any(|m| first >= m.image_base && first < m.image_base.saturating_add(m.size));
         if !image {
@@ -351,7 +351,7 @@ fn protect_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, addr
 
 /// The protection of a page of a loaded image: as changed by
 /// `VirtualProtect`, otherwise its section's (read-only for the headers).
-fn image_protection<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, page: u32) -> Option<u32> {
+fn image_protection(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<u32> {
     if let Some(&protect) = ctx.shared.borrow().vmem.image_pages.get(&page) {
         return Some(protect);
     }
@@ -379,7 +379,7 @@ fn image_protection<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p
 
 /// MEMORY_BASIC_INFORMATION values for an address: base, allocation base,
 /// allocation protection, size, state, protection, type.
-pub fn query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u32) -> [u32; 7] {
+pub fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> [u32; 7] {
     let page = address & !(PAGE - 1);
     {
         let shared = ctx.shared.borrow();
@@ -427,7 +427,7 @@ const PAGE_GUARD: u32 = 0x100;
 /// (bounds from its TEB): reserved at the bottom, a guard page, committed
 /// above it, as on Windows, where the stack grows into the guard page.
 /// OTW maps a stack whole; this is how it is described.
-fn stack_query<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, page: u32) -> Option<[u32; 7]> {
+fn stack_query(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<[u32; 7]> {
     // NT_TIB's StackBase and StackLimit: pointer-sized, after ExceptionList.
     let width = memory.ptr_size();
     let mut tebs: Vec<u32> = ctx.shared.borrow().sync.tebs.values().copied().collect();
@@ -481,7 +481,7 @@ fn find_high(state: &State, address: u64) -> Option<u64> {
 
 /// Reserve (and maybe commit) `size` bytes above 4 GiB, at `address` when
 /// one is asked for.
-pub fn reserve_high<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u64, size: u64, kind: u32) -> Result<u64, u32> {
+pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64, kind: u32) -> Result<u64, u32> {
     let size = (size + PAGE as u64 - 1) & !(PAGE as u64 - 1);
     let (base, alias) = if address != 0 {
         let base = address & !(GRANULARITY as u64 - 1);
@@ -517,7 +517,7 @@ pub fn reserve_high<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, a
 }
 
 /// Commit pages of a high reservation: map the parts not yet mapped.
-pub fn commit_high<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u64, size: u64) -> Result<u64, u32> {
+pub fn commit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> Result<u64, u32> {
     let page = PAGE as u64;
     let start = address & !(page - 1);
     let end = (address + size.max(1) + page - 1) & !(page - 1);
@@ -567,7 +567,7 @@ pub fn commit_high<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ad
 }
 
 /// Release a high reservation.
-pub fn release_high<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u64) -> Result<(), u32> {
+pub fn release_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Result<(), u32> {
     let region = ctx.shared.borrow_mut().vmem.high.remove(&address).ok_or(487u32)?;
     for (&chunk, &length) in &region.chunks {
         memory.unmap_shared(chunk);
@@ -690,7 +690,7 @@ fn working_pages(state: &State, layout: &Layout) -> BTreeMap<u64, WorkingPage> {
 
 /// The process's working set, by address; with `protections`, each page's
 /// protection (asking images' section headers).
-pub fn working_set<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, protections: bool) -> Vec<WorkingPage> {
+pub fn working_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, protections: bool) -> Vec<WorkingPage> {
     use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
     let images = loaded_images(ctx, memory);
     let mapped = memory.mapped();
@@ -797,7 +797,7 @@ fn merge(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
 }
 
 /// The working set's size and private part in bytes (GetProcessMemoryInfo).
-pub fn working_set_size<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> (u64, u64) {
+pub fn working_set_size(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> (u64, u64) {
     use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
     let images = loaded_images(ctx, memory);
     let mapped = memory.mapped();
@@ -813,7 +813,7 @@ pub fn working_set_size<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
 }
 
 /// The process's images: base and size.
-fn loaded_images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Vec<(u32, u32)> {
+fn loaded_images(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<(u32, u32)> {
     let mut images: Vec<(u32, u32)> = ctx.modules.borrow().iter().map(|m| (m.image_base, m.size)).collect();
     if ctx.image_base != 0 && !images.iter().any(|&(b, _)| b == ctx.image_base) {
         let pe = memory.read_u32(ctx.image_base + 0x3C).unwrap_or(0);

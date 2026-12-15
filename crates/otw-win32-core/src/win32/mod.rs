@@ -2015,7 +2015,7 @@ pub fn ptr_size(ctx: &ApiContext) -> u32 {
 /// Point the COM interface pointer at `slot` at a new vtable of the
 /// subsystem's `names` methods: pointer-sized slot and entries (8 bytes in
 /// a 64-bit process).
-pub fn set_vtable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, slot: u32, names: &[&str]) {
+pub fn set_vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u32, names: &[&str]) {
     let size = memory.ptr_size();
     let table = ctx.shared.borrow_mut().heap.alloc(size * names.len() as u32).unwrap_or(0);
     for (index, name) in names.iter().enumerate() {
@@ -2634,9 +2634,9 @@ pub fn dispatch(ctx: &ApiContext, dll: &str, name: &ImportName, args: &[u32]) ->
 /// Dispatch one import call. `args` are the raw stack arguments in order and
 /// `caller` is the guest return address, used to identify the importing module
 /// for resource lookups with a null instance handle.
-pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
+pub fn dispatch_with_memory(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dll: &str,
     name: &ImportName,
     args: &[u32],
@@ -2651,7 +2651,7 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
     }
     if let ImportName::Ordinal(ordinal) = name {
         // The leaves' DLLs' ordinals (`registry::ordinal_arg_count`).
-        if let Some(outcome) = dlls::registry::ordinal_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, *ordinal, args) {
+        if let Some(outcome) = dlls::registry::ordinal_call(ctx, &mut *memory, dll, *ordinal, args) {
             return outcome;
         }
         if let Some(named) = modern::comctl32_ordinal(*ordinal).filter(|_| dll.eq_ignore_ascii_case("comctl32.dll")) {
@@ -2716,7 +2716,7 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         // CryptoAPI). Each is keyed by its own DLL's name, as RPCRT4 to
         // VERSION below, so asking them here, before those, answers each
         // call as asking them among them did.
-        if let Some(outcome) = dlls::registry::call32(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, text, args, caller) {
+        if let Some(outcome) = dlls::registry::call32(ctx, &mut *memory, dll, text, args, caller) {
             return outcome;
         }
         if dll.eq_ignore_ascii_case("rpcrt4.dll") {
@@ -2760,7 +2760,7 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
         // The leaves' functions by name from any DLL (the common
         // controls'), as `own_arg_count` asks them.
-        if let Some(outcome) = dlls::registry::named32_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, text, args, caller) {
+        if let Some(outcome) = dlls::registry::named32_call(ctx, &mut *memory, dll, text, args, caller) {
             return outcome;
         }
         if xp_user::arg_count(text).is_some() {
@@ -2783,7 +2783,7 @@ pub fn dispatch_with_memory<M: GuestMemory + ?Sized>(
         }
     }
     // The leaves' DLLs served last (`registry::fallback32_arg_count`).
-    if let Some(outcome) = name.as_str().and_then(|text| dlls::registry::fallback32_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), dll, text, args, caller)) {
+    if let Some(outcome) = name.as_str().and_then(|text| dlls::registry::fallback32_call(ctx, &mut *memory, dll, text, args, caller)) {
         outcome
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
         msvcrt20::dispatch(ctx, memory, name, args)
@@ -2814,8 +2814,8 @@ pub(crate) fn name_of(name: &ImportName) -> Option<&str> {
 /// Copy an ANSI string into a counted caller buffer, following the Win32
 /// return convention: success returns the character count without the NUL,
 /// while a buffer that is too small returns the required size including it.
-pub(crate) fn copy_path<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub(crate) fn copy_path(
+    memory: &mut dyn GuestMemory,
     buffer: u32,
     size: u32,
     path: &[u8],
@@ -2834,7 +2834,7 @@ pub(crate) fn copy_path<M: GuestMemory + ?Sized>(
     }
 }
 
-pub(crate) fn read_ansi<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, max: usize) -> Vec<u8> {
+pub(crate) fn read_ansi(memory: &mut dyn GuestMemory, va: u32, max: usize) -> Vec<u8> {
     if va == 0 {
         return Vec::new();
     }
@@ -2885,7 +2885,7 @@ mod msvcrt20 {
         })
     }
 
-    fn ensure_globals<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> CrtGlobals {
+    fn ensure_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> CrtGlobals {
         let current = ctx.shared.borrow().crt;
         if current.initialized {
             return current;
@@ -2951,9 +2951,9 @@ mod msvcrt20 {
         }
     }
 
-    fn split_path<M: GuestMemory + ?Sized>(
+    fn split_path(
         ctx: &ApiContext,
-        memory: &mut M,
+        memory: &mut dyn GuestMemory,
         args: &[u32],
     ) -> ApiOutcome {
         let path = read_cstr(memory, args[0]);
@@ -2995,9 +2995,9 @@ mod msvcrt20 {
         ApiOutcome::cdecl(0)
     }
 
-    pub(super) fn dispatch<M: GuestMemory + ?Sized>(
+    pub(super) fn dispatch(
         ctx: &ApiContext,
-        memory: &mut M,
+        memory: &mut dyn GuestMemory,
         name: &ImportName,
         args: &[u32],
     ) -> Option<ApiOutcome> {
@@ -3245,9 +3245,9 @@ mod mfc {
         lookup(dll, ordinal).map(|entry| entry.args)
     }
 
-    pub(super) fn dispatch<M: GuestMemory + ?Sized>(
+    pub(super) fn dispatch(
         ctx: &ApiContext,
-        _memory: &mut M,
+        _memory: &mut dyn GuestMemory,
         dll: &str,
         ordinal: u16,
         args: &[u32],
@@ -3353,9 +3353,9 @@ mod kernel32_base {
         })
     }
 
-    pub(super) fn dispatch<M: GuestMemory + ?Sized>(
+    pub(super) fn dispatch(
         ctx: &ApiContext,
-        memory: &mut M,
+        memory: &mut dyn GuestMemory,
         name: &ImportName,
         args: &[u32],
     ) -> Option<ApiOutcome> {
@@ -3733,7 +3733,7 @@ mod kernel32_base {
         Some(outcome)
     }
 
-    fn wide_len<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u32 {
+    fn wide_len(memory: &mut dyn GuestMemory, va: u32) -> u32 {
         const MAX_WIDE_CHARS: u32 = 1 << 20;
         for index in 0..MAX_WIDE_CHARS {
             let Some(bytes) = memory.read_bytes(va.wrapping_add(index * 2), 2) else {
@@ -3746,8 +3746,8 @@ mod kernel32_base {
         MAX_WIDE_CHARS
     }
 
-    fn write_file<M: GuestMemory + ?Sized>(
-        memory: &mut M,
+    fn write_file(
+        memory: &mut dyn GuestMemory,
         args: &[u32],
         count: usize,
     ) -> ApiOutcome {
@@ -3804,9 +3804,9 @@ mod shell32 {
         })
     }
 
-    pub(super) fn dispatch<M: GuestMemory + ?Sized>(
+    pub(super) fn dispatch(
         ctx: &ApiContext,
-        memory: &mut M,
+        memory: &mut dyn GuestMemory,
         name: &ImportName,
         args: &[u32],
     ) -> Option<ApiOutcome> {
@@ -3822,7 +3822,7 @@ mod shell32 {
                 // (hwnd, verb, file, parameters, directory, show): programs
                 // start (asking to elevate them when they need it, or the
                 // verb is "runas"); other files have nothing to open them.
-                let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { read_cstr(memory, va) };
+                let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else { read_cstr(memory, va) };
                 let (verb, file, parameters, directory) = (read(memory, args[1]), read(memory, args[2]), read(memory, args[3]), read(memory, args[4]));
                 if crate::win32::explorer::shell_execute(ctx, &verb, &file, &directory) {
                     // A folder: the shell's folder window (#122).
@@ -3853,16 +3853,16 @@ mod shell32 {
 
 /// `Shell_NotifyIconA(message, NOTIFYICONDATA*)`: add, change or remove
 /// an icon in the taskbar notification area.
-fn notify_icon<M: GuestMemory + ?Sized>(
+fn notify_icon(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     message: u32,
     data: u32,
 ) -> u32 {
     const NIF_MESSAGE: u32 = 1;
     const NIF_ICON: u32 = 2;
     const NIF_TIP: u32 = 4;
-    let read = |memory: &mut M, offset: u32| memory.read_u32(data + offset).unwrap_or(0);
+    let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(data + offset).unwrap_or(0);
     let (hwnd, id, flags) = (read(memory, 4), read(memory, 8), read(memory, 12));
     let callback = read(memory, 16);
     let icon = read(memory, 20);
@@ -3937,9 +3937,9 @@ mod shlwapi {
         })
     }
 
-    pub(super) fn dispatch<M: GuestMemory + ?Sized>(
+    pub(super) fn dispatch(
         _ctx: &ApiContext,
-        memory: &mut M,
+        memory: &mut dyn GuestMemory,
         name: &ImportName,
         args: &[u32],
     ) -> Option<ApiOutcome> {
@@ -4037,9 +4037,9 @@ mod comdlg32 {
         })
     }
 
-    pub(super) fn dispatch<M: GuestMemory + ?Sized>(
+    pub(super) fn dispatch(
         _ctx: &ApiContext,
-        memory: &mut M,
+        memory: &mut dyn GuestMemory,
         name: &ImportName,
         args: &[u32],
     ) -> Option<ApiOutcome> {
@@ -4080,7 +4080,7 @@ mod comdlg32 {
 
 /// The messaging calls that reach a window of another process (see
 /// `xmsg`): None for this process's own windows.
-fn xmsg_dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     use crate::win32::xmsg::{self, Kind, Sent};
     let (count, wide) = match name {
         "SendMessageA" | "SendMessageW" | "PostMessageA" | "PostMessageW" | "SendNotifyMessageA" | "SendNotifyMessageW" => (4, name.ends_with('W')),

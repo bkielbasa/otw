@@ -218,7 +218,7 @@ pub fn dlls_named(line: &str) -> Vec<String> {
 }
 
 /// Register (or unregister) one DLL in this process.
-fn register<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, command: &Command, calls: &[&'static str]) -> Outcome {
+fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, command: &Command, calls: &[&'static str]) -> Outcome {
     // (LOAD_WITH_ALTERED_SEARCH_PATH: its own folder first.)
     let module = match crate::win32::module::load_library(ctx, memory, dll, 8) {
         Ok(module) => module,
@@ -262,7 +262,7 @@ fn trace() -> bool {
 
 /// Run regsvr32 with the command line (its program name first); the exit
 /// code.
-pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, line: &str) -> u32 {
+pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
     if trace() {
         eprintln!("[regsvr32] {line}");
     }

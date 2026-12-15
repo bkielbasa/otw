@@ -136,7 +136,7 @@ fn per_machine(ctx: &ApiContext, package: &str, properties: &str) -> bool {
 
 /// Run msiexec with the command line (its program name first); the exit
 /// code.
-pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, line: &str) -> u32 {
+pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
     // The program's own name goes first.
     let rest = {
         let line = line.trim_start();

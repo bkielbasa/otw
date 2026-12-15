@@ -168,9 +168,9 @@ pub fn decode_dib(dib: &[u8]) -> Option<IconImage> {
 
 /// Load icon `name` from a module's resources (or any loaded module when
 /// `module` is 0) at `size`.
-pub fn load<M: GuestMemory + ?Sized>(
+pub fn load(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     module: u32,
     name: &ResName,
     size: i32,
@@ -330,9 +330,9 @@ pub fn icon_image(ctx: &ApiContext, hicon: u32, width: i32) -> Option<IconImage>
 }
 
 /// Draw an image at (x, y) of a DC, scaled to `size` when given.
-pub fn draw_image<M: GuestMemory + ?Sized>(
+pub fn draw_image(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     x: i32,
     y: i32,

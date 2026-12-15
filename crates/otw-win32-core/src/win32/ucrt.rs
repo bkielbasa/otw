@@ -247,7 +247,7 @@ fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, 
 /// variables: the pointers of the exception a signal handler runs for
 /// (`__pxcptinfoptrs`, 8 bytes on) and its floating-point code
 /// (`__fpecode`, 16 bytes on; #332).
-pub(crate) fn errno_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+pub(crate) fn errno_block(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     // (Kept with the heap, where a 64-bit program's `_errno` finds it
     // without the process's lock: `lockless::heap_call`, #213.)
     let thread = memory.current_thread();
@@ -280,7 +280,7 @@ fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {
 
 /// A call failed with Win32 error `error`: `_doserrno` is it, and `errno`
 /// what the C runtime makes of it (`_dosmaperr`). Gives the errno.
-pub(crate) fn set_dos_error<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, error: u32) -> u32 {
+pub(crate) fn set_dos_error(ctx: &ApiContext, memory: &mut dyn GuestMemory, error: u32) -> u32 {
     let errno = dosmaperr(error);
     let block = errno_block(ctx, memory);
     let _ = memory.write_u32(block, errno);

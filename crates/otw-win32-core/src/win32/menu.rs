@@ -53,9 +53,9 @@ fn new_menu(ctx: &ApiContext, popup: bool) -> u32 {
 }
 
 /// Parse a standard MENUITEMTEMPLATE resource into menu objects.
-pub fn load_menu_template<M: GuestMemory + ?Sized>(
+pub fn load_menu_template(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     va: u32,
 ) -> u32 {
     let version = memory
@@ -82,7 +82,7 @@ pub fn load_menu_template<M: GuestMemory + ?Sized>(
     root
 }
 
-fn read_wide<M: GuestMemory + ?Sized>(memory: &mut M, cursor: &mut u32) -> Vec<u8> {
+fn read_wide(memory: &mut dyn GuestMemory, cursor: &mut u32) -> Vec<u8> {
     let mut text: Vec<u16> = Vec::new();
     for _ in 0..512 {
         let unit = memory
@@ -101,9 +101,9 @@ fn read_wide<M: GuestMemory + ?Sized>(memory: &mut M, cursor: &mut u32) -> Vec<u
 /// MENUEX items: { type, state, ID (DWORDs), flags (WORD), text (UTF-16,
 /// NUL) } aligned to a DWORD; a popup's help ID and items follow it. Flag
 /// 0x80 marks the last item and 0x01 a popup.
-fn parse_items_ex<M: GuestMemory + ?Sized>(
+fn parse_items_ex(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     cursor: &mut u32,
     menu: u32,
     depth: usize,
@@ -111,7 +111,7 @@ fn parse_items_ex<M: GuestMemory + ?Sized>(
     if depth > 8 {
         return;
     }
-    let dword = |memory: &mut M, at: u32| memory.read_u32(at).unwrap_or(0);
+    let dword = |memory: &mut dyn GuestMemory, at: u32| memory.read_u32(at).unwrap_or(0);
     for _ in 0..256 {
         let kind = dword(memory, *cursor);
         let state = dword(memory, *cursor + 4);
@@ -145,9 +145,9 @@ fn parse_items_ex<M: GuestMemory + ?Sized>(
     }
 }
 
-fn parse_items<M: GuestMemory + ?Sized>(
+fn parse_items(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     cursor: &mut u32,
     menu: u32,
     depth: usize,
@@ -193,9 +193,9 @@ fn parse_items<M: GuestMemory + ?Sized>(
     }
 }
 
-pub fn load_menu<M: GuestMemory + ?Sized>(
+pub fn load_menu(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     name_va: u32,
 ) -> u32 {
@@ -251,9 +251,9 @@ fn locate(ctx: &ApiContext, menu: u32, item: u32, flags: u32) -> Option<(u32, us
 /// command. Items are enabled for the window's state, as in Windows: Restore
 /// only when minimized or maximized, Move and Size only when restored, and
 /// so on. It opens below the caption icon, or at `at` (screen coordinates).
-pub fn track_system_menu<M: GuestMemory + ?Sized>(
+pub fn track_system_menu(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     at: Option<(i32, i32)>,
 ) {
@@ -502,9 +502,9 @@ fn set_bar_hot(ctx: &ApiContext, tracker: &mut Tracker, index: i32) {
     user::paint_nc(&mut shared, tracker.bar_hwnd);
 }
 
-fn menu_select<M: GuestMemory + ?Sized>(
+fn menu_select(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     tracker: &Tracker,
     menu: u32,
     index: i32,
@@ -549,9 +549,9 @@ fn menu_select<M: GuestMemory + ?Sized>(
     }
 }
 
-fn open_popup<M: GuestMemory + ?Sized>(
+fn open_popup(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     menu: u32,
     x: i32,
@@ -639,9 +639,9 @@ fn close_to(ctx: &ApiContext, tracker: &mut Tracker, depth: usize) {
     }
 }
 
-fn open_bar_item<M: GuestMemory + ?Sized>(
+fn open_bar_item(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     index: i32,
 ) {
@@ -690,9 +690,9 @@ fn popup_hit(tracker: &Tracker, level: usize, x: i32, y: i32) -> Option<i32> {
     )
 }
 
-fn set_popup_hot<M: GuestMemory + ?Sized>(
+fn set_popup_hot(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     level: usize,
     index: i32,
@@ -803,9 +803,9 @@ fn mnemonic_index(ctx: &ApiContext, menu: u32, ch: u8) -> Option<i32> {
 }
 
 /// Run the modal menu loop. Returns the chosen command id, or 0.
-fn run_loop<M: GuestMemory + ?Sized>(
+fn run_loop(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     mut button_down: bool,
 ) -> u32 {
@@ -1023,9 +1023,9 @@ fn run_loop<M: GuestMemory + ?Sized>(
 }
 
 /// DefWindowProc handling of a click on the menu bar.
-pub fn track_menu_bar<M: GuestMemory + ?Sized>(
+pub fn track_menu_bar(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     x: i32,
     y: i32,
@@ -1067,7 +1067,7 @@ pub fn track_menu_bar<M: GuestMemory + ?Sized>(
 }
 
 /// Keyboard activation of the menu bar (Alt, F10 or Alt+letter).
-pub fn key_menu<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, ch: u32) {
+pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u32) {
     let menu = ctx
         .shared
         .borrow()
@@ -1119,9 +1119,9 @@ pub fn key_menu<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
     }
 }
 
-fn track_popup<M: GuestMemory + ?Sized>(
+fn track_popup(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     menu: u32,
     flags: u32,
     x: i32,
@@ -1164,9 +1164,9 @@ fn track_popup<M: GuestMemory + ?Sized>(
 
 // ── Accelerators ─────────────────────────────────────────────────────────
 
-fn load_accelerators<M: GuestMemory + ?Sized>(
+fn load_accelerators(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     name_va: u32,
 ) -> u32 {
@@ -1192,9 +1192,9 @@ fn load_accelerators<M: GuestMemory + ?Sized>(
     handle
 }
 
-fn translate_accelerator<M: GuestMemory + ?Sized>(
+fn translate_accelerator(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     table: u32,
     msg_va: u32,
@@ -1292,9 +1292,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
     count: usize,

@@ -11,7 +11,7 @@ use geom::{RectF, CLOSE};
 use image::{Bitmap, Lock};
 use paint::{Linear, PathGradient};
 
-pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> u32 {
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> u32 {
     let int = name.ends_with('I');
     startup(ctx, memory, name, a)
         .or_else(|| images(ctx, memory, name, a, int))
@@ -97,7 +97,7 @@ fn edit_graphics(ctx: &ApiContext, handle: u32, change: impl FnOnce(&mut Graphic
     })
 }
 
-fn put_bool<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: bool) -> u32 {
+fn put_bool(memory: &mut dyn GuestMemory, va: u32, value: bool) -> u32 {
     if va == 0 {
         return INVALID_PARAMETER;
     }
@@ -107,7 +107,7 @@ fn put_bool<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: bool) -> u3
 
 // ── Start-up ─────────────────────────────────────────────────────────────
 
-fn startup<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> Option<u32> {
+fn startup(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     Some(match name {
         // (&token, input, &output): nothing runs in the background. A
         // program that asks for no background thread gets the hooks it is
@@ -155,7 +155,7 @@ fn property_header(ptr: u32) -> usize {
 }
 
 /// A PropertyItem at `va` whose value goes at `value_at`.
-fn write_property<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, p: &image::Property, value_at: u32) {
+fn write_property(memory: &mut dyn GuestMemory, va: u32, p: &image::Property, value_at: u32) {
     let mut head = Vec::with_capacity(24);
     head.extend_from_slice(&p.id.to_le_bytes());
     head.extend_from_slice(&(p.value.len() as u32).to_le_bytes());
@@ -181,7 +181,7 @@ const ENCODER_LUMINANCE_TABLE: [u8; 16] = image::guid(0xEDB3_3BCE, 0x0266, 0x4A7
 const ENCODER_CHROMINANCE_TABLE: [u8; 16] = image::guid(0xF2E4_55DC, 0x09B3, 0x4316, [0x82, 0x60, 0x67, 0x6A, 0xDA, 0x32, 0x48, 0x1C]);
 
 /// EncoderParameters: Count, then {GUID, NumberOfValues, Type, Value*}.
-fn read_params<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> image::Params {
+fn read_params(memory: &mut dyn GuestMemory, va: u32) -> image::Params {
     let mut params = image::Params::default();
     if va == 0 {
         return params;
@@ -270,7 +270,7 @@ fn encoder_param_bytes(list: &[([u8; 16], u32, Vec<u8>, u32)], base: u32, ptr: u
 }
 
 /// Write a file where a save goes.
-fn save_to<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sink: &metafile::Sink, bytes: &[u8]) -> u32 {
+fn save_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, sink: &metafile::Sink, bytes: &[u8]) -> u32 {
     let ok = match sink {
         metafile::Sink::Stream(stream) => write_stream(ctx, memory, *stream, bytes),
         metafile::Sink::File(host) => std::fs::write(host, bytes).is_ok(),
@@ -300,7 +300,7 @@ fn encode_pages(saving: &super::Saving) -> Option<Vec<u8>> {
 /// byte that differs from what it was given before (an earlier page's
 /// link to the next, or a GIF's trailer), so what a program reads from it
 /// between pages is a whole file.
-fn save_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, saving: &mut super::Saving) -> u32 {
+fn save_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, saving: &mut super::Saving) -> u32 {
     let Some(bytes) = encode_pages(saving) else { return UNKNOWN_IMAGE_FORMAT };
     let ok = match saving.sink {
         metafile::Sink::Stream(stream) => {
@@ -324,7 +324,7 @@ fn save_pages<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, saving:
 
 /// Add a page to the multi-page save of `image`, and write it; the last
 /// ends the save.
-fn add_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, image: u32, page: Bitmap, last: bool) -> u32 {
+fn add_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: u32, page: Bitmap, last: bool) -> u32 {
     let Some(mut saving) = ctx.shared.borrow().ext.get::<super::State>().saves.get(&image).cloned() else { return WRONG_STATE };
     saving.pages.push(page);
     let s = save_pages(ctx, memory, &mut saving);
@@ -338,12 +338,12 @@ fn add_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, image: u3
 }
 
 /// The host path a file name argument writes to.
-fn write_path<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> Option<std::path::PathBuf> {
+fn write_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<std::path::PathBuf> {
     let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, va));
     crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write).ok()
 }
 
-fn read_file(ctx: &ApiContext, memory: &mut (impl GuestMemory + ?Sized), va: u32) -> Option<Vec<u8>> {
+fn read_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<Vec<u8>> {
     let path = unicode::wide_to_ansi(&unicode::read_wstr(memory, va));
     crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::read(host).ok())
 }
@@ -358,7 +358,7 @@ fn decode_as(bytes: &[u8], name: &str) -> Option<Bitmap> {
     Some(b)
 }
 
-fn new_image<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, bitmap: Option<Bitmap>, missing: u32) -> u32 {
+fn new_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, bitmap: Option<Bitmap>, missing: u32) -> u32 {
     match bitmap {
         Some(b) => {
             let h = add(ctx, Object::Image(b));
@@ -434,7 +434,7 @@ fn default_palette(format: u32) -> Vec<u32> {
     }
 }
 
-fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     Some(match name {
         "GdipLoadImageFromFile" | "GdipLoadImageFromFileICM" | "GdipCreateBitmapFromFile" | "GdipCreateBitmapFromFileICM" => {
             if a.u(0) == 0 || a.u(1) == 0 {
@@ -675,7 +675,8 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
             let Some(Object::Image(b)) = get(ctx, a.u(0)) else { return Some(INVALID_PARAMETER) };
             match b.properties.iter().find(|p| p.id == a.u(1)) {
                 Some(p) => {
-                    write_u32(memory, a.u(2), (property_header(memory.ptr_size()) + p.value.len()) as u32);
+                    let size = (property_header(memory.ptr_size()) + p.value.len()) as u32;
+                    write_u32(memory, a.u(2), size);
                     OK
                 }
                 None => PROPERTY_NOT_FOUND,
@@ -971,7 +972,8 @@ fn images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str,
         "GdipGetEncoderParameterListSize" => {
             let clsid = memory.read_bytes(a.u(1), 16).unwrap_or_default();
             let Some(list) = encoder_params(&clsid) else { return Some(NOT_IMPLEMENTED) };
-            write_u32(memory, a.u(2), encoder_param_bytes(&list, 0, memory.ptr_size()).len() as u32);
+            let size = encoder_param_bytes(&list, 0, memory.ptr_size()).len() as u32;
+            write_u32(memory, a.u(2), size);
             OK
         }
         // (image, encoder CLSID, size, EncoderParameters*)
@@ -1167,7 +1169,7 @@ fn natural_size(b: &Bitmap, page_factor: f32) -> (f32, f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_image_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g: u32, img: u32, dst: Option<[Pt; 3]>, src: Option<RectF>, attrs: u32) -> u32 {
+fn draw_image_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, img: u32, dst: Option<[Pt; 3]>, src: Option<RectF>, attrs: u32) -> u32 {
     let (Some(g), Some(b)) = (graphics_of(ctx, g), image(ctx, memory, img)) else { return INVALID_PARAMETER };
     let attrs = match get(ctx, attrs) {
         Some(Object::Attributes(at)) => Some(at),
@@ -1200,11 +1202,11 @@ fn rect_points(x: f32, y: f32, w: f32, h: f32) -> [Pt; 3] {
     [(x, y), (x + w, y), (x, y + h)]
 }
 
-fn draw_images<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn draw_images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let n = |i: usize| if int { a.i(i) as f32 } else { a.f(i) };
     let (g, img) = (a.u(0), a.u(1));
     let page_factor = graphics_of(ctx, g).map_or(1.0, |g| g.page_factor());
-    let natural = |memory: &mut M| image(ctx, memory, img).map(|b| natural_size(&b, page_factor));
+    let natural = |memory: &mut dyn GuestMemory| image(ctx, memory, img).map(|b| natural_size(&b, page_factor));
     Some(match name {
         "GdipDrawImage" | "GdipDrawImageI" => {
             let Some((w, h)) = natural(memory) else { return Some(INVALID_PARAMETER) };
@@ -1260,7 +1262,7 @@ fn space_to_device(g: &Graphics, space: u32) -> Matrix {
     }
 }
 
-fn graphics<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let h = a.u(0);
     Some(match name {
         "GdipCreateFromHDC" | "GdipCreateFromHDC2" => {
@@ -1649,7 +1651,7 @@ fn record_on(ctx: &ApiContext, g: &Graphics, change: impl FnOnce(&mut metafile::
     Some(OK)
 }
 
-fn stroke<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g: u32, pen: u32, path: Path) -> u32 {
+fn stroke(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, pen: u32, path: Path) -> u32 {
     let (Some(g), Some(pen)) = (graphics_of(ctx, g), pen_of(ctx, pen)) else { return INVALID_PARAMETER };
     if let Some(s) = record_on(ctx, &g, |rec| rec.draw(&g, &path, &pen)) {
         return s;
@@ -1658,7 +1660,7 @@ fn stroke<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g: u32, pen
     on_canvas(ctx, memory, r.target, |canvas| r.draw_path(canvas, &path, &pen))
 }
 
-fn fill<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g: u32, brush: u32, path: Path) -> u32 {
+fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, brush: u32, path: Path) -> u32 {
     let (Some(g), Some(brush)) = (graphics_of(ctx, g), brush_of(ctx, brush)) else { return INVALID_PARAMETER };
     if let Some(s) = record_on(ctx, &g, |rec| rec.fill(&g, &path, &brush)) {
         return s;
@@ -1667,7 +1669,7 @@ fn fill<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, g: u32, brush
     on_canvas(ctx, memory, r.target, |canvas| r.fill_path(canvas, &path, &brush, r.smooth, None))
 }
 
-fn drawing<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn drawing(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let n = |i: usize| if int { a.i(i) as f32 } else { a.f(i) };
     let (g, tool) = (a.u(0), a.u(1));
     let mut path = Path::new(false);
@@ -1755,7 +1757,7 @@ fn em_world(font: &FontObj, page_factor: f32) -> f32 {
 
 /// Lay a string out: (graphics, string, length, font, layout rect,
 /// format) as DrawString and MeasureString take them.
-fn layout_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, a: &Args) -> Result<(Graphics, text::TextFont, text::Layout, Vec<u16>), u32> {
+fn layout_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &Args) -> Result<(Graphics, text::TextFont, text::Layout, Vec<u16>), u32> {
     let g = graphics_of(ctx, a.u(0)).ok_or(INVALID_PARAMETER)?;
     let Some(Object::Font(font)) = get(ctx, a.u(3)) else { return Err(INVALID_PARAMETER) };
     if a.u(1) == 0 || a.u(4) == 0 {
@@ -1771,7 +1773,7 @@ fn layout_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, a: &Ar
     Ok((g, tf, layout, units))
 }
 
-fn strings<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> Option<u32> {
+fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     Some(match name {
         // (g, string, length, font, rect, format, brush)
         "GdipDrawString" => {
@@ -1857,15 +1859,15 @@ fn brush_transform(b: &mut Brush) -> Option<&mut Matrix> {
     }
 }
 
-fn blend_pairs<M: GuestMemory + ?Sized>(memory: &mut M, values: u32, positions: u32, count: u32) -> Vec<(f32, f32)> {
+fn blend_pairs(memory: &mut dyn GuestMemory, values: u32, positions: u32, count: u32) -> Vec<(f32, f32)> {
     let v = read_floats(memory, values, count);
     let p = read_floats(memory, positions, count);
     p.into_iter().zip(v).collect()
 }
 
-fn brushes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn brushes(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let h = a.u(0);
-    let new_brush = |memory: &mut M, out: u32, b: Brush| {
+    let new_brush = |memory: &mut dyn GuestMemory, out: u32, b: Brush| {
         let handle = add(ctx, Object::Brush(b));
         write_handle(memory, out, handle)
     };
@@ -2281,7 +2283,7 @@ fn edit_pen(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Pen) -> bool) -> 
     })
 }
 
-fn pens<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> Option<u32> {
+fn pens(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     let h = a.u(0);
     Some(match name {
         // (colour or brush, width, unit, &pen)
@@ -2539,9 +2541,9 @@ fn edit_cap(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut geom::CustomCap) 
     })
 }
 
-fn line_caps<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> Option<u32> {
+fn line_caps(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     let h = a.u(0);
-    let new_cap = |memory: &mut M, out: u32, c: geom::CustomCap| {
+    let new_cap = |memory: &mut dyn GuestMemory, out: u32, c: geom::CustomCap| {
         if out == 0 {
             return INVALID_PARAMETER;
         }
@@ -2663,7 +2665,7 @@ fn edit_path(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Path)) -> u32 {
     })
 }
 
-fn paths<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let n = |i: usize| if int { a.i(i) as f32 } else { a.f(i) };
     let h = a.u(0);
     Some(match name {
@@ -2886,9 +2888,9 @@ fn edit_region(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Region) -> boo
     })
 }
 
-fn regions<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn regions(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let h = a.u(0);
-    let new_region = |memory: &mut M, out: u32, r: Region| {
+    let new_region = |memory: &mut dyn GuestMemory, out: u32, r: Region| {
         let handle = add(ctx, Object::Region(r));
         write_handle(memory, out, handle)
     };
@@ -3055,9 +3057,9 @@ fn edit_matrix(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut Matrix) -> boo
     })
 }
 
-fn matrices<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args, int: bool) -> Option<u32> {
+fn matrices(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
     let h = a.u(0);
-    let new_matrix = |memory: &mut M, out: u32, m: Matrix| {
+    let new_matrix = |memory: &mut dyn GuestMemory, out: u32, m: Matrix| {
         let handle = add(ctx, Object::Matrix(m));
         write_handle(memory, out, handle)
     };
@@ -3173,7 +3175,7 @@ fn pixels(size: f32, unit: u32) -> f32 {
 
 /// The font a LOGFONTW (or LOGFONTA) describes: family, size in pixels,
 /// style.
-fn from_logfont<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> (String, f32, u32) {
+fn from_logfont(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (String, f32, u32) {
     let height = memory.read_u32(va).unwrap_or(0) as i32;
     let weight = memory.read_u32(va + 16).unwrap_or(400);
     let flags = memory.read_bytes(va + 20, 3).unwrap_or_else(|| vec![0; 3]);
@@ -3227,9 +3229,9 @@ fn installed_families() -> Vec<String> {
     names
 }
 
-fn fonts_api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> Option<u32> {
+fn fonts_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     let h = a.u(0);
-    let new_family = |memory: &mut M, out: u32, family: String| {
+    let new_family = |memory: &mut dyn GuestMemory, out: u32, family: String| {
         let handle = add(ctx, Object::Family(family));
         write_handle(memory, out, handle)
     };
@@ -3412,7 +3414,7 @@ fn edit_format(ctx: &ApiContext, h: u32, change: impl FnOnce(&mut StringFormat))
     })
 }
 
-fn formats<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &Args) -> Option<u32> {
+fn formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     let h = a.u(0);
     Some(match name {
         // (flags, language, &format)

@@ -262,7 +262,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
@@ -274,13 +274,13 @@ fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> St
 }
 
 /// A machine name that is not this one.
-fn remote<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> bool {
+fn remote(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> bool {
     let name = read_text(memory, va, wide);
     let name = name.trim_start_matches('\\');
     !(name.is_empty() || name.eq_ignore_ascii_case("localhost") || name == "." || name.eq_ignore_ascii_case("OTW"))
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let mut a = args.to_vec();
     a.resize(count, 0);

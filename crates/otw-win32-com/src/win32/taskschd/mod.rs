@@ -377,7 +377,7 @@ pub fn is_class(clsid: &[u8]) -> bool {
     clsid == guid_bytes(CLSID)
 }
 
-fn vtable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, face: Face) -> u32 {
+fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: Face) -> u32 {
     if let Some(&table) = ctx.shared.borrow().ext.get::<State>().vtables.get(&face) {
         return table;
     }
@@ -392,7 +392,7 @@ fn vtable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, face: Face)
 }
 
 /// A new object: its interface pointer (0: out of memory).
-fn object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, face: Face, target: Target) -> u32 {
+fn object(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: Face, target: Target) -> u32 {
     let table = vtable(ctx, memory, face);
     let size = memory.ptr_size();
     let Some(va) = ctx.shared.borrow_mut().heap.alloc(2 * size) else { return 0 };
@@ -405,7 +405,7 @@ fn object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, face: Face,
 }
 
 /// Hand a new object out through `out`.
-fn give<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, face: Face, target: Target) -> u64 {
+fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, face: Face, target: Target) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
@@ -419,7 +419,7 @@ fn give<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, fac
 }
 
 /// `CoCreateInstance(CLSID_TaskScheduler, NULL, ..., iid, &out)`.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
     if out == 0 {
         return E_POINTER as u32;
     }

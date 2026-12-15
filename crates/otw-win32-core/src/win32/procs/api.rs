@@ -87,14 +87,14 @@ fn target(ctx: &ApiContext, handle: u64) -> Option<u32> {
 }
 
 /// This process as it is now (and so in the table).
-fn own<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Info {
+fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
     let info = describe(ctx, memory);
     put(info.clone());
     info
 }
 
 /// What process `pid` last told of itself (this one: as it is now).
-fn info_of<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, pid: u32) -> Option<Info> {
+fn info_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32) -> Option<Info> {
     if pid == ctx.shared.borrow().pid {
         return Some(own(ctx, memory));
     }
@@ -124,7 +124,7 @@ pub fn system_process(pid: u32) -> Info {
 
 /// Every process, the system's two first, as each last told of itself
 /// (this one as it is now).
-pub fn all<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Vec<Info> {
+pub fn all(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<Info> {
     own(ctx, memory);
     let mut list = vec![system_process(IDLE_PID), system_process(SYSTEM_PID)];
     list.extend(snapshot());
@@ -175,7 +175,7 @@ fn text_units(text: &str, wide: bool) -> u32 {
 
 /// Write `text` into a buffer of `room` characters, cut to fit and
 /// terminated; returns the characters written (without the zero).
-fn write_cut<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, room: u32, text: &str, wide: bool) -> u32 {
+fn write_cut(memory: &mut dyn GuestMemory, va: u32, room: u32, text: &str, wide: bool) -> u32 {
     if room == 0 || va == 0 {
         return 0;
     }
@@ -548,7 +548,7 @@ pub fn process_entry(info: &Info, ptr: u32, wide: bool) -> Vec<u8> {
 
 /// Write `bytes` to the caller's buffer if they fit: the status, and
 /// the length returned either way.
-fn answer<M: GuestMemory + ?Sized>(memory: &mut M, buffer: u32, length: u32, returned: u32, bytes: &[u8]) -> u64 {
+fn answer(memory: &mut dyn GuestMemory, buffer: u32, length: u32, returned: u32, bytes: &[u8]) -> u64 {
     if returned != 0 {
         let _ = memory.write_u32(returned, bytes.len() as u32);
     }

@@ -118,7 +118,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 
 /// A new manager, returned as the interface `iid` asks for.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
     let _ = memory.write_ptr(out, 0);
     let ps = crate::win32::ptr_size(ctx);
     let interface = if iid == IID_IUNKNOWN || iid == IID_ICATREGISTER {
@@ -136,14 +136,14 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
     S_OK
 }
 
-fn new_enum<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: [u8; 16], items: Vec<Vec<u8>>) -> u32 {
+fn new_enum(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: [u8; 16], items: Vec<Vec<u8>>) -> u32 {
     let object = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
     crate::win32::set_vtable(ctx, memory, object, ENUM_METHODS);
     ctx.shared.borrow_mut().ext.get_mut::<CatState>().enums.insert(object, CatEnum { refs: 1, iid, items, position: 0 });
     object
 }
 
-fn read_guid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> [u8; 16] {
+fn read_guid(memory: &mut dyn GuestMemory, va: u32) -> [u8; 16] {
     let mut guid = [0u8; 16];
     if let Some(bytes) = memory.read_bytes(va, 16) {
         guid.copy_from_slice(&bytes);
@@ -151,7 +151,7 @@ fn read_guid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> [u8; 16] {
     guid
 }
 
-fn guids<M: GuestMemory + ?Sized>(memory: &mut M, count: u32, va: u32) -> Vec<[u8; 16]> {
+fn guids(memory: &mut dyn GuestMemory, count: u32, va: u32) -> Vec<[u8; 16]> {
     (0..count.min(4096)).map(|i| read_guid(memory, va + i * 16)).collect()
 }
 
@@ -183,7 +183,7 @@ fn wide(text: &str) -> Vec<u8> {
     text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let (group, method) = name.split_once('_')?;
     let this = args[0];
@@ -205,7 +205,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     Some(ApiOutcome::new(value, count))
 }
 
-fn manager<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, method: &str, args: &[u32]) -> u32 {
+fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: &str, args: &[u32]) -> u32 {
     match method {
         "QueryInterface" => {
             let iid = read_guid(memory, args[1]);
@@ -358,7 +358,7 @@ fn matches_categories(clsid: &[u8; 16], implemented: Option<&[[u8; 16]]>, requir
     true
 }
 
-fn enumerator<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u32, method: &str, args: &[u32]) -> u32 {
+fn enumerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, method: &str, args: &[u32]) -> u32 {
     match method {
         "QueryInterface" => {
             let iid = read_guid(memory, args[1]);

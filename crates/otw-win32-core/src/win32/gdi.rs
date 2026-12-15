@@ -1190,14 +1190,14 @@ pub fn window_of_dc(shared: &SharedState, hdc: u32) -> Option<u32> {
 /// Draw a finished picture (`width` x `height`, 0x00RRGGBB, top row first)
 /// at the DC's origin, as SetDIBitsToDevice would: how OpenGL's
 /// SwapBuffers and DXGI's Present show a frame.
-pub fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> bool {
+pub fn draw_frame(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> bool {
     draw_frame_alpha(ctx, memory, hdc, width, height, pixels, false)
 }
 
 /// [`draw_frame`] of a picture whose top byte is its alpha when `alpha`
 /// (premultiplied: a DirectComposition target's): kept in a window
 /// surface that keeps alpha (a glass window's, #288).
-pub fn draw_frame_alpha<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32], alpha: bool) -> bool {
+pub fn draw_frame_alpha(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, width: i32, height: i32, pixels: &[u32], alpha: bool) -> bool {
     if pixels.len() < (width.max(0) as usize) * (height.max(0) as usize) {
         return false;
     }
@@ -1249,7 +1249,7 @@ pub const LAYER_PIXELS: usize = 1024 * 768;
 /// layer (`GlLayer`), copied with the process's lock given up (#214).
 /// None when it is not one to show so (small, not a window's colour
 /// surface): the caller draws it with `draw_frame`.
-pub fn present_layer<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> Option<bool> {
+pub fn present_layer(ctx: &ApiContext, _memory: &mut dyn GuestMemory, hdc: u32, width: i32, height: i32, pixels: &[u32]) -> Option<bool> {
     let count = (width.max(0) as usize) * (height.max(0) as usize);
     if count < LAYER_PIXELS || pixels.len() < count {
         return None;
@@ -1605,21 +1605,21 @@ impl DibInfo {
     }
 }
 
-fn read_u16<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u16 {
+fn read_u16(memory: &mut dyn GuestMemory, va: u32) -> u16 {
     memory
         .read_bytes(va, 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .unwrap_or(0)
 }
 
-fn read_i32<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> i32 {
+fn read_i32(memory: &mut dyn GuestMemory, va: u32) -> i32 {
     memory.read_u32(va).unwrap_or(0) as i32
 }
 
 /// Read a BITMAPINFO (or BITMAPCOREINFO) and its colour table. `usage` 1
 /// (`DIB_PAL_COLORS`) maps 16-bit palette indexes through `palette`.
-pub fn read_dib_info<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn read_dib_info(
+    memory: &mut dyn GuestMemory,
     va: u32,
     usage: u32,
     palette: &[Rgb],
@@ -1728,8 +1728,8 @@ pub fn read_dib_info<M: GuestMemory + ?Sized>(
 /// into a bitmap surface: 1 bit per pixel when it is plain black and white,
 /// as Windows keeps such bitmaps monochrome. `bits_va` says where the
 /// pixels start when they do not follow the colour table (bitmap files).
-pub fn surface_from_dib<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn surface_from_dib(
+    memory: &mut dyn GuestMemory,
     va: u32,
     bits_va: Option<u32>,
 ) -> Option<Surface> {
@@ -2121,7 +2121,7 @@ fn dib_section_info(section: &DibSection) -> DibInfo {
 }
 
 /// Refresh a DIB section's host surface from its guest bits.
-fn sync_in<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedState, handle: u32) {
+fn sync_in(memory: &mut dyn GuestMemory, shared: &mut SharedState, handle: u32) {
     if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
         if let Some(section) = &bitmap.dib {
             let info = dib_section_info(section);
@@ -2138,7 +2138,7 @@ fn sync_in<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedState, ha
 /// Qt flushes a few rows of its window's backing store (a DIB section as
 /// large as the window) at a time; reading and decoding all of it for
 /// each flush held VLC's process lock 5 ms a BitBlt (#176).
-fn sync_in_rows<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedState, handle: u32, top: i32, bottom: i32) {
+fn sync_in_rows(memory: &mut dyn GuestMemory, shared: &mut SharedState, handle: u32, top: i32, bottom: i32) {
     if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
         if let Some(section) = &bitmap.dib {
             let info = dib_section_info(section);
@@ -2183,7 +2183,7 @@ struct DecodedRows {
 /// reads them with the lock. The program's pixels are its own memory:
 /// another of its threads changing them meanwhile is a race in the
 /// program, as on Windows.
-fn sync_in_rows_unlocked<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, top: i32, bottom: i32) -> Option<DecodedRows> {
+fn sync_in_rows_unlocked(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, top: i32, bottom: i32) -> Option<DecodedRows> {
     let (info, bits, top, bottom, bpp) = {
         let shared = ctx.shared.borrow();
         let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get(&handle) else { return None };
@@ -2234,7 +2234,7 @@ fn put_decoded_rows(shared: &mut SharedState, rows: &DecodedRows) -> bool {
 
 /// A copy of a bitmap's pixels (DIB sections read from guest memory),
 /// their colour only (0x00RRGGBB).
-pub fn bitmap_pixels<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> Option<Surface> {
+pub fn bitmap_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> Option<Surface> {
     let mut shared = ctx.shared.borrow_mut();
     sync_in(memory, &mut shared, handle);
     let mut surface = shared.gdi.bitmap_surface(handle)?.clone();
@@ -2253,7 +2253,7 @@ pub fn insert_bitmap(ctx: &ApiContext, surface: Surface) -> u32 {
 /// Write a DIB section's host surface back to its guest bits. A section
 /// whose pixels do not all survive a trip through 8 bits a channel keeps
 /// the bits of the pixels not drawn ([`keep_undrawn`]).
-fn sync_out<M: GuestMemory + ?Sized>(memory: &mut M, shared: &mut SharedState, handle: u32) {
+fn sync_out(memory: &mut dyn GuestMemory, shared: &mut SharedState, handle: u32) {
     if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
         let drawn = bitmap.surface.drawn.take();
         if let Some(section) = &bitmap.dib {
@@ -2328,9 +2328,9 @@ fn keep_undrawn(fields: Fields, (bpp, width, height): (u16, i32, i32), drawn: Op
 /// EnumFontFamilies(Ex): call `callback(ENUMLOGFONTEX*, NEWTEXTMETRICEX*,
 /// type, lparam)` for each font family (matching `filter`, a face name, if
 /// given), with Unicode structures when `wide`.
-pub fn enum_font_families<M: GuestMemory + ?Sized>(
+pub fn enum_font_families(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     filter: Option<Vec<u8>>,
     callback: u32,
     lparam: u32,
@@ -2426,9 +2426,9 @@ pub fn enum_font_families<M: GuestMemory + ?Sized>(
     result
 }
 
-pub fn with_dc<M: GuestMemory + ?Sized, R>(
+pub fn with_dc<R>(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
 ) -> Option<R> {
@@ -2464,7 +2464,7 @@ fn update_pos(ctx: &ApiContext, hdc: u32, pos: (i32, i32)) {
     }
 }
 
-fn read_points<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<(i32, i32)> {
+fn read_points(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<(i32, i32)> {
     let count = count.min(1 << 16) as usize;
     let bytes = memory.read_bytes(va, count * 8).unwrap_or_default();
     bytes
@@ -2478,7 +2478,7 @@ fn read_points<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> 
         .collect()
 }
 
-pub fn read_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Rect> {
+pub fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<Rect> {
     if va == 0 {
         return None;
     }
@@ -2487,7 +2487,7 @@ pub fn read_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Rec
     Some(Rect::new(v(0), v(4), v(8), v(12)))
 }
 
-pub fn write_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, rect: Rect) -> Option<()> {
+pub fn write_rect(memory: &mut dyn GuestMemory, va: u32, rect: Rect) -> Option<()> {
     if va == 0 {
         return None;
     }
@@ -2498,7 +2498,7 @@ pub fn write_rect<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, rect: Rect) 
     memory.write_bytes(va, &bytes)
 }
 
-fn write_point<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, point: (i32, i32)) {
+fn write_point(memory: &mut dyn GuestMemory, va: u32, point: (i32, i32)) {
     if va != 0 {
         let _ = memory.write_u32(va, point.0 as u32);
         let _ = memory.write_u32(va + 4, point.1 as u32);
@@ -2731,7 +2731,7 @@ fn gdi_round(v: f64) -> i32 {
 /// AngleArc's start and sweep angles (degrees): on the stack from 32-bit
 /// and x64 code (the fifth and sixth parameters), in S0 and S1 from ARM64
 /// code.
-pub fn angle_arc_floats<M: GuestMemory + ?Sized>(memory: &mut M, args: &[u32]) -> (f32, f32) {
+pub fn angle_arc_floats(memory: &mut dyn GuestMemory, args: &[u32]) -> (f32, f32) {
     let arg = |i: usize| f32::from_bits(args.get(i).copied().unwrap_or(0));
     if memory.ptr_size() == 8 && memory.is_arm64() {
         (f32::from_bits(memory.xmm(0) as u32), f32::from_bits(memory.xmm(1) as u32))
@@ -2819,9 +2819,9 @@ pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
 }
 
 /// Win32 `DrawTextA`, shared with USER32. Returns the text height.
-pub fn draw_text_api<M: GuestMemory + ?Sized>(
+pub fn draw_text_api(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     text: &[u8],
     rect_va: u32,
@@ -3156,7 +3156,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 /// A packed DIB (a BITMAPINFO and its bits after it, as
 /// CreateDIBPatternBrushPt takes it) as a surface.
-fn packed_dib_surface<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, usage: u32) -> Option<Surface> {
+fn packed_dib_surface(memory: &mut dyn GuestMemory, va: u32, usage: u32) -> Option<Surface> {
     let info = read_dib_info(memory, va, usage, &default_palette())?;
     let table = if info.bpp <= 8 { info.color_count as u32 * if usage == 1 { 2 } else { 4 } } else { 0 };
     let bits = memory.read_bytes(info.table_va + table, info.image_size()).unwrap_or_default();
@@ -3181,7 +3181,7 @@ fn create_pen(ctx: &ApiContext, style: u32, width: i32, color: u32) -> u32 {
 /// whole style kept, with the brush and the user style, and the checks
 /// Windows makes (Wine's pen.c: test_logpen, test_brush_pens,
 /// test_ps_userstyle; its win32u NtGdiExtCreatePen).
-fn ext_create_pen<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> u32 {
+fn ext_create_pen(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     use gdipen::*;
     let (style, width, lb, count, entries_va) = (args[0], args[1], args[2], args[3], args[4]);
     let invalid = || {
@@ -3293,7 +3293,7 @@ fn pen_object_bytes(pen: &Pen, size: usize, x64: bool) -> Option<Vec<u8>> {
 /// the stack in a 32-bit program, else the float is in a vector
 /// register (XMM1 on x64, as the second parameter; S0 on ARM64, the
 /// first float) and the pointer in the next integer one.
-pub fn miter_args<M: GuestMemory + ?Sized>(memory: &mut M, args: &[u32]) -> (u32, u32) {
+pub fn miter_args(memory: &mut dyn GuestMemory, args: &[u32]) -> (u32, u32) {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     if memory.ptr_size() != 8 {
         (arg(1), arg(2))
@@ -3343,7 +3343,7 @@ pub fn region_kind(region: &Region) -> u32 {
     }
 }
 
-fn read_logfont<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<LogFont> {
+fn read_logfont(memory: &mut dyn GuestMemory, va: u32) -> Option<LogFont> {
     let bytes = memory.read_bytes(va, 60)?;
     let v = |i: usize| i32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
     let face_bytes = &bytes[28..60];
@@ -3423,9 +3423,9 @@ fn textmetric_bytes(font: &LogFont) -> Vec<u8> {
     bytes
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &ImportName,
     args: &[u32],
 ) -> Option<ApiOutcome> {
@@ -5547,9 +5547,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
 /// mask (a bitmap handle, its (x, y) and the background operation) or
 /// `TransparentBlt`'s colour.
 #[allow(clippy::too_many_arguments)]
-fn blit_dcs<M: GuestMemory + ?Sized>(
+fn blit_dcs(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     dest: (i32, i32, i32, i32),
     src_dc: u32,
@@ -5648,7 +5648,7 @@ fn bitmap_bits_layout(bitmap: &Bitmap) -> (DibInfo, usize) {
 /// alpha bytes too (#265). The bytes copied; with no `bits` the size of
 /// them all; 0 for a handle that is not a bitmap. (Wine's
 /// NtGdiGetBitmapBits.)
-fn get_bitmap_bits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, count: i32, bits: u32) -> i32 {
+fn get_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: i32, bits: u32) -> i32 {
     let mut shared = ctx.shared.borrow_mut();
     sync_in(memory, &mut shared, handle);
     let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get(&handle) else { return 0 };
@@ -5678,7 +5678,7 @@ fn get_bitmap_bits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ha
 /// too (#265). Of a last row given in part only its whole pixels change.
 /// The bytes used; 0 without bits or a bitmap. (Wine's
 /// NtGdiSetBitmapBits.)
-fn set_bitmap_bits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, count: i32, bits: u32) -> i32 {
+fn set_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, count: i32, bits: u32) -> i32 {
     if bits == 0 {
         return 0;
     }
@@ -5755,9 +5755,9 @@ const STANDARD_MASKS: (u32, u32, u32) = (0xFF_0000, 0xFF00, 0xFF);
 /// (255). Into a destination that keeps alpha its pixels' alpha is
 /// blended too; the pixels not drawn keep theirs.
 #[allow(clippy::too_many_arguments)]
-fn alpha_blend<M: GuestMemory + ?Sized>(
+fn alpha_blend(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     dest: (i32, i32, i32, i32),
     src_dc: u32,
@@ -5849,9 +5849,9 @@ fn alpha_blend<M: GuestMemory + ?Sized>(
 /// alpha on a8r8g8b8 created with bitfields", Wine's dibdrv). 16-bit
 /// destinations are dithered to 5 bits a channel, paletted ones to the
 /// nearest palette entry of 27 colours.
-fn gradient_fill<M: GuestMemory + ?Sized>(
+fn gradient_fill(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     vertices: (u32, u32),
     mesh: (u32, u32),
@@ -5943,7 +5943,7 @@ fn gradient_fill<M: GuestMemory + ?Sized>(
 /// an XFORM each rectangle is the polygon of its four corners, each
 /// `x' = x * eM11 + y * eM21 + eDx`, `y' = x * eM12 + y * eM22 + eDy`
 /// rounded to nearest, filled as `CreatePolygonRgn` fills.
-fn ext_create_region<M: GuestMemory + ?Sized>(memory: &mut M, xform: u32, size: u32, data: u32) -> Option<Region> {
+fn ext_create_region(memory: &mut dyn GuestMemory, xform: u32, size: u32, data: u32) -> Option<Region> {
     if data == 0 || size < 32 {
         return None;
     }
@@ -5993,7 +5993,7 @@ enum Select {
 
 /// A `MaskBlt` or `PlgBlt` mask: the bitmap's pixels, when it is a
 /// monochrome bitmap (anything else is an error).
-fn mask_surface<M: GuestMemory + ?Sized>(memory: &mut M, ctx: &ApiContext, bitmap: u32) -> Option<Surface> {
+fn mask_surface(memory: &mut dyn GuestMemory, ctx: &ApiContext, bitmap: u32) -> Option<Surface> {
     let mut shared = ctx.shared.borrow_mut();
     let is_dib = matches!(shared.gdi.objects.get(&bitmap), Some(GdiObject::Bitmap(Bitmap { dib: Some(_), .. })));
     if is_dib {
@@ -6008,9 +6008,9 @@ fn mask_surface<M: GuestMemory + ?Sized>(memory: &mut M, ctx: &ApiContext, bitma
 /// the source DC's (and its drawing state); `src` is the logical source
 /// rectangle, of which rows a DIB section source reads. DIB sections
 /// are read before and written back after. False when a DC is missing.
-fn with_two_surfaces<M: GuestMemory + ?Sized>(
+fn with_two_surfaces(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     src_dc: Option<u32>,
     src: (i32, i32, i32, i32),
@@ -6096,9 +6096,9 @@ fn with_two_surfaces<M: GuestMemory + ?Sized>(
 /// `PlgBlt`: the source rectangle `src` (logical units of the source DC)
 /// onto the parallelogram of `points` (logical units of the destination
 /// DC), where the monochrome `mask` bitmap, if any, is 1.
-fn plg_blt<M: GuestMemory + ?Sized>(
+fn plg_blt(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     points: [(i32, i32); 3],
     src_dc: u32,

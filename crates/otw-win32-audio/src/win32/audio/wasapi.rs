@@ -369,19 +369,19 @@ impl Object {
 }
 
 /// The objects' reference counts, beside the objects (in `State`).
-fn refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32) -> u32 {
+fn refs(memory: &mut dyn GuestMemory, object: u32) -> u32 {
     // Kept in the object's second pointer-sized slot.
     let size = memory.ptr_size();
     memory.read_u32(object + size).unwrap_or(0)
 }
 
-fn set_refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, count: u32) {
+fn set_refs(memory: &mut dyn GuestMemory, object: u32, count: u32) {
     let size = memory.ptr_size();
     let _ = memory.write_u32(object + size, count);
 }
 
 /// A new object, with one reference.
-fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: Object) -> u32 {
+fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) -> u32 {
     let size = memory.ptr_size();
     let Some(address) = ctx.shared.borrow_mut().heap.alloc(2 * size) else { return 0 };
     let kind = object.kind();
@@ -397,13 +397,13 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object:
     address
 }
 
-fn add_ref<M: GuestMemory + ?Sized>(memory: &mut M, object: u32) -> u32 {
+fn add_ref(memory: &mut dyn GuestMemory, object: u32) -> u32 {
     let count = refs(memory, object) + 1;
     set_refs(memory, object, count);
     count
 }
 
-fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32) -> u32 {
+fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> u32 {
     let count = refs(memory, object).saturating_sub(1);
     set_refs(memory, object, count);
     if count == 0 {
@@ -434,7 +434,7 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
 }
 
 /// Hand out an object as `out`, or say why not.
-fn give<M: GuestMemory + ?Sized>(memory: &mut M, out: u32, object: u32) -> u32 {
+fn give(memory: &mut dyn GuestMemory, out: u32, object: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -447,14 +447,14 @@ fn give<M: GuestMemory + ?Sized>(memory: &mut M, out: u32, object: u32) -> u32 {
 }
 
 /// `CoCreateInstance` of the device enumerator.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
     let object = new_object(ctx, memory, Object::Enumerator);
     let result = query_interface(ctx, memory, object, iid, out);
     release(ctx, memory, object);
     result
 }
 
-fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
     let Some(kind) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.get(&object).map(Object::kind) else {
         return E_NOINTERFACE;
     };
@@ -476,7 +476,7 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
 }
 
 /// A string the caller frees with CoTaskMemFree.
-fn task_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) -> u32 {
+fn task_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     let units: Vec<u16> = text.encode_utf16().collect();
     let Some(address) = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2) else { return 0 };
     unicode::write_wide(memory, address, &units, true);
@@ -484,7 +484,7 @@ fn task_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: 
 }
 
 /// A format block the caller frees with CoTaskMemFree.
-fn task_format<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, format: &Format) -> u32 {
+fn task_format(ctx: &ApiContext, memory: &mut dyn GuestMemory, format: &Format) -> u32 {
     let bytes = format.extensible();
     let Some(address) = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32) else { return 0 };
     let _ = memory.write_bytes(address, &bytes);
@@ -498,7 +498,7 @@ pub fn mix_format() -> Format {
 }
 
 /// A WAVEFORMATEX the program gave.
-fn read_format<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> Option<Format> {
+fn read_format(memory: &mut dyn GuestMemory, at: u32) -> Option<Format> {
     if at == 0 {
         return None;
     }
@@ -529,7 +529,7 @@ fn served(ctx: &ApiContext, object: u32) -> u32 {
 /// A float argument: 32-bit code passes it on the stack, x64 in the XMM
 /// register of its position, and ARM64 in `S0` (every WASAPI volume call
 /// takes at most one float parameter).
-fn float_arg<M: GuestMemory + ?Sized>(memory: &mut M, args: &[u32], index: usize) -> f32 {
+fn float_arg(memory: &mut dyn GuestMemory, args: &[u32], index: usize) -> f32 {
     if memory.ptr_size() == 8 {
         let reg = if memory.is_arm64() { 0 } else { index };
         f32::from_bits(memory.xmm(reg) as u32)
@@ -538,7 +538,7 @@ fn float_arg<M: GuestMemory + ?Sized>(memory: &mut M, args: &[u32], index: usize
     }
 }
 
-fn put_f32<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: f32) -> u32 {
+fn put_f32(memory: &mut dyn GuestMemory, at: u32, value: f32) -> u32 {
     if at == 0 {
         return E_POINTER;
     }
@@ -546,7 +546,7 @@ fn put_f32<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: f32) -> u32 
     S_OK
 }
 
-fn put_u32<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: u32) -> u32 {
+fn put_u32(memory: &mut dyn GuestMemory, at: u32, value: u32) -> u32 {
     if at == 0 {
         return E_POINTER;
     }
@@ -554,7 +554,7 @@ fn put_u32<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: u32) -> u32 
     S_OK
 }
 
-fn put_u64<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: u64) {
+fn put_u64(memory: &mut dyn GuestMemory, at: u32, value: u64) {
     if at != 0 {
         let _ = memory.write_u64(at, value);
     }
@@ -595,7 +595,7 @@ pub fn from_db(db: f32) -> f32 {
 }
 
 /// A method of one of the objects (`args[0]` is the object).
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let (kind, method) = split(name)?;
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
@@ -1062,7 +1062,7 @@ const ENGINE_FORMAT: &str = "f19f064d-082c-4e27-bc73-6882a1bb8e4c";
 
 /// IPropertyStore::GetValue(key, &PROPVARIANT) of the speakers' or the
 /// line in's store.
-fn get_property<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, capture: bool, key: u32, out: u32) -> u32 {
+fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, capture: bool, key: u32, out: u32) -> u32 {
     if out == 0 || key == 0 {
         return E_POINTER;
     }
@@ -1103,7 +1103,7 @@ fn get_property<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, captu
 
 /// IAudioClient::Initialize for `object`: (flags, buffer duration in 100
 /// ns units, format).
-fn initialize<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, flags: u32, duration: u64, format: u32) -> u32 {
+fn initialize(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, flags: u32, duration: u64, format: u32) -> u32 {
     let Some(existing) = client(ctx, object) else { return E_INVALIDARG };
     if existing.format.is_some() {
         return AUDCLNT_E_ALREADY_INITIALIZED;
@@ -1152,7 +1152,7 @@ fn initialize<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object:
 
 /// IAudioStreamVolume's methods for a client: its channels' volumes (the
 /// mixer's left takes the first channel's, its right the second's).
-fn stream_volume<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, method: &str, owner: u32, args: &[u32]) -> u32 {
+fn stream_volume(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, owner: u32, args: &[u32]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     let Some(c) = client(ctx, owner) else { return AUDCLNT_E_NOT_INITIALIZED };
     let count = c.channels.len() as u32;
@@ -1240,7 +1240,7 @@ fn set_endpoint_level(capture: bool, volume: f32, muted: bool) {
 
 /// IAudioEndpointVolume's methods: the system's master volume, or the
 /// line in's level.
-fn endpoint_volume<M: GuestMemory + ?Sized>(memory: &mut M, capture: bool, method: &str, args: &[u32]) -> u32 {
+fn endpoint_volume(memory: &mut dyn GuestMemory, capture: bool, method: &str, args: &[u32]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     let (volume, muted) = endpoint_level(capture);
     let set = |volume: f32| set_endpoint_level(capture, volume, muted);
@@ -1316,7 +1316,7 @@ fn packet_frames(format: &Format) -> u32 {
 
 /// IAudioCaptureClient's methods for the client `owner`: packets of a
 /// device period each, from the recorder.
-fn capture_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, method: &str, owner: u32, args: &[u32]) -> u32 {
+fn capture_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, owner: u32, args: &[u32]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     let Some(c) = client(ctx, owner) else { return AUDCLNT_E_NOT_INITIALIZED };
     let Some(format) = c.format else { return AUDCLNT_E_NOT_INITIALIZED };
@@ -1371,7 +1371,7 @@ fn due(signalled: u64, now: u64) -> bool {
 }
 
 /// Set the events of running event-driven clients, once a device period.
-pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M) {
+pub fn poll(ctx: &ApiContext, _memory: &mut dyn GuestMemory) {
     let now = crate::audio::now_us();
     let mut shared = ctx.shared.borrow_mut();
     let super::State { objects, notices, .. } = shared.ext.get_mut::<crate::win32::audio::State>();

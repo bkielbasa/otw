@@ -976,7 +976,7 @@ fn module_offset(modules: &[super::LoadedModule], address: u64) -> Option<String
 /// For the logs: the return addresses into loaded modules on the stack
 /// of the import being handled (the first `count`, `module+offset`), a
 /// rough call stack of a 64-bit program.
-pub fn stack_places<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, count: usize) -> String {
+pub fn stack_places(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> String {
     if memory.is_arm64() {
         return String::new();
     }

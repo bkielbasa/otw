@@ -42,13 +42,13 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
 }
 
-fn text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn text(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         String::new()
     } else {
@@ -72,7 +72,7 @@ fn read_inf(ctx: &ApiContext, path: &str) -> Option<Inf> {
 }
 
 /// Install a section: registry changes, then the DLLs it registers.
-pub fn install_section<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, inf: &Inf, section: &str) {
+pub fn install_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, inf: &Inf, section: &str) {
     if trace() {
         eprintln!("[setup] install section [{section}]");
     }
@@ -151,7 +151,7 @@ fn copy_files(ctx: &ApiContext, inf: &Inf, section: &str) {
 }
 
 /// Run a setup command line (a program started as CreateProcess would).
-fn run_command<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, command: &str) {
+fn run_command(ctx: &ApiContext, memory: &mut dyn GuestMemory, command: &str) {
     if trace() {
         eprintln!("[setup] run {command:?}");
     }
@@ -172,7 +172,7 @@ fn run_command<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, comman
 }
 
 /// Load a DLL and call one of its registration entry points.
-pub fn register_dll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, entry: &str) -> u32 {
+pub fn register_dll(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, entry: &str) -> u32 {
     let Ok(handle) = module::load_library(ctx, memory, path, 0) else {
         if trace() {
             eprintln!("[setup] {path}: not loaded");
@@ -190,7 +190,7 @@ pub fn register_dll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, p
 }
 
 /// Call a DLL's `DllInstall(TRUE, argument)`.
-pub fn dll_install<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, argument: &str) -> u32 {
+pub fn dll_install(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, argument: &str) -> u32 {
     let Ok(handle) = module::load_library(ctx, memory, path, 0) else {
         return E_FAIL;
     };
@@ -209,7 +209,7 @@ pub fn dll_install<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, pa
 }
 
 /// The INF text in a module's `REGINST` resource.
-fn reginst<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, module: u32) -> Option<String> {
+fn reginst(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32) -> Option<String> {
     let name = user::ResName::Name("REGINST".into());
     let (va, size) = user::find_resource_any(ctx, memory, module, &name, &name)?;
     let bytes = memory.read_bytes(va, size as usize)?;
@@ -229,9 +229,9 @@ fn file_version(bytes: &[u8]) -> Option<(u32, u32)> {
     Some((read(8)?, read(12)?))
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {

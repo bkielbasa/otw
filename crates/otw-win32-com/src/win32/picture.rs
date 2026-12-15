@@ -92,7 +92,7 @@ fn decode(bytes: &[u8]) -> Option<crate::win32::gfx::Surface> {
 }
 
 /// A picture object holding the bitmap `handle` of `width` x `height`.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, width: i32, height: i32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, width: i32, height: i32) -> u32 {
     let size = memory.ptr_size() + 5 * 4;
     let Some(object) = ctx.shared.borrow_mut().heap.alloc(size) else {
         return 0;
@@ -106,7 +106,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle:
 }
 
 /// `OleLoadPicturePath(path, caller, reserved, color, iid, &object)`.
-fn load_picture_path<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> u32 {
+fn load_picture_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     if args[5] == 0 {
         return E_POINTER;
     }
@@ -138,7 +138,7 @@ fn himetric(pixels: u32) -> u32 {
     (pixels as u64 * 2540 / 96) as u32
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -152,8 +152,8 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     if this == 0 || memory.read_u32(field(ptr_size, this, MARK)) != Some(TAG) {
         return ok(E_FAIL);
     }
-    let get = |memory: &mut M, index: u32| memory.read_u32(field(ptr_size, this, index)).unwrap_or(0);
-    let out = |memory: &mut M, va: u32, value: u32| {
+    let get = |memory: &mut dyn GuestMemory, index: u32| memory.read_u32(field(ptr_size, this, index)).unwrap_or(0);
+    let out = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
         if va == 0 {
             return E_POINTER;
         }

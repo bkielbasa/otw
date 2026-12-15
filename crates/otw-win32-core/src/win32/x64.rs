@@ -111,7 +111,7 @@ pub struct View {
 }
 
 impl View {
-    pub fn new<M: GuestMemory + ?Sized>(memory: &M, layout: &Layout, va: u32) -> Self {
+    pub fn new(memory: &dyn GuestMemory, layout: &Layout, va: u32) -> Self {
         let x64 = memory.ptr_size() == 8;
         Self { va, offsets: layout.offsets(x64).0, fields: layout.fields, x64 }
     }
@@ -122,7 +122,7 @@ impl View {
     }
 
     /// Field `index` (pointer-sized fields in full).
-    pub fn get<M: GuestMemory + ?Sized>(&self, memory: &mut M, index: usize) -> u64 {
+    pub fn get(&self, memory: &mut dyn GuestMemory, index: usize) -> u64 {
         let at = self.va + self.offsets[index];
         match self.fields[index] {
             F::P if self.x64 => memory.read_u64(at).unwrap_or(0),
@@ -134,13 +134,13 @@ impl View {
     }
 
     /// Field `index` as a 32-bit value: a pointer-sized field's low half.
-    pub fn get32<M: GuestMemory + ?Sized>(&self, memory: &mut M, index: usize) -> u32 {
+    pub fn get32(&self, memory: &mut dyn GuestMemory, index: usize) -> u32 {
         self.get(memory, index) as u32
     }
 
     /// Set field `index`; a pointer-sized field is written in full (the
     /// value widened as a 32-bit result would be).
-    pub fn set<M: GuestMemory + ?Sized>(&self, memory: &mut M, index: usize, value: u32) {
+    pub fn set(&self, memory: &mut dyn GuestMemory, index: usize, value: u32) {
         let at = self.va + self.offsets[index];
         match self.fields[index] {
             F::P if self.x64 => {
@@ -160,7 +160,7 @@ impl View {
 
     /// Set a pointer-sized field to a full 64-bit value (in a 32-bit
     /// process, its low half).
-    pub fn set_wide<M: GuestMemory + ?Sized>(&self, memory: &mut M, index: usize, value: u64) {
+    pub fn set_wide(&self, memory: &mut dyn GuestMemory, index: usize, value: u64) {
         let at = self.va + self.offsets[index];
         match self.fields[index] {
             F::Q => {
@@ -176,7 +176,7 @@ impl View {
 
 /// Fill a structure in the process's layout: zeroed, then its first fields
 /// set to `values` in order; a sized structure gets its size first.
-pub fn write_struct<M: GuestMemory + ?Sized>(memory: &mut M, layout: &Layout, va: u32, values: &[u32]) {
+pub fn write_struct(memory: &mut dyn GuestMemory, layout: &Layout, va: u32, values: &[u32]) {
     if va == 0 {
         return;
     }
@@ -299,7 +299,7 @@ fn thunk_code(arm64: bool, target: u64) -> [u8; THUNK as usize] {
 /// A 64-bit program's code address as the subsystem keeps it: the address
 /// itself below 4 GiB, a thunk that jumps to it above. A 32-bit process's
 /// addresses always fit.
-pub fn code<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, address: u64) -> u32 {
+pub fn code(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> u32 {
     if !is_high_code(address) {
         return address as u32;
     }
@@ -352,21 +352,21 @@ pub fn code_target(ctx: &ApiContext, value: u32) -> u64 {
 
 /// A code address in a pointer-sized field at `va` (a structure the
 /// program filled in), as the subsystem keeps it.
-pub fn read_code<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> u32 {
+pub fn read_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> u32 {
     let address = memory.read_ptr(va).unwrap_or(0);
     code(ctx, memory, address)
 }
 
 impl View {
     /// A code-address field ([`code`]).
-    pub fn get_code<M: GuestMemory + ?Sized>(&self, ctx: &ApiContext, memory: &mut M, index: usize) -> u32 {
+    pub fn get_code(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize) -> u32 {
         let address = self.get(memory, index);
         code(ctx, memory, address)
     }
 
     /// Set a code-address field to what a kept value stands for
     /// ([`code_target`]).
-    pub fn set_code<M: GuestMemory + ?Sized>(&self, ctx: &ApiContext, memory: &mut M, index: usize, value: u32) {
+    pub fn set_code(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, value: u32) {
         self.set_wide(memory, index, code_target(ctx, value));
     }
 }
@@ -1040,9 +1040,9 @@ fn module_base(ctx: &ApiContext, address: u32) -> u32 {
 /// Call a 64-bit window procedure with a message from the subsystem (its
 /// structures are already in the process's layout): its wParam and lParam
 /// whole as the program gave them, and its LRESULT given back whole (#283).
-pub fn call_proc<M: GuestMemory + ?Sized>(
+pub fn call_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     proc_va: u32,
     hwnd: u32,
     msg: u32,
@@ -1056,9 +1056,9 @@ pub fn call_proc<M: GuestMemory + ?Sized>(
 
 /// Call a 64-bit hook procedure: CBT window creation passes a structure
 /// pointing to a CREATESTRUCT; window-procedure hooks pass the message.
-pub fn call_hook<M: GuestMemory + ?Sized>(
+pub fn call_hook(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     proc_va: u32,
     _kind: i32,
     code: u32,

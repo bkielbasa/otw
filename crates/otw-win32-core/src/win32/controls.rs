@@ -45,7 +45,7 @@ fn window_style(ctx: &ApiContext, hwnd: u32) -> u32 {
         .unwrap_or(0)
 }
 
-fn notify_parent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, code: u32) {
+fn notify_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32) {
     let (parent, id) = {
         let shared = ctx.shared.borrow();
         match shared.gui.window(hwnd) {
@@ -71,9 +71,9 @@ fn redraw(ctx: &ApiContext, hwnd: u32) {
 
 /// Ask the parent for control colours through WM_CTLCOLOR*; returns
 /// (text, background, brush fill).
-fn control_colors<M: GuestMemory + ?Sized>(
+fn control_colors(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     message: u32,
     hdc: u32,
@@ -107,9 +107,9 @@ fn control_colors<M: GuestMemory + ?Sized>(
 }
 
 /// Draw `text` with the control's font into `hdc` at client coordinates.
-fn control_text<M: GuestMemory + ?Sized>(
+fn control_text(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     rect: Rect,
     text: &[u8],
@@ -153,7 +153,7 @@ fn with_client<R>(
 
 // ── Button ───────────────────────────────────────────────────────────────
 
-fn paint_button<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, hdc: u32) {
+fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
     };
@@ -380,7 +380,7 @@ fn focus_rect(p: &mut Painter<'_>, rect: Rect) {
     }
 }
 
-fn button_click<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn button_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (style, parent) = ctx
         .shared
         .borrow()
@@ -439,9 +439,9 @@ fn radio_group(ctx: &ApiContext, parent: u32, hwnd: u32) -> Vec<u32> {
     siblings[start..end].to_vec()
 }
 
-fn button_proc<M: GuestMemory + ?Sized>(
+fn button_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -608,9 +608,9 @@ fn button_proc<M: GuestMemory + ?Sized>(
 
 // ── Static ───────────────────────────────────────────────────────────────
 
-fn static_proc<M: GuestMemory + ?Sized>(
+fn static_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -764,9 +764,9 @@ const STM_GETIMAGE: u32 = 0x0173;
 /// An SS_BITMAP static: its bitmap at the top left, stretched over the
 /// control with SS_REALSIZECONTROL, centred on the colour of its top-left
 /// pixel with SS_CENTERIMAGE.
-fn paint_static_bitmap<M: GuestMemory + ?Sized>(
+fn paint_static_bitmap(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     window: &crate::win32::GuestWindow,
     hdc: u32,
 ) {
@@ -819,7 +819,7 @@ fn paint_static_bitmap<M: GuestMemory + ?Sized>(
 /// ("#103" from a dialog template) loads that icon or bitmap from its
 /// module and, unless SS_CENTERIMAGE or SS_REALSIZECONTROL keep its size,
 /// takes the image's size.
-fn load_static_image<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn load_static_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
     };
@@ -859,9 +859,9 @@ fn load_static_image<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 /// An SS_ICON static: on its WM_CTLCOLORSTATIC background, the icon at its
 /// standard size at the top left, stretched over the control with
 /// SS_REALSIZECONTROL, centred with SS_CENTERIMAGE.
-fn paint_static_icon<M: GuestMemory + ?Sized>(
+fn paint_static_icon(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     window: &crate::win32::GuestWindow,
     hdc: u32,
 ) {
@@ -1003,7 +1003,7 @@ fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
     }
 }
 
-fn edit_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, hdc: u32) {
+fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
     };
@@ -1155,9 +1155,9 @@ fn edit_set_text(ctx: &ApiContext, hwnd: u32, text: Vec<u8>) {
     edit_sync_scroll(ctx, hwnd);
 }
 
-fn edit_replace<M: GuestMemory + ?Sized>(
+fn edit_replace(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     insert: &[u8],
     notify: bool,
@@ -1343,7 +1343,7 @@ fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
     redraw(ctx, hwnd);
 }
 
-fn edit_handle<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> u32 {
+fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
     let text = ctx
         .shared
         .borrow()
@@ -1381,9 +1381,9 @@ fn edit_handle<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: 
     handle
 }
 
-fn edit_proc<M: GuestMemory + ?Sized>(
+fn edit_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -1884,7 +1884,7 @@ fn is_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
 
 const LB_ITEM_HEIGHT: i32 = 14;
 
-fn listbox_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, hdc: u32) {
+fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
     };
@@ -1968,9 +1968,9 @@ fn find_item(items: &[(Vec<u8>, u32)], start: i32, text: &[u8], exact: bool) -> 
 
 /// Shared list operations for LB_* and CB_* messages. `base` maps the
 /// message to its list-box equivalent.
-fn list_message<M: GuestMemory + ?Sized>(
+fn list_message(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     lb_msg: u32,
     wparam: u32,
@@ -1978,7 +1978,7 @@ fn list_message<M: GuestMemory + ?Sized>(
     has_strings: bool,
 ) -> Option<u32> {
     let err = u32::MAX;
-    let read_item = |memory: &mut M| {
+    let read_item = |memory: &mut dyn GuestMemory| {
         if has_strings {
             read_cstr(memory, lparam)
         } else {
@@ -2235,7 +2235,7 @@ pub fn notifies_wide(ctx: &ApiContext, parent: u32) -> bool {
 
 /// Send CBEN_ENDEDITA/W (NMCBEENDEDIT: NMHDR, fChanged, iNewSelection,
 /// szText[260], iWhy) to the parent, in its character set.
-fn combo_ex_end_edit<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, why: u32) {
+fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, why: u32) {
     let (parent, id, text) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(w) if w.parent != 0 => (w.parent, w.id, w.text.clone()),
         _ => return,
@@ -2273,8 +2273,8 @@ fn combo_ex_end_edit<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 /// The extended combo box (`ComboBoxEx32`): a combo box (its own edit
 /// field, which CBEM_GETEDITCONTROL hands out) taking COMBOBOXEXITEMs.
 /// Item images are not drawn.
-pub fn combo_ex_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let field = |memory: &mut M, index: usize| crate::win32::x64::View::new(memory, &COMBOBOXEXITEM, lparam).get32(memory, index);
+pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let field = |memory: &mut dyn GuestMemory, index: usize| crate::win32::x64::View::new(memory, &COMBOBOXEXITEM, lparam).get32(memory, index);
     match msg {
         // CBEM_GETCOMBOCONTROL, CBEM_GETEDITCONTROL: the control itself.
         0x0406 | 0x0407 => hwnd,
@@ -2365,9 +2365,9 @@ fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
     is_combo_class(&w.class)
 }
 
-fn listbox_proc<M: GuestMemory + ?Sized>(
+fn listbox_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -2470,7 +2470,7 @@ fn set_progress_state(ctx: &ApiContext, hwnd: u32, state: [i32; 4]) {
 
 /// The progress bar (`msctls_progress32`): a range, a position in it, drawn
 /// as the filled part of a sunken bar.
-pub fn progress_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn progress_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let [min, max, pos, step] = progress_state(ctx, hwnd);
     let clamp = |value: i32| value.clamp(min.min(max), max.max(min));
     match msg {
@@ -2544,7 +2544,7 @@ pub fn progress_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 
 // ── Combo box ────────────────────────────────────────────────────────────
 
-fn combo_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, hdc: u32) {
+fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
     };
@@ -2599,7 +2599,7 @@ fn combo_paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: 
     let _ = (memory, hdc);
 }
 
-fn combo_dropdown<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     notify_parent(ctx, memory, hwnd, CBN_DROPDOWN);
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
@@ -2734,9 +2734,9 @@ fn combo_dropdown<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
     redraw(ctx, hwnd);
 }
 
-fn combo_proc<M: GuestMemory + ?Sized>(
+fn combo_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -2888,9 +2888,9 @@ fn combo_proc<M: GuestMemory + ?Sized>(
 
 // ── Scroll bar control ───────────────────────────────────────────────────
 
-fn scrollbar_proc<M: GuestMemory + ?Sized>(
+fn scrollbar_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -2987,9 +2987,9 @@ fn scrollbar_proc<M: GuestMemory + ?Sized>(
 /// The rich edit control (RICHED32's `RICHEDIT` class) as a plain edit
 /// control: text streamed in (plain or RTF) shows as plain text, and
 /// formatting requests are accepted without effect.
-pub(crate) fn rich_edit_proc<M: GuestMemory + ?Sized>(
+pub(crate) fn rich_edit_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -3178,9 +3178,9 @@ pub fn rtf_text(rtf: &[u8]) -> Vec<u8> {
 }
 
 /// Entry point for the Rust-backed control window procedures.
-pub fn control_proc<M: GuestMemory + ?Sized>(
+pub fn control_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     hwnd: u32,
     msg: u32,
@@ -3251,9 +3251,9 @@ fn tab_controls(ctx: &ApiContext, dialog: u32) -> Vec<u32> {
         .collect()
 }
 
-pub fn def_dlg_proc<M: GuestMemory + ?Sized>(
+pub fn def_dlg_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -3301,7 +3301,7 @@ pub fn def_dlg_proc<M: GuestMemory + ?Sized>(
             0
         }
         // A leaf's dialog (the color dialog).
-        WM_COMMAND if crate::win32::dlls::registry::dialog_command(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), hwnd, lo(wparam) as u32, hi(wparam) as u32) => 0,
+        WM_COMMAND if crate::win32::dlls::registry::dialog_command(ctx, &mut *memory, hwnd, lo(wparam) as u32, hi(wparam) as u32) => 0,
         WM_COMMAND if is_file_dialog(ctx, hwnd) => {
             file_dialog_command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
             0
@@ -3416,12 +3416,12 @@ pub fn first_tab_stop(ctx: &ApiContext, dialog: u32) -> Option<u32> {
 }
 
 /// Run a dialog's modal loop until EndDialog; returns its result.
-pub fn run_modal_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, owner: u32) -> u32 {
+pub fn run_modal_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner: u32) -> u32 {
     run_modal(ctx, memory, dialog, owner)
 }
 
 /// IsDialogMessage for the MSG at `message_va`.
-pub fn is_dialog_message_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, message_va: u32) -> u32 {
+pub fn is_dialog_message_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, message_va: u32) -> u32 {
     let message = user::read_message(memory, message_va);
     u32::from(is_dialog_message(ctx, memory, dialog, message))
 }
@@ -3456,8 +3456,8 @@ fn base_units() -> (i32, i32) {
     (average.max(5), face.height)
 }
 
-fn read_sz_or_ord<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn read_sz_or_ord(
+    memory: &mut dyn GuestMemory,
     cursor: &mut u32,
 ) -> (Option<u32>, Vec<u8>) {
     let first = memory
@@ -3518,8 +3518,8 @@ pub struct DialogTemplate {
 }
 
 /// Parse a dialog template in guest memory, either format.
-pub fn parse_template<M: GuestMemory + ?Sized>(memory: &mut M, template: u32) -> Option<DialogTemplate> {
-    let read16 = |memory: &mut M, va: u32| memory.read_bytes(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<DialogTemplate> {
+    let read16 = |memory: &mut dyn GuestMemory, va: u32| memory.read_bytes(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
     let extended = read16(memory, template) == 1 && read16(memory, template + 2) == 0xFFFF;
     let (style, ex_style, header) = if extended {
         (memory.read_u32(template + 12)?, memory.read_u32(template + 8)?, template + 16)
@@ -3592,9 +3592,9 @@ pub fn dialog_units_to_pixels(x: i32, y: i32) -> (i32, i32) {
 }
 
 /// Create a dialog from a DLGTEMPLATE or DLGTEMPLATEEX in guest memory.
-pub fn create_dialog<M: GuestMemory + ?Sized>(
+pub fn create_dialog(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     template: u32,
     owner: u32,
@@ -3631,9 +3631,9 @@ fn dialog_styles(style: u32, ex_style: u32) -> (u32, u32) {
 
 /// Create a dialog from a parsed template.
 #[allow(clippy::too_many_arguments)]
-pub fn create_dialog_from<M: GuestMemory + ?Sized>(
+pub fn create_dialog_from(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     template: &DialogTemplate,
     owner: u32,
@@ -3765,9 +3765,9 @@ pub fn create_dialog_from<M: GuestMemory + ?Sized>(
 }
 
 /// Run a modal loop until EndDialog is called for `dialog`.
-fn run_modal<M: GuestMemory + ?Sized>(
+fn run_modal(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dialog: u32,
     owner: u32,
 ) -> u32 {
@@ -3856,9 +3856,9 @@ fn run_modal<M: GuestMemory + ?Sized>(
     result
 }
 
-fn translate_and_dispatch<M: GuestMemory + ?Sized>(
+fn translate_and_dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     message: GuestMessage,
 ) {
     if message.message == WM_KEYDOWN || message.message == user::WM_SYSKEYDOWN {
@@ -3877,9 +3877,9 @@ fn translate_and_dispatch<M: GuestMemory + ?Sized>(
 }
 
 /// IsDialogMessage: keyboard navigation inside a dialog.
-fn is_dialog_message<M: GuestMemory + ?Sized>(
+fn is_dialog_message(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dialog: u32,
     message: GuestMessage,
 ) -> bool {
@@ -4044,7 +4044,7 @@ fn mnemonic_candidates(gui: &crate::win32::GuiState, parent: u32, out: &mut Vec<
 /// focus. Hidden controls do not count: a window that shows and hides
 /// pages of controls (WiX's installer has a "&Close" on several, #36)
 /// must press the one on show.
-fn dialog_accelerator<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, from: u32, ch: u32) -> bool {
+fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, from: u32, ch: u32) -> bool {
     let Some(wanted) = char::from_u32(ch).filter(|c| *c != '\0').and_then(|c| c.to_uppercase().next()) else {
         return false;
     };
@@ -4139,7 +4139,7 @@ fn message_box_icon_params(dialog: u32, kind: u32) -> Option<(CreateParams, u32)
 }
 
 /// Make the message box's icon control and give it its system icon.
-fn add_message_box_icon<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dialog: u32, kind: u32) {
+fn add_message_box_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, kind: u32) {
     let Some((params, id)) = message_box_icon_params(dialog, kind) else {
         return;
     };
@@ -4183,9 +4183,9 @@ fn set_windows_disabled(gui: &mut crate::win32::GuiState, windows: &[u32], disab
 }
 
 /// Show a modal message box built from standard controls.
-pub fn message_box<M: GuestMemory + ?Sized>(
+pub fn message_box(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     owner: u32,
     text: &[u8],
     caption: &[u8],
@@ -4346,9 +4346,9 @@ fn is_file_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
         .unwrap_or(false)
 }
 
-fn file_dialog_command<M: GuestMemory + ?Sized>(
+fn file_dialog_command(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dialog: u32,
     id: u32,
     code: u32,
@@ -4379,8 +4379,8 @@ fn file_dialog_command<M: GuestMemory + ?Sized>(
 }
 
 /// First wildcard pattern of an OPENFILENAME filter ("Name\0*.bmp;*.dib\0...").
-fn filter_patterns<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn filter_patterns(
+    memory: &mut dyn GuestMemory,
     filter_va: u32,
     index: u32,
 ) -> Vec<Vec<u8>> {
@@ -4419,15 +4419,15 @@ fn pattern_match(pattern: &[u8], name: &[u8]) -> bool {
 }
 
 /// GetOpenFileNameA / GetSaveFileNameA over the host directory backing C:.
-pub fn file_dialog<M: GuestMemory + ?Sized>(
+pub fn file_dialog(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     ofn: u32,
     save: bool,
 ) -> u32 {
     // OPENFILENAME in the process's layout (see `x64::OPENFILENAME`).
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::OPENFILENAME, ofn);
-    let field = |memory: &mut M, index: usize| view.get32(memory, index);
+    let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, index);
     let owner = field(memory, 1);
     let filter = field(memory, 3);
     let filter_index = field(memory, 6);
@@ -4507,7 +4507,7 @@ pub fn file_dialog<M: GuestMemory + ?Sized>(
         window.extra.resize(12, 0);
     }
     let child = |ctx: &ApiContext,
-                 memory: &mut M,
+                 memory: &mut dyn GuestMemory,
                  class: &str,
                  title: &[u8],
                  style: u32,
@@ -4650,9 +4650,9 @@ pub fn file_dialog<M: GuestMemory + ?Sized>(
 }
 
 /// Modal loop that leaves the dialog alive so results can be read.
-pub fn run_modal_keep<M: GuestMemory + ?Sized>(
+pub fn run_modal_keep(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dialog: u32,
     owner_top: u32,
 ) -> u32 {
@@ -4711,8 +4711,8 @@ const PRINTF_LARGEST: usize = 1 << 20;
 /// Format a C printf string. Arguments come from `args` (stack words) or,
 /// when `va_list` is set, from guest memory starting at that address.
 
-pub fn format_printf<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn format_printf(
+    memory: &mut dyn GuestMemory,
     format: &[u8],
     args: &[u32],
     va_list: Option<u32>,
@@ -4720,7 +4720,7 @@ pub fn format_printf<M: GuestMemory + ?Sized>(
     let mut out = Vec::new();
     let mut arg_index = 0usize;
     let mut va = va_list.unwrap_or(0);
-    let mut next = |memory: &mut M| -> u32 {
+    let mut next = |memory: &mut dyn GuestMemory| -> u32 {
         match va_list {
             Some(_) => {
                 let value = memory.read_u32(va).unwrap_or(0);
@@ -4941,9 +4941,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
     count: usize,
@@ -5686,7 +5686,7 @@ mod tests {
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
 /// layout: CtlType, CtlID, itemID, itemAction, itemState, hwndItem, hDC,
 /// rcItem (0, 0, width, height), itemData 0.
-fn send_draw_item<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, parent: u32, fields: [u32; 7], (width, height): (i32, i32)) {
+fn send_draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, fields: [u32; 7], (width, height): (i32, i32)) {
     let dis = user::scratch(ctx, 80);
     let _ = memory.write_bytes(dis, &[0u8; 80]);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::DRAWITEMSTRUCT, dis);

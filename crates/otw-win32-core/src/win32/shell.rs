@@ -128,7 +128,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn u16_at<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u16 {
+fn u16_at(memory: &mut dyn GuestMemory, va: u32) -> u16 {
     memory
         .read_bytes(va, 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
@@ -136,7 +136,7 @@ fn u16_at<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u16 {
 }
 
 /// The items of an ID list, as (address, size).
-fn items<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Vec<(u32, u32)> {
+fn items(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<(u32, u32)> {
     let mut list = Vec::new();
     if pidl == 0 {
         return list;
@@ -154,7 +154,7 @@ fn items<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Vec<(u32, u32)> 
 }
 
 /// Bytes of an ID list without its terminator.
-fn bytes_of<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Vec<u8> {
+fn bytes_of(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<u8> {
     let size: u32 = items(memory, pidl).iter().map(|(_, size)| size).sum();
     if size == 0 {
         Vec::new()
@@ -164,7 +164,7 @@ fn bytes_of<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Vec<u8> {
 }
 
 /// A new ID list (terminated) holding `bytes`.
-fn alloc_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, bytes: &[u8]) -> u32 {
+fn alloc_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
     let block = ctx
         .shared
         .borrow_mut()
@@ -208,7 +208,7 @@ pub fn guid_text(guid: &[u8]) -> String {
 
 /// Read a string that is ANSI on Windows 95 but may be UTF-16 (the `AW`
 /// exports take either; UTF-16 shows as a second byte of zero).
-fn read_aw<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
+fn read_aw(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
     let probe = memory.read_bytes(va, 2).unwrap_or_default();
     if probe.len() == 2 && probe[0] != 0 && probe[1] == 0 {
         let mut out = Vec::new();
@@ -226,9 +226,9 @@ fn read_aw<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {

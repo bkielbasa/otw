@@ -174,7 +174,7 @@ fn ole32_args(name: &str) -> Option<usize> {
 
 /// A BSTR of `bytes` bytes, copied from `source` unless it is NULL: the
 /// length before it, two zero bytes after.
-fn alloc_bstr<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, source: u32, bytes: u32) -> u32 {
+fn alloc_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, bytes: u32) -> u32 {
     let block = ctx.shared.borrow_mut().heap.alloc(bytes.saturating_add(6)).unwrap_or(0);
     if block == 0 {
         return 0;
@@ -192,7 +192,7 @@ fn alloc_bstr<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, source:
 }
 
 /// The length in characters of a NUL-terminated UTF-16 string.
-fn wide_length<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> usize {
+fn wide_length(memory: &mut dyn GuestMemory, va: u32) -> usize {
     if va == 0 {
         return 0;
     }
@@ -233,7 +233,7 @@ fn oleaut32_args(ordinal: u16) -> Option<usize> {
 
 /// The process-wide task allocator object: one vtable pointer followed by
 /// the vtable of Rust-backed IMalloc methods.
-fn malloc_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+fn malloc_object(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     let existing = ctx.shared.borrow().imalloc;
     if existing != 0 {
         return existing;
@@ -254,9 +254,9 @@ fn malloc_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u
 
 /// Build a COM object whose vtable is every BUILTIN_COM method with the
 /// given prefix, followed by `extra` bytes of instance data.
-fn com_object<M: GuestMemory + ?Sized>(
+fn com_object(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     prefix: &str,
     extra: u32,
 ) -> u32 {
@@ -283,7 +283,7 @@ fn com_object<M: GuestMemory + ?Sized>(
 }
 
 /// The IDataObject handed out by OleGetClipboard (one per process).
-fn data_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+fn data_object(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     let existing = ctx.shared.borrow().clipboard_object;
     if existing != 0 {
         return existing;
@@ -295,9 +295,9 @@ fn data_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32
 
 /// An IEnumFORMATETC over `formats`: instance data is the cursor, count
 /// and the format list.
-fn format_enumerator<M: GuestMemory + ?Sized>(
+fn format_enumerator(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     formats: &[u32],
     index: u32,
 ) -> u32 {
@@ -348,9 +348,9 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dll: &str,
     name: &ImportName,
     args: &[u32],
@@ -366,12 +366,12 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
     }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     // A pointer-sized result (an interface pointer, a handle) and a 32-bit one.
-    let out = |memory: &mut M, va: u32, value: u32| {
+    let out = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
         if va != 0 {
             let _ = memory.write_ptr(va, u64::from(value));
         }
     };
-    let out32 = |memory: &mut M, va: u32, value: u32| {
+    let out32 = |memory: &mut dyn GuestMemory, va: u32, value: u32| {
         if va != 0 {
             let _ = memory.write_u32(va, value);
         }
@@ -465,7 +465,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
         ImportName::ByName(name) => {
             let lower = dll.to_ascii_lowercase();
             // The leaves' COM objects' methods (`registry::ole_arg_count`).
-            if let Some(outcome) = crate::win32::dlls::registry::ole_call(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), &lower, name, args, count) {
+            if let Some(outcome) = crate::win32::dlls::registry::ole_call(ctx, &mut *memory, &lower, name, args, count) {
                 return outcome;
             }
             if lower == "ole32.dll" && crate::win32::shellfolder::arg_count(name).is_some() {
@@ -475,7 +475,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             // storage, out): the leaves' controls (the WebBrowser control).
             if lower == "ole32.dll" && name == "OleCreate" {
                 let clsid = memory.read_bytes(args[0], 16).unwrap_or_default();
-                if let Some(result) = crate::win32::dlls::registry::ole_create(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), &clsid, args[1], args[4], args[6]) {
+                if let Some(result) = crate::win32::dlls::registry::ole_create(ctx, &mut *memory, &clsid, args[1], args[4], args[6]) {
                     return ok(result);
                 }
             }

@@ -134,7 +134,7 @@ pub fn ansi_to_wide(bytes: &[u8]) -> Vec<u16> {
 }
 
 /// Read a NUL-terminated UTF-16 string (at most 32K characters).
-pub fn read_wstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u16> {
+pub fn read_wstr(memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
     let mut units = Vec::new();
     if va == 0 {
         return units;
@@ -156,7 +156,7 @@ pub fn read_wstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u16> {
     units
 }
 
-fn read_wide_n<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: usize) -> Vec<u16> {
+fn read_wide_n(memory: &mut dyn GuestMemory, va: u32, count: usize) -> Vec<u16> {
     memory
         .read_bytes(va, count.min(32768) * 2)
         .unwrap_or_default()
@@ -166,7 +166,7 @@ fn read_wide_n<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: usize) -
 }
 
 /// Write UTF-16 units, followed by a NUL when `nul`.
-pub fn write_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, units: &[u16], nul: bool) {
+pub fn write_wide(memory: &mut dyn GuestMemory, va: u32, units: &[u16], nul: bool) {
     let mut bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
     if nul {
         bytes.extend_from_slice(&[0, 0]);
@@ -176,7 +176,7 @@ pub fn write_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, units: &[u16
 
 /// Copy an ANSI string to a UTF-16 buffer of `capacity` characters
 /// (including the NUL), truncating like Win32.
-fn store_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, ansi: &[u8], capacity: u32) {
+fn store_wide(memory: &mut dyn GuestMemory, va: u32, ansi: &[u8], capacity: u32) {
     if va == 0 || capacity == 0 {
         return;
     }
@@ -197,20 +197,20 @@ impl Temps {
         block
     }
 
-    fn bytes<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, bytes: &[u8]) -> u32 {
+    fn bytes(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
         let block = self.alloc(ctx, bytes.len() as u32 + 2);
         let _ = memory.write_bytes(block, bytes);
         let _ = memory.write_bytes(block + bytes.len() as u32, &[0, 0]);
         block
     }
 
-    fn wide<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, units: &[u16]) -> u32 {
+    fn wide(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, units: &[u16]) -> u32 {
         let block = self.alloc(ctx, units.len() as u32 * 2 + 2);
         write_wide(memory, block, units, true);
         block
     }
 
-    fn zeroed<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, size: u32) -> u32 {
+    fn zeroed(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u32) -> u32 {
         let block = self.alloc(ctx, size);
         if block != 0 {
             let _ = memory.fill_bytes(block, 0, size.max(4) as usize);
@@ -228,7 +228,7 @@ impl Temps {
 
 /// A string argument (`LPCWSTR`) converted to an ANSI copy; resource and
 /// atom names (`MAKEINTRESOURCE`) pass through.
-fn ansi_arg<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, temps: &mut Temps, va: u32) -> u32 {
+fn ansi_arg(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Temps, va: u32) -> u32 {
     if va < 0x10000 {
         return va;
     }
@@ -413,9 +413,9 @@ pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dll: &str,
     name: &str,
     args: &[u32],
@@ -433,9 +433,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
 
 /// Call `a_name` with the converted arguments, then convert outputs back.
 #[allow(clippy::too_many_arguments)]
-fn wrap<M: GuestMemory + ?Sized>(
+fn wrap(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dll: &str,
     a_name: &str,
     args: &[u32],
@@ -497,9 +497,9 @@ fn wrap<M: GuestMemory + ?Sized>(
     Some(outcome)
 }
 
-fn call_a<M: GuestMemory + ?Sized>(
+fn call_a(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dll: &str,
     a_name: &str,
     args: &[u32],
@@ -557,18 +557,18 @@ fn holds_strings(ctx: &ApiContext, hwnd: u32, msg: u32) -> bool {
 /// Call `call` with a message's text converted: to UTF-16 when `to_wide`
 /// (an ANSI message reaching a Unicode procedure), to ANSI otherwise.
 #[allow(clippy::too_many_arguments)]
-pub fn convert_message<M: GuestMemory + ?Sized>(
+pub fn convert_message(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     to_wide: bool,
     hwnd: u32,
     msg: u32,
     wparam: u32,
     lparam: u32,
-    call: impl FnOnce(&mut M, u32, u32) -> u32,
+    call: impl FnOnce(&mut dyn GuestMemory, u32, u32) -> u32,
 ) -> u32 {
     let mut temps = Temps::default();
-    let read = |memory: &mut M, va: u32| -> Vec<u16> {
+    let read = |memory: &mut dyn GuestMemory, va: u32| -> Vec<u16> {
         if to_wide {
             ansi_to_wide(&read_cstr(memory, va))
         } else {
@@ -635,9 +635,9 @@ pub fn convert_message<M: GuestMemory + ?Sized>(
 
 /// Call a guest window or dialog procedure, giving a Unicode procedure its
 /// messages' text as UTF-16.
-pub fn call_proc<M: GuestMemory + ?Sized>(
+pub fn call_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     proc_va: u32,
     hwnd: u32,
     msg: u32,
@@ -645,7 +645,7 @@ pub fn call_proc<M: GuestMemory + ?Sized>(
     lparam: u32,
 ) -> Option<u32> {
     let x64 = ctx.shared.borrow().x64;
-    let call = |memory: &mut M, wparam: u32, lparam: u32| {
+    let call = |memory: &mut dyn GuestMemory, wparam: u32, lparam: u32| {
         if x64 {
             crate::win32::x64::call_proc(ctx, memory, proc_va, hwnd, msg, wparam, lparam)
         } else {
@@ -726,7 +726,7 @@ fn case_map(unit: u16, upper: bool) -> u16 {
 }
 
 /// A counted UTF-16 argument (`-1` = NUL-terminated).
-fn counted<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<u16> {
+fn counted(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Vec<u16> {
     if count as i32 >= 0 {
         read_wide_n(memory, va, count as usize)
     } else {
@@ -735,7 +735,7 @@ fn counted<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, count: u32) -> Vec<
 }
 
 /// A string allocated once per process and kept (GetCommandLineW etc.).
-fn cached_wide<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: &str, units: impl FnOnce(&mut M) -> Vec<u16>) -> u32 {
+fn cached_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: &str, units: impl FnOnce(&mut dyn GuestMemory) -> Vec<u16>) -> u32 {
     if let Some(&va) = ctx.shared.borrow().wide_strings.get(key) {
         return va;
     }
@@ -747,9 +747,9 @@ fn cached_wide<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, key: &
     va
 }
 
-fn native<M: GuestMemory + ?Sized>(
+fn native(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dll: &str,
     name: &str,
     args: &[u32],
@@ -878,7 +878,7 @@ fn native<M: GuestMemory + ?Sized>(
         }
         "SetEnvironmentVariableW" | "SetEnvironmentVariableA" => {
             let wide = name.ends_with('W');
-            let read = |memory: &mut M, va: u32| if wide { String::from_utf16_lossy(&read_wstr(memory, va)) } else { String::from_utf8_lossy(&read_cstr(memory, va)).into_owned() };
+            let read = |memory: &mut dyn GuestMemory, va: u32| if wide { String::from_utf16_lossy(&read_wstr(memory, va)) } else { String::from_utf8_lossy(&read_cstr(memory, va)).into_owned() };
             let key = read(memory, args[0]);
             let value = (args[1] != 0).then(|| read(memory, args[1]));
             crate::win32::env::set(ctx, &key, value.as_deref());
@@ -930,7 +930,7 @@ fn native<M: GuestMemory + ?Sized>(
         }
         "CompareStringA" | "LCMapStringA" | "GetStringTypeA" => {
             // The ANSI forms over the wide implementations (Latin-1).
-            let narrow = |memory: &mut M, va: u32, count: u32| -> Vec<u16> {
+            let narrow = |memory: &mut dyn GuestMemory, va: u32, count: u32| -> Vec<u16> {
                 let bytes = if count as i32 == -1 {
                     read_cstr(memory, va)
                 } else {
@@ -1516,7 +1516,7 @@ fn native<M: GuestMemory + ?Sized>(
             let operation = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[1]))).into_owned();
             let file = String::from_utf8_lossy(&wide_to_ansi(&read_wstr(memory, args[2]))).into_owned();
             let opens = operation.is_empty() || operation.eq_ignore_ascii_case("open") || operation.eq_ignore_ascii_case("runas");
-            let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
+            let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else { wide_to_ansi(&read_wstr(memory, va)) };
             let (parameters, directory) = (read(memory, args[3]), read(memory, args[4]));
             // A folder: the shell's folder window (#122).
             if crate::win32::explorer::shell_execute(ctx, operation.as_bytes(), file.as_bytes(), &directory) {
@@ -1577,12 +1577,12 @@ pub(crate) fn special_folder(ctx: &ApiContext, csidl: u32) -> Option<String> {
 }
 
 /// An item ID list for a file-system path (see `shellfolder`).
-pub(crate) fn make_pidl<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str) -> u32 {
+pub(crate) fn make_pidl(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str) -> u32 {
     let list = crate::win32::shellfolder::path_items("", path).unwrap_or_default();
     crate::win32::shellfolder::alloc_list(ctx, memory, &list)
 }
 
-pub(crate) fn pidl_path<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Option<Vec<u8>> {
+pub(crate) fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<Vec<u8>> {
     crate::win32::shellfolder::pidl_path(memory, pidl)
 }
 
@@ -1863,7 +1863,7 @@ pub fn lowered_version(real: OsVersion, supported: Option<crate::kernel::resourc
 /// service pack, an empty suite mask and VER_NT_WORKSTATION.
 /// GetVersionEx and ntdll's RtlGetVersion share it (the layout; the
 /// version GetVersionEx tells may be lowered: `compat_version`, #43, #131).
-pub fn write_version_info<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, version: &OsVersion, wide: bool) {
+pub fn write_version_info(memory: &mut dyn GuestMemory, info: u32, version: &OsVersion, wide: bool) {
     let size = memory.read_u32(info).unwrap_or(0);
     for (offset, value) in [(4, version.major), (8, version.minor), (12, version.build), (16, version.platform)] {
         let _ = memory.write_u32(info + offset, value);
@@ -1878,13 +1878,13 @@ pub fn write_version_info<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, ve
 }
 
 /// `VerifyVersionInfo(info, type mask, condition mask low, high)`.
-pub fn verify_version<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> u32 {
+pub fn verify_version(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
     let (info, types) = (args[0], args[1]);
     let mask = args[2] as u64 | (args[3] as u64) << 32;
     let condition = |bit: u32| ((mask >> (bit.trailing_zeros() * 3)) & 7) as u32;
     let ours = compat_version(ctx);
     let csd = if wide { 256 } else { 128 };
-    let read = |memory: &mut M, offset: u32, size: u32| -> u32 {
+    let read = |memory: &mut dyn GuestMemory, offset: u32, size: u32| -> u32 {
         let bytes = memory.read_bytes(info + offset, size as usize).unwrap_or_default();
         bytes.iter().rev().fold(0, |value, &b| value << 8 | b as u32)
     };

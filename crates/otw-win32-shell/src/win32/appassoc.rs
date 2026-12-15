@@ -77,18 +77,18 @@ pub fn is_class(clsid: &[u8]) -> bool {
     clsid == guid(CLSID) || clsid == guid(CLSID_UI)
 }
 
-fn refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32) -> u32 {
+fn refs(memory: &mut dyn GuestMemory, object: u32) -> u32 {
     let size = memory.ptr_size();
     memory.read_u32(object + size).unwrap_or(0)
 }
 
-fn set_refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, count: u32) {
+fn set_refs(memory: &mut dyn GuestMemory, object: u32, count: u32) {
     let size = memory.ptr_size();
     let _ = memory.write_u32(object + size, count);
 }
 
 /// `CoCreateInstance` of class `clsid`: the interface `iid` asks for.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, clsid: &[u8], iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid: &[u8], out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -109,7 +109,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, clsid: 
     S_OK
 }
 
-fn wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn wide(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         return String::new();
     }
@@ -117,7 +117,7 @@ fn wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
 }
 
 /// A string the caller frees with CoTaskMemFree.
-fn task_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) -> u32 {
+fn task_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     let units: Vec<u16> = text.encode_utf16().collect();
     let Some(address) = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2) else { return 0 };
     unicode::write_wide(memory, address, &units, true);
@@ -133,7 +133,7 @@ fn kind_of(query: &str) -> u32 {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

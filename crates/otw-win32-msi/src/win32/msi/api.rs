@@ -196,7 +196,7 @@ fn new_handle(ctx: &ApiContext, handle: Handle) -> u32 {
     id
 }
 
-fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
@@ -210,7 +210,7 @@ fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> St
 /// Write a string to (buffer, &length in characters) as MSI does: the
 /// length without the terminator; ERROR_MORE_DATA (and the length needed)
 /// when it does not fit.
-fn give_text<M: GuestMemory + ?Sized>(memory: &mut M, text: &str, buffer: u32, length: u32, wide: bool) -> u32 {
+fn give_text(memory: &mut dyn GuestMemory, text: &str, buffer: u32, length: u32, wide: bool) -> u32 {
     let units: Vec<u16> = if wide { text.encode_utf16().collect() } else { text.bytes().map(u16::from).collect() };
     if length == 0 {
         return if buffer == 0 { ERROR_SUCCESS } else { ERROR_INVALID_PARAMETER };
@@ -569,7 +569,7 @@ impl Job {
         }
     }
 
-    pub fn step<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, result: u32) -> Action {
+    pub fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, result: u32) -> Action {
         let mut sys = OtwSystem { ctx };
         match std::mem::replace(&mut self.waiting, Waiting::Nothing) {
             Waiting::Message(kind, record) => {
@@ -657,7 +657,7 @@ impl Job {
 
     /// The call that runs a DLL or program custom action; Err with the
     /// program's exit code when it ran already, Err(None) when it cannot.
-    fn custom_call<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, action: &str, kind: u32, source: &str, target: &str) -> Result<Action, Option<u32>> {
+    fn custom_call(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, action: &str, kind: u32, source: &str, target: &str) -> Result<Action, Option<u32>> {
         let mut sys = OtwSystem { ctx };
         match kind & 0x3F {
             // A DLL in the Binary table, or a file of the package: its
@@ -829,7 +829,7 @@ fn configure(ctx: &ApiContext, code: &str, state: u32, command: &str) -> Result<
 
 /// Install a package (or do what its properties ask) to the end, from
 /// inside the call: msiexec's.
-pub fn install_package<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, command: &str) -> u32 {
+pub fn install_package(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, command: &str) -> u32 {
     match install(ctx, path, command) {
         Ok(mut job) => {
             let first = job.step(ctx, memory, 0);
@@ -840,7 +840,7 @@ pub fn install_package<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
 }
 
 /// Remove an installed product (by its code, or its package's path).
-pub fn remove_product<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: &str, command: &str) -> u32 {
+pub fn remove_product(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: &str, command: &str) -> u32 {
     let started = if target.starts_with('{') {
         configure(ctx, target, INSTALLSTATE_ABSENT, command)
     } else {
@@ -866,7 +866,7 @@ impl jobs::Steps for Job {
 }
 
 /// A job function's job, started on its arguments.
-pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &str, args: &[u32]) -> (Option<jobs::Job>, Action) {
+pub fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, api: &str, args: &[u32]) -> (Option<jobs::Job>, Action) {
     let started = match api {
         "MsiInstallProductW" => {
             let (path, command) = (read_text(memory, args[0], true), read_text(memory, args[1], true));
@@ -937,7 +937,7 @@ fn format_record(ctx: &ApiContext, session: u32, record: u32) -> Option<String> 
     }))
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let wide = !name.ends_with('A');
@@ -1229,7 +1229,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     ok(value)
 }
 
-fn write_guid<M: GuestMemory + ?Sized>(memory: &mut M, code: &str, buffer: u32, wide: bool) {
+fn write_guid(memory: &mut dyn GuestMemory, code: &str, buffer: u32, wide: bool) {
     if wide {
         let units: Vec<u16> = code.encode_utf16().collect();
         unicode::write_wide(memory, buffer, &units, true);

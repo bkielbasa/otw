@@ -1290,7 +1290,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// A string argument: ANSI, or UTF-16 for the `W` functions.
-fn read_name<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+fn read_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
@@ -1299,7 +1299,7 @@ fn read_name<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> St
 }
 
 /// A UTF-16 string as ANSI bytes.
-fn read_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
+fn read_wide(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = va;
     while let Some(unit) = memory.read_bytes(at, 2) {
@@ -1333,8 +1333,8 @@ fn from_wide(bytes: &[u8]) -> Vec<u8> {
 
 /// Write a name into a buffer of `capacity` characters (with terminator).
 /// Returns false when it does not fit.
-fn write_name<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn write_name(
+    memory: &mut dyn GuestMemory,
     va: u32,
     capacity: u32,
     name: &str,
@@ -1351,8 +1351,8 @@ fn write_name<M: GuestMemory + ?Sized>(
 
 /// Copy value data to a caller's buffer (`size_va` holds its size in bytes
 /// and receives the size needed).
-fn write_data<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn write_data(
+    memory: &mut dyn GuestMemory,
     data: &[u8],
     data_va: u32,
     size_va: u32,
@@ -1381,9 +1381,9 @@ fn visible(kind: u32, data: &[u8], wide: bool) -> Vec<u8> {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {
@@ -1503,7 +1503,7 @@ pub fn native_key_name(path: &[String]) -> Option<String> {
 /// process whose broker intercepts NtOpenKey(Ex)/NtCreateKey: asked of
 /// the broker, as Windows' ADVAPI32 would through NTDLL. Whether the
 /// broker opened it (the handle written where the call asked).
-fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, base: &str, wide: bool, args: &[u32]) -> bool {
+fn brokered_open(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, wide: bool, args: &[u32]) -> bool {
     let Some(mut path) = with(|r| r.path(args[0])) else {
         return false;
     };
@@ -1529,7 +1529,7 @@ fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, base
     true
 }
 
-fn call_transacted<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, pid: u32, name: &str, wide: bool, args: &[u32]) -> u32 {
+fn call_transacted(memory: &mut dyn GuestMemory, token: &Token, pid: u32, name: &str, wide: bool, args: &[u32]) -> u32 {
     let (name, args, named) = match name {
         "RegCreateKeyTransacted" => ("RegCreateKeyEx", &args[..9], Some(args[9])),
         "RegOpenKeyTransacted" => ("RegOpenKeyEx", &args[..5], Some(args[5])),
@@ -1690,7 +1690,7 @@ const WRITE_ACCESS: u32 = 0x0002 | 0x0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0
 
 /// The data a value is set to (`size` bytes at `va`), as it is kept:
 /// strings in ANSI, with their terminator.
-fn value_data<M: GuestMemory + ?Sized>(memory: &mut M, kind: u32, va: u32, size: u32, wide: bool) -> Vec<u8> {
+fn value_data(memory: &mut dyn GuestMemory, kind: u32, va: u32, size: u32, wide: bool) -> Vec<u8> {
     let mut data = memory.read_bytes(va, size as usize).unwrap_or_default();
     if is_string(kind) {
         if wide {
@@ -1704,11 +1704,11 @@ fn value_data<M: GuestMemory + ?Sized>(memory: &mut M, kind: u32, va: u32, size:
     data
 }
 
-fn call<M: GuestMemory + ?Sized>(memory: &mut M, token: &Token, name: &str, wide: bool, args: &[u32]) -> u32 {
+fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, args: &[u32]) -> u32 {
     let Some(base) = with(|r| r.path(args[0])) else {
         return BAD_HANDLE;
     };
-    let sub_path = |memory: &mut M, va: u32| {
+    let sub_path = |memory: &mut dyn GuestMemory, va: u32| {
         let mut path = base.clone();
         path.extend(split(&read_name(memory, va, wide).replace('/', "\\")));
         path

@@ -197,7 +197,7 @@ fn log_failure(name: &str, error: u32) {
 /// Start the automatic services (`plan`), as the calling process
 /// (services.exe, LocalSystem), the delayed ones `delayed_ms` after the
 /// others. Failures are logged; the rest go on.
-pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, delayed_ms: u64) -> Outcome {
+pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, delayed_ms: u64) -> Outcome {
     let plan = plan(&services(), &group_order());
     eprintln!(
         "[services] boot: {} automatic services to start, {} delayed",
@@ -244,7 +244,7 @@ pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, delayed_ms
 
 /// Start one service as StartService does; when others depend on it,
 /// wait (as long as StartService would) for it to say it is RUNNING.
-fn start_one<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, wait_running: bool) -> Result<(), u32> {
+fn start_one(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, wait_running: bool) -> Result<(), u32> {
     let current = status(name);
     if current.state == SERVICE_RUNNING {
         return Ok(());

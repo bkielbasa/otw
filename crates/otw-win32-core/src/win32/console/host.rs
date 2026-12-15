@@ -300,7 +300,7 @@ pub fn selection_text(rows: &[Vec<Cell>], first_row: i32, selection: ((i32, i32)
     out
 }
 
-fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, full: bool) {
+fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, full: bool) {
     let Some((console, top, selection)) = with_view(ctx, hwnd, |v| (v.console, v.top, v.selection)) else { return };
     let Some(snap) = snapshot(console, top) else { return };
     let (cw, ch) = cell_size();
@@ -389,11 +389,11 @@ fn draw_cell(p: &mut crate::win32::user::Painter<'_>, x: i32, y: i32, cell: Cell
 
 // ── The host program ──
 
-fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, function: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, function: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(function.into()), args, 0).map(|o| o.value).unwrap_or(0)
 }
 
-fn guest_bytes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, bytes: &[u8]) -> u32 {
+fn guest_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
     let va = crate::win32::user::scratch(ctx, bytes.len() as u32 + 1);
     let _ = memory.write_bytes(va, bytes);
     let _ = memory.write_bytes(va + bytes.len() as u32, &[0]);
@@ -417,7 +417,7 @@ fn register_class(ctx: &ApiContext) {
 
 /// `CONHOST.EXE <console>`: show the console in a window until its last
 /// process ends.
-pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     let line = String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned();
     let Some(console) = line.split_whitespace().last().and_then(|id| id.parse::<u32>().ok()) else { return 1 };
     let me = ctx.shared.borrow().pid;
@@ -435,7 +435,7 @@ pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
     let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
     let (columns, lines) = super::with(|s| s.consoles.get(&console).map(|c| (c.screen().window.2, c.screen().window.3))).unwrap_or((80, 25));
     let rect = crate::win32::user::scratch(ctx, 16);
-    let fit = |columns: i32, lines: i32, memory: &mut M| {
+    let fit = |columns: i32, lines: i32, memory: &mut dyn GuestMemory| {
         for (i, v) in [0, 0, columns * cw + 17, lines * ch].iter().enumerate() {
             let _ = memory.write_u32(rect + 4 * i as u32, *v as u32);
         }
@@ -542,7 +542,7 @@ fn type_key(ctx: &ApiContext, hwnd: u32, key: Key) {
     crate::win32::kobj::notify();
 }
 
-fn copy_selection<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> bool {
+fn copy_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
     let Some((console, selection)) = with_view(ctx, hwnd, |v| (v.console, v.selection.take())) else { return false };
     let Some(selection) = selection else { return false };
     let first = selection.0 .1.min(selection.1 .1);
@@ -557,7 +557,7 @@ fn copy_selection<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
     true
 }
 
-fn paste<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn paste(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let Some(mut units) = crate::win32::clipboard::get_unicode_text(ctx, memory) else { return };
     while units.last() == Some(&0) {
         units.pop();
@@ -598,7 +598,7 @@ fn scroll(ctx: &ApiContext, hwnd: u32, rows: i32) {
     with_view(ctx, hwnd, |v| v.top = (next < snap.window_top).then_some(next));
 }
 
-fn update_scroll_bar<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn update_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let Some((console, top)) = with_view(ctx, hwnd, |v| (v.console, v.top)) else { return };
     let Some(snap) = snapshot(console, top) else { return };
     let info = crate::win32::user::scratch(ctx, 28);
@@ -611,8 +611,8 @@ fn update_scroll_bar<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 }
 
 /// The console window's procedure.
-pub fn window_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let def = |memory: &mut M| crate::win32::user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let def = |memory: &mut dyn GuestMemory| crate::win32::user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     match msg {
         WM_CREATE => 0,
         WM_ERASEBKGND => 1,
@@ -879,7 +879,7 @@ pub fn window_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hw
 }
 
 /// `CONHOST.EXE`'s program.
-pub fn program<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, count: usize) -> ApiOutcome {
+pub fn program(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> ApiOutcome {
     let code = run(ctx, memory);
     ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
 }

@@ -75,7 +75,7 @@ pub struct TreeView {
     indent: i32,
 }
 
-fn rd<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u32 {
+fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
     memory.read_u32(va).unwrap_or(0)
 }
 
@@ -89,7 +89,7 @@ fn style(ctx: &ApiContext, hwnd: u32) -> u32 {
     ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0)
 }
 
-fn text_of<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Vec<u8> {
+fn text_of(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
     if wide {
         unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
     } else {
@@ -99,7 +99,7 @@ fn text_of<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Vec<
 
 /// Apply a TVITEM's fields (mask at 0, state 8, state mask 12, text 16,
 /// image 24, selected image 28, children 32, lParam 36) to an item.
-fn apply_item<M: GuestMemory + ?Sized>(memory: &mut M, item: &mut TreeItem, va: u32, wide: bool) {
+fn apply_item(memory: &mut dyn GuestMemory, item: &mut TreeItem, va: u32, wide: bool) {
     // TVITEM in the process's layout: mask, hItem, state, stateMask,
     // pszText, cchTextMax, iImage, iSelectedImage, cChildren, lParam.
     let v = View::new(memory, &TVITEM, va);
@@ -127,7 +127,7 @@ fn apply_item<M: GuestMemory + ?Sized>(memory: &mut M, item: &mut TreeItem, va: 
 }
 
 /// Fill a TVITEM from an item, as its mask asks.
-fn write_item<M: GuestMemory + ?Sized>(memory: &mut M, handle: u32, item: &TreeItem, va: u32, wide: bool) {
+fn write_item(memory: &mut dyn GuestMemory, handle: u32, item: &TreeItem, va: u32, wide: bool) {
     let v = View::new(memory, &TVITEM, va);
     let mask = v.get32(memory, 0);
     v.set(memory, 1, handle);
@@ -162,7 +162,7 @@ fn write_item<M: GuestMemory + ?Sized>(memory: &mut M, handle: u32, item: &TreeI
 }
 
 /// Offsets in an NMTREEVIEW: (action, itemOld, itemNew), after the NMHDR.
-fn nmtreeview_offsets<M: GuestMemory + ?Sized>(memory: &M) -> (u32, u32, u32, u32) {
+fn nmtreeview_offsets(memory: &dyn GuestMemory) -> (u32, u32, u32, u32) {
     let x64 = memory.ptr_size() == 8;
     let header = NMHDR.size(x64);
     let align = if x64 { 8 } else { 4 };
@@ -225,7 +225,7 @@ fn client_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
 
 /// Send WM_NOTIFY with an NMTREEVIEW (header, action, old item, new item,
 /// point) or a plain NMHDR.
-fn notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, code: u32, action: u32, old: u32, new: u32) -> u32 {
+fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, action: u32, old: u32, new: u32) -> u32 {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
         None => return 0,
@@ -260,7 +260,7 @@ fn notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, 
 /// The fields filled in NMTREEVIEW items.
 const TVIF_HANDLE_ALL: u32 = TVIF_STATE | TVIF_PARAM | TVIF_IMAGE | TVIF_SELECTEDIMAGE | 0x10;
 
-fn select<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, handle: u32, action: u32) {
+fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, action: u32) {
     let old = with_tree(ctx, hwnd, |tree| tree.selected);
     if old == handle {
         return;
@@ -282,7 +282,7 @@ fn select<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, 
 }
 
 /// TVE_COLLAPSE 1, TVE_EXPAND 2, TVE_TOGGLE 3.
-fn expand<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, handle: u32, how: u32) -> u32 {
+fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, how: u32) -> u32 {
     let Some(expanded) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| i.state & TVIS_EXPANDED != 0)) else {
         return 0;
     };
@@ -359,7 +359,7 @@ fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
 
 /// Show the vertical scroll bar while the rows overflow the window, and
 /// keep its range, page and position in step with the first visible row.
-fn sync_scroll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let total = with_tree(ctx, hwnd, |tree| rows(tree).len());
     let fits = |ctx: &ApiContext| (client_size(ctx, hwnd).1 / ROW_HEIGHT).max(1) as usize;
     user::show_scroll_bar(ctx, memory, hwnd, 1, total > fits(ctx));
@@ -374,7 +374,7 @@ fn sync_scroll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: 
 }
 
 /// Scroll so that `top` is the first visible row.
-fn scroll_to<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, top: i64) {
+fn scroll_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, top: i64) {
     with_tree(ctx, hwnd, |tree| tree.top = top.max(0) as usize);
     sync_scroll(ctx, memory, hwnd);
     invalidate(ctx, hwnd);
@@ -388,7 +388,7 @@ fn state_image(state: u32) -> Option<i32> {
     (index > 0).then_some(index as i32)
 }
 
-fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     sync_scroll(ctx, memory, hwnd);
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -447,7 +447,7 @@ fn paint<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
     user::free_scratch(ctx, ps);
 }
 
-pub fn treeview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
         // TVM_INSERTITEMA/W: TVINSERTSTRUCT { parent, insert after, TVITEM }
         0x1100 | 0x1132 => {

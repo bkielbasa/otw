@@ -135,7 +135,7 @@ fn object_name(memory: &mut dyn GuestMemory, attributes: u32) -> Option<String> 
     Some(String::from_utf16_lossy(&units))
 }
 
-fn win32<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
 }
 
@@ -151,7 +151,7 @@ fn kernel(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u3
 
 /// CloseHandle of a handle the process holds (its own, or one another
 /// process, its broker, gave it).
-pub fn close_handle<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) {
+pub fn close_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
     if crate::win32::ipc::is_shared_object(ctx, handle) {
         crate::win32::ipc::close_object(ctx, handle);
     } else {
@@ -503,7 +503,7 @@ fn signal_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, 
 /// Where NTDLL's stub for `name` is, if NTDLL has it: 32 bytes each in a
 /// 64-bit x64 process, 16 in an ARM64 one, 16 in a 32-bit one
 /// (`nt::STUB_SIZE32`).
-fn stub_of<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, name: &str) -> Option<u32> {
+fn stub_of(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str) -> Option<u32> {
     let index = ctx.shared.borrow().nt.services.iter().position(|&n| n == name)? as u32;
     let size = if memory.ptr_size() != 8 {
         crate::win32::nt::STUB_SIZE32
@@ -515,7 +515,7 @@ fn stub_of<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, name: &str) ->
     Some(crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * size)
 }
 
-fn arm64<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> bool {
+fn arm64(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     memory.is_arm64() || ctx.shared.borrow().arm64
 }
 
@@ -527,7 +527,7 @@ fn arm64<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> bool {
 /// 32-bit interception keeps its `mov eax, index` and `mov edx`: it puts
 /// its own thunk in EDX and jumps (`jmp edx`), so the stub is OTW's only
 /// while EDX is still the service call and the call a `call edx`.
-pub fn intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<u32> {
+pub fn intercepted(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
     let stub = stub_of(ctx, memory, name)?;
     if memory.ptr_size() == 8 {
         let code = memory.read_bytes(stub, 8)?;
@@ -548,7 +548,7 @@ pub const BROKERED: &[&str] = &[
 ];
 
 /// Which of [`BROKERED`] the process's broker intercepts.
-pub fn interceptions<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Vec<&'static str> {
+pub fn interceptions(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<&'static str> {
     BROKERED.iter().copied().filter(|name| intercepted(ctx, memory, name).is_some()).collect()
 }
 
@@ -600,7 +600,7 @@ struct Block(u32);
 impl Block {
     const HEAD: u32 = 0x100;
 
-    fn new<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<Self> {
+    fn new(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<Self> {
         let wide = memory.ptr_size() == 8;
         let units: Vec<u16> = name.encode_utf16().collect();
         let block = ctx.shared.borrow_mut().heap.alloc(Self::HEAD + units.len() as u32 * 2 + 2)?;
@@ -641,7 +641,7 @@ impl Block {
 /// refuses: its NTSTATUS. `None` when the broker does not intercept it,
 /// or when this is already a system service the interception called (the
 /// original it calls must not go to the broker again).
-fn call_intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u64]) -> Option<u32> {
+fn call_intercepted(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u32> {
     if ctx.shared.borrow().nt.in_service {
         return None;
     }
@@ -658,7 +658,7 @@ fn call_intercepted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, n
 /// CreateFile would do, call NtCreateFile (the interception, which asks
 /// the broker). The handle, or `None` (then CreateFile fails as it
 /// would have, access denied).
-pub fn brokered_open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> Option<u32> {
+pub fn brokered_open(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> Option<u32> {
     if ctx.shared.borrow().nt.in_service || intercepted(ctx, memory, "NtCreateFile").is_none() {
         return None;
     }
@@ -709,7 +709,7 @@ pub const FOR_A_FILE: u32 = 0x20 | 0x40;
 /// refuses it: the open through the broker's interception of NtOpenFile
 /// (or of NtCreateFile, FILE_OPEN). The handle, valid in this process,
 /// or `None` (then the call fails as it would have, access denied).
-pub fn brokered_open_existing<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, access: u32, share: u32, options: u32) -> Option<u32> {
+pub fn brokered_open_existing(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, access: u32, share: u32, options: u32) -> Option<u32> {
     if ctx.shared.borrow().nt.in_service {
         return None;
     }
@@ -758,7 +758,7 @@ impl Attributes {
 /// NtQueryAttributesFile, which has no size) through the broker's
 /// interception, which asks the broker. `None` when the broker does not
 /// intercept them or refuses.
-pub fn brokered_attributes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str) -> Option<Attributes> {
+pub fn brokered_attributes(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str) -> Option<Attributes> {
     if ctx.shared.borrow().nt.in_service {
         return None;
     }
@@ -793,7 +793,7 @@ pub fn brokered_attributes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &m
 /// MoveFileEx does, NtSetInformationFile(FileRenameInformation) through
 /// the broker's interception, which asks the broker. Whether it was
 /// moved.
-pub fn brokered_rename<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, to: &str, replace: bool) -> bool {
+pub fn brokered_rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str, replace: bool) -> bool {
     if ctx.shared.borrow().nt.in_service || intercepted(ctx, memory, "NtSetInformationFile").is_none() {
         return false;
     }
@@ -825,7 +825,7 @@ pub fn brokered_rename<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
 /// broker's interception, which asks the broker. The key's handle and,
 /// for a key made, REG_CREATED_NEW_KEY (1) or REG_OPENED_EXISTING_KEY (2);
 /// `None` when the broker does not intercept it or refuses.
-pub fn brokered_key<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, native: &str, access: u32, create: Option<u32>) -> Option<(u32, u32)> {
+pub fn brokered_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, native: &str, access: u32, create: Option<u32>) -> Option<(u32, u32)> {
     if ctx.shared.borrow().nt.in_service {
         return None;
     }

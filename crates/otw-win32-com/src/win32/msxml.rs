@@ -360,7 +360,7 @@ fn layout_of(kind: Kind) -> &'static str {
 }
 
 /// A new guest object for `target` of document `doc`.
-fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32, target: Target) -> u32 {
+fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, target: Target) -> u32 {
     let layout = match &target {
         Target::Node(node) => {
             let kind = ctx.shared.borrow().ext.get::<XmlState>().docs.get(&doc).map(|d| d.tree.nodes[*node].kind).unwrap_or(Kind::Element);
@@ -394,7 +394,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u3
     object
 }
 
-fn new_document<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+fn new_document(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     let doc = {
         let mut shared = ctx.shared.borrow_mut();
         shared.ext.get_mut::<XmlState>().next_doc += 1;
@@ -409,7 +409,7 @@ fn new_document<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u3
 }
 
 /// CoCreateInstance of a DOMDocument class.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -456,7 +456,7 @@ fn release(ctx: &ApiContext, object: u32) -> u32 {
     left
 }
 
-fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -502,7 +502,7 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
 
 /// A BSTR holding `text` (in the process heap, as SysAllocString makes
 /// them).
-fn bstr<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) -> u32 {
+fn bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let block = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 + 6).unwrap_or(0);
     if block == 0 {
@@ -514,7 +514,7 @@ fn bstr<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) -
     block + 4
 }
 
-fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn read_text(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         return String::new();
     }
@@ -523,7 +523,7 @@ fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
 
 /// A VARIANT's value as text (strings, numbers, booleans), from the stack
 /// slots it was passed in (type in the first, value in the third).
-fn variant_text<M: GuestMemory + ?Sized>(memory: &mut M, slots: &[u32]) -> Option<String> {
+fn variant_text(memory: &mut dyn GuestMemory, slots: &[u32]) -> Option<String> {
     let vt = slots[0] as u16;
     let value = slots[2];
     Some(match vt {
@@ -537,7 +537,7 @@ fn variant_text<M: GuestMemory + ?Sized>(memory: &mut M, slots: &[u32]) -> Optio
 }
 
 /// Write a VARIANT: a string, or VT_NULL.
-fn write_variant<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32, text: Option<&str>) {
+fn write_variant(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, text: Option<&str>) {
     if va == 0 {
         return;
     }
@@ -554,14 +554,14 @@ fn write_variant<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: 
     }
 }
 
-fn write_bool<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: bool) {
+fn write_bool(memory: &mut dyn GuestMemory, va: u32, value: bool) {
     if va != 0 {
         let _ = memory.write_bytes(va, &(if value { VARIANT_TRUE } else { 0 }).to_le_bytes());
     }
 }
 
 /// Hand out a node object (or NULL with S_FALSE).
-fn give_node<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32, node: Option<usize>, out: u32) -> u32 {
+fn give_node(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, node: Option<usize>, out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -578,7 +578,7 @@ fn give_node<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32
     }
 }
 
-fn give_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32, nodes: Vec<usize>, out: u32) -> u32 {
+fn give_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, nodes: Vec<usize>, out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -587,7 +587,7 @@ fn give_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32
     S_OK
 }
 
-fn give_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str, out: u32) -> u32 {
+fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -596,7 +596,7 @@ fn give_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &s
     S_OK
 }
 
-fn give_u32<M: GuestMemory + ?Sized>(memory: &mut M, value: u32, out: u32) -> u32 {
+fn give_u32(memory: &mut dyn GuestMemory, value: u32, out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -657,7 +657,7 @@ fn type_string(kind: Kind) -> &'static str {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -772,9 +772,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     ok(value)
 }
 
-fn node_method<M: GuestMemory + ?Sized>(
+fn node_method(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     doc: u32,
     node: usize,
     interface: &str,
@@ -1093,8 +1093,8 @@ fn clone_node(tree: &mut Document, node: usize, deep: bool) -> usize {
     copy
 }
 
-fn document_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, doc: u32, method: &str, args: &[u32]) -> u32 {
-    let create = |ctx: &ApiContext, memory: &mut M, kind: Kind, name: &str, value: &str, out: u32| -> u32 {
+fn document_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, doc: u32, method: &str, args: &[u32]) -> u32 {
+    let create = |ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, name: &str, value: &str, out: u32| -> u32 {
         let mut node = None;
         if let Some(d) = ctx.shared.borrow_mut().ext.get_mut::<XmlState>().docs.get_mut(&doc) {
             node = Some(d.tree.add(kind, name, value));

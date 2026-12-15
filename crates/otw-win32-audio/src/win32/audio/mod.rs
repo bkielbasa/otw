@@ -108,7 +108,7 @@ pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
 }
 
 /// Call one, with its arguments in full width (32-bit callers' widened).
-pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(dll, name)?;
     let outcome = match stem(dll).as_str() {
         "avrt" => wasapi::avrt_call(ctx, name, args, count),
@@ -137,7 +137,7 @@ pub fn tracing() -> bool {
 
 /// Look at what has played: complete buffers, set events, queue the
 /// notices; then give them. Cheap when the process plays nothing.
-pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let busy = match ctx.shared.try_borrow() {
         Ok(shared) => shared.ext.find::<State>().is_some_and(|state| state.busy() && !state.delivering),
         Err(_) => false,
@@ -153,7 +153,7 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 }
 
 /// Give the program the notices queued.
-pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let notices = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(state) = shared.ext.find_mut::<State>() else {
@@ -185,7 +185,7 @@ pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 }
 
 /// Call another function of the subsystem.
-fn api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> u32 {
+fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
 }
 
@@ -234,7 +234,7 @@ fn play_and_wait(ctx: &ApiContext, frames: &[[f32; 2]], rate: u32) {
 }
 
 /// `Beep(frequency, duration)`: a tone, played to its end.
-fn beep<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M, frequency: u32, ms: u32) {
+fn beep(ctx: &ApiContext, _memory: &mut dyn GuestMemory, frequency: u32, ms: u32) {
     if !(37..=32767).contains(&frequency) {
         return;
     }

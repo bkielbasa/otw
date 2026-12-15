@@ -231,7 +231,7 @@ pub fn nc_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
 /// Ask a 64-bit program's window for its client area (WM_NCCALCSIZE with
 /// the window rectangle): a program may claim the caption for itself.
 /// The standard frame is what DefWindowProc gives.
-pub fn calc_nc_size<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if !ctx.shared.borrow().x64 {
         return;
     }
@@ -1162,9 +1162,9 @@ pub fn draw_scroll_bar(
 
 /// Call a window procedure. Rust-backed procedures are dispatched directly;
 /// everything else runs as guest code.
-pub fn call_wndproc<M: GuestMemory + ?Sized>(
+pub fn call_wndproc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     proc_va: u32,
     hwnd: u32,
     msg: u32,
@@ -1181,14 +1181,14 @@ pub fn call_wndproc<M: GuestMemory + ?Sized>(
     crate::win32::unicode::call_proc(ctx, memory, proc_va, hwnd, msg, wparam, lparam).unwrap_or(0)
 }
 
-fn print_client<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, hwnd: u32, target: u32) {
+fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, hwnd: u32, target: u32) {
     let Some((width, height)) = ctx.shared.borrow().gui.window(hwnd).map(client_size) else { return };
     {
         let mut shared = ctx.shared.borrow_mut();
         invalidate(&mut shared.gui, hwnd, None, true, false);
     }
     builtin_proc(ctx, memory, name, &[hwnd, WM_PAINT, 0, 0]);
-    let call = |memory: &mut M, dll: &str, function: &str, args: &[u32]| {
+    let call = |memory: &mut dyn GuestMemory, dll: &str, function: &str, args: &[u32]| {
         crate::win32::dispatch_with_memory(ctx, memory, dll, &crate::kernel::pe::ImportName::ByName(function.into()), args, 0)
             .map(|o| o.value)
             .unwrap_or(0)
@@ -1200,9 +1200,9 @@ fn print_client<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     }
 }
 
-fn builtin_proc<M: GuestMemory + ?Sized>(
+fn builtin_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> u32 {
@@ -1218,7 +1218,7 @@ fn builtin_proc<M: GuestMemory + ?Sized>(
         return 0;
     }
     // The leaves' window classes (the common controls').
-    if let Some(value) = crate::win32::dlls::registry::window_proc(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), name, hwnd, msg, wparam, lparam) {
+    if let Some(value) = crate::win32::dlls::registry::window_proc(ctx, &mut *memory, name, hwnd, msg, wparam, lparam) {
         return value;
     }
     match name {
@@ -1265,7 +1265,7 @@ pub fn screen_changed(gui: &mut GuiState, width: i32, height: i32) {
 /// Tell this thread's top-level windows the screen changed (as Windows
 /// broadcasts it): maximized windows fill the new work area, then every
 /// one gets WM_DISPLAYCHANGE (bits a pixel; the width and height).
-fn display_changed<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+fn display_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if ctx.shared.borrow().gui.display_pending.is_empty() {
         return;
     }
@@ -1295,9 +1295,9 @@ fn display_changed<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 }
 
 /// Synchronously send a message to a window.
-pub fn send<M: GuestMemory + ?Sized>(
+pub fn send(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -1355,9 +1355,9 @@ const SEND_PATIENCE_MS: u64 = 5000;
 /// procedure runs on the window's own thread, when its message loop next
 /// looks for messages, while the sender waits. None when the window is the
 /// caller's own (or any thread's): the caller delivers it at once.
-pub fn send_across_threads<M: GuestMemory + ?Sized>(
+pub fn send_across_threads(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     wide: bool,
     args: &[u32],
 ) -> Option<u32> {
@@ -1442,7 +1442,7 @@ pub fn send_across_threads<M: GuestMemory + ?Sized>(
 
 /// Deliver the messages other threads sent to this thread's windows, and
 /// hand each sender its result. Returns whether any was delivered.
-pub fn deliver_sent<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let me = memory.current_thread();
     let mut delivered = false;
     // What other processes sent this one's windows.
@@ -1511,7 +1511,7 @@ const HWND_BROADCAST: u32 = 0xFFFF;
 /// messages, and the caller is called back when it next does
 /// (GetMessage, PeekMessage). HWND_BROADCAST: each top-level window, a
 /// call back for each.
-pub fn send_message_callback<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wide: bool, args: &[u32]) -> u32 {
+pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> u32 {
     let (hwnd, message, wparam, lparam, callback) = (args[0], args[1], args[2], args[3], args[4]);
     // A 64-bit program's data, whole (#283).
     let data = crate::win32::x64::whole(ctx, args[5]);
@@ -1562,7 +1562,7 @@ pub fn send_message_callback<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: 
 }
 
 /// A SENDASYNCPROC: `(hwnd, msg, data, result)`.
-fn call_send_callback<M: GuestMemory + ?Sized>(memory: &mut M, callback: u32, hwnd: u32, message: u32, data: u64, result: u64) {
+fn call_send_callback(memory: &mut dyn GuestMemory, callback: u32, hwnd: u32, message: u32, data: u64, result: u64) {
     if callback != 0 {
         let _ = memory.call_guest_wide(callback, &[u64::from(hwnd), u64::from(message), data, result]);
     }
@@ -1570,7 +1570,7 @@ fn call_send_callback<M: GuestMemory + ?Sized>(memory: &mut M, callback: u32, hw
 
 /// Call back for the messages this thread sent with SendMessageCallback
 /// that other threads have answered. Returns whether any was called.
-pub fn send_callbacks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+pub fn send_callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let me = memory.current_thread();
     let mut called = false;
     loop {
@@ -1591,7 +1591,7 @@ pub fn send_callbacks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M)
 /// (written at `msg`) goes to the thread's hooks first, with whether it is
 /// taken off the queue (PM_REMOVE). Qt's event dispatcher has one: it is
 /// where it lets itself be woken for posted events again (#126).
-fn get_message_hooks<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, msg: u32, remove: bool) {
+fn get_message_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, remove: bool) {
     if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
         let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, 0, u32::from(remove), msg);
     }
@@ -1628,9 +1628,9 @@ pub fn class_extra(ctx: &ApiContext, hwnd: u32, index: u32, width: usize, new: O
 }
 
 /// Call the hook chain of `kind` starting after `after` (0 = from the top).
-fn call_hooks<M: GuestMemory + ?Sized>(
+fn call_hooks(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     kind: i32,
     after: u32,
     code: u32,
@@ -1957,7 +1957,7 @@ fn desk_wallpaper(ctx: &ApiContext) -> crate::win32::wallpaper::Wallpaper {
 /// background; SPIF_UPDATEINIFILE (1) keeps it as the user's. FALSE (and
 /// ERROR_FILE_NOT_FOUND) for a picture that is not there or not one OTW
 /// reads.
-fn set_desk_wallpaper<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path_va: u32, flags: u32) -> u32 {
+fn set_desk_wallpaper(ctx: &ApiContext, memory: &mut dyn GuestMemory, path_va: u32, flags: u32) -> u32 {
     use crate::win32::wallpaper::{self, Wallpaper};
     let hive = user_hive(ctx);
     let wallpaper = match path_va {
@@ -2021,7 +2021,7 @@ fn find_class<'a>(gui: &'a GuiState, class_va_or_name: &str) -> Option<&'a Guest
         .find(|c| c.name.eq_ignore_ascii_case(class_va_or_name))
 }
 
-fn class_name_from<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> String {
+fn class_name_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> String {
     if va < 0x10000 {
         return class_name_of_atom(ctx, va);
     }
@@ -2122,9 +2122,9 @@ pub fn free_scratch(ctx: &ApiContext, va: u32) {
     }
 }
 
-pub fn create_window<M: GuestMemory + ?Sized>(
+pub fn create_window(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     params: CreateParams,
 ) -> u32 {
     ensure_builtin_classes(ctx);
@@ -2409,9 +2409,9 @@ fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     shared.gui.mark_dirty();
 }
 
-pub fn destroy_window<M: GuestMemory + ?Sized>(
+pub fn destroy_window(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
 ) -> bool {
     let info = {
@@ -2548,9 +2548,9 @@ pub fn other_window(gui: &GuiState, hwnd: u32, owner: u32) -> Option<u32> {
 }
 
 /// `ShowWindow`. Returns whether the window was previously visible.
-pub fn show_window<M: GuestMemory + ?Sized>(
+pub fn show_window(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     cmd: u32,
 ) -> bool {
@@ -2773,7 +2773,7 @@ pub fn shown_to_the_user(window: &GuestWindow) -> bool {
 /// its own window is activated, another process's is activated by that
 /// process's thread; when they do not, nothing is activated and the
 /// window's taskbar button flashes instead (#138).
-pub fn set_foreground_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> bool {
+pub fn set_foreground_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
     let me = ctx.shared.borrow().pid;
     if let Some(owner) = crate::win32::xmsg::other_process(ctx, hwnd) {
         if !crate::win32::kobj::with(|k| k.running(owner)) {
@@ -2818,7 +2818,7 @@ pub fn flash_window(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
 }
 
 /// Activate a top-level window: z-order, WM_NCACTIVATE, WM_ACTIVATE, focus.
-pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, how: u32) {
+pub fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, how: u32) {
     let top = {
         let shared = ctx.shared.borrow();
         shared.gui.top_level_for(hwnd)
@@ -2924,7 +2924,7 @@ pub fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
 
 /// This program lost the foreground to another one: its active window
 /// becomes inactive and loses the focus, as with WM_ACTIVATEAPP(FALSE).
-pub fn deactivate_program<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn deactivate_program(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let previous = ctx.shared.borrow().gui.active_hwnd;
     if previous == 0 || !is_window(ctx, previous) {
         return;
@@ -2946,7 +2946,7 @@ pub fn deactivate_program<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
     shared.gui.mark_dirty();
 }
 
-pub fn set_focus<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> u32 {
+pub fn set_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
     let previous = ctx.shared.borrow().gui.focus_hwnd;
     if hwnd == previous {
         return previous;
@@ -2980,7 +2980,7 @@ pub fn set_focus<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd
 /// activated the focus whether or not it is enabled, as Windows' does
 /// (Wine's `set_focus_window` from `set_active_window`). Returns the window
 /// that had it.
-fn focus_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) -> u32 {
+fn focus_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
     let previous = ctx.shared.borrow().gui.focus_hwnd;
     if hwnd == previous {
         return previous;
@@ -3014,9 +3014,9 @@ fn closed_combo_height(class: &str, style: u32) -> Option<i32> {
 /// window's size was any i32 the program gave (#350).
 pub const WINDOW_SIZE_LARGEST: i32 = 32767;
 
-pub fn set_window_pos<M: GuestMemory + ?Sized>(
+pub fn set_window_pos(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     after: u32,
     x: i32,
@@ -3061,7 +3061,7 @@ pub fn set_window_pos<M: GuestMemory + ?Sized>(
     // WINDOWPOS in the process's layout.
     let wp = scratch(ctx, 48);
     let wp_view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
-    let write_wp = |memory: &mut M, rect: Rect, flags: u32| {
+    let write_wp = |memory: &mut dyn GuestMemory, rect: Rect, flags: u32| {
         for (index, value) in [
             hwnd,
             after,
@@ -3091,7 +3091,7 @@ pub fn set_window_pos<M: GuestMemory + ?Sized>(
         || effective & (SWP_SHOWWINDOW | SWP_HIDEWINDOW | SWP_FRAMECHANGED) != 0
     {
         send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
-        let v = |memory: &mut M, index: usize| wp_view.get32(memory, index) as i32;
+        let v = |memory: &mut dyn GuestMemory, index: usize| wp_view.get32(memory, index) as i32;
         new = Rect::sized(v(memory, 2), v(memory, 3), v(memory, 4).clamp(0, WINDOW_SIZE_LARGEST), v(memory, 5).clamp(0, WINDOW_SIZE_LARGEST));
     }
     let moved = new.left != old.left || new.top != old.top;
@@ -3210,9 +3210,9 @@ pub fn set_window_pos<M: GuestMemory + ?Sized>(
 
 // ── DefWindowProc ────────────────────────────────────────────────────────
 
-pub fn def_window_proc<M: GuestMemory + ?Sized>(
+pub fn def_window_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -3673,9 +3673,9 @@ pub fn def_window_proc<M: GuestMemory + ?Sized>(
 const WM_QUERYENDSESSION: u32 = 0x0011;
 const WM_QUERYOPEN: u32 = 0x0013;
 
-fn fill_client<M: GuestMemory + ?Sized>(
+fn fill_client(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hdc: u32,
     hwnd: u32,
     brush: u32,
@@ -3703,9 +3703,9 @@ fn fill_client<M: GuestMemory + ?Sized>(
     });
 }
 
-pub fn begin_paint<M: GuestMemory + ?Sized>(
+pub fn begin_paint(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     ps: u32,
 ) -> u32 {
@@ -3830,7 +3830,7 @@ pub fn key_lparam(vk: u32) -> u32 {
 
 /// Convert one raw input event into a queued message. Returns `true` when a
 /// message was produced.
-fn route_input<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: RawInput) -> bool {
+fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) -> bool {
     match event {
         RawInput::Move { x, y } | RawInput::Button { x, y, .. } => {
             ctx.shared.borrow_mut().gui.cursor = (x, y);
@@ -4147,9 +4147,9 @@ fn matches_filter(message: &GuestMessage, hwnd: u32, min: u32, max: u32, gui: &G
 
 /// Core of GetMessageA/PeekMessageA. Returns the message, or `None` when
 /// nothing is available (only for non-blocking peeks).
-pub fn fetch_message<M: GuestMemory + ?Sized>(
+pub fn fetch_message(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     min: u32,
     max: u32,
@@ -4168,7 +4168,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
         // SendMessageCallback that were answered.
         send_callbacks(ctx, memory);
         // Sound played meanwhile (MM_WOM_DONE to a window).
-        crate::win32::dlls::registry::poll(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory));
+        crate::win32::dlls::registry::poll(ctx, &mut *memory);
         if memory.stopping() {
             return Some(GuestMessage {
                 hwnd: 0,
@@ -4404,7 +4404,7 @@ pub fn fetch_message<M: GuestMemory + ?Sized>(
 
 /// A timed scripted wait (`t n`) that is over lets the script go on even
 /// while the program keeps busy (timers, painting).
-fn advance_timed_script<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
+fn advance_timed_script(ctx: &ApiContext, memory: &dyn GuestMemory) {
     let timed_out = ctx.shared.borrow().gui.script_until.is_some_and(|until| std::time::Instant::now() >= until);
     if timed_out && !memory.has_host() {
         while feed_script(ctx) {
@@ -4668,9 +4668,9 @@ pub fn write_screenshot_of(shared: &SharedState, path: &str) {
 }
 
 /// Dispatch one message to its window procedure.
-pub fn dispatch_message<M: GuestMemory + ?Sized>(
+pub fn dispatch_message(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     message: GuestMessage,
 ) -> u32 {
     if std::env::var_os("OTW_TRACE_MSG").is_some() {
@@ -4771,9 +4771,9 @@ pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
 
 /// Wait for the next raw input event while a modal loop owns the mouse.
 /// Returns `None` if the process is stopping.
-pub fn next_raw_input<M: GuestMemory + ?Sized>(
+pub fn next_raw_input(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
 ) -> Option<RawInput> {
     next_raw_input_until(ctx, memory, |_| false)
 }
@@ -4784,7 +4784,7 @@ pub fn next_raw_input<M: GuestMemory + ?Sized>(
 /// the input and made it a message (any thread looking for messages takes
 /// input), and waiting for it here would drag the window until the next
 /// click.
-pub fn next_raw_input_held<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<RawInput> {
+pub fn next_raw_input_held(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<RawInput> {
     next_raw_input_until(ctx, memory, left_button_up)
 }
 
@@ -4792,9 +4792,9 @@ fn left_button_up(gui: &GuiState) -> bool {
     gui.keys[0x01] & 0x80 == 0
 }
 
-fn next_raw_input_until<M: GuestMemory + ?Sized>(
+fn next_raw_input_until(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     stop: fn(&GuiState) -> bool,
 ) -> Option<RawInput> {
     loop {
@@ -4839,7 +4839,7 @@ pub fn script(gui: &mut GuiState) -> &mut std::collections::VecDeque<String> {
 }
 
 /// A host display is attached, or scripted input is still pending.
-pub fn interactive<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> bool {
+pub fn interactive(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     if memory.has_host() {
         return true;
     }
@@ -4888,7 +4888,7 @@ pub fn idle_limit(gui: &mut GuiState) -> Option<u32> {
 /// after the script for good (#412). Programs without a window (Firefox's
 /// background agent, helpers) and 32-bit ones, whose script is not fed
 /// in that wait either, are not ended there.
-pub fn idle_wait_counts<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, thread: u32, endless: bool, handles: usize) -> bool {
+pub fn idle_wait_counts(ctx: &ApiContext, memory: &dyn GuestMemory, thread: u32, endless: bool, handles: usize) -> bool {
     if !endless || handles != 0 || memory.has_host() || memory.is_worker() {
         return false;
     }
@@ -4937,7 +4937,7 @@ pub fn idle_round(gui: &mut GuiState, thread: u32, limit: Option<u32>) -> IdleRo
 }
 
 /// Deliver all pending WM_PAINT messages synchronously.
-pub fn flush_paints<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn flush_paints(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     for _ in 0..64 {
         let target = next_paint(&mut ctx.shared.borrow_mut(), 0, memory.current_thread());
         let Some(target) = target else {
@@ -4956,9 +4956,9 @@ pub fn flush_paints<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
     }
 }
 
-fn track_caption_button<M: GuestMemory + ?Sized>(
+fn track_caption_button(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     which: i32,
 ) -> bool {
@@ -5047,9 +5047,9 @@ fn is_caption_point(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> bool {
 /// The window menu's Move and Size: arrow keys (or the mouse) move the
 /// window or its bottom-right corner; Enter or a click accepts, Escape
 /// cancels.
-fn keyboard_move_size<M: GuestMemory + ?Sized>(
+fn keyboard_move_size(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     size: bool,
 ) {
@@ -5071,7 +5071,7 @@ fn keyboard_move_size<M: GuestMemory + ?Sized>(
     }
     let mut rect = start;
     let mut anchor: Option<(i32, i32)> = None;
-    let apply = |ctx: &ApiContext, memory: &mut M, rect: Rect| {
+    let apply = |ctx: &ApiContext, memory: &mut dyn GuestMemory, rect: Rect| {
         set_window_pos(
             ctx,
             memory,
@@ -5131,9 +5131,9 @@ fn keyboard_move_size<M: GuestMemory + ?Sized>(
     }
 }
 
-fn move_size_loop<M: GuestMemory + ?Sized>(
+fn move_size_loop(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     hit: i32,
     sx: i32,
@@ -5219,9 +5219,9 @@ fn move_size_loop<M: GuestMemory + ?Sized>(
 }
 
 /// Track a press on a window's standard scroll bar.
-fn scroll_track<M: GuestMemory + ?Sized>(
+fn scroll_track(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     vertical: bool,
     sx: i32,
@@ -5358,13 +5358,13 @@ fn scroll_track<M: GuestMemory + ?Sized>(
 
 // ── Resources ────────────────────────────────────────────────────────────
 
-fn mem_u16<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<u16> {
+fn mem_u16(memory: &mut dyn GuestMemory, va: u32) -> Option<u16> {
     let bytes = memory.read_bytes(va, 2)?;
     Some(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
 /// Locate a PE32 module's resource directory in guest memory.
-pub fn resource_directory<M: GuestMemory + ?Sized>(memory: &mut M, module: u32) -> Option<u32> {
+pub fn resource_directory(memory: &mut dyn GuestMemory, module: u32) -> Option<u32> {
     let pe_offset = memory.read_u32(module.wrapping_add(0x3c))?;
     let pe = module.wrapping_add(pe_offset);
     if memory.read_bytes(pe, 4)? != *b"PE\0\0" {
@@ -5395,7 +5395,7 @@ pub enum ResName {
     Name(String),
 }
 
-pub fn res_name<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> ResName {
+pub fn res_name(memory: &mut dyn GuestMemory, va: u32) -> ResName {
     if va < 0x10000 {
         return ResName::Id(va);
     }
@@ -5409,8 +5409,8 @@ pub fn res_name<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> ResName {
 }
 
 /// Find a resource: returns (data VA, size).
-pub fn find_resource<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn find_resource(
+    memory: &mut dyn GuestMemory,
     module: u32,
     kind: &ResName,
     name: &ResName,
@@ -5469,9 +5469,9 @@ pub fn find_resource<M: GuestMemory + ?Sized>(
 }
 
 /// Find a resource in `module`, or in any loaded module when `module` is 0.
-pub fn find_resource_any<M: GuestMemory + ?Sized>(
+pub fn find_resource_any(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     module: u32,
     kind: &ResName,
     name: &ResName,
@@ -5496,8 +5496,8 @@ pub fn find_resource_any<M: GuestMemory + ?Sized>(
 }
 
 /// Read one ANSI string from a module's RT_STRING table.
-pub fn resource_string<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn resource_string(
+    memory: &mut dyn GuestMemory,
     module: u32,
     id: u32,
 ) -> Option<Vec<u8>> {
@@ -5531,9 +5531,9 @@ pub fn resource_string<M: GuestMemory + ?Sized>(
 /// `LoadIconA`: a handle whose images come from the module's icon
 /// resources, or the system icons for a null instance. A handle is returned
 /// even when no image is found, as programs rarely check.
-pub fn load_icon<M: GuestMemory + ?Sized>(
+pub fn load_icon(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     name_va: u32,
 ) -> u32 {
@@ -5554,7 +5554,7 @@ pub fn load_icon<M: GuestMemory + ?Sized>(
 /// An icon handle with the resource's image closest to `size` pixels
 /// (both of its images that size), as LoadIconWithScaleDown and
 /// LoadImage with a size give: 0 when there is no such icon.
-pub fn load_icon_sized<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, instance: u32, name_va: u32, size: i32) -> u32 {
+pub fn load_icon_sized(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u32, size: i32) -> u32 {
     if instance == 0 || size <= 0 {
         return load_icon(ctx, memory, instance, name_va);
     }
@@ -5569,9 +5569,9 @@ pub fn load_icon_sized<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
 }
 
 /// The large and small images of the icon resource `name` of a module.
-fn icon_resource<M: GuestMemory + ?Sized>(
+fn icon_resource(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     name: &ResName,
 ) -> Option<crate::win32::icon::Icon> {
@@ -5583,9 +5583,9 @@ fn icon_resource<M: GuestMemory + ?Sized>(
 }
 
 /// A handle to the icon resource `name` of a module, if it has one.
-pub fn load_icon_named<M: GuestMemory + ?Sized>(
+pub fn load_icon_named(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     name: &ResName,
 ) -> Option<u32> {
@@ -5596,9 +5596,9 @@ pub fn load_icon_named<M: GuestMemory + ?Sized>(
     Some(handle)
 }
 
-pub fn load_bitmap<M: GuestMemory + ?Sized>(
+pub fn load_bitmap(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     name_va: u32,
 ) -> u32 {
@@ -5607,9 +5607,9 @@ pub fn load_bitmap<M: GuestMemory + ?Sized>(
 }
 
 /// A handle to the bitmap resource `name` of a module (0 when it has none).
-pub fn load_bitmap_named<M: GuestMemory + ?Sized>(
+pub fn load_bitmap_named(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     instance: u32,
     name: &ResName,
 ) -> u32 {
@@ -5630,9 +5630,9 @@ pub fn load_bitmap_named<M: GuestMemory + ?Sized>(
 
 /// `LoadImage(IMAGE_BITMAP, LR_LOADFROMFILE)`: the bitmap in the `.bmp`
 /// file at `path_va`, scaled to `width` x `height` when they are not 0.
-pub fn load_bitmap_file<M: GuestMemory + ?Sized>(
+pub fn load_bitmap_file(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     path_va: u32,
     width: i32,
     height: i32,
@@ -5874,9 +5874,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 #[allow(clippy::cognitive_complexity)]
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &ImportName,
     args: &[u32],
     caller: u32,
@@ -5914,9 +5914,9 @@ fn changes_geometry(name: &str) -> bool {
     )
 }
 
-fn dispatch_call<M: GuestMemory + ?Sized>(
+fn dispatch_call(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &ImportName,
     args: &[u32],
     caller: u32,
@@ -5963,7 +5963,7 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
             // WNDCLASS, or WNDCLASSEX (cbSize first), in the process's layout.
             let (layout, first) = crate::win32::x64::window_class(name == "RegisterClassExA");
             let view = crate::win32::x64::View::new(memory, &layout, args[0]);
-            let field = |memory: &mut M, index: usize| view.get32(memory, first + index);
+            let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, first + index);
             let style = field(memory, 0);
             // A 64-bit program's procedure above 4 GiB is kept as a thunk
             // (#280).
@@ -7059,7 +7059,8 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                 }
                 memory.pump(true);
             }
-            crate::win32::procs::pumped(ctx, memory, memory.current_thread());
+            let current = memory.current_thread();
+            crate::win32::procs::pumped(ctx, memory, current);
             ok(1)
         }
         "MsgWaitForMultipleObjects" => {
@@ -7070,7 +7071,8 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
                     || !shared.gui.posted.is_empty()
                     || !shared.gui.input.is_empty()
             };
-            crate::win32::procs::pumped(ctx, memory, memory.current_thread());
+            let current = memory.current_thread();
+            crate::win32::procs::pumped(ctx, memory, current);
             if !messages {
                 crate::win32::procs::waits(ctx, memory.current_thread());
                 if memory.yield_now() {
@@ -7846,7 +7848,7 @@ fn dispatch_call<M: GuestMemory + ?Sized>(
 
 /// A window property's name. A global atom names the same property as its
 /// string.
-fn prop_key<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> String {
+fn prop_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> String {
     if va < 0x10000 {
         let atom = va.checked_sub(0xC000).and_then(|index| ctx.shared.borrow().global_atoms.get(index as usize).cloned());
         match atom {
@@ -7858,9 +7860,9 @@ fn prop_key<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) 
     }
 }
 
-pub fn write_message<M: GuestMemory + ?Sized>(
+pub fn write_message(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     va: u32,
     message: GuestMessage,
 ) {
@@ -7881,7 +7883,7 @@ pub fn write_message<M: GuestMemory + ?Sized>(
     }
 }
 
-pub fn read_message<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> GuestMessage {
+pub fn read_message(memory: &mut dyn GuestMemory, va: u32) -> GuestMessage {
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::MSG, va);
     GuestMessage {
         hwnd: view.get32(memory, 0),
@@ -7892,7 +7894,7 @@ pub fn read_message<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> GuestMe
 }
 
 /// Send WM_PAINT now if the window has a pending update.
-pub fn update_window<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+pub fn update_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let needs = {
         let mut shared = ctx.shared.borrow_mut();
         let nc = shared.gui.window(hwnd).map(|w| w.nc_dirty).unwrap_or(false);
@@ -7978,9 +7980,9 @@ fn scroll_window(ctx: &ApiContext, hwnd: u32, dx: i32, dy: i32, rect: Option<Rec
     shared.gui.mark_dirty();
 }
 
-fn scroll_api<M: GuestMemory + ?Sized>(
+fn scroll_api(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
     count: usize,
@@ -8138,9 +8140,9 @@ fn scroll_api<M: GuestMemory + ?Sized>(
     }
 }
 
-pub fn show_scroll_bar<M: GuestMemory + ?Sized>(
+pub fn show_scroll_bar(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     bar: u32,
     show: bool,
@@ -8243,8 +8245,8 @@ fn placement_shows_first(hidden: bool, show: u32) -> bool {
 /// were. `at` is x, y, cx, cy; a size of 0 is the text's. Without a
 /// brush, the window text's (COLOR_WINDOWTEXT), as the documentation says.
 #[allow(clippy::too_many_arguments)]
-fn gray_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, brush: u32, output_proc: u32, data: u32, length: i32, at: (i32, i32, i32, i32)) -> u32 {
-    let gdi_call = |memory: &mut M, name: &str, args: &[u32]| -> u32 {
+fn gray_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, brush: u32, output_proc: u32, data: u32, length: i32, at: (i32, i32, i32, i32)) -> u32 {
+    let gdi_call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| -> u32 {
         crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
     };
     let (x, y, mut cx, mut cy) = at;

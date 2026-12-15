@@ -177,7 +177,7 @@ fn is_dir(guest: &str) -> bool {
 }
 
 /// Items of a guest ID list: (type, data).
-pub fn read_items<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Vec<(u8, Vec<u8>)> {
+pub fn read_items(memory: &mut dyn GuestMemory, pidl: u32) -> Vec<(u8, Vec<u8>)> {
     let mut items = Vec::new();
     let mut at = pidl;
     if pidl == 0 {
@@ -219,7 +219,7 @@ pub fn items_path(base: &str, items: &[(u8, Vec<u8>)]) -> Option<String> {
 }
 
 /// A new guest ID list holding `bytes` (and the terminator).
-pub fn alloc_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, bytes: &[u8]) -> u32 {
+pub fn alloc_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
     let block = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32 + 2).unwrap_or(0);
     let _ = memory.write_bytes(block, &[bytes, &[0, 0]].concat());
     block
@@ -228,7 +228,7 @@ pub fn alloc_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, byt
 // ── Objects ────────────────────────────────────────────────────────────────
 
 /// A folder object for `path` (empty: the desktop), as `IShellFolder`.
-pub fn folder<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str) -> u32 {
+pub fn folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str) -> u32 {
     let object = make_object(ctx, memory, "ShellFolder_");
     ctx.shared.borrow_mut().shell_folders.insert(
         object,
@@ -240,7 +240,7 @@ pub fn folder<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &
     object
 }
 
-fn make_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, prefix: &str) -> u32 {
+fn make_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, prefix: &str) -> u32 {
     let methods: Vec<&&str> = METHODS.iter().filter(|m| m.starts_with(prefix)).collect();
     let object = ctx.shared.borrow_mut().heap.alloc(4 + methods.len() as u32 * 4).unwrap_or(0);
     let names: Vec<&str> = methods.iter().map(|m| **m).collect();
@@ -249,7 +249,7 @@ fn make_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, prefix
 }
 
 /// The desktop folder (one per program).
-pub fn desktop<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+pub fn desktop(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     let existing = ctx.shared.borrow().desktop_folder;
     if existing != 0 {
         if let Some(folder) = ctx.shared.borrow_mut().shell_folders.get_mut(&existing) {
@@ -262,7 +262,7 @@ pub fn desktop<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32
     object
 }
 
-fn read_guid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> [u8; 16] {
+fn read_guid(memory: &mut dyn GuestMemory, va: u32) -> [u8; 16] {
     let mut guid = [0u8; 16];
     if let Some(bytes) = memory.read_bytes(va, 16) {
         guid.copy_from_slice(&bytes);
@@ -271,7 +271,7 @@ fn read_guid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> [u8; 16] {
 }
 
 /// Call method `index` of a COM object.
-fn method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args: &[u32]) -> u32 {
+fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> u32 {
     let function = memory.read_u32(object).and_then(|vtable| memory.read_u32(vtable + index * 4));
     let mut all = vec![object];
     all.extend_from_slice(args);
@@ -279,9 +279,9 @@ fn method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args
 }
 
 /// Bind to the object an ID list (relative to `base`) names.
-fn bind<M: GuestMemory + ?Sized>(
+fn bind(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     base: &str,
     pidl: u32,
     iid: u32,
@@ -340,7 +340,7 @@ fn bind<M: GuestMemory + ?Sized>(
     S_OK
 }
 
-fn scratch_guid<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, guid: &[u8; 16]) -> u32 {
+fn scratch_guid(ctx: &ApiContext, memory: &mut dyn GuestMemory, guid: &[u8; 16]) -> u32 {
     let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
     let _ = memory.write_bytes(va, guid);
     va
@@ -367,7 +367,7 @@ fn attributes(base: &str, items: &[(u8, Vec<u8>)]) -> u32 {
 }
 
 /// Write a name into a STRRET (as STRRET_CSTR).
-fn write_strret<M: GuestMemory + ?Sized>(memory: &mut M, strret: u32, text: &str) {
+fn write_strret(memory: &mut dyn GuestMemory, strret: u32, text: &str) {
     let bytes: Vec<u8> = text.chars().map(|c| c as u32 as u8).take(259).collect();
     let _ = memory.write_u32(strret, 2);
     let _ = memory.write_bytes(strret + 4, &[bytes.as_slice(), &[0]].concat());
@@ -395,7 +395,7 @@ fn list_folder(path: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -413,7 +413,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     Some(ApiOutcome::new(value, count))
 }
 
-fn folder_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, base: &str, method_name: &str, args: &[u32]) -> u32 {
+fn folder_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: &str, method_name: &str, args: &[u32]) -> u32 {
     let this = args[0];
     match method_name {
         "QueryInterface" => {
@@ -574,7 +574,7 @@ fn folder_method<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, base
     }
 }
 
-fn enumeration<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, method_name: &str, args: &[u32]) -> u32 {
+fn enumeration(ctx: &ApiContext, memory: &mut dyn GuestMemory, method_name: &str, args: &[u32]) -> u32 {
     let this = args[0];
     if !ctx.shared.borrow().shell_enumerations.contains_key(&this) {
         return E_FAIL;
@@ -665,7 +665,7 @@ fn enumeration<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, method
 
 /// The path an ID list (relative to the desktop) names, for
 /// `SHGetPathFromIDList`.
-pub fn pidl_path<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Option<Vec<u8>> {
+pub fn pidl_path(memory: &mut dyn GuestMemory, pidl: u32) -> Option<Vec<u8>> {
     let items = read_items(memory, pidl);
     if pidl != 0 && items.is_empty() {
         // The desktop.
@@ -675,7 +675,7 @@ pub fn pidl_path<M: GuestMemory + ?Sized>(memory: &mut M, pidl: u32) -> Option<V
 }
 
 /// An ANSI string argument.
-pub fn ansi_arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+pub fn ansi_arg(memory: &mut dyn GuestMemory, va: u32) -> String {
     read_cstr(memory, va).iter().map(|&b| b as char).collect()
 }
 

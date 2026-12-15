@@ -49,7 +49,7 @@ const FRAME: u64 = 0x40;
 
 /// Where the thread is, at its entry's first call. None where the runner
 /// cannot say (its callbacks are then made from the entry as before).
-pub fn start(memory: &mut (impl GuestMemory + ?Sized)) -> Option<Start> {
+pub fn start(memory: &mut dyn GuestMemory) -> Option<Start> {
     if memory.is_arm64() {
         let full = memory.full_registers()?;
         return Some(Start { sp: full.arm64_sp, end: full.arm64_x[30] });
@@ -63,7 +63,7 @@ pub fn start(memory: &mut (impl GuestMemory + ?Sized)) -> Option<Start> {
 /// ARM64), passed as the program's calling convention passes them, with
 /// `back` as its return address. False where the runner cannot say where
 /// the thread is.
-pub fn enter(memory: &mut (impl GuestMemory + ?Sized), start: Start, function: u64, args: &[u64], back: u64) -> bool {
+pub fn enter(memory: &mut dyn GuestMemory, start: Start, function: u64, args: &[u64], back: u64) -> bool {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     if memory.is_arm64() {
         // X0-X7, LR; the stack as the kernel set it.
@@ -109,7 +109,7 @@ pub fn enter(memory: &mut (impl GuestMemory + ?Sized), start: Start, function: u
 }
 
 /// What the function the thread went on in returned, back in the entry.
-pub fn returned(memory: &mut (impl GuestMemory + ?Sized)) -> u64 {
+pub fn returned(memory: &mut dyn GuestMemory) -> u64 {
     if memory.is_arm64() {
         return memory.full_registers().map_or(0, |full| full.arm64_x[0]);
     }
@@ -121,7 +121,7 @@ pub fn returned(memory: &mut (impl GuestMemory + ?Sized)) -> u64 {
 
 /// End the thread as its start routine returning `code` would: on at the
 /// return address it started with.
-pub fn finish(memory: &mut (impl GuestMemory + ?Sized), start: Start, code: u32) {
+pub fn finish(memory: &mut dyn GuestMemory, start: Start, code: u32) {
     if memory.is_arm64() {
         let Some(mut full) = memory.full_registers() else { return };
         full.arm64_pc = start.end;

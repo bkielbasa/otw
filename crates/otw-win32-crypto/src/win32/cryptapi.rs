@@ -179,7 +179,7 @@ fn cng_algorithm(name: &str) -> Option<u32> {
     }
 }
 
-fn wide_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         return String::new();
     }
@@ -187,7 +187,7 @@ fn wide_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
 }
 
 /// BCRYPT's hashing. Every function returns an NTSTATUS.
-fn cng<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     match name {
         // (&algorithm, id, implementation, flags): no HMAC, no others.
         "BCryptOpenAlgorithmProvider" => {
@@ -335,7 +335,7 @@ pub fn binary_to_string(bytes: &[u8], flags: u32) -> Option<String> {
 /// CryptBinaryToString(bytes, size, flags, out, &length): without `out`,
 /// the length needed with the terminator; with it, the length written
 /// without.
-fn binary_to_string_api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wide: bool, args: &[u32]) -> u32 {
+fn binary_to_string_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> u32 {
     let fail = |code: u32| {
         ctx.shared.borrow_mut().last_error = code;
         0
@@ -371,7 +371,7 @@ fn binary_to_string_api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
 /// flags, aux, &key): a key of a CERT_PUBLIC_KEY_INFO (an algorithm
 /// identifier, then the key's bits), as a certificate's CERT_INFO holds
 /// it. RSA keys only.
-fn import_public_key_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], ex: bool) -> u32 {
+fn import_public_key_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], ex: bool) -> u32 {
     let (provider, encoding, info) = (args[0], args[1], args[2]);
     let (algorithm, out) = if ex { (args[3], args[6]) } else { (0, args[3]) };
     let fail = |code: u32| {
@@ -412,7 +412,7 @@ fn import_public_key_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mu
 }
 
 /// A terminated ANSI string (an OID's dotted text).
-fn read_ansi<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> String {
+fn read_ansi(memory: &mut dyn GuestMemory, at: u32) -> String {
     let mut text = Vec::new();
     while at != 0 && text.len() < 256 {
         match memory.read_bytes(at + text.len() as u32, 1).and_then(|b| b.first().copied()) {
@@ -424,7 +424,7 @@ fn read_ansi<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> String {
 }
 
 /// A function `serves` names for `dll`.
-pub fn dispatch_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = serves(dll, name)?;
     if args.len() < count {
         return None;
@@ -457,7 +457,7 @@ fn new_handle(ctx: &ApiContext) -> u32 {
     ctx.shared.borrow_mut().alloc_handle()
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let fail = |code: u32| {

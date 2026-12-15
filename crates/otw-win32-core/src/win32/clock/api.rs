@@ -43,15 +43,15 @@ fn fail(ctx: &ApiContext, code: u32) -> u32 {
     0
 }
 
-fn read_u64<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u64 {
+fn read_u64(memory: &mut dyn GuestMemory, va: u32) -> u64 {
     memory.read_bytes(va, 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap()))
 }
 
-fn write_u64<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: u64) {
+fn write_u64(memory: &mut dyn GuestMemory, va: u32, value: u64) {
     let _ = memory.write_bytes(va, &value.to_le_bytes());
 }
 
-fn read_systemtime<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> SystemTime {
+fn read_systemtime(memory: &mut dyn GuestMemory, va: u32) -> SystemTime {
     SystemTime::from_bytes(&memory.read_bytes(va, 16).unwrap_or_else(|| vec![0; 16]))
 }
 
@@ -128,11 +128,11 @@ pub fn zone_of_bytes(bytes: &[u8]) -> Zone {
     }
 }
 
-fn read_zone<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, size: usize) -> Zone {
+fn read_zone(memory: &mut dyn GuestMemory, va: u32, size: usize) -> Zone {
     zone_of_bytes(&memory.read_bytes(va, size).unwrap_or_else(|| vec![0; size]))
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

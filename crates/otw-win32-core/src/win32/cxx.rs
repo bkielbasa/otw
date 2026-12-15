@@ -23,7 +23,7 @@ const CXX_MAGIC_MIN: u32 = 0x1993_0520;
 const CXX_MAGIC_MAX: u32 = 0x1993_0522;
 
 /// Name of the thrown C++ type, for diagnostics.
-pub fn cxx_type_name<M: GuestMemory + ?Sized>(memory: &mut M, record: u32) -> Option<String> {
+pub fn cxx_type_name(memory: &mut dyn GuestMemory, record: u32) -> Option<String> {
     if rd(memory, record) != CXX_EXCEPTION || rd(memory, record + 16) < 3 {
         return None;
     }
@@ -42,8 +42,8 @@ pub fn cxx_type_name<M: GuestMemory + ?Sized>(memory: &mut M, record: u32) -> Op
 
 /// Unwind map walk: run destructors of a frame from its current state down
 /// to `target`.
-fn cxx_local_unwind<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn cxx_local_unwind(
+    memory: &mut dyn GuestMemory,
     frame: u32,
     funcinfo: u32,
     target: i32,
@@ -75,14 +75,14 @@ fn cxx_local_unwind<M: GuestMemory + ?Sized>(
     wr(memory, frame + 8, target as u32);
 }
 
-fn type_name<M: GuestMemory + ?Sized>(memory: &mut M, descriptor: u32) -> Vec<u8> {
+fn type_name(memory: &mut dyn GuestMemory, descriptor: u32) -> Vec<u8> {
     crate::win32::read_cstr(memory, descriptor + 8)
 }
 
 /// Find the CatchableType of the thrown object that matches a catch block.
 /// `Some(None)` is a catch-all (`catch (...)`).
-fn match_catch<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn match_catch(
+    memory: &mut dyn GuestMemory,
     catch_type: u32,
     catch_flags: u32,
     info: u32,
@@ -116,7 +116,7 @@ fn match_catch<M: GuestMemory + ?Sized>(
 }
 
 /// Adjust the thrown object pointer to the base class a CatchableType names.
-fn adjust_this<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, catchable: u32) -> u32 {
+fn adjust_this(memory: &mut dyn GuestMemory, object: u32, catchable: u32) -> u32 {
     let mdisp = rdi(memory, catchable + 8);
     let pdisp = rdi(memory, catchable + 12);
     let vdisp = rdi(memory, catchable + 16);
@@ -131,9 +131,9 @@ fn adjust_this<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, catchable: 
 
 /// `__CxxFrameHandler(record, frame, context, dispatcher)` with the
 /// function's FuncInfo in EAX.
-pub fn cxx_frame_handler<M: GuestMemory + ?Sized>(
+pub fn cxx_frame_handler(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     record: u32,
     frame: u32,
     context: u32,
@@ -270,9 +270,9 @@ pub fn cxx_frame_handler<M: GuestMemory + ?Sized>(
 
 /// `_CxxThrowException(object, throw_info)`; a null `throw_info` rethrows
 /// the exception currently being handled.
-pub fn throw<M: GuestMemory + ?Sized>(
+pub fn throw(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     object: u32,
     info: u32,
 ) -> ApiOutcome {
@@ -305,7 +305,7 @@ pub fn throw<M: GuestMemory + ?Sized>(
 // ── SEH (_except_handler3) ───────────────────────────────────────────────
 
 /// Run `__finally` blocks from the current try level down to `stop`.
-fn seh_local_unwind<M: GuestMemory + ?Sized>(memory: &mut M, frame: u32, stop: i32) {
+fn seh_local_unwind(memory: &mut dyn GuestMemory, frame: u32, stop: i32) {
     let scope_table = rd(memory, frame + 8);
     let ebp = frame + 16;
     let mut level = rdi(memory, frame + 12);
@@ -329,9 +329,9 @@ fn seh_local_unwind<M: GuestMemory + ?Sized>(memory: &mut M, frame: u32, stop: i
 }
 
 /// `_except_handler3(record, frame, context, dispatcher)`.
-pub fn except_handler3<M: GuestMemory + ?Sized>(
+pub fn except_handler3(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     record: u32,
     frame: u32,
     context: u32,
@@ -405,7 +405,7 @@ pub fn except_handler3<M: GuestMemory + ?Sized>(
 /// UnhandledExceptionFilter's answer: the program's top-level filter (its
 /// crash reporter) first, else a report and EXCEPTION_EXECUTE_HANDLER, the
 /// startup code's handler ending the process (#310).
-pub fn xcpt_filter<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, code: u32, pointers: u64) -> u32 {
+pub fn xcpt_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, pointers: u64) -> u32 {
     if let Some(verdict) = crate::win32::ucrt::runtime::exception_filter(ctx, memory, code, pointers) {
         return verdict as u32;
     }

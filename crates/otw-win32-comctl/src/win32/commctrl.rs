@@ -134,9 +134,9 @@ pub struct Subclasses {
     active: Vec<usize>,
 }
 
-fn call_level<M: GuestMemory + ?Sized>(
+fn call_level(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     level: Option<usize>,
     msg: u32,
@@ -158,7 +158,7 @@ fn call_level<M: GuestMemory + ?Sized>(
     }
     // Subclass procedures of Unicode windows receive Unicode messages.
     let wide = unicode::is_unicode_proc(ctx, original);
-    let call = |memory: &mut M, wparam: u32, lparam: u32| {
+    let call = |memory: &mut dyn GuestMemory, wparam: u32, lparam: u32| {
         // A 64-bit program's wParam and lParam whole (#283).
         let (wparam, lparam) = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam);
         let result = memory.call_guest_wide(proc_va, &[u64::from(hwnd), u64::from(msg), wparam, lparam, id, data]).unwrap_or(0);
@@ -176,7 +176,7 @@ fn call_level<M: GuestMemory + ?Sized>(
 }
 
 /// The procedure of a subclassed window: the newest subclass first.
-pub fn subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let top = ctx.shared.borrow().gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd).map(|s| s.chain.len().checked_sub(1));
     match top {
         Some(level) => call_level(ctx, memory, hwnd, level, msg, wparam, lparam),
@@ -184,7 +184,7 @@ pub fn subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
     }
 }
 
-fn def_subclass_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+fn def_subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     // (The borrow goes before the window's own procedure runs: it was
     // alive across it, and DefWindowProc's own borrow failed, #387.)
     let found = ctx.shared.borrow().gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd).map(|s| (s.active.last().copied(), s.original));
@@ -314,11 +314,11 @@ const TBBUTTON: crate::win32::x64::Layout = {
     crate::win32::x64::Layout::new(&[D, D, B, B, AlignP, P, P])
 };
 
-fn button_size<M: GuestMemory + ?Sized>(memory: &M) -> u32 {
+fn button_size(memory: &dyn GuestMemory) -> u32 {
     if memory.ptr_size() == 8 { 32 } else { 20 }
 }
 
-fn read_button<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool, strings: &[Vec<u8>]) -> Button {
+fn read_button(memory: &mut dyn GuestMemory, va: u32, wide: bool, strings: &[Vec<u8>]) -> Button {
     let v = crate::win32::x64::View::new(memory, &TBBUTTON, va);
     let string = v.get32(memory, 6);
     let (image, command, state, style, data) =
@@ -408,7 +408,7 @@ fn notify_parent(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
 }
 
 /// Toolbars size themselves to the top of their parent.
-fn auto_size<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn auto_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let style = style_of(ctx, hwnd);
     if style & (CCS_NORESIZE | CCS_NOPARENTALIGN) != 0 {
         invalidate(ctx, hwnd);
@@ -431,7 +431,7 @@ fn index_of(ctx: &ApiContext, hwnd: u32, command: u32) -> Option<usize> {
     with_toolbar(ctx, hwnd, |toolbar| toolbar.buttons.iter().position(|b| b.command == command))
 }
 
-fn paint_toolbar<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn paint_toolbar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let toolbar = with_toolbar(ctx, hwnd, |t| t.clone());
@@ -499,7 +499,7 @@ fn paint_toolbar<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd
     user::free_scratch(ctx, ps);
 }
 
-fn add_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, count: u32, info: u32) -> u32 {
+fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: u32, info: u32) -> u32 {
     // TBADDBITMAP: hInst, nID (both pointer-sized).
     let size = memory.ptr_size();
     let instance = memory.read_ptr(info).unwrap_or(0);
@@ -544,7 +544,7 @@ fn add_bitmap<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
     first
 }
 
-pub fn toolbar_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let wide_text = matches!(msg, 0x444 | 0x443 | 0x43F | 0x440 | 0x44D | 0x44B);
     match msg {
         0x0001 => {
@@ -946,7 +946,7 @@ fn group_of(toolbar: &Toolbar, index: usize) -> Vec<usize> {
     (start..=end).collect()
 }
 
-fn auto_size_if_needed<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn auto_size_if_needed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let height = client(ctx, hwnd).1;
     if height == 0 {
         auto_size(ctx, memory, hwnd);
@@ -998,7 +998,7 @@ fn status_rects(ctx: &ApiContext, hwnd: u32) -> Vec<Rect> {
 }
 
 /// Keep the status bar along the bottom of its parent.
-fn place_status<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn place_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
     let (width, height) = client(ctx, parent);
     if style_of(ctx, hwnd) & (CCS_NORESIZE | CCS_NOPARENTALIGN) == 0 {
@@ -1007,7 +1007,7 @@ fn place_status<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
     invalidate(ctx, hwnd);
 }
 
-fn paint_status<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn paint_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let rects = status_rects(ctx, hwnd);
@@ -1064,8 +1064,8 @@ fn paint_status<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
     user::free_scratch(ctx, ps);
 }
 
-pub fn status_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    let read_text = |memory: &mut M, va: u32, wide: bool| -> Vec<u8> {
+pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let read_text = |memory: &mut dyn GuestMemory, va: u32, wide: bool| -> Vec<u8> {
         if va < 0x10000 {
             Vec::new()
         } else if wide {
@@ -1186,9 +1186,9 @@ pub fn status_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hw
 // ── Functions ───────────────────────────────────────────────────────────
 
 /// CreateWindowExA through the USER32 dispatcher, with an ANSI class name.
-fn create_window<M: GuestMemory + ?Sized>(
+fn create_window(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     class: &str,
     text: &[u8],
     style: u32,
@@ -1207,7 +1207,7 @@ fn create_window<M: GuestMemory + ?Sized>(
     hwnd
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

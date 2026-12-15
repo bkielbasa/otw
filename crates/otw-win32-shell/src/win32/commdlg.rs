@@ -177,7 +177,7 @@ fn redraw_panels(ctx: &ApiContext, ids: &[u32]) {
 }
 
 /// Write the HLS/RGB edit fields from the current state.
-fn sync_edits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+fn sync_edits(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let Some(state) = with_state(ctx, |s| s.clone()) else {
         return;
     };
@@ -204,9 +204,9 @@ fn sync_edits<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 
 /// Set the current color. `hls` keeps an explicit hue/sat/lum (so dragging
 /// through grey keeps its hue); otherwise it is derived from the color.
-fn set_color<M: GuestMemory + ?Sized>(
+fn set_color(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     color: Rgb,
     hls: Option<(i32, i32, i32)>,
 ) {
@@ -350,9 +350,9 @@ fn paint_panel(ctx: &ApiContext, hwnd: u32, id: u32) {
     });
 }
 
-fn panel_click<M: GuestMemory + ?Sized>(
+fn panel_click(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     id: u32,
     x: i32,
@@ -427,9 +427,9 @@ fn panel_click<M: GuestMemory + ?Sized>(
 }
 
 /// Window procedure of the color dialog's custom-drawn panels.
-pub fn color_panel_proc<M: GuestMemory + ?Sized>(
+pub fn color_panel_proc(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     hwnd: u32,
     msg: u32,
     wparam: u32,
@@ -487,7 +487,7 @@ pub fn color_panel_proc<M: GuestMemory + ?Sized>(
 
 // ── Dialog ───────────────────────────────────────────────────────────────
 
-fn expand<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let Some((dialog, controls, already)) =
         with_state(ctx, |s| (s.dialog, s.full_controls.clone(), s.full))
     else {
@@ -525,9 +525,9 @@ fn expand<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 }
 
 /// Commands from the dialog's buttons and edit fields.
-pub fn color_command<M: GuestMemory + ?Sized>(
+pub fn color_command(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dialog: u32,
     id: u32,
     code: u32,
@@ -611,8 +611,8 @@ pub fn is_color_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
 }
 
 /// `ChooseColorA(CHOOSECOLORA*)`.
-pub fn choose_color<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cc: u32) -> u32 {
-    let field = |memory: &mut M, offset: u32| memory.read_u32(cc + offset).unwrap_or(0);
+pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u32) -> u32 {
+    let field = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(cc + offset).unwrap_or(0);
     let owner = field(memory, 4);
     let initial = field(memory, 12);
     let custom_va = field(memory, 16);
@@ -707,7 +707,7 @@ pub fn choose_color<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, c
         .map(|w| w.font)
         .unwrap_or(0);
     let child = |ctx: &ApiContext,
-                 memory: &mut M,
+                 memory: &mut dyn GuestMemory,
                  class: &str,
                  title: &[u8],
                  style: u32,

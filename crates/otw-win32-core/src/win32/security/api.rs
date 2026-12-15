@@ -134,7 +134,7 @@ fn alloc(ctx: &ApiContext, size: u32) -> u32 {
 const INVALID_SECURITY_DESCR: u32 = 1338;
 
 /// Where a program's security descriptor keeps its parts.
-fn descriptor_parts<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, va: u32) -> Option<descriptor::Parts> {
+fn descriptor_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<descriptor::Parts> {
     if va == 0 {
         return None;
     }
@@ -142,7 +142,7 @@ fn descriptor_parts<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, v
     descriptor::parts(&head, va as u64, crate::win32::ptr_size(ctx) == 8)
 }
 
-fn read_sid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Sid> {
+fn read_sid(memory: &mut dyn GuestMemory, va: u32) -> Option<Sid> {
     if va == 0 {
         return None;
     }
@@ -151,7 +151,7 @@ fn read_sid<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Sid> {
     Sid::from_bytes(&bytes)
 }
 
-fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
@@ -163,7 +163,7 @@ fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> St
 }
 
 /// Write `text` with its terminator (ANSI or UTF-16).
-fn write_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, text: &str, wide: bool) {
+fn write_text(memory: &mut dyn GuestMemory, va: u32, text: &str, wide: bool) {
     if wide {
         let units: Vec<u16> = text.encode_utf16().collect();
         unicode::write_wide(memory, va, &units, true);
@@ -232,7 +232,7 @@ fn sid_table(base: u32, ptr: u32, head: Vec<u8>, entries: &[(Sid, u32)]) -> Vec<
 pub const LPAC_CAPABILITY: &str = "WIN://NOALLAPPPKG";
 
 /// A copy of `sid` in the process's heap, its address written at `out`.
-fn write_new_sid<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, sid: &Sid) {
+fn write_new_sid(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, sid: &Sid) {
     let bytes = sid.to_bytes();
     let at = alloc(ctx, bytes.len() as u32);
     let _ = memory.write_bytes(at, &bytes);
@@ -383,7 +383,7 @@ pub fn is_user_an_admin(ctx: &ApiContext) -> u32 {
     u32::from(ctx.shared.borrow().token.is_admin())
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -1188,7 +1188,7 @@ const INVALID_HANDLE: u32 = 6;
 /// old ACL, the result in a LocalAlloc'd block.
 /// A TRUSTEE at `at`: no multiple trustee, form `form` (0 a SID, 1 a
 /// name), of unknown type, naming `name`.
-fn build_trustee<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, ptr: u32, form: u32, name: u32) {
+fn build_trustee(memory: &mut dyn GuestMemory, at: u32, ptr: u32, form: u32, name: u32) {
     let _ = memory.write_ptr(at, 0);
     let _ = memory.write_u32(at + ptr, 0); // NO_MULTIPLE_TRUSTEE
     let _ = memory.write_u32(at + ptr + 4, form);
@@ -1196,7 +1196,7 @@ fn build_trustee<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, ptr: u32, for
     let _ = memory.write_ptr(at + ptr + 12 + if ptr == 8 { 4 } else { 0 }, u64::from(name));
 }
 
-fn set_entries_in_acl<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> Result<u32, u32> {
+fn set_entries_in_acl(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> Result<u32, u32> {
     use super::acl;
     let ptr = crate::win32::ptr_size(ctx);
     // EXPLICIT_ACCESS: permissions, mode, inheritance, then the TRUSTEE
@@ -1206,7 +1206,7 @@ fn set_entries_in_acl<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
     let mut entries = Vec::new();
     for index in 0..args[0].min(1024) {
         let at = args[1] + index * entry_size;
-        let read = |memory: &mut M, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
+        let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(at + offset).unwrap_or(0);
         let (permissions, mode, inheritance) = (read(memory, 0), read(memory, 4), read(memory, 8));
         let multiple = memory.read_ptr(at + trustee).unwrap_or(0);
         let form = read(memory, trustee + ptr + 4);

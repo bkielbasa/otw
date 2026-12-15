@@ -146,9 +146,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn call<M: GuestMemory + ?Sized>(
+fn call(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     dll: &str,
     name: &str,
     args: &[u32],
@@ -207,9 +207,9 @@ pub fn key_char(vk: u8, state: &[u8]) -> Option<u16> {
     Some(c as u16)
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {
@@ -1022,7 +1022,7 @@ pub fn system_message(code: u32) -> Option<&'static str> {
 /// strings from the caller, a module's message table or a generic text
 /// for system messages, with `%1`... inserted from an argument array or a
 /// va_list.
-pub fn format_message<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], wide: bool) -> u32 {
+pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
     const ALLOCATE_BUFFER: u32 = 0x100;
     const IGNORE_INSERTS: u32 = 0x200;
     const FROM_STRING: u32 = 0x400;
@@ -1137,7 +1137,7 @@ pub fn format_message<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 
 /// Run and remove the commands in `HKLM\...\RunOnce`, as Windows does when
 /// it starts.
-pub fn run_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn run_once(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     const KEY: &str = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
     const EX: &str = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnceEx";
     // A RunOnce command may stop for another restart (IE's RunOnceEx
@@ -1213,7 +1213,7 @@ fn apply_wininit(ctx: &ApiContext) {
 /// `VxDCall` (KERNEL32 ordinals 1-9): Win32 services of VxDs. MSHTML
 /// manages its own heap with the VMM's page services; they map onto the
 /// subsystem's virtual memory. Other services fail.
-pub fn vxd_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> u32 {
+pub fn vxd_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let service = args.first().copied().unwrap_or(0);
     let arg = |i: usize| args.get(i + 1).copied().unwrap_or(0);
     if std::env::var_os("OTW_TRACE_API").is_some() {

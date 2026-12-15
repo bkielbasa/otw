@@ -233,7 +233,7 @@ const ON_FILE_OK: u32 = 3;
 /// The OnFileOk calls to make when the user chose a file: (function,
 /// [sink, dialog]) for each sink. Programs take the result there (Qt
 /// reads GetResult in OnFileOk only: after Show it is no longer valid).
-fn file_ok_calls<M: GuestMemory + ?Sized>(memory: &mut M, events: &[(u32, u32)], dialog: u32) -> Vec<(u32, [u32; 2])> {
+fn file_ok_calls(memory: &mut dyn GuestMemory, events: &[(u32, u32)], dialog: u32) -> Vec<(u32, [u32; 2])> {
     let ptr = memory.ptr_size();
     events
         .iter()
@@ -280,7 +280,7 @@ impl Object {
 
 /// A new object with one reference and a vtable of `names` (and, for a
 /// dialog, IFileDialogCustomize's after it).
-fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, names: &[&str], object: Object) -> Option<u32> {
+fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, names: &[&str], object: Object) -> Option<u32> {
     let size = memory.ptr_size();
     let dialog = matches!(object, Object::Dialog(..));
     let address = ctx.shared.borrow_mut().heap.alloc(if dialog { 2 * size } else { size })?;
@@ -293,7 +293,7 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, names: 
 }
 
 /// `CoCreateInstance` of one of the dialogs.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, save: bool, iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, save: bool, iid: &[u8], out: u32) -> u32 {
     let _ = memory.write_ptr(out, 0);
     let names: Vec<&str> = DIALOG_METHODS.iter().chain(if save { SAVE_METHODS } else { OPEN_METHODS }).copied().collect();
     let dialog = Dialog {
@@ -313,13 +313,13 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, save: b
 }
 
 /// A shell item for `path` (`SHCreateItemFromParsingName`, results).
-pub fn create_item<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str) -> u32 {
+pub fn create_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str) -> u32 {
     new_object(ctx, memory, ITEM_METHODS, Object::Item(path.to_owned(), 1)).unwrap_or(0)
 }
 
 /// `SHCreateItemFromParsingName(path, bind context, iid, out)`: an item for
 /// an existing file or folder.
-pub fn item_from_parsing_name<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &str, iid: &[u8], out: u32) -> u32 {
+pub fn item_from_parsing_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, iid: &[u8], out: u32) -> u32 {
     let _ = memory.write_ptr(out, 0);
     if iid != IID_ISHELL_ITEM && iid != IID_IUNKNOWN {
         return E_NOINTERFACE;
@@ -343,7 +343,7 @@ fn destroy(ctx: &ApiContext, object: u32) {
     shared.heap.free(object);
 }
 
-fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
     let customize = iid == IID_IFILE_DIALOG_CUSTOMIZE
         && matches!(ctx.shared.borrow().ext.get::<Objects>().get(&object), Some(Object::Dialog(..)));
     let supported = customize || match ctx.shared.borrow().ext.get::<Objects>().get(&object) {
@@ -370,7 +370,7 @@ fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ob
     S_OK
 }
 
-fn read_string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn read_string(memory: &mut dyn GuestMemory, va: u32) -> String {
     if va == 0 {
         return String::new();
     }
@@ -378,7 +378,7 @@ fn read_string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
 }
 
 /// A `CoTaskMemAlloc`ed copy of `text`, as the caller frees it.
-fn task_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) -> u32 {
+fn task_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     let units: Vec<u16> = text.encode_utf16().collect();
     let block = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2).unwrap_or(0);
     if block != 0 {
@@ -388,7 +388,7 @@ fn task_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: 
 }
 
 /// A guest string the caller frees with [`free_all`].
-fn temp_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, temps: &mut Vec<u32>, text: &str) -> u32 {
+fn temp_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, temps: &mut Vec<u32>, text: &str) -> u32 {
     let block = task_string(ctx, memory, text);
     temps.push(block);
     block
@@ -442,7 +442,7 @@ pub fn ofn_flags(options: u32) -> u32 {
 }
 
 /// `IModalWindow::Show`: run the classic dialog and keep the result.
-fn show<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, owner: u32) -> u32 {
+fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, owner: u32) -> u32 {
     let Some(Object::Dialog(dialog, _)) = ctx.shared.borrow().ext.get::<Objects>().get(&object).cloned() else {
         return E_UNEXPECTED;
     };
@@ -510,7 +510,7 @@ fn show<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, 
     result
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

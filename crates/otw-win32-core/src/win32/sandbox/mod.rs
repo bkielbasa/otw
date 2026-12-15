@@ -78,7 +78,7 @@ pub const PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY: u64 = 0x2_000F;
 
 /// Take in one entry of a CreateProcess attribute list: `value` points to
 /// `size` bytes. Attributes that are not about confinement are left.
-pub fn attribute<M: GuestMemory + ?Sized>(memory: &mut M, attribute: u64, value: u32, size: u32, launch: &mut Launch) {
+pub fn attribute(memory: &mut dyn GuestMemory, attribute: u64, value: u32, size: u32, launch: &mut Launch) {
     match attribute {
         PROC_THREAD_ATTRIBUTE_JOB_LIST => {
             let width = memory.ptr_size();
@@ -100,7 +100,7 @@ pub fn attribute<M: GuestMemory + ?Sized>(memory: &mut M, attribute: u64, value:
         // (SID_AND_ATTRIBUTES), their count.
         PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES => {
             let width = memory.ptr_size();
-            let read_sid = |memory: &mut M, at: u32| {
+            let read_sid = |memory: &mut dyn GuestMemory, at: u32| {
                 let head = memory.read_bytes(at, 2)?;
                 crate::win32::security::Sid::from_bytes(&memory.read_bytes(at, 8 + 4 * usize::from(head[1].min(15)))?)
             };

@@ -140,7 +140,7 @@ fn tell(notices: &mut Vec<Notice>, callbacks: &mut HashMap<u32, Callbacks>, devi
 /// closes. Nothing of OTW's is under a callback, so one that waits (for a
 /// lock another thread holds, say) comes off the CPU, even when that thread
 /// is below it on the host stack (#245).
-pub fn callback_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, token: u32) -> u32 {
+pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u32) -> u32 {
     use crate::win32::own_code;
     let thread = memory.current_thread();
     let (start, token) = match own_code::running(ctx, thread) {
@@ -187,7 +187,7 @@ pub fn callback_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
 
 /// The same, each callback called into from here: where the runner cannot
 /// say where the thread is.
-fn callback_loop<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, token: u32) -> u32 {
+fn callback_loop(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u32) -> u32 {
     loop {
         super::poll(ctx, memory);
         let (function, calls, open) = {
@@ -232,7 +232,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// Where a WAVEHDR's fields are: (buffer length, flags).
-fn header_fields<M: GuestMemory + ?Sized>(memory: &M) -> (u32, u32) {
+fn header_fields(memory: &dyn GuestMemory) -> (u32, u32) {
     if memory.ptr_size() == 8 {
         (8, 24)
     } else {
@@ -241,15 +241,15 @@ fn header_fields<M: GuestMemory + ?Sized>(memory: &M) -> (u32, u32) {
 }
 
 /// Where a WAVEHDR's `dwBytesRecorded` is (after `dwBufferLength`).
-fn recorded_field<M: GuestMemory + ?Sized>(memory: &M) -> u32 {
+fn recorded_field(memory: &dyn GuestMemory) -> u32 {
     header_fields(memory).0 + 4
 }
 
-fn read_flags<M: GuestMemory + ?Sized>(memory: &mut M, header: u32) -> u32 {
+fn read_flags(memory: &mut dyn GuestMemory, header: u32) -> u32 {
     memory.read_u32(header + header_fields(memory).1).unwrap_or(0)
 }
 
-fn write_flags<M: GuestMemory + ?Sized>(memory: &mut M, header: u32, flags: u32) {
+fn write_flags(memory: &mut dyn GuestMemory, header: u32, flags: u32) {
     let at = header + header_fields(memory).1;
     let _ = memory.write_u32(at, flags);
 }
@@ -268,7 +268,7 @@ fn notice(device: Notify, handle: u32, message: u32, parameter: u64) -> Option<N
     }
 }
 
-pub fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u32| Some(ApiOutcome::wide(u64::from(value), count));
@@ -426,7 +426,7 @@ fn owns_in(ctx: &ApiContext, handle: u32) -> bool {
 }
 
 /// `wave*GetErrorText(error, text, capacity)`.
-fn write_error_text<M: GuestMemory + ?Sized>(memory: &mut M, error: u32, at: u32, capacity: u32, wide: bool) -> u32 {
+fn write_error_text(memory: &mut dyn GuestMemory, error: u32, at: u32, capacity: u32, wide: bool) -> u32 {
     let text = error_text(error);
     let capacity = capacity as usize;
     if capacity == 0 || at == 0 {
@@ -523,7 +523,7 @@ fn error_text(code: u32) -> &'static str {
 
 /// `waveOutOpen(&handle, device, format, callback, instance, flags)`.
 #[allow(clippy::too_many_arguments)]
-fn open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, device: u32, format: u32, callback: u64, instance: u64, flags: u32) -> u32 {
+fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, device: u32, format: u32, callback: u64, instance: u64, flags: u32) -> u32 {
     if device != 0 && device != WAVE_MAPPER {
         return MMSYSERR_BADDEVICEID;
     }
@@ -562,7 +562,7 @@ fn open<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, dev
 
 /// How the device `handle` tells the program, by the callback it chose
 /// (`flags`): a function is called on a thread of the device's own.
-fn notify_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, callback: u64, instance: u64, flags: u32) -> Notify {
+fn notify_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, callback: u64, instance: u64, flags: u32) -> Notify {
     let callback = match flags & CALLBACK_TYPEMASK {
         CALLBACK_WINDOW => Callback::Window(callback as u32),
         CALLBACK_THREAD => Callback::Thread(callback as u32),
@@ -582,14 +582,14 @@ fn notify_for<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle:
 }
 
 /// A WAVEFORMATEX a program gave, if the mixer and recorder take it.
-fn read_format<M: GuestMemory + ?Sized>(memory: &mut M, format: u32) -> Option<Format> {
+fn read_format(memory: &mut dyn GuestMemory, format: u32) -> Option<Format> {
     let size = memory.read_u32(format + 16).map_or(0, |cb| cb & 0xFFFF);
     let bytes = memory.read_bytes(format, 18 + size.min(64) as usize).unwrap_or_default();
     Format::parse(&bytes).filter(Format::supported)
 }
 
 /// The `waveIn` functions.
-fn wave_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
+fn wave_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let ok = |value: u32| Some(ApiOutcome::wide(u64::from(value), count));
@@ -706,7 +706,7 @@ fn wave_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str
 
 /// `waveInOpen(&handle, device, format, callback, instance, flags)`.
 #[allow(clippy::too_many_arguments)]
-fn open_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, device: u32, format: u32, callback: u64, instance: u64, flags: u32) -> u32 {
+fn open_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, device: u32, format: u32, callback: u64, instance: u64, flags: u32) -> u32 {
     if device != 0 && device != WAVE_MAPPER {
         return MMSYSERR_BADDEVICEID;
     }
@@ -736,7 +736,7 @@ fn open_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, out: u32, 
 
 /// Give back the buffer being filled (if it has anything, or `all`), or
 /// every buffer (`all`), done, with what was recorded into them.
-fn finish_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, all: bool) {
+fn finish_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, all: bool) {
     let done: Vec<u32> = {
         let mut shared = ctx.shared.borrow_mut();
         let State { wave_ins, notices, callbacks, .. } = shared.ext.get_mut::<crate::win32::audio::State>();
@@ -762,7 +762,7 @@ fn finish_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: 
 
 /// Write what the recorder has into the started devices' buffers; a full
 /// buffer is done.
-pub fn poll_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn poll_in(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let handles: Vec<u32> = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_ins.iter().filter(|(_, d)| d.started && !d.queue.is_empty()).map(|(&h, _)| h).collect();
     let (length_at, recorded_at) = (header_fields(memory).0, recorded_field(memory));
     for handle in handles {
@@ -801,7 +801,7 @@ pub fn poll_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 }
 
 /// `waveOutWrite(device, header, size)`.
-fn write<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, header: u32) -> u32 {
+fn write(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, header: u32) -> u32 {
     let Some((stream, format, paused)) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().wave_outs.get(&handle).map(|d| (d.stream, d.format, d.paused)) else {
         return MMSYSERR_INVALHANDLE;
     };
@@ -839,7 +839,7 @@ fn write<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32,
 }
 
 /// `waveOutReset`: stop, every buffer done, the position back to 0.
-fn reset<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> u32 {
+fn reset(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
     let State { wave_outs, notices, callbacks, .. } = shared.ext.get_mut::<crate::win32::audio::State>();
     let Some(device) = wave_outs.get_mut(&handle) else {
@@ -864,7 +864,7 @@ fn reset<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32)
 
 /// Mark the buffers the mixer has played as done; end `PlaySound`'s
 /// stream when it has played.
-pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     poll_in(ctx, memory);
     let mut done: Vec<u32> = Vec::new();
     {
@@ -938,7 +938,7 @@ fn is_alias(name: &str) -> bool {
 
 /// A sound's WAV bytes, by what PlaySound was given; Err(true) when it is
 /// an alias with no file (the default sound plays).
-fn sound_bytes<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sound: u32, module: u32, flags: u32, wide: bool) -> Result<Vec<u8>, bool> {
+fn sound_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u32, module: u32, flags: u32, wide: bool) -> Result<Vec<u8>, bool> {
     if flags & SND_RESOURCE == SND_RESOURCE {
         return resource(ctx, memory, module, sound, wide).ok_or(false);
     }
@@ -981,7 +981,7 @@ fn read_sound_file(ctx: &ApiContext, name: &str) -> Option<Vec<u8>> {
 }
 
 /// A WAVE resource of a module.
-fn resource<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, module: u32, name: u32, wide: bool) -> Option<Vec<u8>> {
+fn resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, name: u32, wide: bool) -> Option<Vec<u8>> {
     let kind = ctx.shared.borrow_mut().heap.alloc(16)?;
     if wide {
         unicode::write_wide(memory, kind, &"WAVE".encode_utf16().collect::<Vec<_>>(), true);
@@ -1001,7 +1001,7 @@ fn resource<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, module: u
 }
 
 /// `PlaySound(sound, module, flags)`: whether the sound plays.
-fn play_sound<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sound: u32, module: u32, flags: u32, wide: bool) -> u32 {
+fn play_sound(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u32, module: u32, flags: u32, wide: bool) -> u32 {
     if sound == 0 && flags & SND_ALIAS_ID != SND_ALIAS_ID {
         stop(ctx);
         return 1;

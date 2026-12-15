@@ -266,17 +266,17 @@ impl Object {
     }
 }
 
-fn refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32) -> u32 {
+fn refs(memory: &mut dyn GuestMemory, object: u32) -> u32 {
     let size = memory.ptr_size();
     memory.read_u32(object + size).unwrap_or(0)
 }
 
-fn set_refs<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, count: u32) {
+fn set_refs(memory: &mut dyn GuestMemory, object: u32, count: u32) {
     let size = memory.ptr_size();
     let _ = memory.write_u32(object + size, count);
 }
 
-fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: Object) -> u32 {
+fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Object) -> u32 {
     let size = memory.ptr_size();
     let Some(address) = ctx.shared.borrow_mut().heap.alloc(2 * size) else { return 0 };
     let kind = object.kind();
@@ -292,13 +292,13 @@ fn new_object<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object:
     address
 }
 
-fn add_ref<M: GuestMemory + ?Sized>(memory: &mut M, object: u32) -> u32 {
+fn add_ref(memory: &mut dyn GuestMemory, object: u32) -> u32 {
     let count = refs(memory, object) + 1;
     set_refs(memory, object, count);
     count
 }
 
-fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32) -> u32 {
+fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> u32 {
     let count = refs(memory, object).saturating_sub(1);
     set_refs(memory, object, count);
     if count > 0 {
@@ -330,7 +330,7 @@ fn release<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u3
     0
 }
 
-fn give<M: GuestMemory + ?Sized>(memory: &mut M, out: u32, object: u32) -> u32 {
+fn give(memory: &mut dyn GuestMemory, out: u32, object: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
@@ -342,7 +342,7 @@ fn give<M: GuestMemory + ?Sized>(memory: &mut M, out: u32, object: u32) -> u32 {
     }
 }
 
-fn query_interface<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32, iid: &[u8], out: u32) -> u32 {
+fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, iid: &[u8], out: u32) -> u32 {
     let Some(kind) = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&object).map(Object::kind) else { return E_NOINTERFACE };
     if kind == Kind::Buffer && guid(IID_NOTIFY) == iid {
         let notify_ok = matches!(ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.get(&object), Some(Object::Buffer(b)) if !b.primary);
@@ -384,7 +384,7 @@ fn level(ctx: &ApiContext, device: u32) -> u32 {
     }
 }
 
-fn put_u32<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: u32) -> u32 {
+fn put_u32(memory: &mut dyn GuestMemory, at: u32, value: u32) -> u32 {
     if at == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -393,7 +393,7 @@ fn put_u32<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, value: u32) -> u32 
 }
 
 /// A WAVEFORMATEX a program gave, if the mixer takes it.
-fn read_format<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> Option<Format> {
+fn read_format(memory: &mut dyn GuestMemory, at: u32) -> Option<Format> {
     if at == 0 {
         return None;
     }
@@ -418,7 +418,7 @@ const PRIMARY_FORMAT: Format = Format::pcm(22_050, 2, 8);
 
 /// `DirectSoundCreate(8)` and `CoCreateInstance(CLSID_DirectSound(8))`: a
 /// device object (initialised when made by the function).
-pub fn create_device<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, device: u32, out: u32, outer: u32, initialised: bool) -> u32 {
+pub fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, out: u32, outer: u32, initialised: bool) -> u32 {
     if out == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -434,7 +434,7 @@ pub fn create_device<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 }
 
 /// A GUID naming the output: ours, or a default playback one.
-fn is_playback<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> bool {
+fn is_playback(memory: &mut dyn GuestMemory, at: u32) -> bool {
     let id = memory.read_bytes(at, 16).unwrap_or_default();
     [DEVICE_GUID, DEFAULT_PLAYBACK, DEFAULT_VOICE_PLAYBACK].iter().any(|g| guid(g) == id.as_slice())
 }
@@ -444,7 +444,7 @@ pub fn is_class(clsid: &[u8]) -> bool {
     guid(CLSID_DIRECT_SOUND) == clsid || guid(CLSID_DIRECT_SOUND8) == clsid
 }
 
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[u8], out: u32) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
     let object = new_object(ctx, memory, Object::Sound { level: 0, initialised: false });
     let result = query_interface(ctx, memory, object, iid, out);
     release(ctx, memory, object);
@@ -452,7 +452,7 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, iid: &[
 }
 
 /// A string in the process's memory, for a callback (ANSI or wide).
-fn string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str, wide: bool) -> u32 {
+fn string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, wide: bool) -> u32 {
     let bytes: Vec<u8> = if wide { text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() } else { text.bytes().chain([0]).collect() };
     let Some(at) = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32) else { return 0 };
     let _ = memory.write_bytes(at, &bytes);
@@ -461,7 +461,7 @@ fn string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str,
 
 /// `DirectSound(Capture)Enumerate(callback, context)`: the primary driver
 /// (no GUID), then the device.
-fn enumerate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, callback: u64, context: u64, capture: bool, wide: bool) -> u32 {
+fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, context: u64, capture: bool, wide: bool) -> u32 {
     if callback == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -488,7 +488,7 @@ fn enumerate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, callback
 }
 
 /// A function of `dsound.dll`.
-pub fn dll_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u64], count: usize) -> Option<ApiOutcome> {
+pub fn dll_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64], count: usize) -> Option<ApiOutcome> {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let value = match name {
@@ -538,7 +538,7 @@ pub fn dll_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 }
 
 /// A method of one of the objects (`args[0]` is the object).
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let (kind, method) = split(name)?;
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
@@ -605,7 +605,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 
 /// DSCAPS: the device mixes in software, any rate from 100 Hz to 200 kHz,
 /// 8 and 16-bit, mono and stereo.
-fn device_caps<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> u32 {
+fn device_caps(memory: &mut dyn GuestMemory, at: u32) -> u32 {
     if at == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -624,7 +624,7 @@ fn device_caps<M: GuestMemory + ?Sized>(memory: &mut M, at: u32) -> u32 {
 }
 
 /// `CreateSoundBuffer(&DSBUFFERDESC, &buffer, outer)`.
-fn create_buffer<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, device: u32, desc: u32, out: u32, outer: u32) -> u32 {
+fn create_buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, desc: u32, out: u32, outer: u32) -> u32 {
     if desc == 0 || out == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -710,7 +710,7 @@ fn create_buffer<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, devi
 
 /// `DuplicateSoundBuffer(original, &duplicate)`: the same memory, a
 /// position, volume and stream of its own.
-fn duplicate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, original: u32, out: u32) -> u32 {
+fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, original: u32, out: u32) -> u32 {
     if out == 0 {
         return DSERR_INVALIDPARAM;
     }
@@ -744,7 +744,7 @@ fn duplicate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, original
 }
 
 /// IDirectSoundBuffer's methods.
-fn buffer_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u32, method: &str, args: &[u32]) -> u32 {
+fn buffer_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, method: &str, args: &[u32]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     let Some(b) = buffer(ctx, this) else { return DSERR_INVALIDPARAM };
     let played = if b.stream != 0 { mixer::with(|m| m.played(b.stream)) } else { mixer::with(|m| m.rendered) };
@@ -946,7 +946,7 @@ fn apply_gains(ctx: &ApiContext, this: u32) {
 
 /// `Lock(offset, bytes, &first, &first bytes, &second, &second bytes,
 /// flags)`: one or two pieces of the buffer (the second where it wraps).
-fn lock<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, _this: u32, b: &Buffer, played: u64, args: &[u32]) -> u32 {
+fn lock(ctx: &ApiContext, memory: &mut dyn GuestMemory, _this: u32, b: &Buffer, played: u64, args: &[u32]) -> u32 {
     let arg = |i: usize| args.get(i).copied().unwrap_or(0);
     if b.primary {
         // No hardware buffer to write: as Windows with software mixing.
@@ -1009,7 +1009,7 @@ fn stop(ctx: &ApiContext, this: u32, played: u64, keep: bool) {
 }
 
 /// Read the buffer into its stream up to the lead past the play cursor.
-fn feed<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u32) {
+fn feed(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) {
     let Some(b) = buffer(ctx, this) else { return };
     if !b.playing || b.primary {
         return;
@@ -1040,7 +1040,7 @@ fn feed<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, this: u32) {
 }
 
 /// `SetNotificationPositions(count, positions)`: only while stopped.
-fn set_notifications<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: u32, count: u32, at: u32) -> u32 {
+fn set_notifications(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, count: u32, at: u32) -> u32 {
     let Some(b) = buffer(ctx, target) else { return DSERR_INVALIDPARAM };
     if b.playing {
         return DSERR_INVALIDCALL;
@@ -1068,7 +1068,7 @@ fn set_notifications<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 /// Keep the playing buffers' streams fed, set the events of the
 /// notification positions their play cursors passed, and stop one-shot
 /// buffers that played to their end.
-pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let playing: Vec<u32> = ctx.shared.borrow().ext.get::<crate::win32::audio::State>().dsound.iter().filter(|(_, o)| o.playing()).map(|(&a, _)| a).collect();
     for this in playing {
         let Some(b) = buffer(ctx, this) else { continue };

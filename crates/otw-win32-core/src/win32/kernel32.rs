@@ -348,14 +348,14 @@ fn filetime_from_unix(secs: u64, nanos: u32) -> u64 {
     (secs + 11_644_473_600) * 10_000_000 + nanos as u64 / 100
 }
 
-fn write_filetime<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: u64) {
+fn write_filetime(memory: &mut dyn GuestMemory, va: u32, value: u64) {
     if va != 0 {
         let _ = memory.write_u32(va, value as u32);
         let _ = memory.write_u32(va + 4, (value >> 32) as u32);
     }
 }
 
-fn read_filetime<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u64 {
+fn read_filetime(memory: &mut dyn GuestMemory, va: u32) -> u64 {
     let lo = memory.read_u32(va).unwrap_or(0) as u64;
     let hi = memory.read_u32(va + 4).unwrap_or(0) as u64;
     lo | (hi << 32)
@@ -395,8 +395,8 @@ fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
 }
 
 /// Fill a WIN32_FIND_DATAA for a host directory entry.
-fn write_find_data<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn write_find_data(
+    memory: &mut dyn GuestMemory,
     va: u32,
     name: &[u8],
     metadata: &std::fs::Metadata,
@@ -447,7 +447,7 @@ pub(crate) fn module_path(ctx: &ApiContext, module: u32) -> Vec<u8> {
 
 /// The subsystem version in the header of the image at `base` (major in
 /// the high word, minor in the low one), as GetProcessVersion gives it.
-fn subsystem_version<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> Option<u32> {
+fn subsystem_version(memory: &mut dyn GuestMemory, base: u32) -> Option<u32> {
     let pe = base.checked_add(memory.read_u32(base.checked_add(0x3C)?)?)?;
     if memory.read_u32(pe)? != 0x4550 {
         return None;
@@ -559,7 +559,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// instruction would (the program's other threads may change it on other
 /// CPUs meanwhile); the old value. Memory that cannot do that (an address
 /// not aligned) is read and written.
-pub fn interlocked_update<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, mut change: impl FnMut(u32) -> u32) -> u32 {
+pub fn interlocked_update(memory: &mut dyn GuestMemory, va: u32, mut change: impl FnMut(u32) -> u32) -> u32 {
     if let Some(old) = memory.update_u32(va, &mut change) {
         return old;
     }
@@ -568,9 +568,9 @@ pub fn interlocked_update<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, mut 
     old
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {
@@ -1837,7 +1837,7 @@ fn trace_io_path(path: &[u8], what: core::fmt::Arguments<'_>) {
     }
 }
 
-fn seek_to_overlapped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, file: u32, overlapped: u32) {
+fn seek_to_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, overlapped: u32) {
     if overlapped == 0 {
         return;
     }
@@ -1850,7 +1850,7 @@ fn seek_to_overlapped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 }
 
 /// Mark an OVERLAPPED operation finished: its status, byte count and event.
-fn finish_overlapped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, overlapped: u32, bytes: u32) {
+fn finish_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32, bytes: u32) {
     if overlapped == 0 {
         return;
     }
@@ -1867,7 +1867,7 @@ fn finish_overlapped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 /// Windows' DeleteFile does, open it to delete with NtOpenFile (the
 /// broker's interception, which asks the broker) and delete it through
 /// that handle. Whether it was deleted.
-pub fn brokered_delete<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, path: &[u8]) -> bool {
+pub fn brokered_delete(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8]) -> bool {
     use crate::win32::ntfile;
     let text = String::from_utf8_lossy(path).into_owned();
     let Some(handle) = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_DELETE, 7, ntfile::FOR_A_FILE | 0x4000) else {
@@ -1888,7 +1888,7 @@ pub fn brokered_delete<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M
 /// Windows' MoveFileEx does, open it to delete with NtOpenFile and rename
 /// it with NtSetInformationFile(FileRenameInformation), both through the
 /// broker's interceptions (which ask the broker). Whether it was moved.
-pub fn brokered_move<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, from: &[u8], to: &[u8], replace: bool) -> bool {
+pub fn brokered_move(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: &[u8], to: &[u8], replace: bool) -> bool {
     use crate::win32::ntfile;
     let text = String::from_utf8_lossy(from).into_owned();
     let Some(handle) = ntfile::brokered_open_existing(ctx, memory, &text, ntfile::OPEN_TO_DELETE, 7, ntfile::FOR_A_FILE | 0x4000) else {
@@ -1904,7 +1904,7 @@ pub fn brokered_move<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
 /// The host folder of `dir` (a guest path) when a sandboxed process's
 /// broker opened it for listing for the process (FindFirstFile opens the
 /// folder with NtOpenFile, which the broker intercepts).
-fn brokered_folder<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dir: &[u8]) -> Option<std::path::PathBuf> {
+fn brokered_folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, dir: &[u8]) -> Option<std::path::PathBuf> {
     use crate::win32::ntfile;
     let text = String::from_utf8_lossy(dir).into_owned();
     // FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_SHARE_DELETE.

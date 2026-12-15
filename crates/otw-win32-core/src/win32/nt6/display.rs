@@ -63,7 +63,7 @@ pub fn modes_arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn text_at<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> String {
+fn text_at(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> String {
     if va == 0 {
         return String::new();
     }
@@ -76,7 +76,7 @@ fn text_at<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Stri
 
 /// EnumDisplaySettings(Ex) and ChangeDisplaySettings(Ex): the display
 /// adapter's modes (`adapter`), for programs of either width.
-pub fn modes_api<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, a: &[u64]) -> Option<u64> {
+pub fn modes_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     let fail = |ctx: &ApiContext, code: u32| {
         ctx.shared.borrow_mut().last_error = code;
@@ -444,7 +444,7 @@ pub fn requested_mode(devmode: &[u8], wide: bool, current: adapter::Mode) -> Opt
 /// ChangeDisplaySettings(Ex): check the request as Windows does, then
 /// show the mode (and tell this program's windows, through
 /// `user::screen_changed`; the host tells the others).
-fn change_display<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, device: &str, devmode: u32, flags: u32, wide: bool) -> i32 {
+fn change_display(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: &str, devmode: u32, flags: u32, wide: bool) -> i32 {
     if flags & !CDS_KNOWN != 0 {
         return DISP_CHANGE_BADFLAGS;
     }

@@ -245,7 +245,7 @@ fn arguments(due: &Due) -> Vec<u64> {
 /// that ends for them does where the runner cannot say where the thread
 /// is: `routine(argument, time low, time high)`. Returns whether any was
 /// made.
-pub fn run_due<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) -> bool {
+pub fn run_due(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) -> bool {
     let mut ran = false;
     // Only the calls due when the wait ended: one made meanwhile waits for
     // the next alertable wait (a routine that waits alertably itself
@@ -276,7 +276,7 @@ pub fn run_due<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread
 /// The running thread's alertable wait ended for calls (`Alerted`): to be
 /// made on the way out of it ([`deliver`]) where the runner can say where
 /// the thread is, else from here.
-pub fn alerted<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+pub fn alerted(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
     if ctx.builtin_proc(APC_RETURN) != 0 && own_code::start(memory).is_some() {
         ctx.shared.borrow_mut().sync.apcs.alerted.insert(thread);
     } else {

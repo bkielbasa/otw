@@ -154,9 +154,9 @@ pub fn failure_text(call: &str, code: u32) -> String {
 pub const USAGE: &str = "DESCRIPTION:\r\n        SC is a command line program used for communicating with the\r\n        Service Control Manager and services.\r\nUSAGE:\r\n        sc <command> [service name] <option1> <option2>...\r\n\r\n        Commands: query, queryex, qc, start, stop, delete, create,\r\n        config, description.\r\n";
 
 /// Print to the program's standard output.
-fn print<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) {
+fn print(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) {
     let bytes = crate::win32::unicode::string_to_ansi(text);
-    let call = |memory: &mut M, name: &str, args: &[u32]| {
+    let call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| {
         crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
     };
     let out = call(memory, "GetStdHandle", &[(-11i32) as u32]);
@@ -176,7 +176,7 @@ fn print<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &str) 
 }
 
 /// Run sc with the command line (its program name first); the exit code.
-pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, line: &str) -> u32 {
+pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
     let mut words = words(line);
     if !words.is_empty() {
         words.remove(0);
@@ -191,7 +191,7 @@ pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, line: &str
 }
 
 /// Carry out one sc command: what it prints and its exit code.
-pub fn command<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, words: &[String]) -> (String, u32) {
+pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, words: &[String]) -> (String, u32) {
     let Some(verb) = words.first().map(|w| w.to_ascii_lowercase()) else {
         return (USAGE.to_string(), 0);
     };

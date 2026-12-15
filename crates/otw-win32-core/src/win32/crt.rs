@@ -754,7 +754,7 @@ pub struct CrtTables {
     pub strtok: u32,
 }
 
-fn tables<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> CrtTables {
+fn tables(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> CrtTables {
     let existing = ctx.shared.borrow().crt_tables;
     if existing.pctype != 0 {
         return existing;
@@ -1033,11 +1033,11 @@ fn cdecl(value: u32) -> Option<ApiOutcome> {
 
 /// FILE* layout: we keep the host handle in `_file` (offset 16) and an
 /// error/eof flag word in `_flag` (offset 12).
-fn file_handle<M: GuestMemory + ?Sized>(memory: &mut M, stream: u32) -> u32 {
+fn file_handle(memory: &mut dyn GuestMemory, stream: u32) -> u32 {
     memory.read_u32(stream + 16).unwrap_or(0)
 }
 
-fn new_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32) -> u32 {
+fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> u32 {
     let stream = ctx.shared.borrow_mut().heap.alloc(32).unwrap_or(0);
     if stream != 0 {
         let _ = memory.write_bytes(stream, &[0u8; 32]);
@@ -1046,9 +1046,9 @@ fn new_stream<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle:
     stream
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {

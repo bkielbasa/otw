@@ -392,7 +392,7 @@ fn heartbeat(ctx: &ApiContext) -> Arc<Heartbeat> {
 
 /// A thread of this process looks for messages (and, at most once a
 /// second, the process tells of itself: its windows change).
-pub fn pumped<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, thread: u32) {
+pub fn pumped(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
     let at = now();
     heartbeat(ctx).pumped(thread, at);
     let due = {
@@ -421,7 +421,7 @@ pub fn own_window_hung(ctx: &ApiContext, thread: u32) -> bool {
 }
 
 /// A call of this process: about once a second, it tells of itself.
-pub fn tick<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn tick(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     {
         let mut shared = ctx.shared.borrow_mut();
         let local = &mut shared.procs;
@@ -439,14 +439,14 @@ pub fn tick<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
 }
 
 /// Tell the other processes about this one now.
-pub fn publish<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn publish(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let _ = heartbeat(ctx);
     let info = describe(ctx, memory);
     put(info);
 }
 
 /// This process as it is now.
-pub fn describe<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Info {
+pub fn describe(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
     let (working_set, private) = crate::win32::vmem::working_set_size(ctx, memory);
     let main = String::from_utf8_lossy(&crate::win32::kernel32::module_path(ctx, 0)).into_owned();
     let command_line = if ctx.command_line_va != 0 { String::from_utf8_lossy(&crate::win32::read_cstr(memory, ctx.command_line_va)).into_owned() } else { String::new() };
@@ -514,7 +514,7 @@ pub fn describe<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> In
 }
 
 /// SizeOfImage of the image at `base` (0 when there is none).
-fn image_size<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> u32 {
+fn image_size(memory: &mut dyn GuestMemory, base: u32) -> u32 {
     if base == 0 {
         return 0;
     }

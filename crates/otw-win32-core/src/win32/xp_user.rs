@@ -49,18 +49,18 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
 }
 
-fn wide_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
+fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
     unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
 }
 
 /// A temporary guest copy of an ANSI string (freed by the caller).
-fn temp_string(ctx: &ApiContext, memory: &mut (impl GuestMemory + ?Sized), text: &[u8]) -> u32 {
+fn temp_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u8]) -> u32 {
     let va = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
     let _ = memory.write_bytes(va, &[text, b"\0"].concat());
     va
@@ -236,7 +236,7 @@ fn frame_fills(rect: Rect, kind: u32, state: u32) -> Vec<(Rect, FrameColor)> {
 /// DrawFrameControl: its fills. On a metafile DC each is a FillRect, of
 /// the system colour's brush or a solid one, so the metafile has the
 /// GDI calls the drawing is made of (#359).
-fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u32, rect: Rect, kind: u32, state: u32) {
+fn draw_frame(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rect, kind: u32, state: u32) {
     let fills = frame_fills(rect, kind, state);
     if crate::win32::emfdc::is_recording(ctx, hdc) {
         let va = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
@@ -274,7 +274,7 @@ fn draw_frame<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hdc: u3
 
 /// GetOpenFileNameW / GetSaveFileNameW over the ANSI dialog: OPENFILENAMEW's
 /// strings are converted into an OPENFILENAMEA and the results back.
-fn file_dialog_w<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ofn: u32, save: bool) -> u32 {
+fn file_dialog_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, save: bool) -> u32 {
     // OPENFILENAME in the process's layout; see `x64::OPENFILENAME` for the
     // field order (3 filter, 4 custom filter, 6 filter index, 7/8 file
     // buffer, 9/10 title buffer, 11 initial folder, 12 title, 13 flags,
@@ -347,11 +347,11 @@ fn file_dialog_w<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ofn:
 }
 
 /// The names of a module's resources of one type: ids, or strings.
-fn resource_names<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, module: u32, kind: u32, wide: bool) -> Vec<Result<u32, Vec<u8>>> {
+fn resource_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: u32, wide: bool) -> Vec<Result<u32, Vec<u8>>> {
     let _ = ctx;
     let Some(root) = crate::win32::user::resource_directory(memory, module) else { return Vec::new() };
-    let read_u16 = |memory: &mut M, va: u32| memory.read_bytes(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0);
-    let string_at = |memory: &mut M, va: u32| -> Vec<u8> {
+    let read_u16 = |memory: &mut dyn GuestMemory, va: u32| memory.read_bytes(va, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0);
+    let string_at = |memory: &mut dyn GuestMemory, va: u32| -> Vec<u8> {
         let length = read_u16(memory, va);
         let bytes = memory.read_bytes(va + 2, length as usize * 2).unwrap_or_default();
         let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
@@ -364,7 +364,7 @@ fn resource_names<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mod
     } else {
         Err(read_cstr(memory, kind).to_ascii_uppercase())
     };
-    let entries = |memory: &mut M, directory: u32| -> Vec<(u32, u32)> {
+    let entries = |memory: &mut dyn GuestMemory, directory: u32| -> Vec<(u32, u32)> {
         let count = read_u16(memory, directory + 12) + read_u16(memory, directory + 14);
         (0..count)
             .map(|i| (memory.read_u32(directory + 16 + i * 8).unwrap_or(0), memory.read_u32(directory + 20 + i * 8).unwrap_or(0)))
@@ -387,7 +387,7 @@ fn resource_names<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mod
 }
 
 /// The NUL-separated list of a SHFILEOPSTRUCT path field.
-fn path_list<M: GuestMemory + ?Sized>(memory: &mut M, mut va: u32, wide: bool) -> Vec<Vec<u8>> {
+fn path_list(memory: &mut dyn GuestMemory, mut va: u32, wide: bool) -> Vec<Vec<u8>> {
     let mut list = Vec::new();
     if va == 0 {
         return list;
@@ -462,7 +462,7 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
     0
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -860,7 +860,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
         "ShellExecuteExW" | "ShellExecuteExA" => {
             // SHELLEXECUTEINFO (process layout): verb, file, parameters; hInstApp.
             let wide = name.ends_with('W');
-            let read = |memory: &mut M, va: u32| if va == 0 { Vec::new() } else if wide { wide_text(memory, va) } else { read_cstr(memory, va) };
+            let read = |memory: &mut dyn GuestMemory, va: u32| if va == 0 { Vec::new() } else if wide { wide_text(memory, va) } else { read_cstr(memory, va) };
             let info = crate::win32::x64::View::new(memory, &crate::win32::x64::SHELLEXECUTEINFO, args[0]);
             let (verb_va, file_va, params_va) = (info.get32(memory, 3), info.get32(memory, 4), info.get32(memory, 5));
             let (verb, file, params) = (read(memory, verb_va), read(memory, file_va), read(memory, params_va));
@@ -1084,10 +1084,10 @@ mod tests {
 /// MENUITEMINFO field `index` in the process's layout: cbSize, fMask,
 /// fType, fState, wID, hSubMenu, hbmpChecked, hbmpUnchecked, dwItemData,
 /// dwTypeData, cch, hbmpItem.
-pub(crate) fn mii<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, index: usize) -> u32 {
+pub(crate) fn mii(memory: &mut dyn GuestMemory, info: u32, index: usize) -> u32 {
     crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).get32(memory, index)
 }
 
-fn set_mii<M: GuestMemory + ?Sized>(memory: &mut M, info: u32, index: usize, value: u32) {
+fn set_mii(memory: &mut dyn GuestMemory, info: u32, index: usize, value: u32) {
     crate::win32::x64::View::new(memory, &crate::win32::x64::MENUITEMINFO, info).set(memory, index, value);
 }

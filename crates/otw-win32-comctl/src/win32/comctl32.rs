@@ -110,7 +110,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -141,7 +141,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     Some(ApiOutcome::new(value, count))
 }
 
-fn rd<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u32 {
+fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
     memory.read_u32(va).unwrap_or(0)
 }
 
@@ -167,7 +167,7 @@ fn psh_field(ctx: &ApiContext, index: u32) -> u32 {
     sheet_field(ctx, index, true)
 }
 
-fn text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Vec<u8> {
+fn text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
     if va < 0x10000 {
         return Vec::new();
     }
@@ -179,7 +179,7 @@ fn text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Vec<u8>
 }
 
 /// Build a page from a PROPSHEETPAGE in guest memory.
-fn load_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, psp: u32, wide: bool) -> Option<Page> {
+fn load_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, psp: u32, wide: bool) -> Option<Page> {
     let size = rd(memory, psp).clamp(40, 160);
     let bytes = memory.read_bytes(psp, size as usize)?;
     let copy = ctx.shared.borrow_mut().heap.alloc(size)?;
@@ -208,7 +208,7 @@ fn load_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, psp: u32
 
 /// A DLGTEMPLATE for the sheet frame (so the program's sheet callback can
 /// see and adjust it), in guest memory.
-fn frame_template<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, frame: &DialogTemplate) -> u32 {
+fn frame_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: &DialogTemplate) -> u32 {
     let mut bytes = Vec::new();
     let push16 = |bytes: &mut Vec<u8>, value: u16| bytes.extend_from_slice(&value.to_le_bytes());
     let push_text = |bytes: &mut Vec<u8>, text: &[u8]| {
@@ -255,7 +255,7 @@ fn frame_template<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, fra
 /// `PropertySheet(PROPSHEETHEADER*)`: run a modal sheet, returning 1 when
 /// it was finished (or OK'd) and 0 when cancelled; a modeless sheet returns
 /// its window.
-fn property_sheet<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, header: u32, wide: bool) -> u32 {
+fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, wide: bool) -> u32 {
     let flags = rd(memory, header + psh_field(ctx, 1));
     let parent = rd(memory, header + psh_field(ctx, 2));
     let instance = rd(memory, header + psh_field(ctx, 3));
@@ -425,7 +425,7 @@ fn with_sheet<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Sheet) -> R) -
 }
 
 /// Send a PSN_* notification to a page; returns its DWL_MSGRESULT.
-fn notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet: u32, page: u32, code: u32) -> u32 {
+fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet: u32, page: u32, code: u32) -> u32 {
     if page == 0 {
         return 0;
     }
@@ -442,7 +442,7 @@ fn notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet: u32,
 }
 
 /// Make page `index` current: create it if needed, hide the old one.
-fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwnd: u32, index: usize, forward: bool) {
+fn activate(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, index: usize, forward: bool) {
     let Some(sheet) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).cloned() else {
         return;
     };
@@ -495,7 +495,7 @@ fn activate<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwn
     }
 }
 
-fn create_page<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwnd: u32, sheet: &Sheet, index: usize) -> u32 {
+fn create_page(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, sheet: &Sheet, index: usize) -> u32 {
     let page = &sheet.pages[index];
     let flags = rd(memory, page.psp + psp_field(ctx, 1));
     if flags & PSP_USECALLBACK != 0 {
@@ -537,12 +537,12 @@ fn current_page(ctx: &ApiContext, sheet_hwnd: u32) -> (usize, u32) {
         .unwrap_or((0, 0))
 }
 
-fn end<M: GuestMemory + ?Sized>(ctx: &ApiContext, _memory: &mut M, sheet_hwnd: u32, result: u32) {
+fn end(ctx: &ApiContext, _memory: &mut dyn GuestMemory, sheet_hwnd: u32, result: u32) {
     controls::end_dialog_with(ctx, sheet_hwnd, result);
 }
 
 /// The buttons, by PSBTN_* index: Back, Next, Finish, OK, Apply, Cancel.
-fn press<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwnd: u32, button: u32) {
+fn press(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, button: u32) {
     let (index, page) = current_page(ctx, sheet_hwnd);
     let Some(sheet) = ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.get(&sheet_hwnd).cloned() else {
         return;
@@ -604,7 +604,7 @@ fn press<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwnd: 
     }
 }
 
-fn set_button<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_hwnd: u32, id: u32, visible: bool, enabled: bool) {
+fn set_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32, id: u32, visible: bool, enabled: bool) {
     let item = controls::dialog_item_of(ctx, sheet_hwnd, id);
     if item != 0 {
         user::show_window(ctx, memory, item, if visible { 5 } else { 0 });
@@ -617,7 +617,7 @@ fn set_button<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, sheet_h
 }
 
 /// The sheet frame's dialog procedure.
-pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn sheet_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let answer = |value: u32| {
         controls::set_msg_result(ctx, hwnd, value);
         1
@@ -752,7 +752,7 @@ pub fn sheet_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwn
 
 /// SysTabControl32. Property sheets keep one (hidden in wizards); tabs are
 /// not drawn yet, so it answers TCM_* queries as an empty control.
-pub fn tab_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let parent = ctx.shared.borrow().gui.window(hwnd).map(|w| w.parent).unwrap_or(0);
     if !ctx.shared.borrow().gui.ext.get::<Controls>().property_sheets.contains_key(&parent) {
         return crate::win32::tabs::tab_proc(ctx, memory, hwnd, msg, wparam, lparam);
@@ -997,14 +997,14 @@ fn with_list<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut ListView) -> R)
 }
 
 /// Read an LVITEM's text (pszText at 20), in either character set.
-fn item_text<M: GuestMemory + ?Sized>(memory: &mut M, item: u32, wide: bool) -> Option<Vec<u8>> {
+fn item_text(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u8>> {
     let va = lvi(memory, item, 5);
     (va >= 0x10000 && va != LPSTR_TEXTCALLBACK).then(|| text(memory, va, wide))
 }
 
 /// An LVITEM's text as the list keeps it: `None` for LPSTR_TEXTCALLBACK
 /// (the parent gives it when asked), else the text (empty without one).
-fn item_text_or_callback<M: GuestMemory + ?Sized>(memory: &mut M, item: u32, wide: bool) -> Option<Vec<u8>> {
+fn item_text_or_callback(memory: &mut dyn GuestMemory, item: u32, wide: bool) -> Option<Vec<u8>> {
     if lvi(memory, item, 5) == LPSTR_TEXTCALLBACK {
         None
     } else {
@@ -1014,7 +1014,7 @@ fn item_text_or_callback<M: GuestMemory + ?Sized>(memory: &mut M, item: u32, wid
 
 /// Subitem `sub` of item `index`'s text: kept, or asked of the parent
 /// (LVN_GETDISPINFO, in the parent's character set).
-fn display_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, index: usize, sub: usize) -> Vec<u8> {
+fn display_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, sub: usize) -> Vec<u8> {
     let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else {
         return Vec::new();
     };
@@ -1055,21 +1055,21 @@ fn display_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd:
 
 /// LVITEM field `index` in the process's layout: mask, iItem, iSubItem,
 /// state, stateMask, pszText, cchTextMax, iImage, lParam, ...
-fn lvi<M: GuestMemory + ?Sized>(memory: &mut M, item: u32, index: usize) -> u32 {
+fn lvi(memory: &mut dyn GuestMemory, item: u32, index: usize) -> u32 {
     crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).get32(memory, index)
 }
 
 /// LVCOLUMN field `index`: mask, fmt, cx, pszText, ...
-fn lvc<M: GuestMemory + ?Sized>(memory: &mut M, column: u32, index: usize) -> u32 {
+fn lvc(memory: &mut dyn GuestMemory, column: u32, index: usize) -> u32 {
     crate::win32::x64::View::new(memory, &crate::win32::x64::LVCOLUMN, column).get32(memory, index)
 }
 
-fn set_lvi<M: GuestMemory + ?Sized>(memory: &mut M, item: u32, index: usize, value: u32) {
+fn set_lvi(memory: &mut dyn GuestMemory, item: u32, index: usize, value: u32) {
     crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).set(memory, index, value);
 }
 
 /// Write `value` into a caller buffer of `capacity` characters.
-fn put_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, value: &[u8], wide: bool) -> u32 {
+fn put_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, value: &[u8], wide: bool) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
@@ -1085,7 +1085,7 @@ fn put_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, val
 }
 
 /// Tell the parent about a list view event (WM_NOTIFY with NMLISTVIEW).
-fn list_notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, code: u32, item: i32, new_state: u32, old_state: u32) {
+fn list_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32, item: i32, new_state: u32, old_state: u32) {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) => (window.parent, window.id),
         None => return,
@@ -1108,7 +1108,7 @@ fn list_notify<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: 
 }
 
 /// Send LVN_KEYDOWN (NMLVKEYDOWN: NMHDR, WORD wVKey, UINT flags).
-fn list_key_down<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, key: u32) {
+fn list_key_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32) {
     let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return,
@@ -1130,7 +1130,7 @@ fn list_key_down<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd
 }
 
 /// Change an item's state bits, notifying the parent.
-fn set_state<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, index: usize, state: u32, mask: u32) {
+fn set_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, state: u32, mask: u32) {
     let change = with_list(ctx, hwnd, |list| {
         // Selecting one item clears the others (single selection).
         let mut changes = Vec::new();
@@ -1162,7 +1162,7 @@ fn set_state<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u3
 /// have a state are changed, and the parent hears of it once, of row -1,
 /// as Windows tells it. Setting a state on every row is FALSE: focus on
 /// all of them is not allowed, and this list keeps one selection.
-fn set_virtual_states<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, state: u32, mask: u32) -> u32 {
+fn set_virtual_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, state: u32, mask: u32) -> u32 {
     if state & mask != 0 {
         return 0;
     }
@@ -1220,7 +1220,7 @@ fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
     });
 }
 
-fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
@@ -1328,7 +1328,7 @@ fn paint_list<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u
 }
 
 /// The SysListView32 window procedure (report view).
-pub fn listview_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     let count = || with_list(ctx, hwnd, |list| list.items.len());
     // A virtual list (LVS_OWNERDATA) keeps no items, from the start.
     let owner_data = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_OWNERDATA != 0);

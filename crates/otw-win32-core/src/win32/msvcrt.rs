@@ -340,7 +340,7 @@ pub struct WideGlobals {
     pub environment: u32,
 }
 
-fn wide_globals<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> WideGlobals {
+fn wide_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> WideGlobals {
     let current = ctx.shared.borrow().msvcrt;
     if current.command_line != 0 {
         return current;
@@ -395,7 +395,7 @@ fn machine_code(name: &str) -> Option<&'static [u8]> {
 
 /// The address of one of MSVCRT's machine-code helpers (`machine_code`)
 /// in a 32-bit process, written out on first use.
-pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str) -> Option<u32> {
+pub fn native_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str) -> Option<u32> {
     if memory.ptr_size() != 4 || !is_msvcrt(dll) {
         return None;
     }
@@ -421,7 +421,7 @@ pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 /// GetProcAddress rather than importing it: a UPX-packed program (the
 /// 7-Zip self-extractor of Firefox's installer) resolves its imports so.
 /// Made once per process; `None` for a name that is not a variable.
-pub fn variable<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str) -> Option<u32> {
+pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
     let data = data_import(name)?;
     if memory.ptr_size() == 8 && matches!(data, DataImport::WideCommandLine | DataImport::WideArguments | DataImport::EmptyList) {
         // Their lists are the 32-bit runtime's (`wide_globals`).

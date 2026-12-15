@@ -45,7 +45,7 @@ pub(crate) const BLOCK_SIZE: u32 = 0x48;
 /// What the thread leaves in `COMPLETION` on its way out (not a handle).
 pub(crate) const EXITED: u32 = 1;
 
-fn call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
 }
 
@@ -68,7 +68,7 @@ pub fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, cal
 /// once (the wait no longer registered), it let Firefox's sandbox broker
 /// free a channel's context while the channel's callback could still run
 /// on it.
-pub fn unregister<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, wait: u32, completion: u32) -> bool {
+pub fn unregister(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: u32, completion: u32) -> bool {
     let first = ctx.shared.borrow_mut().waits.remove(&wait);
     let again = !first && ctx.shared.borrow().waits_stopping.contains(&wait);
     if !first && !again {

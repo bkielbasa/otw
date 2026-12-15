@@ -48,7 +48,7 @@ fn succeed(ctx: &ApiContext, value: u32) -> u32 {
     value
 }
 
-fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Option<String> {
+fn read_text(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
     if va == 0 {
         return None;
     }
@@ -60,7 +60,7 @@ fn read_text<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Op
 }
 
 /// A double-null-terminated list (lpDependencies).
-fn read_list<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Option<Vec<String>> {
+fn read_list(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<Vec<String>> {
     if va == 0 {
         return None;
     }
@@ -126,7 +126,7 @@ fn new_handle(ctx: &ApiContext, open: Open) -> u32 {
     handle
 }
 
-fn write_status<M: GuestMemory + ?Sized>(memory: &mut M, at: u32, status: &Status, ex: bool) {
+fn write_status(memory: &mut dyn GuestMemory, at: u32, status: &Status, ex: bool) {
     if at == 0 {
         return;
     }
@@ -180,7 +180,7 @@ pub fn config_block(config: &Config, base: u32, ptr64: bool, wide: bool) -> Vec<
 
 /// Copy `block` to the program's buffer if it fits (`needed` told
 /// either way): TRUE, or FALSE with ERROR_INSUFFICIENT_BUFFER.
-fn give<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, block: &[u8], buffer: u32, size: u32, needed: u32) -> u32 {
+fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: &[u8], buffer: u32, size: u32, needed: u32) -> u32 {
     if needed != 0 {
         let _ = memory.write_u32(needed, block.len() as u32);
     }
@@ -193,7 +193,7 @@ fn give<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, block: &[u8],
 
 /// A security descriptor in the program's memory (absolute or
 /// self-relative): its owner, group and DACL (Some(empty): NULL DACL).
-fn read_descriptor<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<(Option<Sid>, Option<Sid>, Option<Vec<u8>>)> {
+fn read_descriptor(memory: &mut dyn GuestMemory, va: u32) -> Option<(Option<Sid>, Option<Sid>, Option<Vec<u8>>)> {
     let head = memory.read_bytes(va, 40)?;
     let parts = descriptor::parts(&head, u64::from(va), memory.ptr_size() == 8)?;
     let mut sid = |at: u64| -> Option<Sid> {
@@ -226,7 +226,7 @@ fn trace() -> bool {
     std::env::var_os("OTW_TRACE_SERVICES").is_some()
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let wide = name.ends_with('W');
     let pid = ctx.shared.borrow().pid;
@@ -619,7 +619,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 /// StartService's work: start the service's process and wait for its
 /// dispatcher. Ok(false) when the thread came off the CPU (the call is
 /// made again, and goes on waiting).
-pub fn start_service<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, service: &str, args: &[String]) -> Result<bool, u32> {
+pub fn start_service(ctx: &ApiContext, memory: &mut dyn GuestMemory, service: &str, args: &[String]) -> Result<bool, u32> {
     let pid = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
     if let Begin::Start(config) = begin_start(service, (pid, thread), args)? {
@@ -692,7 +692,7 @@ fn launch(ctx: &ApiContext, program: &str, line: &str) -> Result<u32, u32> {
 
 /// ControlService's work: send the control and wait for the handler.
 /// Ok(false) when the thread came off the CPU.
-fn control_service<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32], service: &str, control: u32) -> Result<bool, u32> {
+fn control_service(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], service: &str, control: u32) -> Result<bool, u32> {
     let thread = memory.current_thread();
     let call: &'static str = match name {
         "ControlServiceExW" => "ControlServiceExW",
@@ -721,7 +721,7 @@ fn control_service<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, na
 /// StartServiceCtrlDispatcher's work: connect, start ServiceMain, then
 /// hand controls to the handler until the services stop. Ok(Some(TRUE))
 /// at the end, Ok(None) when the thread came off the CPU.
-fn dispatcher<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32], wide: bool) -> Result<Option<u32>, u32> {
+fn dispatcher(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], wide: bool) -> Result<Option<u32>, u32> {
     let pid = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
     let call: &'static str = if wide { "StartServiceCtrlDispatcherW" } else { "StartServiceCtrlDispatcherA" };
@@ -789,7 +789,7 @@ fn dispatcher<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &
 }
 
 /// ServiceMain's arguments in the program's memory: argc and argv.
-fn arguments_block<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[String], wide: bool) -> (u32, u32) {
+fn arguments_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[String], wide: bool) -> (u32, u32) {
     let ptr = memory.ptr_size();
     let texts: Vec<Vec<u8>> = args.iter().map(|a| encode(a, wide)).collect();
     let size = ptr * (args.len() as u32 + 1) + texts.iter().map(|t| t.len() as u32 + 1).sum::<u32>();

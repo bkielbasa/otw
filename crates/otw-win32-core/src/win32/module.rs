@@ -67,7 +67,7 @@ pub fn subsystem_only(dll: &str) -> bool {
 
 /// Give a just-mapped module's `__declspec(thread)` data a TLS index and
 /// a copy in every thread. Returns its TLS callbacks.
-fn setup_tls<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> Vec<u32> {
+fn setup_tls(memory: &mut dyn GuestMemory, base: u32) -> Vec<u32> {
     let Some(pe) = memory.read_u32(base + 0x3C) else { return Vec::new() };
     let x64 = memory.read_bytes(base + pe + 24, 2).is_some_and(|m| m == [0x0B, 0x02]);
     let directory = base + pe + 24 + if x64 { 112 } else { 96 } + 9 * 8;
@@ -76,7 +76,7 @@ fn setup_tls<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> Vec<u32> {
         return Vec::new();
     }
     let width = if x64 { 8 } else { 4 };
-    let field = |memory: &mut M, index: u32| memory.read_u32(base + rva + index * width).unwrap_or(0);
+    let field = |memory: &mut dyn GuestMemory, index: u32| memory.read_u32(base + rva + index * width).unwrap_or(0);
     let (start, end, index_va, callbacks) = (field(memory, 0), field(memory, 1), field(memory, 2), field(memory, 3));
     let zero_fill = memory.read_u32(base + rva + 4 * width).unwrap_or(0);
     let data = if end > start { memory.read_bytes(start, (end - start) as usize).unwrap_or_default() } else { Vec::new() };
@@ -115,9 +115,9 @@ fn altered_folders() -> std::sync::MutexGuard<'static, std::collections::HashMap
 }
 
 /// Load (or find) a DLL. Returns its module handle, or the Win32 error.
-pub fn load_library<M: GuestMemory + ?Sized>(
+pub fn load_library(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     requested: &str,
     flags: u32,
 ) -> Result<u32, u32> {
@@ -140,9 +140,9 @@ pub fn load_library<M: GuestMemory + ?Sized>(
     result
 }
 
-fn load_library_from<M: GuestMemory + ?Sized>(
+fn load_library_from(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     requested: &str,
     flags: u32,
 ) -> Result<u32, u32> {
@@ -272,7 +272,7 @@ fn load_library_from<M: GuestMemory + ?Sized>(
 
 /// What a DLL about to be loaded needs that is missing: a DLL that is
 /// neither loaded, on disk, nor the system's, or a function one lacks.
-fn missing_dependency<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, image: &PeImage) -> Option<dlls::Missing> {
+fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &PeImage) -> Option<dlls::Missing> {
     let x64 = image.is64;
     dlls::missing_dependency(image, &mut |dll| {
         let file = file_name(dll);
@@ -360,7 +360,7 @@ pub const SYSTEM_FOLDERS: [&str; 3] = ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYST
 /// opens it for the process when its policy allows (the program's and
 /// the system's folders). OTW's loader reads the file itself; it asks the
 /// broker the same way, and reads the file when the broker opened it.
-fn brokered_read<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, guest: &[u8]) -> bool {
+fn brokered_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8]) -> bool {
     use crate::win32::ntfile;
     let path = String::from_utf8_lossy(guest).into_owned();
     // FILE_SHARE_READ, FILE_SHARE_DELETE, as the loader shares it.
@@ -479,9 +479,9 @@ fn read_dll(host: &std::path::Path) -> Option<(std::sync::Arc<Vec<u8>>, Option<S
 }
 
 /// An export of a genuine module, following forwarders.
-pub fn proc_address<M: GuestMemory + ?Sized>(
+pub fn proc_address(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     handle: u32,
     name: &ImportName,
     depth: usize,

@@ -306,7 +306,7 @@ pub fn answer_key(thread: u32) -> u32 {
 /// the window's thread: its data copied in, the window procedure called
 /// (`call(lparam)`), the answer (and a buffer to copy back) handed to the
 /// sender. Returns the window procedure's result.
-pub fn deliver<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, id: u64, message: u32, lparam: u32, call: &mut dyn FnMut(&ApiContext, &mut M, u32) -> u32) -> u32 {
+pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, message: u32, lparam: u32, call: &mut dyn FnMut(&ApiContext, &mut dyn GuestMemory, u32) -> u32) -> u32 {
     let incoming = ctx.shared.borrow_mut().gui.remote.remove(&id).unwrap_or_default();
     let mut block = 0;
     let mut out_len = 0;
@@ -402,7 +402,7 @@ pub enum Sent {
 
 /// SendMessage (`timeout` None) or SendMessageTimeout to a window of
 /// process `target`: wait for the answer.
-pub fn send<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: u32, wide: bool, args: [u32; 4], timeout: Option<u32>) -> Sent {
+pub fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4], timeout: Option<u32>) -> Sent {
     let [hwnd, message, wparam, lparam] = args;
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
@@ -475,7 +475,7 @@ pub struct Pending {
 /// `SetForegroundWindow` of `hwnd`, a window of process `target`: its
 /// thread activates it (`taken`: the caller could give it the
 /// foreground) or flashes its taskbar button.
-pub fn activate_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: u32, hwnd: u32, taken: bool) {
+pub fn activate_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, hwnd: u32, taken: bool) {
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
     deliver_to(target, Message { id: 0, from: me, thread, hwnd, message: 0, wparam: taken as u32, lparam: 0, wide: false, kind: Kind::Activate, data: None });
@@ -484,7 +484,7 @@ pub fn activate_in<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, ta
 /// PostMessage (`kind` Posted) or SendNotifyMessage to a window of process
 /// `target`; a broadcast (`target` None) reaches every other process's
 /// top-level windows. Whether it went.
-pub fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, target: Option<u32>, kind: Kind, wide: bool, args: [u32; 4]) -> Result<(), u32> {
+pub fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Option<u32>, kind: Kind, wide: bool, args: [u32; 4]) -> Result<(), u32> {
     let [hwnd, message, wparam, lparam] = args;
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();

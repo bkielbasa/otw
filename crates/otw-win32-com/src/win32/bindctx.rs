@@ -66,7 +66,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// Call method `index` of a COM object.
-fn method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args: &[u32]) -> u32 {
+fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> u32 {
     let function = memory.read_u32(object).and_then(|vtable| memory.read_u32(vtable + index * 4));
     let mut all = vec![object];
     all.extend_from_slice(args);
@@ -74,7 +74,7 @@ fn method<M: GuestMemory + ?Sized>(memory: &mut M, object: u32, index: u32, args
 }
 
 /// A new bind context, as `IBindCtx`.
-pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 {
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     let object = ctx.shared.borrow_mut().heap.alloc(4 + METHODS.len() as u32 * 4).unwrap_or(0);
     crate::win32::set_vtable(ctx, memory, object, METHODS);
     // BIND_OPTS2: cbStruct, grfFlags, grfMode (STGM_READWRITE), deadline, ...
@@ -92,11 +92,11 @@ pub fn create<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> u32 
     object
 }
 
-fn key<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> String {
+fn key(memory: &mut dyn GuestMemory, va: u32) -> String {
     unicode::wide_to_ansi(&unicode::read_wstr(memory, va)).iter().map(|&b| b as char).collect::<String>().to_ascii_lowercase()
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let this = args[0];
     if !ctx.shared.borrow().ext.get::<BindContexts>().contains_key(&this) {

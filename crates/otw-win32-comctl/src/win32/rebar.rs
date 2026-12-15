@@ -59,7 +59,7 @@ fn with_rebar<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Rebar) -> R) -
 }
 
 /// Read a REBARBANDINFO's fields its mask names into `band`.
-fn apply<M: GuestMemory + ?Sized>(memory: &mut M, band: &mut Band, info: u32) {
+fn apply(memory: &mut dyn GuestMemory, band: &mut Band, info: u32) {
     let v = View::new(memory, &REBARBANDINFO, info);
     let mask = v.get32(memory, 1);
     if mask & RBBIM_STYLE != 0 {
@@ -87,7 +87,7 @@ fn apply<M: GuestMemory + ?Sized>(memory: &mut M, band: &mut Band, info: u32) {
 }
 
 /// Fill a REBARBANDINFO from `band`, as its mask asks.
-fn fill<M: GuestMemory + ?Sized>(memory: &mut M, band: &Band, info: u32) {
+fn fill(memory: &mut dyn GuestMemory, band: &Band, info: u32) {
     let v = View::new(memory, &REBARBANDINFO, info);
     let mask = v.get32(memory, 1);
     for (bit, index, value) in [
@@ -117,7 +117,7 @@ fn height(rebar: &Rebar) -> i32 {
 
 /// Lay the bands out left to right, the last taking the rest of the width;
 /// size the bar to its parent's width and the bands' height.
-fn layout<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) {
+fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let rebar = with_rebar(ctx, hwnd, |r| r.clone());
     let (parent, x, y) = {
         let shared = ctx.shared.borrow();
@@ -154,7 +154,7 @@ fn layout<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32) 
     shared.gui.mark_dirty();
 }
 
-pub fn rebar_proc<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     match msg {
         // RB_INSERTBANDA/W (index, info)
         0x0401 | 0x040A => {

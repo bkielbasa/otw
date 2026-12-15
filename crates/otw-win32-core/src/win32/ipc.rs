@@ -198,7 +198,7 @@ fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlap
 
 /// Finish the overlapped operations whose data or peer has come. Returns
 /// whether any finished.
-pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
+pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let packets = kobj::take_packets(pid(ctx));
     let posted = !packets.is_empty();
     for (port, bytes, key, overlapped) in packets {
@@ -235,16 +235,14 @@ pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> bool {
     }
     ctx.shared.borrow_mut().ipc.pending.extend(keep);
     let finished = !done.is_empty();
-    // Any memory as a `dyn GuestMemory`, every method passed on.
-    let mut wide = crate::kernel::memory::AsDyn(memory);
     for (op, status, bytes) in done {
         if let Op::Read { buffer, .. } = op.op {
-            let _ = wide.0.write_bytes(buffer, &bytes);
+            let _ = memory.write_bytes(buffer, &bytes);
         }
         if trace(ctx) {
             eprintln!("[ipc {}] {:?} on {:#x} done: {status:#x}, {} bytes", pid(ctx), op.op, op.handle, bytes.len());
         }
-        complete(ctx, &mut wide, op.handle, op.overlapped, status, bytes.len() as u32, false);
+        complete(ctx, &mut *memory, op.handle, op.overlapped, status, bytes.len() as u32, false);
     }
     finished
 }

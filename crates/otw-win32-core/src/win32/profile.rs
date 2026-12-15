@@ -208,7 +208,7 @@ fn save(ctx: &ApiContext, file: &[u8], ini: &Ini) -> bool {
 }
 
 /// Read a string argument (NULL stays `None`).
-fn arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Option<Vec<u8>> {
+fn arg(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<Vec<u8>> {
     (va != 0).then(|| {
         if wide {
             unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
@@ -220,7 +220,7 @@ fn arg<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, wide: bool) -> Option<V
 
 /// Copy `text` to a buffer of `capacity` characters with one NUL, truncating
 /// like Win32; the result is the number of characters copied.
-fn put_string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, text: &[u8], wide: bool) -> u32 {
+fn put_string(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &[u8], wide: bool) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
@@ -233,7 +233,7 @@ fn put_string<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, t
 /// a buffer of `capacity` characters, unconverted, without trailing spaces
 /// (only spaces: NSIS's marker is a line feed), truncated with one NUL;
 /// the characters copied.
-fn put_default_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, default: u32) -> u32 {
+fn put_default_wide(memory: &mut dyn GuestMemory, va: u32, capacity: u32, default: u32) -> u32 {
     if va == 0 || capacity == 0 {
         return 0;
     }
@@ -249,7 +249,7 @@ fn put_default_wide<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: 
 
 /// Copy a list of strings as NUL-separated items ending with an extra NUL.
 /// A list that does not fit is cut and the result is `capacity - 2`.
-fn put_list<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, items: &[Vec<u8>], wide: bool) -> u32 {
+fn put_list(memory: &mut dyn GuestMemory, va: u32, capacity: u32, items: &[Vec<u8>], wide: bool) -> u32 {
     if va == 0 || capacity < 2 {
         return 0;
     }
@@ -274,7 +274,7 @@ fn put_list<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, capacity: u32, ite
     length as u32
 }
 
-fn put_raw<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, bytes: &[u8], wide: bool) {
+fn put_raw(memory: &mut dyn GuestMemory, va: u32, bytes: &[u8], wide: bool) {
     if wide {
         unicode::write_wide(memory, va, &unicode::ansi_to_wide(bytes), false);
     } else {
@@ -321,7 +321,7 @@ fn unquote(value: Vec<u8>) -> Vec<u8> {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -330,7 +330,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     let base = &name[..name.len() - 1];
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     // The file argument's position; the plain Profile functions use WIN.INI.
-    let file_arg = |index: usize, memory: &mut M| arg(memory, args[index], wide).unwrap_or_else(|| b"WIN.INI".to_vec());
+    let file_arg = |index: usize, memory: &mut dyn GuestMemory| arg(memory, args[index], wide).unwrap_or_else(|| b"WIN.INI".to_vec());
     let win_ini = || b"WIN.INI".to_vec();
     match base {
         "GetPrivateProfileString" | "GetProfileString" => {

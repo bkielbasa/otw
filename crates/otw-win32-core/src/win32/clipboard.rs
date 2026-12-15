@@ -107,7 +107,7 @@ fn stored(ctx: &ApiContext, format: &ClipFormat) -> Option<Vec<u8>> {
 
 /// Formats currently available, including synthesised ones, in the order
 /// a program should prefer them.
-pub fn available_formats<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> Vec<u32> {
+pub fn available_formats(ctx: &ApiContext, memory: &dyn GuestMemory) -> Vec<u32> {
     poll_host(ctx, memory);
     let entries: Vec<ClipFormat> = ctx
         .shared
@@ -142,13 +142,13 @@ pub fn available_formats<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) 
     formats
 }
 
-pub fn is_available<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M, cf: u32) -> bool {
+pub fn is_available(ctx: &ApiContext, memory: &dyn GuestMemory, cf: u32) -> bool {
     available_formats(ctx, memory).contains(&cf)
 }
 
 // ── Host clipboard (X11 via xclip) ───────────────────────────────────────
 
-fn host_enabled<M: GuestMemory + ?Sized>(memory: &M) -> bool {
+fn host_enabled(memory: &dyn GuestMemory) -> bool {
     memory.has_host()
         && std::env::var_os("DISPLAY").is_some()
         && std::env::var("OTW_HOST_CLIPBOARD")
@@ -203,7 +203,7 @@ fn push_host(ctx: &ApiContext, text: &[u8]) {
 }
 
 /// Adopt host clipboard text that changed since we last looked.
-fn poll_host<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
+fn poll_host(ctx: &ApiContext, memory: &dyn GuestMemory) {
     if !host_enabled(memory) {
         return;
     }
@@ -361,9 +361,9 @@ fn bitmap_surface(ctx: &ApiContext, handle: u32) -> Option<Surface> {
 }
 
 /// Bytes of a global memory block (our handles are pointers).
-fn global_bytes<M: GuestMemory + ?Sized>(
+fn global_bytes(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     handle: u32,
 ) -> Option<Vec<u8>> {
     let size = ctx.shared.borrow().heap.size_of(handle)?;
@@ -377,7 +377,7 @@ fn text_of(bytes: &[u8]) -> Vec<u8> {
 
 /// Remember the host clipboard's current text without adopting it, so only
 /// later host changes replace what the guest is about to store.
-fn snapshot_host<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
+fn snapshot_host(ctx: &ApiContext, memory: &dyn GuestMemory) {
     if !host_enabled(memory) {
         return;
     }
@@ -391,7 +391,7 @@ fn snapshot_host<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) {
 }
 
 /// Remove all data (EmptyClipboard).
-pub fn empty<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn empty(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     snapshot_host(ctx, memory);
     let (handles, source) = {
         let mut shared = ctx.shared.borrow_mut();
@@ -420,9 +420,9 @@ fn free_handle(ctx: &ApiContext, cf: u32, handle: u32) {
 }
 
 /// Store data for `cf` given a guest handle (SetClipboardData).
-pub fn set_data<M: GuestMemory + ?Sized>(
+pub fn set_data(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     cf: u32,
     handle: u32,
 ) -> bool {
@@ -477,9 +477,9 @@ pub fn set_data<M: GuestMemory + ?Sized>(
 }
 
 /// Put text on the clipboard directly (used by the EDIT control).
-pub fn set_text<M: GuestMemory + ?Sized>(
+pub fn set_text(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     owner: u32,
     text: &[u8],
 ) {
@@ -499,16 +499,16 @@ pub fn set_text<M: GuestMemory + ?Sized>(
 }
 
 /// Clipboard text, if any (used by the EDIT control).
-pub fn get_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> Option<Vec<u8>> {
+pub fn get_text(ctx: &ApiContext, memory: &dyn GuestMemory) -> Option<Vec<u8>> {
     poll_host(ctx, memory);
     stored(ctx, &ClipFormat::Standard(CF_TEXT))
 }
 
 /// Put Unicode text on the clipboard (the console's copy): its UTF-16 form
 /// and the ANSI form for programs that ask for CF_TEXT.
-pub fn set_unicode_text<M: GuestMemory + ?Sized>(
+pub fn set_unicode_text(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     owner: u32,
     units: &[u16],
 ) {
@@ -519,7 +519,7 @@ pub fn set_unicode_text<M: GuestMemory + ?Sized>(
 
 /// Clipboard text as UTF-16 (the console's paste): the Unicode form when
 /// there is one, else the ANSI text.
-pub fn get_unicode_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -> Option<Vec<u16>> {
+pub fn get_unicode_text(ctx: &ApiContext, memory: &dyn GuestMemory) -> Option<Vec<u16>> {
     poll_host(ctx, memory);
     if let Some(wide) = stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)) {
         return Some(wide.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect());
@@ -528,7 +528,7 @@ pub fn get_unicode_text<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &M) -
 }
 
 /// Allocate a fresh guest handle holding the data for `cf`.
-pub fn render<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cf: u32) -> Option<u32> {
+pub fn render(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> Option<u32> {
     poll_host(ctx, memory);
     match cf {
         CF_BITMAP => {
@@ -572,7 +572,7 @@ pub fn render<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cf: u32
 }
 
 /// GetClipboardData: the handle stays owned by the clipboard.
-pub fn get_data<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cf: u32) -> u32 {
+pub fn get_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> u32 {
     if !is_available(ctx, memory, cf) {
         return 0;
     }
@@ -591,8 +591,8 @@ pub fn get_data<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, cf: u
 // ── OLE data objects ─────────────────────────────────────────────────────
 
 /// Call method `index` of a COM interface (stdcall, `this` first).
-pub fn com_call<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn com_call(
+    memory: &mut dyn GuestMemory,
     object: u32,
     index: u32,
     args: &[u32],
@@ -606,7 +606,7 @@ pub fn com_call<M: GuestMemory + ?Sized>(
 }
 
 /// Release a STGMEDIUM (ReleaseStgMedium).
-pub fn release_medium<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, medium: u32) {
+pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u32) {
     let tymed = memory.read_u32(medium).unwrap_or(0);
     let handle = memory.read_u32(medium + 4).unwrap_or(0);
     let release = memory.read_u32(medium + 8).unwrap_or(0);
@@ -628,7 +628,7 @@ pub fn release_medium<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 
 /// Copy everything a guest IDataObject offers into the clipboard
 /// (OleSetClipboard). Only memory and GDI media can be stored.
-pub fn capture_ole<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, object: u32) {
+pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
     let scratch = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
     if scratch == 0 {
         return;
@@ -754,9 +754,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
     count: usize,
@@ -830,7 +830,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(
             ClipFormat::Standard(_) => ok(0),
         },
         _ => {
-            let _ = read_cstr::<M>;
+            let _ = read_cstr::<dyn GuestMemory>;
             None
         }
     }

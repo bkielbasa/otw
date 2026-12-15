@@ -461,9 +461,9 @@ pub use crate::kernel::syscall::placed;
 /// the imports of DLLs loaded at run time and GetProcAddress (the
 /// program's own imports are bound when it is loaded). `thunk` gives the
 /// system call its slow path goes on to.
-pub fn address<M: crate::win32::GuestMemory + ?Sized>(
+pub fn address(
     ctx: &crate::win32::ApiContext,
-    memory: &mut M,
+    memory: &mut dyn crate::win32::GuestMemory,
     dll: &str,
     name: &str,
     thunk: impl FnOnce() -> Option<u32>,
@@ -507,9 +507,9 @@ pub fn address<M: crate::win32::GuestMemory + ?Sized>(
 
 /// `native` written out in the process's page of such code, once (by
 /// `name`), its slow path jumping to the system call `thunk` gives.
-fn place<M: crate::win32::GuestMemory + ?Sized>(
+fn place(
     ctx: &crate::win32::ApiContext,
-    memory: &mut M,
+    memory: &mut dyn crate::win32::GuestMemory,
     name: &str,
     native: Native,
     thunk: impl FnOnce() -> Option<u32>,
@@ -574,7 +574,7 @@ pub fn is_leaf(ctx: &crate::win32::ApiContext, pc: u64) -> bool {
 /// an NT 6 or later Windows (where KERNEL32 has the function; a program
 /// told Windows 95 starts its threads as Windows 95 does), and for ARM64
 /// ones (ARM64 code of its own, #140).
-pub fn thread_start<M: crate::win32::GuestMemory + ?Sized>(ctx: &crate::win32::ApiContext, memory: &mut M) -> Option<u32> {
+pub fn thread_start(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory) -> Option<u32> {
     if memory.ptr_size() != 8 && crate::win32::unicode::os_version(ctx).major < 6 {
         return None;
     }

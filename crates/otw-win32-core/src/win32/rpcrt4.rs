@@ -56,7 +56,7 @@ pub struct ProxyRegistration {
 /// the server info, the dispatch table's size) and names, `TableSize` of
 /// them (after five pointers). Without `clsid`, the class is the first
 /// interface's IID, as on Windows.
-pub fn read_proxy_files<M: GuestMemory + ?Sized>(memory: &mut M, list: u32, clsid: u32) -> ProxyRegistration {
+pub fn read_proxy_files(memory: &mut dyn GuestMemory, list: u32, clsid: u32) -> ProxyRegistration {
     let ptr = memory.ptr_size();
     let mut out = ProxyRegistration::default();
     let mut file_at = list;
@@ -123,9 +123,9 @@ pub fn unregister_proxy(proxy: &ProxyRegistration) {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {

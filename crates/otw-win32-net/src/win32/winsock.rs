@@ -507,9 +507,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(
+pub fn dispatch(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &ImportName,
     args: &[u32],
 ) -> Option<ApiOutcome> {
@@ -550,7 +550,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// the platform can, then waited for here, a millisecond at a time without
 /// the process's lock, so the program's other threads go on meanwhile
 /// (#90).
-fn connect_waiting<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], count: usize, outcome: ApiOutcome) -> ApiOutcome {
+fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, outcome: ApiOutcome) -> ApiOutcome {
     let waits = ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&args[0]).is_some_and(|entry| !entry.nonblocking && entry.connecting);
     if !waits {
         return outcome;
@@ -605,7 +605,7 @@ fn set_system_nonblocking(entry: &SocketEntry, on: bool) {
 /// a sleep without the process's lock, so the program's other threads
 /// (and the desktop) go on meanwhile. SO_RCVTIMEO ends the wait with
 /// WSAETIMEDOUT, as on Windows.
-fn waiting_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32], count: usize) -> ApiOutcome {
+fn waiting_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> ApiOutcome {
     let started = Instant::now();
     loop {
         let (blocking, timeout) = match ctx.shared.borrow().ext.get::<WinSockState>().sockets.get(&args[0]) {
@@ -640,7 +640,7 @@ fn waiting_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
     }
 }
 
-fn dispatch_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &String, args: &[u32], count: usize) -> Option<ApiOutcome> {
+fn dispatch_once(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, args: &[u32], count: usize) -> Option<ApiOutcome> {
     // One borrow for the whole call: helpers receive `&mut SharedState` so no
     // nested `RefCell::borrow_mut` can panic.
     let mut shared = ctx.shared.borrow_mut();
@@ -859,7 +859,7 @@ fn dispatch_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
         // one ADDRINFO per IPv4 address; the error is the value.
         "getaddrinfo" | "GetAddrInfoW" => {
             let wide = name == "GetAddrInfoW";
-            let text = |memory: &mut M, va: u32| -> String {
+            let text = |memory: &mut dyn GuestMemory, va: u32| -> String {
                 if va == 0 {
                     String::new()
                 } else if wide {
@@ -1096,7 +1096,7 @@ fn dispatch_once<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
     Some(outcome)
 }
 
-fn read_cstr_limited<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, max: usize) -> Vec<u8> {
+fn read_cstr_limited(memory: &mut dyn GuestMemory, va: u32, max: usize) -> Vec<u8> {
     if va == 0 {
         return Vec::new();
     }
@@ -1107,7 +1107,7 @@ fn read_cstr_limited<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, max: usiz
     }
 }
 
-fn write_wsadata<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, version: u16, high: u16) -> Option<()> {
+fn write_wsadata(memory: &mut dyn GuestMemory, va: u32, version: u16, high: u16) -> Option<()> {
     if va == 0 {
         return None;
     }
@@ -1211,9 +1211,9 @@ pub(crate) fn service_name(port: u16, protocol: &[u8]) -> Option<(&'static str, 
     Some((name, canonical))
 }
 
-fn write_protoent<M: GuestMemory + ?Sized>(
+fn write_protoent(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     number: u16,
 ) -> Option<u32> {
@@ -1229,9 +1229,9 @@ fn write_protoent<M: GuestMemory + ?Sized>(
     Some(entry_va)
 }
 
-fn write_servent<M: GuestMemory + ?Sized>(
+fn write_servent(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     port: u16,
     protocol: &str,
@@ -1258,8 +1258,8 @@ fn write_servent<M: GuestMemory + ?Sized>(
     Some(entry_va)
 }
 
-fn write_hostent_into_buffer<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn write_hostent_into_buffer(
+    memory: &mut dyn GuestMemory,
     buffer: u32,
     capacity: usize,
     name: &str,
@@ -1311,9 +1311,9 @@ fn write_hostent_into_buffer<M: GuestMemory + ?Sized>(
     Some(())
 }
 
-fn peer_name<M: GuestMemory + ?Sized>(
+fn peer_name(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
     remote: bool,
@@ -1338,7 +1338,7 @@ fn peer_name<M: GuestMemory + ?Sized>(
     ok(shared.ext.get_mut::<WinSockState>(), 0, count)
 }
 
-fn read_sockaddr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<SocketAddrV4> {
+fn read_sockaddr(memory: &mut dyn GuestMemory, va: u32) -> Option<SocketAddrV4> {
     let bytes = memory.read_bytes(va, 16)?;
     if u16::from_le_bytes([bytes[0], bytes[1]]) != AF_INET {
         return None;
@@ -1348,8 +1348,8 @@ fn read_sockaddr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Soc
     Some(SocketAddrV4::new(address, port))
 }
 
-fn write_sockaddr<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn write_sockaddr(
+    memory: &mut dyn GuestMemory,
     va: u32,
     address: SocketAddrV4,
 ) -> Option<()> {
@@ -1360,9 +1360,9 @@ fn write_sockaddr<M: GuestMemory + ?Sized>(
     memory.write_bytes(va, &bytes)
 }
 
-fn bind<M: GuestMemory + ?Sized>(
+fn bind(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1419,9 +1419,9 @@ fn bind<M: GuestMemory + ?Sized>(
     }
 }
 
-fn connect<M: GuestMemory + ?Sized>(
+fn connect(
     mut shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1518,9 +1518,9 @@ fn connect<M: GuestMemory + ?Sized>(
     }
 }
 
-fn accept<M: GuestMemory + ?Sized>(
+fn accept(
     mut shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1569,9 +1569,9 @@ fn accept<M: GuestMemory + ?Sized>(
     ok(shared.ext.get_mut::<WinSockState>(), handle, count)
 }
 
-fn send<M: GuestMemory + ?Sized>(
+fn send(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1605,9 +1605,9 @@ fn send<M: GuestMemory + ?Sized>(
     }
 }
 
-fn recv<M: GuestMemory + ?Sized>(
+fn recv(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1644,9 +1644,9 @@ fn recv<M: GuestMemory + ?Sized>(
     }
 }
 
-fn sendto<M: GuestMemory + ?Sized>(
+fn sendto(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1702,9 +1702,9 @@ fn sendto<M: GuestMemory + ?Sized>(
     }
 }
 
-fn recvfrom<M: GuestMemory + ?Sized>(
+fn recvfrom(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1738,7 +1738,7 @@ fn recvfrom<M: GuestMemory + ?Sized>(
     ok(shared.ext.get_mut::<WinSockState>(), read as u32, count)
 }
 
-fn read_fd_set<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Vec<u32>> {
+fn read_fd_set(memory: &mut dyn GuestMemory, va: u32) -> Option<Vec<u32>> {
     if va == 0 {
         return Some(Vec::new());
     }
@@ -1756,7 +1756,7 @@ fn read_fd_set<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<Vec<u
     Some(sockets)
 }
 
-fn write_fd_set<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, sockets: &[u32]) -> Option<()> {
+fn write_fd_set(memory: &mut dyn GuestMemory, va: u32, sockets: &[u32]) -> Option<()> {
     if va == 0 {
         return Some(());
     }
@@ -1835,7 +1835,7 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
 /// `select`: sockets are polled; while none is ready and the timeout has
 /// not passed, a thread that can come off the CPU does (the call is made
 /// again when it next runs), so the program's other threads keep running.
-fn select_waiting<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32], count: usize) -> ApiOutcome {
+fn select_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
     let thread = memory.current_thread();
     let deadline = match ctx.shared.borrow_mut().ext.get_mut::<WinSockState>().selects.remove(&thread) {
         Some(pending) => pending.deadline,
@@ -1873,9 +1873,9 @@ fn select_waiting<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, arg
 
 /// One look at the sockets of a `select`: the result when some are ready
 /// or the time is up.
-fn select_poll<M: GuestMemory + ?Sized>(
+fn select_poll(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
     expired: bool,
@@ -1918,9 +1918,9 @@ fn select_poll<M: GuestMemory + ?Sized>(
     Some(ok(shared.ext.get_mut::<WinSockState>(), total as u32, count))
 }
 
-fn ioctlsocket<M: GuestMemory + ?Sized>(
+fn ioctlsocket(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     args: &[u32],
     count: usize,
 ) -> ApiOutcome {
@@ -1982,7 +1982,7 @@ pub fn socket(ctx: &ApiContext, handle: u32) -> Option<super::ws2::Socket> {
 }
 
 /// ioctlsocket(socket, command, &value): 0, or the WinSock error.
-pub fn ioctlsocket_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, handle: u32, command: u32, value: u32) -> u32 {
+pub fn ioctlsocket_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, command: u32, value: u32) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
     let outcome = ioctlsocket(&mut shared, memory, &[handle, command, value], 3);
     if outcome.value == SOCKET_ERROR { shared.ext.get_mut::<WinSockState>().last_error } else { 0 }
@@ -1993,7 +1993,7 @@ pub fn ioctlsocket_call<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut 
 pub use crate::win32::netcfg::local_ipv4;
 
 /// The host name a lookup call asks for (None: not a lookup, or none).
-fn looked_up<M: GuestMemory + ?Sized>(memory: &mut M, name: &str, args: &[u32]) -> Option<String> {
+fn looked_up(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<String> {
     let host = match name {
         "gethostbyname" => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
         "getaddrinfo" if args[0] != 0 => String::from_utf8_lossy(&read_cstr_limited(memory, args[0], 256)).into_owned(),
@@ -2020,9 +2020,9 @@ fn addrinfo_port(service: &str) -> Option<u16> {
 /// A chain of ADDRINFO, one for each address, each with its sockaddr_in
 /// in the same block (ai_flags, family, socktype, protocol, addrlen,
 /// canonname, addr, next: 32 bytes, 48 in a 64-bit process).
-fn build_addrinfo<M: GuestMemory + ?Sized>(
+fn build_addrinfo(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     addresses: &[Ipv4Addr],
     port: u16,
     socktype: u32,
@@ -2051,9 +2051,9 @@ fn build_addrinfo<M: GuestMemory + ?Sized>(
     next
 }
 
-fn build_hostent<M: GuestMemory + ?Sized>(
+fn build_hostent(
     shared: &mut SharedState,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     name: &str,
     addresses: &[Ipv4Addr],
 ) -> Option<u32> {

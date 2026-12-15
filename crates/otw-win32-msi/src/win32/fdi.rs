@@ -116,7 +116,7 @@ pub struct Job {
     strings: Vec<u32>,
 }
 
-fn guest_string<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, text: &[u8]) -> u32 {
+fn guest_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u8]) -> u32 {
     let va = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
     if va != 0 {
         let _ = memory.write_bytes(va, text);
@@ -165,7 +165,7 @@ impl Notification {
 
 impl Job {
     /// FDICopy(context, cabinet, path, flags, notify, decrypt, user).
-    fn new<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, context: Context, args: &[u32]) -> Self {
+    fn new(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: Context, args: &[u32]) -> Self {
         let cabinet = crate::win32::read_cstr(memory, args[1]);
         let path = crate::win32::read_cstr(memory, args[2]);
         let buffer = ctx.shared.borrow_mut().heap.alloc(CHUNK).unwrap_or(0);
@@ -187,7 +187,7 @@ impl Job {
         }
     }
 
-    fn fail<M: GuestMemory + ?Sized>(&self, memory: &mut M, code: u32) -> Action {
+    fn fail(&self, memory: &mut dyn GuestMemory, code: u32) -> Action {
         if self.context.erf != 0 {
             let _ = memory.write_u32(self.context.erf, code);
             let _ = memory.write_u32(self.context.erf + 4, 0);
@@ -196,14 +196,14 @@ impl Job {
         Action::Finish(0)
     }
 
-    fn string<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, text: &[u8]) -> u32 {
+    fn string(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u8]) -> u32 {
         let va = guest_string(ctx, memory, text);
         self.strings.push(va);
         va
     }
 
     /// Open the next cabinet to read (the last in `volumes`).
-    fn open<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M) -> Action {
+    fn open(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Action {
         let name = self.volumes.last().map(|(n, _)| n.clone()).unwrap_or_default();
         let full = [self.path.as_slice(), name.as_bytes()].concat();
         let text = self.string(ctx, memory, &full);
@@ -213,7 +213,7 @@ impl Job {
         Action::Call(self.context.open, vec![text, 0x8000, 0x180])
     }
 
-    fn notify<M: GuestMemory + ?Sized>(&self, memory: &mut M, kind: u32, n: &Notification) -> Action {
+    fn notify(&self, memory: &mut dyn GuestMemory, kind: u32, n: &Notification) -> Action {
         let _ = memory.write_bytes(self.notification, &n.bytes());
         Action::Call(self.callback, vec![kind, self.notification])
     }
@@ -225,7 +225,7 @@ impl Job {
     }
 
     /// Offer file `index` to the program (or finish after the last).
-    fn offer<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, index: usize) -> Action {
+    fn offer(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize) -> Action {
         let Some(file) = self.set.as_ref().and_then(|s| s.files.get(index)).cloned() else {
             return Action::Finish(1);
         };
@@ -248,7 +248,7 @@ impl Job {
     }
 
     /// The next chunk of file `index` to write from `offset`, or its close.
-    fn write<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, index: usize, offset: usize, target: u32) -> Action {
+    fn write(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, offset: usize, target: u32) -> Action {
         let Some(set) = self.set.as_ref() else {
             return self.fail(memory, CORRUPT_CABINET);
         };
@@ -291,12 +291,12 @@ impl Job {
     }
 
     /// The first step: open the cabinet.
-    pub fn start<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M) -> Action {
+    pub fn start(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Action {
         self.open(ctx, memory)
     }
 
     /// The next step, given what the last call returned.
-    pub fn step<M: GuestMemory + ?Sized>(&mut self, ctx: &ApiContext, memory: &mut M, result: u32) -> Action {
+    pub fn step(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, result: u32) -> Action {
         match self.phase {
             Phase::Open => {
                 if result == u32::MAX {
@@ -397,7 +397,7 @@ impl Job {
 }
 
 /// FDIIsCabinet(context, handle, &FDICABINETINFO): the header's facts.
-fn is_cabinet<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, context: &Context, handle: u32, info: u32) -> u32 {
+fn is_cabinet(ctx: &ApiContext, memory: &mut dyn GuestMemory, context: &Context, handle: u32, info: u32) -> u32 {
     let buffer = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
     let got = memory.call_guest(context.read, &[handle, buffer, 36]).unwrap_or(0);
     let header = memory.read_bytes(buffer, 36).unwrap_or_default();
@@ -434,7 +434,7 @@ impl jobs::Steps for Job {
 }
 
 /// FDICopy(context, cabinet, path, flags, notify, decrypt, user) as a job.
-pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[u32]) -> (Option<jobs::Job>, Action) {
+pub fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> (Option<jobs::Job>, Action) {
     let Some(context) = ctx.shared.borrow().ext.get::<FdiState>().contexts.get(&args[0]).copied() else {
         return (None, Action::Finish(0));
     };
@@ -443,7 +443,7 @@ pub fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, args: &[
     (Some(Box::new(job)), action)
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     arg_count(name)?;
     let value = match name {
         // (alloc, free, open, read, write, close, seek, cpu, &erf)

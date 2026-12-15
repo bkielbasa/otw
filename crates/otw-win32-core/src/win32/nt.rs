@@ -60,7 +60,7 @@ pub struct State {
 }
 
 /// The delay-load imports a mapped module declares.
-fn read_delay_imports<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> std::collections::HashSet<(String, String)> {
+fn read_delay_imports(memory: &mut dyn GuestMemory, base: u32) -> std::collections::HashSet<(String, String)> {
     let mut found = std::collections::HashSet::new();
     let Some(pe) = memory.read_u32(base + 0x3C) else { return found };
     let x64 = memory.read_bytes(base + pe + 24, 2).is_some_and(|m| m == [0x0B, 0x02]);
@@ -98,7 +98,7 @@ fn read_delay_imports<M: GuestMemory + ?Sized>(memory: &mut M, base: u32) -> std
 /// its loader helper asks GetProcAddress for it, and gets a thunk even
 /// when the function is not implemented (calling it then stops the
 /// program with its name, as a missing ordinary import does).
-pub fn declared_delay_import<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str) -> bool {
+pub fn declared_delay_import(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str) -> bool {
     let mut bases: Vec<u32> = vec![ctx.image_base];
     bases.extend(ctx.modules.borrow().iter().filter(|m| !m.path.is_empty()).map(|m| m.image_base));
     let host = |dll: &str| crate::win32::api_set_host(dll).unwrap_or(dll).to_ascii_lowercase();
@@ -301,7 +301,7 @@ fn dpi_context(value: u64) -> Option<i32> {
 /// (`ProcThreadAttributeMax`, with room): the most a list may be made for.
 const PROC_THREAD_ATTRIBUTES: u32 = 32;
 
-pub fn write_random<M: GuestMemory + ?Sized>(memory: &mut M, va: u64, len: u64) -> Option<()> {
+pub fn write_random(memory: &mut dyn GuestMemory, va: u64, len: u64) -> Option<()> {
     const PIECE: u64 = 4096;
     let mut piece = [0u8; PIECE as usize];
     let mut done = 0u64;
@@ -2335,7 +2335,7 @@ fn remote_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, tar
 /// A 32-bit process's images get them too (#194), with i386 stubs (see
 /// `write_exports32`): 32-bit Firefox's sandbox broker looks its Nt*
 /// functions up in NTDLL's export table and calls them.
-pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn ntdll_exports(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     use crate::kernel::memory::{KERNEL32_HANDLE32, KERNEL32_HANDLE64, NTDLL_HANDLE};
     if ctx.shared.borrow().nt.exports_written {
         return;
@@ -2365,7 +2365,7 @@ pub fn ntdll_exports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) 
 /// entries into the child's table, where the same addresses are NTDLL's
 /// there too (#208). The subsystem's thunks lie outside every image.
 /// Only the main image's table, and only names NTDLL's table exports.
-pub fn bind_ntdll_imports<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) {
+pub fn bind_ntdll_imports(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     use crate::kernel::memory::NTDLL_HANDLE;
     let base = ctx.image_base;
     if base == 0 || memory.is_arm64() || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
@@ -2466,9 +2466,9 @@ pub fn service_call32(base: u32) -> Vec<u8> {
 /// (its export data directory at 0xF8), with i386 stubs
 /// (`export_stub32`), whose system calls reach each function's system
 /// service thunk through `service_call32` and the service table.
-fn write_exports32<M: GuestMemory + ?Sized>(
+fn write_exports32(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     base: u32,
     dll: &str,
     exports: &[&'static str],
@@ -2550,9 +2550,9 @@ const KERNEL32_EXPORTS: &[&str] = &[
 /// it implements) into its image at `base`: the directory at 0x1000, then
 /// the function, name and ordinal tables, the names, and the stubs from
 /// 0x8000. Returns the names exported, in their order.
-fn write_exports<M: GuestMemory + ?Sized>(
+fn write_exports(
     ctx: &ApiContext,
-    memory: &mut M,
+    memory: &mut dyn GuestMemory,
     base: u32,
     dll: &str,
     exports: &[&'static str],
@@ -2619,7 +2619,7 @@ fn trace_address() -> Option<u32> {
 /// open to everyone (a NULL DACL). `information` says what is asked for;
 /// `out` are where the owner, group, DACL, SACL and the self-relative
 /// descriptor holding them go (each optional). ERROR_SUCCESS.
-pub(crate) fn security_info<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, information: u32, out: [u32; 5]) -> u32 {
+pub(crate) fn security_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, information: u32, out: [u32; 5]) -> u32 {
     use crate::win32::security::descriptor::{self, DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
     let user = ctx.shared.borrow().token.user.sid.clone();
     let group = crate::win32::security::sid::primary_group(&user);

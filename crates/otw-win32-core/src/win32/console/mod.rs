@@ -816,7 +816,7 @@ fn ctrl_step(ctx: &ApiContext, event: u32, called: u64, returned: Option<u64>) -
 /// thread could be made for it; from the step after `called` handlers
 /// (the last of them returned `returned`). Returns the code the process ends with, if
 /// nothing took the event.
-fn ctrl_routine<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: u32, mut called: u64, mut returned: Option<u64>) -> Option<u32> {
+fn ctrl_routine(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: u32, mut called: u64, mut returned: Option<u64>) -> Option<u32> {
     loop {
         match ctrl_step(ctx, event, called, returned) {
             CtrlStep::Call { function, argument, called: next } => {
@@ -838,7 +838,7 @@ fn ctrl_routine<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event
 /// the main thread (which may be below it on the host stack, letting it
 /// run) comes off the CPU (#245). Returns the code the process ends with,
 /// if nothing took the event.
-fn ctrl_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event: u32) -> Option<u32> {
+fn ctrl_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: u32) -> Option<u32> {
     use crate::win32::own_code;
     let thread = memory.current_thread();
     let (start, event, called, returned) = match own_code::running(ctx, thread) {
@@ -876,7 +876,7 @@ fn ctrl_thread<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, event:
 /// Service any ctrl events waiting for this process by spawning a fresh
 /// guest thread (`OTW_CtrlRoutine`) per event, as Windows' `CtrlRoutine`
 /// does. Returns `Some(STATUS_CONTROL_C_EXIT)` if unhandled.
-pub fn poll<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M) -> Option<u32> {
+pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u32> {
     if PENDING.load(Ordering::Relaxed) == 0 {
         return None;
     }

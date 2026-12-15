@@ -126,7 +126,7 @@ const BLOCK_SIZE: u32 = 48;
 
 /// The stub of `dll!name` in a 32-bit process, if it is a job (written on
 /// first use).
-pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, dll: &str, name: &str) -> Option<u32> {
+pub fn native_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str) -> Option<u32> {
     if memory.ptr_size() != 4 {
         return None;
     }
@@ -154,13 +154,13 @@ pub fn native_address<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M,
 }
 
 /// Run a job from inside a system call: each call made from here.
-pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut job: Job, mut action: Action) -> u32 {
+pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut job: Job, mut action: Action) -> u32 {
     let value = loop {
         match action {
             Action::Finish(value) => break value,
             Action::Call(function, ref args) => {
                 let result = memory.call_guest(function, args).unwrap_or(u32::MAX);
-                action = job.step(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), result);
+                action = job.step(ctx, &mut *memory, result);
             }
         }
     };
@@ -169,7 +169,7 @@ pub fn run<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, mut job: J
 }
 
 /// Write a job's next action into its block (and end it when it is done).
-fn post<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, block: u32, job: Option<Job>, action: Action) {
+fn post(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, job: Option<Job>, action: Action) {
     let mut bytes = vec![0u8; BLOCK_SIZE as usize];
     match action {
         Action::Call(function, args) => {
@@ -204,13 +204,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 /// A job for `api`, started on its arguments by its leaf: the job and
 /// its first action (or only the result, for a call that is over at once).
-fn start<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &str, args: &[u32]) -> (Option<Job>, Action) {
-    let mut memory = crate::kernel::memory::AsDyn(memory);
-    crate::win32::dlls::dlls().iter().find_map(|leaf| leaf.start_job(ctx, &mut memory, api, args)).unwrap_or((None, Action::Finish(0)))
+fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, api: &str, args: &[u32]) -> (Option<Job>, Action) {
+    crate::win32::dlls::dlls().iter().find_map(|leaf| leaf.start_job(ctx, &mut *memory, api, args)).unwrap_or((None, Action::Finish(0)))
 }
 
 /// A job function called directly (an import, or 64-bit code).
-pub fn call_directly<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, api: &str, args: &[u32]) -> u32 {
+pub fn call_directly(ctx: &ApiContext, memory: &mut dyn GuestMemory, api: &str, args: &[u32]) -> u32 {
     match start(ctx, memory, api, args) {
         (Some(job), action) => run(ctx, memory, job, action),
         (None, Action::Finish(value)) => value,
@@ -218,7 +217,7 @@ pub fn call_directly<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, 
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let value = match name {
         // (block, what the call returned)
@@ -226,7 +225,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             let job = ctx.shared.borrow_mut().jobs.jobs.remove(&args[0]);
             match job {
                 Some(mut job) => {
-                    let action = job.step(ctx, &mut crate::kernel::memory::AsDyn(&mut *memory), args[1]);
+                    let action = job.step(ctx, &mut *memory, args[1]);
                     post(ctx, memory, args[0], Some(job), action);
                 }
                 None => post(ctx, memory, args[0], None, Action::Finish(0)),

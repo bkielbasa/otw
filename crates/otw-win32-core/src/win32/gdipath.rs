@@ -739,7 +739,7 @@ pub fn linear(attrs: &DcAttrs) -> [f32; 4] {
     [x.0 - o.0, x.1 - o.1, y.0 - o.0, y.1 - o.1]
 }
 
-fn read_xform<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<[f32; 6]> {
+fn read_xform(memory: &mut dyn GuestMemory, va: u32) -> Option<[f32; 6]> {
     if va == 0 {
         return None;
     }
@@ -751,7 +751,7 @@ fn read_xform<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Option<[f32; 
     Some(xform)
 }
 
-fn write_xform<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, xform: &[f32; 6]) -> bool {
+fn write_xform(memory: &mut dyn GuestMemory, va: u32, xform: &[f32; 6]) -> bool {
     let bytes: Vec<u8> = xform.iter().flat_map(|v| v.to_le_bytes()).collect();
     va != 0 && memory.write_bytes(va, &bytes).is_some()
 }
@@ -782,7 +782,7 @@ fn take_closed(ctx: &ApiContext, hdc: u32) -> Option<Path> {
     }
 }
 
-pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
@@ -967,7 +967,7 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
 /// draw nothing, as Wine's path driver records them (dlls/win32u/path.c),
 /// and move the DC's current position as drawing would. None for
 /// anything else.
-pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = match name {
         "LineTo" | "Polyline" | "PolylineTo" | "PolyBezier" | "PolyBezierTo" | "Polygon" => 3,
         "MoveToEx" | "PolyPolygon" | "PolyPolyline" | "PolyDraw" => 4,
@@ -988,11 +988,11 @@ pub fn intercept<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name
         let (x, y) = device_point(&attrs, p.0, p.1);
         (x as f32, y as f32)
     };
-    let read_logical = |memory: &mut M, va: u32, n: u32| -> Vec<(i32, i32)> {
+    let read_logical = |memory: &mut dyn GuestMemory, va: u32, n: u32| -> Vec<(i32, i32)> {
         let bytes = memory.read_bytes(va, n.min(1 << 16) as usize * 8).unwrap_or_default();
         bytes.chunks_exact(8).map(|c| (i32::from_le_bytes([c[0], c[1], c[2], c[3]]), i32::from_le_bytes([c[4], c[5], c[6], c[7]]))).collect()
     };
-    let read_counts = |memory: &mut M, va: u32, n: u32| -> Vec<u32> {
+    let read_counts = |memory: &mut dyn GuestMemory, va: u32, n: u32| -> Vec<u32> {
         memory.read_bytes(va, n.min(1 << 14) as usize * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
     };
     let mut new_pos = None;
