@@ -249,3 +249,64 @@ fn builds_asking_at_once_fetch_llvm_mingw_once() {
     assert_eq!(left, ["llvm-mingw-test"], "no lock or unpacking folder left");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The fetch's lock holds where `mkdir` says yes to a directory that is
+/// already there (#430): uutils' mkdir, Ubuntu's coreutils from 25.10 on,
+/// looks and then creates, and two of four builds racing for a `mkdir`
+/// lock both took it there. With the lock already held and such a `mkdir`
+/// first on PATH, `ensure_llvm_mingw` waits for the holder (here until it
+/// takes over a lock held past OTW_FETCH_WAIT) instead of fetching at once.
+#[test]
+#[cfg(unix)]
+fn a_held_fetch_lock_is_waited_for_where_mkdir_says_yes_to_an_existing_directory() {
+    let dir = scratch("held");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let mkdir = bin.join("mkdir");
+    // mkdir as uutils' acts when another process makes the directory
+    // between its look and its create: success.
+    fs::write(&mkdir, "#!/bin/sh\nfor d; do case $d in -*) ;; *) [ -d \"$d\" ] && exit 0;; esac; done\nexec /bin/mkdir \"$@\"\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&mkdir, fs::Permissions::from_mode(0o755)).unwrap();
+    let src = dir.join("src/llvm-mingw-test/bin");
+    fs::create_dir_all(&src).unwrap();
+    for tool in ["aarch64-w64-mingw32-clang", "x86_64-w64-mingw32-clang"] {
+        fs::write(src.join(tool), "#!/bin/sh\n").unwrap();
+        fs::set_permissions(src.join(tool), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let tar = dir.join("llvm-mingw-test.tar.xz");
+    assert!(Command::new("tar").arg("-cJf").arg(&tar).arg("-C").arg(dir.join("src")).arg("llvm-mingw-test").status().unwrap().success());
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/toolchain.sh");
+    let toolchain = dir.join("toolchain");
+    // Held as an older version held it (a directory), and as this one does.
+    for held in ["dir", "file"] {
+        let _ = fs::remove_dir_all(&toolchain);
+        fs::create_dir_all(&toolchain).unwrap();
+        let lock = toolchain.join(".fetch.lock");
+        if held == "dir" {
+            fs::create_dir(&lock).unwrap();
+        } else {
+            fs::write(&lock, "").unwrap();
+        }
+        let output = bash()
+            .arg("-c")
+            .arg("set -eu; PATH=\"$3:$PATH\"; source \"$1\"; OTW_LLVM_MINGW_URL=\"file://$2\" ensure_llvm_mingw; echo \"$MINGW\"")
+            .arg("ensure-llvm-mingw")
+            .arg(&script)
+            .arg(&tar)
+            .arg(&bin)
+            .env("OTW_TOOLCHAIN_DIR", &toolchain)
+            .env("OTW_FETCH_WAIT", "1")
+            .env_remove("OTW_LLVM_MINGW")
+            .env_remove("OTW_NO_FETCH")
+            .output()
+            .expect("run bash");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{held}: ensure_llvm_mingw failed ({}): {stderr}", output.status);
+        let (taken, fetched) = (stderr.find("taking over").unwrap_or_else(|| panic!("{held}: did not wait for the lock: {stderr}")), stderr.find("==> fetching").unwrap());
+        assert!(taken < fetched, "{held}: {stderr}");
+        assert!(String::from_utf8_lossy(&output.stdout).trim().ends_with("/llvm-mingw-test"));
+        assert!(!lock.exists(), "{held}: lock left");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -103,15 +103,29 @@ otw_llvm_mingw_complete() {
 # (the ARM64 guests' and the App Center's, from tests running in parallel):
 # they used to download into the same file and unpack over each other,
 # which Windows refuses ("Can't unlink already-existing object", #331).
-# The first takes a lock (a directory: mkdir is atomic) and unpacks into a
-# hidden folder of its own, then moves the result into place; the others
-# wait for the lock and find it there.
+# The first takes a lock and unpacks into a hidden folder of its own, then
+# moves the result into place; the others wait for the lock and find it
+# there.
+#
+# The lock is a file created by bash itself with noclobber (O_CREAT|O_EXCL,
+# atomic on Linux, macOS and Git Bash), not `mkdir`: uutils' mkdir, the
+# default coreutils from Ubuntu 25.10 on, looks first and then creates, and
+# takes "it exists" from the create as success, so two processes racing to
+# make the same directory can both succeed (#430: 83 of 500 rounds of four
+# racing `mkdir`s had two or more winners on Ubuntu 26.04).
+otw_take_lock() {
+  (set -C && : >"$1") 2>/dev/null
+}
+
 otw_fetch_llvm_mingw() {
   local url="$1" lock="$OTW_TOOLCHAIN_DIR/.fetch.lock" waited=0 status=0
   mkdir -p "$OTW_TOOLCHAIN_DIR"
-  until mkdir "$lock" 2>/dev/null; do
+  until otw_take_lock "$lock"; do
     if ((waited >= ${OTW_FETCH_WAIT:-1800})); then
       echo "taking over $lock, held for ${waited}s" >&2
+      # (An older version's lock was a directory.)
+      rm -rf "$lock"
+      otw_take_lock "$lock" || true
       break
     fi
     sleep 1
@@ -120,7 +134,7 @@ otw_fetch_llvm_mingw() {
   if ! otw_llvm_mingw_complete "$(find_llvm_mingw)"; then
     otw_unpack_llvm_mingw "$url" || status=2
   fi
-  rmdir "$lock" 2>/dev/null || true
+  rm -f "$lock"
   return "$status"
 }
 
