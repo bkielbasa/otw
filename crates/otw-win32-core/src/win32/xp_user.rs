@@ -20,9 +20,19 @@ use crate::{
     },
 };
 
+/// Where SHGetStockIconInfo says the stock icons are.
+const STOCK_ICON_FILE: &str = "imageres.dll";
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetKeyboardLayout" => 1,
+        // UIAutomationCore: no UI Automation clients are listening.
+        "UiaClientsAreListening" | "UiaDisconnectAllProviders" => 0,
+        "UiaDisconnectProvider" => 1,
+        "UiaHostProviderFromHwnd" | "UiaRaiseAutomationEvent" => 2,
+        "UiaRaiseStructureChangedEvent" | "UiaRaiseAutomationPropertyChangedEvent" | "UiaReturnRawElementProvider" => 4,
+        "SHDefExtractIconW" | "SHDefExtractIconA" => 6,
+        "ExtractIconExW" | "ExtractIconExA" => 5,
         "GetShortPathNameW" | "GetShortPathNameA" => 3,
         "EnumResourceNamesW" | "EnumResourceNamesA" => 4,
         // cdecl: the caller pops; the count bounds the arguments read.
@@ -347,6 +357,20 @@ fn file_dialog_w(ctx: &ApiContext, memory: &mut dyn GuestMemory, ofn: u32, save:
 }
 
 /// The names of a module's resources of one type: ids, or strings.
+/// The module whose icons ExtractIconEx gives for `file`: the program's
+/// own, or a DLL it loaded, by file name.
+fn icon_module(ctx: &ApiContext, file: &[u8]) -> Option<u32> {
+    let base = |path: &[u8]| path.rsplit(|&c| c == b'\\' || c == b'/').next().map(|n| n.to_ascii_lowercase()).unwrap_or_default();
+    let wanted = base(file);
+    if wanted.is_empty() {
+        return None;
+    }
+    if base(&ctx.shared.borrow().program_path) == wanted {
+        return Some(ctx.image_base);
+    }
+    ctx.modules.borrow().iter().find(|m| base(m.name.as_bytes()) == wanted).map(|m| m.image_base)
+}
+
 fn resource_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: u32, wide: bool) -> Vec<Result<u32, Vec<u8>>> {
     let _ = ctx;
     let Some(root) = crate::win32::user::resource_directory(memory, module) else { return Vec::new() };
@@ -1015,12 +1039,87 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if wide_pointer {
                 let _ = memory.write_u32(info + icon_at + 4, 0);
             }
-            // iSysImageIndex, iIcon, and an empty szPath.
-            let _ = memory.write_bytes(info + rest, &[0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0]);
+            // iSysImageIndex, then where the icon is (SHGSI_ICONLOCATION):
+            // as on Windows, a resource of imageres.dll by a negative
+            // index, which SHDefExtractIcon gives (System.Drawing's
+            // SystemIcons.GetStockIcon asks so, #171).
+            let _ = memory.write_u32(info + rest, u32::MAX);
+            let _ = memory.write_u32(info + rest + 4, (-(idi as i32)) as u32);
+            unicode::write_wide(memory, info + rest + 8, &unicode::ansi_to_wide(STOCK_ICON_FILE.as_bytes()), true);
+            ok(0)
+        }
+        // UI Automation: nobody listens, so providers are never asked for
+        // and events go nowhere. WinForms calls UiaReturnRawElementProvider
+        // (hwnd, 0, 0, NULL) as each control's window goes, to let
+        // clients drop its provider (#171): missing, the program ended
+        // with an EntryPointNotFoundException as its form closed.
+        "UiaClientsAreListening" => ok(0),
+        "UiaReturnRawElementProvider" => ok(0),
+        "UiaHostProviderFromHwnd" => {
+            let _ = memory.write_ptr(args[1], 0);
+            ok(0x8000_4001) // E_NOTIMPL
+        }
+        "UiaDisconnectAllProviders" | "UiaDisconnectProvider" | "UiaRaiseAutomationEvent" | "UiaRaiseStructureChangedEvent"
+        | "UiaRaiseAutomationPropertyChangedEvent" => ok(0),
+        "SHDefExtractIconW" | "SHDefExtractIconA" => {
+            // (file, index, flags, large, small, sizes): the stock icons
+            // SHGetStockIconInfo names (imageres.dll, -IDI_*) are the
+            // system's; OTW extracts no others.
+            let file = if name == "SHDefExtractIconW" { String::from_utf16_lossy(&unicode::read_wstr(memory, args[0])) } else { String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned() };
+            let index = args[1] as i32;
+            let stock = file.rsplit(['\\', '/']).next().is_some_and(|f| f.eq_ignore_ascii_case(STOCK_ICON_FILE));
+            if !stock || !(32512..=32518).contains(&-index) {
+                for out in [args[3], args[4]] {
+                    if out != 0 {
+                        let _ = memory.write_ptr(out, 0);
+                    }
+                }
+                return ok(0x8000_4005); // E_FAIL
+            }
+            for out in [args[3], args[4]] {
+                if out != 0 {
+                    let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[0, -index as u32]);
+                    let _ = memory.write_ptr(out, icon as u64);
+                }
+            }
             ok(0)
         }
         "DragQueryFileW" | "DragQueryFileA" => ok(0),
         "ExtractIconW" | "ExtractIconA" => ok(0),
+        "ExtractIconExW" | "ExtractIconExA" => {
+            // (file, index, large*, small*, count): icons of the program or
+            // a DLL it loaded; index -1 with no outputs counts them. WPF
+            // gives a window without an icon its program's (#58).
+            let wide = name.ends_with('W');
+            let file = if wide { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
+            let groups = match icon_module(ctx, &file) {
+                Some(module) => resource_names(ctx, memory, module, 14, false).into_iter().map(|n| (module, n)).collect(),
+                None => Vec::new(),
+            };
+            let (index, large, small, count) = (args[1] as i32, args[2], args[3], args[4]);
+            if index == -1 && large == 0 && small == 0 {
+                return ok(groups.len() as u32);
+            }
+            let mut made = 0;
+            for i in 0..count {
+                let group = usize::try_from(index).ok().and_then(|first| groups.get(first + i as usize));
+                let icon = group.and_then(|(module, name)| {
+                    let name = match name {
+                        Ok(id) => crate::win32::user::ResName::Id(*id),
+                        Err(text) => crate::win32::user::ResName::Name(String::from_utf8_lossy(text).into_owned()),
+                    };
+                    crate::win32::user::load_icon_named(ctx, memory, *module, &name)
+                });
+                made += icon.is_some() as u32;
+                let ptr = memory.ptr_size();
+                for out in [large, small] {
+                    if out != 0 {
+                        let _ = memory.write_ptr(out + i * ptr, icon.unwrap_or(0) as u64);
+                    }
+                }
+            }
+            ok(made)
+        }
         // ── ADVAPI32 ──
         "IsTextUnicode" => {
             // A byte-order mark, or mostly zero high bytes.
@@ -1065,6 +1164,34 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_no_icons_gives_none() {
+        // WPF's window icon: ExtractIconEx(the program, 0, &large, &small,
+        // 1) of a program without icons (#58).
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        unicode::write_wide(&mut memory, 0x4000, &unicode::ansi_to_wide(b"C:\\App\\App.exe"), true);
+        memory.write_u64(0x5000, 0xAAAA).unwrap();
+        memory.write_u64(0x5008, 0xBBBB).unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, u32::MAX, 0, 0, 0]).unwrap().value, 0, "no icons");
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, 0, 0x5000, 0x5008, 1]).unwrap().value, 0);
+        assert_eq!((memory.read_u64(0x5000), memory.read_u64(0x5008)), (Some(0), Some(0)));
+    }
+
+    #[test]
+    fn ui_automation_has_no_clients_and_takes_providers_back() {
+        // WinForms' controls, their windows going (#171).
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        assert_eq!(dispatch(&ctx, &mut memory, "UiaReturnRawElementProvider", &[0x10, 0, 0, 0]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "UiaClientsAreListening", &[]).unwrap().value, 0);
+        memory.write_u32(0x5000, 0xAAAA).unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "UiaHostProviderFromHwnd", &[0x10, 0x5000]).unwrap().value, 0x8000_4001);
+        assert_eq!(memory.read_u32(0x5000), Some(0));
+        let x64 = |name: &str| crate::win32::x64::arg_count(&ctx, "UIAutomationCore.dll", &ImportName::ByName(name.into())).is_some();
+        assert!(x64("UiaReturnRawElementProvider") && x64("UiaClientsAreListening"), "GetProcAddress finds them");
+    }
+
+    #[test]
     fn stock_icons_of_message_boxes_come_from_the_system_icons() {
         // Qt 6's QMessageBox asks SHGetStockIconInfo(SIID_HELP, SHGSI_ICON |
         // SHGSI_LARGEICON) for "Save file?" (64-bit: hIcon at offset 8).
@@ -1076,6 +1203,18 @@ mod tests {
         let icon = memory.read_u32(info + 8).unwrap();
         assert_ne!(icon, 0);
         assert_eq!(memory.read_u32(info + 16), Some(u32::MAX));
+        // Where it is: imageres.dll, the icon by its negative id, which
+        // SHDefExtractIcon gives (System.Drawing's SystemIcons, #171).
+        assert_eq!(memory.read_u32(info + 20), Some((-32514i32) as u32));
+        let path = String::from_utf16_lossy(&unicode::read_wstr(&mut memory, info + 24));
+        assert_eq!(path, "imageres.dll");
+        let (large, small) = (0x6100, 0x6108);
+        assert_eq!(dispatch(&ctx, &mut memory, "SHDefExtractIconW", &[info + 24, (-32514i32) as u32, 0, large, small, 0x0010_0020]).unwrap().value, 0);
+        assert_ne!(memory.read_u32(large), Some(0));
+        assert_ne!(memory.read_u32(small), Some(0));
+        memory.write_bytes(0x6200, &[b'x', 0, 0, 0]).unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "SHDefExtractIconW", &[0x6200, 0, 0, large, 0, 32]).unwrap().value, 0x8000_4005, "no icons of other files");
+        assert_eq!(memory.read_u32(large), Some(0));
         // An icon OTW does not have, or no cbSize: E_INVALIDARG.
         assert_eq!(dispatch(&ctx, &mut memory, "SHGetStockIconInfo", &[3, 0x100, info]).unwrap().value, 0x8007_0057);
         assert_eq!(dispatch(&ctx, &mut memory, "SHGetStockIconInfo", &[23, 0x100, 0x6000]).unwrap().value, 0x8007_0057);
