@@ -2,7 +2,7 @@ EnableLUA 1
 ConsentPromptBehaviorAdmin 0
 Windows 6.2.9200
 session 2
-  directory \Sessions\2\BaseNamedObjects: O:BAG:SYD:(A;;CCDCLCSWSDRCWDWO;;;S-1-5-90-0-2)(A;;CCDCLCSWSDRCWDWO;;;SY)(A;OICIIO;GA;;;SY)(A;OICIIO;GA;;;CO)(A;;CCDCLCSWSDRCWDWO;;;LA)(A;OICIIO;GA;;;S-1-5-5-0-887193)(A;;CCDCLCSWRC;;;S-1-5-5-0-887193)(A;;CCDCLCSWRC;;;BA)(A;CI;CCDC;;;WD)(A;;DC;;;RC)S:(ML;;NW;;;LW)
+  directory \Sessions\2\BaseNamedObjects: O:BAG:SYD:(A;;CCDCLCSWSDRCWDWO;;;S-1-5-90-0-2)(A;;CCDCLCSWSDRCWDWO;;;SY)(A;OICIIO;GA;;;SY)(A;OICIIO;GA;;;CO)(A;;CCDCLCSWSDRCWDWO;;;LA)(A;OICIIO;GA;;;S-1-5-5-0-878191)(A;;CCDCLCSWRC;;;S-1-5-5-0-878191)(A;;CCDCLCSWRC;;;BA)(A;CI;CCDC;;;WD)(A;;DC;;;RC)S:(ML;;NW;;;LW)
   directory \BaseNamedObjects: O:BAG:SYD:(A;;CCDCLCSWRC;;;WD)(A;;DC;;;RC)(A;;CCDCLCSWSDRCWDWO;;;S-1-5-90-0-0)(A;;CCDCLCSWSDRCWDWO;;;SY)S:AI(ML;;NW;;;LW)
 elevated side's token:
   user S-1-5-21-305700462-3032579219-2959144209-500
@@ -20,22 +20,23 @@ elevated side's token:
   group S-1-5-11 attrs 0x7
   group S-1-5-15 attrs 0x7
   group S-1-5-113 attrs 0x7
-  group S-1-5-5-0-887193 attrs 0xc0000007
+  group S-1-5-5-0-878191 attrs 0xc0000007
   group S-1-2-0 attrs 0x7
   group S-1-5-64-10 attrs 0x7
   group S-1-16-12288 attrs 0x60
-  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-887193)
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  TokenLogonSid S-1-5-5-0-878191
 SeImpersonate 1, SeAssignPrimaryToken 0, SeTcb 0
 
 the elevated side's objects:
-  otw438_elev_event_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;BA)(A;;0x1f0003;;;S-1-5-5-0-887193)
-  otw438_elev_mutex_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;BA)(A;;0x1f0001;;;S-1-5-5-0-887193)
-  otw438_elev_semaphore_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;BA)(A;;0x1f0003;;;S-1-5-5-0-887193)
-  otw438_elev_mapping_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;BA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-887193)
-  Global\otw438_elev_event_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
-  Global\otw438_elev_mutex_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
-  Global\otw438_elev_semaphore_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
-  Global\otw438_elev_mapping_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;BA)(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCLCSWRC;;;S-1-5-5-0-887193)
+  otw438_elev_event_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;BA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_elev_mutex_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;BA)(A;;0x1f0001;;;S-1-5-5-0-878191)
+  otw438_elev_semaphore_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;BA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_elev_mapping_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;BA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-878191)
+  Global\otw438_elev_event_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_elev_mutex_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_elev_semaphore_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_elev_mapping_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;BA)(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCLCSWRC;;;S-1-5-5-0-878191)
   otw438_elev_event_everyone: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;WD)
   otw438_elev_mutex_everyone: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;WD)
   otw438_elev_semaphore_everyone: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;WD)
@@ -173,6 +174,29 @@ the elevated side opens its own:
     open read/sync: ok
     open modify/write: ok
     create (no SA): ok (ERROR_ALREADY_EXISTS)
+the elevated side's pipes:
+  \\.\pipe\otw442_elev_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)
+  \\.\pipe\otw442_elev_everyone: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)
+  \\.\pipe\otw442_elev_everyone-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)S:AI(ML;;NW;;;LW)
+the elevated side opens its own pipes:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
 
 NetUserAdd 0
 NetLocalGroupAddMembers 0
@@ -192,10 +216,10 @@ logon token (interactive, administrator):
   group S-1-5-11 attrs 0x7
   group S-1-5-15 attrs 0x7
   group S-1-5-113 attrs 0x7
-  group S-1-5-5-0-2114259 attrs 0xc0000007
+  group S-1-5-5-0-2444965 attrs 0xc0000007
   group S-1-5-64-10 attrs 0x7
   group S-1-16-8192 attrs 0x60
-  default DACL: D:(A;;GA;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-2114259)
+  default DACL: D:(A;;GA;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-2444965)
 its linked token:
   user S-1-5-21-305700462-3032579219-2959144209-1003
   owner S-1-5-32-544
@@ -212,10 +236,10 @@ its linked token:
   group S-1-5-11 attrs 0x7
   group S-1-5-15 attrs 0x7
   group S-1-5-113 attrs 0x7
-  group S-1-5-5-0-2114259 attrs 0xc0000007
+  group S-1-5-5-0-2444965 attrs 0xc0000007
   group S-1-5-64-10 attrs 0x7
   group S-1-16-12288 attrs 0x60
-  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-2114259)
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-2444965)
 
 == as filtered-same-logon (impersonating) ==
 effective token:
@@ -234,11 +258,12 @@ effective token:
   group S-1-5-11 attrs 0x7
   group S-1-5-15 attrs 0x7
   group S-1-5-113 attrs 0x7
-  group S-1-5-5-0-887193 attrs 0xc0000007
+  group S-1-5-5-0-878191 attrs 0xc0000007
   group S-1-2-0 attrs 0x7
   group S-1-5-64-10 attrs 0x7
   group S-1-16-8192 attrs 0x60
-  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-887193)
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  TokenLogonSid S-1-5-5-0-878191
 the elevated side's objects, as filtered-same-logon:
   otw438_elev_event_nosa:
     open all-access: ok
@@ -361,14 +386,43 @@ the elevated side's objects, as filtered-same-logon:
     open modify/write: fails, error 5
     create (no SA): fails, error 5
 its own objects (no SA):
-  otw438_as-filtered-same-logon_event_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-887193)
-  otw438_as-filtered-same-logon_mutex_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;LA)(A;;0x1f0001;;;S-1-5-5-0-887193)
-  otw438_as-filtered-same-logon_semaphore_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-887193)
-  otw438_as-filtered-same-logon_mapping_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;LA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-887193)
-  Global\otw438_as-filtered-same-logon_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
-  Global\otw438_as-filtered-same-logon_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
-  Global\otw438_as-filtered-same-logon_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
+  otw438_as-filtered-same-logon_event_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-filtered-same-logon_mutex_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;LA)(A;;0x1f0001;;;S-1-5-5-0-878191)
+  otw438_as-filtered-same-logon_semaphore_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-filtered-same-logon_mapping_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;LA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-878191)
+  Global\otw438_as-filtered-same-logon_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-filtered-same-logon_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-filtered-same-logon_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
   Global\otw438_as-filtered-same-logon_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-filtered-same-logon_event_nosa: open all-access: ok
+  otw438_as-filtered-same-logon_mutex_nosa: open all-access: ok
+  otw438_as-filtered-same-logon_semaphore_nosa: open all-access: ok
+  otw438_as-filtered-same-logon_mapping_nosa: open all-access: ok
+  Global\otw438_as-filtered-same-logon_event_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-filtered-same-logon_mutex_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-filtered-same-logon_semaphore_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-filtered-same-logon_mapping_global-nosa: open all-access: fails, error 2
+pipes, as filtered-same-logon:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-filtered-same-logon_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)
 its objects, from the elevated side:
   otw438_as-filtered-same-logon_event_nosa:
     open all-access: ok
@@ -394,6 +448,9 @@ its objects, from the elevated side:
   Global\otw438_as-filtered-same-logon_mapping_global-nosa:
     open all-access: fails, error 2
     create (no SA): ok
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-filtered-same-logon_nosa:
+    open read/write: ok
 
 == as filtered-no-logon-sid (impersonating) ==
 effective token:
@@ -412,11 +469,12 @@ effective token:
   group S-1-5-11 attrs 0x7
   group S-1-5-15 attrs 0x7
   group S-1-5-113 attrs 0x7
-  group S-1-5-5-0-887193 attrs 0xc0000010
+  group S-1-5-5-0-878191 attrs 0xc0000010
   group S-1-2-0 attrs 0x7
   group S-1-5-64-10 attrs 0x7
   group S-1-16-8192 attrs 0x60
-  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-887193)
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  TokenLogonSid S-1-5-5-0-878191
 the elevated side's objects, as filtered-no-logon-sid:
   otw438_elev_event_nosa:
     open all-access: fails, error 5
@@ -539,14 +597,43 @@ the elevated side's objects, as filtered-no-logon-sid:
     open modify/write: fails, error 5
     create (no SA): fails, error 5
 its own objects (no SA):
-  otw438_as-filtered-no-logon-sid_event_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-887193)
-  otw438_as-filtered-no-logon-sid_mutex_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;LA)(A;;0x1f0001;;;S-1-5-5-0-887193)
-  otw438_as-filtered-no-logon-sid_semaphore_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-887193)
-  otw438_as-filtered-no-logon-sid_mapping_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;LA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-887193)
-  Global\otw438_as-filtered-no-logon-sid_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
-  Global\otw438_as-filtered-no-logon-sid_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
-  Global\otw438_as-filtered-no-logon-sid_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-887193)
+  otw438_as-filtered-no-logon-sid_event_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-filtered-no-logon-sid_mutex_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;LA)(A;;0x1f0001;;;S-1-5-5-0-878191)
+  otw438_as-filtered-no-logon-sid_semaphore_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-filtered-no-logon-sid_mapping_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;LA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-878191)
+  Global\otw438_as-filtered-no-logon-sid_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-filtered-no-logon-sid_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-filtered-no-logon-sid_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
   Global\otw438_as-filtered-no-logon-sid_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-filtered-no-logon-sid_event_nosa: open all-access: ok
+  otw438_as-filtered-no-logon-sid_mutex_nosa: open all-access: ok
+  otw438_as-filtered-no-logon-sid_semaphore_nosa: open all-access: ok
+  otw438_as-filtered-no-logon-sid_mapping_nosa: open all-access: ok
+  Global\otw438_as-filtered-no-logon-sid_event_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-filtered-no-logon-sid_mutex_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-filtered-no-logon-sid_semaphore_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-filtered-no-logon-sid_mapping_global-nosa: open all-access: fails, error 2
+pipes, as filtered-no-logon-sid:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-filtered-no-logon-sid_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)
 its objects, from the elevated side:
   otw438_as-filtered-no-logon-sid_event_nosa:
     open all-access: ok
@@ -572,6 +659,9 @@ its objects, from the elevated side:
   Global\otw438_as-filtered-no-logon-sid_mapping_global-nosa:
     open all-access: fails, error 2
     create (no SA): ok
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-filtered-no-logon-sid_nosa:
+    open read/write: ok
 
 == as other-admin-filtered (impersonating) ==
 effective token:
@@ -590,10 +680,11 @@ effective token:
   group S-1-5-11 attrs 0x7
   group S-1-5-15 attrs 0x7
   group S-1-5-113 attrs 0x7
-  group S-1-5-5-0-2114259 attrs 0xc0000007
+  group S-1-5-5-0-2444965 attrs 0xc0000007
   group S-1-5-64-10 attrs 0x7
   group S-1-16-8192 attrs 0x60
-  default DACL: D:(A;;GA;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-2114259)
+  default DACL: D:(A;;GA;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-2444965)
+  TokenLogonSid S-1-5-5-0-2444965
 the elevated side's objects, as other-admin-filtered:
   otw438_elev_event_nosa:
     open all-access: fails, error 5
@@ -720,10 +811,39 @@ its own objects (no SA):
   otw438_as-other-admin-filtered_mutex_nosa: create fails, error 5
   otw438_as-other-admin-filtered_semaphore_nosa: create fails, error 5
   otw438_as-other-admin-filtered_mapping_nosa: create fails, error 5
-  Global\otw438_as-other-admin-filtered_event_global-nosa: O:S-1-5-21-305700462-3032579219-2959144209-1003G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-2114259)
-  Global\otw438_as-other-admin-filtered_mutex_global-nosa: O:S-1-5-21-305700462-3032579219-2959144209-1003G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-2114259)
-  Global\otw438_as-other-admin-filtered_semaphore_global-nosa: O:S-1-5-21-305700462-3032579219-2959144209-1003G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-2114259)
+  Global\otw438_as-other-admin-filtered_event_global-nosa: O:S-1-5-21-305700462-3032579219-2959144209-1003G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-2444965)
+  Global\otw438_as-other-admin-filtered_mutex_global-nosa: O:S-1-5-21-305700462-3032579219-2959144209-1003G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-2444965)
+  Global\otw438_as-other-admin-filtered_semaphore_global-nosa: O:S-1-5-21-305700462-3032579219-2959144209-1003G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-2444965)
   Global\otw438_as-other-admin-filtered_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-other-admin-filtered_event_nosa: open all-access: fails, error 2
+  otw438_as-other-admin-filtered_mutex_nosa: open all-access: fails, error 2
+  otw438_as-other-admin-filtered_semaphore_nosa: open all-access: fails, error 2
+  otw438_as-other-admin-filtered_mapping_nosa: open all-access: fails, error 2
+  Global\otw438_as-other-admin-filtered_event_global-nosa: open all-access: ok
+  Global\otw438_as-other-admin-filtered_mutex_global-nosa: open all-access: ok
+  Global\otw438_as-other-admin-filtered_semaphore_global-nosa: open all-access: ok
+  Global\otw438_as-other-admin-filtered_mapping_global-nosa: open all-access: fails, error 2
+pipes, as other-admin-filtered:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-other-admin-filtered_nosa: O:S-1-5-21-305700462-3032579219-2959144209-1003G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;S-1-5-21-305700462-3032579219-2959144209-1003)(A;;FR;;;WD)(A;;FR;;;AN)
 its objects, from the elevated side:
   otw438_as-other-admin-filtered_event_nosa:
     open all-access: fails, error 2
@@ -747,5 +867,1297 @@ its objects, from the elevated side:
     open all-access: fails, error 5
     create (no SA): fails, error 5
   Global\otw438_as-other-admin-filtered_mapping_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-other-admin-filtered_nosa:
+    open read/write: ok
+
+== as low-same-logon (impersonating) ==
+effective token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-4096
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-878191 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-4096 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  TokenLogonSid S-1-5-5-0-878191
+the elevated side's objects, as low-same-logon:
+  otw438_elev_event_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_event_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mutex_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  Global\otw438_elev_semaphore_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mapping_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+its own objects (no SA):
+  otw438_as-low-same-logon_event_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  otw438_as-low-same-logon_mutex_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;LA)(A;;0x1f0001;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  otw438_as-low-same-logon_semaphore_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  otw438_as-low-same-logon_mapping_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;LA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  Global\otw438_as-low-same-logon_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)S:AI(ML;;NW;;;LW)
+  Global\otw438_as-low-same-logon_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)S:AI(ML;;NW;;;LW)
+  Global\otw438_as-low-same-logon_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)S:AI(ML;;NW;;;LW)
+  Global\otw438_as-low-same-logon_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-low-same-logon_event_nosa: open all-access: ok
+  otw438_as-low-same-logon_mutex_nosa: open all-access: ok
+  otw438_as-low-same-logon_semaphore_nosa: open all-access: ok
+  otw438_as-low-same-logon_mapping_nosa: open all-access: ok
+  Global\otw438_as-low-same-logon_event_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-low-same-logon_mutex_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-low-same-logon_semaphore_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-low-same-logon_mapping_global-nosa: open all-access: fails, error 2
+pipes, as low-same-logon:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-low-same-logon_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)S:(ML;;NW;;;LW)
+its objects, from the elevated side:
+  otw438_as-low-same-logon_event_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-low-same-logon_mutex_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-low-same-logon_semaphore_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-low-same-logon_mapping_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-low-same-logon_event_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-low-same-logon_mutex_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-low-same-logon_semaphore_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-low-same-logon_mapping_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-low-same-logon_nosa:
+    open read/write: ok
+
+== as sandbox-same-access (impersonating) ==
+effective token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-32-544
+  elevation type 1
+  integrity S-1-16-8192
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0xf
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-878191 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-8192 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  restricting S-1-5-21-305700462-3032579219-2959144209-500 attrs 0x7
+  restricting S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  restricting S-1-1-0 attrs 0x7
+  restricting S-1-5-114 attrs 0x7
+  restricting S-1-5-32-544 attrs 0x7
+  restricting S-1-5-32-545 attrs 0x7
+  restricting S-1-5-4 attrs 0x7
+  restricting S-1-2-1 attrs 0x7
+  restricting S-1-5-11 attrs 0x7
+  restricting S-1-5-15 attrs 0x7
+  restricting S-1-5-113 attrs 0x7
+  restricting S-1-5-5-0-878191 attrs 0x7
+  restricting S-1-2-0 attrs 0x7
+  restricting S-1-5-64-10 attrs 0x7
+  TokenLogonSid S-1-5-5-0-878191
+the elevated side's objects, as sandbox-same-access:
+  otw438_elev_event_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_elev_event_global-nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_elev_mutex_global-nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_elev_semaphore_global-nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_elev_mapping_global-nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_event_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_event_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_event_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+its own objects (no SA):
+  otw438_as-sandbox-same-access_event_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;BA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-sandbox-same-access_mutex_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;BA)(A;;0x1f0001;;;S-1-5-5-0-878191)
+  otw438_as-sandbox-same-access_semaphore_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;BA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-sandbox-same-access_mapping_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;BA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-same-access_event_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-same-access_mutex_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-same-access_semaphore_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-same-access_mapping_global-nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;BA)(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCLCSWRC;;;S-1-5-5-0-878191)
+its own objects, opened by itself:
+  otw438_as-sandbox-same-access_event_nosa: open all-access: ok
+  otw438_as-sandbox-same-access_mutex_nosa: open all-access: ok
+  otw438_as-sandbox-same-access_semaphore_nosa: open all-access: ok
+  otw438_as-sandbox-same-access_mapping_nosa: open all-access: ok
+  Global\otw438_as-sandbox-same-access_event_global-nosa: open all-access: ok
+  Global\otw438_as-sandbox-same-access_mutex_global-nosa: open all-access: ok
+  Global\otw438_as-sandbox-same-access_semaphore_global-nosa: open all-access: ok
+  Global\otw438_as-sandbox-same-access_mapping_global-nosa: open all-access: ok
+pipes, as sandbox-same-access:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-sandbox-same-access_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)
+its objects, from the elevated side:
+  otw438_as-sandbox-same-access_event_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-same-access_mutex_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-same-access_semaphore_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-same-access_mapping_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-same-access_event_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-same-access_mutex_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-same-access_semaphore_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-same-access_mapping_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-sandbox-same-access_nosa:
+    open read/write: ok
+
+== as sandbox-limited (impersonating) ==
+effective token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-8192
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x10
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x10
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x10
+  group S-1-5-11 attrs 0x10
+  group S-1-5-15 attrs 0x10
+  group S-1-5-113 attrs 0x10
+  group S-1-5-5-0-878191 attrs 0xc0000007
+  group S-1-2-0 attrs 0x10
+  group S-1-5-64-10 attrs 0x10
+  group S-1-16-8192 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  restricting S-1-5-32-545 attrs 0x7
+  restricting S-1-1-0 attrs 0x7
+  restricting S-1-5-12 attrs 0x7
+  restricting S-1-5-5-0-878191 attrs 0x7
+  TokenLogonSid S-1-5-5-0-878191
+the elevated side's objects, as sandbox-limited:
+  otw438_elev_event_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_nosa:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_elev_event_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mutex_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  Global\otw438_elev_semaphore_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mapping_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_event_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_event_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+its own objects (no SA):
+  otw438_as-sandbox-limited_event_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-sandbox-limited_mutex_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;LA)(A;;0x1f0001;;;S-1-5-5-0-878191)
+  otw438_as-sandbox-limited_semaphore_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)
+  otw438_as-sandbox-limited_mapping_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;LA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-limited_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-limited_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-limited_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-limited_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-sandbox-limited_event_nosa: open all-access: ok
+  otw438_as-sandbox-limited_mutex_nosa: open all-access: ok
+  otw438_as-sandbox-limited_semaphore_nosa: open all-access: ok
+  otw438_as-sandbox-limited_mapping_nosa: open all-access: ok
+  Global\otw438_as-sandbox-limited_event_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited_mutex_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited_semaphore_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited_mapping_global-nosa: open all-access: fails, error 2
+pipes, as sandbox-limited:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-sandbox-limited_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)
+its objects, from the elevated side:
+  otw438_as-sandbox-limited_event_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-limited_mutex_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-limited_semaphore_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-limited_mapping_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited_event_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited_mutex_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited_semaphore_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited_mapping_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-sandbox-limited_nosa:
+    open read/write: ok
+
+== as sandbox-limited-low (impersonating) ==
+effective token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-4096
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x10
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x10
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x10
+  group S-1-5-11 attrs 0x10
+  group S-1-5-15 attrs 0x10
+  group S-1-5-113 attrs 0x10
+  group S-1-5-5-0-878191 attrs 0xc0000007
+  group S-1-2-0 attrs 0x10
+  group S-1-5-64-10 attrs 0x10
+  group S-1-16-4096 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  restricting S-1-5-32-545 attrs 0x7
+  restricting S-1-1-0 attrs 0x7
+  restricting S-1-5-12 attrs 0x7
+  restricting S-1-5-5-0-878191 attrs 0x7
+  TokenLogonSid S-1-5-5-0-878191
+the elevated side's objects, as sandbox-limited-low:
+  otw438_elev_event_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_event_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mutex_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  Global\otw438_elev_semaphore_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mapping_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+its own objects (no SA):
+  otw438_as-sandbox-limited-low_event_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  otw438_as-sandbox-limited-low_mutex_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;SY)(A;;0x1f0001;;;LA)(A;;0x1f0001;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  otw438_as-sandbox-limited-low_semaphore_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;SY)(A;;0x1f0003;;;LA)(A;;0x1f0003;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  otw438_as-sandbox-limited-low_mapping_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;CCDCLCSWRPSDRCWDWO;;;SY)(A;;CCDCLCSWRPSDRCWDWO;;;LA)(A;;CCDCLCSWRPSDRCWDWO;;;S-1-5-5-0-878191)S:(ML;;NW;;;LW)
+  Global\otw438_as-sandbox-limited-low_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)S:AI(ML;;NW;;;LW)
+  Global\otw438_as-sandbox-limited-low_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)S:AI(ML;;NW;;;LW)
+  Global\otw438_as-sandbox-limited-low_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)S:AI(ML;;NW;;;LW)
+  Global\otw438_as-sandbox-limited-low_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-sandbox-limited-low_event_nosa: open all-access: ok
+  otw438_as-sandbox-limited-low_mutex_nosa: open all-access: ok
+  otw438_as-sandbox-limited-low_semaphore_nosa: open all-access: ok
+  otw438_as-sandbox-limited-low_mapping_nosa: open all-access: ok
+  Global\otw438_as-sandbox-limited-low_event_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited-low_mutex_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited-low_semaphore_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited-low_mapping_global-nosa: open all-access: fails, error 2
+pipes, as sandbox-limited-low:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-sandbox-limited-low_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)S:(ML;;NW;;;LW)
+its objects, from the elevated side:
+  otw438_as-sandbox-limited-low_event_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-limited-low_mutex_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-limited-low_semaphore_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_as-sandbox-limited-low_mapping_nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited-low_event_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited-low_mutex_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited-low_semaphore_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited-low_mapping_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-sandbox-limited-low_nosa:
+    open read/write: ok
+
+== as sandbox-limited-no-logon-sid (impersonating) ==
+effective token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-8192
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x10
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x10
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x10
+  group S-1-5-11 attrs 0x10
+  group S-1-5-15 attrs 0x10
+  group S-1-5-113 attrs 0x10
+  group S-1-5-5-0-878191 attrs 0xc0000007
+  group S-1-2-0 attrs 0x10
+  group S-1-5-64-10 attrs 0x10
+  group S-1-16-8192 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  restricting S-1-5-32-545 attrs 0x7
+  restricting S-1-1-0 attrs 0x7
+  restricting S-1-5-12 attrs 0x7
+  TokenLogonSid S-1-5-5-0-878191
+the elevated side's objects, as sandbox-limited-no-logon-sid:
+  otw438_elev_event_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_event_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mutex_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_semaphore_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mapping_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_everyone:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_event_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mutex_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_semaphore_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_mapping_nulldacl:
+    open all-access: ok
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  otw438_elev_event_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+its own objects (no SA):
+  otw438_as-sandbox-limited-no-logon-sid_event_nosa: create fails, error 5
+  otw438_as-sandbox-limited-no-logon-sid_mutex_nosa: create fails, error 5
+  otw438_as-sandbox-limited-no-logon-sid_semaphore_nosa: create fails, error 5
+  otw438_as-sandbox-limited-no-logon-sid_mapping_nosa: create fails, error 5
+  Global\otw438_as-sandbox-limited-no-logon-sid_event_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-limited-no-logon-sid_mutex_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0001;;;BA)(A;;0x1f0001;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-limited-no-logon-sid_semaphore_global-nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;0x1f0003;;;BA)(A;;0x1f0003;;;SY)(A;;0x120001;;;S-1-5-5-0-878191)
+  Global\otw438_as-sandbox-limited-no-logon-sid_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-sandbox-limited-no-logon-sid_event_nosa: open all-access: fails, error 2
+  otw438_as-sandbox-limited-no-logon-sid_mutex_nosa: open all-access: fails, error 2
+  otw438_as-sandbox-limited-no-logon-sid_semaphore_nosa: open all-access: fails, error 2
+  otw438_as-sandbox-limited-no-logon-sid_mapping_nosa: open all-access: fails, error 2
+  Global\otw438_as-sandbox-limited-no-logon-sid_event_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited-no-logon-sid_mutex_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited-no-logon-sid_semaphore_global-nosa: open all-access: fails, error 5
+  Global\otw438_as-sandbox-limited-no-logon-sid_mapping_global-nosa: open all-access: fails, error 2
+pipes, as sandbox-limited-no-logon-sid:
+  \\.\pipe\otw442_elev_nosa:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw442_as-sandbox-limited-no-logon-sid_nosa: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)
+its objects, from the elevated side:
+  otw438_as-sandbox-limited-no-logon-sid_event_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  otw438_as-sandbox-limited-no-logon-sid_mutex_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  otw438_as-sandbox-limited-no-logon-sid_semaphore_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  otw438_as-sandbox-limited-no-logon-sid_mapping_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  Global\otw438_as-sandbox-limited-no-logon-sid_event_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited-no-logon-sid_mutex_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited-no-logon-sid_semaphore_global-nosa:
+    open all-access: ok
+    create (no SA): ok (ERROR_ALREADY_EXISTS)
+  Global\otw438_as-sandbox-limited-no-logon-sid_mapping_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+its pipe, from the elevated side:
+  \\.\pipe\otw442_as-sandbox-limited-no-logon-sid_nosa:
+    open read/write: ok
+
+== as sandbox-lockdown-low (impersonating) ==
+effective token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-4096
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x10
+  group S-1-1-0 attrs 0x10
+  group S-1-5-114 attrs 0x10
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x10
+  group S-1-5-4 attrs 0x10
+  group S-1-2-1 attrs 0x10
+  group S-1-5-11 attrs 0x10
+  group S-1-5-15 attrs 0x10
+  group S-1-5-113 attrs 0x10
+  group S-1-5-5-0-878191 attrs 0xc0000007
+  group S-1-2-0 attrs 0x10
+  group S-1-5-64-10 attrs 0x10
+  group S-1-16-4096 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-878191)
+  restricting S-1-0-0 attrs 0x7
+  TokenLogonSid S-1-5-5-0-878191
+the elevated side's objects, as sandbox-lockdown-low:
+  otw438_elev_event_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_event_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mutex_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_semaphore_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  Global\otw438_elev_mapping_global-nosa:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: ok
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_nulldacl:
+    open all-access: fails, error 5
+    open read/sync: ok
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_event_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mutex_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_semaphore_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+  otw438_elev_mapping_everyone-hi-nr:
+    open all-access: fails, error 5
+    open read/sync: fails, error 5
+    open modify/write: fails, error 5
+    create (no SA): fails, error 5
+its own objects (no SA):
+  otw438_as-sandbox-lockdown-low_event_nosa: create fails, error 5
+  otw438_as-sandbox-lockdown-low_mutex_nosa: create fails, error 5
+  otw438_as-sandbox-lockdown-low_semaphore_nosa: create fails, error 5
+  otw438_as-sandbox-lockdown-low_mapping_nosa: create fails, error 5
+  Global\otw438_as-sandbox-lockdown-low_event_global-nosa: create fails, error 5
+  Global\otw438_as-sandbox-lockdown-low_mutex_global-nosa: create fails, error 5
+  Global\otw438_as-sandbox-lockdown-low_semaphore_global-nosa: create fails, error 5
+  Global\otw438_as-sandbox-lockdown-low_mapping_global-nosa: create fails, error 5
+its own objects, opened by itself:
+  otw438_as-sandbox-lockdown-low_event_nosa: open all-access: fails, error 2
+  otw438_as-sandbox-lockdown-low_mutex_nosa: open all-access: fails, error 2
+  otw438_as-sandbox-lockdown-low_semaphore_nosa: open all-access: fails, error 2
+  otw438_as-sandbox-lockdown-low_mapping_nosa: open all-access: fails, error 2
+  Global\otw438_as-sandbox-lockdown-low_event_global-nosa: open all-access: fails, error 2
+  Global\otw438_as-sandbox-lockdown-low_mutex_global-nosa: open all-access: fails, error 2
+  Global\otw438_as-sandbox-lockdown-low_semaphore_global-nosa: open all-access: fails, error 2
+  Global\otw438_as-sandbox-lockdown-low_mapping_global-nosa: open all-access: fails, error 2
+pipes, as sandbox-lockdown-low:
+  \\.\pipe\otw442_elev_nosa:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_elev_everyone-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw442_as-sandbox-lockdown-low_nosa: CreateNamedPipe fails, error 5
+its objects, from the elevated side:
+  otw438_as-sandbox-lockdown-low_event_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  otw438_as-sandbox-lockdown-low_mutex_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  otw438_as-sandbox-lockdown-low_semaphore_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  otw438_as-sandbox-lockdown-low_mapping_nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  Global\otw438_as-sandbox-lockdown-low_event_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  Global\otw438_as-sandbox-lockdown-low_mutex_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  Global\otw438_as-sandbox-lockdown-low_semaphore_global-nosa:
+    open all-access: fails, error 2
+    create (no SA): ok
+  Global\otw438_as-sandbox-lockdown-low_mapping_global-nosa:
     open all-access: fails, error 2
     create (no SA): ok
