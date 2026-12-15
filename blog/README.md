@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [mov cl, 13h; jmp CommonUnimpStub: how Windows 95 stubbed the NT-only API](2026-12-15-windows-95-common-unimp-stub.md) (#388)
 - [Asking real Windows: hosted CI runners as an oracle for undocumented behaviour](2026-12-15-windows-runners-as-an-oracle.md) (#325, #418)
 - [A timeout that fires too early to count: Unicorn's uc_emu_start on a loaded host](2026-12-14-a-timeout-that-fires-too-early.md) (#410)
 - [A restarted wait must not start again: the wake-up lost when a sleep was preempted on its way back in](2026-12-14-a-restarted-wait-must-not-start-again.md) (#409)
