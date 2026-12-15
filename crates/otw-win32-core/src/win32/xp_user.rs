@@ -23,12 +23,35 @@ use crate::{
 /// Where SHGetStockIconInfo says the stock icons are.
 const STOCK_ICON_FILE: &str = "imageres.dll";
 
+/// The methods of UIAutomationCore's reserved values: IUnknown's.
+pub const UIA_RESERVED_METHODS: &[&str] = &["UiaReserved_QueryInterface", "UiaReserved_AddRef", "UiaReserved_Release"];
+
+const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+
+/// UIAutomationCore's reserved value `which` (0 mixed attribute, 1 not
+/// supported): one object each for the whole process, made the first
+/// time it is asked for. Callers compare values with them by identity.
+fn uia_reserved(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: usize) -> u32 {
+    let existing = ctx.shared.borrow().uia_reserved[which];
+    if existing != 0 {
+        return existing;
+    }
+    let object = ctx.shared.borrow_mut().heap.alloc(memory.ptr_size()).unwrap_or(0);
+    if object != 0 {
+        crate::win32::set_vtable(ctx, memory, object, UIA_RESERVED_METHODS);
+        ctx.shared.borrow_mut().uia_reserved[which] = object;
+    }
+    object
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetKeyboardLayout" => 1,
         // UIAutomationCore: no UI Automation clients are listening.
         "UiaClientsAreListening" | "UiaDisconnectAllProviders" => 0,
-        "UiaDisconnectProvider" => 1,
+        "UiaDisconnectProvider" | "UiaGetReservedMixedAttributeValue" | "UiaGetReservedNotSupportedValue" => 1,
+        "UiaReserved_AddRef" | "UiaReserved_Release" => 1,
+        "UiaReserved_QueryInterface" => 3,
         "UiaHostProviderFromHwnd" | "UiaRaiseAutomationEvent" => 2,
         "UiaRaiseStructureChangedEvent" | "UiaRaiseAutomationPropertyChangedEvent" | "UiaReturnRawElementProvider" => 4,
         "SHDefExtractIconW" | "SHDefExtractIconA" => 6,
@@ -1059,6 +1082,35 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_ptr(args[1], 0);
             ok(0x8000_4001) // E_NOTIMPL
         }
+        // (IUnknown **): the process's one reserved object for "this
+        // property is mixed over the range" and "not supported", which
+        // WPF's TextPatternIdentifiers and AutomationElementIdentifiers
+        // ask for as AutomationPeer's static constructor runs (#457).
+        // Windows 10.0.26100 (scripts/windows-oracle/wpfuser.cpp): S_OK,
+        // the same object every call, a different one for each value.
+        "UiaGetReservedMixedAttributeValue" | "UiaGetReservedNotSupportedValue" => {
+            if args[0] == 0 {
+                return ok(0x8007_0057); // E_INVALIDARG
+            }
+            let object = uia_reserved(ctx, memory, usize::from(name == "UiaGetReservedNotSupportedValue"));
+            let _ = memory.write_ptr(args[0], u64::from(object));
+            ok(if object != 0 { 0 } else { 0x8007_000E }) // E_OUTOFMEMORY
+        }
+        // The reserved objects: IUnknown, which is all a caller asks of
+        // them (Windows' also answer IMarshal, as free-threaded objects:
+        // OTW marshals nothing between apartments). Static, so AddRef and
+        // Release change nothing and answer 1, as Windows' do.
+        "UiaReserved_QueryInterface" => {
+            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            if iid == IID_IUNKNOWN {
+                let _ = memory.write_ptr(args[2], u64::from(args[0]));
+                ok(0)
+            } else {
+                let _ = memory.write_ptr(args[2], 0);
+                ok(0x8000_4002) // E_NOINTERFACE
+            }
+        }
+        "UiaReserved_AddRef" | "UiaReserved_Release" => ok(1),
         "UiaDisconnectAllProviders" | "UiaDisconnectProvider" | "UiaRaiseAutomationEvent" | "UiaRaiseStructureChangedEvent"
         | "UiaRaiseAutomationPropertyChangedEvent" => ok(0),
         "SHDefExtractIconW" | "SHDefExtractIconA" => {
@@ -1189,6 +1241,46 @@ mod tests {
         assert_eq!(memory.read_u32(0x5000), Some(0));
         let x64 = |name: &str| crate::win32::x64::arg_count(&ctx, "UIAutomationCore.dll", &ImportName::ByName(name.into())).is_some();
         assert!(x64("UiaReturnRawElementProvider") && x64("UiaClientsAreListening"), "GetProcAddress finds them");
+    }
+
+    #[test]
+    fn ui_automation_reserved_values_are_one_iunknown_each() {
+        // WPF's AutomationPeer's static constructor (#457). Windows
+        // 10.0.26100 (scripts/windows-oracle/wpfuser.cpp): S_OK and the
+        // same object on every call; the two values are different
+        // objects; QueryInterface(IUnknown) gives the object back, another
+        // interface E_NOINTERFACE and a null pointer; AddRef and Release
+        // answer 1.
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+        let get = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str| {
+            memory.write_u64(0x5000, 0xAAAA).unwrap();
+            assert_eq!(call(memory, name, &[0x5000]), 0, "{name}");
+            memory.read_u64(0x5000).unwrap() as u32
+        };
+        let mixed = get(&mut memory, "UiaGetReservedMixedAttributeValue");
+        let unsupported = get(&mut memory, "UiaGetReservedNotSupportedValue");
+        assert!(mixed != 0 && unsupported != 0 && mixed != unsupported);
+        assert_eq!(get(&mut memory, "UiaGetReservedMixedAttributeValue"), mixed);
+        assert_eq!(get(&mut memory, "UiaGetReservedNotSupportedValue"), unsupported);
+        assert_eq!(call(&mut memory, "UiaGetReservedMixedAttributeValue", &[0]), 0x8007_0057);
+        memory.write_bytes(0x6000, &IID_IUNKNOWN).unwrap();
+        let mut idispatch = IID_IUNKNOWN;
+        idispatch[0] = 4;
+        memory.write_bytes(0x6010, &idispatch).unwrap();
+        assert_eq!(call(&mut memory, "UiaReserved_QueryInterface", &[mixed, 0x6000, 0x5008]), 0);
+        assert_eq!(memory.read_u64(0x5008), Some(u64::from(mixed)));
+        assert_eq!(call(&mut memory, "UiaReserved_QueryInterface", &[mixed, 0x6010, 0x5008]), 0x8000_4002);
+        assert_eq!(memory.read_u64(0x5008), Some(0));
+        assert_eq!(call(&mut memory, "UiaReserved_AddRef", &[mixed]), 1);
+        assert_eq!(call(&mut memory, "UiaReserved_Release", &[mixed]), 1);
+        assert_eq!(call(&mut memory, "UiaReserved_Release", &[mixed]), 1);
+        let x64 = |name: &str| crate::win32::x64::arg_count(&ctx, "UIAutomationCore.dll", &ImportName::ByName(name.into()));
+        assert_eq!(x64("UiaGetReservedMixedAttributeValue"), Some(1), "GetProcAddress finds it");
+        assert_eq!(x64("UiaGetReservedNotSupportedValue"), Some(1));
+        assert_eq!(x64("UiaReserved_QueryInterface"), Some(3));
+        assert!(crate::win32::entry_points().iter().any(|(dll, name)| dll == "UIAutomationCore.dll" && name == "UiaReserved_Release"));
     }
 
     #[test]

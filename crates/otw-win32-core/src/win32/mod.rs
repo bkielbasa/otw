@@ -1160,6 +1160,9 @@ pub struct SharedState {
     pub finds: HashMap<u32, FindSearch>,
     /// Guest address of the IMalloc object returned by CoGetMalloc.
     pub imalloc: u32,
+    /// UIAutomationCore's two reserved values, once asked for: the mixed
+    /// attribute value and the not-supported value (#457).
+    pub uia_reserved: [u32; 2],
     /// Guest address of the running object table object.
     pub rot: u32,
     /// C++ exceptions whose catch block is running: (object, ThrowInfo),
@@ -1304,6 +1307,7 @@ impl Default for SharedState {
             resource_sizes: HashMap::new(),
             finds: HashMap::new(),
             imalloc: 0,
+            uia_reserved: [0; 2],
             rot: 0,
             clipboard: crate::win32::clipboard::Clipboard::default(),
             clipboard_object: 0,
@@ -1730,6 +1734,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     // shell's, OLE's objects', the Windows Runtime's, the Task
     // Scheduler's).
     dlls::registry::entry_points(&mut entries);
+    entries.extend(xp_user::UIA_RESERVED_METHODS.iter().map(|name| ("UIAutomationCore.dll".to_owned(), (*name).to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
