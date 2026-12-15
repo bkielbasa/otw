@@ -133,8 +133,33 @@ fn crypt32_arg_count(name: &str) -> Option<usize> {
         "CryptBinaryToStringA" | "CryptBinaryToStringW" => 5,
         "CryptImportPublicKeyInfo" => 4,
         "CryptImportPublicKeyInfoEx" => 7,
+        // CRYPT32's private thread-local slots (CRYPTNET.DLL, SCHANNEL.DLL).
+        "I_CryptAllocTls" => 0,
+        "I_CryptGetTls" | "I_CryptDetachTls" => 1,
+        "I_CryptSetTls" | "I_CryptFreeTls" => 2,
         _ => return None,
     })
+}
+
+/// I_CryptAllocTls and the others: KERNEL32's thread-local storage under
+/// CRYPT32's names, as Windows' are. I_CryptDetachTls gives the thread's
+/// value and clears it; I_CryptFreeTls takes a second, unused argument.
+fn crypt_tls(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    let mut kernel32 = |function: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName(function.into()), args, 0)
+            .map_or(0, |outcome| outcome.value)
+    };
+    match name {
+        "I_CryptAllocTls" => kernel32("TlsAlloc", &[]),
+        "I_CryptGetTls" => kernel32("TlsGetValue", &args[..1]),
+        "I_CryptSetTls" => kernel32("TlsSetValue", &args[..2]),
+        "I_CryptFreeTls" => kernel32("TlsFree", &args[..1]),
+        _ => {
+            let value = kernel32("TlsGetValue", &args[..1]);
+            kernel32("TlsSetValue", &[args[0], 0]);
+            value
+        }
+    }
 }
 
 /// The functions of `dll` served here, with their argument counts.
@@ -143,7 +168,8 @@ pub fn serves(dll: &str, name: &str) -> Option<usize> {
     match crate::win32::AsciiLower::new(dll).as_str() {
         "advapi32.dll" => arg_count(name),
         "bcrypt.dll" => cng_arg_count(name),
-        "crypt32.dll" => crypt32_arg_count(name),
+        "crypt32.dll" => crypt32_arg_count(name).or_else(|| crate::win32::register::arg_count(dll, name)),
+        "wintrust.dll" => crate::win32::register::arg_count(dll, name),
         _ => None,
     }
 }
@@ -432,11 +458,17 @@ pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, n
     if cng_arg_count(name).is_some() {
         return Some(ApiOutcome::new(cng(ctx, memory, name, args), count));
     }
+    if crate::win32::register::arg_count(dll, name).is_some() {
+        return crate::win32::register::call(ctx, memory, dll, name, args);
+    }
     match name {
         "CryptBinaryToStringA" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, false, args), count)),
         "CryptBinaryToStringW" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, true, args), count)),
         "CryptImportPublicKeyInfo" => Some(ApiOutcome::new(import_public_key_info(ctx, memory, args, false), count)),
         "CryptImportPublicKeyInfoEx" => Some(ApiOutcome::new(import_public_key_info(ctx, memory, args, true), count)),
+        "I_CryptAllocTls" | "I_CryptGetTls" | "I_CryptDetachTls" | "I_CryptSetTls" | "I_CryptFreeTls" => {
+            Some(ApiOutcome::new(crypt_tls(ctx, memory, name, args), count))
+        }
         _ => dispatch(ctx, memory, name, args),
     }
 }
@@ -648,7 +680,9 @@ impl crate::win32::dlls::Dll for Crypto {
     }
 
     fn nt6_for_32_bit(&self, name: &str) -> bool {
-        crate::win32::nt6::wintrust::FUNCTIONS.contains(&name)
+        // The stores too: Windows 9x programs open them (IE5's setup runs
+        // `rundll32` on a DLL that calls CertOpenSystemStoreA, #388).
+        crate::win32::nt6::wintrust::FUNCTIONS.contains(&name) || crate::win32::nt6::crypt::arg_count(name).is_some()
     }
 
     fn publisher(&self, file: &[u8]) -> Option<String> {
@@ -681,6 +715,25 @@ mod tests {
         assert_eq!(crate::win32::arg_count("wintrust.dll", &ImportName::ByName("WinVerifyTrust".into())), Some(3));
         assert!(crate::win32::dlls::registry::nt6_for_32_bit("WinVerifyTrust"));
         assert!(crate::win32::dlls::registry::nt6_arg_count("CertOpenStore").is_some());
+        // The system stores open, empty, for 32-bit programs too (#388).
+        let _ = m.write_bytes(0x200, b"MY\0");
+        let store = call32(&ctx, &mut m, "CRYPT32.dll", "CertOpenSystemStoreA", &[0, 0x200]) as u32;
+        assert_ne!(store, 0);
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "CertEnumCertificatesInStore", &[store, 0]), 0);
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "CertDuplicateStore", &[store]), u64::from(store));
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "CertCloseStore", &[store, 0]), 1);
+        m.write_u32(0x400, 0xDEAD).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "I_CertProtectFunction", &[3, 0, 0, 0, 0, 0x400, 0x404]), 1);
+        assert_eq!(m.read_u32(0x400), Some(0));
+        let _ = m.write_bytes(0x300, b"\0");
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "CertOpenSystemStoreA", &[0, 0x300]), 0);
+        // CRYPT32's thread-local slots (CRYPTNET.DLL's DllMain, #388).
+        let slot = call32(&ctx, &mut m, "CRYPT32.dll", "I_CryptAllocTls", &[]) as u32;
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "I_CryptSetTls", &[slot, 0x1234]), 1);
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "I_CryptGetTls", &[slot]), 0x1234);
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "I_CryptDetachTls", &[slot]), 0x1234);
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "I_CryptGetTls", &[slot]), 0);
+        assert_eq!(call32(&ctx, &mut m, "CRYPT32.dll", "I_CryptFreeTls", &[slot, 0]), 1);
         // Not a signed file: no publisher.
         assert_eq!(crate::win32::dlls::registry::publisher(b"MZ"), None);
     }

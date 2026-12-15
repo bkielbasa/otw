@@ -23,6 +23,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CertOpenStore" => 5,
         "CertOpenSystemStoreW" | "CertOpenSystemStoreA" | "CertEnumCertificatesInStore" | "CertCloseStore" => 2,
         "CertDuplicateStore" => 1,
+        "I_CertProtectFunction" => 7,
         _ => return None,
     })
 }
@@ -82,6 +83,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             open_empty(ctx)
         }
         "CertDuplicateStore" => a[0],
+        // (function id, flags, text, data, size, &out, &out size): the
+        // protected root stores' upkeep (INITPKI's DllInstall purges and
+        // initialises them, #388). They hold nothing: done, nothing out.
+        "I_CertProtectFunction" => {
+            if p(5) != 0 {
+                let _ = memory.write_ptr(p(5), 0);
+            }
+            if p(6) != 0 {
+                let _ = memory.write_u32(p(6), 0);
+            }
+            1
+        }
         "CertCloseStore" => {
             ctx.shared.borrow_mut().nt6.stores.remove(&p(0));
             1

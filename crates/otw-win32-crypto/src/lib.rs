@@ -40,6 +40,7 @@ pub mod win32 {
 
     pub mod cryptapi;
     pub mod cryptkey;
+    pub mod register;
     pub mod trust;
 
     /// NT 6's functions: the core's, and this crate's.
