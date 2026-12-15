@@ -6,8 +6,10 @@
 //!
 //! Every piece of WPF text goes through DirectWrite's text analyzer
 //! (#439): with it, the program's text is measured, its layout ends and
-//! its window is shown; Escape closes it. (What WPF draws in it is not
-//! checked yet: its content does not show on OTW, #58.)
+//! its window is shown; Escape closes it. Its render thread draws the
+//! window's content in software and presents it with BitBlt from a DIB
+//! section: the test checks the screenshot for the canvas, the shapes,
+//! the text and the button where the program reports them (#462).
 //!
 //! The program is self-contained (it carries Microsoft's .NET runtime), so
 //! it is built, not kept in the repository: scripts/build-dotnet-guests.sh
@@ -52,9 +54,29 @@ fn copy_folder(from: &Path, to: &Path) {
     }
 }
 
+/// A PPM screenshot: its width and its pixels (0xRRGGBB).
+fn read_ppm(path: &Path) -> (usize, Vec<u32>) {
+    let bytes = fs::read(path).expect("the screenshot");
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        fields.push(String::from_utf8_lossy(&bytes[start..at]).into_owned());
+    }
+    let width: usize = fields[1].parse().unwrap();
+    let pixels = bytes[at + 1..].chunks_exact(3).map(|c| (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect();
+    (width, pixels)
+}
+
 #[test]
 #[ignore = "runs a .NET 8 WPF program (CoreCLR's JIT under the emulator): slow; `make test-real`"]
-fn a_wpf_program_measures_its_text_shows_its_window_and_closes_on_escape() {
+fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     let Some(folder) = program_folder() else {
         return;
     };
@@ -68,8 +90,12 @@ fn a_wpf_program_measures_its_text_shows_its_window_and_closes_on_escape() {
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "60");
-    // The window titled "OTW WPF" at (40, 40); Escape closes it.
-    std::env::set_var("OTW_INPUT", format!("f OTW 60; t 5; s {}; k 27; t 30", drive.join("shot.ppm").display()));
+    // The window titled "OTW WPF" at (40, 40): its screenshot; Escape
+    // closes it. (No click on its button yet: the focus change makes
+    // AutomationPeer's type initializer throw, #457, and the program
+    // stops there.)
+    let shot = drive.join("shot.ppm");
+    std::env::set_var("OTW_INPUT", format!("f OTW 60; t 5; s {}; k 27; t 30", shot.display()));
     // The program runs on a thread of its own: after its window has
     // closed, CoreCLR's shutdown does not end yet on OTW (a thread it
     // suspends is inside a callback, #459). The test reads the report
@@ -123,6 +149,38 @@ fn a_wpf_program_measures_its_text_shows_its_window_and_closes_on_escape() {
     let [cx, cy, ..] = place("canvas");
     assert_eq!(place("rectangle"), [cx + 10, cy + 60, 80, 60]);
     assert_eq!(place("button"), [cx + 10, cy + 145, 100, 30]);
+
+    // What WPF drew (its software renderer, presented with BitBlt): the
+    // white canvas, the red rectangle, the blue ellipse and the lime
+    // triangle where the program put them, the text in black, the button.
+    let (width, pixels) = read_ppm(&shot);
+    let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
+    let near = |what: &str, x: i32, y: i32, want: u32| {
+        let got = at(x, y);
+        let ok = (0..3).all(|i| ((got >> (8 * i) & 0xFF) as i32 - (want >> (8 * i) & 0xFF) as i32).abs() <= 8);
+        assert!(ok, "{what}: ({x}, {y}) is {got:06x}, not {want:06x}");
+    };
+    let [cx, cy, cw, ch] = place("canvas");
+    near("canvas", cx + cw - 20, cy + ch - 20, 0xFFFFFF);
+    near("canvas", cx + 300, cy + 10, 0xFFFFFF);
+    let [rx, ry, rw, rh] = place("rectangle");
+    near("rectangle", rx + rw / 2, ry + rh / 2, 0xFF0000);
+    near("rectangle's corner", rx + 1, ry + 1, 0xFF0000);
+    let [ex, ey, ew, eh] = place("ellipse");
+    near("ellipse", ex + ew / 2, ey + eh / 2, 0x0000FF);
+    near("outside the ellipse", ex + 2, ey + 2, 0xFFFFFF);
+    // The triangle (250, 60), (290, 120), (210, 120) on the canvas.
+    near("triangle", cx + 250, cy + 110, 0x00FF00);
+    near("beside the triangle", cx + 215, cy + 65, 0xFFFFFF);
+    let dark = |[x, y, w, h]: [i32; 4]| (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x60)).count();
+    let ink = dark(place("text"));
+    assert!(ink > 150, "{ink} dark pixels of \"Hello from WPF\"");
+    let ink = dark(place("label"));
+    assert!(ink > 40, "{ink} dark pixels of \"Clicks: N\"");
+    // The button: its face not the canvas's white, its caption dark.
+    let [bx, by, bw, bh] = place("button");
+    assert_ne!(at(bx + 5, by + bh / 2), 0xFFFFFF, "the button's face");
+    assert!(dark([bx + 10, by + 5, bw - 20, bh - 10]) > 20, "the button's caption");
     let _ = fs::remove_dir_all(&drive);
 }
 
