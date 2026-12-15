@@ -1,0 +1,40 @@
+# Real Windows as the oracle for #325
+# (WidenPath) and #418 (fxc and D3DReflect with interfaces).
+name: windows-oracle
+on:
+  push:
+    branches: [ci-418]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          where.exe fxc cl
+          fxc /? | Select-Object -First 3 | Out-File out/fxc-version.txt
+          cl /nologo /W3 widenpath.c gdi32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          ./widenpath.exe | Out-File -Encoding utf8 out/widen_windows.rs
+          cl /nologo /EHsc reflect.cpp d3dcompiler.lib dxguid.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($src in Get-ChildItem *.hlsl) {
+            $name = $src.BaseName
+            $profile = (Get-Content $src -TotalCount 1) -replace '^// ([a-z]s_\d_\d):.*', '$1'
+            fxc /nologo /T $profile /E main /Fo "out/$name.dxbc" /Fc "out/$name.asm" $src.Name *> "out/$name.fxc.txt"
+            if ($LASTEXITCODE) { "fxc failed: $LASTEXITCODE" | Add-Content "out/$name.fxc.txt"; continue }
+            ./reflect.exe "out/$name.dxbc" *> "out/$name.reflect.txt"
+          }
+          Get-ChildItem out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oracle
+          path: scripts/windows-oracle/out

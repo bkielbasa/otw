@@ -1,0 +1,30 @@
+# Real Windows as a test oracle
+
+None of OTW's machines runs Windows, but GitHub Actions' `windows-latest`
+runners do, with Visual Studio and the Windows SDK (fxc.exe,
+d3dcompiler_47, real gdi32). The programs here run there and print what
+Windows does; their output is committed as test data and OTW's unit tests
+compare with it.
+
+| Program | Prints | Kept as |
+| --- | --- | --- |
+| `widenpath.c` | `GetPath` after `WidenPath` for caps, joins, widths, dashes, open and closed figures, mappings (#325) | `crates/otw-win32-core/src/win32/gdipath/widen_windows.rs` |
+| `*.hlsl` + `reflect.cpp` | fxc's DXBC of shaders with interfaces and classes, its listing, and what `D3DReflect` says of it (#418) | `crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/` |
+
+## Running it
+
+The workflow is not on master (it would run on every push). Put it on a
+branch of its own and push that branch:
+
+    git switch -c ci-oracle
+    mkdir -p .github/workflows
+    cp scripts/windows-oracle/windows-oracle.yml .github/workflows/
+    sed -i 's/ci-418/ci-oracle/' .github/workflows/windows-oracle.yml
+    git add .github && git commit -m "ci(windows-oracle): run" && git push origin ci-oracle
+    gh run watch "$(gh run list --branch ci-oracle --limit 1 --json databaseId --jq '.[0].databaseId')"
+    gh run download RUN_ID -D /tmp/oracle
+
+then copy the files over (`sed 's/\r$//'`: the runner writes CRLF) and
+delete the branch (`git push origin --delete ci-oracle`).
+
+Runs so far: 49495676928 (2026-12-15, Windows 10.0.26100, fxc 10.1).
