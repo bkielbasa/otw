@@ -35,6 +35,7 @@ mod process;
 mod sspi;
 mod minidump;
 mod netfx;
+pub mod objctx;
 mod url;
 pub mod roiid;
 mod ui10;
@@ -78,6 +79,8 @@ pub struct State {
     /// Each thread's message extra information (SetMessageExtraInfo),
     /// where it is not 0.
     pub message_extra: HashMap<u32, u64>,
+    /// COM's context objects, by apartment (`objctx`).
+    pub contexts: HashMap<u32, objctx::Context>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -91,6 +94,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| path::arg_count(name))
         .or_else(|| sspi::arg_count(name))
         .or_else(|| kernel::arg_count(name))
+        .or_else(|| objctx::arg_count(name))
         .or_else(|| clr::arg_count(name))
         .or_else(|| netfx::arg_count(name))
         .or_else(|| url::arg_count(name))
@@ -119,6 +123,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| path::call(ctx, memory, name, &a))
         .or_else(|| sspi::call(ctx, memory, name, &a))
         .or_else(|| kernel::call(ctx, memory, name, &a))
+        .or_else(|| objctx::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| netfx::call(ctx, memory, name, &a))
         .or_else(|| url::call(ctx, memory, name, &a))

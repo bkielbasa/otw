@@ -1734,6 +1734,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     // shell's, OLE's objects', the Windows Runtime's, the Task
     // Scheduler's).
     dlls::registry::entry_points(&mut entries);
+    entries.extend(nt6::objctx::methods().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(xp_user::UIA_RESERVED_METHODS.iter().map(|name| ("UIAutomationCore.dll".to_owned(), (*name).to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));

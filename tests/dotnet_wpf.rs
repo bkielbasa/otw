@@ -100,6 +100,11 @@ fn a_wpf_program_measures_its_text_shows_its_window_and_closes_on_escape() {
     for expected in ["started", "window", "shown", "closed"] {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
     }
+    // The program logs each exception its dispatcher meets and goes on:
+    // none (#457, #466: UIAutomationCore's reserved values for
+    // AutomationPeer and the COM context .NET wraps them in; #460:
+    // SetMessageExtraInfo for the dispatcher's queue).
+    assert!(!lines.iter().any(|l| l.starts_with("exception")), "{report}");
     // Its title, as GetWindowTextW reads it (#461: it was "???").
     assert!(lines.contains(&"title OTW WPF"), "{report}");
     // Where each element is and its size (x, y, width, height): the text
