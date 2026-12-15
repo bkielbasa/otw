@@ -300,15 +300,31 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "CreateFileMappingA" | "CreateFileMappingW" => {
             // CreateFileMapping(file, attributes, protect, size high, size low, name)
             let file = if args[0] == u32::MAX { 0 } else { args[0] };
-            let size = if args[4] != 0 || file == 0 {
+            let mut size = if args[4] != 0 || file == 0 {
                 args[4]
             } else {
                 let shared = ctx.shared.borrow();
                 shared.files.get(&file).and_then(|f| f.metadata().ok()).map(|m| m.len() as u32).unwrap_or(0)
             };
+            // SEC_IMAGE: an executable's file, mapped as the loader lays it
+            // out; the section is as big as its image (the .NET Framework
+            // maps its assemblies so). Not a PE: ERROR_BAD_EXE_FORMAT.
+            let image = file != 0 && args[2] & SEC_IMAGE != 0;
+            if image {
+                match image_of_file(ctx, file) {
+                    Some(pe) => size = pe.size_of_image,
+                    None => {
+                        ctx.shared.borrow_mut().last_error = 193;
+                        return ok(0);
+                    }
+                }
+            }
             let mut shared = ctx.shared.borrow_mut();
             let handle = shared.alloc_handle();
             shared.file_mappings.insert(handle, (file, size));
+            if image {
+                shared.image_mappings.insert(handle);
+            }
             ok(handle)
         }
         "MapViewOfFile" => {
@@ -325,7 +341,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(view) = view else {
                 return ok(0);
             };
-            if file == 0 {
+            let image = ctx.shared.borrow().image_mappings.contains(&args[0]);
+            if image {
+                // The image laid out at the view, relocated there as
+                // Windows' memory manager does, its header naming the base.
+                let laid_out = image_of_file(ctx, file).and_then(|mut pe| {
+                    pe.image_base = view;
+                    crate::kernel::loader::map_image("view", &pe).ok()
+                });
+                let Some(laid_out) = laid_out else {
+                    if x64 {
+                        memory.unmap(view, length.max(1));
+                    } else {
+                        ctx.shared.borrow_mut().heap.free(view);
+                    }
+                    ctx.shared.borrow_mut().last_error = 193;
+                    return ok(0);
+                };
+                let _ = memory.write_bytes(view, &laid_out[..laid_out.len().min(length as usize)]);
+            } else if file == 0 {
                 // Memory shared through the paging file: what the views
                 // wrote (views of one section are synchronised when one is
                 // mapped or unmapped).
@@ -507,6 +541,21 @@ fn read_file_into(ctx: &ApiContext, file: u32, offset: u32, length: u32, out: &m
 }
 
 /// A view of an open file, read into the process's memory at `view`.
+/// SEC_IMAGE in CreateFileMapping's protection.
+pub const SEC_IMAGE: u32 = 0x0100_0000;
+
+/// The executable image an open file holds, if it is one.
+fn image_of_file(ctx: &ApiContext, file: u32) -> Option<crate::kernel::pe::PeImage> {
+    let length = ctx.shared.borrow().files.get(&file).and_then(|f| f.metadata().ok())?.len();
+    let mut bytes = vec![0u8; usize::try_from(length).ok()?];
+    let read = read_file_into(ctx, file, 0, length as u32, &mut |at, part| {
+        bytes[at..at + part.len()].copy_from_slice(part);
+        true
+    });
+    read.then_some(())?;
+    crate::kernel::pe::PeImage::parse(bytes).ok()
+}
+
 fn read_file_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, view: u32, offset: u32, length: u32) -> bool {
     read_file_into(ctx, file, offset, length, &mut |at, bytes| memory.write_bytes(view + at as u32, bytes).is_some())
 }
@@ -680,6 +729,43 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&first_memory.shared[0].1, &second_memory.shared[0].1), "the same pages");
         assert_eq!(first_memory.read_bytes(at, contents.len()).unwrap(), contents);
         assert!(first_memory.bytes.is_empty(), "nothing copied into the process");
+    }
+
+    #[test]
+    fn a_sec_image_view_lays_the_file_out_as_an_image() {
+        // The .NET Framework's loader maps mscorlib.dll and every assembly
+        // with CreateFileMapping(SEC_IMAGE) and reads it as an image: its
+        // sections at their RVAs, not at their file offsets (#57).
+        let dir = crate::win32::crt::TestDir::new("xp-sec-image").kept();
+        let path = dir.join("lib.dll");
+        let file = crate::kernel::clrimage::testing::csc(1, true, false);
+        std::fs::write(&path, &file).unwrap();
+        let ctx = opened(&path);
+        let mut memory = Process::default();
+        // PAGE_READONLY | SEC_IMAGE: as big as the image.
+        let mapping = dispatch(&ctx, &mut memory, "CreateFileMappingW", &[0x500, 0, SEC_IMAGE | 2, 0, 0, 0]).unwrap().value;
+        assert_ne!(mapping, 0);
+        assert_eq!(ctx.shared.borrow().file_mappings[&mapping].1, 0x6000, "SizeOfImage");
+        let at = dispatch(&ctx, &mut memory, "MapViewOfFile", &[mapping, 4, 0, 0, 0]).unwrap().value;
+        assert_ne!(at, 0);
+        assert_eq!(memory.read_bytes(at, 2).unwrap(), b"MZ");
+        // .text, at file offset 0x200, is at RVA 0x2000.
+        assert_eq!(memory.read_bytes(at + 0x2000, 0x180).unwrap(), file[0x200..0x380]);
+        assert_eq!(memory.read_bytes(at + 0x2100, 2).unwrap(), [0xFF, 0x25], "the stub");
+        assert_eq!(memory.read_bytes(at + 0x1000, 4).unwrap(), [0; 4], "between the headers and .text");
+        // Moved from its base: the header names where it is.
+        let image_base = memory.read_bytes(at + 0x98 + 28, 4).unwrap();
+        assert_eq!(u32::from_le_bytes(image_base.try_into().unwrap()), at);
+        // A file that is no executable: ERROR_BAD_EXE_FORMAT.
+        let text = dir.join("notes.txt");
+        std::fs::write(&text, b"not an image").unwrap();
+        let ctx = opened(&text);
+        assert_eq!(dispatch(&ctx, &mut memory, "CreateFileMappingW", &[0x500, 0, SEC_IMAGE | 2, 0, 0, 0]).unwrap().value, 0);
+        assert_eq!(ctx.shared.borrow().last_error, 193);
+        // Without SEC_IMAGE, the file as it is.
+        let ctx = opened(&path);
+        let flat = view(&ctx, &mut memory);
+        assert_eq!(memory.read_bytes(flat + 0x200, 0x180).unwrap(), file[0x200..0x380]);
     }
 
     #[test]

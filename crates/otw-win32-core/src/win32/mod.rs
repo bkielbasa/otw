@@ -1188,6 +1188,10 @@ pub struct SharedState {
     pub program_path: Vec<u8>,
     /// File mapping objects: handle to (file handle or 0, size).
     pub file_mappings: HashMap<u32, (u32, u32)>,
+    /// The file mappings made with SEC_IMAGE: their views show the file
+    /// as an executable image (sections at their addresses), not as it is
+    /// on disk.
+    pub image_mappings: std::collections::HashSet<u32>,
     /// Mapped views: address to (mapping handle, offset, size).
     pub mapped_views: HashMap<u32, (u32, u32, u32)>,
     /// The contents of mappings backed by the paging file (no file),
@@ -1337,6 +1341,7 @@ impl Default for SharedState {
             com_state: HashMap::new(),
             program_path: Vec::new(),
             file_mappings: HashMap::new(),
+            image_mappings: Default::default(),
             mapped_views: HashMap::new(),
             section_bytes: HashMap::new(),
             token: security::store::default_token(),
