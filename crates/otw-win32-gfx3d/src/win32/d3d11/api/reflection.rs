@@ -56,6 +56,9 @@ pub(super) struct VariablePart {
     sampler: (u32, u32),
     ty: u32,
     buffer: u32,
+    /// In a buffer of interface pointers ($ThisPointer): its slots are
+    /// `offset..offset + size`.
+    interface: bool,
 }
 
 #[derive(Debug)]
@@ -67,6 +70,11 @@ pub(super) struct TypePart {
     name: u32,
     /// Members: name, its string, its type part.
     members: Vec<(String, u32, u32)>,
+    /// An interface pointer's interface, a class's base class (parts, or
+    /// 0) and the interfaces the class implements.
+    subtype: u32,
+    base: u32,
+    interfaces: Vec<u32>,
     null_type: u32,
 }
 
@@ -123,12 +131,18 @@ impl Builder<'_> {
             Some(n) => self.string(memory, n),
             None => 0,
         };
-        self.part(memory, Object::ReflectionType(Arc::new(TypePart { valid: true, ty: ty.clone(), offset, name, members, null_type })))
+        // Each its own part, as on Windows (a class's interface asked for
+        // through two classes is two parts).
+        let subtype = ty.subtype.as_ref().map_or(0, |t| self.ty(memory, t, 0, null_type));
+        let base = ty.base.as_ref().map_or(0, |t| self.ty(memory, t, 0, null_type));
+        let interfaces = ty.interfaces.iter().map(|t| self.ty(memory, t, 0, null_type)).collect();
+        let part = TypePart { valid: true, ty: ty.clone(), offset, name, members, subtype, base, interfaces, null_type };
+        self.part(memory, Object::ReflectionType(Arc::new(part)))
     }
 }
 
 fn null_type_part(null_type: u32) -> TypePart {
-    TypePart { valid: false, ty: VarType::default(), offset: 0, name: 0, members: Vec::new(), null_type }
+    TypePart { valid: false, ty: VarType::default(), offset: 0, name: 0, members: Vec::new(), subtype: 0, base: 0, interfaces: Vec::new(), null_type }
 }
 
 fn null_buffer_part(null_variable: u32) -> BufferPart {
@@ -136,7 +150,7 @@ fn null_buffer_part(null_variable: u32) -> BufferPart {
 }
 
 fn null_variable_part(ty: u32, buffer: u32) -> VariablePart {
-    VariablePart { valid: false, name: 0, offset: 0, size: 0, flags: 0, default: 0, texture: (0, 0), sampler: (0, 0), ty, buffer }
+    VariablePart { valid: false, name: 0, offset: 0, size: 0, flags: 0, default: 0, texture: (0, 0), sampler: (0, 0), ty, buffer, interface: false }
 }
 
 /// A new ID3D11ShaderReflection of `r` (one reference).
@@ -172,6 +186,7 @@ pub(super) fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, r: Reflecti
                 sampler: v.sampler,
                 ty,
                 buffer,
+                interface: cb.kind == 2,
             };
             let va = b.part(memory, Object::ReflectionVariable(Arc::new(part)));
             variables.push((v.name.clone(), va));
@@ -332,8 +347,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
                 .write(memory, arg(a, 1)),
             "GetType" => u64::from(p.ty),
             "GetBuffer" => u64::from(p.buffer),
-            // Not an interface.
-            "GetInterfaceSlot" => u64::from(u32::MAX),
+            // An interface pointer's slots (an array's elements each
+            // have one); u32::MAX past them or for anything else, as on
+            // Windows.
+            "GetInterfaceSlot" => {
+                let i = arg(a, 1);
+                u64::from(if p.valid && p.interface && i < p.size { p.offset + i } else { u32::MAX })
+            }
             _ => E_NOTIMPL,
         },
         (Kind::ReflectionType, Object::ReflectionType(p)) => {
@@ -366,14 +386,29 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
                     Some(q) if p.valid && q.valid && q.ty == p.ty => S_OK,
                     _ => S_FALSE,
                 },
-                "GetSubType" | "GetBaseClass" | "GetInterfaceByIndex" => 0,
-                "GetNumInterfaces" => 0,
-                "ImplementsInterface" => S_FALSE,
+                // NULL without one.
+                "GetSubType" => u64::from(p.subtype),
+                "GetBaseClass" => u64::from(p.base),
+                "GetNumInterfaces" => p.interfaces.len() as u64,
+                // An invalid part past the end.
+                "GetInterfaceByIndex" => u64::from(p.interfaces.get(arg(a, 1) as usize).copied().unwrap_or(p.null_type)),
+                // S_OK when this class or a base class of it implements
+                // the interface (an interface class, not a pointer to
+                // one), as on Windows.
+                "ImplementsInterface" => match other(ctx, arg(a, 1)) {
+                    Some(q) if p.valid && q.valid && q.ty.class == 6 && implements(&p.ty, &q.ty) => S_OK,
+                    _ => S_FALSE,
+                },
                 _ => E_NOTIMPL,
             }
         }
         _ => E_FAIL,
     }
+}
+
+/// Whether the class `t` (or a base class of it) implements `interface`.
+fn implements(t: &VarType, interface: &VarType) -> bool {
+    t.interfaces.iter().any(|i| i == interface) || t.base.as_deref().is_some_and(|b| implements(b, interface))
 }
 
 fn shader(memory: &mut dyn GuestMemory, x: &Reflected, method: &str, a: &[u64]) -> u64 {
@@ -723,6 +758,200 @@ mod tests {
         let r = u64::from(reflect(&ctx, &mut m, &code));
         assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetRequiresFlags", &[r]), 12);
         assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetBitwiseInstructionCount", &[r]), 1);
+    }
+
+    /// What scripts/windows-oracle/reflect.cpp prints of a shader, made
+    /// the same way through OTW's D3DReflect: the same calls in the same
+    /// order (#418).
+    fn reflect_cpp(code: &[u8]) -> String {
+        use core::fmt::Write;
+        let (ctx, mut m) = x64();
+        let r = u64::from(reflect(&ctx, &mut m, code));
+        let mut o = String::new();
+        let mut seen: Vec<u64> = Vec::new();
+        let ctx = &ctx;
+        let m = &mut m;
+        let s = |m: &mut Sparse, at: u32| -> String {
+            let va = get_ptr(m, at);
+            if va == 0 { "(no name)".into() } else { name(m, va) }
+        };
+        // GetDesc of a type part into 0xA000: (class, kind, rows,
+        // columns, elements, members, offset, name), or None.
+        let desc = |m: &mut Sparse, t: u64| -> Option<([u32; 7], String)> {
+            if t == 0 || method(ctx, m, "ReflectionType", "GetDesc", &[t, 0xA000]) != S_OK {
+                return None;
+            }
+            let v = u32s(m, 0xA000, 7);
+            Some(([v[0], v[1], v[2], v[3], v[4], v[5], v[6]], s(m, 0xA020)))
+        };
+        let type_name = |m: &mut Sparse, t: u64| -> String {
+            if t == 0 {
+                return "(null)".into();
+            }
+            desc(m, t).map_or("(invalid)".into(), |d| d.1)
+        };
+        fn ty(o: &mut String, seen: &mut Vec<u64>, m: &mut Sparse, t: u64, depth: usize, f: &dyn Fn(&mut Sparse, u64, &str, &[u64]) -> u64, desc: &dyn Fn(&mut Sparse, u64) -> Option<([u32; 7], String)>, type_name: &dyn Fn(&mut Sparse, u64) -> String) {
+            let pad = " ".repeat(depth * 2);
+            let Some((d, n)) = desc(m, t) else {
+                let _ = writeln!(o, "{pad}type: GetDesc 0x{:08x}", E_FAIL as u32);
+                return;
+            };
+            if !seen.contains(&t) {
+                seen.push(t);
+            }
+            let _ = writeln!(o, "{pad}type {n}: class {} kind {} rows {} columns {} elements {} members {} offset {}", d[0], d[1], d[2], d[3], d[4], d[5], d[6]);
+            let count = f(m, t, "GetNumInterfaces", &[]);
+            let _ = write!(o, "{pad}  interfaces {count}:");
+            for i in 0..count {
+                let it = f(m, t, "GetInterfaceByIndex", &[i]);
+                let _ = write!(o, " {}", type_name(m, it));
+            }
+            let past = f(m, t, "GetInterfaceByIndex", &[count]);
+            let _ = writeln!(o, "\n{pad}  interface[{count}] (past the end): {}", type_name(m, past));
+            let base = f(m, t, "GetBaseClass", &[]);
+            let _ = writeln!(o, "{pad}  base class: {}", type_name(m, base));
+            let sub = f(m, t, "GetSubType", &[]);
+            let _ = writeln!(o, "{pad}  subtype: {}", type_name(m, sub));
+            for i in 0..u64::from(d[5]) {
+                let member = f(m, t, "GetMemberTypeName", &[i]);
+                let member = if member == 0 { "(null)".into() } else { name(m, member as u32) };
+                let _ = writeln!(o, "{pad}  member {i} {member}:");
+                let mt = f(m, t, "GetMemberTypeByIndex", &[i]);
+                ty(o, seen, m, mt, depth + 2, f, desc, type_name);
+            }
+            if base != 0 && depth < 8 {
+                let _ = writeln!(o, "{pad}  base class in full:");
+                ty(o, seen, m, base, depth + 2, f, desc, type_name);
+            }
+            for i in 0..count {
+                if depth >= 8 {
+                    break;
+                }
+                let _ = writeln!(o, "{pad}  interface {i} in full:");
+                let it = f(m, t, "GetInterfaceByIndex", &[i]);
+                ty(o, seen, m, it, depth + 2, f, desc, type_name);
+            }
+        }
+        let f = |m: &mut Sparse, t: u64, name: &str, args: &[u64]| {
+            let mut all = vec![t];
+            all.extend_from_slice(args);
+            method(ctx, m, "ReflectionType", name, &all)
+        };
+        let _ = writeln!(o, "D3DReflect 0x00000000");
+        assert_eq!(method(ctx, m, "ShaderReflection", "GetDesc", &[r, 0x8000]), S_OK);
+        let v = u32s(m, 0x8010, 7);
+        let (version, creator) = (u32_at(m, 0x8000), s(m, 0x8008));
+        let _ = writeln!(
+            o,
+            "version 0x{version:x} creator \"{creator}\" flags 0x{:x} cbuffers {} bound {} inputs {} outputs {} instructions {} temps {}",
+            v[0], v[1], v[2], v[3], v[4], v[5], v[6]
+        );
+        let _ = writeln!(o, "interface slots {}", method(ctx, m, "ShaderReflection", "GetNumInterfaceSlots", &[r]));
+        for i in 0..u64::from(v[2]) {
+            method(ctx, m, "ShaderReflection", "GetResourceBindingDesc", &[r, i, 0x8000]);
+            let b = u32s(m, 0x8008, 7);
+            let n = s(m, 0x8000);
+            let _ = writeln!(o, "binding {i} {n}: type {} point {} count {} flags 0x{:x} return {} dimension {} samples {}", b[0], b[1], b[2], b[3], b[4], b[5], b[6]);
+        }
+        for i in 0..u64::from(v[1]) {
+            let cb = method(ctx, m, "ShaderReflection", "GetConstantBufferByIndex", &[r, i]);
+            method(ctx, m, "ReflectionBuffer", "GetDesc", &[cb, 0x8000]);
+            let b = u32s(m, 0x8008, 4);
+            let n = s(m, 0x8000);
+            let _ = writeln!(o, "cbuffer {i} {n}: type {} variables {} size {} flags 0x{:x}", b[0], b[1], b[2], b[3]);
+            for k in 0..u64::from(b[1]) {
+                let var = method(ctx, m, "ReflectionBuffer", "GetVariableByIndex", &[cb, k]);
+                method(ctx, m, "ReflectionVariable", "GetDesc", &[var, 0x8000]);
+                let d = u32s(m, 0x8008, 3);
+                let t = u32s(m, 0x8020, 4);
+                let n = s(m, 0x8000);
+                let default = if m.read_u64(0x8018).unwrap() != 0 { "yes" } else { "no" };
+                let _ = writeln!(
+                    o,
+                    "  variable {k} {n}: offset {} size {} flags 0x{:x} default {default} texture {}+{} sampler {}+{}",
+                    d[0], d[1], d[2], t[0] as i32, t[1], t[2] as i32, t[3]
+                );
+                let slot = |m: &mut Sparse, i: u64| method(ctx, m, "ReflectionVariable", "GetInterfaceSlot", &[var, i]) as u32 as i32;
+                let (s0, s1, s2) = (slot(m, 0), slot(m, 1), slot(m, 2));
+                let _ = writeln!(o, "    interface slot(0) {s0} slot(1) {s1} slot(2) {s2}");
+                let t = method(ctx, m, "ReflectionVariable", "GetType", &[var]);
+                ty(&mut o, &mut seen, m, t, 2, &f, &desc, &type_name);
+            }
+        }
+        let _ = writeln!(o, "implements (row type implements column interface):");
+        for &a in &seen {
+            for &b in &seen {
+                let (da, db) = (desc(m, a).unwrap(), desc(m, b).unwrap());
+                if db.0[0] != 6 && db.0[0] != 7 {
+                    continue;
+                }
+                let h = method(ctx, m, "ReflectionType", "ImplementsInterface", &[a, b]);
+                let of = method(ctx, m, "ReflectionType", "IsOfType", &[a, b]);
+                let _ = writeln!(o, "  {} / {}: implements 0x{h:08x} of type 0x{of:08x}", da.1, db.1);
+            }
+        }
+        o
+    }
+
+    #[test]
+    fn d3dreflect_of_fxcs_interfaces_and_classes_says_what_windows_says() {
+        // fxc's output of our own HLSL and what D3DReflect said of it, both
+        // on Windows (scripts/windows-oracle, testdata/fxc): interface
+        // pointers in $ThisPointer with their slots, classes with their
+        // interfaces and base classes, ImplementsInterface.
+        for (name, code, windows) in [
+            ("iface_light", &include_bytes!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_light.dxbc")[..], include_str!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_light.reflect.txt")),
+            ("iface_array", &include_bytes!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_array.dxbc")[..], include_str!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_array.reflect.txt")),
+            ("iface_multi", &include_bytes!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_multi.dxbc")[..], include_str!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_multi.reflect.txt")),
+            ("iface_unused", &include_bytes!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_unused.dxbc")[..], include_str!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_unused.reflect.txt")),
+        ] {
+            let ours = reflect_cpp(code);
+            if ours != windows {
+                let first = ours.lines().zip(windows.lines()).position(|(a, b)| a != b).unwrap_or(0);
+                panic!("{name}: line {}: ours {:?}, Windows {:?}\n{ours}", first + 1, ours.lines().nth(first), windows.lines().nth(first));
+            }
+        }
+    }
+
+    #[test]
+    fn an_interface_variables_slots_and_a_classs_interfaces() {
+        let (ctx, mut m) = x64();
+        let code = include_bytes!("../../../../../otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/iface_array.dxbc");
+        let r = u64::from(reflect(&ctx, &mut m, code));
+        assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetNumInterfaceSlots", &[r]), 4);
+        // ILight g_lights[3] takes slots 0 to 2, IMaterial g_material 3.
+        let _ = m.write_bytes(0x9200, b"g_lights\0");
+        let lights = method(&ctx, &mut m, "ShaderReflection", "GetVariableByName", &[r, 0x9200]);
+        let slots: Vec<u64> = (0..4).map(|i| method(&ctx, &mut m, "ReflectionVariable", "GetInterfaceSlot", &[lights, i])).collect();
+        assert_eq!(slots, [0, 1, 2, u64::from(u32::MAX)]);
+        // Its type: an interface pointer (class 7, kind 37) whose subtype
+        // is the interface class (6) ILight.
+        let ty = method(&ctx, &mut m, "ReflectionVariable", "GetType", &[lights]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "GetDesc", &[ty, 0x8000]), S_OK);
+        assert_eq!(u32s(&mut m, 0x8000, 5), [7, 37, 1, 4, 3]);
+        let sub = method(&ctx, &mut m, "ReflectionType", "GetSubType", &[ty]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "GetDesc", &[sub, 0x8000]), S_OK);
+        assert_eq!(u32_at(&mut m, 0x8000), 6);
+        // Spot derives from Directional, which implements ILight: Spot
+        // lists no interface of its own but implements ILight.
+        let _ = m.write_bytes(0x9200, b"g_spot\0");
+        let spot = method(&ctx, &mut m, "ShaderReflection", "GetVariableByName", &[r, 0x9200]);
+        let spot = method(&ctx, &mut m, "ReflectionVariable", "GetType", &[spot]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "GetNumInterfaces", &[spot]), 0);
+        let base = method(&ctx, &mut m, "ReflectionType", "GetBaseClass", &[spot]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "GetNumInterfaces", &[base]), 1);
+        let ilight = method(&ctx, &mut m, "ReflectionType", "GetInterfaceByIndex", &[base, 0]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "ImplementsInterface", &[spot, ilight]), S_OK);
+        // Not the pointer type, and an interface does not implement itself.
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "ImplementsInterface", &[spot, ty]), S_FALSE);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "ImplementsInterface", &[ilight, ilight]), S_FALSE);
+        // A plain variable has no slot, a type no base class or subtype.
+        let _ = m.write_bytes(0x9200, b"g_dir\0");
+        let dir = method(&ctx, &mut m, "ShaderReflection", "GetVariableByName", &[r, 0x9200]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionVariable", "GetInterfaceSlot", &[dir, 0]), u64::from(u32::MAX));
+        let dir = method(&ctx, &mut m, "ReflectionVariable", "GetType", &[dir]);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "GetBaseClass", &[dir]), 0);
+        assert_eq!(method(&ctx, &mut m, "ReflectionType", "GetSubType", &[dir]), 0);
     }
 
     #[test]

@@ -1,0 +1,80 @@
+D3DReflect 0x00000000
+version 0x50 creator "Microsoft (R) HLSL Shader Compiler 10.1" flags 0x100 cbuffers 2 bound 1 inputs 1 outputs 1 instructions 9 temps 1
+interface slots 2
+binding 0 $Globals: type 0 point 0 count 1 flags 0x0 return 0 dimension 0 samples 0
+cbuffer 0 $Globals: type 0 variables 1 size 16 flags 0x0
+  variable 0 g_affine: offset 0 size 8 flags 0x2 default no texture -1+0 sampler -1+0
+    interface slot(0) -1 slot(1) -1 slot(2) -1
+    type Affine: class 5 kind 0 rows 1 columns 2 elements 0 members 2 offset 0
+      interfaces 2: IScale IOffset
+      interface[2] (past the end): (invalid)
+      base class: (null)
+      subtype: (null)
+      member 0 a:
+        type float: class 0 kind 3 rows 1 columns 1 elements 0 members 0 offset 0
+          interfaces 0:
+          interface[0] (past the end): (invalid)
+          base class: (null)
+          subtype: (null)
+      member 1 b:
+        type float: class 0 kind 3 rows 1 columns 1 elements 0 members 0 offset 4
+          interfaces 0:
+          interface[0] (past the end): (invalid)
+          base class: (null)
+          subtype: (null)
+      interface 0 in full:
+        type IScale: class 6 kind 0 rows 1 columns 0 elements 0 members 0 offset 0
+          interfaces 0:
+          interface[0] (past the end): (invalid)
+          base class: (null)
+          subtype: (null)
+      interface 1 in full:
+        type IOffset: class 6 kind 0 rows 1 columns 0 elements 0 members 0 offset 0
+          interfaces 0:
+          interface[0] (past the end): (invalid)
+          base class: (null)
+          subtype: (null)
+cbuffer 1 $ThisPointer: type 2 variables 2 size 16 flags 0x0
+  variable 0 g_scale: offset 0 size 1 flags 0x6 default no texture -1+0 sampler -1+0
+    interface slot(0) 0 slot(1) -1 slot(2) -1
+    type IScale: class 7 kind 37 rows 1 columns 4 elements 0 members 0 offset 0
+      interfaces 0:
+      interface[0] (past the end): (invalid)
+      base class: (null)
+      subtype: IScale
+  variable 1 g_offset: offset 1 size 1 flags 0x6 default no texture -1+0 sampler -1+0
+    interface slot(0) 1 slot(1) -1 slot(2) -1
+    type IOffset: class 7 kind 37 rows 1 columns 4 elements 0 members 0 offset 0
+      interfaces 0:
+      interface[0] (past the end): (invalid)
+      base class: (null)
+      subtype: IOffset
+implements (row type implements column interface):
+  Affine / IScale: implements 0x00000000 of type 0x00000001
+  Affine / IOffset: implements 0x00000000 of type 0x00000001
+  Affine / IScale: implements 0x00000001 of type 0x00000001
+  Affine / IOffset: implements 0x00000001 of type 0x00000001
+  float / IScale: implements 0x00000001 of type 0x00000001
+  float / IOffset: implements 0x00000001 of type 0x00000001
+  float / IScale: implements 0x00000001 of type 0x00000001
+  float / IOffset: implements 0x00000001 of type 0x00000001
+  float / IScale: implements 0x00000001 of type 0x00000001
+  float / IOffset: implements 0x00000001 of type 0x00000001
+  float / IScale: implements 0x00000001 of type 0x00000001
+  float / IOffset: implements 0x00000001 of type 0x00000001
+  IScale / IScale: implements 0x00000001 of type 0x00000000
+  IScale / IOffset: implements 0x00000001 of type 0x00000001
+  IScale / IScale: implements 0x00000001 of type 0x00000001
+  IScale / IOffset: implements 0x00000001 of type 0x00000001
+  IOffset / IScale: implements 0x00000001 of type 0x00000001
+  IOffset / IOffset: implements 0x00000001 of type 0x00000000
+  IOffset / IScale: implements 0x00000001 of type 0x00000001
+  IOffset / IOffset: implements 0x00000001 of type 0x00000001
+  IScale / IScale: implements 0x00000001 of type 0x00000001
+  IScale / IOffset: implements 0x00000001 of type 0x00000001
+  IScale / IScale: implements 0x00000001 of type 0x00000000
+  IScale / IOffset: implements 0x00000001 of type 0x00000001
+  IOffset / IScale: implements 0x00000001 of type 0x00000001
+  IOffset / IOffset: implements 0x00000001 of type 0x00000001
+  IOffset / IScale: implements 0x00000001 of type 0x00000001
+  IOffset / IOffset: implements 0x00000001 of type 0x00000000

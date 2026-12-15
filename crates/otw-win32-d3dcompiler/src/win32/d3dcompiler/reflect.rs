@@ -22,7 +22,12 @@
 //!   count;
 //! - a type: class and kind, rows and columns, elements and member count
 //!   (16 bits each), member offset; from model 5 four more words and a
-//!   name offset;
+//!   name offset. The four words (#418, read from fxc's output on
+//!   Windows with D3DReflect's answers beside them, testdata/fxc): an
+//!   interface pointer's interface type (GetSubType), a class's base
+//!   class type (GetBaseClass), the number of interfaces a class
+//!   implements and where the list of their type offsets is
+//!   (GetNumInterfaces, GetInterfaceByIndex);
 //! - a member: name, type offset, offset in the struct.
 //!
 //! Offsets are from the start of the chunk.
@@ -51,6 +56,15 @@ pub struct VarType {
     pub members: Vec<(String, u32, VarType)>,
     /// The type's name (`float4x4`, a struct's name); model 5 only.
     pub name: Option<String>,
+    /// An interface pointer's interface (D3D_SVC_INTERFACE_POINTER's
+    /// GetSubType); model 5 only.
+    pub subtype: Option<Box<VarType>>,
+    /// A class's base class (GetBaseClass; its fields are the member
+    /// `$super`); model 5 only.
+    pub base: Option<Box<VarType>>,
+    /// The interfaces a class implements itself (not its base class's);
+    /// model 5 only.
+    pub interfaces: Vec<VarType>,
 }
 
 /// A constant buffer's variable (D3D11_SHADER_VARIABLE_DESC).
@@ -466,8 +480,7 @@ impl Reader<'_> {
             rows: b as u16,
             columns: (b >> 16) as u16,
             elements: c as u16,
-            members: Vec::new(),
-            name: None,
+            ..VarType::default()
         };
         let count = (c >> 16) as usize;
         for i in 0..count.min(4096) {
@@ -480,6 +493,17 @@ impl Reader<'_> {
             let name_at = self.u32(at + 32)?;
             if name_at != 0 {
                 t.name = Some(self.string(name_at)?);
+            }
+            let (subtype, base) = (self.u32(at + 16)? as usize, self.u32(at + 20)? as usize);
+            if subtype != 0 {
+                t.subtype = Some(Box::new(self.ty(subtype, depth + 1)?));
+            }
+            if base != 0 {
+                t.base = Some(Box::new(self.ty(base, depth + 1)?));
+            }
+            let (count, list) = (self.u32(at + 24)? as usize, self.u32(at + 28)? as usize);
+            for i in 0..count.min(256) {
+                t.interfaces.push(self.ty(self.u32(list + 4 * i)? as usize, depth + 1)?);
             }
         }
         Ok(t)
@@ -584,6 +608,23 @@ impl Out {
         if self.sm5 {
             if let Some(name) = &t.name {
                 self.string(at + 32, name);
+            }
+            if let Some(sub) = &t.subtype {
+                let sub_at = self.ty(sub);
+                self.set(at + 16, sub_at);
+            }
+            if let Some(base) = &t.base {
+                let base_at = self.ty(base);
+                self.set(at + 20, base_at);
+            }
+            if !t.interfaces.is_empty() {
+                let types: Vec<u32> = t.interfaces.iter().map(|i| self.ty(i)).collect();
+                let list = self.reserve(types.len());
+                for (i, ty) in types.iter().enumerate() {
+                    self.set(list + 4 * i, *ty);
+                }
+                self.set(at + 24, types.len() as u32);
+                self.set(at + 28, list as u32);
             }
         }
         at as u32
@@ -824,7 +865,7 @@ mod tests {
 
     #[test]
     fn structs_arrays_and_defaults_round_trip() {
-        let inner = VarType { class: 1, kind: 3, rows: 1, columns: 3, elements: 0, members: Vec::new(), name: Some("float3".into()) };
+        let inner = VarType { class: 1, kind: 3, rows: 1, columns: 3, elements: 0, members: Vec::new(), name: Some("float3".into()), ..VarType::default() };
         let light = VarType {
             class: 5,
             kind: 0,
@@ -837,6 +878,7 @@ mod tests {
                 ("colour".into(), 16, inner),
             ],
             name: Some("Light".into()),
+            ..VarType::default()
         };
         let r = Reflection {
             creator: "OTW HLSL compiler".into(),
@@ -1101,6 +1143,101 @@ mod tests {
         let members: Vec<(&str, u32, u16)> = p.members.iter().map(|(n, o, t)| (n.as_str(), *o, t.columns)).collect();
         assert_eq!(members, [("position", 0, 3), ("uv", 12, 2), ("life", 20, 1)]);
         assert_eq!(r.cbuffer("hits").unwrap().variables[0].ty.name.as_deref(), Some("uint"));
+    }
+
+    // #418: fxc's output of testdata/fxc/*.hlsl, compiled on Windows,
+    // with what fxc's listing and D3DReflect said of it beside it.
+    const FXC_LIGHT: &[u8] = include_bytes!("testdata/fxc/iface_light.dxbc");
+    const FXC_ARRAY: &[u8] = include_bytes!("testdata/fxc/iface_array.dxbc");
+    const FXC_MULTI: &[u8] = include_bytes!("testdata/fxc/iface_multi.dxbc");
+    const FXC_UNUSED: &[u8] = include_bytes!("testdata/fxc/iface_unused.dxbc");
+
+    fn named(name: &str, class: u16) -> VarType {
+        VarType { class, rows: 1, name: Some(name.into()), ..VarType::default() }
+    }
+
+    #[test]
+    fn fxcs_interface_pointers_and_classes_in_rdef() {
+        let r = reflect(FXC_LIGHT).unwrap();
+        assert_eq!(r.creator, "Microsoft (R) HLSL Shader Compiler 10.1");
+        assert_eq!(r.interface_slots, 1);
+        // The interface variables are in $ThisPointer (D3D_CT_INTERFACE_
+        // POINTERS), their offsets and sizes in slots, flags used and
+        // D3D_SVF_INTERFACE_POINTER.
+        let this = &r.cbuffers[0];
+        assert_eq!((this.name.as_str(), this.kind, this.size), ("$ThisPointer", 2, 16));
+        let light = &this.variables[0];
+        assert_eq!((light.name.as_str(), light.offset, light.size, light.flags), ("g_light", 0, 1, 6));
+        // D3D_SVC_INTERFACE_POINTER of D3D_SVT_INTERFACE_POINTER, 1 x 4,
+        // its subtype the interface class (D3D_SVC_INTERFACE_CLASS, 1 x 0).
+        let ilight = named("ILight", 6);
+        assert_eq!(light.ty, VarType { class: 7, kind: 37, rows: 1, columns: 4, name: Some("ILight".into()), subtype: Some(Box::new(ilight.clone())), ..VarType::default() });
+        // A class is a struct (class 5, void) whose columns are its
+        // floats, with the interfaces it implements.
+        let sun = &r.cbuffers[1].variables[1].ty;
+        assert_eq!((sun.class, sun.kind, sun.columns, sun.name.as_deref()), (5, 0, 6, Some("Directional")));
+        assert_eq!(sun.interfaces, [ilight.clone()]);
+        assert_eq!(sun.base, None);
+
+        // A derived class: its base class (fields as the member $super),
+        // no interfaces of its own; an interface array's elements.
+        let r = reflect(FXC_ARRAY).unwrap();
+        assert_eq!(r.interface_slots, 4);
+        assert_eq!(r.cbuffers[0].variables[0].ty.elements, 3);
+        assert_eq!(r.cbuffers[0].variables[1].offset, 3);
+        let spot = &r.cbuffers[1].variables[1].ty;
+        assert_eq!(spot.name.as_deref(), Some("Spot"));
+        assert!(spot.interfaces.is_empty());
+        let base = spot.base.as_deref().unwrap();
+        assert_eq!(base.name.as_deref(), Some("Directional"));
+        assert_eq!(base.interfaces, [ilight]);
+        assert_eq!(spot.members[0].0, "$super");
+        assert_eq!(&spot.members[0].2, base);
+        // A class with a texture: its variable's first texture and sampler.
+        let textured = &r.cbuffers[1].variables[3];
+        assert_eq!((textured.texture, textured.sampler), ((0, 1), (0, 1)));
+
+        // Two interfaces of one class, in their order.
+        let r = reflect(FXC_MULTI).unwrap();
+        let affine = &r.cbuffers[0].variables[0].ty;
+        assert_eq!(affine.interfaces, [named("IScale", 6), named("IOffset", 6)]);
+        // A class used without an interface variable keeps its interface.
+        let r = reflect(FXC_UNUSED).unwrap();
+        assert_eq!(r.interface_slots, 0);
+        assert_eq!(r.cbuffers[0].variables[0].ty.interfaces, [named("IShade", 6)]);
+    }
+
+    #[test]
+    fn fxcs_rdef_with_interfaces_writes_back_the_same() {
+        for (name, code) in [("light", FXC_LIGHT), ("array", FXC_ARRAY), ("multi", FXC_MULTI), ("unused", FXC_UNUSED)] {
+            let chunk = container(code).unwrap().into_iter().find(|(t, _)| t == b"RDEF").unwrap().1.to_vec();
+            let theirs = parse_rdef(&chunk).unwrap();
+            let r = reflect(code).unwrap();
+            let ours = parse_rdef(&rdef(&r, 5, 0, 0)).unwrap();
+            assert_eq!(ours.cbuffers, theirs.cbuffers, "{name}");
+            assert_eq!(ours.bindings, theirs.bindings, "{name}");
+        }
+    }
+
+    #[test]
+    fn fxcs_classes_and_interface_slots_as_its_listing_has_them() {
+        // fxc's listing of iface_array (testdata/fxc/iface_array.asm):
+        // class types Spot 0, Directional 1, Textured 2, Plain 3; the
+        // instances' type, constant buffer, offset, texture and sampler
+        // ("-" is 0xFFFF); slots 0-2 take Spot and Directional through
+        // tables 0 and 1, slot 3 Textured and Plain through 2 and 3.
+        let classes = Shader::parse(FXC_ARRAY).unwrap().classes;
+        let types: Vec<(&str, u32)> = classes.types.iter().map(|(n, i)| (n.as_str(), *i)).collect();
+        assert_eq!(types, [("Spot", 0), ("Directional", 1), ("Textured", 2), ("Plain", 3)]);
+        let instances: Vec<(&str, u32, [u32; 4])> = classes.instances.iter().map(|i| (i.name.as_str(), i.type_id, i.data)).collect();
+        assert_eq!(
+            instances,
+            [("g_textured", 2, [0, 5, 0, 0]), ("g_dir", 1, [0, 0, 0xFFFF, 0xFFFF]), ("g_spot", 0, [0, 2, 0xFFFF, 0xFFFF]), ("g_plain", 3, [0, 4, 0xFFFF, 0xFFFF])]
+        );
+        let slots: Vec<(u32, u32, Vec<(u32, u32)>)> = classes.slots.iter().map(|s| (s.first, s.span, s.tables.clone())).collect();
+        assert_eq!(slots, [(0, 3, vec![(0, 0), (1, 1)]), (3, 1, vec![(2, 2), (3, 3)])]);
+        assert_eq!(classes.table(1, "Directional"), Some(1));
+        assert_eq!(classes.table(3, "Plain"), Some(3));
     }
 
     #[test]

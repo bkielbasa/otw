@@ -1,0 +1,36 @@
+D3DReflect 0x00000000
+version 0x50 creator "Microsoft (R) HLSL Shader Compiler 10.1" flags 0x100 cbuffers 1 bound 1 inputs 0 outputs 1 instructions 2 temps 0
+interface slots 0
+binding 0 Params: type 0 point 0 count 1 flags 0x0 return 0 dimension 0 samples 0
+cbuffer 0 Params: type 0 variables 2 size 32 flags 0x0
+  variable 0 g_flat: offset 0 size 16 flags 0x2 default no texture -1+0 sampler -1+0
+    interface slot(0) -1 slot(1) -1 slot(2) -1
+    type Flat: class 5 kind 0 rows 1 columns 4 elements 0 members 1 offset 0
+      interfaces 1: IShade
+      interface[1] (past the end): (invalid)
+      base class: (null)
+      subtype: (null)
+      member 0 colour:
+        type float4: class 1 kind 3 rows 1 columns 4 elements 0 members 0 offset 0
+          interfaces 0:
+          interface[0] (past the end): (invalid)
+          base class: (null)
+          subtype: (null)
+      interface 0 in full:
+        type IShade: class 6 kind 0 rows 1 columns 0 elements 0 members 0 offset 0
+          interfaces 0:
+          interface[0] (past the end): (invalid)
+          base class: (null)
+          subtype: (null)
+  variable 1 g_tint: offset 16 size 16 flags 0x2 default no texture -1+0 sampler -1+0
+    interface slot(0) -1 slot(1) -1 slot(2) -1
+    type float4: class 1 kind 3 rows 1 columns 4 elements 0 members 0 offset 0
+      interfaces 0:
+      interface[0] (past the end): (invalid)
+      base class: (null)
+      subtype: (null)
+implements (row type implements column interface):
+  Flat / IShade: implements 0x00000000 of type 0x00000001
+  float4 / IShade: implements 0x00000001 of type 0x00000001
+  IShade / IShade: implements 0x00000001 of type 0x00000000
+  float4 / IShade: implements 0x00000001 of type 0x00000001
