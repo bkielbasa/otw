@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [What the .NET Framework's loader checks: two clocks for one file, an image mapped flat, and an import table it could write to](2026-12-15-what-the-net-framework-loader-checks.md) (#57)
 - [One page, two addresses: W^X double mapping and an emulator that kept running old code](2026-12-15-wx-double-mapping-stale-translations.md) (#171)
 - [A Present that took too long: how Firefox quietly turns its video overlay off, and what an NV12 view sees](2026-12-15-a-present-that-took-too-long.md) (#391)
 - [The low bits of a handle: three Windows rules a second copy of a Qt app needs](2026-12-15-the-low-bits-of-a-handle.md) (#35)
