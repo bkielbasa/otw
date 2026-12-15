@@ -475,7 +475,7 @@ pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, n
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "CryptVerifySignatureA" | "CryptVerifySignatureW" => 6,
+        "CryptVerifySignatureA" | "CryptVerifySignatureW" | "CryptImportKey" | "CryptExportKey" => 6,
         "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptCreateHash" | "CryptGetHashParam" | "CryptGetKeyParam" => 5,
         "CryptHashData" | "CryptDuplicateHash" => 4,
         "CryptGenRandom" => 3,
@@ -606,6 +606,47 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 Ok(()) => ok(1),
                 Err(code) => fail(code),
             }
+        }
+        // (provider, blob, length, key to decrypt it with, flags, &key):
+        // RSA public keys (`cryptkey::import_key_blob`).
+        "CryptImportKey" => {
+            if !ctx.shared.borrow().ext.get::<CryptState>().providers.contains_key(&args[0]) {
+                return fail(ERROR_INVALID_HANDLE);
+            }
+            if args[1] == 0 || args[2] > 0x1_0000 || args[5] == 0 {
+                return fail(ERROR_INVALID_PARAMETER);
+            }
+            let blob = memory.read_bytes(args[1], args[2] as usize).unwrap_or_default();
+            match cryptkey::import_key_blob(&blob) {
+                Ok(key) => {
+                    let handle = new_handle(ctx);
+                    ctx.shared.borrow_mut().ext.get_mut::<CryptState>().keys.insert(handle, key);
+                    let _ = memory.write_ptr(args[5], u64::from(handle));
+                    ok(1)
+                }
+                Err(code) => fail(code),
+            }
+        }
+        // (key, key to encrypt it with, blob type, flags, data, &length):
+        // a public key's PUBLICKEYBLOB.
+        "CryptExportKey" => {
+            let Some(key) = ctx.shared.borrow().ext.get::<CryptState>().keys.get(&args[0]).cloned() else {
+                return fail(ERROR_INVALID_HANDLE);
+            };
+            if args[2] != u32::from(cryptkey::PUBLICKEYBLOB) {
+                return fail(cryptkey::NTE_BAD_TYPE);
+            }
+            let blob = cryptkey::public_key_blob(&key);
+            let room = memory.read_u32(args[5]).unwrap_or(0) as usize;
+            let _ = memory.write_u32(args[5], blob.len() as u32);
+            if args[4] == 0 {
+                return ok(1);
+            }
+            if room < blob.len() {
+                return fail(ERROR_MORE_DATA);
+            }
+            let _ = memory.write_bytes(args[4], &blob);
+            ok(1)
         }
         // (key, parameter, data, &length, flags)
         "CryptGetKeyParam" => {

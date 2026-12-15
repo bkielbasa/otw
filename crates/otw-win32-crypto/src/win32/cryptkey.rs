@@ -95,6 +95,64 @@ pub fn import_public_key_info(oid: &str, bits: &[u8], algorithm: u32) -> Result<
     Ok(key)
 }
 
+/// A CryptoAPI key blob's type (BLOBHEADER.bType).
+pub const PUBLICKEYBLOB: u8 = 0x06;
+pub const PRIVATEKEYBLOB: u8 = 0x07;
+pub const NTE_BAD_TYPE: u32 = 0x8009_000A;
+pub const NTE_BAD_VER: u32 = 0x8009_0007;
+pub const NTE_BAD_DATA: u32 = 0x8009_0005;
+
+/// A key of a CryptoAPI key blob, as CryptImportKey makes one: a
+/// PUBLICKEYBLOB (BLOBHEADER, RSAPUBKEY "RSA1", the modulus
+/// little-endian), or the public half of an RSA PRIVATEKEYBLOB ("RSA2").
+/// The .NET Framework's runtime imports the public keys of strong-named
+/// assemblies this way.
+pub fn import_key_blob(blob: &[u8]) -> Result<Key, u32> {
+    let u32_at = |at: usize| blob.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (kind, version) = (*blob.first().ok_or(NTE_BAD_DATA)?, *blob.get(1).ok_or(NTE_BAD_DATA)?);
+    let algorithm = u32_at(4).ok_or(NTE_BAD_DATA)?;
+    let magic = match kind {
+        PUBLICKEYBLOB => 0x3141_5352,  // "RSA1"
+        PRIVATEKEYBLOB => 0x3241_5352, // "RSA2"
+        _ => return Err(NTE_BAD_TYPE),
+    };
+    if version != 2 && version != 3 {
+        return Err(NTE_BAD_VER);
+    }
+    if algorithm != CALG_RSA_KEYX && algorithm != CALG_RSA_SIGN {
+        return Err(NTE_BAD_ALGID);
+    }
+    if u32_at(8) != Some(magic) {
+        return Err(NTE_BAD_DATA);
+    }
+    let bits = u32_at(12).ok_or(NTE_BAD_DATA)? as usize;
+    let exponent = u32_at(16).ok_or(NTE_BAD_DATA)?;
+    let modulus = blob.get(20..20 + bits.div_ceil(8)).ok_or(NTE_BAD_DATA)?;
+    let mut modulus = modulus.to_vec();
+    modulus.reverse();
+    let key = Key { algorithm, modulus: trim(&modulus).to_vec(), exponent: trim(&exponent.to_be_bytes()).to_vec() };
+    if key.modulus.is_empty() || key.exponent.is_empty() {
+        return Err(NTE_BAD_KEY);
+    }
+    Ok(key)
+}
+
+/// A key's PUBLICKEYBLOB (CryptExportKey): what [`import_key_blob`]
+/// reads, the modulus as long as the key's bit length says.
+pub fn public_key_blob(key: &Key) -> Vec<u8> {
+    let bits = key.bits();
+    let mut blob = vec![PUBLICKEYBLOB, 2, 0, 0];
+    blob.extend_from_slice(&key.algorithm.to_le_bytes());
+    blob.extend_from_slice(b"RSA1");
+    blob.extend_from_slice(&bits.to_le_bytes());
+    let exponent = key.exponent.iter().fold(0u32, |e, &b| (e << 8) | u32::from(b));
+    blob.extend_from_slice(&exponent.to_le_bytes());
+    let mut modulus: Vec<u8> = trim(&key.modulus).iter().rev().copied().collect();
+    modulus.resize((bits as usize).div_ceil(8), 0);
+    blob.extend_from_slice(&modulus);
+    blob
+}
+
 /// The DER DigestInfo before a hash in a PKCS#1 v1.5 signature.
 pub fn digest_info_prefix(hash_algorithm: u32) -> Option<&'static [u8]> {
     Some(match hash_algorithm {
@@ -192,6 +250,40 @@ mod tests {
         hasher.update(&MAR[..28]);
         hasher.update(&MAR[540..]);
         (hasher.finalize().to_vec(), MAR[28..540].to_vec())
+    }
+
+    #[test]
+    fn a_public_key_blob_is_the_same_key() {
+        // The .NET Framework's runtime imports a strong-named assembly's
+        // public key as a PUBLICKEYBLOB (CryptImportKey).
+        let (oid, bits) = spki(CERTIFICATE);
+        let key = import_public_key_info(&oid, &bits, CALG_RSA_SIGN).unwrap();
+        let mut blob = vec![PUBLICKEYBLOB, 2, 0, 0];
+        blob.extend_from_slice(&CALG_RSA_SIGN.to_le_bytes());
+        blob.extend_from_slice(b"RSA1");
+        blob.extend_from_slice(&key.bits().to_le_bytes());
+        blob.extend_from_slice(&0x1_0001u32.to_le_bytes());
+        blob.extend(key.modulus.iter().rev());
+        assert_eq!(import_key_blob(&blob), Ok(key.clone()));
+        // And exported again as it was.
+        assert_eq!(public_key_blob(&key), blob);
+        let (digest, big_endian) = mar_digest_and_signature();
+        let little_endian: Vec<u8> = big_endian.iter().rev().copied().collect();
+        assert_eq!(verify_signature(&import_key_blob(&blob).unwrap(), CALG_SHA_384, &digest, &little_endian, 0), Ok(()));
+        // A private key blob's public half.
+        let mut private = blob.clone();
+        private[0] = PRIVATEKEYBLOB;
+        private[8..12].copy_from_slice(b"RSA2");
+        private.extend(vec![0u8; 64]);
+        assert_eq!(import_key_blob(&private).map(|k| k.modulus), Ok(key.modulus.clone()));
+        // A session key, a short blob, a wrong magic.
+        let mut simple = blob.clone();
+        simple[0] = 0x01;
+        assert_eq!(import_key_blob(&simple), Err(NTE_BAD_TYPE));
+        assert_eq!(import_key_blob(&blob[..100]), Err(NTE_BAD_DATA));
+        let mut magic = blob.clone();
+        magic[8..12].copy_from_slice(b"RSA2");
+        assert_eq!(import_key_blob(&magic), Err(NTE_BAD_DATA));
     }
 
     #[test]
