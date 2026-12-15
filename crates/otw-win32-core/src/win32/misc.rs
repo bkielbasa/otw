@@ -1216,6 +1216,25 @@ fn apply_wininit(ctx: &ApiContext) {
     let _ = std::fs::rename(&ini, ini.with_file_name("WININIT.BAK"));
 }
 
+/// What Windows 9x's `CommonUnimpStub` (KERNEL32 ordinal 17) returns. Each
+/// function Windows 9x lacks (the NT-only ones of its ADVAPI32: auditing,
+/// LogonUser, ...) is a stub `xor eax, eax; mov cl, code; jmp
+/// CommonUnimpStub`: the low four bits of `code` count the arguments it
+/// pops, the high four choose the value returned. It fails with
+/// ERROR_CALL_NOT_IMPLEMENTED. The register convention is kept by its
+/// machine code (`native::x86_native`), which pops the arguments and passes
+/// `code` on to the system call that ends here.
+pub fn common_unimp_stub(ctx: &ApiContext, code: u32) -> u32 {
+    ctx.shared.borrow_mut().last_error = 120; // ERROR_CALL_NOT_IMPLEMENTED
+    match (code >> 4) & 0x0F {
+        15 => u32::MAX,
+        14 => 0x78, // ERROR_CALL_NOT_IMPLEMENTED, for those returning an error code
+        13 => 0x32, // ERROR_NOT_SUPPORTED
+        1 => 1,
+        _ => 0,
+    }
+}
+
 /// `VxDCall` (KERNEL32 ordinals 1-9): Win32 services of VxDs. MSHTML
 /// manages its own heap with the VMM's page services; they map onto the
 /// subsystem's virtual memory. Other services fail.
@@ -1258,6 +1277,22 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn common_unimp_stub_fails_as_windows_9x_does() {
+        // KERNEL32 ordinal 17, as a 32-bit program's import calls it after
+        // its machine code popped the stub's arguments (#388).
+        use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+        let (ctx, mut m) = crate::win32::nt6::testing::x86();
+        let import = ImportName::Ordinal(17);
+        assert_eq!(SystemCalls::arg_count(&ctx, "KERNEL32.dll", &import), Some(1));
+        for (code, value) in [(0x03, 0), (0x13, 1), (0xD2, 0x32), (0xE1, 120), (0xF0, u32::MAX), (0x25, 0)] {
+            ctx.shared.borrow_mut().last_error = 0;
+            let outcome = SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &import, &Args::narrow(&[code]), 0).unwrap();
+            assert_eq!((outcome.value, outcome.arg_count), (value, 1), "code {code:#x}");
+            assert_eq!(ctx.shared.borrow().last_error, 120, "ERROR_CALL_NOT_IMPLEMENTED");
+        }
+    }
 
     #[test]
     fn message_tables_give_their_texts() {

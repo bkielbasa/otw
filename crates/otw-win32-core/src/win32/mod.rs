@@ -2028,7 +2028,11 @@ impl SystemCalls for ApiContext {
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::x86::native(name.as_str()?);
         }
-        native::x86_native(&dll, name.as_str()?)
+        match &*name {
+            // An ordinal as GetProcAddress names it (`#17`).
+            ImportName::Ordinal(ordinal) => native::x86_native(&dll, &format!("#{ordinal}")),
+            ImportName::ByName(text) => native::x86_native(&dll, text),
+        }
     }
 
     fn page_executable(&self, memory: &mut dyn GuestMemory, va: u64) -> Option<bool> {
@@ -2409,6 +2413,11 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         if dll.eq_ignore_ascii_case("kernel32.dll") && *ordinal == 18 {
             return Some(2);
         }
+        // Ordinal 17: CommonUnimpStub, register-based; its machine code
+        // (`native::x86_native`) calls on with one argument, the stub's code.
+        if dll.eq_ignore_ascii_case("kernel32.dll") && *ordinal == 17 {
+            return Some(1);
+        }
         // Ordinals 1-9: VxDCall0..VxDCall8 (service and 0-8 arguments).
         if dll.eq_ignore_ascii_case("kernel32.dll") && (1..=9).contains(ordinal) {
             return Some(*ordinal as usize);
@@ -2707,6 +2716,9 @@ pub fn dispatch_with_memory(
             return args
                 .get(1)
                 .map(|index| ApiOutcome::new(kernel32_base::get_process_dword(*index), 2));
+        }
+        if dll.eq_ignore_ascii_case("kernel32.dll") && *ordinal == 17 {
+            return args.first().map(|&code| ApiOutcome::new(misc::common_unimp_stub(ctx, code), 1));
         }
         if dll.eq_ignore_ascii_case("kernel32.dll") && (1..=9).contains(ordinal) {
             let value = misc::vxd_call(ctx, memory, args);

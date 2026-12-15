@@ -343,6 +343,22 @@ const BASE_THREAD_INIT_THUNK_X86: &[u8] = &[
     0xE9, 0x00, 0x00, 0x00, 0x00, // jmp BaseThreadInitThunk: ExitThread
 ];
 
+/// Windows 9x's CommonUnimpStub (KERNEL32 ordinal 17), which the stubs of
+/// the functions Windows 9x lacks jump to with CL = their code (the low four
+/// bits: how many arguments to pop; the high four: what to return,
+/// `misc::common_unimp_stub`). The arguments come off here; the code goes
+/// on, as a stdcall argument, to the system call that chooses the value.
+const COMMON_UNIMP_STUB_X86: &[u8] = &[
+    0x0F, 0xB6, 0xC9, // movzx ecx, cl
+    0x5A, // pop edx (the return address)
+    0x89, 0xC8, // mov eax, ecx
+    0x83, 0xE1, 0x0F, // and ecx, 0Fh
+    0x8D, 0x24, 0x8C, // lea esp, [esp + ecx*4] (the arguments)
+    0x50, // push eax (the code: the system call's argument)
+    0x52, // push edx (returning to the caller)
+    0xE9, 0x00, 0x00, 0x00, 0x00, // jmp #17's system call
+];
+
 /// BaseThreadInitThunk for an ARM64 process, as Windows on ARM's: the
 /// initial-thread flag in X0, the routine in X1, its parameter in X2 (the
 /// routine's X0). A frame record first (as Windows' prologue: a stack
@@ -436,6 +452,9 @@ const CHAR_PREV_W: &[u8] = &[
 pub fn x86_native(dll: &str, name: &str) -> Option<Native> {
     if is_kernel_dll(dll) && name == "BaseThreadInitThunk" {
         return Some(Native { code: BASE_THREAD_INIT_THUNK_X86, slow: true });
+    }
+    if dll.eq_ignore_ascii_case("kernel32.dll") && name == "#17" {
+        return Some(Native { code: COMMON_UNIMP_STUB_X86, slow: true });
     }
     if !dll.eq_ignore_ascii_case("user32.dll") {
         return None;
@@ -898,6 +917,37 @@ mod tests {
         cpu.mem_read(esp + 4, &mut arg).unwrap();
         assert_eq!(u32::from_le_bytes(arg), 42);
         assert!(x86_native("USER32.dll", "BaseThreadInitThunk").is_none());
+    }
+
+    #[test]
+    fn common_unimp_stub_pops_the_stubs_arguments_and_passes_its_code_on() {
+        // Windows 9x's ADVAPI32 (IE5's setup installs it) has stubs
+        // `xor eax, eax; mov cl, code; jmp [KERNEL32 #17]` (#388): code
+        // 0x13 pops three arguments and returns 1.
+        let mut cpu = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+        cpu.mem_map(0, 0x50000, Prot::ALL).unwrap();
+        let native = x86_native("KERNEL32.dll", "#17").unwrap();
+        assert!(native.slow);
+        cpu.mem_write(CODE, &placed(native, CODE, THUNK)).unwrap();
+        let sp = STACK + 0x7F0;
+        let mut frame = (RETURN as u32).to_le_bytes().to_vec();
+        frame.extend([1u32, 2, 3, 0xAAAA].iter().flat_map(|a| a.to_le_bytes()));
+        cpu.mem_write(sp, &frame).unwrap();
+        for (reg, value) in [(Reg::ESP, sp), (Reg::EAX, 0), (Reg::ECX, 0x1234_5613)] {
+            cpu.reg_write(reg, value).unwrap();
+        }
+        let _ = cpu.emu_start(CODE, THUNK, 0, 10_000);
+        assert_eq!(cpu.reg_read(Reg::EIP).unwrap(), THUNK);
+        // At the system call: a stdcall call of one argument, the code,
+        // returning to the stub's caller with its three arguments gone.
+        let esp = cpu.reg_read(Reg::ESP).unwrap();
+        let mut words = [0u8; 12];
+        cpu.mem_read(esp, &mut words).unwrap();
+        let word = |i: usize| u32::from_le_bytes(words[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!((word(0), word(1), word(2)), (RETURN as u32, 0x13, 0xAAAA));
+        assert_eq!(esp + 8, sp + 4 + 12, "after `ret 4` the stack is the caller's, without the arguments");
+        assert!(x86_native("SHELL32.dll", "#17").is_none());
+        assert!(x86_native("KERNEL32.dll", "#18").is_none());
     }
 
     #[test]

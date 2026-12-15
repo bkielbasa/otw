@@ -239,7 +239,14 @@ fn load_library_from(
                 found => found,
             };
             let address = genuine
-                .or_else(|| name.as_str().and_then(|n| crate::win32::native::address(ctx, memory, &dll.dll, n, || Some(import_thunk(ctx, &dll.dll, name)))))
+                .or_else(|| {
+                    // An ordinal as GetProcAddress names it (`#17`).
+                    let text = match name {
+                        ImportName::ByName(text) => text.clone(),
+                        ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
+                    };
+                    crate::win32::native::address(ctx, memory, &dll.dll, &text, || Some(import_thunk(ctx, &dll.dll, name)))
+                })
                 .unwrap_or_else(|| import_thunk(ctx, &dll.dll, name));
             let size = memory.ptr_size();
             let slot = base
