@@ -273,8 +273,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
-    crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
+fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &'static str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, dll, ImportName::named(name), args, 0)
         .map(|o| o.value)
         .unwrap_or(0)
 }

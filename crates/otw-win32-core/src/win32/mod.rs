@@ -1165,6 +1165,10 @@ pub struct SharedState {
     /// Functions handed out by GetProcAddress for Rust-backed DLLs, indexed
     /// by dynamic thunk slot: (dll, name).
     pub dynamic_imports: Vec<(String, String)>,
+    /// The same, as calls resolve them (`ApiContext::resolve`): the DLL
+    /// (a system service's as NTDLL's) and the function's import name,
+    /// made once per slot rather than copied on every call (#394).
+    pub dynamic_resolved: Vec<std::rc::Rc<(String, ImportName)>>,
     /// `dynamic_imports` by (lower-case DLL, name).
     pub dynamic_index: HashMap<(String, String), usize>,
     /// UTF-16 strings handed out once per process (GetCommandLineW).
@@ -1294,6 +1298,7 @@ impl Default for SharedState {
             clipboard_object: 0,
             eh_current: Vec::new(),
             dynamic_imports: Vec::new(),
+            dynamic_resolved: Vec::new(),
             dynamic_index: HashMap::new(),
             wide_strings: HashMap::new(),
             unhandled_filter: 0,
@@ -1376,6 +1381,7 @@ impl SharedState {
         self.clipboard_object = 0;
         self.eh_current.clear();
         self.dynamic_imports.clear();
+        self.dynamic_resolved.clear();
         self.dynamic_index.clear();
         self.sync = sync::SyncState::default();
     }
@@ -1592,26 +1598,52 @@ impl ApiContext {
     }
 
     /// The function behind a call: `GetProcAddress` results for Rust-backed
-    /// DLLs are handed out as numbered dynamic thunks.
-    fn resolve<'a>(
-        &self,
-        dll: &'a str,
-        name: &'a ImportName,
-    ) -> Option<(std::borrow::Cow<'a, str>, std::borrow::Cow<'a, ImportName>)> {
-        use std::borrow::Cow;
+    /// DLLs are handed out as numbered dynamic thunks. Nothing is copied
+    /// (#394: the slot's DLL and function name were, twice per call: for
+    /// its argument count, then for the call).
+    fn resolve<'a>(&self, dll: &'a str, name: &'a ImportName) -> Option<Resolved<'a>> {
         if dll != DYNAMIC_DLL {
-            return Some((Cow::Borrowed(dll), Cow::Borrowed(name)));
+            return Some(Resolved::Direct(dll, name));
         }
         let slot = name.as_str()?.strip_prefix("slot")?.parse::<usize>().ok()?;
-        let (dll, name) = self.shared.borrow().dynamic_imports.get(slot).cloned()?;
-        // A system service is NTDLL's function (see `is_service`).
-        let dll = if dll == nt::SERVICE_DLL { "ntdll.dll".to_string() } else { dll };
-        let import = match name.strip_prefix('#').and_then(|n| n.parse::<u16>().ok()) {
-            Some(ordinal) => ImportName::Ordinal(ordinal),
-            None => ImportName::ByName(name),
-        };
-        Some((Cow::Owned(dll), Cow::Owned(import)))
+        self.shared.borrow().dynamic_resolved.get(slot).cloned().map(Resolved::Dynamic)
     }
+}
+
+/// A call's DLL and function after `ApiContext::resolve`.
+enum Resolved<'a> {
+    /// As the call named them.
+    Direct(&'a str, &'a ImportName),
+    /// A dynamic thunk's (`GetProcAddress`).
+    Dynamic(std::rc::Rc<(String, ImportName)>),
+}
+
+impl Resolved<'_> {
+    fn dll(&self) -> &str {
+        match self {
+            Resolved::Direct(dll, _) => dll,
+            Resolved::Dynamic(target) => &target.0,
+        }
+    }
+
+    fn name(&self) -> &ImportName {
+        match self {
+            Resolved::Direct(_, name) => name,
+            Resolved::Dynamic(target) => &target.1,
+        }
+    }
+}
+
+/// A dynamic thunk's target as `ApiContext::resolve` hands it out: a
+/// system service is NTDLL's function (see `is_service`), `#n` an
+/// ordinal.
+pub(crate) fn dynamic_target(dll: &str, name: &str) -> std::rc::Rc<(String, ImportName)> {
+    let dll = if dll == nt::SERVICE_DLL { "ntdll.dll".to_string() } else { dll.to_string() };
+    let import = match name.strip_prefix('#').and_then(|n| n.parse::<u16>().ok()) {
+        Some(ordinal) => ImportName::Ordinal(ordinal),
+        None => ImportName::ByName(name.to_string()),
+    };
+    std::rc::Rc::new((dll, import))
 }
 
 /// Pseudo-DLL of the thunks handed out by `GetProcAddress`.
@@ -1716,7 +1748,8 @@ impl ApiContext {
         caller: u32,
     ) -> Option<ApiOutcome> {
         let (dll_in, name_in) = (dll, name);
-        let (dll, name) = self.resolve(dll, name)?;
+        let resolved = self.resolve(dll, name)?;
+        let (dll, name) = (resolved.dll(), resolved.name());
         // A file call's disk work may run without the process's lock (`slow`).
         let _file_call = name.as_str().and_then(slow::file_call);
         // Now and then the process tells the others about itself (`procs`).
@@ -1768,7 +1801,7 @@ impl ApiContext {
         }
         // The Universal C Runtime (ucrtbase, the api-ms-win-crt-* sets):
         // the 64-bit code, through the 32-bit convention (#153).
-        if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
+        if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::x86::call(self, memory, name.as_str()?, args);
         }
         // The leaves whose 32-bit calls run their 64-bit code: OpenGL, WGL
@@ -1891,8 +1924,8 @@ impl SystemCalls for ApiContext {
     }
 
     fn arg_count(&self, dll: &str, name: &ImportName) -> Option<usize> {
-        let (dll, name) = self.resolve(dll, name)?;
-        arg_count(&dll, &name)
+        let resolved = self.resolve(dll, name)?;
+        arg_count(resolved.dll(), resolved.name())
     }
 
     fn call(
@@ -1919,8 +1952,8 @@ impl SystemCalls for ApiContext {
     }
 
     fn arg_count64(&self, dll: &str, name: &ImportName) -> Option<usize> {
-        let (dll, name) = self.resolve(dll, name)?;
-        x64::arg_count(self, &dll, &name)
+        let resolved = self.resolve(dll, name)?;
+        x64::arg_count(self, resolved.dll(), resolved.name())
     }
 
     fn thread_suspended(&self, id: u32) -> bool {
@@ -1948,7 +1981,7 @@ impl SystemCalls for ApiContext {
         }
         // (Named as the log names it: an API set as the DLL behind it.)
         let (dll, name) = match self.resolve(dll, name) {
-            Some((dll, name)) => (dll.into_owned(), name.display()),
+            Some(resolved) => (resolved.dll().to_string(), resolved.name().display()),
             None => (dll.to_string(), name.display()),
         };
         Some(stubs::stub(self, memory, &dll, &name))
@@ -1967,9 +2000,10 @@ impl SystemCalls for ApiContext {
         if self.shared.borrow().arm64 {
             return None;
         }
-        let (dll, name) = self.resolve(dll, name)?;
+        let resolved = self.resolve(dll, name)?;
+        let (dll, name) = (resolved.dll(), resolved.name());
         let text = name.as_str()?;
-        if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
+        if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
         }
         if msvcrt::is_msvcrt(&dll) {
@@ -1988,8 +2022,9 @@ impl SystemCalls for ApiContext {
     }
 
     fn native_x86(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {
-        let (dll, name) = self.resolve(dll, name)?;
-        if is_ucrt(api_set_host(&dll).unwrap_or(&dll)) {
+        let resolved = self.resolve(dll, name)?;
+        let (dll, name) = (resolved.dll(), resolved.name());
+        if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::x86::native(name.as_str()?);
         }
         native::x86_native(&dll, name.as_str()?)
@@ -2001,7 +2036,7 @@ impl SystemCalls for ApiContext {
 
     fn describe(&self, dll: &str, name: &ImportName) -> String {
         match self.resolve(dll, name) {
-            Some((dll, name)) => format!("{dll}!{}", name.display()),
+            Some(resolved) => format!("{}!{}", resolved.dll(), resolved.name().display()),
             None => format!("{dll}!{}", name.display()),
         }
     }

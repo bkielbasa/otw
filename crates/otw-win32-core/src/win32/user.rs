@@ -1426,7 +1426,7 @@ pub fn send_across_threads(
             }
             ctx.shared.borrow_mut().gui.sending_here = me;
             let name = if wide { "SendMessageW" } else { "SendMessageA" };
-            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0)
+            let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), args, 0)
                 .map(|o| o.value)
                 .unwrap_or(0);
             ctx.shared.borrow_mut().gui.sending_here = 0;
@@ -1472,7 +1472,7 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                     return 0;
                 }
                 let args = [entry.hwnd, entry.message, entry.wparam, lparam];
-                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &args, 0)
+                crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
                     .map(|o| o.value)
                     .unwrap_or(0)
             });
@@ -1482,7 +1482,7 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         let result = if is_window(ctx, entry.hwnd) {
             let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
             let args = [entry.hwnd, entry.message, entry.wparam, entry.lparam];
-            crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &args, 0)
+            crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
                 .map(|o| o.value)
                 .unwrap_or(0)
         } else {
@@ -1553,7 +1553,7 @@ pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
             continue;
         }
         let name = if wide { "SendMessageW" } else { "SendMessageA" };
-        let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), &[target, message, wparam, lparam], 0)
+        let result = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &[target, message, wparam, lparam], 0)
             .map_or(0, |o| o.value);
         let result = crate::win32::x64::result_whole(ctx, result);
         call_send_callback(memory, callback, target, message, data, result);

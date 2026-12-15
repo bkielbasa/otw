@@ -255,6 +255,7 @@ pub fn import_thunk(ctx: &ApiContext, dll: &str, name: &str) -> Option<u32> {
     }
     let index = shared.dynamic_imports.len();
     shared.dynamic_imports.push((dll.to_owned(), name.to_owned()));
+    shared.dynamic_resolved.push(super::dynamic_target(dll, name));
     shared.dynamic_index.insert(key, index);
     Some(base + index as u32 * crate::kernel::iat::THUNK_STRIDE)
 }

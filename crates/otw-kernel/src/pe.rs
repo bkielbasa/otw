@@ -45,6 +45,52 @@ impl ImportName {
             ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
         }
     }
+
+    /// `ImportName::ByName(name)` for a name in the program's text, made
+    /// once and kept: the subsystem calls its own functions by name (a W
+    /// function its A function, a wait `WaitForSingleObject`), and a name
+    /// copied for each call was a heap allocation, on the bare-metal
+    /// kernel a turn at the heap's one lock (#394). Found without a lock:
+    /// a table of slots, each set once.
+    pub fn named(name: &'static str) -> &'static ImportName {
+        use core::sync::atomic::{AtomicPtr, Ordering};
+        struct Kept {
+            key: &'static str,
+            name: ImportName,
+        }
+        const SLOTS: usize = 4096;
+        static TABLE: [AtomicPtr<Kept>; SLOTS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; SLOTS];
+        let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        let mut made: *mut Kept = core::ptr::null_mut();
+        for probe in 0..SLOTS {
+            let slot = &TABLE[(hash as usize).wrapping_add(probe) % SLOTS];
+            let mut found = slot.load(Ordering::Acquire);
+            if found.is_null() {
+                if made.is_null() {
+                    made = Box::into_raw(Box::new(Kept { key: name, name: ImportName::ByName(name.to_string()) }));
+                }
+                match slot.compare_exchange(core::ptr::null_mut(), made, Ordering::AcqRel, Ordering::Acquire) {
+                    // Safety: set once, never freed.
+                    Ok(_) => return unsafe { &(*made).name },
+                    Err(other) => found = other,
+                }
+            }
+            // Safety: a slot's entry, once set, lives for good.
+            let kept = unsafe { &*found };
+            if kept.key == name {
+                if !made.is_null() {
+                    // Another thread kept the name first.
+                    drop(unsafe { Box::from_raw(made) });
+                }
+                return &kept.name;
+            }
+        }
+        // Every slot taken (thousands of names): one kept for good anyway.
+        if made.is_null() {
+            made = Box::into_raw(Box::new(Kept { key: name, name: ImportName::ByName(name.to_string()) }));
+        }
+        unsafe { &(*made).name }
+    }
 }
 
 /// Imports from a single DLL.
@@ -685,6 +731,27 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn a_name_the_subsystem_calls_by_is_made_once() {
+        // #394: the subsystem's calls of its own functions by name made
+        // the name anew on the heap every time.
+        let first = ImportName::named("WaitForSingleObject");
+        assert_eq!(first, &ImportName::ByName("WaitForSingleObject".into()));
+        let (again, made) = crate::sized::TestHeap::counted(|| ImportName::named("WaitForSingleObject"));
+        assert!(core::ptr::eq(first, again));
+        assert_eq!(made, 0);
+        // Another name is another entry, from many threads at once too.
+        let names: Vec<&'static str> = (0..64).map(|i| &*Box::leak(format!("Name{i}").into_boxed_str())).collect();
+        let found: Vec<Vec<usize>> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4).map(|_| scope.spawn(|| names.iter().map(|&n| ImportName::named(n) as *const ImportName as usize).collect())).collect();
+            workers.into_iter().map(|w| w.join().unwrap()).collect()
+        });
+        assert!(found.windows(2).all(|w| w[0] == w[1]), "every thread finds the same entries");
+        for (&name, &at) in names.iter().zip(&found[0]) {
+            assert_eq!(unsafe { &*(at as *const ImportName) }.as_str(), Some(name));
+        }
+    }
 
     fn image(is64: bool, characteristics: u16) -> PeImage {
         let mut bytes = vec![0u8; 0x200];

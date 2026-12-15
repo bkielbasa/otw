@@ -407,8 +407,8 @@ fn plan(name: &str) -> Option<Plan> {
 /// Argument count of a function implemented here (`None` if not).
 pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
     match plan(name)? {
-        Plan::Wrap(a_name, _) => super::arg_count(dll, &ImportName::ByName(a_name.into())),
-        Plan::WrapN(a_name, _, count) => super::arg_count(dll, &ImportName::ByName(a_name.into())).map(|_| count),
+        Plan::Wrap(a_name, _) => super::arg_count(dll, ImportName::named(a_name)),
+        Plan::WrapN(a_name, _, count) => super::arg_count(dll, ImportName::named(a_name)).map(|_| count),
         Plan::Native(count) => Some(count),
     }
 }
@@ -437,14 +437,23 @@ fn wrap(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,
-    a_name: &str,
+    a_name: &'static str,
     args: &[u32],
     params: &[P],
     count: usize,
     caller: u32,
 ) -> Option<ApiOutcome> {
     let mut temps = Temps::default();
-    let mut a_args = args.to_vec();
+    // The A function's arguments: on the stack (#394).
+    let mut inline = [0u32; 16];
+    let mut spilled: Vec<u32> = Vec::new();
+    let a_args: &mut [u32] = if args.len() <= inline.len() {
+        inline[..args.len()].copy_from_slice(args);
+        &mut inline[..args.len()]
+    } else {
+        spilled.extend_from_slice(args);
+        &mut spilled
+    };
     let mut outputs = Vec::new();
     for param in params {
         // Parameters past the arguments the A function reads are absent.
@@ -487,7 +496,7 @@ fn wrap(
             }
         }
     }
-    let mut outcome = dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(a_name.into()), &a_args, caller)?;
+    let mut outcome = dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller)?;
     for (original, temp, capacity) in outputs {
         let ansi = read_cstr(memory, temp);
         store_wide(memory, original, &ansi, capacity);
@@ -501,11 +510,11 @@ fn call_a(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,
-    a_name: &str,
+    a_name: &'static str,
     args: &[u32],
     caller: u32,
 ) -> u32 {
-    dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(a_name.into()), args, caller)
+    dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), args, caller)
         .map(|outcome| outcome.value)
         .unwrap_or(0)
 }

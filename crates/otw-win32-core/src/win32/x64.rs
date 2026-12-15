@@ -671,7 +671,12 @@ fn delivered(ctx: &ApiContext, name: &str, args: &[u64]) {
 
 /// What a function is called, under its x64 name.
 fn alias(name: &str) -> &str {
-    match name {
+    aliased(name).unwrap_or(name)
+}
+
+/// The function a 64-bit one is served by under another name (`alias`).
+fn aliased(name: &str) -> Option<&'static str> {
+    Some(match name {
         "GetWindowLongPtrW" => "GetWindowLongW",
         "GetWindowLongPtrA" => "GetWindowLongA",
         "SetWindowLongPtrW" => "SetWindowLongW",
@@ -680,8 +685,8 @@ fn alias(name: &str) -> &str {
         "GetClassLongPtrA" => "GetClassLongA",
         "SetClassLongPtrW" => "SetClassLongW",
         "SetClassLongPtrA" => "SetClassLongA",
-        other => other,
-    }
+        _ => return None,
+    })
 }
 
 /// Functions only 64-bit programs call, with their argument counts.
@@ -772,8 +777,12 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
         if let Some(count) = x64_only(text) {
             return Some(count);
         }
-        let text = alias(text);
-        let count = crate::kernel::syscall::SystemCalls::arg_count(ctx, dll, &ImportName::ByName(text.into()))?;
+        // (The import's own name, unless it has an alias: no copy, #394.)
+        let (text, import) = match aliased(text) {
+            Some(other) => (other, ImportName::named(other)),
+            None => (text, name),
+        };
+        let count = crate::kernel::syscall::SystemCalls::arg_count(ctx, dll, import)?;
         return Some(count - split_args(text).len());
     }
     crate::kernel::syscall::SystemCalls::arg_count(ctx, dll, name)
@@ -872,15 +881,11 @@ pub fn call(
     // skip the lookup).
     let code_args = if args.iter().any(|&value| is_high_code(value)) { code_args(x64_name, args) } else { &[] };
     let returns_code = returns_code(x64_name, args);
-    let text = text.map(alias);
-    let aliased;
-    let name: &ImportName = match text {
-        Some(text) if Some(text) != by_name(name) => {
-            aliased = ImportName::ByName(text.to_owned());
-            &aliased
-        }
-        _ => name,
+    let name: &ImportName = match text.and_then(aliased) {
+        Some(other) => ImportName::named(other),
+        None => name,
     };
+    let text = text.map(alias);
     // 64-bit values by value become their two halves.
     let splits = text.map(split_args).unwrap_or(&[]);
     let mut narrow_args = NarrowArgs::new();
@@ -933,8 +938,8 @@ pub fn call(
 
 /// Functions with a 64-bit form of their own.
 fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
-    let call = |memory: &mut dyn GuestMemory, function: &str, narrow: &[u32]| {
-        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(function.into()), narrow, 0)
+    let call = |memory: &mut dyn GuestMemory, function: &'static str, narrow: &[u32]| {
+        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", ImportName::named(function), narrow, 0)
             .map(|o| widen(o.value))
             .unwrap_or(0)
     };
@@ -1844,15 +1849,17 @@ mod heap_calls {
         // built argument lists on the heap: about ten allocations a call,
         // before the function did anything (#390). What is left here: the
         // test memory's own read of the thread's last error (a Vec in
-        // `Calls`, not in the kernel's memory), and for the W functions
-        // the A function they wrap, looked up by an owned name.
+        // `Calls`, not in the kernel's memory). The W functions call
+        // the A function they wrap by a name kept for good (#394: it was
+        // copied on every call).
         let (ctx, sparse) = x64();
         let mut memory = Calls::new(sparse);
         for (dll, name, args, most) in [
             ("KERNEL32.dll", "GetTickCount", vec![], 1),
             ("api-ms-win-core-synch-l1-2-0.dll", "WakeByAddressSingle", vec![0x5000], 1),
-            ("USER32.dll", "PeekMessageW", vec![0x5000u64, 0, 0, 0, 1], 5),
-            ("USER32.dll", "PostMessageW", vec![0, 0x400, 0, 0], 5),
+            ("USER32.dll", "PeekMessageW", vec![0x5000u64, 0, 0, 0, 1], 1),
+            ("USER32.dll", "PostMessageW", vec![0, 0x400, 0, 0], 1),
+            ("api-ms-win-crt-math-l1-1-0.dll", "powf", vec![], 1),
         ] {
             let import = ImportName::ByName(name.into());
             let args = Args::from_wide(&args, true);
@@ -1862,6 +1869,33 @@ mod heap_calls {
             assert!(outcome.is_some(), "{name}");
             assert!(made <= most, "{name}: {made} allocations");
         }
+    }
+
+    #[test]
+    fn a_call_through_a_get_proc_address_slot_copies_no_names() {
+        // #394: a function handed out by GetProcAddress (Direct3D 11's COM
+        // methods, Firefox's lookups) is called through a numbered slot,
+        // and resolving the slot copied its DLL's and function's names on
+        // every call, twice (for its argument count, then the call).
+        let (ctx, sparse) = x64();
+        let mut memory = Calls::new(sparse);
+        // The slot GetProcAddress hands out (`kernel32::import_thunk`).
+        let index = {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.dynamic_imports.push(("KERNEL32.dll".into(), "GetTickCount".into()));
+            shared.dynamic_resolved.push(crate::win32::dynamic_target("KERNEL32.dll", "GetTickCount"));
+            shared.dynamic_imports.len() - 1
+        };
+        let slot = ImportName::ByName(format!("slot{index}"));
+        let args = Args::from_wide(&[], true);
+        assert_eq!(SystemCalls::arg_count64(&ctx, "OTW_DYNAMIC", &slot), Some(0));
+        SystemCalls::call(&ctx, &mut memory, "OTW_DYNAMIC", &slot, &args, 0);
+        let (count, made) = crate::kernel::sized::TestHeap::counted(|| SystemCalls::arg_count64(&ctx, "OTW_DYNAMIC", &slot));
+        assert_eq!((count, made), (Some(0), 0));
+        let (outcome, made) = crate::kernel::sized::TestHeap::counted(|| SystemCalls::call(&ctx, &mut memory, "OTW_DYNAMIC", &slot, &args, 0));
+        assert!(outcome.is_some());
+        assert!(made <= 1, "{made} allocations (the test memory's read of the last error is one)");
+        assert_eq!(SystemCalls::describe(&ctx, "OTW_DYNAMIC", &slot), "KERNEL32.dll!GetTickCount");
     }
 
     #[test]
