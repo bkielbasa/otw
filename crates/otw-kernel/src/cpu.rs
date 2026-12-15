@@ -4523,6 +4523,31 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::ESI).unwrap(), 1);
     }
 
+    /// #455: a store to memory nobody maps (the fault hook says no) stops
+    /// at the store, as a fault: nothing after it runs, the PC is the
+    /// store's. Unicorn refuses such a store by asking for an exit and
+    /// returning without storing; once stores looked for exits only before
+    /// they stored, the rest of the block ran on, and a SEH filter that
+    /// repaired the faulting write (eh_vm's check 256) saw the fault come
+    /// back unrepaired.
+    #[test]
+    fn a_store_to_unmapped_memory_stops_at_the_store() {
+        let mut uc = engine32(false);
+        let code = [
+            0xC7, 0x05, 0x00, 0x00, 0x05, 0x00, 0x05, 0x00, 0x00, 0x00, // mov dword [0x50000], 5
+            0xBB, 0x01, 0x00, 0x00, 0x00, // mov ebx, 1
+            0x83, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, // add dword [0x10000], 1
+        ];
+        uc.mem_write(0x1000, &code).unwrap();
+        let result = uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0);
+        assert_eq!(result, Err(unicorn_engine::uc_error::WRITE_UNMAPPED));
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1000);
+        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), 0);
+        let mut word = [0u8; 4];
+        uc.mem_read(0x10000, &mut word).unwrap();
+        assert_eq!(u32::from_le_bytes(word), 0);
+    }
+
     /// Another host thread's stop (OTW's barrier, a process ending) ends a
     /// loop of loads and stores that never leaves the guest: the CPU sees
     /// it at the next block.

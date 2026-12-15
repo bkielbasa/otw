@@ -1915,6 +1915,10 @@ _out:
  * added twice (#455: 32-bit Firefox's Snappy compressor, another thread's
  * stop for an unmap coming during the store). Loads check after the access
  * (where the access's own hooks may have asked to stop), stores before it.
+ * A store refused (unmapped or protected memory no hook mapped: the slow
+ * path sets invalid_error, asks for an exit and returns without storing)
+ * still leaves right after it (uc_exit_if_refused), at the instruction, as
+ * a fault: nothing was stored, and the code after it must not run.
  */
 static inline void uc_exit_at_access(CPUArchState *env, uintptr_t retaddr)
 {
@@ -1935,6 +1939,14 @@ static inline void uc_exit_at_access(CPUArchState *env, uintptr_t retaddr)
         }
     }
 #endif
+}
+
+/* OTW (#455): after a store, leave only if it was refused (see above). */
+static inline void uc_exit_if_refused(CPUArchState *env, uintptr_t retaddr)
+{
+    if (unlikely(env->uc->invalid_error != UC_ERR_OK)) {
+        uc_exit_at_access(env, retaddr);
+    }
 }
 
 static uint64_t full_ldub_mmu(CPUArchState *env, target_ulong addr,
@@ -2546,6 +2558,7 @@ void helper_ret_stb_mmu(CPUArchState *env, target_ulong addr, uint8_t val,
 {
     uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_UB);
+    uc_exit_if_refused(env, retaddr);
 }
 
 void helper_le_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
@@ -2553,6 +2566,7 @@ void helper_le_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
 {
     uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_LEUW);
+    uc_exit_if_refused(env, retaddr);
 }
 
 void helper_be_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
@@ -2560,6 +2574,7 @@ void helper_be_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
 {
     uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_BEUW);
+    uc_exit_if_refused(env, retaddr);
 }
 
 void helper_le_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
@@ -2567,6 +2582,7 @@ void helper_le_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
 {
     uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_LEUL);
+    uc_exit_if_refused(env, retaddr);
 }
 
 void helper_be_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
@@ -2574,6 +2590,7 @@ void helper_be_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
 {
     uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_BEUL);
+    uc_exit_if_refused(env, retaddr);
 }
 
 void helper_le_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
@@ -2581,6 +2598,7 @@ void helper_le_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
 {
     uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_LEQ);
+    uc_exit_if_refused(env, retaddr);
 }
 
 void helper_be_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
@@ -2588,6 +2606,7 @@ void helper_be_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
 {
     uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_BEQ);
+    uc_exit_if_refused(env, retaddr);
 }
 
 /*

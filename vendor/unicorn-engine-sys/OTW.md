@@ -91,6 +91,9 @@ shared host memory, and so that hooks can run guest code:
   ran the store again, so a read-modify-write instruction (`add [m], r`,
   `inc [m]`, an unlocked atomic) did its work twice when a stop (another
   thread's, for an unmap) came during it. Loads still look after the access.
+  A store refused (unmapped or protected memory no hook mapped: the slow
+  path asks for an exit and returns without storing) still leaves right
+  after it, at the instruction, as a fault (`uc_exit_if_refused`).
   The bytes of a store split across pages are stored with no look in
   between.
 
