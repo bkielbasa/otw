@@ -795,7 +795,12 @@ mod call_tests {
         let info = crate::win32::nt::call(&ctx, &mut memory, "GetFileInformationByHandle", &[handle as u64, OTHER as u64]);
         assert_eq!(info.map(|outcome| outcome.value), Some(1));
         let by_handle: Vec<u64> = (0..3).map(|i| memory.read_u64(OTHER + 4 + i * 8).unwrap()).collect();
-        assert_eq!(by_path, by_handle, "creation, access and write times");
+        // Creation and write times must agree exactly (the loader compares
+        // the write time). The access time is the host's: opening the file
+        // may move it on (macOS's APFS updates it on a read open), so by
+        // handle it is only never earlier (#57).
+        assert_eq!((by_path[0], by_path[2]), (by_handle[0], by_handle[2]), "creation and write times");
+        assert!(by_handle[1] >= by_path[1], "the access time went back: {by_path:?} then {by_handle:?}");
         assert!(by_path[2] > 116_444_736_000_000_000, "the file's own write time: {:#x}", by_path[2]);
         assert_eq!(memory.read_u32(DATA + 32), Some(5));
         assert_eq!(memory.read_u32(OTHER + 36), Some(5), "nFileSizeLow");
