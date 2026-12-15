@@ -247,12 +247,10 @@ pub fn came_off_in(ctx: &ApiContext, thread: u32, call: &'static str, args: &[u3
 /// (the service dispatcher's), letting the process's other threads run
 /// meanwhile, as Sleep does. False when the thread came off the CPU: the
 /// call is made again when it next runs, and must go on from where it was.
+///
+/// A thread alone in its process waits the whole time too: it is the same
+/// wait (it used to sleep at most 50 ms, #448).
 pub fn pause(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> bool {
-    if memory.waiting_threads().is_empty() && is_main_thread(ctx, memory.current_thread()) && !memory.others_running() {
-        // Alone: sleep a little.
-        crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(ms.min(50) as u64)));
-        return true;
-    }
     !matches!(wait(ctx, memory, Wait::default(), ms), Outcome::Suspended)
 }
 
@@ -2969,14 +2967,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 crate::kernel::lock::unlocked(std::thread::yield_now);
                 return ok(0);
             }
-            let spec = Wait::default();
-            let timeout = args[0];
-            if memory.waiting_threads().is_empty() && is_main_thread(ctx, memory.current_thread()) && !memory.others_running() {
-                // Alone: sleep a little, as before threads.
-                crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(timeout.min(50) as u64)));
-                return ok(0);
-            }
-            let _ = wait(ctx, memory, spec, timeout);
+            // The time asked, also for the main thread alone in its
+            // process: it used to sleep at most 50 ms there (a shortcut
+            // from before threads), so cmd's `timeout /t 45` was over in
+            // about 2 s and a program polling with Sleep(1000) got a
+            // twentieth of Windows' time (#448). The wait sleeps with the
+            // lock given up, and still sees the process ended from outside.
+            let _ = wait(ctx, memory, Wait::default(), args[0]);
             ok(0)
         }
         "CreateThread" => {
@@ -4790,6 +4787,52 @@ mod tests {
     /// into a millisecond.
     fn into_a_millisecond(from_us: u64) {
         while !(from_us..from_us + 100).contains(&(crate::win32::clock::uptime_us() % 1000)) {}
+    }
+
+    /// The main thread alone in its process (no other thread, none
+    /// running): what made Sleep's old 50 ms shortcut.
+    fn lone_main_thread() -> (ApiContext, Flat) {
+        let ctx = own_process();
+        ctx.shared.borrow_mut().main_thread = 1;
+        let memory = Flat(vec![0; 0x100], 1, 0);
+        assert!(alone(&memory) && is_main_thread(&ctx, memory.current_thread()));
+        (ctx, memory)
+    }
+
+    #[test]
+    fn sleep_alone_in_its_process_lasts_the_time_asked() {
+        // #448: the lone main thread slept at most 50 ms whatever it asked,
+        // so cmd's `timeout /t 45` (Sleep(1000) a second) was over in about
+        // 2 s. The time passes on GetTickCount's clock too.
+        for name in ["Sleep", "SleepEx"] {
+            let (ctx, mut memory) = lone_main_thread();
+            let ticks = ctx.shared.borrow().ticks();
+            let began = std::time::Instant::now();
+            assert_eq!(dispatch(&ctx, &mut memory, name, &[150, 0]).unwrap().value, 0);
+            let took = began.elapsed();
+            assert!(took >= std::time::Duration::from_millis(150), "{name}: {took:?}");
+            assert!(took < std::time::Duration::from_secs(5), "{name}: {took:?}");
+            assert!(ctx.shared.borrow().ticks() - ticks >= 150, "{name}: GetTickCount went on as long");
+        }
+    }
+
+    #[test]
+    fn kernel32s_sleep_lasts_the_time_asked_too() {
+        // The other Sleep (kernel32's table) had the same 50 ms cap (#448).
+        let (ctx, mut memory) = lone_main_thread();
+        let began = std::time::Instant::now();
+        assert_eq!(crate::win32::kernel32::dispatch(&ctx, &mut memory, "Sleep", &[120]).unwrap().value, 0);
+        assert!(began.elapsed() >= std::time::Duration::from_millis(120), "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn a_pause_alone_lasts_the_time_asked() {
+        // The subsystem's own waits (the service dispatcher's) went the
+        // same way as Sleep alone (#448).
+        let (ctx, mut memory) = lone_main_thread();
+        let began = std::time::Instant::now();
+        assert!(pause(&ctx, &mut memory, 120));
+        assert!(began.elapsed() >= std::time::Duration::from_millis(120), "{:?}", began.elapsed());
     }
 
     #[test]

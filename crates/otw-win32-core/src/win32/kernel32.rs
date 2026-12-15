@@ -607,10 +607,9 @@ pub fn dispatch(
                 4,
             ))
         }
-        "Sleep" => {
-            crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(args[0].min(50) as u64)));
-            ok(0)
-        }
+        // (Programs' Sleep goes to `sync`, first in the dispatch; a call
+        // made here waits as that one does: the whole time, #448.)
+        "Sleep" => crate::win32::sync::dispatch(ctx, memory, "Sleep", args),
         "GetCurrentProcess" => ok(0xFFFF_FFFF),
         "GetCurrentThread" => ok(0xFFFF_FFFE),
         "GetCurrentProcessId" => ok(ctx.shared.borrow().pid),
