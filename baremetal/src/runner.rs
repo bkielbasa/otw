@@ -132,7 +132,25 @@ pub fn report() {
     let runners = RUNNERS.lock().unwrap();
     for &runner in runners.iter() {
         let runner = unsafe { &*(runner as *const Runner) };
-        let Some(_hold) = otw_vm::kernel::lock::Hold::look(&runner.lock) else { continue };
+        // A lock held for good would hold the reports up for good: try
+        // for a while, then say who holds it.
+        let mut hold = None;
+        for _ in 0..200 {
+            if runner.lock.abandoned() {
+                break;
+            }
+            hold = otw_vm::kernel::lock::Hold::try_urgent(&runner.lock);
+            if hold.is_some() {
+                break;
+            }
+            crate::sched::sleep_us(1000);
+        }
+        let Some(_hold) = hold else {
+            if !runner.lock.abandoned() {
+                lines.push(alloc::format!("OTW kernel: [threads] {}: its lock is {}", runner.name, runner.lock.holder_said()));
+            }
+            continue;
+        };
         let mut recent = runner.recent_calls(6);
         recent.reverse();
         let mut counts: Vec<(String, u64)> = core::mem::take(&mut *runner.counts.borrow_mut()).into_iter().collect();

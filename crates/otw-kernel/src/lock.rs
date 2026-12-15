@@ -544,6 +544,21 @@ impl BigLock {
         }
     }
 
+    /// Who holds it, for a report that found it taken: where the holder
+    /// took it and what it said it does (both known with
+    /// OTW_TRACE_LONG_WAITS or the profiler on), and how deep its hold is.
+    pub fn holder_said(&self) -> String {
+        let (depth, thread) = {
+            let owner = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+            (owner.depth, owner.thread)
+        };
+        let doing = self.doing.load(std::sync::atomic::Ordering::Relaxed);
+        let taken_at = self.taken_at.load(std::sync::atomic::Ordering::Relaxed);
+        let what = if doing == 0 { "?" } else { unsafe { *(doing as *const &'static str) } };
+        let at = if taken_at == 0 { None } else { Some(unsafe { &*(taken_at as *const core::panic::Location<'static>) }) };
+        format!("held by {thread:?} {depth} deep, taken at {at:?}, in {what}")
+    }
+
     /// Whether this host thread holds it (what everything touching the
     /// process's state — not thread-safe — must check first).
     pub fn held(&self) -> bool {
@@ -887,6 +902,34 @@ mod tests {
             assert!(started.elapsed() < std::time::Duration::from_secs(10), "no thread came to wait");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+
+    /// #440: a status report that finds a process's lock held does not
+    /// wait for it (held for good, it stopped every report after it): it
+    /// tries (`Hold::try_urgent`) and says who holds it.
+    #[test]
+    fn a_report_finds_a_held_lock_busy_and_says_who_holds_it() {
+        let lock = BigLock::new();
+        let free = lock.holder_said();
+        assert!(free.starts_with("held by None 0 deep"), "{free}");
+        let (taken, done) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+        let holder = {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                lock.acquire();
+                lock.acquire();
+                taken.0.send(std::thread::current().id()).unwrap();
+                done.1.recv().unwrap();
+                lock.release();
+                lock.release();
+            })
+        };
+        let id = taken.1.recv().unwrap();
+        assert!(Hold::try_urgent(&lock).is_none(), "a look does not wait for a held lock");
+        assert!(lock.holder_said().starts_with(&format!("held by Some({id:?}) 2 deep")), "{}", lock.holder_said());
+        done.0.send(()).unwrap();
+        holder.join().unwrap();
+        assert!(Hold::try_urgent(&lock).is_some());
     }
 
     #[test]
