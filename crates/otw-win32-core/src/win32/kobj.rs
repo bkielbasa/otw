@@ -251,6 +251,8 @@ pub struct Kernel {
     pub process_tokens: HashMap<u32, crate::win32::security::Token>,
     /// Who has the foreground window (`foreground`).
     pub foreground: crate::win32::foreground::Foreground,
+    /// Threads whose input `AttachThreadInput` joined: (attached, to).
+    pub input_attached: Vec<(u32, u32)>,
     /// Windows of one process shown in another's (`embed`).
     pub embed: crate::win32::embed::Shared,
 }

@@ -777,7 +777,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             unicode::write_wide(memory, args[0], &units, false);
             ok(args[1])
         }
-        "RegisterHotKey" | "UnregisterHotKey" | "AttachThreadInput" | "SetWindowContextHelpId" | "TrackMouseEvent" => ok(1),
+        "AttachThreadInput" => ok(crate::win32::kobj::with(|k| k.attach_input(args[0], args[1], args[2] != 0)) as u32),
+        "RegisterHotKey" | "UnregisterHotKey" | "SetWindowContextHelpId" | "TrackMouseEvent" => ok(1),
         "GetWindowContextHelpId" => ok(0),
         "ShowCursor" => {
             let shared = ctx.shared.borrow();

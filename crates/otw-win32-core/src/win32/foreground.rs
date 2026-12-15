@@ -12,6 +12,9 @@
 //! * it has it already,
 //! * the foreground process started it,
 //! * the foreground process allowed it (`AllowSetForegroundWindow`),
+//! * one of its threads shares its input with a thread of the foreground
+//!   process (`AttachThreadInput`: NotepadNext brings its window forward
+//!   so when a second copy hands it a file, #35),
 //! * the user clicked one of its windows or picked it on the taskbar
 //!   ([`set_by_user`]).
 //!
@@ -53,7 +56,41 @@ impl Kernel {
         if self.processes.get(&pid).is_some_and(|p| p.parent == fg.pid) {
             return true;
         }
-        matches!(fg.allowed, Some(allowed) if allowed == ASFW_ANY || allowed == pid)
+        if matches!(fg.allowed, Some(allowed) if allowed == ASFW_ANY || allowed == pid) {
+            return true;
+        }
+        self.input_joined(pid, fg.pid)
+    }
+
+    /// Whether a thread of `pid` and one of `other` share their input
+    /// (`AttachThreadInput`; one input queue, so the foreground one for
+    /// both). Threads that ended share nothing.
+    fn input_joined(&self, pid: u32, other: u32) -> bool {
+        let of = |thread| crate::win32::tid::process_of(thread);
+        self.input_attached.iter().any(|&(a, b)| {
+            let (a, b) = (of(a), of(b));
+            (a == Some(pid) && b == Some(other)) || (a == Some(other) && b == Some(pid))
+        })
+    }
+
+    /// `AttachThreadInput(attach, to, on)`: whether it did. Both threads
+    /// must be live and differ.
+    pub fn attach_input(&mut self, attach: u32, to: u32, on: bool) -> bool {
+        let live = |thread| crate::win32::tid::process_of(thread).is_some();
+        if attach == to || !live(attach) || !live(to) {
+            return false;
+        }
+        let joined = |&(a, b): &(u32, u32)| (a, b) == (attach, to);
+        if on {
+            if !self.input_attached.iter().any(joined) {
+                self.input_attached.push((attach, to));
+            }
+            true
+        } else {
+            let before = self.input_attached.len();
+            self.input_attached.retain(|pair| !joined(pair));
+            self.input_attached.len() != before
+        }
     }
 
     /// Process `pid` asks for the foreground for its visible top-level
@@ -317,6 +354,30 @@ mod tests {
         // No window anywhere: the front one.
         assert_eq!(keyboard_program(&[(0x100, false), (0x200, false)], fg(0)), Some(1));
         assert_eq!(keyboard_program(&[], fg(0)), None);
+    }
+
+    #[test]
+    fn a_thread_attached_to_the_foreground_threads_input_may_take_it() {
+        let mut k = kernel();
+        let front = crate::win32::tid::new_thread(0x100);
+        let back = crate::win32::tid::new_thread(0x400);
+        k.set_foreground(0x100, 0x1010);
+        assert!(!k.take_foreground(0x400, 0x4010));
+        // NotepadNext: AttachThreadInput(the foreground window's thread,
+        // its own thread, TRUE), SetForegroundWindow, then detach.
+        assert!(k.attach_input(front, back, true));
+        assert!(k.take_foreground(0x400, 0x4010));
+        assert_eq!(k.foreground.pid, 0x400);
+        assert!(k.attach_input(front, back, false));
+        assert!(!k.attach_input(front, back, false), "not attached any more");
+        k.set_foreground(0x100, 0x1010);
+        assert!(!k.take_foreground(0x400, 0x4010));
+        // Itself, or a thread that ended: refused.
+        assert!(!k.attach_input(back, back, true));
+        assert!(k.attach_input(back, front, true));
+        crate::win32::tid::thread_ended(back);
+        assert!(!k.take_foreground(0x400, 0x4010));
+        assert!(!k.attach_input(front, back, true));
     }
 
     #[test]
