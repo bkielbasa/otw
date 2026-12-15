@@ -16,8 +16,11 @@
 //! count, a struct and its fields, ...). The builder is OTW's: a vtable of
 //! built-in entry points (`OTW_RoIid_...`) recording what it was told.
 //!
-//! 64-bit callers only (the locator's and builder's methods are `this`
-//! calls with whole pointers).
+//! For 64-bit callers and 32-bit ones (#444: the .NET Framework's 32-bit
+//! runtime asks too). The locator's and builder's methods are `this`
+//! calls with pointer-sized arguments; a 32-bit caller's are `stdcall`,
+//! each argument (a GUID by reference) one stack slot, and its arrays
+//! and vtables hold 4-byte pointers.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -28,7 +31,6 @@ use crate::win32::{unicode, ApiContext, GuestMemory};
 
 const S_OK: u64 = 0;
 const E_INVALIDARG: u64 = 0x8007_0057;
-const E_NOTIMPL: u64 = 0x8000_4001;
 const E_OUTOFMEMORY: u64 = 0x8007_000E;
 /// RO_E_METADATA_NAME_NOT_FOUND: the locator did not know a name.
 const RO_E_METADATA_NAME_NOT_FOUND: u64 = 0x8000_000F;
@@ -192,11 +194,13 @@ fn wide(memory: &mut dyn GuestMemory, va: u64) -> String {
     String::from_utf16_lossy(&unicode::read_wstr(memory, va as u32))
 }
 
-/// `count` wide strings from an array of pointers.
+/// `count` wide strings from an array of pointers (of the process's
+/// width).
 fn wide_array(memory: &mut dyn GuestMemory, array: u64, count: u64) -> Vec<String> {
+    let width = memory.ptr_size();
     (0..count.min(256))
         .map(|i| {
-            let at = memory.read_ptr(array as u32 + i as u32 * 8).unwrap_or(0);
+            let at = memory.read_ptr(array as u32 + i as u32 * width).unwrap_or(0);
             wide(memory, at)
         })
         .collect()
@@ -217,11 +221,12 @@ fn builder(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
         return made;
     }
     let names = entry_names();
-    let table = ctx.shared.borrow_mut().heap.alloc(8 * names.len() as u32 + 16).unwrap_or(0);
+    let width = memory.ptr_size();
+    let table = ctx.shared.borrow_mut().heap.alloc(width * names.len() as u32 + 16).unwrap_or(0);
     for (index, name) in names.iter().enumerate() {
-        let _ = memory.write_ptr(table + 8 * index as u32, u64::from(ctx.builtin_proc(name)));
+        let _ = memory.write_ptr(table + width * index as u32, u64::from(ctx.builtin_proc(name)));
     }
-    let object = table + 8 * names.len() as u32;
+    let object = table + width * names.len() as u32;
     let _ = memory.write_ptr(object, u64::from(table));
     ctx.shared.borrow_mut().ext.get_mut::<State>().builder = object;
     object
@@ -279,9 +284,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     Some(match name {
         // (element count, elements, locator, &iid, &extra)
         "RoGetParameterizedTypeInstanceIID" => {
-            if memory.ptr_size() != 8 {
-                return Some(E_NOTIMPL);
-            }
             let names = wide_array(memory, arg(1), arg(0));
             if names.is_empty() || arg(2) == 0 || arg(3) == 0 {
                 return Some(E_INVALIDARG);
@@ -386,6 +388,68 @@ mod tests {
         // A name nobody knows; too few arguments.
         assert_eq!(sig(&["Unknown.Type"]), Err(RO_E_METADATA_NAME_NOT_FOUND));
         assert_eq!(sig(&["Windows.Foundation.Collections.IIterable`1"]), Err(E_INVALIDARG));
+    }
+
+    /// A 32-bit caller (#444): its array of names holds 4-byte pointers,
+    /// its locator's Locate is a stdcall method that tells the builder
+    /// (a vtable of 4-byte entries) what the name is.
+    #[test]
+    fn a_32_bit_caller_gets_the_iid_too() {
+        struct Process<'a> {
+            ctx: &'a ApiContext,
+            bytes: std::collections::BTreeMap<u32, u8>,
+            located: Vec<String>,
+        }
+        const LOCATOR: u32 = 0x9000;
+        const LOCATE: u32 = 0x7000_0000;
+        const GUID_AT: u32 = 0x9100;
+        impl GuestMemory for Process<'_> {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                for (i, b) in bytes.iter().enumerate() {
+                    self.bytes.insert(va + i as u32, *b);
+                }
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+            fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+                // IRoMetaDataLocator::Locate(this, name, builder).
+                assert_eq!((func, args.len(), args[0]), (u64::from(LOCATE), 3, u64::from(LOCATOR)));
+                let name = wide(self, args[1]);
+                self.located.push(name.clone());
+                if name != "Windows.Foundation.Collections.IIterable`1" {
+                    return Some(RO_E_METADATA_NAME_NOT_FOUND);
+                }
+                // The builder's vtable: 4-byte entries.
+                let table = self.read_u32(args[2] as u32).unwrap();
+                assert_eq!(self.read_u32(table + 4 * 8), Some(self.ctx.builtin_proc("OTW_RoIid_SetParameterizedInterface")));
+                let _ = self.write_bytes(GUID_AT, &guid_from(IITERABLE));
+                let ctx = self.ctx;
+                call(ctx, self, "OTW_RoIid_SetParameterizedInterface", &[args[2], u64::from(GUID_AT), 1])
+            }
+        }
+        let ctx = ApiContext::default();
+        let mut memory = Process { ctx: &ctx, bytes: Default::default(), located: Vec::new() };
+        let _ = memory.write_u32(LOCATOR, LOCATOR + 0x10);
+        let _ = memory.write_u32(LOCATOR + 0x10, LOCATE);
+        let (generic, string) = (0xA000, 0xA100);
+        unicode::write_wide(&mut memory, generic, &"Windows.Foundation.Collections.IIterable`1".encode_utf16().collect::<Vec<_>>(), true);
+        unicode::write_wide(&mut memory, string, &"String".encode_utf16().collect::<Vec<_>>(), true);
+        let names = 0xA200;
+        let _ = memory.write_u32(names, generic);
+        let _ = memory.write_u32(names + 4, string);
+        let iid = 0xA300;
+        assert_eq!(call(&ctx, &mut memory, "RoGetParameterizedTypeInstanceIID", &[2, u64::from(names), u64::from(LOCATOR), u64::from(iid), 0]), Some(S_OK));
+        let got: [u8; 16] = memory.read_bytes(iid, 16).unwrap().try_into().unwrap();
+        assert_eq!(guid_text(&got), "{e2fcc7c1-3bfc-5a0b-b2b0-72e769d1cb7e}", "IIterable<String>");
+        assert_eq!(memory.located, ["Windows.Foundation.Collections.IIterable`1"], "String is fundamental");
+        // The builder's methods pop `this` and their arguments.
+        assert_eq!(arg_count("OTW_RoIid_SetParameterizedInterface"), Some(3));
+        assert_eq!(crate::win32::x86::arg_count("KERNEL32.dll", "OTW_RoIid_SetStruct"), Some(4));
     }
 
     #[test]
