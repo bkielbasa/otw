@@ -12,10 +12,12 @@
     <RootNamespace>OtwWpf</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Cultures from Windows' NLS (kernel32), not ICU. WPF asks for its
-         language's specific culture; with InvariantGlobalization that
-         throws, and the exception a finally raises while it unwinds
-         takes CoreCLR down on OTW (a collided unwind, see the issue). -->
+    <!-- Cultures from Windows' NLS (kernel32), not ICU. With
+         InvariantGlobalization instead, WPF's request for its language's
+         specific culture throws and its catch block throws again (a
+         collided unwind, #437, #451). OTW now gets through that and on
+         to the first text WPF lays out, which needs DirectWrite's text
+         analyzer (#439). -->
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
   </ItemGroup>
 </Project>
