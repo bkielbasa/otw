@@ -4991,6 +4991,73 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x2000);
     }
 
+    /// #424: another thread's `uc_emu_stop` (an unmap's barrier) asks for
+    /// the stop first and requests the exit after it. A CPU that reached an
+    /// API thunk in between skipped the thunk's hook (a stop was asked
+    /// for) and, with no exit requested yet, ran the thunk's own `ret`:
+    /// the call did nothing and returned with its arguments still on the
+    /// stack. 32-bit Firefox's `readLock` then popped its caller's EBP as
+    /// the return address and ran its stack. The CPU now leaves before the
+    /// instruction whose hooks it skips, and makes the call when it goes
+    /// on. `otw_ask_stop_only` stands in for the stopping thread caught
+    /// between its two stores.
+    #[test]
+    fn a_stop_asked_for_as_a_call_is_reached_does_not_skip_the_call() {
+        unsafe extern "C" {
+            fn otw_ask_stop_only(uc: *mut std::ffi::c_void);
+        }
+        const THUNK: u64 = 0x2000;
+        const SLOT: u64 = 0x10010;
+        let mut uc = engine32(false);
+        let code = [
+            0xA3, 0x00, 0x00, 0x01, 0x00, // mov [0x10000], eax (the stop comes here)
+            0x6A, 0x55, // push 0x55 (the argument)
+            0xFF, 0x15, 0x10, 0x00, 0x01, 0x00, // call [SLOT]
+            0x89, 0xE3, // mov ebx, esp
+        ];
+        let end = 0x1000 + code.len() as u64;
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.mem_write(SLOT, &(THUNK as u32).to_le_bytes()).unwrap();
+        uc.mem_write(THUNK, &[0xC3]).unwrap(); // a thunk: `ret`, as OTW's
+        let asked = Rc::new(std::cell::Cell::new(false));
+        let ask = asked.clone();
+        uc.add_mem_hook(HookType::MEM_WRITE, 0x10000, 0x10003, move |uc, _, _, _, _| {
+            if !ask.replace(true) {
+                // SAFETY: the hook's own engine, open.
+                unsafe { otw_ask_stop_only(uc.get_handle() as *mut _) };
+            }
+            true
+        })
+        .unwrap();
+        // The call, as the thunk hook makes it: stdcall, one argument.
+        let calls = Rc::new(std::cell::Cell::new(0));
+        let counted = calls.clone();
+        uc.add_code_hook(THUNK, THUNK, move |uc, _, _| {
+            counted.set(counted.get() + 1);
+            let esp = uc.reg_read(Reg::ESP).unwrap();
+            let mut back = [0u8; 4];
+            uc.mem_read(esp, &mut back).unwrap();
+            uc.reg_write(Reg::EAX, 0x1234).unwrap();
+            uc.reg_write(Reg::ESP, esp + 8).unwrap();
+            uc.reg_write(Reg::EIP, u32::from_le_bytes(back) as u64).unwrap();
+        })
+        .unwrap();
+        let mut pc = 0x1000;
+        // A stopped run goes on where it stopped, as `emulate` does.
+        for _ in 0..4 {
+            uc.emu_start(pc, end, 0, 0).unwrap();
+            pc = uc.reg_read(Reg::EIP).unwrap();
+            if pc == end {
+                break;
+            }
+        }
+        assert!(asked.get());
+        assert_eq!(pc, end);
+        assert_eq!(calls.get(), 1, "the call was made once (its hook skipped, the thunk's `ret` ran instead)");
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 0x1234);
+        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), 0x30000, "the call popped its argument");
+    }
+
     /// A stop asked for while no run is going (it has nothing to stop)
     /// does not end the next run: `uc_emu_start` clears it before it
     /// looks at the stop request (#410).

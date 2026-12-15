@@ -156,3 +156,14 @@ Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
   with a 60 s limit, was stopped as timed out within milliseconds. The flag
   is now set in one store; `_timeout_fn` compares the elapsed time signed,
   so a clock that goes back waits on instead of ending the run.
+- `uc.c` (#424): `helper_uc_tracecode` skips an instruction's hooks once a
+  stop was asked for (`stop_request`); it now also requests the exit
+  (`cpu_exit`), so that the check after it leaves before the instruction
+  runs, and the instruction runs with its hooks when the CPU goes on.
+  `uc_emu_stop` from another thread sets `stop_request` first and the exit
+  request after it: a CPU that reached a hooked instruction in between ran
+  it without its hooks. OTW's API thunks are `ret` instructions whose hook
+  makes the call: the call did nothing and returned with its arguments on
+  the stack (32-bit Firefox ran its own stack). Tests only:
+  `otw_ask_stop_only(uc)` sets `stop_request` alone, as that thread has
+  done before its `cpu_exit`.

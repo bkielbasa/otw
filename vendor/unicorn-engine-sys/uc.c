@@ -625,6 +625,15 @@ void otw_before_start(uc_engine *uc, void (*fn)(void *), void *data)
     uc->before_start_data = data;
 }
 
+/* OTW (#424), tests only: what another thread's uc_emu_stop has done
+ * before its cpu_exit: the stop asked for, the exit not yet requested.
+ * That thread, off its CPU in between, leaves the engine so for a while. */
+UNICORN_EXPORT
+void otw_ask_stop_only(uc_engine *uc)
+{
+    uc->stop_request = true;
+}
+
 /* OTW (#297): the code of the vectored exception handler that an ARM64
  * Windows host registers for the code buffer (translate-all.c,
  * alloc_code_gen_buffer): 32 bytes at `out` that keep x0 (the exception
@@ -2298,6 +2307,14 @@ void helper_uc_tracecode(int32_t size, uc_hook_idx index, void *handle,
 
     // the last callback may already asked to stop emulation
     if (uc->stop_request && !not_allow_stop) {
+        // OTW (#424): the hooks are skipped, so the instruction must not
+        // run either: leave before it (the check after this call), and
+        // run it with its hooks when the CPU goes on. Another thread's
+        // uc_emu_stop sets stop_request first and the exit request
+        // (cpu_exit) after it; a CPU that got here in between ran the
+        // instruction without its hooks (OTW's API thunks are `ret`: a
+        // call that did nothing and left its arguments on the stack).
+        cpu_exit(uc->cpu);
         return;
     } else if (not_allow_stop && uc->stop_request) {
         revert_uc_emu_stop(uc);
@@ -2347,6 +2364,8 @@ void helper_uc_tracecode(int32_t size, uc_hook_idx index, void *handle,
         if (not_allow_stop && uc->stop_request) {
             revert_uc_emu_stop(uc);
         } else if (!not_allow_stop && uc->stop_request) {
+            // OTW (#424): as above, for the hooks left.
+            cpu_exit(uc->cpu);
             break;
         }
     }
