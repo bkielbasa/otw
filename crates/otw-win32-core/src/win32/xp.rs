@@ -335,13 +335,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let offset = args[3];
             let length = if args[4] != 0 { args[4] } else { size.saturating_sub(offset) };
             // 64-bit programs map big files (Firefox its 50 MB archives):
-            // their views get address space of their own.
-            let x64 = ctx.shared.borrow().x64;
-            let view = if x64 { memory.map_region(crate::kernel::memory::POOL_BASE, length.max(1)) } else { ctx.shared.borrow_mut().heap.alloc(length.max(1)) };
+            // their views get address space of their own. So does an
+            // image's view: the .NET runtime maps its assemblies so, and
+            // refuses an image that does not start on a page (#444: the
+            // 32-bit runtime's mscorlib.dll, in a view from the heap).
+            let image = ctx.shared.borrow().image_mappings.contains(&args[0]);
+            let own = own_view_region(ctx, image);
+            let view = if own { memory.map_region(crate::kernel::memory::POOL_BASE, length.max(1)) } else { ctx.shared.borrow_mut().heap.alloc(length.max(1)) };
             let Some(view) = view else {
                 return ok(0);
             };
-            let image = ctx.shared.borrow().image_mappings.contains(&args[0]);
             if image {
                 // The image laid out at the view, relocated there as
                 // Windows' memory manager does, its header naming the base.
@@ -350,7 +353,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     crate::kernel::loader::map_image("view", &pe).ok()
                 });
                 let Some(laid_out) = laid_out else {
-                    if x64 {
+                    if own {
                         memory.unmap(view, length.max(1));
                     } else {
                         ctx.shared.borrow_mut().heap.free(view);
@@ -377,7 +380,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             } else if !map_shared_file_view(ctx, memory, file, view, offset, length) && !read_file_view(ctx, memory, file, view, offset, length) {
                 // No memory for its contents: the view fails, not the system.
-                if x64 {
+                if own {
                     memory.unmap(view, length.max(1));
                 } else {
                     ctx.shared.borrow_mut().heap.free(view);
@@ -393,10 +396,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if let Some((mapping, offset, length)) = view {
                 save_view(ctx, memory, mapping, args[0], offset, length);
             }
-            let x64 = ctx.shared.borrow().x64;
             let removed = ctx.shared.borrow_mut().mapped_views.remove(&args[0]);
-            if let Some((_, _, length)) = removed {
-                if x64 {
+            if let Some((mapping, _, length)) = removed {
+                let image = ctx.shared.borrow().image_mappings.contains(&mapping);
+                if own_view_region(ctx, image) {
                     memory.unmap(args[0], length.max(1));
                 } else {
                     ctx.shared.borrow_mut().heap.free(args[0]);
@@ -541,6 +544,13 @@ fn read_file_into(ctx: &ApiContext, file: u32, offset: u32, length: u32, out: &m
 }
 
 /// A view of an open file, read into the process's memory at `view`.
+/// Whether a view of a file gets address space of its own (else a block
+/// of the process's heap): in a 64-bit process, and a view of an image
+/// (`SEC_IMAGE`) in any.
+fn own_view_region(ctx: &ApiContext, image: bool) -> bool {
+    image || ctx.shared.borrow().x64
+}
+
 /// SEC_IMAGE in CreateFileMapping's protection.
 pub const SEC_IMAGE: u32 = 0x0100_0000;
 
@@ -756,6 +766,16 @@ mod tests {
         // Moved from its base: the header names where it is.
         let image_base = memory.read_bytes(at + 0x98 + 28, 4).unwrap();
         assert_eq!(u32::from_le_bytes(image_base.try_into().unwrap()), at);
+        // In a 32-bit process too, in address space of its own: the
+        // 32-bit .NET runtime refuses an image off a page boundary, as a
+        // block of the heap was (#444).
+        let ctx32 = opened(&path);
+        ctx32.shared.borrow_mut().x64 = false;
+        let mapping = dispatch(&ctx32, &mut memory, "CreateFileMappingW", &[0x500, 0, SEC_IMAGE | 2, 0, 0, 0]).unwrap().value;
+        let at = dispatch(&ctx32, &mut memory, "MapViewOfFile", &[mapping, 4, 0, 0, 0]).unwrap().value;
+        assert_eq!(at, crate::kernel::memory::POOL_BASE, "a region of its own, not the heap's");
+        assert_eq!(memory.read_bytes(at + 0x2100, 2).unwrap(), [0xFF, 0x25]);
+        assert_eq!(dispatch(&ctx32, &mut memory, "UnmapViewOfFile", &[at]).unwrap().value, 1);
         // A file that is no executable: ERROR_BAD_EXE_FORMAT.
         let text = dir.join("notes.txt");
         std::fs::write(&text, b"not an image").unwrap();
