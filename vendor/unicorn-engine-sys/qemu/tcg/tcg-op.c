@@ -2874,7 +2874,7 @@ void check_exit_request(TCGContext *tcg_ctx)
 
 /*
  * OTW: after a guest load or store. On x86 and AArch64 the slow path of the
- * access checks for an exit itself (cputlb.c's uc_exit_after_access): hooks
+ * access checks for an exit itself (cputlb.c's uc_exit_at_access): hooks
  * run only there. A helper call after every access cost a third of the time
  * of an LZMA decoder (#147). With access hooks installed every access takes
  * the slow path anyway; the check stays as it was then.

@@ -82,9 +82,17 @@ shared host memory, and so that hooks can run guest code:
 - `qemu/tcg/tcg-op.c`, `qemu/accel/tcg/cputlb.c` (#147): on x86 and AArch64
   no helper call after every guest load and store to check for an exit
   (`check_exit_request`); the slow path of an access, where hooks run,
-  checks instead (`uc_exit_after_access`), and an exit asked for from
+  checks instead (`uc_exit_at_access`), and an exit asked for from
   another thread is seen at the next block. With access hooks installed the
   per-access check stays.
+- `qemu/accel/tcg/cputlb.c` (#455): a store's slow path looks for an exit
+  before the store, not after it. Leaving puts the PC back to the start of
+  the guest instruction, as a fault on the access would; after a store that
+  ran the store again, so a read-modify-write instruction (`add [m], r`,
+  `inc [m]`, an unlocked atomic) did its work twice when a stop (another
+  thread's, for an unmap) came during it. Loads still look after the access.
+  The bytes of a store split across pages are stored with no look in
+  between.
 
 - `qemu/include/exec/gen-icount.h`, `qemu/include/tcg/tcg.h`,
   `qemu/accel/tcg/cpu-exec.c` (#163): on x86 and AArch64 the exit check at

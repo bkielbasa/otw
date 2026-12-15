@@ -1906,8 +1906,17 @@ _out:
  * into the translation; an exit asked for from elsewhere (another host
  * thread's uc_emu_stop) is seen at the start of the next block, as QEMU
  * does. See tcg-op.c's check_exit_request_after_access.
+ *
+ * Leaving puts the PC back to the start of the guest instruction, which
+ * runs again from the start: as a fault on the access would, which QEMU's
+ * translators allow for at every access (nothing the instruction did
+ * before it is visible yet). That holds before a store, not after it: an
+ * instruction left after its store ran the store again, so `add [m], r`
+ * added twice (#455: 32-bit Firefox's Snappy compressor, another thread's
+ * stop for an unmap coming during the store). Loads check after the access
+ * (where the access's own hooks may have asked to stop), stores before it.
  */
-static inline void uc_exit_after_access(CPUArchState *env, uintptr_t retaddr)
+static inline void uc_exit_at_access(CPUArchState *env, uintptr_t retaddr)
 {
 #if defined(TARGET_I386) || defined(TARGET_AARCH64)
     struct uc_struct *uc = env->uc;
@@ -1938,7 +1947,7 @@ tcg_target_ulong helper_ret_ldub_mmu(CPUArchState *env, target_ulong addr,
                                      TCGMemOpIdx oi, uintptr_t retaddr)
 {
     tcg_target_ulong value = full_ldub_mmu(env, addr, oi, retaddr);
-    uc_exit_after_access(env, retaddr);
+    uc_exit_at_access(env, retaddr);
     return value;
 }
 
@@ -1953,7 +1962,7 @@ tcg_target_ulong helper_le_lduw_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
     tcg_target_ulong value = full_le_lduw_mmu(env, addr, oi, retaddr);
-    uc_exit_after_access(env, retaddr);
+    uc_exit_at_access(env, retaddr);
     return value;
 }
 
@@ -1968,7 +1977,7 @@ tcg_target_ulong helper_be_lduw_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
     tcg_target_ulong value = full_be_lduw_mmu(env, addr, oi, retaddr);
-    uc_exit_after_access(env, retaddr);
+    uc_exit_at_access(env, retaddr);
     return value;
 }
 
@@ -1983,7 +1992,7 @@ tcg_target_ulong helper_le_ldul_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
     tcg_target_ulong value = full_le_ldul_mmu(env, addr, oi, retaddr);
-    uc_exit_after_access(env, retaddr);
+    uc_exit_at_access(env, retaddr);
     return value;
 }
 
@@ -1998,7 +2007,7 @@ tcg_target_ulong helper_be_ldul_mmu(CPUArchState *env, target_ulong addr,
                                     TCGMemOpIdx oi, uintptr_t retaddr)
 {
     tcg_target_ulong value = full_be_ldul_mmu(env, addr, oi, retaddr);
-    uc_exit_after_access(env, retaddr);
+    uc_exit_at_access(env, retaddr);
     return value;
 }
 
@@ -2007,7 +2016,7 @@ uint64_t helper_le_ldq_mmu(CPUArchState *env, target_ulong addr,
 {
     uint64_t value = load_helper(env, addr, oi, retaddr, MO_LEQ, false,
                                  helper_le_ldq_mmu);
-    uc_exit_after_access(env, retaddr);
+    uc_exit_at_access(env, retaddr);
     return value;
 }
 
@@ -2016,7 +2025,7 @@ uint64_t helper_be_ldq_mmu(CPUArchState *env, target_ulong addr,
 {
     uint64_t value = load_helper(env, addr, oi, retaddr, MO_BEQ, false,
                                  helper_be_ldq_mmu);
-    uc_exit_after_access(env, retaddr);
+    uc_exit_at_access(env, retaddr);
     return value;
 }
 
@@ -2215,6 +2224,10 @@ store_memop(void *haddr, uint64_t val, MemOp op)
         break;
     }
 }
+
+static void store_byte_at_access(CPUArchState *env, target_ulong addr,
+                                 uint8_t val, TCGMemOpIdx oi,
+                                 uintptr_t retaddr);
 
 static inline void
 store_helper(CPUArchState *env, target_ulong addr, uint64_t val,
@@ -2505,7 +2518,12 @@ store_helper(CPUArchState *env, target_ulong addr, uint64_t val,
                 /* Little-endian extract.  */
                 val8 = val >> (i * 8);
             }
-            helper_ret_stb_mmu(env, addr + i, val8, oi, retaddr);
+            /*
+             * OTW: not helper_ret_stb_mmu, which looks for an exit: one
+             * after some of the bytes would run the instruction again
+             * over its own partial store (#455).
+             */
+            store_byte_at_access(env, addr + i, val8, oi, retaddr);
         }
         uc->size_recur_mem = old_size;
         return;
@@ -2515,53 +2533,61 @@ store_helper(CPUArchState *env, target_ulong addr, uint64_t val,
     store_memop(haddr, val, op);
 }
 
+/* One byte of a store split across pages, with no exit check (#455). */
+static void store_byte_at_access(CPUArchState *env, target_ulong addr,
+                                 uint8_t val, TCGMemOpIdx oi,
+                                 uintptr_t retaddr)
+{
+    store_helper(env, addr, val, oi, retaddr, MO_UB);
+}
+
 void helper_ret_stb_mmu(CPUArchState *env, target_ulong addr, uint8_t val,
                         TCGMemOpIdx oi, uintptr_t retaddr)
 {
+    uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_UB);
-    uc_exit_after_access(env, retaddr);
 }
 
 void helper_le_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
+    uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_LEUW);
-    uc_exit_after_access(env, retaddr);
 }
 
 void helper_be_stw_mmu(CPUArchState *env, target_ulong addr, uint16_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
+    uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_BEUW);
-    uc_exit_after_access(env, retaddr);
 }
 
 void helper_le_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
+    uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_LEUL);
-    uc_exit_after_access(env, retaddr);
 }
 
 void helper_be_stl_mmu(CPUArchState *env, target_ulong addr, uint32_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
+    uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_BEUL);
-    uc_exit_after_access(env, retaddr);
 }
 
 void helper_le_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
+    uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_LEQ);
-    uc_exit_after_access(env, retaddr);
 }
 
 void helper_be_stq_mmu(CPUArchState *env, target_ulong addr, uint64_t val,
                        TCGMemOpIdx oi, uintptr_t retaddr)
 {
+    uc_exit_at_access(env, retaddr);
     store_helper(env, addr, val, oi, retaddr, MO_BEQ);
-    uc_exit_after_access(env, retaddr);
 }
 
 /*

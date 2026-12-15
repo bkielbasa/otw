@@ -4482,6 +4482,47 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1000);
     }
 
+    /// #455: a stop asked for before an instruction's store, seen on the
+    /// store's slow path, leaves before the store, as a fault there would:
+    /// the instruction then runs once. Unicorn stored and only then left,
+    /// with the PC put back to the instruction, which ran again: an
+    /// `add [m], r` added twice. 32-bit Firefox's Snappy compressor added
+    /// its input's base to a match candidate twice and read 0x95bf0763.
+    ///
+    /// The stop comes from a hook on `out` (I/O hooks do not look for
+    /// exits after them); the `add` after it loads on the fast path and
+    /// stores on the slow one (its data shares a page with translated
+    /// code). As OTW does, the CPU is started again where it stopped until
+    /// it reaches the end.
+    #[test]
+    fn a_stop_seen_at_a_store_leaves_before_it_and_the_instruction_runs_once() {
+        let mut uc = engine32(false);
+        uc.add_insn_out_hook(|uc, _, _, _| {
+            uc.emu_stop().unwrap();
+        })
+        .unwrap();
+        let code = [
+            0xE6, 0x80, // out 0x80, al
+            0x83, 0x05, 0x00, 0x18, 0x00, 0x00, 0x05, // add dword [0x1800], 5
+            0xBE, 0x01, 0x00, 0x00, 0x00, // mov esi, 1
+        ];
+        uc.mem_write(0x1000, &code).unwrap();
+        let end = 0x1000 + code.len() as u64;
+        let mut starts = 0;
+        let mut pc = 0x1000;
+        while pc != end && starts < 10 {
+            uc.emu_start(pc, end, 0, 0).unwrap();
+            pc = uc.reg_read(Reg::EIP).unwrap();
+            starts += 1;
+        }
+        assert_eq!(pc, end);
+        assert!(starts > 1, "the hook's stop stopped the CPU");
+        let mut word = [0u8; 4];
+        uc.mem_read(0x1800, &mut word).unwrap();
+        assert_eq!(u32::from_le_bytes(word), 5, "the add ran once");
+        assert_eq!(uc.reg_read(Reg::ESI).unwrap(), 1);
+    }
+
     /// Another host thread's stop (OTW's barrier, a process ending) ends a
     /// loop of loads and stores that never leaves the guest: the CPU sees
     /// it at the next block.
