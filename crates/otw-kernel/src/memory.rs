@@ -1441,7 +1441,7 @@ impl ApiOutcome {
 }
 
 /// Read a NUL-terminated byte string (at most 4 KiB).
-pub fn read_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
+pub fn read_cstr(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
     if va == 0 {
         return Vec::new();
     }
@@ -1465,7 +1465,7 @@ pub fn read_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
 /// A NUL-terminated string of any length (`lstrlenA` and the like read
 /// whole documents: Notepad checks a file it loaded has no NUL in it), up to
 /// the first unreadable byte.
-pub fn read_long_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u8> {
+pub fn read_long_cstr(memory: &mut dyn GuestMemory, va: u32) -> Vec<u8> {
     const LIMIT: u32 = 1 << 28;
     let mut result = Vec::new();
     if va == 0 {
@@ -1492,7 +1492,7 @@ pub fn read_long_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> Vec<u
     result
 }
 
-pub fn write_cstr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, bytes: &[u8]) -> Option<()> {
+pub fn write_cstr(memory: &mut dyn GuestMemory, va: u32, bytes: &[u8]) -> Option<()> {
     if va == 0 {
         return Some(());
     }

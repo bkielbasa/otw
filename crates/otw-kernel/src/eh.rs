@@ -49,15 +49,15 @@ pub const CTX_EIP: u32 = 0xB8;
 pub const CTX_EFLAGS: u32 = 0xC0;
 pub const CTX_ESP: u32 = 0xC4;
 
-pub fn rd<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> u32 {
+pub fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
     memory.read_u32(va).unwrap_or(0)
 }
 
-pub fn rdi<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> i32 {
+pub fn rdi(memory: &mut dyn GuestMemory, va: u32) -> i32 {
     rd(memory, va) as i32
 }
 
-pub fn wr<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, value: u32) {
+pub fn wr(memory: &mut dyn GuestMemory, va: u32, value: u32) {
     let _ = memory.write_u32(va, value);
 }
 
@@ -67,7 +67,7 @@ pub fn trace() -> bool {
 
 /// Whether an exception registration record lies on the running thread's
 /// stack (bounds from its TIB).
-fn on_stack<M: GuestMemory + ?Sized>(memory: &mut M, address: u32) -> bool {
+fn on_stack(memory: &mut dyn GuestMemory, address: u32) -> bool {
     let tib = memory.current_tib();
     let (top, bottom) = if tib == TIB_BASE {
         (STACK_TOP, STACK_BASE)
@@ -81,7 +81,7 @@ fn on_stack<M: GuestMemory + ?Sized>(memory: &mut M, address: u32) -> bool {
 /// The handler address of the registration record the dispatcher links in
 /// around every handler it calls (NTDLL's `RtlpExecuteHandlerForException`
 /// frame). The dispatcher recognises it and never calls it.
-fn dispatcher_frame_handler<M: GuestMemory + ?Sized>(memory: &M) -> u32 {
+fn dispatcher_frame_handler(memory: &dyn GuestMemory) -> u32 {
     memory.exception_dispatcher().unwrap_or(DISPATCHER_FRAME_HANDLER)
 }
 
@@ -97,8 +97,8 @@ const DISPATCHER_FRAME_HANDLER: u32 = 0xFFFF_FFF0;
 /// when it jumps to the code after the `catch`, unlinks it again
 /// (`_UnwindNestedFrames`, `_JumpToContinuation`): without the record it
 /// relinks a frame of the program onto itself and the chain loops.
-fn call_handler<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+fn call_handler(
+    memory: &mut dyn GuestMemory,
     handler: u32,
     record: u32,
     frame: u32,
@@ -112,7 +112,8 @@ fn call_handler<M: GuestMemory + ?Sized>(
     let own = (esp - 0x10) & !3;
     let head = rd(memory, tib);
     wr(memory, own, head);
-    wr(memory, own + 4, dispatcher_frame_handler(memory));
+    let own_handler = dispatcher_frame_handler(memory);
+    wr(memory, own + 4, own_handler);
     wr(memory, own + 8, frame);
     wr(memory, tib, own);
     let result = memory.call_guest(handler, &[record, frame, context, 0]);
@@ -136,8 +137,8 @@ enum Dispatch {
 /// `RaiseException` from inside a system call: the thread continues in the
 /// dispatcher with a record for `code` and a context that returns from the
 /// call (popping `arg_count` stack arguments).
-pub fn raise<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn raise(
+    memory: &mut dyn GuestMemory,
     code: u32,
     flags: u32,
     params: &[u32],
@@ -198,7 +199,7 @@ pub fn raise<M: GuestMemory + ?Sized>(
     ApiOutcome::new(0, arg_count)
 }
 
-fn resume_from_context<M: GuestMemory + ?Sized>(memory: &mut M, context: u32) -> Resume {
+fn resume_from_context(memory: &mut dyn GuestMemory, context: u32) -> Resume {
     Resume {
         eip: rd(memory, context + CTX_EIP),
         esp: rd(memory, context + CTX_ESP),
@@ -238,7 +239,7 @@ pub const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 /// EXCEPTION_CONTINUE_EXECUTION. `Some(true)` if one did, `Some(false)` if
 /// none did, `None` if one took over (resumed elsewhere, or the process is
 /// ending). The same for both lists and for both widths of process.
-pub fn call_vectored<M: GuestMemory + ?Sized>(memory: &mut M, handlers: &[u64], pointers: u64) -> Option<bool> {
+pub fn call_vectored(memory: &mut dyn GuestMemory, handlers: &[u64], pointers: u64) -> Option<bool> {
     for &handler in handlers {
         let result = memory.call_guest_at(handler, &[pointers]);
         if trace() {
@@ -256,8 +257,8 @@ pub fn call_vectored<M: GuestMemory + ?Sized>(memory: &mut M, handlers: &[u64], 
 
 /// [`dispatcher_with`] for a process with no vectored handlers and no
 /// top-level filter.
-pub fn dispatcher<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn dispatcher(
+    memory: &mut dyn GuestMemory,
     record: u32,
     context: u32,
 ) -> ApiOutcome {
@@ -274,8 +275,8 @@ pub fn dispatcher<M: GuestMemory + ?Sized>(
 /// resumes. Either a handler takes over, the context is resumed (possibly
 /// as changed by a handler), or the process terminates with the exception
 /// code (#284).
-pub fn dispatcher_with<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn dispatcher_with(
+    memory: &mut dyn GuestMemory,
     record: u32,
     context: u32,
     handlers: &Vectored,
@@ -362,7 +363,7 @@ fn terminate(code: u32) -> ApiOutcome {
     }
 }
 
-fn dispatch<M: GuestMemory + ?Sized>(memory: &mut M, record: u32, context: u32) -> Dispatch {
+fn dispatch(memory: &mut dyn GuestMemory, record: u32, context: u32) -> Dispatch {
     let tib = memory.current_tib();
     let own_handler = dispatcher_frame_handler(memory);
     let mut frame = rd(memory, tib);
@@ -409,8 +410,8 @@ fn dispatch<M: GuestMemory + ?Sized>(memory: &mut M, record: u32, context: u32) 
 
 /// RtlUnwind: call every handler above `target` with EH_UNWINDING so they
 /// run their cleanup, popping them from the chain.
-pub fn global_unwind<M: GuestMemory + ?Sized>(
-    memory: &mut M,
+pub fn global_unwind(
+    memory: &mut dyn GuestMemory,
     target: u32,
     record: u32,
     context: u32,

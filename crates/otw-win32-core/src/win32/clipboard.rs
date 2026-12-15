@@ -830,7 +830,7 @@ pub fn dispatch(
             ClipFormat::Standard(_) => ok(0),
         },
         _ => {
-            let _ = read_cstr::<dyn GuestMemory>;
+            let _ = read_cstr;
             None
         }
     }

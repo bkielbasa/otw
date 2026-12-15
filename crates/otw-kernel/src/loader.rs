@@ -555,19 +555,19 @@ pub fn image_window(name: &str, image: &PeImage, start: usize, len: usize) -> Re
 /// each of its processes loads it). What `map_image` and `relocate`
 /// (`relocate64`) do, for that base. Ok(false) when the memory could not
 /// be written.
-pub fn map_image_into<M: crate::memory::GuestMemory + ?Sized>(
+pub fn map_image_into(
     name: &str,
     image: &PeImage,
-    memory: &mut M,
+    memory: &mut dyn crate::memory::GuestMemory,
     base: u32,
 ) -> Result<bool, LoadError> {
     map_image_windows(name, image, memory, base, MAP_WINDOW)
 }
 
-fn map_image_windows<M: crate::memory::GuestMemory + ?Sized>(
+fn map_image_windows(
     name: &str,
     image: &PeImage,
-    memory: &mut M,
+    memory: &mut dyn crate::memory::GuestMemory,
     base: u32,
     window: usize,
 ) -> Result<bool, LoadError> {

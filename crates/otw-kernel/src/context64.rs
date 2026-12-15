@@ -57,11 +57,11 @@ pub fn decode(bytes: &[u8]) -> FullRegisters {
     full
 }
 
-pub fn read<M: GuestMemory + ?Sized>(memory: &mut M, va: u32) -> FullRegisters {
+pub fn read(memory: &mut dyn GuestMemory, va: u32) -> FullRegisters {
     decode(&memory.read_bytes(va, CONTEXT_SIZE as usize).unwrap_or_else(|| vec![0; CONTEXT_SIZE as usize]))
 }
 
-pub fn write<M: GuestMemory + ?Sized>(memory: &mut M, va: u32, full: &FullRegisters) {
+pub fn write(memory: &mut dyn GuestMemory, va: u32, full: &FullRegisters) {
     let _ = memory.write_bytes(va, &encode(full));
 }
 
