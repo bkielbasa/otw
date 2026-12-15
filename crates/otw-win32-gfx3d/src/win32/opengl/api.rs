@@ -812,6 +812,24 @@ pub mod frames {
         /// Microseconds: uploads, draws, clears, the swap, the rest.
         us: [u64; 5],
         last: Option<Instant>,
+        /// The frame's uploads, sampled and hashed (`uploaded`): the same
+        /// from one swap to the next when a picture is shown again (VLC
+        /// redraws its last one every 80 ms), not a new one.
+        picture: u64,
+    }
+
+    /// Fold an upload's texels into the frame's picture hash: one texel
+    /// in 61 and the count (a 1080p frame's planes are hashed in well
+    /// under a millisecond).
+    pub fn uploaded(texels: &[u32]) {
+        STATS.with(|s| {
+            let mut s = s.borrow_mut();
+            let mut h = s.picture ^ texels.len() as u64;
+            for &t in texels.iter().step_by(61) {
+                h = (h ^ u64::from(t)).wrapping_mul(0x100_0000_01b3);
+            }
+            s.picture = h.rotate_left(1);
+        });
     }
 
     thread_local! {
@@ -861,10 +879,11 @@ pub mod frames {
                 let since = s.last.map_or(0, |l| now.duration_since(l).as_micros() as u64);
                 s.frame += 1;
                 let line = format!(
-                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last",
-                    self.name, s.frame, s.us[0], s.us[1], s.us[2], s.us[3], s.us[4], since
+                    "[gl frames] {} {}: upload {} us, draw {} us, clear {} us, swap {} us, other {} us; {} us since the last; picture {:016x}",
+                    self.name, s.frame, s.us[0], s.us[1], s.us[2], s.us[3], s.us[4], since, s.picture
                 );
                 s.us = [0; 5];
+                s.picture = 0;
                 s.last = Some(now);
                 Some(line)
             });
@@ -874,6 +893,33 @@ pub mod frames {
             if let Some(line) = line {
                 crate::kernel::lock::released(|| eprintln!("{line}"));
             }
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn picture_of(uploads: &[&[u32]]) -> u64 {
+            STATS.with(|s| s.borrow_mut().picture = 0);
+            for texels in uploads {
+                uploaded(texels);
+            }
+            STATS.with(|s| s.borrow().picture)
+        }
+
+        /// #181: a frame's picture hash tells a picture shown again (VLC
+        /// redraws its last one every 80 ms) from a new one.
+        #[test]
+        fn the_same_uploads_hash_the_same_and_a_changed_one_differently() {
+            let y: Vec<u32> = (0..1920 * 4).collect();
+            let mut moved = y.clone();
+            moved[61 * 7] ^= 1;
+            let uv = vec![0x80u32; 960 * 2];
+            let shown = picture_of(&[&y, &uv, &uv]);
+            assert_ne!(shown, 0);
+            assert_eq!(picture_of(&[&y, &uv, &uv]), shown, "the same picture again");
+            assert_ne!(picture_of(&[&moved, &uv, &uv]), shown, "a texel it samples changed");
+            assert_ne!(picture_of(&[&uv, &y, &uv]), shown, "the planes in another order");
         }
     }
 }
@@ -2774,7 +2820,12 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
             let (width, height) = (width.min(8192), height.min(8192));
             let unpack = super::packing::Unpack { store: &store, size: [width, height, 1], format, kind, three_d: false };
             match unpack_texels(ctx, memory, thread, pixels, &unpack, 0x1908, true) {
-                Ok(texels) => Cmd::TexSubImage(level, x, y, width, height, texels),
+                Ok(texels) => {
+                    if frames::trace() {
+                        frames::uploaded(&texels);
+                    }
+                    Cmd::TexSubImage(level, x, y, width, height, texels)
+                }
                 Err(error) => Cmd::Error(error),
             }
         }
@@ -3172,6 +3223,9 @@ pub(super) fn tex_upload(
     } else {
         None
     };
+    if frames::trace() {
+        frames::uploaded(&texels);
+    }
     Cmd::TexUpload(Box::new(super::textures::TexUpload { target, level, internal, size, offset, texels, floats, border: 0, stencil }))
 }
 

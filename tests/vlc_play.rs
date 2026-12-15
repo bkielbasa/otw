@@ -323,13 +323,18 @@ fn vlc_plays_a_1080p_clip() {
     };
     let draws = median(frames.iter().filter_map(|l| field(l, "draw")).collect());
     let gaps = median(frames.iter().skip(1).filter_map(|l| field(l, ";")).collect());
-    eprintln!("vlc_1080: first frame after {first_frame:?}; median draw {draws} us, median time between frames {gaps} us");
+    let pictures = new_pictures(&frames);
+    eprintln!("vlc_1080: first frame after {first_frame:?}; median draw {draws} us, median time between frames {gaps} us; {pictures} new pictures");
     let first_frame = first_frame.expect("a frame was shown");
     assert!(first_frame < Duration::from_secs(60), "the first frame came after {first_frame:?}; see {log}");
-    // Headless, how many frames VLC shows depends on how much of the
-    // process's one emulated CPU its decoder gets (8 to 91 in runs on an
-    // idle build host: #181); the clip's end below is what must hold.
+    // A swap is not a new picture: VLC shows its last one again every
+    // 80 ms. Headless, its decoder (emulated, and on the one processor
+    // OTW reports) is far slower than the clip's 30 frames a second, and
+    // VLC drops what comes too late: 1 to 4 new pictures, whatever
+    // OTW_DRAW_CPUS or OTW_PARALLEL_THREADS (#181). The clip's end below
+    // is what must hold.
     assert!(frames.len() >= 3, "{} frames shown; see {log}", frames.len());
+    assert!(pictures >= 1, "no picture shown; see {log}");
     // The call: since #168 the thread comes off the CPU while its frame
     // is shaded (in bands on all the host's CPUs since #164: about 12 ms
     // a frame, 0.1 s on one CPU before), so a draw call
@@ -350,6 +355,43 @@ fn vlc_plays_a_1080p_clip() {
     assert!(trace.contains("EOF reached"), "the clip did not play to its end; see {log}");
     assert!(trace.contains("[script] quit"), "the input script did not reach its `q`; see {log}");
     assert!(ended, "otw-vm did not end through the script; see {log}");
+    // And VLC finished playing it (#181): its WASAPI output drains at the
+    // end by sleeping for the delay of what it wrote. With the clock's QPC
+    // position on another origin than QueryPerformanceCounter's, that
+    // delay was seconds below zero, the sleep 49 days, and the input
+    // waited for its decoders to the end of every run (10 times a second:
+    // 499 times in a minute). Now the playlist ends in about 6 seconds.
+    let drain_waits = trace.matches("waiting decoder fifos to empty").count();
+    assert!(drain_waits < 100, "the input waited for its decoders {drain_waits} times; see {log}");
+    assert!(trace.contains("main playlist debug: nothing to play"), "the playlist never ended; see {log}");
+}
+
+/// How many of the `[gl frames]` swap lines (OTW_TRACE_GL_FRAMES) show a
+/// picture the one before did not: their `picture` hash (of the frame's
+/// uploads) changes.
+fn new_pictures(frames: &[&str]) -> usize {
+    let mut last = None;
+    frames
+        .iter()
+        .filter(|line| {
+            let picture = line.rsplit_once("; picture ").map(|(_, p)| p.trim());
+            let new = picture.is_some() && picture != last;
+            last = picture;
+            new
+        })
+        .count()
+}
+
+/// Swaps of the same picture count once (#181: VLC redraws its last
+/// picture every 80 ms, and the swaps alone said 700 frames in a minute
+/// where VLC showed one).
+#[test]
+fn a_picture_shown_again_is_not_a_new_one() {
+    let line = |n: u32, picture: &str| format!("[gl frames] SwapBuffers {n}: upload 1 us, draw 1 us, clear 1 us, swap 1 us, other 1 us; 80000 us since the last; picture {picture}");
+    let lines = [line(1, "00000000000000aa"), line(2, "00000000000000aa"), line(3, "00000000000000bb"), line(4, "00000000000000bb"), line(5, "00000000000000aa")];
+    let frames: Vec<&str> = lines.iter().map(String::as_str).collect();
+    assert_eq!(new_pictures(&frames), 3);
+    assert_eq!(new_pictures(&[]), 0);
 }
 
 /// A folder of this test's own in the temporary directory, removed after.
