@@ -1,5 +1,5 @@
 //! Microsoft cabinet files: reading the folders and files of a cabinet set
-//! and decompressing them (stored, MSZIP and LZX). Installers extract their
+//! and decompressing them (stored, MSZIP, Quantum and LZX). Installers extract their
 //! payload through ADVPACK's `ExtractFiles` and SETUPAPI.
 
 #[allow(unused_imports)]
@@ -268,6 +268,10 @@ impl CabSet {
                         return error("MSZIP block size mismatch");
                     }
                 }
+            }
+            2 => {
+                let window_bits = ((folder.compression >> 8) & 0x1F) as u32;
+                super::quantum::decompress(window_bits, &folder.blocks, &mut out)?;
             }
             3 => {
                 let window_bits = ((folder.compression >> 8) & 0x1F) as u32;
@@ -730,6 +734,8 @@ mod tests {
         let set = CabSet::open(Path::new(&cab)).unwrap();
         let out = crate::win32::crt::TestDir::new("cab").kept();
         let names = set.extract(&out, None).unwrap();
+        assert!(!names.is_empty(), "no files in {cab}");
+        eprintln!("{cab}: {} files as the reference", names.len());
         for name in names {
             let ours = std::fs::read(out.join(&name)).unwrap();
             let theirs = std::fs::read(Path::new(&reference).join(&name)).unwrap();
