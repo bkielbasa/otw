@@ -3711,6 +3711,26 @@ mod tests {
     }
 
     #[test]
+    fn no_trace_session_enables_a_provider_and_luids_are_new_each_time() {
+        // wpfgfx_cor3 registers classic trace providers and asks whether a
+        // session enabled them before logging (#58).
+        use super::call;
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let wide = |ctx: &crate::win32::ApiContext, memory: &mut crate::win32::nt6::testing::Sparse, name: &str, a: &[u64]| call(ctx, memory, name, a).unwrap().wide;
+        assert_eq!(wide(&ctx, &mut memory, "GetTraceLoggerHandle", &[0x5000]), Some(u64::MAX), "no session");
+        assert_eq!(ctx.shared.borrow().last_error, 6, "ERROR_INVALID_HANDLE");
+        assert_eq!(wide(&ctx, &mut memory, "GetTraceEnableFlags", &[0x1234]), Some(0));
+        assert_eq!(wide(&ctx, &mut memory, "GetTraceEnableLevel", &[0x1234]), Some(0));
+        assert_eq!(wide(&ctx, &mut memory, "TraceEvent", &[0x1234, 0x5000]), Some(0));
+        assert_eq!(wide(&ctx, &mut memory, "DbgPrintEx", &[0, 0, 0x5000]), Some(0));
+        assert_eq!(wide(&ctx, &mut memory, "AllocateLocallyUniqueId", &[0x6000]), Some(1));
+        assert_eq!(wide(&ctx, &mut memory, "AllocateLocallyUniqueId", &[0x6008]), Some(1));
+        let (first, second) = (memory.read_u64(0x6000).unwrap(), memory.read_u64(0x6008).unwrap());
+        assert!(first != 0 && second != first, "{first:#x} {second:#x}");
+        assert!(wide(&ctx, &mut memory, "GetGuiResources", &[u64::MAX, 0]).unwrap() > 0);
+    }
+
+    #[test]
     fn rtl_slist_names_are_the_kernel32_functions() {
         use super::call;
         let (ctx, mut memory) = crate::win32::nt6::testing::x64();
