@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [What an AppContainer sees of a DACL: NULL DACLs that lock it out, and a deny entry that binds nothing](2026-12-15-what-an-appcontainer-sees-of-a-dacl.md) (#447)
 - [A wait that asked a different question: why a WinForms app outlived its window](2026-12-15-a-wait-that-asked-a-different-question.md) (#440)
 - [The directory, not the default DACL: who may open an elevated process's named objects](2026-12-15-the-directory-not-the-default-dacl.md) (#438)
 - [What the .NET Framework's loader checks: two clocks for one file, an image mapped flat, and an import table it could write to](2026-12-15-what-the-net-framework-loader-checks.md) (#57)
