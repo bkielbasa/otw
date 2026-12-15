@@ -207,6 +207,33 @@ pub fn key_char(vk: u8, state: &[u8]) -> Option<u16> {
     Some(c as u16)
 }
 
+/// `CreateIconFromResourceEx(bits, size, icon, version, cx, cy, flags)`:
+/// an icon handle of one `RT_ICON` image (a DIB with its mask, or a PNG),
+/// at `cx` x `cy` (0: the image's own size; with `LR_DEFAULTSIZE`, the
+/// system's icon size). 0 when the bytes are no icon image.
+/// System.Drawing's `Icon` makes every icon so, WinForms' default form
+/// icon first: a 0 there was a Win32Exception before the first window
+/// (#171).
+fn icon_from_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: u32, size: u32, (cx, cy): (i32, i32), flags: u32) -> u32 {
+    const LR_DEFAULTSIZE: u32 = 0x40;
+    let image = memory.read_bytes(bits, size.min(0x40_0000) as usize).and_then(|dib| crate::win32::icon::decode_dib(&dib));
+    let Some(image) = image else {
+        ctx.shared.borrow_mut().last_error = 13; // ERROR_INVALID_DATA
+        return 0;
+    };
+    let want = match (cx.max(cy), flags & LR_DEFAULTSIZE != 0) {
+        (0, true) => 32,
+        (0, false) => image.width,
+        (n, _) => n,
+    };
+    let large = crate::win32::icon::scale(&image, want);
+    let small = crate::win32::icon::scale(&image, 16.min(want));
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
+    handle
+}
+
 pub fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -795,7 +822,11 @@ pub fn dispatch(
             }
             best.map(|(_, id)| id).unwrap_or(0)
         }
-        "CreateIconFromResource" | "CreateIconFromResourceEx" => 0,
+        "CreateIconFromResource" | "CreateIconFromResourceEx" => {
+            let (cx, cy) = if name == "CreateIconFromResourceEx" { (args[4] as i32, args[5] as i32) } else { (0, 0) };
+            let flags = if name == "CreateIconFromResourceEx" { args[6] } else { 0 };
+            icon_from_resource(ctx, memory, args[0], args[1], (cx, cy), flags)
+        }
         "WaitForInputIdle" => 0,
         "CoGetInterfaceAndReleaseStream" => {
             let _ = memory.write_u32(args[2], 0);
@@ -1292,6 +1323,48 @@ mod tests {
             assert_eq!((outcome.value, outcome.arg_count), (value, 1), "code {code:#x}");
             assert_eq!(ctx.shared.borrow().last_error, 120, "ERROR_CALL_NOT_IMPLEMENTED");
         }
+    }
+
+    /// A 2x2 32-bit icon image: BITMAPINFOHEADER (height doubled for the
+    /// mask), the colours bottom-up, then the AND mask.
+    fn icon_dib() -> Vec<u8> {
+        let mut dib = Vec::new();
+        for value in [40u32, 2, 4] {
+            dib.extend_from_slice(&value.to_le_bytes());
+        }
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&32u16.to_le_bytes());
+        dib.extend_from_slice(&[0; 24]);
+        // Bottom row: blue, green; top row: red, transparent.
+        for bgra in [[0xFF, 0, 0, 0xFF], [0, 0xFF, 0, 0xFF], [0, 0, 0xFF, 0xFF], [0, 0, 0, 0]] {
+            dib.extend_from_slice(&bgra);
+        }
+        dib.extend_from_slice(&[0; 8]);
+        dib
+    }
+
+    #[test]
+    fn an_icon_is_made_from_an_icon_resource_image() {
+        // System.Drawing.Icon: CreateIconFromResourceEx(bits, size, TRUE,
+        // 0x00030000, 0, 0, 0) for WinForms' default form icon (#171).
+        let ctx = ApiContext::default();
+        let mut memory = Small(Default::default());
+        let dib = icon_dib();
+        memory.write_bytes(0x100, &dib).unwrap();
+        let handle = dispatch(&ctx, &mut memory, "CreateIconFromResourceEx", &[0x100, dib.len() as u32, 1, 0x0003_0000, 0, 0, 0]).unwrap().value;
+        assert_ne!(handle, 0);
+        let shared = ctx.shared.borrow();
+        let icon = shared.gui.icons.get(&handle).expect("an icon of the handle");
+        assert_eq!((icon.large.width, icon.large.height), (2, 2), "its own size");
+        assert_eq!(icon.large.pixels, vec![Some(0xFF0000), None, Some(0x0000FF), Some(0x00FF00)]);
+        drop(shared);
+        // Asked for a size, it is that size.
+        let handle = dispatch(&ctx, &mut memory, "CreateIconFromResourceEx", &[0x100, dib.len() as u32, 1, 0x0003_0000, 16, 16, 0]).unwrap().value;
+        assert_eq!(ctx.shared.borrow().gui.icons.get(&handle).map(|i| i.large.width), Some(16));
+        // Bytes that are no icon image: no icon.
+        memory.write_bytes(0x400, &[0; 16]).unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "CreateIconFromResourceEx", &[0x400, 16, 1, 0x0003_0000, 0, 0, 0]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "CreateIconFromResource", &[0x100, dib.len() as u32, 1, 0x0003_0000]).unwrap().value & 0x0050_0000, 0x0050_0000);
     }
 
     #[test]
