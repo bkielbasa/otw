@@ -195,6 +195,34 @@ mod tests {
     }
 
     #[test]
+    fn quick_notches_around_a_middle_click_as_qemu_sent_them() {
+        // #53, the bytes QEMU's PS/2 mouse sent with Firefox open: five
+        // notches up 10 ms apart, a middle click on a link, then twenty
+        // notches down 10 ms apart (one packet a notch: the wheel
+        // "button" coming up again sends none). Every notch and the click
+        // come out, in order.
+        let mut packets = Packets::new(3);
+        let mut bursts: Vec<(u64, &[u8])> = Vec::new();
+        let mut at = 0;
+        for _ in 0..5 {
+            bursts.push((at, &[0x08, 0, 0, 0xFF]));
+            at += 10 * MS;
+        }
+        bursts.push((at + 50 * MS, &[0x0C, 0, 0, 0]));
+        bursts.push((at + 100 * MS, &[0x08, 0, 0, 0]));
+        at += 100 * MS;
+        for _ in 0..20 {
+            at += 10 * MS;
+            bursts.push((at, &[0x08, 0, 0, 0x01]));
+        }
+        let got = reports(&mut packets, &bursts);
+        let up = [report(0, 0, 1, 0); 5];
+        let click = [report(0, 0, 0, 4), report(0, 0, 0, 0)];
+        let down = [report(0, 0, -1, 0); 20];
+        assert_eq!(got, [&up[..], &click, &down].concat());
+    }
+
+    #[test]
     fn bytes_lost_after_a_middle_click_make_no_click() {
         // QEMU sends a notch as two packets at once (the wheel "button"
         // down, then up). The desktop stalled after the middle click (the
