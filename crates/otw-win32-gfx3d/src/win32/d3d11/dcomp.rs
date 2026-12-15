@@ -12,6 +12,16 @@
 //! each composition. Composing a target walks its root's tree into a
 //! list of [`Layer`]s, each a picture placed and clipped in the target's
 //! space, and [`compose`] draws them bottom first.
+//!
+//! Effects (#378): a visual's effect (an effect group, or a 3D transform
+//! object) applies to its whole subtree. Its 3D transform, seen flat,
+//! comes before the visual's 2D transform and offset; its opacity fades
+//! the subtree composed on its own (a group layer, as DirectComposition's
+//! off-screen surface for an effect), or each picture alone in MULTIPLY
+//! opacity mode. A visual's composite mode (source over, destination
+//! invert, min blend) says how its pictures go onto what is below;
+//! INHERIT modes are the parent's. An [`Animation`] is a function of
+//! time a property may be bound to ([`Bound`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -342,6 +352,183 @@ pub enum Clip {
     Object(u32),
 }
 
+/// DCOMPOSITION_COMPOSITE_MODE and DCOMPOSITION_OPACITY_MODE's
+/// INHERIT: the parent's (the root's parent's: source over, a layer).
+pub const INHERIT: u32 = 0xFFFF_FFFF;
+/// DCOMPOSITION_COMPOSITE_MODE_SOURCE_OVER: premultiplied alpha over.
+pub const SOURCE_OVER: u32 = 0;
+/// ..._DESTINATION_INVERT: the source inverts what is below it.
+pub const DESTINATION_INVERT: u32 = 1;
+/// ..._MIN_BLEND: each colour channel the smaller of the two.
+pub const MIN_BLEND: u32 = 2;
+/// DCOMPOSITION_OPACITY_MODE_LAYER: the subtree is composed on its own
+/// at full opacity, then blended onto what is below with the opacity.
+pub const OPACITY_LAYER: u32 = 0;
+/// DCOMPOSITION_OPACITY_MODE_MULTIPLY: each picture in the subtree
+/// takes the opacity on its own.
+pub const OPACITY_MULTIPLY: u32 = 1;
+
+/// An IDCompositionEffectGroup (#378): an opacity and a 3D transform
+/// object (0: none) for a visual's subtree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EffectGroup {
+    pub opacity: f32,
+    pub transform: u32,
+}
+
+impl Default for EffectGroup {
+    fn default() -> Self {
+        Self { opacity: 1.0, transform: 0 }
+    }
+}
+
+/// A visual's effect as it is when composed: an effect group's opacity
+/// (0 to 1) and 3D transform, or a 3D transform object alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    pub opacity: f32,
+    pub transform: Option<Matrix3D>,
+}
+
+/// A segment of an animation function (#378), from its begin offset on
+/// (t: seconds since then).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Segment {
+    /// constant + linear t + quadratic t^2 + cubic t^3.
+    Cubic([f32; 4]),
+    /// bias + amplitude sin(2 pi frequency t + phase degrees).
+    Sinusoidal([f32; 4]),
+    /// The function's last `duration` seconds before this segment, over
+    /// and over.
+    Repeat(f64),
+}
+
+/// Why an animation refused a segment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnimationError {
+    /// Not after the last one, negative, or a repeat or end first.
+    Order,
+    /// After End (until Reset).
+    Ended,
+}
+
+/// An IDCompositionAnimation's function (#378): segments in order of
+/// their begin offsets (seconds from the function's start), an end
+/// with the value held after it, and the absolute start that
+/// SetAbsoluteBeginTime gave (seconds on the composition clock).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Animation {
+    pub begin: Option<f64>,
+    pub segments: Vec<(f64, Segment)>,
+    pub end: Option<(f64, f32)>,
+}
+
+impl Animation {
+    /// AddCubic, AddSinusoidal, AddRepeat: each after the one before,
+    /// a repeat never first.
+    pub fn add(&mut self, offset: f64, segment: Segment) -> Result<(), AnimationError> {
+        if self.end.is_some() {
+            return Err(AnimationError::Ended);
+        }
+        let after = self.segments.last().is_none_or(|(last, _)| offset > *last);
+        let first_repeat = self.segments.is_empty() && matches!(segment, Segment::Repeat(_));
+        if !offset.is_finite() || offset < 0.0 || !after || first_repeat {
+            return Err(AnimationError::Order);
+        }
+        self.segments.push((offset, segment));
+        Ok(())
+    }
+
+    /// End(offset, value): after a segment, later than its start.
+    pub fn end(&mut self, offset: f64, value: f32) -> Result<(), AnimationError> {
+        if self.end.is_some() {
+            return Err(AnimationError::Ended);
+        }
+        match self.segments.last() {
+            Some((last, _)) if offset > *last && offset.is_finite() => {
+                self.end = Some((offset, value));
+                Ok(())
+            }
+            _ => Err(AnimationError::Order),
+        }
+    }
+
+    /// Reset: no segments (the absolute begin time stays).
+    pub fn reset(&mut self) {
+        self.segments.clear();
+        self.end = None;
+    }
+
+    /// The function's value `t` seconds after its start: before its
+    /// first segment begins, that segment's first value; from its end
+    /// on, the end value. None: it has no segment.
+    pub fn value_at(&self, t: f64) -> Option<f32> {
+        let t = if t.is_finite() { t.max(0.0) } else { 0.0 };
+        if let Some((end, value)) = self.end {
+            if t >= end {
+                return Some(value);
+            }
+        }
+        self.value_in(t, self.segments.len(), 0)
+    }
+
+    /// The value at `t` of the function made of the first `upto`
+    /// segments.
+    fn value_in(&self, t: f64, upto: usize, depth: usize) -> Option<f32> {
+        let segments = &self.segments[..upto.min(self.segments.len())];
+        let first = segments.first()?;
+        let (index, t) = match segments.iter().rposition(|(offset, _)| *offset <= t) {
+            Some(i) => (i, t),
+            None => (0, first.0),
+        };
+        let (offset, segment) = segments[index];
+        let local = t - offset;
+        Some(match segment {
+            Segment::Cubic([d, c, b, a]) => {
+                let (a, b, c, d) = (f64::from(a), f64::from(b), f64::from(c), f64::from(d));
+                (((a * local + b) * local + c) * local + d) as f32
+            }
+            Segment::Sinusoidal([bias, amplitude, frequency, phase]) => {
+                let angle = local * f64::from(frequency) * 2.0 * core::f64::consts::PI + f64::from(phase).to_radians();
+                (f64::from(bias) + f64::from(amplitude) * angle.sin()) as f32
+            }
+            Segment::Repeat(duration) => {
+                // A repeat in a repeat ends somewhere.
+                if depth > 16 {
+                    return None;
+                }
+                let back = if duration > 0.0 && duration.is_finite() { offset - duration + local % duration } else { offset };
+                // Just before the repeat began: the segments before it.
+                let back = if back >= offset { offset - f64::EPSILON.max(offset * f64::EPSILON) } else { back };
+                return self.value_in(back.max(0.0), index, depth + 1);
+            }
+        })
+    }
+}
+
+/// An animation bound to a property (#378): a copy of the function as
+/// it was when bound (changing the animation object afterwards does not
+/// change the property), and when it started: the Commit after the
+/// binding, unless the function has an absolute begin time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bound {
+    pub animation: Animation,
+    pub start: Option<f64>,
+}
+
+impl Bound {
+    pub fn new(animation: Animation) -> Self {
+        Self { animation, start: None }
+    }
+
+    /// The property's value at `now` (seconds on the composition clock);
+    /// not started yet: the function's first value.
+    pub fn value(&self, now: f64) -> Option<f32> {
+        let begin = self.animation.begin.or(self.start);
+        self.animation.value_at(begin.map_or(0.0, |b| now - b))
+    }
+}
+
 /// An IDCompositionVisual.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Visual {
@@ -356,11 +543,27 @@ pub struct Visual {
     pub content: u32,
     /// Children, bottom first.
     pub children: Vec<u32>,
+    /// SetEffect (#378): an effect group or a transform object (0: none).
+    pub effect: u32,
+    /// SetCompositeMode: a DCOMPOSITION_COMPOSITE_MODE.
+    pub composite: u32,
+    /// SetOpacityMode: a DCOMPOSITION_OPACITY_MODE.
+    pub opacity_mode: u32,
 }
 
 impl Default for Visual {
     fn default() -> Self {
-        Self { offset: (0.0, 0.0), transform: IDENTITY, transform_object: 0, clip: Clip::None, content: 0, children: Vec::new() }
+        Self {
+            offset: (0.0, 0.0),
+            transform: IDENTITY,
+            transform_object: 0,
+            clip: Clip::None,
+            content: 0,
+            children: Vec::new(),
+            effect: 0,
+            composite: INHERIT,
+            opacity_mode: INHERIT,
+        }
     }
 }
 
@@ -559,9 +762,22 @@ pub struct Layer {
     /// shows only where its centre is inside every one. `clip` is their
     /// bounds already.
     pub rounded: Vec<(Matrix, RectClip)>,
+    /// The opacity it is drawn with, 0 to 1 (#378).
+    pub opacity: f32,
+    /// How it goes onto what is below: a DCOMPOSITION_COMPOSITE_MODE.
+    pub mode: u32,
+    /// A visual's subtree with an effect (#378): these layers composed
+    /// on their own into a picture of the target's size, which is then
+    /// this layer's (`pixels` is unused, `to_target` the identity).
+    pub group: Vec<Layer>,
 }
 
 impl Layer {
+    /// A picture drawn as is: opaque or source over, fully opaque.
+    pub fn picture(width: u32, height: u32, pixels: Vec<u32>, to_target: Matrix, clip: Bounds, blend: bool) -> Self {
+        Self { width, height, pixels, to_target, clip, blend, rounded: Vec::new(), opacity: 1.0, mode: SOURCE_OVER, group: Vec::new() }
+    }
+
     /// Whether the target's point (`x`, `y`) is inside its round clips.
     fn inside_rounded(&self, x: f32, y: f32) -> bool {
         self.rounded.iter().all(|(back, clip)| {
@@ -569,21 +785,36 @@ impl Layer {
             clip.contains(cx, cy)
         })
     }
+
+    /// Its pixel `src` drawn onto `dst`.
+    fn put(&self, src: u32, dst: u32) -> u32 {
+        let src = if self.blend { src } else { src | 0xFF00_0000 };
+        let src = if self.opacity < 1.0 { fade(src, self.opacity) } else { src };
+        match self.mode {
+            DESTINATION_INVERT => invert_under(src, dst),
+            MIN_BLEND => darkest(src, dst),
+            _ if !self.blend && self.opacity >= 1.0 => src,
+            _ => over(src, dst),
+        }
+    }
 }
 
 /// The layers of `visual`'s tree, bottom first. `visual(va)` looks a
 /// visual up, `clip_of(va)` a clip object, `content(va)` a swap chain's
-/// or a surface's pictures.
+/// or a surface's pictures, `effect_of(va)` an effect object as it is
+/// now (#378).
 pub fn layers(
     root: u32,
     visual: &dyn Fn(u32) -> Option<Visual>,
     clip_of: &dyn Fn(u32) -> Option<RectClip>,
     content: &dyn Fn(u32) -> Option<Content>,
+    effect_of: &dyn Fn(u32) -> Option<Effect>,
 ) -> Vec<Layer> {
     let mut out = Vec::new();
     let everything = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
-    let lookup = Lookup { visual, clip_of, content };
-    walk(root, &IDENTITY, &everything, &[], &lookup, &mut out, 0);
+    let lookup = Lookup { visual, clip_of, content, effect_of };
+    let from_parent = Inherited { composite: SOURCE_OVER, opacity_mode: OPACITY_LAYER, opacity: 1.0 };
+    walk(root, &IDENTITY, &everything, &[], from_parent, &lookup, &mut out, 0);
     out
 }
 
@@ -591,13 +822,26 @@ struct Lookup<'a> {
     visual: &'a dyn Fn(u32) -> Option<Visual>,
     clip_of: &'a dyn Fn(u32) -> Option<RectClip>,
     content: &'a dyn Fn(u32) -> Option<Content>,
+    effect_of: &'a dyn Fn(u32) -> Option<Effect>,
 }
 
+/// What a visual takes from its parent: the composite and opacity modes
+/// (for its INHERIT ones), and the opacity its pictures are drawn with
+/// (the multiplied opacities of the ancestors in MULTIPLY mode).
+#[derive(Clone, Copy)]
+struct Inherited {
+    composite: u32,
+    opacity_mode: u32,
+    opacity: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn walk(
     va: u32,
     parent: &Matrix,
     parent_clip: &Bounds,
     parent_rounded: &[(Matrix, RectClip)],
+    from_parent: Inherited,
     lookup: &Lookup,
     out: &mut Vec<Layer>,
     depth: usize,
@@ -606,13 +850,20 @@ fn walk(
     if depth > 64 {
         return;
     }
-    let m = then(&v.to_parent(), parent);
-    let own = match v.clip {
+    let effect = if v.effect != 0 { (lookup.effect_of)(v.effect) } else { None };
+    // An effect's 3D transform is in the visual's own space (its
+    // bitmap's), before its 2D transform and offset; seen flat (#378).
+    let own = match effect.and_then(|e| e.transform) {
+        Some(t) => then(&flatten(&t), &v.to_parent()),
+        None => v.to_parent(),
+    };
+    let m = then(&own, parent);
+    let own_clip = match v.clip {
         Clip::None => None,
         Clip::Rect(r) => Some(RectClip::rect(r)),
         Clip::Object(o) => (lookup.clip_of)(o),
     };
-    let clip = match &own {
+    let clip = match &own_clip {
         Some(c) => intersect(parent_clip, &transform_bounds(&m, &c.rect)),
         None => *parent_clip,
     };
@@ -620,20 +871,51 @@ fn walk(
         return;
     }
     let mut rounded = parent_rounded.to_vec();
-    if let Some(c) = own.filter(RectClip::rounded) {
+    if let Some(c) = own_clip.filter(RectClip::rounded) {
         match invert(&m) {
             Some(back) => rounded.push((back, c)),
             None => return,
         }
     }
+    let composite = if v.composite == INHERIT { from_parent.composite } else { v.composite };
+    let opacity_mode = if v.opacity_mode == INHERIT { from_parent.opacity_mode } else { v.opacity_mode };
+    let opacity = effect.map_or(1.0, |e| e.opacity.clamp(0.0, 1.0));
+    if opacity <= 0.0 || from_parent.opacity <= 0.0 {
+        // Faded out: nothing shows, but there is a picture (of nothing
+        // here) to show, not none.
+        out.push(Layer::picture(0, 0, Vec::new(), IDENTITY, clip, true));
+        return;
+    }
+    // An effect in layer mode composes the subtree on its own (what
+    // DirectComposition's off-screen surface for an effect is), at full
+    // opacity, and blends that with the opacity and composite mode.
+    let grouped = effect.is_some() && opacity_mode != OPACITY_MULTIPLY;
+    let inside = if grouped {
+        Inherited { composite: SOURCE_OVER, opacity_mode, opacity: 1.0 }
+    } else {
+        Inherited { composite, opacity_mode, opacity: from_parent.opacity * opacity }
+    };
+    let mut group = Vec::new();
+    let into = if grouped { &mut group } else { &mut *out };
     if v.content != 0 {
         for (x, y, width, height, pixels, blend) in (lookup.content)(v.content).unwrap_or_default() {
             let to_target = then(&[1.0, 0.0, 0.0, 1.0, x as f32, y as f32], &m);
-            out.push(Layer { width, height, pixels, to_target, clip, blend, rounded: rounded.clone() });
+            let mut layer = Layer::picture(width, height, pixels, to_target, clip, blend);
+            layer.rounded = rounded.clone();
+            layer.opacity = inside.opacity;
+            layer.mode = inside.composite;
+            into.push(layer);
         }
     }
     for child in &v.children {
-        walk(*child, &m, &clip, &rounded, lookup, out, depth + 1);
+        walk(*child, &m, &clip, &rounded, inside, lookup, into, depth + 1);
+    }
+    if grouped && !group.is_empty() {
+        let mut layer = Layer::picture(0, 0, Vec::new(), IDENTITY, clip, true);
+        layer.opacity = from_parent.opacity * opacity;
+        layer.mode = composite;
+        layer.group = group;
+        out.push(layer);
     }
 }
 
@@ -655,6 +937,35 @@ fn over(src: u32, dst: u32) -> u32 {
     mix(24) | mix(16) | mix(8) | mix(0)
 }
 
+/// Premultiplied `src` with each channel times `opacity`.
+fn fade(src: u32, opacity: f32) -> u32 {
+    let k = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+    let scale = |shift: u32| ((((src >> shift) & 0xFF) * k + 127) / 255) << shift;
+    scale(24) | scale(16) | scale(8) | scale(0)
+}
+
+/// DESTINATION_INVERT: each colour channel s (1 - d) + d (1 - sa), so
+/// opaque white inverts what is below and transparent leaves it; the
+/// alpha as source over.
+fn invert_under(src: u32, dst: u32) -> u32 {
+    let inv = 255 - (src >> 24);
+    let mix = |shift: u32| {
+        let s = (src >> shift) & 0xFF;
+        let d = (dst >> shift) & 0xFF;
+        (((s * (255 - d) + d * inv + 127) / 255).min(255)) << shift
+    };
+    (over(src, dst) & 0xFF00_0000) | mix(16) | mix(8) | mix(0)
+}
+
+/// MIN_BLEND: each colour channel the smaller of the source over what
+/// is below and what is below (a transparent source changes nothing);
+/// the alpha as source over.
+fn darkest(src: u32, dst: u32) -> u32 {
+    let blended = over(src, dst);
+    let pick = |shift: u32| ((blended >> shift) & 0xFF).min((dst >> shift) & 0xFF) << shift;
+    (blended & 0xFF00_0000) | pick(16) | pick(8) | pick(0)
+}
+
 /// Draw `layers` bottom first into a `width` x `height` picture (ARGB,
 /// transparent black where nothing is). Each target pixel takes the
 /// layer pixel under its centre (nearest).
@@ -666,61 +977,75 @@ pub fn compose(width: u32, height: u32, layers: &[Layer]) -> Vec<u32> {
     }
     let mut out = vec![0u32; width as usize * height as usize];
     for layer in layers {
-        let Some(back) = invert(&layer.to_target) else { continue };
-        let area = intersect(&layer.clip, &transform_bounds(&layer.to_target, &[0.0, 0.0, layer.width as f32, layer.height as f32]));
-        let x0 = area[0].max(0.0).floor() as i64;
-        let y0 = area[1].max(0.0).floor() as i64;
-        let x1 = (area[2].min(width as f32).ceil() as i64).min(width as i64);
-        let y1 = (area[3].min(height as f32).ceil() as i64).min(height as i64);
-        // Placed at whole pixels, unscaled (WebRender's layers and the
-        // default swap chain): rows at a time.
-        let m = &layer.to_target;
-        if m[..4] == [1.0, 0.0, 0.0, 1.0] && m[4].fract() == 0.0 && m[5].fract() == 0.0 {
-            let (tx, ty) = (m[4] as i64, m[5] as i64);
-            let clip_x0 = layer.clip[0].max(0.0).ceil() as i64;
-            let clip_y0 = layer.clip[1].max(0.0).ceil() as i64;
-            let (x0, y0) = (x0.max(clip_x0).max(tx), y0.max(clip_y0).max(ty));
-            let x1 = x1.min(layer.clip[2].min(width as f32).floor() as i64).min(tx + layer.width as i64);
-            let y1 = y1.min(layer.clip[3].min(height as f32).floor() as i64).min(ty + layer.height as i64);
-            let round = !layer.rounded.is_empty();
-            for y in y0..y1 {
-                let from = ((y - ty) as u32 * layer.width) as usize;
-                for x in x0..x1 {
-                    if round && !layer.inside_rounded(x as f32 + 0.5, y as f32 + 0.5) {
-                        continue;
-                    }
-                    let Some(&src) = layer.pixels.get(from + (x - tx) as usize) else { break };
-                    let at = (y as u32 * width + x as u32) as usize;
-                    out[at] = if layer.blend { over(src, out[at]) } else { src | 0xFF00_0000 };
-                }
-            }
+        if layer.group.is_empty() {
+            draw(&mut out, width, height, layer);
             continue;
         }
-        for y in y0..y1 {
-            let cy = y as f32 + 0.5;
-            if cy < layer.clip[1] || cy >= layer.clip[3] {
-                continue;
-            }
-            for x in x0..x1 {
-                let cx = x as f32 + 0.5;
-                if cx < layer.clip[0] || cx >= layer.clip[2] || !layer.inside_rounded(cx, cy) {
-                    continue;
-                }
-                let (sx, sy) = apply(&back, cx, cy);
-                if sx < 0.0 || sy < 0.0 {
-                    continue;
-                }
-                let (sx, sy) = (sx as u32, sy as u32);
-                if sx >= layer.width || sy >= layer.height {
-                    continue;
-                }
-                let Some(&src) = layer.pixels.get((sy * layer.width + sx) as usize) else { continue };
-                let at = (y as u32 * width + x as u32) as usize;
-                out[at] = if layer.blend { over(src, out[at]) } else { src | 0xFF00_0000 };
-            }
-        }
+        // A group: composed on its own, then drawn as one picture.
+        let picture = compose(width, height, &layer.group);
+        let mut flat = Layer::picture(width, height, picture, IDENTITY, layer.clip, true);
+        flat.rounded = layer.rounded.clone();
+        flat.opacity = layer.opacity;
+        flat.mode = layer.mode;
+        draw(&mut out, width, height, &flat);
     }
     out
+}
+
+fn draw(out: &mut [u32], width: u32, height: u32, layer: &Layer) {
+    let Some(back) = invert(&layer.to_target) else { return };
+    let area = intersect(&layer.clip, &transform_bounds(&layer.to_target, &[0.0, 0.0, layer.width as f32, layer.height as f32]));
+    let x0 = area[0].max(0.0).floor() as i64;
+    let y0 = area[1].max(0.0).floor() as i64;
+    let x1 = (area[2].min(width as f32).ceil() as i64).min(width as i64);
+    let y1 = (area[3].min(height as f32).ceil() as i64).min(height as i64);
+    // Placed at whole pixels, unscaled (WebRender's layers and the
+    // default swap chain): rows at a time.
+    let m = &layer.to_target;
+    if m[..4] == [1.0, 0.0, 0.0, 1.0] && m[4].fract() == 0.0 && m[5].fract() == 0.0 {
+        let (tx, ty) = (m[4] as i64, m[5] as i64);
+        let clip_x0 = layer.clip[0].max(0.0).ceil() as i64;
+        let clip_y0 = layer.clip[1].max(0.0).ceil() as i64;
+        let (x0, y0) = (x0.max(clip_x0).max(tx), y0.max(clip_y0).max(ty));
+        let x1 = x1.min(layer.clip[2].min(width as f32).floor() as i64).min(tx + layer.width as i64);
+        let y1 = y1.min(layer.clip[3].min(height as f32).floor() as i64).min(ty + layer.height as i64);
+        let round = !layer.rounded.is_empty();
+        for y in y0..y1 {
+            let from = ((y - ty) as u32 * layer.width) as usize;
+            for x in x0..x1 {
+                if round && !layer.inside_rounded(x as f32 + 0.5, y as f32 + 0.5) {
+                    continue;
+                }
+                let Some(&src) = layer.pixels.get(from + (x - tx) as usize) else { break };
+                let at = (y as u32 * width + x as u32) as usize;
+                out[at] = layer.put(src, out[at]);
+            }
+        }
+        return;
+    }
+    for y in y0..y1 {
+        let cy = y as f32 + 0.5;
+        if cy < layer.clip[1] || cy >= layer.clip[3] {
+            continue;
+        }
+        for x in x0..x1 {
+            let cx = x as f32 + 0.5;
+            if cx < layer.clip[0] || cx >= layer.clip[2] || !layer.inside_rounded(cx, cy) {
+                continue;
+            }
+            let (sx, sy) = apply(&back, cx, cy);
+            if sx < 0.0 || sy < 0.0 {
+                continue;
+            }
+            let (sx, sy) = (sx as u32, sy as u32);
+            if sx >= layer.width || sy >= layer.height {
+                continue;
+            }
+            let Some(&src) = layer.pixels.get((sy * layer.width + sx) as usize) else { continue };
+            let at = (y as u32 * width + x as u32) as usize;
+            out[at] = layer.put(src, out[at]);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -779,7 +1104,7 @@ mod tests {
             20 => Some(vec![(0, 0, 1, 1, vec![0x8000_0080], true)]),
             _ => None,
         };
-        let list = layers(1, &visuals, &clips, &contents);
+        let list = layers(1, &visuals, &clips, &contents, &|_| None);
         assert_eq!(list.len(), 2);
         let out = compose(4, 4, &list);
         // #351: a window's client size of 64Ki x 64Ki is no picture, not
@@ -804,7 +1129,7 @@ mod tests {
             }
         };
         let contents = |_| Some(vec![(0, 0, 1, 1, vec![0xFFFF_FFFF], false)]);
-        assert!(layers(1, &visuals, &|_| None, &contents).is_empty());
+        assert!(layers(1, &visuals, &|_| None, &contents, &|_| None).is_empty());
     }
 
     #[test]
@@ -866,7 +1191,7 @@ mod tests {
         assert_eq!(pieces.len(), 1);
         assert_eq!((pieces[0].0, pieces[0].1, pieces[0].2, pieces[0].3), (256, 0, 256, 256));
         let visuals = |va: u32| (va == 1).then(|| Visual { offset: (-299.0, -9.0), content: 10, ..Visual::default() });
-        let list = layers(1, &visuals, &|_| None, &|_| Some(pieces.clone()));
+        let list = layers(1, &visuals, &|_| None, &|_| Some(pieces.clone()), &|_| None);
         let out = compose(4, 3, &list);
         assert_eq!(&out[4..8], &[0, 0xFFFF_0000, 0xFF00_FF00, 0]);
         assert!(out[..4].iter().chain(&out[8..]).all(|p| *p == 0));
@@ -882,7 +1207,7 @@ mod tests {
         };
         let clips = move |va: u32| (va == 30).then_some(clip);
         let contents = move |va: u32| (va == 10).then(|| vec![(0, 0, size, size, solid(size, size, 0xFFFF_0000), false)]);
-        let out = compose(8, 8, &layers(1, &visuals, &clips, &contents));
+        let out = compose(8, 8, &layers(1, &visuals, &clips, &contents, &|_| None));
         out.chunks(8).map(|row| row.iter().map(|p| if *p == 0xFFFF_0000 { 'R' } else { '.' }).collect()).collect()
     }
 
@@ -1025,5 +1350,168 @@ mod tests {
         let (x, y) = apply(&m, 0.0, 0.0);
         assert!(near(&[x, y], &[0.0, 1.0]), "{m:?}");
         assert!(!Transform::translate_3d().is_2d() && Transform::skew().is_2d());
+    }
+
+    /// A root (visual 1) over a 4x1 window whose children are 2..: each
+    /// shows a solid 2x1 picture (content 10 + its number) at its offset.
+    fn tree(root: Visual, children: Vec<(Visual, u32)>, effects: &[(u32, Effect)]) -> Vec<u32> {
+        let mut root = root;
+        root.children = (2..2 + children.len() as u32).collect();
+        let pictures: Vec<u32> = children.iter().map(|(_, color)| *color).collect();
+        let kids: Vec<Visual> = children.into_iter().enumerate().map(|(i, (v, _))| Visual { content: 12 + i as u32, ..v }).collect();
+        let visuals = move |va: u32| match va {
+            1 => Some(root.clone()),
+            n => kids.get(n.checked_sub(2)? as usize).cloned(),
+        };
+        let contents = move |va: u32| {
+            let color = *pictures.get(va.checked_sub(12)? as usize)?;
+            Some(vec![(0, 0, 2, 1, vec![color; 2], true)])
+        };
+        let effects = effects.to_vec();
+        let effect_of = move |va: u32| effects.iter().find(|(e, _)| *e == va).map(|(_, e)| *e);
+        compose(4, 1, &layers(1, &visuals, &|_| None, &contents, &effect_of))
+    }
+
+    const RED: u32 = 0xFFFF_0000;
+    const BLUE: u32 = 0xFF00_00FF;
+
+    #[test]
+    fn an_effect_groups_opacity_fades_the_subtree_as_one_layer_or_each_picture_alone() {
+        // #378: red at x 0-1, blue at 1-2 over it; the root's effect
+        // group has opacity one half.
+        let half = [(40, Effect { opacity: 0.5, transform: None })];
+        let kids = || vec![(Visual::default(), RED), (Visual { offset: (1.0, 0.0), ..Visual::default() }, BLUE)];
+        let root = Visual { effect: 40, ..Visual::default() };
+        // A layer (the default): the two composed first, then faded:
+        // where they overlap only the blue shows, half transparent.
+        assert_eq!(tree(root.clone(), kids(), &half), [0x8080_0000, 0x8000_0080, 0x8000_0080, 0]);
+        // Multiply: each faded on its own, the red shows through.
+        let multiply = Visual { opacity_mode: OPACITY_MULTIPLY, ..root.clone() };
+        assert_eq!(tree(multiply.clone(), kids(), &half), [0x8080_0000, 0xC040_0080, 0x8000_0080, 0]);
+        // A child inherits its parent's multiply mode and opacity:
+        // another half on the blue makes it a quarter.
+        let mut quarter = kids();
+        quarter[1].0.effect = 41;
+        let both = [half[0], (41, Effect { opacity: 0.5, transform: None })];
+        assert_eq!(tree(multiply, quarter, &both)[2], 0x4000_0040);
+        // Opacity 0 hides it all (an empty layer: the window shows
+        // nothing, not what it showed before); an effect object gone is
+        // none.
+        assert_eq!(tree(root.clone(), kids(), &[(40, Effect { opacity: 0.0, transform: None })]), [0; 4]);
+        assert_eq!(tree(root, kids(), &[]), [RED, BLUE, BLUE, 0]);
+    }
+
+    #[test]
+    fn an_effects_3d_transform_applies_in_the_visuals_own_space_before_its_offset() {
+        // The child's 2x1 picture at offset (2, 0), its effect half as
+        // wide (a 3D scale about the origin): x 0-1 of its space, then
+        // moved by 2 (scaled after the offset, it would be at x 1).
+        let none = |_| None;
+        let scale = Transform::Scale3D([0.5, 1.0, 1.0, 0.0, 0.0, 0.0]).matrix_3d_of(&none);
+        let child = Visual { offset: (2.0, 0.0), effect: 40, ..Visual::default() };
+        let out = tree(Visual::default(), vec![(child, RED)], &[(40, Effect { opacity: 1.0, transform: Some(scale) })]);
+        // Half as wide: one pixel at x 2.
+        assert_eq!(out, [0, 0, RED, 0]);
+        // 60 degrees about y, seen flat: half as wide too.
+        let turned = Transform::Rotate3D([60.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]).matrix_3d_of(&none);
+        let child = Visual { effect: 40, ..Visual::default() };
+        assert_eq!(tree(Visual::default(), vec![(child, RED)], &[(40, Effect { opacity: 1.0, transform: Some(turned) })]), [RED, 0, 0, 0]);
+    }
+
+    #[test]
+    fn composite_modes_invert_or_take_the_darker_of_what_is_below() {
+        let white = 0xFFFF_FFFFu32;
+        let grey = 0xFF80_8080u32;
+        let kids = |mode: u32, top: u32| vec![(Visual::default(), RED), (Visual { offset: (1.0, 0.0), composite: mode, ..Visual::default() }, top)];
+        // Destination invert: white over red is cyan; over nothing
+        // (black), white.
+        assert_eq!(tree(Visual::default(), kids(DESTINATION_INVERT, white), &[]), [RED, 0xFF00_FFFF, white, 0]);
+        // A transparent source changes nothing.
+        assert_eq!(tree(Visual::default(), kids(DESTINATION_INVERT, 0), &[])[1], RED);
+        // Min blend: per channel, the smaller.
+        assert_eq!(tree(Visual::default(), kids(MIN_BLEND, grey), &[]), [RED, 0xFF80_0000, 0xFF00_0000, 0]);
+        // Source over: as before.
+        assert_eq!(tree(Visual::default(), kids(SOURCE_OVER, grey), &[])[1], grey);
+        // A child with INHERIT takes its parent's mode: the root's.
+        let root = Visual { composite: MIN_BLEND, ..Visual::default() };
+        let mut inheriting = kids(INHERIT, grey);
+        inheriting[0].0.composite = SOURCE_OVER;
+        assert_eq!(tree(root, inheriting, &[])[1], 0xFF80_0000);
+    }
+
+    #[test]
+    fn under_an_effect_what_is_below_is_only_the_effects_layer() {
+        // SetEffect's off-screen surface: the root shows red; visual 3
+        // (an effect, or none) holds visual 4, white, inverting.
+        let compose_with = |effect: u32| {
+            let visuals = move |va: u32| match va {
+                1 => Some(Visual { content: 10, children: vec![3], ..Visual::default() }),
+                3 => Some(Visual { effect, children: vec![4], ..Visual::default() }),
+                4 => Some(Visual { content: 11, composite: DESTINATION_INVERT, ..Visual::default() }),
+                _ => None,
+            };
+            let contents = |va: u32| Some(vec![(0, 0, 1, 1, vec![if va == 10 { RED } else { 0xFFFF_FFFF }], true)]);
+            let effect_of = |va: u32| (va == 40).then_some(Effect { opacity: 1.0, transform: None });
+            compose(1, 1, &layers(1, &visuals, &|_| None, &contents, &effect_of))[0]
+        };
+        // No effect: the red is inverted to cyan.
+        assert_eq!(compose_with(0), 0xFF00_FFFF);
+        // In the effect's layer there is nothing to invert: white,
+        // drawn over the red.
+        assert_eq!(compose_with(40), 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn an_animation_function_is_its_segments_in_turn_then_its_end() {
+        // The docs' example: t^3 - 6t^2 + 12t for 4 s (0 to 16), then
+        // -4t + 16 for 4 s (16 to 0), then the last 6 s over again until
+        // the end at 20 s, which holds 5.
+        let mut a = Animation::default();
+        assert_eq!(a.value_at(1.0), None);
+        assert_eq!(a.add(0.0, Segment::Repeat(1.0)), Err(AnimationError::Order));
+        assert_eq!(a.end(1.0, 0.0), Err(AnimationError::Order));
+        a.add(0.0, Segment::Cubic([0.0, 12.0, -6.0, 1.0])).unwrap();
+        a.add(4.0, Segment::Cubic([16.0, -4.0, 0.0, 0.0])).unwrap();
+        // Not after the last one: refused.
+        assert_eq!(a.add(4.0, Segment::Cubic([0.0; 4])), Err(AnimationError::Order));
+        a.add(8.0, Segment::Repeat(6.0)).unwrap();
+        a.end(20.0, 5.0).unwrap();
+        assert_eq!(a.add(21.0, Segment::Cubic([0.0; 4])), Err(AnimationError::Ended));
+        assert_eq!(a.end(22.0, 0.0), Err(AnimationError::Ended));
+        let at = |t: f64| a.value_at(t).unwrap();
+        assert_eq!((at(-1.0), at(0.0), at(2.0), at(4.0), at(6.0)), (0.0, 0.0, 8.0, 16.0, 8.0));
+        // 8 s on: 2 s again (8), 4 s again (16), and around once more.
+        assert_eq!((at(8.0), at(10.0), at(14.0), at(16.0)), (8.0, 16.0, 8.0, 16.0));
+        assert_eq!((at(20.0), at(100.0)), (5.0, 5.0));
+        // Reset: nothing, and segments may be added again.
+        a.reset();
+        assert_eq!(a.value_at(1.0), None);
+        a.add(1.0, Segment::Sinusoidal([1.0, 2.0, 0.25, 90.0])).unwrap();
+        // Before its first segment begins, that segment's first value:
+        // 1 + 2 sin(90 degrees).
+        assert!((at_of(&a, 0.0) - 3.0).abs() < 1e-5);
+        // A second later (a quarter turn): 1 + 2 sin(180 degrees).
+        assert!((at_of(&a, 2.0) - 1.0).abs() < 1e-5);
+    }
+
+    fn at_of(a: &Animation, t: f64) -> f32 {
+        a.value_at(t).unwrap()
+    }
+
+    #[test]
+    fn a_bound_animation_runs_from_its_commit_or_its_absolute_begin_time() {
+        let mut a = Animation::default();
+        a.add(0.0, Segment::Cubic([10.0, 1.0, 0.0, 0.0])).unwrap();
+        let mut bound = Bound::new(a.clone());
+        // Not started (bound, no Commit yet): its first value.
+        assert_eq!(bound.value(500.0), Some(10.0));
+        bound.start = Some(100.0);
+        assert_eq!(bound.value(103.0), Some(13.0));
+        // An absolute begin time wins over the Commit's.
+        a.begin = Some(90.0);
+        let bound = Bound { animation: a, start: Some(100.0) };
+        assert_eq!(bound.value(103.0), Some(23.0));
+        // Before it begins: its first value.
+        assert_eq!(bound.value(50.0), Some(10.0));
     }
 }

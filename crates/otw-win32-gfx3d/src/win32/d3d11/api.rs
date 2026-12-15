@@ -117,6 +117,10 @@ enum Object {
     /// IDXGIFactoryMedia: the factory's side for swap chains bound to a
     /// composition surface handle (#379).
     FactoryMedia,
+    /// An effect group (#378).
+    DcompEffectGroup(super::dcomp::EffectGroup),
+    /// An animation function (#378).
+    DcompAnimation(super::dcomp::Animation),
 }
 
 /// An ID3D11ClassInstance: its linkage, its name (none when created by
@@ -168,6 +172,8 @@ impl Object {
             Object::DcompSurfaceFactory { .. } => Kind::DcompSurfaceFactory,
             Object::DcompSource(_) => Kind::DcompSource,
             Object::FactoryMedia => Kind::FactoryMedia,
+            Object::DcompEffectGroup(_) => Kind::DcompEffectGroup,
+            Object::DcompAnimation(_) => Kind::DcompAnimation,
             Object::DcompTransform(t) => {
                 use super::dcomp::Transform as T;
                 match t {
@@ -231,6 +237,9 @@ pub struct State {
     /// closed and its number given out again names a new surface (#379).
     surface_handles: HashMap<u32, u32>,
     next_surface_handle: u32,
+    /// DirectComposition's animated properties (#378): (object,
+    /// property) and the animation bound to it.
+    animated: std::collections::BTreeMap<(u32, u32), super::dcomp::Bound>,
     /// The device each device child (resource, view, state, shader, back
     /// buffer) was made by, for GetDevice: a program with several devices
     /// checks a texture's is the one it uses (ANGLE's
@@ -994,6 +1003,10 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
     *refs = refs.saturating_sub(1);
     let left = *refs;
     if left == 0 {
+        // An animated composition object's animations go with it (#378).
+        if matches!(object, Object::DcompVisual(_) | Object::DcompClip(_) | Object::DcompTransform(_) | Object::DcompEffectGroup(_)) {
+            state.animated.retain(|(va, _), _| *va != this);
+        }
         // Devices, their contexts and the DXGI singletons stay.
         match object {
             // The storage goes with the last object over it (a shared
@@ -1042,7 +1055,11 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                 drop(shared);
                 release(ctx, resource);
             }
-            Object::DcompVisual(_) | Object::DcompTarget { .. } | Object::DcompSurface(_) | Object::DcompTransform(_) => {
+            Object::DcompVisual(_)
+            | Object::DcompTarget { .. }
+            | Object::DcompSurface(_)
+            | Object::DcompTransform(_)
+            | Object::DcompEffectGroup(_) => {
                 let held = composition::held(object);
                 state.objects.remove(&this);
                 drop(shared);
@@ -1114,7 +1131,9 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         | Kind::DcompScale3D
         | Kind::DcompRotate3D
         | Kind::DcompMatrix3D
-        | Kind::DcompTransform3DGroup => composition::call(ctx, memory, kind, method, this, a),
+        | Kind::DcompTransform3DGroup
+        | Kind::DcompEffectGroup
+        | Kind::DcompAnimation => composition::call(ctx, memory, kind, method, this, a),
         Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => {
             reflection::call(ctx, memory, kind, method, this, a)
         }

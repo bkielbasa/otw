@@ -93,9 +93,13 @@ pub enum Kind {
     DcompRotate3D,
     DcompMatrix3D,
     DcompTransform3DGroup,
+    /// IDCompositionEffectGroup: an opacity and a 3D transform (#378).
+    DcompEffectGroup,
+    /// IDCompositionAnimation: an animation function (#378).
+    DcompAnimation,
 }
 
-pub const KINDS: [Kind; 57] = [
+pub const KINDS: [Kind; 59] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -153,6 +157,8 @@ pub const KINDS: [Kind; 57] = [
     Kind::DcompRotate3D,
     Kind::DcompMatrix3D,
     Kind::DcompTransform3DGroup,
+    Kind::DcompEffectGroup,
+    Kind::DcompAnimation,
 ];
 
 /// Whether an interface starts with IUnknown's three methods (all but a
@@ -547,6 +553,10 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         // SetMatrixElement's pair (row, column, animation or float).
         Kind::DcompMatrix | Kind::DcompMatrix3D => vec!["SetMatrix", "SetMatrixElementAnimation", "SetMatrixElement"],
         Kind::DcompTransformGroup | Kind::DcompTransform3DGroup => Vec::new(),
+        // dcomp.h's, the animation overload first.
+        Kind::DcompEffectGroup => vec!["SetOpacityAnimation", "SetOpacity", "SetTransform3D"],
+        // dcompanimation.h's.
+        Kind::DcompAnimation => vec!["Reset", "SetAbsoluteBeginTime", "AddCubic", "AddSinusoidal", "AddRepeat", "End"],
         Kind::InputLayout
         | Kind::VertexShader
         | Kind::PixelShader
@@ -651,6 +661,8 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
             | Kind::DcompRotate3D
             | Kind::DcompMatrix3D
             | Kind::DcompTransform3DGroup
+            | Kind::DcompEffectGroup
+            | Kind::DcompAnimation
     ) {
         return dcomp_arg_count(kind, method);
     }
@@ -781,6 +793,13 @@ fn dcomp_arg_count(kind: Kind, method: &str) -> Option<usize> {
         "AddVisual" | "CreateTransformGroup" | "CreateTransform3DGroup" | "CreateTargetForHwnd" | "SetMatrixElement"
         | "SetMatrixElementAnimation" => 3,
         "CreateSurfaceFactory" | "CreateSurfaceFromHandle" | "CreateSurfaceFromHwnd" => 2,
+        // IDCompositionAnimation's: a double is two slots, a
+        // LARGE_INTEGER too.
+        "Reset" => 0,
+        "SetAbsoluteBeginTime" => 2,
+        "AddCubic" | "AddSinusoidal" => 6,
+        "AddRepeat" => 4,
+        "End" => 3,
         _ => 1,
     })
 }
@@ -838,6 +857,8 @@ pub const IDCOMPOSITIONSURFACEFACTORY: &str = "e334bc12-3937-4e02-85eb-fcf4eb30d
 pub const IDCOMPOSITIONEFFECT: &str = "ec81b08f-bfcb-4e8d-b193-a915587999e8";
 pub const IDCOMPOSITIONTRANSFORM3D: &str = "71185722-246b-41f2-aad1-0443f7f4bfc2";
 pub const IDCOMPOSITIONTRANSFORM: &str = "fd55faa7-37e0-4c20-95d2-9be45bc33f55";
+pub const IDCOMPOSITIONEFFECTGROUP: &str = "a7929a74-e6b2-4bd6-8b95-4040119ca34d";
+pub const IDCOMPOSITIONANIMATION: &str = "cbfd91d9-51b2-45e4-b3de-d19ccfb863c5";
 pub const IDXGIFACTORYMEDIA: &str = "41e7d1f2-a591-4f7b-a2e5-fa9c843e1c12";
 
 /// The interfaces an object answers QueryInterface for with itself.
@@ -903,6 +924,8 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::DcompRotate3D => &[IDCOMPOSITIONEFFECT, IDCOMPOSITIONTRANSFORM3D, "d8f5b23f-d429-4a91-b55a-d2f45fd75b18"],
         Kind::DcompMatrix3D => &[IDCOMPOSITIONEFFECT, IDCOMPOSITIONTRANSFORM3D, "4b3363f0-643b-41b7-b6e0-ccf22d34467c"],
         Kind::DcompTransform3DGroup => &[IDCOMPOSITIONEFFECT, IDCOMPOSITIONTRANSFORM3D],
+        Kind::DcompEffectGroup => &[IDCOMPOSITIONEFFECT, IDCOMPOSITIONEFFECTGROUP],
+        Kind::DcompAnimation => &[IDCOMPOSITIONANIMATION],
     }
 }
 
@@ -1026,6 +1049,10 @@ mod tests {
         assert_eq!(total(Kind::DcompRotate3D), 17);
         assert_eq!(total(Kind::DcompMatrix3D), 6);
         assert_eq!(total(Kind::DcompTransform3DGroup), 3);
+        // #378: dcomp.h's IDCompositionEffectGroup, dcompanimation.h's
+        // IDCompositionAnimation.
+        assert_eq!(total(Kind::DcompEffectGroup), 6);
+        assert_eq!(total(Kind::DcompAnimation), 9);
     }
 
     #[test]
@@ -1083,6 +1110,21 @@ mod tests {
         assert_eq!(arg_count(Kind::DcompMatrix3D, "SetMatrix"), Some(1));
         assert_eq!(arg_count(Kind::DcompScale, "SetScaleX"), Some(1));
         assert_eq!(arg_count(Kind::DcompDevice, "CreateTransformGroup"), Some(3));
+        // #378
+        assert_eq!(at(Kind::DcompEffectGroup, "SetOpacity"), 4);
+        assert_eq!(at(Kind::DcompEffectGroup, "SetTransform3D"), 5);
+        assert_eq!(at(Kind::DcompAnimation, "AddCubic"), 5);
+        assert_eq!(at(Kind::DcompAnimation, "End"), 8);
+        assert_eq!(at(Kind::DcompVisual, "SetEffect"), 10);
+        assert_eq!(at(Kind::DcompVisual, "SetCompositeMode"), 19);
+        assert_eq!(at(Kind::DcompVisual, "SetOpacityMode"), 20);
+        assert_eq!(at(Kind::DcompDevice, "CreateEffectGroup"), 21);
+        assert_eq!(at(Kind::DcompDevice, "CreateAnimation"), 23);
+        assert_eq!(arg_count(Kind::DcompAnimation, "AddCubic"), Some(6));
+        assert_eq!(arg_count(Kind::DcompAnimation, "AddRepeat"), Some(4));
+        assert_eq!(arg_count(Kind::DcompAnimation, "End"), Some(3));
+        assert_eq!(arg_count(Kind::DcompAnimation, "SetAbsoluteBeginTime"), Some(2));
+        assert_eq!(arg_count(Kind::DcompAnimation, "Reset"), Some(0));
     }
 
     #[test]

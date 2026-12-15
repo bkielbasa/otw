@@ -1,6 +1,8 @@
 //! DirectComposition (`dcomp.dll`) on OTW's Direct3D 11 (#206): the
-//! device, its targets (a window each), visuals, rectangle clips and
-//! transform objects. A target's picture is its visual tree composed
+//! device, its targets (a window each), visuals, rectangle clips,
+//! transform objects, effect groups and animations (#378): an animated
+//! property takes its animation's value on the composition clock (the
+//! performance counter's, in seconds) at each composition. A target's picture is its visual tree composed
 //! (`dcomp::compose`) when the device commits and when a swap chain for
 //! composition presents, and goes into the target's window like a swap
 //! chain's frame (`api::show`):
@@ -11,7 +13,7 @@
 //! compositor window at all: without one, WebRender's ANGLE compositor
 //! reports "RcANGLE(no compositor window)".
 
-use super::super::dcomp::{self, Clip, Pixels, Rect, RectClip, Transform, Visual};
+use super::super::dcomp::{self, Animation, AnimationError, Bound, Clip, EffectGroup, Pixels, Rect, RectClip, Segment, Transform, Visual};
 use super::*;
 
 /// DXGI_ALPHA_MODE_PREMULTIPLIED.
@@ -23,6 +25,9 @@ const ALPHA_IGNORE: u32 = 3;
 const DCOMPOSITION_ERROR_SURFACE_BEING_RENDERED: u64 = 0x8898_0801;
 /// EndDraw (or SuspendDraw, ResumeDraw) on one that is not.
 const DCOMPOSITION_ERROR_SURFACE_NOT_BEING_RENDERED: u64 = 0x8898_0802;
+
+/// A call an object's state does not allow (an animation after End).
+const E_UNEXPECTED: u64 = 0x8000_FFFF;
 
 /// The largest virtual surface a side (DirectComposition's 2^24).
 const VIRTUAL_LARGEST: u32 = 1 << 24;
@@ -116,8 +121,12 @@ pub(super) fn held(object: &Object) -> Vec<u32> {
             if v.transform_object != 0 {
                 held.push(v.transform_object);
             }
+            if v.effect != 0 {
+                held.push(v.effect);
+            }
             held
         }
+        Object::DcompEffectGroup(g) if g.transform != 0 => vec![g.transform],
         Object::DcompTransform(t) => t.members().to_vec(),
         Object::DcompTarget { root, .. } if *root != 0 => vec![*root],
         Object::DcompSurface(Surface { drawing: Some((texture, _)), .. }) => vec![*texture],
@@ -153,6 +162,84 @@ fn float_at(memory: &mut dyn GuestMemory, a: &[u64], position: usize) -> f32 {
         Some(register) => f32::from_bits(memory.xmm(register) as u32),
         None => f32::from_bits(a.get(position).copied().unwrap_or(0) as u32),
     }
+}
+
+/// An argument's type, for where a call passes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Arg {
+    /// A pointer or a 32-bit integer.
+    Int,
+    /// A 64-bit integer (a LARGE_INTEGER).
+    I64,
+    F32,
+    F64,
+}
+
+impl Arg {
+    fn float(self) -> bool {
+        matches!(self, Arg::F32 | Arg::F64)
+    }
+}
+
+/// Where an argument is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// `a[i]`: a register or stack slot.
+    Slot(usize),
+    /// `a[i]` and `a[i + 1]`: 32-bit stack slots, low half first.
+    Slots(usize),
+    /// A float register (XMMn, Vn).
+    Register(usize),
+}
+
+/// Where the arguments after `this` of a call with `signature` are: a
+/// 32-bit program pushes each on the stack (a double or a 64-bit integer
+/// taking two slots); x64 puts the first four arguments in RCX, RDX,
+/// R8, R9 or XMM0-3 by position and the rest on the stack, a slot each;
+/// ARM64 counts its integer (X0-X7) and float (V0-V7) registers apart.
+fn places(arm64: bool, x64: bool, signature: &[Arg]) -> Vec<Place> {
+    let (mut slot, mut float) = (1, 0);
+    let mut out = Vec::new();
+    for (i, arg) in signature.iter().enumerate() {
+        let position = i + 1;
+        out.push(if arm64 {
+            if arg.float() {
+                float += 1;
+                Place::Register(float - 1)
+            } else {
+                slot += 1;
+                Place::Slot(slot - 1)
+            }
+        } else if x64 {
+            if arg.float() && position < 4 { Place::Register(position) } else { Place::Slot(position) }
+        } else if matches!(arg, Arg::I64 | Arg::F64) {
+            slot += 2;
+            Place::Slots(slot - 2)
+        } else {
+            slot += 1;
+            Place::Slot(slot - 1)
+        });
+    }
+    out
+}
+
+/// The arguments after `this` of a call with `signature`, as their bits
+/// (a float's in the low 32).
+fn arguments(memory: &mut dyn GuestMemory, a: &[u64], signature: &[Arg]) -> Vec<u64> {
+    let x64 = ptr(memory) == 8;
+    let slot = |i: usize| a.get(i).copied().unwrap_or(0);
+    places(memory.is_arm64(), x64, signature)
+        .into_iter()
+        .zip(signature)
+        .map(|(place, arg)| {
+            let bits = match place {
+                Place::Slot(i) => slot(i),
+                Place::Slots(i) => (slot(i) & 0xFFFF_FFFF) | (slot(i + 1) << 32),
+                Place::Register(r) => memory.xmm(r),
+            };
+            if *arg == Arg::F32 { bits & 0xFFFF_FFFF } else { bits }
+        })
+        .collect()
 }
 
 fn floats(memory: &mut dyn GuestMemory, at: u32, n: usize) -> Vec<f32> {
@@ -199,10 +286,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
         }
         Kind::FactoryMedia => media_call(ctx, memory, method, a),
         Kind::DcompClip => {
-            let Some(index) = com::CLIP_SETTERS.iter().position(|(_, value)| *value == method) else {
-                // The animated setters: animations are not made (#378).
-                return S_OK;
-            };
+            if let Some(index) = com::CLIP_SETTERS.iter().position(|(animation, _)| *animation == method) {
+                return bind(ctx, this, index as u32, p(1));
+            }
+            let Some(index) = com::CLIP_SETTERS.iter().position(|(_, value)| *value == method) else { return E_NOTIMPL };
+            unbind(ctx, this, index as u32);
             let value = float_arg(memory, a);
             if let Some((Object::DcompClip(c), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
                 if index < 4 {
@@ -224,7 +312,121 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
         | Kind::DcompRotate3D
         | Kind::DcompMatrix3D
         | Kind::DcompTransform3DGroup => transform_call(ctx, memory, kind, method, this, a),
+        Kind::DcompEffectGroup => effect_call(ctx, memory, method, this, a),
+        Kind::DcompAnimation => animation_call(ctx, memory, method, this, a),
         _ => E_NOTIMPL,
+    }
+}
+
+/// The composition clock (#378): the performance counter's (a million
+/// a second, from the machine's start), in seconds.
+fn clock() -> f64 {
+    crate::win32::clock::uptime_us() as f64 / 1e6
+}
+
+/// Bind the animation object `animation` to `this`'s property
+/// `property` (#378): a copy of its function as it is now, started at
+/// the next Commit.
+fn bind(ctx: &ApiContext, this: u32, property: u32, animation: u32) -> u64 {
+    let Some(Object::DcompAnimation(function)) = object(ctx, animation) else { return E_INVALIDARG };
+    ctx.shared.borrow_mut().ext.get_mut::<State>().animated.insert((this, property), Bound::new(function));
+    S_OK
+}
+
+/// A property set to a value is no longer animated.
+fn unbind(ctx: &ApiContext, this: u32, property: u32) {
+    ctx.shared.borrow_mut().ext.get_mut::<State>().animated.remove(&(this, property));
+}
+
+/// `va`'s animated properties and their values at `now`.
+fn animated(state: &State, va: u32, now: f64) -> Vec<(u32, f32)> {
+    state.animated.range((va, 0)..=(va, u32::MAX)).filter_map(|(&(_, property), bound)| Some((property, bound.value(now)?))).collect()
+}
+
+/// IDCompositionEffectGroup (#378): its opacity and 3D transform.
+fn effect_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let update = |f: &mut dyn FnMut(&mut EffectGroup)| {
+        if let Some((Object::DcompEffectGroup(g), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
+            f(g);
+        }
+    };
+    match method {
+        "SetOpacity" => {
+            let value = float_arg(memory, a);
+            unbind(ctx, this, 0);
+            update(&mut |g| g.opacity = value);
+            S_OK
+        }
+        "SetOpacityAnimation" => bind(ctx, this, 0, p(1)),
+        // (IDCompositionTransform3D*): any transform object; null: none.
+        "SetTransform3D" => {
+            let transform = p(1);
+            if transform != 0 && !matches!(object(ctx, transform), Some(Object::DcompTransform(_))) {
+                return E_INVALIDARG;
+            }
+            if transform != 0 {
+                add_ref(ctx, transform);
+            }
+            let mut old = 0;
+            update(&mut |g| old = std::mem::replace(&mut g.transform, transform));
+            if old != 0 {
+                release(ctx, old);
+            }
+            S_OK
+        }
+        _ => E_NOTIMPL,
+    }
+}
+
+/// IDCompositionAnimation (#378): its function's segments, in order of
+/// their begin offsets, and its end.
+fn animation_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32, a: &[u64]) -> u64 {
+    let Some(Object::DcompAnimation(mut function)) = object(ctx, this) else { return E_INVALIDARG };
+    let f32_of = |bits: u64| f32::from_bits(bits as u32);
+    let result = match method {
+        "Reset" => {
+            function.reset();
+            Ok(())
+        }
+        // (LARGE_INTEGER): performance counter ticks.
+        "SetAbsoluteBeginTime" => {
+            if function.end.is_some() {
+                Err(AnimationError::Ended)
+            } else {
+                let ticks = arguments(memory, a, &[Arg::I64])[0] as i64;
+                function.begin = Some(ticks as f64 / 1e6);
+                Ok(())
+            }
+        }
+        // (begin offset, four floats)
+        "AddCubic" | "AddSinusoidal" => {
+            let v = arguments(memory, a, &[Arg::F64, Arg::F32, Arg::F32, Arg::F32, Arg::F32]);
+            let coefficients = [f32_of(v[1]), f32_of(v[2]), f32_of(v[3]), f32_of(v[4])];
+            let segment = if method == "AddCubic" { Segment::Cubic(coefficients) } else { Segment::Sinusoidal(coefficients) };
+            function.add(f64::from_bits(v[0]), segment)
+        }
+        // (begin offset, duration to repeat)
+        "AddRepeat" => {
+            let v = arguments(memory, a, &[Arg::F64, Arg::F64]);
+            function.add(f64::from_bits(v[0]), Segment::Repeat(f64::from_bits(v[1])))
+        }
+        // (end offset, end value)
+        "End" => {
+            let v = arguments(memory, a, &[Arg::F64, Arg::F32]);
+            function.end(f64::from_bits(v[0]), f32_of(v[1]))
+        }
+        _ => return E_NOTIMPL,
+    };
+    match result {
+        Ok(()) => {
+            if let Some((Object::DcompAnimation(f), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
+                *f = function;
+            }
+            S_OK
+        }
+        Err(AnimationError::Order) => E_INVALIDARG,
+        Err(AnimationError::Ended) => E_UNEXPECTED,
     }
 }
 
@@ -241,6 +443,13 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
                 .filter(|(_, (o, _))| matches!(o, Object::DcompTarget { device, .. } if *device == this))
                 .map(|(va, _)| *va)
                 .collect();
+            // Animations bound since the last Commit start now (#378).
+            let now = clock();
+            for bound in ctx.shared.borrow_mut().ext.get_mut::<State>().animated.values_mut() {
+                if bound.start.is_none() {
+                    bound.start = Some(now);
+                }
+            }
             for target in targets {
                 compose(ctx, memory, target);
             }
@@ -259,6 +468,20 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         }
         "CreateRectangleClip" => {
             let va = new_object(ctx, memory, Object::DcompClip(RectClip::default()));
+            put_ptr(memory, p(1), va);
+            S_OK
+        }
+        // (&effect group): opacity 1, no transform (#378).
+        "CreateEffectGroup" | "CreateAnimation" => {
+            if p(1) == 0 {
+                return E_POINTER;
+            }
+            let made = if method == "CreateEffectGroup" {
+                Object::DcompEffectGroup(EffectGroup::default())
+            } else {
+                Object::DcompAnimation(Animation::default())
+            };
+            let va = new_object(ctx, memory, made);
             put_ptr(memory, p(1), va);
             S_OK
         }
@@ -369,7 +592,6 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             S_OK
         }
         _ => {
-            // Effect groups and animations are not there (#378).
             put_ptr(memory, p(1), 0);
             E_NOTIMPL
         }
@@ -445,7 +667,44 @@ fn visual_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
     match method {
         "SetOffsetX" | "SetOffsetY" => {
             let value = float_arg(memory, a);
+            unbind(ctx, this, u32::from(method == "SetOffsetY"));
             with_visual(ctx, this, |v| if method == "SetOffsetX" { v.offset.0 = value } else { v.offset.1 = value });
+            S_OK
+        }
+        // (IDCompositionAnimation*): property 0 is OffsetX, 1 OffsetY.
+        "SetOffsetXAnimation" | "SetOffsetYAnimation" => bind(ctx, this, u32::from(method == "SetOffsetYAnimation"), p(1)),
+        // (IDCompositionEffect*): an effect group or a transform object
+        // (each 3D transform is an effect); null: none (#378).
+        "SetEffect" => {
+            let effect = p(1);
+            if effect != 0 && !matches!(object(ctx, effect), Some(Object::DcompEffectGroup(_) | Object::DcompTransform(_))) {
+                return E_INVALIDARG;
+            }
+            if effect != 0 {
+                add_ref(ctx, effect);
+            }
+            let old = with_visual(ctx, this, |v| std::mem::replace(&mut v.effect, effect)).unwrap_or(0);
+            if old != 0 {
+                release(ctx, old);
+            }
+            S_OK
+        }
+        // (DCOMPOSITION_COMPOSITE_MODE)
+        "SetCompositeMode" => {
+            let mode = p(1);
+            if !matches!(mode, dcomp::SOURCE_OVER | dcomp::DESTINATION_INVERT | dcomp::MIN_BLEND | dcomp::INHERIT) {
+                return E_INVALIDARG;
+            }
+            with_visual(ctx, this, |v| v.composite = mode);
+            S_OK
+        }
+        // (DCOMPOSITION_OPACITY_MODE)
+        "SetOpacityMode" => {
+            let mode = p(1);
+            if !matches!(mode, dcomp::OPACITY_LAYER | dcomp::OPACITY_MULTIPLY | dcomp::INHERIT) {
+                return E_INVALIDARG;
+            }
+            with_visual(ctx, this, |v| v.opacity_mode = mode);
             S_OK
         }
         // (const D2D_MATRIX_3X2_F&): in place of a transform object.
@@ -530,8 +789,8 @@ fn visual_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             }
             S_OK
         }
-        // Animations, effects, interpolation, border, composite, opacity
-        // and back-face modes: the picture is the same without them.
+        // Interpolation, border and back-face modes, the transform
+        // parent: the picture is the same without them.
         _ => S_OK,
     }
 }
@@ -682,8 +941,8 @@ fn set_transform_object(ctx: &ApiContext, this: u32, transform: u32) {
 }
 
 /// A transform object's methods (#377): its float setters, and a
-/// matrix's SetMatrix and SetMatrixElement. The animation overloads
-/// are taken and do nothing: animations are not made (#378).
+/// matrix's SetMatrix and SetMatrixElement; their animation overloads
+/// bind an animation to the property (#378).
 fn transform_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
     let three_d = kind == Kind::DcompMatrix3D;
@@ -699,6 +958,7 @@ fn transform_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, me
                 return E_INVALIDARG;
             }
             let m = floats(memory, p(1), if three_d { 16 } else { 6 });
+            ctx.shared.borrow_mut().ext.get_mut::<State>().animated.retain(|(va, _), _| *va != this);
             update(&mut |t| t.properties().copy_from_slice(&m));
             S_OK
         }
@@ -710,16 +970,22 @@ fn transform_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, me
             if !(0..rows).contains(&row) || !(0..columns).contains(&column) {
                 return E_INVALIDARG;
             }
-            if method == "SetMatrixElement" {
-                let value = float_at(memory, a, 3);
-                update(&mut |t| t.properties()[(row * columns + column) as usize] = value);
+            let property = (row * columns + column) as u32;
+            if method == "SetMatrixElementAnimation" {
+                return bind(ctx, this, property, p(3));
             }
+            let value = float_at(memory, a, 3);
+            unbind(ctx, this, property);
+            update(&mut |t| t.properties()[property as usize] = value);
             S_OK
         }
         _ => {
-            let Some(index) = com::transform_setters(kind).iter().position(|(_, value)| *value == method) else {
-                return S_OK;
-            };
+            let setters = com::transform_setters(kind);
+            if let Some(index) = setters.iter().position(|(animation, _)| *animation == method) {
+                return bind(ctx, this, index as u32, p(1));
+            }
+            let Some(index) = setters.iter().position(|(_, value)| *value == method) else { return E_NOTIMPL };
+            unbind(ctx, this, index as u32);
             let value = float_arg(memory, a);
             update(&mut |t| {
                 if let Some(slot) = t.properties().get_mut(index) {
@@ -822,7 +1088,15 @@ fn describe_tree(state: &State, root: u32) -> Vec<String> {
             Some((Object::DcompTransform(t), _)) => format!("{t:?}"),
             _ => format!("{:?}", v.transform),
         };
-        tree.push(format!("{va:#x} at {:?} m {transform} clip {clip} {shows} children {:x?}", v.offset, v.children));
+        let effect = match state.objects.get(&v.effect) {
+            Some((Object::DcompEffectGroup(g), _)) => format!("{g:?}"),
+            Some((Object::DcompTransform(t), _)) => format!("{t:?}"),
+            _ => "none".into(),
+        };
+        tree.push(format!(
+            "{va:#x} at {:?} m {transform} clip {clip} effect {effect} composite {:#x} opacity mode {:#x} {shows} children {:x?}",
+            v.offset, v.composite, v.opacity_mode, v.children
+        ));
         stack.extend(v.children.iter().rev());
     }
     tree
@@ -854,11 +1128,22 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
         return;
     }
     let (width, height) = client_size(ctx, hwnd);
+    let now = clock();
     let layers = {
         let shared = ctx.shared.borrow();
         let state = shared.ext.get::<State>();
+        // Each object as it is now: its animated properties at their
+        // animations' values (#378).
         let transform_of = |va: u32| match state.objects.get(&va) {
-            Some((Object::DcompTransform(t), _)) => Some(t.clone()),
+            Some((Object::DcompTransform(t), _)) => {
+                let mut t = t.clone();
+                for (property, value) in animated(state, va, now) {
+                    if let Some(slot) = t.properties().get_mut(property as usize) {
+                        *slot = value;
+                    }
+                }
+                Some(t)
+            }
             _ => None,
         };
         // A visual with a transform object takes its matrix as it is now.
@@ -868,12 +1153,43 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
                 if let Some(t) = transform_of(v.transform_object) {
                     v.transform = t.matrix_of(&transform_of);
                 }
+                for (property, value) in animated(state, va, now) {
+                    if property == 0 {
+                        v.offset.0 = value;
+                    } else {
+                        v.offset.1 = value;
+                    }
+                }
                 Some(v)
             }
             _ => None,
         };
         let clip_of = |va: u32| match state.objects.get(&va) {
-            Some((Object::DcompClip(c), _)) => Some(*c),
+            Some((Object::DcompClip(c), _)) => {
+                let mut c = *c;
+                for (property, value) in animated(state, va, now) {
+                    match property {
+                        0..4 => c.rect[property as usize] = value,
+                        4..12 => c.radii[property as usize - 4] = value,
+                        _ => {}
+                    }
+                }
+                Some(c)
+            }
+            _ => None,
+        };
+        // An effect group's opacity and 3D transform, or a transform
+        // object alone.
+        let effect_of = |va: u32| match state.objects.get(&va) {
+            Some((Object::DcompEffectGroup(g), _)) => {
+                let opacity = animated(state, va, now).first().map_or(g.opacity, |(_, value)| *value);
+                let transform = transform_of(g.transform).map(|t| t.matrix_3d_of(&transform_of));
+                Some(dcomp::Effect { opacity, transform })
+            }
+            Some((Object::DcompTransform(_), _)) => {
+                let transform = transform_of(va).map(|t| t.matrix_3d_of(&transform_of));
+                Some(dcomp::Effect { opacity: 1.0, transform })
+            }
             _ => None,
         };
         let chain_content = |chain: &SwapChain| {
@@ -895,7 +1211,7 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
             Some((Object::DcompSource(Source::Window(window)), _)) => window_content(&shared.gdi, *window),
             _ => None,
         };
-        let layers = dcomp::layers(root, &visual, &clip_of, &content);
+        let layers = dcomp::layers(root, &visual, &clip_of, &content, &effect_of);
         if std::env::var_os("OTW_TRACE_EMBED").is_some() {
             let list: Vec<String> = layers.iter().map(|l| format!("{}x{} at {:?} clip {:?} blend {} first {:#x}", l.width, l.height, &l.to_target[4..], l.clip, l.blend, l.pixels.first().copied().unwrap_or(0))).collect();
             eprintln!("[dcomp] target {target:#x} window {hwnd:#x} {width}x{height}: {list:?} tree {:?}", describe_tree(state, root));
@@ -1508,10 +1824,8 @@ mod tests {
         assert_eq!(call(&mut m, Kind::DcompDevice, "CreateTransform3DGroup", &group_args), S_OK);
         let group = get_ptr(&mut m, 0x9A20);
         assert!(matches!(object(&ctx, group), Some(Object::DcompTransform(Transform::Group3D(ref members))) if *members == [flat, deep]));
-        // Effect groups and animations are #378's.
-        let _ = m.write_bytes(0x9A40, &[0xAA; 8]);
-        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateEffectGroup", &[u64::from(dcomp), 0x9A40]), E_NOTIMPL);
-        assert_eq!(get_ptr(&mut m, 0x9A40), 0);
+        // A null out pointer for an effect group is refused (#378).
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateEffectGroup", &[u64::from(dcomp), 0]), E_POINTER);
     }
 
     /// A 32-bit process's context and memory: float arguments are on the
@@ -1525,7 +1839,7 @@ mod tests {
     }
 
     /// #377: each transform object's float setters fill its properties
-    /// in order; the animation overloads are taken and change nothing.
+    /// in order; the animation overloads take animations only (#378).
     #[test]
     fn transform_setters_set_the_properties_their_names_say() {
         let (ctx, mut m) = x86();
@@ -1551,7 +1865,8 @@ mod tests {
             assert_eq!(object(&ctx, t).map(|o| o.kind()), Some(kind));
             for (setter, value) in setters {
                 assert_eq!(invoke(&ctx, &mut m, kind, setter, &[u64::from(t), f(*value)]), S_OK, "{setter}");
-                assert_eq!(invoke(&ctx, &mut m, kind, &format!("{setter}Animation"), &[u64::from(t), 0x1234]), S_OK);
+                // Not an animation (#378).
+                assert_eq!(invoke(&ctx, &mut m, kind, &format!("{setter}Animation"), &[u64::from(t), 0x1234]), E_INVALIDARG);
             }
             if kind == Kind::DcompMatrix {
                 // (row 1, column 0) = m21; its value third after `this`.
@@ -1601,7 +1916,7 @@ mod tests {
             for axis in ["X", "Y"] {
                 let value = if corner == "BottomRight" && axis == "X" { 6.0 } else { 2.0 };
                 assert_eq!(call(&mut m, Kind::DcompClip, &format!("Set{corner}Radius{axis}"), &[u64::from(clip), f(value)]), S_OK);
-                assert_eq!(call(&mut m, Kind::DcompClip, &format!("Set{corner}Radius{axis}Animation"), &[u64::from(clip), 0x1234]), S_OK);
+                assert_eq!(call(&mut m, Kind::DcompClip, &format!("Set{corner}Radius{axis}Animation"), &[u64::from(clip), 0x1234]), E_INVALIDARG);
             }
         }
         let Some(Object::DcompClip(c)) = object(&ctx, clip) else { panic!("a clip") };
@@ -1609,5 +1924,266 @@ mod tests {
         assert_eq!(call(&mut m, Kind::DcompVisual, "SetClipObject", &[u64::from(root), u64::from(clip)]), S_OK);
         assert_eq!(call(&mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
         assert_eq!(window_rows(&ctx, hwnd), [".GGGGGG.", "GGGGGGGG", "GGGGGGGG", ".GGGGG.."]);
+    }
+
+    /// The window's pixel (x, y) and the window as rows ('G': full green).
+    fn shown(ctx: &ApiContext, hwnd: u32) -> (u32, Vec<String>) {
+        (window_pixel(ctx, hwnd, 0, 0), window_rows(ctx, hwnd))
+    }
+
+    /// Split a double into a 32-bit program's two stack slots.
+    fn d(v: f64) -> [u64; 2] {
+        let bits = v.to_bits();
+        [bits & 0xFFFF_FFFF, bits >> 32]
+    }
+
+    /// #378: an effect group's opacity and 3D transform on the root,
+    /// composite and opacity modes taken or refused, and the references
+    /// the visual and the group keep (a 32-bit program: floats on the
+    /// stack).
+    #[test]
+    fn an_effect_group_fades_and_moves_the_visual_it_is_set_on() {
+        let (ctx, mut m) = x86();
+        let (dcomp, root, hwnd) = green_root(&ctx, &mut m, 8, 4);
+        let call = |m: &mut Sparse, kind: Kind, method: &str, args: &[u64]| invoke(&ctx, m, kind, method, args);
+        let commit = |m: &mut Sparse| assert_eq!(call(m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        let _ = m.write_bytes(0x9800, &[0xAA; 4]);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateEffectGroup", &[u64::from(dcomp), 0x9800]), S_OK);
+        let group = get_ptr(&mut m, 0x9800);
+        assert!(matches!(object(&ctx, group), Some(Object::DcompEffectGroup(g)) if g == EffectGroup::default()));
+        for iid in [com::IDCOMPOSITIONEFFECT, com::IDCOMPOSITIONEFFECTGROUP] {
+            let _ = m.write_bytes(0x9A00, &com::guid_bytes(iid));
+            assert_eq!(call(&mut m, Kind::DcompEffectGroup, "QueryInterface", &[u64::from(group), 0x9A00, 0x9A10]), S_OK);
+            assert_eq!(call(&mut m, Kind::DcompEffectGroup, "Release", &[u64::from(group)]), 1);
+        }
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetOpacity", &[u64::from(group), f(0.5)]), S_OK);
+        // Only an effect (a group or a transform) is a visual's effect.
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetEffect", &[u64::from(root), u64::from(dcomp)]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetEffect", &[u64::from(root), u64::from(group)]), S_OK);
+        commit(&mut m);
+        // Opaque green at half: premultiplied, 0x80 green.
+        assert_eq!(shown(&ctx, hwnd).0, 0x00_8000);
+        // Its 3D transform: two to the right, at full opacity.
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateTranslateTransform3D", &[u64::from(dcomp), 0x9810]), S_OK);
+        let moved = get_ptr(&mut m, 0x9810);
+        assert_eq!(call(&mut m, Kind::DcompTranslate3D, "SetOffsetX", &[u64::from(moved), f(2.0)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetTransform3D", &[u64::from(group), u64::from(dcomp)]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetTransform3D", &[u64::from(group), u64::from(moved)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetOpacity", &[u64::from(group), f(1.0)]), S_OK);
+        commit(&mut m);
+        assert_eq!(shown(&ctx, hwnd).1, ["..GGGGGG"; 4]);
+        // A transform object alone is an effect too.
+        assert_eq!(call(&mut m, Kind::DcompTranslate3D, "SetOffsetY", &[u64::from(moved), f(3.0)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetEffect", &[u64::from(root), u64::from(moved)]), S_OK);
+        commit(&mut m);
+        assert_eq!(shown(&ctx, hwnd).1, ["........", "........", "........", "..GGGGGG"]);
+
+        // Composite and opacity modes: the enums' values only.
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetCompositeMode", &[u64::from(root), 3]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetCompositeMode", &[u64::from(root), u64::from(dcomp::MIN_BLEND)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetOpacityMode", &[u64::from(root), 2]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetOpacityMode", &[u64::from(root), u64::from(dcomp::OPACITY_MULTIPLY)]), S_OK);
+        assert!(matches!(object(&ctx, root), Some(Object::DcompVisual(v)) if v.composite == dcomp::MIN_BLEND && v.opacity_mode == dcomp::OPACITY_MULTIPLY));
+
+        // The program lets go: the visual holds its effect, the group
+        // its transform; a null effect lets them go.
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetEffect", &[u64::from(root), u64::from(group)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "Release", &[u64::from(group)]), 1);
+        assert_eq!(call(&mut m, Kind::DcompTranslate3D, "Release", &[u64::from(moved)]), 1);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetEffect", &[u64::from(root), 0]), S_OK);
+        assert!(object(&ctx, group).is_none() && object(&ctx, moved).is_none());
+    }
+
+    /// #378: an animation's segments as a 32-bit program passes them (a
+    /// double in two slots), bound to an effect group's opacity, a
+    /// visual's offset, a transform's and a clip's properties, and
+    /// evaluated against the composition clock at each composition.
+    #[test]
+    fn animations_drive_the_properties_they_are_bound_to_at_each_composition() {
+        let (ctx, mut m) = x86();
+        let (dcomp, root, hwnd) = green_root(&ctx, &mut m, 2, 1);
+        let call = |m: &mut Sparse, kind: Kind, method: &str, args: &[u64]| invoke(&ctx, m, kind, method, args);
+        let commit = |m: &mut Sparse| assert_eq!(call(m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        let animation = |m: &mut Sparse| {
+            assert_eq!(call(m, Kind::DcompDevice, "CreateAnimation", &[u64::from(dcomp), 0x9800]), S_OK);
+            get_ptr(m, 0x9800)
+        };
+        let cubic = |m: &mut Sparse, a: u32, offset: f64, c: [f32; 4]| {
+            let [lo, hi] = d(offset);
+            call(m, Kind::DcompAnimation, "AddCubic", &[u64::from(a), lo, hi, f(c[0]), f(c[1]), f(c[2]), f(c[3])])
+        };
+        let end = |m: &mut Sparse, a: u32, offset: f64, value: f32| {
+            let [lo, hi] = d(offset);
+            call(m, Kind::DcompAnimation, "End", &[u64::from(a), lo, hi, f(value)])
+        };
+        let fade = animation(&mut m);
+        let _ = m.write_bytes(0x9A00, &com::guid_bytes(com::IDCOMPOSITIONANIMATION));
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "QueryInterface", &[u64::from(fade), 0x9A00, 0x9A10]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "Release", &[u64::from(fade)]), 1);
+        // A quarter for 1000 s from the Commit that starts it, then 1.
+        assert_eq!(cubic(&mut m, fade, 0.0, [0.25, 0.0, 0.0, 0.0]), S_OK);
+        assert_eq!(cubic(&mut m, fade, 0.0, [0.5, 0.0, 0.0, 0.0]), E_INVALIDARG, "not after the one before");
+        assert_eq!(end(&mut m, fade, 1000.0, 1.0), S_OK);
+        assert_eq!(cubic(&mut m, fade, 2000.0, [0.0; 4]), E_UNEXPECTED, "after the end");
+        assert!(matches!(object(&ctx, fade), Some(Object::DcompAnimation(a)) if a.segments.len() == 1 && a.end == Some((1000.0, 1.0))));
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateEffectGroup", &[u64::from(dcomp), 0x9810]), S_OK);
+        let group = get_ptr(&mut m, 0x9810);
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetOpacityAnimation", &[u64::from(group), u64::from(dcomp)]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetOpacityAnimation", &[u64::from(group), u64::from(fade)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetEffect", &[u64::from(root), u64::from(group)]), S_OK);
+        // The function was copied when bound: changing the animation now
+        // changes nothing until it is bound again.
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "Reset", &[u64::from(fade)]), S_OK);
+        assert_eq!(cubic(&mut m, fade, 0.0, [0.0; 4]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x00_4000);
+        // An absolute begin time long past: the end value (1) holds.
+        let later = animation(&mut m);
+        assert_eq!(cubic(&mut m, later, 0.0, [0.25, 0.0, 0.0, 0.0]), S_OK);
+        assert_eq!(end(&mut m, later, 1e-6, 1.0), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "SetAbsoluteBeginTime", &[u64::from(later), 0, 0]), E_UNEXPECTED);
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "Reset", &[u64::from(later)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "SetAbsoluteBeginTime", &[u64::from(later), 0, 0]), S_OK);
+        assert_eq!(cubic(&mut m, later, 0.0, [0.25, 0.0, 0.0, 0.0]), S_OK);
+        assert_eq!(end(&mut m, later, 1e-6, 1.0), S_OK);
+        assert!(matches!(object(&ctx, later), Some(Object::DcompAnimation(a)) if a.begin == Some(0.0)));
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetOpacityAnimation", &[u64::from(group), u64::from(later)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x00_FF00);
+        // One far in the future (a LARGE_INTEGER of ticks, two slots):
+        // not begun, its first value.
+        let ticks: u64 = 1 << 50;
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "Reset", &[u64::from(later)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompAnimation, "SetAbsoluteBeginTime", &[u64::from(later), ticks & 0xFFFF_FFFF, ticks >> 32]), S_OK);
+        assert_eq!(cubic(&mut m, later, 0.0, [0.25, 0.0, 0.0, 0.0]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetOpacityAnimation", &[u64::from(group), u64::from(later)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x00_4000);
+        // A value set takes the animation's place.
+        assert_eq!(call(&mut m, Kind::DcompEffectGroup, "SetOpacity", &[u64::from(group), f(1.0)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x00_FF00);
+
+        // The visual's OffsetX: 3 (a constant, from the Commit on).
+        let three = animation(&mut m);
+        assert_eq!(cubic(&mut m, three, 0.0, [3.0, 0.0, 0.0, 0.0]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetOffsetXAnimation", &[u64::from(root), u64::from(three)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd)[0], "...GG...");
+        // A translate transform's OffsetY: 2, the same animation's value
+        // less one... a second animation of its own.
+        let two = animation(&mut m);
+        assert_eq!(cubic(&mut m, two, 0.0, [2.0, 0.0, 0.0, 0.0]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateTranslateTransform", &[u64::from(dcomp), 0x9820]), S_OK);
+        let down = get_ptr(&mut m, 0x9820);
+        assert_eq!(call(&mut m, Kind::DcompTranslate, "SetOffsetYAnimation", &[u64::from(down), u64::from(two)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetTransformObject", &[u64::from(root), u64::from(down)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd), ["........", "........", "...GG...", "........"]);
+        // A clip's Right: 1 (the clip is in the visual's own space).
+        let one = animation(&mut m);
+        assert_eq!(cubic(&mut m, one, 0.0, [1.0, 0.0, 0.0, 0.0]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateRectangleClip", &[u64::from(dcomp), 0x9830]), S_OK);
+        let clip = get_ptr(&mut m, 0x9830);
+        assert_eq!(call(&mut m, Kind::DcompClip, "SetRightAnimation", &[u64::from(clip), u64::from(one)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetClipObject", &[u64::from(root), u64::from(clip)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd)[2], "...G....");
+        // Setting the value ends the animation: OffsetX 0.
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetOffsetX", &[u64::from(root), f(0.0)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd)[2], "G.......");
+        // An object's bindings go with it.
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetClipObject", &[u64::from(root), 0]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompClip, "Release", &[u64::from(clip)]), 0);
+        assert!(!ctx.shared.borrow().ext.get::<State>().animated.keys().any(|(va, _)| *va == clip));
+    }
+
+    #[test]
+    fn a_calls_floats_and_doubles_are_where_each_architecture_puts_them() {
+        use Arg::*;
+        use Place::*;
+        // AddCubic(double, float x4): x86 the double in two slots; x64
+        // XMM1-3 then the stack (a[4], a[5]); ARM64 V0-V4.
+        let cubic = [F64, F32, F32, F32, F32];
+        assert_eq!(places(false, false, &cubic), [Slots(1), Slot(3), Slot(4), Slot(5), Slot(6)]);
+        assert_eq!(places(false, true, &cubic), [Register(1), Register(2), Register(3), Slot(4), Slot(5)]);
+        assert_eq!(places(true, true, &cubic), [Register(0), Register(1), Register(2), Register(3), Register(4)]);
+        // SetAbsoluteBeginTime(LARGE_INTEGER): two slots on x86, RDX, X1.
+        assert_eq!(places(false, false, &[I64]), [Slots(1)]);
+        assert_eq!(places(false, true, &[I64]), [Slot(1)]);
+        assert_eq!(places(true, true, &[I64]), [Slot(1)]);
+        // ARM64 counts integers and floats apart.
+        assert_eq!(places(true, true, &[Int, F32, Int]), [Slot(1), Register(0), Slot(2)]);
+    }
+
+    /// 64-bit memory with float registers: an x64 or ARM64 caller's.
+    struct Registers {
+        memory: Sparse,
+        xmm: [u64; 8],
+        arm64: bool,
+    }
+
+    impl GuestMemory for Registers {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn is_arm64(&self) -> bool {
+            self.arm64
+        }
+        fn xmm(&mut self, index: usize) -> u64 {
+            self.xmm.get(index).copied().unwrap_or(0)
+        }
+    }
+
+    /// #378: AddCubic and End from an x64 and an ARM64 program, their
+    /// doubles and floats in registers (and on the stack past the
+    /// fourth argument on x64).
+    #[test]
+    fn x64_and_arm64_programs_pass_an_animations_segments_in_registers() {
+        for arm64 in [false, true] {
+            let ctx = ApiContext::default();
+            let mut m = Registers { memory: Sparse::new(8), xmm: [0; 8], arm64 };
+            let dcomp = new_object(&ctx, &mut m, Object::DcompDevice { rendering: 0 });
+            assert_eq!(invoke_on(&ctx, &mut m, Kind::DcompDevice, "CreateAnimation", &[u64::from(dcomp), 0x9000]), S_OK);
+            let a = get_ptr(&mut m, 0x9000);
+            let f32s = |v: f32| u64::from(v.to_bits());
+            // AddCubic(1.5, 1, 2, 3, 4)
+            if arm64 {
+                m.xmm[..5].copy_from_slice(&[1.5f64.to_bits(), f32s(1.0), f32s(2.0), f32s(3.0), f32s(4.0)]);
+                assert_eq!(invoke_on(&ctx, &mut m, Kind::DcompAnimation, "AddCubic", &[u64::from(a)]), S_OK);
+            } else {
+                m.xmm[1..4].copy_from_slice(&[1.5f64.to_bits(), f32s(1.0), f32s(2.0)]);
+                assert_eq!(invoke_on(&ctx, &mut m, Kind::DcompAnimation, "AddCubic", &[u64::from(a), 0, 0, 0, f32s(3.0), f32s(4.0)]), S_OK);
+            }
+            // End(2.5, 9)
+            if arm64 {
+                m.xmm[..2].copy_from_slice(&[2.5f64.to_bits(), f32s(9.0)]);
+            } else {
+                m.xmm[1..3].copy_from_slice(&[2.5f64.to_bits(), f32s(9.0)]);
+            }
+            assert_eq!(invoke_on(&ctx, &mut m, Kind::DcompAnimation, "End", &[u64::from(a)]), S_OK);
+            let Some(Object::DcompAnimation(function)) = object(&ctx, a) else { panic!("an animation") };
+            assert_eq!(function.segments, [(1.5, Segment::Cubic([1.0, 2.0, 3.0, 4.0]))], "arm64 {arm64}");
+            assert_eq!(function.end, Some((2.5, 9.0)));
+            // SetAbsoluteBeginTime: an integer register.
+            assert_eq!(invoke_on(&ctx, &mut m, Kind::DcompAnimation, "Reset", &[u64::from(a)]), S_OK);
+            assert_eq!(invoke_on(&ctx, &mut m, Kind::DcompAnimation, "SetAbsoluteBeginTime", &[u64::from(a), 3_000_000]), S_OK);
+            assert!(matches!(object(&ctx, a), Some(Object::DcompAnimation(f)) if f.begin == Some(3.0)));
+        }
+    }
+
+    fn invoke_on(ctx: &ApiContext, m: &mut dyn GuestMemory, kind: Kind, method: &str, args: &[u64]) -> u64 {
+        let outcome = super::super::call(ctx, m, &format!("{}{method}", com::prefix(kind)), args).unwrap();
+        outcome.wide.unwrap_or(u64::from(outcome.value))
     }
 }
