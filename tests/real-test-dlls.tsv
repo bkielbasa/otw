@@ -12,6 +12,7 @@
 # test file	leaf crates ("-": the core only)	calls/functions per leaf (from the trace)
 alt_keys	otw-win32-comctl,otw-win32-crypto,otw-win32-dwrite,otw-win32-shell	comctl 359/8, crypto 23/9, dwrite 2/2, shell 9/9
 angle_real	otw-win32-d3dcompiler,otw-win32-gfx3d	not traced (needs ANGLE's DLLs): d3d11 and d3dcompiler by its source
+dotnet_eh	-	not traced (a .NET 8 console program whose finally blocks throw while unwinding, #437): the core only (seh64, the CPU callbacks)
 dotnet_winforms	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-shell	not traced (a .NET 8 WinForms program, #171): GDI+ for drawing, comctl32 for its ListView and ImageList, shell32 icons, COM/OLE, DirectWrite by its runtime
 firefox32_start	otw-win32-audio,otw-win32-crypto,otw-win32-d3dcompiler,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, crypto 30/3, d3dcompiler 14/1, dwrite 5249/64, gfx3d 2740/148, net 26067/40, shell 2/2
 firefox_cdm_app_container	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	as firefox_start (the same run, with about:support)
