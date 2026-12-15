@@ -84,17 +84,15 @@ fn exceptions_thrown_in_finally_blocks_while_unwinding_behave_as_on_windows() {
     // runtime's own exception handling and with DOTNET_LegacyExceptionHandling=0.
     for line in ["zero: rm1BX1", "one: rm1Am2BCX2", "two: ri1m1Ai2BY2nk", "three: rm1BAm2CX2", "four: rm1Ai2Y2BX1", "five: rAX2", "six: rAX2", "seven: rx1X2k"] {
         let name = line.split(':').next().unwrap();
-        // seven (a catch that throws, WPF's shape) still differs (#451).
-        if name == "seven" && only.is_empty() {
-            continue;
-        }
         if only.is_empty() || only.split(' ').any(|n| n == name) {
             assert!(report.lines().any(|l| l == line), "{line:?} in {report}");
         }
     }
-    // Its exit code is not checked yet: after any caught exception the
-    // apphost ends with 2 under OTW (#450); on Windows it is 0.
-    let _ = exit;
+    // The program exits with 0 when every scenario it ran printed what
+    // Windows printed. (After a catch, CoreCLR resumes with the nonvolatile
+    // registers RtlVirtualUnwind says the frames saved: without them Main's
+    // own count of failures came back wrong, and it exited with 2, #450.)
+    assert_eq!(exit, 0, "the exit code, as on Windows; the report: {report}");
     let _ = fs::remove_dir_all(&drive);
 }
 
