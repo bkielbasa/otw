@@ -96,6 +96,14 @@ shared host memory, and so that hooks can run guest code:
   after it, at the instruction, as a fault (`uc_exit_if_refused`).
   The bytes of a store split across pages are stored with no look in
   between.
+- `qemu/tcg/tcg-op.c` (#456): the same for the check emitted into the
+  translated code around every guest access (`check_exit_request_at_access`,
+  on x86 and AArch64 only with `UC_HOOK_MEM_READ`/`WRITE` hooks installed,
+  e.g. `OTW_WATCH`): after a load, but before a store, not after it. A stop
+  that came during a store (a write hook's own, or another thread's) left
+  with the PC back at the instruction, which ran again: `add [m], 5` added
+  10, a post-indexed `str` stored twice. A write hook's stop is now seen at
+  the next access or block.
 
 - `qemu/include/exec/gen-icount.h`, `qemu/include/tcg/tcg.h`,
   `qemu/accel/tcg/cpu-exec.c` (#163): on x86 and AArch64 the exit check at

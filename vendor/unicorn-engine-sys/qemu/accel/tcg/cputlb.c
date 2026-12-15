@@ -1905,7 +1905,7 @@ _out:
  * so on x86 and AArch64 the slow path checks instead, before returning
  * into the translation; an exit asked for from elsewhere (another host
  * thread's uc_emu_stop) is seen at the start of the next block, as QEMU
- * does. See tcg-op.c's check_exit_request_after_access.
+ * does. See tcg-op.c's check_exit_request_at_access.
  *
  * Leaving puts the PC back to the start of the guest instruction, which
  * runs again from the start: as a fault on the access would, which QEMU's

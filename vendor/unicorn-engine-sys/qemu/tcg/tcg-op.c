@@ -2873,13 +2873,22 @@ void check_exit_request(TCGContext *tcg_ctx)
 }
 
 /*
- * OTW: after a guest load or store. On x86 and AArch64 the slow path of the
- * access checks for an exit itself (cputlb.c's uc_exit_at_access): hooks
- * run only there. A helper call after every access cost a third of the time
- * of an LZMA decoder (#147). With access hooks installed every access takes
- * the slow path anyway; the check stays as it was then.
+ * OTW: after a guest load, before a guest store. On x86 and AArch64 the
+ * slow path of the access checks for an exit itself (cputlb.c's
+ * uc_exit_at_access): hooks run only there. A helper call after every
+ * access cost a third of the time of an LZMA decoder (#147). With access
+ * hooks installed every access takes the slow path anyway; the check stays
+ * as it was then.
+ *
+ * Leaving puts the PC back to the start of the guest instruction, as a
+ * fault on the access would. After a load that is harmless (the load runs
+ * again); after a store it ran the store again, so with access hooks
+ * installed a read-modify-write (`add [m], r`, a post-indexed `str`) did
+ * its work twice when a stop came during its store (#456; the slow path's
+ * own check, #455). A store is checked before it instead: a stop its write
+ * hook asks for is seen at the next access or block.
  */
-static void check_exit_request_after_access(TCGContext *tcg_ctx)
+static void check_exit_request_at_access(TCGContext *tcg_ctx)
 {
 #if defined(TARGET_I386) || defined(TARGET_AARCH64)
     if (!tcg_uc_has_hookmem(tcg_ctx)) {
@@ -2934,7 +2943,7 @@ void tcg_gen_qemu_ld_i32(TCGContext *tcg_ctx, TCGv_i32 val, TCGv addr, TCGArg id
         }
     }
 
-    check_exit_request_after_access(tcg_ctx);
+    check_exit_request_at_access(tcg_ctx);
 }
 
 void tcg_gen_qemu_st_i32(TCGContext *tcg_ctx, TCGv_i32 val, TCGv addr, TCGArg idx, MemOp memop)
@@ -2963,13 +2972,13 @@ void tcg_gen_qemu_st_i32(TCGContext *tcg_ctx, TCGv_i32 val, TCGv addr, TCGArg id
     }
 #endif
 
+    /* OTW: before the store, not after it (#456). */
+    check_exit_request_at_access(tcg_ctx);
     gen_ldst_i32(tcg_ctx, INDEX_op_qemu_st_i32, val, addr, memop, idx);
 
     if (swap) {
         tcg_temp_free_i32(tcg_ctx, swap);
     }
-
-    check_exit_request_after_access(tcg_ctx);
 }
 
 void tcg_gen_qemu_ld_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg idx, MemOp memop)
@@ -2984,7 +2993,7 @@ void tcg_gen_qemu_ld_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg id
         } else {
             tcg_gen_movi_i32(tcg_ctx, TCGV_HIGH(tcg_ctx, val), 0);
         }
-        check_exit_request_after_access(tcg_ctx);
+        check_exit_request_at_access(tcg_ctx);
         return;
     }
 #endif
@@ -3026,7 +3035,7 @@ void tcg_gen_qemu_ld_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg id
             g_assert_not_reached();
         }
     }
-    check_exit_request_after_access(tcg_ctx);
+    check_exit_request_at_access(tcg_ctx);
 }
 
 void tcg_gen_qemu_st_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg idx, MemOp memop)
@@ -3035,8 +3044,8 @@ void tcg_gen_qemu_st_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg id
 
 #if TCG_TARGET_REG_BITS == 32
     if ((memop & MO_SIZE) < MO_64) {
+        /* OTW: tcg_gen_qemu_st_i32 checks before the store (#456). */
         tcg_gen_qemu_st_i32(tcg_ctx, TCGV_LOW(tcg_ctx, val), addr, idx, memop);
-        check_exit_request_after_access(tcg_ctx);
         return;
     }
 #endif
@@ -3067,12 +3076,13 @@ void tcg_gen_qemu_st_i64(TCGContext *tcg_ctx, TCGv_i64 val, TCGv addr, TCGArg id
     }
 #endif
 
+    /* OTW: before the store, not after it (#456). */
+    check_exit_request_at_access(tcg_ctx);
     gen_ldst_i64(tcg_ctx, INDEX_op_qemu_st_i64, val, addr, memop, idx);
 
     if (swap) {
         tcg_temp_free_i64(tcg_ctx, swap);
     }
-    check_exit_request_after_access(tcg_ctx);
 }
 
 static void tcg_gen_ext_i32(TCGContext *tcg_ctx, TCGv_i32 ret, TCGv_i32 val, MemOp opc)

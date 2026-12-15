@@ -2398,6 +2398,48 @@ mod tests {
         assert_eq!(uc.reg_read(Reg::X30).unwrap(), 0x3000, "a tail call: the return address is the caller's");
     }
 
+    /// #456, as `cpu::tests` for x86: with a write hook installed, a stop
+    /// asked for during a store is seen at the next access, not right
+    /// after the store. Leaving there put the PC back to the store, which
+    /// ran again: a post-indexed `str w1, [x0], #4` stored twice and its
+    /// base moved on once.
+    #[test]
+    fn with_a_write_hook_a_stop_at_a_store_runs_the_instruction_once() {
+        let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+        uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        uc.mem_map(0x10000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+        let writes = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = writes.clone();
+        uc.add_mem_hook(HookType::MEM_WRITE, 0x10000, 0x10003, move |uc, _, _, _, _| {
+            seen.set(seen.get() + 1);
+            if seen.get() == 1 {
+                uc.emu_stop().unwrap();
+            }
+            true
+        })
+        .unwrap();
+        // str w1, [x0], #4; ldr w2, [x0]; movz x3, #1
+        let code: Vec<u8> = [0xB8004401u32, 0xB9400002, 0xD2800023]
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        uc.mem_write(0x1000, &code).unwrap();
+        uc.reg_write(Reg::X0, 0x10000).unwrap();
+        uc.reg_write(Reg::X1, 7).unwrap();
+        let end = 0x1000 + code.len() as u64;
+        uc.emu_start(0x1000, end, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::PC).unwrap(), 0x1004, "stopped at the next access, after the store");
+        assert_eq!(uc.reg_read(Reg::X0).unwrap(), 0x10004);
+        uc.emu_start(0x1004, end, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::PC).unwrap(), end);
+        assert_eq!(writes.get(), 1, "the store ran once");
+        assert_eq!(uc.reg_read(Reg::X0).unwrap(), 0x10004);
+        assert_eq!(uc.reg_read(Reg::X3).unwrap(), 1);
+        let mut word = [0u8; 4];
+        uc.mem_read(0x10000, &mut word).unwrap();
+        assert_eq!(u32::from_le_bytes(word), 7);
+    }
+
     /// #147, as for x86 (`cpu::tests`): with OTW's fault hook over the
     /// whole address space, a loop's stores to a page without code take
     /// Unicorn's fast path after the first.

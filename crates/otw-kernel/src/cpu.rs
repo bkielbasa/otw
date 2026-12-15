@@ -4548,6 +4548,46 @@ mod tests {
         assert_eq!(u32::from_le_bytes(word), 0);
     }
 
+    /// #456: with an access hook installed (`OTW_WATCH`), Unicorn looks
+    /// for an exit after every guest load and store in the translated
+    /// code too. After a store, leaving put the PC back to the start of the
+    /// instruction, which ran again: here a write hook's own stop, in OTW
+    /// another thread's stop for an unmap, made `add [m], 5` add 10. The
+    /// look is now before a store, so the stop is seen at the next access
+    /// (the load after the add), before that instruction takes effect.
+    #[test]
+    fn with_a_write_hook_a_stop_at_a_store_runs_the_instruction_once() {
+        let mut uc = engine32(false);
+        let writes = Rc::new(std::cell::Cell::new(0));
+        let seen = writes.clone();
+        uc.add_mem_hook(HookType::MEM_WRITE, 0x10000, 0x10003, move |uc, _, _, _, _| {
+            seen.set(seen.get() + 1);
+            if seen.get() == 1 {
+                uc.emu_stop().unwrap();
+            }
+            true
+        })
+        .unwrap();
+        let code = [
+            0x83, 0x05, 0x00, 0x00, 0x01, 0x00, 0x05, // add dword [0x10000], 5
+            0x8B, 0x0D, 0x04, 0x00, 0x01, 0x00, // mov ecx, [0x10004]
+            0xBE, 0x01, 0x00, 0x00, 0x00, // mov esi, 1
+        ];
+        uc.mem_write(0x1000, &code).unwrap();
+        let end = 0x1000 + code.len() as u64;
+        uc.emu_start(0x1000, end, 0, 0).unwrap();
+        let mut word = [0u8; 4];
+        uc.mem_read(0x10000, &mut word).unwrap();
+        assert_eq!(u32::from_le_bytes(word), 5);
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1007, "stopped at the next access, after the add");
+        uc.emu_start(0x1007, end, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), end);
+        uc.mem_read(0x10000, &mut word).unwrap();
+        assert_eq!(u32::from_le_bytes(word), 5, "the add ran once");
+        assert_eq!(writes.get(), 1);
+        assert_eq!(uc.reg_read(Reg::ESI).unwrap(), 1);
+    }
+
     /// Another host thread's stop (OTW's barrier, a process ending) ends a
     /// loop of loads and stores that never leaves the guest: the CPU sees
     /// it at the next block.
