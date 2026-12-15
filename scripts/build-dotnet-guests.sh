@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Build the .NET 8 test programs from scripts/guests/dotnet, self-contained
+# for win-x64 (each folder carries its own runtime, so the program runs
+# without an installed .NET):
+#   target/dotnet/OtwForms/OtwForms.exe  WinForms: images, an ImageList, an
+#                                        owner-drawn ListBox, OnPaint (#171)
+#   target/dotnet/OtwWpf/OtwWpf.exe      WPF: text, shapes, a button (#58)
+# The published folders hold Microsoft's runtime: they are build output,
+# never committed. The tests (tests/dotnet_winforms.rs, tests/dotnet_wpf.rs)
+# look for them there or in OTW_DOTNET_GUESTS.
+# Needs the .NET 8 SDK: `dotnet` on PATH or in ~/.dotnet (Microsoft's
+# dotnet-install.sh --channel 8.0 --install-dir ~/.dotnet installs it for
+# one user, no root). Publishing for Windows works on Linux and macOS
+# (EnableWindowsTargeting).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+DOTNET=$(command -v dotnet || echo "$HOME/.dotnet/dotnet")
+[ -x "$DOTNET" ] || { echo "build-dotnet-guests.sh: no .NET SDK (dotnet on PATH or ~/.dotnet)" >&2; exit 1; }
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+out="$PWD/target/dotnet"
+for app in winforms:OtwForms wpf:OtwWpf; do
+  dir=${app%%:*} name=${app##*:}
+  "$DOTNET" publish "scripts/guests/dotnet/$dir/$name.csproj" -c Release -r win-x64 --self-contained \
+    -o "$out/$name" -p:BaseIntermediateOutputPath="$out/obj/$name/" -p:BaseOutputPath="$out/bin/$name/" --nologo -v quiet
+  echo "built $out/$name/$name.exe"
+done

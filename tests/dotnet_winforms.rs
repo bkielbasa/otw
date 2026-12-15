@@ -1,0 +1,174 @@
+//! A .NET 8 WinForms program (OtwForms, scripts/guests/dotnet/winforms)
+//! on the runner: CoreCLR's JIT, System.Drawing over GDI+, and the
+//! controls WinForms makes of Windows' own (#171). Its window shows a
+//! picture read back from PNG in a PictureBox, an ImageList's squares in
+//! a ListView (small icons), an owner-drawn ListBox, a panel painted in
+//! OnPaint (a gradient, a path, text) and a button counting its clicks;
+//! Escape closes it. The program writes where its controls are and what
+//! happened to a report file; the test checks the screen there.
+//!
+//! The program is self-contained (it carries Microsoft's .NET runtime),
+//! so it is built, not kept in the repository: scripts/build-dotnet-guests.sh
+//! puts it in target/dotnet (or name the folder with OTW_DOTNET_GUESTS).
+//! Without it and without a .NET SDK to build it, the test says
+//! "skipping" and passes.
+
+#[path = "common/stubs.rs"]
+mod stubs;
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+
+const APP: &str = "OtwForms";
+
+/// The published program's folder, built if it is not there and an SDK is.
+fn program_folder() -> Option<PathBuf> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let folder = std::env::var_os("OTW_DOTNET_GUESTS").map(PathBuf::from).unwrap_or_else(|| root.join("target/dotnet")).join(APP);
+    if !folder.join(format!("{APP}.exe")).is_file() {
+        let built = std::process::Command::new("bash").arg(root.join("scripts/build-dotnet-guests.sh")).status().is_ok_and(|s| s.success());
+        if !built || !folder.join(format!("{APP}.exe")).is_file() {
+            eprintln!("skipping: {APP} is not built and there is no .NET SDK to build it");
+            return None;
+        }
+    }
+    Some(folder)
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A PPM screenshot: its width and its pixels (0xRRGGBB).
+fn read_ppm(path: &Path) -> (usize, Vec<u32>) {
+    let bytes = fs::read(path).expect("the screenshot");
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        fields.push(String::from_utf8_lossy(&bytes[start..at]).into_owned());
+    }
+    let width: usize = fields[1].parse().unwrap();
+    let pixels = bytes[at + 1..].chunks_exact(3).map(|c| (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect();
+    (width, pixels)
+}
+
+#[test]
+#[ignore = "runs a .NET 8 WinForms program (CoreCLR's JIT under the emulator): slow; `make test-real`"]
+fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
+    let Some(folder) = program_folder() else {
+        return;
+    };
+    let _stubs = stubs::Watch::start();
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(900));
+        eprintln!("did not finish in 15 minutes");
+        std::process::exit(1);
+    });
+    let drive = std::env::temp_dir().join(format!("otw-dotnet-winforms-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(drive.join("TEMP")).unwrap();
+    copy_folder(&folder, &drive.join(APP));
+    let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+    std::env::set_var("OTW_FONT_DIRS", &fonts);
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    std::env::set_var("OTW_IDLE_EXIT", "120");
+    let shot = drive.join("shot.ppm");
+    // The form at (40, 40) (StartPosition.Manual): its button at
+    // (54, 302) on the screen, 100 x 30, the ListView's first item at
+    // (136, 74). Two clicks on the button, one on the first item, then
+    // Escape.
+    let script = format!(
+        "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; t 2; s {}; k 27; t 30",
+        shot.display()
+    );
+    std::env::set_var("OTW_INPUT", &script);
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    NestedLauncher::new().install(&shared);
+    let program = format!("C:\\{APP}\\{APP}.exe");
+    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt").as_bytes(), shared).unwrap();
+    let exit = vm.run().expect("it exits cleanly").exit_code;
+
+    let report = fs::read_to_string(drive.join("TEMP/report.txt")).expect("the program's report");
+    assert!(!report.contains("exception"), "{report}");
+    assert_eq!(exit, 0, "{report}");
+    let lines: Vec<&str> = report.lines().collect();
+    for expected in ["started", "shown", "click 1", "click 2", "closed"] {
+        assert!(lines.contains(&expected), "{expected:?} in {report}");
+    }
+    // Where each control is on the screen: (x, y, width, height).
+    let places: HashMap<&str, [i32; 4]> = lines
+        .iter()
+        .filter_map(|line| {
+            let mut parts = line.split(' ');
+            let name = parts.next()?;
+            let numbers: Vec<i32> = parts.map(|p| p.parse().ok()).collect::<Option<_>>()?;
+            Some((name, numbers.try_into().ok()?))
+        })
+        .collect();
+
+    let (width, pixels) = read_ppm(&shot);
+    let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
+    let near = |what: &str, x: i32, y: i32, want: u32, tolerance: i32| {
+        let got = at(x, y);
+        let ok = (0..3).all(|i| ((got >> (8 * i) & 0xFF) as i32 - (want >> (8 * i) & 0xFF) as i32).abs() <= tolerance);
+        assert!(ok, "{what}: ({x}, {y}) is {got:06x}, not {want:06x}");
+    };
+    // The PictureBox: the four quadrants of the picture read back from PNG.
+    let [px, py, ..] = places["picture"];
+    near("picture", px + 8, py + 8, 0xFF0000, 0);
+    near("picture", px + 40, py + 8, 0x00FF00, 0);
+    near("picture", px + 8, py + 40, 0x0000FF, 0);
+    near("picture", px + 40, py + 40, 0xFFFFFF, 0);
+    // The ListView: the ImageList's red, lime and blue squares beside the
+    // items, no column header above them.
+    let [lx, ly, lw, _] = places["list"];
+    let row: Vec<u32> = (lx..lx + lw).map(|x| at(x, ly + 9)).collect();
+    for colour in [0xFF0000, 0x00FF00] {
+        assert!(row.iter().filter(|&&p| p == colour).count() >= 12, "the list's first row has a {colour:06x} square");
+    }
+    let below: Vec<u32> = (lx..lx + lw).map(|x| at(x, ly + 9 + 18)).collect();
+    assert!(below.iter().filter(|&&p| p == 0x0000FF).count() >= 12, "the third item's blue square");
+    // The owner-drawn ListBox: each item's swatch, drawn by the program.
+    let [cx, cy, ..] = places["colours"];
+    near("Red swatch", cx + 10, cy + 10, 0xFF0000, 0);
+    near("Green swatch", cx + 10, cy + 30, 0x00FF00, 0);
+    near("Blue swatch", cx + 10, cy + 50, 0x0000FF, 0);
+    // The panel's OnPaint: a red-to-blue gradient across its top half, a
+    // lime star and black text below.
+    let [nx, ny, nw, nh] = places["panel"];
+    near("gradient's left", nx + 1, ny + 10, 0xFF0000, 8);
+    near("gradient's right", nx + nw - 2, ny + 10, 0x0000FF, 8);
+    near("gradient's middle", nx + nw / 2, ny + 10, 0x7F007F, 12);
+    near("star", nx + nh / 2 + 4, ny + nh * 3 / 4, 0x00FF00, 0);
+    let ink = (ny + nh / 2..ny + nh).flat_map(|y| (nx + nh..nx + nh + 80).map(move |x| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x60)).count();
+    assert!(ink > 100, "{ink} dark pixels of \"OTW\"");
+    let _ = fs::remove_dir_all(&drive);
+}
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too (#348).
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A .NET 8 WinForms program for OTW's tests (#171): images in a
+       PictureBox and an ImageList, an owner-drawn ListBox, a panel painted
+       with gradients, paths and text, and a button. Built by
+       scripts/build-dotnet-guests.sh, self-contained for win-x64. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>disable</Nullable>
+    <AssemblyName>OtwForms</AssemblyName>
+    <RootNamespace>OtwForms</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationHighDpiMode>DpiUnaware</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+  </PropertyGroup>
+</Project>

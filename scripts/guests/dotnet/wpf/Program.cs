@@ -1,0 +1,109 @@
+// A .NET 8 WPF program for OTW's tests (#58): a window (code, no XAML)
+// with a text block, a red rectangle, a blue ellipse, a green polygon and
+// a button that counts its clicks. Escape closes it. With a file named on
+// the command line it writes there what happened ("started", "shown",
+// the controls' places on the screen, "click N", "closed").
+// "--software" as a second argument asks for WPF's software renderer for
+// the whole process (RenderOptions.ProcessRenderMode).
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace OtwWpf;
+
+static class Program
+{
+    static string report;
+
+    public static void Log(string line)
+    {
+        if (report == null) return;
+        File.AppendAllText(report, line + "\r\n");
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length > 0)
+        {
+            report = args[0];
+            File.WriteAllText(report, "");
+        }
+        try
+        {
+            Log("started");
+            if (Array.IndexOf(args, "--software") >= 0)
+                RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+            var app = new Application();
+            app.DispatcherUnhandledException += (s, e) => Log("exception " + e.Exception.ToString().Replace("\r", " ").Replace("\n", " "));
+            Log("application");
+            var window = MainWindow();
+            Log("window");
+            app.Run(window);
+            Log("closed");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Log("exception " + e.ToString().Replace("\r", " ").Replace("\n", " "));
+            return 3;
+        }
+    }
+
+    static Window MainWindow()
+    {
+        var clicks = 0;
+        var canvas = new Canvas { Background = Brushes.White };
+        var text = new TextBlock { Text = "Hello from WPF", FontSize = 24, Foreground = Brushes.Black };
+        Canvas.SetLeft(text, 10); Canvas.SetTop(text, 10);
+        var rectangle = new Rectangle { Width = 80, Height = 60, Fill = Brushes.Red };
+        Canvas.SetLeft(rectangle, 10); Canvas.SetTop(rectangle, 60);
+        var ellipse = new Ellipse { Width = 80, Height = 60, Fill = Brushes.Blue };
+        Canvas.SetLeft(ellipse, 110); Canvas.SetTop(ellipse, 60);
+        var polygon = new Polygon { Fill = Brushes.Lime, Points = new PointCollection { new Point(250, 60), new Point(290, 120), new Point(210, 120) } };
+        var label = new TextBlock { Text = "Clicks: 0", FontSize = 16 };
+        Canvas.SetLeft(label, 130); Canvas.SetTop(label, 150);
+        var button = new Button { Content = "Click me", Width = 100, Height = 30 };
+        Canvas.SetLeft(button, 10); Canvas.SetTop(button, 145);
+        button.Click += (s, e) =>
+        {
+            clicks++;
+            label.Text = "Clicks: " + clicks;
+            Log("click " + clicks);
+        };
+        canvas.Children.Add(text);
+        canvas.Children.Add(rectangle);
+        canvas.Children.Add(ellipse);
+        canvas.Children.Add(polygon);
+        canvas.Children.Add(button);
+        canvas.Children.Add(label);
+        var window = new Window
+        {
+            Title = "OTW WPF",
+            Left = 40,
+            Top = 40,
+            Width = 400,
+            Height = 260,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Content = canvas,
+        };
+        window.KeyDown += (s, e) => { if (e.Key == Key.Escape) window.Close(); };
+        window.ContentRendered += (s, e) =>
+        {
+            Log("shown");
+            var source = PresentationSource.FromVisual(window) as HwndSource;
+            Log("mode " + (source?.CompositionTarget?.RenderMode.ToString() ?? "none") + " tier " + (RenderCapability.Tier >> 16));
+            foreach (var (name, element) in new (string, FrameworkElement)[] { ("canvas", canvas), ("text", text), ("rectangle", rectangle), ("ellipse", ellipse), ("button", button), ("label", label) })
+            {
+                var at = element.PointToScreen(new Point(0, 0));
+                Log($"{name} {(int)at.X} {(int)at.Y} {(int)element.ActualWidth} {(int)element.ActualHeight}");
+            }
+        };
+        return window;
+    }
+}
