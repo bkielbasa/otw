@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A setter that did not set: how a constant GetThreadDpiAwarenessContext kept WPF from drawing anything](2026-12-16-a-setter-that-did-not-set.md) (#462)
 - [An add that ran twice: leaving a JIT-compiled block after a store, not before it](2026-12-15-an-add-that-ran-twice.md) (#455)
 - [A runtime that patches its own TLS getter: the 32-bit .NET CLR reads fs:[0xE10] directly, and a hosted CLR commits your stack](2026-12-15-a-runtime-that-patches-its-own-tls-getter.md) (#444)
 - [A .pdata entry that points to another: how a cold block made MSVC's stack-cookie check fail fast](2026-12-15-a-pdata-entry-that-points-to-another.md) (#443)
