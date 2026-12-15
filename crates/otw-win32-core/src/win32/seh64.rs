@@ -346,7 +346,7 @@ pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
             let at = (base + directory + middle * 12) as u64;
             let begin = rd32(memory, at);
             if begin <= rva && rva < rd32(memory, at + 4) {
-                return Some((base as u64, at));
+                return Some((base as u64, primary_entry(memory, base as u64, at)));
             }
             if begin > rva {
                 high = middle;
@@ -383,7 +383,7 @@ pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
                 let at = table + index * 12;
                 let (begin, end) = (rd32(memory, at) as u64, rd32(memory, at + 4) as u64);
                 if begin <= rva && rva < end {
-                    return Some((base, at));
+                    return Some((base, primary_entry(memory, base, at)));
                 }
             }
         }
@@ -397,6 +397,27 @@ pub fn lookup(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
         }
     }
     None
+}
+
+/// The entry of the function a RUNTIME_FUNCTION belongs to. An entry
+/// whose UnwindData has its low bit set (RUNTIME_FUNCTION_INDIRECTION)
+/// covers a piece of a function the compiler moved away from it (a cold
+/// block): it holds the RVA of the function's own entry instead of unwind
+/// data. Windows' RtlLookupFunctionEntry gives that entry, and code that
+/// reads the entry itself depends on it: the C runtime's
+/// __GSHandlerCheck finds the frame's security cookie through the unwind
+/// data of `DispatcherContext->FunctionEntry` (#443).
+fn primary_entry(memory: &mut dyn GuestMemory, base: u64, mut at: u64) -> u64 {
+    // Each step leads to another entry; a few at most in real images, and
+    // a loop in a broken table must not hang the walk.
+    for _ in 0..8 {
+        let unwind = rd32(memory, at + 8);
+        if unwind & 1 == 0 {
+            break;
+        }
+        at = base + (unwind & !1) as u64;
+    }
+    at
 }
 
 // ── Unwinding one frame ──────────────────────────────────────────────────
@@ -560,6 +581,9 @@ pub fn virtual_unwind_saved(
         return (handler, res.handler_data_va, res.establisher_frame);
     }
     let pc = regs.rip;
+    // The entry RtlLookupFunctionEntry gave: a piece's own entry (bit 0
+    // of its UnwindData set) is not followed here, as Windows does not
+    // (its "unwind data" is then the function's RUNTIME_FUNCTION).
     let mut function = entry;
     let mut frame = regs.gpr[4];
     let mut machine_frame = false;
@@ -570,12 +594,7 @@ pub fn virtual_unwind_saved(
     loop {
         let begin = rd32(memory, function) as u64;
         let end = rd32(memory, function + 4) as u64;
-        let mut unwind = rd32(memory, function + 8) as u64;
-        if unwind & 1 != 0 {
-            // An index to the primary entry.
-            let primary = base + (unwind & !1);
-            unwind = rd32(memory, primary + 8) as u64;
-        }
+        let unwind = rd32(memory, function + 8) as u64;
         let info = base + unwind;
         let header = rd8(memory, info);
         flags = (header >> 3) as u32;
@@ -1822,6 +1841,79 @@ mod tests {
         let thunk = crate::win32::native::kernel_native("BaseThreadInitThunk").unwrap();
         crate::win32::native::placed_at(&ctx, thunk, AT);
         assert!(!crate::win32::native::is_leaf(&ctx, AT + 4));
+    }
+
+    #[test]
+    fn a_cold_piece_of_a_function_is_looked_up_and_unwound_as_the_function() {
+        // clr.dll keeps rarely run blocks away from their functions: the
+        // block's .pdata entry has the low bit of UnwindData set and holds
+        // the RVA of the function's entry. RtlLookupFunctionEntry gives the
+        // function's entry, as Windows does: a handler that reads it
+        // (__GSHandlerCheck_EH finds the frame's cookie through its frame
+        // register) saw the block's entry and failed fast with 0xC0000409
+        // when a C++ exception left the block (#443).
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+        let mut memory = Recorded::default();
+        module_with_a_handler(&mut memory);
+        // A second entry: the block at 0x1A00..0x1A40, pointing at the first.
+        memory.write_u32(BASE as u32 + 0x80 + 24 + 112 + 3 * 8 + 4, 24).unwrap();
+        for (i, value) in [0x1A00u32, 0x1A40, 0x3000 | 1].into_iter().enumerate() {
+            memory.write_u32(BASE as u32 + 0x300C + 4 * i as u32, value).unwrap();
+        }
+        assert_eq!(lookup(&ctx, &mut memory, BASE + 0x1A20), Some((BASE, BASE + 0x3000)));
+        assert_eq!(lookup(&ctx, &mut memory, BASE + 0x1020), Some((BASE, BASE + 0x3000)));
+
+        // Unwound from the block's second byte with the function's entry:
+        // the whole frame (sub rsp, 0x28), not the function's prolog.
+        const S: u64 = 0x8_0000;
+        memory.write_u64((S + 0x28) as u32, BASE + 0x9999).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.rip = BASE + 0x1A02;
+        regs.gpr[4] = S;
+        let (handler, data, frame) = virtual_unwind(&mut memory, 1, BASE, BASE + 0x3000, &mut regs);
+        assert_eq!((regs.rip, regs.gpr[4]), (BASE + 0x9999, S + 0x30));
+        assert_eq!((handler, data, frame), (BASE + 0x1800, BASE + 0x200C, S));
+        // Given the block's own entry, RtlVirtualUnwind reads the
+        // function's RUNTIME_FUNCTION (at an odd address) as unwind data,
+        // as Windows does (scripts/windows-oracle/netfx443.c): here no
+        // codes, so a leaf's return.
+        memory.write_u64(S as u32, BASE + 0x7777).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.rip = BASE + 0x1A02;
+        regs.gpr[4] = S;
+        virtual_unwind(&mut memory, 0, BASE, BASE + 0x300C, &mut regs);
+        assert_eq!((regs.rip, regs.gpr[4]), (BASE + 0x7777, S + 8));
+
+        // An exception in the block: the handler's dispatcher context
+        // names the function's entry.
+        const CONTEXT: u32 = 0x5000;
+        memory.write_u32(RECORD, 0xE06D_7363).unwrap();
+        regs.rip = BASE + 0x1A02;
+        regs.gpr[4] = S;
+        crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
+        dispatch(&ctx, &mut memory, RECORD, CONTEXT, &eh::Vectored::default(), 0);
+        let (handler, args) = memory.calls[0].clone();
+        assert_eq!(handler, BASE + 0x1800);
+        assert_eq!(args[1], S, "the frame");
+        let dc = args[3] as u32;
+        assert_eq!(memory.read_u64(dc + 0x10), Some(BASE + 0x3000), "FunctionEntry");
+        assert_eq!(memory.read_u64(dc + 0x38), Some(BASE + 0x200C), "HandlerData");
+    }
+
+    #[test]
+    fn a_piece_in_an_added_table_is_looked_up_as_its_function() {
+        // Windows, for a table of RtlAddFunctionTable (the oracle's
+        // "added: piece 0x200-0x240 -> the function's entry").
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        const AT: u64 = 0x10_0000;
+        for (i, value) in [0x100u32, 0x180, 0x2000, 0x200, 0x240, 0x1000 | 1].into_iter().enumerate() {
+            memory.write_u32((AT + 0x1000) as u32 + 4 * i as u32, value).unwrap();
+        }
+        crate::win32::nt::call(&ctx, &mut memory, "RtlAddFunctionTable", &[AT + 0x1000, 2, AT]);
+        assert_eq!(lookup(&ctx, &mut memory, AT + 0x220), Some((AT, AT + 0x1000)));
+        assert_eq!(lookup(&ctx, &mut memory, AT + 0x120), Some((AT, AT + 0x1000)));
     }
 
     #[test]
