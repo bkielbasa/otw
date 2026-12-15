@@ -1,7 +1,7 @@
 ---
 title: "Every crate its own copy: how splitting a Rust crate made a fat-LTO binary 32% larger, and -Zshare-generics"
 date: 2026-12-14
-issue: [407, 405]
+issue: [407, 405, 411]
 tags: [build, rust, performance, kernel]
 description: "Splitting one Rust crate into a workspace grew a fat-LTO, one-codegen-unit release binary from 14.9 to 19.7 MB, all of it code. Generic functions are instantiated again in every crate that calls them, and LTO does not merge the copies. -Zshare-generics=y took it back to 15.1 MB on x86_64, and 13.0 MB on ARM64 (from 23.0)."
 ---
@@ -112,15 +112,49 @@ worth knowing before you turn it on:
   image script, CI and the release all build the same kernel on the
   stable toolchain.
 
-## The stable fix, for later
+## The stable fix, done (#411)
 
 The copies exist because the functions are generic over a type that is
-nearly always `dyn GuestMemory`. Taking `&mut dyn GuestMemory` at the
-core's entry points makes them ordinary functions, compiled once in the
-core and called from everywhere, with no flag. It is a rewrite of
-hundreds of signatures (a caller generic over `M: ?Sized` cannot coerce
-`&mut M` to `&mut dyn`, so it goes up whole call chains), so it is
-filed for later (#411), with a measurement of the hot paths first.
+nearly always `dyn GuestMemory`. Taking `&mut dyn GuestMemory` makes
+them ordinary functions, compiled once in their crate and called from
+everywhere, with no flag. Since every caller ended up with
+`M = dyn GuestMemory` anyway, no code that runs changed: about 900
+signatures, rewritten by a script (drop `<M: GuestMemory + ?Sized>`,
+`&mut M` becomes `&mut dyn GuestMemory`, `::<M>` goes).
+
+The compiler had one objection, five times:
+
+```rust
+// fn pumped(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32)
+pumped(ctx, memory, memory.current_thread());
+// error[E0502]: cannot borrow `*memory` as immutable because it is
+// also borrowed as mutable
+```
+
+With `memory: &mut M` this compiled: passing `memory` is an implicit
+reborrow, and a reborrow is a *two-phase borrow*, which lets later
+arguments read through it before the call activates it. Passing a
+`&'a mut (dyn Trait + 'a)` where the callee wants its own, shorter
+object lifetime is not a reborrow but a coercion (`&mut T` is invariant,
+so the trait object's lifetime can only shrink through rustc's unsizing
+coercion), and that coercion's reborrow is not two-phase (a known
+limitation, rust-lang/rust#47489). Reading the value into a `let` first
+fixes it.
+
+What each DLL crate compiled of the core went from about 2,300
+functions to at most 14 (the core's functions that take a closure, one
+per closure). The kernels, without and with `-Zshare-generics=y`:
+
+| | before | after |
+|---|---|---|
+| x86_64 image kernel | 23,671,296 / 15,144,960 | **15,042,560** / 15,107,072 |
+| ARM64 kernel | 27,169,792 / 13,078,016 | 18,244,608 / **13,059,584** |
+
+Without sharing the split now costs about 1% (the unsplit kernels were
+14,899,200 and 18,051,584). Sharing makes the x86_64 kernel slightly
+larger, so it is off there; on ARM64 it is still 28% smaller, as it was
+before any split, so that one target keeps the flag. A loop of API
+calls through the core ran as fast as before.
 
 ## What it teaches
 
@@ -134,3 +168,5 @@ filed for later (#411), with a measurement of the hot paths first.
 - A generic parameter that is almost always one type (`dyn Trait`) is
   duplication waiting for a crate boundary. A `&mut dyn Trait` parameter
   is compiled once.
+- Moving from `&mut M` to `&mut dyn Trait` can break
+  `f(x, x.read())`: a coercion is not a two-phase borrow.
