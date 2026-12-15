@@ -609,6 +609,12 @@ fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
             crate::win32::kobj::with(|k| k.close(pid, handle));
             Err(5) // ERROR_ACCESS_DENIED
         }
+        // A new one, where the namespace's directory lets the caller's
+        // token make it (a sandbox's lockdown token may not, #441).
+        Ok((handle, false)) if !crate::win32::kobj::may_create_named(ctx, &key) => {
+            crate::win32::kobj::with(|k| k.close(pid, handle));
+            Err(5) // ERROR_ACCESS_DENIED
+        }
         Ok((handle, false)) => {
             crate::win32::kobj::secure_default(ctx, &key, handle);
             Ok((handle, false))
@@ -5538,6 +5544,129 @@ mod tests {
         assert_eq!(call_with(&other, other_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-438-users"), (0, 5));
         assert_ne!(call_with(&other, other_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-438-admins").0, 0);
         assert_ne!(call_with(&user, user_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "otw-438-admins").0, 0);
+    }
+
+    /// The tokens Chromium's sandbox (Firefox's) makes from `user`'s:
+    /// USER_LIMITED (every group but Users, Everyone, Interactive and the
+    /// logon SID deny-only; Users, Everyone, RESTRICTED and, if
+    /// `logon`, the logon SID TokenLogonSid gives restricting) at Low,
+    /// USER_LOCKDOWN (all deny-only, the NULL SID restricting) at Low,
+    /// and USER_RESTRICTED_SAME_ACCESS (all its SIDs restricting) at Low.
+    fn sandbox_tokens(user: &crate::win32::security::Token, logon: bool) -> [crate::win32::security::Token; 3] {
+        use crate::win32::security::{sid, token, Sid};
+        let parse = |text: &str| Sid::parse(text).unwrap();
+        let logon_sid = user.logon_sid();
+        let groups: Vec<Sid> = user.groups().into_iter().map(|(sid, _)| sid).filter(|sid| sid.authority != 16).collect();
+        let keep = [parse(sid::USERS), parse(sid::EVERYONE), parse(sid::INTERACTIVE), logon_sid.clone()];
+        let deny: Vec<Sid> = groups.iter().filter(|sid| !keep.contains(sid)).cloned().collect();
+        let mut restricting = vec![parse(sid::USERS), parse(sid::EVERYONE), parse(sid::RESTRICTED)];
+        if logon {
+            restricting.push(logon_sid.clone());
+        }
+        let mut limited = user.restricted(&deny, true, &restricting);
+        assert!(limited.set_integrity(token::LOW));
+        let mut all_denied: Vec<Sid> = groups.iter().filter(|sid| **sid != logon_sid).cloned().collect();
+        all_denied.push(user.user.sid.clone());
+        let mut lockdown = user.restricted(&all_denied, true, &[parse(sid::NULL)]);
+        assert!(lockdown.set_integrity(token::LOW));
+        let mut everything = groups.clone();
+        everything.push(user.user.sid.clone());
+        let mut same = user.restricted(&[], false, &everything);
+        assert!(same.set_integrity(token::LOW));
+        [limited, lockdown, same]
+    }
+
+    #[test]
+    fn a_sandboxs_tokens_are_held_to_named_objects_and_their_implicit_medium_label() {
+        // #441, as the windows-latest runner showed (namedsec.c): a
+        // restricted token is checked a second time with its restricting
+        // SIDs; the session's objects grant the logon SID, which Chromium
+        // adds to them from TokenLogonSid. Below Medium, no writing to an
+        // object with no label (Medium); a Low process's objects are Low.
+        let user = alice();
+        let ((parent, parent_main), _) = two_processes(user.clone());
+        assert_ne!(call_with(&parent, parent_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-441-parents").0, 0);
+        let [limited, lockdown, same] = sandbox_tokens(&user, true);
+        let ((child, child_main), (sibling, sibling_main, _)) = two_processes(limited);
+        assert_ne!(call_with(&child, child_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-441-parents").0, 0, "SYNCHRONIZE");
+        assert_eq!(call_with(&child, child_main, "OpenEventW", &[0x2, 0, 0x100], "otw-441-parents"), (0, 5), "EVENT_MODIFY_STATE: no write up");
+        assert_eq!(call_with(&child, child_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-441-parents"), (0, 5), "all access");
+        // What it makes is Low: its sibling (Low too) sets it, the parent too.
+        assert_ne!(call_with(&child, child_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-441-childs").0, 0);
+        assert_ne!(call_with(&sibling, sibling_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "otw-441-childs").0, 0);
+        assert_ne!(call_with(&parent, parent_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "otw-441-childs").0, 0);
+        // Without the logon SID among its restricting SIDs: nothing of the
+        // session's, and it makes nothing there (it may in Global\).
+        let [no_logon, ..] = sandbox_tokens(&user, false);
+        let ((blind, blind_main), _) = two_processes(no_logon);
+        assert_eq!(call_with(&blind, blind_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-441-parents"), (0, 5));
+        assert_eq!(call_with(&blind, blind_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-441-blind"), (0, 5));
+        assert_ne!(call_with(&blind, blind_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-441-blind").0, 0);
+        // A lockdown token: nothing anywhere, unless its thread runs on
+        // the sandbox's initial token (impersonating it) for now.
+        let ((locked, locked_main), _) = two_processes(lockdown);
+        assert_eq!(call_with(&locked, locked_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-441-parents"), (0, 5));
+        assert_eq!(call_with(&locked, locked_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-441-locked"), (0, 5));
+        assert_eq!(call_with(&locked, locked_main, "CreateFileMappingW", &[PAGEFILE, 0, 4, 0, 4096, 0x100], "otw-441-locked"), (0, 5));
+        let pid = locked.shared.borrow().pid;
+        locked.shared.borrow_mut().current_thread = locked_main;
+        crate::win32::security::handles::set_thread_token(pid, locked_main, Some(same));
+        assert_ne!(call_with(&locked, locked_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-441-parents").0, 0, "the initial token");
+        crate::win32::security::handles::set_thread_token(pid, locked_main, None);
+        assert_eq!(call_with(&locked, locked_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-441-parents"), (0, 5), "lowered");
+    }
+
+    #[test]
+    fn a_pipe_made_with_no_descriptor_lets_others_only_read() {
+        // #442, as the windows-latest runner showed (namedsec.c): a named
+        // pipe made with no descriptor grants SYSTEM, Administrators and
+        // its creator's owner all access, Everyone and ANONYMOUS LOGON
+        // reading. An unelevated client of an elevated server may open it
+        // for reading only, and may not make another instance of it; a
+        // descriptor the server gives (Qt's QLocalServer::WorldAccessOption)
+        // is what holds instead. A Low process's pipe is Low.
+        use crate::win32::security::acl::{Ace, ACCESS_ALLOWED};
+        use crate::win32::security::Sid;
+        const FAILED: u32 = u32::MAX;
+        let ((high, high_main), _) = two_processes(admin_alice(true));
+        let ((medium, medium_main), _) = two_processes(admin_alice(false));
+        let pipe = "\\\\.\\pipe\\otw-442-elevated";
+        // CreateNamedPipeW(name, PIPE_ACCESS_DUPLEX, byte, unlimited, ...).
+        let make = [0x100, 3, 0, 255, 4096, 4096, 0, 0];
+        let open = |access: u32| [0x100, access, 0, 0, 3, 0, 0];
+        for _ in 0..3 {
+            assert_ne!(call_with(&high, high_main, "CreateNamedPipeW", &make, pipe).0, FAILED);
+        }
+        assert_eq!(call_with(&medium, medium_main, "CreateFileW", &open(0xC000_0000), pipe), (FAILED, 5), "GENERIC_READ|GENERIC_WRITE");
+        assert_eq!(call_with(&medium, medium_main, "CreateFileW", &open(0x4000_0000), pipe), (FAILED, 5), "GENERIC_WRITE");
+        assert_eq!(call_with(&medium, medium_main, "CreateFileW", &open(0x3), pipe), (FAILED, 5), "FILE_READ_DATA|FILE_WRITE_DATA");
+        assert_ne!(call_with(&medium, medium_main, "CreateFileW", &open(0x8000_0000), pipe).0, FAILED, "GENERIC_READ");
+        assert_eq!(call_with(&medium, medium_main, "CreateNamedPipeW", &make, pipe), (FAILED, 5), "another instance");
+        assert_ne!(call_with(&high, high_main, "CreateFileW", &open(0xC000_0000), pipe).0, FAILED);
+        // The unelevated side's pipe: the elevated side (an administrator)
+        // opens it fully.
+        assert_ne!(call_with(&medium, medium_main, "CreateNamedPipeW", &make, "\\\\.\\pipe\\otw-442-unelevated").0, FAILED);
+        assert_ne!(call_with(&high, high_main, "CreateFileW", &open(0xC000_0000), "\\\\.\\pipe\\otw-442-unelevated").0, FAILED);
+        // A descriptor for Everyone: the unelevated side writes too.
+        let everyone = [Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse("S-1-1-0").unwrap())];
+        let world = "\\\\.\\pipe\\otw-442-world";
+        let made = call_labelled(&high, high_main, "CreateNamedPipeW", &[0x100, 3, 0, 255, 4096, 4096, 0, 0x200], world, Some(&everyone), None);
+        assert_ne!(made.0, FAILED);
+        assert_ne!(call_with(&medium, medium_main, "CreateFileW", &open(0xC000_0000), world).0, FAILED);
+        // A Low process: it reads the world's pipe, writes it not (no
+        // label: Medium); its own pipe is Low, so another Low one writes.
+        let mut low = alice();
+        assert!(low.set_integrity(crate::win32::security::token::LOW));
+        let ((low, low_main), (other_low, other_low_main, _)) = two_processes(low);
+        assert_ne!(call_with(&high, high_main, "CreateNamedPipeW", &make, world).0, FAILED);
+        assert_eq!(call_with(&low, low_main, "CreateFileW", &open(0xC000_0000), world), (FAILED, 5));
+        assert_ne!(call_with(&low, low_main, "CreateFileW", &open(0x8000_0000), world).0, FAILED);
+        assert_ne!(call_with(&low, low_main, "CreateNamedPipeW", &make, "\\\\.\\pipe\\otw-442-low").0, FAILED);
+        assert_ne!(call_with(&other_low, other_low_main, "CreateFileW", &open(0xC000_0000), "\\\\.\\pipe\\otw-442-low").0, FAILED);
+        // A sandbox's lockdown token makes no pipe.
+        let [_, lockdown, _] = sandbox_tokens(&alice(), true);
+        let ((locked, locked_main), _) = two_processes(lockdown);
+        assert_eq!(call_with(&locked, locked_main, "CreateNamedPipeW", &make, "\\\\.\\pipe\\otw-442-locked"), (FAILED, 5));
     }
 
     #[test]

@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::win32::{
     kobj::{self, Object},
+    security::object_acl,
     sync::{self, inherits},
     ApiContext, ApiOutcome, GuestMemory,
 };
@@ -97,6 +98,22 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateFileW" | "DuplicateHandle" => 7,
         _ => return None,
     })
+}
+
+/// An instance of the pipe named `name` that is there (its server end
+/// open): its id, which carries the pipe's security.
+fn pipe_instance(name: &str) -> Option<u64> {
+    let name = name.to_ascii_lowercase();
+    kobj::with(|k| k.pipes.iter().filter(|(_, p)| p.name == name && !p.closed[0]).map(|(&id, _)| id).min())
+}
+
+/// Whether `ctx`'s process (its thread's token, if it impersonates one)
+/// may have `desired` to pipe `pipe` (#442): what its DACL and label
+/// give, as `object_acl::kernel_access` holds a token (an AppContainer's
+/// is not held to it here).
+fn may_use_pipe(ctx: &ApiContext, pipe: u64, desired: u32) -> bool {
+    let token = crate::win32::security::handles::effective(ctx);
+    token.limits.app_container.is_some() || object_acl::kernel_access(&token, &object_acl::Object::Kernel(pipe), desired, object_acl::FILE_MAPPING)
 }
 
 fn pipe_name(memory: &mut dyn GuestMemory, va: u32) -> Option<String> {
@@ -480,18 +497,50 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(123, u32::MAX as u64);
             };
             let first = p(1) & 0x8_0000 != 0;
-            let handle = kobj::with(|k| {
-                if first && k.pipe_exists(&pipe_name) {
-                    return None;
+            // Another instance of a pipe that is there asks its security
+            // for FILE_CREATE_PIPE_INSTANCE; a new name, the pipe file
+            // system's (#442).
+            let existing = pipe_instance(&pipe_name);
+            let allowed = match existing {
+                Some(_) if first => false,
+                Some(other) => may_use_pipe(ctx, other, object_acl::FILE_CREATE_PIPE_INSTANCE),
+                None => {
+                    let token = crate::win32::security::handles::effective(ctx);
+                    token.limits.app_container.is_some() || object_acl::may_create_pipe(&token)
                 }
-                let pipe = k.new_pipe(&pipe_name);
-                Some(k.create(me, Object::PipeEnd { pipe, side: 0 }))
-            });
-            let Some(handle) = handle else {
-                return fail(ERROR_ACCESS_DENIED, u32::MAX as u64);
             };
+            if !allowed {
+                return fail(ERROR_ACCESS_DENIED, u32::MAX as u64);
+            }
+            let (handle, pipe) = kobj::with(|k| {
+                let pipe = k.new_pipe(&pipe_name);
+                (k.create(me, Object::PipeEnd { pipe, side: 0 }), pipe)
+            });
             if inherits(memory, p(7)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
+            }
+            let object = object_acl::Object::Kernel(pipe);
+            match existing {
+                // Every instance has the pipe's security.
+                Some(other) => {
+                    let other = object_acl::Object::Kernel(other);
+                    if let Some(dacl) = object_acl::dacl(&other) {
+                        let _ = object_acl::set(object.clone(), dacl.as_deref(), false);
+                    }
+                    if let Some(label) = object_acl::label(&other) {
+                        object_acl::set_label(object, label);
+                    }
+                }
+                None => {
+                    let token = crate::win32::security::handles::effective(ctx);
+                    if token.limits.app_container.is_none() {
+                        let _ = object_acl::set(object.clone(), Some(&object_acl::named_pipe_dacl(&token)), false);
+                        if let Some(label) = object_acl::creator_label(&token) {
+                            object_acl::set_label(object.clone(), label);
+                        }
+                        crate::win32::security::api::secure_new_object(ctx, memory, object, p(7));
+                    }
+                }
             }
             if trace(ctx) {
                 eprintln!("[ipc {me}] CreateNamedPipe {pipe_name} = {handle:#x}");
@@ -502,6 +551,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CreateFileW" => {
             // (name, access, share, attributes, disposition, flags, template)
             let pipe_name = pipe_name(memory, p(0))?;
+            // What the pipe's security gives the caller (#442): else a
+            // sandboxed process's broker may open it for it (through its
+            // interception of NtCreateFile), or it is ERROR_ACCESS_DENIED.
+            if let Some(pipe) = pipe_instance(&pipe_name) {
+                if !may_use_pipe(ctx, pipe, p(1)) {
+                    if let Some(handle) = crate::win32::ntfile::brokered_open(ctx, memory, &pipe_name, p(1), p(2), p(4), p(5)) {
+                        set_error(ctx, 0);
+                        return ok(handle as u64);
+                    }
+                    if trace(ctx) {
+                        eprintln!("[ipc {me}] open pipe {pipe_name} (access {:#x}): access denied", p(1));
+                    }
+                    return fail(ERROR_ACCESS_DENIED, u32::MAX as u64);
+                }
+            }
             let handle = kobj::with(|k| {
                 let pipe = k.listening_pipe(&pipe_name)?;
                 k.pipes.get_mut(&pipe)?.connected = true;
@@ -814,6 +878,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // A new section in `Global\` needs SeCreateGlobalPrivilege:
             // an unelevated process is refused (#438).
             if section_name.as_deref().is_some_and(|n| n.starts_with("Global\\")) && !kobj::may_create_global_section(ctx) {
+                return fail(5, 0); // ERROR_ACCESS_DENIED
+            }
+            // And the namespace's directory must let it make one (#441).
+            if section_name.as_deref().is_some_and(|n| !kobj::may_create_named(ctx, n)) {
                 return fail(5, 0); // ERROR_ACCESS_DENIED
             }
             // SEC_RESERVE: memory only where views are made (the .NET

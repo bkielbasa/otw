@@ -20,8 +20,6 @@ const MORE_DATA: u32 = 234;
 const INVALID_PARAMETER: u32 = 87;
 const NONE_MAPPED: u32 = 1332;
 const NO_TOKEN: u32 = 1008;
-/// ERROR_NOT_FOUND.
-const NOT_FOUND: u32 = 1168;
 const NOT_ALL_ASSIGNED: u32 = 1300;
 const CALL_NOT_IMPLEMENTED: u32 = 120;
 /// ERROR_NO_SUCH_LOGON_SESSION: a token with no linked token.
@@ -300,6 +298,14 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
         }
         // TokenHasRestrictions.
         21 => dword(u32::from(token.is_restricted() || !token.limits.deny_only.is_empty() || token.limits.no_privileges)),
+        // TokenLogonSid: like TokenGroups, the logon session's SID alone
+        // (Chromium's sandbox adds it to its restricting SIDs, #441).
+        28 => {
+            let mut head = 1u32.to_le_bytes().to_vec();
+            head.resize(ptr as usize, 0);
+            let attributes = super::token::GROUP_MANDATORY | super::token::GROUP_ENABLED_BY_DEFAULT | super::token::GROUP_ENABLED | super::token::GROUP_LOGON_ID;
+            Some(sid_table(base, ptr, head, &[(token.logon_sid(), attributes)]))
+        }
         // TokenGroups: the count (padded to a pointer), the entries.
         2 => {
             let groups = token.groups();
@@ -458,9 +464,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 token_information(&token, args[1], args[2], ptr)
             };
             let Some(mut bytes) = found else {
-                // TokenLogonSid: no logon session's SID in OTW's tokens.
-                let code = if args[1] == 28 { NOT_FOUND } else { INVALID_PARAMETER };
-                return Some(ApiOutcome::new(fail(ctx, code), count));
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             };
             if args[4] != 0 {
                 let _ = memory.write_u32(args[4], bytes.len() as u32);
@@ -1903,6 +1907,32 @@ mod tests {
             assert_eq!(u64::from_le_bytes(address), 0x1000 + entry as u64);
             assert_eq!(Sid::from_bytes(&bytes[entry..]).unwrap(), token.user.sid);
         }
+    }
+
+    #[test]
+    fn token_logon_sid_is_the_sessions_logon_sid_and_one_of_its_groups() {
+        // #441: Chromium's sandbox adds what TokenLogonSid gives to its
+        // restricting SIDs (USER_LIMITED and the like); the session's
+        // named objects grant it. A TOKEN_GROUPS of one, SE_GROUP_LOGON_ID.
+        for elevated in [false, true] {
+            let token = alice(elevated);
+            for ptr in [4u32, 8] {
+                let bytes = token_information(&token, 28, 0x3000, ptr).unwrap();
+                assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), 1);
+                let entry = &bytes[ptr as usize..];
+                let mut address = [0u8; 8];
+                address[..ptr as usize].copy_from_slice(&entry[..ptr as usize]);
+                let sid_at = (u64::from_le_bytes(address) - 0x3000) as usize;
+                assert_eq!(u32::from_le_bytes(entry[ptr as usize..ptr as usize + 4].try_into().unwrap()), 0xC000_0007);
+                assert_eq!(Sid::from_bytes(&bytes[sid_at..]).unwrap(), super::super::object_acl::logon_sid());
+            }
+            assert!(token.groups().contains(&(super::super::object_acl::logon_sid(), 0xC000_0007)));
+        }
+        // A logon of its own (an administrator elevated over the shoulder):
+        // another logon SID.
+        let mut other = alice(true);
+        other.separate_logon = true;
+        assert_ne!(other.logon_sid(), super::super::object_acl::logon_sid());
     }
 
     #[test]

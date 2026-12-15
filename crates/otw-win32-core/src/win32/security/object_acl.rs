@@ -30,10 +30,14 @@
 //!   they ask for an object's (it keeps none of the default ones), so a
 //!   DACL they build from it and set back lacks the defaults and, taken
 //!   whole, would lock out the user.
-//! - Named kernel objects are the exception (#438): each gets the DACL
-//!   Windows gives it when it is made (`named_object_dacl`, or the one
-//!   its SECURITY_ATTRIBUTES give), and any token but a sandbox's is held
-//!   to it, and to the object's mandatory label (`kernel_access`).
+//! - Named kernel objects and named pipes are the exception (#438,
+//!   #441, #442): each gets the DACL Windows gives it when it is made
+//!   (`named_object_dacl`, `named_pipe_dacl`, or the one its
+//!   SECURITY_ATTRIBUTES give) and, if a process below Medium made it,
+//!   that level as its label (`creator_label`); any token in no
+//!   AppContainer is held to them (`kernel_access`), a restricted one a
+//!   second time with its restricting SIDs, one below Medium to an
+//!   unlabelled object's implicit Medium label.
 //!
 //! Capabilities: a capability gates what grants it. Any capability a
 //! program grants on a file, a key or a named object (`lpacMedia`,
@@ -369,19 +373,16 @@ pub fn logon_sid() -> Sid {
     Sid::new(5, &[5, 0, 0x0001_0438])
 }
 
-/// Whether `token` holds the session's logon SID (enabled).
-fn in_logon_session(token: &Token) -> bool {
-    !token.separate_logon && !token.limits.deny_only.contains(&logon_sid())
-}
-
 /// The owner a new object of `token`'s gets (its TokenOwner on Windows):
-/// an elevated administrator's objects are the Administrators group's,
+/// an elevated administrator's objects are the Administrators group's
+/// (unless a sandbox made the group deny-only: then the user's, #441),
 /// LocalSystem's its own, anyone else's the user's.
 pub fn default_owner(token: &Token) -> Sid {
     let system = Sid::parse(sid::LOCAL_SYSTEM).expect("well-known SIDs parse");
+    let admins = Sid::parse(sid::ADMINISTRATORS).expect("well-known SIDs parse");
     if token.user.sid == system {
         system
-    } else if token.is_admin() {
+    } else if token.is_admin() && token.is_member(&admins) {
         Sid::parse(sid::ADMINISTRATORS).expect("well-known SIDs parse")
     } else {
         token.user.sid.clone()
@@ -430,7 +431,97 @@ pub fn named_object_dacl(token: &Token, global: bool, mapping: Mapping) -> Vec<u
         return acl::build(&[allow(mapping.all, system), allow(read, parse(sid::ADMINISTRATORS))]);
     }
     let first = if token.is_admin() { parse(sid::ADMINISTRATORS) } else { token.user.sid.clone() };
-    acl::build(&[allow(mapping.all, first), allow(mapping.all, system), allow(read, logon_sid())])
+    acl::build(&[allow(mapping.all, first), allow(mapping.all, system), allow(read, token.logon_sid())])
+}
+
+/// The DACL Windows gives a named pipe that `token`'s process makes
+/// without a descriptor (#442; the windows-latest runner,
+/// scripts/windows-oracle/namedsec.c): full control for SYSTEM,
+/// Administrators and the creator's owner, reading for Everyone and
+/// ANONYMOUS LOGON (`(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;<owner>)
+/// (A;;FR;;;WD)(A;;FR;;;AN)`), whoever made it. So a client that is not
+/// an administrator, the creator or SYSTEM (an unelevated process
+/// opening an elevated one's pipe, a sandboxed one) may read it but not
+/// write to it.
+pub fn named_pipe_dacl(token: &Token) -> Vec<u8> {
+    let parse = |text: &str| Sid::parse(text).expect("well-known SIDs parse");
+    let allow = |mask: u32, sid: Sid| Ace::new(ACCESS_ALLOWED, 0, mask, sid);
+    let all = FILE_MAPPING.all;
+    let read = FILE_MAPPING.read;
+    acl::build(&[
+        allow(all, parse(sid::LOCAL_SYSTEM)),
+        allow(all, parse(sid::ADMINISTRATORS)),
+        allow(all, default_owner(token)),
+        allow(read, parse(sid::EVERYONE)),
+        allow(read, parse("S-1-5-7")),
+    ])
+}
+
+/// FILE_CREATE_PIPE_INSTANCE: what making another instance of a pipe
+/// asks of the pipe (the same bit as FILE_APPEND_DATA).
+pub const FILE_CREATE_PIPE_INSTANCE: u32 = 0x4;
+
+/// Whether `token`'s SIDs pass both of Windows' checks for an entry
+/// granting any of `grantees`: one of its enabled SIDs is there and, for
+/// a restricted token, one of its restricting SIDs too.
+fn granted_to(token: &Token, grantees: &[Sid]) -> bool {
+    let first = token.granting_sids().iter().any(|sid| grantees.contains(sid));
+    let second = !token.is_restricted() || token.limits.restricting.iter().any(|sid| grantees.contains(sid));
+    first && second
+}
+
+/// Whether `token` may make a new named event, mutex, semaphore, timer
+/// or section in its session's namespace (`global` false) or in
+/// `Global\`: what the directory's DACL and label let it make there
+/// (DIRECTORY_CREATE_OBJECT), as the windows-latest runner showed (#441):
+/// - `\Sessions\<n>\BaseNamedObjects` lets SYSTEM, Administrators, the
+///   session's user and its logon SID make objects (Everyone may only
+///   look); `\BaseNamedObjects` lets Everyone. A restricted token needs
+///   one of them among its restricting SIDs too: Chromium's sandbox adds
+///   the logon SID to them (USER_LIMITED) "to be able to create objects
+///   in BNO"; a lockdown token (only the NULL SID) makes none anywhere.
+/// - Both are labelled Low, no-write-up: a Low process may make objects,
+///   an Untrusted one may not.
+pub fn may_create_named(token: &Token, global: bool) -> bool {
+    if token.integrity_rid() < super::token::LOW {
+        return false;
+    }
+    let parse = |text: &str| Sid::parse(text).expect("well-known SIDs parse");
+    let mut grantees = vec![parse(sid::LOCAL_SYSTEM)];
+    if global {
+        grantees.push(parse(sid::EVERYONE));
+    } else {
+        grantees.extend([parse(sid::ADMINISTRATORS), logon_sid()]);
+        if !token.separate_logon {
+            grantees.push(token.user.sid.clone());
+        }
+    }
+    granted_to(token, &grantees)
+}
+
+/// Whether `token` may make a pipe of a new name: the pipe file system
+/// lets Everyone (a sandbox's lockdown token, with Everyone deny-only
+/// and only the NULL SID restricting, may not; #442).
+pub fn may_create_pipe(token: &Token) -> bool {
+    granted_to(token, &[Sid::parse(sid::EVERYONE).expect("well-known SIDs parse")])
+}
+
+/// Whether `token` may make a section in `Global\`: only with
+/// SeCreateGlobalPrivilege, which an elevated administrator's token has
+/// (and LocalSystem's) and a standard, UAC-filtered or sandboxed one has
+/// not (#438). Events, mutexes and the like need no privilege there.
+pub fn may_create_global_section(token: &Token) -> bool {
+    token.is_admin() && !token.limits.no_privileges
+}
+
+/// The label Windows gives what `token`'s process makes with no label
+/// of its own: none at Medium and above (an object with none counts as
+/// Medium), its own level with no-write-up below (#441: a Low process's
+/// events, sections and pipes are `S:(ML;;NW;;;LW)`), so other Low
+/// processes may write to them.
+pub fn creator_label(token: &Token) -> Option<Label> {
+    let rid = token.integrity_rid();
+    (rid < super::token::MEDIUM).then_some(Label { rid, policy: NO_WRITE_UP })
 }
 
 /// A mandatory label: the integrity level's RID and its policy
@@ -440,6 +531,9 @@ pub struct Label {
     pub rid: u32,
     pub policy: u32,
 }
+
+/// SYSTEM_MANDATORY_LABEL_NO_WRITE_UP.
+pub const NO_WRITE_UP: u32 = 1;
 
 /// SYSTEM_MANDATORY_LABEL_ACE_TYPE.
 pub const MANDATORY_LABEL: u8 = 0x11;
@@ -464,10 +558,11 @@ fn labels() -> MutexGuard<'static, HashMap<Object, Label>> {
     LABELS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Give `object` a mandatory label (from its creator's descriptor). An
-/// object with none is Medium, and Windows gives none to what a process
-/// at Medium or above makes without one: an elevated process's objects
-/// are not High (#438).
+/// Give `object` a mandatory label (from its creator's descriptor, or
+/// its creator's level below Medium: `creator_label`). An object with
+/// none is Medium, and Windows gives none to what a process at Medium or
+/// above makes without one: an elevated process's objects are not High
+/// (#438).
 pub fn set_label(object: Object, label: Label) {
     labels().insert(object, label);
 }
@@ -486,79 +581,88 @@ const STANDARD_WRITE: u32 = 0x000D_0000;
 const UNLABELLED: u32 = 0x0012_0000;
 
 /// Whether `token` may have `desired` (generic or specific rights,
-/// `mapping` the kind's) to the named kernel `object`, as Windows' access
-/// check holds a token in no AppContainer and with no restricting SIDs
-/// (#438):
-/// - the object's mandatory label, if it has one above the token's
-///   integrity level, takes the write rights (no-write-up) and the read
-///   rights (no-read-up) its policy names;
+/// `mapping` the kind's) to the named kernel `object` (an event, mutex,
+/// semaphore, timer, section or pipe), as Windows' access check holds a
+/// token in no AppContainer (#438, #441, #442):
+/// - the object's mandatory label, or Medium no-write-up if it has none
+///   (#441: an unlabelled object counts as Medium), if it is above the
+///   token's integrity level, takes the write rights (no-write-up) and
+///   the read rights (no-read-up) its policy names;
 /// - its DACL: a NULL one grants everything; else its entries in order,
-///   a denying one for any of the token's SIDs (deny-only ones too) that
-///   names a right still asked for denies, the allowing ones for its
-///   enabled SIDs (the user's, its groups', the session's logon SID) must
-///   cover every right asked. MAXIMUM_ALLOWED: any right granted.
+///   a denying one for any of the token's SIDs (deny-only ones too)
+///   takes the rights it names that are not granted yet, the allowing
+///   ones for its enabled SIDs (the user's, its groups', its logon SID)
+///   grant what is not denied;
+/// - a restricted token (Chromium's sandbox levels) is checked a second
+///   time with only its restricting SIDs, and gets only what both
+///   passes grant: one restricting only the NULL SID (a lockdown) gets
+///   nothing from a DACL, only from a NULL one.
 ///
+/// Every right asked must be granted; MAXIMUM_ALLOWED: any right.
 /// An object with no DACL stored here (made before, or not by name) is
 /// open to all.
 pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> bool {
     let maximum = desired & MAXIMUM_ALLOWED != 0;
     let wanted = mapping.map(desired & !MAXIMUM_ALLOWED);
-    if let Some(label) = label(object) {
-        if token.integrity_rid() < label.rid {
-            let mut taken = 0;
-            if label.policy & 1 != 0 {
-                taken |= (mapping.write | STANDARD_WRITE) & !UNLABELLED;
-            }
-            if label.policy & 2 != 0 {
-                taken |= mapping.read & !UNLABELLED;
-            }
-            if wanted & taken != 0 {
-                return false;
-            }
-        }
-    }
     let Some(dacl) = stored().get(object).map(|s| s.dacl.clone()) else {
         return true;
     };
-    let Some(dacl) = dacl else {
-        return true;
-    };
-    let Ok(aces) = acl::parse(&dacl) else {
-        return false;
-    };
-    let mut granting = token.granting_sids();
-    if in_logon_session(token) {
-        granting.push(logon_sid());
+    let label = label(object).unwrap_or(Label { rid: super::token::MEDIUM, policy: NO_WRITE_UP });
+    let mut taken = 0;
+    if token.integrity_rid() < label.rid {
+        if label.policy & NO_WRITE_UP != 0 {
+            taken |= (mapping.write | STANDARD_WRITE) & !UNLABELLED;
+        }
+        if label.policy & 2 != 0 {
+            taken |= mapping.read & !UNLABELLED;
+        }
+        if wanted & taken != 0 {
+            return false;
+        }
     }
-    let mut denying = granting.clone();
-    denying.extend(token.groups().into_iter().filter(|(_, a)| a & super::token::GROUP_USE_FOR_DENY_ONLY != 0).map(|(sid, _)| sid));
-    denying.extend(token.limits.deny_only.iter().cloned());
-    let mut granted = 0;
-    for ace in &aces {
+    let mut granted = match dacl {
+        None => u32::MAX,
+        Some(dacl) => {
+            let Ok(aces) = acl::parse(&dacl) else {
+                return false;
+            };
+            let granting = token.granting_sids();
+            let mut denying = granting.clone();
+            denying.extend(token.groups().into_iter().filter(|(_, a)| a & super::token::GROUP_USE_FOR_DENY_ONLY != 0).map(|(sid, _)| sid));
+            denying.extend(token.limits.deny_only.iter().cloned());
+            let mut granted = rights_granted(&aces, &granting, &denying, mapping);
+            if token.is_restricted() {
+                let restricting = &token.limits.restricting;
+                granted &= rights_granted(&aces, restricting, restricting, mapping);
+            }
+            granted
+        }
+    };
+    granted &= !taken;
+    if maximum {
+        return granted & mapping.all != 0 && wanted & !granted == 0;
+    }
+    wanted & !granted == 0
+}
+
+/// What a DACL's entries grant a set of SIDs (`granting`, and `denying`
+/// for the denying entries), in order: a right a denying entry names
+/// before an allowing one granted it is not granted.
+fn rights_granted(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: Mapping) -> u32 {
+    let (mut granted, mut denied) = (0, 0);
+    for ace in aces {
         let Some(sid) = &ace.sid else { continue };
         if ace.flags & INHERIT_ONLY != 0 {
             continue;
         }
         let mask = mapping.map(ace.mask);
         match ace.kind {
-            ACCESS_DENIED if denying.contains(sid) => {
-                if mask & wanted & !granted != 0 {
-                    return false;
-                }
-            }
-            ACCESS_ALLOWED if granting.contains(sid) => {
-                granted |= mask;
-                if !maximum && wanted & !granted == 0 {
-                    return true;
-                }
-            }
+            ACCESS_DENIED if denying.contains(sid) => denied |= mask & !granted,
+            ACCESS_ALLOWED if granting.contains(sid) => granted |= mask & !denied,
             _ => {}
         }
     }
-    if maximum {
-        return granted != 0 && wanted & !granted == 0;
-    }
-    wanted & !granted == 0
+    granted
 }
 
 /// Whether `token` holds the capability `name` (an AppContainer's).
@@ -766,38 +870,157 @@ mod tests {
         forget(&object);
     }
 
+    /// The tokens scripts/windows-oracle/namedsec.c acts as, made as OTW
+    /// makes them (`Token::restricted` is CreateRestrictedToken), from
+    /// `admin(true)` as the runner made them from its elevated token.
+    fn oracle_token(tag: &str) -> Token {
+        use super::super::token::{LOW, MEDIUM};
+        let parse = |text: &str| Sid::parse(text).unwrap();
+        let high = admin(true);
+        let groups: Vec<Sid> = high.groups().into_iter().map(|(sid, _)| sid).filter(|sid| sid.authority != 16).collect();
+        let admins = parse(sid::ADMINISTRATORS);
+        let at = |mut token: Token, rid: u32| {
+            assert!(token.set_integrity(rid));
+            token
+        };
+        match tag {
+            "filtered-same-logon" => at(high.restricted(&[admins], true, &[]), MEDIUM),
+            "filtered-no-logon-sid" => at(high.restricted(&[admins, logon_sid()], true, &[]), MEDIUM),
+            "low-same-logon" => at(high.restricted(&[admins], true, &[]), LOW),
+            "other-admin-filtered" => {
+                let mut other = Token::user("Other", Sid::new(5, &[21, 1, 2, 3, 1003]), true, "C:\\Users\\Other", false);
+                other.separate_logon = true;
+                other
+            }
+            // USER_RESTRICTED_SAME_ACCESS: every SID of its own restricting.
+            "sandbox-same-access" => {
+                let mut all = groups.clone();
+                all.push(high.user.sid.clone());
+                at(high.restricted(&[], false, &all), MEDIUM)
+            }
+            // USER_LIMITED: every group but Users, Everyone, Interactive
+            // (and the logon SID) deny-only; Users, Everyone, RESTRICTED
+            // and the logon SID (TokenLogonSid) restricting.
+            "sandbox-limited" | "sandbox-limited-low" | "sandbox-limited-no-logon-sid" => {
+                let keep = [parse(sid::USERS), parse(sid::EVERYONE), parse(sid::INTERACTIVE), logon_sid()];
+                let deny: Vec<Sid> = groups.iter().filter(|sid| !keep.contains(sid)).cloned().collect();
+                let mut restricting = vec![parse(sid::USERS), parse(sid::EVERYONE), parse(sid::RESTRICTED)];
+                if tag != "sandbox-limited-no-logon-sid" {
+                    restricting.push(logon_sid());
+                }
+                at(high.restricted(&deny, true, &restricting), if tag == "sandbox-limited-low" { LOW } else { MEDIUM })
+            }
+            // USER_LOCKDOWN: the user and every group deny-only, only the
+            // NULL SID restricting.
+            "sandbox-lockdown-low" => {
+                let mut deny: Vec<Sid> = groups.iter().filter(|sid| **sid != logon_sid()).cloned().collect();
+                deny.push(high.user.sid.clone());
+                at(high.restricted(&deny, true, &[parse(sid::NULL)]), LOW)
+            }
+            other => panic!("{other}"),
+        }
+    }
+
+    const ORACLE_TAGS: [&str; 9] = [
+        "filtered-same-logon",
+        "filtered-no-logon-sid",
+        "other-admin-filtered",
+        "low-same-logon",
+        "sandbox-same-access",
+        "sandbox-limited",
+        "sandbox-limited-low",
+        "sandbox-limited-no-logon-sid",
+        "sandbox-lockdown-low",
+    ];
+
+    /// The SDDL rights letters namedsec's output uses.
+    fn sddl_mask(text: &str) -> u32 {
+        if let Some(hex) = text.strip_prefix("0x") {
+            return u32::from_str_radix(hex, 16).unwrap();
+        }
+        let letters = [
+            ("GA", 0x1000_0000), ("GR", 0x8000_0000), ("GW", 0x4000_0000), ("GX", 0x2000_0000), ("FA", 0x1F_01FF), ("FR", 0x12_0089),
+            ("CC", 0x1), ("DC", 0x2), ("LC", 0x4), ("SW", 0x8), ("RP", 0x10), ("WP", 0x20), ("SD", 0x1_0000), ("RC", 0x2_0000), ("WD", 0x4_0000), ("WO", 0x8_0000),
+        ];
+        (0..text.len()).step_by(2).map(|i| letters.iter().find(|(l, _)| *l == &text[i..i + 2]).unwrap_or_else(|| panic!("{text}")).1).fold(0, |a, b| a | b)
+    }
+
+    /// The DACL of an SDDL string as (kind, mask, SID) in OTW's terms:
+    /// the runner's user (`LA`, `-500`) is `admin`'s, its second
+    /// administrator (`-1003`) the "Other" one, its session's logon SID
+    /// `logon_sid()` and the second one's logon the separate logon's.
+    fn sddl_dacl(sddl: &str, session_logon: &str) -> Vec<(u8, u32, Sid)> {
+        let dacl = &sddl[sddl.find("D:").unwrap() + 2..];
+        let dacl = &dacl[..dacl.find("S:").unwrap_or(dacl.len())];
+        dacl.split(')')
+            .filter(|ace| ace.starts_with('('))
+            .map(|ace| {
+                let fields: Vec<&str> = ace[1..].split(';').collect();
+                let sid = match fields[5] {
+                    "SY" => sid::LOCAL_SYSTEM.to_string(),
+                    "BA" => sid::ADMINISTRATORS.to_string(),
+                    "WD" => sid::EVERYONE.to_string(),
+                    "AN" => "S-1-5-7".to_string(),
+                    "LA" => "S-1-5-21-1-2-3-1000".to_string(),
+                    text if text.ends_with("-500") => "S-1-5-21-1-2-3-1000".to_string(),
+                    text if text.ends_with("-1003") => "S-1-5-21-1-2-3-1003".to_string(),
+                    text if text == session_logon => logon_sid().to_string(),
+                    text if text.starts_with("S-1-5-5-0-") => Sid::new(5, &[5, 0, 0x0001_0439]).to_string(),
+                    text => text.to_string(),
+                };
+                (if fields[0] == "A" { ACCESS_ALLOWED } else { ACCESS_DENIED }, sddl_mask(fields[2]), Sid::parse(&sid).unwrap())
+            })
+            .collect()
+    }
+
+    fn dacl_triples(dacl: &[u8]) -> Vec<(u8, u32, Sid)> {
+        acl::parse(dacl).unwrap().into_iter().map(|a| (a.kind, a.mask, a.sid.unwrap())).collect()
+    }
+
+    /// The block of the oracle's output after `head` (for `tag`'s turn),
+    /// up to the line starting with `end`.
+    fn oracle_block<'a>(windows: &'a str, tag: &str, head: &str, end: &str) -> &'a str {
+        let turn = windows.find(&format!("== as {tag} (impersonating) ==")).expect(tag);
+        let start = turn + windows[turn..].find(head).unwrap_or_else(|| panic!("{tag}: {head}"));
+        let block = &windows[start..];
+        let block = &block[block.find('\n').unwrap() + 1..];
+        &block[..block.find(&format!("\n{end}")).map_or(block.len(), |n| n + 1)]
+    }
+
+    fn kind_of(name: &str) -> (Mapping, [u32; 3]) {
+        let kind = name.split('_').rev().nth(1).unwrap();
+        match kind {
+            "event" => (EVENT_MAPPING, [0x1F_0003, 0x10_0000, 0x2]),
+            "mutex" => (MUTANT_MAPPING, [0x1F_0001, 0x10_0000, 0x1]),
+            "semaphore" => (SEMAPHORE_MAPPING, [0x1F_0003, 0x10_0000, 0x2]),
+            "mapping" => (SECTION_MAPPING, [0xF_001F, 0x4, 0x2]),
+            other => panic!("{other}"),
+        }
+    }
+
     #[test]
-    fn what_the_unelevated_get_matches_windows() {
+    fn what_other_tokens_get_of_an_elevated_process_s_objects_matches_windows() {
         // The windows-latest runner's answers (scripts/windows-oracle/
-        // namedsec.c, testdata/namedsec-windows.txt): for each object the
-        // elevated side made, with each descriptor, whether a filtered
-        // token of the same logon, one without the logon SID and another
-        // logon's could open it for all access, for reading or waiting,
+        // namedsec.c, testdata/namedsec-windows.txt, #438 and #441): for
+        // each object the elevated side made, with each descriptor,
+        // whether a filtered token of the same logon, one without the
+        // logon SID, another logon's, a Low one and Chromium's sandbox
+        // tokens could open it for all access, for reading or waiting,
         // for modifying, and CreateX it. OTW must answer the same.
         let windows = include_str!("testdata/namedsec-windows.txt");
         let high = admin(true);
-        let same = admin(false);
-        let mut no_logon = admin(false);
-        no_logon.limits.deny_only.push(logon_sid());
-        let mut other = Token::user("Other", Sid::new(5, &[21, 1, 2, 3, 1003]), true, "C:\\Users\\Other", false);
-        other.separate_logon = true;
         let everyone = || acl::build(&[Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse("S-1-1-0").unwrap())]);
         let mut checked = 0;
-        for (tag, token) in [("filtered-same-logon", &same), ("filtered-no-logon-sid", &no_logon), ("other-admin-filtered", &other)] {
+        for tag in ORACLE_TAGS {
+            let token = oracle_token(tag);
             let start = windows.find(&format!("the elevated side's objects, as {tag}:")).expect(tag);
             let block = &windows[start..];
             let block = &block[..block.find("its own objects").unwrap()];
-            let mut lines = block.lines().skip(1).peekable();
+            let mut lines = block.lines().skip(1);
             while let Some(line) = lines.next() {
                 let name = line.trim().trim_end_matches(':');
-                let rest = name.trim_start_matches("Global\\").strip_prefix("otw438_elev_").unwrap();
-                let (kind, variant) = rest.split_once('_').unwrap();
-                let (mapping, rights) = match kind {
-                    "event" => (EVENT_MAPPING, [0x1F_0003, 0x10_0000, 0x2]),
-                    "mutex" => (MUTANT_MAPPING, [0x1F_0001, 0x10_0000, 0x1]),
-                    "semaphore" => (SEMAPHORE_MAPPING, [0x1F_0003, 0x10_0000, 0x2]),
-                    _ => (SECTION_MAPPING, [0xF_001F, 0x4, 0x2]),
-                };
+                let variant = name.trim_start_matches("Global\\").strip_prefix("otw438_elev_").unwrap().split_once('_').unwrap().1;
+                let (mapping, rights) = kind_of(name);
                 let object = Object::Kernel(u64::MAX - 4380 - checked);
                 let (dacl, label) = match variant {
                     "nosa" => (Some(named_object_dacl(&high, false, mapping)), None),
@@ -815,14 +1038,193 @@ mod tests {
                 for desired in [rights[0], rights[1], rights[2], rights[0]] {
                     let answer = lines.next().unwrap();
                     let ok = answer.contains(": ok");
-                    assert_eq!(kernel_access(token, &object, desired, mapping), ok, "{tag}: {name}: {answer}");
+                    assert_eq!(kernel_access(&token, &object, desired, mapping), ok, "{tag}: {name}: {answer}");
                 }
                 labels().remove(&object);
                 forget(&object);
                 checked += 1;
             }
         }
-        assert_eq!(checked, 3 * 6 * 4);
+        assert_eq!(checked, 9 * 6 * 4);
+    }
+
+    #[test]
+    fn what_each_token_makes_and_who_opens_it_matches_windows() {
+        // The same run: each token makes an event, mutex, semaphore and
+        // section with no descriptor in the session's namespace and in
+        // Global\ (or may not: a sandbox's lockdown token makes none, one
+        // without the logon SID among its restricting SIDs none in the
+        // session's, a filtered one no section in Global\), with the DACL
+        // and label printed; it opens them itself, and the elevated side
+        // opens them.
+        let windows = include_str!("testdata/namedsec-windows.txt");
+        let session_logon = windows.lines().find_map(|l| l.trim().strip_prefix("TokenLogonSid ")).unwrap();
+        let high = admin(true);
+        let mut checked = 0;
+        for tag in ORACLE_TAGS {
+            let token = oracle_token(tag);
+            let made = oracle_block(windows, tag, "its own objects (no SA):", "its own objects, opened by itself:");
+            let by_itself = oracle_block(windows, tag, "its own objects, opened by itself:", "pipes, as");
+            let by_elevated = oracle_block(windows, tag, "its objects, from the elevated side:", "its pipe");
+            for (line, itself) in made.lines().zip(by_itself.lines()) {
+                let (name, rest) = line.trim().split_once(": ").unwrap();
+                let global = name.starts_with("Global\\");
+                let (mapping, rights) = kind_of(name);
+                let may = may_create_named(&token, global) && !(global && mapping == SECTION_MAPPING && !may_create_global_section(&token));
+                assert_eq!(may, !rest.starts_with("create fails"), "{tag}: {name}: {rest}");
+                if !may {
+                    continue;
+                }
+                let dacl = named_object_dacl(&token, global, mapping);
+                assert_eq!(dacl_triples(&dacl), sddl_dacl(rest, session_logon), "{tag}: {name}");
+                let label = creator_label(&token);
+                assert_eq!(label.is_some(), rest.contains("(ML;;NW;;;LW)"), "{tag}: {name}");
+                let object = Object::Kernel(u64::MAX - 8800 - checked);
+                set(object.clone(), Some(&dacl), false).unwrap();
+                if let Some(label) = label {
+                    set_label(object.clone(), label);
+                }
+                assert_eq!(kernel_access(&token, &object, rights[0], mapping), itself.contains(": ok"), "{tag}: {itself}");
+                let from_elevated = by_elevated.lines().skip_while(|l| l.trim().trim_end_matches(':') != name).nth(1).unwrap();
+                assert_eq!(kernel_access(&high, &object, rights[0], mapping), from_elevated.contains(": ok"), "{tag}: {name}: {from_elevated}");
+                labels().remove(&object);
+                forget(&object);
+                checked += 1;
+            }
+        }
+        assert!(checked > 40, "{checked}");
+    }
+
+    #[test]
+    fn pipes_and_who_opens_them_match_windows() {
+        // #442, the same run: the elevated side's pipes (no descriptor:
+        // SYSTEM, Administrators and the owner all, Everyone and
+        // ANONYMOUS LOGON reading; one for Everyone; one for Everyone
+        // labelled Low), what each token gets opening them for reading,
+        // reading and writing, writing, FILE_READ_DATA|FILE_WRITE_DATA,
+        // and making another instance; the pipe each token makes, and the
+        // elevated side opening that.
+        let windows = include_str!("testdata/namedsec-windows.txt");
+        let session_logon = windows.lines().find_map(|l| l.trim().strip_prefix("TokenLogonSid ")).unwrap();
+        let high = admin(true);
+        let made = &windows[windows.find("the elevated side's pipes:\n").unwrap()..];
+        let nosa = made.lines().find_map(|l| l.trim().strip_prefix("\\\\.\\pipe\\otw442_elev_nosa: ")).unwrap();
+        assert_eq!(dacl_triples(&named_pipe_dacl(&high)), sddl_dacl(nosa, session_logon));
+        let everyone = acl::build(&[Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse("S-1-1-0").unwrap())]);
+        let pipes = [
+            ("nosa", named_pipe_dacl(&high), None),
+            ("everyone", everyone.clone(), None),
+            ("everyone-low", everyone, Some(Label { rid: super::super::token::LOW, policy: NO_WRITE_UP })),
+        ];
+        let mut checked = 0;
+        for tag in ORACLE_TAGS {
+            let token = oracle_token(tag);
+            let block = oracle_block(windows, tag, &format!("pipes, as {tag}:"), "its objects, from the elevated side:");
+            let mut lines = block.lines();
+            for (i, (variant, dacl, label)) in pipes.iter().enumerate() {
+                assert_eq!(lines.next().unwrap().trim(), format!("\\\\.\\pipe\\otw442_elev_{variant}:"));
+                let object = Object::Kernel(u64::MAX - 9900 - i as u64);
+                set(object.clone(), Some(dacl), false).unwrap();
+                if let Some(label) = label {
+                    set_label(object.clone(), *label);
+                }
+                for desired in [0x8000_0000, 0xC000_0000, 0x4000_0000, 0x10_0003, FILE_CREATE_PIPE_INSTANCE] {
+                    let answer = lines.next().unwrap();
+                    assert_eq!(kernel_access(&token, &object, desired, FILE_MAPPING), answer.contains(": ok"), "{tag}: {variant}: {answer}");
+                    checked += 1;
+                }
+                labels().remove(&object);
+                forget(&object);
+            }
+            let own = lines.next().unwrap();
+            let rest = own.trim().split_once(": ").unwrap().1;
+            assert_eq!(may_create_pipe(&token), !rest.starts_with("CreateNamedPipe fails"), "{tag}: {own}");
+            if !may_create_pipe(&token) {
+                continue;
+            }
+            let dacl = named_pipe_dacl(&token);
+            assert_eq!(dacl_triples(&dacl), sddl_dacl(rest, session_logon), "{tag}");
+            assert_eq!(creator_label(&token).is_some(), rest.contains("(ML;;NW;;;LW)"), "{tag}");
+            let object = Object::Kernel(u64::MAX - 9950);
+            set(object.clone(), Some(&dacl), false).unwrap();
+            if let Some(label) = creator_label(&token) {
+                set_label(object.clone(), label);
+            }
+            let from_elevated = oracle_block(windows, tag, "its pipe, from the elevated side:", "==");
+            let answer = from_elevated.lines().nth(1).unwrap();
+            assert_eq!(kernel_access(&high, &object, 0xC000_0000, FILE_MAPPING), answer.contains(": ok"), "{tag}: {answer}");
+            labels().remove(&object);
+            forget(&object);
+        }
+        assert_eq!(checked, 9 * 3 * 5);
+    }
+
+    #[test]
+    fn a_restricted_token_is_checked_twice_and_a_low_one_writes_no_unlabelled_object() {
+        use super::super::token::{LOW, MEDIUM};
+        let object = Object::Kernel(u64::MAX - 441);
+        let user = admin(false);
+        let everyone = Sid::parse(sid::EVERYONE).unwrap();
+        // The session's object of an unelevated user's: SYSTEM, the user,
+        // the logon SID.
+        set(object.clone(), Some(&named_object_dacl(&user, false, EVENT_MAPPING)), false).unwrap();
+        assert!(kernel_access(&user, &object, 0x1F_0003, EVENT_MAPPING));
+        // Restricting Everyone only: the first pass grants (the user),
+        // the second not.
+        let restricted = user.restricted(&[], true, &[everyone.clone()]);
+        assert!(!kernel_access(&restricted, &object, 0x10_0000, EVENT_MAPPING));
+        // With the logon SID among them, both do.
+        let with_logon = user.restricted(&[], true, &[everyone.clone(), logon_sid()]);
+        assert!(kernel_access(&with_logon, &object, 0x1F_0003, EVENT_MAPPING));
+        // MAXIMUM_ALLOWED: what both grant.
+        assert!(kernel_access(&with_logon, &object, 0x0200_0000, EVENT_MAPPING));
+        assert!(!kernel_access(&restricted, &object, 0x0200_0000, EVENT_MAPPING));
+        // A denial for a restricting SID denies in the second pass.
+        set(
+            object.clone(),
+            Some(&acl::build(&[Ace::new(ACCESS_DENIED, 0, 0x2, logon_sid()), Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, everyone.clone())])),
+            false,
+        )
+        .unwrap();
+        let only_logon = user.restricted(&[logon_sid()], true, &[everyone.clone(), logon_sid()]);
+        assert!(!kernel_access(&only_logon, &object, 0x2, EVENT_MAPPING), "deny-only in the first, restricting in the second");
+        assert!(kernel_access(&only_logon, &object, 0x10_0000, EVENT_MAPPING));
+        // Low: no write to an unlabelled object (Medium), even with a NULL
+        // DACL; waiting and querying are fine; a Low label lets it write.
+        let mut low = user.clone();
+        assert!(low.set_integrity(LOW));
+        set(object.clone(), None, false).unwrap();
+        assert!(!kernel_access(&low, &object, 0x2, EVENT_MAPPING));
+        assert!(kernel_access(&low, &object, 0x10_0001, EVENT_MAPPING));
+        assert!(kernel_access(&user, &object, 0x1F_0003, EVENT_MAPPING));
+        set_label(object.clone(), creator_label(&low).unwrap());
+        assert!(kernel_access(&low, &object, 0x1F_0003, EVENT_MAPPING));
+        assert_eq!(creator_label(&user), None);
+        assert_eq!(creator_label(&low), Some(Label { rid: LOW, policy: NO_WRITE_UP }));
+        // Nothing stored: open to all, Low too.
+        labels().remove(&object);
+        forget(&object);
+        assert!(kernel_access(&low, &object, 0x1F_0003, EVENT_MAPPING));
+        let _ = MEDIUM;
+    }
+
+    #[test]
+    fn who_may_make_named_objects_and_pipes() {
+        use super::super::token::{LOW, UNTRUSTED};
+        let user = admin(false);
+        assert!(may_create_named(&user, false) && may_create_named(&user, true) && may_create_pipe(&user));
+        let mut untrusted = user.clone();
+        assert!(untrusted.set_integrity(UNTRUSTED));
+        assert!(!may_create_named(&untrusted, false), "the directories are labelled Low");
+        let mut low = user.clone();
+        assert!(low.set_integrity(LOW));
+        assert!(may_create_named(&low, false));
+        let lockdown = oracle_token("sandbox-lockdown-low");
+        assert!(!may_create_named(&lockdown, false) && !may_create_named(&lockdown, true) && !may_create_pipe(&lockdown));
+        let no_logon = oracle_token("sandbox-limited-no-logon-sid");
+        assert!(!may_create_named(&no_logon, false) && may_create_named(&no_logon, true) && may_create_pipe(&no_logon));
+        assert!(!may_create_global_section(&no_logon));
+        assert!(may_create_global_section(&admin(true)) && !may_create_global_section(&user));
     }
 
     #[test]

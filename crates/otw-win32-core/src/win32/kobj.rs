@@ -1253,20 +1253,19 @@ fn mapping_of(kernel: &Kernel, id: u64) -> crate::win32::security::object_acl::M
 /// SetSecurityInfo, SetKernelObjectSecurity).
 ///
 /// Any other process: what the object's DACL and mandatory label give its
-/// token (`object_acl::kernel_access`, #438). Objects made with no
+/// token (`object_acl::kernel_access`, #438, #441). Objects made with no
 /// descriptor in the session's namespace grant the session's logon SID,
 /// so the logged-on user's unelevated processes open what the elevated
 /// ones made; in `Global\` an elevated process's grant the unelevated
-/// ones only reading and waiting. A token with restricting SIDs (a
-/// sandbox's) is not held to them here.
+/// ones only reading and waiting. A sandbox's restricted token is checked
+/// a second time with its restricting SIDs, and a Low one may not write
+/// to what has no label (Medium). The token is the thread's, if it
+/// impersonates one (a sandboxed process starts on its initial token).
 pub fn may_open(ctx: &crate::win32::ApiContext, key: &str, handle: u32, desired: u32) -> bool {
     use crate::win32::security::object_acl;
-    let token = ctx.shared.borrow().token.clone();
+    let token = crate::win32::security::handles::effective(ctx);
     let pid = ctx.shared.borrow().pid;
     let Some(app_container) = &token.limits.app_container else {
-        if token.is_restricted() {
-            return true;
-        }
         let Some((id, mapping)) = with(|k| k.object_id(pid, handle).map(|id| (id, mapping_of(k, id)))) else {
             return true;
         };
@@ -1295,10 +1294,11 @@ pub fn may_open(ctx: &crate::win32::ApiContext, key: &str, handle: u32, desired:
 /// given one, is applied: the security Windows gives one made without.
 /// A process in an AppContainer: its token's default DACL, which grants
 /// its package (#421). Any other: what `object_acl::named_object_dacl`
-/// says for the namespace (#438).
+/// says for the namespace (#438). Below Medium, the creator's own level
+/// as its label (#441).
 pub fn secure_default(ctx: &crate::win32::ApiContext, key: &str, handle: u32) {
     use crate::win32::security::object_acl;
-    let token = ctx.shared.borrow().token.clone();
+    let token = crate::win32::security::handles::effective(ctx);
     let pid = ctx.shared.borrow().pid;
     let Some((id, mapping)) = with(|k| k.object_id(pid, handle).map(|id| (id, mapping_of(k, id)))) else {
         return;
@@ -1307,17 +1307,33 @@ pub fn secure_default(ctx: &crate::win32::ApiContext, key: &str, handle: u32) {
         Some(dacl) => dacl,
         None => object_acl::named_object_dacl(&token, key.starts_with("Global\\"), mapping),
     };
-    let _ = object_acl::set(object_acl::Object::Kernel(id), Some(&dacl), false);
+    let object = object_acl::Object::Kernel(id);
+    let _ = object_acl::set(object.clone(), Some(&dacl), false);
+    if let Some(label) = object_acl::creator_label(&token) {
+        object_acl::set_label(object, label);
+    }
 }
 
-/// Whether `ctx`'s process may make a section in `Global\`: only with
-/// SeCreateGlobalPrivilege, which an elevated administrator's token has
-/// (and LocalSystem's) and a standard or UAC-filtered one has not
-/// (ERROR_ACCESS_DENIED on Windows, #438). Events, mutexes and the like
-/// need no privilege there.
+/// Whether `ctx`'s process may make a new named object `key` (as
+/// [`object_name_for`] gives it): what the namespace's directory lets its
+/// token make (`object_acl::may_create_named`, #441). A process in an
+/// AppContainer makes its objects in its own directory, which lets it.
+pub fn may_create_named(ctx: &crate::win32::ApiContext, key: &str) -> bool {
+    let token = crate::win32::security::handles::effective(ctx);
+    if token.limits.app_container.is_some() {
+        return true;
+    }
+    let allowed = crate::win32::security::object_acl::may_create_named(&token, key.starts_with("Global\\"));
+    if !allowed && std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        eprintln!("[access] {} may not make {key} (its directory denies it)", token.user.name);
+    }
+    allowed
+}
+
+/// Whether `ctx`'s process may make a section in `Global\`
+/// (`object_acl::may_create_global_section`, #438).
 pub fn may_create_global_section(ctx: &crate::win32::ApiContext) -> bool {
-    let token = ctx.shared.borrow().token.clone();
-    token.is_admin() && !token.limits.no_privileges
+    crate::win32::security::object_acl::may_create_global_section(&crate::win32::security::handles::effective(ctx))
 }
 
 /// The key of a named object `ctx`'s process names (see [`object_name_in`]).

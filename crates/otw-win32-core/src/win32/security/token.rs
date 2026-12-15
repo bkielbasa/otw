@@ -28,6 +28,8 @@ pub const GROUP_OWNER: u32 = 0x8;
 pub const GROUP_USE_FOR_DENY_ONLY: u32 = 0x10;
 pub const GROUP_INTEGRITY: u32 = 0x20;
 pub const GROUP_INTEGRITY_ENABLED: u32 = 0x40;
+/// SE_GROUP_LOGON_ID: the logon session's SID.
+pub const GROUP_LOGON_ID: u32 = 0xC000_0000;
 const ON: u32 = GROUP_MANDATORY | GROUP_ENABLED_BY_DEFAULT | GROUP_ENABLED;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,6 +195,7 @@ impl Token {
             (parse(sid::USERS), ON),
             (parse(sid::INTERACTIVE), ON),
             (parse(sid::AUTHENTICATED_USERS), ON),
+            (self.logon_sid(), ON | GROUP_LOGON_ID),
         ]);
         for (group, attributes) in &mut groups {
             if self.limits.deny_only.contains(group) {
@@ -201,6 +204,19 @@ impl Token {
         }
         groups.push((self.integrity(), GROUP_INTEGRITY | GROUP_INTEGRITY_ENABLED));
         groups
+    }
+
+    /// The SID of the token's logon session (`S-1-5-5-0-n`), one of its
+    /// groups (SE_GROUP_LOGON_ID) and what TokenLogonSid gives: the
+    /// session's interactive logon's for the logged-on user's tokens,
+    /// elevated or not (`object_acl::logon_sid`), which the session's
+    /// named objects grant (#438, #441); another for a logon of its own.
+    pub fn logon_sid(&self) -> Sid {
+        if self.separate_logon {
+            Sid::new(5, &[5, 0, 0x0001_0439])
+        } else {
+            super::object_acl::logon_sid()
+        }
     }
 
     /// The integrity level's RID: as set, or high when elevated, else
