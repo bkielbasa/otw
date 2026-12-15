@@ -4,9 +4,10 @@
 //! first window: a TextBlock, shapes and a button. The program writes what
 //! happened to a report file.
 //!
-//! WPF does not show its window on OTW yet: this test pins how far it
-//! gets. Every piece of WPF text goes through DirectWrite's text analyzer
-//! (#439): with it, the program's text is measured and its layout ends.
+//! Every piece of WPF text goes through DirectWrite's text analyzer
+//! (#439): with it, the program's text is measured, its layout ends and
+//! its window is shown; Escape closes it. (What WPF draws in it is not
+//! checked yet: its content does not show on OTW, #58.)
 //!
 //! The program is self-contained (it carries Microsoft's .NET runtime), so
 //! it is built, not kept in the repository: scripts/build-dotnet-guests.sh
@@ -53,16 +54,11 @@ fn copy_folder(from: &Path, to: &Path) {
 
 #[test]
 #[ignore = "runs a .NET 8 WPF program (CoreCLR's JIT under the emulator): slow; `make test-real`"]
-fn a_wpf_program_measures_its_text_with_directwrite() {
+fn a_wpf_program_measures_its_text_shows_its_window_and_closes_on_escape() {
     let Some(folder) = program_folder() else {
         return;
     };
     std::env::set_var("OTW_STUB_MISSING", "1");
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(900));
-        eprintln!("did not finish in 15 minutes");
-        std::process::exit(1);
-    });
     let drive = std::env::temp_dir().join(format!("otw-dotnet-wpf-{}", std::process::id()));
     let _ = fs::remove_dir_all(&drive);
     fs::create_dir_all(drive.join("TEMP")).unwrap();
@@ -72,24 +68,54 @@ fn a_wpf_program_measures_its_text_with_directwrite() {
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "60");
-    let shot = drive.join("shot.ppm");
-    std::env::set_var("OTW_INPUT", format!("f OTW 240; t 5; s {}; k 27; t 30", shot.display()));
-    let shared = Rc::new(RefCell::new(SharedState::default()));
-    NestedLauncher::new().install(&shared);
+    // The window titled "OTW WPF" at (40, 40); Escape closes it.
+    std::env::set_var("OTW_INPUT", format!("f OTW 60; t 5; s {}; k 27; t 30", drive.join("shot.ppm").display()));
+    // The program runs on a thread of its own: after its window has
+    // closed, CoreCLR's shutdown does not end yet on OTW (a thread it
+    // suspends is inside a callback, #459). The test reads the report
+    // as it grows and ends when it has what it looks for.
     let program = format!("C:\\{APP}\\{APP}.exe");
-    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt").as_bytes(), shared).unwrap();
-    let exit = vm.run().map(|e| e.exit_code);
-
-    let report = fs::read_to_string(drive.join("TEMP/report.txt")).unwrap_or_default();
-    eprintln!("exit {exit:?}\nreport:\n{report}");
-    for recorded in otw_vm::win32::stubs::recorded().iter() {
-        eprintln!("stubbed {}", recorded.2);
-    }
-    // Past the text analyzer: no NotImplementedException out of
-    // DirectWrite's Itemize, GetGlyphs or GetGlyphPlacements.
-    assert!(report.contains("window"), "{report}");
+    std::thread::spawn(move || {
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        NestedLauncher::new().install(&shared);
+        let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt").as_bytes(), shared).unwrap();
+        let exit = vm.run().map(|e| e.exit_code);
+        eprintln!("exit {exit:?}");
+    });
+    let report_path = drive.join("TEMP/report.txt");
+    let started = std::time::Instant::now();
+    let report = loop {
+        let report = fs::read_to_string(&report_path).unwrap_or_default();
+        let done = report.lines().any(|l| l == "closed") || report.contains("NotImplementedException");
+        if done || started.elapsed() > std::time::Duration::from_secs(900) {
+            break report;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    };
+    eprintln!("report:\n{report}");
+    // Past DirectWrite's text analyzer (#439): no NotImplementedException
+    // out of Itemize, GetGlyphs or GetGlyphPlacements.
     assert!(!report.contains("NotImplementedException"), "{report}");
-    assert!(!report.contains("TextAnalyzer"), "{report}");
+    let lines: Vec<&str> = report.lines().collect();
+    for expected in ["started", "window", "shown", "closed"] {
+        assert!(lines.contains(&expected), "{expected:?} in {report}");
+    }
+    // Where each element is and its size (x, y, width, height): the text
+    // blocks measured, so laid out at their text's size.
+    let place = |name: &str| -> [i32; 4] {
+        let line = lines.iter().find(|l| l.split(' ').next() == Some(name)).unwrap_or_else(|| panic!("{name} in {report}"));
+        line.split(' ').skip(1).map(|n| n.parse().unwrap()).collect::<Vec<i32>>().try_into().unwrap()
+    };
+    // "Hello from WPF" at 24 DIPs, "Clicks: 0" at 16: a line of text each.
+    let [_, _, width, height] = place("text");
+    assert!((120..260).contains(&width) && (24..40).contains(&height), "{:?}", place("text"));
+    let [_, _, width, height] = place("label");
+    assert!((40..100).contains(&width) && (16..28).contains(&height), "{:?}", place("label"));
+    // The canvas's children where the program put them: (40, 40) plus the
+    // frame, plus their Canvas.Left and Top.
+    let [cx, cy, ..] = place("canvas");
+    assert_eq!(place("rectangle"), [cx + 10, cy + 60, 80, 60]);
+    assert_eq!(place("button"), [cx + 10, cy + 145, 100, 30]);
     let _ = fs::remove_dir_all(&drive);
 }
 

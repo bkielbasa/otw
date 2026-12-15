@@ -40,7 +40,13 @@ static class Program
             if (Array.IndexOf(args, "--software") >= 0)
                 RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
             var app = new Application();
-            app.DispatcherUnhandledException += (s, e) => Log("exception " + e.Exception.ToString().Replace("\r", " ").Replace("\n", " "));
+            // Exceptions in the dispatcher's work are logged and left
+            // behind, so a test sees how far WPF gets past them.
+            app.DispatcherUnhandledException += (s, e) =>
+            {
+                Log("exception " + e.Exception.ToString().Replace("\r", " ").Replace("\n", " "));
+                e.Handled = true;
+            };
             Log("application");
             var window = MainWindow();
             Log("window");

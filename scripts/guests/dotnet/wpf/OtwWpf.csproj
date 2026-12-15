@@ -15,9 +15,9 @@
     <!-- Cultures from Windows' NLS (kernel32), not ICU. With
          InvariantGlobalization instead, WPF's request for its language's
          specific culture throws and its catch block throws again (a
-         collided unwind, #437, #451). OTW now gets through that and on
-         to the first text WPF lays out, which needs DirectWrite's text
-         analyzer (#439). -->
+         collided unwind, #437, #451). OTW now gets through that; with
+         DirectWrite's text analyzer (#439) WPF measures its text and
+         shows its window. -->
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
   </ItemGroup>
 </Project>
