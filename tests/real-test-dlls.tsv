@@ -13,6 +13,7 @@
 alt_keys	otw-win32-comctl,otw-win32-crypto,otw-win32-dwrite,otw-win32-shell	comctl 359/8, crypto 23/9, dwrite 2/2, shell 9/9
 angle_real	otw-win32-d3dcompiler,otw-win32-gfx3d	not traced (needs ANGLE's DLLs): d3d11 and d3dcompiler by its source
 firefox32_start	otw-win32-audio,otw-win32-crypto,otw-win32-d3dcompiler,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 1/1, crypto 30/3, d3dcompiler 14/1, dwrite 5249/64, gfx3d 2740/148, net 26067/40, shell 2/2
+firefox_cdm_app_container	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	as firefox_start (the same run, with about:support)
 firefox_default_browser	-	core only
 firefox_setup	otw-win32-com,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 57/42, dwrite 8/2, net 224/33, shell 105/16
 firefox_setup_account	otw-win32-com,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 43/35, dwrite 4/2, net 116/33, shell 69/14

@@ -787,6 +787,15 @@ fn trace() -> bool {
     *ON.get_or_init(|| std::env::var_os("OTW_TRACE_X64").is_some())
 }
 
+/// Whether to log this call: OTW_TRACE_X64=appcontainer logs only the
+/// calls of processes in an AppContainer, with their process (#396).
+fn traced(ctx: &ApiContext) -> bool {
+    static ONLY_APP_CONTAINERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    trace()
+        && (!*ONLY_APP_CONTAINERS.get_or_init(|| std::env::var("OTW_TRACE_X64").is_ok_and(|v| v.eq_ignore_ascii_case("appcontainer")))
+            || ctx.shared.borrow().token.limits.app_container.is_some())
+}
+
 /// OTW_TRACE_HIGH: log the calls given a value above 4 GiB. Read once,
 /// as [`trace`].
 fn trace_high() -> bool {
@@ -882,8 +891,9 @@ pub fn call(
         }
     }
     let narrow_args = narrow_args.as_slice();
-    if trace() {
-        eprintln!("[x64] {dll}!{} {:x?} -> {:x?}", name.display(), args, narrow_args);
+    let traced = traced(ctx);
+    if traced {
+        eprintln!("[x64 {:#x}] {dll}!{} {:x?} -> {:x?}", ctx.shared.borrow().pid, name.display(), args, narrow_args);
     }
     // Data above 4 GiB: the call's whole arguments, for the subsystem to
     // give back (#283).
@@ -915,7 +925,7 @@ pub fn call(
             _ => widen(outcome.value),
         },
     };
-    if trace() {
+    if traced {
         eprintln!("[x64]   = {value:#x}");
     }
     Some(ApiOutcome { value: value as u32, wide: Some(value), arg_count: count, exit_code: outcome.exit_code })

@@ -37,7 +37,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CreateAppContainerProfile" => 6,
         "DeleteAppContainerProfile" | "AppContainerUnregisterSid" | "AppContainerFreeMemory" => 1,
         "AppContainerRegisterSid" => 3,
-        "AppContainerLookupMoniker" => 2,
+        "AppContainerLookupMoniker" | "GetAppContainerFolderPath" => 2,
+        "GetAppContainerNamedObjectPath" => 5,
         "DeriveCapabilitySidsFromName" => 5,
         "NtCreateLowBoxToken" => 9,
         "RtlDeriveCapabilitySidsFromName" | "CreateAppContainerToken" => 3,
@@ -791,14 +792,68 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 if !super::app_container::register(&package, &name) {
                     0x8007_00B7
                 } else {
+                    // Its profile folder, in the caller's user's profile
+                    // (#396).
+                    super::app_container::create_profile(&token(ctx), &name);
                     write_new_sid(ctx, memory, args[5], &package);
                     0
                 }
             }
         }
         "DeleteAppContainerProfile" => {
-            super::app_container::unregister(&sid::app_container(&read_text(memory, args[0], true)));
+            let name = read_text(memory, args[0], true);
+            super::app_container::unregister(&sid::app_container(&name));
+            super::app_container::delete_profile(&token(ctx), &name);
             0
+        }
+        // GetAppContainerFolderPath(package SID as text, &path): the
+        // package's `AC` folder, to free with CoTaskMemFree;
+        // HRESULT_FROM_WIN32(ERROR_NOT_FOUND) for a package that is not
+        // registered.
+        "GetAppContainerFolderPath" => {
+            let package = Sid::parse(&read_text(memory, args[0], true));
+            match package.and_then(|package| super::app_container::moniker(&package)) {
+                _ if args[1] == 0 => E_INVALIDARG,
+                Some(moniker) => {
+                    let path = super::app_container::folder(&token(ctx), &moniker);
+                    let units: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                    let at = alloc(ctx, units.len() as u32);
+                    let _ = memory.write_bytes(at, &units);
+                    let _ = memory.write_ptr(args[1], u64::from(at));
+                    0
+                }
+                None => {
+                    let _ = memory.write_ptr(args[1], 0);
+                    0x8007_0490
+                }
+            }
+        }
+        // GetAppContainerNamedObjectPath(token, package SID, length,
+        // buffer, &length): BOOL. Where the package's named objects are
+        // (`AppContainerNamedObjects\<SID>`): the given SID's, else the
+        // token's (NULL: the caller's) AppContainer's.
+        "GetAppContainerNamedObjectPath" => {
+            let package = match read_sid(memory, args[1]) {
+                Some(package) => Some(package),
+                None => {
+                    let token = if args[0] == 0 { Some(token(ctx)) } else { token_of(ctx, args[0]) };
+                    token.and_then(|t| t.limits.app_container.map(|ac| ac.package))
+                }
+            };
+            let Some(package) = package else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
+            };
+            let path = super::app_container::named_object_path(&package);
+            let units: Vec<u16> = path.encode_utf16().collect();
+            let needed = units.len() as u32 + 1;
+            if args[4] != 0 {
+                let _ = memory.write_u32(args[4], needed);
+            }
+            if args[3] == 0 || args[2] < needed {
+                return Some(ApiOutcome::new(fail(ctx, INSUFFICIENT_BUFFER), count));
+            }
+            unicode::write_wide(memory, args[3], &units, true);
+            1
         }
         // KERNELBASE's AppContainerRegisterSid(sid, moniker, display name)
         // and AppContainerUnregisterSid(sid): Chromium's sandbox makes its
@@ -807,6 +862,10 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
             Some(package) => {
                 let moniker = read_text(memory, args[1], true);
                 super::app_container::register(&package, &moniker);
+                // Windows makes its profile folder too (#396).
+                if !moniker.is_empty() {
+                    super::app_container::create_profile(&token(ctx), &moniker);
+                }
                 0
             }
             None => E_INVALIDARG,
@@ -842,6 +901,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 return Some(ApiOutcome::new(fail(ctx, INVALID_PARAMETER), count));
             }
             let (capability, group) = sid::capability(&name);
+            if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                eprintln!("[access] capability {name}: {capability}");
+            }
             for (list, count_at, sid) in [(args[1], args[2], group), (args[3], args[4], capability)] {
                 let array = alloc(ctx, ptr);
                 write_new_sid(ctx, memory, array, &sid);
@@ -862,6 +924,9 @@ pub fn dispatch<M: GuestMemory + ?Sized>(ctx: &ApiContext, memory: &mut M, name:
                 return Some(ApiOutcome::new(0xC000_000D, count)); // STATUS_INVALID_PARAMETER
             }
             let (capability, group) = sid::capability(&name);
+            if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+                eprintln!("[access] capability {name}: {capability}");
+            }
             let _ = memory.write_bytes(args[1], &group.to_bytes());
             let _ = memory.write_bytes(args[2], &capability.to_bytes());
             0
@@ -1345,6 +1410,71 @@ mod tests {
     }
 
     #[test]
+    fn an_app_container_profile_has_its_folders() {
+        // #396: what Firefox's broker registers for its CDM gets the
+        // folders Windows makes, in the caller's profile; the AC folder is
+        // what GetAppContainerFolderPath gives; DeleteAppContainerProfile
+        // removes them.
+        let drive = crate::win32::crt::TestDir::drive("app-container-profile");
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let moniker = "fx.sb.cdm.otw396";
+        let folder = drive.join("Users/Alice/AppData/Local/Packages").join(moniker);
+        // AppContainerRegisterSid (Chromium's way).
+        let package = sid::app_container(moniker);
+        m.write_bytes(0x2000, &package.to_bytes()).unwrap();
+        wide_at(&mut m, 0x3000, moniker);
+        assert_eq!(call(&mut m, "AppContainerRegisterSid", &[0x2000, 0x3000, 0x3000]), 0);
+        for sub in ["AC/Temp", "AC/INetCache", "LocalState", "TempState"] {
+            assert!(folder.join(sub).is_dir(), "{sub}");
+        }
+        // GetAppContainerFolderPath(SID as text, &path).
+        wide_at(&mut m, 0x3400, &package.to_string());
+        assert_eq!(call(&mut m, "GetAppContainerFolderPath", &[0x3400, 0x1000]), 0);
+        let path = { let at = m.read_u32(0x1000).unwrap(); String::from_utf16_lossy(&unicode::read_wstr(&mut m, at)) };
+        assert_eq!(path, format!("C:\\Users\\Alice\\AppData\\Local\\Packages\\{moniker}\\AC"));
+        call(&mut m, "AppContainerUnregisterSid", &[0x2000]);
+        assert_eq!(call(&mut m, "GetAppContainerFolderPath", &[0x3400, 0x1000]), 0x8007_0490, "not registered");
+        assert_eq!(call(&mut m, "GetAppContainerFolderPath", &[0x3400, 0]), E_INVALIDARG);
+        let _ = std::fs::remove_dir_all(&folder);
+        // CreateAppContainerProfile, then DeleteAppContainerProfile.
+        assert_eq!(call(&mut m, "CreateAppContainerProfile", &[0x3000, 0x3000, 0x3000, 0, 0, 0x1200]), 0);
+        assert!(folder.join("AC/Temp").is_dir());
+        assert_eq!(call(&mut m, "DeleteAppContainerProfile", &[0x3000]), 0);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn an_app_containers_named_object_path_is_its_directory() {
+        // #396: GetAppContainerNamedObjectPath(token, SID, length, buffer,
+        // &length): the directory the AppContainer's `Local\` names are
+        // in, for the given SID or the token's AppContainer.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(false);
+        ctx.shared.borrow_mut().needs_nt = true;
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let package = sid::app_container("fx.sb.cdm.otw396");
+        let expected = format!("AppContainerNamedObjects\\{package}");
+        m.write_bytes(0x2000, &package.to_bytes()).unwrap();
+        // Too small: the length it needs (with the terminator).
+        assert_eq!(call(&mut m, "GetAppContainerNamedObjectPath", &[0, 0x2000, 4, 0x3000, 0x1000]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, INSUFFICIENT_BUFFER);
+        assert_eq!(m.read_u32(0x1000), Some(expected.len() as u32 + 1));
+        assert_eq!(call(&mut m, "GetAppContainerNamedObjectPath", &[0, 0x2000, 0x100, 0x3000, 0x1000]), 1);
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut m, 0x3000)), expected);
+        // No SID: the token's AppContainer's; none for a token in none.
+        let lowbox = alice(false).lowbox(super::super::token::AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        let handle = super::super::handles::new_handle(&ctx, lowbox);
+        assert_eq!(call(&mut m, "GetAppContainerNamedObjectPath", &[handle, 0, 0x100, 0x3800, 0x1000]), 1);
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut m, 0x3800)), expected);
+        assert_eq!(call(&mut m, "GetAppContainerNamedObjectPath", &[0, 0, 0x100, 0x3800, 0x1000]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, INVALID_PARAMETER);
+    }
+
+    #[test]
     fn a_named_capability_has_a_sid_and_a_group_sid() {
         let ctx = ApiContext::default();
         let mut m = Sparse::default();
@@ -1412,6 +1542,8 @@ mod tests {
             ("KERNELBASE.dll", "AppContainerLookupMoniker", 2),
             ("KERNELBASE.dll", "AppContainerFreeMemory", 1),
             ("KERNELBASE.dll", "CreateAppContainerToken", 3),
+            ("KERNELBASE.dll", "GetAppContainerNamedObjectPath", 5),
+            ("USERENV.dll", "GetAppContainerFolderPath", 2),
             ("KERNELBASE.dll", "DeriveCapabilitySidsFromName", 5),
             ("USERENV.dll", "DeriveAppContainerSidFromAppContainerName", 2),
             ("USERENV.dll", "CreateAppContainerProfile", 6),

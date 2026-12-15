@@ -264,7 +264,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn read_name(memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Option<String> {
+fn read_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Option<String> {
     if at == 0 {
         return None;
     }
@@ -273,7 +273,7 @@ fn read_name(memory: &mut dyn GuestMemory, at: u32, wide: bool) -> Option<String
     } else {
         String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
     };
-    (!name.is_empty()).then(|| crate::win32::kobj::object_name(&name))
+    (!name.is_empty()).then(|| crate::win32::kobj::object_name_for(ctx, &name))
 }
 
 /// The process a process handle of this process names.
@@ -293,7 +293,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     match name {
         "CreateJobObjectW" | "CreateJobObjectA" => {
             // (security attributes, name)
-            let name = read_name(memory, p(1), name.ends_with('W'));
+            let name = read_name(ctx, memory, p(1), name.ends_with('W'));
             let made = kobj::with(|k| {
                 if let Some(name) = &name {
                     if let Some(handle) = k.named(me, name) {
@@ -320,7 +320,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "OpenJobObjectW" | "OpenJobObjectA" => {
             // (access, inherit, name)
-            let Some(name) = read_name(memory, p(2), name.ends_with('W')) else {
+            let Some(name) = read_name(ctx, memory, p(2), name.ends_with('W')) else {
                 return fail(ERROR_INVALID_PARAMETER);
             };
             let opened = kobj::with(|k| {

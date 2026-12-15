@@ -59,6 +59,8 @@ fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, St
             vars.push((name.to_string(), value));
         }
     }
+    // An AppContainer's process: its own temporary and local folders.
+    app_container_folders(&mut vars, token);
     for (key, value) in std::env::vars() {
         if let Some(name) = key.strip_prefix("OTW_ENV_") {
             vars.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
@@ -66,6 +68,23 @@ fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, St
         }
     }
     vars
+}
+
+/// A process in an AppContainer has `TEMP`, `TMP` and `LOCALAPPDATA` in
+/// its package's profile folder, as CreateProcess sets them up for one
+/// on Windows (whatever environment its parent gave it).
+fn app_container_folders(vars: &mut Vec<(String, String)>, token: &crate::win32::security::Token) {
+    let Some(folders) = crate::win32::security::app_container::environment(token) else {
+        return;
+    };
+    if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        let listed: Vec<String> = folders.iter().map(|(name, value)| format!("{name}={value}")).collect();
+        eprintln!("[access] AppContainer environment: {}", listed.join(" "));
+    }
+    for (name, value) in folders {
+        vars.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+        vars.push((name.to_string(), value));
+    }
 }
 
 fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) -> R {
@@ -140,6 +159,15 @@ pub fn expand(ctx: &ApiContext, text: &str) -> String {
     out
 }
 
+/// Replace the whole environment (a child given one by its parent),
+/// with an AppContainer's own folders for a process in one.
+pub fn set_given(state: &mut State, block: &[String], token: &crate::win32::security::Token) {
+    set_all(state, block);
+    if let Some(vars) = &mut state.vars {
+        app_container_folders(vars, token);
+    }
+}
+
 /// Replace the whole environment (a child given one by its parent).
 pub fn set_all(state: &mut State, block: &[String]) {
     let vars = block
@@ -194,6 +222,38 @@ mod tests {
         let ctx = ApiContext::default();
         set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string()]);
         assert_eq!(get(&ctx, "ProgramFiles"), None);
+    }
+
+    #[test]
+    fn an_app_containers_process_has_its_temporary_folder_in_its_profile() {
+        // #396: Firefox's CDM process (and the files it makes in %TEMP%)
+        // lives in its package's AC folder, whether its parent gave it an
+        // environment or not.
+        use crate::win32::security::{app_container, sid, token::AppContainer};
+        let moniker = "fx.sb.cdm.otw396env";
+        let package = sid::app_container(moniker);
+        app_container::register(&package, moniker);
+        let alice = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Alice", false);
+        let lowbox = alice.lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        let ac = format!("C:\\Users\\Alice\\AppData\\Local\\Packages\\{moniker}\\AC");
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().token = lowbox.clone();
+        assert_eq!(get(&ctx, "TEMP"), Some(format!("{ac}\\Temp")));
+        assert_eq!(get(&ctx, "TMP"), Some(format!("{ac}\\Temp")));
+        assert_eq!(get(&ctx, "LOCALAPPDATA"), Some(ac.clone()));
+        assert_eq!(get(&ctx, "APPDATA").as_deref(), Some("C:\\Users\\Alice\\AppData\\Roaming"), "the rest stays");
+        // Given its parent's environment.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = lowbox.clone();
+        set_given(&mut ctx.shared.borrow_mut().env, &["TEMP=C:\\Users\\Alice\\AppData\\Local\\Temp".to_string(), "PATH=C:\\X".to_string()], &lowbox);
+        assert_eq!(get(&ctx, "TEMP"), Some(format!("{ac}\\Temp")));
+        assert_eq!(get(&ctx, "PATH").as_deref(), Some("C:\\X"));
+        // The user's own process keeps the user's.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice;
+        assert_eq!(get(&ctx, "TEMP").as_deref(), Some("C:\\Users\\Alice\\AppData\\Local\\Temp"));
+        app_container::unregister(&package);
     }
 
     #[test]

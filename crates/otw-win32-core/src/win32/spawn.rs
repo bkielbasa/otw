@@ -439,7 +439,7 @@ impl Child {
             }
             state.own_inheritable.extend(self.own_inheritable.drain(..));
             if let Some(block) = &self.environment {
-                crate::win32::env::set_all(&mut state.env, block);
+                crate::win32::env::set_given(&mut state.env, block, &self.token);
             }
         }
         shared

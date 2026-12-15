@@ -761,7 +761,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 } else {
                     String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(5)))
                 };
-                kobj::object_name(&text)
+                kobj::object_name_for(ctx, &text)
             });
             if let Some(existing) = section_name.as_deref().and_then(|n| kobj::with(|k| k.named(me, n))) {
                 // (A name an event, mutex or job has: no section.)
@@ -807,7 +807,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "OpenFileMappingW" => {
             // (access, inherit, name)
             let section_name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(2)));
-            let section_name = kobj::object_name(&section_name);
+            let section_name = kobj::object_name_for(ctx, &section_name);
             match kobj::with(|k| k.named(me, &section_name)) {
                 Some(handle) => ok(handle as u64),
                 None => None,

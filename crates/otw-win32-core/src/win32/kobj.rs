@@ -1182,6 +1182,39 @@ pub fn object_name(name: &str) -> String {
     }
 }
 
+/// The key of a named object a process in AppContainer `package` names
+/// (None: a process in none), as [`object_name`] makes it for others.
+/// Its own names, with no prefix or with `Local\`, are in its package's
+/// directory (`\Sessions\<n>\AppContainerNamedObjects\<SID>` on
+/// Windows), apart from its session's: a process in an AppContainer does
+/// not meet the session's objects of the same names, and they do not
+/// meet its. Anyone may name an object there in full, as
+/// GetAppContainerNamedObjectPath gives the directory
+/// (`AppContainerNamedObjects\<SID>\Name`): a broker makes the objects
+/// its AppContainer's process opens so (#396).
+pub fn object_name_in(name: &str, package: Option<&crate::win32::security::Sid>) -> String {
+    const DIRECTORY: &str = "AppContainerNamedObjects\\";
+    let prefix = |p: &str| name.get(..p.len()).is_some_and(|start| start.eq_ignore_ascii_case(p));
+    if prefix(DIRECTORY) {
+        // The SID in its standard spelling (`S-1-15-2-…`, any case given).
+        let rest = &name[DIRECTORY.len()..];
+        let (sid, object) = rest.split_once('\\').unwrap_or((rest, ""));
+        let sid = crate::win32::security::Sid::parse(sid).map_or_else(|| sid.to_string(), |sid| sid.to_string());
+        return format!("{DIRECTORY}{sid}\\{object}");
+    }
+    let key = object_name(name);
+    match package {
+        Some(package) if !key.starts_with("Global\\") => format!("{DIRECTORY}{package}\\{key}"),
+        _ => key,
+    }
+}
+
+/// The key of a named object `ctx`'s process names (see [`object_name_in`]).
+pub fn object_name_for(ctx: &crate::win32::ApiContext, name: &str) -> String {
+    let package = ctx.shared.borrow().token.limits.app_container.as_ref().map(|ac| ac.package.clone());
+    object_name_in(name, package.as_ref())
+}
+
 /// Window handles carry their process's slot from this bit up.
 pub const HWND_SLOT_SHIFT: u32 = 20;
 /// Slots there are (window handles stay below 0x8000_0000).
@@ -1537,6 +1570,25 @@ mod tests {
         k.set_event(1, 0x300, Some(false));
         assert_eq!(k.event_signaled(1, 0x300, false), Some(false));
         assert!(!k.set_event(1, 0x999, Some(true)));
+    }
+
+    #[test]
+    fn an_app_containers_object_names_are_in_its_directory() {
+        // #396: `Local\` and bare names of a process in an AppContainer go
+        // to its package's directory; `Global\` stays; anyone may name the
+        // directory in full.
+        let package = crate::win32::security::sid::app_container("fx.sb.cdm.kobj");
+        let dir = format!("AppContainerNamedObjects\\{package}\\");
+        assert_eq!(object_name_in("Foo", Some(&package)), format!("{dir}Foo"));
+        assert_eq!(object_name_in("local\\Foo", Some(&package)), format!("{dir}Foo"));
+        assert_eq!(object_name_in("Global\\Foo", Some(&package)), "Global\\Foo");
+        assert_eq!(object_name_in("Foo", None), "Foo");
+        let full = format!("appcontainernamedobjects\\{}\\Foo", package.to_string().to_lowercase());
+        assert_eq!(object_name_in(&full, None), format!("{dir}Foo"));
+        assert_eq!(object_name_in(&full, Some(&package)), format!("{dir}Foo"));
+        assert_ne!(object_name_in("Foo", Some(&package)), object_name_in("foo", Some(&package)), "names stay case-sensitive");
+        let other = crate::win32::security::sid::app_container("fx.sb.other");
+        assert_ne!(object_name_in("Foo", Some(&package)), object_name_in("Foo", Some(&other)));
     }
 
     #[test]

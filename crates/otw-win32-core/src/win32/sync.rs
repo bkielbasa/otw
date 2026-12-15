@@ -598,7 +598,8 @@ fn kernel_object(pid: u32, object: &Object) -> Option<crate::win32::kobj::Object
 fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
     let pid = ctx.shared.borrow().pid;
     let kernel = kernel_object(pid, object)?;
-    let made = crate::win32::kobj::with(|k| k.create_sync(pid, &crate::win32::kobj::object_name(name), kernel));
+    let key = crate::win32::kobj::object_name_for(ctx, name);
+    let made = crate::win32::kobj::with(|k| k.create_sync(pid, &key, kernel));
     let mut shared = ctx.shared.borrow_mut();
     Some(match made {
         Ok((handle, existed)) => {
@@ -618,8 +619,8 @@ fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
 /// ERROR_INVALID_HANDLE for another kind's name).
 fn open(ctx: &ApiContext, name: Option<String>, kind: ObjectKind) -> u32 {
     let pid = ctx.shared.borrow().pid;
-    let opened = match name {
-        Some(name) => crate::win32::kobj::with(|k| k.open_sync(pid, &crate::win32::kobj::object_name(&name), kind)),
+    let opened = match name.map(|name| crate::win32::kobj::object_name_for(ctx, &name)) {
+        Some(key) => crate::win32::kobj::with(|k| k.open_sync(pid, &key, kind)),
         None => Err(87), // ERROR_INVALID_PARAMETER
     };
     let mut shared = ctx.shared.borrow_mut();
@@ -5128,6 +5129,42 @@ mod tests {
         let (global, error) = call_with(&b, b_main, "CreateEventW", &[0, 1, 0, 0x100], &format!("Global\\{name}"));
         assert!(global != 0 && error == 0, "a new object in the global namespace");
         assert_ne!(call_with(&a, a_main, "OpenEventW", &[0x1F_0003, 0, 0x100], &format!("global\\{name}")).0, 0);
+    }
+
+    #[test]
+    fn an_app_containers_names_are_in_a_namespace_of_its_own() {
+        // #396: a process in an AppContainer (Firefox's media-engine CDM)
+        // makes its objects named with no prefix or with `Local\` in its
+        // package's directory, not in the session's; its broker reaches
+        // them by the full name GetAppContainerNamedObjectPath gives.
+        use crate::win32::security::token::AppContainer;
+        let ((user, user_main), (_, _, _)) = two_processes(alice());
+        let package = crate::win32::security::sid::app_container("fx.sb.cdm.otw-396");
+        let lowbox = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        let ((cdm, cdm_main), (other_cdm, other_main, _)) = two_processes(lowbox);
+        let name = "otw-396-ready";
+        let (session, _) = call_with(&user, user_main, "CreateEventW", &[0, 1, 0, 0x100], name);
+        assert_ne!(session, 0);
+        // Not the session's object: a new one, in the AppContainer's.
+        for spelled in [name.to_string(), format!("Local\\{name}")] {
+            assert_eq!(call_with(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], &spelled), (0, 2), "{spelled}");
+        }
+        let (own, error) = call_with(&cdm, cdm_main, "CreateEventW", &[0, 1, 0, 0x100], &format!("Local\\{name}"));
+        assert!(own != 0 && error == 0, "a new object in the AppContainer's namespace");
+        // Another process of the same package shares it.
+        assert_ne!(call_with(&other_cdm, other_main, "OpenEventW", &[0x1F_0003, 0, 0x100], name).0, 0);
+        // The broker, by its full name (the SID in any case).
+        let full = format!("AppContainerNamedObjects\\{}\\{name}", package.to_string().to_lowercase());
+        let (broker_view, error) = call_with(&user, user_main, "CreateEventW", &[0, 1, 0, 0x100], &full);
+        assert!(broker_view != 0 && error == ERROR_ALREADY_EXISTS, "the broker opens the AppContainer's object");
+        // Global names stay global for everyone.
+        let (global, _) = call_with(&user, user_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-396-global");
+        assert_ne!(global, 0);
+        assert_ne!(call_with(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-396-global").0, 0);
+        // A mutex and a section of the same kind of name, likewise.
+        let (mutex, _) = call_with(&cdm, cdm_main, "CreateMutexW", &[0, 0, 0x100], "otw-396-lock");
+        assert_ne!(mutex, 0);
+        assert_eq!(call_with(&user, user_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], "otw-396-lock"), (0, 2));
     }
 
     #[test]

@@ -217,6 +217,15 @@ fn file_grants(token: &Token, parts: Option<&[String]>, op: FileOp) -> Vec<Sid> 
         // Other drives: everyone.
         return sids(&[sid::EVERYONE, sid::AUTHENTICATED_USERS, sid::USERS, sid::ADMINISTRATORS]);
     };
+    // An AppContainer's profile folder (`…\Packages\<moniker>`): its
+    // package and its user, fully, as CreateAppContainerProfile sets its
+    // access list (#396).
+    if let Some(package) = super::app_container::package_of_folder(token, parts) {
+        let mut list = sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]);
+        list.push(token.user.sid.clone());
+        list.push(package);
+        return list;
+    }
     match classify(token, parts) {
         Area::KernelOnly => Vec::new(),
         Area::System | Area::TopLevel | Area::PublicRoot if writes => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
@@ -237,13 +246,15 @@ fn file_grants(token: &Token, parts: Option<&[String]>, op: FileOp) -> Vec<Sid> 
 }
 
 /// A file's integrity label: low for the places made for low-integrity
-/// programs (`AppData\LocalLow`, a `Temp\Low` folder), medium (the
+/// programs (`AppData\LocalLow`, a `Temp\Low` folder, an AppContainer's
+/// profile folder `AppData\Local\Packages\<moniker>`), medium (the
 /// default for what has none) elsewhere.
 pub fn file_label(path: &str) -> u32 {
     let Some(parts) = components(path) else {
         return token::MEDIUM;
     };
-    let low = parts.windows(2).any(|pair| (pair[0] == "APPDATA" && pair[1] == "LOCALLOW") || (pair[0] == "TEMP" && pair[1] == "LOW"));
+    let low = parts.windows(2).any(|pair| (pair[0] == "APPDATA" && pair[1] == "LOCALLOW") || (pair[0] == "TEMP" && pair[1] == "LOW"))
+        || parts.windows(4).any(|w| w[0] == "APPDATA" && w[1] == "LOCAL" && w[2] == "PACKAGES" && !w[3].is_empty());
     if low {
         token::LOW
     } else {
@@ -270,7 +281,8 @@ pub fn sandbox_allows(token: &Token, op: FileOp, path: &str) -> bool {
 
 fn trace_denial(token: &Token, why: &str, what: &str) {
     if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
-        eprintln!("[access] sandbox ({why}, integrity {:#x}) denies {what}", token.integrity_rid());
+        let container = token.limits.app_container.as_ref().map_or(String::new(), |ac| format!(" in AppContainer {}", ac.package));
+        eprintln!("[access] sandbox ({why}, integrity {:#x}{container}) denies {what}", token.integrity_rid());
     }
 }
 
@@ -361,6 +373,11 @@ pub fn opens_for_reading_instead(path: &[String]) -> bool {
     })
 }
 
+/// The capability Windows' machine keys grant reading to: what lets a
+/// less privileged AppContainer (not one of ALL APPLICATION PACKAGES)
+/// read them.
+pub const REGISTRY_READ: &str = "registryRead";
+
 /// May `token` read or write the registry key at `path`? A sandbox's
 /// token is also held to who the key grants access to (the machine's
 /// keys: reading to users and restricted code, writing to
@@ -380,7 +397,16 @@ pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
     let mut granted = match (own, op) {
         (true, RegOp::Read) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::RESTRICTED]),
         (true, RegOp::Write) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
-        (false, RegOp::Read) => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::EVERYONE, sid::RESTRICTED, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::ALL_APP_PACKAGES, sid::ALL_RESTRICTED_APP_PACKAGES]),
+        // The machine's keys: AppContainers read them, a less privileged
+        // one only with the `registryRead` capability, as Windows' keys
+        // grant it (#396).
+        (false, RegOp::Read) => {
+            let mut list = sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::EVERYONE, sid::RESTRICTED, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::ALL_APP_PACKAGES]);
+            if token.limits.app_container.is_some() {
+                list.push(sid::capability(REGISTRY_READ).0);
+            }
+            list
+        }
         (false, RegOp::Write) => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
     };
     if own {
@@ -475,11 +501,52 @@ mod tests {
             assert_eq!(check(&lowbox, Read, r"C:\Users\Alice\Documents\diary.txt"), Decision::Deny);
             assert_eq!(check(&lowbox, Write, r"C:\Users\Alice\AppData\LocalLow\x"), Decision::Deny);
             let key = |path: &str| path.split('\\').map(String::from).collect::<Vec<_>>();
-            assert_eq!(registry(&lowbox, RegOp::Read, &key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes")), Decision::Allow);
             assert_eq!(registry(&lowbox, RegOp::Read, &key("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software")), Decision::Deny);
         }
+        // The machine's keys: every AppContainer but a less privileged
+        // one, which needs the registryRead capability (#396).
+        let key = |path: &str| path.split('\\').map(String::from).collect::<Vec<_>>();
+        let classes = key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes");
+        let ac = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: false });
+        assert_eq!(registry(&ac, RegOp::Read, &classes), Decision::Allow);
+        assert_eq!(registry(&ac, RegOp::Write, &classes), Decision::Deny);
+        let lpac = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        assert_eq!(registry(&lpac, RegOp::Read, &classes), Decision::Deny);
+        let (registry_read, _) = crate::win32::security::sid::capability(REGISTRY_READ);
+        assert_eq!(registry_read.to_string(), "S-1-15-3-1024-1065365936-1281604716-3511738428-1654721687-432734479-3232135806-4053264122-3456934681", "Windows' registryRead");
+        let lpac = alice().lowbox(AppContainer { package: package.clone(), capabilities: vec![registry_read], lpac: true });
+        assert_eq!(registry(&lpac, RegOp::Read, &classes), Decision::Allow);
+        assert_eq!(registry(&lpac, RegOp::Write, &classes), Decision::Deny);
         // The user's own token reads them all.
         assert_eq!(check(&alice(), Read, r"C:\Users\Alice\Documents\diary.txt"), Decision::Allow);
+    }
+
+    #[test]
+    fn an_app_container_has_its_own_profile_folder() {
+        // #396: `%LOCALAPPDATA%\Packages\<moniker>` grants its package
+        // (and its user) everything and is labelled low, so the
+        // AppContainer's process — low integrity, LPAC or not — makes its
+        // temporary files in `AC\Temp`. Another package's folder grants it
+        // nothing.
+        use crate::win32::security::token::AppContainer;
+        let moniker = "fx.sb.cdmaead3483b5e3a557227b77554c4d4739fd53e90f";
+        let package = crate::win32::security::sid::app_container(moniker);
+        let own = format!(r"C:\Users\Alice\AppData\Local\Packages\{moniker}\AC\Temp\mozilla-temp-1");
+        let theirs = r"C:\Users\Alice\AppData\Local\Packages\Microsoft.WindowsCalculator_8wekyb3d8bbwe\AC\Temp\x";
+        for lpac in [false, true] {
+            let lowbox = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac });
+            for op in [Read, List, Write, CreateFolder, Delete] {
+                assert_eq!(check(&lowbox, op, &own), Decision::Allow, "{op:?}");
+                assert_eq!(check(&lowbox, op, &own.to_uppercase()), Decision::Allow, "{op:?} (any case)");
+                assert_eq!(check(&lowbox, op, theirs), Decision::Deny, "{op:?} in another package's folder");
+            }
+            assert_eq!(check(&lowbox, Write, r"C:\Users\Alice\AppData\Local\Packages\x.txt"), Decision::Deny, "the Packages folder itself");
+            assert_eq!(check(&lowbox, Write, r"C:\Users\Alice\AppData\Local\Temp\x"), Decision::Deny, "the user's TEMP");
+        }
+        assert_eq!(file_label(&own), token::LOW);
+        assert_eq!(file_label(r"C:\Users\Alice\AppData\Local\Temp\x"), token::MEDIUM);
+        // Its user reaches it too.
+        assert_eq!(check(&alice(), Write, &own), Decision::Allow);
     }
 
     #[test]
