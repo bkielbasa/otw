@@ -44,7 +44,9 @@ pub fn tib32_client_id(nt: bool, pid: u32, thread: u32) -> Option<[(usize, u32);
 
 /// A new 32-bit thread's information block: a copy of the first thread's
 /// (`first`), with its own exception chain (none yet), stack bounds, self
-/// pointer and, for NT-flavoured programs, ClientId naming it.
+/// pointer and, for NT-flavoured programs, ClientId naming it. Its TLS
+/// slots (`TlsSlots`, [`TIB32_TLS_SLOTS`]) start empty, as a new thread's
+/// do on Windows: the first thread's values are its own (#444).
 pub fn thread_tib32(first: &[u8], top: u32, bottom: u32, tib: u32, client_id: Option<[(usize, u32); 2]>) -> Vec<u8> {
     let mut page = first.to_vec();
     let fields = [(0usize, u32::MAX), (4, top), (8, bottom), (0x18, tib)];
@@ -53,8 +55,14 @@ pub fn thread_tib32(first: &[u8], top: u32, bottom: u32, tib: u32, client_id: Op
             slot.copy_from_slice(&value.to_le_bytes());
         }
     }
+    if let Some(slots) = page.get_mut(TIB32_TLS_SLOTS..TIB32_TLS_SLOTS + 64 * 4) {
+        slots.fill(0);
+    }
     page
 }
+
+/// Where a 32-bit TEB keeps its first 64 TLS slots (fs:[0xE10]).
+pub const TIB32_TLS_SLOTS: usize = 0xE10;
 
 #[cfg(test)]
 mod tests {
@@ -90,6 +98,20 @@ mod tests {
         assert_eq!(word(&page, 0x18), 0x1000_0000, "its own self pointer");
         assert_eq!((word(&page, 0x20), word(&page, 0x24)), (0x1008, 0x1010), "its process, and its own id");
         assert_eq!((word(&page, 0x2C), word(&page, 0x30)), (0x1234, 0x7FFF_0800), "the rest copied");
+    }
+
+    #[test]
+    fn a_new_threads_tls_slots_start_empty() {
+        // The first thread's TLS values are in its TEB (#444: clr.dll
+        // reads its Thread object at fs:[0xE10 + 4 * index]); a new
+        // thread's block is a copy of the first's, but not those.
+        let mut first = vec![0u8; 0x1000];
+        first[TIB32_TLS_SLOTS + 8 * 4..TIB32_TLS_SLOTS + 9 * 4].copy_from_slice(&0x0080_B9F0u32.to_le_bytes());
+        first[TIB32_TLS_SLOTS + 64 * 4..TIB32_TLS_SLOTS + 65 * 4].copy_from_slice(&7u32.to_le_bytes());
+        let page = thread_tib32(&first, 0x2001_0000, 0x2000_0000, 0x1000_0000, None);
+        assert_eq!(word(&page, TIB32_TLS_SLOTS + 8 * 4), 0);
+        assert!(page[TIB32_TLS_SLOTS..TIB32_TLS_SLOTS + 64 * 4].iter().all(|&b| b == 0));
+        assert_eq!(word(&page, TIB32_TLS_SLOTS + 64 * 4), 7, "past the slots: copied");
     }
 
     #[test]

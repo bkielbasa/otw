@@ -3563,6 +3563,8 @@ mod kernel32_base {
                     Some(index) => {
                         shared.tls_slots[index] = Some(0);
                         shared.last_error = 0;
+                        drop(shared);
+                        sync::tls32_clear(ctx, memory, index as u32);
                         ApiOutcome::new(index as u32, count)
                     }
                     None => {
@@ -3577,6 +3579,8 @@ mod kernel32_base {
                 if let Some(slot) = shared.tls_slots.get_mut(index) {
                     *slot = Some(args[1]);
                     shared.last_error = 0;
+                    drop(shared);
+                    sync::tls32_mirror(ctx, memory, args[0], args[1]);
                     ApiOutcome::new(1, count)
                 } else {
                     shared.last_error = 87; // ERROR_INVALID_PARAMETER

@@ -1182,6 +1182,40 @@ fn messages_waiting_for(ctx: &ApiContext, thread: u32, filter: crate::win32::use
     crate::win32::user::messages_for_filter(&shared.gui, now, thread, filter)
 }
 
+/// Where a 32-bit thread's TEB holds its first 64 TLS slots (`TlsSlots`,
+/// fs:[0xE10]).
+pub const TEB32_TLS_SLOTS: u32 = crate::kernel::layout::TIB32_TLS_SLOTS as u32;
+
+/// A 32-bit thread's TLS value set, copied into its TEB as well: Windows
+/// keeps it there, and code reads it there without calling TlsGetValue.
+/// The .NET Framework's 32-bit runtime (clr.dll) rewrites its own
+/// `GetThread` into `mov eax, fs:[0xE10 + 4 * index]; ret` once it has
+/// its TLS index (#444); with the slot left empty there, it found no
+/// thread and crashed. The value of record stays the subsystem's.
+pub fn tls32_mirror(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32, value: u32) {
+    use crate::win32::native::TLS_SLOTS;
+    let teb = memory.current_tib();
+    if memory.ptr_size() != 4 || index >= TLS_SLOTS || teb == 0 {
+        return;
+    }
+    let _ = memory.write_u32(teb + TEB32_TLS_SLOTS + index * 4, value);
+    let thread = memory.current_thread();
+    ctx.shared.borrow_mut().sync.tebs.insert(thread, teb);
+}
+
+/// A 32-bit TLS slot given out or given back: empty in every thread's TEB
+/// that holds values ([`tls32_mirror`]).
+pub fn tls32_clear(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) {
+    use crate::win32::native::TLS_SLOTS;
+    if memory.ptr_size() != 4 || index >= TLS_SLOTS {
+        return;
+    }
+    let tebs: Vec<u32> = ctx.shared.borrow().sync.tebs.values().copied().chain([memory.current_tib()]).filter(|&teb| teb != 0).collect();
+    for teb in tebs {
+        let _ = memory.write_u32(teb + TEB32_TLS_SLOTS + index * 4, 0);
+    }
+}
+
 /// Thread-local storage of a 64-bit process: in each thread's TEB, where
 /// the program's own TlsGetValue and TlsSetValue keep it (native.rs).
 /// `teb` is the calling thread's.
@@ -3430,6 +3464,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             } else {
                 shared.sync.tls.insert((thread, args[0]), args[1]);
             }
+            drop(shared);
+            tls32_mirror(ctx, memory, args[0], args[1]);
             ok(1)
         }
         _ => None,
@@ -4506,6 +4542,55 @@ mod tests {
         assert_eq!(memory.read_u64(second + TEB_TLS_SLOTS + index * 8), Some(0));
         assert_eq!(tls64(&ctx, &mut memory, first, "TlsGetValue", &Args::new(vec![64], true)).unwrap().value, 0);
         assert_eq!(ctx.shared.borrow().last_error, 87);
+    }
+
+    /// The .NET Framework's 32-bit clr.dll reads its Thread object at
+    /// fs:[0xE10 + 4 * index], in code it writes over its own GetThread
+    /// (#444): a 32-bit thread's TLS values are in its TEB too.
+    #[test]
+    fn tls_of_32_bit_threads_is_in_their_tebs_too() {
+        struct Flat32(Flat);
+        impl GuestMemory for Flat32 {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn current_thread(&self) -> u32 {
+                self.0 .1
+            }
+            fn current_tib(&self) -> u32 {
+                self.0 .2
+            }
+        }
+        let ctx = ApiContext::default();
+        let (first, second) = (0x1000, 0x3000);
+        let mut memory = Flat32(Flat(vec![0; 0x5000], 1, first));
+        ctx.shared.borrow_mut().main_thread = 1;
+        let alloc = |memory: &mut Flat32| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("TlsAlloc".into()), &[], 0).unwrap().value
+        };
+        let index = alloc(&mut memory);
+        assert!(index < 64);
+        let slot = |teb: u32| teb + TEB32_TLS_SLOTS + index * 4;
+        assert_eq!(dispatch(&ctx, &mut memory, "TlsSetValue", &[index, 0x0080_B9F0]).unwrap().value, 1);
+        assert_eq!(memory.read_u32(slot(first)), Some(0x0080_B9F0));
+        // Another thread's value, in its own TEB.
+        memory.0 .1 = 2;
+        memory.0 .2 = second;
+        assert_eq!(dispatch(&ctx, &mut memory, "TlsGetValue", &[index]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "TlsSetValue", &[index, 0x1234]).unwrap().value, 1);
+        assert_eq!(memory.read_u32(slot(second)), Some(0x1234));
+        assert_eq!(memory.read_u32(slot(first)), Some(0x0080_B9F0));
+        // A slot given back and taken again starts empty in every thread.
+        let free = crate::win32::dispatch_with_memory(&ctx, &mut memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("TlsFree".into()), &[index], 0);
+        assert_eq!(free.unwrap().value, 1);
+        assert_eq!(alloc(&mut memory), index);
+        assert_eq!((memory.read_u32(slot(first)), memory.read_u32(slot(second))), (Some(0), Some(0)));
     }
 
     #[test]
