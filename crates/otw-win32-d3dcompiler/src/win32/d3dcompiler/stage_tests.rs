@@ -535,6 +535,10 @@ fn fill_points(shader: &Shader, inv: &mut Invocation, points: usize, seed: u32) 
 /// output point's values and the patch constants, by semantic.
 type Values = Vec<(String, u32, [f32; 4])>;
 fn hull(shader: &Shader, seed: u32) -> (Vec<Values>, Values) {
+    hull_with(shader, seed, &Memory::default())
+}
+
+fn hull_with(shader: &Shader, seed: u32, memory: &Memory) -> (Vec<Values>, Values) {
     let p = shader.program();
     let mut inv = Invocation::new(shader);
     fill_points(shader, &mut inv, p.input_control_points as usize, seed);
@@ -545,7 +549,7 @@ fn hull(shader: &Shader, seed: u32) -> (Vec<Values>, Values) {
     let mut all = Vec::new();
     for i in 0..p.output_control_points {
         inv.control_point = i;
-        resume(shader, &mut inv, &Memory::default(), control.start as usize, true, &mut []).unwrap();
+        resume(shader, &mut inv, memory, control.start as usize, true, &mut []).unwrap();
         let regs: Vec<[u32; 4]> = (0..registers).map(|r| inv.outputs[r]).collect();
         points.push(by_semantic(&shader.outputs, &regs));
         all.extend(regs);
@@ -559,7 +563,7 @@ fn hull(shader: &Shader, seed: u32) -> (Vec<Values>, Values) {
     for phase in p.phases.iter().filter(|ph| ph.kind != otw_shader::dxbc::op::HS_CONTROL_POINT_PHASE) {
         for instance in 0..phase.instances.max(1) {
             inv.instance = instance;
-            resume(shader, &mut inv, &Memory::default(), phase.start as usize, true, &mut []).unwrap();
+            resume(shader, &mut inv, memory, phase.start as usize, true, &mut []).unwrap();
         }
     }
     (points, by_semantic(&shader.patch, &inv.outputs))
@@ -575,6 +579,8 @@ fn the_hull_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
         ("hs_quad", include_str!("../../../../otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/hs_quad.dxbc")[..]),
         ("hs_odd", include_str!("../../../../otw-shader/src/dxbc/testdata/hs_odd.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/hs_odd.dxbc")[..]),
         ("hs_even", include_str!("../../../../otw-shader/src/dxbc/testdata/hs_even.hlsl"), &include_bytes!("../../../../otw-shader/src/dxbc/testdata/hs_even.dxbc")[..]),
+        ("hs_pack", include_str!("testdata/hs_pack.hlsl"), &include_bytes!("testdata/hs_pack.dxbc")[..]),
+        ("hs_join", include_str!("testdata/hs_join.hlsl"), &include_bytes!("testdata/hs_join.dxbc")[..]),
     ] {
         let code = compile(source, &[], "main", "hs_5_0", 0).unwrap_or_else(|e| panic!("{name}: {e}"));
         let ours = Shader::parse(&code).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -604,6 +610,121 @@ fn the_hull_testdata_shaders_leave_what_vkd3ds_compilation_leaves() {
             }
             assert!(same_values(&our_patch, &their_patch), "{name} seed {seed}: patch {our_patch:?} / {their_patch:?}");
         }
+    }
+}
+
+/// The phases of a hull shader: (kind, instances) in order.
+fn phase_list(shader: &Shader) -> Vec<(u16, u32)> {
+    shader.program().phases.iter().map(|p| (p.kind, p.instances)).collect()
+}
+
+const CP: u16 = otw_shader::dxbc::op::HS_CONTROL_POINT_PHASE;
+const FORK: u16 = otw_shader::dxbc::op::HS_FORK_PHASE;
+const JOIN: u16 = otw_shader::dxbc::op::HS_JOIN_PHASE;
+
+#[test]
+fn patch_constants_are_packed_as_vkd3d_and_fxc_pack_them() {
+    let code = compile(include_str!("testdata/hs_pack.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+    let ours = Shader::parse(&code).unwrap();
+    let theirs = Shader::parse(include_bytes!("testdata/hs_pack.dxbc")).unwrap();
+    let layout = |s: &Shader| s.patch.iter().map(|e| (e.name.clone(), e.semantic_index, e.system_value, e.register, e.mask)).collect::<Vec<_>>();
+    // The factors at .x of registers of their own; A in o0.y, B o1.yz, C
+    // o2.yzw, D o3.y, E o0.zw: by register, then component.
+    assert_eq!(layout(&ours), layout(&theirs));
+    assert_eq!(ours.patch.iter().map(|e| (e.register, e.mask)).collect::<Vec<_>>(), [(0, 1), (0, 2), (0, 12), (1, 1), (1, 6), (2, 1), (2, 14), (3, 1), (3, 2)]);
+    // A domain shader taking the same struct reads the same registers.
+    let ds = r#"
+        struct CP { float3 pos : POSITION; };
+        struct Constants { float edges[3] : SV_TessFactor; float inside : SV_InsideTessFactor; float a : A; float2 b : B; float3 c : C; float d : D; float2 e : E; };
+        [domain("tri")]
+        float4 main(Constants k, float3 uvw : SV_DomainLocation, const OutputPatch<CP, 3> p) : SV_Position
+        { return float4(k.a + k.b.y + k.c.z * k.d, k.e, uvw.x * k.inside); }
+    "#;
+    let d = Shader::parse(&compile(ds, &[], "main", "ds_5_0", 0).unwrap()).unwrap();
+    assert_eq!(layout(&d), layout(&theirs));
+}
+
+#[test]
+fn the_patch_constant_function_is_split_into_instanced_fork_phases() {
+    let code = compile(include_str!("../../../../otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+    let shader = Shader::parse(&code).unwrap();
+    // The four edges set in a loop: one phase run for each; the two
+    // inside factors one run for each; the colour a phase of its own.
+    assert_eq!(phase_list(&shader), [(CP, 1), (FORK, 4), (FORK, 2), (FORK, 1)]);
+    let text = super::disasm::disassemble(&code, 0, None).unwrap();
+    for line in ["dcl_hs_fork_phase_instance_count 4", "dcl_hs_fork_phase_instance_count 2", "dcl_input vForkInstanceID", "dcl_indexrange o0.x 4", "dcl_indexrange o4.x 2"] {
+        assert!(text.contains(line), "no {line}:\n{text}");
+    }
+    // Each phase declares only what it uses: the colour's reads the
+    // patch, the factors' do not.
+    let forks: Vec<&str> = text.split("\nhs_fork_phase\n").skip(1).collect();
+    assert!(!forks[0].contains("vicp") && !forks[1].contains("vicp") && forks[2].contains("vicp"), "{text}");
+}
+
+#[test]
+fn an_inside_factor_made_of_the_edges_is_a_join_phase_reading_them() {
+    let source = r#"
+        struct P { float3 pos : POSITION; };
+        struct C { float e[3] : SV_TessFactor; float i : SV_InsideTessFactor; };
+        C pc(InputPatch<P, 3> p) {
+            C c;
+            c.e[0] = p[0].pos.x * 2; c.e[1] = p[1].pos.x * 2; c.e[2] = p[2].pos.x * 2;
+            c.i = (c.e[0] + c.e[1] + c.e[2]) / 3;
+            return c;
+        }
+        [domain("tri")] [partitioning("integer")] [outputtopology("triangle_cw")]
+        [outputcontrolpoints(3)] [patchconstantfunc("pc")]
+        P main(InputPatch<P, 3> p, uint i : SV_OutputControlPointID) { return p[i]; }
+    "#;
+    let code = compile(source, &[], "main", "hs_5_0", 0).unwrap();
+    let shader = Shader::parse(&code).unwrap();
+    let text = super::disasm::disassemble(&code, 0, None).unwrap();
+    assert_eq!(phase_list(&shader), [(CP, 1), (FORK, 3), (JOIN, 1)], "{text}");
+    let join = text.split("hs_join_phase").nth(1).unwrap();
+    assert!(join.contains("vpc0") && join.contains("vpc1") && join.contains("vpc2") && !join.contains("vicp"), "{text}");
+    for seed in 1..=3 {
+        let (_, patch) = hull(&shader, seed);
+        let v = |n: &str, i: u32| patch.iter().find(|p| p.0 == n && p.1 == i).unwrap().2[0];
+        let e = [v("SV_TESSFACTOR", 0), v("SV_TESSFACTOR", 1), v("SV_TESSFACTOR", 2)];
+        // The inputs are seeded by fill_points: e[k] is twice point k's x.
+        assert!((v("SV_INSIDETESSFACTOR", 0) - (e[0] + e[1] + e[2]) / 3.0).abs() < 1e-5, "{patch:?}");
+        assert!(e.iter().any(|x| *x != 0.0));
+    }
+}
+
+#[test]
+fn constants_made_of_the_edges_join_while_shared_work_stays_in_one_fork_phase() {
+    let code = compile(include_str!("testdata/hs_join.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+    let shader = Shader::parse(&code).unwrap();
+    let text = super::disasm::disassemble(&code, 0, None).unwrap();
+    // The edges and the centre share the sum of the weights: one fork
+    // phase; the inside factor and the spread read the edges back.
+    assert_eq!(phase_list(&shader), [(CP, 1), (FORK, 1), (JOIN, 1), (JOIN, 1)], "{text}");
+    let joins: Vec<&str> = text.split("\nhs_join_phase\n").skip(1).collect();
+    assert!(joins.iter().all(|j| j.contains("vpc0.x") && !j.contains("vicp")), "{text}");
+    // Joins go by their output's register: the spread (o0.y, with the
+    // primitive id) first, then the inside factor (o3.x).
+    assert!(joins[0].contains("vPrim") && joins[0].contains("dcl_output o0.y"), "{text}");
+    assert!(joins[1].contains("finalTriInsideTessFactor"), "{text}");
+}
+
+#[test]
+fn a_loop_filling_a_local_structs_array_indexes_it_relatively() {
+    let code = compile(include_str!("testdata/hs_dynamic.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+    let ours = Shader::parse(&code).unwrap();
+    let theirs = Shader::parse(include_bytes!("testdata/hs_dynamic.dxbc")).unwrap();
+    let text = super::disasm::disassemble(&code, 0, None).unwrap();
+    // c.edges[i]: x0[r#.x + 0], no chain of ieq/if over the elements.
+    let pcf = text.split("\nhs_fork_phase\n").skip(1).collect::<Vec<_>>().join("");
+    assert!(!pcf.contains("ieq") && pcf.contains("dcl_indexableTemp"), "{text}");
+    assert!(pcf.lines().any(|l| l.trim_start().starts_with("mov x") && l.contains(" + ")), "{text}");
+    // n = 4 and four scales: the same factors as vkd3d's compilation.
+    let scale = |k: u32| [(k as f32 * 0.5 + 1.0).to_bits(), 0, 0, 0];
+    let memory = Memory { constants: vec![vec![[4, 0, 0, 0], scale(0), scale(1), scale(2), scale(3)]], ..Memory::default() };
+    for seed in 1..=3 {
+        let (_, a) = hull_with(&ours, seed, &memory);
+        let (_, b) = hull_with(&theirs, seed, &memory);
+        assert!(same_values(&a, &b), "seed {seed}: {a:?} / {b:?}");
     }
 }
 
@@ -662,7 +783,8 @@ fn a_patch_constant_function_reads_the_output_control_points_and_the_primitive()
     let p = shader.program();
     assert_eq!((p.domain, p.partitioning, p.output_primitive, p.max_tess_factor), (2, 3, 4, 15.5));
     let names: Vec<(u32, u32)> = shader.patch.iter().map(|e| (e.system_value, e.semantic_index)).collect();
-    assert_eq!(names, [(13, 0), (13, 1), (13, 2), (14, 0), (0, 0)]);
+    // By register: PRIM shares the first factor's.
+    assert_eq!(names, [(13, 0), (0, 0), (13, 1), (13, 2), (14, 0)]);
     let mut inv = Invocation::new(&shader);
     for k in 0..3 {
         inv.inputs[k * inv.vertex_stride] = [(k as f32 + 1.0).to_bits(), 0.75f32.to_bits(), 0, 0];
@@ -678,10 +800,19 @@ fn a_patch_constant_function_reads_the_output_control_points_and_the_primitive()
     inv.control_points = points;
     inv.control_point_stride = 1;
     inv.keep_outputs = true;
-    resume(&shader, &mut inv, &Memory::default(), p.phases[1].start as usize, true, &mut []).unwrap();
-    let f = |r: usize| f32::from_bits(inv.outputs[r][0]);
-    assert_eq!([f(0), f(1), f(2), f(3)], [2.0, 4.0, 6.0, 0.75]);
-    assert_eq!(inv.outputs[4][0], 9);
+    for phase in p.phases.iter().filter(|ph| ph.kind != otw_shader::dxbc::op::HS_CONTROL_POINT_PHASE) {
+        for instance in 0..phase.instances.max(1) {
+            inv.instance = instance;
+            resume(&shader, &mut inv, &Memory::default(), phase.start as usize, true, &mut []).unwrap();
+        }
+    }
+    let patch = by_semantic(&shader.patch, &inv.outputs);
+    let value = |name: &str, index: u32| patch.iter().find(|p| p.0 == name && p.1 == index).unwrap().2[0];
+    assert_eq!([value("SV_TESSFACTOR", 0), value("SV_TESSFACTOR", 1), value("SV_TESSFACTOR", 2), value("SV_INSIDETESSFACTOR", 0)], [2.0, 4.0, 6.0, 0.75]);
+    // PRIM packed beside the first factor: o0.y.
+    let prim = shader.patch.iter().find(|e| e.name == "PRIM").unwrap();
+    assert_eq!((prim.register, prim.mask), (0, 2));
+    assert_eq!(inv.outputs[0][1], 9);
 }
 
 #[test]

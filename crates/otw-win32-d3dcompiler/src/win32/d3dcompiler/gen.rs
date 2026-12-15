@@ -19,6 +19,7 @@ use crate::platform::prelude::*;
 use std::{collections::HashMap, rc::Rc};
 
 use super::dxbc::{self, Element, Writer};
+use super::phases;
 use super::reflect;
 use super::parse::{Expr, External, Function, Modifiers, Stmt, TemplateArg, TypeName, VarDecl};
 use super::types::{
@@ -196,9 +197,64 @@ struct Io {
     base: B,
     comps: u8,
     register: u32,
+    /// The components it has in its register (.x first, unless packed
+    /// beside others: patch constants).
+    mask: u8,
     interpolation: u32,
     /// A geometry shader output's stream.
     stream: u32,
+}
+
+/// Patch constants placed in registers as fxc places them (and
+/// vkd3d-shader after it, `allocate_register`): an element goes to the
+/// register with the most free components that has room for it (the
+/// first such), in its lowest free components, else to a new register;
+/// an element that must be aligned (an array's or a matrix's, a struct's
+/// first field, a triangle's inside factor) needs a register of its own
+/// at .x, though others may share its free components later.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Packer {
+    taken: Vec<(u32, u8)>,
+    registers: u32,
+}
+
+impl Packer {
+    /// A register and the components for `size` of them.
+    pub fn place(&mut self, size: u8, align: bool) -> (u32, u8) {
+        let size = size.clamp(1, 4);
+        let required = if align { 4 } else { size };
+        for want in (required..=4).rev() {
+            for r in 0..self.registers {
+                let free = self.taken.iter().filter(|t| t.0 == r).fold(0xFu8, |m, t| m & !t.1);
+                if free.count_ones() >= u32::from(want) {
+                    // The first `size` free components.
+                    let mut m = 0u8;
+                    for c in 0..4 {
+                        if free & (1 << c) != 0 && m.count_ones() < u32::from(size) {
+                            m |= 1 << c;
+                        }
+                    }
+                    self.taken.push((r, m));
+                    return (r, m);
+                }
+            }
+        }
+        let r = self.registers;
+        self.registers += 1;
+        self.taken.push((r, mask(size)));
+        (r, mask(size))
+    }
+}
+
+/// A register's value seen through a component mask (a packed element's
+/// components in order).
+fn masked_reg(ty: Ty, f: u8, register: u32, m: u8) -> Val {
+    let mut swz = [0u8; 4];
+    let comps: Vec<u8> = (0..4).filter(|c| m & (1 << c) != 0).collect();
+    for (i, s) in swz.iter_mut().enumerate() {
+        *s = comps.get(i).or(comps.last()).copied().unwrap_or(0);
+    }
+    Val { ty, at: At::Reg(Reg { file: f, index: [register, 0], rel: None, vrel: None, swz, modifier: 0 }) }
 }
 
 /// Where an entry's inputs are read from: a register file of inputs
@@ -283,12 +339,23 @@ pub(super) struct Gen {
     /// A hull shader's output control points (its control point phase's
     /// outputs; `outputs` are then its patch constants).
     control_outputs: Vec<Io>,
+    /// Where patch constants go (a hull shader's outputs, a domain
+    /// shader's inputs), and whether the next one placed must be aligned.
+    packer: Packer,
+    align: bool,
+    /// The functions being inlined, innermost last.
+    inlining: Vec<Rc<Function>>,
     /// The compile flags (D3DCOMPILE_*), for the reflection.
     pub flags: u32,
     /// What D3DReflect reads (the RDEF chunk): constant buffers with
     /// their slots, and the resources bound.
     rdef_cbuffers: Vec<(u32, reflect::CBuffer)>,
     rdef_bindings: Vec<reflect::BoundResource>,
+    /// Constant buffers bound where the program said (`register(b#)`):
+    /// D3D_SIF_USERPACKED in their binding.
+    user_packed_cbuffers: Vec<u32>,
+    /// A pixel shader's `[earlydepthstencil]`.
+    early_depth: bool,
 }
 
 pub(super) fn mask(n: u8) -> u8 {
@@ -341,6 +408,8 @@ impl Gen {
             flags: 0,
             rdef_cbuffers: Vec::new(),
             rdef_bindings: Vec::new(),
+            user_packed_cbuffers: Vec::new(),
+            early_depth: false,
             special_inputs: Vec::new(),
             gs_input: None,
             gs_max_vertices: 0,
@@ -350,6 +419,9 @@ impl Gen {
             tess: Tess::default(),
             patch: Vec::new(),
             control_outputs: Vec::new(),
+            packer: Packer::default(),
+            align: false,
+            inlining: Vec::new(),
         }
     }
 
@@ -1434,6 +1506,9 @@ impl Gen {
                 }
                 External::Function(f) => self.functions.push(Rc::new(f.clone())),
                 External::CBuffer(cb_name, slot, vars) => {
+                    if let Some(s) = slot {
+                        self.user_packed_cbuffers.push(*s);
+                    }
                     let slot = match slot {
                         Some(s) => *s,
                         None => {
@@ -1458,7 +1533,9 @@ impl Gen {
                         let mem = Mem { file: file::CONSTANT_BUFFER, slot, byte: at, rel: None, packed: true, row_major };
                         let val = self.from_mem(&ty, mem);
                         self.globals.insert(d.name.clone(), Var { val });
-                        variables.push(rdef_variable(&d.name, &ty, at, row_major));
+                        let mut variable = rdef_variable(&d.name, &ty, at, row_major);
+                        variable.default = self.default_value(d.init.as_ref(), &ty, row_major);
+                        variables.push(variable);
                         at += cb_size(&ty, row_major);
                     }
                     self.cbuffers.push((slot, at.div_ceil(16), false));
@@ -1515,7 +1592,9 @@ impl Gen {
                                 _ => {}
                             }
                             let (bindings, element_cb) = rdef_binding(&d.name, &element, slot, count);
-                            self.rdef_bindings.extend(bindings);
+                            // Bound where the program said: user packed.
+                            let user_packed = u32::from(d.binding.register.is_some());
+                            self.rdef_bindings.extend(bindings.map(|b| reflect::BoundResource { flags: b.flags | user_packed, ..b }));
                             if let Some(cb) = element_cb {
                                 self.rdef_cbuffers.push((u32::MAX, cb));
                             }
@@ -1593,7 +1672,9 @@ impl Gen {
                 let mem = Mem { file: file::CONSTANT_BUFFER, slot: s, byte: at, rel: None, packed: true, row_major };
                 let val = self.from_mem(ty, mem);
                 self.globals.insert(d.name.clone(), Var { val });
-                variables.push(rdef_variable(&d.name, ty, at, row_major));
+                let mut variable = rdef_variable(&d.name, ty, at, row_major);
+                variable.default = self.default_value(d.init.as_ref(), ty, row_major);
+                variables.push(variable);
                 at += cb_size(ty, row_major);
                 end = end.max(at);
             }
@@ -1634,6 +1715,7 @@ impl Gen {
                 }
             }
             Stage::Hull | Stage::Domain => self.tess_attributes(main)?,
+            Stage::Pixel => self.early_depth = attribute("earlydepthstencil").is_some(),
             _ => {}
         }
         self.scopes.push(HashMap::new());
@@ -1857,7 +1939,8 @@ impl Gen {
     fn input_value(&mut self, ty: &Ty, semantic: Option<&str>, interp: u32) -> R<Val> {
         if let Ty::Struct(s) = ty {
             let mut parts = Vec::new();
-            for f in &s.fields {
+            for (i, f) in s.fields.iter().enumerate() {
+                self.align = i == 0;
                 parts.push(self.input_value(&f.ty, f.semantic.as_deref(), f.interpolation.max(interp))?);
             }
             return Ok(Val { ty: ty.clone(), at: At::Parts(parts) });
@@ -1909,6 +1992,7 @@ impl Gen {
                 let mut rows = Vec::new();
                 for i in 0..*r {
                     let row = Ty::vec(*b, *c);
+                    self.align = *r > 1;
                     rows.push(self.input_value(&row, Some(&format!("{name}{}", index + u32::from(i))), interp)?);
                 }
                 return Ok(Val { ty: ty.clone(), at: At::Parts(rows) });
@@ -1918,6 +2002,7 @@ impl Gen {
                 // (SV_TessFactor[4]).
                 let mut elements = Vec::new();
                 for i in 0..*n {
+                    self.align = true;
                     elements.push(self.input_value(e, Some(&format!("{name}{}", index + i)), interp)?);
                 }
                 return Ok(Val { ty: ty.clone(), at: At::Parts(elements) });
@@ -1943,11 +2028,12 @@ impl Gen {
                 let register = match self.inputs.iter_mut().find(|io| io.semantic.eq_ignore_ascii_case(&name) && io.index == index) {
                     Some(io) => {
                         io.comps = io.comps.max(comps);
+                        io.mask = mask(io.comps);
                         io.register
                     }
                     None => {
                         let register = self.inputs.len() as u32;
-                        self.inputs.push(Io { semantic: name, index, system_value: 0, base: b, comps, register, interpolation: 0, stream: 0 });
+                        self.inputs.push(Io { semantic: name, index, system_value: 0, base: b, comps, register, mask: mask(comps), interpolation: 0, stream: 0 });
                         register
                     }
                 };
@@ -1958,15 +2044,16 @@ impl Gen {
                 if system_value != 0 && (comps != 1 || b != B::Float) {
                     return err(format!("'{name}' must be a float or an array of them"));
                 }
-                let register = match self.patch.iter().find(|io| io.semantic.eq_ignore_ascii_case(&name) && io.index == index) {
-                    Some(io) => io.register,
+                let align = core::mem::take(&mut self.align) || system_value == TRI_INSIDE;
+                let (register, m) = match self.patch.iter().find(|io| io.semantic.eq_ignore_ascii_case(&name) && io.index == index) {
+                    Some(io) => (io.register, io.mask),
                     None => {
-                        let register = self.patch.len() as u32;
-                        self.patch.push(Io { semantic: name, index, system_value, base: b, comps, register, interpolation: 0, stream: 0 });
-                        register
+                        let (register, m) = self.packer.place(comps, align);
+                        self.patch.push(Io { semantic: name, index, system_value, base: b, comps, register, mask: m, interpolation: 0, stream: 0 });
+                        (register, m)
                     }
                 };
-                return Ok(Val::reg(ty.clone(), file::INPUT_PATCH_CONSTANT, [register, 0]));
+                return Ok(masked_reg(ty.clone(), file::INPUT_PATCH_CONSTANT, register, m));
             }
             Source::ControlOutputs => {
                 let Some(io) = self.control_outputs.iter().find(|io| io.semantic.eq_ignore_ascii_case(&name) && io.index == index) else {
@@ -1988,7 +2075,7 @@ impl Gen {
         } else {
             2
         };
-        self.inputs.push(Io { semantic: name, index, system_value, base: b, comps, register, interpolation, stream: 0 });
+        self.inputs.push(Io { semantic: name, index, system_value, base: b, comps, register, mask: mask(comps), interpolation, stream: 0 });
         Ok(Val::reg(ty.clone(), file::INPUT, [register, 0]))
     }
 
@@ -2025,7 +2112,7 @@ impl Gen {
         };
         let register = self.outputs.iter().filter(|o| o.stream == stream).count() as u32;
         let b = ty.base().unwrap_or(B::Float);
-        self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, interpolation: interp, stream });
+        self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, mask: mask(ty.comps()), interpolation: interp, stream });
         Ok(Val::reg(ty.clone(), file::OUTPUT, [register, 0]))
     }
 
@@ -2041,7 +2128,8 @@ impl Gen {
     fn output_value(&mut self, ty: &Ty, semantic: Option<&str>, value: &Val, interp: u32) -> R<()> {
         if let Ty::Struct(s) = ty {
             let parts = self.parts(value)?;
-            for (f, p) in s.fields.iter().zip(parts) {
+            for (i, (f, p)) in s.fields.iter().zip(parts).enumerate() {
+                self.align = i == 0;
                 self.output_value(&f.ty, f.semantic.as_deref(), &p, f.interpolation.max(interp))?;
             }
             return Ok(());
@@ -2052,6 +2140,7 @@ impl Gen {
         if let Ty::Matrix(b, r, c) = ty {
             let rows = self.parts(value)?;
             for i in 0..*r {
+                self.align = *r > 1;
                 self.output_value(&Ty::vec(*b, *c), Some(&format!("{name}{}", index + u32::from(i))), &rows[i as usize], interp)?;
             }
             return Ok(());
@@ -2060,6 +2149,7 @@ impl Gen {
             // Elements by consecutive semantic indices (SV_TessFactor[4]).
             let elements = self.parts(value)?;
             for i in 0..*n {
+                self.align = true;
                 self.output_value(e, Some(&format!("{name}{}", index + i)), &elements[i as usize], interp)?;
             }
             return Ok(());
@@ -2074,9 +2164,10 @@ impl Gen {
             if system_value != 0 && (ty.comps() != 1 || b != B::Float) {
                 return err(format!("'{name}' must be a float or an array of them"));
             }
-            let register = self.outputs.len() as u32;
-            self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, interpolation: 0, stream: 0 });
-            let to = Val::reg(ty.clone(), file::OUTPUT, [register, 0]);
+            let align = core::mem::take(&mut self.align) || system_value == TRI_INSIDE;
+            let (register, m) = self.packer.place(ty.comps(), align);
+            self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, mask: m, interpolation: 0, stream: 0 });
+            let to = masked_reg(ty.clone(), file::OUTPUT, register, m);
             return self.store(&to, value);
         }
         let b = ty.base().unwrap_or(B::Float);
@@ -2095,7 +2186,7 @@ impl Gen {
         };
         let name = if self.stage == Stage::Pixel && upper == "COLOR" { "SV_Target".to_string() } else { name };
         let register = if self.stage == Stage::Pixel && system_value == 64 { register } else { self.outputs.len() as u32 };
-        self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, interpolation: interp, stream: 0 });
+        self.outputs.push(Io { semantic: name, index, system_value, base: b, comps: ty.comps(), register, mask: mask(ty.comps()), interpolation: interp, stream: 0 });
         let to = Val::reg(ty.clone(), file::OUTPUT, [register, 0]);
         self.store(&to, value)
     }
@@ -2130,7 +2221,9 @@ impl Gen {
             self.flow.push(Flow::Loop { step: None, cond_at_end: None });
         }
         let mark = self.next_temp;
+        self.inlining.push(f.clone());
         let result = self.statements(&body);
+        self.inlining.pop();
         self.next_temp = mark;
         if early {
             self.emit(op::BREAK, &[]);
@@ -2450,7 +2543,17 @@ impl Gen {
                 }
             }
         }
-        let place = self.tmp(&ty);
+        let place = if matches!(ty, Ty::Struct(_)) && holds_array(&ty) && self.indexed_at_run_time(&d.name) {
+            // A struct whose array is indexed by a value known when the
+            // program runs: all of it in an indexable temporary, so the
+            // index is a relative one (x0[r0.x + 4]), not a test of each
+            // element.
+            let x = self.indexable.len() as u32;
+            self.indexable.push(ty.regs().max(1));
+            self.from_mem(&ty, Mem { file: file::INDEXABLE_TEMP, slot: x, byte: 0, rel: None, packed: false, row_major: true })
+        } else {
+            self.tmp(&ty)
+        };
         if let Some(e) = &d.init {
             let v = self.expr_for(e, &ty)?;
             let v = self.coerce(&v, &ty)?;
@@ -2539,7 +2642,8 @@ impl Gen {
             }
             _ => {}
         }
-        w.global_flags(1);
+        // refactoringAllowed, and forceEarlyDepthStencil.
+        w.global_flags(1 | if self.early_depth { 4 } else { 0 });
         self.cbuffers.sort_by_key(|c| c.0);
         self.cbuffers.dedup_by_key(|c| c.0);
         for (slot, size, dynamic) in &self.cbuffers {
@@ -2596,8 +2700,8 @@ impl Gen {
             system_value: if io.system_value == 64 { 0 } else { io.system_value },
             component_type: component(io.base),
             register: io.register,
-            mask: mask(io.comps),
-            rw_mask: if output { !mask(io.comps) & 0xF } else { mask(io.comps) },
+            mask: io.mask,
+            rw_mask: if output { !io.mask & 0xF } else { io.mask },
         };
         let isgn: Vec<Element> = self.inputs.iter().map(|io| element(io, false)).collect();
         // A hull shader's outputs are its control points', its patch
@@ -2630,18 +2734,119 @@ impl Gen {
         };
         let rdef = self.rdef(kind, minor);
         let mut chunks = vec![(*b"RDEF", rdef), (*b"ISGN", dxbc::signature(&isgn)), outputs];
-        if let Some(patch) = patch {
+        if let Some(mut patch) = patch {
+            // By register, then component, as fxc lists packed elements.
+            patch.sort_by_key(|e| (e.register, e.mask.trailing_zeros()));
             chunks.push((*b"PCSG", dxbc::signature(&patch)));
         }
+        let stats: Vec<u8> = reflect::stat::count(&code).iter().flat_map(|w| w.to_le_bytes()).collect();
         chunks.push((tag, code));
+        let requires = self.requires();
+        if requires != 0 {
+            chunks.push((*b"SFI0", requires.to_le_bytes().to_vec()));
+        }
+        chunks.push((*b"STAT", stats));
         Ok(dxbc::container(&chunks))
     }
 
+    /// What the program needs of the device (SFI0, D3D_SHADER_REQUIRES_*):
+    /// early depth stencil (2), UAVs outside the pixel and compute stages
+    /// (4), UAVs past the first eight (8).
+    fn requires(&self) -> u64 {
+        let mut flags = 0;
+        if self.early_depth {
+            flags |= 2;
+        }
+        if !self.uavs.is_empty() && !matches!(self.stage, Stage::Pixel | Stage::Compute) {
+            flags |= 4;
+        }
+        if self.uavs.iter().any(|u| u.0 >= 8) {
+            flags |= 8;
+        }
+        flags
+    }
+
+    /// A constant buffer variable's default value (its initializer, as
+    /// RDEF holds it: the variable's bytes, each component where the
+    /// buffer's packing puts it), or None without one or when it is not
+    /// a constant. Nothing the evaluation emits is kept.
+    fn default_value(&mut self, init: Option<&Expr>, ty: &Ty, row_major: bool) -> Option<Vec<u8>> {
+        let init = init?;
+        let (instructions, operands, next, max) = (self.program.instructions.len(), self.program.operands.len(), self.next_temp, self.max_temp);
+        let indexable = self.indexable.len();
+        let value = self.expr_for(init, ty).and_then(|v| self.coerce(&v, ty));
+        let mut bytes = vec![0u8; cb_size(ty, row_major) as usize];
+        let placed = value.ok().is_some_and(|v| self.place_default(&v, ty, row_major, 0, &mut bytes).is_some());
+        self.program.instructions.truncate(instructions);
+        self.program.operands.truncate(operands);
+        self.indexable.truncate(indexable);
+        (self.next_temp, self.max_temp) = (next, max);
+        placed.then_some(bytes)
+    }
+
+    /// The components of the constant `v` (of `ty`) into `out` from byte
+    /// `at`, by a constant buffer's packing.
+    fn place_default(&mut self, v: &Val, ty: &Ty, row_major: bool, at: u32, out: &mut [u8]) -> Option<()> {
+        let mut put = |byte: u32, bits: u32| -> Option<()> {
+            out.get_mut(byte as usize..byte as usize + 4)?.copy_from_slice(&bits.to_le_bytes());
+            Some(())
+        };
+        match ty {
+            Ty::Scalar(_) | Ty::Vector(..) => {
+                let bits = self.materialize(v).ok()?.as_imm()?;
+                for c in 0..ty.comps().max(1) {
+                    put(at + 4 * u32::from(c), bits[c as usize])?;
+                }
+                Some(())
+            }
+            Ty::Matrix(_, r, c) => {
+                // As fxc (and vkd3d-shader after it) place a default:
+                // value k of the initializer in reading order goes to
+                // row k % rows, column k / rows, so a column-major matrix
+                // takes its values register by register.
+                let (r, c) = (u32::from(*r), u32::from(*c));
+                let rows = self.parts(v).ok()?;
+                for i in 0..r {
+                    let bits = self.materialize(rows.get(i as usize)?).ok()?.as_imm()?;
+                    for j in 0..c {
+                        let k = i * c + j;
+                        let (row, column) = (k % r, k / r);
+                        let byte = if row_major { at + 16 * row + 4 * column } else { at + 16 * column + 4 * row };
+                        put(byte, bits[j as usize])?;
+                    }
+                }
+                Some(())
+            }
+            Ty::Array(e, n) => {
+                let elements = self.parts(v).ok()?;
+                let stride = cb_size(e, row_major).next_multiple_of(16);
+                for k in 0..*n {
+                    self.place_default(elements.get(k as usize)?, e, row_major, at + k * stride, out)?;
+                }
+                Some(())
+            }
+            Ty::Struct(s) => {
+                let fields = self.parts(v).ok()?;
+                let mut offset = at;
+                for (f, value) in s.fields.iter().zip(&fields) {
+                    let rm = row_major || f.row_major;
+                    offset = cb_place(offset, &f.ty, rm);
+                    self.place_default(value, &f.ty, rm, offset, out)?;
+                    offset += cb_size(&f.ty, rm);
+                }
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
     /// A hull shader's phases: the control point phase (main) with its
-    /// inputs v[n][r], outputs and instructions, then the fork phase (the
-    /// patch constant function) with the control points as vicp (and
-    /// vocp), the patch constants as outputs, the tessellation factors
-    /// with their names.
+    /// inputs v[n][r], outputs and instructions, then the patch constant
+    /// function split into fork and join phases as fxc splits it
+    /// (`phases`), each with the control points it reads as vicp (and
+    /// vocp), the patch constants it writes as outputs (the tessellation
+    /// factors with their names) and, for a join phase, those it reads
+    /// as vpc.
     fn hull_phases(&self, w: &mut Writer) {
         let (end, control_special, control_temps) =
             self.tess.control_point_phase.clone().unwrap_or((self.program.instructions.len(), Vec::new(), self.max_temp));
@@ -2651,32 +2856,110 @@ impl Gen {
             w.input_special(*f, *m);
         }
         for io in &self.inputs {
-            w.input_points(file::INPUT, n, io.register, mask(io.comps));
+            w.input_points(file::INPUT, n, io.register, io.mask);
         }
         for io in &self.control_outputs {
             let sv = (1..=3).contains(&io.system_value).then_some(io.system_value);
-            w.output(io.register, mask(io.comps), sv);
+            w.output(io.register, io.mask, sv);
         }
-        self.temporaries(w, control_temps);
-        self.instructions(w, 0, end);
-        w.phase(op::HS_FORK_PHASE);
-        for (f, m) in &self.special_inputs {
-            w.input_special(*f, *m);
-        }
-        for io in &self.inputs {
-            w.input_points(file::INPUT_CONTROL_POINT, n, io.register, mask(io.comps));
-        }
-        if self.tess.reads_output_patch {
-            for io in &self.control_outputs {
-                w.input_points(file::OUTPUT_CONTROL_POINT, self.tess.output_points, io.register, mask(io.comps));
+        w.temps(control_temps);
+        // The indexable temporaries this phase uses.
+        let used = |x: usize| self.program.instructions[..end].iter().any(|i| {
+            self.program.operands[i.first as usize..(i.first + u32::from(i.count)) as usize]
+                .iter()
+                .any(|o| o.file == file::INDEXABLE_TEMP && o.index[0] == x as u32)
+        });
+        for (x, size) in self.indexable.iter().enumerate() {
+            if used(x) {
+                w.indexable_temp(x as u32, *size);
             }
         }
-        for io in &self.outputs {
-            let sv = (io.system_value != 0).then(|| tess_factor_declared(io.system_value, io.index));
-            w.output(io.register, mask(io.comps), sv);
+        self.instructions(w, 0, end);
+        // The patch constant function, without its ret.
+        let mut code: Vec<phases::Code> = self.program.instructions[end..]
+            .iter()
+            .map(|i| (*i, self.program.operands[i.first as usize..(i.first + u32::from(i.count)) as usize].to_vec()))
+            .collect();
+        if code.last().is_some_and(|(i, _)| i.opcode == op::RET) {
+            code.pop();
         }
-        self.temporaries(w, self.max_temp);
-        self.instructions(w, end, self.program.instructions.len());
+        let outputs: Vec<phases::Output> = self
+            .outputs
+            .iter()
+            .map(|io| phases::Output { register: io.register, mask: io.mask, semantic: io.semantic.clone(), index: io.index })
+            .collect();
+        for phase in phases::split(&code, &outputs) {
+            w.phase(if phase.join { op::HS_JOIN_PHASE } else { op::HS_FORK_PHASE });
+            if phase.instances > 1 {
+                w.phase_instances(phase.join, phase.instances);
+            }
+            let operands = || phase.code.iter().flat_map(|(_, ops)| ops.iter());
+            let reads = |f: u8, register: u32, dim: usize| operands().any(|o| o.file == f && (o.index[dim] == register || o.relative[dim].is_some()));
+            for (f, m) in &self.special_inputs {
+                if operands().any(|o| o.file == *f) {
+                    w.input_special(*f, *m);
+                }
+            }
+            if operands().any(|o| o.file == file::INPUT_FORK_INSTANCE_ID) {
+                w.input_special(file::INPUT_FORK_INSTANCE_ID, 1);
+            }
+            for io in &self.inputs {
+                if reads(file::INPUT_CONTROL_POINT, io.register, 1) {
+                    w.input_points(file::INPUT_CONTROL_POINT, n, io.register, io.mask);
+                }
+            }
+            if self.tess.reads_output_patch {
+                for io in &self.control_outputs {
+                    if reads(file::OUTPUT_CONTROL_POINT, io.register, 1) {
+                        w.input_points(file::OUTPUT_CONTROL_POINT, self.tess.output_points, io.register, io.mask);
+                    }
+                }
+            }
+            // A join phase reads what the fork phases wrote.
+            let mut vpc: Vec<u32> = operands().filter(|o| o.file == file::INPUT_PATCH_CONSTANT).map(|o| o.index[0]).collect();
+            vpc.sort_unstable();
+            vpc.dedup();
+            for r in vpc {
+                // The components read.
+                let m = operands()
+                    .filter(|o| o.file == file::INPUT_PATCH_CONSTANT && o.index[0] == r)
+                    .flat_map(|o| o.swizzle.iter())
+                    .fold(0u8, |m, &c| m | (1 << (c & 3)));
+                w.input_patch(r, m, None);
+            }
+            for &j in &phase.outputs {
+                let io = &self.outputs[j];
+                let sv = (io.system_value != 0).then(|| tess_factor_declared(io.system_value, io.index));
+                w.output(io.register, io.mask, sv);
+            }
+            if let Some((first, count, m)) = phase.index_range {
+                w.index_range(file::OUTPUT, first, m, count);
+            }
+            let mut temps = 0;
+            for o in operands() {
+                if o.file == file::TEMP {
+                    temps = temps.max(o.index[0] + 1);
+                }
+                for r in o.relative.iter().flatten() {
+                    if r.file == file::TEMP {
+                        temps = temps.max(r.index[0] + 1);
+                    }
+                }
+            }
+            w.temps(temps);
+            for (x, size) in self.indexable.iter().enumerate() {
+                if operands().any(|o| o.file == file::INDEXABLE_TEMP && o.index[0] == x as u32) {
+                    w.indexable_temp(x as u32, *size);
+                }
+            }
+            for (inst, ops) in &phase.code {
+                w.instruction(inst, ops);
+            }
+            w.instruction(
+                &Instruction { opcode: op::RET, saturate: false, nonzero: false, return_type: 0, offset: [0; 3], first: 0, count: 0, target: 0 },
+                &[],
+            );
+        }
     }
 
     fn temporaries(&self, w: &mut Writer, count: u32) {
@@ -2703,7 +2986,7 @@ impl Gen {
             w.gs_input_primitive(primitive);
         }
         for io in &self.inputs {
-            let m = mask(io.comps);
+            let m = io.mask;
             if let Some((_, vertices)) = self.gs_input {
                 w.input_gs(vertices, io.register, m);
             } else if self.stage == Stage::Domain {
@@ -2718,7 +3001,7 @@ impl Gen {
         }
         for io in &self.patch {
             let sv = (io.system_value != 0).then(|| tess_factor_declared(io.system_value, io.index));
-            w.input_patch(io.register, mask(io.comps), sv);
+            w.input_patch(io.register, io.mask, sv);
         }
         if self.stage == Stage::Geometry {
             if self.streams.is_empty() {
@@ -2739,7 +3022,7 @@ impl Gen {
                 }
                 for io in self.outputs.iter().filter(|o| o.stream == k as u32) {
                     let sv = (1..=5).contains(&io.system_value).then_some(io.system_value);
-                    w.output(io.register, mask(io.comps), sv);
+                    w.output(io.register, io.mask, sv);
                 }
             }
             w.gs_max_vertices(self.gs_max_vertices);
@@ -2749,7 +3032,7 @@ impl Gen {
                     1..=3 => Some(io.system_value),
                     _ => None,
                 };
-                w.output(io.register, mask(io.comps), sv);
+                w.output(io.register, io.mask, sv);
             }
         }
         if self.writes_depth {
@@ -2778,7 +3061,8 @@ impl Gen {
                         v.flags |= 2;
                     }
                 }
-                bindings.push(reflect::BoundResource { name: cb.name.clone(), bind_point: *slot, bind_count: 1, ..Default::default() });
+                let flags = u32::from(self.user_packed_cbuffers.contains(slot));
+                bindings.push(reflect::BoundResource { name: cb.name.clone(), bind_point: *slot, bind_count: 1, flags, ..Default::default() });
             } else {
                 // A structured buffer's element: used.
                 for v in &mut cb.variables {
@@ -3007,6 +3291,10 @@ fn tess_factor_name(semantic: &str, domain: u32, index: u32) -> R<Option<u32>> {
     Ok(Some(name))
 }
 
+/// A triangle's inside factor (D3D_NAME_FINAL_TRI_INSIDE_TESSFACTOR):
+/// placed as if it were an array of one, at .x of a register of its own.
+const TRI_INSIDE: u32 = 14;
+
 /// A tessellation factor's name in a declaration (D3D10_SB_NAME).
 pub(super) fn tess_factor_declared(name: u32, index: u32) -> u32 {
     match name {
@@ -3140,6 +3428,68 @@ fn has_early_return(body: &[Stmt]) -> bool {
     }
     let n = body.len();
     body.iter().enumerate().any(|(i, s)| if i + 1 == n && matches!(s, Stmt::Return(_)) { false } else { any_return(s) })
+}
+
+/// Whether a type holds an array (a struct's field, at any depth).
+fn holds_array(ty: &Ty) -> bool {
+    match ty {
+        Ty::Array(..) => true,
+        Ty::Struct(s) => s.fields.iter().any(|f| holds_array(&f.ty)),
+        _ => false,
+    }
+}
+
+/// Whether an expression, or one inside it, is `f`'s.
+fn any_expr(e: &Expr, f: &dyn Fn(&Expr) -> bool) -> bool {
+    if f(e) {
+        return true;
+    }
+    match e {
+        Expr::Unary(_, x) | Expr::Post(_, x) | Expr::Cast(_, x) | Expr::Field(x, _) => any_expr(x, f),
+        Expr::Binary(_, a, b) | Expr::Assign(_, a, b) | Expr::Index(a, b) | Expr::Comma(a, b) => any_expr(a, f) || any_expr(b, f),
+        Expr::Ternary(a, b, c) => any_expr(a, f) || any_expr(b, f) || any_expr(c, f),
+        Expr::Call(_, args) | Expr::Construct(_, args) | Expr::List(args) => args.iter().any(|a| any_expr(a, f)),
+        Expr::Method(o, _, args) => any_expr(o, f) || args.iter().any(|a| any_expr(a, f)),
+        _ => false,
+    }
+}
+
+/// Whether a statement holds an expression that is `f`'s.
+fn any_in_stmt(s: &Stmt, f: &dyn Fn(&Expr) -> bool) -> bool {
+    let e = |x: &Expr| any_expr(x, f);
+    match s {
+        Stmt::Expr(x) => e(x),
+        Stmt::Decl(d) => d.iter().any(|v| v.init.as_ref().is_some_and(e)),
+        Stmt::Block(b) => b.iter().any(|s| any_in_stmt(s, f)),
+        Stmt::If(c, a, b) => e(c) || any_in_stmt(a, f) || b.as_deref().is_some_and(|b| any_in_stmt(b, f)),
+        Stmt::For(i, c, st, b) => {
+            i.as_deref().is_some_and(|i| any_in_stmt(i, f)) || c.as_ref().is_some_and(e) || st.as_ref().is_some_and(e) || any_in_stmt(b, f)
+        }
+        Stmt::While(c, b) | Stmt::DoWhile(b, c) => e(c) || any_in_stmt(b, f),
+        Stmt::Switch(v, cases) => e(v) || cases.iter().any(|(_, b)| b.iter().any(|s| any_in_stmt(s, f))),
+        Stmt::Return(Some(x)) => e(x),
+        _ => false,
+    }
+}
+
+impl Gen {
+    /// Whether the function being generated indexes an array inside the
+    /// local `name` (`name.field[i]`) by something other than a number.
+    fn indexed_at_run_time(&self, name: &str) -> bool {
+        fn root(e: &Expr) -> Option<&str> {
+            match e {
+                Expr::Name(n) => Some(n),
+                Expr::Field(b, _) | Expr::Index(b, _) => root(b),
+                _ => None,
+            }
+        }
+        let Some(f) = self.inlining.last() else { return false };
+        let hit = |e: &Expr| match e {
+            Expr::Index(base, index) => !matches!(**base, Expr::Name(_)) && root(base) == Some(name) && !matches!(**index, Expr::Int(..)),
+            _ => false,
+        };
+        f.body.as_deref().unwrap_or_default().iter().any(|s| any_in_stmt(s, &hit))
+    }
 }
 
 /// Whether statements assign to (or pass as out) the name.

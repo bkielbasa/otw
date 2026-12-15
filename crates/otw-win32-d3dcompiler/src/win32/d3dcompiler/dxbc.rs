@@ -248,7 +248,7 @@ pub fn operand_tokens(o: &Operand, source: bool) -> Vec<u32> {
 }
 
 /// Whether an instruction's first `n` operands are destinations.
-fn destinations(opcode: u16) -> usize {
+pub(super) fn destinations(opcode: u16) -> usize {
     match opcode {
         op::BREAKC | op::CALLC | op::CONTINUEC | op::IF | op::RETC | op::DISCARD | op::SWITCH | op::CASE | op::CALL | op::LABEL => 0,
         op::SINCOS | op::UDIV | op::IMUL | op::UMUL | op::UADDC | op::USUBB | op::SWAPC => 2,
@@ -410,6 +410,20 @@ impl Writer {
                 self.opcode(u32::from(op::DCL_INPUT_SIV), &body);
             }
         }
+    }
+
+    /// dcl_hs_fork_phase_instance_count (or the join phase's).
+    pub fn phase_instances(&mut self, join: bool, count: u32) {
+        let opcode = if join { op::DCL_HS_JOIN_PHASE_INSTANCE_COUNT } else { op::DCL_HS_FORK_PHASE_INSTANCE_COUNT };
+        self.opcode(u32::from(opcode), &[count]);
+    }
+
+    /// dcl_indexrange: `count` registers of file `f` from `first`, with
+    /// components `mask`, indexed at run time.
+    pub fn index_range(&mut self, f: u8, first: u32, mask: u8, count: u32) {
+        let mut body = operand_tokens(&reg(f, 1, [first, 0, 0], mask), false);
+        body.push(count);
+        self.opcode(91, &body);
     }
 
     /// hs_decls, hs_control_point_phase, hs_fork_phase, hs_join_phase.

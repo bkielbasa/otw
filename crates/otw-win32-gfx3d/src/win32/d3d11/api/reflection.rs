@@ -472,7 +472,9 @@ fn shader(memory: &mut dyn GuestMemory, x: &Reflected, method: &str, a: &[u64]) 
         "GetMovInstructionCount" => u64::from(r.stat(stat::MOV)),
         "GetMovcInstructionCount" => u64::from(r.stat(stat::MOVC)),
         "GetConversionInstructionCount" => u64::from(r.stat(stat::CONVERSION)),
-        "GetBitwiseInstructionCount" | "GetRequiresFlags" => 0,
+        "GetBitwiseInstructionCount" => u64::from(r.stat(stat::BITWISE)),
+        // A UINT64: the whole of it in the result.
+        "GetRequiresFlags" => r.requires,
         "GetGSInputPrimitive" => u64::from(r.gs_input_primitive),
         "IsSampleFrequencyShader" => u64::from(r.stat(stat::SAMPLE_FREQUENCY) != 0),
         "GetNumInterfaceSlots" => u64::from(r.interface_slots),
@@ -705,6 +707,22 @@ mod tests {
         assert_eq!(method(&ctx, &mut m, "ReflectionVariable", "GetDesc", &[tint, 0x8000]), S_OK);
         assert_eq!(u32s(&mut m, 0x8008, 3), [0, 16, 2]);
         assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetThreadGroupSize", &[r, 0, 0, 0]), 8);
+    }
+
+    #[test]
+    fn bitwise_counts_and_requirements_from_stat_and_sfi0() {
+        let (ctx, mut m) = x64();
+        // vkd3d's ps_int: two xors (shifts and countbits are not bitwise).
+        let r = u64::from(reflect(&ctx, &mut m, include_bytes!("../../../../../otw-shader/src/dxbc/testdata/ps_int.dxbc")));
+        assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetBitwiseInstructionCount", &[r]), 2);
+        assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetRequiresFlags", &[r]), 0);
+        // OTW's own: a vertex shader writing a UAV past the first eight
+        // needs UAVs at every stage (4) and 64 UAVs (8).
+        let source = "RWBuffer<uint> hits : register(u9); float4 main(uint id : SV_VertexID) : SV_Position { hits[id] = id & 1; return 0; }";
+        let code = crate::win32::d3dcompiler::compile(source, &[], "main", "vs_5_0", 0).unwrap();
+        let r = u64::from(reflect(&ctx, &mut m, &code));
+        assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetRequiresFlags", &[r]), 12);
+        assert_eq!(method(&ctx, &mut m, "ShaderReflection", "GetBitwiseInstructionCount", &[r]), 1);
     }
 
     #[test]

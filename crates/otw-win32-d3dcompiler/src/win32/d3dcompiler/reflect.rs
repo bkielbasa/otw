@@ -159,6 +159,10 @@ pub struct Reflection {
     pub interface_slots: u32,
     /// The STAT chunk's words (29 or 37 of them; empty without one).
     pub stats: Vec<u32>,
+    /// What the program needs of the device (the SFI0 chunk:
+    /// D3D_SHADER_REQUIRES_*, 1 doubles, 2 early depth stencil, 4 UAVs
+    /// at every stage, 8 64 UAVs, ...; 0 without one).
+    pub requires: u64,
 }
 
 impl Default for Reflection {
@@ -184,6 +188,7 @@ impl Default for Reflection {
             tessellator_domain: 0,
             interface_slots: 0,
             stats: Vec::new(),
+            requires: 0,
         }
     }
 }
@@ -212,10 +217,126 @@ pub mod stat {
     pub const MOV: usize = 19;
     pub const MOVC: usize = 20;
     pub const CONVERSION: usize = 21;
+    pub const BITWISE: usize = 22;
+    pub const INPUT_PRIMITIVE: usize = 23;
+    pub const GS_OUTPUT_TOPOLOGY: usize = 24;
+    pub const GS_MAX_OUTPUT_VERTICES: usize = 25;
+    pub const GATHER: usize = 26;
+    pub const LOD: usize = 27;
     pub const SAMPLE_FREQUENCY: usize = 28;
+    pub const GS_INSTANCES: usize = 29;
+    pub const CONTROL_POINTS: usize = 30;
+    pub const HS_OUTPUT_PRIMITIVE: usize = 31;
+    pub const HS_PARTITIONING: usize = 32;
+    pub const TESSELLATOR_DOMAIN: usize = 33;
     pub const BARRIER: usize = 34;
     pub const INTERLOCKED: usize = 35;
     pub const TEXTURE_STORE: usize = 36;
+
+    use otw_shader::dxbc::op;
+
+    /// The STAT chunk's words for a program chunk (SHDR/SHEX), counted as
+    /// vkd3d-shader counts them (`tpf_write_stat`): every instruction and
+    /// declaration, the most temporaries a phase declares, instructions
+    /// by kind (and, bitwise only and, or, xor and not), and the geometry
+    /// and tessellation declarations' values; 29 words for shader model
+    /// 4, 37 from 5.
+    pub fn count(code: &[u8]) -> alloc::vec::Vec<u32> {
+        let word = |at: usize| code.get(4 * at..4 * at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let (version, length) = (word(0), word(1) as usize);
+        let (program_type, major) = (version >> 16, (version >> 4) & 0xF);
+        let mut w = alloc::vec![0u32; if major >= 5 { 37 } else { 29 }];
+        let mut at = 2;
+        while at < length.min(code.len() / 4) {
+            let token = word(at);
+            let opcode = (token & 0x7FF) as u16;
+            if opcode == op::CUSTOMDATA {
+                at += (word(at + 1) as usize).max(2);
+                continue;
+            }
+            w[INSTRUCTIONS] += 1;
+            let field = |value: u32| (token >> 11) & value;
+            let kind = match opcode {
+                op::MOV => Some(MOV),
+                op::MOVC => Some(MOVC),
+                op::FTOI | op::FTOU | op::UTOF | op::F32TOF16 | op::F16TOF32 => Some(CONVERSION),
+                op::ADD | op::DIV | op::DP2 | op::DP3 | op::DP4 | op::EQ | op::EXP | op::FRC | op::GE | op::LT | op::MAD | op::MIN | op::MAX
+                | op::MUL | op::NE | op::ROUND_NE | op::ROUND_NI | op::ROUND_PI | op::ROUND_Z | op::RSQ | op::SQRT | op::SINCOS | op::RCP => {
+                    Some(FLOAT)
+                }
+                // itof counts as an integer instruction (the later entry of
+                // vkd3d's table).
+                op::IADD | op::IEQ | op::IGE | op::ILT | op::IMAD | op::IMAX | op::IMIN | op::IMUL | op::INE | op::INEG | op::ISHL | op::ISHR
+                | op::ITOF => Some(INT),
+                op::UDIV | op::ULT | op::UGE | op::UMUL | op::UMAX | op::UMIN | op::USHR => Some(UINT),
+                op::EMIT | op::EMIT_STREAM => Some(EMIT),
+                op::CUT | op::CUT_STREAM => Some(CUT),
+                op::SAMPLE | op::SAMPLE_L => Some(TEXTURE_NORMAL),
+                op::SAMPLE_C | op::SAMPLE_C_LZ => Some(TEXTURE_COMP),
+                op::SAMPLE_D => Some(TEXTURE_GRADIENT),
+                op::SAMPLE_B => Some(TEXTURE_BIAS),
+                op::GATHER4 | op::GATHER4_PO => Some(GATHER),
+                op::LOD => Some(LOD),
+                op::LD | op::LD_MS | op::LD_UAV_TYPED | op::LD_RAW | op::LD_STRUCTURED => Some(TEXTURE_LOAD),
+                op::STORE_UAV_TYPED | op::STORE_RAW | op::STORE_STRUCTURED => Some(TEXTURE_STORE),
+                op::AND | op::OR | op::XOR | op::NOT => Some(BITWISE),
+                op::ATOMIC_AND..=op::IMM_ATOMIC_UMIN => Some(INTERLOCKED),
+                op::SYNC => Some(BARRIER),
+                op::DCL_TEMPS => {
+                    w[TEMP_REGISTERS] = w[TEMP_REGISTERS].max(word(at + 1));
+                    None
+                }
+                op::DCL_GS_INPUT_PRIMITIVE => {
+                    w[INPUT_PRIMITIVE] = field(0x3F);
+                    None
+                }
+                op::DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY => {
+                    w[GS_OUTPUT_TOPOLOGY] = field(0x7F);
+                    None
+                }
+                op::DCL_MAX_OUTPUT_VERTEX_COUNT => {
+                    w[GS_MAX_OUTPUT_VERTICES] = word(at + 1);
+                    None
+                }
+                op::DCL_GS_INSTANCE_COUNT if major >= 5 => {
+                    w[GS_INSTANCES] = word(at + 1);
+                    None
+                }
+                op::DCL_TESS_DOMAIN if major >= 5 => {
+                    w[TESSELLATOR_DOMAIN] = field(3);
+                    None
+                }
+                op::DCL_TESS_PARTITIONING if major >= 5 => {
+                    w[HS_PARTITIONING] = field(7);
+                    None
+                }
+                op::DCL_TESS_OUTPUT_PRIMITIVE if major >= 5 => {
+                    w[HS_OUTPUT_PRIMITIVE] = field(7);
+                    None
+                }
+                // A hull shader's output points, a domain shader's input
+                // points.
+                op::DCL_OUTPUT_CONTROL_POINT_COUNT if major >= 5 && program_type == 3 => {
+                    w[CONTROL_POINTS] = field(0x3F);
+                    None
+                }
+                op::DCL_INPUT_CONTROL_POINT_COUNT if major >= 5 && program_type == 4 => {
+                    w[CONTROL_POINTS] = field(0x3F);
+                    None
+                }
+                _ => None,
+            };
+            if let Some(k) = kind {
+                if k < w.len() {
+                    w[k] += 1;
+                }
+            }
+            // An instruction's length is in its token (bits 24 to 30).
+            let n = ((token >> 24) & 0x7F) as usize;
+            at += n.max(1);
+        }
+        w
+    }
 }
 
 impl Reflection {
@@ -280,6 +401,12 @@ pub fn reflect(bytes: &[u8]) -> Result<Reflection, String> {
                 r.bindings = d.bindings;
             }
             b"STAT" => r.stats = data.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
+            b"SFI0" => {
+                let mut bytes = [0u8; 8];
+                let n = data.len().min(8);
+                bytes[..n].copy_from_slice(&data[..n]);
+                r.requires = u64::from_le_bytes(bytes);
+            }
             _ => {}
         }
     }
@@ -786,8 +913,13 @@ mod tests {
             assert_eq!(ours.bindings.len(), theirs.bindings.len(), "{name}: {:?} vs {:?}", ours.bindings, theirs.bindings);
             for t in &theirs.bindings {
                 let o = ours.binding(&t.name).unwrap_or_else(|| panic!("{name}: no binding {}", t.name));
-                let key = |b: &BoundResource| (b.input_type, b.return_type, b.dimension, b.bind_point, b.bind_count);
-                assert_eq!(key(o), key(t), "{name}: {}", t.name);
+                // The flags too: user packed (1) where the program
+                // placed it, a texture's components, a comparison.
+                let key = |b: &BoundResource| (b.input_type, b.return_type, b.dimension, b.bind_point, b.bind_count, b.flags);
+                // vkd3d leaves out the comparison sampler flag (2) that fxc
+                // sets.
+                let flags = if t.input_type == 3 { o.flags & !2 } else { o.flags };
+                assert_eq!(key(&BoundResource { flags, ..o.clone() }), key(t), "{name}: {}", t.name);
                 if t.input_type != 3 && t.input_type != 0 {
                     assert_eq!(o.samples, t.samples, "{name}: {}", t.name);
                 }
@@ -805,6 +937,111 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn stat_counts_what_vkd3d_counted_in_every_testdata_shader() {
+        for name in ALL {
+            let chunks = container(bytes(name)).unwrap();
+            let code = chunks.iter().find(|(t, _)| t == b"SHDR" || t == b"SHEX").unwrap().1;
+            let theirs: Vec<u32> = testdata(name).stats;
+            let ours = stat::count(code);
+            assert_eq!(ours.len(), theirs.len(), "{name}");
+            for (k, (o, t)) in ours.iter().zip(&theirs).enumerate() {
+                // vkd3d-shader 2.0, which compiled them, left the geometry
+                // shader's input primitive and output topology at 0;
+                // later versions count them as fxc does.
+                if matches!(k, stat::INPUT_PRIMITIVE | stat::GS_OUTPUT_TOPOLOGY) && name.starts_with("gs") {
+                    continue;
+                }
+                // Nor did it fill the tessellation words (control points,
+                // output primitive, partitioning, domain).
+                if (stat::CONTROL_POINTS..=stat::TESSELLATOR_DOMAIN).contains(&k) {
+                    continue;
+                }
+                assert_eq!(o, t, "{name}: STAT word {k}: {ours:?} / {theirs:?}");
+            }
+        }
+        // ps_int: two xors are its bitwise instructions (shifts and
+        // countbits are not).
+        assert_eq!(testdata("ps_int").stat(stat::BITWISE), 2);
+        assert_eq!(stat::count(container(bytes("gs_quad")).unwrap().iter().find(|(t, _)| t == b"SHDR").unwrap().1)[stat::GS_OUTPUT_TOPOLOGY], 5);
+    }
+
+    #[test]
+    fn otw_compiled_shaders_carry_a_stat_chunk() {
+        let source = "uint4 main(nointerpolation uint4 a : A) : SV_Target { return (a & 3) | (a ^ 5) + countbits(a.x); }";
+        let code = super::super::compile(source, &[], "main", "ps_5_0", 0).unwrap();
+        let r = reflect(&code).unwrap();
+        assert_eq!(r.stats.len(), 37);
+        assert_eq!(r.stats, stat::count(container(&code).unwrap().iter().find(|(t, _)| t == b"SHEX").unwrap().1));
+        // and, xor, or.
+        assert_eq!(r.stat(stat::BITWISE), 3, "{:?}", r.stats);
+        assert!(r.stat(stat::INSTRUCTIONS) > 4);
+        let code = super::super::compile(include_str!("../../../../otw-shader/src/dxbc/testdata/hs_quad.hlsl"), &[], "main", "hs_5_0", 0).unwrap();
+        let r = reflect(&code).unwrap();
+        assert_eq!(
+            [r.stat(stat::CONTROL_POINTS), r.stat(stat::HS_OUTPUT_PRIMITIVE), r.stat(stat::HS_PARTITIONING), r.stat(stat::TESSELLATOR_DOMAIN)],
+            [4, 3, 1, 3]
+        );
+    }
+
+    #[test]
+    fn what_a_program_requires_is_in_its_sfi0() {
+        let ps = "[earlydepthstencil] float4 main() : SV_Target { return 1; }";
+        let r = reflect(&super::super::compile(ps, &[], "main", "ps_5_0", 0).unwrap()).unwrap();
+        assert_eq!(r.requires, 2);
+        let vs = "RWBuffer<uint> hits : register(u9); float4 main(uint id : SV_VertexID) : SV_Position { hits[id] = 1; return 0; }";
+        let r = reflect(&super::super::compile(vs, &[], "main", "vs_5_0", 0).unwrap()).unwrap();
+        assert_eq!(r.requires, 4 | 8);
+        let plain = reflect(&super::super::compile("float4 main() : SV_Target { return 1; }", &[], "main", "ps_5_0", 0).unwrap()).unwrap();
+        assert_eq!(plain.requires, 0);
+        // A container with no SFI0: nothing required.
+        assert_eq!(testdata("ps_int").requires, 0);
+    }
+
+    #[test]
+    fn default_values_and_user_packed_bindings_as_vkd3d_writes_them() {
+        let source = include_str!("testdata/ps_defaults.hlsl");
+        let theirs = reflect(include_bytes!("testdata/ps_defaults.dxbc")).unwrap();
+        let ours = reflect(&super::super::compile(source, &[], "main", "ps_5_0", 0).unwrap()).unwrap();
+        for t in &theirs.cbuffers {
+            let o = ours.cbuffer(&t.name).unwrap_or_else(|| panic!("no {}", t.name));
+            let named = |c: &CBuffer| c.variables.iter().map(|v| (v.name.clone(), v.offset, v.size, v.default.clone())).collect::<Vec<_>>();
+            assert_eq!(named(o), named(t), "{}", t.name);
+        }
+        let float = |b: &[u8], k: usize| f32::from_le_bytes(b[4 * k..4 * k + 4].try_into().unwrap());
+        let globals = theirs.cbuffer("$Globals").unwrap();
+        // float4x4 m = { 1, ..., 16 }, by columns: the first register 1, 2,
+        // 3, 4, the second 5, 6, 7, 8.
+        let m = globals.variables.iter().find(|v| v.name == "m").unwrap().default.clone().unwrap();
+        assert_eq!([float(&m, 0), float(&m, 1), float(&m, 4)], [1.0, 2.0, 5.0]);
+        assert!(globals.variables.iter().find(|v| v.name == "plain").unwrap().default.is_none());
+        let flags = |r: &Reflection, n: &str| r.binding(n).unwrap().flags;
+        for n in ["samp", "tex", "$Globals", "Tint"] {
+            assert_eq!(flags(&ours, n), flags(&theirs, n), "{n}");
+        }
+        // Placed by the program: samp (s2) and Tint (b1); tex and $Globals
+        // by the compiler.
+        assert_eq!([flags(&ours, "samp"), flags(&ours, "tex"), flags(&ours, "$Globals"), flags(&ours, "Tint")], [1, 12, 0, 1]);
+    }
+
+    #[test]
+    fn a_matrix_default_by_rows_and_by_columns() {
+        // float2x3: initializer values 1..6; value k goes to row k % 2,
+        // column k / 2.
+        let source = "float2x3 c = { 1, 2, 3, 4, 5, 6 }; row_major float2x3 r = { 1, 2, 3, 4, 5, 6 };
+            float4 main() : SV_Target { return c[1].x + r[1].y; }";
+        let ours = reflect(&super::super::compile(source, &[], "main", "ps_5_0", 0).unwrap()).unwrap();
+        let globals = ours.cbuffer("$Globals").unwrap();
+        let words = |n: &str| -> Vec<f32> {
+            let d = globals.variables.iter().find(|v| v.name == n).unwrap().default.clone().unwrap();
+            d.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
+        };
+        // By columns: column j in register j, its rows .x and .y.
+        assert_eq!(words("c"), [1.0, 2.0, 0.0, 0.0, 3.0, 4.0, 0.0, 0.0, 5.0, 6.0]);
+        // By rows: row 0 (values 0, 2, 4), then row 1.
+        assert_eq!(words("r"), [1.0, 3.0, 5.0, 0.0, 2.0, 4.0, 6.0]);
     }
 
     #[test]
@@ -834,12 +1071,13 @@ mod tests {
         // Samplers, then shader resources, UAVs, constant buffers.
         assert_eq!(names, ["shadow", "colours", "particles", "heights", "hits", "Frame", "$Globals"]);
         let b = |n: &str| r.binding(n).unwrap().clone();
-        assert_eq!((b("shadow").input_type, b("shadow").bind_point, b("shadow").flags), (3, 3, 2));
+        // A comparison sampler (2) placed by the program (1).
+        assert_eq!((b("shadow").input_type, b("shadow").bind_point, b("shadow").flags), (3, 3, 3));
         assert_eq!((b("colours").input_type, b("colours").return_type, b("colours").dimension, b("colours").bind_point), (2, 5, 4, 2));
         // StructuredBuffer<Particle>: structured, mixed, buffer, stride 24.
         assert_eq!((b("particles").input_type, b("particles").return_type, b("particles").dimension, b("particles").samples), (5, 6, 1, 24));
         // RWTexture2D<float>: RW typed, float, 2D, one component.
-        assert_eq!((b("heights").input_type, b("heights").return_type, b("heights").dimension, b("heights").flags, b("heights").bind_point), (4, 5, 4, 0, 1));
+        assert_eq!((b("heights").input_type, b("heights").return_type, b("heights").dimension, b("heights").flags, b("heights").bind_point), (4, 5, 4, 1, 1));
         assert_eq!((b("hits").input_type, b("hits").samples, b("hits").bind_point), (6, 4, 0));
         assert_eq!((b("Frame").input_type, b("Frame").bind_point), (0, 1));
         // $Globals goes to the first free slot.

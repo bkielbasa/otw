@@ -16,6 +16,7 @@ mod gen;
 mod intrinsics;
 mod objects;
 pub mod parse;
+mod phases;
 pub mod reflect;
 pub mod types;
 #[cfg(test)]
