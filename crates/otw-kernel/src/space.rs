@@ -103,6 +103,11 @@ pub struct CpuFlags {
     pub stop: std::sync::atomic::AtomicBool,
     /// It was interrupted to service an external event for its process.
     pub interrupt: std::sync::atomic::AtomicBool,
+    /// Held by another thread from setting `stop` to its `uc_emu_stop`,
+    /// and by the CPU while it takes the stops (`take_stops`): the
+    /// engine's stop request a CPU forgets with the flag is never one
+    /// asked for later (#423).
+    stopping: Mutex<()>,
     /// Tests: run between the stop check and the engine's start
     /// (`run_guest`), as a host thread descheduled there would wait.
     #[cfg(test)]
@@ -144,6 +149,47 @@ impl CpuFlags {
         let result = uc.emu_start(begin, until, timeout, count);
         unsafe { otw_watch_stop(handle, previous) };
         Some(result)
+    }
+
+    /// Stop the CPU from another thread: `stop`, then its engine.
+    pub fn request_stop(&self, engine: usize) {
+        use std::sync::atomic::Ordering;
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
+        }
+        let _stopping = self.stopping.lock().unwrap_or_else(|p| p.into_inner());
+        self.stop.store(true, Ordering::SeqCst);
+        // SAFETY: an engine leaves its process's list (detach) before it is
+        // closed; uc_emu_stop may be called from another thread.
+        unsafe { uc_emu_stop(engine as *mut std::ffi::c_void) };
+    }
+
+    /// The CPU's run of guest code ended: take the stops asked of it
+    /// (stopped, interrupted), and with them its engine's stop request.
+    ///
+    /// Unicorn has one stop request per engine and only a new
+    /// `uc_emu_start` clears it. A nested level (a window procedure
+    /// DispatchMessageW runs) that a stop reached as it ended, or whose
+    /// stop's `uc_emu_stop` came only after the level had ended, took the
+    /// flag but left the request: back in the hook that ran it, the outer
+    /// level stopped too, with no flag to say why, and ended as though
+    /// the guest had (32-bit Firefox's main thread: "guest stopped
+    /// without calling ExitProcess" right after DispatchMessageW, #423).
+    pub fn take_stops<D>(&self, uc: &mut Unicorn<'_, D>) -> (bool, bool) {
+        use std::sync::atomic::Ordering;
+        unsafe extern "C" {
+            fn otw_clear_stop(uc: *mut std::ffi::c_void);
+        }
+        let _stopping = self.stopping.lock().unwrap_or_else(|p| p.into_inner());
+        let stopped = self.stop.swap(false, Ordering::SeqCst);
+        let interrupted = self.interrupt.swap(false, Ordering::SeqCst);
+        if stopped || interrupted {
+            // SAFETY: the CPU's own engine, open, out of `uc_emu_start` at
+            // this level; every `uc_emu_stop` that went with the flags
+            // came before (`stopping`).
+            unsafe { otw_clear_stop(uc.get_handle() as *mut std::ffi::c_void) };
+        }
+        (stopped, interrupted)
     }
 
     /// The CPU leaves a hook (an API call, a system call, a fault) for
@@ -544,9 +590,6 @@ impl AddressSpace {
     /// before they run guest code or touch memory again).
     fn barrier(&self, me: u32) {
         use std::sync::atomic::Ordering;
-        unsafe extern "C" {
-            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
-        }
         let (target, others) = {
             let inner = self.lock();
             let others: Vec<(u32, usize, Arc<CpuFlags>)> = inner
@@ -562,10 +605,7 @@ impl AddressSpace {
         }
         for (_, handle, flags) in &others {
             if flags.in_guest.load(Ordering::SeqCst) {
-                flags.stop.store(true, Ordering::SeqCst);
-                // SAFETY: an engine leaves this list (detach) before it is
-                // closed; uc_emu_stop may be called from another thread.
-                unsafe { uc_emu_stop(*handle as *mut std::ffi::c_void) };
+                flags.request_stop(*handle);
             }
         }
         let started = std::time::Instant::now();
@@ -603,6 +643,7 @@ impl AddressSpace {
         // its way back (`back_to_guest`, #363).
         let inner = self.lock();
         for &(handle, ref flags) in inner.engines.values() {
+            let _stopping = flags.stopping.lock().unwrap_or_else(|p| p.into_inner());
             flags.interrupt.store(true, Ordering::SeqCst);
             flags.stop.store(true, Ordering::SeqCst);
             if flags.in_guest.load(Ordering::SeqCst) {

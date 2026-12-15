@@ -605,6 +605,15 @@ const uint8_t *otw_watch_stop(uc_engine *uc, const uint8_t *flag)
     return previous;
 }
 
+/* OTW (#423): forget the stop request of a run that has ended: the
+ * embedder took the stop it went with (a nested uc_emu_start returning
+ * with it set would otherwise stop the outer one too). */
+UNICORN_EXPORT
+void otw_clear_stop(uc_engine *uc)
+{
+    uc->stop_request = false;
+}
+
 /* OTW (#410), tests only: call `fn(data)` (NULL: nothing) as vm_start
  * begins, before it clears the stop and exit requests of earlier runs,
  * standing in for the thread that started the run being off its CPU

@@ -571,8 +571,7 @@ fn emulate(
                 });
             }
             last_grant = None;
-            let stopped = flags.stop.swap(false, Ordering::SeqCst);
-            let interrupted = flags.interrupt.swap(false, Ordering::SeqCst);
+            let (stopped, interrupted) = flags.take_stops(uc);
             if (stopped || interrupted) && result.is_ok() {
                 let (worker, process) = {
                     let s = state.borrow();

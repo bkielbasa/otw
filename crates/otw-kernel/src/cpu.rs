@@ -908,8 +908,7 @@ fn emulate(
             }
             last_grant = None;
             // Stopped to apply another CPU's unmap or service an external event: go on if not ended.
-            let stopped = flags.stop.swap(false, Ordering::SeqCst);
-            let interrupted = flags.interrupt.swap(false, Ordering::SeqCst);
+            let (stopped, interrupted) = flags.take_stops(uc);
             if (stopped || interrupted) && result.is_ok() {
                 let (worker, process, x64) = {
                     let s = state.borrow();
@@ -4017,6 +4016,106 @@ mod tests {
         main.emu_start(CODE, CODE + code.len() as u64, 0, 0).unwrap();
         assert_eq!(main.reg_read(Reg::EAX).unwrap(), 0x2222_2222, "the program reads the memory there now, not the freed memory");
         assert_eq!(main.reg_read(Reg::EBX).unwrap(), 0x2222_2222);
+    }
+
+    /// A CPU whose outer level runs an "API call" (a nop, hooked) that
+    /// runs guest code nested and then returns to its caller, as
+    /// DispatchMessageW runs a window procedure; the program goes on with
+    /// `mov eax, 1` up to the outer level's end. `during` runs in the
+    /// nested level's first instruction, `after` once the nested level
+    /// has ended. The outer level's result, EAX and EIP.
+    fn outer_level_after_a_nested_one(
+        during: impl Fn(&mut Unicorn<'_, ()>, &super::super::space::CpuFlags) + 'static,
+        after: impl Fn(&mut Unicorn<'_, ()>, &super::super::space::CpuFlags) + 'static,
+    ) -> (Result<(), uc_error>, u64, u64) {
+        const CODE: u64 = 0x0040_0000;
+        const CALLBACK: u64 = 0x0040_0100;
+        let process = ProcessShared::new(true);
+        let lock = process.lock.clone();
+        let mut uc = thread_cpu(false).unwrap();
+        let state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        let cursor = process.space.attach(&mut uc);
+        state.borrow_mut().cursor = Some(cursor);
+        let flags = state.borrow().flags.clone();
+        process.space.register(cursor, uc.get_handle() as usize, flags.clone());
+        map_in(&mut uc, &state, CODE, 0x1000).unwrap();
+        // nop (the call); mov eax, 1
+        uc.mem_write(CODE, &[0x90, 0xB8, 0x01, 0x00, 0x00, 0x00]).unwrap();
+        // The window procedure: mov ebx, 2; nop (the level's end).
+        uc.mem_write(CALLBACK, &[0xBB, 0x02, 0x00, 0x00, 0x00, 0x90]).unwrap();
+        let (hook_state, hook_flags) = (state.clone(), flags.clone());
+        uc.add_code_hook(CODE, CODE, move |uc, _, _| {
+            let _entry = HookEntry::new(uc, &hook_state, &lock);
+            hook_state.borrow_mut().levels.push(0);
+            let nested = emulate(uc, &hook_state, CALLBACK, CALLBACK as u32 + 5, 0, 0);
+            hook_state.borrow_mut().levels.pop();
+            assert_eq!(nested, Ok(()));
+            after(uc, &hook_flags);
+            // The call returns to its caller.
+            uc.reg_write(Reg::EIP, CODE + 1).unwrap();
+        })
+        .unwrap();
+        let during_flags = flags.clone();
+        uc.add_code_hook(CALLBACK, CALLBACK, move |uc, _, _| during(uc, &during_flags)).unwrap();
+        uc.reg_write(Reg::EAX, 0).unwrap();
+        let result = emulate(&mut uc, &state, CODE, CODE as u32 + 6, 0, 0);
+        let (eax, eip) = (uc.reg_read(Reg::EAX).unwrap(), uc.reg_read(Reg::EIP).unwrap());
+        process.space.detach(cursor);
+        (result, eax, eip)
+    }
+
+    /// #423: another thread's stop (an unmap's barrier) that reaches a
+    /// nested level as it ends (a window procedure DispatchMessageW ran)
+    /// ends just that level: the level takes the flag, and Unicorn's stop
+    /// request with it. It used to stay set, and the outer level stopped
+    /// as soon as the call returned, with no flag to say why, and ended
+    /// as though the guest had: 32-bit Firefox's main thread, "guest
+    /// stopped without calling ExitProcess" right after DispatchMessageW
+    /// or PeekMessageW.
+    #[test]
+    fn a_stop_that_ends_a_nested_level_does_not_end_the_outer_one() {
+        let (result, eax, eip) = outer_level_after_a_nested_one(
+            |uc, flags| {
+                flags.request_stop(uc.get_handle() as usize);
+                // The level reached its end as the stop came.
+                uc.reg_write(Reg::EIP, 0x0040_0105).unwrap();
+            },
+            |_, _| {},
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!((eax, eip), (1, 0x0040_0006), "the outer level runs on to its end");
+    }
+
+    /// #423: a stop asked for (flag, then engine) once the nested level
+    /// has ended is the outer level's to take: it stops, sees the flag
+    /// and goes on, as for any stop (no end without a reason).
+    #[test]
+    fn a_stop_asked_for_after_a_nested_level_ended_is_the_outer_levels() {
+        let (result, eax, eip) = outer_level_after_a_nested_one(|_, _| {}, |uc, flags| flags.request_stop(uc.get_handle() as usize));
+        assert_eq!(result, Ok(()));
+        assert_eq!((eax, eip), (1, 0x0040_0006), "the outer level runs on to its end");
+    }
+
+    /// #423: a CPU takes a stop with its engine's stop request: none is
+    /// left to stop code the engine runs on with in the same
+    /// `uc_emu_start` (an outer level, back from a hook).
+    #[test]
+    fn taking_a_stop_takes_the_engines_stop_request_with_it() {
+        let mut uc = engine32(false);
+        // 0x1000: nop (hooked); mov eax, 1
+        uc.mem_write(0x1000, &[0x90, 0xB8, 0x01, 0x00, 0x00, 0x00]).unwrap();
+        let flags = Arc::new(super::super::space::CpuFlags::default());
+        let hook_flags = flags.clone();
+        uc.add_code_hook(0x1000, 0x1000, move |uc, _, _| {
+            hook_flags.request_stop(uc.get_handle() as usize);
+            assert_eq!(hook_flags.take_stops(uc), (true, false));
+            assert_eq!(hook_flags.take_stops(uc), (false, false), "taken once");
+            uc.reg_write(Reg::EIP, 0x1001).unwrap();
+        })
+        .unwrap();
+        uc.emu_start(0x1000, 0x1006, 0, 0).unwrap();
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 1, "no stop left once taken");
+        assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1006);
     }
 
     #[test]
