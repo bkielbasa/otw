@@ -161,7 +161,10 @@ fn load_library_from(
     if subsystem_only(&file) {
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     }
-    let Some((guest_path, bytes, identity)) = find_dll(ctx, requested, &mut |guest| brokered_read(ctx, memory, guest)) else {
+    // A data file may be of either kind; a DLL to run, the process's.
+    let process = Bitness::of(memory);
+    let wanted = (flags & AS_DATAFILE == 0).then_some(process);
+    let Some((guest_path, bytes, identity)) = find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest)) else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     };
@@ -282,6 +285,7 @@ fn load_library_from(
 /// neither loaded, on disk, nor the system's, or a function one lacks.
 fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &PeImage) -> Option<dlls::Missing> {
     let x64 = image.is64;
+    let wanted = Bitness { x64, arm64: image.is_arm64() };
     dlls::missing_dependency(image, &mut |dll| {
         let file = file_name(dll);
         if let Some(base) = find_loaded(ctx, &file) {
@@ -299,7 +303,7 @@ fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &Pe
                 }
             })));
         }
-        let (_, bytes, _) = find_dll(ctx, dll, &mut |guest| brokered_read(ctx, memory, guest))?;
+        let (_, bytes, _) = find_dll(ctx, dll, Some(wanted), &mut |guest| brokered_read(ctx, memory, guest))?;
         let found = PeImage::parse(bytes).ok().filter(|found| found.is64 == x64 && found.is_arm64() == image.is_arm64())?;
         Some(dlls::Found::File(found))
     })
@@ -362,6 +366,49 @@ fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
 /// NT's `System32`), then the Windows folder.
 pub const SYSTEM_FOLDERS: [&str; 3] = ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYSTEM32", "C:\\WINDOWS"];
 
+/// 64-bit Windows' system folder for 32-bit programs: a 32-bit process
+/// asking for `System32` is shown this folder (the file system
+/// redirector), so the 32-bit DLLs live there under the same names as the
+/// 64-bit ones in `System32` (the .NET Framework's `*_clr0400.dll`, #444).
+/// A 32-bit process looks here before `SYSTEM32`.
+pub const SYSWOW64: &str = "C:\\WINDOWS\\SysWOW64";
+
+/// The kind of process a DLL is loaded into, and so the kind of DLL file
+/// a search by name takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bitness {
+    pub x64: bool,
+    pub arm64: bool,
+}
+
+impl Bitness {
+    /// The process's own.
+    pub fn of(memory: &dyn GuestMemory) -> Bitness {
+        Bitness { x64: memory.ptr_size() == 8, arm64: memory.is_arm64() }
+    }
+
+    /// Whether a file found by name is one this process can load: a PE of
+    /// its own kind, or (in a 64-bit process) a .NET assembly of IL only
+    /// built for any CPU. Windows' loader goes on searching past a DLL of
+    /// the other kind (a 64-bit DLL on the PATH of a 32-bit program); a
+    /// file that is no PE at all is taken, and refused when it is loaded.
+    pub fn fits(self, bytes: &[u8]) -> bool {
+        let u16_at = |at: usize| bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+        let Some(pe) = bytes.get(0x3C..0x40).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize) else { return true };
+        if bytes.get(pe..pe + 4) != Some(b"PE\0\0".as_slice()) {
+            return true;
+        }
+        let (Some(machine), Some(magic)) = (u16_at(pe + 4), u16_at(pe + 24)) else { return true };
+        let is64 = magic == 0x20B;
+        if is64 != self.x64 {
+            return self.x64
+                && machine == crate::kernel::pe::IMAGE_FILE_MACHINE_I386
+                && crate::kernel::clrimage::clr_flags(bytes).is_some_and(|flags| flags & crate::kernel::clrimage::ILONLY != 0);
+        }
+        (machine == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64) == self.arm64
+    }
+}
+
 /// Whether a sandboxed process whose token may not read the DLL at
 /// `guest` may load it all the same: Windows' loader opens a DLL with
 /// NtOpenFile, which the process's broker intercepts, and the broker
@@ -386,8 +433,15 @@ fn brokered_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8]) -
 /// apart (path, size, time), under which processes share its image
 /// (`load_library`), searched for as Windows does. A file there that the
 /// process's token may not read is read when `broker` says the process's
-/// sandbox broker opened it for the process ([`brokered_read`]).
-fn find_dll(ctx: &ApiContext, requested: &str, broker: &mut dyn FnMut(&[u8]) -> bool) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>, Option<String>)> {
+/// sandbox broker opened it for the process ([`brokered_read`]). Searched
+/// for by name, a DLL not of the `wanted` kind is passed over
+/// ([`Bitness::fits`]); one given by its path is taken as it is.
+fn find_dll(
+    ctx: &ApiContext,
+    requested: &str,
+    wanted: Option<Bitness>,
+    broker: &mut dyn FnMut(&[u8]) -> bool,
+) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>, Option<String>)> {
     let has_dir = requested.contains(['\\', '/', ':']);
     let mut candidates: Vec<Vec<u8>> = Vec::new();
     let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
@@ -411,6 +465,9 @@ fn find_dll(ctx: &ApiContext, requested: &str, broker: &mut dyn FnMut(&[u8]) -> 
         candidates.push(shared.current_dir.clone());
         drop(shared);
         for dir in SYSTEM_FOLDERS {
+            if dir.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32") && wanted.is_some_and(|wanted| !wanted.x64) {
+                candidates.push(SYSWOW64.as_bytes().to_vec());
+            }
             candidates.push(dir.as_bytes().to_vec());
         }
         // Then the folders on the PATH.
@@ -436,6 +493,12 @@ fn find_dll(ctx: &ApiContext, requested: &str, broker: &mut dyn FnMut(&[u8]) -> 
             Err(_) => continue,
         };
         if let Some((bytes, identity)) = read_dll(&host) {
+            if !has_dir && wanted.is_some_and(|wanted| !wanted.fits(&bytes)) {
+                if trace() {
+                    eprintln!("[module] {}: of the other kind, passed over", String::from_utf8_lossy(&guest));
+                }
+                continue;
+            }
             return Some((guest, bytes, identity));
         }
     }
@@ -617,6 +680,66 @@ mod tests {
         assert_eq!(load_library(&ctx, &mut Unmapped, "vcruntime140.dll", 0), Err(126));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_dll_of_the_other_kind_is_passed_over_in_a_search_by_name() {
+        // #444: the .NET Framework's 32-bit runtime needs the 32-bit
+        // `*_clr0400.dll`, which 64-bit Windows keeps in SysWOW64 under
+        // the names of the 64-bit ones in System32.
+        let root = crate::win32::crt::TestDir::drive("bitness-search").kept();
+        for dir in ["APP", "WINDOWS/SYSTEM32", "WINDOWS/SysWOW64"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let x86 = pe(false, true, &[], &["_Thrd_yield"]);
+        let x64 = pe(true, true, &[], &["_Thrd_yield"]);
+        std::fs::write(root.join("WINDOWS/SYSTEM32/msvcr120_clr0400.dll"), &x64).unwrap();
+        std::fs::write(root.join("WINDOWS/SysWOW64/msvcr120_clr0400.dll"), &x86).unwrap();
+        // A 64-bit DLL in the program's folder, a 32-bit one on the system.
+        std::fs::write(root.join("APP/both.dll"), &x64).unwrap();
+        std::fs::write(root.join("WINDOWS/SYSTEM32/both.dll"), &x86).unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
+        ctx.shared.borrow_mut().current_dir = b"C:\\APP".to_vec();
+        let find = |name: &str, wanted: Option<Bitness>| find_dll(&ctx, name, wanted, &mut |_| false).map(|(guest, _, _)| String::from_utf8(guest).unwrap());
+        let (x86_process, x64_process) = (Bitness { x64: false, arm64: false }, Bitness { x64: true, arm64: false });
+        assert_eq!(find("msvcr120_clr0400.dll", Some(x86_process)).as_deref(), Some("C:\\WINDOWS\\SysWOW64\\msvcr120_clr0400.dll"));
+        assert_eq!(find("msvcr120_clr0400.dll", Some(x64_process)).as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\msvcr120_clr0400.dll"));
+        assert_eq!(find("both.dll", Some(x86_process)).as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\both.dll"), "the program's 64-bit copy passed over");
+        assert_eq!(find("both.dll", Some(x64_process)).as_deref(), Some("C:\\APP\\both.dll"));
+        // Any kind (a data file), and a DLL given by its path: the first.
+        assert_eq!(find("both.dll", None).as_deref(), Some("C:\\APP\\both.dll"));
+        assert_eq!(find("C:\\APP\\both.dll", Some(x86_process)).as_deref(), Some("C:\\APP\\both.dll"));
+        // None of the right kind: not found.
+        std::fs::remove_file(root.join("WINDOWS/SysWOW64/msvcr120_clr0400.dll")).unwrap();
+        assert_eq!(find("msvcr120_clr0400.dll", Some(x86_process)), None);
+
+        // What a 32-bit DLL needs is looked for among the 32-bit DLLs.
+        let runtime = pe(false, true, &[("msvcr120_clr0400.dll", &["_Thrd_yield"])], &["GetRequestedRuntimeInfo"]);
+        std::fs::write(root.join("APP/mscoreei.dll"), runtime).unwrap();
+        let load = || load_library(&ctx, &mut Unmapped, "C:\\APP\\mscoreei.dll", 0);
+        assert_eq!(load(), Err(126), "only the 64-bit one: ERROR_MOD_NOT_FOUND");
+        std::fs::write(root.join("WINDOWS/SysWOW64/msvcr120_clr0400.dll"), &x86).unwrap();
+        assert_eq!(load(), Err(8), "found: on to mapping it");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_process_loads_dlls_of_its_own_kind_and_any_cpu_assemblies() {
+        let (x86, x64, arm64) =
+            (Bitness { x64: false, arm64: false }, Bitness { x64: true, arm64: false }, Bitness { x64: true, arm64: true });
+        let dll32 = pe(false, true, &[("mscoree.dll", &["_CorDllMain"])], &[]);
+        let dll64 = pe(true, true, &[], &[]);
+        let dll_arm64 = crate::kernel::pe::testing::pe_for_machine(crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64, true, true, &[], &[]);
+        let any_cpu = crate::kernel::pe::testing::with_clr_header(dll32.clone(), 1);
+        assert!(x86.fits(&dll32) && !x86.fits(&dll64) && !x86.fits(&dll_arm64));
+        assert!(x64.fits(&dll64) && !x64.fits(&dll32) && !x64.fits(&dll_arm64));
+        assert!(arm64.fits(&dll_arm64) && !arm64.fits(&dll64));
+        // An assembly of IL only, built for any CPU, in both.
+        assert!(x64.fits(&any_cpu) && x86.fits(&any_cpu));
+        // Not a PE: taken, and refused when loaded.
+        assert!(x86.fits(b"MZ") && x64.fits(b""));
     }
 
     /// LOAD_WITH_ALTERED_SEARCH_PATH (regsvr32's): the DLLs a DLL given by
@@ -835,15 +958,15 @@ mod broker_tests {
         ctx.shared.borrow_mut().token = lockdown;
         ctx.shared.borrow_mut().program_path = b"C:\\Program Files\\Mozilla Firefox\\firefox.exe".to_vec();
         let mut m = Brokered::new(&ctx, user.clone(), &[], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
-        assert!(find_dll(&ctx, "late.dll", &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none(), "no interception: refused");
+        assert!(find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none(), "no interception: refused");
         let mut m = Brokered::new(&ctx, user, &["NtOpenFile"], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
-        let (guest, bytes, _) = find_dll(&ctx, "late.dll", &mut |guest| brokered_read(&ctx, &mut m, guest)).expect("loaded");
+        let (guest, bytes, _) = find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest)).expect("loaded");
         assert_eq!(guest, b"C:\\Program Files\\Mozilla Firefox\\late.dll");
         assert_eq!(bytes.as_slice(), b"MZ late");
         // Only the file that is there was asked for.
         assert_eq!(m.calls, [("NtOpenFile".to_string(), "\\??\\C:\\Program Files\\Mozilla Firefox\\late.dll".to_string())]);
         // Outside the policy: not loaded.
-        assert!(find_dll(&ctx, "C:\\Users\\U\\planted.dll", &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none());
+        assert!(find_dll(&ctx, "C:\\Users\\U\\planted.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest)).is_none());
         assert_eq!(m.calls.len(), 2);
     }
 }
