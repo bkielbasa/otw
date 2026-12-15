@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [mkdir is no longer a lock: uutils coreutils and the oldest trick in shell scripting](2026-12-15-mkdir-is-no-longer-a-lock.md) (#430)
 - [The allocator inlined fifty thousand times: what -Zshare-generics was really saving on ARM64](2026-12-15-the-allocator-inlined-fifty-thousand-times.md) (#422)
 - [mov cl, 13h; jmp CommonUnimpStub: how Windows 95 stubbed the NT-only API](2026-12-15-windows-95-common-unimp-stub.md) (#388)
 - [Asking real Windows: hosted CI runners as an oracle for undocumented behaviour](2026-12-15-windows-runners-as-an-oracle.md) (#325, #418)

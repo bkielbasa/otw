@@ -1,3 +1,10 @@
 # OTW's committed fonts (fonts/): binary, no text diffs.
 *.ttf binary
 *.TTF binary
+
+# fxc reference output compared byte for byte by the reflection tests (#432):
+# keep LF on Windows checkouts too.
+crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/*.txt text eol=lf
+crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/*.asm text eol=lf
+crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/*.hlsl text eol=lf
+crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/*.dxbc binary
