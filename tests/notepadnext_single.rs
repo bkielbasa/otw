@@ -46,10 +46,11 @@ fn a_second_notepadnext_hands_its_file_to_the_first_and_exits() {
         let _ = fs::remove_file(otw.join(stale));
     }
     fs::write(otw.join("handed.txt"), "handed over").unwrap();
-    // The batch waits for events, not for a time (#446). `timeout /t N`
-    // is no clock here (a program alone sleeps 50 ms at most per Sleep, #448),
-    // so "wait 45 s, run the second, wait 20 s" gave the first copy about
-    // two seconds to start and one to open the file. Under load the first
+    // The batch waits for events, not for a time (#446). While a program
+    // alone slept 50 ms at most per Sleep (#448, since fixed: `timeout`
+    // now counts real seconds), "wait 45 s, run the second, wait 20 s"
+    // gave the first copy about two seconds to start and one to open the
+    // file; fixed waits would now cost 65 s instead. Under load the first
     // was sometimes still drawing its window when the second came: the
     // second waits only 100 ms for an answer (SingleApplication's
     // sendMessage), then leaves without handing over its file, as it
