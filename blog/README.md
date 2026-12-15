@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A thread parked in the panic hook: why a Rust test binary printed `test result: ok` and then ran for 25 hours](2026-12-15-a-thread-parked-in-the-panic-hook.md) (#453)
 - [The pointers RtlVirtualUnwind forgot: how a .NET catch came back with another frame's registers](2026-12-15-the-pointers-rtlvirtualunwind-forgot.md) (#450, #451)
 - [An AppContainer's Global\ is not the global namespace, and a Low AppContainer is checked as Medium](2026-12-15-an-appcontainers-global-namespace.md) (#449)
 - [An exception thrown while unwinding: collided unwinds, and a catch that never returns to its caller](2026-12-15-collided-unwinds.md) (#437)
