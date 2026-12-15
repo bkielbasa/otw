@@ -6,10 +6,12 @@
 //! for composition) and children in z-order, bottom first. A point of a
 //! visual's own space goes to its parent's as `transform(p) + offset`,
 //! and its clip (a rectangle in its own space, applied before the
-//! transform, as DirectComposition does) holds for its content and its
-//! children. Composing a target walks its root's tree into a list of
-//! [`Layer`]s, each a picture placed and clipped in the target's space,
-//! and [`compose`] draws them bottom first.
+//! transform, as DirectComposition does; a clip object's may have round
+//! corners, #380) holds for its content and its children. The transform
+//! is a matrix or a transform object (#377), which is taken as it is at
+//! each composition. Composing a target walks its root's tree into a
+//! list of [`Layer`]s, each a picture placed and clipped in the target's
+//! space, and [`compose`] draws them bottom first.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -38,13 +40,203 @@ pub fn apply(m: &Matrix, x: f32, y: f32) -> (f32, f32) {
     (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
 }
 
-fn invert(m: &Matrix) -> Option<Matrix> {
+pub fn invert(m: &Matrix) -> Option<Matrix> {
     let det = m[0] * m[3] - m[1] * m[2];
     if det.abs() < 1e-12 {
         return None;
     }
     let (a, b, c, d) = (m[3] / det, -m[1] / det, -m[2] / det, m[0] / det);
     Some([a, b, c, d, -(m[4] * a + m[5] * c), -(m[4] * b + m[5] * d)])
+}
+
+/// A 3D transform (D3DMATRIX): rows of four, a point a row vector on
+/// the left, the offset in the last row.
+pub type Matrix3D = [f32; 16];
+
+pub const IDENTITY_3D: Matrix3D = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+/// `a` then `b`, in 3D.
+pub fn then_3d(a: &Matrix3D, b: &Matrix3D) -> Matrix3D {
+    let mut out = [0.0; 16];
+    for row in 0..4 {
+        for column in 0..4 {
+            out[row * 4 + column] = (0..4).map(|k| a[row * 4 + k] * b[k * 4 + column]).sum();
+        }
+    }
+    out
+}
+
+/// A 2D transform as a 3D one (z unchanged).
+pub fn to_3d(m: &Matrix) -> Matrix3D {
+    [m[0], m[1], 0.0, 0.0, m[2], m[3], 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, m[4], m[5], 0.0, 1.0]
+}
+
+/// A 3D transform seen from the front with no perspective: what it does
+/// to the plane z = 0, x and y kept.
+pub fn flatten(m: &Matrix3D) -> Matrix {
+    [m[0], m[1], m[4], m[5], m[12], m[13]]
+}
+
+/// A DirectComposition transform object (#377): what
+/// IDCompositionDevice's Create*Transform* make. Each 2D one is a
+/// [`Matrix`] once its properties are known, a 3D one a [`Matrix3D`];
+/// angles are in degrees, clockwise on the screen (y down). Groups hold
+/// other transform objects, applied first to last.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Transform {
+    /// Offset x, y.
+    Translate([f32; 2]),
+    /// Scale x, y, centre x, y.
+    Scale([f32; 4]),
+    /// Angle, centre x, y.
+    Rotate([f32; 3]),
+    /// Angle x, angle y, centre x, y.
+    Skew([f32; 4]),
+    Matrix(Matrix),
+    Group(Vec<u32>),
+    /// Offset x, y, z.
+    Translate3D([f32; 3]),
+    /// Scale x, y, z, centre x, y, z.
+    Scale3D([f32; 6]),
+    /// Angle, axis x, y, z, centre x, y, z.
+    Rotate3D([f32; 7]),
+    Matrix3D(Matrix3D),
+    Group3D(Vec<u32>),
+}
+
+impl Transform {
+    /// What Create*Transform* makes: one that changes nothing (scale 1,
+    /// the rotation axis z).
+    pub fn translate() -> Self {
+        Transform::Translate([0.0; 2])
+    }
+    pub fn scale() -> Self {
+        Transform::Scale([1.0, 1.0, 0.0, 0.0])
+    }
+    pub fn rotate() -> Self {
+        Transform::Rotate([0.0; 3])
+    }
+    pub fn skew() -> Self {
+        Transform::Skew([0.0; 4])
+    }
+    pub fn matrix() -> Self {
+        Transform::Matrix(IDENTITY)
+    }
+    pub fn translate_3d() -> Self {
+        Transform::Translate3D([0.0; 3])
+    }
+    pub fn scale_3d() -> Self {
+        Transform::Scale3D([1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+    }
+    pub fn rotate_3d() -> Self {
+        Transform::Rotate3D([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+    }
+    pub fn matrix_3d() -> Self {
+        Transform::Matrix3D(IDENTITY_3D)
+    }
+
+    /// Whether it is a 2D one (IDCompositionTransform): what a visual's
+    /// SetTransform and a 2D group take.
+    pub fn is_2d(&self) -> bool {
+        matches!(self, Self::Translate(_) | Self::Scale(_) | Self::Rotate(_) | Self::Skew(_) | Self::Matrix(_) | Self::Group(_))
+    }
+
+    /// Its properties, in the order of its setters (a matrix's elements
+    /// row by row).
+    pub fn properties(&mut self) -> &mut [f32] {
+        match self {
+            Self::Translate(p) => p,
+            Self::Scale(p) | Self::Skew(p) => p,
+            Self::Rotate(p) => p,
+            Self::Matrix(m) => m,
+            Self::Translate3D(p) => p,
+            Self::Scale3D(p) => p,
+            Self::Rotate3D(p) => p,
+            Self::Matrix3D(m) => m,
+            Self::Group(_) | Self::Group3D(_) => &mut [],
+        }
+    }
+
+    /// The transform objects a group holds.
+    pub fn members(&self) -> &[u32] {
+        match self {
+            Self::Group(m) | Self::Group3D(m) => m,
+            _ => &[],
+        }
+    }
+
+    /// It as a 3D transform; `lookup` finds a group's members (one
+    /// missing, or a group nested too deep, counts as none).
+    pub fn matrix_3d_of(&self, lookup: &dyn Fn(u32) -> Option<Transform>) -> Matrix3D {
+        self.resolve(lookup, 0)
+    }
+
+    /// It as a 2D transform (a 3D one flattened, [`flatten`]).
+    pub fn matrix_of(&self, lookup: &dyn Fn(u32) -> Option<Transform>) -> Matrix {
+        flatten(&self.resolve(lookup, 0))
+    }
+
+    fn resolve(&self, lookup: &dyn Fn(u32) -> Option<Transform>, depth: usize) -> Matrix3D {
+        let about = |m: Matrix3D, c: [f32; 3]| {
+            let to = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -c[0], -c[1], -c[2], 1.0];
+            let back = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, c[0], c[1], c[2], 1.0];
+            then_3d(&then_3d(&to, &m), &back)
+        };
+        let scale = |s: [f32; 3]| [s[0], 0.0, 0.0, 0.0, 0.0, s[1], 0.0, 0.0, 0.0, 0.0, s[2], 0.0, 0.0, 0.0, 0.0, 1.0];
+        match self {
+            Self::Translate([x, y]) => to_3d(&[1.0, 0.0, 0.0, 1.0, *x, *y]),
+            Self::Translate3D([x, y, z]) => {
+                let mut m = IDENTITY_3D;
+                m[12..15].copy_from_slice(&[*x, *y, *z]);
+                m
+            }
+            Self::Scale([sx, sy, cx, cy]) => about(scale([*sx, *sy, 1.0]), [*cx, *cy, 0.0]),
+            Self::Scale3D([sx, sy, sz, cx, cy, cz]) => about(scale([*sx, *sy, *sz]), [*cx, *cy, *cz]),
+            Self::Rotate([angle, cx, cy]) => about(rotation(*angle, [0.0, 0.0, 1.0]), [*cx, *cy, 0.0]),
+            Self::Rotate3D([angle, ax, ay, az, cx, cy, cz]) => about(rotation(*angle, [*ax, *ay, *az]), [*cx, *cy, *cz]),
+            Self::Skew([ax, ay, cx, cy]) => {
+                let (tx, ty) = (ax.to_radians().tan(), ay.to_radians().tan());
+                about(to_3d(&[1.0, ty, tx, 1.0, 0.0, 0.0]), [*cx, *cy, 0.0])
+            }
+            Self::Matrix(m) => to_3d(m),
+            Self::Matrix3D(m) => *m,
+            Self::Group(members) | Self::Group3D(members) => {
+                if depth > 16 {
+                    return IDENTITY_3D;
+                }
+                members
+                    .iter()
+                    .filter_map(|&t| lookup(t))
+                    .fold(IDENTITY_3D, |m, t| then_3d(&m, &t.resolve(lookup, depth + 1)))
+            }
+        }
+    }
+}
+
+/// A rotation by `angle` degrees about `axis` through the origin,
+/// clockwise on the screen about z (as D2D's), the identity about no
+/// axis.
+fn rotation(angle: f32, axis: [f32; 3]) -> Matrix3D {
+    let length = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    if length == 0.0 || !length.is_finite() {
+        return IDENTITY_3D;
+    }
+    let [x, y, z] = axis.map(|v| v / length);
+    let (s, c) = angle.to_radians().sin_cos();
+    let t = 1.0 - c;
+    // Rodrigues' rotation for column vectors, transposed for rows.
+    let col = [
+        [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+        [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+        [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+    ];
+    let mut m = IDENTITY_3D;
+    for row in 0..3 {
+        for column in 0..3 {
+            m[row * 4 + column] = col[column][row];
+        }
+    }
+    m
 }
 
 /// A rectangle (left, top, right, bottom).
@@ -67,6 +259,78 @@ fn intersect(a: &Bounds, b: &Bounds) -> Bounds {
     [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
 }
 
+/// An IDCompositionRectangleClip (#380): a rectangle and the radii of
+/// its corners, [`RADII`] in order. A corner with either radius 0 is
+/// square; one with both is a quarter of an ellipse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RectClip {
+    pub rect: Bounds,
+    pub radii: [f32; 8],
+}
+
+/// The radii of a [`RectClip`], in the order of its setters: each
+/// corner's x then y.
+pub const RADII: [&str; 8] =
+    ["TopLeftX", "TopLeftY", "TopRightX", "TopRightY", "BottomLeftX", "BottomLeftY", "BottomRightX", "BottomRightY"];
+
+impl Default for RectClip {
+    /// What CreateRectangleClip makes: no edge, square corners.
+    fn default() -> Self {
+        Self { rect: [f32::MIN, f32::MIN, f32::MAX, f32::MAX], radii: [0.0; 8] }
+    }
+}
+
+impl RectClip {
+    pub fn rect(rect: Bounds) -> Self {
+        Self { rect, ..Self::default() }
+    }
+
+    /// Whether a corner is round.
+    pub fn rounded(&self) -> bool {
+        self.radii.chunks_exact(2).any(|r| r[0] > 0.0 && r[1] > 0.0)
+    }
+
+    /// The radii, each negative one as 0, all scaled down together where
+    /// two corners on a side would overlap (as CSS and Direct2D's rounded
+    /// rectangles do).
+    pub fn radii(&self) -> [f32; 8] {
+        let r = self.radii.map(|v| if v > 0.0 { v } else { 0.0 });
+        let (w, h) = (self.rect[2] - self.rect[0], self.rect[3] - self.rect[1]);
+        let mut f = 1.0f32;
+        for (side, a, b) in [(w, r[0], r[2]), (w, r[4], r[6]), (h, r[1], r[5]), (h, r[3], r[7])] {
+            if a + b > side && a + b > 0.0 {
+                f = f.min(side.max(0.0) / (a + b));
+            }
+        }
+        r.map(|v| v * f)
+    }
+
+    /// Whether the point (`x`, `y`) of the clip's space is inside: in
+    /// the rectangle (left and top edges in, right and bottom out, as a
+    /// pixel centre is taken) and not outside a round corner's ellipse.
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        let [l, t, r, b] = self.rect;
+        if !(x >= l && x < r && y >= t && y < b) {
+            return false;
+        }
+        let radii = self.radii();
+        // Each corner: its radii and the centre of its ellipse.
+        let corners = [
+            (radii[0], radii[1], l + radii[0], t + radii[1], x < l + radii[0] && y < t + radii[1]),
+            (radii[2], radii[3], r - radii[2], t + radii[3], x > r - radii[2] && y < t + radii[3]),
+            (radii[4], radii[5], l + radii[4], b - radii[5], x < l + radii[4] && y > b - radii[5]),
+            (radii[6], radii[7], r - radii[6], b - radii[7], x > r - radii[6] && y > b - radii[7]),
+        ];
+        corners.iter().all(|&(rx, ry, cx, cy, within)| {
+            if !within || rx <= 0.0 || ry <= 0.0 {
+                return true;
+            }
+            let (dx, dy) = ((x - cx) / rx, (y - cy) / ry);
+            dx * dx + dy * dy <= 1.0
+        })
+    }
+}
+
 /// A visual's clip.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Clip {
@@ -83,6 +347,10 @@ pub enum Clip {
 pub struct Visual {
     pub offset: (f32, f32),
     pub transform: Matrix,
+    /// SetTransform(IDCompositionTransform*) (#377): the object, which
+    /// takes the place of `transform` at composition, as its properties
+    /// are then (0: none).
+    pub transform_object: u32,
     pub clip: Clip,
     /// A swap chain (or 0).
     pub content: u32,
@@ -92,7 +360,7 @@ pub struct Visual {
 
 impl Default for Visual {
     fn default() -> Self {
-        Self { offset: (0.0, 0.0), transform: IDENTITY, clip: Clip::None, content: 0, children: Vec::new() }
+        Self { offset: (0.0, 0.0), transform: IDENTITY, transform_object: 0, clip: Clip::None, content: 0, children: Vec::new() }
     }
 }
 
@@ -286,59 +554,86 @@ pub struct Layer {
     pub clip: Bounds,
     /// Blend over what is below (premultiplied alpha); else copy.
     pub blend: bool,
+    /// The clips with round corners that hold for it (#380), each with
+    /// the transform from the target's space to the clip's: a pixel
+    /// shows only where its centre is inside every one. `clip` is their
+    /// bounds already.
+    pub rounded: Vec<(Matrix, RectClip)>,
+}
+
+impl Layer {
+    /// Whether the target's point (`x`, `y`) is inside its round clips.
+    fn inside_rounded(&self, x: f32, y: f32) -> bool {
+        self.rounded.iter().all(|(back, clip)| {
+            let (cx, cy) = apply(back, x, y);
+            clip.contains(cx, cy)
+        })
+    }
 }
 
 /// The layers of `visual`'s tree, bottom first. `visual(va)` looks a
-/// visual up, `clip_of(va)` a clip object's rectangle, `content(va)` a
-/// swap chain's or a surface's pictures.
+/// visual up, `clip_of(va)` a clip object, `content(va)` a swap chain's
+/// or a surface's pictures.
 pub fn layers(
     root: u32,
     visual: &dyn Fn(u32) -> Option<Visual>,
-    clip_of: &dyn Fn(u32) -> Option<Bounds>,
+    clip_of: &dyn Fn(u32) -> Option<RectClip>,
     content: &dyn Fn(u32) -> Option<Content>,
 ) -> Vec<Layer> {
     let mut out = Vec::new();
     let everything = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
-    walk(root, &IDENTITY, &everything, visual, clip_of, content, &mut out, 0);
+    let lookup = Lookup { visual, clip_of, content };
+    walk(root, &IDENTITY, &everything, &[], &lookup, &mut out, 0);
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+struct Lookup<'a> {
+    visual: &'a dyn Fn(u32) -> Option<Visual>,
+    clip_of: &'a dyn Fn(u32) -> Option<RectClip>,
+    content: &'a dyn Fn(u32) -> Option<Content>,
+}
+
 fn walk(
     va: u32,
     parent: &Matrix,
     parent_clip: &Bounds,
-    visual: &dyn Fn(u32) -> Option<Visual>,
-    clip_of: &dyn Fn(u32) -> Option<Bounds>,
-    content: &dyn Fn(u32) -> Option<Content>,
+    parent_rounded: &[(Matrix, RectClip)],
+    lookup: &Lookup,
     out: &mut Vec<Layer>,
     depth: usize,
 ) {
-    let Some(v) = visual(va) else { return };
+    let Some(v) = (lookup.visual)(va) else { return };
     if depth > 64 {
         return;
     }
     let m = then(&v.to_parent(), parent);
     let own = match v.clip {
         Clip::None => None,
-        Clip::Rect(r) => Some(r),
-        Clip::Object(o) => clip_of(o),
+        Clip::Rect(r) => Some(RectClip::rect(r)),
+        Clip::Object(o) => (lookup.clip_of)(o),
     };
-    let clip = match own {
-        Some(r) => intersect(parent_clip, &transform_bounds(&m, &r)),
+    let clip = match &own {
+        Some(c) => intersect(parent_clip, &transform_bounds(&m, &c.rect)),
         None => *parent_clip,
     };
     if clip[0] >= clip[2] || clip[1] >= clip[3] {
         return;
     }
+    let mut rounded = parent_rounded.to_vec();
+    if let Some(c) = own.filter(RectClip::rounded) {
+        match invert(&m) {
+            Some(back) => rounded.push((back, c)),
+            None => return,
+        }
+    }
     if v.content != 0 {
-        for (x, y, width, height, pixels, blend) in content(v.content).unwrap_or_default() {
+        for (x, y, width, height, pixels, blend) in (lookup.content)(v.content).unwrap_or_default() {
             let to_target = then(&[1.0, 0.0, 0.0, 1.0, x as f32, y as f32], &m);
-            out.push(Layer { width, height, pixels, to_target, clip, blend });
+            out.push(Layer { width, height, pixels, to_target, clip, blend, rounded: rounded.clone() });
         }
     }
     for child in &v.children {
-        walk(*child, &m, &clip, visual, clip_of, content, out, depth + 1);
+        walk(*child, &m, &clip, &rounded, lookup, out, depth + 1);
     }
 }
 
@@ -387,9 +682,13 @@ pub fn compose(width: u32, height: u32, layers: &[Layer]) -> Vec<u32> {
             let (x0, y0) = (x0.max(clip_x0).max(tx), y0.max(clip_y0).max(ty));
             let x1 = x1.min(layer.clip[2].min(width as f32).floor() as i64).min(tx + layer.width as i64);
             let y1 = y1.min(layer.clip[3].min(height as f32).floor() as i64).min(ty + layer.height as i64);
+            let round = !layer.rounded.is_empty();
             for y in y0..y1 {
                 let from = ((y - ty) as u32 * layer.width) as usize;
                 for x in x0..x1 {
+                    if round && !layer.inside_rounded(x as f32 + 0.5, y as f32 + 0.5) {
+                        continue;
+                    }
                     let Some(&src) = layer.pixels.get(from + (x - tx) as usize) else { break };
                     let at = (y as u32 * width + x as u32) as usize;
                     out[at] = if layer.blend { over(src, out[at]) } else { src | 0xFF00_0000 };
@@ -404,7 +703,7 @@ pub fn compose(width: u32, height: u32, layers: &[Layer]) -> Vec<u32> {
             }
             for x in x0..x1 {
                 let cx = x as f32 + 0.5;
-                if cx < layer.clip[0] || cx >= layer.clip[2] {
+                if cx < layer.clip[0] || cx >= layer.clip[2] || !layer.inside_rounded(cx, cy) {
                     continue;
                 }
                 let (sx, sy) = apply(&back, cx, cy);
@@ -474,7 +773,7 @@ mod tests {
                 _ => None,
             }
         };
-        let clips = |va: u32| (va == 30).then_some([0.0, 0.0, 0.5, 1.0]);
+        let clips = |va: u32| (va == 30).then_some(RectClip::rect([0.0, 0.0, 0.5, 1.0]));
         let contents = |va: u32| match va {
             10 => Some(vec![(0, 0, 4, 4, solid(4, 4, 0xFFFF_0000), false)]),
             20 => Some(vec![(0, 0, 1, 1, vec![0x8000_0080], true)]),
@@ -571,5 +870,160 @@ mod tests {
         let out = compose(4, 3, &list);
         assert_eq!(&out[4..8], &[0, 0xFFFF_0000, 0xFF00_FF00, 0]);
         assert!(out[..4].iter().chain(&out[8..]).all(|p| *p == 0));
+    }
+
+    /// An 8x8 opaque red picture on the root, under a clip object: the
+    /// composed picture as rows of 'R' (red) and '.' (nothing).
+    fn clipped(root: Visual, child: Option<Visual>, clip: RectClip, size: u32) -> Vec<String> {
+        let visuals = move |va: u32| match va {
+            1 => Some(root.clone()),
+            2 => child.clone(),
+            _ => None,
+        };
+        let clips = move |va: u32| (va == 30).then_some(clip);
+        let contents = move |va: u32| (va == 10).then(|| vec![(0, 0, size, size, solid(size, size, 0xFFFF_0000), false)]);
+        let out = compose(8, 8, &layers(1, &visuals, &clips, &contents));
+        out.chunks(8).map(|row| row.iter().map(|p| if *p == 0xFFFF_0000 { 'R' } else { '.' }).collect()).collect()
+    }
+
+    /// An 8x8 circle by pixel centres: a pixel shows where its centre
+    /// (x + 0.5, y + 0.5) is within 4 of (4, 4).
+    const CIRCLE: [&str; 8] = ["..RRRR..", ".RRRRRR.", "RRRRRRRR", "RRRRRRRR", "RRRRRRRR", "RRRRRRRR", ".RRRRRR.", "..RRRR.."];
+
+    #[test]
+    fn a_rounded_clip_drops_the_pixels_outside_its_corners_ellipses() {
+        // #380: Firefox's rounded clips. Radii of 4 on an 8x8 rectangle:
+        // a circle, through the whole-pixel path (no scale).
+        let root = Visual { clip: Clip::Object(30), content: 10, ..Visual::default() };
+        let circle = RectClip { rect: [0.0, 0.0, 8.0, 8.0], radii: [4.0; 8] };
+        assert_eq!(clipped(root.clone(), None, circle, 8), CIRCLE);
+        // The same through the scaled path: a 4x4 picture shown twice as
+        // large, its clip (in its own space) a 4x4 circle of radius 2.
+        let scaled = Visual { transform: [2.0, 0.0, 0.0, 2.0, 0.0, 0.0], ..root.clone() };
+        let small = RectClip { rect: [0.0, 0.0, 4.0, 4.0], radii: [2.0; 8] };
+        assert_eq!(clipped(scaled, None, small, 4), CIRCLE);
+        // Corners of their own: top-left 4 wide and 2 high, top-right
+        // square (one radius 0), bottom-left 2 by 2, bottom-right none.
+        let mixed = RectClip { rect: [0.0, 0.0, 8.0, 8.0], radii: [4.0, 2.0, 0.0, 5.0, 2.0, 2.0, 0.0, 0.0] };
+        let want = [".RRRRRRR", "RRRRRRRR", "RRRRRRRR", "RRRRRRRR", "RRRRRRRR", "RRRRRRRR", "RRRRRRRR", ".RRRRRRR"];
+        assert_eq!(clipped(root, None, mixed, 8), want);
+    }
+
+    #[test]
+    fn a_rounded_clip_holds_for_the_children_in_their_own_places() {
+        // The clip is on the root (which shows nothing); a child moved
+        // by (2, 0) shows the picture: what it shows is cut by the
+        // root's circle, not by one moved with it.
+        let root = Visual { clip: Clip::Object(30), children: vec![2], ..Visual::default() };
+        let child = Visual { offset: (2.0, 0.0), content: 10, ..Visual::default() };
+        let circle = RectClip { rect: [0.0, 0.0, 8.0, 8.0], radii: [4.0; 8] };
+        let want: Vec<String> = CIRCLE.iter().map(|row| format!("..{}", &row[2..])).collect();
+        assert_eq!(clipped(root, Some(child), circle, 8), want);
+    }
+
+    #[test]
+    fn radii_too_large_for_the_rectangle_shrink_together() {
+        // 10 on each corner of an 8x8: as 4 (a circle), as Direct2D and
+        // CSS do; negative ones count as none.
+        let big = RectClip { rect: [0.0, 0.0, 8.0, 8.0], radii: [10.0; 8] };
+        assert_eq!(big.radii(), [4.0; 8]);
+        let root = Visual { clip: Clip::Object(30), content: 10, ..Visual::default() };
+        assert_eq!(clipped(root, None, big, 8), CIRCLE);
+        let negative = RectClip { rect: [0.0, 0.0, 8.0, 8.0], radii: [-1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] };
+        assert!(!negative.rounded());
+        assert!(negative.contains(0.1, 0.1));
+        // A rectangle clip with square corners keeps the fast path's
+        // layers free of round clips.
+        assert!(!RectClip::default().rounded());
+    }
+
+    fn near(a: &[f32], b: &[f32]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+
+    #[test]
+    fn each_2d_transform_object_is_the_matrix_direct2d_would_make() {
+        // #377, D2D1::Matrix3x2F's Translation, Scale, Rotation and Skew,
+        // each about its centre.
+        let none = |_| None;
+        let at = |t: &Transform, x: f32, y: f32| apply(&t.matrix_of(&none), x, y);
+        assert_eq!(Transform::translate().matrix_of(&none), IDENTITY);
+        assert_eq!(Transform::scale().matrix_of(&none), IDENTITY);
+        assert_eq!(at(&Transform::Translate([3.0, -2.0]), 1.0, 1.0), (4.0, -1.0));
+        // Twice as wide, half as high, about (10, 10): the centre stays.
+        let scale = Transform::Scale([2.0, 0.5, 10.0, 10.0]);
+        assert_eq!(at(&scale, 10.0, 10.0), (10.0, 10.0));
+        assert_eq!(at(&scale, 12.0, 14.0), (14.0, 12.0));
+        // 90 degrees about (1, 1): clockwise on the screen (y down), so
+        // the point right of the centre goes below it.
+        let (x, y) = at(&Transform::Rotate([90.0, 1.0, 1.0]), 2.0, 1.0);
+        assert!(near(&[x, y], &[1.0, 2.0]), "{x} {y}");
+        // 45 degrees of x skew about (0, 2): x moves by y - 2.
+        let (x, y) = at(&Transform::Skew([45.0, 0.0, 0.0, 2.0]), 1.0, 5.0);
+        assert!(near(&[x, y], &[4.0, 5.0]), "{x} {y}");
+        let (x, y) = at(&Transform::Skew([0.0, 45.0, 0.0, 0.0]), 3.0, 1.0);
+        assert!(near(&[x, y], &[3.0, 4.0]), "{x} {y}");
+        let m = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        assert_eq!(Transform::Matrix(m).matrix_of(&none), m);
+        // Their properties in setter order.
+        let mut rotate = Transform::rotate();
+        rotate.properties()[0] = 30.0;
+        assert_eq!(rotate, Transform::Rotate([30.0, 0.0, 0.0]));
+        assert!(Transform::Group(Vec::new()).properties().is_empty());
+    }
+
+    #[test]
+    fn a_group_applies_its_transforms_first_to_last_as_they_are_when_composed() {
+        let objects = |t: &[(u32, Transform)]| {
+            let t = t.to_vec();
+            move |va: u32| t.iter().find(|(v, _)| *v == va).map(|(_, t)| t.clone())
+        };
+        let group = Transform::Group(vec![1, 2]);
+        // Move by (1, 0), then twice as large: (0, 0) lands on (2, 0).
+        let lookup = objects(&[(1, Transform::Translate([1.0, 0.0])), (2, Transform::Scale([2.0, 2.0, 0.0, 0.0]))]);
+        assert_eq!(apply(&group.matrix_of(&lookup), 0.0, 0.0), (2.0, 0.0));
+        // The other way round: (1, 0).
+        assert_eq!(apply(&Transform::Group(vec![2, 1]).matrix_of(&lookup), 0.0, 0.0), (1.0, 0.0));
+        // A member changed after grouping counts; a group in a group
+        // too; one gone counts as none.
+        let lookup = objects(&[(1, Transform::Translate([5.0, 0.0])), (2, Transform::Group(vec![1, 9]))]);
+        assert_eq!(apply(&group.matrix_of(&lookup), 0.0, 0.0), (10.0, 0.0));
+        // A group holding itself ends.
+        let lookup = objects(&[(1, Transform::Group(vec![1]))]);
+        assert_eq!(Transform::Group(vec![1]).matrix_of(&lookup), IDENTITY);
+        assert_eq!(group.members(), [1, 2]);
+    }
+
+    #[test]
+    fn a_3d_transform_flattens_onto_the_screen_and_agrees_with_the_2d_ones() {
+        let none = |_| None;
+        // About z, a 3D rotation is the 2D one.
+        let two = Transform::Rotate([30.0, 4.0, 2.0]).matrix_of(&none);
+        let three = Transform::Rotate3D([30.0, 0.0, 0.0, 1.0, 4.0, 2.0, 0.0]).matrix_of(&none);
+        assert!(near(&two, &three), "{two:?} {three:?}");
+        // 60 degrees about y: x is halved (cos 60) seen from the front.
+        let m = Transform::Rotate3D([60.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]).matrix_of(&none);
+        assert!(near(&m, &[0.5, 0.0, 0.0, 1.0, 0.0, 0.0]), "{m:?}");
+        // No axis: nothing.
+        assert_eq!(Transform::Rotate3D([60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).matrix_3d_of(&none), IDENTITY_3D);
+        // An offset in z does not show; one in x and y does.
+        assert_eq!(Transform::Translate3D([1.0, 2.0, 7.0]).matrix_of(&none), [1.0, 0.0, 0.0, 1.0, 1.0, 2.0]);
+        assert_eq!(Transform::Translate3D([1.0, 2.0, 7.0]).matrix_3d_of(&none)[12..15], [1.0, 2.0, 7.0]);
+        let scale = Transform::Scale3D([2.0, 3.0, 4.0, 1.0, 1.0, 1.0]).matrix_3d_of(&none);
+        assert_eq!((scale[0], scale[5], scale[10], scale[12], scale[13], scale[14]), (2.0, 3.0, 4.0, -1.0, -2.0, -3.0));
+        let mut m = IDENTITY_3D;
+        m[12] = 9.0;
+        assert_eq!(Transform::Matrix3D(m).matrix_of(&none), [1.0, 0.0, 0.0, 1.0, 9.0, 0.0]);
+        // A 3D group may hold 2D transforms: translate, then rotate 90
+        // about z: (1, 0) goes to (0, 1).
+        let lookup = |va: u32| match va {
+            1 => Some(Transform::Translate([1.0, 0.0])),
+            2 => Some(Transform::Rotate3D([90.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])),
+            _ => None,
+        };
+        let m = Transform::Group3D(vec![1, 2]).matrix_of(&lookup);
+        let (x, y) = apply(&m, 0.0, 0.0);
+        assert!(near(&[x, y], &[0.0, 1.0]), "{m:?}");
+        assert!(!Transform::translate_3d().is_2d() && Transform::skew().is_2d());
     }
 }

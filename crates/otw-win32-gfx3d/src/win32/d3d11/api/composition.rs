@@ -1,8 +1,9 @@
 //! DirectComposition (`dcomp.dll`) on OTW's Direct3D 11 (#206): the
-//! device, its targets (a window each), visuals and rectangle clips. A
-//! target's picture is its visual tree composed (`dcomp::compose`) when
-//! the device commits and when a swap chain for composition presents, and
-//! goes into the target's window like a swap chain's frame (`api::show`):
+//! device, its targets (a window each), visuals, rectangle clips and
+//! transform objects. A target's picture is its visual tree composed
+//! (`dcomp::compose`) when the device commits and when a swap chain for
+//! composition presents, and goes into the target's window like a swap
+//! chain's frame (`api::show`):
 //! for Firefox's GPU process, a compositor window that shows in the
 //! browser process's window (`embed`).
 //!
@@ -10,7 +11,7 @@
 //! compositor window at all: without one, WebRender's ANGLE compositor
 //! reports "RcANGLE(no compositor window)".
 
-use super::super::dcomp::{self, Clip, Pixels, Rect, Visual};
+use super::super::dcomp::{self, Clip, Pixels, Rect, RectClip, Transform, Visual};
 use super::*;
 
 /// DXGI_ALPHA_MODE_PREMULTIPLIED.
@@ -112,8 +113,12 @@ pub(super) fn held(object: &Object) -> Vec<u32> {
             if let Clip::Object(clip) = v.clip {
                 held.push(clip);
             }
+            if v.transform_object != 0 {
+                held.push(v.transform_object);
+            }
             held
         }
+        Object::DcompTransform(t) => t.members().to_vec(),
         Object::DcompTarget { root, .. } if *root != 0 => vec![*root],
         Object::DcompSurface(Surface { drawing: Some((texture, _)), .. }) => vec![*texture],
         _ => Vec::new(),
@@ -123,12 +128,30 @@ pub(super) fn held(object: &Object) -> Vec<u32> {
 /// A float argument after `this`: in XMM1 on x64, S0 on ARM64, on the
 /// stack for a 32-bit program.
 fn float_arg(memory: &mut dyn GuestMemory, a: &[u64]) -> f32 {
-    if memory.is_arm64() {
-        f32::from_bits(memory.xmm(0) as u32)
-    } else if ptr(memory) == 8 {
-        f32::from_bits(memory.xmm(1) as u32)
+    float_at(memory, a, 1)
+}
+
+/// Where a method's only float argument is: argument `position` (`this`
+/// is 0) of a 32-bit call, on its stack slot (None); on x64 in the XMM
+/// register of its position; on ARM64 in S0, the first float register,
+/// whatever integers come before it.
+fn float_register(arm64: bool, x64: bool, position: usize) -> Option<usize> {
+    if arm64 {
+        Some(0)
+    } else if x64 {
+        Some(position)
     } else {
-        f32::from_bits(a.get(1).copied().unwrap_or(0) as u32)
+        None
+    }
+}
+
+/// The float argument at `position` of a method with no other float
+/// argument (SetMatrixElement's value is third after `this`).
+fn float_at(memory: &mut dyn GuestMemory, a: &[u64], position: usize) -> f32 {
+    let x64 = ptr(memory) == 8;
+    match float_register(memory.is_arm64(), x64, position) {
+        Some(register) => f32::from_bits(memory.xmm(register) as u32),
+        None => f32::from_bits(a.get(position).copied().unwrap_or(0) as u32),
     }
 }
 
@@ -177,18 +200,30 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
         Kind::FactoryMedia => media_call(ctx, memory, method, a),
         Kind::DcompClip => {
             let Some(index) = com::CLIP_SETTERS.iter().position(|(_, value)| *value == method) else {
-                // The animated setters; the radii are not kept (corners
-                // stay square).
+                // The animated setters: animations are not made (#378).
                 return S_OK;
             };
-            if index < 4 {
-                let value = float_arg(memory, a);
-                if let Some((Object::DcompClip(r), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
-                    r[index] = value;
+            let value = float_arg(memory, a);
+            if let Some((Object::DcompClip(c), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
+                if index < 4 {
+                    c.rect[index] = value;
+                } else {
+                    c.radii[index - 4] = value;
                 }
             }
             S_OK
         }
+        Kind::DcompTranslate
+        | Kind::DcompScale
+        | Kind::DcompRotate
+        | Kind::DcompSkew
+        | Kind::DcompMatrix
+        | Kind::DcompTransformGroup
+        | Kind::DcompTranslate3D
+        | Kind::DcompScale3D
+        | Kind::DcompRotate3D
+        | Kind::DcompMatrix3D
+        | Kind::DcompTransform3DGroup => transform_call(ctx, memory, kind, method, this, a),
         _ => E_NOTIMPL,
     }
 }
@@ -223,8 +258,60 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             S_OK
         }
         "CreateRectangleClip" => {
-            let va = new_object(ctx, memory, Object::DcompClip([f32::MIN, f32::MIN, f32::MAX, f32::MAX]));
+            let va = new_object(ctx, memory, Object::DcompClip(RectClip::default()));
             put_ptr(memory, p(1), va);
+            S_OK
+        }
+        // (&transform): each one that changes nothing until its
+        // properties are set (#377).
+        "CreateTranslateTransform" | "CreateScaleTransform" | "CreateRotateTransform" | "CreateSkewTransform"
+        | "CreateMatrixTransform" | "CreateTranslateTransform3D" | "CreateScaleTransform3D" | "CreateRotateTransform3D"
+        | "CreateMatrixTransform3D" => {
+            if p(1) == 0 {
+                return E_POINTER;
+            }
+            let transform = match method {
+                "CreateTranslateTransform" => Transform::translate(),
+                "CreateScaleTransform" => Transform::scale(),
+                "CreateRotateTransform" => Transform::rotate(),
+                "CreateSkewTransform" => Transform::skew(),
+                "CreateMatrixTransform" => Transform::matrix(),
+                "CreateTranslateTransform3D" => Transform::translate_3d(),
+                "CreateScaleTransform3D" => Transform::scale_3d(),
+                "CreateRotateTransform3D" => Transform::rotate_3d(),
+                _ => Transform::matrix_3d(),
+            };
+            let va = new_object(ctx, memory, Object::DcompTransform(transform));
+            put_ptr(memory, p(1), va);
+            S_OK
+        }
+        // (transforms, count, &group): the transforms applied first to
+        // last; the group holds them, and sees later changes to them.
+        "CreateTransformGroup" | "CreateTransform3DGroup" => {
+            let (list, count, out) = (p(1), p(2), p(3));
+            if out == 0 {
+                return E_POINTER;
+            }
+            put_ptr(memory, out, 0);
+            if list == 0 || count == 0 || count > 4096 {
+                return E_INVALIDARG;
+            }
+            let two_d = method == "CreateTransformGroup";
+            let size = ptr(memory);
+            let members: Vec<u32> = (0..count).map(|i| get_ptr(memory, list + i * size)).collect();
+            let fits = |va: &u32| match object(ctx, *va) {
+                Some(Object::DcompTransform(t)) => !two_d || t.is_2d(),
+                _ => false,
+            };
+            if !members.iter().all(fits) {
+                return E_INVALIDARG;
+            }
+            for &member in &members {
+                add_ref(ctx, member);
+            }
+            let group = if two_d { Transform::Group(members) } else { Transform::Group3D(members) };
+            let va = new_object(ctx, memory, Object::DcompTransform(group));
+            put_ptr(memory, out, va);
             S_OK
         }
         "CreateSurface" | "CreateVirtualSurface" => {
@@ -282,12 +369,8 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             S_OK
         }
         _ => {
-            // Transforms, effects and animations are not there.
-            let out = match method {
-                "CreateTransformGroup" | "CreateTransform3DGroup" => p(3),
-                _ => p(1),
-            };
-            put_ptr(memory, out, 0);
+            // Effect groups and animations are not there (#378).
+            put_ptr(memory, p(1), 0);
             E_NOTIMPL
         }
     }
@@ -365,17 +448,25 @@ fn visual_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             with_visual(ctx, this, |v| if method == "SetOffsetX" { v.offset.0 = value } else { v.offset.1 = value });
             S_OK
         }
-        // (const D2D_MATRIX_3X2_F&)
+        // (const D2D_MATRIX_3X2_F&): in place of a transform object.
         "SetTransform" => {
             let m = floats(memory, p(1), 6);
+            set_transform_object(ctx, this, 0);
             with_visual(ctx, this, |v| v.transform.copy_from_slice(&m));
             S_OK
         }
-        // (IDCompositionTransform*): none of those is made; null resets.
+        // (IDCompositionTransform*): the visual keeps the object and
+        // takes its matrix at each composition (#377); null: none.
         "SetTransformObject" => {
-            if p(1) == 0 {
-                with_visual(ctx, this, |v| v.transform = dcomp::IDENTITY);
+            let transform = p(1);
+            if transform != 0 && !matches!(object(ctx, transform), Some(Object::DcompTransform(t)) if t.is_2d()) {
+                return E_INVALIDARG;
             }
+            if transform != 0 {
+                add_ref(ctx, transform);
+            }
+            set_transform_object(ctx, this, transform);
+            with_visual(ctx, this, |v| v.transform = dcomp::IDENTITY);
             S_OK
         }
         // (const D2D_RECT_F&)
@@ -583,6 +674,63 @@ fn surface_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, th
     }
 }
 
+fn set_transform_object(ctx: &ApiContext, this: u32, transform: u32) {
+    let old = with_visual(ctx, this, |v| std::mem::replace(&mut v.transform_object, transform)).unwrap_or(0);
+    if old != 0 {
+        release(ctx, old);
+    }
+}
+
+/// A transform object's methods (#377): its float setters, and a
+/// matrix's SetMatrix and SetMatrixElement. The animation overloads
+/// are taken and do nothing: animations are not made (#378).
+fn transform_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str, this: u32, a: &[u64]) -> u64 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let three_d = kind == Kind::DcompMatrix3D;
+    let update = |f: &mut dyn FnMut(&mut Transform)| {
+        if let Some((Object::DcompTransform(t), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
+            f(t);
+        }
+    };
+    match method {
+        // (const D2D_MATRIX_3X2_F& or const D3DMATRIX&)
+        "SetMatrix" => {
+            if p(1) == 0 {
+                return E_INVALIDARG;
+            }
+            let m = floats(memory, p(1), if three_d { 16 } else { 6 });
+            update(&mut |t| t.properties().copy_from_slice(&m));
+            S_OK
+        }
+        // (row, column, value): rows 0-2 and columns 0-1 of a 3x2
+        // matrix, 0-3 each of a 3D one.
+        "SetMatrixElement" | "SetMatrixElementAnimation" => {
+            let (row, column) = (p(1) as i32, p(2) as i32);
+            let (rows, columns) = if three_d { (4, 4) } else { (3, 2) };
+            if !(0..rows).contains(&row) || !(0..columns).contains(&column) {
+                return E_INVALIDARG;
+            }
+            if method == "SetMatrixElement" {
+                let value = float_at(memory, a, 3);
+                update(&mut |t| t.properties()[(row * columns + column) as usize] = value);
+            }
+            S_OK
+        }
+        _ => {
+            let Some(index) = com::transform_setters(kind).iter().position(|(_, value)| *value == method) else {
+                return S_OK;
+            };
+            let value = float_arg(memory, a);
+            update(&mut |t| {
+                if let Some(slot) = t.properties().get_mut(index) {
+                    *slot = value;
+                }
+            });
+            S_OK
+        }
+    }
+}
+
 fn set_clip(ctx: &ApiContext, this: u32, clip: Clip) {
     let old = with_visual(ctx, this, |v| std::mem::replace(&mut v.clip, clip));
     if let Some(Clip::Object(old)) = old {
@@ -670,7 +818,11 @@ fn describe_tree(state: &State, root: u32) -> Vec<String> {
             None if v.content == 0 => "nothing".into(),
             None => format!("gone {:#x}", v.content),
         };
-        tree.push(format!("{va:#x} at {:?} m {:?} clip {clip} {shows} children {:x?}", v.offset, v.transform, v.children));
+        let transform = match state.objects.get(&v.transform_object) {
+            Some((Object::DcompTransform(t), _)) => format!("{t:?}"),
+            _ => format!("{:?}", v.transform),
+        };
+        tree.push(format!("{va:#x} at {:?} m {transform} clip {clip} {shows} children {:x?}", v.offset, v.children));
         stack.extend(v.children.iter().rev());
     }
     tree
@@ -705,12 +857,23 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     let layers = {
         let shared = ctx.shared.borrow();
         let state = shared.ext.get::<State>();
+        let transform_of = |va: u32| match state.objects.get(&va) {
+            Some((Object::DcompTransform(t), _)) => Some(t.clone()),
+            _ => None,
+        };
+        // A visual with a transform object takes its matrix as it is now.
         let visual = |va: u32| match state.objects.get(&va) {
-            Some((Object::DcompVisual(v), _)) => Some(v.clone()),
+            Some((Object::DcompVisual(v), _)) => {
+                let mut v = v.clone();
+                if let Some(t) = transform_of(v.transform_object) {
+                    v.transform = t.matrix_of(&transform_of);
+                }
+                Some(v)
+            }
             _ => None,
         };
         let clip_of = |va: u32| match state.objects.get(&va) {
-            Some((Object::DcompClip(r), _)) => Some(*r),
+            Some((Object::DcompClip(c), _)) => Some(*c),
             _ => None,
         };
         let chain_content = |chain: &SwapChain| {
@@ -757,8 +920,10 @@ mod tests {
     use super::*;
     use crate::win32::nt6::testing::{x64, Sparse};
 
+    /// A method's result: RAX for a 64-bit process, EAX for a 32-bit one.
     fn invoke(ctx: &ApiContext, m: &mut Sparse, kind: Kind, method: &str, args: &[u64]) -> u64 {
-        super::super::call(ctx, m, &format!("{}{method}", com::prefix(kind)), args).unwrap().wide.unwrap()
+        let outcome = super::super::call(ctx, m, &format!("{}{method}", com::prefix(kind)), args).unwrap();
+        outcome.wide.unwrap_or(u64::from(outcome.value))
     }
 
     #[test]
@@ -865,7 +1030,8 @@ mod tests {
         ctx.shared.borrow_mut().gdi.surfaces.insert(hwnd, white);
         let Some(Object::Device { dxgi, .. }) = object(ctx, device) else { panic!("a device") };
         let _ = m.write_bytes(0x9000, &com::guid_bytes(com::IDCOMPOSITIONDESKTOPDEVICE));
-        assert_eq!(super::super::call(ctx, m, "DCompositionCreateDevice3", &[u64::from(dxgi), 0x9000, 0x9100]).unwrap().wide.unwrap(), S_OK);
+        let outcome = super::super::call(ctx, m, "DCompositionCreateDevice3", &[u64::from(dxgi), 0x9000, 0x9100]).unwrap();
+        assert_eq!(outcome.wide.unwrap_or(u64::from(outcome.value)), S_OK);
         (device, get_ptr(m, 0x9100), hwnd)
     }
 
@@ -1230,5 +1396,218 @@ mod tests {
         assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0xFF0000);
         assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
         assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x0000FF);
+    }
+
+    /// A target on the 8x4 window whose root shows a `width` x `height`
+    /// swap chain of opaque green, presented; the root and the device.
+    fn green_root(ctx: &ApiContext, m: &mut Sparse, width: u32, height: u32) -> (u32, u32, u32) {
+        let (device, dcomp, hwnd) = window_and_device(ctx, m);
+        let root = target_and_root(ctx, m, dcomp, hwnd);
+        chain_desc(m, 0x8000, width, height);
+        let factory = singleton(ctx, m, Kind::Factory);
+        assert_eq!(invoke(ctx, m, Kind::Factory, "CreateSwapChainForComposition", &[u64::from(factory), u64::from(device), 0x8000, 0, 0x9020]), S_OK);
+        let chain = get_ptr(m, 0x9020);
+        assert_eq!(invoke(ctx, m, Kind::DcompVisual, "SetContent", &[u64::from(root), u64::from(chain)]), S_OK);
+        fill_chain(ctx, chain, 0xFF00_FF00);
+        assert_eq!(invoke(ctx, m, Kind::SwapChain, "Present", &[u64::from(chain), 0, 0]), S_OK);
+        (dcomp, root, hwnd)
+    }
+
+    /// The window as rows of 'G' (green) and '.' (anything else).
+    fn window_rows(ctx: &ApiContext, hwnd: u32) -> Vec<String> {
+        (0..4).map(|y| (0..8).map(|x| if window_pixel(ctx, hwnd, x, y) == 0x00FF00 { 'G' } else { '.' }).collect()).collect()
+    }
+
+    fn put_floats(m: &mut Sparse, at: u32, values: &[f32]) {
+        for (i, v) in values.iter().enumerate() {
+            let _ = m.write_bytes(at + 4 * i as u32, &v.to_le_bytes());
+        }
+    }
+
+    /// #377: a visual's transform object, its matrix taken at each
+    /// Commit, groups of them, and SetTransform(matrix) in its place.
+    #[test]
+    fn a_visual_shows_through_its_transform_object_as_the_object_is_at_commit() {
+        let (ctx, mut m) = x64();
+        let (dcomp, root, hwnd) = green_root(&ctx, &mut m, 2, 1);
+        let call = |m: &mut Sparse, kind: Kind, method: &str, args: &[u64]| invoke(&ctx, m, kind, method, args);
+        let make = |m: &mut Sparse, method: &str, at: u32| {
+            assert_eq!(call(m, Kind::DcompDevice, method, &[u64::from(dcomp), u64::from(at)]), S_OK);
+            get_ptr(m, at)
+        };
+        let commit = |m: &mut Sparse| assert_eq!(call(m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        let moved = make(&mut m, "CreateMatrixTransform", 0x9800);
+        assert!(matches!(object(&ctx, moved), Some(Object::DcompTransform(Transform::Matrix(dcomp::IDENTITY)))));
+        // It answers as a transform (what SetTransform takes) and an effect.
+        for iid in [com::IDCOMPOSITIONTRANSFORM, com::IDCOMPOSITIONTRANSFORM3D, com::IDCOMPOSITIONEFFECT] {
+            let _ = m.write_bytes(0x9A00, &com::guid_bytes(iid));
+            assert_eq!(call(&mut m, Kind::DcompMatrix, "QueryInterface", &[u64::from(moved), 0x9A00, 0x9A10]), S_OK);
+            assert_eq!(call(&mut m, Kind::DcompMatrix, "Release", &[u64::from(moved)]), 1);
+        }
+        put_floats(&mut m, 0x9900, &[1.0, 0.0, 0.0, 1.0, 3.0, 1.0]);
+        assert_eq!(call(&mut m, Kind::DcompMatrix, "SetMatrix", &[u64::from(moved), 0x9900]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetTransformObject", &[u64::from(root), u64::from(moved)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd), ["........", "...GG...", "........", "........"]);
+        // Changed after SetTransform: the next Commit shows the change.
+        put_floats(&mut m, 0x9900, &[1.0, 0.0, 0.0, 1.0, 5.0, 2.0]);
+        assert_eq!(call(&mut m, Kind::DcompMatrix, "SetMatrix", &[u64::from(moved), 0x9900]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd), ["........", "........", ".....GG.", "........"]);
+
+        // A group: `moved`, then twice as wide about (0, 0) with
+        // SetMatrixElement (row 0, column 0; its value in XMM3, 0 here:
+        // so set the matrix first and only check the element's bounds).
+        let wider = make(&mut m, "CreateMatrixTransform", 0x9810);
+        put_floats(&mut m, 0x9900, &[0.5, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(call(&mut m, Kind::DcompMatrix, "SetMatrix", &[u64::from(wider), 0x9900]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompMatrix, "SetMatrixElement", &[u64::from(wider), 3, 0]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompMatrix, "SetMatrixElement", &[u64::from(wider), 0, 2]), E_INVALIDARG);
+        let _ = m.write_bytes(0x9A20, &[0xAA; 8]);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateTransformGroup", &[u64::from(dcomp), 0x9A30, 0, 0x9A20]), E_INVALIDARG);
+        assert_eq!(get_ptr(&mut m, 0x9A20), 0);
+        let _ = m.write_u32(0x9A30, moved);
+        let _ = m.write_u32(0x9A34, 0);
+        let _ = m.write_u32(0x9A38, wider);
+        let _ = m.write_u32(0x9A3C, 0);
+        let group_args = [u64::from(dcomp), 0x9A30, 2, 0x9A20];
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateTransformGroup", &group_args), S_OK);
+        let group = get_ptr(&mut m, 0x9A20);
+        // Moved by (5, 2), then x halved: the 2x1 picture covers x 2.5
+        // to 3.5, which holds the centre of pixel 2 only.
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetTransformObject", &[u64::from(root), u64::from(group)]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd), ["........", "........", "..G.....", "........"]);
+        // The program lets go of its references: the visual keeps the
+        // group, the group its members.
+        for t in [moved, wider] {
+            assert_eq!(call(&mut m, Kind::DcompMatrix, "Release", &[u64::from(t)]), 1);
+        }
+        assert_eq!(call(&mut m, Kind::DcompTransformGroup, "Release", &[u64::from(group)]), 1);
+        assert!(object(&ctx, moved).is_some());
+        // SetTransform(matrix) takes the object's place, and lets it go.
+        put_floats(&mut m, 0x9900, &[1.0, 0.0, 0.0, 1.0, 1.0, 0.0]);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetTransform", &[u64::from(root), 0x9900]), S_OK);
+        assert!(object(&ctx, group).is_none() && object(&ctx, moved).is_none() && object(&ctx, wider).is_none());
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd), [".GG.....", "........", "........", "........"]);
+
+        // A 3D transform, or anything not a transform, is not a visual's
+        // transform; null takes the transform away.
+        let deep = make(&mut m, "CreateTranslateTransform3D", 0x9820);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetTransformObject", &[u64::from(root), u64::from(deep)]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetTransformObject", &[u64::from(root), u64::from(dcomp)]), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetTransformObject", &[u64::from(root), 0]), S_OK);
+        commit(&mut m);
+        assert_eq!(window_rows(&ctx, hwnd), ["GG......", "........", "........", "........"]);
+        // A 2D group holds 2D transforms only; a 3D group either.
+        let flat = make(&mut m, "CreateTranslateTransform", 0x9830);
+        let _ = m.write_u32(0x9A30, flat);
+        let _ = m.write_u32(0x9A38, deep);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateTransformGroup", &group_args), E_INVALIDARG);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateTransform3DGroup", &group_args), S_OK);
+        let group = get_ptr(&mut m, 0x9A20);
+        assert!(matches!(object(&ctx, group), Some(Object::DcompTransform(Transform::Group3D(ref members))) if *members == [flat, deep]));
+        // Effect groups and animations are #378's.
+        let _ = m.write_bytes(0x9A40, &[0xAA; 8]);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateEffectGroup", &[u64::from(dcomp), 0x9A40]), E_NOTIMPL);
+        assert_eq!(get_ptr(&mut m, 0x9A40), 0);
+    }
+
+    /// A 32-bit process's context and memory: float arguments are on the
+    /// stack, so they can be given here.
+    fn x86() -> (ApiContext, Sparse) {
+        (ApiContext::default(), Sparse::new(4))
+    }
+
+    fn f(v: f32) -> u64 {
+        u64::from(v.to_bits())
+    }
+
+    /// #377: each transform object's float setters fill its properties
+    /// in order; the animation overloads are taken and change nothing.
+    #[test]
+    fn transform_setters_set_the_properties_their_names_say() {
+        let (ctx, mut m) = x86();
+        let dcomp = new_object(&ctx, &mut m, Object::DcompDevice { rendering: 0 });
+        let cases: [(&str, Kind, &[(&str, f32)], Transform); 8] = [
+            ("CreateTranslateTransform", Kind::DcompTranslate, &[("SetOffsetX", 1.0), ("SetOffsetY", 2.0)], Transform::Translate([1.0, 2.0])),
+            ("CreateScaleTransform", Kind::DcompScale, &[("SetScaleY", 3.0), ("SetCenterX", 4.0)], Transform::Scale([1.0, 3.0, 4.0, 0.0])),
+            ("CreateRotateTransform", Kind::DcompRotate, &[("SetAngle", 90.0), ("SetCenterY", 5.0)], Transform::Rotate([90.0, 0.0, 5.0])),
+            ("CreateSkewTransform", Kind::DcompSkew, &[("SetAngleY", 10.0), ("SetCenterY", 1.0)], Transform::Skew([0.0, 10.0, 0.0, 1.0])),
+            ("CreateTranslateTransform3D", Kind::DcompTranslate3D, &[("SetOffsetZ", 6.0)], Transform::Translate3D([0.0, 0.0, 6.0])),
+            ("CreateScaleTransform3D", Kind::DcompScale3D, &[("SetScaleZ", 2.0), ("SetCenterZ", 7.0)], Transform::Scale3D([1.0, 1.0, 2.0, 0.0, 0.0, 7.0])),
+            (
+                "CreateRotateTransform3D",
+                Kind::DcompRotate3D,
+                &[("SetAngle", 45.0), ("SetAxisX", 1.0), ("SetAxisZ", 0.0), ("SetCenterX", 2.0)],
+                Transform::Rotate3D([45.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0]),
+            ),
+            ("CreateMatrixTransform", Kind::DcompMatrix, &[], Transform::Matrix([1.0, 0.0, 9.0, 1.0, 0.0, 0.0])),
+        ];
+        for (create, kind, setters, want) in cases {
+            assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, create, &[u64::from(dcomp), 0x9000]), S_OK, "{create}");
+            let t = get_ptr(&mut m, 0x9000);
+            assert_eq!(object(&ctx, t).map(|o| o.kind()), Some(kind));
+            for (setter, value) in setters {
+                assert_eq!(invoke(&ctx, &mut m, kind, setter, &[u64::from(t), f(*value)]), S_OK, "{setter}");
+                assert_eq!(invoke(&ctx, &mut m, kind, &format!("{setter}Animation"), &[u64::from(t), 0x1234]), S_OK);
+            }
+            if kind == Kind::DcompMatrix {
+                // (row 1, column 0) = m21; its value third after `this`.
+                assert_eq!(invoke(&ctx, &mut m, kind, "SetMatrixElement", &[u64::from(t), 1, 0, f(9.0)]), S_OK);
+            }
+            assert!(matches!(object(&ctx, t), Some(Object::DcompTransform(ref now)) if *now == want), "{create}: {:?}", object(&ctx, t));
+        }
+        // A 3D matrix: all sixteen, and any element of four by four.
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateMatrixTransform3D", &[u64::from(dcomp), 0x9000]), S_OK);
+        let t = get_ptr(&mut m, 0x9000);
+        let values: Vec<f32> = (0..16).map(|i| i as f32).collect();
+        put_floats(&mut m, 0x9100, &values);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompMatrix3D, "SetMatrix", &[u64::from(t), 0x9100]), S_OK);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompMatrix3D, "SetMatrixElement", &[u64::from(t), 3, 3, f(-1.0)]), S_OK);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompMatrix3D, "SetMatrixElement", &[u64::from(t), 4, 0, f(-1.0)]), E_INVALIDARG);
+        let Some(Object::DcompTransform(Transform::Matrix3D(matrix))) = object(&ctx, t) else { panic!("a 3D matrix") };
+        assert_eq!(matrix[..15], values[..15]);
+        assert_eq!(matrix[15], -1.0);
+        // A null out pointer is refused.
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "CreateScaleTransform", &[u64::from(dcomp), 0]), E_POINTER);
+    }
+
+    #[test]
+    fn a_float_after_integers_is_in_its_positions_xmm_on_x64_and_s0_on_arm64() {
+        // SetMatrixElement(row, column, value): XMM3 on x64 (this, row
+        // and column take RCX, RDX, R8), S0 on ARM64, the stack on x86.
+        assert_eq!(float_register(false, true, 3), Some(3));
+        assert_eq!(float_register(false, true, 1), Some(1));
+        assert_eq!(float_register(true, true, 3), Some(0));
+        assert_eq!(float_register(false, false, 3), None);
+    }
+
+    /// #380: Firefox's rounded clips, set through the clip's setters and
+    /// composed into the window.
+    #[test]
+    fn a_rectangle_clip_keeps_its_radii_and_the_window_shows_round_corners() {
+        let (ctx, mut m) = x86();
+        let (dcomp, root, hwnd) = green_root(&ctx, &mut m, 8, 4);
+        let call = |m: &mut Sparse, kind: Kind, method: &str, args: &[u64]| invoke(&ctx, m, kind, method, args);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "CreateRectangleClip", &[u64::from(dcomp), 0x9800]), S_OK);
+        let clip = get_ptr(&mut m, 0x9800);
+        for (setter, value) in [("SetRight", 8.0), ("SetBottom", 4.0), ("SetLeft", 0.0), ("SetTop", 0.0)] {
+            assert_eq!(call(&mut m, Kind::DcompClip, setter, &[u64::from(clip), f(value)]), S_OK);
+        }
+        // Each corner 2 by 2 but the bottom-right one, 6 wide and 2 high.
+        for corner in ["TopLeft", "TopRight", "BottomLeft", "BottomRight"] {
+            for axis in ["X", "Y"] {
+                let value = if corner == "BottomRight" && axis == "X" { 6.0 } else { 2.0 };
+                assert_eq!(call(&mut m, Kind::DcompClip, &format!("Set{corner}Radius{axis}"), &[u64::from(clip), f(value)]), S_OK);
+                assert_eq!(call(&mut m, Kind::DcompClip, &format!("Set{corner}Radius{axis}Animation"), &[u64::from(clip), 0x1234]), S_OK);
+            }
+        }
+        let Some(Object::DcompClip(c)) = object(&ctx, clip) else { panic!("a clip") };
+        assert_eq!(c, RectClip { rect: [0.0, 0.0, 8.0, 4.0], radii: [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 6.0, 2.0] });
+        assert_eq!(call(&mut m, Kind::DcompVisual, "SetClipObject", &[u64::from(root), u64::from(clip)]), S_OK);
+        assert_eq!(call(&mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        assert_eq!(window_rows(&ctx, hwnd), [".GGGGGG.", "GGGGGGGG", "GGGGGGGG", ".GGGGG.."]);
     }
 }

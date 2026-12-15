@@ -98,8 +98,10 @@ enum Object {
     /// device `device`, showing the visual `root`.
     DcompTarget { device: u32, hwnd: u32, root: u32 },
     DcompVisual(super::dcomp::Visual),
-    /// A rectangle clip: left, top, right, bottom.
-    DcompClip([f32; 4]),
+    /// A rectangle clip: its edges and corner radii (#380).
+    DcompClip(super::dcomp::RectClip),
+    /// A transform object (#377).
+    DcompTransform(super::dcomp::Transform),
     /// ID3D11ShaderReflection, and its parts (see `reflection`).
     ShaderReflection(Arc<reflection::Reflected>),
     ReflectionBuffer(Arc<reflection::BufferPart>),
@@ -166,6 +168,22 @@ impl Object {
             Object::DcompSurfaceFactory { .. } => Kind::DcompSurfaceFactory,
             Object::DcompSource(_) => Kind::DcompSource,
             Object::FactoryMedia => Kind::FactoryMedia,
+            Object::DcompTransform(t) => {
+                use super::dcomp::Transform as T;
+                match t {
+                    T::Translate(_) => Kind::DcompTranslate,
+                    T::Scale(_) => Kind::DcompScale,
+                    T::Rotate(_) => Kind::DcompRotate,
+                    T::Skew(_) => Kind::DcompSkew,
+                    T::Matrix(_) => Kind::DcompMatrix,
+                    T::Group(_) => Kind::DcompTransformGroup,
+                    T::Translate3D(_) => Kind::DcompTranslate3D,
+                    T::Scale3D(_) => Kind::DcompScale3D,
+                    T::Rotate3D(_) => Kind::DcompRotate3D,
+                    T::Matrix3D(_) => Kind::DcompMatrix3D,
+                    T::Group3D(_) => Kind::DcompTransform3DGroup,
+                }
+            }
         }
     }
 }
@@ -1024,7 +1042,7 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                 drop(shared);
                 release(ctx, resource);
             }
-            Object::DcompVisual(_) | Object::DcompTarget { .. } | Object::DcompSurface(_) => {
+            Object::DcompVisual(_) | Object::DcompTarget { .. } | Object::DcompSurface(_) | Object::DcompTransform(_) => {
                 let held = composition::held(object);
                 state.objects.remove(&this);
                 drop(shared);
@@ -1085,7 +1103,18 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         | Kind::DcompVirtualSurface
         | Kind::DcompSurfaceFactory
         | Kind::DcompSource
-        | Kind::FactoryMedia => composition::call(ctx, memory, kind, method, this, a),
+        | Kind::FactoryMedia
+        | Kind::DcompTranslate
+        | Kind::DcompScale
+        | Kind::DcompRotate
+        | Kind::DcompSkew
+        | Kind::DcompMatrix
+        | Kind::DcompTransformGroup
+        | Kind::DcompTranslate3D
+        | Kind::DcompScale3D
+        | Kind::DcompRotate3D
+        | Kind::DcompMatrix3D
+        | Kind::DcompTransform3DGroup => composition::call(ctx, memory, kind, method, this, a),
         Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => {
             reflection::call(ctx, memory, kind, method, this, a)
         }
