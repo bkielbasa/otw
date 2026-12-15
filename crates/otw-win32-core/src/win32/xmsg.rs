@@ -254,6 +254,9 @@ pub fn take(ctx: &ApiContext) -> bool {
                 shared.gui.mark_dirty();
             }
             Kind::Posted => {
+                // A window destroyed meanwhile takes its messages with it
+                // (#445).
+                let targets: Vec<u32> = targets.into_iter().filter(|&hwnd| shared.gui.window(hwnd).is_some()).collect();
                 for hwnd in targets {
                     shared.gui.posted.push_back(crate::win32::GuestMessage { hwnd, message: message.message, wparam: message.wparam, lparam: message.lparam });
                 }
