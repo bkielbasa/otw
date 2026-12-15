@@ -210,30 +210,40 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     if ctx.shared.borrow().ipc.pending.is_empty() {
         return posted;
     }
-    let pending = std::mem::take(&mut ctx.shared.borrow_mut().ipc.pending);
-    let mut keep = Vec::new();
+    // The operations still to finish stay in the list they were in, kept
+    // in order (#394: a list made for them, and the pending list made
+    // again, at every look a waiting thread took).
+    let mut pending = std::mem::take(&mut ctx.shared.borrow_mut().ipc.pending);
     let mut done = Vec::new();
-    for op in pending {
-        let Some((pipe, side)) = pipe_end(ctx, op.handle) else {
-            done.push((op, STATUS_CANCELLED, Vec::new()));
-            continue;
-        };
-        match op.op {
-            Op::Connect => {
-                if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)) {
-                    done.push((op, STATUS_SUCCESS, Vec::new()));
-                } else {
-                    keep.push(op);
-                }
-            }
-            Op::Read { len, .. } => match take(pipe, side, len, false) {
-                Some(Ok(bytes)) => done.push((op, STATUS_SUCCESS, bytes)),
-                Some(Err(_)) => done.push((op, STATUS_PIPE_BROKEN, Vec::new())),
-                None => keep.push(op),
+    pending.retain(|op| {
+        let finished = match pipe_end(ctx, op.handle) {
+            None => Some((STATUS_CANCELLED, Vec::new())),
+            Some((pipe, side)) => match op.op {
+                Op::Connect => kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected)).then(|| (STATUS_SUCCESS, Vec::new())),
+                Op::Read { len, .. } => match take(pipe, side, len, false) {
+                    Some(Ok(bytes)) => Some((STATUS_SUCCESS, bytes)),
+                    Some(Err(_)) => Some((STATUS_PIPE_BROKEN, Vec::new())),
+                    None => None,
+                },
             },
+        };
+        match finished {
+            Some((status, bytes)) => {
+                done.push((op.clone(), status, bytes));
+                false
+            }
+            None => true,
+        }
+    });
+    {
+        // (Operations begun meanwhile come first, as before.)
+        let mut shared = ctx.shared.borrow_mut();
+        if shared.ipc.pending.is_empty() {
+            shared.ipc.pending = pending;
+        } else {
+            shared.ipc.pending.append(&mut pending);
         }
     }
-    ctx.shared.borrow_mut().ipc.pending.extend(keep);
     let finished = !done.is_empty();
     for (op, status, bytes) in done {
         if let Op::Read { buffer, .. } = op.op {
@@ -254,7 +264,7 @@ pub fn has_pending(ctx: &ApiContext) -> bool {
 
 /// Wait a moment for another process (the thread gives way to others).
 fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("Sleep".into()), &[1], 0);
+    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::kernel::pe::ImportName::named("Sleep"), &[1], 0);
 }
 
 /// The process a process handle names.

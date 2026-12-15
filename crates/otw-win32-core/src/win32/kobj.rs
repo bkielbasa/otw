@@ -1427,11 +1427,74 @@ impl Parker {
     }
 }
 
-type Registry = HashMap<(u32, u64), Vec<Arc<Parker>>>;
+/// The threads waiting, by (process, key); and the emptied lists of keys
+/// no thread waits for any more, kept for the next key (#394: a wait
+/// registers and withdraws its keys at every look at the state, and a
+/// list made and freed for each was most of the waits' heap allocations).
+#[derive(Default)]
+struct Registry {
+    waiting: HashMap<(u32, u64), Vec<Arc<Parker>>>,
+    spare: Vec<Vec<Arc<Parker>>>,
+}
+
+/// Emptied lists `Registry` keeps at most.
+const SPARE_LISTS: usize = 256;
+
+impl core::ops::Deref for Registry {
+    type Target = HashMap<(u32, u64), Vec<Arc<Parker>>>;
+    fn deref(&self) -> &Self::Target {
+        &self.waiting
+    }
+}
+
+impl Registry {
+    /// Note `parker` as waiting for `key` of process `pid`.
+    fn add(&mut self, pid: u32, key: u64, parker: &Arc<Parker>) {
+        let Registry { waiting, spare } = self;
+        waiting.entry((pid, key)).or_insert_with(|| spare.pop().unwrap_or_default()).push(parker.clone());
+    }
+
+    /// `parker` waits for `key` of process `pid` no more.
+    fn remove(&mut self, pid: u32, key: u64, parker: &Arc<Parker>) {
+        let Some(parkers) = self.waiting.get_mut(&(pid, key)) else { return };
+        if let Some(index) = parkers.iter().position(|p| Arc::ptr_eq(p, parker)) {
+            parkers.swap_remove(index);
+        }
+        if parkers.is_empty() {
+            if let Some(list) = self.waiting.remove(&(pid, key)) {
+                if self.spare.len() < SPARE_LISTS {
+                    self.spare.push(list);
+                }
+            }
+        }
+    }
+}
 
 fn registry() -> MutexGuard<'static, Registry> {
     static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
-    REGISTRY.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|p| p.into_inner())
+    REGISTRY.get_or_init(|| Mutex::new(Registry::default())).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Wake the parkers `pick` chooses from the registry, unparked after its
+/// lock is let go; up to eight without a list on the heap (#394).
+fn unpark_picked(pick: impl FnOnce(&Registry, &mut dyn FnMut(&Arc<Parker>))) -> usize {
+    let mut few: [Option<Arc<Parker>>; 8] = Default::default();
+    let mut more: Vec<Arc<Parker>> = Vec::new();
+    let mut n = 0;
+    {
+        let registry = registry();
+        pick(&registry, &mut |parker| {
+            match few.get_mut(n) {
+                Some(slot) => *slot = Some(parker.clone()),
+                None => more.push(parker.clone()),
+            }
+            n += 1;
+        });
+    }
+    for parker in few.iter().flatten().chain(&more) {
+        parker.unpark();
+    }
+    n
 }
 
 thread_local! {
@@ -1440,35 +1503,29 @@ thread_local! {
 
 /// Registered interest of this host thread in some keys of a process; it
 /// is withdrawn when dropped.
-pub struct Interest {
+pub struct Interest<'a> {
     pid: u32,
-    keys: Vec<u64>,
+    keys: &'a [u64],
     parker: Arc<Parker>,
 }
 
 /// Be woken by changes to `keys` of process `pid` (register before
-/// looking at the state, so no change in between is missed).
-pub fn interest(pid: u32, keys: Vec<u64>) -> Interest {
+/// looking at the state, so no change in between is missed). The keys are
+/// borrowed: a wait registers the same ones at every look (#394).
+pub fn interest(pid: u32, keys: &[u64]) -> Interest<'_> {
     let parker = PARKER.with(Arc::clone);
     let mut registry = registry();
-    for &key in &keys {
-        registry.entry((pid, key)).or_default().push(parker.clone());
+    for &key in keys {
+        registry.add(pid, key, &parker);
     }
     Interest { pid, keys, parker }
 }
 
-impl Drop for Interest {
+impl Drop for Interest<'_> {
     fn drop(&mut self) {
         let mut registry = registry();
-        for &key in &self.keys {
-            if let Some(parkers) = registry.get_mut(&(self.pid, key)) {
-                if let Some(index) = parkers.iter().position(|p| Arc::ptr_eq(p, &self.parker)) {
-                    parkers.swap_remove(index);
-                }
-                if parkers.is_empty() {
-                    registry.remove(&(self.pid, key));
-                }
-            }
+        for &key in self.keys {
+            registry.remove(self.pid, key, &self.parker);
         }
     }
 }
@@ -1487,11 +1544,8 @@ pub fn park(timeout: std::time::Duration) -> bool {
 
 /// Wake the threads waiting for `key` of process `pid`.
 pub fn wake(pid: u32, key: u64) {
-    let parkers: Vec<Arc<Parker>> = registry().get(&(pid, key)).cloned().unwrap_or_default();
-    count(2, parkers.len() as u64);
-    for parker in parkers {
-        parker.unpark();
-    }
+    let n = unpark_picked(|registry, unpark| registry.get(&(pid, key)).into_iter().flatten().for_each(unpark));
+    count(2, n as u64);
 }
 
 /// Have each process waiting on shared objects look at them: one of its
@@ -1499,15 +1553,10 @@ pub fn wake(pid: u32, key: u64) {
 /// the whole process, waking the threads that wait for them by key).
 /// Waking all of them woke a hundred threads of Firefox at each message.
 fn wake_shared() {
-    let parkers: Vec<Arc<Parker>> = registry()
-        .iter()
-        .filter(|((_, key), _)| *key == KEY_SHARED)
-        .filter_map(|(_, parkers)| parkers.first().cloned())
-        .collect();
-    count(1, parkers.len() as u64);
-    for parker in parkers {
-        parker.unpark();
-    }
+    let n = unpark_picked(|registry, unpark| {
+        registry.iter().filter(|((_, key), _)| *key == KEY_SHARED).filter_map(|(_, parkers)| parkers.first()).for_each(unpark)
+    });
+    count(1, n as u64);
 }
 
 #[cfg(test)]
@@ -1527,6 +1576,33 @@ mod tests {
 
     fn packets(k: &mut Kernel, pid: u32) -> Vec<Packet> {
         k.packets.remove(&pid).unwrap_or_default()
+    }
+
+    #[test]
+    fn registering_a_wait_s_keys_again_allocates_nothing() {
+        // #394: a waiting thread registers its keys and withdraws them at
+        // every look at the state; the keys were copied, and each key's
+        // list of waiting threads made and freed, every time.
+        let keys = [KEY_HANDLE | 0x394, KEY_MESSAGES, KEY_WAKE | 0x3940];
+        drop(interest(0x3940_0000, &keys));
+        // (Other tests' waits share the registry: its table may grow under
+        // one round; the least of a few is this thread's own.)
+        let least = (0..5)
+            .map(|_| {
+                crate::kernel::sized::TestHeap::counted(|| {
+                    for _ in 0..10 {
+                        drop(interest(0x3940_0000, &keys));
+                    }
+                })
+                .1
+            })
+            .min();
+        assert_eq!(least, Some(0));
+        // Registered, the thread is woken by each key; withdrawn, by none.
+        let registered = interest(0x3940_0000, &keys);
+        assert!(registry().get(&(0x3940_0000, KEY_MESSAGES)).is_some_and(|p| p.len() == 1));
+        drop(registered);
+        assert!(registry().get(&(0x3940_0000, KEY_MESSAGES)).is_none());
     }
 
     #[test]

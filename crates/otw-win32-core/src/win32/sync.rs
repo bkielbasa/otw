@@ -2022,7 +2022,7 @@ fn message_park_ms(gui: &crate::win32::GuiState, thread: u32, now: u64) -> u64 {
 pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
     let pid = ctx.shared.borrow().pid;
     // (Interest first: what comes after this last look wakes the park.)
-    let _interest = crate::win32::kobj::interest(pid, vec![crate::win32::kobj::KEY_MESSAGES]);
+    let _interest = crate::win32::kobj::interest(pid, &[crate::win32::kobj::KEY_MESSAGES]);
     if messages_waiting(ctx, thread) || memory.stopping() {
         return;
     }
@@ -2312,6 +2312,37 @@ fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, timeout:
     outcome
 }
 
+/// A wait's keys (`kobj::interest`): in `inline` while they fit, else all
+/// of them in `spilled`.
+struct KeyList<'a> {
+    inline: &'a mut [u64; 16],
+    len: usize,
+    spilled: &'a mut Vec<u64>,
+}
+
+impl<'a> KeyList<'a> {
+    fn push(&mut self, key: u64) {
+        if self.spilled.is_empty() && self.len < self.inline.len() {
+            self.inline[self.len] = key;
+        } else {
+            if self.spilled.is_empty() {
+                self.spilled.extend_from_slice(&self.inline[..self.len]);
+            }
+            self.spilled.push(key);
+        }
+        self.len += 1;
+    }
+
+    fn done(self) -> &'a [u64] {
+        let KeyList { inline, len, spilled } = self;
+        if spilled.is_empty() {
+            &inline[..len]
+        } else {
+            spilled
+        }
+    }
+}
+
 fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, timeout: u32) -> Outcome {
     let thread = memory.current_thread();
     for &handle in &wait.handles {
@@ -2369,9 +2400,16 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     // Whether it said it cannot end (#274).
     let mut stuck_told = false;
     // What wakes this wait (registered before each look at the state).
-    let keys = {
+    // (On the stack for a wait on a few handles: a list on the heap for
+    // each wait was a turn at the bare-metal heap's lock, #394.)
+    let mut inline = [0u64; 16];
+    let mut spilled: Vec<u64> = Vec::new();
+    let keys: &[u64] = {
         use crate::win32::kobj::*;
-        let mut keys: Vec<u64> = wait.handles.iter().map(|&h| KEY_HANDLE | h as u64).collect();
+        let mut keys = KeyList { inline: &mut inline, len: 0, spilled: &mut spilled };
+        for &h in &wait.handles {
+            keys.push(KEY_HANDLE | h as u64);
+        }
         if wait.section != 0 {
             keys.push(KEY_SECTION | wait.section as u64);
         }
@@ -2393,12 +2431,12 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if shared_objects {
             keys.push(KEY_SHARED);
         }
-        keys
+        keys.done()
     };
     let pid = ctx.shared.borrow().pid;
     loop {
         let doing = std::doing("wait: interest");
-        let _interest = crate::win32::kobj::interest(pid, keys.clone());
+        let _interest = crate::win32::kobj::interest(pid, keys);
         drop(doing);
         if !reported && began.elapsed().as_secs() >= 20 && std::env::var_os("OTW_TRACE_WAITS").is_some() {
             reported = true;
@@ -3381,6 +3419,23 @@ mod tests {
 
     /// #255: Firefox names its threads (SetThreadDescription); the wait
     /// logs say "Compositor" and "Renderer" rather than bare numbers.
+    #[test]
+    fn a_wait_s_keys_stay_on_the_stack_until_they_do_not_fit() {
+        // #394: the keys a wait registers were a list on the heap per wait.
+        let (mut inline, mut spilled) = ([0u64; 16], Vec::new());
+        let (keys, made) = crate::kernel::sized::TestHeap::counted(|| {
+            let mut keys = KeyList { inline: &mut inline, len: 0, spilled: &mut spilled };
+            (1..=16).for_each(|k| keys.push(k));
+            keys.done().to_owned()
+        });
+        assert_eq!(keys, (1..=16).collect::<Vec<u64>>());
+        assert_eq!(made, 1, "only the copy the test made");
+        let (mut inline, mut spilled) = ([0u64; 16], Vec::new());
+        let mut keys = KeyList { inline: &mut inline, len: 0, spilled: &mut spilled };
+        (1..=20).for_each(|k| keys.push(k));
+        assert_eq!(keys.done(), (1..=20).collect::<Vec<u64>>().as_slice(), "a 17th key moves them all to the heap, in order");
+    }
+
     #[test]
     fn named_threads_are_logged_with_their_names() {
         assert_eq!(thread_label(0x7_0255), "459349");
