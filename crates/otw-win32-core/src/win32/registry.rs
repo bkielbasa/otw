@@ -2580,6 +2580,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// What NotepadNext's NSIS installer (MultiUser plug-in, `SetRegView
+    /// 64`) does with its Uninstall entry: RegCreateKeyEx with
+    /// KEY_WOW64_64KEY in samDesired, from its elevated copy into the
+    /// machine's key (all users) or unelevated into the user's own ("For
+    /// me"); its uninstaller takes the key away again with RegDeleteKey
+    /// (#54).
+    #[test]
+    fn an_nsis_uninstall_entry_is_made_in_the_64_bit_view_and_taken_away_again() {
+        const UNINSTALL: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NotepadNext";
+        const KEY_WRITE_64: u32 = 0x20006 | 0x100;
+        let create_ex = |calls: &mut Calls, root: u32| -> Result<u32, u32> {
+            calls.put(NAME, UNINSTALL);
+            let status = call(&mut calls.memory, &calls.token, "RegCreateKeyEx", false, &[root, NAME, 0, 0, 0, KEY_WRITE_64, 0, OUT, 0]);
+            if status == SUCCESS { Ok(calls.memory.read_u32(OUT).unwrap()) } else { Err(status) }
+        };
+        let root = drive("nsis-uninstall");
+        // All users, from the elevated copy: the 64-bit view is the
+        // machine's own key, not WOW6432Node.
+        let mut elevated = Calls::new(user(1000, true));
+        let key = create_ex(&mut elevated, HKLM).unwrap();
+        assert_eq!(elevated.set(key, "DisplayName", "Notepad Next"), SUCCESS);
+        assert_eq!(elevated.set(key, "QuietUninstallString", "\"C:\\Program Files\\Notepad Next\\uninstall.exe\" /allusers /S"), SUCCESS);
+        assert!(key_exists("HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NotepadNext"));
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NotepadNext"));
+        // Its unelevated copy cannot write there.
+        let mut unelevated = Calls::new(user(1000, false));
+        assert_eq!(create_ex(&mut unelevated, HKLM), Err(ACCESS_DENIED));
+        // For the user alone: the user's own key.
+        let key = create_ex(&mut unelevated, HKCU).unwrap();
+        assert_eq!(unelevated.set(key, "DisplayName", "Notepad Next"), SUCCESS);
+        assert!(key_exists("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NotepadNext"));
+        // The uninstallers take them away.
+        for (calls, root) in [(&mut elevated, HKLM), (&mut unelevated, HKCU)] {
+            calls.put(NAME, UNINSTALL);
+            assert_eq!(call(&mut calls.memory, &calls.token, "RegDeleteKey", false, &[root, NAME]), SUCCESS);
+        }
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NotepadNext"));
+        assert!(!key_exists("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NotepadNext"));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn the_machines_keys_need_elevation() {
         let root = drive("hklm");

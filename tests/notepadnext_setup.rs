@@ -92,6 +92,32 @@ fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
     for shortcut in ["ProgramData/Microsoft/Windows/Start Menu/Programs/Notepad Next.lnk", "Users/Public/Desktop/Notepad Next.lnk"] {
         assert!(drive.join(shortcut).is_file(), "no shortcut {shortcut}");
     }
+    // Settings' Apps page lists it machine-wide, to uninstall (#54).
+    let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
+    let app = apps.iter().find(|a| a.name.starts_with("Notepad Next")).unwrap_or_else(|| panic!("not listed in Apps: {apps:?}"));
+    assert!(app.machine && app.uninstall.as_deref().is_some_and(|u| u.contains("uninstall.exe")), "{app:?}");
+    let quiet = app.quiet.clone().expect("a quiet uninstall command");
+    assert!(quiet.ends_with("/allusers /S"), "{quiet}");
+
+    // Settings > Apps > Uninstall (quietly), as an administrator: Settings
+    // elevates first.
+    std::env::remove_var("OTW_UNELEVATED");
+    std::env::set_var("OTW_INPUT", "");
+    let (program, arguments) = otw_vm::win32::assoc::split_command(&quiet);
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    NestedLauncher::new().install(&shared);
+    let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" {arguments}").as_bytes(), shared).unwrap();
+    assert_eq!(vm.run().expect("the uninstaller exits cleanly").exit_code, 0);
+    // NSIS's uninstaller goes on from a copy of itself in TEMP: wait for it.
+    let listed = || otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT").iter().any(|a| a.name.starts_with("Notepad Next"));
+    for _ in 0..600 {
+        if !install.join("NotepadNext.exe").exists() && !listed() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    assert!(!install.join("NotepadNext.exe").exists(), "NotepadNext.exe is still there");
+    assert!(!listed(), "still listed in Apps");
     let _ = fs::remove_dir_all(&drive);
 }
 
