@@ -14,6 +14,7 @@ compare with it.
 | `namedsec.c appcontainer` | real AppContainer, LPAC and capability-holding processes (CreateAppContainerProfile, CreateProcessAsUser with SECURITY_CAPABILITIES) opening an elevated process's pipes with various descriptors, and the name, DACL and label of the pipes they make (#447) | `crates/otw-win32-core/src/win32/security/testdata/namedsec-appcontainer-windows.txt` |
 | `namedsec.c appcontainer-objects` | the same kind of AppContainer processes opening an elevated process's events, mutexes, semaphores and sections in `Global\` and in their own directory, files and keys, each with various DACLs (Everyone, ALL APPLICATION PACKAGES, the package, a capability, denials of each, NULL) and labels (Low, Medium, High, none), and folders and keys with inheritable entries; the kernel's names of what they make and open, and who finds their objects by which name (#449) | `crates/otw-win32-core/src/win32/security/testdata/namedsec-appcontainer-objects-windows.txt` |
 | `deadqueue.c` | which thread's GetMessage/PeekMessage gets the messages of a window destroyed while they wait (posted ones, TranslateMessage's WM_CHAR, a key-up whose key-down destroyed the focus window), with which filters, from real SendInput too (#445) | `crates/otw-win32-core/src/win32/testdata/deadqueue-windows.txt` |
+| `netfx443.c` | which entry RtlLookupFunctionEntry gives for a piece of a function moved away from it (a RUNTIME_FUNCTION whose UnwindData has bit 0 set) and what RtlVirtualUnwind does with the piece's own entry; VerLanguageNameW's names, CryptGetDefaultProviderW's providers, BCryptGetFipsAlgorithmMode (#443) | `crates/otw-win32-core/src/win32/testdata/netfx443-windows.txt` |
 
 ## Running it
 
@@ -67,3 +68,8 @@ files are under `C:\otw449`, the keys under `HKCU\Software\otw449`
 through HKEY_CURRENT_USER's handle). The parent makes the objects in the
 AppContainer's directory while a child runs (the directory is there only
 then), and prints each handle's kernel name (NtQueryObject).
+Run 49663294862 (2026-12-15, `cl netfx443.c version.lib advapi32.lib
+bcrypt.lib`, from `ci.yml` on branch `ci-443`): #443. The runner's
+clr.dll, ntdll.dll and kernelbase.dll have no such pieces (the .NET
+Framework 4.8 offline installer's clr.dll of 2019 has them), so the
+program makes a table of its own with RtlAddFunctionTable.

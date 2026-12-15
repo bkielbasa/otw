@@ -1,0 +1,43 @@
+added: piece 0x200-0x240 -> the function's entry (begin 100, base the table's)
+added: unwound from the piece's entry at +2: rip 0 rsp +8 frame +0
+lookup C:\Windows\Microsoft.NET\Framework64\v4.0.30319\clr.dll: 29765 entries, 0 pieces; the function's entry 0, the piece's own 0, other 0
+lookup ntdll.dll: 5686 entries, 0 pieces; the function's entry 0, the piece's own 0, other 0
+lookup kernelbase.dll: 6396 entries, 0 pieces; the function's entry 0, the piece's own 0, other 0
+lang 0000 16 0 Language Neutral
+lang 0400 24 0 Process Default Language
+lang 007f 38 0 Invariant Language (Invariant Country)
+lang 0401 21 0 Arabic (Saudi Arabia)
+lang 0404 29 0 Chinese (Traditional, Taiwan)
+lang 0405 15 0 Czech (Czechia)
+lang 0406 16 0 Danish (Denmark)
+lang 0407 16 0 German (Germany)
+lang 0408 14 0 Greek (Greece)
+lang 0409 23 0 English (United States)
+lang 040b 17 0 Finnish (Finland)
+lang 040c 15 0 French (France)
+lang 040d 15 0 Hebrew (Israel)
+lang 040e 19 0 Hungarian (Hungary)
+lang 0410 15 0 Italian (Italy)
+lang 0411 16 0 Japanese (Japan)
+lang 0412 14 0 Korean (Korea)
+lang 0413 19 0 Dutch (Netherlands)
+lang 0414 25 0 Norwegian Bokmål (Norway)
+lang 0415 15 0 Polish (Poland)
+lang 0416 19 0 Portuguese (Brazil)
+lang 0419 16 0 Russian (Russia)
+lang 041d 16 0 Swedish (Sweden)
+lang 041f 17 0 Turkish (Türkiye)
+lang 0804 36 0 Chinese (Simplified, Mainland China)
+lang 0809 24 0 English (United Kingdom)
+lang 0816 21 0 Portuguese (Portugal)
+lang 0c0a 35 0 Spanish (Spain, International Sort)
+lang 1234 16 0 Language Neutral
+lang cut 8: 7 "English"
+prov 1 sized 1 00000000 size 80 got 1 00000000 room 80 Microsoft Strong Cryptographic Provider
+prov 3 sized 1 00000000 size 84 got 1 00000000 room 84 Microsoft Base DSS Cryptographic Provider
+prov 12 sized 1 00000000 size 92 got 1 00000000 room 92 Microsoft RSA SChannel Cryptographic Provider
+prov 13 sized 1 00000000 size 130 got 1 00000000 room 130 Microsoft Enhanced DSS and Diffie-Hellman Cryptographic Provider
+prov 24 sized 1 00000000 size 108 got 1 00000000 room 108 Microsoft Enhanced RSA and AES Cryptographic Provider
+prov 99 sized 0 00000057 size 0 got 0 00000057 room 512 
+prov small 0 234 size 80
+fips 00000000 0
