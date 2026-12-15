@@ -34,6 +34,7 @@ gdiplus_vm	otw-win32-gdiplus	gdiplus 78678/138
 ie5_setup	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-msi,otw-win32-net,otw-win32-shell	com 268/14, comctl 20/5, crypto 32/4, msi 560/17, net 27/17, shell 6/6
 irfanview_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 irfanview_x64_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
+netfx48_clrhost	otw-win32-com,otw-win32-crypto,otw-win32-shell	not traced (native hosts of both widths starting the real clr.dll through ICLRMetaHost, #444): as netfx48_hello
 netfx48_hello	otw-win32-com,otw-win32-crypto,otw-win32-shell	not traced (a .NET Framework 4.8 console program on the real clr.dll, #57): COM/WinRT IIDs, CryptoAPI, shlwapi URL functions
 netfx48_hello32	otw-win32-com,otw-win32-crypto,otw-win32-shell	not traced (32-bit .NET Framework 4.8 console programs on the real 32-bit clr.dll, #444): as netfx48_hello
 netfx48_winforms	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-gdiplus,otw-win32-shell	not traced (a .NET Framework 4.8 WinForms program on the real clr.dll, #443): GDI+ for drawing, comctl32 for its controls, BCrypt and CryptoAPI, COM/OLE, shell32
