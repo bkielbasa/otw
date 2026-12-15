@@ -39,6 +39,27 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         26 => "ILLoadFromStream",
         27 => "ILSaveToStream",
         28 => "SHILCreateFromPath",
+        // The path functions (`shellpath`): ANSI on Windows 9x, UTF-16 on
+        // NT (IE5's grpconv.exe imports them by ordinal, #388).
+        29 => "PathIsRootAW",
+        31 => "PathFindExtensionAW",
+        32 => "PathAddBackslashAW",
+        33 => "PathRemoveBlanksAW",
+        34 => "PathFindFileNameAW",
+        35 => "PathRemoveFileSpecAW",
+        36 => "PathAppendAW",
+        37 => "PathCombineAW",
+        45 => "PathFileExistsAW",
+        52 => "PathGetArgsAW",
+        56 => "PathUnquoteSpacesAW",
+        57 => "PathGetDriveNumberAW",
+        49 => "PathQualifyAW",
+        78 => "OleStrToStrN",
+        79 => "StrToOleStrN",
+        93 => "Win32CreateDirectoryAW",
+        94 => "Win32RemoveDirectoryAW",
+        163 => "StrToOleStrAW",
+        164 => "Win32DeleteFileAW",
         43 => "PathIsExe",
         58 => "ParseField",
         59 => "RestartDialog",
@@ -96,6 +117,9 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = crate::win32::shellpath::arg_count(name) {
+        return Some(count);
+    }
     Some(match name {
         "DAD_DragLeave" | "SHFlushClipboard" | "SHFreeUnusedLibraries" => 0,
         "PathIsExe" | "DriveType" | "IsNetDrive" | "SignalFileOpen" | "IsLFNDrive"
@@ -232,6 +256,9 @@ pub fn dispatch(
     name: &str,
     args: &[u32],
 ) -> Option<ApiOutcome> {
+    if crate::win32::shellpath::arg_count(name).is_some() {
+        return crate::win32::shellpath::call(ctx, memory, name, args);
+    }
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

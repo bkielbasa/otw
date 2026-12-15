@@ -104,6 +104,7 @@ pub mod regsvr32;
 pub mod services;
 pub mod sandbox;
 pub mod shell;
+pub mod shellpath;
 pub mod shellfolder;
 pub mod spawn;
 pub mod xp;
