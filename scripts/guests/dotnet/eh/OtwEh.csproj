@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A .NET 8 console program for OTW's tests (#437): exceptions thrown
+       in finally blocks while an earlier exception unwinds through them
+       (collided unwinds), with invariant globalization as WPF's trigger
+       had it. Built by scripts/build-dotnet-guests.sh, self-contained for
+       win-x64. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Nullable>disable</Nullable>
+    <AssemblyName>OtwEh</AssemblyName>
+    <RootNamespace>OtwEh</RootNamespace>
+  </PropertyGroup>
+</Project>
