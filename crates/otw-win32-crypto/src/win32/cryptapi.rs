@@ -176,7 +176,7 @@ pub fn serves(dll: &str, name: &str) -> Option<usize> {
 
 fn cng_arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "BCryptDestroyHash" => 1,
+        "BCryptDestroyHash" | "BCryptGetFipsAlgorithmMode" => 1,
         "BCryptCloseAlgorithmProvider" => 2,
         "BCryptOpenAlgorithmProvider" | "BCryptHashData" | "BCryptFinishHash" => 4,
         "BCryptDuplicateHash" => 5,
@@ -215,6 +215,16 @@ fn wide_text(memory: &mut dyn GuestMemory, va: u32) -> String {
 /// BCRYPT's hashing. Every function returns an NTSTATUS.
 fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     match name {
+        // (&enabled): FIPS mode is off, as on a Windows with no
+        // FipsAlgorithmPolicy set. The .NET Framework asks before its
+        // first use of cryptography (CryptoConfig.AllowOnlyFipsAlgorithms).
+        "BCryptGetFipsAlgorithmMode" => {
+            if args[0] == 0 {
+                return STATUS_INVALID_PARAMETER;
+            }
+            let _ = memory.write_bytes(args[0], &[0]);
+            STATUS_SUCCESS
+        }
         // (&algorithm, id, implementation, flags): no HMAC, no others.
         "BCryptOpenAlgorithmProvider" => {
             let Some(algorithm) = cng_algorithm(&wide_text(memory, args[1])) else {
@@ -476,11 +486,26 @@ pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, n
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CryptVerifySignatureA" | "CryptVerifySignatureW" | "CryptImportKey" | "CryptExportKey" => 6,
-        "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptCreateHash" | "CryptGetHashParam" | "CryptGetKeyParam" => 5,
+        "CryptAcquireContextW" | "CryptAcquireContextA" | "CryptCreateHash" | "CryptGetHashParam" | "CryptGetKeyParam"
+        | "CryptGetDefaultProviderW" | "CryptGetDefaultProviderA" => 5,
         "CryptHashData" | "CryptDuplicateHash" => 4,
         "CryptGenRandom" => 3,
         "CryptReleaseContext" => 2,
         "CryptDestroyHash" | "CryptDestroyKey" => 1,
+        _ => return None,
+    })
+}
+
+/// The provider Windows names as the default of a provider type
+/// (HKLM\SOFTWARE\Microsoft\Cryptography\Defaults\Provider Types; the
+/// names Windows 11 gave: otw-win32-core's testdata/netfx443-windows.txt).
+fn default_provider(kind: u32) -> Option<&'static str> {
+    Some(match kind {
+        1 => "Microsoft Strong Cryptographic Provider",               // PROV_RSA_FULL
+        3 => "Microsoft Base DSS Cryptographic Provider",             // PROV_DSS
+        12 => "Microsoft RSA SChannel Cryptographic Provider",        // PROV_RSA_SCHANNEL
+        13 => "Microsoft Enhanced DSS and Diffie-Hellman Cryptographic Provider", // PROV_DSS_DH
+        24 => "Microsoft Enhanced RSA and AES Cryptographic Provider", // PROV_RSA_AES
         _ => return None,
     })
 }
@@ -506,6 +531,29 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().providers.insert(handle, ());
             let _ = memory.write_ptr(args[0], u64::from(handle));
+            ok(1)
+        }
+        // (type, reserved, flags, name, &size in bytes): the default
+        // provider's name; with no buffer, its size. The .NET Framework
+        // asks for PROV_RSA_FULL's before it hashes.
+        "CryptGetDefaultProviderW" | "CryptGetDefaultProviderA" => {
+            let Some(provider) = default_provider(args[0]) else {
+                return fail(87); // ERROR_INVALID_PARAMETER, the size left alone
+            };
+            let bytes: Vec<u8> = if name.ends_with('W') {
+                provider.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+            } else {
+                provider.bytes().chain([0]).collect()
+            };
+            let room = memory.read_u32(args[4]).unwrap_or(0);
+            let _ = memory.write_u32(args[4], bytes.len() as u32);
+            if args[3] == 0 {
+                return ok(1);
+            }
+            if (room as usize) < bytes.len() {
+                return fail(234); // ERROR_MORE_DATA
+            }
+            let _ = memory.write_bytes(args[3], &bytes);
             ok(1)
         }
         "CryptReleaseContext" => {
@@ -842,6 +890,64 @@ mod tests {
     fn put_wide(memory: &mut Sparse, at: u32, text: &str) {
         let units: Vec<u16> = text.encode_utf16().collect();
         crate::win32::unicode::write_wide(memory, at, &units, true);
+    }
+
+    #[test]
+    fn the_default_providers_are_windows_own() {
+        // The .NET Framework 4.8 asks for PROV_RSA_FULL's (#443): first
+        // the size, then the name. What Windows answered:
+        // scripts/windows-oracle/netfx443.c.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap();
+        let windows = include_str!("../../../otw-win32-core/src/win32/testdata/netfx443-windows.txt");
+        let mut seen = 0;
+        for line in windows.lines().filter_map(|l| l.strip_prefix("prov ")).filter(|l| !l.starts_with("small")) {
+            // "type sized ok error size n got ok error room n name"
+            let parts: Vec<&str> = line.splitn(12, ' ').collect();
+            let kind: u32 = parts[0].parse().unwrap();
+            let (sized, sized_error, size) = (parts[2].parse::<u32>().unwrap(), u32::from_str_radix(parts[3], 16).unwrap(), parts[5].parse::<u32>().unwrap());
+            let (got, got_error, room) = (parts[7].parse::<u32>().unwrap(), u32::from_str_radix(parts[8], 16).unwrap(), parts[10].parse::<u32>().unwrap());
+            let name = parts.get(11).copied().unwrap_or("");
+            let _ = memory.write_u32(0x100, 0);
+            assert_eq!(call(&mut memory, "CryptGetDefaultProviderW", &[kind, 0, 1, 0, 0x100]).value, sized, "{line}");
+            if sized == 0 {
+                assert_eq!(ctx.shared.borrow().last_error, sized_error, "{line}");
+            }
+            assert_eq!(memory.read_u32(0x100), Some(size), "{line}");
+            let _ = memory.write_u32(0x100, 512);
+            assert_eq!(call(&mut memory, "CryptGetDefaultProviderW", &[kind, 0, 1, 0x200, 0x100]).value, got, "{line}");
+            if got == 0 {
+                assert_eq!(ctx.shared.borrow().last_error, got_error, "{line}");
+            }
+            assert_eq!(memory.read_u32(0x100), Some(room), "{line}");
+            if got != 0 {
+                let wide: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                assert_eq!(memory.read_bytes(0x200, wide.len()).unwrap(), wide, "{line}");
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 6);
+        // Too small ("prov small 0 234 size 80"): ERROR_MORE_DATA and the size.
+        let _ = memory.write_u32(0x100, 10);
+        assert_eq!(call(&mut memory, "CryptGetDefaultProviderW", &[1, 0, 1, 0x200, 0x100]).value, 0);
+        assert_eq!(ctx.shared.borrow().last_error, 234);
+        assert_eq!(memory.read_u32(0x100), Some(80));
+        let _ = memory.write_u32(0x100, 100);
+        assert_eq!(call(&mut memory, "CryptGetDefaultProviderA", &[24, 0, 1, 0x400, 0x100]).value, 1);
+        assert_eq!(memory.read_bytes(0x400, 54).unwrap(), b"Microsoft Enhanced RSA and AES Cryptographic Provider\0");
+    }
+
+    #[test]
+    fn fips_mode_is_off() {
+        // The .NET Framework 4.8 asks before it hashes (#443).
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let _ = memory.write_bytes(0x100, &[0xAA]);
+        let outcome = dispatch_for(&ctx, &mut memory, "bcrypt.dll", "BCryptGetFipsAlgorithmMode", &[0x100]).unwrap();
+        assert_eq!((outcome.value, outcome.arg_count), (0, 1));
+        assert_eq!(memory.read_bytes(0x100, 1), Some(vec![0]));
+        assert_eq!(dispatch_for(&ctx, &mut memory, "bcrypt.dll", "BCryptGetFipsAlgorithmMode", &[0]).unwrap().value, STATUS_INVALID_PARAMETER);
     }
 
     #[test]
