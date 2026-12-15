@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [Asking real Windows: hosted CI runners as an oracle for undocumented behaviour](2026-12-15-windows-runners-as-an-oracle.md) (#325, #418)
 - [A timeout that fires too early to count: Unicorn's uc_emu_start on a loaded host](2026-12-14-a-timeout-that-fires-too-early.md) (#410)
 - [A restarted wait must not start again: the wake-up lost when a sleep was preempted on its way back in](2026-12-14-a-restarted-wait-must-not-start-again.md) (#409)
 - [Every crate its own copy: how splitting a Rust crate made a fat-LTO binary 32% larger, and -Zshare-generics](2026-12-14-every-crate-its-own-copy.md) (#407, #405)
