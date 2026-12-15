@@ -457,6 +457,41 @@ pub struct Invocation {
 impl Invocation {
     /// Registers sized for `shader`'s signatures and declarations.
     pub fn new(shader: &Shader) -> Self {
+        let mut invocation = Invocation {
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            depth: None,
+            discarded: false,
+            primitive_id: 0,
+            vertex_stride: 0,
+            emitted: Vec::new(),
+            streams: Vec::new(),
+            instance: 0,
+            control_point: 0,
+            control_points: Vec::new(),
+            control_point_stride: 0,
+            patch: Vec::new(),
+            domain: [0.0; 3],
+            keep_outputs: false,
+            thread: [0; 3],
+            group: [0; 3],
+            group_thread: [0; 3],
+            group_index: 0,
+            derivatives: Derivatives::Off,
+            spare: Vec::new(),
+            temps: Vec::new(),
+            indexable: Vec::new(),
+            calls: Vec::with_capacity(8),
+        };
+        invocation.reset(shader);
+        invocation
+    }
+
+    /// Made as `new(shader)` makes one, in the lists this one has: a pixel
+    /// stage's band takes an invocation used before, for the same shader
+    /// or another, and allocates nothing when they are long enough (#394:
+    /// a split draw's bands made theirs anew, 16 bands a draw).
+    pub fn reset(&mut self, shader: &Shader) {
         let p = &shader.program;
         let registers = |elements: &[SignatureElement], declared: u32| {
             elements.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0).max(declared) as usize
@@ -471,32 +506,39 @@ impl Invocation {
         // A hull shader's outputs: its control point's, or its patch
         // constants.
         let outputs = registers(&shader.outputs, p.output_count).max(if shader.stage == Stage::Hull { patch } else { 0 });
-        Invocation {
-            inputs: vec![[0; 4]; stride * vertices],
-            outputs: vec![[0; 4]; outputs],
-            depth: None,
-            discarded: false,
-            primitive_id: 0,
-            vertex_stride: stride,
-            emitted: Vec::new(),
-            streams: Vec::new(),
-            instance: 0,
-            control_point: 0,
-            control_points: Vec::new(),
-            control_point_stride: 0,
-            patch: vec![[0; 4]; patch],
-            domain: [0.0; 3],
-            keep_outputs: false,
-            thread: [0; 3],
-            group: [0; 3],
-            group_thread: [0; 3],
-            group_index: 0,
-            derivatives: Derivatives::Off,
-            spare: Vec::new(),
-            temps: vec![[0; 4]; p.temp_count as usize],
-            indexable: p.indexable.iter().map(|&size| vec![[0; 4]; size as usize]).collect(),
-            calls: Vec::with_capacity(8),
+        let zeroed = |list: &mut Vec<[u32; 4]>, len: usize| {
+            list.clear();
+            list.resize(len, [0; 4]);
+        };
+        zeroed(&mut self.inputs, stride * vertices);
+        zeroed(&mut self.outputs, outputs);
+        zeroed(&mut self.patch, patch);
+        zeroed(&mut self.temps, p.temp_count as usize);
+        self.indexable.truncate(p.indexable.len());
+        while self.indexable.len() < p.indexable.len() {
+            self.indexable.push(Vec::new());
         }
+        for (list, &size) in self.indexable.iter_mut().zip(&p.indexable) {
+            zeroed(list, size as usize);
+        }
+        self.depth = None;
+        self.discarded = false;
+        self.primitive_id = 0;
+        self.vertex_stride = stride;
+        self.emitted.clear();
+        self.streams.clear();
+        self.instance = 0;
+        self.control_point = 0;
+        self.control_points.clear();
+        self.control_point_stride = 0;
+        self.domain = [0.0; 3];
+        self.keep_outputs = false;
+        self.thread = [0; 3];
+        self.group = [0; 3];
+        self.group_thread = [0; 3];
+        self.group_index = 0;
+        self.recycle();
+        self.calls.clear();
     }
 }
 

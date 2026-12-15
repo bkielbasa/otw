@@ -76,22 +76,52 @@ pub struct Quad {
 impl Quad {
     /// Registers sized for `shader`'s signatures and declarations.
     pub fn new(shader: &Shader) -> Quad {
+        let mut quad = Quad {
+            inputs: Default::default(),
+            outputs: Default::default(),
+            depth: [None; 4],
+            discarded: 0,
+            divergent: false,
+            y_up: false,
+            temps: Vec::new(),
+            indexable: Vec::new(),
+            frames: Vec::with_capacity(8),
+        };
+        quad.reset(shader);
+        quad
+    }
+
+    /// Made as `new(shader)` makes one, in the lists this one has (a
+    /// pixel stage's band reuses one, #394).
+    pub fn reset(&mut self, shader: &Shader) {
         let p = &shader.program;
         let registers = |elements: &[super::SignatureElement], declared: u32| {
             elements.iter().filter(|e| e.register != u32::MAX).map(|e| e.register + 1).max().unwrap_or(0).max(declared) as usize
         };
         let (inputs, outputs) = (registers(&shader.inputs, p.input_count), registers(&shader.outputs, p.output_count));
-        Quad {
-            inputs: core::array::from_fn(|_| vec![[0; 4]; inputs]),
-            outputs: core::array::from_fn(|_| vec![[0; 4]; outputs]),
-            depth: [None; 4],
-            discarded: 0,
-            divergent: false,
-            y_up: false,
-            temps: vec![[[0; 4]; 4]; p.temp_count as usize],
-            indexable: p.indexable.iter().map(|&size| vec![[[0; 4]; 4]; size as usize]).collect(),
-            frames: Vec::with_capacity(8),
+        for lane in &mut self.inputs {
+            lane.clear();
+            lane.resize(inputs, [0; 4]);
         }
+        for lane in &mut self.outputs {
+            lane.clear();
+            lane.resize(outputs, [0; 4]);
+        }
+        self.depth = [None; 4];
+        self.discarded = 0;
+        self.divergent = false;
+        self.y_up = false;
+        self.temps.clear();
+        self.temps.resize(p.temp_count as usize, [[0; 4]; 4]);
+        self.indexable.truncate(p.indexable.len());
+        while self.indexable.len() < p.indexable.len() {
+            self.indexable.push(Vec::new());
+        }
+        for (list, &size) in self.indexable.iter_mut().zip(&p.indexable) {
+            list.clear();
+            list.resize(size as usize, [[0; 4]; 4]);
+        }
+        self.frames.clear();
     }
 }
 

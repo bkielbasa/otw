@@ -62,22 +62,36 @@ impl Quads {
     /// For fragments within `clip` (others are taken too, less cheaply),
     /// a pair of rows at a time.
     pub fn new(clip: Rect) -> Quads {
-        let base = clip.x0.div_euclid(2);
-        let columns = ((clip.x1 - clip.x0).max(0) / 2 + 2) as usize;
-        Quads {
+        let mut quads = Quads {
             pair: 0,
             spanning: false,
-            base,
-            columns,
+            base: 0,
+            columns: 0,
             pair_base: 0,
             pairs: 1,
-            slots: vec![u32::MAX; columns],
+            slots: Vec::new(),
             quads: Vec::new(),
             rows: Vec::new(),
             fragments: Vec::new(),
             values: Vec::new(),
             stride: 0,
-        }
+        };
+        quads.reset(clip);
+        quads
+    }
+
+    /// As `new(clip)` makes it, in the lists it has (a pixel stage's band
+    /// reuses one, #394).
+    pub fn reset(&mut self, clip: Rect) {
+        self.base = clip.x0.div_euclid(2);
+        self.columns = ((clip.x1 - clip.x0).max(0) / 2 + 2) as usize;
+        (self.pair, self.spanning, self.pair_base, self.pairs, self.stride) = (0, false, 0, 1, 0);
+        self.slots.clear();
+        self.slots.resize(self.columns, u32::MAX);
+        self.quads.clear();
+        self.rows.clear();
+        self.fragments.clear();
+        self.values.clear();
     }
 
     /// Whether fragments of different pairs of rows wait together (#346:

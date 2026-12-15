@@ -1175,3 +1175,39 @@ fn declarations_past_d3d11s_limits_are_refused_not_allocated() {
     assert!(group(0x10000, 0x10000, 1).is_err());
     assert!(group(1024, 2, 1).is_err());
 }
+
+#[test]
+fn a_reset_invocation_or_quad_is_a_new_one_for_its_shader() {
+    // #394: a pixel stage's band reuses the invocation and quad registers
+    // an earlier band used, for any shader: `reset` must leave exactly
+    // what `new` makes (the registers zeroed and sized for the shader),
+    // and, its lists long enough, allocate nothing.
+    let shaders: Vec<Shader> = [
+        VS_TRANSFORM, PS_TEXTURE, PS_FLOW, PS_INT, VS_INDEX, PS_MATH, PS_RESOURCES, GS_QUAD, PS_DERIV,
+        &include_bytes!("testdata/hs_quad.dxbc")[..], &include_bytes!("testdata/ds_quad.dxbc")[..], &include_bytes!("testdata/cs_image.dxbc")[..],
+    ]
+    .iter()
+    .map(|bytes| Shader::parse(bytes).unwrap())
+    .collect();
+    for (i, before) in shaders.iter().enumerate() {
+        for after in &shaders {
+            let mut inv = Invocation::new(before);
+            inv.inputs.iter_mut().chain(&mut inv.temps).for_each(|r| *r = [7; 4]);
+            inv.discarded = true;
+            inv.record_derivatives();
+            inv.reset(after);
+            assert_eq!(format!("{inv:?}"), format!("{:?}", Invocation::new(after)), "invocation of shader {i}, reset");
+            if super::quad::supported(&before.program) && super::quad::supported(&after.program) {
+                let mut q = Quad::new(before);
+                q.inputs[0].iter_mut().for_each(|r| *r = [7; 4]);
+                q.discarded = 0xF;
+                q.reset(after);
+                assert_eq!(format!("{q:?}"), format!("{:?}", Quad::new(after)), "quad of shader {i}, reset");
+            }
+        }
+        // Reset for the shader it was made for: nothing allocated.
+        let mut inv = Invocation::new(before);
+        let ((), made) = otw_platform::sized::TestHeap::counted(|| inv.reset(before));
+        assert_eq!(made, 0, "invocation of shader {i}");
+    }
+}
