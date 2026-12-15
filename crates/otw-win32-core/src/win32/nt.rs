@@ -1644,8 +1644,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "AreDpiAwarenessContextsEqual" => ok(u64::from(dpi_context(arg(0)).is_some() && dpi_context(arg(0)) == dpi_context(arg(1)))),
         // Windows of a thread are hosted as its own (DPI_HOSTING_BEHAVIOR_DEFAULT).
         "GetThreadDpiHostingBehavior" | "SetThreadDpiHostingBehavior" => ok(0),
-        // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4); awareness 2.
-        "SetThreadDpiAwarenessContext" | "GetThreadDpiAwarenessContext" | "GetWindowDpiAwarenessContext" => ok(u64::MAX - 3),
+        // The process and its windows: DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        // (-4), awareness 2.
+        "GetWindowDpiAwarenessContext" => ok(u64::MAX - 3),
+        // A thread's own context: the process's until it sets another, and
+        // what it set afterwards. WPF's render thread enumerates the
+        // monitors once in each context, keeping each pass's bounds under
+        // the context the thread then reports: told -4 every time, its
+        // second pass found bounds there already, took it for a display
+        // change and never made its render target (#462).
+        "GetThreadDpiAwarenessContext" => {
+            let context = ctx.shared.borrow().dpi_contexts.get(&memory.current_thread()).copied().unwrap_or(-4);
+            ok(context as i64 as u64)
+        }
+        // (context): the thread's previous context; NULL for no context.
+        "SetThreadDpiAwarenessContext" => {
+            let Some(context) = dpi_context(arg(0)) else {
+                set_error(ctx, 87); // ERROR_INVALID_PARAMETER
+                return ok(0);
+            };
+            let thread = memory.current_thread();
+            let old = ctx.shared.borrow_mut().dpi_contexts.insert(thread, context).unwrap_or(-4);
+            ok(old as i64 as u64)
+        }
         // DPI_AWARENESS: unaware 0, system 1, per monitor 2; invalid -1.
         "GetAwarenessFromDpiAwarenessContext" => ok(match dpi_context(arg(0)) {
             Some(-1 | -5) => 0,
@@ -3183,6 +3204,57 @@ mod tests {
         assert_eq!(awareness(&ctx, &mut memory, -4), Some(2));
         assert_eq!(awareness(&ctx, &mut memory, 7), Some(u32::MAX as u64));
         assert_eq!(super::call(&ctx, &mut memory, "GetThreadDpiHostingBehavior", &[]).unwrap().wide, Some(0));
+    }
+
+    #[test]
+    fn the_monitor_is_named_as_its_display_device() {
+        // WPF's render thread (wpfgfx, CDisplaySet) lists the display
+        // devices, then finds each one's monitor by the device name
+        // GetMonitorInfoW puts in MONITORINFOEXW: a display left without a
+        // monitor is taken for a display change, and nothing is drawn
+        // (#462).
+        use crate::win32::{unicode::read_wstr, GuestMemory, ImportName};
+        let (ctx, mut memory) = x64();
+        let _ = memory.write_u32(0x1000, 840);
+        assert_eq!(super::call(&ctx, &mut memory, "EnumDisplayDevicesW", &[0, 0, 0x1000, 0]).unwrap().wide, Some(1));
+        // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP: a display WPF uses.
+        assert_eq!(memory.read_u32(0x1000 + 324).unwrap() & 1, 1);
+        let device = read_wstr(&mut memory, 0x1004);
+        assert!(!device.is_empty());
+        assert_eq!(super::call(&ctx, &mut memory, "EnumDisplayDevicesW", &[0, 1, 0x1000, 0]).unwrap().wide, Some(0), "one display");
+        let user = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        let monitor = user(&mut memory, "MonitorFromPoint", &[0, 0, 1]);
+        assert_ne!(monitor, 0);
+        let _ = memory.write_u32(0x2000, 104); // sizeof(MONITORINFOEXW)
+        assert_eq!(user(&mut memory, "GetMonitorInfoW", &[monitor, 0x2000]), 1);
+        assert_eq!(read_wstr(&mut memory, 0x2000 + 40), device);
+    }
+
+    #[test]
+    fn a_thread_reports_the_dpi_awareness_context_it_set() {
+        // WPF's render thread enumerates the monitors once in each DPI
+        // awareness context (DpiAwarenessScope) and keys each pass's
+        // bounds by the context GetThreadDpiAwarenessContext reports: one
+        // fixed answer made its second pass look like a display change, and
+        // it never rendered (#462).
+        let (ctx, mut memory) = x64();
+        let mut call = |name: &str, args: &[u64]| super::call(&ctx, &mut memory, name, args).unwrap().wide.unwrap();
+        let context = |value: u64| value as u32 as i32;
+        assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -4, "the process's: per monitor v2");
+        assert_eq!(context(call("SetThreadDpiAwarenessContext", &[-1i64 as u64])), -4, "the previous one");
+        assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -1);
+        assert_eq!(context(call("SetThreadDpiAwarenessContext", &[0xFFFF_FFFE])), -1, "as a 32-bit program passes it");
+        assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -2);
+        let current = call("GetThreadDpiAwarenessContext", &[]);
+        assert_eq!(call("AreDpiAwarenessContextsEqual", &[current, -2i64 as u64]), 1);
+        // No context: refused, the thread's own unchanged.
+        assert_eq!(call("SetThreadDpiAwarenessContext", &[0]), 0);
+        assert_eq!(call("SetThreadDpiAwarenessContext", &[7]), 0);
+        assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -2);
+        assert_eq!(context(call("SetThreadDpiAwarenessContext", &[-4i64 as u64])), -2);
+        assert_eq!(context(call("GetThreadDpiAwarenessContext", &[])), -4);
+        // Windows keep the process's.
+        assert_eq!(context(call("GetWindowDpiAwarenessContext", &[0x1234])), -4);
     }
 
     /// A process (64- or 32-bit) whose dynamic thunks start at 0x7000_0000.

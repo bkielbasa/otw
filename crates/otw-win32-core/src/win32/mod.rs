@@ -1207,6 +1207,10 @@ pub struct SharedState {
     pub class_objects: Vec<crate::win32::com::ClassObject>,
     /// The objects CoSetState keeps, by thread.
     pub com_state: HashMap<u32, u32>,
+    /// Each thread's DPI awareness context (a pseudo-handle, -1 to -5)
+    /// SetThreadDpiAwarenessContext gave it; a thread not here has the
+    /// process's, per monitor v2 (-4).
+    pub dpi_contexts: HashMap<u32, i32>,
     /// Shell folder and item enumeration objects, by guest address.
     pub shell_folders: HashMap<u32, shellfolder::Folder>,
     pub shell_enumerations: HashMap<u32, shellfolder::Enumeration>,
@@ -1344,6 +1348,7 @@ impl Default for SharedState {
             system_image_lists: [0; 2],
             class_objects: Vec::new(),
             com_state: HashMap::new(),
+            dpi_contexts: HashMap::new(),
             program_path: Vec::new(),
             file_mappings: HashMap::new(),
             image_mappings: Default::default(),
