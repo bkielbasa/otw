@@ -109,15 +109,27 @@ fn pipe_instance(name: &str) -> Option<u64> {
 
 /// Whether `ctx`'s process (its thread's token, if it impersonates one)
 /// may have `desired` to pipe `pipe` (#442): what its DACL and label
-/// give, as `object_acl::kernel_access` holds a token (an AppContainer's
-/// is not held to it here).
+/// give, as `object_acl::kernel_access` holds a token; an AppContainer's
+/// a second time as its package and capabilities (#447).
 fn may_use_pipe(ctx: &ApiContext, pipe: u64, desired: u32) -> bool {
     let token = crate::win32::security::handles::effective(ctx);
-    token.limits.app_container.is_some() || object_acl::kernel_access(&token, &object_acl::Object::Kernel(pipe), desired, object_acl::FILE_MAPPING)
+    object_acl::kernel_access(&token, &object_acl::Object::Kernel(pipe), desired, object_acl::FILE_MAPPING)
 }
 
-fn pipe_name(memory: &mut dyn GuestMemory, va: u32) -> Option<String> {
-    pipe_name_in(memory, va, true)
+/// The AppContainer package of `ctx`'s process's token (its thread's, if
+/// it impersonates one), if it is in one.
+fn package(ctx: &ApiContext) -> Option<crate::win32::security::Sid> {
+    crate::win32::security::handles::effective(ctx).limits.app_container.map(|ac| ac.package)
+}
+
+/// The key of the pipe `ctx`'s process names `name` (`kobj::pipe_key_in`:
+/// an AppContainer's `LOCAL\` names are in its own directory, #447).
+fn pipe_key(ctx: &ApiContext, name: &str) -> String {
+    kobj::pipe_key_in(name, package(ctx).as_ref())
+}
+
+fn pipe_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<String> {
+    pipe_name_in(memory, va, true).map(|name| pipe_key(ctx, &name))
 }
 
 fn pipe_name_in(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<String> {
@@ -493,7 +505,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "CreateNamedPipeW" | "CreateNamedPipeA" => {
             // (name, open mode, pipe mode, instances, out size, in size, timeout, attributes)
-            let Some(pipe_name) = pipe_name_in(memory, p(0), name.ends_with('W')) else {
+            let Some(pipe_name) = pipe_name_in(memory, p(0), name.ends_with('W')).map(|n| pipe_key(ctx, &n)) else {
                 return fail(123, u32::MAX as u64);
             };
             let first = p(1) & 0x8_0000 != 0;
@@ -504,10 +516,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let allowed = match existing {
                 Some(_) if first => false,
                 Some(other) => may_use_pipe(ctx, other, object_acl::FILE_CREATE_PIPE_INSTANCE),
-                None => {
-                    let token = crate::win32::security::handles::effective(ctx);
-                    token.limits.app_container.is_some() || object_acl::may_create_pipe(&token)
-                }
+                // An AppContainer makes new pipes only in its own
+                // directory (#447: elsewhere ERROR_ACCESS_DENIED, a
+                // capability or not).
+                None => match package(ctx) {
+                    Some(package) => pipe_name.starts_with(&kobj::pipe_directory(&package)),
+                    None => object_acl::may_create_pipe(&crate::win32::security::handles::effective(ctx)),
+                },
             };
             if !allowed {
                 return fail(ERROR_ACCESS_DENIED, u32::MAX as u64);
@@ -533,13 +548,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 None => {
                     let token = crate::win32::security::handles::effective(ctx);
-                    if token.limits.app_container.is_none() {
-                        let _ = object_acl::set(object.clone(), Some(&object_acl::named_pipe_dacl(&token)), false);
-                        if let Some(label) = object_acl::creator_label(&token) {
-                            object_acl::set_label(object.clone(), label);
-                        }
-                        crate::win32::security::api::secure_new_object(ctx, memory, object, p(7));
+                    let _ = object_acl::set(object.clone(), Some(&object_acl::named_pipe_dacl(&token)), false);
+                    if let Some(label) = object_acl::creator_label(&token) {
+                        object_acl::set_label(object.clone(), label);
                     }
+                    crate::win32::security::api::secure_new_object(ctx, memory, object, p(7));
                 }
             }
             if trace(ctx) {
@@ -550,7 +563,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "CreateFileW" => {
             // (name, access, share, attributes, disposition, flags, template)
-            let pipe_name = pipe_name(memory, p(0))?;
+            let pipe_name = pipe_name(ctx, memory, p(0))?;
             // What the pipe's security gives the caller (#442): else a
             // sandboxed process's broker may open it for it (through its
             // interception of NtCreateFile), or it is ERROR_ACCESS_DENIED.
@@ -615,7 +628,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (name, timeout): whether a server listens on it now. Firefox's
         // background tasks ask with the ANSI name.
         "WaitNamedPipeW" | "WaitNamedPipeA" => {
-            let Some(pipe_name) = pipe_name_in(memory, p(0), name == "WaitNamedPipeW") else {
+            let Some(pipe_name) = pipe_name_in(memory, p(0), name == "WaitNamedPipeW").map(|n| pipe_key(ctx, &n)) else {
                 return fail(ERROR_FILE_NOT_FOUND, 0);
             };
             let ready = kobj::with(|k| k.listening_pipe(&pipe_name).is_some());

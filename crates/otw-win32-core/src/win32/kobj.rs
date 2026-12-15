@@ -1216,6 +1216,34 @@ pub fn object_name_in(name: &str, package: Option<&crate::win32::security::Sid>)
     }
 }
 
+/// The session OTW's programs run in (ProcessIdToSessionId).
+pub const SESSION: u32 = 1;
+
+/// The key a pipe named `name` (`\\.\pipe\…` or `\\?\pipe\…`, any
+/// case) is kept under, for a process in AppContainer `package` (None: in
+/// none), as the windows-latest runner showed (#447,
+/// scripts/windows-oracle/namedsec.c): an AppContainer's `LOCAL\` names
+/// are in its package's directory of the pipe file system,
+/// `\Device\NamedPipe\Sessions\<n>\AppContainerNamedObjects\<SID>\`,
+/// which anyone may name in full (`\\.\pipe\Sessions\…`); for any
+/// other process `LOCAL\` is part of the name, and an AppContainer's other
+/// names are the pipe file system's own (where it may make no new pipe).
+/// Lower case, `\\.\pipe\` first.
+pub fn pipe_key_in(name: &str, package: Option<&crate::win32::security::Sid>) -> String {
+    let lower = name.to_ascii_lowercase();
+    let rest = lower.strip_prefix("\\\\.\\pipe\\").or_else(|| lower.strip_prefix("\\\\?\\pipe\\")).unwrap_or(&lower);
+    match (package, rest.strip_prefix("local\\")) {
+        (Some(package), Some(local)) => format!("{}{local}", pipe_directory(package)),
+        _ => format!("\\\\.\\pipe\\{rest}"),
+    }
+}
+
+/// The pipe directory of AppContainer `package` (#447), as a pipe key's
+/// start: `\\.\pipe\sessions\<n>\appcontainernamedobjects\<sid>\`.
+pub fn pipe_directory(package: &crate::win32::security::Sid) -> String {
+    format!("\\\\.\\pipe\\sessions\\{SESSION}\\appcontainernamedobjects\\{}\\", package.to_string().to_ascii_lowercase())
+}
+
 impl Object {
     /// What CreateEvent and its kin open an object of this kind that is
     /// there already with: EVENT_ALL_ACCESS, MUTANT_ALL_ACCESS,

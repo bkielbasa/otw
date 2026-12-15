@@ -37,7 +37,10 @@
 //!   that level as its label (`creator_label`); any token in no
 //!   AppContainer is held to them (`kernel_access`), a restricted one a
 //!   second time with its restricting SIDs, one below Medium to an
-//!   unlabelled object's implicit Medium label.
+//!   unlabelled object's implicit Medium label. An AppContainer's token
+//!   is held to a pipe's (#447) as its user and groups and again as its
+//!   package and capabilities (named events and sections still go by
+//!   `package_verdict` alone).
 //!
 //! Capabilities: a capability gates what grants it. Any capability a
 //! program grants on a file, a key or a named object (`lpacMedia`,
@@ -443,18 +446,23 @@ pub fn named_object_dacl(token: &Token, global: bool, mapping: Mapping) -> Vec<u
 /// an administrator, the creator or SYSTEM (an unelevated process
 /// opening an elevated one's pipe, a sandboxed one) may read it but not
 /// write to it.
+///
+/// A pipe an AppContainer (or LPAC) process makes also grants its package
+/// full control, after Administrators (#447:
+/// `(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;<package>)(A;;FA;;;<owner>)
+/// (A;;FR;;;WD)(A;;FR;;;AN)`), so the processes of its package open it;
+/// another package's do not.
 pub fn named_pipe_dacl(token: &Token) -> Vec<u8> {
     let parse = |text: &str| Sid::parse(text).expect("well-known SIDs parse");
     let allow = |mask: u32, sid: Sid| Ace::new(ACCESS_ALLOWED, 0, mask, sid);
     let all = FILE_MAPPING.all;
     let read = FILE_MAPPING.read;
-    acl::build(&[
-        allow(all, parse(sid::LOCAL_SYSTEM)),
-        allow(all, parse(sid::ADMINISTRATORS)),
-        allow(all, default_owner(token)),
-        allow(read, parse(sid::EVERYONE)),
-        allow(read, parse("S-1-5-7")),
-    ])
+    let mut aces = vec![allow(all, parse(sid::LOCAL_SYSTEM)), allow(all, parse(sid::ADMINISTRATORS))];
+    if let Some(app_container) = &token.limits.app_container {
+        aces.push(allow(all, app_container.package.clone()));
+    }
+    aces.extend([allow(all, default_owner(token)), allow(read, parse(sid::EVERYONE)), allow(read, parse("S-1-5-7"))]);
+    acl::build(&aces)
 }
 
 /// FILE_CREATE_PIPE_INSTANCE: what making another instance of a pipe
@@ -583,7 +591,7 @@ const UNLABELLED: u32 = 0x0012_0000;
 /// Whether `token` may have `desired` (generic or specific rights,
 /// `mapping` the kind's) to the named kernel `object` (an event, mutex,
 /// semaphore, timer, section or pipe), as Windows' access check holds a
-/// token in no AppContainer (#438, #441, #442):
+/// token (#438, #441, #442):
 /// - the object's mandatory label, or Medium no-write-up if it has none
 ///   (#441: an unlabelled object counts as Medium), if it is above the
 ///   token's integrity level, takes the write rights (no-write-up) and
@@ -598,6 +606,19 @@ const UNLABELLED: u32 = 0x0012_0000;
 ///   passes grant: one restricting only the NULL SID (a lockdown) gets
 ///   nothing from a DACL, only from a NULL one.
 ///
+/// An AppContainer's (lowbox) token, as the windows-latest runner showed
+/// for named pipes (#447, scripts/windows-oracle/namedsec.c, its own
+/// AppContainer and LPAC processes):
+/// - it gets only what both passes grant: the first as above (its user
+///   and groups), the second as its package, its capabilities and ALL
+///   APPLICATION PACKAGES (an LPAC one: only ALL RESTRICTED APPLICATION
+///   PACKAGES), from the allowing entries alone (one denying its package
+///   took nothing when ALL APPLICATION PACKAGES was granted after it);
+/// - a NULL DACL grants it nothing (the second pass finds no entry);
+/// - only a label the object has holds it (an object with none is not
+///   Medium to it: a pipe for Everyone and ALL APPLICATION PACKAGES with
+///   no label was written to by the Low AppContainer).
+///
 /// Every right asked must be granted; MAXIMUM_ALLOWED: any right.
 /// An object with no DACL stored here (made before, or not by name) is
 /// open to all.
@@ -607,7 +628,9 @@ pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapp
     let Some(dacl) = stored().get(object).map(|s| s.dacl.clone()) else {
         return true;
     };
-    let label = label(object).unwrap_or(Label { rid: super::token::MEDIUM, policy: NO_WRITE_UP });
+    let package = package_sids(token);
+    let implicit = if package.is_some() { None } else { Some(Label { rid: super::token::MEDIUM, policy: NO_WRITE_UP }) };
+    let label = label(object).or(implicit).unwrap_or(Label { rid: 0, policy: 0 });
     let mut taken = 0;
     if token.integrity_rid() < label.rid {
         if label.policy & NO_WRITE_UP != 0 {
@@ -621,6 +644,7 @@ pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapp
         }
     }
     let mut granted = match dacl {
+        None if package.is_some() => 0,
         None => u32::MAX,
         Some(dacl) => {
             let Ok(aces) = acl::parse(&dacl) else {
@@ -634,6 +658,9 @@ pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapp
             if token.is_restricted() {
                 let restricting = &token.limits.restricting;
                 granted &= rights_granted(&aces, restricting, restricting, mapping);
+            }
+            if let Some(package) = &package {
+                granted &= rights_granted(&aces, package, &[], mapping);
             }
             granted
         }
@@ -939,7 +966,7 @@ mod tests {
             return u32::from_str_radix(hex, 16).unwrap();
         }
         let letters = [
-            ("GA", 0x1000_0000), ("GR", 0x8000_0000), ("GW", 0x4000_0000), ("GX", 0x2000_0000), ("FA", 0x1F_01FF), ("FR", 0x12_0089),
+            ("GA", 0x1000_0000), ("GR", 0x8000_0000), ("GW", 0x4000_0000), ("GX", 0x2000_0000), ("FA", 0x1F_01FF), ("FR", 0x12_0089), ("FW", 0x12_0116),
             ("CC", 0x1), ("DC", 0x2), ("LC", 0x4), ("SW", 0x8), ("RP", 0x10), ("WP", 0x20), ("SD", 0x1_0000), ("RC", 0x2_0000), ("WD", 0x4_0000), ("WO", 0x8_0000),
         ];
         (0..text.len()).step_by(2).map(|i| letters.iter().find(|(l, _)| *l == &text[i..i + 2]).unwrap_or_else(|| panic!("{text}")).1).fold(0, |a, b| a | b)
@@ -961,6 +988,7 @@ mod tests {
                     "BA" => sid::ADMINISTRATORS.to_string(),
                     "WD" => sid::EVERYONE.to_string(),
                     "AN" => "S-1-5-7".to_string(),
+                    "AC" => sid::ALL_APP_PACKAGES.to_string(),
                     "LA" => "S-1-5-21-1-2-3-1000".to_string(),
                     text if text.ends_with("-500") => "S-1-5-21-1-2-3-1000".to_string(),
                     text if text.ends_with("-1003") => "S-1-5-21-1-2-3-1003".to_string(),
@@ -1157,6 +1185,118 @@ mod tests {
             forget(&object);
         }
         assert_eq!(checked, 9 * 3 * 5);
+    }
+
+    #[test]
+    fn app_container_processes_and_pipes_match_windows() {
+        // #447: the windows-latest runner (scripts/windows-oracle/
+        // namedsec.c `appcontainer`, testdata/namedsec-appcontainer-
+        // windows.txt) started real AppContainer processes of the package
+        // otw447.appcontainer: one with the capability otw447Capability,
+        // one with none, an LPAC one with it (all from a UAC-filtered
+        // Medium token) and one from the elevated token. Each opened the
+        // elevated side's pipes (as printed: no descriptor, Everyone, ALL
+        // APPLICATION PACKAGES, ALL RESTRICTED APPLICATION PACKAGES, the
+        // package, the capability, a denial for the package, NULL DACLs,
+        // labelled Low or not) for reading, reading and writing, writing,
+        // FILE_READ_DATA|FILE_WRITE_DATA, and made another instance; made
+        // a pipe of a plain name (refused) and a `LOCAL\` one (in its
+        // directory, with the DACL and label printed); and the elevated
+        // side and the filtered token opened that by six names.
+        use super::super::token::LOW;
+        use crate::win32::kobj::{pipe_directory, pipe_key_in};
+        let windows = include_str!("testdata/namedsec-appcontainer-windows.txt");
+        let field = |prefix: &str| windows.lines().find_map(|l| l.strip_prefix(prefix)).unwrap();
+        let package = Sid::parse(field("package otw447.appcontainer ")).unwrap();
+        let capability = Sid::parse(field("capability otw447Capability ")).unwrap();
+        // DeriveAppContainerSidFromAppContainerName and
+        // DeriveCapabilitySidsFromName as OTW derives them.
+        assert_eq!(package, sid::app_container("otw447.appcontainer"));
+        assert_eq!(capability, sid::capability("otw447Capability").0);
+        let session_logon = windows.lines().find_map(|l| l.trim().strip_prefix("group ")?.strip_suffix(" attrs 0xc0000007")).unwrap();
+        let high = admin(true);
+        let filtered = oracle_token("filtered-same-logon");
+        let boxed = |base: &Token, caps: bool, lpac: bool| {
+            base.lowbox(AppContainer { package: package.clone(), capabilities: if caps { vec![capability.clone()] } else { Vec::new() }, lpac })
+        };
+        let children = [
+            ("ac", boxed(&filtered, true, false)),
+            ("ac-nocap", boxed(&filtered, false, false)),
+            ("lpac", boxed(&filtered, true, true)),
+            ("ac-elevated", boxed(&high, true, false)),
+        ];
+        let low = Label { rid: LOW, policy: NO_WRITE_UP };
+        // The elevated side's pipes, with the descriptors printed.
+        let made = &windows[windows.find("the elevated side's pipes:\n").unwrap()..windows.find("filtered Medium token:").unwrap()];
+        let mut pipes = Vec::new();
+        for (i, line) in made.lines().skip(1).enumerate() {
+            let (name, sddl) = line.trim().split_once(": ").unwrap();
+            let object = Object::Kernel(u64::MAX - 44_700 - i as u64);
+            let dacl = (!sddl.contains("D:NO_ACCESS_CONTROL"))
+                .then(|| acl::build(&sddl_dacl(sddl, session_logon).into_iter().map(|(kind, mask, sid)| Ace::new(kind, 0, mask, sid)).collect::<Vec<_>>()));
+            if name.ends_with("_nosa") {
+                assert_eq!(dacl_triples(&named_pipe_dacl(&high)), sddl_dacl(sddl, session_logon));
+            }
+            set(object.clone(), dacl.as_deref(), false).unwrap();
+            if sddl.contains("(ML;;NW;;;LW)") {
+                set_label(object.clone(), low);
+            }
+            pipes.push((name, object));
+        }
+        assert_eq!(pipes.len(), 13);
+        let mut checked = 0;
+        for (tag, token) in &children {
+            let start = windows.find(&format!("== child {tag} (")).expect(tag);
+            let block = &windows[start..];
+            let block = &block[..block[1..].find("\n== child").map_or(block.len(), |n| n + 2)];
+            let mut lines = block[block.find(&format!("the elevated side's pipes, as {tag}:")).unwrap()..].lines().skip(1);
+            for (name, object) in &pipes {
+                assert_eq!(lines.next().unwrap().trim(), format!("{name}:"));
+                for desired in [0x8000_0000, 0xC000_0000, 0x4000_0000, 0x10_0003, FILE_CREATE_PIPE_INSTANCE] {
+                    let answer = lines.next().unwrap();
+                    assert_eq!(kernel_access(token, object, desired, FILE_MAPPING), answer.contains(": ok"), "{tag}: {name}: {answer}");
+                    checked += 1;
+                }
+            }
+            assert_eq!(lines.next().unwrap(), "its own pipes:");
+            // A new name of the pipe file system's own: refused.
+            let plain = lines.next().unwrap().trim().trim_end_matches(':');
+            assert!(!pipe_key_in(plain, Some(&package)).starts_with(&pipe_directory(&package)), "{tag}: {plain}");
+            assert_eq!(lines.next().unwrap().trim(), "CreateNamedPipe fails, error 5", "{tag}");
+            // `LOCAL\`: in its directory (the runner's session is 2, OTW's 1).
+            let local = lines.next().unwrap().trim().trim_end_matches(':');
+            let key = pipe_key_in(local, Some(&package));
+            let named = lines.next().unwrap().trim().strip_prefix("its name: ").unwrap().replace("\\Sessions\\2\\", "\\Sessions\\1\\");
+            assert_eq!(key, format!("\\\\.\\pipe{named}").to_ascii_lowercase(), "{tag}");
+            assert!(key.starts_with(&pipe_directory(&package)));
+            let sddl = lines.next().unwrap().trim().strip_prefix("its descriptor: ").unwrap();
+            assert_eq!(dacl_triples(&named_pipe_dacl(token)), sddl_dacl(sddl, session_logon), "{tag}");
+            assert!(sddl.ends_with("S:(ML;;NW;;;LW)"), "{tag}");
+            assert_eq!(creator_label(token), Some(low), "{tag}");
+            let object = Object::Kernel(u64::MAX - 44_800);
+            set(object.clone(), Some(&named_pipe_dacl(token)), false).unwrap();
+            set_label(object.clone(), low);
+            let answer = lines.next().unwrap();
+            assert!(answer.contains("by itself: ok") && kernel_access(token, &object, 0xC000_0000, FILE_MAPPING), "{tag}: {answer}");
+            for (who, other) in [("elevated side", &high), ("filtered Medium token", &filtered)] {
+                let mut lines = block[block.find(&format!("its pipes, from the {who}:")).unwrap()..].lines().skip(1);
+                for _ in 0..6 {
+                    let name = lines.next().unwrap().trim().trim_end_matches(':').replace("\\Sessions\\2\\", "\\Sessions\\1\\");
+                    let answer = lines.next().unwrap();
+                    let found = pipe_key_in(&name, None) == key;
+                    assert_eq!(!found, answer.contains("error 2"), "{tag}: {who}: {name}: {answer}");
+                    assert_eq!(found && kernel_access(other, &object, 0xC000_0000, FILE_MAPPING), answer.contains(": ok"), "{tag}: {who}: {name}: {answer}");
+                    checked += 1;
+                }
+            }
+            labels().remove(&object);
+            forget(&object);
+        }
+        for (_, object) in &pipes {
+            labels().remove(object);
+            forget(object);
+        }
+        assert_eq!(checked, 4 * 13 * 5 + 4 * 2 * 6);
     }
 
     #[test]

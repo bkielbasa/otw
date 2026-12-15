@@ -5670,6 +5670,65 @@ mod tests {
     }
 
     #[test]
+    fn an_app_container_meets_pipes_as_windows_holds_it() {
+        // #447, as the windows-latest runner showed (namedsec.c
+        // `appcontainer`): an AppContainer process opens a pipe only when
+        // its DACL grants its user or groups and also its package, a
+        // capability of its or ALL APPLICATION PACKAGES (an LPAC one: ALL
+        // RESTRICTED APPLICATION PACKAGES); a pipe made with no descriptor
+        // grants none of them. It makes no pipe of a new plain name; its
+        // `LOCAL\` names are in its own directory, which others name in
+        // full (`\\.\pipe\Sessions\<n>\AppContainerNamedObjects\<SID>\`).
+        use crate::win32::security::acl::{Ace, ACCESS_ALLOWED};
+        use crate::win32::security::{sid, token::AppContainer, Sid};
+        const FAILED: u32 = u32::MAX;
+        let ((broker, broker_main), _) = two_processes(admin_alice(false));
+        let package = sid::app_container("fx.sb.cdm.otw-447");
+        let boxed = |lpac: bool| admin_alice(false).lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac });
+        let ((cdm, cdm_main), (other_cdm, other_main, _)) = two_processes(boxed(false));
+        let ((lpac, lpac_main), _) = two_processes(boxed(true));
+        let make = [0x100, 3, 0, 255, 4096, 4096, 0, 0];
+        let open = |access: u32| [0x100, access, 0, 0, 3, 0, 0];
+        // The broker's pipe with no descriptor: refused, even for reading.
+        let plain = "\\\\.\\pipe\\otw-447-broker";
+        for _ in 0..2 {
+            assert_ne!(call_with(&broker, broker_main, "CreateNamedPipeW", &make, plain).0, FAILED);
+        }
+        assert_eq!(call_with(&cdm, cdm_main, "CreateFileW", &open(0x8000_0000), plain), (FAILED, 5));
+        assert_eq!(call_with(&cdm, cdm_main, "CreateNamedPipeW", &make, plain), (FAILED, 5), "another instance");
+        // One for Everyone and ALL APPLICATION PACKAGES, with no label:
+        // read and written (an unlabelled pipe is not Medium to it); the
+        // LPAC one is not of that group.
+        let everyone = Sid::parse(sid::EVERYONE).unwrap();
+        let granted = [Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, everyone.clone()), Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse(sid::ALL_APP_PACKAGES).unwrap())];
+        let shared = "\\\\.\\pipe\\otw-447-shared";
+        for _ in 0..3 {
+            assert_ne!(call_labelled(&broker, broker_main, "CreateNamedPipeW", &[0x100, 3, 0, 255, 4096, 4096, 0, 0x200], shared, Some(&granted), None).0, FAILED);
+        }
+        assert_ne!(call_with(&cdm, cdm_main, "CreateFileW", &open(0xC000_0000), shared).0, FAILED);
+        assert_eq!(call_with(&lpac, lpac_main, "CreateFileW", &open(0x8000_0000), shared), (FAILED, 5));
+        // A NULL DACL grants it nothing.
+        let null = "\\\\.\\pipe\\otw-447-null";
+        assert_ne!(call_labelled(&broker, broker_main, "CreateNamedPipeW", &[0x100, 3, 0, 255, 4096, 4096, 0, 0x200], null, None, Some((0x1000, 1))).0, FAILED);
+        assert_eq!(call_with(&cdm, cdm_main, "CreateFileW", &open(0x8000_0000), null), (FAILED, 5));
+        // Its own pipes: not of a new plain name; `LOCAL\` in its
+        // directory, open to it and to another process of its package.
+        assert_eq!(call_with(&cdm, cdm_main, "CreateNamedPipeW", &make, "\\\\.\\pipe\\otw-447-mine"), (FAILED, 5));
+        let local = "\\\\.\\pipe\\LOCAL\\otw-447-mine";
+        for _ in 0..4 {
+            assert_ne!(call_with(&cdm, cdm_main, "CreateNamedPipeW", &make, local).0, FAILED);
+        }
+        assert_ne!(call_with(&cdm, cdm_main, "CreateFileW", &open(0xC000_0000), local).0, FAILED);
+        assert_ne!(call_with(&other_cdm, other_main, "CreateFileW", &open(0xC000_0000), local).0, FAILED);
+        // The broker: `LOCAL\` is part of its name (not found); the full
+        // name finds it, and it is the owner.
+        assert_eq!(call_with(&broker, broker_main, "CreateFileW", &open(0xC000_0000), local), (FAILED, 2));
+        assert_eq!(call_with(&broker, broker_main, "CreateFileW", &open(0xC000_0000), "\\\\.\\pipe\\otw-447-mine"), (FAILED, 2));
+        let full = format!("\\\\.\\pipe\\Sessions\\1\\AppContainerNamedObjects\\{package}\\otw-447-mine");
+        assert_ne!(call_with(&broker, broker_main, "CreateFileW", &open(0xC000_0000), &full).0, FAILED);
+    }
+
+    #[test]
     fn in_global_an_elevated_processs_objects_let_the_unelevated_ones_only_read_and_wait() {
         // #438: `\BaseNamedObjects` hands nothing down, so an object made
         // there with no descriptor takes the creator's default DACL: an
