@@ -36,6 +36,7 @@ mod sspi;
 mod minidump;
 mod netfx;
 mod url;
+pub mod roiid;
 mod ui10;
 pub mod win10;
 
@@ -90,6 +91,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| clr::arg_count(name))
         .or_else(|| netfx::arg_count(name))
         .or_else(|| url::arg_count(name))
+        .or_else(|| roiid::arg_count(name))
         .or_else(|| nls::arg_count(name))
         .or_else(|| win10::arg_count(name))
         .or_else(|| ui10::arg_count(name))
@@ -117,6 +119,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| netfx::call(ctx, memory, name, &a))
         .or_else(|| url::call(ctx, memory, name, &a))
+        .or_else(|| roiid::call(ctx, memory, name, &a))
         .or_else(|| nls::call(ctx, memory, name, &a))
         .or_else(|| win10::call(ctx, memory, name, &a))
         .or_else(|| ui10::call(ctx, memory, name, &a))

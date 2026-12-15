@@ -1738,6 +1738,8 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.push(("KERNEL32.dll".to_owned(), workers::POOL_CALL.to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), workers::WAIT_THREAD.to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), apc::APC_RETURN.to_owned()));
+    // The Windows Runtime's metadata builder (RoGetParameterizedTypeInstanceIID).
+    entries.extend(nt6::roiid::entry_names().into_iter().map(|name| ("KERNEL32.dll".to_owned(), name)));
     entries.extend(
         (0..kernel32::DYNAMIC_SLOTS).map(|slot| (DYNAMIC_DLL.to_owned(), format!("slot{slot}"))),
     );
