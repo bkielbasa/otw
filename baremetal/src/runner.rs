@@ -1337,10 +1337,21 @@ impl Runner {
         self.levels.borrow_mut().pop();
         match stop {
             // The program jumped out of this callback (a longjmp past it, as
-            // MSVC's SE translator guard does) and then returned from an
-            // outer one: that one returns, with these registers.
-            Stop::Returned(_) if !self.x64 && Arch::stack_pointer(&regs) > boundary && self.resume.borrow().is_none() => {
-                *self.resume.borrow_mut() = Some(Arch::longjmp_resume(&regs));
+            // MSVC's SE translator guard does; CoreCLR resuming after a catch
+            // with its own context restore, #437) and then returned from an
+            // outer one: that one returns, with these registers (every one
+            // of them in a 64-bit process).
+            Stop::Returned(_) if Arch::stack_pointer(&regs) > boundary && self.resume.borrow().is_none() => {
+                if self.x64 {
+                    let mut full = Arch::to_full_registers(&regs);
+                    // (On at the sentinel, which ends the outer level.)
+                    full.rip = CALLBACK_RETURN;
+                    full.arm64_pc = CALLBACK_RETURN;
+                    *self.resume.borrow_mut() = Some(Arch::resume_from_full(&full));
+                    *self.resume_full.borrow_mut() = Some(full);
+                } else {
+                    *self.resume.borrow_mut() = Some(Arch::longjmp_resume(&regs));
+                }
                 None
             }
             Stop::Returned(value) => Some(value),

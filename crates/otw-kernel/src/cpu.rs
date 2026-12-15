@@ -1085,6 +1085,16 @@ fn resume_belongs_here(state: &RunState<'_>, resume: &memory::Resume) -> bool {
     }
 }
 
+/// As [`left_callback`] for a 64-bit callback: every register, the
+/// sentinel as the instruction pointer.
+fn left_callback64(uc: &Unicorn<'_, ()>, rsp: u32) -> Option<(memory::Resume, Option<memory::FullRegisters>)> {
+    let full = read_full(uc);
+    (full.gpr[4] > rsp as u64).then(|| {
+        let resume = memory::Resume { eip: SENTINEL_BASE, esp: full.gpr[4] as u32, ebp: full.gpr[5] as u32, regs: None };
+        (resume, Some(full))
+    })
+}
+
 struct UnicornGuestMemory<'u, 'uc, 's, 'a> {
     uc: &'u mut Unicorn<'uc, ()>,
     run: Option<&'s Rc<RefCell<RunState<'a>>>>,
@@ -1265,15 +1275,24 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
         let eax = if x64 { self.uc.reg_read(Reg::RAX).unwrap_or(0) } else { self.uc.reg_read(Reg::EAX).unwrap_or(0) & 0xFFFF_FFFF };
         // Did the program leave this level on its own (not for a pending
         // resume, which leaves it at the sentinel too)?
-        let left = if x64 || result.is_err() || run.borrow().resume.is_some() { None } else { left_callback(self.uc, esp) };
+        let left = if result.is_err() || run.borrow().resume.is_some() {
+            None
+        } else if x64 {
+            left_callback64(self.uc, esp)
+        } else {
+            left_callback(self.uc, esp).map(|resume| (resume, None))
+        };
         for (slot, register) in registers.iter().enumerate() {
             let _ = self.uc.reg_write(*register, saved[slot]);
         }
-        if let Some(resume) = left {
+        if let Some((resume, full)) = left {
             // The program jumped out of this callback (a longjmp past it,
-            // as MSVC's SE translator guard does) and then returned from an
-            // outer one: that one returns, with these registers.
-            run.borrow_mut().resume = Some(resume);
+            // as MSVC's SE translator guard does; CoreCLR resuming after a
+            // catch with its own context restore, #437) and then returned
+            // from an outer one: that one returns, with these registers.
+            let mut state = run.borrow_mut();
+            state.resume = Some(resume);
+            state.resume_full = full;
             return None;
         }
         if let Err(error) = result {

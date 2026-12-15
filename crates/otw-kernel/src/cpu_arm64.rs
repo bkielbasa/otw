@@ -825,8 +825,19 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
             state.levels.pop();
         }
         let x0 = self.uc.reg_read(Reg::X0).unwrap_or(0);
+        // The program jumped out of this callback (CoreCLR resuming after a
+        // catch with its own context restore, #437) and then returned from
+        // an outer one: that one returns, with these registers.
+        let left = (result.is_ok() && run.borrow().resume.is_none()).then(|| read_full(self.uc)).filter(|now| now.arm64_sp > sp as u64);
         let teb = current_tib(&run.borrow());
         let _ = write_full(self.uc, &saved, teb);
+        if let Some(mut full) = left {
+            full.arm64_pc = SENTINEL_BASE as u64;
+            let mut state = run.borrow_mut();
+            state.resume = Some(memory::Resume { eip: SENTINEL_BASE, esp: full.arm64_sp as u32, ebp: full.arm64_x[29] as u32, regs: None });
+            state.resume_full = Some(full);
+            return None;
+        }
         if let Err(error) = result {
             let mut state = run.borrow_mut();
             if state.error.is_none() && state.exit_code.is_none() {
