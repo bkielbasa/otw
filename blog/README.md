@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A wait that asked a different question: why a WinForms app outlived its window](2026-12-15-a-wait-that-asked-a-different-question.md) (#440)
 - [The directory, not the default DACL: who may open an elevated process's named objects](2026-12-15-the-directory-not-the-default-dacl.md) (#438)
 - [What the .NET Framework's loader checks: two clocks for one file, an image mapped flat, and an import table it could write to](2026-12-15-what-the-net-framework-loader-checks.md) (#57)
 - [One page, two addresses: W^X double mapping and an emulator that kept running old code](2026-12-15-wx-double-mapping-stale-translations.md) (#171)
