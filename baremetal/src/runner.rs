@@ -749,12 +749,23 @@ impl Runner {
         self.touch(address, bytes.len()) && self.space.write(address, bytes)
     }
 
+    /// Fill `bytes` from `address`: `read` without a list on the heap.
+    pub(crate) fn read_into(&self, address: u64, bytes: &mut [u8]) -> bool {
+        self.touch(address, bytes.len()) && self.space.read(address, bytes)
+    }
+
+    // A value read into a list on the heap was one allocation per read,
+    // and so per call (its return address, the thread's last error in
+    // its TEB, the arguments on the stack) and more inside most: on this
+    // kernel each takes the heap's one lock (#394).
     pub(crate) fn read_u64(&self, address: u64) -> Option<u64> {
-        self.read(address, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+        let mut bytes = [0u8; 8];
+        self.read_into(address, &mut bytes).then(|| u64::from_le_bytes(bytes))
     }
 
     pub(crate) fn read_u32(&self, address: u64) -> Option<u32> {
-        self.read(address, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        let mut bytes = [0u8; 4];
+        self.read_into(address, &mut bytes).then(|| u32::from_le_bytes(bytes))
     }
 
     /// A free range of `size` bytes: from `preferred` up (the first free
@@ -1560,6 +1571,15 @@ impl GuestMemory for NativeMemory<'_> {
 
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
         self.write_bytes(va, &value.to_le_bytes())
+    }
+
+    // Read in place (the trait's own read a list on the heap, #394).
+    fn read_u32(&mut self, va: u32) -> Option<u32> {
+        self.runner.read_u32(va as u64)
+    }
+
+    fn read_u64(&mut self, va: u32) -> Option<u64> {
+        self.runner.read_u64(va as u64)
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
