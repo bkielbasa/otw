@@ -45,13 +45,43 @@
  * token opens them (CreateFile: read, read/write, write, FILE_READ_DATA|
  * FILE_WRITE_DATA) and makes another instance; each token makes a pipe
  * of its own, which the elevated side then opens.
+ *
+ * #447 (`namedsec.exe appcontainer`, output testdata/
+ * namedsec-appcontainer-windows.txt): AppContainer processes and named
+ * pipes. The elevated side makes an AppContainer profile
+ * (CreateAppContainerProfile "otw447.appcontainer") and derives a
+ * capability's SID (DeriveCapabilitySidsFromName "otw447Capability"),
+ * makes pipes with no descriptor and with descriptors granting
+ * Everyone, ALL APPLICATION PACKAGES, ALL RESTRICTED APPLICATION
+ * PACKAGES, the package, the capability, labelled Low or not, and starts
+ * copies of itself (`namedsec.exe child TAG READY GO`, from a folder
+ * AppContainers may read) in the AppContainer: real AppContainer
+ * processes, as Firefox's and Chromium's brokers start them
+ * (CreateProcessAsUser with PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+ * and for a less privileged one PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_
+ * PACKAGES_POLICY opt-out), from a UAC-filtered Medium token of the
+ * runner's (as an unelevated broker's) or from the elevated one. Each
+ * child prints its token, opens the elevated side's pipes and makes
+ * another instance of each, makes pipes of its own (a plain name and a
+ * `LOCAL\` one) and prints the name and descriptor each got; the
+ * elevated side, and the filtered token, then open those by each name.
  */
 #define _WIN32_WINNT 0x0A00
+#define NTDDI_VERSION 0x0A000008
 #include <windows.h>
 #include <sddl.h>
 #include <aclapi.h>
 #include <lm.h>
+#include <userenv.h>
 #include <stdio.h>
+#include <stdlib.h>
+
+#ifndef PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY
+#define PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY ProcThreadAttributeValue(15, FALSE, TRUE, FALSE)
+#endif
+#ifndef PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT
+#define PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT 0x01
+#endif
 
 static FILE *out;
 
@@ -591,8 +621,360 @@ static void print_restricting(HANDLE tok) {
     }
 }
 
+/* ---- #447: AppContainer processes and named pipes ---- */
+
+static const WCHAR AC_NAME[] = L"otw447.appcontainer";
+static const WCHAR CAP_NAME[] = L"otw447Capability";
+static PSID ac_sid, cap_sid;
+static char ac_text[200], cap_text[200];
+static DWORD session_id;
+
+/* The elevated side's pipes for #447: tag, SDDL ("%P": the package's
+ * SID, "%C": the capability's). */
+static const struct { const char *tag, *sddl; } ac_pipes[] = {
+    {"nosa", NULL},
+    {"everyone", "D:(A;;GA;;;WD)"},
+    {"everyone-low", "D:(A;;GA;;;WD)S:(ML;;NW;;;LW)"},
+    {"acp", "D:(A;;GA;;;WD)(A;;GA;;;AC)"},
+    {"acp-low", "D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"acp-read-low", "D:(A;;GA;;;WD)(A;;GR;;;AC)S:(ML;;NW;;;LW)"},
+    {"acp-no-user-low", "D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"arap-low", "D:(A;;GA;;;WD)(A;;GA;;;S-1-15-2-2)S:(ML;;NW;;;LW)"},
+    {"package-low", "D:(A;;GA;;;WD)(A;;GA;;;%P)S:(ML;;NW;;;LW)"},
+    {"capability-low", "D:(A;;GA;;;WD)(A;;GA;;;%C)S:(ML;;NW;;;LW)"},
+    {"deny-package-low", "D:(D;;GW;;;%P)(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"nulldacl", "D:NO_ACCESS_CONTROL"},
+    {"nulldacl-low", "D:NO_ACCESS_CONTROLS:(ML;;NW;;;LW)"},
+};
+#define NACPIPES (sizeof ac_pipes / sizeof ac_pipes[0])
+#define AC_INSTANCES 24
+
+static void ac_pipe_name(char *buf, const char *tag) {
+    sprintf(buf, "\\\\.\\pipe\\otw447_elev_%s", tag);
+}
+
+static void expand_sddl(char *out_buf, const char *sddl) {
+    char *o = out_buf;
+    for (const char *s = sddl; *s; s++) {
+        if (s[0] == '%' && (s[1] == 'P' || s[1] == 'C')) {
+            const char *t = s[1] == 'P' ? ac_text : cap_text;
+            strcpy(o, t);
+            o += strlen(t);
+            s++;
+        } else {
+            *o++ = *s;
+        }
+    }
+    *o = 0;
+}
+
+static void make_ac_pipes(void) {
+    for (size_t v = 0; v < NACPIPES; v++) {
+        SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, FALSE};
+        SECURITY_ATTRIBUTES *psa = NULL;
+        if (ac_pipes[v].sddl) {
+            char sddl[1024];
+            expand_sddl(sddl, ac_pipes[v].sddl);
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(sddl, SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL)) {
+                say("  bad sddl %s: %lu\n", sddl, GetLastError());
+                continue;
+            }
+            psa = &sa;
+        }
+        char name[128];
+        ac_pipe_name(name, ac_pipes[v].tag);
+        /* Many listening instances: each client that connects takes one. */
+        for (int i = 0; i < AC_INSTANCES; i++) {
+            HANDLE h = make_pipe(name, psa, 0);
+            if (h == INVALID_HANDLE_VALUE) {
+                say("  %s: CreateNamedPipe (instance %d) fails, error %lu\n", name, i, GetLastError());
+                break;
+            }
+            if (i == 0)
+                print_handle_sd(name, h);
+        }
+    }
+}
+
+static void say_open(const char *what, const char *name, DWORD access) {
+    SetLastError(0);
+    HANDLE h = CreateFileA(name, access, 0, NULL, OPEN_EXISTING, 0, NULL);
+    DWORD e = GetLastError();
+    if (h != INVALID_HANDLE_VALUE) {
+        say("    %s: ok\n", what);
+        CloseHandle(h);
+    } else {
+        say("    %s: fails, error %lu\n", what, e);
+    }
+}
+
+static void print_pipe_name(HANDLE h) {
+    BYTE buf[2048];
+    FILE_NAME_INFO *fi = (FILE_NAME_INFO *)buf;
+    if (GetFileInformationByHandleEx(h, FileNameInfo, fi, sizeof buf - 2)) {
+        fi->FileName[fi->FileNameLength / 2] = 0;
+        say("    its name: %ls\n", fi->FileName);
+    } else {
+        say("    its name: error %lu\n", GetLastError());
+    }
+}
+
+static void print_app_container(HANDLE tok) {
+    BYTE buf[8192];
+    DWORD n;
+    if (GetTokenInformation(tok, TokenIsAppContainer, buf, sizeof buf, &n))
+        say("  is AppContainer %lu\n", *(DWORD *)buf);
+    if (GetTokenInformation(tok, TokenAppContainerSid, buf, sizeof buf, &n) && ((TOKEN_APPCONTAINER_INFORMATION *)buf)->TokenAppContainer) {
+        LPSTR s;
+        ConvertSidToStringSidA(((TOKEN_APPCONTAINER_INFORMATION *)buf)->TokenAppContainer, &s);
+        say("  package %s\n", s);
+        LocalFree(s);
+    }
+    if (GetTokenInformation(tok, TokenAppContainerNumber, buf, sizeof buf, &n))
+        say("  AppContainer number %lu\n", *(DWORD *)buf);
+    if (GetTokenInformation(tok, TokenCapabilities, buf, sizeof buf, &n)) {
+        TOKEN_GROUPS *g = (TOKEN_GROUPS *)buf;
+        for (DWORD i = 0; i < g->GroupCount; i++) {
+            LPSTR s;
+            ConvertSidToStringSidA(g->Groups[i].Sid, &s);
+            say("  capability %s attrs %#lx\n", s, g->Groups[i].Attributes);
+            LocalFree(s);
+        }
+    }
+}
+
+/* In the AppContainer: the elevated side's pipes, then pipes of its own,
+ * kept open (listening) until the parent says go. */
+static int child_main(int argc, char **argv) {
+    if (argc < 5)
+        return 2;
+    const char *tag = argv[2];
+    HANDLE ready = (HANDLE)(ULONG_PTR)_strtoui64(argv[3], NULL, 10);
+    HANDLE go = (HANDLE)(ULONG_PTR)_strtoui64(argv[4], NULL, 10);
+    HANDLE tok;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        print_token("its token", tok);
+        print_app_container(tok);
+        CloseHandle(tok);
+    }
+    say("the elevated side's pipes, as %s:\n", tag);
+    for (size_t v = 0; v < NACPIPES; v++) {
+        char name[128];
+        ac_pipe_name(name, ac_pipes[v].tag);
+        say("  %s:\n", name);
+        for (size_t a = 0; a < sizeof pipe_access / sizeof pipe_access[0]; a++)
+            say_open(pipe_access[a].what, name, pipe_access[a].access);
+        SetLastError(0);
+        HANDLE h = make_pipe(name, NULL, 0);
+        DWORD e = GetLastError();
+        if (h != INVALID_HANDLE_VALUE) {
+            say("    create instance (no SA): ok\n");
+            CloseHandle(h);
+        } else {
+            say("    create instance (no SA): fails, error %lu\n", e);
+        }
+    }
+    say("its own pipes:\n");
+    static const char *kinds_of[] = {"\\\\.\\pipe\\otw447_%s_plain", "\\\\.\\pipe\\LOCAL\\otw447_%s_local"};
+    HANDLE keep[2][12] = {0};
+    for (int k = 0; k < 2; k++) {
+        char name[256];
+        sprintf(name, kinds_of[k], tag);
+        say("  %s:\n", name);
+        SetLastError(0);
+        HANDLE h = make_pipe(name, NULL, 0);
+        if (h == INVALID_HANDLE_VALUE) {
+            say("    CreateNamedPipe fails, error %lu\n", GetLastError());
+            continue;
+        }
+        keep[k][0] = h;
+        print_pipe_name(h);
+        print_handle_sd("    its descriptor", h);
+        for (int i = 1; i < 12; i++) {
+            SetLastError(0);
+            h = make_pipe(name, NULL, 0);
+            if (h == INVALID_HANDLE_VALUE) {
+                say("    another instance: fails, error %lu\n", GetLastError());
+                break;
+            }
+            keep[k][i] = h;
+        }
+        say_open("open read/write, by itself", name, GENERIC_READ | GENERIC_WRITE);
+    }
+    SetEvent(ready);
+    WaitForSingleObject(go, 120000);
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < 12; i++)
+            if (keep[k][i])
+                CloseHandle(keep[k][i]);
+    return 0;
+}
+
+/* The child's pipes, by each name, as whoever this thread is. */
+static void open_child_pipes(const char *tag) {
+    char names[6][400];
+    sprintf(names[0], "\\\\.\\pipe\\otw447_%s_plain", tag);
+    sprintf(names[1], "\\\\.\\pipe\\otw447_%s_local", tag);
+    sprintf(names[2], "\\\\.\\pipe\\LOCAL\\otw447_%s_local", tag);
+    sprintf(names[3], "\\\\.\\pipe\\Sessions\\%lu\\AppContainerNamedObjects\\%s\\otw447_%s_local", session_id, ac_text, tag);
+    sprintf(names[4], "\\\\.\\pipe\\Sessions\\%lu\\AppContainerNamedObjects\\%s\\otw447_%s_plain", session_id, ac_text, tag);
+    sprintf(names[5], "\\\\.\\pipe\\LOCAL\\otw447_%s_plain", tag);
+    for (int i = 0; i < 6; i++) {
+        say("  %s:\n", names[i]);
+        say_open("open read/write", names[i], GENERIC_READ | GENERIC_WRITE);
+    }
+}
+
+static char child_exe[MAX_PATH];
+
+static void run_child(const char *tag, BOOL lpac, BOOL with_cap, HANDLE base, HANDLE filtered) {
+    say("\n== child %s (%s, %s, from the %s token) ==\n", tag, lpac ? "LPAC" : "AppContainer",
+        with_cap ? "capability otw447Capability" : "no capabilities", base ? "filtered Medium" : "elevated");
+    SECURITY_ATTRIBUTES isa = {sizeof isa, NULL, TRUE};
+    HANDLE ready = CreateEventA(&isa, TRUE, FALSE, NULL), go = CreateEventA(&isa, TRUE, FALSE, NULL);
+    SECURITY_CAPABILITIES sc = {0};
+    SID_AND_ATTRIBUTES caps[1] = {{cap_sid, SE_GROUP_ENABLED}};
+    sc.AppContainerSid = ac_sid;
+    if (with_cap) {
+        sc.Capabilities = caps;
+        sc.CapabilityCount = 1;
+    }
+    DWORD policy = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(NULL, 2, 0, &size);
+    LPPROC_THREAD_ATTRIBUTE_LIST list = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
+    InitializeProcThreadAttributeList(list, 2, 0, &size);
+    if (!UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &sc, sizeof sc, NULL, NULL))
+        say("UpdateProcThreadAttribute (capabilities) error %lu\n", GetLastError());
+    if (lpac && !UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &policy, sizeof policy, NULL, NULL))
+        say("UpdateProcThreadAttribute (LPAC) error %lu\n", GetLastError());
+    STARTUPINFOEXA si;
+    ZeroMemory(&si, sizeof si);
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    HANDLE std_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    SetHandleInformation(std_out, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    si.StartupInfo.hStdOutput = std_out;
+    si.StartupInfo.hStdError = std_out;
+    si.StartupInfo.hStdInput = NULL;
+    si.lpAttributeList = list;
+    char cmd[1024];
+    sprintf(cmd, "\"%s\" child %s %llu %llu", child_exe, tag, (unsigned long long)(ULONG_PTR)ready, (unsigned long long)(ULONG_PTR)go);
+    PROCESS_INFORMATION pi;
+    char dir[MAX_PATH];
+    lstrcpynA(dir, child_exe, sizeof dir);
+    *strrchr(dir, '\\') = 0;
+    BOOL started = base ? CreateProcessAsUserA(base, NULL, cmd, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT, NULL, dir, &si.StartupInfo, &pi)
+                        : CreateProcessA(NULL, cmd, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT, NULL, dir, &si.StartupInfo, &pi);
+    DeleteProcThreadAttributeList(list);
+    if (!started) {
+        say("CreateProcess error %lu\n", GetLastError());
+        return;
+    }
+    HANDLE both[2] = {ready, pi.hProcess};
+    DWORD w = WaitForMultipleObjects(2, both, FALSE, 60000);
+    if (w == WAIT_OBJECT_0) {
+        say("its pipes, from the elevated side:\n");
+        open_child_pipes(tag);
+        if (filtered && ImpersonateLoggedOnUser(filtered)) {
+            say("its pipes, from the filtered Medium token:\n");
+            open_child_pipes(tag);
+            RevertToSelf();
+        }
+        SetEvent(go);
+        if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) {
+            say("child did not finish\n");
+            TerminateProcess(pi.hProcess, 1);
+        }
+    } else if (w == WAIT_OBJECT_0 + 1) {
+        say("child ended early\n");
+    } else {
+        say("child timed out\n");
+        TerminateProcess(pi.hProcess, 1);
+    }
+    DWORD code = 0;
+    GetExitCodeProcess(pi.hProcess, &code);
+    say("child exit code %#lx\n", code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    CloseHandle(ready);
+    CloseHandle(go);
+}
+
+static int appcontainer_main(void) {
+    ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+    say("session %lu\n", session_id);
+    HRESULT hr = CreateAppContainerProfile(AC_NAME, L"otw447", L"otw447", NULL, 0, &ac_sid);
+    if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS))
+        hr = DeriveAppContainerSidFromAppContainerName(AC_NAME, &ac_sid);
+    if (FAILED(hr)) {
+        say("CreateAppContainerProfile %#lx\n", (unsigned long)hr);
+        return 1;
+    }
+    LPSTR s;
+    ConvertSidToStringSidA(ac_sid, &s);
+    lstrcpynA(ac_text, s, sizeof ac_text);
+    LocalFree(s);
+    say("package otw447.appcontainer %s\n", ac_text);
+    PSID *groups = NULL, *caps = NULL;
+    DWORD ngroups = 0, ncaps = 0;
+    /* In kernelbase; kernel32.lib has no import for it. */
+    typedef BOOL(WINAPI * derive_t)(LPCWSTR, PSID **, DWORD *, PSID **, DWORD *);
+    derive_t derive = (derive_t)GetProcAddress(GetModuleHandleA("kernelbase.dll"), "DeriveCapabilitySidsFromName");
+    if (!derive || !derive(CAP_NAME, &groups, &ngroups, &caps, &ncaps) || !ncaps) {
+        say("DeriveCapabilitySidsFromName error %lu\n", GetLastError());
+        return 1;
+    }
+    cap_sid = caps[0];
+    ConvertSidToStringSidA(cap_sid, &s);
+    lstrcpynA(cap_text, s, sizeof cap_text);
+    LocalFree(s);
+    say("capability otw447Capability %s\n", cap_text);
+
+    /* A folder AppContainers (and LPAC ones) may read, with a copy of
+     * this program in it. */
+    {
+        SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, FALSE};
+        ConvertStringSecurityDescriptorToSecurityDescriptorA(
+            "D:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;GRGX;;;WD)(A;OICI;GRGX;;;AC)(A;OICI;GRGX;;;S-1-15-2-2)",
+            SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL);
+        CreateDirectoryA("C:\\otw447", &sa);
+        char self[MAX_PATH];
+        GetModuleFileNameA(NULL, self, sizeof self);
+        strcpy(child_exe, "C:\\otw447\\namedsec.exe");
+        if (!CopyFileA(self, child_exe, FALSE))
+            say("CopyFile error %lu\n", GetLastError());
+    }
+
+    HANDLE self;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &self);
+    print_token("elevated side's token", self);
+    CloseHandle(self);
+
+    say("\nthe elevated side's pipes:\n");
+    make_ac_pipes();
+
+    HANDLE filtered = filtered_from_own(FALSE);
+    if (filtered)
+        print_token("filtered Medium token", filtered);
+    static const struct { const char *tag; BOOL lpac, cap, from_filtered; } children[] = {
+        {"ac", FALSE, TRUE, TRUE},
+        {"ac-nocap", FALSE, FALSE, TRUE},
+        {"lpac", TRUE, TRUE, TRUE},
+        {"ac-elevated", FALSE, TRUE, FALSE},
+    };
+    for (size_t c = 0; c < sizeof children / sizeof children[0]; c++)
+        run_child(children[c].tag, children[c].lpac, children[c].cap, children[c].from_filtered ? filtered : NULL, filtered);
+    DeleteAppContainerProfile(AC_NAME);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     out = stdout;
+    if (argc > 1 && !strcmp(argv[1], "child"))
+        return child_main(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "appcontainer"))
+        return appcontainer_main();
     {
         HKEY k;
         DWORD v, n = sizeof v;

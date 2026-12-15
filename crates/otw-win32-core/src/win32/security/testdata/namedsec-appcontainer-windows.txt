@@ -1,0 +1,619 @@
+session 2
+package otw447.appcontainer S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551
+capability otw447Capability S-1-15-3-1024-2677878172-3496235081-1834933146-1095206999-2126265349-2070140283-2208025113-1204179812
+elevated side's token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-32-544
+  elevation type 1
+  integrity S-1-16-12288
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0xf
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-778267 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-12288 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-778267)
+
+the elevated side's pipes:
+  \\.\pipe\otw447_elev_nosa: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)
+  \\.\pipe\otw447_elev_everyone: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)
+  \\.\pipe\otw447_elev_everyone-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_acp: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)(A;;FA;;;AC)
+  \\.\pipe\otw447_elev_acp-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)(A;;FA;;;AC)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_acp-read-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)(A;;FR;;;AC)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_acp-no-user-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;AC)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_arap-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)(A;;FA;;;S-1-15-2-2)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_package-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)(A;;FA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_capability-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;WD)(A;;FA;;;S-1-15-3-1024-2677878172-3496235081-1834933146-1095206999-2126265349-2070140283-2208025113-1204179812)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_deny-package-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(D;;FW;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)(A;;FA;;;WD)(A;;FA;;;AC)S:AI(ML;;NW;;;LW)
+  \\.\pipe\otw447_elev_nulldacl: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:NO_ACCESS_CONTROL
+  \\.\pipe\otw447_elev_nulldacl-low: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:NO_ACCESS_CONTROLS:AI(ML;;NW;;;LW)
+filtered Medium token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-8192
+  mandatory policy 0x3
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-778267 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-8192 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-778267)
+
+== child ac (AppContainer, capability otw447Capability, from the filtered Medium token) ==
+its token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-4096
+  mandatory policy 0x1
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-778267 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-4096 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-778267)(A;;GA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)
+  is AppContainer 1
+  package S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551
+  AppContainer number 9
+  capability S-1-15-3-1024-2677878172-3496235081-1834933146-1095206999-2126265349-2070140283-2208025113-1204179812 attrs 0x4
+the elevated side's pipes, as ac:
+  \\.\pipe\otw447_elev_nosa:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_acp-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_acp-read-low:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp-no-user-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_arap-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_package-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_capability-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_deny-package-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_nulldacl:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_nulldacl-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+its own pipes:
+  \\.\pipe\otw447_ac_plain:
+    CreateNamedPipe fails, error 5
+  \\.\pipe\LOCAL\otw447_ac_local:
+    its name: \Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac_local
+      its descriptor: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)S:(ML;;NW;;;LW)
+    open read/write, by itself: ok
+its pipes, from the elevated side:
+  \\.\pipe\otw447_ac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_ac_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac_local:
+    open read/write: ok
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac_plain:
+    open read/write: fails, error 2
+its pipes, from the filtered Medium token:
+  \\.\pipe\otw447_ac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_ac_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac_local:
+    open read/write: ok
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac_plain:
+    open read/write: fails, error 2
+child exit code 0
+
+== child ac-nocap (AppContainer, no capabilities, from the filtered Medium token) ==
+its token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-4096
+  mandatory policy 0x1
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-778267 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-4096 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-778267)(A;;GA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)
+  is AppContainer 1
+  package S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551
+  AppContainer number 9
+the elevated side's pipes, as ac-nocap:
+  \\.\pipe\otw447_elev_nosa:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_acp-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_acp-read-low:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp-no-user-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_arap-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_package-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_capability-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_deny-package-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_nulldacl:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_nulldacl-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+its own pipes:
+  \\.\pipe\otw447_ac-nocap_plain:
+    CreateNamedPipe fails, error 5
+  \\.\pipe\LOCAL\otw447_ac-nocap_local:
+    its name: \Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-nocap_local
+      its descriptor: O:LAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)(A;;FA;;;LA)(A;;FR;;;WD)(A;;FR;;;AN)S:(ML;;NW;;;LW)
+    open read/write, by itself: ok
+its pipes, from the elevated side:
+  \\.\pipe\otw447_ac-nocap_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_ac-nocap_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-nocap_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-nocap_local:
+    open read/write: ok
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-nocap_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-nocap_plain:
+    open read/write: fails, error 2
+its pipes, from the filtered Medium token:
+  \\.\pipe\otw447_ac-nocap_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_ac-nocap_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-nocap_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-nocap_local:
+    open read/write: ok
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-nocap_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-nocap_plain:
+    open read/write: fails, error 2
+child exit code 0
+
+== child lpac (LPAC, capability otw447Capability, from the filtered Medium token) ==
+its token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-21-305700462-3032579219-2959144209-500
+  elevation type 1
+  integrity S-1-16-4096
+  mandatory policy 0x1
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0x10
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-778267 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-4096 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-778267)(A;;GA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)
+  is AppContainer 1
+  package S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551
+  AppContainer number 9
+  capability S-1-15-3-1024-2677878172-3496235081-1834933146-1095206999-2126265349-2070140283-2208025113-1204179812 attrs 0x4
+the elevated side's pipes, as lpac:
+  \\.\pipe\otw447_elev_nosa:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp-read-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp-no-user-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_arap-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_package-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_capability-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_deny-package-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_nulldacl:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_nulldacl-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+its own pipes:
+  \\.\pipe\otw447_lpac_plain:
+    CreateNamedPipe fails, error 5
+  \\.\pipe\LOCAL\otw447_lpac_local:
+    its name: \Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_lpac_local
+      its descriptor: O:S-1-5-21-305700462-3032579219-2959144209-500G:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)(A;;FA;;;S-1-5-21-305700462-3032579219-2959144209-500)(A;;FR;;;WD)(A;;FR;;;AN)S:(ML;;NW;;;LW)
+    open read/write, by itself: ok
+its pipes, from the elevated side:
+  \\.\pipe\otw447_lpac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_lpac_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_lpac_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_lpac_local:
+    open read/write: ok
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_lpac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_lpac_plain:
+    open read/write: fails, error 2
+its pipes, from the filtered Medium token:
+  \\.\pipe\otw447_lpac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_lpac_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_lpac_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_lpac_local:
+    open read/write: ok
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_lpac_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_lpac_plain:
+    open read/write: fails, error 2
+child exit code 0
+
+== child ac-elevated (AppContainer, capability otw447Capability, from the elevated token) ==
+its token:
+  user S-1-5-21-305700462-3032579219-2959144209-500
+  owner S-1-5-32-544
+  elevation type 1
+  integrity S-1-16-4096
+  mandatory policy 0x1
+  group S-1-5-21-305700462-3032579219-2959144209-513 attrs 0x7
+  group S-1-1-0 attrs 0x7
+  group S-1-5-114 attrs 0x7
+  group S-1-5-32-544 attrs 0xf
+  group S-1-5-32-545 attrs 0x7
+  group S-1-5-4 attrs 0x7
+  group S-1-2-1 attrs 0x7
+  group S-1-5-11 attrs 0x7
+  group S-1-5-15 attrs 0x7
+  group S-1-5-113 attrs 0x7
+  group S-1-5-5-0-778267 attrs 0xc0000007
+  group S-1-2-0 attrs 0x7
+  group S-1-5-64-10 attrs 0x7
+  group S-1-16-4096 attrs 0x60
+  default DACL: D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-778267)(A;;GA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)
+  is AppContainer 1
+  package S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551
+  AppContainer number 9
+  capability S-1-15-3-1024-2677878172-3496235081-1834933146-1095206999-2126265349-2070140283-2208025113-1204179812 attrs 0x4
+the elevated side's pipes, as ac-elevated:
+  \\.\pipe\otw447_elev_nosa:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_everyone-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_acp-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_acp-read-low:
+    open read: ok
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_acp-no-user-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_arap-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_package-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_capability-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_deny-package-low:
+    open read: ok
+    open read/write: ok
+    open write: ok
+    open read-data/write-data: ok
+    create instance (no SA): ok
+  \\.\pipe\otw447_elev_nulldacl:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+  \\.\pipe\otw447_elev_nulldacl-low:
+    open read: fails, error 5
+    open read/write: fails, error 5
+    open write: fails, error 5
+    open read-data/write-data: fails, error 5
+    create instance (no SA): fails, error 5
+its own pipes:
+  \\.\pipe\otw447_ac-elevated_plain:
+    CreateNamedPipe fails, error 5
+  \\.\pipe\LOCAL\otw447_ac-elevated_local:
+    its name: \Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-elevated_local
+      its descriptor: O:BAG:S-1-5-21-305700462-3032579219-2959144209-513D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551)(A;;FA;;;BA)(A;;FR;;;WD)(A;;FR;;;AN)S:(ML;;NW;;;LW)
+    open read/write, by itself: ok
+its pipes, from the elevated side:
+  \\.\pipe\otw447_ac-elevated_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_ac-elevated_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-elevated_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-elevated_local:
+    open read/write: ok
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-elevated_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-elevated_plain:
+    open read/write: fails, error 2
+its pipes, from the filtered Medium token:
+  \\.\pipe\otw447_ac-elevated_plain:
+    open read/write: fails, error 2
+  \\.\pipe\otw447_ac-elevated_local:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-elevated_local:
+    open read/write: fails, error 2
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-elevated_local:
+    open read/write: fails, error 5
+  \\.\pipe\Sessions\2\AppContainerNamedObjects\S-1-15-2-2045689441-954282709-2051479387-2767847969-2635920319-2915181225-1082556551\otw447_ac-elevated_plain:
+    open read/write: fails, error 2
+  \\.\pipe\LOCAL\otw447_ac-elevated_plain:
+    open read/write: fails, error 2
+child exit code 0
