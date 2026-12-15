@@ -11,6 +11,7 @@ compare with it.
 | `widenpath.c` | `GetPath` after `WidenPath` for caps, joins, widths, dashes, open and closed figures, mappings (#325) | `crates/otw-win32-core/src/win32/gdipath/widen_windows.rs` |
 | `*.hlsl` + `reflect.cpp` | fxc's DXBC of shaders with interfaces and classes, its listing, and what `D3DReflect` says of it (#418) | `crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/` |
 | `namedsec.c` | the DACL and label an elevated process's named events, mutexes, semaphores and sections get (no descriptor, or explicit ones; session namespace and `Global\`), and what a UAC-filtered token of the same logon, one without the logon SID and another logon's may do with them (#438) | `crates/otw-win32-core/src/win32/security/testdata/namedsec-windows.txt` |
+| `deadqueue.c` | which thread's GetMessage/PeekMessage gets the messages of a window destroyed while they wait (posted ones, TranslateMessage's WM_CHAR, a key-up whose key-down destroyed the focus window), with which filters, from real SendInput too (#445) | `crates/otw-win32-core/src/win32/testdata/deadqueue-windows.txt` |
 
 ## Running it
 
@@ -38,3 +39,7 @@ administrator and log it on to get a real filtered token). Run 49557254426
 tried child processes on the filtered tokens instead (CreateProcessWithTokenW
 from the runner): they never started, so the program acts as each token on
 its own thread instead.
+Run 49566864246 (2026-12-15, `cl deadqueue.c user32.lib`, from
+`ci.yml` on a branch of its own run with `gh workflow run ci.yml --ref
+ci-445`): the messages of a destroyed window, #445. SendInput works on
+the runner (its session is interactive).

@@ -1,0 +1,74 @@
+windows 6.2.9200
+same destroy W2 -> 1
+same post to dead W2 -> 0 err=0
+same main GetQueueStatus -> cur=0x0008 new=0x0008
+same main Peek(W1) -> 0x031f hwnd=W1 wp=1 alive=1
+same main Peek(W1) -> WM_APP+2 hwnd=W1 wp=2 alive=1
+same main Peek(W1) -> none err=0
+same main Peek(W2dead) -> none err=1400
+same main Peek(-1) -> WM_APP+3 hwnd=0 wp=3 alive=0
+same main Peek(-1) -> none err=0
+same main Peek(NULL) -> none err=0
+same main Peek(NULL) -> none err=0
+range main Peek(NULL,APP+6) -> none err=0
+range main Peek(NULL) -> none err=0
+cross T destroys T.W -> 1
+cross main GetQueueStatus -> cur=0x0000 new=0x0000
+cross T GetQueueStatus -> cur=0x0008 new=0x0008
+cross main Peek(NULL) -> none err=0
+cross T Peek(NULL) -> none err=0
+cross2 T posts M -> 1
+cross2 T Peek(NULL) -> none err=0
+cross2 main Peek(NULL) -> none err=0
+child main Peek(NULL) -> none err=0
+translate   proc F.C got WM_KEYDOWN wp=27
+translate   proc destroys F
+translate   after destroy: focus=0 active=0
+translate main GetQueueStatus -> cur=0x0008 new=0x0008
+translate T Peek(NULL) -> none err=0
+translate main Peek(NULL) -> none err=0
+input-form main pump -> 0x031f hwnd=F2 wp=1 alive=1
+input-form main pump -> 0x031f hwnd=F2.other wp=1 alive=1
+input-form main pump -> 0xc0d4 hwnd=F2 wp=0 alive=1
+input-form main pump -> 0x0060 hwnd=?000000000005015A wp=2147483653 alive=1
+input-form main pump -> 0x0060 hwnd=?000000000005015A wp=2147483649 alive=1
+input-form fg=F2 focus=F2.C active=F2
+input-form main pump -> WM_KEYDOWN hwnd=F2.C wp=27 alive=1
+input-form   proc F2.C got WM_KEYDOWN wp=27
+input-form   proc destroys F2
+input-form   after destroy: focus=0 active=0
+input-form main pump -> 0x0060 hwnd=?000000000005015A wp=2147483654 alive=1
+input-form T Peek(NULL) -> none err=0
+input-form main Peek(NULL) -> none err=0
+input-self main pump -> 0x031f hwnd=G wp=1 alive=1
+input-self main pump -> 0x031f hwnd=G.other wp=1 alive=1
+input-self main pump -> 0xc0d4 hwnd=G wp=0 alive=1
+input-self main pump -> 0x0060 hwnd=?000000000005015A wp=2147483653 alive=1
+input-self main pump -> 0x0060 hwnd=?000000000005015A wp=2147483649 alive=1
+input-self main pump -> 0x0060 hwnd=?000000000005015A wp=2147483649 alive=1
+input-self fg=G focus=G.C active=G
+input-self main pump -> WM_KEYDOWN hwnd=G.C wp=27 alive=1
+input-self   proc G.C got WM_KEYDOWN wp=27
+input-self   proc destroys G.C
+input-self   after destroy: focus=G active=G
+input-self main pump -> WM_KEYUP hwnd=G wp=27 alive=1
+input-self   proc G got WM_KEYUP wp=27
+input-self main pump -> 0x0060 hwnd=?000000000005015A wp=2147483654 alive=1
+input-self main pump -> 0x0060 hwnd=?000000000005015A wp=2147483649 alive=1
+input-self T Peek(NULL) -> none err=0
+input-self main Peek(NULL) -> none err=0
+input-both main pump -> 0x031f hwnd=H wp=1 alive=1
+input-both main pump -> 0xc0d4 hwnd=H wp=0 alive=1
+input-both main pump -> 0x0060 hwnd=?000000000005015A wp=2147483653 alive=1
+input-both main pump -> 0x0060 hwnd=?000000000005015A wp=2147483649 alive=1
+input-both main pump -> 0x0060 hwnd=?000000000005015A wp=2147483649 alive=1
+input-both main pump -> 0x0060 hwnd=?000000000005015A wp=2147483649 alive=1
+input-both fg=H focus=H.C
+input-both main GetQueueStatus -> cur=0x0011 new=0x0011
+input-both main pump -> WM_KEYDOWN hwnd=H.C wp=65 alive=1
+input-both   proc H.C got WM_KEYDOWN wp=65
+input-both   proc destroys H
+input-both   after destroy: focus=0 active=0
+input-both main pump -> idle
+input-both T Peek(NULL) -> none err=0
+end
