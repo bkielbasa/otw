@@ -3912,6 +3912,10 @@ mod tests {
     /// first sets a flag and spins for the second's answer without any
     /// system call (taking turns, it would spin in vain), each finds its own
     /// TIB through FS, and their `lock inc`s on one counter are not lost.
+    /// #454: each waits for the other with no bound on its spins, so how
+    /// fast the host runs them does not matter; the run's 60 s time limit
+    /// is the deadline, and a thread that stops short says after how long
+    /// and whether its time limit stopped it.
     #[test]
     fn two_32_bit_threads_on_cpus_of_their_own_run_at_once() {
         const CODE: u32 = 0x10000;
@@ -3919,27 +3923,28 @@ mod tests {
         const TIBS: [u32; 2] = [0x12000, 0x13000];
         const GDTS: [u32; 2] = [0x14000, 0x15000];
         const ROUNDS: u32 = 100_000;
+        const UC_QUERY_TIMEOUT: i32 = 4;
+        unsafe extern "C" {
+            fn uc_query(uc: *mut std::ffi::c_void, kind: i32, result: *mut usize) -> i32;
+        }
         let parallel = ParallelCpus::hold();
         let space = crate::space::AddressSpace::new();
         let mut setup = thread_cpu(false).unwrap();
         let mut cursor = space.attach(&mut setup);
         assert!(space.map(&mut setup, &mut cursor, CODE as u64, 0x8000));
-        let spins = 0x0100_0000u32.to_le_bytes();
         let rounds = ROUNDS.to_le_bytes();
         // mov eax, fs:[0x18]; mov [esi], eax (its TIB's self pointer);
-        // mov dword [ebx+4], 1 (the flag); then up to 2^24 times: cmp dword
-        // [ebx+16], 1; je; pause; loop (no answer: ecx 0); mov [ebx+20],
-        // ecx; then `lock inc dword [ebx]` ROUNDS times.
-        let mut first = vec![0x64, 0xA1, 0x18, 0, 0, 0, 0x89, 0x06, 0xC7, 0x43, 0x04, 1, 0, 0, 0, 0xB9];
-        first.extend_from_slice(&spins);
-        first.extend_from_slice(&[0x83, 0x7B, 0x10, 0x01, 0x74, 0x04, 0xF3, 0x90, 0xE2, 0xF6, 0x89, 0x4B, 0x14, 0xB9]);
+        // mov dword [ebx+4], 1 (the flag); until the answer: cmp dword
+        // [ebx+16], 1; je; pause; jmp; then `lock inc dword [ebx]` ROUNDS
+        // times.
+        let mut first = vec![0x64, 0xA1, 0x18, 0, 0, 0, 0x89, 0x06, 0xC7, 0x43, 0x04, 1, 0, 0, 0];
+        first.extend_from_slice(&[0x83, 0x7B, 0x10, 0x01, 0x74, 0x04, 0xF3, 0x90, 0xEB, 0xF6, 0xB9]);
         first.extend_from_slice(&rounds);
         first.extend_from_slice(&[0xF0, 0xFF, 0x03, 0xE2, 0xFB]);
         // The second: its TIB, then waits for the flag (cmp dword [ebx+4],
         // 1) and answers (mov dword [ebx+16], 1), then the same increments.
-        let mut second = vec![0x64, 0xA1, 0x18, 0, 0, 0, 0x89, 0x06, 0xB9];
-        second.extend_from_slice(&spins);
-        second.extend_from_slice(&[0x83, 0x7B, 0x04, 0x01, 0x74, 0x04, 0xF3, 0x90, 0xE2, 0xF6, 0xC7, 0x43, 0x10, 1, 0, 0, 0, 0xB9]);
+        let mut second = vec![0x64, 0xA1, 0x18, 0, 0, 0, 0x89, 0x06];
+        second.extend_from_slice(&[0x83, 0x7B, 0x04, 0x01, 0x74, 0x04, 0xF3, 0x90, 0xEB, 0xF6, 0xC7, 0x43, 0x10, 1, 0, 0, 0, 0xB9]);
         second.extend_from_slice(&rounds);
         second.extend_from_slice(&[0xF0, 0xFF, 0x03, 0xE2, 0xFB]);
         let programs = [(CODE, first), (CODE + 0x100, second)];
@@ -3962,16 +3967,23 @@ mod tests {
                     uc.reg_write(Reg::EBX, DATA as u64).unwrap();
                     uc.reg_write(Reg::ESI, (DATA + 0x100 + 4 * index as u32) as u64).unwrap();
                     together.wait();
+                    let started = std::time::Instant::now();
                     let ran = uc.emu_start(begin, end, 60 * SECOND_SCALE, 0);
-                    (ran, uc.reg_read(Reg::EIP).unwrap())
+                    let took = started.elapsed();
+                    let mut timed_out = 0usize;
+                    // SAFETY: the engine is open; uc_query only reads a field.
+                    unsafe { uc_query(uc.get_handle() as *mut std::ffi::c_void, UC_QUERY_TIMEOUT, &mut timed_out) };
+                    (ran, uc.reg_read(Reg::EIP).unwrap(), took, timed_out)
                 })
             })
             .collect();
         let outcomes: Vec<_> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
         drop(parallel);
-        for (index, (ran, eip)) in outcomes.into_iter().enumerate() {
+        // Taking turns, the first spins until its run's time limit stops
+        // it, short of its end.
+        for (index, (ran, eip, took, timed_out)) in outcomes.into_iter().enumerate() {
             ran.unwrap();
-            assert_eq!(eip, ends[index], "thread {index} did not finish");
+            assert_eq!(eip, ends[index], "thread {index} stopped short after {took:?} (by its time limit: {timed_out}): the threads took turns");
         }
         let word = |at: u32| {
             let mut bytes = [0u8; 4];
@@ -3979,7 +3991,6 @@ mod tests {
             u32::from_le_bytes(bytes)
         };
         assert_eq!([word(DATA + 0x100), word(DATA + 0x104)], TIBS, "each thread's FS is its own TIB");
-        assert_ne!(word(DATA + 20), 0, "the first thread got no answer while it spun: the threads took turns");
         assert_eq!(word(DATA), 2 * ROUNDS, "`lock inc` lost increments");
     }
 
