@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A runtime that patches its own TLS getter: the 32-bit .NET CLR reads fs:[0xE10] directly, and a hosted CLR commits your stack](2026-12-15-a-runtime-that-patches-its-own-tls-getter.md) (#444)
 - [A .pdata entry that points to another: how a cold block made MSVC's stack-cookie check fail fast](2026-12-15-a-pdata-entry-that-points-to-another.md) (#443)
 - [A clock switched off for one syscall: how starting one Unicorn engine timed out another](2026-12-15-a-clock-switched-off-for-a-syscall.md) (#454)
 - [A thread parked in the panic hook: why a Rust test binary printed `test result: ok` and then ran for 25 hours](2026-12-15-a-thread-parked-in-the-panic-hook.md) (#453)
