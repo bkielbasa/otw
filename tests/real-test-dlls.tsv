@@ -33,7 +33,9 @@ irfanview_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 irfanview_x64_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 notepadnext_keys	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	com 18831/19, comctl 5/4, dwrite 47423/50, gdiplus 8/8, msi 1170/15, shell 38/25
 notepadnext_runtime	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	com 18831/19, comctl 3/3, dwrite 45380/50, gdiplus 8/8, msi 1170/15, shell 38/25
+notepadnext_single	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	com 18831/19, comctl 3/3, dwrite 45380/50, gdiplus 8/8, msi 1170/15, shell 38/25
 notepadnext_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
+notepadnext_setup_user	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 18/9
 notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
 paint_alloc	-	core only
 vcredist_keys	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 18827/16, gdiplus 8/8, msi 1276/15
