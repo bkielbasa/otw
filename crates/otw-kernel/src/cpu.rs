@@ -3282,6 +3282,18 @@ fn install_hooks<'a>(
                 return;
             }
         }
+        if intno == crate::eh::FAST_FAIL_VECTOR as u32 && intr_state.borrow().error.is_none() {
+            // `__fastfail(code)` (#436): the process ends at once with
+            // STATUS_STACK_BUFFER_OVERRUN, no handler asked. The exit code
+            // ends it as ExitProcess does, its other threads included.
+            let x64 = intr_state.borrow().x64;
+            let code = uc.reg_read(if x64 { Reg::RCX } else { Reg::ECX }).unwrap_or(0);
+            let at = program_counter(uc, x64).wrapping_sub(2);
+            eprintln!("[process] {}", crate::eh::fast_fail_message(code, at));
+            intr_state.borrow_mut().exit_code.get_or_insert(crate::eh::STATUS_STACK_BUFFER_OVERRUN);
+            let _ = uc.emu_stop();
+            return;
+        }
         if intr_state.borrow().error.is_none() {
             if std::env::var_os("OTW_TRACE_FAULTS").is_some() {
                 // Where it came from: the stack's words that look like

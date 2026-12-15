@@ -505,9 +505,10 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
     // `int 0x29` (__fastfail): the program ends itself at once, no
     // handler asked (its gate is closed to user mode, so it arrives as a
     // protection fault naming it).
-    if vector == 13 && regs.error == (0x29 << 3 | 2) {
-        log!("OTW kernel: the program failed fast (reason {}) at {:#x}", regs.rcx, regs.rip);
-        runner.end(Ended::Exited(0xC000_0409));
+    if vector == 13 && regs.error == crate::protection::fast_fail_error_code() {
+        let code = if runner.x64 { regs.rcx } else { regs.rcx & 0xFFFF_FFFF };
+        log!("OTW kernel: {}", eh::fast_fail_message(code, regs.rip));
+        runner.end(Ended::Exited(eh::STATUS_STACK_BUFFER_OVERRUN));
         return UserStep::Ended;
     }
     let (code, params): (u32, Vec<u64>) = match vector {

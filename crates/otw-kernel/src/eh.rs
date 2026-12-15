@@ -31,6 +31,60 @@ pub const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 pub const STATUS_INTEGER_DIVIDE_BY_ZERO: u32 = 0xC000_0094;
 
+/// `__fastfail(code)`: `int 0x29` with the code in ECX/RCX on x86 and
+/// x64, `brk #0xF003` with it in X0 on ARM64. Windows' kernel
+/// (KiRaiseSecurityCheckFailure) ends the process at once: no SEH or
+/// vectored handler runs, the exception is STATUS_STACK_BUFFER_OVERRUN
+/// with the code as its first parameter, and that is the exit code.
+pub const FAST_FAIL_VECTOR: u8 = 0x29;
+pub const FAST_FAIL_BRK_ARM64: u32 = 0xF003;
+pub const STATUS_STACK_BUFFER_OVERRUN: u32 = 0xC000_0409;
+
+/// The name of a `__fastfail` code (winnt.h's FAST_FAIL_*).
+pub fn fast_fail_name(code: u64) -> &'static str {
+    // winnt.h's first ones (15 to 17 are not used); later codes show as
+    // numbers.
+    const NAMES: [&str; 24] = [
+        "LEGACY_GS_VIOLATION",
+        "VTGUARD_CHECK_FAILURE",
+        "STACK_COOKIE_CHECK_FAILURE",
+        "CORRUPT_LIST_ENTRY",
+        "INCORRECT_STACK",
+        "INVALID_ARG",
+        "GS_COOKIE_INIT",
+        "FATAL_APP_EXIT",
+        "RANGE_CHECK_FAILURE",
+        "UNSAFE_REGISTRY_ACCESS",
+        "GUARD_ICALL_CHECK_FAILURE",
+        "GUARD_WRITE_CHECK_FAILURE",
+        "INVALID_FIBER_SWITCH",
+        "INVALID_SET_OF_CONTEXT",
+        "INVALID_REFERENCE_COUNT",
+        "",
+        "",
+        "",
+        "INVALID_JUMP_BUFFER",
+        "MRDATA_MODIFIED",
+        "CERTIFICATION_FAILURE",
+        "INVALID_EXCEPTION_CHAIN",
+        "CRYPTO_LIBRARY",
+        "INVALID_CALL_IN_DLL_CALLOUT",
+    ];
+    match NAMES.get(code as usize) {
+        Some(name) if !name.is_empty() => name,
+        _ => "?",
+    }
+}
+
+/// The log line for a `__fastfail(code)` at `at`.
+pub fn fast_fail_message(code: u64, at: u64) -> String {
+    let name = match fast_fail_name(code) {
+        "?" => String::new(),
+        name => format!(" FAST_FAIL_{name}"),
+    };
+    format!("the program failed fast: __fastfail({code}{name}) at {at:#x}, exit code {STATUS_STACK_BUFFER_OVERRUN:#x} (STATUS_STACK_BUFFER_OVERRUN)")
+}
+
 /// Frame handler results.
 pub const CONTINUE_EXECUTION: u32 = 0;
 pub const CONTINUE_SEARCH: u32 = 1;
@@ -448,6 +502,22 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::memory::Registers;
+
+    /// #436: a fast fail's log line names its code (a /GS cookie
+    /// failure is 2), where it happened and the exit code it gives.
+    #[test]
+    fn a_fast_fail_is_logged_with_its_code_and_where() {
+        assert_eq!(fast_fail_name(2), "STACK_COOKIE_CHECK_FAILURE");
+        assert_eq!(fast_fail_name(7), "FATAL_APP_EXIT");
+        assert_eq!(fast_fail_name(16), "?");
+        assert_eq!(fast_fail_name(u64::MAX), "?");
+        assert_eq!(
+            fast_fail_message(2, 0x1344_2e77),
+            "the program failed fast: __fastfail(2 FAST_FAIL_STACK_COOKIE_CHECK_FAILURE) at 0x13442e77, exit code 0xc0000409 (STATUS_STACK_BUFFER_OVERRUN)"
+        );
+        assert!(fast_fail_message(99, 0x10).starts_with("the program failed fast: __fastfail(99) at 0x10,"));
+        assert_eq!(STATUS_STACK_BUFFER_OVERRUN, 0xC000_0409);
+    }
 
     /// The KiUserExceptionDispatcher entry point.
     const DISPATCHER: u32 = 0x7000_0000;

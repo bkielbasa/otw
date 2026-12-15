@@ -27,6 +27,18 @@ pub fn user_may_raise(vector: u8) -> bool {
     matches!(vector, 3 | 4 | SYSTEM_CALL_VECTOR | CALLBACK_RETURN_VECTOR)
 }
 
+/// The error code of the general protection fault an `int n` through a
+/// gate closed to user mode raises: the gate's IDT index (n << 3) with
+/// the IDT bit (2) set.
+pub const fn int_error_code(vector: u8) -> u64 {
+    (vector as u64) << 3 | 2
+}
+
+/// `int 0x29` (`__fastfail`) from program code, as the #GP it arrives as.
+pub const fn fast_fail_error_code() -> u64 {
+    int_error_code(0x29)
+}
+
 /// An IDT gate's type byte: present, 64-bit interrupt gate (interrupts off
 /// in the handler), at privilege 3 for what programs may raise, else 0.
 pub fn gate_kind(vector: u8) -> u8 {
@@ -214,8 +226,10 @@ mod tests {
             // Present, interrupt gate (not a trap gate) either way.
             assert_eq!(gate_kind(vector) & 0x8F, 0x8E);
         }
-        // Fast fail must arrive as #GP.
+        // Fast fail must arrive as #GP, naming its gate (#436).
         assert_eq!(gate_kind(0x29) >> 5 & 3, 0);
+        assert_eq!(fast_fail_error_code(), 0x14A);
+        assert_ne!(fast_fail_error_code(), int_error_code(0x2A));
         assert_eq!(gate_kind(0x80) >> 5 & 3, 3);
     }
 

@@ -56,7 +56,7 @@ const INSN_SVC_1: u32 = 0xD400_0021;
 /// AArch64 `CPACR_EL1.FPEN = 0b11` (bits 21:20).
 const CPACR_FPEN_ALL: u64 = 3 << 20;
 /// Windows `STATUS_STACK_BUFFER_OVERRUN` (`__fastfail` / `brk #0xf003`).
-const STATUS_STACK_BUFFER_OVERRUN: u32 = 0xC000_0409;
+use crate::eh::STATUS_STACK_BUFFER_OVERRUN;
 /// Windows `STATUS_ILLEGAL_INSTRUCTION`.
 const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
 
@@ -1890,8 +1890,11 @@ fn install_hooks<'a>(
             7 => {
                 let insn = read_guest_u32(uc, pc as u32).unwrap_or(0);
                 let imm16 = (insn >> 5) & 0xFFFF;
-                if (insn & 0xFFE0_001F) == 0xD420_0000 && imm16 == 0xF003 {
-                    intr_state.borrow_mut().exit_code = Some(STATUS_STACK_BUFFER_OVERRUN);
+                if (insn & 0xFFE0_001F) == 0xD420_0000 && imm16 == crate::eh::FAST_FAIL_BRK_ARM64 {
+                    // `__fastfail` (#436): ends the process at once, no handler asked.
+                    let code = uc.reg_read(Reg::X0).unwrap_or(0);
+                    eprintln!("[process] {}", crate::eh::fast_fail_message(code, pc));
+                    intr_state.borrow_mut().exit_code.get_or_insert(STATUS_STACK_BUFFER_OVERRUN);
                     let _ = uc.emu_stop();
                     return;
                 }

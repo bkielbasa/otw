@@ -28,7 +28,6 @@ const STATUS_BREAKPOINT: u32 = 0x8000_0003;
 const STATUS_SINGLE_STEP: u32 = 0x8000_0004;
 const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
 const STATUS_FLOAT_INVALID_OPERATION: u32 = 0xC000_0090;
-const STATUS_STACK_BUFFER_OVERRUN: u32 = 0xC000_0409;
 
 pub(crate) struct Arch;
 
@@ -192,9 +191,9 @@ impl ArchProcess for Arch {
                 }
                 raise_fault(runner, regs, eh::STATUS_ACCESS_VIOLATION, &[u64::from(wnr), regs.far])
             }
-            0x3C if (iss & 0xFFFF) == 0xF003 => {
-                crate::log!("OTW kernel: the program failed fast (reason {}) at {:#x}", regs.x[0], regs.pc);
-                runner.end(Ended::Exited(STATUS_STACK_BUFFER_OVERRUN));
+            0x3C if (iss & 0xFFFF) == eh::FAST_FAIL_BRK_ARM64 => {
+                crate::log!("OTW kernel: {}", eh::fast_fail_message(regs.x[0], regs.pc));
+                runner.end(Ended::Exited(eh::STATUS_STACK_BUFFER_OVERRUN));
                 UserStep::Ended
             }
             0x30 | 0x38 | 0x3C => raise_fault(runner, regs, STATUS_BREAKPOINT, &[]),

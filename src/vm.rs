@@ -629,4 +629,129 @@ mod tests {
         let result = vm.run().expect("run synthetic ARM64 PE");
         assert_eq!(result.exit_code, 0xC000_001C);
     }
+
+    /// A stub program (`spawn::stub_program*`, whose entry jumps to
+    /// `KERNEL32!ExitProcess`) with `code` at RVA 0x1100 as its entry
+    /// point, run to its end.
+    fn run_entry_code(mut pe: Vec<u8>, code: &[(usize, &[u8])], name: &str) -> Result<crate::kernel::cpu::RunResult, String> {
+        // AddressOfEntryPoint (PE32 and PE32+ alike): RVA 0x1100.
+        pe[0x68..0x6C].copy_from_slice(&0x1100u32.to_le_bytes());
+        for (rva, bytes) in code {
+            let at = 0x200 + rva - 0x1000;
+            pe[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        let image = crate::kernel::pe::PeImage::parse(pe).map_err(|e| e.to_string())?;
+        let shared = std::rc::Rc::new(std::cell::RefCell::new(crate::win32::SharedState::default()));
+        let vm = Vm::with_modules_shared(vec![(name.to_owned(), image)], shared, name.to_owned()).map_err(|e| e.to_string())?;
+        vm.run().map_err(|e| e.to_string())
+    }
+
+    /// The 32-bit stub program importing `KERNEL32!ExitProcess`,
+    /// `CreateThread` and `Sleep`, at IAT slots 0x4010D0, 0x4010D4 and
+    /// 0x4010D8.
+    fn stub32_with_threads() -> Vec<u8> {
+        let mut pe = crate::win32::spawn::stub_program_for("ExitProcess", 2);
+        let put32 = |pe: &mut Vec<u8>, rva: usize, value: u32| pe[0x200 + rva - 0x1000..][..4].copy_from_slice(&value.to_le_bytes());
+        // Hint/name entries: ExitProcess's stays at 0x1060.
+        pe[0x2A2..0x2A2 + 13].copy_from_slice(b"CreateThread\0");
+        pe[0x2B2..0x2B2 + 6].copy_from_slice(b"Sleep\0");
+        // The lookup table at 0x10C0, the IAT at 0x10D0.
+        for table in [0x10C0, 0x10D0] {
+            for (index, name) in [0x1060, 0x10A0, 0x10B0, 0].into_iter().enumerate() {
+                put32(&mut pe, table + 4 * index, name);
+            }
+        }
+        put32(&mut pe, 0x1010, 0x10C0);
+        put32(&mut pe, 0x1010 + 16, 0x10D0);
+        pe
+    }
+
+    /// #436: `__fastfail(2)` (`int 0x29`, the code in ECX) in a 32-bit
+    /// program ends it at once with STATUS_STACK_BUFFER_OVERRUN; the SEH
+    /// handler it registered first is not asked (it would exit with 7),
+    /// and the code after the `int` never runs (it would exit with 1).
+    /// The runner had stopped with "unhandled CPU interrupt 41".
+    #[test]
+    fn fast_fail_ends_a_32_bit_program_with_stack_buffer_overrun_and_no_handler() {
+        let main: &[u8] = &[
+            0x68, 0x80, 0x11, 0x40, 0x00, // push handler (0x401180)
+            0x64, 0xFF, 0x35, 0, 0, 0, 0, // push dword fs:[0]
+            0x64, 0x89, 0x25, 0, 0, 0, 0, // mov fs:[0], esp
+            0xB9, 0x02, 0, 0, 0, // mov ecx, 2 (FAST_FAIL_STACK_COOKIE_CHECK_FAILURE)
+            0xCD, 0x29, // int 0x29
+            0x6A, 0x01, 0xFF, 0x15, 0x50, 0x10, 0x40, 0x00, // ExitProcess(1)
+        ];
+        // The handler: ExitProcess(7).
+        let handler: &[u8] = &[0x6A, 0x07, 0xFF, 0x15, 0x50, 0x10, 0x40, 0x00];
+        let pe = crate::win32::spawn::stub_program_for("ExitProcess", 2);
+        let result = run_entry_code(pe, &[(0x1100, main), (0x1180, handler)], "FF32.EXE").expect("a fast fail ends the process");
+        assert_eq!(result.exit_code, 0xC000_0409);
+    }
+
+    /// #436: a fast fail on a program's first thread ends the process
+    /// while another thread of it spins (`jmp $`): its other threads stop.
+    #[test]
+    fn fast_fail_on_the_first_thread_stops_the_others() {
+        let main: &[u8] = &[
+            0x6A, 0x00, 0x6A, 0x00, 0x6A, 0x00, // thread id, flags, parameter: 0
+            0x68, 0x40, 0x11, 0x40, 0x00, // start: 0x401140
+            0x6A, 0x00, 0x6A, 0x00, // stack size, attributes
+            0xFF, 0x15, 0xD4, 0x10, 0x40, 0x00, // CreateThread
+            0xB9, 0x05, 0, 0, 0, // mov ecx, 5 (FAST_FAIL_INVALID_ARG)
+            0xCD, 0x29, // int 0x29
+            0x6A, 0x01, 0xFF, 0x15, 0xD0, 0x10, 0x40, 0x00, // ExitProcess(1)
+        ];
+        let spin: &[u8] = &[0xEB, 0xFE]; // jmp $
+        let result = run_entry_code(stub32_with_threads(), &[(0x1100, main), (0x1140, spin)], "FFMAIN.EXE").expect("a fast fail ends the process");
+        assert_eq!(result.exit_code, 0xC000_0409);
+    }
+
+    /// #436: a fast fail on another thread ends the whole process, its
+    /// first thread (sleeping in a loop) included.
+    #[test]
+    fn fast_fail_on_another_thread_ends_the_process() {
+        let main: &[u8] = &[
+            0x6A, 0x00, 0x6A, 0x00, 0x6A, 0x00, 0x68, 0x40, 0x11, 0x40, 0x00, 0x6A, 0x00, 0x6A, 0x00,
+            0xFF, 0x15, 0xD4, 0x10, 0x40, 0x00, // CreateThread(0x401140)
+            0x6A, 0x01, 0xFF, 0x15, 0xD8, 0x10, 0x40, 0x00, // Sleep(1)
+            0xEB, 0xF6, // and again
+        ];
+        let worker: &[u8] = &[
+            0xB9, 0x02, 0, 0, 0, // mov ecx, 2
+            0xCD, 0x29, // int 0x29
+            0x6A, 0x01, 0xFF, 0x15, 0xD0, 0x10, 0x40, 0x00, // ExitProcess(1)
+        ];
+        let result = run_entry_code(stub32_with_threads(), &[(0x1100, main), (0x1140, worker)], "FFTHREAD.EXE").expect("a fast fail ends the process");
+        assert_eq!(result.exit_code, 0xC000_0409);
+    }
+
+    /// #436: the same in a 64-bit program (the code in RCX).
+    #[test]
+    fn fast_fail_ends_a_64_bit_program_with_stack_buffer_overrun() {
+        let main: &[u8] = &[
+            0xB9, 0x02, 0, 0, 0, // mov ecx, 2
+            0xCD, 0x29, // int 0x29
+            0xB9, 0x01, 0, 0, 0, // mov ecx, 1
+            0xE9, 0xEF, 0xFE, 0xFF, 0xFF, // jmp 0x401000 (ExitProcess(1))
+        ];
+        let pe = crate::win32::spawn::stub_program_x64_for("ExitProcess", 2);
+        let result = run_entry_code(pe, &[(0x1100, main)], "FF64.EXE").expect("a fast fail ends the process");
+        assert_eq!(result.exit_code, 0xC000_0409);
+    }
+
+    /// #436: ARM64's `__fastfail` is `brk #0xF003` (the code in X0): the
+    /// same end, where any other `brk` is a breakpoint exception.
+    #[test]
+    fn fast_fail_ends_an_arm64_program_with_stack_buffer_overrun() {
+        let words: [u32; 4] = [
+            0xD280_0040, // mov x0, #2
+            0xD43E_0060, // brk #0xf003
+            0xD280_0020, // mov x0, #1
+            0x17FF_FFBD, // b 0x1000 (ExitProcess(1))
+        ];
+        let main: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let pe = crate::win32::spawn::stub_program_arm64_for("ExitProcess", 2);
+        let result = run_entry_code(pe, &[(0x1100, &main)], "FFA64.EXE").expect("a fast fail ends the process");
+        assert_eq!(result.exit_code, 0xC000_0409);
+    }
 }
