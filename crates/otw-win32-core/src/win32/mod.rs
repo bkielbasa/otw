@@ -531,6 +531,11 @@ pub struct ControlState {
     pub limit: u32,
     pub modified: bool,
     pub dropped: bool,
+    /// LISTBOX: its items' height (LB_SETITEMHEIGHT; 0: the font's), and
+    /// whether it was made with a vertical scroll bar, which it shows only
+    /// while its items do not fit.
+    pub item_height: i32,
+    pub wants_vscroll: bool,
 }
 
 /// A classic Win32 `MSG` structure as the guest sees it.

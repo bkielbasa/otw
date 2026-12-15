@@ -1883,6 +1883,69 @@ fn is_dialog(ctx: &ApiContext, hwnd: u32) -> bool {
 // ── List box ─────────────────────────────────────────────────────────────
 
 const LB_ITEM_HEIGHT: i32 = 14;
+const LBS_OWNERDRAWFIXED: u32 = 0x10;
+const LBS_OWNERDRAWVARIABLE: u32 = 0x20;
+const LBS_DISABLENOSCROLL: u32 = 0x1000;
+const ODT_LISTBOX: u32 = 2;
+const ODA_DRAWENTIRE: u32 = 1;
+const ODS_SELECTED: u32 = 0x1;
+const ODS_FOCUS: u32 = 0x10;
+
+/// A list box's item height: what LB_SETITEMHEIGHT gave, else the font's.
+fn lb_item_height(window: &crate::win32::GuestWindow) -> i32 {
+    if window.control.item_height > 0 && !is_combo_window(window) {
+        window.control.item_height
+    } else {
+        LB_ITEM_HEIGHT
+    }
+}
+
+/// A list box made with WS_VSCROLL shows its scroll bar only while its
+/// items do not fit (LBS_DISABLENOSCROLL: always), as Windows does; the
+/// bar's range is the items, its page the rows that show.
+fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let (show, range) = {
+        let shared = ctx.shared.borrow();
+        let Some(w) = shared.gui.window(hwnd) else { return };
+        if !w.control.wants_vscroll || is_combo_window(w) {
+            return;
+        }
+        let (_, ch) = client_size(w);
+        let height = lb_item_height(w);
+        let count = w.control.items.len() as i32;
+        let visible = (ch / height).max(1);
+        (count > visible || w.style & LBS_DISABLENOSCROLL != 0, (0, (count - 1).max(0), w.control.top, visible as u32))
+    };
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.scroll[1] = range;
+    }
+    user::show_scroll_bar(ctx, memory, hwnd, 1, show);
+}
+
+/// Owner-drawn list boxes (LBS_OWNERDRAWFIXED/VARIABLE): the parent draws
+/// each item that shows through WM_DRAWITEM, the list only its
+/// background. WinForms' `DrawMode.OwnerDrawFixed` list (#171).
+fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: &crate::win32::GuestWindow, hdc: u32) {
+    let (cw, ch) = client_size(window);
+    let height = lb_item_height(window);
+    let focused = ctx.shared.borrow().gui.focus_hwnd == window.hwnd;
+    for (index, (_, data)) in window.control.items.iter().enumerate().skip(window.control.top.max(0) as usize) {
+        let y = (index as i32 - window.control.top) * height;
+        if y >= ch {
+            break;
+        }
+        let selected = index as i32 == window.control.selected;
+        let state = if selected { ODS_SELECTED | if focused { ODS_FOCUS } else { 0 } } else { 0 };
+        send_draw_item_at(
+            ctx,
+            memory,
+            window.parent,
+            [ODT_LISTBOX, window.id, index as u32, ODA_DRAWENTIRE, state, window.hwnd, hdc],
+            Rect::new(0, y, cw, y + height),
+            *data,
+        );
+    }
+}
 
 fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
@@ -1893,6 +1956,8 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
     let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORLISTBOX, hdc);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let face = gfx::pick_face(13, false);
+    let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
+    let height = lb_item_height(&window);
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(
@@ -1902,6 +1967,9 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             dctx.brush_origin(),
             dctx.mono,
         );
+        if owner_drawn {
+            return;
+        }
         for (index, (text, _)) in window
             .control
             .items
@@ -1909,7 +1977,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             .enumerate()
             .skip(window.control.top.max(0) as usize)
         {
-            let y = (index as i32 - window.control.top) * LB_ITEM_HEIGHT;
+            let y = (index as i32 - window.control.top) * height;
             if y > ch {
                 break;
             }
@@ -1917,7 +1985,7 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             let selected = index as i32 == window.control.selected;
             if selected {
                 target.fill_rect(
-                    Rect::new(sx, sy, sx + cw, sy + LB_ITEM_HEIGHT),
+                    Rect::new(sx, sy, sx + cw, sy + height),
                     &gfx::Fill::Solid(sys_color(13)),
                     gfx::R2_COPYPEN,
                     (0, 0),
@@ -1946,11 +2014,14 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
                 };
                 focus_rect(
                     &mut painter,
-                    Rect::new(sx, sy, sx + cw, sy + LB_ITEM_HEIGHT),
+                    Rect::new(sx, sy, sx + cw, sy + height),
                 );
             }
         }
     });
+    if owner_drawn {
+        listbox_paint_owner_drawn(ctx, memory, &window, hdc);
+    }
 }
 
 fn find_item(items: &[(Vec<u8>, u32)], start: i32, text: &[u8], exact: bool) -> i32 {
@@ -2047,7 +2118,7 @@ fn list_message(
             w.control.selected = index;
             if !is_combo_window(w) {
                 let (_, ch) = client_size(w);
-                let visible = (ch / LB_ITEM_HEIGHT).max(1);
+                let visible = (ch / lb_item_height(w)).max(1);
                 if index >= 0 && index < w.control.top {
                     w.control.top = index;
                 } else if index >= w.control.top + visible {
@@ -2187,8 +2258,20 @@ fn list_message(
                 None => err,
             }
         }
-        0x01A1 => LB_ITEM_HEIGHT as u32,
-        0x01A0 => 0,
+        0x01A1 => ctx.shared.borrow().gui.window(hwnd).map(|w| lb_item_height(w) as u32)?,
+        // LB_SETITEMHEIGHT: (index, height); a fixed-height list's items
+        // are all that high.
+        0x01A0 => {
+            let height = (lparam & 0xFFFF) as i32;
+            if !(1..=255).contains(&height) {
+                return Some(err);
+            }
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.item_height = height;
+            }
+            redraw(ctx, hwnd);
+            0
+        }
         0x018D => 0,
         _ => return None,
     })
@@ -2375,9 +2458,24 @@ fn listbox_proc(
 ) -> u32 {
     let has_strings = window_style(ctx, hwnd) & 0x30 != 0x10 || window_style(ctx, hwnd) & 0x40 != 0;
     if let Some(result) = list_message(ctx, memory, hwnd, msg, wparam, lparam, has_strings) {
+        // Items added, removed or made taller, or the list scrolled: the
+        // scroll bar shows while they do not fit.
+        if matches!(msg, 0x0180 | 0x0181 | 0x0182 | 0x0184 | 0x0186 | 0x0197 | 0x01A0) {
+            fit_list_scroll_bar(ctx, memory, hwnd);
+        }
         return result;
     }
     match msg {
+        WM_CREATE => {
+            // A new list has no selection (LB_GETCURSEL is LB_ERR), and
+            // its scroll bar shows once its items need it.
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.selected = -1;
+                w.control.wants_vscroll = w.style & user::WS_VSCROLL != 0;
+            }
+            fit_list_scroll_bar(ctx, memory, hwnd);
+            0
+        }
         WM_PAINT => {
             let ps = user::scratch(ctx, 80);
             let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -2392,7 +2490,7 @@ fn listbox_proc(
             let index = {
                 let shared = ctx.shared.borrow();
                 let w = shared.gui.window(hwnd);
-                w.map(|w| w.control.top + hi(lparam) / LB_ITEM_HEIGHT)
+                w.map(|w| w.control.top + hi(lparam) / lb_item_height(w))
                     .unwrap_or(-1)
             };
             let count = ctx
@@ -5564,6 +5662,119 @@ mod tests {
         }
     }
 
+    /// A program whose window procedure keeps the DRAWITEMSTRUCTs it is
+    /// sent (WM_DRAWITEM): CtlType, CtlID, itemID, itemAction, itemState,
+    /// rcItem and itemData.
+    #[derive(Default)]
+    struct DrawItems {
+        memory: Sparse,
+        drawn: Vec<([u32; 5], (i32, i32, i32, i32), u32)>,
+    }
+
+    impl GuestMemory for DrawItems {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            if args[1] == 0x002B {
+                let d = self.memory.read_bytes(args[3], 48).unwrap();
+                let at = |i: usize| u32::from_le_bytes(d[i * 4..i * 4 + 4].try_into().unwrap());
+                self.drawn.push(([at(0), at(1), at(2), at(3), at(4)], (at(7) as i32, at(8) as i32, at(9) as i32, at(10) as i32), at(11)));
+            }
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn an_owner_drawn_list_box_has_its_parent_draw_each_item_that_shows() {
+        // WinForms' ListBox with DrawMode.OwnerDrawFixed and ItemHeight 20
+        // (LB_SETITEMHEIGHT): a WM_DRAWITEM for each item, in its row, with
+        // its state and data; the list draws no text of its own (#171).
+        let ctx = ApiContext::default();
+        let mut program = DrawItems::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROGRAM_PROC, visible: true, width: 500, height: 400, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+            hwnd: 0x30,
+            parent: 0x20,
+            id: 7,
+            class: "ListBox".into(),
+            style: WS_CHILD | LBS_OWNERDRAWFIXED | 0x40, // LBS_HASSTRINGS
+            width: 100,
+            height: 50,
+            visible: true,
+            ..Default::default()
+        });
+        listbox_proc(&ctx, &mut program, 0x30, WM_CREATE, 0, 0);
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0188, 0, 0), u32::MAX, "LB_GETCURSEL: a new list has no selection");
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0), LB_ITEM_HEIGHT as u32);
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A0, 0, 20), 0, "LB_SETITEMHEIGHT");
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x01A1, 0, 0), 20);
+        for (address, text) in [(0x1000, &b"Red\0"[..]), (0x1010, b"Green\0"), (0x1020, b"Blue\0")] {
+            program.memory.write_bytes(address, text).unwrap();
+            listbox_proc(&ctx, &mut program, 0x30, 0x0180, 0, address); // LB_ADDSTRING
+        }
+        listbox_proc(&ctx, &mut program, 0x30, 0x019A, 1, 0x55); // LB_SETITEMDATA
+        listbox_proc(&ctx, &mut program, 0x30, 0x0186, 1, 0); // LB_SETCURSEL
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x30;
+        let window = ctx.shared.borrow().gui.window(0x30).cloned().unwrap();
+        listbox_paint_owner_drawn(&ctx, &mut program, &window, 0x1234);
+        // 50 pixels show the first three rows (the third in part).
+        assert_eq!(
+            program.drawn,
+            [
+                ([ODT_LISTBOX, 7, 0, ODA_DRAWENTIRE, 0], (0, 0, 100, 20), 0),
+                ([ODT_LISTBOX, 7, 1, ODA_DRAWENTIRE, ODS_SELECTED | ODS_FOCUS], (0, 20, 100, 40), 0x55),
+                ([ODT_LISTBOX, 7, 2, ODA_DRAWENTIRE, 0], (0, 40, 100, 60), 0),
+            ]
+        );
+        // A click in the second row of 20 pixels picks the second item.
+        listbox_proc(&ctx, &mut program, 0x30, WM_LBUTTONDOWN, 0, 25 << 16 | 5);
+        assert_eq!(listbox_proc(&ctx, &mut program, 0x30, 0x0188, 0, 0), 1);
+    }
+
+    #[test]
+    fn a_list_box_shows_its_scroll_bar_only_while_its_items_do_not_fit() {
+        // Windows hides a list box's WS_VSCROLL bar while every item shows
+        // (WinForms makes every ListBox with WS_VSCROLL, #171);
+        // LBS_DISABLENOSCROLL keeps it.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 500, height: 400, ..Default::default() });
+        for (hwnd, style) in [(0x30, 0), (0x31, LBS_DISABLENOSCROLL)] {
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                hwnd,
+                parent: 0x20,
+                class: "ListBox".into(),
+                style: WS_CHILD | user::WS_VSCROLL | 0x40 | style,
+                width: 100,
+                height: 3 * LB_ITEM_HEIGHT,
+                visible: true,
+                ..Default::default()
+            });
+            listbox_proc(&ctx, &mut memory, hwnd, WM_CREATE, 0, 0);
+        }
+        let shows = |ctx: &ApiContext, hwnd: u32| ctx.shared.borrow().gui.window(hwnd).unwrap().style & user::WS_VSCROLL != 0;
+        assert!(!shows(&ctx, 0x30), "no items: no bar");
+        assert!(shows(&ctx, 0x31), "LBS_DISABLENOSCROLL");
+        memory.write_bytes(0x1000, b"item\0").unwrap();
+        for _ in 0..3 {
+            listbox_proc(&ctx, &mut memory, 0x30, 0x0180, 0, 0x1000);
+        }
+        assert!(!shows(&ctx, 0x30), "three items fit");
+        listbox_proc(&ctx, &mut memory, 0x30, 0x0180, 0, 0x1000);
+        assert!(shows(&ctx, 0x30), "a fourth does not");
+        assert_eq!(ctx.shared.borrow().gui.window(0x30).unwrap().scroll[1].1, 3, "the bar's range: the items");
+        listbox_proc(&ctx, &mut memory, 0x30, 0x0184, 0, 0); // LB_RESETCONTENT
+        assert!(!shows(&ctx, 0x30));
+    }
+
     fn key(hwnd: u32, message: u32, wparam: u32) -> GuestMessage {
         GuestMessage { hwnd, message, wparam, lparam: user::key_lparam(wparam & 0xFF) | 1 << 29 }
     }
@@ -5687,13 +5898,19 @@ mod tests {
 /// layout: CtlType, CtlID, itemID, itemAction, itemState, hwndItem, hDC,
 /// rcItem (0, 0, width, height), itemData 0.
 fn send_draw_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, fields: [u32; 7], (width, height): (i32, i32)) {
+    send_draw_item_at(ctx, memory, parent, fields, Rect::new(0, 0, width, height), 0);
+}
+
+/// [`send_draw_item`] of an item at `rect` with its item data.
+fn send_draw_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, fields: [u32; 7], rect: Rect, data: u32) {
     let dis = user::scratch(ctx, 80);
     let _ = memory.write_bytes(dis, &[0u8; 80]);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::DRAWITEMSTRUCT, dis);
     for (index, value) in fields.into_iter().enumerate() {
         view.set(memory, index, value);
     }
-    let _ = gdi::write_rect(memory, view.at(7), Rect::new(0, 0, width, height));
+    let _ = gdi::write_rect(memory, view.at(7), rect);
+    view.set(memory, 8, data);
     send(ctx, memory, parent, 0x002B, fields[1], dis);
     user::free_scratch(ctx, dis);
 }
