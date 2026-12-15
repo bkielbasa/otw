@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [An AppContainer's Global\ is not the global namespace, and a Low AppContainer is checked as Medium](2026-12-15-an-appcontainers-global-namespace.md) (#449)
 - [An exception thrown while unwinding: collided unwinds, and a catch that never returns to its caller](2026-12-15-collided-unwinds.md) (#437)
 - [What an AppContainer sees of a DACL: NULL DACLs that lock it out, and a deny entry that binds nothing](2026-12-15-what-an-appcontainer-sees-of-a-dacl.md) (#447)
 - [A wait that asked a different question: why a WinForms app outlived its window](2026-12-15-a-wait-that-asked-a-different-question.md) (#440)
