@@ -242,6 +242,13 @@ pub fn install() {
 /// other goes to the hook set before (std's: printed, then the run stops
 /// as before).
 pub fn install_panic_hook() {
+    // In the library's own tests only a test run in a process of its own
+    // may set it (`tests::in_own_process`): a thread given up in it keeps
+    // std's lock of the hook for good, and libtest takes the hook as its
+    // run ends, so set in the test run's process it would hang the whole
+    // run (#453). Checked before the `Once`, which a panic would poison.
+    #[cfg(test)]
+    assert!(tests::own_process(), "the panic hook is set only in a test's own process (#453)");
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let before = std::panic::take_hook();
@@ -400,27 +407,66 @@ mod tests {
         own_process_passed()
     }
 
-    /// Set in the process [`in_own_process`] starts.
+    /// Set in the process [`in_own_process`] starts: the name of the
+    /// test it runs.
     const OWN_PROCESS: &str = "OTW_TEST_CONTAIN_OWN_PROCESS";
+
+    /// The module's tests as libtest names them (`contain::host::tests`).
+    fn module() -> &'static str {
+        module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest)
+    }
+
+    /// Whether this process runs test `name` alone, as [`in_own_process`]
+    /// started it: OWN_PROCESS names that test and libtest was asked for
+    /// it, exactly. OWN_PROCESS alone is not enough: left set in a test
+    /// run's environment it would run the test's body in the test run's
+    /// own process, which then would never end (#453).
+    fn own_process_for(name: &str, own: Option<&std::ffi::OsStr>, args: &[String]) -> bool {
+        let test = format!("{}::{name}", module());
+        own.and_then(std::ffi::OsStr::to_str) == Some(name)
+            && args.iter().any(|a| a == "--exact")
+            && args.iter().filter(|a| !a.starts_with('-')).skip(1).eq([&test])
+    }
+
+    /// Whether this process is one [`in_own_process`] started (any test's).
+    pub(super) fn own_process() -> bool {
+        let own = std::env::var_os(OWN_PROCESS);
+        let args: Vec<String> = std::env::args().collect();
+        own.as_deref()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|name| own_process_for(name, own.as_deref(), &args))
+    }
 
     /// Whether to run test `name` here: false in the test run, which runs
     /// it instead in a process of its own (this test binary, that test
     /// alone) and checks that it passed and ended; true in that process.
     /// A thread given up in the panic hook keeps std's lock of the hook
     /// read-held for good, and libtest takes the hook (a write) as its run
-    /// ends: in the test run's own process the run would never end.
+    /// ends: in the test run's own process the run would never end. The
+    /// process gets 60 s; then it is killed and the test fails.
     fn in_own_process(name: &str) -> bool {
-        if std::env::var_os(OWN_PROCESS).is_some() {
+        let args: Vec<String> = std::env::args().collect();
+        if own_process_for(name, std::env::var_os(OWN_PROCESS).as_deref(), &args) {
             return true;
         }
-        let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &format!("{module}::{name}"), "--nocapture", "--test-threads=1"])
-            .env(OWN_PROCESS, "1")
+            .args(["--exact", &format!("{}::{name}", module()), "--nocapture", "--test-threads=1"])
+            .env(OWN_PROCESS, name)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap();
+        // Read on threads of their own, so a process that prints more than
+        // a pipe holds goes on instead of waiting for its reader.
+        fn read_all(mut from: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+            std::thread::spawn(move || {
+                let mut text = String::new();
+                let _ = from.read_to_string(&mut text);
+                text
+            })
+        }
+        let out = read_all(child.stdout.take().unwrap());
+        let err = read_all(child.stderr.take().unwrap());
         let started = std::time::Instant::now();
         let status = loop {
             if let Some(status) = child.try_wait().unwrap() {
@@ -428,15 +474,12 @@ mod tests {
             }
             if started.elapsed().as_secs() >= 60 {
                 let _ = child.kill();
-                panic!("the test's own process did not end in 60 s");
+                let _ = child.wait();
+                panic!("the test's own process did not end in 60 s\n{}\n{}", out.join().unwrap(), err.join().unwrap());
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
-        let mut out = String::new();
-        let mut err = String::new();
-        use std::io::Read;
-        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
-        child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+        let (out, err) = (out.join().unwrap(), err.join().unwrap());
         assert!(status.success() && out.contains(PASSED), "{status:?}\n{out}\n{err}");
         false
     }
@@ -453,6 +496,12 @@ mod tests {
 
     #[test]
     fn a_panic_that_may_not_end_the_process_alone_goes_on_as_before() {
+        // Its own process too (#453): with the hook set, a verdict that
+        // went wrong would give a thread up in the hook, and the test run
+        // would never end instead of failing.
+        if !in_own_process("a_panic_that_may_not_end_the_process_alone_goes_on_as_before") {
+            return;
+        }
         install_panic_hook();
         // The runner's own work (no call), the first process of the run, a
         // lock others need, another process's lock: the panic unwinds (on
@@ -490,6 +539,46 @@ mod tests {
         });
         assert!(other.join().is_err());
         assert_eq!(exit_code(pid), None, "the process goes on");
+        own_process_passed()
+    }
+
+    #[test]
+    fn only_a_test_started_alone_in_a_process_of_its_own_runs_its_body_there() {
+        // #453: a test run whose body ran in the test run's own process
+        // gave a thread up in the panic hook, and libtest's `take_hook` as
+        // the run ended waited for 25 h. OWN_PROCESS alone, left set in the
+        // run's environment, or naming another test, does not say so.
+        let name = "a_panic_in_a_nested_process_call_ends_only_that_process";
+        let test = format!("{}::{name}", module());
+        let child = |test: &str| -> Vec<String> {
+            ["/t/otw_kernel-0123", "--exact", test, "--nocapture", "--test-threads=1"].map(String::from).to_vec()
+        };
+        let own = Some(std::ffi::OsStr::new(name));
+        assert!(own_process_for(name, own, &child(&test)));
+        // The test run itself (`cargo test -- --test-threads=4`, a filter).
+        let run: Vec<String> = ["/t/otw_kernel-0123", "--test-threads=4"].map(String::from).to_vec();
+        assert!(!own_process_for(name, own, &run));
+        let filtered: Vec<String> = ["/t/otw_kernel-0123", "--test-threads=4", "contain"].map(String::from).to_vec();
+        assert!(!own_process_for(name, own, &filtered));
+        // Not `--exact`, another test, more than one, the old setting ("1").
+        assert!(!own_process_for(name, own, &child(&test).into_iter().filter(|a| a != "--exact").collect::<Vec<_>>()));
+        assert!(!own_process_for(name, own, &child(&format!("{}::another", module()))));
+        let mut two = child(&test);
+        two.push(format!("{}::another", module()));
+        assert!(!own_process_for(name, own, &two));
+        assert!(!own_process_for(name, Some(std::ffi::OsStr::new("1")), &child(&test)));
+        assert!(!own_process_for(name, None, &child(&test)));
+        assert!(!own_process_for("another", own, &child(&test)));
+        // This process is the test run's.
+        assert!(!own_process());
+    }
+
+    #[test]
+    fn the_panic_hook_is_not_set_in_the_test_runs_own_process() {
+        // #453: once set here, any thread given up in it would keep std's
+        // lock of the hook, and the run would never end.
+        let set = std::panic::catch_unwind(install_panic_hook);
+        assert!(set.is_err(), "refused outside a test's own process");
     }
 
     /// Formatted, it asks for a block no heap gives (a `Display` that
