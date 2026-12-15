@@ -24,6 +24,7 @@ firefox_stub	otw-win32-net,otw-win32-shell	net 107/11, shell 20/15
 firefox_stub_download	otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 43/35, crypto 12/8, dwrite 6/2, net 518/37, shell 57/20
 firefox_tasks	otw-win32-com,otw-win32-dwrite,otw-win32-net,otw-win32-shell	com 114/42, dwrite 10/2, net 212/33, shell 70/14
 firefox_update	otw-win32-crypto,otw-win32-net	crypto 10/5, net 1128739/1
+firefox_video	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-dwrite,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	as firefox_start (GPU process on, a WebM decoded by ffvpx in the RDD process)
 fonts_vm	-	core only
 gdiblt_vm	-	core only
 gdiplus_vm	otw-win32-gdiplus	gdiplus 78678/138
