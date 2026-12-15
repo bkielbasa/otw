@@ -243,9 +243,14 @@ pub fn draw(draw: Draw) {
 /// Another Direct3D method took `us`.
 pub fn call(name: &str, us: u64) {
     with(|w| {
-        let e = w.calls.entry(name.to_string()).or_default();
-        e.0 += 1;
-        e.1 += us;
+        // The name copied only the first time (#394).
+        if !w.calls.contains_key(name) {
+            w.calls.insert(name.to_string(), (0, 0));
+        }
+        if let Some(e) = w.calls.get_mut(name) {
+            e.0 += 1;
+            e.1 += us;
+        }
     });
 }
 

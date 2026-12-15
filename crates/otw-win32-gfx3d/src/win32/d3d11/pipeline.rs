@@ -467,8 +467,11 @@ struct Binds<'a> {
     /// and the shader resource views with their resources, looked up
     /// once per draw (a pixel shader reads them for every pixel).
     constants: [Option<&'a [u8]>; 14],
-    views: Vec<Option<(&'a View, &'a Resource)>>,
+    views: std::borrow::Cow<'a, [BoundView<'a>]>,
 }
+
+/// A shader resource view slot and the resource it views (`Binds`).
+type BoundView<'a> = Option<(&'a View, &'a Resource)>;
 
 /// UAVs by slot: the view and its resource.
 type Uavs = Vec<Option<(View, Resource)>>;
@@ -582,12 +585,27 @@ pub fn mip_levels(sampler: &Sampler, lod: f32, mips: u32) -> (u32, u32, f32, boo
 
 impl<'a> Binds<'a> {
     fn new(resources: &'a HashMap<u32, Resource>, stage: &'a Stage, uavs: &'a core::cell::RefCell<Uavs>) -> Self {
+        Self::with_views(resources, stage, uavs, std::borrow::Cow::Owned(Self::views_of(resources, stage)))
+    }
+
+    /// The stage's shader resource views with their resources.
+    fn views_of(resources: &'a HashMap<u32, Resource>, stage: &'a Stage) -> Vec<BoundView<'a>> {
+        stage.resources.iter().map(|v| v.as_ref().and_then(|v| Some((v, resources.get(&v.resource)?)))).collect()
+    }
+
+    /// With `views` (`views_of`) looked up already: each band of a split
+    /// draw shares its draw's (#394).
+    fn with_views(
+        resources: &'a HashMap<u32, Resource>,
+        stage: &'a Stage,
+        uavs: &'a core::cell::RefCell<Uavs>,
+        views: std::borrow::Cow<'a, [BoundView<'a>]>,
+    ) -> Self {
         let constants = stage.constants.map(|cb| {
             let cb = cb?;
             let buffer = resources.get(&cb.resource).and_then(Resource::buffer)?;
             Some(buffer.get((cb.first as usize).saturating_mul(16)..).unwrap_or(&[]))
         });
-        let views = stage.resources.iter().map(|v| v.as_ref().and_then(|v| Some((v, resources.get(&v.resource)?)))).collect();
         Binds { resources, stage, decoded: core::cell::RefCell::new(HashMap::new()), uavs, constants, views }
     }
 
@@ -1824,11 +1842,13 @@ fn shade_pixels(
         };
         bands(stage.setup.clip, &weights, threads)
     };
+    // The pixel shader's views, looked up once for every band.
+    let views = Binds::views_of(stage.resources, &stage.pipeline.ps);
     if bands.is_empty() {
         let started = std::time::Instant::now();
         let mut rows: Vec<Rows> = targets.iter_mut().flat_map(|(i, t)| t.rows(*i, &[])).collect();
         let mut depth_rows = depth.as_mut().and_then(|d| d.rows(0, &[]).pop());
-        shade_band(stage, primitives, None, stage.setup.clip, uavs, &mut rows, &mut depth_rows)?;
+        shade_band(stage, primitives, None, stage.setup.clip, uavs, &views, &mut rows, &mut depth_rows)?;
         return Ok(Pixels::Alone(alone, started.elapsed().as_micros() as u64));
     }
     // Each target's rows, band by band.
@@ -1844,7 +1864,7 @@ fn shade_pixels(
         .collect();
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let stats = super::stats::on();
-    let timed: std::sync::Mutex<Vec<Part>> = std::sync::Mutex::new(Vec::new());
+    let timed: std::sync::Mutex<Vec<Part>> = std::sync::Mutex::new(if stats { Vec::with_capacity(parts.len()) } else { Vec::new() });
     let started = std::time::Instant::now();
     let shared = crate::platform::parallel::run(parts.len(), &|i| {
         let Some((mut rows, mut depth_rows)) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
@@ -1852,7 +1872,7 @@ fn shade_pixels(
         let start = if stats { started.elapsed().as_micros() as u64 } else { 0 };
         let clip = raster::Rect::new(stage.setup.clip.x0, bands[i].0, stage.setup.clip.x1, bands[i].1);
         let none = core::cell::RefCell::new(Vec::new());
-        if let Err(e) = shade_band(stage, primitives, Some(&boxes), clip, &none, &mut rows, &mut depth_rows) {
+        if let Err(e) = shade_band(stage, primitives, Some(&boxes), clip, &none, &views, &mut rows, &mut depth_rows) {
             failed.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(e);
         }
         if stats {
@@ -1874,23 +1894,110 @@ fn shade_pixels(
     }
 }
 
+/// What a band of a pixel stage works in: its set-up, the pixel shader's
+/// registers, the quads it gathers, its lists. Kept for the next band,
+/// of this draw or a later one, on any thread (#394: a split draw's 16
+/// bands made about 30 heap allocations each, made anew every band; on
+/// the bare-metal kernel each takes the heap's one lock).
+#[derive(Default)]
+struct BandScratch {
+    setup: Option<Setup>,
+    invocation: Option<Invocation>,
+    quad: Option<dxbc::Quad>,
+    quads: Option<raster::quads::Quads>,
+    neighbour: Vec<f32>,
+    helper_values: Vec<f32>,
+    colour_outputs: Vec<(usize, usize)>,
+}
+
+/// The band scratches not in use (at most `SPARE_SCRATCHES`: as many as
+/// bands shade at once).
+static SPARE_SCRATCH: std::sync::Mutex<Vec<Box<BandScratch>>> = std::sync::Mutex::new(Vec::new());
+const SPARE_SCRATCHES: usize = 64;
+
+impl BandScratch {
+    /// A scratch not in use, or a new one.
+    fn lend() -> Box<BandScratch> {
+        SPARE_SCRATCH.lock().unwrap_or_else(|p| p.into_inner()).pop().unwrap_or_default()
+    }
+
+    /// Done with: kept for the next band.
+    fn give_back(scratch: Box<BandScratch>) {
+        let mut spare = SPARE_SCRATCH.lock().unwrap_or_else(|p| p.into_inner());
+        if spare.len() < SPARE_SCRATCHES {
+            spare.push(scratch);
+        }
+    }
+
+    /// `setup`, in this scratch's lists.
+    fn setup(&mut self, setup: &Setup) -> Setup {
+        match self.setup.take() {
+            Some(mut kept) => {
+                let (mut flat, mut linear) = (core::mem::take(&mut kept.flat), core::mem::take(&mut kept.linear));
+                flat.clone_from(&setup.flat);
+                linear.clone_from(&setup.linear);
+                Setup { flat, linear, ..*setup }
+            }
+            None => setup.clone(),
+        }
+    }
+}
+
 /// Rasterize `primitives` within `clip` (a band of rows, or all of the
 /// draw's) into `targets` and `depth`. With `boxes` (each primitive's
 /// `screen_box`), a primitive whose box misses the band's rows is passed
-/// over without being set up.
+/// over without being set up. `views`: the pixel shader's
+/// (`Binds::views_of`).
+#[allow(clippy::too_many_arguments)]
 fn shade_band(
     stage: &PixelStage,
     primitives: &[(Primitive, u32)],
     boxes: Option<&[Option<(i32, i32, i64)>]>,
     clip: raster::Rect,
     uavs: &core::cell::RefCell<Uavs>,
+    views: &[BoundView],
+    targets: &mut [Rows],
+    depth: &mut Option<Rows>,
+) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let (result, made) = crate::kernel::sized::TestHeap::counted(|| shade_band_counted(stage, primitives, boxes, clip, uavs, views, targets, depth));
+        BAND_ALLOCATIONS.with(|bands| bands.borrow_mut().push(made));
+        result
+    }
+    #[cfg(not(test))]
+    shade_band_counted(stage, primitives, boxes, clip, uavs, views, targets, depth)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the heap allocations of each band this thread shaded.
+    static BAND_ALLOCATIONS: core::cell::RefCell<Vec<u64>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+/// Tests: the heap allocations of the bands this thread shaded since the
+/// last call.
+#[cfg(test)]
+fn band_allocations() -> Vec<u64> {
+    BAND_ALLOCATIONS.with(|bands| core::mem::take(&mut *bands.borrow_mut()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shade_band_counted(
+    stage: &PixelStage,
+    primitives: &[(Primitive, u32)],
+    boxes: Option<&[Option<(i32, i32, i64)>]>,
+    clip: raster::Rect,
+    uavs: &core::cell::RefCell<Uavs>,
+    views: &[BoundView],
     targets: &mut [Rows],
     depth: &mut Option<Rows>,
 ) -> Result<(), String> {
     let pipeline = stage.pipeline;
     let ps = stage.ps;
     let links = stage.links;
-    let mut setup = stage.setup.clone();
+    let mut scratch = BandScratch::lend();
+    let mut setup = scratch.setup(stage.setup);
     setup.clip = setup.clip.intersect(&clip);
     let ds_state = pipeline.depth_state;
     let reference = pipeline.stencil_ref as u8;
@@ -1898,12 +2005,18 @@ fn shade_band(
     // (#333): a shader with UAVs runs, and writes them, for pixels that
     // then fail, unless it declares [earlydepthstencil].
     let early_depth = ps.is_none_or(|ps| ps.early_depth());
-    let mut ps_invocation = ps.map(Invocation::new);
-    let ps_binds = Binds::new(stage.resources, &pipeline.ps, uavs);
+    let mut ps_invocation = ps.map(|ps| match scratch.invocation.take() {
+        Some(mut kept) => {
+            kept.reset(ps);
+            kept
+        }
+        None => Invocation::new(ps),
+    });
+    let ps_binds = Binds::with_views(stage.resources, &pipeline.ps, uavs, std::borrow::Cow::Borrowed(views));
     // A pixel shader taking derivatives runs for the pixel's
     // neighbours in its quad first (helpers, see `dxbc`).
     let derivatives = ps.is_some_and(|ps| ps.uses_derivatives());
-    let mut neighbour: Vec<f32> = Vec::new();
+    let mut neighbour: Vec<f32> = core::mem::take(&mut scratch.neighbour);
     let error: core::cell::RefCell<Option<String>> = core::cell::RefCell::new(None);
     let read_only_depth = pipeline.depth_stencil.as_ref().is_some_and(|d| d.flags & 1 != 0);
 
@@ -1937,9 +2050,11 @@ fn shade_band(
     };
 
     // The pixel shader's colour outputs (SV_Target): register and index.
-    let colour_outputs: Vec<(usize, usize)> = ps
-        .map(|ps| ps.outputs.iter().filter(|o| o.system_value == 64 || is(&o.name, "SV_Target")).map(|o| (o.register as usize, o.semantic_index as usize)).collect())
-        .unwrap_or_default();
+    let mut colour_outputs: Vec<(usize, usize)> = core::mem::take(&mut scratch.colour_outputs);
+    colour_outputs.clear();
+    if let Some(ps) = ps {
+        colour_outputs.extend(ps.outputs.iter().filter(|o| o.system_value == 64 || is(&o.name, "SV_Target")).map(|o| (o.register as usize, o.semantic_index as usize)));
+    }
     // The late depth test and the blend of a shaded pixel's outputs.
     let output = |outputs: &[[u32; 4]], z: f32, x: i32, y: i32, front: bool, targets: &mut [Rows], depth: &mut Option<Rows>| {
         let Some(ps) = ps else { return };
@@ -2015,10 +2130,22 @@ fn shade_band(
     // gathered by quad, then each quad runs its four lanes in lockstep;
     // its pixels outside the primitive are helpers when the program takes
     // derivatives, their inputs where the primitive's plane puts them.
-    let mut quad = ps.filter(|ps| ps.runs_quads()).map(dxbc::Quad::new);
+    let mut quad = ps.filter(|ps| ps.runs_quads()).map(|ps| match scratch.quad.take() {
+        Some(mut kept) => {
+            kept.reset(ps);
+            kept
+        }
+        None => dxbc::Quad::new(ps),
+    });
     let by_quads = quad.is_some();
-    let mut pending = raster::quads::Quads::new(setup.clip);
-    let mut helper_values: Vec<f32> = Vec::new();
+    let mut pending = match scratch.quads.take() {
+        Some(mut kept) => {
+            kept.reset(setup.clip);
+            kept
+        }
+        None => raster::quads::Quads::new(setup.clip),
+    };
+    let mut helper_values: Vec<f32> = core::mem::take(&mut scratch.helper_values);
     let mut run_quads = |pending: &mut raster::quads::Quads, primitive: u32, plane: Option<&Plane>, targets: &mut [Rows], depth: &mut Option<Rows>| {
         let (Some(ps), Some(quad)) = (ps, quad.as_mut()) else { return pending.clear() };
         let with_helpers = derivatives && plane.is_some();
@@ -2123,6 +2250,17 @@ fn shade_band(
             break;
         }
     }
+    // What this band worked in, for the next.
+    if ps_invocation.is_some() {
+        scratch.invocation = ps_invocation;
+    }
+    if quad.is_some() {
+        scratch.quad = quad;
+    }
+    scratch.quads = Some(pending);
+    scratch.setup = Some(setup);
+    (scratch.neighbour, scratch.helper_values, scratch.colour_outputs) = (neighbour, helper_values, colour_outputs);
+    BandScratch::give_back(scratch);
     match error.into_inner() {
         Some(e) => Err(e),
         None => Ok(()),

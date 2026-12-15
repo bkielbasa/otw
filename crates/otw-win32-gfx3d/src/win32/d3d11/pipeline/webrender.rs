@@ -293,3 +293,32 @@ fn an_instance_allocates_only_its_six_corners() {
     }
 }
 
+
+#[test]
+fn a_band_reuses_what_the_band_before_it_worked_in() {
+    // #394: each band of a split draw (16 a draw on 4 processors) set up
+    // its own invocation, quad registers, quad gatherer, set-up and lists:
+    // about 30 heap allocations a band, while Firefox drew, each taking
+    // the bare-metal heap's one lock. A band now takes the scratch an
+    // earlier band left and allocates nothing. (Other tests' bands share
+    // the scratches: the least of a few draws is the band's own.)
+    for case in cases() {
+        for quads in [false, true] {
+            let (mut resources, mut pipeline) = setup(&case, 72);
+            if !quads {
+                let mut ps = Shader::clone(pipeline.ps.shader.as_deref().unwrap());
+                ps.quad = false;
+                pipeline.ps.shader = Some(Arc::new(ps));
+            }
+            let mut least = u64::MAX;
+            for _ in 0..4 {
+                band_allocations();
+                draw_on(&mut resources, &pipeline, DrawCall::Indexed(6, 0, 0, 1, 0), 1).unwrap();
+                let bands = band_allocations();
+                assert_eq!(bands.len(), 1, "{}: one band on one processor", case.name);
+                least = least.min(bands[0]);
+            }
+            assert_eq!(least, 0, "{} (quads {quads}): a band allocated {least} blocks", case.name);
+        }
+    }
+}

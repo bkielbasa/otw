@@ -963,8 +963,26 @@ pub fn entry_names() -> Vec<String> {
     names
 }
 
+/// The kind a thunk's name (`D3D_<Kind>_<Method>`) names. Compared as
+/// its name is written out, a piece at a time, not formatted into a
+/// string: every Direct3D call looks its kind up (twice: for its argument
+/// count, then for the call), and a string per kind tried was most of the
+/// heap allocations of WebRender's COM calls (#394).
 pub fn kind_named(name: &str) -> Option<Kind> {
-    KINDS.into_iter().find(|k| format!("{k:?}") == name)
+    KINDS.into_iter().find(|k| named(k, name))
+}
+
+/// Whether `value` written with `Debug` is `name`, with no string made.
+fn named(value: &dyn core::fmt::Debug, name: &str) -> bool {
+    struct Rest<'a>(Option<&'a str>);
+    impl core::fmt::Write for Rest<'_> {
+        fn write_str(&mut self, piece: &str) -> core::fmt::Result {
+            self.0 = self.0.and_then(|rest| rest.strip_prefix(piece));
+            if self.0.is_some() { Ok(()) } else { Err(core::fmt::Error) }
+        }
+    }
+    let mut rest = Rest(Some(name));
+    core::fmt::write(&mut rest, format_args!("{value:?}")).is_ok() && rest.0 == Some("")
 }
 
 /// A GUID as written (`aec22fb8-76f3-...`) in its in-memory layout.
@@ -984,6 +1002,22 @@ pub fn guid_bytes(text: &str) -> [u8; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kind_is_found_by_its_name_without_the_heap() {
+        // #394: every COM call looks its kind up twice; formatting each
+        // kind tried made a string apiece.
+        for kind in KINDS {
+            let name = format!("{kind:?}");
+            let (found, allocations) = crate::kernel::sized::TestHeap::counted(|| kind_named(&name));
+            assert_eq!(found, Some(kind));
+            assert_eq!(allocations, 0, "{name}");
+        }
+        // A prefix, a longer name, an empty one: none.
+        assert_eq!(kind_named("Texture"), None);
+        assert_eq!(kind_named("Texture2DX"), None);
+        assert_eq!(kind_named(""), None);
+    }
 
     #[test]
     fn vtables_are_as_long_as_the_sdk_says() {
