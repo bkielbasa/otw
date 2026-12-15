@@ -599,7 +599,22 @@ fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
     let pid = ctx.shared.borrow().pid;
     let kernel = kernel_object(pid, object)?;
     let key = crate::win32::kobj::object_name_for(ctx, name);
+    let all = kernel.all_access();
     let made = crate::win32::kobj::with(|k| k.create_sync(pid, &key, kernel));
+    // One that was there is opened with all access, if the caller's
+    // AppContainer (if any) is let; one made here grants an AppContainer
+    // that made it its package (#421).
+    let made = match made {
+        Ok((handle, true)) if !crate::win32::kobj::may_open(ctx, &key, handle, all) => {
+            crate::win32::kobj::with(|k| k.close(pid, handle));
+            Err(5) // ERROR_ACCESS_DENIED
+        }
+        Ok((handle, false)) => {
+            crate::win32::kobj::secure_default(ctx, handle);
+            Ok((handle, false))
+        }
+        other => other,
+    };
     let mut shared = ctx.shared.borrow_mut();
     Some(match made {
         Ok((handle, existed)) => {
@@ -614,13 +629,37 @@ fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
     })
 }
 
+/// A named object just made as `handle` with SECURITY_ATTRIBUTES at
+/// `attributes`: its descriptor's DACL is the object's (#421). Nothing
+/// for one that was there already or has no name.
+fn secure_created(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, attributes: u32) {
+    let (named, existed, pid) = {
+        let shared = ctx.shared.borrow();
+        (shared.sync.shared.contains_key(&handle), shared.last_error == ERROR_ALREADY_EXISTS, shared.pid)
+    };
+    if handle == 0 || attributes == 0 || !named || existed {
+        return;
+    }
+    if let Some(id) = crate::win32::kobj::with(|k| k.object_id(pid, handle)) {
+        crate::win32::security::api::secure_new_object(ctx, memory, crate::win32::security::object_acl::Object::Kernel(id), attributes);
+    }
+}
+
 /// OpenEvent, OpenMutex, OpenSemaphore: a handle to the session's object
 /// of that name, if it is of `kind` (else 0: ERROR_FILE_NOT_FOUND, or
 /// ERROR_INVALID_HANDLE for another kind's name).
-fn open(ctx: &ApiContext, name: Option<String>, kind: ObjectKind) -> u32 {
+fn open(ctx: &ApiContext, name: Option<String>, kind: ObjectKind, desired: u32) -> u32 {
     let pid = ctx.shared.borrow().pid;
     let opened = match name.map(|name| crate::win32::kobj::object_name_for(ctx, &name)) {
-        Some(key) => crate::win32::kobj::with(|k| k.open_sync(pid, &key, kind)),
+        Some(key) => crate::win32::kobj::with(|k| k.open_sync(pid, &key, kind)).and_then(|handle| {
+            // An AppContainer opens what grants its package (#421).
+            if crate::win32::kobj::may_open(ctx, &key, handle, desired) {
+                Ok(handle)
+            } else {
+                crate::win32::kobj::with(|k| k.close(pid, handle));
+                Err(5) // ERROR_ACCESS_DENIED
+            }
+        }),
         None => Err(87), // ERROR_INVALID_PARAMETER
     };
     let mut shared = ctx.shared.borrow_mut();
@@ -807,7 +846,7 @@ pub fn timer_name(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<S
 
 /// OpenWaitableTimer: a handle to the session's timer of that name.
 pub fn open_timer(ctx: &ApiContext, name: Option<String>, inherit: bool) -> u32 {
-    let handle = open(ctx, name, ObjectKind::Timer);
+    let handle = open(ctx, name, ObjectKind::Timer, 0x1F_0003);
     inheritable(ctx, handle, inherit)
 }
 
@@ -2648,6 +2687,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // (security, manual reset, initially signalled, name)
             let name = name_arg(memory, args[3], wide);
             let handle = create(ctx, name, Object::Event { manual: args[1] != 0, signaled: args[2] != 0 });
+            secure_created(ctx, memory, handle, args[0]);
             ok(inheritable(ctx, handle, inherits(memory, args[0])))
         }
         "CreateMutexA" | "CreateMutexW" => {
@@ -2659,6 +2699,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 name,
                 Object::Mutex { owner: if owned { thread } else { 0 }, count: u32::from(owned), abandoned: false },
             );
+            secure_created(ctx, memory, handle, args[0]);
             ok(inheritable(ctx, handle, inherits(memory, args[0])))
         }
         "CreateSemaphoreA" | "CreateSemaphoreW" => {
@@ -2666,6 +2707,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let name = name_arg(memory, args[3], wide);
             let label = format!("{name:?}");
             let handle = create(ctx, name, Object::Semaphore { count: args[1], max: args[2].max(1) });
+            secure_created(ctx, memory, handle, args[0]);
             let handle = inheritable(ctx, handle, inherits(memory, args[0]));
             if trace_semaphores() {
                 let stack = crate::win32::seh64::stack_places(ctx, memory, 8);
@@ -2681,7 +2723,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 "OpenMutexA" | "OpenMutexW" => ObjectKind::Mutex,
                 _ => ObjectKind::Semaphore,
             };
-            let handle = open(ctx, object, kind);
+            let handle = open(ctx, object, kind, args[0]);
             ok(inheritable(ctx, handle, args[1] != 0))
         }
         "SetEvent" | "ResetEvent" | "PulseEvent" => {
@@ -5157,14 +5199,78 @@ mod tests {
         let full = format!("AppContainerNamedObjects\\{}\\{name}", package.to_string().to_lowercase());
         let (broker_view, error) = call_with(&user, user_main, "CreateEventW", &[0, 1, 0, 0x100], &full);
         assert!(broker_view != 0 && error == ERROR_ALREADY_EXISTS, "the broker opens the AppContainer's object");
-        // Global names stay global for everyone.
+        // Global names stay global for everyone; what the session's
+        // process made there grants the AppContainer nothing (#421): the
+        // name is found, access is denied.
         let (global, _) = call_with(&user, user_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-396-global");
         assert_ne!(global, 0);
-        assert_ne!(call_with(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-396-global").0, 0);
+        assert_eq!(call_with(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-396-global"), (0, 5));
+        assert_eq!(call_with(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-396-none"), (0, 2));
         // A mutex and a section of the same kind of name, likewise.
         let (mutex, _) = call_with(&cdm, cdm_main, "CreateMutexW", &[0, 0, 0x100], "otw-396-lock");
         assert_ne!(mutex, 0);
         assert_eq!(call_with(&user, user_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], "otw-396-lock"), (0, 2));
+    }
+
+    /// `name` (CreateX/OpenX) by `thread` of `ctx` with SECURITY_ATTRIBUTES
+    /// at 0x200 whose descriptor's DACL is `aces` (None: no attributes).
+    fn call_secured(ctx: &ApiContext, thread: u32, name: &str, args: &[u32], text: &str, aces: Option<&[crate::win32::security::acl::Ace]>) -> (u32, u32) {
+        let mut memory = Flat(vec![0; 0x400], thread, 0);
+        let wide: Vec<u8> = text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+        memory.write_bytes(0x100, &wide).unwrap();
+        if let Some(aces) = aces {
+            let acl = crate::win32::security::acl::build(aces);
+            let descriptor = crate::win32::security::descriptor::self_relative(None, None, Some(&acl));
+            memory.write_bytes(0x200, &[12, 0, 0, 0, 0x40, 0x02, 0, 0, 0, 0, 0, 0]).unwrap();
+            memory.write_bytes(0x240, &descriptor).unwrap();
+        }
+        ctx.shared.borrow_mut().last_error = 0;
+        let value = dispatch(ctx, &mut memory, name, args).expect(name).value;
+        (value, ctx.shared.borrow().last_error)
+    }
+
+    #[test]
+    fn an_app_container_opens_the_sessions_objects_its_package_is_granted() {
+        // #421: Windows' second check for an AppContainer's token: an
+        // object outside its own directory must grant its package, one of
+        // its capabilities or its ALL APPLICATION PACKAGES group the
+        // rights asked for, as a broker's SECURITY_ATTRIBUTES or
+        // SetSecurityInfo do, or as its own package's process made it.
+        use crate::win32::security::{acl::{Ace, ACCESS_ALLOWED}, token::AppContainer};
+        let ((broker, broker_main), (_, _, _)) = two_processes(alice());
+        let package = crate::win32::security::sid::app_container("fx.sb.cdm.otw-421");
+        let lowbox = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        let ((cdm, cdm_main), (other_cdm, other_main, _)) = two_processes(lowbox);
+        let stranger = alice().lowbox(AppContainer { package: crate::win32::security::sid::app_container("otw-421-stranger"), capabilities: Vec::new(), lpac: true });
+        let ((stranger, stranger_main), _) = two_processes(stranger);
+        // SYNCHRONIZE | EVENT_MODIFY_STATE for the package.
+        let granted = [Ace::new(ACCESS_ALLOWED, 0, 0x10_0002, package.clone())];
+        let (event, error) = call_secured(&broker, broker_main, "CreateEventW", &[0x200, 1, 0, 0x100], "Global\\otw-421-ready", Some(&granted));
+        assert!(event != 0 && error == 0);
+        assert_ne!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x10_0002, 0, 0x100], "Global\\otw-421-ready", None).0, 0);
+        assert_eq!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "EVENT_ALL_ACCESS");
+        assert_eq!(call_secured(&cdm, cdm_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "CreateEvent opens with all access");
+        assert_eq!(call_secured(&stranger, stranger_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "another package");
+        assert_ne!(call_secured(&broker, broker_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None).0, 0, "the broker is held to none of it");
+        // GENERIC_ALL for ALL RESTRICTED APPLICATION PACKAGES: every LPAC.
+        let everyone = [Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, crate::win32::security::Sid::parse(crate::win32::security::sid::ALL_RESTRICTED_APP_PACKAGES).unwrap())];
+        let (mutex, _) = call_secured(&broker, broker_main, "CreateMutexW", &[0x200, 0, 0x100], "Global\\otw-421-lock", Some(&everyone));
+        assert_ne!(mutex, 0);
+        assert_ne!(call_secured(&stranger, stranger_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], "Global\\otw-421-lock", None).0, 0);
+        // What a process of the package makes there grants the package.
+        let (own, _) = call_secured(&cdm, cdm_main, "CreateSemaphoreW", &[0, 1, 1, 0x100], "Global\\otw-421-own", None);
+        assert_ne!(own, 0);
+        assert_ne!(call_secured(&other_cdm, other_main, "OpenSemaphoreW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-own", None).0, 0);
+        assert_eq!(call_secured(&stranger, stranger_main, "OpenSemaphoreW", &[0x10_0000, 0, 0x100], "Global\\otw-421-own", None), (0, 5));
+        // A grant given afterwards, on the handle (SetSecurityInfo).
+        let (later, _) = call_with(&broker, broker_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-421-later");
+        assert_eq!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-later", None), (0, 5));
+        let mut memory = Flat(vec![0; 0x400], broker_main, 0);
+        memory.write_bytes(0x300, &crate::win32::security::acl::build(&[Ace::new(ACCESS_ALLOWED, 0, 0x10_0000, package.clone())])).unwrap();
+        // (handle, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, .., DACL, ..)
+        let set = crate::win32::security::api::dispatch(&broker, &mut memory, "SetSecurityInfo", &[later, 6, 4, 0, 0, 0x300, 0]).unwrap().value;
+        assert_eq!(set, 0, "ERROR_SUCCESS");
+        assert_ne!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-later", None).0, 0);
     }
 
     #[test]

@@ -251,14 +251,20 @@ impl Token {
     /// of its granting SIDs is there and, for a restricted token, one of
     /// its restricting SIDs too (Windows' second check).
     pub fn granted_by(&self, granted: &[Sid]) -> bool {
+        self.user_granted_by(granted) && self.package_granted(granted)
+    }
+
+    /// The first passes of [`granted_by`](Self::granted_by): as the user
+    /// and its groups, and as the restricting SIDs (a restricted token).
+    pub fn user_granted_by(&self, granted: &[Sid]) -> bool {
         let normal = self.granting_sids().iter().any(|sid| granted.contains(sid));
         let restricted = !self.is_restricted() || self.limits.restricting.iter().any(|sid| granted.contains(sid));
-        normal && restricted && self.package_granted(granted)
+        normal && restricted
     }
 
     /// An AppContainer's third check: the object grants its package, one
     /// of its capabilities, or the application packages it is one of.
-    fn package_granted(&self, granted: &[Sid]) -> bool {
+    pub fn package_granted(&self, granted: &[Sid]) -> bool {
         let Some(app_container) = &self.limits.app_container else {
             return true;
         };

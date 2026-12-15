@@ -58,6 +58,18 @@ impl FileOp {
     fn writes(self) -> bool {
         matches!(self, Self::Write | Self::CreateFolder | Self::Delete)
     }
+
+    /// The right on the file or folder an access list must grant for it:
+    /// FILE_READ_DATA (FILE_LIST_DIRECTORY), FILE_WRITE_DATA
+    /// (FILE_ADD_FILE), FILE_ADD_SUBDIRECTORY, DELETE.
+    fn rights(self) -> u32 {
+        match self {
+            Self::Read | Self::List => 0x1,
+            Self::Write => 0x2,
+            Self::CreateFolder => 0x4,
+            Self::Delete => 0x1_0000,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -268,7 +280,12 @@ pub fn file_label(path: &str) -> u32 {
 /// integrity (no write up: a low process does not write a medium file).
 pub fn sandbox_allows(token: &Token, op: FileOp, path: &str) -> bool {
     let parts = components(path);
-    if !token.granted_by(&file_grants(token, parts.as_deref(), op)) {
+    let grants = file_grants(token, parts.as_deref(), op);
+    let package = || match super::object_acl::file(path).and_then(|object| super::object_acl::package_verdict(token, &object, op.rights(), super::object_acl::FILE_MAPPING)) {
+        Some(verdict) => verdict,
+        None => token.package_granted(&grants),
+    };
+    if !token.user_granted_by(&grants) || !package() {
         trace_denial(token, "grants", path);
         return false;
     }
@@ -412,7 +429,14 @@ pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
     if own {
         granted.push(token.user.sid.clone());
     }
-    if !token.granted_by(&granted) {
+    // KEY_QUERY_VALUE, KEY_SET_VALUE: what a program's access list on
+    // the key, or above it, grants its package or capabilities (#421).
+    let rights = if op == RegOp::Read { 0x1 } else { 0x2 };
+    let package = match super::object_acl::package_verdict(token, &super::object_acl::key(path), rights, super::object_acl::KEY_MAPPING) {
+        Some(verdict) => verdict,
+        None => token.package_granted(&granted),
+    };
+    if !token.user_granted_by(&granted) || !package {
         trace_denial(token, "grants", &path.join("\\"));
         return Decision::Deny;
     }
@@ -519,6 +543,78 @@ mod tests {
         assert_eq!(registry(&lpac, RegOp::Write, &classes), Decision::Deny);
         // The user's own token reads them all.
         assert_eq!(check(&alice(), Read, r"C:\Users\Alice\Documents\diary.txt"), Decision::Allow);
+    }
+
+    #[test]
+    fn an_app_container_needs_both_its_users_grant_and_its_packages() {
+        // #421: what a broker grants a package or a capability on a file,
+        // a folder (inherited) or a key opens it to the AppContainer only
+        // where its user may go too; a denial for the package wins; the
+        // integrity label still keeps a low process from writing up.
+        use super::super::acl::{build, Ace, ACCESS_ALLOWED, ACCESS_DENIED};
+        use super::super::object_acl;
+        use crate::win32::security::token::AppContainer;
+        let package = crate::win32::security::sid::app_container("fx.sb.cdm.otw421access");
+        let (media, _) = crate::win32::security::sid::capability("lpacMedia");
+        let cdm = alice().lowbox(AppContainer { package: package.clone(), capabilities: vec![media.clone()], lpac: true });
+        let set = |path: &str, aces: &[Ace]| object_acl::set(object_acl::file(path).unwrap(), Some(&build(aces)), false).unwrap();
+        // A folder of the drive's (Everyone may read it): nothing for an
+        // AppContainer until its package is granted, inheritably.
+        let data = r"C:\Otw421Data\Widevine";
+        assert_eq!(check(&cdm, Read, &format!("{data}\\manifest.json")), Decision::Deny);
+        set(data, &[Ace::new(ACCESS_ALLOWED, 3, 0xA000_0000, package.clone())]);
+        assert_eq!(check(&cdm, Read, &format!("{data}\\manifest.json")), Decision::Allow);
+        assert_eq!(check(&cdm, List, data), Decision::Allow);
+        // Read and execute only: no writing, and a full grant still does
+        // not let a low process write a medium file.
+        assert_eq!(check(&cdm, Write, &format!("{data}\\x.bin")), Decision::Deny);
+        set(data, &[Ace::new(ACCESS_ALLOWED, 3, 0x1000_0000, package.clone())]);
+        assert_eq!(check(&cdm, Write, &format!("{data}\\x.bin")), Decision::Deny, "no write up");
+        // A capability's grant is the package's, for those that hold it.
+        let codecs = r"C:\Otw421Data\Codecs";
+        set(codecs, &[Ace::new(ACCESS_ALLOWED, 3, 0x8000_0000, media.clone())]);
+        assert_eq!(check(&cdm, Read, &format!("{codecs}\\h264.dll")), Decision::Allow);
+        let without = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        assert_eq!(check(&without, Read, &format!("{codecs}\\h264.dll")), Decision::Deny);
+        // The user's own folder: the user's grant and the package's.
+        let documents = r"C:\Users\Alice\Documents\Otw421";
+        assert_eq!(check(&cdm, Read, &format!("{documents}\\a.txt")), Decision::Deny);
+        set(documents, &[Ace::new(ACCESS_ALLOWED, 3, 0x8000_0000, package.clone())]);
+        assert_eq!(check(&cdm, Read, &format!("{documents}\\a.txt")), Decision::Allow);
+        // Another user's: the package's grant is not enough.
+        let bobs = r"C:\Users\Bob\Otw421";
+        set(bobs, &[Ace::new(ACCESS_ALLOWED, 3, 0x1000_0000, package.clone())]);
+        assert_eq!(check(&cdm, Read, &format!("{bobs}\\a.txt")), Decision::Deny);
+        // A denial for the package, where its places would grant it (the
+        // programs' folder grants ALL RESTRICTED APPLICATION PACKAGES).
+        let program = r"C:\Program Files\Otw421";
+        assert_eq!(check(&cdm, Read, &format!("{program}\\xul.dll")), Decision::Allow);
+        set(program, &[Ace::new(ACCESS_DENIED, 3, 0x1, package.clone())]);
+        assert_eq!(check(&cdm, Read, &format!("{program}\\xul.dll")), Decision::Deny);
+        // The user's own token is not held to any of it.
+        assert_eq!(check(&alice(), Read, &format!("{program}\\xul.dll")), Decision::Allow);
+        for path in [data, codecs, documents, bobs, program] {
+            object_acl::forget(&object_acl::file(path).unwrap());
+        }
+
+        // Keys: the user's own, granted to the package; the machine's,
+        // denied to it despite registryRead.
+        let key = |path: &str| path.split('\\').map(String::from).collect::<Vec<_>>();
+        let (registry_read, _) = crate::win32::security::sid::capability(REGISTRY_READ);
+        let cdm = alice().lowbox(AppContainer { package: package.clone(), capabilities: vec![registry_read], lpac: true });
+        let own = key("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Otw421");
+        assert_eq!(registry(&cdm, RegOp::Read, &own), Decision::Deny);
+        object_acl::set(object_acl::key(&own), Some(&build(&[Ace::new(ACCESS_ALLOWED, 2, 0x2_0019, package.clone())])), false).unwrap();
+        assert_eq!(registry(&cdm, RegOp::Read, &key("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Otw421\\Cdm")), Decision::Allow);
+        assert_eq!(registry(&cdm, RegOp::Write, &own), Decision::Deny, "KEY_READ only (and no write up)");
+        let machine = key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Otw421");
+        assert_eq!(registry(&cdm, RegOp::Read, &machine), Decision::Allow);
+        object_acl::set(object_acl::key(&machine), Some(&build(&[Ace::new(ACCESS_DENIED, 2, 0x1, package.clone())])), false).unwrap();
+        assert_eq!(registry(&cdm, RegOp::Read, &machine), Decision::Deny);
+        assert_eq!(registry(&alice(), RegOp::Read, &machine), Decision::Allow);
+        for path in [own, machine] {
+            object_acl::forget(&object_acl::key(&path));
+        }
     }
 
     #[test]

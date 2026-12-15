@@ -368,7 +368,13 @@ pub fn dispatch(
         "SetProcessWorkingSetSize" => 1,
         // No event log. (Services: `services`.)
         "RegisterEventSourceW" | "RegisterEventSourceA" => 0x5E0,
-        "RegSetKeySecurity" => 0,
+        // (key, information, descriptor): its DACL is kept on the key, for
+        // an AppContainer's access checks (#421).
+        "RegSetKeySecurity" => {
+            use crate::win32::security::api;
+            let key = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY);
+            api::set_from_descriptor(ctx, memory, key, args[1], args[2])
+        }
         // Registry hives cannot be loaded or saved.
         "RegLoadKeyA" | "RegUnLoadKeyA" | "RegSaveKeyA" => 120,
         "MoveFileExA" => {

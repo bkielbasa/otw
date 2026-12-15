@@ -584,9 +584,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // HKEY_CURRENT_USER is looked up afresh on each open already.
         "RegDisablePredefinedCache" | "RegDisablePredefinedCacheEx" => 0,
-        // (object, what, descriptor): OTW's objects keep no descriptors of
-        // their own (a sandboxed process labels its process object so).
-        "SetKernelObjectSecurity" => 1,
+        // (object, what, descriptor): an event's, a mutex's, a
+        // semaphore's or a section's DACL is kept (#421); OTW's other
+        // objects keep no descriptors of their own (a sandboxed process
+        // labels its process object so).
+        "SetKernelObjectSecurity" => match set_from_descriptor(ctx, memory, handle_object(ctx, args[0], SE_KERNEL_OBJECT), args[1], args[2]) {
+            0 => 1,
+            code => fail(ctx, code),
+        },
         // (acl): its header and entries parse, within its size.
         "IsValidAcl" => {
             let head = memory.read_bytes(args[0], 8).unwrap_or_default();
@@ -1087,17 +1092,37 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             0
         }
         // The security of files and other named objects: what
-        // GetSecurityInfo answers (the user owns it, open to everyone).
+        // GetSecurityInfo answers (the user owns it, open to everyone,
+        // unless a program set its DACL).
         // (name, object type, information, &owner, &group, &DACL, &SACL,
         // &descriptor): the error is the value.
         "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => {
-            crate::win32::nt::security_info(ctx, memory, args[2], [args[3], args[4], args[5], args[6], args[7]])
+            let text = read_text(memory, args[0], wide);
+            let object = named_object(ctx, &text, args[1]);
+            crate::win32::nt::security_info(ctx, memory, object.as_ref(), args[2], [args[3], args[4], args[5], args[6], args[7]])
         }
-        // Changed (Firefox's installer grants its folder to sandboxed
-        // content processes): OTW keeps no access lists on files, so
-        // there is nothing to refuse. ERROR_SUCCESS; SetFileSecurity TRUE.
-        "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" | "SetSecurityInfo" => 0,
-        "SetFileSecurityW" | "SetFileSecurityA" => 1,
+        // (name or handle, object type, information, owner, group, DACL,
+        // SACL): the DACL is kept on the object, for an AppContainer's
+        // access checks (`object_acl`, #421); owner, group and SACL are
+        // not. The error is the value.
+        "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" => {
+            let text = read_text(memory, args[0], wide);
+            let object = named_object(ctx, &text, args[1]);
+            set_object_dacl(memory, object, args[2], args[5])
+        }
+        "SetSecurityInfo" => {
+            let object = handle_object(ctx, args[0], args[1]);
+            set_object_dacl(memory, object, args[2], args[5])
+        }
+        // (name, information, descriptor): TRUE, or FALSE and the error.
+        "SetFileSecurityW" | "SetFileSecurityA" => {
+            let text = read_text(memory, args[0], wide);
+            let object = named_object(ctx, &text, SE_FILE_OBJECT);
+            match set_from_descriptor(ctx, memory, object, args[1], args[2]) {
+                0 => 1,
+                code => fail(ctx, code),
+            }
+        }
         // (count, EXPLICIT_ACCESS entries, old ACL, &new ACL): the error
         // is the value. The new ACL is LocalAlloc'd, for the program to free.
         "SetEntriesInAclW" | "SetEntriesInAclA" => match set_entries_in_acl(ctx, memory, args, wide) {
@@ -1183,6 +1208,119 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 
 const INVALID_HANDLE: u32 = 6;
 
+
+/// SE_OBJECT_TYPE: files and folders, registry keys (and their 32- and
+/// 64-bit views), kernel objects.
+pub const SE_FILE_OBJECT: u32 = 1;
+pub const SE_REGISTRY_KEY: u32 = 4;
+pub const SE_KERNEL_OBJECT: u32 = 6;
+const SE_REGISTRY_WOW64_32KEY: u32 = 12;
+const SE_REGISTRY_WOW64_64KEY: u32 = 13;
+/// PROTECTED_DACL_SECURITY_INFORMATION: inherit nothing from above.
+const PROTECTED_DACL: u32 = 0x8000_0000;
+/// SE_DACL_PROTECTED in a descriptor's control.
+const SE_DACL_PROTECTED: u16 = 0x1000;
+/// ERROR_INVALID_ACL.
+const INVALID_ACL: u32 = 1336;
+
+/// The object SetNamedSecurityInfo and GetNamedSecurityInfo name, of
+/// SE_OBJECT_TYPE `kind`: a file or folder (relative to the current
+/// folder), a key (`MACHINE\…`, `CURRENT_USER\…`), a named kernel
+/// object. None for others, and for a kernel object nobody has.
+pub fn named_object(ctx: &ApiContext, name: &str, kind: u32) -> Option<super::object_acl::Object> {
+    use super::object_acl;
+    match kind {
+        SE_FILE_OBJECT => object_acl::file(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, name.as_bytes()))),
+        SE_REGISTRY_KEY | SE_REGISTRY_WOW64_32KEY | SE_REGISTRY_WOW64_64KEY => object_acl::named_key(&token(ctx), name),
+        SE_KERNEL_OBJECT => {
+            // `\BaseNamedObjects\X` is the global namespace's X.
+            let name = match name.get(..18) {
+                Some(start) if start.eq_ignore_ascii_case("\\BaseNamedObjects\\") => format!("Global\\{}", &name[18..]),
+                _ => name.to_string(),
+            };
+            let key = crate::win32::kobj::object_name_for(ctx, &name);
+            crate::win32::kobj::with(|k| k.named_id(&key)).map(object_acl::Object::Kernel)
+        }
+        _ => None,
+    }
+}
+
+/// The object `handle` is, of SE_OBJECT_TYPE `kind`: a file OTW opened,
+/// an open key, a shared event, mutex, semaphore or section.
+pub fn handle_object(ctx: &ApiContext, handle: u32, kind: u32) -> Option<super::object_acl::Object> {
+    use super::object_acl;
+    match kind {
+        SE_FILE_OBJECT => {
+            let path = ctx.shared.borrow().file_paths.get(&handle).cloned()?;
+            object_acl::file(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, &path)))
+        }
+        SE_REGISTRY_KEY | SE_REGISTRY_WOW64_32KEY | SE_REGISTRY_WOW64_64KEY => crate::win32::registry::handle_path(handle).map(|path| object_acl::key(&path)),
+        SE_KERNEL_OBJECT => {
+            let pid = ctx.shared.borrow().pid;
+            crate::win32::kobj::with(|k| k.object_id(pid, handle)).map(object_acl::Object::Kernel)
+        }
+        _ => None,
+    }
+}
+
+/// An ACL a program holds at `at`, as long as its header says.
+fn read_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
+    let head = memory.read_bytes(at, 8)?;
+    let size = u16::from_le_bytes([head[2], head[3]]) as usize;
+    (size >= 8).then(|| memory.read_bytes(at, size)).flatten()
+}
+
+/// SetSecurityInfo's and SetNamedSecurityInfo's work: with
+/// DACL_SECURITY_INFORMATION in `information`, `object`'s DACL becomes
+/// the ACL at `dacl` (0: a NULL DACL), protected from inheritance with
+/// PROTECTED_DACL_SECURITY_INFORMATION. Objects OTW keeps no list for
+/// (None) take it as before, without a word. The error is the value.
+pub fn set_object_dacl(memory: &mut dyn GuestMemory, object: Option<super::object_acl::Object>, information: u32, dacl: u32) -> u32 {
+    if information & descriptor::DACL_SECURITY_INFORMATION == 0 {
+        return 0;
+    }
+    let Some(object) = object else {
+        return 0;
+    };
+    let bytes = if dacl == 0 {
+        None
+    } else {
+        match read_acl(memory, dacl) {
+            Some(bytes) => Some(bytes),
+            None => return INVALID_ACL,
+        }
+    };
+    match super::object_acl::set(object, bytes.as_deref(), information & PROTECTED_DACL != 0) {
+        Ok(()) => 0,
+        Err(code) => code,
+    }
+}
+
+/// [`set_object_dacl`] from a security descriptor (SetFileSecurity,
+/// SetKernelObjectSecurity, RegSetKeySecurity, a SECURITY_ATTRIBUTES'):
+/// its DACL (none present: a NULL DACL) and whether it is protected.
+pub fn set_from_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::object_acl::Object>, information: u32, at: u32) -> u32 {
+    let Some(parts) = descriptor_parts(ctx, memory, at) else {
+        return INVALID_SECURITY_DESCR;
+    };
+    let present = parts.control & descriptor::SE_DACL_PRESENT != 0;
+    let protected = if parts.control & SE_DACL_PROTECTED != 0 { PROTECTED_DACL } else { 0 };
+    set_object_dacl(memory, object, information | protected, if present { parts.dacl as u32 } else { 0 })
+}
+
+/// A named object made with SECURITY_ATTRIBUTES at `attributes` (0:
+/// none): its descriptor's DACL is the object's; with none, a process in
+/// an AppContainer gives what it makes its token's default DACL, which
+/// grants its package (#421).
+pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::object_acl::Object, attributes: u32) {
+    let ptr = crate::win32::ptr_size(ctx);
+    let descriptor = if attributes == 0 { 0 } else { memory.read_ptr(attributes + ptr).unwrap_or(0) as u32 };
+    if descriptor != 0 {
+        let _ = set_from_descriptor(ctx, memory, Some(object), descriptor::DACL_SECURITY_INFORMATION, descriptor);
+    } else if let Some(dacl) = super::object_acl::lowbox_default_dacl(&token(ctx)) {
+        let _ = super::object_acl::set(object, Some(&dacl), false);
+    }
+}
 
 /// SetEntriesInAcl's work: the trustees read, the entries applied to the
 /// old ACL, the result in a LocalAlloc'd block.
@@ -1360,10 +1498,82 @@ mod tests {
         let entries = super::super::acl::parse(&m.read_bytes(acl, 64).unwrap()).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, 1, 4, 0, 0, acl, 0]), 0, "ERROR_SUCCESS");
-        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, 0x1004]), 1);
+        // (name, information, the descriptor GetNamedSecurityInfo gave).
+        let descriptor = m.read_u32(0x1004).unwrap();
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, descriptor]), 1);
+        // Not a descriptor: ERROR_INVALID_SECURITY_DESCR.
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, 0x1004]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, INVALID_SECURITY_DESCR);
         // A trustee by SID.
         call(&mut m, "BuildTrusteeWithSidW", &[0x4000, 0x5000]);
         assert_eq!((m.read_u32(0x4008), m.read_u32(0x4010)), (Some(0), Some(0x5000)));
+    }
+
+    #[test]
+    fn a_broker_grants_its_app_container_a_folder_and_a_key() {
+        // #421: GrantAppContainerAccess as Chromium's sandbox does it: the
+        // object's DACL (GetNamedSecurityInfo), an entry for the package's
+        // SID merged in (SetEntriesInAcl), set back (SetNamedSecurityInfo).
+        // The AppContainer's process then reads there; GetNamedSecurityInfo
+        // gives the list back.
+        use super::super::access::{self, Decision, FileOp, RegOp};
+        use super::super::token::AppContainer;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(false);
+        let package = sid::app_container("fx.sb.cdm.otw421api");
+        let cdm = alice(false).lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let folder = "C:\\Otw421Api\\Cdm";
+        let file = format!("{folder}\\manifest.json");
+        assert_eq!(access::file(&cdm, FileOp::Read, &file, &|_| false), Decision::Deny);
+        wide_at(&mut m, 0x3000, folder);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
+        let old = m.read_u32(0x1000).unwrap();
+        // EXPLICIT_ACCESS: GENERIC_READ|GENERIC_EXECUTE, GRANT_ACCESS,
+        // SUB_CONTAINERS_AND_OBJECTS_INHERIT, a trustee by SID.
+        m.write_bytes(0x5000, &package.to_bytes()).unwrap();
+        for (at, value) in [(0x2000, 0xA000_0000), (0x2004, 1), (0x2008, 3)] {
+            m.write_u32(at, value).unwrap();
+        }
+        call(&mut m, "BuildTrusteeWithSidW", &[0x200C, 0x5000]);
+        assert_eq!(call(&mut m, "SetEntriesInAclW", &[1, 0x2000, old, 0x1008]), 0);
+        let acl = m.read_u32(0x1008).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, acl, 0]), 0);
+        assert_eq!(access::file(&cdm, FileOp::Read, &file, &|_| false), Decision::Allow);
+        assert_eq!(access::file(&cdm, FileOp::Write, &file, &|_| false), Decision::Deny);
+        // Given back as set.
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
+        let given = m.read_u32(0x1000).unwrap();
+        let aces = super::super::acl::parse(&read_acl(&mut m, given).unwrap()).unwrap();
+        assert_eq!((aces.len(), aces[0].mask, aces[0].flags, aces[0].sid.clone()), (1, 0xA000_0000, 3, Some(package.clone())));
+        // Set again, protected and empty: nothing for the package.
+        m.write_bytes(0x6000, &super::super::acl::build(&[])).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x8000_0004, 0, 0, 0x6000, 0]), 0);
+        assert_eq!(access::file(&cdm, FileOp::Read, &file, &|_| false), Decision::Deny);
+        // SetFileSecurity, from a descriptor: the file itself.
+        let descriptor = descriptor::self_relative(None, None, Some(&super::super::acl::build(&[super::super::acl::Ace::new(0, 0, 0x8000_0000, package.clone())])));
+        m.write_bytes(0x7000, &descriptor).unwrap();
+        wide_at(&mut m, 0x3400, &file);
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3400, 4, 0x7000]), 1);
+        assert_eq!(access::file(&cdm, FileOp::Read, &file, &|_| false), Decision::Allow);
+        // Information without the DACL, or a bad ACL.
+        m.write_bytes(0x6100, &[9, 0, 8, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 1, 0, 0, 0x6100, 0]), 0);
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x6100, 0]), INVALID_ACL);
+
+        // A key of the user's, by SetNamedSecurityInfo's name for it.
+        wide_at(&mut m, 0x3800, "CURRENT_USER\\Software\\Otw421Api");
+        let key = |path: &str| path.split('\\').map(String::from).collect::<Vec<_>>();
+        let below = key("HKEY_USERS\\S-1-5-21-7-8-9-1000\\Software\\Otw421Api\\Cdm");
+        assert_eq!(access::registry(&cdm, RegOp::Read, &below), Decision::Deny);
+        let key_acl = super::super::acl::build(&[super::super::acl::Ace::new(0, 2, 0x2_0019, package.clone())]);
+        m.write_bytes(0x6200, &key_acl).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3800, SE_REGISTRY_KEY, 4, 0, 0, 0x6200, 0]), 0);
+        assert_eq!(access::registry(&cdm, RegOp::Read, &below), Decision::Allow);
+        for object in [super::super::object_acl::file(folder).unwrap(), super::super::object_acl::file(&file).unwrap(), super::super::object_acl::key(&below[..4])] {
+            super::super::object_acl::forget(&object);
+        }
     }
 
     fn wide_at(m: &mut Sparse, at: u32, text: &str) {

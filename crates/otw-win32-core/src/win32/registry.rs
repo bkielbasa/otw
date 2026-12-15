@@ -261,6 +261,21 @@ pub fn duplicate_key(handle: u32) -> Option<u32> {
     })
 }
 
+/// The key `handle` (an open key, or a predefined one) is, its root
+/// spelled out; `HKEY_CLASSES_ROOT`'s are named as the machine's classes
+/// (`HKEY_LOCAL_MACHINE\SOFTWARE\Classes`). None for no key.
+pub fn handle_path(handle: u32) -> Option<Vec<String>> {
+    let path = if may_be_key(handle) { with(|r| r.handles.get(&handle).cloned())? } else { root_path(handle)? };
+    Some(match path.split_first() {
+        Some((root, rest)) if root.eq_ignore_ascii_case(CLASSES_ROOT) => {
+            let mut machine = split(MACHINE_CLASSES);
+            machine.extend(rest.iter().cloned());
+            machine
+        }
+        _ => path,
+    })
+}
+
 /// CloseHandle of an open key (as RegCloseKey). Whether it was one.
 pub fn close_key(handle: u32) -> bool {
     if !may_be_key(handle) {

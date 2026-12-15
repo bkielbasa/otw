@@ -469,6 +469,11 @@ impl Kernel {
         Some(handle)
     }
 
+    /// The id of the object named `name` (as [`object_name`] gives it).
+    pub fn named_id(&self, name: &str) -> Option<u64> {
+        self.names.get(name).copied().filter(|id| self.objects.contains_key(id))
+    }
+
     /// Name the object behind `pid`'s handle.
     pub fn name(&mut self, pid: u32, handle: u32, name: &str) {
         if let Some(&id) = self.handles.get(&(pid, handle)) {
@@ -1206,6 +1211,64 @@ pub fn object_name_in(name: &str, package: Option<&crate::win32::security::Sid>)
     match package {
         Some(package) if !key.starts_with("Global\\") => format!("{DIRECTORY}{package}\\{key}"),
         _ => key,
+    }
+}
+
+impl Object {
+    /// What CreateEvent and its kin open an object of this kind that is
+    /// there already with: EVENT_ALL_ACCESS, MUTANT_ALL_ACCESS,
+    /// SEMAPHORE_ALL_ACCESS, TIMER_ALL_ACCESS, SECTION_ALL_ACCESS.
+    pub fn all_access(&self) -> u32 {
+        match self {
+            Object::Mutex { .. } => 0x1F_0001,
+            Object::Section { .. } | Object::ReservedSection { .. } => 0xF_001F,
+            _ => 0x1F_0003,
+        }
+    }
+}
+
+/// Whether `ctx`'s process may have `desired` (specific or generic rights)
+/// to the named object `key` it opened as `handle`. A process in no
+/// AppContainer: always (OTW keeps the session's objects open to its
+/// processes). A process in one, as Windows' second check holds it
+/// (#421): what is in its own directory (`AppContainerNamedObjects\<SID>`,
+/// which grants its package, inherited by what is made there), and
+/// elsewhere what grants its package, one of its capabilities or its
+/// ALL APPLICATION PACKAGES group: as made by a process of its package,
+/// or by a broker that gave it access (SECURITY_ATTRIBUTES,
+/// SetSecurityInfo, SetKernelObjectSecurity).
+pub fn may_open(ctx: &crate::win32::ApiContext, key: &str, handle: u32, desired: u32) -> bool {
+    use crate::win32::security::object_acl;
+    let token = ctx.shared.borrow().token.clone();
+    let Some(app_container) = &token.limits.app_container else {
+        return true;
+    };
+    if key.starts_with(&format!("AppContainerNamedObjects\\{}\\", app_container.package)) {
+        return true;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let Some(id) = with(|k| k.object_id(pid, handle)) else {
+        return true;
+    };
+    let rights = object_acl::KERNEL_MAPPING.map(desired);
+    let allowed = object_acl::package_verdict(&token, &object_acl::Object::Kernel(id), rights, object_acl::KERNEL_MAPPING) == Some(true);
+    if !allowed && std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        eprintln!("[access] sandbox (grants, AppContainer {}) denies {key} ({desired:#x})", app_container.package);
+    }
+    allowed
+}
+
+/// A named object `ctx`'s process just made as `handle`, without a
+/// descriptor: if the process is in an AppContainer, the object grants
+/// its package (its token's default DACL, #421).
+pub fn secure_default(ctx: &crate::win32::ApiContext, handle: u32) {
+    use crate::win32::security::object_acl;
+    let Some(dacl) = object_acl::lowbox_default_dacl(&ctx.shared.borrow().token) else {
+        return;
+    };
+    let pid = ctx.shared.borrow().pid;
+    if let Some(id) = with(|k| k.object_id(pid, handle)) {
+        let _ = object_acl::set(object_acl::Object::Kernel(id), Some(&dacl), false);
     }
 }
 

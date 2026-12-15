@@ -52,6 +52,43 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+/// E_ACCESSDENIED.
+const E_ACCESSDENIED: u32 = 0x8007_0005;
+/// CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER.
+const CLSCTX_INPROC: u32 = 0x3;
+/// CLSCTX_LOCAL_SERVER | CLSCTX_REMOTE_SERVER.
+const CLSCTX_OUT_OF_PROCESS: u32 = 0x14;
+
+/// Whether an activation with `clsctx` goes out of the process, as COM
+/// picks the server: only out-of-process servers asked for, or the class
+/// has no in-process server (`InprocServer32`) but a local one
+/// (`LocalServer32`) and that may be used.
+fn out_of_process(clsctx: u32, inproc_registered: bool, local_registered: bool) -> bool {
+    let inproc = clsctx & CLSCTX_INPROC != 0;
+    let out = clsctx & CLSCTX_OUT_OF_PROCESS != 0;
+    out && (!inproc || (!inproc_registered && local_registered))
+}
+
+/// Whether `ctx`'s process is refused activating `clsid` with `clsctx`:
+/// a less privileged AppContainer without the `lpacCom` capability does
+/// not reach COM's activation service (RPCSS), so it makes no object out
+/// of its process (E_ACCESSDENIED); in-process servers it loads itself
+/// (#421). OTW runs no local servers: what such an activation would get
+/// here is the class's in-process stand-in, which an LPAC without
+/// `lpacCom` does not get either.
+fn refused(ctx: &ApiContext, clsid: &[u8; 16], clsctx: u32) -> bool {
+    let token = ctx.shared.borrow().token.clone();
+    if !token.limits.app_container.as_ref().is_some_and(|ac| ac.lpac) || crate::win32::security::object_acl::has_capability(&token, "lpacCom") {
+        return false;
+    }
+    let key = format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\{}", shell::guid_text(clsid));
+    let refuse = out_of_process(clsctx, registry::key_exists(&format!("{key}\\InprocServer32")), registry::key_exists(&format!("{key}\\LocalServer32")));
+    if refuse && std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        eprintln!("[access] sandbox (no lpacCom) denies activating {} out of process ({clsctx:#x})", shell::guid_text(clsid));
+    }
+    refuse
+}
+
 fn tracing() -> bool {
     std::env::var_os("OTW_TRACE_COM").is_some()
 }
@@ -236,6 +273,14 @@ pub fn dispatch(
             let _ = memory.write_u32(args[2], 0);
             0x8004_0111 // CLASS_E_CLASSNOTAVAILABLE
         }
+        "CoCreateInstance" if refused(ctx, &read_guid(memory, args[0]), args[2]) => {
+            let _ = memory.write_u32(args[4], 0);
+            E_ACCESSDENIED
+        }
+        "CoGetClassObject" if refused(ctx, &read_guid(memory, args[0]), args[1]) => {
+            let _ = memory.write_u32(args[4], 0);
+            E_ACCESSDENIED
+        }
         "CoCreateInstance" => {
             let clsid = read_guid(memory, args[0]);
             if let Some(result) = crate::win32::dlls::registry::create_instance(ctx, &mut *memory, &clsid, args[1], args[3], args[4]) {
@@ -403,6 +448,64 @@ pub fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn com_picks_an_out_of_process_server_as_windows_does() {
+        // CLSCTX_LOCAL_SERVER (4) alone, REMOTE_SERVER (0x10) alone: out.
+        assert!(out_of_process(4, true, true));
+        assert!(out_of_process(0x10, false, false));
+        // CLSCTX_ALL (0x17) or SERVER (0x15): in, when there is an
+        // in-process server or no local one.
+        assert!(!out_of_process(0x17, true, true));
+        assert!(!out_of_process(0x15, false, false));
+        assert!(out_of_process(0x17, false, true), "only a LocalServer32");
+        assert!(!out_of_process(1, false, true), "in-process only asked for");
+    }
+
+    #[test]
+    fn a_less_privileged_app_container_needs_lpac_com_to_go_out_of_process() {
+        // #421: an LPAC without `lpacCom` is refused an out-of-process
+        // activation (E_ACCESSDENIED, the out pointer cleared); with it,
+        // or for an in-process one, COM goes on as for anyone.
+        use crate::win32::security::{sid, token::AppContainer, Sid, Token};
+        struct Flat(Vec<u8>);
+        impl GuestMemory for Flat {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+        }
+        let alice = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Alice", false);
+        let token = |capabilities: &[&str], lpac: bool| {
+            alice.lowbox(AppContainer { package: sid::app_container("fx.sb.cdm.otw421com"), capabilities: capabilities.iter().map(|c| sid::capability(c).0).collect(), lpac })
+        };
+        let clsid = guid("F4C3BAB0-1D55-4C5E-8C8C-4E5FB17C4D21");
+        let ctx = ApiContext::default();
+        let mut memory = Flat(vec![0; 0x100]);
+        memory.write_bytes(0x10, &clsid).unwrap();
+        memory.write_u32(0x40, 0xDEAD_BEEF).unwrap();
+        ctx.shared.borrow_mut().token = token(&[], true);
+        assert!(refused(&ctx, &clsid, 4));
+        assert!(!refused(&ctx, &clsid, 1), "in-process");
+        // (clsid, outer, CLSCTX_LOCAL_SERVER, iid, &object)
+        assert_eq!(dispatch(&ctx, &mut memory, "CoCreateInstance", &[0x10, 0, 4, 0x20, 0x40]).unwrap().value, E_ACCESSDENIED);
+        assert_eq!(memory.read_u32(0x40), Some(0));
+        // (clsid, CLSCTX_LOCAL_SERVER, server info, iid, &factory)
+        assert_eq!(dispatch(&ctx, &mut memory, "CoGetClassObject", &[0x10, 4, 0, 0x20, 0x40]).unwrap().value, E_ACCESSDENIED);
+        ctx.shared.borrow_mut().token = token(&["lpacCom"], true);
+        assert!(!refused(&ctx, &clsid, 4));
+        // An AppContainer that is not less privileged, and the user.
+        ctx.shared.borrow_mut().token = token(&[], false);
+        assert!(!refused(&ctx, &clsid, 4));
+        ctx.shared.borrow_mut().token = alice.clone();
+        assert!(!refused(&ctx, &clsid, 4));
+    }
 
     #[test]
     fn guids_are_laid_out_as_windows_does() {

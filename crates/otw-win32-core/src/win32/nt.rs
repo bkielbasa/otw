@@ -1665,7 +1665,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "VirtualQueryEx" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualQuery", &[p(1), p(2), p(3), 0]) as u64),
-        "GetNamedSecurityInfoW" => ok(security_info(ctx, memory, p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64),
+        "GetNamedSecurityInfoW" => {
+            let name = String::from_utf16_lossy(&unicode::read_wstr(memory, p(0)));
+            let object = crate::win32::security::api::named_object(ctx, &name, p(1));
+            ok(security_info(ctx, memory, object.as_ref(), p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64)
+        }
         // (class GUID, enumerator, parent window, flags): the one device
         // there is, the graphics adapter (`gpu`), when asked for.
         "SetupDiGetClassDevsW" => {
@@ -1932,7 +1936,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "EventUnregister" | "EventSetInformation" | "EventWriteTransfer" => ok(0),
         // (object, type, information, &owner, &group, &dacl, &sacl, &descriptor)
-        "GetSecurityInfo" => ok(security_info(ctx, memory, p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64),
+        "GetSecurityInfo" => {
+            let object = crate::win32::security::api::handle_object(ctx, p(0), p(1));
+            ok(security_info(ctx, memory, object.as_ref(), p(2), [p(3), p(4), p(5), p(6), p(7)]) as u64)
+        }
         "CommandLineToArgvW" => {
             // (line, &count): one block of pointers then the strings.
             let line = unicode::read_wstr(memory, p(0));
@@ -2619,13 +2626,15 @@ fn trace_address() -> Option<u32> {
 /// open to everyone (a NULL DACL). `information` says what is asked for;
 /// `out` are where the owner, group, DACL, SACL and the self-relative
 /// descriptor holding them go (each optional). ERROR_SUCCESS.
-pub(crate) fn security_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, information: u32, out: [u32; 5]) -> u32 {
+pub(crate) fn security_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<&crate::win32::security::object_acl::Object>, information: u32, out: [u32; 5]) -> u32 {
     use crate::win32::security::descriptor::{self, DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
     let user = ctx.shared.borrow().token.user.sid.clone();
     let group = crate::win32::security::sid::primary_group(&user);
     let owner = (information & OWNER_SECURITY_INFORMATION != 0).then_some(&user);
     let group = (information & GROUP_SECURITY_INFORMATION != 0).then_some(&group);
-    let dacl: Option<&[u8]> = (information & DACL_SECURITY_INFORMATION != 0).then_some(&[]);
+    // The DACL a program set on the object (#421), else a NULL one.
+    let set = object.and_then(crate::win32::security::object_acl::dacl).flatten().unwrap_or_default();
+    let dacl: Option<&[u8]> = (information & DACL_SECURITY_INFORMATION != 0).then_some(&set);
     let bytes = descriptor::self_relative(owner, group, dacl);
     let block = alloc(ctx, bytes.len() as u32);
     let _ = memory.write_bytes(block, &bytes);

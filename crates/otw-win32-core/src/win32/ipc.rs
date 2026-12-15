@@ -773,6 +773,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if !section {
                     return fail(ERROR_INVALID_HANDLE, 0);
                 }
+                // An AppContainer's process opens what grants it (#421).
+                if !kobj::may_open(ctx, section_name.as_deref().unwrap_or(""), existing, 0xF_001F) {
+                    kobj::with(|k| k.close(me, existing));
+                    return fail(5, 0); // ERROR_ACCESS_DENIED
+                }
                 set_error(ctx, ERROR_ALREADY_EXISTS);
                 return ok(existing as u64);
             }
@@ -796,6 +801,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if inherits(memory, p(1)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
+            if section_name.is_some() {
+                let id = kobj::with(|k| k.object_id(me, handle)).unwrap_or(0);
+                crate::win32::security::api::secure_new_object(ctx, memory, crate::win32::security::object_acl::Object::Kernel(id), p(1));
+            }
             if trace(ctx) {
                 eprintln!("[ipc {me}] CreateFileMapping {size:#x} {section_name:?} = {handle:#x}");
             }
@@ -807,6 +816,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let section_name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(2)));
             let section_name = kobj::object_name_for(ctx, &section_name);
             match kobj::with(|k| k.named(me, &section_name)) {
+                Some(handle) if !kobj::may_open(ctx, &section_name, handle, p(0)) => {
+                    kobj::with(|k| k.close(me, handle));
+                    fail(5, 0) // ERROR_ACCESS_DENIED
+                }
                 Some(handle) => ok(handle as u64),
                 None => None,
             }

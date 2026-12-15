@@ -3,7 +3,8 @@
 //! folder under the user's `AppData\Local\Packages`, its `TEMP` and
 //! `LOCALAPPDATA` in that folder, and the machine's registry keys read
 //! through its `registryRead` capability. (Its named objects' namespace
-//! is pinned by unit tests: Firefox 161's CDM process names none.)
+//! is pinned by unit tests: Firefox 161's CDM process names none.) It
+//! is not refused COM (it holds `lpacCom`) or a named object (#421).
 //!
 //! `about:support` asks every kind of process what media it can decode;
 //! Firefox's parent (the sandbox broker) starts the CDM utility process
@@ -136,6 +137,13 @@ fn firefox_cdm_process_gets_its_app_container_profile_and_namespace() {
     assert!(!lines("capability registryRead:").is_empty(), "no registryRead capability derived");
     let machine: Vec<String> = lines("denies HKEY_LOCAL_MACHINE").into_iter().filter(|l| l.contains("in AppContainer")).collect();
     assert!(machine.is_empty(), "the machine's keys denied: {machine:#?}");
+    // It holds lpacCom: COM is not refused to it (#421).
+    let com: Vec<String> = lines("no lpacCom");
+    assert!(com.is_empty(), "COM refused: {com:#?}");
+    // Named objects outside its own directory it opens only where its
+    // package is granted (#421); Firefox's CDM opens none it is refused.
+    let objects: Vec<String> = lines("denies").into_iter().filter(|l| l.contains("AppContainer S-1-15-2-") && l.contains("Global\\")).collect();
+    assert!(objects.is_empty(), "named objects denied: {objects:#?}");
 }
 
 /// The bare-metal kernel's heap refuses a block too large to give, where
