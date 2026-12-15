@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [One page, two addresses: W^X double mapping and an emulator that kept running old code](2026-12-15-wx-double-mapping-stale-translations.md) (#171)
 - [A Present that took too long: how Firefox quietly turns its video overlay off, and what an NV12 view sees](2026-12-15-a-present-that-took-too-long.md) (#391)
 - [The low bits of a handle: three Windows rules a second copy of a Qt app needs](2026-12-15-the-low-bits-of-a-handle.md) (#35)
 - [A drain that sleeps for 49 days: IAudioClock's QPC position on the wrong origin](2026-12-15-a-drain-that-sleeps-49-days.md) (#181)
