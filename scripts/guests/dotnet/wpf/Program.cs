@@ -2,11 +2,14 @@
 // with a text block, a red rectangle, a blue ellipse, a green polygon and
 // a button that counts its clicks. Escape closes it. With a file named on
 // the command line it writes there what happened ("started", "shown",
-// the controls' places on the screen, "click N", "closed").
+// the window's title, the controls' places on the screen, "click N",
+// "closed"; "exception ..." for each exception WPF's dispatcher meets).
 // "--software" as a second argument asks for WPF's software renderer for
 // the whole process (RenderOptions.ProcessRenderMode).
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -19,6 +22,9 @@ namespace OtwWpf;
 static class Program
 {
     static string report;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
 
     public static void Log(string line)
     {
@@ -104,6 +110,10 @@ static class Program
             Log("shown");
             var source = PresentationSource.FromVisual(window) as HwndSource;
             Log("mode " + (source?.CompositionTarget?.RenderMode.ToString() ?? "none") + " tier " + (RenderCapability.Tier >> 16));
+            // The title the window has (#461).
+            var title = new StringBuilder(64);
+            GetWindowTextW(source?.Handle ?? IntPtr.Zero, title, title.Capacity);
+            Log("title " + title);
             foreach (var (name, element) in new (string, FrameworkElement)[] { ("canvas", canvas), ("text", text), ("rectangle", rectangle), ("ellipse", ellipse), ("button", button), ("label", label) })
             {
                 var at = element.PointToScreen(new Point(0, 0));

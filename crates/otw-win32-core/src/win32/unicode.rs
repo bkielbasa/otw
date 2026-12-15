@@ -653,23 +653,45 @@ pub fn call_proc(
     wparam: u32,
     lparam: u32,
 ) -> Option<u32> {
-    let x64 = ctx.shared.borrow().x64;
-    let call = |memory: &mut dyn GuestMemory, wparam: u32, lparam: u32| {
-        if x64 {
-            crate::win32::x64::call_proc(ctx, memory, proc_va, hwnd, msg, wparam, lparam)
-        } else {
-            memory.call_guest(proc_va, &[hwnd, msg, wparam, lparam])
-        }
-    };
     if !is_unicode_proc(ctx, proc_va) {
-        return call(memory, wparam, lparam);
+        return call_proc_as_is(ctx, memory, proc_va, hwnd, msg, wparam, lparam);
     }
     let mut result = None;
     convert_message(ctx, memory, true, hwnd, msg, wparam, lparam, |memory, wparam, lparam| {
-        result = call(memory, wparam, lparam);
+        result = call_proc_as_is(ctx, memory, proc_va, hwnd, msg, wparam, lparam);
         result.unwrap_or(0)
     });
     result
+}
+
+/// Call a guest window procedure with the message as it is.
+fn call_proc_as_is(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_va: u32, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    if ctx.shared.borrow().x64 {
+        crate::win32::x64::call_proc(ctx, memory, proc_va, hwnd, msg, wparam, lparam)
+    } else {
+        memory.call_guest(proc_va, &[hwnd, msg, wparam, lparam])
+    }
+}
+
+/// Whether CallWindowProcW hands `proc_va` the message as it is, its text
+/// in UTF-16. Windows calls a procedure's address so: only the handles
+/// GetWindowLongW gives for an ANSI procedure get their text converted
+/// (#461: WPF passes its HwndWrapper windows' messages on to its own
+/// managed DefWndProc stub, which passes them to DefWindowProcW's address
+/// from GetProcAddress, both with CallWindowProcW). OTW gives no such
+/// handles, so it converts for the procedures it knows as ANSI ones: its
+/// own (built-in) procedures and the guest procedures of windows and
+/// classes not marked Unicode.
+fn passes_wide(ctx: &ApiContext, proc_va: u32) -> bool {
+    if ctx.procs.contains_key(&proc_va) {
+        return false;
+    }
+    if is_unicode_proc(ctx, proc_va) {
+        return true;
+    }
+    let shared = ctx.shared.borrow();
+    let gui = &shared.gui;
+    !(gui.windows.iter().any(|w| w.wndproc == proc_va) || gui.classes.iter().any(|c| c.wndproc == proc_va))
 }
 
 // ── Native W functions ──────────────────────────────────────────────────
@@ -1130,6 +1152,9 @@ fn native(
         }
         "CallWindowProcW" => {
             let (proc_va, hwnd, msg) = (args[0], args[1], args[2]);
+            if proc_va != 0 && passes_wide(ctx, proc_va) {
+                return ok(call_proc_as_is(ctx, memory, proc_va, hwnd, msg, args[3], args[4]).unwrap_or(0));
+            }
             convert_message(ctx, memory, false, hwnd, msg, args[3], args[4], |memory, wparam, lparam| {
                 call_a(ctx, memory, dll, "CallWindowProcA", &[proc_va, hwnd, msg, wparam, lparam], caller)
             })
@@ -1689,6 +1714,51 @@ mod tests {
         assert_eq!(call(&mut m, "PathQuoteSpacesW"), 0);
         assert_eq!(read(&mut m), r"C:\WINDOWS\notepad.exe");
         assert_eq!(call(&mut m, "PathUnquoteSpacesW"), 0);
+    }
+
+    #[test]
+    fn call_window_proc_w_passes_text_as_it_is_but_to_ansi_procedures() {
+        // #461: WPF's HwndWrapper window procedure passes each message on
+        // with CallWindowProcW to its managed DefWndProc stub, a procedure
+        // OTW never saw installed, which passes it to DefWindowProcW's
+        // address the same way. Windows calls a procedure's address with
+        // the message as it is (scripts/windows-oracle/wpfuser.cpp: a
+        // Unicode subclass's CallWindowProcW to DefWindowProcW's address
+        // keeps "OTW WPF"); OTW gave both the text in ANSI, which the
+        // second read as UTF-16, and the title became "???".
+        const UNKNOWN: u32 = 0x7000;
+        const ANSI_CLASS: u32 = 0x7100;
+        const ANSI_WINDOW: u32 = 0x7200;
+        const WIDE: u32 = 0x7300;
+        // (Text above the first 64 KiB: below, lParam is no pointer.)
+        const TEXT: u32 = 0x2_0000;
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.classes.push(crate::win32::GuestClass { name: "AnsiClass".into(), wndproc: ANSI_CLASS, ..Default::default() });
+            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, wndproc: ANSI_WINDOW, ..Default::default() });
+        }
+        mark_unicode(&ctx, WIDE);
+        let mut memory = crate::win32::nt6::testing::Calls::new(crate::win32::nt6::testing::Sparse::new(4));
+        write_wide(&mut memory, TEXT, &"OTW WPF".encode_utf16().collect::<Vec<_>>(), true);
+        let mut call = |procedure: u32| {
+            memory.calls.clear();
+            dispatch(&ctx, &mut memory, "USER32.dll", "CallWindowProcW", &[procedure, 0x10, WM_SETTEXT, 0, TEXT], 0).unwrap();
+            let (to, args) = memory.calls.pop().expect("the procedure is called");
+            assert_eq!(to, u64::from(procedure));
+            let lparam = args[3] as u32;
+            (lparam, read_cstr(&mut memory, lparam), read_wstr(&mut memory, lparam))
+        };
+        for procedure in [UNKNOWN, WIDE] {
+            let (lparam, _, wide) = call(procedure);
+            assert_eq!(lparam, TEXT, "{procedure:#x}: the caller's text");
+            assert_eq!(String::from_utf16_lossy(&wide), "OTW WPF");
+        }
+        for procedure in [ANSI_CLASS, ANSI_WINDOW] {
+            let (lparam, ansi, _) = call(procedure);
+            assert_ne!(lparam, TEXT, "{procedure:#x}: an ANSI copy");
+            assert_eq!(ansi, b"OTW WPF");
+        }
     }
 
     #[test]

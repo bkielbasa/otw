@@ -15,6 +15,7 @@ compare with it.
 | `namedsec.c appcontainer-objects` | the same kind of AppContainer processes opening an elevated process's events, mutexes, semaphores and sections in `Global\` and in their own directory, files and keys, each with various DACLs (Everyone, ALL APPLICATION PACKAGES, the package, a capability, denials of each, NULL) and labels (Low, Medium, High, none), and folders and keys with inheritable entries; the kernel's names of what they make and open, and who finds their objects by which name (#449) | `crates/otw-win32-core/src/win32/security/testdata/namedsec-appcontainer-objects-windows.txt` |
 | `deadqueue.c` | which thread's GetMessage/PeekMessage gets the messages of a window destroyed while they wait (posted ones, TranslateMessage's WM_CHAR, a key-up whose key-down destroyed the focus window), with which filters, from real SendInput too (#445) | `crates/otw-win32-core/src/win32/testdata/deadqueue-windows.txt` |
 | `netfx443.c` | which entry RtlLookupFunctionEntry gives for a piece of a function moved away from it (a RUNTIME_FUNCTION whose UnwindData has bit 0 set) and what RtlVirtualUnwind does with the piece's own entry; VerLanguageNameW's names, CryptGetDefaultProviderW's providers, BCryptGetFipsAlgorithmMode (#443) | `crates/otw-win32-core/src/win32/testdata/netfx443-windows.txt` |
+| `wpfuser.cpp` | what WPF asks of user32 and UIAutomationCore: SetMessageExtraInfo/GetMessageExtraInfo per thread and after taking posted and SendInput messages (#460), UiaGetReservedMixedAttributeValue/NotSupportedValue's objects and their QueryInterface, AddRef, Release (#457), and the title of a window whose class procedure is DefWindowProcW's address, subclassed by a Unicode procedure that passes WM_SETTEXT on with CallWindowProcW (#461) | inline, in the tests of `nt6/display.rs`, `user.rs`, `xp_user.rs` and `unicode.rs` (crates/otw-win32-core/src/win32) |
 | `textanalyzer.cpp` | what DirectWrite's IDWriteTextAnalyzer(1) answers for a few strings and `fonts/LiberationSans-Regular.ttf`: AnalyzeScript's runs and script numbers, AnalyzeBidi's levels, AnalyzeLineBreakpoints' conditions (of a whole text and a part of one), AnalyzeNumberSubstitution's sink calls, GetGlyphs' clusters, glyphs and shaping properties, the advances of GetGlyphPlacements and GetGdiCompatibleGlyphPlacements, GetScriptProperties, GetTextComplexity (#439) | inline, in `crates/otw-win32-dwrite/src/win32/dwrite/analyzer.rs`'s tests |
 
 ## Running it
@@ -78,3 +79,6 @@ program makes a table of its own with RtlAddFunctionTable.
 Run 49656817041 (2026-12-15, Windows 10.0.26100, `cl /EHsc textanalyzer.cpp
 dwrite.lib`, run as `textanalyzer.exe PATH\fonts\LiberationSans-Regular.ttf`,
 from `ci.yml` on branch `ci-439`): DirectWrite's text analyzer, #439.
+Run 49669199699 (2026-12-15, Windows 10.0.26100, `cl /EHsc wpfuser.cpp
+user32.lib uiautomationcore.lib ole32.lib uuid.lib`, run as `wpfuser.exe`,
+from `ci.yml` on branch `ci-461`): #457, #460, #461.

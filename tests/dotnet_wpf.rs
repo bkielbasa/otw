@@ -100,6 +100,8 @@ fn a_wpf_program_measures_its_text_shows_its_window_and_closes_on_escape() {
     for expected in ["started", "window", "shown", "closed"] {
         assert!(lines.contains(&expected), "{expected:?} in {report}");
     }
+    // Its title, as GetWindowTextW reads it (#461: it was "???").
+    assert!(lines.contains(&"title OTW WPF"), "{report}");
     // Where each element is and its size (x, y, width, height): the text
     // blocks measured, so laid out at their text's size.
     let place = |name: &str| -> [i32; 4] {
