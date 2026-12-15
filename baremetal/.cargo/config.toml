@@ -1,19 +1,13 @@
 # Target is passed explicitly via `--target x86_64-unknown-uefi` or
 # `--target aarch64-unknown-uefi`.
 
-# The Win32 core's functions take `&mut dyn GuestMemory` (#411), so the
-# DLL families that are crates of their own (#405) call one copy of them
-# instead of each instantiating its own; the x86_64 kernels need nothing
-# more. The ARM64 one still shares generic instances between crates
-# (`-Zshare-generics=y`, below): not for the split, but because it makes
-# that kernel 28% smaller (13.06 against 18.24 MB; the unsplit kernel did
-# the same, docs/crate-split.md). On x86_64 sharing makes the kernel
-# larger, so it is off there. A `-Z` flag needs RUSTC_BOOTSTRAP=1 on the
-# stable toolchain; [env] gives it to every rustc this directory's builds
-# run, so `cargo build --target ...` here, scripts/build-os-image.sh, CI
-# and the release all build the same kernel.
-[env]
-RUSTC_BOOTSTRAP = "1"
+# No unstable flags (#422): the kernels build on the stable toolchain as
+# they are. (The image's x86_64 kernel, x86_64-otw-uefi.json, builds core
+# and alloc from source with -Zbuild-std; build-os-image.sh gives that
+# build RUSTC_BOOTSTRAP=1 itself.) `-Zshare-generics=y` is not needed:
+# since #411 the crates call the Win32 core's functions instead of each
+# compiling its own copies, and the ARM64 kernel's 5.2 MB that sharing
+# once saved were the heap inlined at every allocation (baremetal/src/heap.rs).
 
 # The x86_64 kernel is built without SSE (soft-float): the TLS primitives
 # (RustCrypto, for WinINet's https) use their portable code, not the SIMD
@@ -37,5 +31,3 @@ rustflags = [
     "--cfg", 'curve25519_dalek_backend="serial"',
 ]
 
-[target.aarch64-unknown-uefi]
-rustflags = ["-Zshare-generics=y"]

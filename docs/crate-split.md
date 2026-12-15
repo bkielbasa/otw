@@ -1116,3 +1116,39 @@ DeleteObject and a leaf's ImageList_GetBkColor all within the host's
 noise (medians 3-13% faster after, minimums -15% to +22%, under a load
 of 40 on 20 cores). Nothing else was to be expected: the code that runs
 is the same `dyn` instance as before.
+
+## The ARM64 kernel without shared generics (#422)
+
+What the 5.2 MB were: the heap. Disassembled (`llvm-objdump -d`, named
+with an `lld-link /lldmap`), the plain ARM64 kernel (18,437,120 bytes,
+Mac, rustc 1.100.1) has 4.31 M instructions against 3.00 M shared, and
+the extra ones are the heap's allocation path inlined wherever memory is
+taken or given back: 74,989 reads of `TPIDR_EL1` (the CPU's index, for
+`sched::note_lock` in the spin lock's guard) against 15,687, and 69,032
+`ldaxrb` (the spin lock) against 17,130. The functions both kernels have
+(9,533) are 4.7 MB larger in all, and nothing was copied more often
+(h13's builds, compared by `/lldmap`); `Shell::execute`, for one,
+is 24.9 KB against 9.5 KB, its body the lock-count-allocate-unlock
+sequence again and again. With sharing, `String`'s drop and
+`RawVecInner`'s deallocate and allocate were one copy each (14,796,
+7,859 and 4,227 calls to them), so the heap went into those few; each
+crate's own copies were inlined into their callers, and the heap with
+them. Only ARM64: there the CPU's index is one `mrs`, so `Heap::alloc`
+and `dealloc` stay under LLVM's inline threshold; on x86_64 it is
+`rdpid`/`rdtscp` with an APIC-id search behind it, too large to inline.
+
+The fix is `#[inline(never)]` on the two `GlobalAlloc` functions
+(`baremetal/src/heap.rs`), and `baremetal/.cargo/config.toml` has no
+`-Z` flag and no `RUSTC_BOOTSTRAP` any more (the image's x86_64 kernel,
+built with `-Zbuild-std`, gets it on its own command line in
+`build-os-image.sh` and `verify.sh`). `otw-kernel.efi`, Mac, rustc
+1.100.1, in bytes:
+
+| | plain | shared | **plain, heap not inlined** |
+|---|---|---|---|
+| aarch64-unknown-uefi | 18,437,120 | 13,206,528 | **12,014,080** |
+| x86_64-unknown-uefi | 14,462,464 | | **14,462,464** |
+| x86_64-otw-uefi.json | 14,382,592 | | **14,382,592** |
+
+The ARM64 kernel is 9% smaller than it was with sharing; the x86_64
+ones are the same to the byte (their heap was never inlined).

@@ -11,6 +11,7 @@ use crate::prelude::*;
 const TARGET: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/x86_64-otw-uefi.json"));
 const CONFIG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/.cargo/config.toml"));
 const IMAGE_SCRIPT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/build-os-image.sh"));
+const HEAP: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/src/heap.rs"));
 const ARCH: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../baremetal/src/arch/x86_64/mod.rs"));
 
 /// A string field of the target spec, as written (`"name": "value"`).
@@ -87,4 +88,31 @@ fn a_fresh_kernel_task_calls_its_entry_with_an_aligned_stack() {
     let at_call = frame + 6 * 8 + 8;
     assert_eq!(at_call % 16, 0);
     assert_eq!((at_call - 8) % 16, 8);
+}
+
+#[test]
+fn the_kernels_build_on_the_stable_toolchain() {
+    // No unstable flag for any target and no RUSTC_BOOTSTRAP for every
+    // build (#422): `cargo build --target aarch64-unknown-uefi` and
+    // `--target x86_64-unknown-uefi` are stable builds. The image's x86_64
+    // kernel (-Zbuild-std) sets RUSTC_BOOTSTRAP=1 on its own command line.
+    let settings: Vec<&str> = CONFIG.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
+    assert!(!settings.iter().any(|l| l.contains("-Z")), "{settings:?}");
+    assert!(!settings.iter().any(|l| l.contains("RUSTC_BOOTSTRAP")), "{settings:?}");
+    assert!(!settings.iter().any(|l| l.starts_with("[target.aarch64-unknown-uefi]")), "{settings:?}");
+    assert_eq!(IMAGE_SCRIPT.matches("RUSTC_BOOTSTRAP=1 cargo build").count(), 2);
+}
+
+#[test]
+fn the_heaps_entry_points_are_never_inlined() {
+    // With fat LTO, LLVM inlined the heap (its lock, counters and the
+    // lock-count of the running task) at every allocation and free of
+    // the ARM64 kernel, where reading the CPU's index is one instruction:
+    // 18.4 MB of kernel against 12.0 MB with these two calls (#422).
+    let body = &HEAP[HEAP.find("unsafe impl GlobalAlloc for Heap").expect("the GlobalAlloc impl")..];
+    for name in ["alloc", "dealloc"] {
+        let at = body.find(&format!("unsafe fn {name}(")).unwrap_or_else(|| panic!("fn {name}"));
+        let before = body[..at].trim_end();
+        assert!(before.ends_with("#[inline(never)]"), "{name} is not #[inline(never)]");
+    }
 }

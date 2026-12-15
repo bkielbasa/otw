@@ -76,11 +76,20 @@ impl Heap {
     }
 }
 
+// Never inlined (#422): every `Box`, `Vec` and `String` that is made or
+// dropped calls these through `__rust_alloc` and `__rust_dealloc`, and
+// with fat LTO, LLVM inlined them, lock, counters and all, at about
+// 50,000 such places in the ARM64 kernel: 5.2 MB of its 18.4. (Shared
+// generics hid it: the drops and grows of `String` and `Vec` were then
+// one copy each, so the heap went into a few places.) A call per
+// allocation costs nothing next to the lock it takes.
 unsafe impl GlobalAlloc for Heap {
+    #[inline(never)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         self.take(layout.size().max(1)).alloc(layout)
     }
 
+    #[inline(never)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         self.take(0).dealloc(ptr, layout)
     }
