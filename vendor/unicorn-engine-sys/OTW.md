@@ -148,3 +148,11 @@ Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
   between `stop_request` and `cpu_exit`'s `exit_request`. Tests only:
   `otw_before_start(uc, fn, data)` calls `fn(data)` as `resume_all_vcpus`
   begins, standing in for the thread being off its CPU there.
+- `qemu/util/qemu-timer-common.c`, `uc.c` (#454): every engine runs
+  `init_get_clock` as it starts, and it set the process-wide `use_rt_clock`
+  to 0 and then, once `clock_gettime(CLOCK_MONOTONIC)` answered, to 1. A
+  timeout thread of another engine that read the clock in between got the
+  time of day (`gettimeofday`) instead of the time since boot, and its run,
+  with a 60 s limit, was stopped as timed out within milliseconds. The flag
+  is now set in one store; `_timeout_fn` compares the elapsed time signed,
+  so a clock that goes back waits on instead of ending the run.

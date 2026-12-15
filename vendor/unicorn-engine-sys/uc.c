@@ -1191,7 +1191,9 @@ static void *_timeout_fn(void *arg)
         if (uc->emulation_done) {
             break;
         }
-    } while ((uint64_t)(get_clock() - current_time) < uc->timeout);
+        // OTW (#454): signed, so that a clock read that goes back (the
+        // time-of-day fallback) waits on instead of ending the run at once.
+    } while ((int64_t)(get_clock() - current_time) < (int64_t)uc->timeout);
 
     // timeout before emulation is done?
     if (!uc->emulation_done) {

@@ -3983,6 +3983,90 @@ mod tests {
         assert_eq!(word(DATA), 2 * ROUNDS, "`lock inc` lost increments");
     }
 
+    /// #454: every engine, as it starts, ran QEMU's `init_get_clock`,
+    /// which set the process-wide `use_rt_clock` to 0 and then, once
+    /// `clock_gettime(CLOCK_MONOTONIC)` had answered, back to 1. Another
+    /// engine's timeout thread that read the clock in between got the
+    /// time of day (`gettimeofday`, decades) instead of the monotonic
+    /// clock (since boot): its run looked out of time at once and was
+    /// stopped. The flag never reads 0 now while engines start.
+    #[cfg(unix)]
+    #[test]
+    fn starting_an_engine_never_unsets_the_clock_other_engines_read() {
+        unsafe extern "C" {
+            fn init_get_clock();
+            static use_rt_clock: i32;
+        }
+        // SAFETY: what every engine's start calls; sets one int.
+        unsafe { init_get_clock() };
+        let done = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                let mut unset = 0u64;
+                while !done.load(Ordering::Relaxed) {
+                    // SAFETY: an int other threads store whole.
+                    if unsafe { core::ptr::read_volatile(&raw const use_rt_clock) } == 0 {
+                        unset += 1;
+                    }
+                }
+                unset
+            })
+        };
+        for _ in 0..200_000 {
+            // SAFETY: as above.
+            unsafe { init_get_clock() };
+        }
+        done.store(true, Ordering::Relaxed);
+        assert_eq!(reader.join().unwrap(), 0, "a reader saw the monotonic clock switched off while an engine started");
+    }
+
+    /// #454, the symptom: a run with a 60 s time limit, stopped by its
+    /// timeout thread within milliseconds while other engines started
+    /// (two_32_bit_threads_on_cpus_of_their_own_run_at_once under the
+    /// whole test suite: "thread 0 did not finish" after 1 ms). Here
+    /// `jmp $` runs while another thread starts engines, then stops it.
+    #[test]
+    fn engines_starting_meanwhile_do_not_time_a_run_out() {
+        use core::ffi::c_void;
+        unsafe extern "C" {
+            fn uc_emu_stop(uc: *mut c_void) -> i32;
+            fn uc_query(uc: *mut c_void, kind: i32, result: *mut usize) -> i32;
+        }
+        const UC_QUERY_TIMEOUT: i32 = 4;
+        let mut uc = engine32(false);
+        uc.mem_write(0x2000, &[0xEB, 0xFE]).unwrap(); // jmp $
+        let engine = uc.get_handle() as usize;
+        let ended = Arc::new(AtomicBool::new(false));
+        let starter = {
+            let ended = ended.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                for _ in 0..300 {
+                    let mut other = Unicorn::new(Arch::X86, Mode::MODE_32).unwrap();
+                    other.reg_write(Reg::EAX, 0).unwrap();
+                }
+                // Again until it ends: a stop before the run began is
+                // cleared as it begins.
+                while !ended.load(Ordering::SeqCst) {
+                    // SAFETY: the engine lives until the thread is joined.
+                    unsafe { uc_emu_stop(engine as *mut c_void) };
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            })
+        };
+        let started = std::time::Instant::now();
+        let result = uc.emu_start(0x2000, 0x2002, 60 * SECOND_SCALE, 0);
+        let took = started.elapsed();
+        ended.store(true, Ordering::SeqCst);
+        starter.join().unwrap();
+        assert_eq!(result, Ok(()));
+        let mut timed_out = 0usize;
+        // SAFETY: the engine is open.
+        assert_eq!(unsafe { uc_query(engine as *mut c_void, UC_QUERY_TIMEOUT, &mut timed_out) }, 0);
+        assert_eq!(timed_out, 0, "a 60 s time limit ended the run after {took:?}");
+    }
+
     /// #414: a 32-bit process has no pool every CPU maps once: each CPU
     /// maps what the others allocate as it catches up. A thread in a call
     /// that gave the lock up (a sleep, a wait) and came back had not: it

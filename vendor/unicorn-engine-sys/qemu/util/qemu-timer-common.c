@@ -50,9 +50,11 @@ void init_get_clock(void)
 {
     struct timespec ts;
 
-    use_rt_clock = 0;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
-        use_rt_clock = 1;
-    }
+    /* OTW (#454): one store. Every engine runs this as it starts
+     * (machine_initialize), while other engines' timeout threads read the
+     * clock through get_clock: a 0 left there for the length of the
+     * clock_gettime call switched them to the time of day for one
+     * reading, and a run with a 60 s time limit was out of time at once. */
+    use_rt_clock = clock_gettime(CLOCK_MONOTONIC, &ts) == 0;
 }
 #endif
