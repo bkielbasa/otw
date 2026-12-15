@@ -35,6 +35,7 @@ ie5_setup	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-msi,otw-win3
 irfanview_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 irfanview_x64_setup	otw-win32-comctl,otw-win32-shell	comctl 9/6, shell 61/8
 netfx48_hello	otw-win32-com,otw-win32-crypto,otw-win32-shell	not traced (a .NET Framework 4.8 console program on the real clr.dll, #57): COM/WinRT IIDs, CryptoAPI, shlwapi URL functions
+netfx48_hello32	otw-win32-com,otw-win32-crypto,otw-win32-shell	not traced (32-bit .NET Framework 4.8 console programs on the real 32-bit clr.dll, #444): as netfx48_hello
 netfx48_winforms	otw-win32-com,otw-win32-comctl,otw-win32-crypto,otw-win32-gdiplus,otw-win32-shell	not traced (a .NET Framework 4.8 WinForms program on the real clr.dll, #443): GDI+ for drawing, comctl32 for its controls, BCrypt and CryptoAPI, COM/OLE, shell32
 notepadnext_elevated	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	as notepadnext_single (the same program, the first copy elevated, #434)
 notepadnext_keys	otw-win32-com,otw-win32-comctl,otw-win32-dwrite,otw-win32-gdiplus,otw-win32-msi,otw-win32-shell	com 18831/19, comctl 5/4, dwrite 47423/50, gdiplus 8/8, msi 1170/15, shell 38/25
