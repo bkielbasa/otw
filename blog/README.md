@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The low bits of a handle: three Windows rules a second copy of a Qt app needs](2026-12-15-the-low-bits-of-a-handle.md) (#35)
 - [A drain that sleeps for 49 days: IAudioClock's QPC position on the wrong origin](2026-12-15-a-drain-that-sleeps-49-days.md) (#181)
 - [mkdir is no longer a lock: uutils coreutils and the oldest trick in shell scripting](2026-12-15-mkdir-is-no-longer-a-lock.md) (#430)
 - [The allocator inlined fifty thousand times: what -Zshare-generics was really saving on ARM64](2026-12-15-the-allocator-inlined-fifty-thousand-times.md) (#422)
