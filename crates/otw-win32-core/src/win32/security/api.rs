@@ -388,6 +388,8 @@ pub fn privileges(token: &Token) -> Vec<(u32, u32)> {
         for name in ["SeBackupPrivilege", "SeRestorePrivilege", "SeDebugPrivilege", "SeSystemtimePrivilege", "SeTakeOwnershipPrivilege"] {
             list.push((privilege_luid(name), 0));
         }
+        // Enabled by default: making sections in `Global\` (#438).
+        list.push((privilege_luid("SeCreateGlobalPrivilege"), 3));
     }
     list
 }
@@ -1377,17 +1379,27 @@ pub fn set_from_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, objec
     set_object_dacl(memory, object, information | protected, if present { parts.dacl as u32 } else { 0 })
 }
 
-/// A named object made with SECURITY_ATTRIBUTES at `attributes` (0:
-/// none): its descriptor's DACL is the object's; with none, a process in
-/// an AppContainer gives what it makes its token's default DACL, which
-/// grants its package (#421).
+/// A named kernel object made with SECURITY_ATTRIBUTES at `attributes`
+/// (0: none), after it was given the security Windows gives one made
+/// without (`kobj::secure_default`): its descriptor's DACL, if the
+/// descriptor has one (SE_DACL_PRESENT; a NULL one opens it to all), is
+/// the object's, and its SACL's mandatory label, if any, its label
+/// (#421, #438). A descriptor with no DACL (a label only, say) keeps the
+/// default one, as on Windows.
 pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::object_acl::Object, attributes: u32) {
     let ptr = crate::win32::ptr_size(ctx);
     let descriptor = if attributes == 0 { 0 } else { memory.read_ptr(attributes + ptr).unwrap_or(0) as u32 };
-    if descriptor != 0 {
-        let _ = set_from_descriptor(ctx, memory, Some(object), descriptor::DACL_SECURITY_INFORMATION, descriptor);
-    } else if let Some(dacl) = super::object_acl::lowbox_default_dacl(&token(ctx)) {
-        let _ = super::object_acl::set(object, Some(&dacl), false);
+    let Some(parts) = descriptor_parts(ctx, memory, descriptor) else {
+        return;
+    };
+    if parts.control & descriptor::SE_DACL_PRESENT != 0 {
+        let protected = if parts.control & SE_DACL_PROTECTED != 0 { PROTECTED_DACL } else { 0 };
+        let _ = set_object_dacl(memory, Some(object.clone()), descriptor::DACL_SECURITY_INFORMATION | protected, parts.dacl as u32);
+    }
+    if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
+        if let Some(label) = read_acl(memory, parts.sacl as u32).as_deref().and_then(super::object_acl::label_of) {
+            super::object_acl::set_label(object, label);
+        }
     }
 }
 

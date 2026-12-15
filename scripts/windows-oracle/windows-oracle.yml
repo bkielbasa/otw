@@ -1,5 +1,6 @@
 # Real Windows as the oracle for #325
-# (WidenPath) and #418 (fxc and D3DReflect with interfaces).
+# (WidenPath), #418 (fxc and D3DReflect with interfaces) and #438
+# (named-object security).
 name: windows-oracle
 on:
   push:
@@ -33,6 +34,9 @@ jobs:
             if ($LASTEXITCODE) { "fxc failed: $LASTEXITCODE" | Add-Content "out/$name.fxc.txt"; continue }
             ./reflect.exe "out/$name.dxbc" *> "out/$name.reflect.txt"
           }
+          cl /nologo /W3 namedsec.c advapi32.lib netapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          ./namedsec.exe *> out/namedsec.txt
           Get-ChildItem out
       - uses: actions/upload-artifact@v4
         with:

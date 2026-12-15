@@ -811,6 +811,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, ERROR_ALREADY_EXISTS);
                 return ok(existing as u64);
             }
+            // A new section in `Global\` needs SeCreateGlobalPrivilege:
+            // an unelevated process is refused (#438).
+            if section_name.as_deref().is_some_and(|n| n.starts_with("Global\\")) && !kobj::may_create_global_section(ctx) {
+                return fail(5, 0); // ERROR_ACCESS_DENIED
+            }
             // SEC_RESERVE: memory only where views are made (the .NET
             // runtime reserves 2 TiB this way and maps its code twice).
             let object = if p(2) & SEC_RESERVE != 0 {
@@ -831,7 +836,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if inherits(memory, p(1)) {
                 kobj::with(|k| k.set_inheritable(me, handle, true));
             }
-            if section_name.is_some() {
+            if let Some(key) = &section_name {
+                kobj::secure_default(ctx, key, handle);
                 let id = kobj::with(|k| k.object_id(me, handle)).unwrap_or(0);
                 crate::win32::security::api::secure_new_object(ctx, memory, crate::win32::security::object_acl::Object::Kernel(id), p(1));
             }

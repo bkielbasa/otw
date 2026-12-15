@@ -610,7 +610,7 @@ fn create_named(ctx: &ApiContext, name: &str, object: &Object) -> Option<u32> {
             Err(5) // ERROR_ACCESS_DENIED
         }
         Ok((handle, false)) => {
-            crate::win32::kobj::secure_default(ctx, handle);
+            crate::win32::kobj::secure_default(ctx, &key, handle);
             Ok((handle, false))
         }
         other => other,
@@ -5318,7 +5318,9 @@ mod tests {
         assert_eq!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "EVENT_ALL_ACCESS");
         assert_eq!(call_secured(&cdm, cdm_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "CreateEvent opens with all access");
         assert_eq!(call_secured(&stranger, stranger_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "another package");
-        assert_ne!(call_secured(&broker, broker_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None).0, 0, "the broker is held to none of it");
+        // The broker is held to the DACL it gave too (it grants only the
+        // package): Windows' own check, #438.
+        assert_eq!(call_secured(&broker, broker_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "the DACL holds the broker too");
         // GENERIC_ALL for ALL RESTRICTED APPLICATION PACKAGES: every LPAC.
         let everyone = [Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, crate::win32::security::Sid::parse(crate::win32::security::sid::ALL_RESTRICTED_APP_PACKAGES).unwrap())];
         let (mutex, _) = call_secured(&broker, broker_main, "CreateMutexW", &[0x200, 0, 0x100], "Global\\otw-421-lock", Some(&everyone));
@@ -5338,6 +5340,180 @@ mod tests {
         let set = crate::win32::security::api::dispatch(&broker, &mut memory, "SetSecurityInfo", &[later, 6, 4, 0, 0, 0x300, 0]).unwrap().value;
         assert_eq!(set, 0, "ERROR_SUCCESS");
         assert_ne!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-later", None).0, 0);
+    }
+
+    /// Alice, an administrator, elevated or not (the two halves of her
+    /// split token).
+    fn admin_alice(elevated: bool) -> crate::win32::security::Token {
+        use crate::win32::security::{Sid, Token};
+        Token::user("Alice", Sid::parse("S-1-5-21-7-8-9-1000").unwrap(), true, "C:\\Users\\Alice", elevated)
+    }
+
+    /// `name` by `thread` of `ctx` with SECURITY_ATTRIBUTES at 0x200 whose
+    /// descriptor (at 0x240, self-relative) has the DACL `dacl` (None: no
+    /// DACL present) and a SACL with the mandatory label `label` (RID,
+    /// policy), if any. CreateFileMapping goes to `ipc`.
+    fn call_labelled(ctx: &ApiContext, thread: u32, name: &str, args: &[u32], text: &str, dacl: Option<&[crate::win32::security::acl::Ace]>, label: Option<(u32, u32)>) -> (u32, u32) {
+        use crate::win32::security::{acl, Sid};
+        let mut memory = Flat(vec![0; 0x400], thread, 0);
+        let wide: Vec<u8> = text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
+        memory.write_bytes(0x100, &wide).unwrap();
+        let mut control: u16 = 0x8000; // SE_SELF_RELATIVE
+        let mut body = Vec::new();
+        let (mut sacl_at, mut dacl_at) = (0u32, 0u32);
+        if let Some((rid, policy)) = label {
+            control |= 0x10; // SE_SACL_PRESENT
+            let mut ace_body = policy.to_le_bytes().to_vec();
+            ace_body.extend_from_slice(&Sid::new(16, &[rid]).to_bytes());
+            let ace = acl::Ace { kind: 0x11, flags: 0, mask: 0, sid: None, body: ace_body };
+            sacl_at = 20 + body.len() as u32;
+            body.extend_from_slice(&acl::build(&[ace]));
+        }
+        if let Some(aces) = dacl {
+            control |= 0x4; // SE_DACL_PRESENT
+            dacl_at = 20 + body.len() as u32;
+            body.extend_from_slice(&acl::build(aces));
+        }
+        let mut descriptor = vec![1, 0];
+        descriptor.extend_from_slice(&control.to_le_bytes());
+        for offset in [0u32, 0, sacl_at, dacl_at] {
+            descriptor.extend_from_slice(&offset.to_le_bytes());
+        }
+        descriptor.extend_from_slice(&body);
+        memory.write_bytes(0x200, &[12, 0, 0, 0, 0x40, 0x02, 0, 0, 0, 0, 0, 0]).unwrap();
+        memory.write_bytes(0x240, &descriptor).unwrap();
+        ctx.shared.borrow_mut().last_error = 0;
+        let value = match dispatch(ctx, &mut memory, name, args) {
+            Some(outcome) => outcome.value,
+            None => {
+                let wide_args: Vec<u64> = args.iter().map(|&a| a as u64).collect();
+                let outcome = crate::win32::ipc::call(ctx, &mut memory, name, &wide_args).expect(name);
+                outcome.wide.unwrap_or(outcome.value as u64) as u32
+            }
+        };
+        (value, ctx.shared.borrow().last_error)
+    }
+
+    // CreateFileMappingW(INVALID_HANDLE_VALUE, attributes, PAGE_READWRITE, 0, 4096, name).
+    const PAGEFILE: u32 = u32::MAX;
+
+    #[test]
+    fn the_users_unelevated_processes_open_what_the_elevated_ones_made_in_the_session() {
+        // #438, as real Windows does it (scripts/windows-oracle/namedsec.c):
+        // what is made with no descriptor in the session's namespace takes
+        // what its BaseNamedObjects directory hands down, SYSTEM, the
+        // creator's owner and the session's logon SID, all access. A UAC
+        // split token's two halves share the logon session: the
+        // unelevated copy opens and "creates" the elevated copy's objects
+        // fully (NotepadNext's SingleApplication hands its file over).
+        let ((high, high_main), _) = two_processes(admin_alice(true));
+        let ((medium, medium_main), _) = two_processes(admin_alice(false));
+        for (create, open, all, name) in [
+            ("CreateEventW", "OpenEventW", 0x1F_0003, "otw-438-event"),
+            ("CreateMutexW", "OpenMutexW", 0x1F_0001, "otw-438-mutex"),
+            ("CreateSemaphoreW", "OpenSemaphoreW", 0x1F_0003, "otw-438-semaphore"),
+        ] {
+            let args: &[u32] = match create {
+                "CreateEventW" => &[0, 1, 0, 0x100],
+                "CreateMutexW" => &[0, 0, 0x100],
+                _ => &[0, 0, 1, 0x100],
+            };
+            let (made, error) = call_with(&high, high_main, create, args, name);
+            assert!(made != 0 && error == 0, "{name}");
+            assert_ne!(call_with(&medium, medium_main, open, &[all, 0, 0x100], name).0, 0, "{name}: all access");
+            let (again, error) = call_with(&medium, medium_main, create, args, name);
+            assert!(again != 0 && error == ERROR_ALREADY_EXISTS, "{name}: Create opens it");
+        }
+        let (section, error) = call_with(&high, high_main, "CreateFileMappingW", &[PAGEFILE, 0, 4, 0, 4096, 0x100], "otw-438-section");
+        assert!(section != 0 && error == 0);
+        assert_ne!(call_with(&medium, medium_main, "OpenFileMappingW", &[0xF_001F, 0, 0x100], "otw-438-section").0, 0, "FILE_MAP_ALL_ACCESS");
+        let (again, error) = call_with(&medium, medium_main, "CreateFileMappingW", &[PAGEFILE, 0, 4, 0, 4096, 0x100], "otw-438-section");
+        assert!(again != 0 && error == ERROR_ALREADY_EXISTS);
+        // An administrator elevated over the shoulder (another account, a
+        // logon of its own) does not hold the session's logon SID: what the
+        // user made is closed to it; what it made is open to the user.
+        let mut other = crate::win32::security::Token::user("Admin", crate::win32::security::Sid::parse("S-1-5-21-7-8-9-500").unwrap(), true, "C:\\Users\\Admin", true);
+        other.separate_logon = true;
+        let ((other, other_main), _) = two_processes(other);
+        let ((user, user_main), _) = two_processes(alice());
+        assert_ne!(call_with(&user, user_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-438-users").0, 0);
+        assert_eq!(call_with(&other, other_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-438-users"), (0, 5));
+        assert_eq!(call_with(&other, other_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-438-users"), (0, 5));
+        assert_ne!(call_with(&other, other_main, "CreateEventW", &[0, 1, 0, 0x100], "otw-438-admins").0, 0);
+        assert_ne!(call_with(&user, user_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "otw-438-admins").0, 0);
+    }
+
+    #[test]
+    fn in_global_an_elevated_processs_objects_let_the_unelevated_ones_only_read_and_wait() {
+        // #438: `\BaseNamedObjects` hands nothing down, so an object made
+        // there with no descriptor takes the creator's default DACL: an
+        // elevated administrator's grants Administrators and SYSTEM all,
+        // the logon SID GENERIC_READ|GENERIC_EXECUTE. The unelevated half
+        // holds Administrators deny-only: it may wait and query, not set,
+        // and CreateX (all access) is refused (ERROR_ACCESS_DENIED).
+        let ((high, high_main), _) = two_processes(admin_alice(true));
+        let ((medium, medium_main), _) = two_processes(admin_alice(false));
+        assert_ne!(call_with(&high, high_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-438-event").0, 0);
+        assert_ne!(call_with(&medium, medium_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-438-event").0, 0, "SYNCHRONIZE");
+        assert_ne!(call_with(&medium, medium_main, "OpenEventW", &[0x8000_0000, 0, 0x100], "Global\\otw-438-event").0, 0, "GENERIC_READ");
+        assert_eq!(call_with(&medium, medium_main, "OpenEventW", &[0x2, 0, 0x100], "Global\\otw-438-event"), (0, 5), "EVENT_MODIFY_STATE");
+        assert_eq!(call_with(&medium, medium_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-438-event"), (0, 5));
+        assert_eq!(call_with(&medium, medium_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-438-event"), (0, 5));
+        // A mutex's MUTEX_MODIFY_STATE is its query bit: granted.
+        assert_ne!(call_with(&high, high_main, "CreateMutexW", &[0, 0, 0x100], "Global\\otw-438-mutex").0, 0);
+        assert_ne!(call_with(&medium, medium_main, "OpenMutexW", &[0x10_0001, 0, 0x100], "Global\\otw-438-mutex").0, 0);
+        assert_eq!(call_with(&medium, medium_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], "Global\\otw-438-mutex"), (0, 5));
+        // What the unelevated half made there grants its user: the elevated
+        // half, the same user, opens it fully.
+        assert_ne!(call_with(&medium, medium_main, "CreateSemaphoreW", &[0, 0, 1, 0x100], "Global\\otw-438-semaphore").0, 0);
+        assert_ne!(call_with(&high, high_main, "OpenSemaphoreW", &[0x1F_0003, 0, 0x100], "Global\\otw-438-semaphore").0, 0);
+        // Sections: making one in Global\ takes SeCreateGlobalPrivilege,
+        // which the unelevated half lacks; the elevated one's may be mapped
+        // for reading only.
+        assert_eq!(call_with(&medium, medium_main, "CreateFileMappingW", &[PAGEFILE, 0, 4, 0, 4096, 0x100], "Global\\otw-438-mine"), (0, 5));
+        assert_ne!(call_with(&high, high_main, "CreateFileMappingW", &[PAGEFILE, 0, 4, 0, 4096, 0x100], "Global\\otw-438-section").0, 0);
+        assert_ne!(call_with(&medium, medium_main, "OpenFileMappingW", &[0x4, 0, 0x100], "Global\\otw-438-section").0, 0, "FILE_MAP_READ");
+        assert_eq!(call_with(&medium, medium_main, "OpenFileMappingW", &[0x2, 0, 0x100], "Global\\otw-438-section"), (0, 5), "FILE_MAP_WRITE");
+        assert_eq!(call_with(&medium, medium_main, "CreateFileMappingW", &[PAGEFILE, 0, 4, 0, 4096, 0x100], "Global\\otw-438-section"), (0, 5));
+    }
+
+    #[test]
+    fn a_descriptor_given_at_creation_decides_and_its_label_takes_writing_up() {
+        // #438: an explicit DACL is the object's, for every opener; a
+        // descriptor with a label and no DACL keeps the default DACL; a
+        // High label with no-write-up lets a Medium process wait, not
+        // modify (no-read-up: not map for reading either).
+        use crate::win32::security::{acl::{Ace, ACCESS_ALLOWED}, Sid};
+        let ((high, high_main), _) = two_processes(admin_alice(true));
+        let ((medium, medium_main), _) = two_processes(admin_alice(false));
+        let everyone = [Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse("S-1-1-0").unwrap())];
+        let made = |name: &str, dacl: Option<&[Ace]>, label: Option<(u32, u32)>| {
+            let (handle, error) = call_labelled(&high, high_main, "CreateEventW", &[0x200, 1, 0, 0x100], name, dacl, label);
+            assert!(handle != 0 && error == 0, "{name}");
+        };
+        made("Global\\otw-438-everyone", Some(&everyone), None);
+        assert_ne!(call_with(&medium, medium_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-438-everyone").0, 0);
+        made("Global\\otw-438-high", Some(&everyone), Some((0x3000, 1)));
+        assert_ne!(call_with(&medium, medium_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-438-high").0, 0, "SYNCHRONIZE");
+        assert_eq!(call_with(&medium, medium_main, "OpenEventW", &[0x2, 0, 0x100], "Global\\otw-438-high"), (0, 5), "no write up");
+        assert_ne!(call_with(&high, high_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-438-high").0, 0, "not above the elevated one");
+        // A label only: the default DACL stays (the session's: open).
+        made("otw-438-label-only", None, Some((0x1000, 1)));
+        assert_ne!(call_with(&medium, medium_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "otw-438-label-only").0, 0);
+        // A DACL granting SYSTEM only: closed to both halves.
+        made("otw-438-system", Some(&[Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse("S-1-5-18").unwrap())]), None);
+        assert_eq!(call_with(&medium, medium_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-438-system"), (0, 5));
+        assert_eq!(call_with(&high, high_main, "OpenEventW", &[0x10_0000, 0, 0x100], "otw-438-system"), (0, 5));
+        // A descriptor with no DACL present: the default, not a NULL DACL
+        // (in Global\, the medium half may only wait).
+        let (bare, _) = call_labelled(&high, high_main, "CreateMutexW", &[0x200, 0, 0x100], "Global\\otw-438-bare", None, None);
+        assert_ne!(bare, 0);
+        assert_eq!(call_with(&medium, medium_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], "Global\\otw-438-bare"), (0, 5));
+        // No-read-up on a section: FILE_MAP_READ refused.
+        let (section, _) = call_labelled(&high, high_main, "CreateFileMappingW", &[PAGEFILE, 0x200, 4, 0, 4096, 0x100], "otw-438-nr", Some(&everyone), Some((0x3000, 3)));
+        assert_ne!(section, 0);
+        assert_eq!(call_with(&medium, medium_main, "OpenFileMappingW", &[0x4, 0, 0x100], "otw-438-nr"), (0, 5));
+        assert_ne!(call_with(&high, high_main, "OpenFileMappingW", &[0x4, 0, 0x100], "otw-438-nr").0, 0);
     }
 
     #[test]

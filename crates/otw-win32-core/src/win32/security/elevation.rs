@@ -183,7 +183,10 @@ pub fn elevated_token(current: &Token, answer: &Answer, accounts: &Accounts) -> 
     let mut token = match &answer.account {
         Some(name) => {
             let account = accounts.find(name).filter(|a| a.is_admin()).ok_or(ERROR_CANCELLED)?;
-            super::store::token_for(accounts, account, true)
+            let mut token = super::store::token_for(accounts, account, true);
+            // A logon of its own (LogonUser with the typed password).
+            token.separate_logon = true;
+            token
         }
         None if current.user.admin && !current.is_legacy() => {
             let mut token = current.clone();

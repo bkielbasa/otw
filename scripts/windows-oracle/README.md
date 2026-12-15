@@ -10,6 +10,7 @@ compare with it.
 | --- | --- | --- |
 | `widenpath.c` | `GetPath` after `WidenPath` for caps, joins, widths, dashes, open and closed figures, mappings (#325) | `crates/otw-win32-core/src/win32/gdipath/widen_windows.rs` |
 | `*.hlsl` + `reflect.cpp` | fxc's DXBC of shaders with interfaces and classes, its listing, and what `D3DReflect` says of it (#418) | `crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/` |
+| `namedsec.c` | the DACL and label an elevated process's named events, mutexes, semaphores and sections get (no descriptor, or explicit ones; session namespace and `Global\`), and what a UAC-filtered token of the same logon, one without the logon SID and another logon's may do with them (#438) | `crates/otw-win32-core/src/win32/security/testdata/namedsec-windows.txt` |
 
 ## Running it
 
@@ -29,4 +30,11 @@ delete the branch (`git push origin --delete ci-oracle`).
 
 Runs so far: 49495676928 (2026-12-15, Windows 10.0.26100, fxc 10.1);
 49509647624 (2026-12-15, Windows 10.0.26100: the PS_INSIDEFRAME shapes and
-U-turns of #429).
+U-turns of #429); 49557973666 and 49560667425 (2026-12-15, named-object
+security, #438: built with `cl namedsec.c advapi32.lib netapi32.lib`, run
+as `namedsec.exe`; the runner is an interactive session of the built-in
+Administrator, elevated, with UAC on, which can make a second local
+administrator and log it on to get a real filtered token). Run 49557254426
+tried child processes on the filtered tokens instead (CreateProcessWithTokenW
+from the runner): they never started, so the program acts as each token on
+its own thread instead.

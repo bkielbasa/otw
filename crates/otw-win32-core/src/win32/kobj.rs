@@ -1229,26 +1229,56 @@ impl Object {
     }
 }
 
+/// How the generic rights of the kernel object `id` map to its own
+/// (an event's, a mutex's, a section's…).
+fn mapping_of(kernel: &Kernel, id: u64) -> crate::win32::security::object_acl::Mapping {
+    use crate::win32::security::object_acl;
+    match kernel.objects.get(&id) {
+        Some(Object::Mutex { .. }) => object_acl::MUTANT_MAPPING,
+        Some(Object::Semaphore { .. }) => object_acl::SEMAPHORE_MAPPING,
+        Some(Object::Section { .. } | Object::ReservedSection { .. }) => object_acl::SECTION_MAPPING,
+        _ => object_acl::EVENT_MAPPING,
+    }
+}
+
 /// Whether `ctx`'s process may have `desired` (specific or generic rights)
-/// to the named object `key` it opened as `handle`. A process in no
-/// AppContainer: always (OTW keeps the session's objects open to its
-/// processes). A process in one, as Windows' second check holds it
+/// to the named object `key` it opened as `handle`.
+///
+/// A process in an AppContainer, as Windows' second check holds it
 /// (#421): what is in its own directory (`AppContainerNamedObjects\<SID>`,
 /// which grants its package, inherited by what is made there), and
 /// elsewhere what grants its package, one of its capabilities or its
 /// ALL APPLICATION PACKAGES group: as made by a process of its package,
 /// or by a broker that gave it access (SECURITY_ATTRIBUTES,
 /// SetSecurityInfo, SetKernelObjectSecurity).
+///
+/// Any other process: what the object's DACL and mandatory label give its
+/// token (`object_acl::kernel_access`, #438). Objects made with no
+/// descriptor in the session's namespace grant the session's logon SID,
+/// so the logged-on user's unelevated processes open what the elevated
+/// ones made; in `Global\` an elevated process's grant the unelevated
+/// ones only reading and waiting. A token with restricting SIDs (a
+/// sandbox's) is not held to them here.
 pub fn may_open(ctx: &crate::win32::ApiContext, key: &str, handle: u32, desired: u32) -> bool {
     use crate::win32::security::object_acl;
     let token = ctx.shared.borrow().token.clone();
+    let pid = ctx.shared.borrow().pid;
     let Some(app_container) = &token.limits.app_container else {
-        return true;
+        if token.is_restricted() {
+            return true;
+        }
+        let Some((id, mapping)) = with(|k| k.object_id(pid, handle).map(|id| (id, mapping_of(k, id)))) else {
+            return true;
+        };
+        let allowed = object_acl::kernel_access(&token, &object_acl::Object::Kernel(id), desired, mapping);
+        if !allowed && std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+            eprintln!("[access] {key}'s DACL or label denies {} ({desired:#x})", token.user.name);
+        }
+        return allowed;
     };
     if key.starts_with(&format!("AppContainerNamedObjects\\{}\\", app_container.package)) {
         return true;
     }
-    let pid = ctx.shared.borrow().pid;
     let Some(id) = with(|k| k.object_id(pid, handle)) else {
         return true;
     };
@@ -1260,18 +1290,34 @@ pub fn may_open(ctx: &crate::win32::ApiContext, key: &str, handle: u32, desired:
     allowed
 }
 
-/// A named object `ctx`'s process just made as `handle`, without a
-/// descriptor: if the process is in an AppContainer, the object grants
-/// its package (its token's default DACL, #421).
-pub fn secure_default(ctx: &crate::win32::ApiContext, handle: u32) {
+/// A named object `ctx`'s process just made as `handle` (`key` its name,
+/// as [`object_name_for`] gives it), before its descriptor, if it was
+/// given one, is applied: the security Windows gives one made without.
+/// A process in an AppContainer: its token's default DACL, which grants
+/// its package (#421). Any other: what `object_acl::named_object_dacl`
+/// says for the namespace (#438).
+pub fn secure_default(ctx: &crate::win32::ApiContext, key: &str, handle: u32) {
     use crate::win32::security::object_acl;
-    let Some(dacl) = object_acl::lowbox_default_dacl(&ctx.shared.borrow().token) else {
+    let token = ctx.shared.borrow().token.clone();
+    let pid = ctx.shared.borrow().pid;
+    let Some((id, mapping)) = with(|k| k.object_id(pid, handle).map(|id| (id, mapping_of(k, id)))) else {
         return;
     };
-    let pid = ctx.shared.borrow().pid;
-    if let Some(id) = with(|k| k.object_id(pid, handle)) {
-        let _ = object_acl::set(object_acl::Object::Kernel(id), Some(&dacl), false);
-    }
+    let dacl = match object_acl::lowbox_default_dacl(&token) {
+        Some(dacl) => dacl,
+        None => object_acl::named_object_dacl(&token, key.starts_with("Global\\"), mapping),
+    };
+    let _ = object_acl::set(object_acl::Object::Kernel(id), Some(&dacl), false);
+}
+
+/// Whether `ctx`'s process may make a section in `Global\`: only with
+/// SeCreateGlobalPrivilege, which an elevated administrator's token has
+/// (and LocalSystem's) and a standard or UAC-filtered one has not
+/// (ERROR_ACCESS_DENIED on Windows, #438). Events, mutexes and the like
+/// need no privilege there.
+pub fn may_create_global_section(ctx: &crate::win32::ApiContext) -> bool {
+    let token = ctx.shared.borrow().token.clone();
+    token.is_admin() && !token.limits.no_privileges
 }
 
 /// The key of a named object `ctx`'s process names (see [`object_name_in`]).

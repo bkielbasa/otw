@@ -51,6 +51,12 @@ pub struct Token {
     pub virtualized: bool,
     /// What a sandbox took away (none for the tokens users run with).
     pub limits: Limits,
+    /// A logon session of its own: an elevation as another administrator
+    /// whose password was typed (over the shoulder). Its token does not
+    /// hold the logon SID of the session's interactive logon, which the
+    /// session's named objects grant (#438); the logged-on user's own
+    /// tokens, elevated or not, do.
+    pub separate_logon: bool,
 }
 
 /// Integrity levels (the RIDs of their `S-1-16-…` labels).
@@ -141,6 +147,7 @@ impl Token {
             elevated: true,
             virtualized: false,
             limits: Limits::default(),
+            separate_logon: false,
         }
     }
 
@@ -151,6 +158,7 @@ impl Token {
             elevated,
             virtualized: false,
             limits: Limits::default(),
+            separate_logon: false,
         }
     }
 

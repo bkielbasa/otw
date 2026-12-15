@@ -30,6 +30,10 @@
 //!   they ask for an object's (it keeps none of the default ones), so a
 //!   DACL they build from it and set back lacks the defaults and, taken
 //!   whole, would lock out the user.
+//! - Named kernel objects are the exception (#438): each gets the DACL
+//!   Windows gives it when it is made (`named_object_dacl`, or the one
+//!   its SECURITY_ATTRIBUTES give), and any token but a sandbox's is held
+//!   to it, and to the object's mandatory label (`kernel_access`).
 //!
 //! Capabilities: a capability gates what grants it. Any capability a
 //! program grants on a file, a key or a named object (`lpacMedia`,
@@ -344,6 +348,219 @@ pub fn lowbox_default_dacl(token: &Token) -> Option<Vec<u8>> {
     ]))
 }
 
+/// Events and waitable timers (EVENT_QUERY_STATE, EVENT_MODIFY_STATE,
+/// SYNCHRONIZE, EVENT_ALL_ACCESS; each with the standard rights).
+pub const EVENT_MAPPING: Mapping = Mapping { read: 0x0002_0001, write: 0x0002_0002, execute: 0x0012_0000, all: 0x001F_0003 };
+/// Mutexes: MUTANT_QUERY_STATE (MUTEX_MODIFY_STATE is the same bit: no
+/// write right of their own), SYNCHRONIZE, MUTANT_ALL_ACCESS.
+pub const MUTANT_MAPPING: Mapping = Mapping { read: 0x0002_0001, write: 0x0002_0000, execute: 0x0012_0000, all: 0x001F_0001 };
+/// Semaphores: as events.
+pub const SEMAPHORE_MAPPING: Mapping = EVENT_MAPPING;
+/// Sections: SECTION_QUERY and SECTION_MAP_READ, SECTION_MAP_WRITE,
+/// SECTION_MAP_EXECUTE, SECTION_ALL_ACCESS (FILE_MAP_* are the same bits).
+pub const SECTION_MAPPING: Mapping = Mapping { read: 0x0002_0005, write: 0x0002_0002, execute: 0x0002_0008, all: 0x000F_001F };
+
+/// The logon SID of the session's interactive logon (`S-1-5-5-0-n`): the
+/// logged-on user's processes hold it, elevated or not (a UAC split
+/// token's two halves share their logon session), and the session's
+/// object directory (`\Sessions\<n>\BaseNamedObjects`) grants it full
+/// access to everything made there (#438).
+pub fn logon_sid() -> Sid {
+    Sid::new(5, &[5, 0, 0x0001_0438])
+}
+
+/// Whether `token` holds the session's logon SID (enabled).
+fn in_logon_session(token: &Token) -> bool {
+    !token.separate_logon && !token.limits.deny_only.contains(&logon_sid())
+}
+
+/// The owner a new object of `token`'s gets (its TokenOwner on Windows):
+/// an elevated administrator's objects are the Administrators group's,
+/// LocalSystem's its own, anyone else's the user's.
+pub fn default_owner(token: &Token) -> Sid {
+    let system = Sid::parse(sid::LOCAL_SYSTEM).expect("well-known SIDs parse");
+    if token.user.sid == system {
+        system
+    } else if token.is_admin() {
+        Sid::parse(sid::ADMINISTRATORS).expect("well-known SIDs parse")
+    } else {
+        token.user.sid.clone()
+    }
+}
+
+/// The DACL Windows gives a named event, mutex, semaphore, timer or
+/// section that `token`'s process makes without a descriptor (`mapping`:
+/// the kind's rights). What real Windows (the windows-latest CI runner) gave them (#438,
+/// scripts/windows-oracle/namedsec.c):
+/// - In the session's namespace (no prefix, `Local\`): what the session's
+///   `BaseNamedObjects` directory hands down (`(A;OICIIO;GA;;;SY)
+///   (A;OICIIO;GA;;;CO)(A;OICIIO;GA;;;<logon SID>)`), not the token's
+///   default DACL: SYSTEM, the creator's owner and the session's logon
+///   SID, all access. So the logged-on user's unelevated processes open
+///   what their elevated ones made, fully.
+/// - In `Global\` (`\BaseNamedObjects` hands nothing down): the token's
+///   default DACL, generic rights made the kind's. An elevated
+///   administrator's: Administrators and SYSTEM all, the logon SID read
+///   and wait (GENERIC_READ|GENERIC_EXECUTE); a standard or filtered
+///   token's: its user and SYSTEM all, the logon SID read and wait;
+///   LocalSystem's: SYSTEM all, Administrators read and wait. One set
+///   with SetTokenInformation(TokenDefaultDacl) is used as set.
+pub fn named_object_dacl(token: &Token, global: bool, mapping: Mapping) -> Vec<u8> {
+    let parse = |text: &str| Sid::parse(text).expect("well-known SIDs parse");
+    let system = parse(sid::LOCAL_SYSTEM);
+    let allow = |mask: u32, sid: Sid| Ace::new(ACCESS_ALLOWED, 0, mask, sid);
+    if !global {
+        return acl::build(&[allow(mapping.all, system), allow(mapping.all, default_owner(token)), allow(mapping.all, logon_sid())]);
+    }
+    if let Some(aces) = token.limits.default_dacl.as_deref().and_then(|dacl| acl::parse(dacl).ok()) {
+        let mapped: Vec<Ace> = aces
+            .into_iter()
+            .map(|mut ace| {
+                if ace.kind <= ACCESS_DENIED {
+                    ace.mask = mapping.map(ace.mask);
+                }
+                ace
+            })
+            .collect();
+        return acl::build(&mapped);
+    }
+    let read = mapping.read | mapping.execute;
+    let owner = default_owner(token);
+    if owner == system {
+        return acl::build(&[allow(mapping.all, system), allow(read, parse(sid::ADMINISTRATORS))]);
+    }
+    let first = if token.is_admin() { parse(sid::ADMINISTRATORS) } else { token.user.sid.clone() };
+    acl::build(&[allow(mapping.all, first), allow(mapping.all, system), allow(read, logon_sid())])
+}
+
+/// A mandatory label: the integrity level's RID and its policy
+/// (SYSTEM_MANDATORY_LABEL_NO_WRITE_UP 1, NO_READ_UP 2, NO_EXECUTE_UP 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Label {
+    pub rid: u32,
+    pub policy: u32,
+}
+
+/// SYSTEM_MANDATORY_LABEL_ACE_TYPE.
+pub const MANDATORY_LABEL: u8 = 0x11;
+
+/// The mandatory label in a SACL, if it has one (its first label ACE:
+/// mask the policy, then the `S-1-16-<rid>` SID).
+pub fn label_of(sacl: &[u8]) -> Option<Label> {
+    acl::parse(sacl).ok()?.into_iter().find_map(|ace| {
+        if ace.kind != MANDATORY_LABEL || ace.body.len() < 12 {
+            return None;
+        }
+        let policy = u32::from_le_bytes(ace.body[..4].try_into().ok()?);
+        let sid = Sid::from_bytes(&ace.body[4..])?;
+        let text = sid.to_string();
+        let rid = text.strip_prefix("S-1-16-")?.parse().ok()?;
+        Some(Label { rid, policy })
+    })
+}
+
+fn labels() -> MutexGuard<'static, HashMap<Object, Label>> {
+    static LABELS: OnceLock<Mutex<HashMap<Object, Label>>> = OnceLock::new();
+    LABELS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Give `object` a mandatory label (from its creator's descriptor). An
+/// object with none is Medium, and Windows gives none to what a process
+/// at Medium or above makes without one: an elevated process's objects
+/// are not High (#438).
+pub fn set_label(object: Object, label: Label) {
+    labels().insert(object, label);
+}
+
+/// `object`'s mandatory label, if it was given one.
+pub fn label(object: &Object) -> Option<Label> {
+    labels().get(object).copied()
+}
+
+/// MAXIMUM_ALLOWED.
+const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+/// The standard rights the no-write-up policy takes: DELETE, WRITE_DAC,
+/// WRITE_OWNER.
+const STANDARD_WRITE: u32 = 0x000D_0000;
+/// READ_CONTROL and SYNCHRONIZE: no policy takes them.
+const UNLABELLED: u32 = 0x0012_0000;
+
+/// Whether `token` may have `desired` (generic or specific rights,
+/// `mapping` the kind's) to the named kernel `object`, as Windows' access
+/// check holds a token in no AppContainer and with no restricting SIDs
+/// (#438):
+/// - the object's mandatory label, if it has one above the token's
+///   integrity level, takes the write rights (no-write-up) and the read
+///   rights (no-read-up) its policy names;
+/// - its DACL: a NULL one grants everything; else its entries in order,
+///   a denying one for any of the token's SIDs (deny-only ones too) that
+///   names a right still asked for denies, the allowing ones for its
+///   enabled SIDs (the user's, its groups', the session's logon SID) must
+///   cover every right asked. MAXIMUM_ALLOWED: any right granted.
+///
+/// An object with no DACL stored here (made before, or not by name) is
+/// open to all.
+pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> bool {
+    let maximum = desired & MAXIMUM_ALLOWED != 0;
+    let wanted = mapping.map(desired & !MAXIMUM_ALLOWED);
+    if let Some(label) = label(object) {
+        if token.integrity_rid() < label.rid {
+            let mut taken = 0;
+            if label.policy & 1 != 0 {
+                taken |= (mapping.write | STANDARD_WRITE) & !UNLABELLED;
+            }
+            if label.policy & 2 != 0 {
+                taken |= mapping.read & !UNLABELLED;
+            }
+            if wanted & taken != 0 {
+                return false;
+            }
+        }
+    }
+    let Some(dacl) = stored().get(object).map(|s| s.dacl.clone()) else {
+        return true;
+    };
+    let Some(dacl) = dacl else {
+        return true;
+    };
+    let Ok(aces) = acl::parse(&dacl) else {
+        return false;
+    };
+    let mut granting = token.granting_sids();
+    if in_logon_session(token) {
+        granting.push(logon_sid());
+    }
+    let mut denying = granting.clone();
+    denying.extend(token.groups().into_iter().filter(|(_, a)| a & super::token::GROUP_USE_FOR_DENY_ONLY != 0).map(|(sid, _)| sid));
+    denying.extend(token.limits.deny_only.iter().cloned());
+    let mut granted = 0;
+    for ace in &aces {
+        let Some(sid) = &ace.sid else { continue };
+        if ace.flags & INHERIT_ONLY != 0 {
+            continue;
+        }
+        let mask = mapping.map(ace.mask);
+        match ace.kind {
+            ACCESS_DENIED if denying.contains(sid) => {
+                if mask & wanted & !granted != 0 {
+                    return false;
+                }
+            }
+            ACCESS_ALLOWED if granting.contains(sid) => {
+                granted |= mask;
+                if !maximum && wanted & !granted == 0 {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if maximum {
+        return granted != 0 && wanted & !granted == 0;
+    }
+    wanted & !granted == 0
+}
+
 /// Whether `token` holds the capability `name` (an AppContainer's).
 pub fn has_capability(token: &Token, name: &str) -> bool {
     token.limits.app_container.as_ref().is_some_and(|ac| ac.capabilities.contains(&super::sid::capability(name).0))
@@ -469,6 +686,152 @@ mod tests {
         assert_eq!(dacl(&all), None);
         // Bad ACLs are refused.
         assert_eq!(set(media, Some(&[9, 0, 8, 0, 0, 0, 0, 0]), false), Err(INVALID_ACL));
+    }
+
+    fn admin(elevated: bool) -> Token {
+        Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", elevated)
+    }
+
+    #[test]
+    fn named_objects_get_the_dacls_windows_gives_them() {
+        // #438, as the windows-latest runner showed (namedsec.c): the
+        // session's namespace hands down SYSTEM, CREATOR OWNER and the
+        // logon SID; Global\ takes the creator's default DACL.
+        let sddl = |dacl: &[u8]| -> Vec<(u8, u32, String)> {
+            acl::parse(dacl).unwrap().into_iter().map(|a| (a.kind, a.mask, a.sid.unwrap().to_string())).collect()
+        };
+        let logon = logon_sid().to_string();
+        let system = "S-1-5-18".to_string();
+        let admins = "S-1-5-32-544".to_string();
+        let user = "S-1-5-21-1-2-3-1000".to_string();
+        assert_eq!(
+            sddl(&named_object_dacl(&admin(true), false, EVENT_MAPPING)),
+            vec![(0, 0x1F_0003, system.clone()), (0, 0x1F_0003, admins.clone()), (0, 0x1F_0003, logon.clone())]
+        );
+        assert_eq!(
+            sddl(&named_object_dacl(&admin(false), false, SECTION_MAPPING)),
+            vec![(0, 0xF_001F, system.clone()), (0, 0xF_001F, user.clone()), (0, 0xF_001F, logon.clone())]
+        );
+        // Global: (A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;<logon>), mapped:
+        // 0x120001 for an event, CCLCSWRC (0x2000D) for a section.
+        assert_eq!(
+            sddl(&named_object_dacl(&admin(true), true, EVENT_MAPPING)),
+            vec![(0, 0x1F_0003, admins.clone()), (0, 0x1F_0003, system.clone()), (0, 0x12_0001, logon.clone())]
+        );
+        assert_eq!(
+            sddl(&named_object_dacl(&admin(false), true, SECTION_MAPPING)),
+            vec![(0, 0xF_001F, user.clone()), (0, 0xF_001F, system.clone()), (0, 0x2_000D, logon.clone())]
+        );
+        // A default DACL set on the token is used as set, generic rights mapped.
+        let mut custom = admin(false);
+        custom.limits.default_dacl = Some(acl::build(&[Ace::new(ACCESS_ALLOWED, 0, 0x8000_0000, Sid::parse("S-1-1-0").unwrap())]));
+        assert_eq!(sddl(&named_object_dacl(&custom, true, MUTANT_MAPPING)), vec![(0, 0x2_0001, "S-1-1-0".to_string())]);
+        assert_eq!(default_owner(&admin(true)).to_string(), admins);
+        assert_eq!(default_owner(&admin(false)).to_string(), user);
+    }
+
+    #[test]
+    fn the_access_check_holds_deny_only_groups_the_logon_sid_and_labels() {
+        let object = Object::Kernel(u64::MAX - 438);
+        let (high, medium) = (admin(true), admin(false));
+        // Nothing stored: open.
+        assert!(kernel_access(&medium, &object, 0x1F_0003, EVENT_MAPPING));
+        set(object.clone(), Some(&named_object_dacl(&high, true, EVENT_MAPPING)), false).unwrap();
+        assert!(kernel_access(&high, &object, 0x1F_0003, EVENT_MAPPING));
+        assert!(kernel_access(&medium, &object, 0x10_0000, EVENT_MAPPING), "the logon SID: wait");
+        assert!(!kernel_access(&medium, &object, 0x2, EVENT_MAPPING), "Administrators is deny-only");
+        assert!(kernel_access(&medium, &object, 0x0200_0000, EVENT_MAPPING), "MAXIMUM_ALLOWED: what is granted");
+        let mut elsewhere = medium.clone();
+        elsewhere.separate_logon = true;
+        assert!(!kernel_access(&elsewhere, &object, 0x10_0000, EVENT_MAPPING), "another logon session");
+        // A denial for Administrators denies the unelevated half too.
+        let admins = Sid::parse(sid::ADMINISTRATORS).unwrap();
+        set(
+            object.clone(),
+            Some(&acl::build(&[Ace::new(ACCESS_DENIED, 0, 0x2, admins), Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse("S-1-1-0").unwrap())])),
+            false,
+        )
+        .unwrap();
+        assert!(!kernel_access(&medium, &object, 0x2, EVENT_MAPPING));
+        assert!(kernel_access(&medium, &object, 0x10_0000, EVENT_MAPPING));
+        // A NULL DACL: all; a High no-write-up label still takes writing.
+        set(object.clone(), None, false).unwrap();
+        assert!(kernel_access(&medium, &object, 0x1F_0003, EVENT_MAPPING));
+        set_label(object.clone(), Label { rid: 0x3000, policy: 1 });
+        assert!(!kernel_access(&medium, &object, 0x2, EVENT_MAPPING));
+        assert!(!kernel_access(&medium, &object, 0x4_0000, EVENT_MAPPING), "WRITE_DAC");
+        assert!(kernel_access(&medium, &object, 0x12_0001, EVENT_MAPPING), "query, wait, read control");
+        assert!(kernel_access(&high, &object, 0x1F_0003, EVENT_MAPPING));
+        labels().remove(&object);
+        forget(&object);
+    }
+
+    #[test]
+    fn what_the_unelevated_get_matches_windows() {
+        // The windows-latest runner's answers (scripts/windows-oracle/
+        // namedsec.c, testdata/namedsec-windows.txt): for each object the
+        // elevated side made, with each descriptor, whether a filtered
+        // token of the same logon, one without the logon SID and another
+        // logon's could open it for all access, for reading or waiting,
+        // for modifying, and CreateX it. OTW must answer the same.
+        let windows = include_str!("testdata/namedsec-windows.txt");
+        let high = admin(true);
+        let same = admin(false);
+        let mut no_logon = admin(false);
+        no_logon.limits.deny_only.push(logon_sid());
+        let mut other = Token::user("Other", Sid::new(5, &[21, 1, 2, 3, 1003]), true, "C:\\Users\\Other", false);
+        other.separate_logon = true;
+        let everyone = || acl::build(&[Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, Sid::parse("S-1-1-0").unwrap())]);
+        let mut checked = 0;
+        for (tag, token) in [("filtered-same-logon", &same), ("filtered-no-logon-sid", &no_logon), ("other-admin-filtered", &other)] {
+            let start = windows.find(&format!("the elevated side's objects, as {tag}:")).expect(tag);
+            let block = &windows[start..];
+            let block = &block[..block.find("its own objects").unwrap()];
+            let mut lines = block.lines().skip(1).peekable();
+            while let Some(line) = lines.next() {
+                let name = line.trim().trim_end_matches(':');
+                let rest = name.trim_start_matches("Global\\").strip_prefix("otw438_elev_").unwrap();
+                let (kind, variant) = rest.split_once('_').unwrap();
+                let (mapping, rights) = match kind {
+                    "event" => (EVENT_MAPPING, [0x1F_0003, 0x10_0000, 0x2]),
+                    "mutex" => (MUTANT_MAPPING, [0x1F_0001, 0x10_0000, 0x1]),
+                    "semaphore" => (SEMAPHORE_MAPPING, [0x1F_0003, 0x10_0000, 0x2]),
+                    _ => (SECTION_MAPPING, [0xF_001F, 0x4, 0x2]),
+                };
+                let object = Object::Kernel(u64::MAX - 4380 - checked);
+                let (dacl, label) = match variant {
+                    "nosa" => (Some(named_object_dacl(&high, false, mapping)), None),
+                    "global-nosa" => (Some(named_object_dacl(&high, true, mapping)), None),
+                    "everyone" => (Some(everyone()), None),
+                    "nulldacl" => (None, None),
+                    "everyone-hi" => (Some(everyone()), Some(Label { rid: 0x3000, policy: 1 })),
+                    "everyone-hi-nr" => (Some(everyone()), Some(Label { rid: 0x3000, policy: 3 })),
+                    other => panic!("{other}"),
+                };
+                set(object.clone(), dacl.as_deref(), false).unwrap();
+                if let Some(label) = label {
+                    set_label(object.clone(), label);
+                }
+                for desired in [rights[0], rights[1], rights[2], rights[0]] {
+                    let answer = lines.next().unwrap();
+                    let ok = answer.contains(": ok");
+                    assert_eq!(kernel_access(token, &object, desired, mapping), ok, "{tag}: {name}: {answer}");
+                }
+                labels().remove(&object);
+                forget(&object);
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 3 * 6 * 4);
+    }
+
+    #[test]
+    fn a_label_is_read_from_a_sacl() {
+        let mut body = 3u32.to_le_bytes().to_vec();
+        body.extend_from_slice(&Sid::new(16, &[0x3000]).to_bytes());
+        let sacl = acl::build(&[Ace { kind: MANDATORY_LABEL, flags: 0, mask: 0, sid: None, body }]);
+        assert_eq!(label_of(&sacl), Some(Label { rid: 0x3000, policy: 3 }));
+        assert_eq!(label_of(&acl::build(&[])), None);
     }
 
     #[test]
