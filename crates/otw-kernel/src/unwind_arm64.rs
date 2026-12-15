@@ -69,7 +69,7 @@ fn rd64(memory: &mut dyn GuestMemory, va: u64) -> u64 {
         .unwrap_or(0)
 }
 
-fn apply_op(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, op: Op) {
+fn apply_op(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, op: Op, saved: &mut SavedArm64) {
     match op {
         Op::Alloc(bytes) => {
             regs.arm64_sp = regs.arm64_sp.wrapping_add(bytes);
@@ -78,29 +78,37 @@ fn apply_op(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, op: Op) {
             let addr = regs.arm64_sp.wrapping_add(offset);
             regs.arm64_x[29] = rd64(memory, addr);
             regs.arm64_x[30] = rd64(memory, addr.wrapping_add(8));
+            saved.x[29] = Some(addr);
+            saved.x[30] = Some(addr.wrapping_add(8));
         }
         Op::SaveFpLrPre { alloc } => {
             let addr = regs.arm64_sp;
             regs.arm64_x[29] = rd64(memory, addr);
             regs.arm64_x[30] = rd64(memory, addr.wrapping_add(8));
+            saved.x[29] = Some(addr);
+            saved.x[30] = Some(addr.wrapping_add(8));
             regs.arm64_sp = regs.arm64_sp.wrapping_add(alloc);
         }
         Op::SaveRegPair { r0, r1, offset } => {
             let addr = regs.arm64_sp.wrapping_add(offset);
             if r0 < 31 {
                 regs.arm64_x[r0] = rd64(memory, addr);
+                saved.x[r0] = Some(addr);
             }
             if r1 < 31 {
                 regs.arm64_x[r1] = rd64(memory, addr.wrapping_add(8));
+                saved.x[r1] = Some(addr.wrapping_add(8));
             }
         }
         Op::SaveRegPairPre { r0, r1, alloc } => {
             let addr = regs.arm64_sp;
             if r0 < 31 {
                 regs.arm64_x[r0] = rd64(memory, addr);
+                saved.x[r0] = Some(addr);
             }
             if r1 < 31 {
                 regs.arm64_x[r1] = rd64(memory, addr.wrapping_add(8));
+                saved.x[r1] = Some(addr.wrapping_add(8));
             }
             regs.arm64_sp = regs.arm64_sp.wrapping_add(alloc);
         }
@@ -108,12 +116,14 @@ fn apply_op(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, op: Op) {
             let addr = regs.arm64_sp.wrapping_add(offset);
             if r < 31 {
                 regs.arm64_x[r] = rd64(memory, addr);
+                saved.x[r] = Some(addr);
             }
         }
         Op::SaveRegPre { r, alloc } => {
             let addr = regs.arm64_sp;
             if r < 31 {
                 regs.arm64_x[r] = rd64(memory, addr);
+                saved.x[r] = Some(addr);
             }
             regs.arm64_sp = regs.arm64_sp.wrapping_add(alloc);
         }
@@ -121,18 +131,22 @@ fn apply_op(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, op: Op) {
             let addr = regs.arm64_sp.wrapping_add(offset);
             if d0 < 32 {
                 regs.v[d0][..8].copy_from_slice(&rd64(memory, addr).to_le_bytes());
+                saved.d[d0] = Some(addr);
             }
             if d1 < 32 {
                 regs.v[d1][..8].copy_from_slice(&rd64(memory, addr.wrapping_add(8)).to_le_bytes());
+                saved.d[d1] = Some(addr.wrapping_add(8));
             }
         }
         Op::SaveFRegPairPre { d0, d1, alloc } => {
             let addr = regs.arm64_sp;
             if d0 < 32 {
                 regs.v[d0][..8].copy_from_slice(&rd64(memory, addr).to_le_bytes());
+                saved.d[d0] = Some(addr);
             }
             if d1 < 32 {
                 regs.v[d1][..8].copy_from_slice(&rd64(memory, addr.wrapping_add(8)).to_le_bytes());
+                saved.d[d1] = Some(addr.wrapping_add(8));
             }
             regs.arm64_sp = regs.arm64_sp.wrapping_add(alloc);
         }
@@ -140,12 +154,14 @@ fn apply_op(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, op: Op) {
             let addr = regs.arm64_sp.wrapping_add(offset);
             if d < 32 {
                 regs.v[d][..8].copy_from_slice(&rd64(memory, addr).to_le_bytes());
+                saved.d[d] = Some(addr);
             }
         }
         Op::SaveFRegPre { d, alloc } => {
             let addr = regs.arm64_sp;
             if d < 32 {
                 regs.v[d][..8].copy_from_slice(&rd64(memory, addr).to_le_bytes());
+                saved.d[d] = Some(addr);
             }
             regs.arm64_sp = regs.arm64_sp.wrapping_add(alloc);
         }
@@ -337,6 +353,7 @@ fn unwind_packed(
     base: u64,
     entry: PdataEntry,
     regs: &mut FullRegisters,
+    saved: &mut SavedArm64,
 ) -> UnwindResult {
     let flag = entry.unwind_data & 3;
     let func_len = ((entry.unwind_data >> 2) & 0x7FF) as usize;
@@ -349,7 +366,7 @@ fn unwind_packed(
         let prolog_len = steps.len();
         if insn_offset < prolog_len {
             for &(_, op) in steps[..insn_offset].iter().rev() {
-                apply_op(memory, regs, op);
+                apply_op(memory, regs, op, saved);
             }
             regs.arm64_pc = regs.arm64_x[30];
             return UnwindResult {
@@ -369,7 +386,7 @@ fn unwind_packed(
             if insn_offset >= epilog_start && insn_offset <= epilog_start + epilog_ops.len() {
                 let already_ran = insn_offset - epilog_start;
                 for &op in &epilog_ops[already_ran..] {
-                    apply_op(memory, regs, op);
+                    apply_op(memory, regs, op, saved);
                 }
                 regs.arm64_pc = regs.arm64_x[30];
                 return UnwindResult {
@@ -382,7 +399,7 @@ fn unwind_packed(
     }
 
     for &(_, op) in steps.iter().rev() {
-        apply_op(memory, regs, op);
+        apply_op(memory, regs, op, saved);
     }
     regs.arm64_pc = regs.arm64_x[30];
     UnwindResult {
@@ -611,6 +628,7 @@ fn unwind_xdata(
     base: u64,
     entry: PdataEntry,
     regs: &mut FullRegisters,
+    saved: &mut SavedArm64,
 ) -> UnwindResult {
     let xdata_va = base + (entry.unwind_data & !3) as u64;
     let hdr0 = rd32(memory, xdata_va);
@@ -650,7 +668,7 @@ fn unwind_xdata(
     if insn_offset < own_prolog_len {
         let skip = own_prolog_len - insn_offset;
         for &op in &prolog_ops[skip..] {
-            apply_op(memory, regs, op);
+            apply_op(memory, regs, op, saved);
         }
         regs.arm64_pc = regs.arm64_x[30];
         return UnwindResult {
@@ -668,7 +686,7 @@ fn unwind_xdata(
                 if insn_offset >= epilog_start && insn_offset <= epilog_start + epilog_ops.len() {
                     let already_ran = insn_offset - epilog_start;
                     for &op in &epilog_ops[already_ran..] {
-                        apply_op(memory, regs, op);
+                        apply_op(memory, regs, op, saved);
                     }
                     regs.arm64_pc = regs.arm64_x[30];
                     return UnwindResult {
@@ -686,7 +704,7 @@ fn unwind_xdata(
                 if insn_offset <= start_offset + epilog_ops.len() {
                     let already_ran = insn_offset - start_offset;
                     for &op in &epilog_ops[already_ran..] {
-                        apply_op(memory, regs, op);
+                        apply_op(memory, regs, op, saved);
                     }
                     regs.arm64_pc = regs.arm64_x[30];
                     return UnwindResult {
@@ -700,7 +718,7 @@ fn unwind_xdata(
     }
 
     for &op in &prolog_ops {
-        apply_op(memory, regs, op);
+        apply_op(memory, regs, op, saved);
     }
     regs.arm64_pc = regs.arm64_x[30];
     let establisher_frame = regs.arm64_sp;
@@ -721,6 +739,35 @@ fn unwind_xdata(
     }
 }
 
+/// Where an unwind found the registers it restored (x0..x30, d0..d31):
+/// the addresses RtlVirtualUnwind gives in its
+/// KNONVOLATILE_CONTEXT_POINTERS_ARM64. None for a register the frame did
+/// not save.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedArm64 {
+    pub x: [Option<u64>; 31],
+    pub d: [Option<u64>; 32],
+}
+
+impl SavedArm64 {
+    /// KNONVOLATILE_CONTEXT_POINTERS_ARM64: X19..X28, Fp, Lr, D8..D15,
+    /// each a pointer, as (offset, address) for the registers found.
+    pub fn pointers(&self) -> Vec<(u32, u64)> {
+        let mut found = Vec::new();
+        for (slot, reg) in (19..=30).enumerate() {
+            if let Some(at) = self.x[reg] {
+                found.push((slot as u32 * 8, at));
+            }
+        }
+        for (slot, reg) in (8..=15).enumerate() {
+            if let Some(at) = self.d[reg] {
+                found.push((0x60 + slot as u32 * 8, at));
+            }
+        }
+        found
+    }
+}
+
 /// Virtually unwind one ARM64 frame in `regs`.
 pub fn virtual_unwind(
     memory: &mut dyn GuestMemory,
@@ -728,6 +775,18 @@ pub fn virtual_unwind(
     base: u64,
     entry: PdataEntry,
     regs: &mut FullRegisters,
+) -> UnwindResult {
+    virtual_unwind_saved(memory, kind, base, entry, regs, &mut SavedArm64::default())
+}
+
+/// `virtual_unwind`, noting in `saved` where each register it restored was.
+pub fn virtual_unwind_saved(
+    memory: &mut dyn GuestMemory,
+    kind: u32,
+    base: u64,
+    entry: PdataEntry,
+    regs: &mut FullRegisters,
+    saved: &mut SavedArm64,
 ) -> UnwindResult {
     if entry.begin_rva == 0 && entry.unwind_data == 0 {
         regs.arm64_pc = regs.arm64_x[30];
@@ -738,8 +797,8 @@ pub fn virtual_unwind(
         };
     }
     match entry.unwind_data & 3 {
-        1 | 2 => unwind_packed(memory, base, entry, regs),
-        0 => unwind_xdata(memory, kind, base, entry, regs),
+        1 | 2 => unwind_packed(memory, base, entry, regs, saved),
+        0 => unwind_xdata(memory, kind, base, entry, regs, saved),
         _ => {
             regs.arm64_pc = regs.arm64_x[30];
             UnwindResult {
@@ -867,6 +926,38 @@ mod tests {
         assert_eq!(regs.arm64_sp, 0x0070_FE00);
         assert_eq!(res2.establisher_frame, 0x0070_FE00);
         assert_eq!(res2.handler_rva, None);
+    }
+
+    #[test]
+    fn an_unwind_says_where_it_found_each_saved_register() {
+        // RtlVirtualUnwind's KNONVOLATILE_CONTEXT_POINTERS_ARM64: CoreCLR
+        // takes the registers it resumes a catch with from there (#450).
+        // The frame of packed_cr3...: x19..x22 and d8, d9 at the save
+        // area, fp and lr at the bottom of the frame.
+        let mut mem = TestMem::default();
+        let caller_sp = 0x0070_F000u64;
+        let (sav_sp, body_sp) = (caller_sp - 48, caller_sp - 96);
+        mem.put_u64(body_sp + 8, BASE + 0x4000);
+        let entry = PdataEntry { begin_rva: 0x1000, unwind_data: pack_pdata(1, 30, 1, 4, 0, 3, 96) };
+        let mut regs = FullRegisters::default();
+        regs.arm64_sp = body_sp;
+        regs.arm64_x[29] = body_sp;
+        regs.arm64_pc = BASE + 0x1000 + 10 * 4;
+        let mut saved = SavedArm64::default();
+        virtual_unwind_saved(&mut mem, 1, BASE, entry, &mut regs, &mut saved);
+        assert_eq!(regs.arm64_pc, BASE + 0x4000);
+        assert_eq!(saved.x[19..=22], [Some(sav_sp), Some(sav_sp + 8), Some(sav_sp + 16), Some(sav_sp + 24)]);
+        assert_eq!((saved.d[8], saved.d[9]), (Some(sav_sp + 32), Some(sav_sp + 40)));
+        assert_eq!((saved.x[29], saved.x[30]), (Some(body_sp), Some(body_sp + 8)));
+        assert_eq!(saved.x[23], None, "x23 is not this frame's");
+        // In KNONVOLATILE_CONTEXT_POINTERS_ARM64's order: X19.., Fp, Lr, D8..
+        let pointers = saved.pointers();
+        assert!(pointers.contains(&(0, sav_sp)), "X19");
+        assert!(pointers.contains(&(0x50, body_sp)), "Fp");
+        assert!(pointers.contains(&(0x58, body_sp + 8)), "Lr");
+        assert!(pointers.contains(&(0x60, sav_sp + 32)), "D8");
+        assert!(pointers.contains(&(0x68, sav_sp + 40)), "D9");
+        assert_eq!(pointers.len(), 8);
     }
 
     #[test]

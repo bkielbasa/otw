@@ -412,7 +412,7 @@ fn opcode_slots(op: u8, info: u8) -> u32 {
 
 /// Undo an epilog the instruction pointer is in, if it is in one: `add
 /// rsp`/`lea rsp`, pops of nonvolatile registers, then `ret` or a jump.
-fn unwind_epilog(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, begin: u64, end: u64) -> bool {
+fn unwind_epilog(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, begin: u64, end: u64, saved: &mut Saved) -> bool {
     let code = memory.read_bytes(regs.rip as u32, 64).unwrap_or_default();
     let at = |k: usize| code.get(k).copied().unwrap_or(0);
     let mut k = 0usize;
@@ -474,11 +474,53 @@ fn unwind_epilog(memory: &mut dyn GuestMemory, regs: &mut FullRegisters, begin: 
     }
     for reg in pops {
         regs.gpr[reg] = rd64(memory, rsp);
+        saved.gpr[reg] = Some(rsp);
         rsp += 8;
     }
     regs.rip = rd64(memory, rsp);
     regs.gpr[4] = rsp + 8;
     true
+}
+
+/// Where an unwind found the nonvolatile registers it restored: the
+/// stack addresses RtlVirtualUnwind gives in its KNONVOLATILE_CONTEXT_POINTERS
+/// (x64: Xmm0..15 then Rax..R15, each a pointer). Registers the frame did
+/// not save stay None: the caller's pointers for them are left as they
+/// were, as on Windows.
+///
+/// CoreCLR finds the nonvolatile registers of the frame it resumes after
+/// a catch by walking the stack with these pointers (FixNonvolatileRegisters):
+/// without them it put back the registers of the frame that threw, and
+/// the method went on with another frame's locals (#450, #451).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Saved {
+    pub gpr: [Option<u64>; 16],
+    pub xmm: [Option<u64>; 16],
+    /// An ARM64 frame's.
+    pub arm64: unwind_arm64::SavedArm64,
+}
+
+impl Saved {
+    /// Write the addresses found into a KNONVOLATILE_CONTEXT_POINTERS
+    /// (ARM64: KNONVOLATILE_CONTEXT_POINTERS_ARM64) at `va`.
+    pub fn write_pointers(&self, memory: &mut dyn GuestMemory, va: u32, arm64: bool) {
+        if arm64 {
+            for (offset, at) in self.arm64.pointers() {
+                let _ = memory.write_u64(va + offset, at);
+            }
+            return;
+        }
+        for (index, at) in self.xmm.iter().enumerate() {
+            if let Some(at) = at {
+                let _ = memory.write_u64(va + index as u32 * 8, *at);
+            }
+        }
+        for (index, at) in self.gpr.iter().enumerate() {
+            if let Some(at) = at {
+                let _ = memory.write_u64(va + 0x80 + index as u32 * 8, *at);
+            }
+        }
+    }
 }
 
 /// RtlVirtualUnwind: undo one frame of `regs`. Returns the frame's
@@ -491,6 +533,19 @@ pub fn virtual_unwind(
     entry: u64,
     regs: &mut FullRegisters,
 ) -> (u64, u64, u64) {
+    virtual_unwind_saved(memory, kind, base, entry, regs, &mut Saved::default())
+}
+
+/// `virtual_unwind`, noting in `saved` where each nonvolatile register it
+/// restored was.
+pub fn virtual_unwind_saved(
+    memory: &mut dyn GuestMemory,
+    kind: u32,
+    base: u64,
+    entry: u64,
+    regs: &mut FullRegisters,
+    saved: &mut Saved,
+) -> (u64, u64, u64) {
     if is_arm64_base(memory, base) {
         let pentry = if entry != 0 {
             unwind_arm64::PdataEntry {
@@ -500,7 +555,7 @@ pub fn virtual_unwind(
         } else {
             unwind_arm64::PdataEntry::default()
         };
-        let res = unwind_arm64::virtual_unwind(memory, kind, base, pentry, regs);
+        let res = unwind_arm64::virtual_unwind_saved(memory, kind, base, pentry, regs, &mut saved.arm64);
         let handler = res.handler_rva.map(|rva| base + rva as u64).unwrap_or(0);
         return (handler, res.handler_data_va, res.establisher_frame);
     }
@@ -535,7 +590,7 @@ pub fn virtual_unwind(
             prolog_offset = pc - base - begin;
         } else {
             prolog_offset = u64::MAX;
-            if first && count != 0 && pc >= base + begin && pc < base + end && unwind_epilog(memory, regs, base + begin, base + end) {
+            if first && count != 0 && pc >= base + begin && pc < base + end && unwind_epilog(memory, regs, base + begin, base + end, saved) {
                 return (0, 0, frame);
             }
         }
@@ -553,6 +608,7 @@ pub fn virtual_unwind(
                 match op {
                     0 => {
                         regs.gpr[op_info as usize] = rd64(memory, regs.gpr[4]);
+                        saved.gpr[op_info as usize] = Some(regs.gpr[4]);
                         regs.gpr[4] += 8;
                     }
                     1 => {
@@ -568,10 +624,12 @@ pub fn virtual_unwind(
                     4 => {
                         let at = frame + slot(memory, 1) as u64 * 8;
                         regs.gpr[op_info as usize] = rd64(memory, at);
+                        saved.gpr[op_info as usize] = Some(at);
                     }
                     5 => {
                         let at = frame + (slot(memory, 1) as u64 | (slot(memory, 2) as u64) << 16);
                         regs.gpr[op_info as usize] = rd64(memory, at);
+                        saved.gpr[op_info as usize] = Some(at);
                     }
                     8 | 9 => {
                         let at = if op == 8 {
@@ -581,6 +639,7 @@ pub fn virtual_unwind(
                         };
                         let bytes = memory.read_bytes(at as u32, 16).unwrap_or_else(|| vec![0; 16]);
                         regs.xmm[op_info as usize].copy_from_slice(&bytes);
+                        saved.xmm[op_info as usize] = Some(at);
                     }
                     10 => {
                         if op_info != 0 {
@@ -901,7 +960,13 @@ fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context
             if trace() {
                 let pc = reg_pc(arm64, &regs);
                 let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
-                eprintln!("[eh64] frame {:#x} at {pc:#x} ({module}): handler {:#x}", step.frame, step.handler);
+                eprintln!(
+                    "[eh64] frame {:#x} at {pc:#x} ({module}): handler {:#x} (sp {:#x} fp {:#x})",
+                    step.frame,
+                    step.handler,
+                    reg_sp(arm64, &regs),
+                    if arm64 { regs.arm64_x[29] } else { regs.gpr[5] }
+                );
             }
             // While dispatching, Windows' DispatcherContext.ContextRecord
             // is the caller's context (the frame virtually unwound), as
@@ -1202,7 +1267,14 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, tar
         }
         if step.handler != 0 {
             if trace() {
-                eprintln!("[eh64] unwind frame {:#x} at {:#x}: handler {:#x}", step.frame, reg_pc(arm64, &regs), step.handler);
+                eprintln!(
+                    "[eh64] unwind frame {:#x} at {:#x}: handler {:#x} (sp {:#x} fp {:#x}, scope {scope_index:?})",
+                    step.frame,
+                    reg_pc(arm64, &regs),
+                    step.handler,
+                    reg_sp(arm64, &regs),
+                    if arm64 { regs.arm64_x[29] } else { regs.gpr[5] }
+                );
             }
             ctx_write(memory, work, &regs, unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, target_ip, work);
@@ -1330,8 +1402,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let arm64 = memory.is_arm64();
             let mut regs = ctx_read(memory, arg(4) as u32);
             set_reg_pc(arm64, &mut regs, arg(2));
-            let (handler, data, frame) = virtual_unwind(memory, arg(0) as u32, arg(1), arg(3), &mut regs);
+            let mut saved = Saved::default();
+            let (handler, data, frame) = virtual_unwind_saved(memory, arg(0) as u32, arg(1), arg(3), &mut regs, &mut saved);
             ctx_write(memory, arg(4) as u32, &regs, true);
+            // Where the frame kept the registers it restored: CoreCLR
+            // reads them back from there to resume after a catch.
+            if arg(7) != 0 {
+                saved.write_pointers(memory, arg(7) as u32, arm64);
+                if trace() {
+                    let caller = reg_pc(arm64, &caller(memory));
+                    eprintln!("[eh64] RtlVirtualUnwind at {:#x} from {caller:#x}: saved {:x?}", arg(2), saved.gpr);
+                }
+            }
             if arg(5) != 0 {
                 let _ = memory.write_u64(arg(5) as u32, data);
             }
@@ -2574,5 +2656,109 @@ mod tests {
         // From there the walk goes on out as usual.
         let step = step(&ctx, &mut memory, UNW_FLAG_UHANDLER, &regs, unwound, &mut levels).unwrap();
         assert_eq!((step.frame, step.next.rip, step.next.gpr[4]), (inner, BASE + 0x2015, middle));
+    }
+
+    /// A function at BASE+0x5000 whose prolog is
+    ///   push rbp; push rbx; push rsi; sub rsp, 0x40;
+    ///   mov [rsp+0x30], rdi; movaps [rsp+0x20], xmm6; lea rbp, [rsp+0x10]
+    /// with its UNWIND_INFO at BASE+0x6000 and RUNTIME_FUNCTION at
+    /// BASE+0x7000. Returns the entry's address.
+    fn function_saving_registers(memory: &mut Recorded) -> u64 {
+        let info = BASE as u32 + 0x6000;
+        // Version 1, no handler; a 0x1C-byte prolog; 9 code slots; rbp
+        // is the frame register, at offset 1 (*16).
+        let mut unwind = vec![1u8, 0x1C, 9, 0x15];
+        // The codes, last prolog instruction first: offset, op | info << 4.
+        for code in [
+            [0x1C, 0x03], // UWOP_SET_FPREG
+            [0x18, 0x68], // UWOP_SAVE_XMM128 xmm6, at frame + 2 * 16
+            [0x02, 0x00],
+            [0x12, 0x74], // UWOP_SAVE_NONVOL rdi, at frame + 6 * 8
+            [0x06, 0x00],
+            [0x0D, 0x72], // UWOP_ALLOC_SMALL 0x40
+            [0x03, 0x60], // UWOP_PUSH_NONVOL rsi
+            [0x02, 0x30], // UWOP_PUSH_NONVOL rbx
+            [0x01, 0x50], // UWOP_PUSH_NONVOL rbp
+            [0x00, 0x00], // (padding to an even count)
+        ] {
+            unwind.extend_from_slice(&code);
+        }
+        memory.write_bytes(info, &unwind).unwrap();
+        let entry = BASE as u32 + 0x7000;
+        for (i, value) in [0x5000u32, 0x5100, 0x6000].into_iter().enumerate() {
+            memory.write_u32(entry + i as u32 * 4, value).unwrap();
+        }
+        entry as u64
+    }
+
+    #[test]
+    fn rtl_virtual_unwind_says_where_each_restored_register_was_saved() {
+        // CoreCLR resumes after a catch with the nonvolatile registers it
+        // finds by walking the stack with RtlVirtualUnwind's
+        // KNONVOLATILE_CONTEXT_POINTERS (FixNonvolatileRegisters): each
+        // frame's saved registers, where the frame put them (#450, #451).
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        let entry = function_saving_registers(&mut memory);
+        // The body's stack: rsp = S; rbp = S + 0x10 (frame = S).
+        const S: u64 = 0x8_0000;
+        let mut regs = FullRegisters::default();
+        regs.rip = BASE + 0x5040;
+        regs.gpr[4] = S;
+        regs.gpr[5] = S + 0x10;
+        memory.write_u64((S + 0x30) as u32, 0xD1).unwrap(); // rdi
+        memory.write_bytes((S + 0x20) as u32, &[0x66; 16]).unwrap(); // xmm6
+        memory.write_u64((S + 0x40) as u32, 0x51).unwrap(); // rsi
+        memory.write_u64((S + 0x48) as u32, 0xB3).unwrap(); // rbx
+        memory.write_u64((S + 0x50) as u32, 0xB9).unwrap(); // rbp
+        memory.write_u64((S + 0x58) as u32, BASE + 0x9999).unwrap(); // return address
+        const CONTEXT: u32 = 0x1_0000;
+        const POINTERS: u32 = 0x2_0000;
+        ctx_write(&mut memory, CONTEXT, &regs, false);
+        // Pointers the caller had: kept for the registers the frame did not save.
+        memory.write_u64(POINTERS + 0x80 + 12 * 8, 0x1212).unwrap();
+        let args = [0, BASE, regs.rip, entry, CONTEXT as u64, 0, 0, POINTERS as u64];
+        call(&ctx, &mut memory, "RtlVirtualUnwind", &args).unwrap();
+        let unwound = ctx_read(&mut memory, CONTEXT);
+        assert_eq!((unwound.rip, unwound.gpr[4]), (BASE + 0x9999, S + 0x60));
+        assert_eq!([unwound.gpr[3], unwound.gpr[5], unwound.gpr[6], unwound.gpr[7]], [0xB3, 0xB9, 0x51, 0xD1]);
+        let pointer = |memory: &mut Recorded, reg: u32| memory.read_u64(POINTERS + 0x80 + reg * 8).unwrap();
+        assert_eq!(pointer(&mut memory, 3), S + 0x48, "rbx: where it was pushed");
+        assert_eq!(pointer(&mut memory, 5), S + 0x50, "rbp: where it was pushed");
+        assert_eq!(pointer(&mut memory, 6), S + 0x40, "rsi: where it was pushed");
+        assert_eq!(pointer(&mut memory, 7), S + 0x30, "rdi: where it was stored");
+        assert_eq!(memory.read_u64(POINTERS + 6 * 8).unwrap(), S + 0x20, "xmm6: where it was stored");
+        assert_eq!(pointer(&mut memory, 12), 0x1212, "r12: not this frame's, left as it was");
+        assert_eq!(pointer(&mut memory, 13), 0, "r13: not written");
+        assert_eq!(pointer(&mut memory, 4), 0, "no pointer for rsp");
+        // Without a pointers block (CoreCLR passes NULL now and then) nothing is written there.
+        let mut memory2 = Recorded::default();
+        let entry = function_saving_registers(&mut memory2);
+        ctx_write(&mut memory2, CONTEXT, &regs, false);
+        call(&ctx, &mut memory2, "RtlVirtualUnwind", &[0, BASE, regs.rip, entry, CONTEXT as u64, 0, 0, 0]).unwrap();
+        assert!(memory2.bytes.keys().all(|&at| at < 0x1000 || at >= CONTEXT), "nothing written at address 0");
+    }
+
+    #[test]
+    fn an_epilogs_pops_say_where_the_registers_were() {
+        // Inside an epilog the unwind reads the pops' slots: those are
+        // the registers' places too.
+        let mut memory = Recorded::default();
+        let entry = function_saving_registers(&mut memory);
+        // At BASE+0x5080: add rsp, 0x40; pop rsi; pop rbx; pop rbp; ret
+        memory.write_bytes(BASE as u32 + 0x5080, &[0x48, 0x83, 0xC4, 0x40, 0x5E, 0x5B, 0x5D, 0xC3]).unwrap();
+        const S: u64 = 0x8_0000;
+        for (i, value) in [0x51u64, 0xB3, 0xB9, BASE + 0x9999].into_iter().enumerate() {
+            memory.write_u64((S + 0x40 + i as u64 * 8) as u32, value).unwrap();
+        }
+        let mut regs = FullRegisters::default();
+        regs.rip = BASE + 0x5080;
+        regs.gpr[4] = S;
+        let mut saved = Saved::default();
+        virtual_unwind_saved(&mut memory, 0, BASE, entry, &mut regs, &mut saved);
+        assert_eq!((regs.rip, regs.gpr[4]), (BASE + 0x9999, S + 0x60));
+        assert_eq!([regs.gpr[6], regs.gpr[3], regs.gpr[5]], [0x51, 0xB3, 0xB9]);
+        assert_eq!([saved.gpr[6], saved.gpr[3], saved.gpr[5]], [Some(S + 0x40), Some(S + 0x48), Some(S + 0x50)]);
+        assert_eq!(saved.gpr[7], None, "rdi is not popped in this epilog");
     }
 }
