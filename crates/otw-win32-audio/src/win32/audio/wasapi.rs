@@ -991,8 +991,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 super::poll(ctx, memory);
                 let played = if capture { crate::audio::input::with(|r| r.recorded(stream)) } else { mixer::with(|m| m.played(stream)) };
                 put_u64(memory, arg(1), played * format.block_align() as u64);
-                // The performance counter then, in 100 ns units.
-                put_u64(memory, arg(2), crate::audio::now_us() * 10);
+                put_u64(memory, arg(2), qpc_position());
                 S_OK
             }
             _ => AUDCLNT_E_NOT_INITIALIZED,
@@ -1347,7 +1346,7 @@ fn capture_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, ow
             put_u32(memory, arg(3), 0);
             // The packet's first frame, counted from the stream's start.
             put_u64(memory, arg(4), recorded - u64::from(available));
-            put_u64(memory, arg(5), crate::audio::now_us() * 10);
+            put_u64(memory, arg(5), qpc_position());
             with_client(ctx, owner, |c| c.pending = Some(packet));
             S_OK
         }
@@ -1362,6 +1361,20 @@ fn capture_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, ow
         },
         _ => E_NOTIMPL,
     }
+}
+
+/// A QPC position (IAudioClock::GetPosition, IAudioCaptureClient::GetBuffer):
+/// the performance counter now, in 100 ns units, on the clock
+/// QueryPerformanceCounter reads (`clock::uptime_us`, from the machine's
+/// start). Programs subtract it from their own reading of the counter:
+/// VLC's WASAPI output takes the delay of what it wrote as written -
+/// played - (QPC now - this). The mixer's clock (`audio::now_us`) counts
+/// from the first sound instead, seconds later in the headless runner, and
+/// VLC's delay came out seconds below zero: every buffer was "too late"
+/// and dropped, the video with it, and its drain at the end slept
+/// Sleep(delay + 1 ms) with the negative delay as a DWORD, 49 days (#181).
+fn qpc_position() -> u64 {
+    crate::win32::clock::uptime_us() * 10
 }
 
 /// Whether a client's event is due again: never set (0) since it
@@ -1686,6 +1699,36 @@ mod tests {
             t.call(Kind::Clock, "Release", &[clock]);
             assert!(mixer::with(|m| m.stream(stream).is_none()));
             assert!(t.ctx.shared.borrow().ext.get::<crate::win32::audio::State>().objects.is_empty());
+        }
+    }
+
+    /// #181: the QPC position IAudioClock::GetPosition gives is the
+    /// performance counter now, as QueryPerformanceCounter reads it (100 ns
+    /// units): VLC subtracts it from its own reading. It was the mixer's
+    /// clock, which counts from the first sound: VLC's delay came out
+    /// seconds below zero, it dropped every buffer, and its drain at the
+    /// clip's end slept for 49 days.
+    #[test]
+    fn the_clock_s_qpc_position_is_the_performance_counter_now() {
+        let _mixer = mixer_lock();
+        // The counter's origin set, and some time on it, before any sound.
+        let _ = crate::win32::clock::uptime_us();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        for ptr_size in [4, 8] {
+            let mut t = Test::new(ptr_size);
+            let client = t.client();
+            let format = t.mix_format(client);
+            assert_eq!(t.initialize(client, 0, 1_000_000, format), S_OK);
+            let iid = t.iid(IID_CLOCK);
+            assert_eq!(t.call(Kind::Client, "GetService", &[client, iid, 0x7000]), S_OK);
+            let clock = t.out();
+            let before = crate::win32::clock::uptime_us() * 10;
+            assert_eq!(t.call(Kind::Clock, "GetPosition", &[clock, 0x7100, 0x7200]), S_OK);
+            let after = crate::win32::clock::uptime_us() * 10;
+            let qpc = t.memory.read_u64(0x7200).unwrap();
+            assert!((before..=after).contains(&qpc), "QPC position {qpc}, the counter {before}..{after} (100 ns)");
+            t.call(Kind::Clock, "Release", &[clock]);
+            t.call(Kind::Client, "Release", &[client]);
         }
     }
 
