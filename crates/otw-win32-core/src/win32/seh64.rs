@@ -42,6 +42,10 @@ const EH_NONCONTINUABLE: u32 = 0x1;
 const EH_UNWINDING: u32 = 0x2;
 const EH_EXIT_UNWIND: u32 = 0x4;
 const EH_TARGET_UNWIND: u32 = 0x20;
+const EH_COLLIDED_UNWIND: u32 = 0x40;
+
+/// DISPATCHER_CONTEXT.ScopeIndex, on x64 and ARM64 alike.
+const DC_SCOPE_INDEX: u32 = 0x48;
 
 const STATUS_UNWIND: u32 = 0xC000_0027;
 const STATUS_LONGJUMP: u32 = 0x8000_0026;
@@ -62,6 +66,33 @@ pub struct State {
     /// handlers called while dispatching, the target frame's for a
     /// consolidation callback running a catch block (as a machine frame would).
     boundaries: Vec<(u32, (FullRegisters, bool))>,
+    /// The unwinds whose language handler is running, by the stack
+    /// pointer at its call: where an exception raised in a termination
+    /// handler collides with the unwind (#437).
+    collided: Vec<(u32, Collided)>,
+}
+
+/// An unwind (RtlUnwindEx) calling a frame's language handler. On Windows
+/// it calls it through RtlpExecuteHandlerForUnwind, whose own handler
+/// answers ExceptionCollidedUnwind to any walk that reaches it (an
+/// exception raised in a `__finally`, a `finally` funclet): the walk then
+/// goes on from the frame being unwound, with the unwind's dispatcher
+/// context (its ScopeIndex), and never visits the frames the unwind had
+/// already left.
+#[derive(Clone, Debug)]
+struct Collided {
+    /// The frame being unwound: the context record the unwind handed its
+    /// handler (read when the walk collides: the handler may have changed
+    /// it, as CoreCLR does when it fixes the nonvolatile registers before
+    /// it calls a catch), whether unwound to a call, and the callback
+    /// levels the unwind's walk had left there.
+    context: u32,
+    unwound: bool,
+    levels: Vec<u32>,
+    /// The unwind's dispatcher context: its ScopeIndex is read when the
+    /// walk collides (the language handler moves it on before each
+    /// termination handler it calls).
+    dc: u32,
 }
 
 fn trace() -> bool {
@@ -609,7 +640,8 @@ fn step(
     let mut regs = regs.clone();
     let mut unwound = unwound_to_call;
     // Through a callback from the subsystem: on from its caller.
-    if !settle(ctx, memory, &mut regs, &mut unwound, levels) {
+    // (Callers settle first: a collided unwind is theirs to see.)
+    if !settle(ctx, memory, &mut regs, &mut unwound, levels, &mut None) {
         return None;
     }
     let raw_pc = reg_pc(arm64, &regs);
@@ -704,16 +736,33 @@ fn fill_dispatcher_context(
 
 /// Follow callback boundaries so `regs` is a real guest frame (the
 /// handler sees that frame's instruction pointer as ControlPc).
+///
+/// A level where an unwind called a language handler is a collided
+/// unwind: the walk goes on at the frame being unwound, and `collided`
+/// says so (the caller calls that frame's handler with the unwind's
+/// ScopeIndex).
 fn settle(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     regs: &mut FullRegisters,
     unwound_to_call: &mut bool,
     levels: &mut Vec<u32>,
+    collided: &mut Option<Collided>,
 ) -> bool {
     let arm64 = memory.is_arm64();
     while reg_pc(arm64, regs) == SENTINEL_BASE as u64 {
         let Some(level) = levels.pop() else { return false };
+        let unwinding = ctx.shared.borrow().seh.collided.iter().rev().find(|(at, _)| *at == level).map(|(_, c)| c.clone());
+        if let Some(unwinding) = unwinding {
+            *regs = ctx_read(memory, unwinding.context);
+            if trace() {
+                eprintln!("[eh64] collided unwind: on at {:#x} sp {:#x}", reg_pc(arm64, regs), reg_sp(arm64, regs));
+            }
+            *unwound_to_call = unwinding.unwound;
+            *levels = unwinding.levels.clone();
+            *collided = Some(unwinding);
+            continue;
+        }
         let consolidation =
             ctx.shared.borrow().seh.boundaries.iter().rev().find(|(at, _)| *at == level).map(|(_, target)| target.clone());
         match consolidation {
@@ -839,19 +888,27 @@ fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context
     // call at the exception's context.
     let boundary = memory.full_registers().map(|r| reg_sp(arm64, &r) as u32).unwrap_or(0);
     ctx.shared.borrow_mut().seh.boundaries.push((boundary, (regs.clone(), unwound)));
+    let mut collided = None;
     for _ in 0..4096 {
-        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels) {
+        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels, &mut collided) {
             break;
         }
         let Some(step) = step(ctx, memory, UNW_FLAG_EHANDLER, &regs, unwound, &mut levels) else { break };
+        // Past a collided unwind: the frame being unwound's handler goes
+        // on from the unwind's scope index.
+        let scope_index = collided.take().map(|c: Collided| rd32(memory, (c.dc + DC_SCOPE_INDEX) as u64)).unwrap_or(0);
         if step.handler != 0 {
             if trace() {
                 let pc = reg_pc(arm64, &regs);
                 let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
                 eprintln!("[eh64] frame {:#x} at {pc:#x} ({module}): handler {:#x}", step.frame, step.handler);
             }
-            ctx_write(memory, work, &regs, unwound);
+            // While dispatching, Windows' DispatcherContext.ContextRecord
+            // is the caller's context (the frame virtually unwound), as
+            // CoreCLR's first pass takes it; while unwinding, the frame's own.
+            ctx_write(memory, work, &step.next, step.next_unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, 0, work);
+            let _ = memory.write_u32(dc + DC_SCOPE_INDEX, scope_index);
             let result = memory.call_guest_at(step.handler, &[record as u64, step.frame, context as u64, dc as u64]);
             if memory.resume_pending() || memory.stopping() || result.is_none() {
                 outcome = Outcome::Handled;
@@ -1123,11 +1180,17 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, tar
     let mut levels = memory.callback_levels();
     let (work, dc) = (alloc(ctx, ctx_size(arm64)), alloc(ctx, dc_alloc_size(arm64)));
     let mut reached = false;
+    let mut collided = None;
     for _ in 0..4096 {
-        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels) {
+        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels, &mut collided) {
             break;
         }
+        let levels_here = levels.clone();
         let Some(step) = step(ctx, memory, UNW_FLAG_UHANDLER, &regs, unwound, &mut levels) else { break };
+        // Past a collided unwind: the frame the other unwind was in, its
+        // handler called again from that unwind's scope index, the record
+        // marked EXCEPTION_COLLIDED_UNWIND.
+        let scope_index = collided.take().map(|c: Collided| rd32(memory, (c.dc + DC_SCOPE_INDEX) as u64));
         if target_frame != 0 && step.frame > target_frame && step.base != 0 {
             eprintln!("[eh64] unwind passed its target frame {target_frame:#x} (at {:#x})", step.frame);
             break;
@@ -1143,12 +1206,30 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_frame: u64, tar
             }
             ctx_write(memory, work, &regs, unwound);
             fill_dispatcher_context(memory, dc, &regs, &step, target_ip, work);
+            let _ = memory.write_u32(dc + DC_SCOPE_INDEX, scope_index.unwrap_or(0));
+            if scope_index.is_some() {
+                let flags = memory.read_u32(record + 4).unwrap_or(0);
+                let _ = memory.write_u32(record + 4, flags | EH_COLLIDED_UNWIND);
+            }
+            // A walk that reaches this call (an exception raised in a
+            // termination handler) collides with this unwind.
+            let at = memory.full_registers().map(|r| reg_sp(arm64, &r) as u32).unwrap_or(0);
+            let unwinding = Collided { context: work, unwound, levels: levels_here, dc };
+            ctx.shared.borrow_mut().seh.collided.push((at, unwinding));
             memory.call_guest_at(step.handler, &[record as u64, step.frame, work as u64, dc as u64]);
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                if let Some(index) = shared.seh.collided.iter().rposition(|(a, _)| *a == at) {
+                    shared.seh.collided.remove(index);
+                }
+            }
             if memory.resume_pending() || memory.stopping() {
                 release(ctx, work);
                 release(ctx, dc);
                 return;
             }
+            let flags = memory.read_u32(record + 4).unwrap_or(0);
+            let _ = memory.write_u32(record + 4, flags & !EH_COLLIDED_UNWIND);
         }
         if at_target {
             reached = true;
@@ -1320,6 +1401,11 @@ fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u3
             }
             let _ = memory.write_u32(dc + 0x48, index as u32 + 1);
             memory.call_guest_at(base + scope.handler as u64, &[1, funclet_frame]);
+            // An exception it raised was taken further out (a collided
+            // unwind): this unwind is over.
+            if memory.resume_pending() || memory.stopping() {
+                break;
+            }
         }
         return CONTINUE_SEARCH;
     }
@@ -2240,5 +2326,253 @@ mod tests {
         assert_eq!(resumed.arm64_x[19], 0x7777_1919);
         assert_eq!(resumed.arm64_x[20], 0x7777_2020);
         assert_eq!(u64::from_le_bytes(resumed.v[8][..8].try_into().unwrap()), 0x8888_D8D8);
+    }
+
+    /// A 64-bit program's stack as the CPU runner keeps it for calls into
+    /// guest code: each call a level at the caller's stack pointer, the
+    /// callee entered with the sentinel as its return address. The
+    /// language handler runs as `__C_specific_handler`; termination
+    /// handlers and filters note what ran; the first call of `raiser`
+    /// raises E2 from inside it (#437).
+    #[derive(Default)]
+    struct Nested {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        regs: FullRegisters,
+        resumed: Option<FullRegisters>,
+        levels: Vec<u32>,
+        /// What ran: a filter (with the code it saw), a termination handler.
+        ran: Vec<(u64, u32)>,
+        /// Each language handler call: (frame, record flags, scope index).
+        handled: Vec<(u64, u32, u32)>,
+        /// The stack pointer of each call's DispatcherContext.ContextRecord.
+        contexts: Vec<u64>,
+        raiser: u64,
+        raised: bool,
+        filters: Vec<u64>,
+    }
+
+    const NESTED_HANDLER: u64 = BASE + 0x8000;
+    const E1: u32 = 0xE000_0001;
+    const E2: u32 = 0xE000_0002;
+
+    impl GuestMemory for Nested {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va.wrapping_add(i))).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va.wrapping_add(i as u32), b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn full_registers(&mut self) -> Option<FullRegisters> {
+            Some(self.regs.clone())
+        }
+        fn set_full_registers(&mut self, registers: &FullRegisters) {
+            self.regs = registers.clone();
+        }
+        fn request_resume_full(&mut self, registers: FullRegisters) {
+            self.resumed = Some(registers);
+        }
+        fn resume_pending(&self) -> bool {
+            self.resumed.is_some()
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            self.levels.clone()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            let saved = self.regs.clone();
+            let level = self.regs.gpr[4] as u32;
+            self.levels.push(level);
+            let entry = (level - 0x200) & !0xF;
+            self.write_u64(entry, SENTINEL_BASE as u64).unwrap();
+            self.regs.gpr[4] = entry as u64;
+            let ctx = SHARED_TEST_CTX.with(|c| c.borrow().clone().unwrap());
+            let result = if func == NESTED_HANDLER {
+                let flags = self.read_u32(args[0] as u32 + 4).unwrap();
+                let scope = self.read_u32(args[3] as u32 + DC_SCOPE_INDEX).unwrap();
+                self.handled.push((args[1], flags, scope));
+                let context = self.read_u64(args[3] as u32 + 0x28).unwrap() as u32;
+                let rsp = self.read_u64(context + 0x98).unwrap();
+                self.contexts.push(rsp);
+                c_specific_handler(&ctx, self, args[0] as u32, args[1], args[2] as u32, args[3] as u32)
+            } else if self.filters.contains(&func) {
+                let record = self.read_u64(args[0] as u32).unwrap() as u32;
+                let code = self.read_u32(record).unwrap();
+                self.ran.push((func, code));
+                1
+            } else {
+                self.ran.push((func, 0));
+                if func == self.raiser && !self.raised {
+                    // RaiseException(E2) from inside the termination
+                    // handler: its caller is the sentinel.
+                    self.raised = true;
+                    let at = self.regs.gpr[4] as u32 - 8;
+                    self.write_u64(at, SENTINEL_BASE as u64).unwrap();
+                    self.regs.gpr[4] = at as u64;
+                    call(&ctx, self, "RaiseException", &[E2 as u64, 0, 0, 0]).unwrap();
+                }
+                0
+            };
+            self.levels.pop();
+            self.regs = saved;
+            if self.resumed.is_some() {
+                return None;
+            }
+            Some(result)
+        }
+    }
+
+    /// An x64 image at BASE: functions (begin, end RVAs, scopes) each with
+    /// `sub rsp, 0x28` as its prolog and `__C_specific_handler` (at
+    /// NESTED_HANDLER) as its language handler.
+    fn x64_image(memory: &mut Nested, functions: &[(u32, u32, &[CScope])]) {
+        let base = BASE as u32;
+        memory.write_bytes(base, b"MZ").unwrap();
+        memory.write_u32(base + 0x3C, 0x80).unwrap();
+        let pe = base + 0x80;
+        memory.write_bytes(pe, b"PE\0\0").unwrap();
+        memory.write_bytes(pe + 4, &0x8664u16.to_le_bytes()).unwrap();
+        let opt = pe + 24;
+        memory.write_bytes(opt, &0x020Bu16.to_le_bytes()).unwrap();
+        memory.write_u64(opt + 24, BASE).unwrap();
+        memory.write_u32(opt + 56, 0x10000).unwrap();
+        memory.write_u32(opt + 108, 16).unwrap();
+        memory.write_u32(opt + 112 + 3 * 8, 0x5000).unwrap();
+        memory.write_u32(opt + 112 + 3 * 8 + 4, functions.len() as u32 * 12).unwrap();
+        for (i, &(begin, end, scopes)) in functions.iter().enumerate() {
+            let info = 0x6000 + i as u32 * 0x100;
+            let entry = base + 0x5000 + i as u32 * 12;
+            memory.write_u32(entry, begin).unwrap();
+            memory.write_u32(entry + 4, end).unwrap();
+            memory.write_u32(entry + 8, info).unwrap();
+            // Version 1, UNW_FLAG_EHANDLER | UNW_FLAG_UHANDLER, a 4-byte
+            // prolog, one code: UWOP_ALLOC_SMALL 0x28 at offset 4.
+            memory.write_bytes(base + info, &[1 | (3 << 3), 4, 1, 0, 4, 0x42, 0, 0]).unwrap();
+            memory.write_u32(base + info + 8, (NESTED_HANDLER - BASE) as u32).unwrap();
+            memory.write_u32(base + info + 12, scopes.len() as u32).unwrap();
+            for (j, scope) in scopes.iter().enumerate() {
+                for (k, value) in [scope.begin, scope.end, scope.handler, scope.jump].into_iter().enumerate() {
+                    memory.write_u32(base + info + 16 + j as u32 * 16 + k as u32 * 4, value).unwrap();
+                }
+            }
+        }
+    }
+
+    /// Calls `inner` (from `middle`, from `outer`), which raises E1 at
+    /// RVA 0x3015: `outer`'s __except (filter 0x8100) takes every
+    /// exception; `inner`'s __finally A (0x8400, innermost) raises E2 while
+    /// E1 unwinds; `inner`'s __finally B (0x8500) and `middle`'s C (0x8300)
+    /// are further out. The stack pointers of `inner`, `middle`, `outer`.
+    fn collided_program(memory: &mut Nested) -> (u64, u64, u64) {
+        let finally = |begin, end, handler| CScope { begin, end, handler, jump: 0 };
+        x64_image(
+            memory,
+            &[
+                (0x1000, 0x1100, &[CScope { begin: 0x1010, end: 0x1020, handler: 0x8100, jump: 0x1080 }]),
+                (0x2000, 0x2100, &[finally(0x2010, 0x2020, 0x8300)]),
+                (0x3000, 0x3100, &[finally(0x3010, 0x3020, 0x8400), finally(0x3008, 0x3030, 0x8500)]),
+            ],
+        );
+        memory.raiser = BASE + 0x8400;
+        memory.filters = vec![BASE + 0x8100];
+        let inner = 0x0080_0000u64;
+        let (middle, outer) = (inner + 0x30, inner + 0x60);
+        memory.write_u64(inner as u32 + 0x28, BASE + 0x2015).unwrap();
+        memory.write_u64(middle as u32 + 0x28, BASE + 0x1015).unwrap();
+        memory.write_u64(outer as u32 + 0x28, 0).unwrap();
+        // In RaiseException, called from `inner` at 0x3010.
+        memory.write_u64(inner as u32 - 8, BASE + 0x3015).unwrap();
+        memory.regs.gpr[4] = inner - 8;
+        memory.regs.gpr[3] = 0xB0B0;
+        (inner, middle, outer)
+    }
+
+    #[test]
+    fn an_exception_raised_in_a_finally_while_unwinding_collides_with_that_unwind() {
+        // On Windows the new exception's dispatch reaches the frame of the
+        // call into the termination handler (RtlpExecuteHandlerForUnwind),
+        // whose handler answers ExceptionCollidedUnwind: the walk goes on
+        // at the frame being unwound with the unwind's ScopeIndex (A is
+        // done), never through the frames E1's unwind left, and the unwind
+        // E2's handler starts does the same, the record marked
+        // EXCEPTION_COLLIDED_UNWIND there. E1's unwind is abandoned.
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+        let mut memory = Nested::default();
+        let (inner, middle, outer) = collided_program(&mut memory);
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+        let outcome = call(&ctx, &mut memory, "RaiseException", &[E1 as u64, 0, 0, 0]).unwrap();
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = None);
+        assert_eq!(outcome.exit_code, None);
+        let (filter, a, b, c) = (BASE + 0x8100, BASE + 0x8400, BASE + 0x8500, BASE + 0x8300);
+        assert_eq!(memory.ran, vec![(filter, E1), (a, 0), (filter, E2), (b, 0), (c, 0)], "each block once, as on Windows");
+        let (dispatching, unwinding) = (0, EH_UNWINDING);
+        assert_eq!(
+            memory.handled,
+            vec![
+                // E1: dispatch, then the unwind to `outer` runs A.
+                (inner, dispatching, 0),
+                (middle, dispatching, 0),
+                (outer, dispatching, 0),
+                (inner, unwinding, 0),
+                // E2 from inside A: on at `inner` past A's scope.
+                (inner, dispatching, 1),
+                (middle, dispatching, 0),
+                (outer, dispatching, 0),
+                // E2's unwind: `inner` as a collided unwind, then on out.
+                (inner, unwinding | EH_COLLIDED_UNWIND, 1),
+                (middle, unwinding, 0),
+                (outer, unwinding | EH_TARGET_UNWIND, 0),
+            ]
+        );
+        // DispatcherContext.ContextRecord: the caller's context while
+        // dispatching (as CoreCLR's first pass takes it), the frame's own
+        // while unwinding.
+        assert_eq!(memory.contexts[..4], [middle, outer, outer + 0x30, inner]);
+        assert_eq!(memory.contexts[4..], [middle, outer, outer + 0x30, inner, middle, outer]);
+        let resumed = memory.resumed.expect("resumes at the __except block");
+        assert_eq!((resumed.rip, resumed.gpr[4], resumed.gpr[0]), (BASE + 0x1080, outer, E2 as u64));
+        assert!(ctx.shared.borrow().seh.collided.is_empty() && ctx.shared.borrow().seh.boundaries.is_empty());
+    }
+
+    #[test]
+    fn a_walk_from_a_termination_handler_goes_on_at_the_frame_being_unwound() {
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+        let mut memory = Nested::default();
+        let (inner, middle, _) = collided_program(&mut memory);
+        // RtlUnwindEx's call of `inner`'s handler, at stack pointer 0x7F_0000,
+        // inside A (scope index 1), and A's own call one level in.
+        let (call_sp, dc, context) = (0x007F_0000u32, 0x0070_0000u32, 0x0071_0000u32);
+        memory.write_u32(dc + DC_SCOPE_INDEX, 1).unwrap();
+        let mut frame = FullRegisters::default();
+        frame.rip = BASE + 0x3015;
+        frame.gpr[4] = inner;
+        ctx_write(&mut memory, context, &frame, false);
+        ctx.shared.borrow_mut().seh.collided.push((call_sp, Collided { context, unwound: false, levels: vec![0x0090_0000], dc }));
+        // The handler changes the record before the walk reaches it (CoreCLR
+        // puts the resume frame's nonvolatile registers in before it calls
+        // a catch): the walk goes on with the record as it is then.
+        frame.gpr[5] = 0x0012_3450;
+        ctx_write(&mut memory, context, &frame, false);
+        memory.write_u64(call_sp - 0x200, SENTINEL_BASE as u64).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.rip = SENTINEL_BASE as u64;
+        let (mut unwound, mut levels, mut collided) = (true, vec![0x0090_0000, call_sp, call_sp - 0x200], None);
+        assert!(settle(&ctx, &mut memory, &mut regs, &mut unwound, &mut levels, &mut collided));
+        assert_eq!((regs.rip, regs.gpr[4], unwound), (frame.rip, inner, false), "the frame being unwound");
+        assert_eq!(regs.gpr[5], 0x0012_3450, "the unwind's context record as the handler left it");
+        assert_eq!(levels, vec![0x0090_0000], "the unwind's own levels");
+        assert_eq!(collided.map(|c| c.dc), Some(dc));
+        // From there the walk goes on out as usual.
+        let step = step(&ctx, &mut memory, UNW_FLAG_UHANDLER, &regs, unwound, &mut levels).unwrap();
+        assert_eq!((step.frame, step.next.rip, step.next.gpr[4]), (inner, BASE + 0x2015, middle));
     }
 }
