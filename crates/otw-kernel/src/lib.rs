@@ -44,6 +44,7 @@ pub mod loader;
 pub mod lock;
 pub mod memory;
 pub mod pe;
+pub mod clrimage;
 pub mod recent;
 pub mod resources;
 // Memory sized by a program (#348): `otw-platform`'s, here where it was.

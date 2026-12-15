@@ -200,6 +200,8 @@ fn main() -> ExitCode {
         },
     };
 
+    // A .NET program for any CPU runs as a 64-bit one (`clrimage`).
+    let bytes = otw_vm::kernel::clrimage::as_x64_program(&bytes).unwrap_or(bytes);
     let image = match PeImage::parse(bytes) {
         Ok(image) => image,
         Err(error) => {

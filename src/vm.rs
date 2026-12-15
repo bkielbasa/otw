@@ -308,6 +308,8 @@ impl Vm {
             Some(bytes) => bytes,
             None => fs::read(&host).map_err(|error| error.to_string())?,
         };
+        // A .NET program for any CPU runs as a 64-bit one, as on Windows.
+        let bytes = crate::kernel::clrimage::as_x64_program(&bytes).unwrap_or(bytes);
         let image = PeImage::parse(bytes).map_err(|error| error.to_string())?;
         let name = host
             .file_name()
