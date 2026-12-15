@@ -61,6 +61,10 @@ pub struct Face {
     pub strikeout_position: i16,
     pub strikeout_thickness: u16,
     pub glyph_count: u16,
+    /// A variable font's named instance other than its default one
+    /// (#392): its axis values, user units, one per `fvar` axis (none
+    /// for the default instance and a font that does not vary).
+    pub instance: Vec<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -168,7 +172,7 @@ fn read_headers(path: &std::path::Path) -> Option<(Vec<u8>, u64)> {
         let n = file.read(&mut directory).ok()?;
         data[offset..offset + n].copy_from_slice(&directory[..n]);
         for (tag, (at, length)) in table_directory(&data, offset) {
-            if matches!(&tag, b"name" | b"OS/2" | b"head" | b"hhea" | b"maxp" | b"post" | b"cmap") && at + length <= data.len() {
+            if matches!(&tag, b"name" | b"OS/2" | b"head" | b"hhea" | b"maxp" | b"post" | b"cmap" | b"fvar" | b"avar" | b"MVAR") && at + length <= data.len() {
                 file.seek(SeekFrom::Start(at as u64)).ok()?;
                 file.read_exact(&mut data[at..at + length]).ok()?;
             }
@@ -249,6 +253,7 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
         cap_height: units_per_em * 7 / 10,
         x_height: units_per_em / 2,
         symbol: false,
+        instance: Vec::new(),
     };
     if let Some(&(os2, length)) = tables.get(b"OS/2") {
         face.weight = (be16(data, os2 + 4) as u32).clamp(1, 999);
@@ -310,6 +315,119 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
         }
     }
     Some(face)
+}
+
+/// The faces of the font at `offset`: `describe`'s, then for a variable
+/// font each named instance of `fvar` at other axis values than the
+/// default's, as a face of its own (#392), as Windows lists Bahnschrift
+/// Light and SemiBold beside Bahnschrift.
+pub fn describe_all(data: &[u8], file: usize, offset: usize, index: u32) -> Vec<Face> {
+    let Some(base) = describe(data, file, offset, index) else { return Vec::new() };
+    let tables = table_directory(data, offset);
+    let fvar = tables.get(b"fvar").and_then(|&(at, length)| data.get(at..at + length)).unwrap_or_default();
+    let axes = crate::win32::fontvar::axes(fvar);
+    let defaults: Vec<f32> = axes.iter().map(|a| a.default).collect();
+    let mut seen = vec![defaults];
+    let mut faces = vec![base.clone()];
+    for instance in crate::win32::fontvar::instances(fvar) {
+        if seen.contains(&instance.values) {
+            continue;
+        }
+        let Some(&name) = tables.get(b"name") else { break };
+        let Some(subfamily) = name_string(data, name, instance.name_id) else { continue };
+        let mut face = vary(&base, data, &tables, &instance.values);
+        let family = base.family.clone();
+        face.full_name = if subfamily.eq_ignore_ascii_case("Regular") { family.clone() } else { format!("{family} {subfamily}") };
+        face.postscript = instance.postscript_name_id.and_then(|id| name_string(data, name, id)).unwrap_or_else(|| {
+            // The variations PostScript prefix (name 25), else the
+            // family's part of the default's name.
+            let prefix = name_string(data, name, 25).unwrap_or_else(|| base.postscript.split('-').next().unwrap_or_default().to_string());
+            format!("{prefix}-{}", subfamily.replace(' ', ""))
+        });
+        // GDI's names: the family alone for Regular, Italic, Bold and
+        // Bold Italic, else the family with the instance's name and a
+        // Regular (or Italic) style.
+        let ribbi = ["Regular", "Italic", "Bold", "Bold Italic"].iter().any(|r| r.eq_ignore_ascii_case(&subfamily));
+        (face.win_family, face.win_subfamily) = if ribbi {
+            (base.win_family.clone(), subfamily.clone())
+        } else if let Some(upright) = subfamily.strip_suffix(" Italic") {
+            (format!("{family} {upright}"), "Italic".into())
+        } else {
+            (format!("{family} {subfamily}"), "Regular".into())
+        };
+        face.face_name = subfamily;
+        face.family = family;
+        seen.push(instance.values);
+        faces.push(face);
+    }
+    faces
+}
+
+/// A face's description at other axis values `values` (user units, one
+/// per axis) of its variable font: the weight, width and slant of the
+/// `wght`, `wdth`, `ital` and `slnt` axes, and the font-wide metrics
+/// `MVAR` varies (the ascent and descent DirectWrite and GDI use, the
+/// x and cap heights, the underline and strikeout). Its names stay.
+pub fn vary(face: &Face, data: &[u8], tables: &HashMap<[u8; 4], (usize, usize)>, values: &[f32]) -> Face {
+    let table = |tag: &[u8; 4]| tables.get(tag).and_then(|&(at, length)| data.get(at..at + length));
+    let axes = table(b"fvar").map(crate::win32::fontvar::axes).unwrap_or_default();
+    let mut out = face.clone();
+    if axes.is_empty() {
+        return out;
+    }
+    let defaults: Vec<f32> = axes.iter().map(|a| a.default).collect();
+    let values: Vec<f32> = axes.iter().enumerate().map(|(i, a)| values.get(i).copied().unwrap_or(a.default).clamp(a.min, a.max)).collect();
+    out.instance = if values == defaults { Vec::new() } else { values.clone() };
+    for (axis, &value) in axes.iter().zip(&values) {
+        match &axis.tag {
+            b"wght" => out.weight = value.round().clamp(1.0, 999.0) as u32,
+            b"wdth" => out.stretch = crate::win32::fontvar::stretch_of_width(value),
+            b"ital" if value >= 0.5 => out.style = 2,
+            b"ital" if face.style == 2 => out.style = 0,
+            b"slnt" if value != 0.0 && out.style == 0 => out.style = 1,
+            _ => {}
+        }
+    }
+    let Some(mvar) = table(b"MVAR") else { return out };
+    let avar = table(b"avar");
+    let from = crate::win32::fontvar::normalize(&axes, avar, if face.instance.is_empty() { &defaults } else { &face.instance });
+    let to = crate::win32::fontvar::normalize(&axes, avar, &values);
+    // Each value's change from the face's own: what MVAR adds at the
+    // new coordinates less what it added at the face's.
+    let delta = |tag: &[u8; 4]| {
+        (crate::win32::fontvar::metric_delta(mvar, tag, &to).round() - crate::win32::fontvar::metric_delta(mvar, tag, &from).round()) as i32
+    };
+    let add = |v: u16, d: i32| (i32::from(v) + d).clamp(0, 0xFFFF) as u16;
+    let add_signed = |v: i16, d: i32| (i32::from(v) + d).clamp(-0x8000, 0x7FFF) as i16;
+    if let Some(os2) = table(b"OS/2") {
+        let selection = be16(os2, 62);
+        let (win_ascent, typo_ascent, typo_descent) = (be16(os2, 74), be16(os2, 68) as i16, be16(os2, 70) as i16);
+        if win_ascent != 0 {
+            out.win_ascent = add(out.win_ascent, delta(b"hcla"));
+            out.win_descent = add(out.win_descent, delta(b"hcld"));
+        }
+        // The ascent and descent `describe` took: the typographic ones
+        // (their descent negative), else the Windows ones.
+        if selection & 0x80 != 0 && typo_ascent > 0 && typo_descent <= 0 {
+            out.ascent = add(out.ascent, delta(b"hasc"));
+            out.descent = add(out.descent, -delta(b"hdsc"));
+            out.line_gap = add_signed(out.line_gap, delta(b"hlgp"));
+        } else if win_ascent != 0 {
+            out.ascent = add(out.ascent, delta(b"hcla"));
+            out.descent = add(out.descent, delta(b"hcld"));
+        }
+        if os2.len() >= 96 && be16(os2, 0) >= 2 {
+            out.x_height = add(out.x_height, delta(b"xhgt"));
+            out.cap_height = add(out.cap_height, delta(b"cpht"));
+        }
+        out.strikeout_position = add_signed(out.strikeout_position, delta(b"stro"));
+        out.strikeout_thickness = add(out.strikeout_thickness, delta(b"strs"));
+    }
+    if table(b"post").is_some() {
+        out.underline_position = add_signed(out.underline_position, delta(b"undo"));
+        out.underline_thickness = add(out.underline_thickness, delta(b"unds"));
+    }
+    out
 }
 
 /// Windows names programs ask for, and what stands in for them: the first
@@ -513,9 +631,7 @@ impl FontDb {
         let file = files.len();
         let mut found = Vec::new();
         for (index, offset) in offsets.into_iter().enumerate() {
-            if let Some(face) = describe(&data, file, offset, index as u32) {
-                found.push(face);
-            }
+            found.extend(describe_all(&data, file, offset, index as u32));
         }
         if found.is_empty() {
             continue;
@@ -556,9 +672,7 @@ impl FontDb {
                 vec![0]
             };
             for (index, offset) in offsets.into_iter().enumerate() {
-                if let Some(face) = describe(&data, file, offset, index as u32) {
-                    db.faces.push(face);
-                }
+                db.faces.extend(describe_all(&data, file, offset, index as u32));
             }
             db.files.push(FontFile { path: PathBuf::new(), guest_name: name, size: data.len() as u64, embedded: None });
             db.data.lock().expect("font cache").insert(file, data);
@@ -593,7 +707,7 @@ impl FontDb {
         }
         let info = &self.faces[face];
         let file = self.file_data(info.file);
-        let parsed = Arc::new(FaceData::parse(file, info.index));
+        let parsed = Arc::new(FaceData::parse(file, info.index).at(&info.instance));
         self.parsed.lock().expect("font cache").entry(face).or_insert(parsed).clone()
     }
 
@@ -629,6 +743,18 @@ impl FontDb {
         })
     }
 
+    /// The face of `face`'s font at axis values `values` (user units, one
+    /// per axis; none: the default instance): the named instance's
+    /// there, else the font's default one (#392).
+    pub fn instance_face(&self, face: usize, values: &[f32]) -> usize {
+        let Some(of) = self.faces.get(face) else { return face };
+        if values == of.instance.as_slice() {
+            return face;
+        }
+        let siblings = || (0..self.faces.len()).filter(|&i| self.faces[i].file == of.file && self.faces[i].index == of.index);
+        siblings().find(|&i| self.faces[i].instance == values).or_else(|| siblings().find(|&i| self.faces[i].instance.is_empty())).unwrap_or(face)
+    }
+
     /// Where a guest fonts-folder name is on the host.
     pub fn host_path(&self, guest_name: &str) -> Option<PathBuf> {
         self.files.iter().find(|f| f.embedded.is_none() && f.guest_name.eq_ignore_ascii_case(guest_name)).map(|f| f.path.clone())
@@ -647,9 +773,17 @@ pub struct FaceData {
     glyf: usize,
     advances: Vec<u16>,
     bearings: Vec<i16>,
+    /// Each glyph's advance height and top side bearing (`vmtx`), when
+    /// the font has vertical metrics.
+    vertical: Vec<(u16, i16)>,
     pub units_per_em: u16,
+    /// The vertical origin and advance height of a font without `vmtx`.
     pub vertical_origin: i32,
     pub advance_height: u32,
+    /// The normalized coordinates of the variable font's instance this
+    /// face is (none: its default one), which `outline`, `horizontal`
+    /// and `glyph_metrics` draw and measure at (#392).
+    pub coords: Vec<f32>,
 }
 
 impl FaceData {
@@ -682,6 +816,17 @@ impl FaceData {
         let ascent = be16(&data, hhea + 4) as i16 as i32;
         let descent = be16(&data, hhea + 6) as i16 as i32;
         let cmap = parse_cmap(&data, table(b"cmap").0);
+        let mut vertical = Vec::new();
+        if let (Some(&(vhea, _)), Some(&(vmtx, length))) = (tables.get(b"vhea"), tables.get(b"vmtx")) {
+            let metrics = (be16(&data, vhea + 34) as usize).clamp(1, glyphs.max(1));
+            if length >= metrics * 4 {
+                for glyph in 0..glyphs {
+                    let advance = be16(&data, vmtx + glyph.min(metrics - 1) * 4);
+                    let tsb = if glyph < metrics { be16(&data, vmtx + glyph * 4 + 2) } else { be16(&data, vmtx + metrics * 4 + (glyph - metrics) * 2) };
+                    vertical.push((advance, tsb as i16));
+                }
+            }
+        }
         FaceData {
             units_per_em: be16(&data, head + 18).max(16),
             glyf: table(b"glyf").0,
@@ -691,9 +836,21 @@ impl FaceData {
             loca,
             advances,
             bearings,
+            vertical,
             vertical_origin: ascent,
             advance_height: (ascent - descent).max(1) as u32,
+            coords: Vec::new(),
         }
+    }
+
+    /// This face as its variable font's instance at axis values `values`
+    /// (user units, one per axis; none: the default instance).
+    pub fn at(mut self, values: &[f32]) -> Self {
+        self.coords = if values.is_empty() { Vec::new() } else { self.normalize(values) };
+        if self.coords.iter().all(|&c| c == 0.0) {
+            self.coords.clear();
+        }
+        self
     }
 
     pub fn glyph_index(&self, code_point: u32) -> u16 {
@@ -709,8 +866,19 @@ impl FaceData {
         &self.cmap
     }
 
-    /// The glyph's advance width and left side bearing, in font units.
+    /// The glyph's advance width and left side bearing, in font units,
+    /// at the face's instance.
     pub fn horizontal(&self, glyph: u16) -> (u16, i16) {
+        if self.coords.is_empty() {
+            return self.default_horizontal(glyph);
+        }
+        let metrics = self.glyph_metrics_at(glyph, &self.coords);
+        (metrics[1].clamp(0, 0xFFFF) as u16, metrics[0].clamp(-0x8000, 0x7FFF) as i16)
+    }
+
+    /// The glyph's advance width and left side bearing at the default
+    /// instance (`hmtx`'s).
+    fn default_horizontal(&self, glyph: u16) -> (u16, i16) {
         let g = glyph as usize;
         (self.advances.get(g).copied().unwrap_or(0), self.bearings.get(g).copied().unwrap_or(0))
     }
@@ -729,16 +897,32 @@ impl FaceData {
 
     /// DWRITE_GLYPH_METRICS: left side bearing, advance, right side
     /// bearing, top side bearing, advance height, bottom side bearing,
-    /// vertical origin.
+    /// vertical origin; at the face's instance.
     pub fn glyph_metrics(&self, glyph: u16) -> [i32; 7] {
+        self.glyph_metrics_at(glyph, &self.coords)
+    }
+
+    /// The glyph's vertical origin (y) and advance height at the default
+    /// instance: `vmtx`'s (the origin its top side bearing above the
+    /// glyph's box), else the font's ascent and its ascent less descent.
+    fn vertical(&self, glyph: u16) -> (i32, i32) {
+        match self.vertical.get(glyph as usize) {
+            Some(&(advance, tsb)) => (self.bounds(glyph).3 as i32 + tsb as i32, advance as i32),
+            None => (self.vertical_origin, self.advance_height as i32),
+        }
+    }
+
+    /// `glyph_metrics` at the default instance.
+    fn default_metrics(&self, glyph: u16) -> [i32; 7] {
         let g = glyph as usize;
         let advance = self.advances.get(g).copied().unwrap_or(0) as i32;
         let (x_min, y_min, x_max, y_max) = self.bounds(glyph);
         let lsb = self.bearings.get(g).copied().unwrap_or(x_min) as i32;
         let rsb = advance - lsb - (x_max as i32 - x_min as i32);
-        let tsb = self.vertical_origin - y_max as i32;
-        let bsb = y_min as i32 - (self.vertical_origin - self.advance_height as i32);
-        [lsb, advance, rsb, tsb, self.advance_height as i32, bsb, self.vertical_origin]
+        let (origin, height) = self.vertical(glyph);
+        let tsb = origin - y_max as i32;
+        let bsb = y_min as i32 - (origin - height);
+        [lsb, advance, rsb, tsb, height, bsb, origin]
     }
 
     pub fn table(&self, tag: &[u8; 4]) -> Option<&[u8]> {
@@ -747,9 +931,9 @@ impl FaceData {
     }
 
     /// The glyph's contours in font units (x right, y up): points with an
-    /// on-curve flag.
+    /// on-curve flag; at the face's instance.
     pub fn outline(&self, glyph: u16) -> Vec<Vec<(f32, f32, bool)>> {
-        self.outline_at(glyph, &[])
+        self.outline_at(glyph, &self.coords)
     }
 
     /// The axes of a variable font (none of another).
@@ -774,42 +958,68 @@ impl FaceData {
     /// The glyph's advance width at `coords`: `HVAR`'s, else what `gvar`
     /// moves its phantom points by.
     pub fn advance_at(&self, glyph: u16, coords: &[f32]) -> i32 {
-        let advance = self.horizontal(glyph).0 as i32;
+        let advance = self.default_horizontal(glyph).0 as i32;
         if coords.iter().all(|&c| c == 0.0) {
             return advance;
         }
         let delta = match self.table(b"HVAR").and_then(|hvar| crate::win32::fontvar::advance_delta(hvar, glyph, coords)) {
             Some(delta) => delta,
             None => {
-                let mut contours = Vec::new();
-                let (left, right) = self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords);
+                let [left, right, ..] = self.phantom_deltas(glyph, coords);
                 right - left
             }
         };
         (advance as f32 + delta).round().max(0.0) as i32
     }
 
+    /// What `gvar` moves the glyph's phantom points by at `coords`: the
+    /// left and right ones' x, the top and bottom ones' y.
+    fn phantom_deltas(&self, glyph: u16, coords: &[f32]) -> [f32; 4] {
+        let mut contours = Vec::new();
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords)
+    }
+
+    /// The glyph's vertical origin and advance height at `coords`: the
+    /// top phantom point's move, and `VVAR`'s change of the height, else
+    /// what `gvar` moves the top and bottom phantom points apart by.
+    fn vertical_at(&self, glyph: u16, coords: &[f32]) -> (i32, i32) {
+        let (origin, height) = self.vertical(glyph);
+        let [.., top, bottom] = self.phantom_deltas(glyph, coords);
+        let delta = self
+            .table(b"VVAR")
+            .filter(|_| !self.vertical.is_empty())
+            .and_then(|vvar| crate::win32::fontvar::vertical_advance_delta(vvar, glyph, coords))
+            .unwrap_or(top - bottom);
+        ((origin as f32 + top).round() as i32, (height as f32 + delta).round().max(0.0) as i32)
+    }
+
     /// `glyph_metrics` at `coords`: the bearings of the glyph's outline
-    /// there and its advance.
+    /// there, its advance and its vertical origin and advance height.
     pub fn glyph_metrics_at(&self, glyph: u16, coords: &[f32]) -> [i32; 7] {
-        let mut metrics = self.glyph_metrics(glyph);
-        if coords.iter().all(|&c| c == 0.0) || self.table(b"gvar").is_none() && self.table(b"HVAR").is_none() {
+        let mut metrics = self.default_metrics(glyph);
+        if coords.iter().all(|&c| c == 0.0) || self.table(b"gvar").is_none() && self.table(b"HVAR").is_none() && self.table(b"VVAR").is_none() {
             return metrics;
         }
         let advance = self.advance_at(glyph, coords);
+        let (origin, height) = self.vertical_at(glyph, coords);
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for &(x, y, _) in self.outline_at(glyph, coords).iter().flatten() {
             (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
         }
         metrics[1] = advance;
+        metrics[4] = height;
+        metrics[6] = origin;
         if x0 <= x1 {
             let (x0, y0, x1, y1) = (x0.round() as i32, y0.round() as i32, x1.round() as i32, y1.round() as i32);
             metrics[0] = x0;
             metrics[2] = advance - x1;
-            metrics[3] = self.vertical_origin - y1;
-            metrics[5] = y0 - (self.vertical_origin - self.advance_height as i32);
+            metrics[3] = origin - y1;
+            metrics[5] = y0 - (origin - height);
         } else {
             metrics[2] = advance - metrics[0];
+            let (default_origin, default_height) = self.vertical(glyph);
+            metrics[3] += origin - default_origin;
+            metrics[5] += (default_origin - default_height) - (origin - height);
         }
         metrics
     }
@@ -817,10 +1027,10 @@ impl FaceData {
     /// The glyph's phantom points (left and right side, top and bottom),
     /// which `gvar` varies after the glyph's own.
     fn phantoms(&self, glyph: u16) -> [(f32, f32); 4] {
-        let (advance, lsb) = self.horizontal(glyph);
+        let (advance, lsb) = self.default_horizontal(glyph);
         let left = (self.bounds(glyph).0 - lsb) as f32;
-        let top = self.vertical_origin as f32;
-        [(left, 0.0), (left + advance as f32, 0.0), (0.0, top), (0.0, top - self.advance_height as f32)]
+        let (top, height) = self.vertical(glyph);
+        [(left, 0.0), (left + advance as f32, 0.0), (0.0, top as f32), (0.0, (top - height) as f32)]
     }
 
     /// The `gvar` deltas of a glyph's points (its own, then its phantom
@@ -835,15 +1045,15 @@ impl FaceData {
     }
 
     /// The glyph's contours, through `m`, into `out`; what `gvar` moves
-    /// its left and right phantom points by (its advance changes by their
-    /// difference).
-    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, coords: &[f32]) -> (f32, f32) {
+    /// its phantom points by (`phantom_deltas`).
+    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, coords: &[f32]) -> [f32; 4] {
         let g = glyph as usize;
-        let (Some(&start), Some(&end)) = (self.loca.get(g), self.loca.get(g + 1)) else { return (0.0, 0.0) };
+        let phantom = |d: &[(f32, f32)], at: usize| [d[at].0, d[at + 1].0, d[at + 2].1, d[at + 3].1];
+        let (Some(&start), Some(&end)) = (self.loca.get(g), self.loca.get(g + 1)) else { return [0.0; 4] };
         if end <= start || depth > 8 {
             // An empty glyph varies its phantom points only.
             let deltas = self.deltas(glyph, coords, &[], &[]);
-            return deltas.map_or((0.0, 0.0), |d| (d[0].0, d[1].0));
+            return deltas.map_or([0.0; 4], |d| phantom(&d, 0));
         }
         let d = &self.data;
         let at = self.glyf + start as usize;
@@ -896,13 +1106,13 @@ impl FaceData {
                 ys.push(value);
             }
             let mut placed: Vec<(f32, f32)> = xs.iter().zip(&ys).map(|(&x, &y)| (x as f32, y as f32)).collect();
-            let mut phantom = (0.0, 0.0);
+            let mut moved = [0.0; 4];
             if let Some(deltas) = self.deltas(glyph, coords, &placed, &ends) {
                 for (point, delta) in placed.iter_mut().zip(&deltas) {
                     point.0 += delta.0;
                     point.1 += delta.1;
                 }
-                phantom = (deltas[points].0, deltas[points + 1].0);
+                moved = phantom(&deltas, points);
             }
             let mut first = 0;
             for end in ends {
@@ -916,7 +1126,7 @@ impl FaceData {
                     out.push(contour);
                 }
             }
-            phantom
+            moved
         } else {
             // A composite: components with offsets and transforms.
             let mut components = Vec::new();
@@ -973,8 +1183,7 @@ impl FaceData {
                 ];
                 self.outline_into(component, inner, out, depth + 1, coords);
             }
-            let n = components.len();
-            deltas.map_or((0.0, 0.0), |d| (d[n].0, d[n + 1].0))
+            deltas.map_or([0.0; 4], |d| phantom(&d, components.len()))
         }
     }
 }
@@ -1230,7 +1439,7 @@ pub struct Rendered {
 /// Draw glyphs at their positions (device pixels, the baseline's y) with
 /// a 2×2 transform of font units to pixels (font y up).
 pub fn render(face: &FaceData, glyphs: &[(u16, f32, f32)], scale: [f32; 4]) -> Rendered {
-    render_at(face, glyphs, scale, &[])
+    render_at(face, glyphs, scale, &face.coords)
 }
 
 /// `render` of a variable font's instance at normalized coordinates
@@ -1600,6 +1809,101 @@ mod tests {
         let plain = render(&data, &[(1, 0.0, 10.0)], [0.01, 0.0, 0.0, 0.01]);
         let wide = render_at(&data, &[(1, 0.0, 10.0)], [0.01, 0.0, 0.0, 0.01], &heavy);
         assert_eq!((plain.right - plain.left, wide.right - wide.left), (6, 7));
+    }
+
+    fn full_variable_font() -> Arc<Vec<u8>> {
+        Arc::new(crate::win32::fontvar::test_font::full_variable_font())
+    }
+
+    #[test]
+    fn a_variable_fonts_named_instances_are_faces_of_their_own() {
+        let data = full_variable_font();
+        let faces = describe_all(&data, 3, 0, 0);
+        let names: Vec<(&str, &str, &str, &str, &str, u32)> = faces
+            .iter()
+            .map(|f| (f.face_name.as_str(), f.full_name.as_str(), f.postscript.as_str(), f.win_family.as_str(), f.win_subfamily.as_str(), f.weight))
+            .collect();
+        // The default (Regular, 400) once, then the other instances:
+        // GDI's family the instance's name unless it is Regular, Italic,
+        // Bold or Bold Italic.
+        assert_eq!(
+            names,
+            [
+                ("Regular", "Test Var Regular", "TestVar-Regular", "Test Var", "Regular", 400),
+                ("Thin", "Test Var Thin", "TestVar-Thin", "Test Var Thin", "Regular", 100),
+                ("Bold", "Test Var Bold", "TestVar-Bold", "Test Var", "Bold", 700),
+                ("Black", "Test Var Black", "TestVar-Heavy", "Test Var Black", "Regular", 900),
+            ]
+        );
+        assert!(faces.iter().all(|f| f.family == "Test Var" && f.file == 3 && f.index == 0));
+        assert_eq!(faces.iter().map(|f| f.instance.clone()).collect::<Vec<_>>(), [vec![], vec![100.0], vec![700.0], vec![900.0]]);
+        assert!(describe_all(&crate::win32::fontvar::test_font::variable_font(), 0, 0, 0).is_empty(), "no name table: no face");
+    }
+
+    #[test]
+    fn mvar_varies_an_instances_ascent_and_x_height() {
+        let data = full_variable_font();
+        let faces = describe_all(&data, 0, 0, 0);
+        let metrics = |f: &Face| (f.ascent, f.descent, f.win_ascent, f.win_descent, f.x_height, f.cap_height);
+        // Towards 900 the Windows ascent grows by up to 100 and the
+        // x-height by up to 50; towards 100 nothing varies.
+        assert_eq!(metrics(&faces[0]), (900, 250, 900, 250, 450, 650));
+        assert_eq!(metrics(&faces[1]), (900, 250, 900, 250, 450, 650), "Thin");
+        assert_eq!(metrics(&faces[2]), (960, 250, 960, 250, 480, 650), "Bold, 0.6 of the way");
+        assert_eq!(metrics(&faces[3]), (1000, 250, 1000, 250, 500, 650), "Black");
+        // Varied from an instance to other values: from its own.
+        let tables = table_directory(&data, 0);
+        let back = vary(&faces[3], &data, &tables, &[400.0]);
+        assert_eq!((metrics(&back), back.weight, back.instance.clone()), (metrics(&faces[0]), 400, vec![]));
+        let half = vary(&faces[0], &data, &tables, &[650.0]);
+        assert_eq!((metrics(&half), half.weight, half.instance.clone()), ((950, 250, 950, 250, 475, 650), 650, vec![650.0]));
+    }
+
+    #[test]
+    fn a_font_database_lists_the_instances_in_one_family_and_draws_each() {
+        let db = FontDb::from_bytes(vec![("TESTVAR.TTF".into(), full_variable_font())]);
+        assert_eq!(db.faces.len(), 4);
+        assert_eq!(db.families.len(), 1);
+        assert_eq!(db.families[0].faces, [0, 1, 2, 3]);
+        let bold = db.best_match(0, 700, 5, 0).unwrap();
+        assert_eq!(db.faces[bold].face_name, "Bold");
+        assert_eq!(db.best_match(0, 400, 5, 0), Some(0));
+        // Axis values to the face of their instance: a named one's, else
+        // the default's.
+        assert_eq!(db.instance_face(0, &[700.0]), bold);
+        assert_eq!(db.instance_face(bold, &[]), 0);
+        assert_eq!(db.instance_face(bold, &[650.0]), 0);
+        assert_eq!(db.instance_face(bold, &[700.0]), bold);
+        // Bold's data draws and measures glyphs at 700 (0.6): the square
+        // 60 wider and 30 taller, its advance 60 more.
+        let data = db.face_data(bold);
+        assert_eq!(data.coords, data.normalize(&[700.0]));
+        assert!(near(&points(&data.outline(1)), &[(0.0, 0.0), (0.0, 530.0), (560.0, 530.0), (560.0, 0.0)], 0.01));
+        assert_eq!(data.horizontal(1), (660, 0));
+        assert_eq!(data.glyph_metrics(1), data.glyph_metrics_at(1, &data.normalize(&[700.0])));
+        let drawn = render(&data, &[(1, 0.0, 10.0)], [0.01, 0.0, 0.0, 0.01]);
+        let at_700 = render_at(&db.face_data(0), &[(1, 0.0, 10.0)], [0.01, 0.0, 0.0, 0.01], &data.coords);
+        assert_eq!((drawn.left, drawn.right, drawn.coverage.clone()), (at_700.left, at_700.right, at_700.coverage));
+        assert!(drawn.right > render(&db.face_data(0), &[(1, 0.0, 10.0)], [0.01, 0.0, 0.0, 0.01]).right);
+        // The default's at the default.
+        let regular = db.face_data(0);
+        assert!(regular.coords.is_empty());
+        assert_eq!(regular.horizontal(1), (600, 0));
+        assert_eq!(points(&regular.outline(1)), [(0.0, 0.0), (0.0, 500.0), (500.0, 500.0), (500.0, 0.0)]);
+        // At the default's values an instance is the default.
+        assert!(FaceData::parse(full_variable_font(), 0).at(&[400.0]).coords.is_empty());
+    }
+
+    #[test]
+    fn vmtx_gives_vertical_metrics_and_vvar_varies_the_advance_height() {
+        let data = FaceData::parse(full_variable_font(), 0);
+        // The square's top 100 below its vertical origin, 1000 high.
+        assert_eq!(data.glyph_metrics(1), [0, 600, 100, 100, 1000, 400, 600]);
+        // At 900: 40 higher (VVAR), its top 50 further up.
+        assert_eq!(data.glyph_metrics_at(1, &[1.0]), [0, 700, 100, 50, 1040, 440, 600]);
+        assert_eq!(data.glyph_metrics_at(2, &[1.0])[4], 1000, "glyph 2's height does not vary");
+        // An empty glyph: its origin the top side bearing.
+        assert_eq!(data.glyph_metrics(0)[3..], [100, 1000, 900, 100]);
     }
 
     /// An sfnt of these tables.

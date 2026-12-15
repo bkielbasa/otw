@@ -41,12 +41,13 @@ pub struct Axis {
     pub name_id: u16,
 }
 
-/// A named instance of `fvar`: its subfamily name's `name` entry, and a
-/// value for each axis.
+/// A named instance of `fvar`: its subfamily name's `name` entry, a
+/// value for each axis, and its PostScript name's entry if it has one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Instance {
     pub name_id: u16,
     pub values: Vec<f32>,
+    pub postscript_name_id: Option<u16>,
 }
 
 /// The axes of an `fvar` table (none if it is not one).
@@ -88,7 +89,10 @@ pub fn instances(fvar: &[u8]) -> Vec<Instance> {
             let at = first + i * size;
             let name_id = be16(fvar, at)?;
             let values = (0..axes).map(|a| be32(fvar, at + 4 + a * 4).map(fixed)).collect::<Option<Vec<f32>>>()?;
-            Some(Instance { name_id, values })
+            // The PostScript name's entry follows the values when the
+            // instance is 2 bytes longer; 0xFFFF is none.
+            let postscript_name_id = if size >= 6 + axes * 4 { be16(fvar, at + 4 + axes * 4).filter(|&id| id != 0xFFFF) } else { None };
+            Some(Instance { name_id, values, postscript_name_id })
         })
         .collect()
 }
@@ -465,6 +469,88 @@ pub fn advance_delta(hvar: &[u8], glyph: u16, coords: &[f32]) -> Option<f32> {
     item_delta(store, outer, inner, coords)
 }
 
+/// The change of a glyph's advance height at `coords` by `VVAR` (laid
+/// out as `HVAR` up to its advance mapping).
+pub fn vertical_advance_delta(vvar: &[u8], glyph: u16, coords: &[f32]) -> Option<f32> {
+    advance_delta(vvar, glyph, coords)
+}
+
+/// The change at `coords` of the font-wide value `MVAR` keeps under
+/// `tag` (e.g. `xhgt`, the x-height; `hcla`, the Windows ascent): 0 for
+/// a value it does not vary.
+pub fn metric_delta(mvar: &[u8], tag: &[u8; 4], coords: &[f32]) -> f32 {
+    if coords.iter().all(|&c| c == 0.0) {
+        return 0.0;
+    }
+    let (Some(size), Some(count), Some(store)) = (be16(mvar, 6), be16(mvar, 8), be16(mvar, 10)) else { return 0.0 };
+    let (size, store) = (size as usize, store as usize);
+    if be16(mvar, 0) != Some(1) || size < 8 || store == 0 {
+        return 0.0;
+    }
+    let Some(store) = mvar.get(store..) else { return 0.0 };
+    (0..count as usize)
+        .map(|i| 12 + i * size)
+        .find(|&at| mvar.get(at..at + 4) == Some(tag.as_slice()))
+        .and_then(|at| item_delta(store, be16(mvar, at + 4)? as usize, be16(mvar, at + 6)? as usize, coords))
+        .unwrap_or(0.0)
+}
+
+/// A named value (or range of values) of one axis in `STAT`: the axis's
+/// tag, the range (one value: from it to it), and the `name` entry of
+/// its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AxisValue {
+    pub tag: [u8; 4],
+    pub min: f32,
+    pub max: f32,
+    pub name_id: u16,
+}
+
+/// The named axis values of a `STAT` table, in its order: formats 1
+/// (a value), 2 (a range around a nominal value) and 3 (a value linked
+/// to another, e.g. Regular to Bold). Format 4 names a combination of
+/// several axes' values, no one axis's, and is left out.
+pub fn axis_values(stat: &[u8]) -> Vec<AxisValue> {
+    let (Some(size), Some(count), Some(axes), Some(values), Some(offsets)) = (be16(stat, 4), be16(stat, 6), be32(stat, 8), be16(stat, 12), be32(stat, 14))
+    else {
+        return Vec::new();
+    };
+    if be16(stat, 0) != Some(1) || size < 8 {
+        return Vec::new();
+    }
+    let tag_of = |axis: u16| -> Option<[u8; 4]> {
+        if axis >= count {
+            return None;
+        }
+        let at = axes as usize + axis as usize * size as usize;
+        stat.get(at..at + 4).map(|t| [t[0], t[1], t[2], t[3]])
+    };
+    let offsets = offsets as usize;
+    (0..values as usize)
+        .filter_map(|i| {
+            let at = offsets + be16(stat, offsets + i * 2)? as usize;
+            let format = be16(stat, at)?;
+            let tag = tag_of(be16(stat, at + 2)?)?;
+            let name_id = be16(stat, at + 6)?;
+            let value = fixed(be32(stat, at + 8)?);
+            let (min, max) = match format {
+                1 | 3 => (value, value),
+                2 => (fixed(be32(stat, at + 12)?), fixed(be32(stat, at + 16)?)),
+                _ => return None,
+            };
+            Some(AxisValue { tag, min, max, name_id })
+        })
+        .collect()
+}
+
+/// DWRITE_FONT_STRETCH (and OS/2's width class) of a `wdth` axis value
+/// (percent of normal): the nearest of the nine.
+pub fn stretch_of_width(width: f32) -> u32 {
+    const WIDTHS: [f32; 9] = [50.0, 62.5, 75.0, 87.5, 100.0, 112.5, 125.0, 150.0, 200.0];
+    let nearest = WIDTHS.iter().enumerate().min_by(|a, b| (a.1 - width).abs().total_cmp(&(b.1 - width).abs())).map_or(4, |(i, _)| i);
+    nearest as u32 + 1
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -579,7 +665,67 @@ mod tests {
         let data = crate::win32::fonts::FaceData::parse(std::sync::Arc::new(font), 0);
         let fvar = data.table(b"fvar").unwrap();
         assert_eq!(axes(fvar), [Axis { tag: *b"wght", min: 100.0, default: 400.0, max: 900.0, hidden: false, name_id: 256 }]);
-        assert_eq!(instances(fvar), [Instance { name_id: 257, values: vec![900.0] }, Instance { name_id: 258, values: vec![100.0] }]);
+        assert_eq!(
+            instances(fvar),
+            [Instance { name_id: 257, values: vec![900.0], postscript_name_id: None }, Instance { name_id: 258, values: vec![100.0], postscript_name_id: None }]
+        );
+    }
+
+    fn full_font_table(tag: &[u8; 4]) -> Vec<u8> {
+        let font = crate::win32::fontvar::test_font::full_variable_font();
+        let data = crate::win32::fonts::FaceData::parse(std::sync::Arc::new(font), 0);
+        data.table(tag).unwrap().to_vec()
+    }
+
+    #[test]
+    fn an_instance_may_have_a_postscript_name_of_its_own() {
+        let fvar = full_font_table(b"fvar");
+        let found = instances(&fvar);
+        assert_eq!(found.iter().map(|i| (i.name_id, i.values[0])).collect::<Vec<_>>(), [(257, 100.0), (258, 400.0), (259, 700.0), (260, 900.0)]);
+        assert_eq!(found.iter().map(|i| i.postscript_name_id).collect::<Vec<_>>(), [None, None, None, Some(261)], "0xFFFF is none");
+    }
+
+    #[test]
+    fn mvar_varies_a_font_wide_value_by_its_tag() {
+        let mvar = full_font_table(b"MVAR");
+        assert_eq!(metric_delta(&mvar, b"hcla", &[1.0]), 100.0);
+        assert_eq!(metric_delta(&mvar, b"hcla", &[0.5]), 50.0);
+        assert_eq!(metric_delta(&mvar, b"xhgt", &[1.0]), 50.0);
+        assert_eq!(metric_delta(&mvar, b"xhgt", &[-1.0]), 0.0, "outside the region");
+        assert_eq!(metric_delta(&mvar, b"cpht", &[1.0]), 0.0, "a value it does not vary");
+        assert_eq!(metric_delta(&mvar, b"hcla", &[0.0]), 0.0, "the default instance");
+        assert_eq!(metric_delta(&mvar[..10], b"hcla", &[1.0]), 0.0, "a cut-off table");
+    }
+
+    #[test]
+    fn vvar_varies_a_glyphs_advance_height() {
+        let vvar = full_font_table(b"VVAR");
+        assert_eq!(vertical_advance_delta(&vvar, 1, &[1.0]), Some(40.0));
+        assert_eq!(vertical_advance_delta(&vvar, 1, &[0.25]), Some(10.0));
+        assert_eq!(vertical_advance_delta(&vvar, 2, &[1.0]), Some(0.0));
+    }
+
+    #[test]
+    fn stat_names_axis_values_and_ranges_but_no_combinations() {
+        let stat = full_font_table(b"STAT");
+        assert_eq!(
+            axis_values(&stat),
+            [
+                AxisValue { tag: *b"wght", min: 100.0, max: 100.0, name_id: 257 },
+                AxisValue { tag: *b"wght", min: 400.0, max: 400.0, name_id: 258 },
+                AxisValue { tag: *b"wght", min: 600.0, max: 800.0, name_id: 259 },
+            ]
+        );
+        assert!(axis_values(&stat[..12]).is_empty());
+    }
+
+    #[test]
+    fn a_width_is_the_nearest_of_the_nine_stretches() {
+        assert_eq!(stretch_of_width(100.0), 5);
+        assert_eq!(stretch_of_width(75.0), 3);
+        assert_eq!(stretch_of_width(80.0), 3);
+        assert_eq!(stretch_of_width(30.0), 1);
+        assert_eq!(stretch_of_width(300.0), 9);
     }
 }
 
@@ -588,8 +734,8 @@ mod tests {
 /// `gvar` moves two of its points and its right phantom point towards
 /// 900 (the others inferred), glyph 2 that square placed 10 units right,
 /// moved back towards 100.
-#[cfg(test)]
-pub(crate) mod test_font {
+#[cfg(any(test, feature = "testing"))]
+pub mod test_font {
     #[allow(unused_imports)]
     use crate::platform as std;
     #[allow(unused_imports)]
@@ -620,7 +766,12 @@ pub(crate) mod test_font {
         ((v * 65536.0) as i32).to_be_bytes()
     }
 
-    pub(crate) fn variable_font() -> Vec<u8> {
+    pub fn variable_font() -> Vec<u8> {
+        let tables = base_tables();
+        sfnt(&tables.iter().map(|(t, d)| (t, d.clone())).collect::<Vec<_>>())
+    }
+
+    fn base_tables() -> Vec<([u8; 4], Vec<u8>)> {
         let mut head = vec![0; 54];
         head[0..4].copy_from_slice(&[0, 1, 0, 0]);
         head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
@@ -680,6 +831,127 @@ pub(crate) mod test_font {
             gvar.push(0);
         }
         gvar.extend_from_slice(&two);
-        sfnt(&[(b"head", head), (b"maxp", maxp), (b"hhea", hhea), (b"hmtx", hmtx), (b"loca", loca), (b"glyf", glyf), (b"fvar", fvar), (b"gvar", gvar)])
+        vec![(*b"head", head), (*b"maxp", maxp), (*b"hhea", hhea), (*b"hmtx", hmtx), (*b"loca", loca), (*b"glyf", glyf), (*b"fvar", fvar), (*b"gvar", gvar)]
+    }
+
+    /// An item variation store of one region (0 to +1 on the one axis,
+    /// peaking at +1) and one item per delta, 16-bit.
+    pub fn store(deltas: &[i16]) -> Vec<u8> {
+        let mut out = vec![0, 1, 0, 0, 0, 12, 0, 1, 0, 0, 0, 22];
+        out.extend_from_slice(&[0, 1, 0, 1, 0, 0, 0x40, 0, 0x40, 0]);
+        out.extend_from_slice(&(deltas.len() as u16).to_be_bytes());
+        out.extend_from_slice(&[0, 1, 0, 1, 0, 0]);
+        for d in deltas {
+            out.extend_from_slice(&d.to_be_bytes());
+        }
+        out
+    }
+
+    /// A `name` table of these (id, English text) entries, Windows
+    /// Unicode.
+    pub fn name_table(entries: &[(u16, &str)]) -> Vec<u8> {
+        let mut out = vec![0, 0];
+        out.extend_from_slice(&(entries.len() as u16).to_be_bytes());
+        out.extend_from_slice(&(6 + entries.len() as u16 * 12).to_be_bytes());
+        let mut strings = Vec::new();
+        for &(id, text) in entries {
+            let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            for v in [3u16, 1, 0x409, id, bytes.len() as u16, strings.len() as u16] {
+                out.extend_from_slice(&v.to_be_bytes());
+            }
+            strings.extend_from_slice(&bytes);
+        }
+        out.extend_from_slice(&strings);
+        out
+    }
+
+    /// `variable_font` with names, OS/2, vertical metrics and the
+    /// tables that vary the rest (#392): four named instances (Thin
+    /// 100, Regular 400 (the default), Bold 700, Black 900 with a
+    /// PostScript name of its own); `MVAR` adding up to 100 to the
+    /// Windows ascent and 50 to the x-height towards 900; `vmtx` (each
+    /// glyph 1000 high, 100 above its box) with `VVAR` adding up to 40
+    /// to glyph 1's height; `STAT` naming weights 100 (Thin), 400
+    /// (Regular, linked to 700), 600 to 800 (Bold) and a format-4
+    /// combination.
+    pub fn full_variable_font() -> Vec<u8> {
+        let mut tables: Vec<([u8; 4], Vec<u8>)> = base_tables().into_iter().filter(|(t, _)| t != b"fvar").collect();
+        let mut fvar = vec![0, 1, 0, 0, 0, 16, 0, 2, 0, 1, 0, 20, 0, 4, 0, 10];
+        fvar.extend_from_slice(b"wght");
+        for v in [100.0, 400.0, 900.0] {
+            fvar.extend_from_slice(&fixed(v));
+        }
+        fvar.extend_from_slice(&[0, 0, 1, 0]);
+        for (name, v, ps) in [(257u16, 100.0, 0xFFFFu16), (258, 400.0, 0xFFFF), (259, 700.0, 0xFFFF), (260, 900.0, 261)] {
+            fvar.extend_from_slice(&name.to_be_bytes());
+            fvar.extend_from_slice(&[0, 0]);
+            fvar.extend_from_slice(&fixed(v));
+            fvar.extend_from_slice(&ps.to_be_bytes());
+        }
+        let name = name_table(&[
+            (1, "Test Var"),
+            (2, "Regular"),
+            (4, "Test Var Regular"),
+            (6, "TestVar-Regular"),
+            (256, "Weight"),
+            (257, "Thin"),
+            (258, "Regular"),
+            (259, "Bold"),
+            (260, "Black"),
+            (261, "TestVar-Heavy"),
+        ]);
+        let mut os2 = vec![0; 96];
+        os2[0..2].copy_from_slice(&4u16.to_be_bytes());
+        os2[4..6].copy_from_slice(&400u16.to_be_bytes());
+        os2[6..8].copy_from_slice(&5u16.to_be_bytes());
+        os2[62..64].copy_from_slice(&0x40u16.to_be_bytes());
+        os2[74..76].copy_from_slice(&900u16.to_be_bytes());
+        os2[76..78].copy_from_slice(&250u16.to_be_bytes());
+        os2[86..88].copy_from_slice(&450u16.to_be_bytes());
+        os2[88..90].copy_from_slice(&650u16.to_be_bytes());
+        // MVAR: two records of 8 bytes, the store after them.
+        let mut mvar = vec![0, 1, 0, 0, 0, 0, 0, 8, 0, 2, 0, 28];
+        mvar.extend_from_slice(b"hcla");
+        mvar.extend_from_slice(&[0, 0, 0, 0]);
+        mvar.extend_from_slice(b"xhgt");
+        mvar.extend_from_slice(&[0, 0, 0, 1]);
+        mvar.extend_from_slice(&store(&[100, 50]));
+        let mut vhea = vec![0; 36];
+        vhea[0..4].copy_from_slice(&[0, 1, 0x10, 0]);
+        vhea[34..36].copy_from_slice(&3u16.to_be_bytes());
+        let vmtx: Vec<u8> = (0..3).flat_map(|_| [1000u16.to_be_bytes(), 100i16.to_be_bytes()].concat()).collect();
+        let mut vvar = vec![0, 1, 0, 0, 0, 0, 0, 24];
+        vvar.extend_from_slice(&[0; 16]);
+        vvar.extend_from_slice(&store(&[0, 40, 0]));
+        // STAT 1.1: one design axis, four values.
+        let mut stat = vec![0, 1, 0, 1, 0, 8, 0, 1, 0, 0, 0, 20, 0, 4, 0, 0, 0, 28, 0, 2];
+        stat.extend_from_slice(b"wght");
+        stat.extend_from_slice(&[1, 0, 0, 0]);
+        for offset in [8u16, 20, 36, 56] {
+            stat.extend_from_slice(&offset.to_be_bytes());
+        }
+        stat.extend_from_slice(&[0, 1, 0, 0, 0, 0, 1, 1]);
+        stat.extend_from_slice(&fixed(100.0));
+        stat.extend_from_slice(&[0, 3, 0, 0, 0, 2, 1, 2]);
+        stat.extend_from_slice(&fixed(400.0));
+        stat.extend_from_slice(&fixed(700.0));
+        stat.extend_from_slice(&[0, 2, 0, 0, 0, 0, 1, 3]);
+        for v in [700.0, 600.0, 800.0] {
+            stat.extend_from_slice(&fixed(v));
+        }
+        stat.extend_from_slice(&[0, 4, 0, 1, 0, 0, 1, 4, 0, 0]);
+        stat.extend_from_slice(&fixed(900.0));
+        tables.extend([
+            (*b"fvar", fvar),
+            (*b"name", name),
+            (*b"OS/2", os2),
+            (*b"MVAR", mvar),
+            (*b"vhea", vhea),
+            (*b"vmtx", vmtx),
+            (*b"VVAR", vvar),
+            (*b"STAT", stat),
+        ]);
+        tables.sort_by_key(|t| t.0);
+        sfnt(&tables.iter().map(|(t, d)| (t, d.clone())).collect::<Vec<_>>())
     }
 }

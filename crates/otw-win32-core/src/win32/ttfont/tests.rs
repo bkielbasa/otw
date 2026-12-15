@@ -462,6 +462,50 @@ fn names_and_pitches_choose_a_face() {
     assert!(italic.face.style != 0 || italic.oblique);
 }
 
+#[test]
+fn a_logfont_selects_a_variable_fonts_named_instance_and_draws_it_there() {
+    // #392: Test Var's instances Thin (100), Bold (700) and Black (900)
+    // beside its default Regular (400).
+    let db = fonts::FontDb::from_bytes(vec![("TESTVAR.TTF".into(), Arc::new(crate::win32::fontvar::test_font::full_variable_font()))]);
+    let state = State::default();
+    let lf = |face: &str, weight: i32| LogFont {
+        height: -10,
+        width: 0,
+        escapement: 0,
+        weight,
+        italic: false,
+        underline: false,
+        strike: false,
+        charset: 0,
+        pitch: 0,
+        quality: 0,
+        face: face.as_bytes().to_vec(),
+    };
+    let regular = Font::realize_in(&db, &state, &lf("Test Var", 400)).unwrap();
+    let bold = Font::realize_in(&db, &state, &lf("Test Var", 700)).unwrap();
+    let thin = Font::realize_in(&db, &state, &lf("Test Var Thin", 400)).unwrap();
+    let black = Font::realize_in(&db, &state, &lf("Test Var Black", 0)).unwrap();
+    assert_eq!(
+        [&regular, &bold, &thin, &black].map(|f| (f.face.face_name.as_str(), f.face.weight)),
+        [("Regular", 400), ("Bold", 700), ("Thin", 100), ("Black", 900)]
+    );
+    // Glyph 1, a 500-unit square 600 wide at 400, is 660 wide at 700
+    // and 700 at 900; its box grows with it (10 pixels an em).
+    assert_eq!([&regular, &bold, &black].map(|f| f.data.horizontal(1).0), [600, 660, 700]);
+    assert_eq!(regular.glyph_metrics(1, None, false).black.0, 5);
+    assert_eq!(black.glyph_metrics(1, None, false).black.0, 6);
+    // Black's cell is MVAR's: a Windows ascent of 1000, not 900.
+    assert_eq!((regular.face.win_ascent, black.face.win_ascent), (900, 1000));
+    // A program's own copy of the font lists the instances too.
+    let faces = parse_faces(crate::win32::fontvar::test_font::full_variable_font());
+    assert_eq!(faces.iter().map(|(f, d)| (f.face_name.clone(), d.coords.len())).collect::<Vec<_>>(), [
+        ("Regular".to_string(), 0),
+        ("Thin".to_string(), 1),
+        ("Bold".to_string(), 1),
+        ("Black".to_string(), 1)
+    ]);
+}
+
 /// OTW's committed set of fonts: OTW_FONTS_DIR, else fonts/.
 fn fetched_fonts() -> Option<std::path::PathBuf> {
     let dir = std::env::var_os("OTW_FONTS_DIR")
@@ -487,7 +531,10 @@ fn the_committed_set_parses_and_stands_in_for_windows_fonts() {
         let (file, family) = (fields[3], fields[4]);
         let bytes = std::fs::read(dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
         let faces = parse_faces(bytes);
-        assert_eq!(faces.len(), 1, "{file}");
+        // One face; a variable font's named instances after it (#392):
+        // Noto Emoji's Light and Bold beside its default Regular.
+        let instances: Vec<&str> = faces[1..].iter().map(|(f, _)| f.face_name.as_str()).collect();
+        assert_eq!(instances, if file == "NotoEmoji-Regular.ttf" { vec!["Light", "Bold"] } else { vec![] }, "{file}");
         let (face, data) = &faces[0];
         assert_eq!(face.win_family, family, "{file}");
         assert!(data.glyph_count() > 1, "{file}");

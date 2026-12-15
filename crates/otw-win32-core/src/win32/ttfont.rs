@@ -96,7 +96,8 @@ struct Private {
     faces: Vec<(Face, Arc<FaceData>)>,
 }
 
-/// The faces of a font file's bytes (each face of a collection).
+/// The faces of a font file's bytes (each face of a collection, and each
+/// named instance of a variable font, #392).
 pub fn parse_faces(bytes: Vec<u8>) -> Vec<(Face, Arc<FaceData>)> {
     let data = Arc::new(bytes);
     let be32 = |at: usize| data.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])) as usize;
@@ -104,9 +105,12 @@ pub fn parse_faces(bytes: Vec<u8>) -> Vec<(Face, Arc<FaceData>)> {
     offsets
         .into_iter()
         .enumerate()
-        .filter_map(|(index, offset)| {
-            let face = fonts::describe(&data, usize::MAX, offset, index as u32)?;
-            Some((face, Arc::new(FaceData::parse(data.clone(), index as u32))))
+        .flat_map(|(index, offset)| {
+            let data = data.clone();
+            fonts::describe_all(&data, usize::MAX, offset, index as u32).into_iter().map(move |face| {
+                let parsed = Arc::new(FaceData::parse(data.clone(), index as u32).at(&face.instance));
+                (face, parsed)
+            })
         })
         .collect()
 }
