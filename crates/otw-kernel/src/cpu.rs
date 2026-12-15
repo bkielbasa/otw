@@ -4596,19 +4596,19 @@ mod tests {
     }
 
     /// Two blocks that jump to each other: block A (0x1000) `add eax, 1;
-    /// jmp B`, block B (0x1005) `add ebx, 1`, then `cmp ebx, N; jne A`
-    /// (`n`: Some(N), ending at `LOOP_END`) or `jmp A` (None: for ever).
-    /// Translated, A and B are chained: the CPU runs them without going
-    /// back to its loop, and sees an exit request only in the check at the
-    /// start of each block. Stopped at A, eax == ebx; at B, eax == ebx + 1.
+    /// jmp B`, block B (0x1005) `add ebx, 1`, then `cmp ebx, ecx; jne A`
+    /// (`n`: Some(N), the limit in ecx, ending at `LOOP_END`) or `jmp A`
+    /// (None: for ever). Translated, A and B are chained: the CPU runs
+    /// them without going back to its loop, and sees an exit request only
+    /// in the check at the start of each block. Stopped at A, eax == ebx;
+    /// at B, eax == ebx + 1.
     fn two_blocks(n: Option<u32>) -> Unicorn<'static, ()> {
         let mut uc = engine32(false);
         let mut code = vec![0x83, 0xC0, 0x01, 0xEB, 0x00, 0x83, 0xC3, 0x01];
         match n {
             Some(n) => {
-                code.extend([0x81, 0xFB]);
-                code.extend(n.to_le_bytes());
-                code.extend([0x75, 0xF0]);
+                code.extend([0x39, 0xCB, 0x75, 0xF4]);
+                uc.reg_write(Reg::ECX, n.into()).unwrap();
             }
             None => code.extend([0xEB, 0xF6]),
         }
@@ -4618,7 +4618,7 @@ mod tests {
 
     const BLOCK_A: u64 = 0x1000;
     const BLOCK_B: u64 = 0x1005;
-    const LOOP_END: u64 = 0x1010;
+    const LOOP_END: u64 = 0x100C;
 
     /// Where a stop left the two blocks: at the start of one of them, with
     /// the counters as that block's start has them.
@@ -4640,13 +4640,23 @@ mod tests {
     /// emulation resumed from it runs every instruction exactly once.
     /// Unicorn called a helper at every block's start for this; the check
     /// is inline now and the CPU loop sets the PC.
+    ///
+    /// #433: the loop has no end of its own until `STOPS` stops have ended
+    /// runs; only then is its limit set, a little further on. The loop had
+    /// a fixed length (20M rounds, about 40 ms), and on CI's 4-CPU Intel
+    /// Mac, busy with the other tests, the stopper thread often did not
+    /// get a CPU once before it ended: the test failed with no stop sent,
+    /// let alone lost (and a stop sent between runs is ignored). Now a
+    /// loop that ends without the stops ran 2^32 rounds, thousands of
+    /// stops of which none ended a run.
     #[test]
     fn another_threads_stops_end_chained_blocks_at_a_block_start() {
         unsafe extern "C" {
             fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
         }
-        const N: u32 = 20_000_000;
-        let mut uc = two_blocks(Some(N));
+        const STOPS: u32 = 3;
+        const ROUNDS_AFTER: u64 = 1_000_000;
+        let mut uc = two_blocks(Some(u32::MAX));
         let handle = uc.get_handle() as usize;
         let done = Arc::new(AtomicBool::new(false));
         let finished = done.clone();
@@ -4657,17 +4667,25 @@ mod tests {
                 unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
             }
         });
-        let (mut pc, mut runs) = (BLOCK_A, 0);
-        while pc != LOOP_END {
+        let (mut pc, mut stops) = (BLOCK_A, 0);
+        let mut limit = u64::from(u32::MAX);
+        loop {
             uc.emu_start(pc, LOOP_END, 0, 0).unwrap();
-            runs += 1;
             pc = assert_stopped_at_a_block_start(&uc);
+            if pc == LOOP_END {
+                break;
+            }
+            stops += 1;
+            if stops == STOPS {
+                limit = uc.reg_read(Reg::EBX).unwrap() + ROUNDS_AFTER;
+                uc.reg_write(Reg::ECX, limit).unwrap();
+            }
         }
         done.store(true, Ordering::Relaxed);
         stopper.join().unwrap();
-        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), N as u64);
-        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), N as u64);
-        assert!(runs > 1, "no stop came while the loop ran");
+        assert!(stops >= STOPS, "{} rounds ran with {stops} stops: another thread's stops were lost", u32::MAX);
+        assert_eq!(uc.reg_read(Reg::EAX).unwrap(), limit);
+        assert_eq!(uc.reg_read(Reg::EBX).unwrap(), limit);
     }
 
     /// #163: a block hook that asks to stop stops before the block's first

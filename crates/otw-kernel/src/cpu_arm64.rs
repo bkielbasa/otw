@@ -2471,6 +2471,11 @@ mod tests {
     /// #163: another host thread's `uc_emu_stop` ends chained blocks at the
     /// start of the next block, the PC there; resumed from it, every
     /// instruction runs exactly once.
+    ///
+    /// #433, as `cpu::tests` for x86: the loop has no end of its own until
+    /// `STOPS` stops have ended runs; only then is its limit set, a little
+    /// further on. A loop of a fixed length could end before a stopper
+    /// thread starved of CPUs sent its first stop.
     #[test]
     fn another_threads_stops_end_chained_blocks_at_a_block_start() {
         use crate::platform::sync::{
@@ -2480,8 +2485,10 @@ mod tests {
         unsafe extern "C" {
             fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
         }
-        const N: u64 = 20_000_000;
-        let mut uc = two_blocks(Some(N));
+        const STOPS: u32 = 3;
+        const ROUNDS_AFTER: u64 = 1_000_000;
+        const NO_END: u64 = 1 << 32;
+        let mut uc = two_blocks(Some(NO_END));
         let handle = uc.get_handle() as usize;
         let done = Arc::new(AtomicBool::new(false));
         let finished = done.clone();
@@ -2492,17 +2499,24 @@ mod tests {
                 unsafe { uc_emu_stop(handle as *mut std::ffi::c_void) };
             }
         });
-        let (mut pc, mut runs) = (BLOCK_A, 0);
-        while pc != LOOP_END {
+        let (mut pc, mut stops, mut limit) = (BLOCK_A, 0, NO_END);
+        loop {
             uc.emu_start(pc, LOOP_END, 0, 0).unwrap();
-            runs += 1;
             pc = assert_stopped_at_a_block_start(&uc);
+            if pc == LOOP_END {
+                break;
+            }
+            stops += 1;
+            if stops == STOPS {
+                limit = uc.reg_read(Reg::X1).unwrap() + ROUNDS_AFTER;
+                uc.reg_write(Reg::X2, limit).unwrap();
+            }
         }
         done.store(true, Ordering::Relaxed);
         stopper.join().unwrap();
-        assert_eq!(uc.reg_read(Reg::X0).unwrap(), N);
-        assert_eq!(uc.reg_read(Reg::X1).unwrap(), N);
-        assert!(runs > 1, "no stop came while the loop ran");
+        assert!(stops >= STOPS, "{NO_END} rounds ran with {stops} stops: another thread's stops were lost");
+        assert_eq!(uc.reg_read(Reg::X0).unwrap(), limit);
+        assert_eq!(uc.reg_read(Reg::X1).unwrap(), limit);
     }
 
     /// #163: a block hook that asks to stop stops before the block's first
