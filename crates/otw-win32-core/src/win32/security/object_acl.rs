@@ -20,10 +20,10 @@
 //!   PACKAGES groups it is one of): on the object itself, and inheritable
 //!   ones (OBJECT_INHERIT or CONTAINER_INHERIT) on the folders or keys
 //!   above it, nearest first, up to one whose DACL was set protected
-//!   (PROTECTED_DACL_SECURITY_INFORMATION). A denying ACE that names an
-//!   asked-for right denies; allowing ACEs that together cover what was
-//!   asked grant. A NULL DACL set on the object grants everyone
-//!   everything, AppContainers too.
+//!   (PROTECTED_DACL_SECURITY_INFORMATION). Allowing ACEs that together
+//!   cover what was asked grant; denying ones take nothing in this pass
+//!   (#447, #449). A NULL DACL set on the object grants an AppContainer
+//!   nothing.
 //! - The first pass stays OTW's own (`access`): the access lists Windows
 //!   puts on its folders and keys, by place. The ACEs a program sets for
 //!   users and groups are not used: OTW gives programs a NULL DACL when
@@ -38,9 +38,13 @@
 //!   AppContainer is held to them (`kernel_access`), a restricted one a
 //!   second time with its restricting SIDs, one below Medium to an
 //!   unlabelled object's implicit Medium label. An AppContainer's token
-//!   is held to a pipe's (#447) as its user and groups and again as its
-//!   package and capabilities (named events and sections still go by
-//!   `package_verdict` alone).
+//!   is held to them (#447, #449) as its user and groups and again as its
+//!   package and capabilities.
+//! - Files and keys, for an AppContainer's token (#449): the second pass
+//!   from the entries set on them and above them (`package_verdict`),
+//!   the place's own lists where those say nothing; the first pass from
+//!   them only where they deny, or are protected (`user_verdict`), else
+//!   the place's.
 //!
 //! Capabilities: a capability gates what grants it. Any capability a
 //! program grants on a file, a key or a named object (`lpacMedia`,
@@ -198,9 +202,10 @@ pub fn dacl(object: &Object) -> Option<Option<Vec<u8>>> {
     stored().get(object).map(|s| s.dacl.clone())
 }
 
-/// Forget `object`'s DACL (it is gone).
+/// Forget `object`'s DACL and label (it is gone).
 pub fn forget(object: &Object) {
     stored().remove(object);
+    labels().remove(object);
 }
 
 fn trace() -> bool {
@@ -289,57 +294,115 @@ fn package_sids(token: &Token) -> Option<Vec<Sid>> {
     Some(sids)
 }
 
-/// What the access lists set on `object` (and inherited from above it)
-/// say to `token`'s package pass for `desired` (specific rights, mapped
-/// with `mapping`): Some(true) granted, Some(false) denied, None nothing
-/// either way (no ACE for its package, its capabilities or its groups
-/// covers what was asked: the places' own access lists decide). Always
-/// None for a token in no AppContainer.
-pub fn package_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
-    let ours = package_sids(token)?;
+/// The entries of the access lists set on `object` and the folders or
+/// keys above it that apply to it, nearest first (its own, then the
+/// inheritable ones above), up to and including the first DACL set
+/// protected. None when nothing is set on the chain; Some((entries,
+/// complete)), `complete` when the chain ended at a protected DACL or a
+/// NULL one on the object itself (Some(None) entries: that NULL DACL), so
+/// nothing the places' own lists grant is inherited into it.
+fn chain_entries(object: &Object) -> Option<(Option<Vec<Ace>>, bool)> {
     let store = stored();
-    let mut left = desired;
+    let mut aces = Vec::new();
+    let mut any = false;
     for (distance, link) in object.chain().iter().enumerate() {
         let Some(entry) = store.get(link) else {
             continue;
         };
+        any = true;
         let Some(dacl) = &entry.dacl else {
-            // A NULL DACL on the object itself: open to everyone. Above,
-            // it hands nothing down.
+            // A NULL DACL on the object itself; above, it hands nothing down.
             if distance == 0 {
-                return Some(true);
+                return Some((None, true));
             }
             if entry.protected {
-                break;
+                return Some((Some(aces), true));
             }
             continue;
         };
-        for ace in acl::parse(dacl).unwrap_or_default() {
+        for mut ace in acl::parse(dacl).unwrap_or_default() {
             let applies = if distance == 0 {
                 ace.flags & INHERIT_ONLY == 0
             } else {
                 ace.flags & (OBJECT_INHERIT | CONTAINER_INHERIT) != 0 && (ace.flags & NO_PROPAGATE_INHERIT == 0 || distance == 1)
             };
-            if !applies || !ace.sid.as_ref().is_some_and(|s| ours.contains(s)) {
-                continue;
-            }
-            let mask = mapping.map(ace.mask);
-            match ace.kind {
-                ACCESS_DENIED if mask & left != 0 => return Some(false),
-                ACCESS_ALLOWED => {
-                    left &= !mask;
-                    if left == 0 {
-                        return Some(true);
-                    }
-                }
-                _ => {}
+            if applies {
+                // Inherited: it applies to the object (inherit-only no more).
+                ace.flags &= !INHERIT_ONLY;
+                aces.push(ace);
             }
         }
         if entry.protected {
-            break;
+            return Some((Some(aces), true));
         }
     }
-    None
+    any.then_some((Some(aces), false))
+}
+
+/// What the access lists set on `object` (and inherited from above it)
+/// say to `token`'s package pass for `desired` (specific rights, mapped
+/// with `mapping`): Some(true) granted, Some(false) denied, None nothing
+/// either way (the places' own access lists, inherited into it, decide).
+/// Always None for a token in no AppContainer.
+///
+/// As the windows-latest runner showed for files and keys (#449,
+/// scripts/windows-oracle/namedsec.c `appcontainer-objects`), as for
+/// pipes (#447): only allowing entries count (one denying the package,
+/// ALL APPLICATION PACKAGES or a capability, before or after the grant,
+/// took nothing); a NULL DACL grants nothing; a protected DACL that does
+/// not grant it denies (nothing above, or of the place, is inherited).
+pub fn package_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
+    let ours = package_sids(token)?;
+    let (aces, complete) = chain_entries(object)?;
+    let Some(aces) = aces else {
+        return Some(false);
+    };
+    let granted = rights_granted(&aces, &ours, &[], mapping);
+    if desired & !granted == 0 {
+        Some(true)
+    } else if complete {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// What the access lists set on `object` (and above it) say to an
+/// AppContainer token's first pass, as its user and groups, for `desired`
+/// (#449): Some(true) granted, Some(false) denied (an entry denies a
+/// right asked for before one grants it, or the chain ends protected
+/// without granting it), None nothing either way (the place's own
+/// lists, inherited, decide). A NULL DACL on the object grants it.
+/// Always None for a token in no AppContainer: OTW gives programs a NULL
+/// DACL when they ask for a file's or a key's, so a DACL built from it
+/// lacks the user's entries Windows would have kept; an AppContainer is
+/// held to it only where it is the whole story (protected), or where it
+/// denies.
+pub fn user_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
+    package_sids(token)?;
+    let (aces, complete) = chain_entries(object)?;
+    let Some(aces) = aces else {
+        return Some(true);
+    };
+    let (granted, denied) = user_rights(token, &aces, mapping);
+    if desired & !granted == 0 {
+        Some(true)
+    } else if complete || desired & denied != 0 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// What a DACL's entries grant and deny `token` as its user and groups
+/// (the first pass): allowing entries for its enabled SIDs, denying ones
+/// for those and its deny-only ones.
+fn user_rights(token: &Token, aces: &[Ace], mapping: Mapping) -> (u32, u32) {
+    let granting = token.granting_sids();
+    let mut denying = granting.clone();
+    denying.extend(token.groups().into_iter().filter(|(_, a)| a & super::token::GROUP_USE_FOR_DENY_ONLY != 0).map(|(sid, _)| sid));
+    denying.extend(token.limits.deny_only.iter().cloned());
+    rights_and_denials(aces, &granting, &denying, mapping)
 }
 
 /// The DACL a lowbox token gives what its process makes without a
@@ -542,6 +605,8 @@ pub struct Label {
 
 /// SYSTEM_MANDATORY_LABEL_NO_WRITE_UP.
 pub const NO_WRITE_UP: u32 = 1;
+/// SYSTEM_MANDATORY_LABEL_NO_READ_UP.
+pub const NO_READ_UP: u32 = 2;
 
 /// SYSTEM_MANDATORY_LABEL_ACE_TYPE.
 pub const MANDATORY_LABEL: u8 = 0x11;
@@ -607,17 +672,19 @@ const UNLABELLED: u32 = 0x0012_0000;
 ///   nothing from a DACL, only from a NULL one.
 ///
 /// An AppContainer's (lowbox) token, as the windows-latest runner showed
-/// for named pipes (#447, scripts/windows-oracle/namedsec.c, its own
-/// AppContainer and LPAC processes):
+/// for named pipes (#447) and events, mutexes, semaphores and sections
+/// (#449; scripts/windows-oracle/namedsec.c, its own AppContainer and
+/// LPAC processes):
 /// - it gets only what both passes grant: the first as above (its user
 ///   and groups), the second as its package, its capabilities and ALL
 ///   APPLICATION PACKAGES (an LPAC one: only ALL RESTRICTED APPLICATION
-///   PACKAGES), from the allowing entries alone (one denying its package
-///   took nothing when ALL APPLICATION PACKAGES was granted after it);
+///   PACKAGES), from the allowing entries alone (an entry denying its
+///   package, ALL APPLICATION PACKAGES or a capability, all rights or
+///   some, before or after the grant, took nothing);
 /// - a NULL DACL grants it nothing (the second pass finds no entry);
-/// - only a label the object has holds it (an object with none is not
-///   Medium to it: a pipe for Everyone and ALL APPLICATION PACKAGES with
-///   no label was written to by the Low AppContainer).
+/// - the label is held against Medium, not its own Low level
+///   (`label_integrity`): no label or a Medium one does not stop it, a
+///   High one does.
 ///
 /// Every right asked must be granted; MAXIMUM_ALLOWED: any right.
 /// An object with no DACL stored here (made before, or not by name) is
@@ -629,14 +696,13 @@ pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapp
         return true;
     };
     let package = package_sids(token);
-    let implicit = if package.is_some() { None } else { Some(Label { rid: super::token::MEDIUM, policy: NO_WRITE_UP }) };
-    let label = label(object).or(implicit).unwrap_or(Label { rid: 0, policy: 0 });
+    let label = label(object).unwrap_or(Label { rid: super::token::MEDIUM, policy: NO_WRITE_UP });
     let mut taken = 0;
-    if token.integrity_rid() < label.rid {
+    if label_integrity(token) < label.rid {
         if label.policy & NO_WRITE_UP != 0 {
             taken |= (mapping.write | STANDARD_WRITE) & !UNLABELLED;
         }
-        if label.policy & 2 != 0 {
+        if label.policy & NO_READ_UP != 0 {
             taken |= mapping.read & !UNLABELLED;
         }
         if wanted & taken != 0 {
@@ -650,11 +716,7 @@ pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapp
             let Ok(aces) = acl::parse(&dacl) else {
                 return false;
             };
-            let granting = token.granting_sids();
-            let mut denying = granting.clone();
-            denying.extend(token.groups().into_iter().filter(|(_, a)| a & super::token::GROUP_USE_FOR_DENY_ONLY != 0).map(|(sid, _)| sid));
-            denying.extend(token.limits.deny_only.iter().cloned());
-            let mut granted = rights_granted(&aces, &granting, &denying, mapping);
+            let mut granted = user_rights(token, &aces, mapping).0;
             if token.is_restricted() {
                 let restricting = &token.limits.restricting;
                 granted &= rights_granted(&aces, restricting, restricting, mapping);
@@ -672,10 +734,30 @@ pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapp
     wanted & !granted == 0
 }
 
+/// The integrity level an object's mandatory label is compared with for
+/// `token`: its own, but Medium for an AppContainer's (lowbox) token,
+/// whatever level it runs at (#449: the windows-latest runner's Low
+/// AppContainers, from a Medium and from a High token, wrote to objects,
+/// files and keys with no label and with a Medium no-write-up,
+/// no-read-up one, and were refused writing and reading under a High
+/// one).
+pub fn label_integrity(token: &Token) -> u32 {
+    if token.limits.app_container.is_some() {
+        super::token::MEDIUM.max(token.integrity_rid())
+    } else {
+        token.integrity_rid()
+    }
+}
+
 /// What a DACL's entries grant a set of SIDs (`granting`, and `denying`
 /// for the denying entries), in order: a right a denying entry names
 /// before an allowing one granted it is not granted.
 fn rights_granted(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: Mapping) -> u32 {
+    rights_and_denials(aces, granting, denying, mapping).0
+}
+
+/// [`rights_granted`], and the rights denied before they were granted.
+fn rights_and_denials(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: Mapping) -> (u32, u32) {
     let (mut granted, mut denied) = (0, 0);
     for ace in aces {
         let Some(sid) = &ace.sid else { continue };
@@ -689,7 +771,7 @@ fn rights_granted(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: Mapp
             _ => {}
         }
     }
-    granted
+    (granted, denied)
 }
 
 /// Whether `token` holds the capability `name` (an AppContainer's).
@@ -772,17 +854,18 @@ mod tests {
         set(folder.clone(), Some(&acl::build(&[grant(ACCESS_ALLOWED, 0x07, 0x1, package.clone())])), false).unwrap();
         assert_eq!(package_verdict(&cdm, &file("C:\\Data421\\Cdm\\x.bin").unwrap(), 0x1, FILE_MAPPING), Some(true));
         assert_eq!(package_verdict(&cdm, &inside, 0x1, FILE_MAPPING), None, "two levels down");
-        // A protected DACL below stops what comes from above.
+        // A protected DACL below stops what comes from above, and what
+        // the place grants (#449): denied.
         set(folder.clone(), Some(&acl::build(&[grant(ACCESS_ALLOWED, 3, 0x1, package.clone())])), false).unwrap();
         set(file("C:\\Data421\\Cdm\\sub").unwrap(), Some(&acl::build(&[])), true).unwrap();
-        assert_eq!(package_verdict(&cdm, &inside, 0x1, FILE_MAPPING), None);
+        assert_eq!(package_verdict(&cdm, &inside, 0x1, FILE_MAPPING), Some(false));
         forget(&file("C:\\Data421\\Cdm\\sub").unwrap());
         assert_eq!(package_verdict(&cdm, &inside, 0x1, FILE_MAPPING), Some(true));
         forget(&folder);
     }
 
     #[test]
-    fn capabilities_and_package_groups_grant_and_denials_win() {
+    fn capabilities_and_package_groups_grant_and_denials_take_nothing() {
         let key_of = |p: &str| key(&p.split('\\').map(String::from).collect::<Vec<_>>());
         let media = key_of("HKEY_LOCAL_MACHINE\\SOFTWARE\\OTW421\\Media");
         let (lpac_media, _) = sid::capability("lpacMedia");
@@ -797,8 +880,8 @@ mod tests {
         set(all.clone(), Some(&acl::build(&[grant(ACCESS_ALLOWED, 0, 0x2_0019, Sid::parse(sid::ALL_APP_PACKAGES).unwrap())])), false).unwrap();
         assert_eq!(package_verdict(&lowbox("otw.421.caps", &[], false), &all, 0x1, KEY_MAPPING), Some(true));
         assert_eq!(package_verdict(&lowbox("otw.421.caps", &[], true), &all, 0x1, KEY_MAPPING), None);
-        // A denial for the package names a right asked for: denied, even
-        // with a capability's grant after it.
+        // A denial for the package takes nothing in this pass (#447, #449):
+        // the capability's grant after it holds.
         let package = with.limits.app_container.as_ref().unwrap().package.clone();
         set(
             media.clone(),
@@ -806,11 +889,13 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!(package_verdict(&with, &below, 0x2, KEY_MAPPING), Some(false));
+        assert_eq!(package_verdict(&with, &below, 0x2, KEY_MAPPING), Some(true));
         assert_eq!(package_verdict(&with, &below, 0x1, KEY_MAPPING), Some(true));
-        // A NULL DACL on the object: open.
+        // A NULL DACL on the object grants an AppContainer nothing (#449);
+        // its first pass, everything.
         set(all.clone(), None, false).unwrap();
-        assert_eq!(package_verdict(&lowbox("otw.421.caps", &[], true), &all, 0x2, KEY_MAPPING), Some(true));
+        assert_eq!(package_verdict(&lowbox("otw.421.caps", &[], true), &all, 0x2, KEY_MAPPING), Some(false));
+        assert_eq!(user_verdict(&lowbox("otw.421.caps", &[], true), &all, 0x2, KEY_MAPPING), Some(true));
         assert_eq!(dacl(&all), Some(None));
         forget(&all);
         forget(&media);
@@ -967,7 +1052,7 @@ mod tests {
         }
         let letters = [
             ("GA", 0x1000_0000), ("GR", 0x8000_0000), ("GW", 0x4000_0000), ("GX", 0x2000_0000), ("FA", 0x1F_01FF), ("FR", 0x12_0089), ("FW", 0x12_0116),
-            ("CC", 0x1), ("DC", 0x2), ("LC", 0x4), ("SW", 0x8), ("RP", 0x10), ("WP", 0x20), ("SD", 0x1_0000), ("RC", 0x2_0000), ("WD", 0x4_0000), ("WO", 0x8_0000),
+            ("KA", 0xF_003F), ("KR", 0x2_0019), ("KW", 0x2_0006), ("CC", 0x1), ("DC", 0x2), ("LC", 0x4), ("SW", 0x8), ("RP", 0x10), ("WP", 0x20), ("SD", 0x1_0000), ("RC", 0x2_0000), ("WD", 0x4_0000), ("WO", 0x8_0000),
         ];
         (0..text.len()).step_by(2).map(|i| letters.iter().find(|(l, _)| *l == &text[i..i + 2]).unwrap_or_else(|| panic!("{text}")).1).fold(0, |a, b| a | b)
     }
@@ -988,6 +1073,7 @@ mod tests {
                     "BA" => sid::ADMINISTRATORS.to_string(),
                     "WD" => sid::EVERYONE.to_string(),
                     "AN" => "S-1-5-7".to_string(),
+                    "RC" => "S-1-5-12".to_string(),
                     "AC" => sid::ALL_APP_PACKAGES.to_string(),
                     "LA" => "S-1-5-21-1-2-3-1000".to_string(),
                     text if text.ends_with("-500") => "S-1-5-21-1-2-3-1000".to_string(),
@@ -1297,6 +1383,273 @@ mod tests {
             forget(object);
         }
         assert_eq!(checked, 4 * 13 * 5 + 4 * 2 * 6);
+    }
+
+    /// An SDDL DACL as ACEs, flags kept (`OI`, `CI`, `IO`, `NP`, `ID`),
+    /// SIDs as [`sddl_dacl`] maps them; and whether it is protected. None
+    /// for a NULL DACL.
+    fn sddl_aces(sddl: &str, session_logon: &str) -> (Option<Vec<u8>>, bool) {
+        let dacl = &sddl[sddl.find("D:").unwrap() + 2..];
+        if dacl.starts_with("NO_ACCESS_CONTROL") {
+            return (None, false);
+        }
+        let protected = dacl.starts_with('P');
+        // Its flags (`P`, `AI`) before the first entry, left out.
+        let dacl = &dacl[dacl.find('(').unwrap_or(dacl.len())..];
+        let sddl = format!("D:{dacl}");
+        let flags: Vec<u8> = dacl[..dacl.find("S:").unwrap_or(dacl.len())]
+            .split(')')
+            .filter_map(|ace| ace.find('(').map(|at| &ace[at + 1..]))
+            .map(|ace| {
+                let text = ace.split(';').nth(1).unwrap();
+                (0..text.len()).step_by(2).fold(0, |all, i| {
+                    all | match &text[i..i + 2] {
+                        "OI" => OBJECT_INHERIT,
+                        "CI" => CONTAINER_INHERIT,
+                        "NP" => NO_PROPAGATE_INHERIT,
+                        "IO" => INHERIT_ONLY,
+                        "ID" => 0x10,
+                        other => panic!("{other}"),
+                    }
+                })
+            })
+            .collect();
+        let aces: Vec<Ace> = sddl_dacl(&sddl, session_logon).into_iter().zip(flags).map(|((kind, mask, sid), flags)| Ace::new(kind, flags, mask, sid)).collect();
+        (Some(acl::build(&aces)), protected)
+    }
+
+    /// The mandatory label of an SDDL string's SACL, if it has one.
+    fn sddl_label(sddl: &str) -> Option<Label> {
+        let sacl = &sddl[sddl.find("S:")? + 2..];
+        let ace = &sacl[sacl.find("(ML;")? + 4..];
+        let fields: Vec<&str> = ace.split(';').collect();
+        let policy = (0..fields[1].len()).step_by(2).fold(0, |all, i| {
+            all | match &fields[1][i..i + 2] {
+                "NW" => NO_WRITE_UP,
+                "NR" => NO_READ_UP,
+                "NX" => 4,
+                other => panic!("{other}"),
+            }
+        });
+        let rid = match fields[4].trim_end_matches(')') {
+            "LW" => super::super::token::LOW,
+            "ME" => super::super::token::MEDIUM,
+            "HI" => super::super::token::HIGH,
+            other => panic!("{other}"),
+        };
+        Some(Label { rid, policy })
+    }
+
+    /// The lines of an oracle block: each `  NAME:` (or `  NAME: SDDL`)
+    /// and the `    …` lines under it.
+    fn oracle_entries(block: &str) -> Vec<(String, Vec<String>)> {
+        let mut entries: Vec<(String, Vec<String>)> = Vec::new();
+        for line in block.lines() {
+            if let Some(answer) = line.strip_prefix("    ") {
+                entries.last_mut().unwrap().1.push(answer.to_string());
+            } else if let Some(entry) = line.strip_prefix("  ") {
+                entries.push((entry.to_string(), Vec::new()));
+            }
+        }
+        entries
+    }
+
+    /// The part of `text` from the line `head` to the next line that is
+    /// not indented.
+    fn oracle_section<'a>(text: &'a str, head: &str) -> &'a str {
+        let start = text.find(&format!("{head}\n")).unwrap_or_else(|| panic!("{head}"));
+        let block = &text[start + head.len() + 1..];
+        let end = block.lines().take_while(|l| l.starts_with("  ")).map(|l| l.len() + 1).sum::<usize>();
+        &block[..end]
+    }
+
+    #[test]
+    fn app_container_processes_and_named_objects_files_and_keys_match_windows() {
+        // #449: the windows-latest runner (scripts/windows-oracle/
+        // namedsec.c `appcontainer-objects`, testdata/namedsec-
+        // appcontainer-objects-windows.txt) started real AppContainer
+        // processes of otw449.appcontainer (with the capability
+        // otw449Capability, without, an LPAC one, one from the elevated
+        // token). Each opened the elevated side's events, mutexes,
+        // semaphores and sections in Global\ (all access, read or wait,
+        // modify, and CreateX), its files (read, read/write, write, data)
+        // and its keys (KEY_READ, KEY_QUERY_VALUE, KEY_SET_VALUE,
+        // KEY_READ|KEY_WRITE), each with the descriptors printed: none,
+        // Everyone, ALL APPLICATION PACKAGES, ALL RESTRICTED APPLICATION
+        // PACKAGES, the package, the capability, denials of each, NULL
+        // DACLs, labelled Low, Medium or High or not, and folders and keys
+        // with inheritable entries. Then it made objects of its own, and
+        // the elevated side and the filtered token opened them by name.
+        use super::super::access::{registry, sandbox_allows, Decision, FileOp, RegOp};
+        use crate::win32::kobj::{object_name_in, shadowed};
+        let windows = include_str!("testdata/namedsec-appcontainer-objects-windows.txt");
+        let field = |prefix: &str| windows.lines().find_map(|l| l.strip_prefix(prefix)).unwrap();
+        let package = Sid::parse(field("package otw449.appcontainer ")).unwrap();
+        let capability = Sid::parse(field("capability otw449Capability ")).unwrap();
+        assert_eq!(package, sid::app_container("otw449.appcontainer"));
+        assert_eq!(capability, sid::capability("otw449Capability").0);
+        // GetAppContainerNamedObjectPath: the directory OTW keeps its names in.
+        let dir = format!("AppContainerNamedObjects\\{package}\\");
+        assert_eq!(format!("{}\\", field("GetAppContainerNamedObjectPath ")), dir);
+        let session_logon = windows.lines().find_map(|l| l.trim().strip_prefix("group ")?.strip_suffix(" attrs 0xc0000007")).unwrap();
+        let kernel_name = |answer: &str| answer.split_once(", named ").map(|(_, n)| n.replace("\\Sessions\\2\\", "\\"));
+        let key_of = |name: &str| format!("\\{name}");
+        let high = admin(true);
+        let filtered = oracle_token("filtered-same-logon");
+        let boxed = |base: &Token, caps: bool, lpac: bool| {
+            base.lowbox(AppContainer { package: package.clone(), capabilities: if caps { vec![capability.clone()] } else { Vec::new() }, lpac })
+        };
+        let children = [
+            ("ac", boxed(&filtered, true, false)),
+            ("ac-nocap", boxed(&filtered, false, false)),
+            ("lpac", boxed(&filtered, true, true)),
+            ("ac-elevated", boxed(&high, true, false)),
+        ];
+        // What the elevated side made, with the descriptors printed.
+        let mut objects = Vec::new();
+        for (i, (name, _)) in oracle_entries(oracle_section(windows, "the elevated side's objects:")).iter().enumerate() {
+            let (name, sddl) = name.split_once(": ").unwrap();
+            let object = Object::Kernel(u64::MAX - 44_900 - i as u64);
+            let (dacl, _) = sddl_aces(sddl, session_logon);
+            set(object.clone(), dacl.as_deref(), false).unwrap();
+            if let Some(label) = sddl_label(sddl) {
+                set_label(object.clone(), label);
+            }
+            objects.push((name.to_string(), object));
+        }
+        assert_eq!(objects.len(), 4 * 21);
+        // Files: below C:\otw449. One made with a descriptor has that DACL
+        // and no other (CreateFile and CreateDirectory inherit nothing
+        // then): protected here.
+        let mut files = Vec::new();
+        for (entry, _) in oracle_entries(oracle_section(windows, "the elevated side's files:")) {
+            let (path, sddl) = entry.split_once(": ").unwrap();
+            let object = file(path).unwrap();
+            let made_with_one = !path.ends_with("f_nosa") && !path.ends_with("\\inherited");
+            if made_with_one {
+                let (dacl, protected) = sddl_aces(sddl, session_logon);
+                let _ = protected;
+                set(object.clone(), dacl.as_deref(), true).unwrap();
+                if let Some(label) = sddl_label(sddl) {
+                    set_label(object.clone(), label);
+                }
+            }
+            files.push(path.to_string());
+        }
+        assert_eq!(files.len(), 1 + 21 + 8);
+        // Keys: HKCU\Software\otw449\…, the user's own hive.
+        let hkcu = |token: &Token, path: &str| -> Vec<String> {
+            let mut parts = token.hkcu();
+            parts.extend(path.strip_prefix("HKCU\\").unwrap().split('\\').map(String::from));
+            parts
+        };
+        let mut keys = Vec::new();
+        for (entry, _) in oracle_entries(oracle_section(windows, "the elevated side's keys:")) {
+            let (path, sddl) = entry.split_once(": ").unwrap();
+            let object = key(&hkcu(&filtered, path));
+            if !path.ends_with("\\nosa") && !path.ends_with("\\inherited") {
+                let (dacl, protected) = sddl_aces(sddl, session_logon);
+                set(object.clone(), dacl.as_deref(), protected || !path.ends_with("\\otw449")).unwrap();
+                if let Some(label) = sddl_label(sddl) {
+                    set_label(object.clone(), label);
+                }
+            }
+            keys.push(path.to_string());
+        }
+        assert_eq!(keys.len(), 1 + 21 + 8);
+        let mut checked = 0;
+        for (tag, token) in &children {
+            let start = windows.find(&format!("== child {tag} (")).expect(tag);
+            let block = &windows[start..];
+            let block = &block[..block[1..].find("\n== child").map_or(block.len(), |n| n + 2)];
+            // The elevated side's objects in Global\: opened there (the
+            // kernel named \BaseNamedObjects\X) as both passes give it;
+            // CreateX made its own in its directory's Global.
+            let opened = oracle_entries(oracle_section(block, &format!("the elevated side's objects, as {tag}:")));
+            assert_eq!(opened.len(), objects.len());
+            for ((name, answers), (made, object)) in opened.iter().zip(&objects) {
+                assert_eq!(name.trim_end_matches(':'), made);
+                let (mapping, rights) = kind_of(made);
+                let key = object_name_in(made, Some(&package));
+                for (desired, answer) in rights.iter().zip(answers) {
+                    assert_eq!(kernel_access(token, object, *desired, mapping), answer.contains(": ok"), "{tag}: {made}: {answer}");
+                    if let Some(named) = kernel_name(answer) {
+                        assert_eq!(key_of(&shadowed(&key).unwrap().replace("Global\\", "BaseNamedObjects\\")), named, "{tag}: {made}");
+                    }
+                    checked += 1;
+                }
+                assert_eq!(kernel_name(&answers[3]).unwrap(), key_of(&key), "{tag}: {made}");
+                assert!(!answers[3].contains("ALREADY_EXISTS"), "{tag}: {made}");
+            }
+            // In its own directory (`Local\`): all granted, whatever the
+            // descriptor.
+            for (name, answers) in oracle_entries(oracle_section(block, &format!("the elevated side's objects in its directory, as {tag}:"))) {
+                let name = name.trim_end_matches(':');
+                assert!(object_name_in(name, Some(&package)).starts_with(&dir), "{name}");
+                assert!(answers.iter().all(|a| a.contains(": ok")), "{tag}: {name}");
+                checked += 1;
+            }
+            // Files.
+            let opened = oracle_entries(oracle_section(block, &format!("the elevated side's files, as {tag}:")));
+            assert_eq!(opened.len(), files.len() - 1);
+            for (name, answers) in &opened {
+                let path = name.trim_end_matches(':');
+                for (ops, answer) in [&[FileOp::Read][..], &[FileOp::Read, FileOp::Write], &[FileOp::Write], &[FileOp::Read, FileOp::Write]].iter().zip(answers) {
+                    let otw = ops.iter().all(|op| sandbox_allows(token, *op, path));
+                    assert_eq!(otw, answer.contains(": ok"), "{tag}: {path}: {answer}");
+                    checked += 1;
+                }
+            }
+            // Keys.
+            let opened = oracle_entries(oracle_section(block, &format!("the elevated side's keys, as {tag}:")));
+            assert_eq!(opened.len(), keys.len() - 1);
+            for (name, answers) in &opened {
+                let path = hkcu(token, name.trim_end_matches(':'));
+                for (ops, answer) in [&[RegOp::Read][..], &[RegOp::Read], &[RegOp::Write], &[RegOp::Read, RegOp::Write]].iter().zip(answers) {
+                    let otw = ops.iter().all(|op| registry(token, *op, &path) != Decision::Deny);
+                    assert_eq!(otw, answer.contains(": ok"), "{tag}: {name}: {answer}");
+                    checked += 1;
+                }
+            }
+            // Its own objects: in its directory (`Global\` in its own
+            // Global), opened by itself; the elevated side and the filtered
+            // token find them by the directory's full name only.
+            let made = oracle_entries(oracle_section(block, "its own objects:"));
+            let mut keys_made = Vec::new();
+            for (entry, lines) in &made {
+                let (name, _) = entry.split_once(": ").unwrap();
+                let key = object_name_in(name, Some(&package));
+                assert_eq!(key_of(&key), lines[0].strip_prefix("named ").unwrap().replace("\\Sessions\\2\\", "\\"), "{tag}: {name}");
+                keys_made.push(key);
+                checked += 1;
+            }
+            assert_eq!(keys_made.len(), 16);
+            for (name, answers) in oracle_entries(oracle_section(block, "its own objects, opened by itself:")) {
+                let key = object_name_in(name.trim_end_matches(':'), Some(&package));
+                assert!(keys_made.contains(&key) && key.starts_with(&dir) && answers[0].contains(": ok"), "{tag}: {name}");
+            }
+            for who in ["elevated side", "filtered Medium token"] {
+                for (name, answers) in oracle_entries(oracle_section(block, &format!("its objects, from the {who}:"))) {
+                    let key = object_name_in(name.trim_end_matches(':'), None);
+                    assert_eq!(keys_made.contains(&key), answers[0].contains(": ok"), "{tag}: {who}: {name}: {}", answers[0]);
+                    checked += 1;
+                }
+            }
+        }
+        for (_, object) in &objects {
+            labels().remove(object);
+            forget(object);
+        }
+        for path in &files {
+            labels().remove(&file(path).unwrap());
+            forget(&file(path).unwrap());
+        }
+        for path in &keys {
+            let object = key(&hkcu(&filtered, path));
+            labels().remove(&object);
+            forget(&object);
+        }
+        assert_eq!(checked, 4 * (84 * 3 + 20 + 29 * 4 + 29 * 4 + 16 + 2 * 28));
     }
 
     #[test]

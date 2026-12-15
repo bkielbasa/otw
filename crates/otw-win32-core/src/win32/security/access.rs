@@ -281,15 +281,23 @@ pub fn file_label(path: &str) -> u32 {
 pub fn sandbox_allows(token: &Token, op: FileOp, path: &str) -> bool {
     let parts = components(path);
     let grants = file_grants(token, parts.as_deref(), op);
-    let package = || match super::object_acl::file(path).and_then(|object| super::object_acl::package_verdict(token, &object, op.rights(), super::object_acl::FILE_MAPPING)) {
-        Some(verdict) => verdict,
-        None => token.package_granted(&grants),
+    // What a program set on the file or above it, for an AppContainer
+    // (#421, #449); else the place's own lists.
+    let object = super::object_acl::file(path);
+    let set = |verdict: fn(&Token, &super::object_acl::Object, u32, super::object_acl::Mapping) -> Option<bool>| {
+        object.as_ref().and_then(|object| verdict(token, object, op.rights(), super::object_acl::FILE_MAPPING))
     };
-    if !token.user_granted_by(&grants) || !package() {
+    let user = || set(super::object_acl::user_verdict).unwrap_or_else(|| token.user_granted_by(&grants));
+    let package = || set(super::object_acl::package_verdict).unwrap_or_else(|| token.package_granted(&grants));
+    if !user() || !package() {
         trace_denial(token, "grants", path);
         return false;
     }
-    if op.writes() && token.integrity_rid() < file_label(path) {
+    // Its label: one set on it, else the place's (Low or Medium,
+    // no-write-up).
+    let label = object.as_ref().and_then(super::object_acl::label).unwrap_or(super::object_acl::Label { rid: file_label(path), policy: super::object_acl::NO_WRITE_UP });
+    let held = if op.writes() { label.policy & super::object_acl::NO_WRITE_UP != 0 } else { label.policy & super::object_acl::NO_READ_UP != 0 };
+    if held && super::object_acl::label_integrity(token) < label.rid {
         trace_denial(token, "integrity", path);
         return false;
     }
@@ -432,15 +440,18 @@ pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
     // KEY_QUERY_VALUE, KEY_SET_VALUE: what a program's access list on
     // the key, or above it, grants its package or capabilities (#421).
     let rights = if op == RegOp::Read { 0x1 } else { 0x2 };
-    let package = match super::object_acl::package_verdict(token, &super::object_acl::key(path), rights, super::object_acl::KEY_MAPPING) {
-        Some(verdict) => verdict,
-        None => token.package_granted(&granted),
-    };
-    if !token.user_granted_by(&granted) || !package {
+    let object = super::object_acl::key(path);
+    let package = super::object_acl::package_verdict(token, &object, rights, super::object_acl::KEY_MAPPING).unwrap_or_else(|| token.package_granted(&granted));
+    let user = super::object_acl::user_verdict(token, &object, rights, super::object_acl::KEY_MAPPING).unwrap_or_else(|| token.user_granted_by(&granted));
+    if !user || !package {
         trace_denial(token, "grants", &path.join("\\"));
         return Decision::Deny;
     }
-    if op == RegOp::Write && token.integrity_rid() < token::MEDIUM {
+    // A key with no label is Medium, which holds a Low token but not an
+    // AppContainer's (#449).
+    let label = super::object_acl::label(&object).unwrap_or(super::object_acl::Label { rid: token::MEDIUM, policy: super::object_acl::NO_WRITE_UP });
+    let held = if op == RegOp::Write { label.policy & super::object_acl::NO_WRITE_UP != 0 } else { label.policy & super::object_acl::NO_READ_UP != 0 };
+    if held && super::object_acl::label_integrity(token) < label.rid {
         trace_denial(token, "integrity", &path.join("\\"));
         return Decision::Deny;
     }
@@ -565,11 +576,19 @@ mod tests {
         set(data, &[Ace::new(ACCESS_ALLOWED, 3, 0xA000_0000, package.clone())]);
         assert_eq!(check(&cdm, Read, &format!("{data}\\manifest.json")), Decision::Allow);
         assert_eq!(check(&cdm, List, data), Decision::Allow);
-        // Read and execute only: no writing, and a full grant still does
-        // not let a low process write a medium file.
+        // Read and execute only: no writing; a full grant lets it write:
+        // an AppContainer is held to labels as if Medium (#449), so the
+        // file's implicit Medium label does not stop it.
         assert_eq!(check(&cdm, Write, &format!("{data}\\x.bin")), Decision::Deny);
         set(data, &[Ace::new(ACCESS_ALLOWED, 3, 0x1000_0000, package.clone())]);
-        assert_eq!(check(&cdm, Write, &format!("{data}\\x.bin")), Decision::Deny, "no write up");
+        assert_eq!(check(&cdm, Write, &format!("{data}\\x.bin")), Decision::Allow);
+        // A High label set on it does.
+        object_acl::set_label(object_acl::file(&format!("{data}\\x.bin")).unwrap(), object_acl::Label { rid: token::HIGH, policy: object_acl::NO_WRITE_UP });
+        assert_eq!(check(&cdm, Write, &format!("{data}\\x.bin")), Decision::Deny, "no write up to High");
+        assert_eq!(check(&cdm, Read, &format!("{data}\\x.bin")), Decision::Allow, "no-write-up only");
+        let mut low = alice();
+        assert!(low.set_integrity(token::LOW));
+        assert_eq!(sandbox_allows(&low, Write, r"C:\Users\Alice\x.bin"), false, "a Low token in no AppContainer: no write up");
         // A capability's grant is the package's, for those that hold it.
         let codecs = r"C:\Otw421Data\Codecs";
         set(codecs, &[Ace::new(ACCESS_ALLOWED, 3, 0x8000_0000, media.clone())]);
@@ -585,14 +604,18 @@ mod tests {
         let bobs = r"C:\Users\Bob\Otw421";
         set(bobs, &[Ace::new(ACCESS_ALLOWED, 3, 0x1000_0000, package.clone())]);
         assert_eq!(check(&cdm, Read, &format!("{bobs}\\a.txt")), Decision::Deny);
-        // A denial for the package, where its places would grant it (the
-        // programs' folder grants ALL RESTRICTED APPLICATION PACKAGES).
+        // A denial for the package takes nothing (#447, #449): the
+        // programs' folder grants ALL RESTRICTED APPLICATION PACKAGES.
+        // One for Everyone does, in the first pass.
         let program = r"C:\Program Files\Otw421";
         assert_eq!(check(&cdm, Read, &format!("{program}\\xul.dll")), Decision::Allow);
         set(program, &[Ace::new(ACCESS_DENIED, 3, 0x1, package.clone())]);
+        assert_eq!(check(&cdm, Read, &format!("{program}\\xul.dll")), Decision::Allow);
+        set(program, &[Ace::new(ACCESS_DENIED, 3, 0x1, Sid::parse(sid::EVERYONE).unwrap())]);
         assert_eq!(check(&cdm, Read, &format!("{program}\\xul.dll")), Decision::Deny);
         // The user's own token is not held to any of it.
         assert_eq!(check(&alice(), Read, &format!("{program}\\xul.dll")), Decision::Allow);
+        object_acl::forget(&object_acl::file(&format!("{data}\\x.bin")).unwrap());
         for path in [data, codecs, documents, bobs, program] {
             object_acl::forget(&object_acl::file(path).unwrap());
         }
@@ -606,11 +629,13 @@ mod tests {
         assert_eq!(registry(&cdm, RegOp::Read, &own), Decision::Deny);
         object_acl::set(object_acl::key(&own), Some(&build(&[Ace::new(ACCESS_ALLOWED, 2, 0x2_0019, package.clone())])), false).unwrap();
         assert_eq!(registry(&cdm, RegOp::Read, &key("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Otw421\\Cdm")), Decision::Allow);
-        assert_eq!(registry(&cdm, RegOp::Write, &own), Decision::Deny, "KEY_READ only (and no write up)");
+        assert_eq!(registry(&cdm, RegOp::Write, &own), Decision::Deny, "KEY_READ only");
         let machine = key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Otw421");
         assert_eq!(registry(&cdm, RegOp::Read, &machine), Decision::Allow);
         object_acl::set(object_acl::key(&machine), Some(&build(&[Ace::new(ACCESS_DENIED, 2, 0x1, package.clone())])), false).unwrap();
-        assert_eq!(registry(&cdm, RegOp::Read, &machine), Decision::Deny);
+        assert_eq!(registry(&cdm, RegOp::Read, &machine), Decision::Allow, "a denial for the package takes nothing");
+        object_acl::set(object_acl::key(&machine), None, false).unwrap();
+        assert_eq!(registry(&cdm, RegOp::Read, &machine), Decision::Deny, "a NULL DACL grants an AppContainer nothing");
         assert_eq!(registry(&alice(), RegOp::Read, &machine), Decision::Allow);
         for path in [own, machine] {
             object_acl::forget(&object_acl::key(&path));

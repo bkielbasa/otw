@@ -656,9 +656,9 @@ fn secure_created(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, a
 /// ERROR_INVALID_HANDLE for another kind's name).
 fn open(ctx: &ApiContext, name: Option<String>, kind: ObjectKind, desired: u32) -> u32 {
     let pid = ctx.shared.borrow().pid;
-    let opened = match name.map(|name| crate::win32::kobj::object_name_for(ctx, &name)) {
+    let opened = match name.map(|name| crate::win32::kobj::object_key_to_open(ctx, &name)) {
         Some(key) => crate::win32::kobj::with(|k| k.open_sync(pid, &key, kind)).and_then(|handle| {
-            // An AppContainer opens what grants its package (#421).
+            // What the object's DACL and label give the caller (#421, #438).
             if crate::win32::kobj::may_open(ctx, &key, handle, desired) {
                 Ok(handle)
             } else {
@@ -5406,6 +5406,9 @@ mod tests {
         // its capabilities or its ALL APPLICATION PACKAGES group the
         // rights asked for, as a broker's SECURITY_ATTRIBUTES or
         // SetSecurityInfo do, or as its own package's process made it.
+        // #449: and its user and groups too (the first pass), and its
+        // `Global\` names are its directory's own Global, shadowing the
+        // global one for opening.
         use crate::win32::security::{acl::{Ace, ACCESS_ALLOWED}, token::AppContainer};
         let ((broker, broker_main), (_, _, _)) = two_processes(alice());
         let package = crate::win32::security::sid::app_container("fx.sb.cdm.otw-421");
@@ -5413,32 +5416,42 @@ mod tests {
         let ((cdm, cdm_main), (other_cdm, other_main, _)) = two_processes(lowbox);
         let stranger = alice().lowbox(AppContainer { package: crate::win32::security::sid::app_container("otw-421-stranger"), capabilities: Vec::new(), lpac: true });
         let ((stranger, stranger_main), _) = two_processes(stranger);
-        // SYNCHRONIZE | EVENT_MODIFY_STATE for the package.
-        let granted = [Ace::new(ACCESS_ALLOWED, 0, 0x10_0002, package.clone())];
+        // Everyone, and SYNCHRONIZE | EVENT_MODIFY_STATE for the package.
+        let everyone_sid = crate::win32::security::Sid::parse(crate::win32::security::sid::EVERYONE).unwrap();
+        let granted = [Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, everyone_sid.clone()), Ace::new(ACCESS_ALLOWED, 0, 0x10_0002, package.clone())];
         let (event, error) = call_secured(&broker, broker_main, "CreateEventW", &[0x200, 1, 0, 0x100], "Global\\otw-421-ready", Some(&granted));
         assert!(event != 0 && error == 0);
         assert_ne!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x10_0002, 0, 0x100], "Global\\otw-421-ready", None).0, 0);
         assert_eq!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "EVENT_ALL_ACCESS");
-        assert_eq!(call_secured(&cdm, cdm_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "CreateEvent opens with all access");
         assert_eq!(call_secured(&stranger, stranger_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "another package");
-        // The broker is held to the DACL it gave too (it grants only the
-        // package): Windows' own check, #438.
-        assert_eq!(call_secured(&broker, broker_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None), (0, 5), "the DACL holds the broker too");
+        // CreateEvent makes one in its own Global, beside the global one.
+        let (own_ready, error) = call_secured(&cdm, cdm_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-421-ready", None);
+        assert!(own_ready != 0 && error == 0, "a new one");
+        assert_ne!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-ready", None).0, 0, "its own, first");
+        // A grant to the package alone fails the first pass.
+        let package_only = [Ace::new(ACCESS_ALLOWED, 0, 0x10_0002, package.clone())];
+        assert_ne!(call_secured(&broker, broker_main, "CreateEventW", &[0x200, 1, 0, 0x100], "Global\\otw-421-package", Some(&package_only)).0, 0);
+        assert_eq!(call_secured(&stranger, stranger_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-package", None), (0, 5));
+        assert_eq!(call_secured(&other_cdm, other_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-package", None), (0, 5), "no grant to its user");
         // GENERIC_ALL for ALL RESTRICTED APPLICATION PACKAGES: every LPAC.
-        let everyone = [Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, crate::win32::security::Sid::parse(crate::win32::security::sid::ALL_RESTRICTED_APP_PACKAGES).unwrap())];
+        let everyone = [
+            Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, everyone_sid.clone()),
+            Ace::new(ACCESS_ALLOWED, 0, 0x1000_0000, crate::win32::security::Sid::parse(crate::win32::security::sid::ALL_RESTRICTED_APP_PACKAGES).unwrap()),
+        ];
         let (mutex, _) = call_secured(&broker, broker_main, "CreateMutexW", &[0x200, 0, 0x100], "Global\\otw-421-lock", Some(&everyone));
         assert_ne!(mutex, 0);
         assert_ne!(call_secured(&stranger, stranger_main, "OpenMutexW", &[0x1F_0001, 0, 0x100], "Global\\otw-421-lock", None).0, 0);
-        // What a process of the package makes there grants the package.
+        // What a process of the package makes in its Global is its
+        // package's: another package's process does not find it.
         let (own, _) = call_secured(&cdm, cdm_main, "CreateSemaphoreW", &[0, 1, 1, 0x100], "Global\\otw-421-own", None);
         assert_ne!(own, 0);
         assert_ne!(call_secured(&other_cdm, other_main, "OpenSemaphoreW", &[0x1F_0003, 0, 0x100], "Global\\otw-421-own", None).0, 0);
-        assert_eq!(call_secured(&stranger, stranger_main, "OpenSemaphoreW", &[0x10_0000, 0, 0x100], "Global\\otw-421-own", None), (0, 5));
+        assert_eq!(call_secured(&stranger, stranger_main, "OpenSemaphoreW", &[0x10_0000, 0, 0x100], "Global\\otw-421-own", None), (0, 2));
         // A grant given afterwards, on the handle (SetSecurityInfo).
         let (later, _) = call_with(&broker, broker_main, "CreateEventW", &[0, 1, 0, 0x100], "Global\\otw-421-later");
         assert_eq!(call_secured(&cdm, cdm_main, "OpenEventW", &[0x10_0000, 0, 0x100], "Global\\otw-421-later", None), (0, 5));
         let mut memory = Flat(vec![0; 0x400], broker_main, 0);
-        memory.write_bytes(0x300, &crate::win32::security::acl::build(&[Ace::new(ACCESS_ALLOWED, 0, 0x10_0000, package.clone())])).unwrap();
+        memory.write_bytes(0x300, &crate::win32::security::acl::build(&[Ace::new(ACCESS_ALLOWED, 0, 0x10_0000, everyone_sid.clone()), Ace::new(ACCESS_ALLOWED, 0, 0x10_0000, package.clone())])).unwrap();
         // (handle, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, .., DACL, ..)
         let set = crate::win32::security::api::dispatch(&broker, &mut memory, "SetSecurityInfo", &[later, 6, 4, 0, 0, 0x300, 0]).unwrap().value;
         assert_eq!(set, 0, "ERROR_SUCCESS");

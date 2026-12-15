@@ -1199,6 +1199,15 @@ pub fn object_name(name: &str) -> String {
 /// GetAppContainerNamedObjectPath gives the directory
 /// (`AppContainerNamedObjects\<SID>\Name`): a broker makes the objects
 /// its AppContainer's process opens so (#396).
+///
+/// Its `Global\` names, as the windows-latest runner showed (#449,
+/// scripts/windows-oracle/namedsec.c `appcontainer-objects`, the kernel's
+/// names of what its AppContainer processes made and opened): what it
+/// makes is in its directory's own `Global` (`\Sessions\<n>\
+/// AppContainerNamedObjects\<SID>\Global\Name`, a new object even where
+/// `\BaseNamedObjects\Name` exists), and what it opens is that one if it
+/// is there, else `\BaseNamedObjects\Name` (a shadow directory:
+/// [`object_key_to_open`]).
 pub fn object_name_in(name: &str, package: Option<&crate::win32::security::Sid>) -> String {
     const DIRECTORY: &str = "AppContainerNamedObjects\\";
     let prefix = |p: &str| name.get(..p.len()).is_some_and(|start| start.eq_ignore_ascii_case(p));
@@ -1211,7 +1220,28 @@ pub fn object_name_in(name: &str, package: Option<&crate::win32::security::Sid>)
     }
     let key = object_name(name);
     match package {
-        Some(package) if !key.starts_with("Global\\") => format!("{DIRECTORY}{package}\\{key}"),
+        Some(package) => format!("{DIRECTORY}{package}\\{key}"),
+        None => key,
+    }
+}
+
+/// The global name an AppContainer's `Global\` key falls back to when
+/// opened (`AppContainerNamedObjects\<SID>\Global\Name`: `Global\Name`),
+/// None for any other key.
+pub fn shadowed(key: &str) -> Option<String> {
+    let rest = key.strip_prefix("AppContainerNamedObjects\\")?;
+    let (_, rest) = rest.split_once('\\')?;
+    rest.strip_prefix("Global\\").map(|name| format!("Global\\{name}"))
+}
+
+/// The key of the named object `name` that `ctx`'s process opens
+/// (OpenEvent, OpenFileMapping, SetNamedSecurityInfo): [`object_name_for`]'s,
+/// or for an AppContainer's `Global\` name that is not in its directory,
+/// the global one (#449).
+pub fn object_key_to_open(ctx: &crate::win32::ApiContext, name: &str) -> String {
+    let key = object_name_for(ctx, name);
+    match shadowed(&key) {
+        Some(global) if with(|k| k.named_id(&key)).is_none() => global,
         _ => key,
     }
 }
@@ -1270,49 +1300,42 @@ fn mapping_of(kernel: &Kernel, id: u64) -> crate::win32::security::object_acl::M
 }
 
 /// Whether `ctx`'s process may have `desired` (specific or generic rights)
-/// to the named object `key` it opened as `handle`.
+/// to the named object `key` it opened as `handle`: what the object's
+/// DACL and mandatory label give its token (`object_acl::kernel_access`,
+/// #438, #441, #447, #449). Objects made with no descriptor in the
+/// session's namespace grant the session's logon SID, so the logged-on
+/// user's unelevated processes open what the elevated ones made; in
+/// `Global\` an elevated process's grant the unelevated ones only
+/// reading and waiting. A sandbox's restricted token is checked a second
+/// time with its restricting SIDs, and a Low one may not write to what
+/// has no label (Medium). An AppContainer's token is checked as its user
+/// and groups and again as its package and capabilities. The token is
+/// the thread's, if it impersonates one (a sandboxed process starts on
+/// its initial token).
 ///
-/// A process in an AppContainer, as Windows' second check holds it
-/// (#421): what is in its own directory (`AppContainerNamedObjects\<SID>`,
-/// which grants its package, inherited by what is made there), and
-/// elsewhere what grants its package, one of its capabilities or its
-/// ALL APPLICATION PACKAGES group: as made by a process of its package,
-/// or by a broker that gave it access (SECURITY_ATTRIBUTES,
-/// SetSecurityInfo, SetKernelObjectSecurity).
-///
-/// Any other process: what the object's DACL and mandatory label give its
-/// token (`object_acl::kernel_access`, #438, #441). Objects made with no
-/// descriptor in the session's namespace grant the session's logon SID,
-/// so the logged-on user's unelevated processes open what the elevated
-/// ones made; in `Global\` an elevated process's grant the unelevated
-/// ones only reading and waiting. A sandbox's restricted token is checked
-/// a second time with its restricting SIDs, and a Low one may not write
-/// to what has no label (Medium). The token is the thread's, if it
-/// impersonates one (a sandboxed process starts on its initial token).
+/// What is in an AppContainer's own directory (`AppContainerNamedObjects\
+/// <SID>`) its processes open fully: the directory hands SYSTEM,
+/// Administrators, the logon SID and the package full access down to
+/// everything made there, and Windows adds those entries even to a
+/// descriptor given (a NULL DACL became the maker's default one with
+/// them; #449: the elevated side's objects made there with no
+/// descriptor, for Everyone only, and with a NULL DACL, were all opened
+/// fully by the AppContainer, LPAC ones too).
 pub fn may_open(ctx: &crate::win32::ApiContext, key: &str, handle: u32, desired: u32) -> bool {
     use crate::win32::security::object_acl;
     let token = crate::win32::security::handles::effective(ctx);
     let pid = ctx.shared.borrow().pid;
-    let Some(app_container) = &token.limits.app_container else {
-        let Some((id, mapping)) = with(|k| k.object_id(pid, handle).map(|id| (id, mapping_of(k, id)))) else {
+    if let Some(app_container) = &token.limits.app_container {
+        if key.starts_with(&format!("AppContainerNamedObjects\\{}\\", app_container.package)) {
             return true;
-        };
-        let allowed = object_acl::kernel_access(&token, &object_acl::Object::Kernel(id), desired, mapping);
-        if !allowed && std::env::var_os("OTW_TRACE_ACCESS").is_some() {
-            eprintln!("[access] {key}'s DACL or label denies {} ({desired:#x})", token.user.name);
         }
-        return allowed;
-    };
-    if key.starts_with(&format!("AppContainerNamedObjects\\{}\\", app_container.package)) {
-        return true;
     }
-    let Some(id) = with(|k| k.object_id(pid, handle)) else {
+    let Some((id, mapping)) = with(|k| k.object_id(pid, handle).map(|id| (id, mapping_of(k, id)))) else {
         return true;
     };
-    let rights = object_acl::KERNEL_MAPPING.map(desired);
-    let allowed = object_acl::package_verdict(&token, &object_acl::Object::Kernel(id), rights, object_acl::KERNEL_MAPPING) == Some(true);
+    let allowed = object_acl::kernel_access(&token, &object_acl::Object::Kernel(id), desired, mapping);
     if !allowed && std::env::var_os("OTW_TRACE_ACCESS").is_some() {
-        eprintln!("[access] sandbox (grants, AppContainer {}) denies {key} ({desired:#x})", app_container.package);
+        eprintln!("[access] {key}'s DACL or label denies {} ({desired:#x})", token.user.name);
     }
     allowed
 }
@@ -1812,7 +1835,11 @@ mod tests {
         let dir = format!("AppContainerNamedObjects\\{package}\\");
         assert_eq!(object_name_in("Foo", Some(&package)), format!("{dir}Foo"));
         assert_eq!(object_name_in("local\\Foo", Some(&package)), format!("{dir}Foo"));
-        assert_eq!(object_name_in("Global\\Foo", Some(&package)), "Global\\Foo");
+        // #449: its `Global\` is its directory's, shadowing the global one.
+        assert_eq!(object_name_in("Global\\Foo", Some(&package)), format!("{dir}Global\\Foo"));
+        assert_eq!(shadowed(&object_name_in("Global\\Foo", Some(&package))).as_deref(), Some("Global\\Foo"));
+        assert_eq!(shadowed(&format!("{dir}Foo")), None);
+        assert_eq!(shadowed("Global\\Foo"), None);
         assert_eq!(object_name_in("Foo", None), "Foo");
         let full = format!("appcontainernamedobjects\\{}\\Foo", package.to_string().to_lowercase());
         assert_eq!(object_name_in(&full, None), format!("{dir}Foo"));

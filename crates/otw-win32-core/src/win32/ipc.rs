@@ -931,7 +931,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "OpenFileMappingW" => {
             // (access, inherit, name)
             let section_name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, p(2)));
-            let section_name = kobj::object_name_for(ctx, &section_name);
+            let section_name = kobj::object_key_to_open(ctx, &section_name);
             match kobj::with(|k| k.named(me, &section_name)) {
                 Some(handle) if !kobj::may_open(ctx, &section_name, handle, p(0)) => {
                     kobj::with(|k| k.close(me, handle));

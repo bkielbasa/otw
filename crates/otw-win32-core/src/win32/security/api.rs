@@ -1313,7 +1313,7 @@ pub fn named_object(ctx: &ApiContext, name: &str, kind: u32) -> Option<super::ob
                 Some(start) if start.eq_ignore_ascii_case("\\BaseNamedObjects\\") => format!("Global\\{}", &name[18..]),
                 _ => name.to_string(),
             };
-            let key = crate::win32::kobj::object_name_for(ctx, &name);
+            let key = crate::win32::kobj::object_key_to_open(ctx, &name);
             crate::win32::kobj::with(|k| k.named_id(&key)).map(object_acl::Object::Kernel)
         }
         _ => None,
@@ -1636,8 +1636,15 @@ mod tests {
         m.write_bytes(0x6000, &super::super::acl::build(&[])).unwrap();
         assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x8000_0004, 0, 0, 0x6000, 0]), 0);
         assert_eq!(access::file(&cdm, FileOp::Read, &file, &|_| false), Decision::Deny);
-        // SetFileSecurity, from a descriptor: the file itself.
-        let descriptor = descriptor::self_relative(None, None, Some(&super::super::acl::build(&[super::super::acl::Ace::new(0, 0, 0x8000_0000, package.clone())])));
+        // SetFileSecurity, from a descriptor: the file itself (with the
+        // folder protected and empty, the file's own entries are all
+        // there is: its user's too, #449).
+        let everyone = Sid::parse(sid::EVERYONE).unwrap();
+        let descriptor = descriptor::self_relative(
+            None,
+            None,
+            Some(&super::super::acl::build(&[super::super::acl::Ace::new(0, 0, 0x8000_0000, everyone), super::super::acl::Ace::new(0, 0, 0x8000_0000, package.clone())])),
+        );
         m.write_bytes(0x7000, &descriptor).unwrap();
         wide_at(&mut m, 0x3400, &file);
         assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3400, 4, 0x7000]), 1);
