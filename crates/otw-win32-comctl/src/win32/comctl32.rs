@@ -778,6 +778,14 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
 
 const ROW_HEIGHT: i32 = 16;
 const HEADER_HEIGHT: i32 = 18;
+/// The views (LVS_TYPEMASK of the style, or LVM_SETVIEW's LV_VIEW_*).
+const LVS_ICON: u32 = 0;
+const LVS_REPORT: u32 = 1;
+const LVS_SMALLICON: u32 = 2;
+const LVS_LIST: u32 = 3;
+const LVIF_IMAGE: u32 = 0x2;
+/// A large icon's cell (SM_CXICONSPACING by its height).
+const ICON_CELL: (i32, i32) = (75, 56);
 const LVS_EX_CHECKBOXES: u32 = 0x4;
 const LVS_NOCOLUMNHEADER: u32 = 0x4000;
 const LVIS_FOCUSED: u32 = 0x1;
@@ -810,6 +818,8 @@ struct ListItem {
     given: u64,
     state: u32,
     lparam: u32,
+    /// Its image in the list's image lists (LVIF_IMAGE).
+    image: i32,
 }
 
 impl ListItem {
@@ -975,13 +985,18 @@ impl Rows {
     }
 }
 
-/// A report-view list view: columns, rows, checkboxes and one selection.
+/// A list view: columns, rows, checkboxes and one selection, in report
+/// view or as icons (large, small, a list), with its image lists.
 #[derive(Clone, Debug, Default)]
 pub struct ListView {
     columns: Vec<(Vec<u8>, i32)>,
     items: Rows,
     ex_style: u32,
     top: usize,
+    /// Image lists: LVSIL_NORMAL, LVSIL_SMALL, LVSIL_STATE.
+    images: [u32; 3],
+    /// LVM_SETVIEW's view (LV_VIEW_*), over the style's.
+    view: Option<u32>,
 }
 
 impl ListView {
@@ -1201,7 +1216,63 @@ fn client_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
 
 fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
-    if style & LVS_NOCOLUMNHEADER != 0 { 0 } else { HEADER_HEIGHT }
+    if style & LVS_NOCOLUMNHEADER != 0 || view_of(ctx, hwnd) != LVS_REPORT { 0 } else { HEADER_HEIGHT }
+}
+
+/// The list's view: LVM_SETVIEW's, else its style's (LVS_TYPEMASK).
+fn view_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+    let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
+    let set = ctx.shared.borrow().gui.ext.find::<Controls>().and_then(|c| c.list_views.get(&hwnd)).and_then(|l| l.view);
+    set.unwrap_or(style & 3)
+}
+
+/// An image list's size and image `index` (None when there is no such
+/// list or image).
+fn list_image(ctx: &ApiContext, list: u32, index: i32) -> (Option<(i32, i32)>, Option<crate::win32::icon::IconImage>) {
+    let shared = ctx.shared.borrow();
+    let Some(lists) = shared.ext.find::<crate::win32::commctrl::ImageLists>() else { return (None, None) };
+    let Some(images) = lists.get(&list) else { return (None, None) };
+    let image = usize::try_from(index).ok().and_then(|i| images.images.get(i).cloned());
+    (Some((images.width, images.height)), image)
+}
+
+/// Where item `index` of `count` is in an icon view (LVS_ICON,
+/// LVS_SMALLICON, LVS_LIST) of a client `width` x `height`: its cell, the
+/// cells' size given by the view, the image size and the widest label.
+/// Large icons and small ones go left to right, then down; a list goes
+/// down, then right.
+fn icon_cell(view: u32, index: usize, (width, height): (i32, i32), cell: (i32, i32)) -> crate::win32::gfx::Rect {
+    let index = index as i32;
+    let (column, row) = if view == LVS_LIST {
+        let rows = (height / cell.1).max(1);
+        (index / rows, index % rows)
+    } else {
+        let columns = (width / cell.0).max(1);
+        (index % columns, index / columns)
+    };
+    crate::win32::gfx::Rect::sized(column * cell.0, row * cell.1, cell.0, cell.1)
+}
+
+/// The cell size of an icon view: a large icon's spacing, or a small
+/// image (16 without a list), a gap and the widest label.
+fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32) -> (i32, i32) {
+    if view == LVS_ICON {
+        return (ICON_CELL.0.max(image.map_or(32, |i| i.0) + 8), ICON_CELL.1.max(image.map_or(32, |i| i.1) + 24));
+    }
+    debug_assert!(view == LVS_SMALLICON || view == LVS_LIST);
+    let (w, h) = image.unwrap_or((16, 16));
+    (w + 4 + widest + 8, (h + 2).max(ROW_HEIGHT))
+}
+
+/// The item of an icon view at (x, y), if any.
+fn icon_item_at(ctx: &ApiContext, hwnd: u32, view: u32, x: i32, y: i32) -> Option<usize> {
+    let (count, list_images) = with_list(ctx, hwnd, |list| (list.items.len(), list.images));
+    let size = client_size(ctx, hwnd);
+    let which = if view == LVS_ICON { 0 } else { 1 };
+    let (image, _) = list_image(ctx, list_images[which], -1);
+    let widest = (0..count).map(|i| with_list(ctx, hwnd, |list| list.items.get(i)).map_or(0, |item| user::text_width(item.texts.first().map_or(&[][..], |t| t)))).max().unwrap_or(0);
+    let cell = icon_cell_size(view, image, widest);
+    (0..count).find(|&i| icon_cell(view, i, size, cell).contains(x, y))
 }
 
 fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {
@@ -1220,7 +1291,78 @@ fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
     });
 }
 
+/// Draw an image list's image with its top left at (x, y).
+fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage) {
+    for row in 0..image.height {
+        for column in 0..image.width {
+            if let Some(colour) = image.pixels[(row * image.width + column) as usize] {
+                p.pixel(x + column, y + row, colour);
+            }
+        }
+    }
+}
+
+/// An icon view (LVS_ICON, LVS_SMALLICON, LVS_LIST): each item in its
+/// cell, its image from the normal (large icons) or small image list and
+/// its label beside it, or under it for large icons; selected labels
+/// highlighted. WinForms' ListView with an ImageList (#171).
+fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32) {
+    let ps = user::scratch(ctx, 80);
+    let hdc = user::begin_paint(ctx, memory, hwnd, ps);
+    let (width, height) = client_size(ctx, hwnd);
+    let (count, list_images) = with_list(ctx, hwnd, |list| (list.items.len(), list.images));
+    let which = if view == LVS_ICON { 0 } else { 1 };
+    let mut items = Vec::new();
+    for index in 0..count {
+        let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { break };
+        let label = if item.is_callback(0) { display_text(ctx, memory, hwnd, index, 0) } else { item.texts.first().cloned().unwrap_or_default() };
+        let (_, image) = list_image(ctx, list_images[which], item.image);
+        items.push((label, image, item.state));
+    }
+    let (image_size, _) = list_image(ctx, list_images[which], -1);
+    let widest = items.iter().map(|(label, _, _)| user::text_width(label)).max().unwrap_or(0);
+    let cell = icon_cell_size(view, image_size, widest);
+    let (iw, ih) = image_size.unwrap_or(if view == LVS_ICON { (32, 32) } else { (16, 16) });
+    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    let mut shared = ctx.shared.borrow_mut();
+    user::with_painter(&mut shared, hwnd, true, |p| {
+        use crate::win32::{gdi::sys_color, gfx::Rect};
+        p.fill(Rect::new(0, 0, width, height), sys_color(5));
+        for (index, (label, image, state)) in items.iter().enumerate() {
+            let at = icon_cell(view, index, (width, height), cell);
+            if at.top >= height || at.left >= width {
+                continue;
+            }
+            let selected = state & LVIS_SELECTED != 0;
+            let text_width = user::text_width(label);
+            let (image_at, label_rect) = if view == LVS_ICON {
+                let label_left = at.left + (cell.0 - text_width - 4).max(0) / 2;
+                ((at.left + (cell.0 - iw) / 2, at.top + 2), Rect::new(label_left, at.top + ih + 4, label_left + text_width + 4, at.top + ih + 4 + ROW_HEIGHT))
+            } else {
+                let left = at.left + 2 + iw + 2;
+                ((at.left + 2, at.top + (cell.1 - ih) / 2), Rect::new(left, at.top, left + text_width + 4, at.top + cell.1))
+            };
+            if let Some(image) = image {
+                paint_image(p, image_at.0, image_at.1, image);
+            }
+            if selected {
+                p.fill(label_rect, if focused { sys_color(13) } else { sys_color(15) });
+            }
+            let color = if selected && focused { sys_color(14) } else { sys_color(8) };
+            p.text(label_rect.left + 2, label_rect.top + (label_rect.height() - ROW_HEIGHT) / 2 + 1, label, color, false);
+        }
+    });
+    drop(shared);
+    user::end_paint(ctx, hwnd, hdc);
+    user::free_scratch(ctx, ps);
+}
+
 fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let view = view_of(ctx, hwnd);
+    if view != LVS_REPORT {
+        return paint_icons(ctx, memory, hwnd, view);
+    }
+    let small_images = with_list(ctx, hwnd, |list| list.images[1]);
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
@@ -1244,6 +1386,9 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             }
         }
     }
+    // Each row's small image, when the list has a small image list.
+    let (small_size, _) = list_image(ctx, small_images, -1);
+    let row_images: Vec<Option<crate::win32::icon::IconImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let checkboxes = ex_style & LVS_EX_CHECKBOXES != 0;
     let scrollbar = total > rows;
@@ -1286,6 +1431,12 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     }
                 }
                 x += 17;
+            }
+            if let Some((iw, ih)) = small_size {
+                if let Some(Some(image)) = row_images.get(row) {
+                    paint_image(p, x, y + (ROW_HEIGHT - ih) / 2, image);
+                }
+                x += iw + 2;
             }
             let first_width = columns_kept.first().map(|c| c.1).unwrap_or(list_width) - x;
             let label = item.texts.first().cloned().unwrap_or_default();
@@ -1351,12 +1502,13 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let state_mask = lvi(memory, lparam, 4);
             let state = if mask & 8 != 0 { lvi(memory, lparam, 3) & state_mask } else { 0 };
             let item_lparam = if mask & 4 != 0 { lvi(memory, lparam, 8) } else { 0 };
+            let image = if mask & LVIF_IMAGE != 0 { lvi(memory, lparam, 7) as i32 } else { -1 };
             let at = with_list(ctx, hwnd, |list| {
                 let mut state = state;
                 if list.ex_style & LVS_EX_CHECKBOXES != 0 && state & LVIS_STATEIMAGEMASK == 0 {
                     state |= 1 << 12; // unchecked
                 }
-                let mut item = ListItem { state, lparam: item_lparam, ..ListItem::default() };
+                let mut item = ListItem { state, lparam: item_lparam, image, ..ListItem::default() };
                 item.set_text(0, label);
                 list.items.insert(index, item)
             });
@@ -1391,6 +1543,10 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     let value = lvi(memory, lparam, 8);
                     with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.lparam = value));
                 }
+                if mask & LVIF_IMAGE != 0 && sub == 0 {
+                    let value = lvi(memory, lparam, 7) as i32;
+                    with_list(ctx, hwnd, |list| list.items.kept_mut(index).map(|item| item.image = value));
+                }
                 if mask & 8 != 0 {
                     let (state, state_mask) = (lvi(memory, lparam, 3), lvi(memory, lparam, 4));
                     set_state(ctx, memory, hwnd, index, state, state_mask);
@@ -1405,6 +1561,9 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 }
                 if mask & 4 != 0 {
                     set_lvi(memory, lparam, 8, item.lparam);
+                }
+                if mask & LVIF_IMAGE != 0 {
+                    set_lvi(memory, lparam, 7, item.image as u32);
                 }
                 if mask & 8 != 0 {
                     let state_mask = lvi(memory, lparam, 4);
@@ -1597,9 +1756,27 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
             1
         }
-        // LVM_SETBKCOLOR, LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR, LVM_SETIMAGELIST,
+        // LVM_SETIMAGELIST(which, list): the old one. LVM_GETIMAGELIST.
+        0x1003 => {
+            let old = with_list(ctx, hwnd, |list| list.images.get_mut(wparam as usize).map(|slot| core::mem::replace(slot, lparam)));
+            invalidate_control(ctx, hwnd);
+            old.unwrap_or(0)
+        }
+        0x1002 => with_list(ctx, hwnd, |list| list.images.get(wparam as usize).copied().unwrap_or(0)),
+        // LVM_SETVIEW (LV_VIEW_ICON..LV_VIEW_LIST; tiles are not drawn),
+        // LVM_GETVIEW.
+        0x108E => {
+            if wparam > LVS_LIST {
+                return u32::MAX;
+            }
+            with_list(ctx, hwnd, |list| list.view = Some(wparam));
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        0x108F => view_of(ctx, hwnd),
+        // LVM_SETBKCOLOR, LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR,
         // LVM_REDRAWITEMS, LVM_UPDATE, LVM_SORTITEMS: accepted.
-        0x1001 | 0x1024 | 0x1026 | 0x1003 | 0x1015 | 0x102A | 0x1030 => {
+        0x1001 | 0x1024 | 0x1026 | 0x1015 | 0x102A | 0x1030 => {
             if msg == 0x1015 || msg == 0x102A {
                 invalidate_control(ctx, hwnd);
             }
@@ -1616,6 +1793,16 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x0201 | 0x0203 => {
             user::set_focus(ctx, memory, hwnd);
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
+            let view = view_of(ctx, hwnd);
+            if view != LVS_REPORT {
+                let Some(index) = icon_item_at(ctx, hwnd, view, x, y) else { return 0 };
+                set_state(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+                list_notify(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, index as i32, 0, 0);
+                if msg == 0x0203 {
+                    list_notify(ctx, memory, hwnd, LVN_ITEMACTIVATE, index as i32, 0, 0);
+                }
+                return 0;
+            }
             let header = header_height(ctx, hwnd);
             let (width, _) = client_size(ctx, hwnd);
             let rows = visible_rows(ctx, hwnd);
@@ -1816,6 +2003,61 @@ mod tests {
             ..Default::default()
         });
         hwnd
+    }
+
+    #[test]
+    fn small_icons_lay_out_left_to_right_and_lists_top_to_bottom() {
+        // WinForms' ListView, View.SmallIcon with a 16x16 ImageList (#171).
+        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30);
+        assert_eq!(cell, (16 + 4 + 30 + 8, ROW_HEIGHT.max(18)));
+        let size = (2 * cell.0 + 10, 100);
+        assert_eq!(icon_cell(LVS_SMALLICON, 0, size, cell), crate::win32::gfx::Rect::sized(0, 0, cell.0, cell.1));
+        assert_eq!(icon_cell(LVS_SMALLICON, 1, size, cell).left, cell.0, "beside the first");
+        assert_eq!(icon_cell(LVS_SMALLICON, 2, size, cell).top, cell.1, "two to a row");
+        let size = (300, 2 * cell.1 + 5);
+        assert_eq!(icon_cell(LVS_LIST, 1, size, cell).top, cell.1, "a list goes down");
+        assert_eq!(icon_cell(LVS_LIST, 2, size, cell).left, cell.0, "then right");
+        assert_eq!(icon_cell_size(LVS_ICON, Some((32, 32)), 30), ICON_CELL);
+    }
+
+    #[test]
+    fn a_list_keeps_its_image_lists_view_and_item_images() {
+        // LVM_SETIMAGELIST(LVSIL_SMALL), items with LVIF_IMAGE; a list in
+        // an icon view has no column header, and a click picks the item
+        // whose cell it is in.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = list(&ctx, LVS_SMALLICON);
+        let images = 0x00A1_0001;
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(images, crate::win32::commctrl::ImageList { width: 16, height: 16, images: Vec::new() });
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1003, 1, images), 0, "no list before");
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1002, 1, 0), images);
+        let item = 0x1000;
+        for (index, label) in [b"One\0", b"Two\0"].iter().enumerate() {
+            memory.write_bytes(0x1100 + index as u32 * 16, &label[..]).unwrap();
+            let lvitem = crate::win32::x64::View::new(&mut memory, &crate::win32::x64::LVITEM, item);
+            for (field, value) in [(0, 1 | LVIF_IMAGE), (1, index as u32), (5, 0x1100 + index as u32 * 16), (7, index as u32 + 1)] {
+                lvitem.set(&mut memory, field, value);
+            }
+            listview_proc(&ctx, &mut memory, hwnd, 0x1007, 0, item);
+        }
+        let lvitem = crate::win32::x64::View::new(&mut memory, &crate::win32::x64::LVITEM, item);
+        for (field, value) in [(0, LVIF_IMAGE), (1, 1), (7, 0)] {
+            lvitem.set(&mut memory, field, value);
+        }
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1005, 0, item), 1);
+        assert_eq!(lvi(&mut memory, item, 7), 2, "LVM_GETITEM: the second item's image");
+        assert_eq!(header_height(&ctx, hwnd), 0, "no header in small icon view");
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108F, 0, 0), LVS_SMALLICON);
+        // A click in the second item's cell (right of the first) is on it.
+        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), user::text_width(b"Two").max(user::text_width(b"One")));
+        let second = icon_cell(LVS_SMALLICON, 1, client_size(&ctx, hwnd), cell);
+        assert_eq!(second.top, 0, "beside the first");
+        assert_eq!(icon_item_at(&ctx, hwnd, LVS_SMALLICON, second.left + 3, second.top + 3), Some(1));
+        assert_eq!(icon_item_at(&ctx, hwnd, LVS_SMALLICON, 3, 3), Some(0));
+        assert_eq!(icon_item_at(&ctx, hwnd, LVS_SMALLICON, 5, 150), None);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_REPORT, 0), 1, "LVM_SETVIEW");
+        assert_eq!(header_height(&ctx, hwnd), HEADER_HEIGHT);
     }
 
     #[test]
