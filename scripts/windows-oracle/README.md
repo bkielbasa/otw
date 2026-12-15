@@ -12,6 +12,7 @@ compare with it.
 | `*.hlsl` + `reflect.cpp` | fxc's DXBC of shaders with interfaces and classes, its listing, and what `D3DReflect` says of it (#418) | `crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/` |
 | `namedsec.c` | the DACL and label an elevated process's named events, mutexes, semaphores, sections (#438) and pipes (#442) get (no descriptor, or explicit ones; session namespace and `Global\`), and what a UAC-filtered token of the same logon, one without the logon SID, another logon's, a Low one and Chromium's sandbox tokens (same access, limited with and without the logon SID, lockdown; #441) may do with them and make themselves | `crates/otw-win32-core/src/win32/security/testdata/namedsec-windows.txt` |
 | `namedsec.c appcontainer` | real AppContainer, LPAC and capability-holding processes (CreateAppContainerProfile, CreateProcessAsUser with SECURITY_CAPABILITIES) opening an elevated process's pipes with various descriptors, and the name, DACL and label of the pipes they make (#447) | `crates/otw-win32-core/src/win32/security/testdata/namedsec-appcontainer-windows.txt` |
+| `namedsec.c appcontainer-objects` | the same kind of AppContainer processes opening an elevated process's events, mutexes, semaphores and sections in `Global\` and in their own directory, files and keys, each with various DACLs (Everyone, ALL APPLICATION PACKAGES, the package, a capability, denials of each, NULL) and labels (Low, Medium, High, none), and folders and keys with inheritable entries; the kernel's names of what they make and open, and who finds their objects by which name (#449) | `crates/otw-win32-core/src/win32/security/testdata/namedsec-appcontainer-objects-windows.txt` |
 | `deadqueue.c` | which thread's GetMessage/PeekMessage gets the messages of a window destroyed while they wait (posted ones, TranslateMessage's WM_CHAR, a key-up whose key-down destroyed the focus window), with which filters, from real SendInput too (#445) | `crates/otw-win32-core/src/win32/testdata/deadqueue-windows.txt` |
 
 ## Running it
@@ -57,3 +58,12 @@ inherited stdout and wait on inherited events while the parent opens
 their pipes. DeriveCapabilitySidsFromName is looked up in kernelbase.dll
 (kernel32.lib has no import for it). SendInput works on
 the runner (its session is interactive).
+Runs 49581384320 and 49582076446 (2026-12-15, `namedsec.exe
+appcontainer-objects`, built as for #447, from `ci.yml` on branch
+`ci-449`; the second's output is kept): AppContainer processes and named
+objects, files and keys, #449. The package is `otw449.appcontainer`, the
+files are under `C:\otw449`, the keys under `HKCU\Software\otw449`
+(opened by their full `\REGISTRY\USER\<SID>\…` name with NtOpenKey, not
+through HKEY_CURRENT_USER's handle). The parent makes the objects in the
+AppContainer's directory while a child runs (the directory is there only
+then), and prints each handle's kernel name (NtQueryObject).

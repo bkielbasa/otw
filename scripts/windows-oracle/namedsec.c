@@ -65,6 +65,18 @@
  * another instance of each, makes pipes of its own (a plain name and a
  * `LOCAL\` one) and prints the name and descriptor each got; the
  * elevated side, and the filtered token, then open those by each name.
+ *
+ * #449 (`namedsec.exe appcontainer-objects`, output testdata/
+ * namedsec-appcontainer-objects-windows.txt): the same children, of the
+ * package otw449.appcontainer, and events, mutexes, semaphores and
+ * sections in Global\ and in the AppContainer's directory, files under
+ * C:\otw449 and keys under HKCU\Software\otw449, with descriptors
+ * granting Everyone, ALL APPLICATION PACKAGES, the package, a capability,
+ * denying each, NULL DACLs, labelled Low, Medium or High or not, and
+ * folders and keys with inheritable entries. Each child opens them every
+ * way, makes objects of its own (plain, Local\, Global\, with
+ * descriptors) and prints the kernel's names of what it opened and made;
+ * the elevated side and the filtered token then open those by each name.
  */
 #define _WIN32_WINNT 0x0A00
 #define NTDDI_VERSION 0x0A000008
@@ -826,12 +838,22 @@ static void open_child_pipes(const char *tag) {
 }
 
 static char child_exe[MAX_PATH];
+/* What run_child starts the copy with, and what the parent does once the
+ * child is ready (the #447 mode: its pipes; #449: its objects). */
+static const char *child_verb = "child";
+static const char *cap_label = "capability otw447Capability";
+static const char *child_things = "pipes";
+static void (*child_opens)(const char *tag) = open_child_pipes;
+/* What the parent does once the child has started, before it goes on (its
+ * AppContainer's object directory is there while it runs): NULL for none. */
+static void (*child_started)(const char *tag) = NULL;
 
 static void run_child(const char *tag, BOOL lpac, BOOL with_cap, HANDLE base, HANDLE filtered) {
     say("\n== child %s (%s, %s, from the %s token) ==\n", tag, lpac ? "LPAC" : "AppContainer",
-        with_cap ? "capability otw447Capability" : "no capabilities", base ? "filtered Medium" : "elevated");
+        with_cap ? cap_label : "no capabilities", base ? "filtered Medium" : "elevated");
     SECURITY_ATTRIBUTES isa = {sizeof isa, NULL, TRUE};
     HANDLE ready = CreateEventA(&isa, TRUE, FALSE, NULL), go = CreateEventA(&isa, TRUE, FALSE, NULL);
+    HANDLE started_ev = CreateEventA(&isa, TRUE, FALSE, NULL), carry_on = CreateEventA(&isa, TRUE, FALSE, NULL);
     SECURITY_CAPABILITIES sc = {0};
     SID_AND_ATTRIBUTES caps[1] = {{cap_sid, SE_GROUP_ENABLED}};
     sc.AppContainerSid = ac_sid;
@@ -859,7 +881,8 @@ static void run_child(const char *tag, BOOL lpac, BOOL with_cap, HANDLE base, HA
     si.StartupInfo.hStdInput = NULL;
     si.lpAttributeList = list;
     char cmd[1024];
-    sprintf(cmd, "\"%s\" child %s %llu %llu", child_exe, tag, (unsigned long long)(ULONG_PTR)ready, (unsigned long long)(ULONG_PTR)go);
+    sprintf(cmd, "\"%s\" %s %s %llu %llu %llu %llu", child_exe, child_verb, tag, (unsigned long long)(ULONG_PTR)ready, (unsigned long long)(ULONG_PTR)go,
+            (unsigned long long)(ULONG_PTR)started_ev, (unsigned long long)(ULONG_PTR)carry_on);
     PROCESS_INFORMATION pi;
     char dir[MAX_PATH];
     lstrcpynA(dir, child_exe, sizeof dir);
@@ -871,14 +894,20 @@ static void run_child(const char *tag, BOOL lpac, BOOL with_cap, HANDLE base, HA
         say("CreateProcess error %lu\n", GetLastError());
         return;
     }
+    if (child_started) {
+        HANDLE first[2] = {started_ev, pi.hProcess};
+        if (WaitForMultipleObjects(2, first, FALSE, 60000) == WAIT_OBJECT_0)
+            child_started(tag);
+        SetEvent(carry_on);
+    }
     HANDLE both[2] = {ready, pi.hProcess};
-    DWORD w = WaitForMultipleObjects(2, both, FALSE, 60000);
+    DWORD w = WaitForMultipleObjects(2, both, FALSE, 120000);
     if (w == WAIT_OBJECT_0) {
-        say("its pipes, from the elevated side:\n");
-        open_child_pipes(tag);
+        say("its %s, from the elevated side:\n", child_things);
+        child_opens(tag);
         if (filtered && ImpersonateLoggedOnUser(filtered)) {
-            say("its pipes, from the filtered Medium token:\n");
-            open_child_pipes(tag);
+            say("its %s, from the filtered Medium token:\n", child_things);
+            child_opens(tag);
             RevertToSelf();
         }
         SetEvent(go);
@@ -899,6 +928,8 @@ static void run_child(const char *tag, BOOL lpac, BOOL with_cap, HANDLE base, HA
     CloseHandle(pi.hThread);
     CloseHandle(ready);
     CloseHandle(go);
+    CloseHandle(started_ev);
+    CloseHandle(carry_on);
 }
 
 static int appcontainer_main(void) {
@@ -969,12 +1000,587 @@ static int appcontainer_main(void) {
     return 0;
 }
 
+/* ---- #449: AppContainer processes and named objects, files, keys ---- */
+
+static const WCHAR AC9_NAME[] = L"otw449.appcontainer";
+static const WCHAR CAP9_NAME[] = L"otw449Capability";
+/* GetAppContainerNamedObjectPath's answer for the package. */
+static char ac_path[512];
+
+/* The descriptors the elevated side gives its events, mutexes, semaphores
+ * and sections (in Global\), files (C:\otw449\f_TAG, the DACL made
+ * protected) and keys (HKCU\Software\otw449\TAG, protected too): "%P" the
+ * package's SID, "%C" the capability's. */
+static const struct { const char *tag, *sddl; } ac_vars[] = {
+    {"nosa", NULL},
+    {"everyone", "D:(A;;GA;;;WD)"},
+    {"everyone-low", "D:(A;;GA;;;WD)S:(ML;;NW;;;LW)"},
+    {"acp", "D:(A;;GA;;;WD)(A;;GA;;;AC)"},
+    {"acp-low", "D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"acp-medium", "D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;ME)"},
+    {"acp-medium-nr", "D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NWNR;;;ME)"},
+    {"acp-high", "D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NWNR;;;HI)"},
+    {"acp-read-low", "D:(A;;GA;;;WD)(A;;GR;;;AC)S:(ML;;NW;;;LW)"},
+    {"acp-no-user-low", "D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"arap-low", "D:(A;;GA;;;WD)(A;;GA;;;S-1-15-2-2)S:(ML;;NW;;;LW)"},
+    {"package-low", "D:(A;;GA;;;WD)(A;;GA;;;%P)S:(ML;;NW;;;LW)"},
+    {"package-read", "D:(A;;GA;;;WD)(A;;GR;;;%P)"},
+    {"capability-low", "D:(A;;GA;;;WD)(A;;GA;;;%C)S:(ML;;NW;;;LW)"},
+    {"deny-package-low", "D:(D;;GW;;;%P)(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"deny-acp-low", "D:(D;;GW;;;AC)(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"deny-capability-low", "D:(D;;GW;;;%C)(A;;GA;;;WD)(A;;GA;;;%P)S:(ML;;NW;;;LW)"},
+    {"deny-package-all-low", "D:(D;;GA;;;%P)(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)"},
+    {"package-then-deny-low", "D:(A;;GA;;;WD)(A;;GA;;;%P)(D;;GW;;;%P)S:(ML;;NW;;;LW)"},
+    {"nulldacl", "D:NO_ACCESS_CONTROL"},
+    {"nulldacl-low", "D:NO_ACCESS_CONTROLS:(ML;;NW;;;LW)"},
+};
+#define NACVARS (sizeof ac_vars / sizeof ac_vars[0])
+
+/* Objects the elevated side makes in the AppContainer's own directory. */
+static const char *dir_vars[] = {"nosa", "everyone", "acp", "package-low", "nulldacl"};
+#define NDIRVARS (sizeof dir_vars / sizeof dir_vars[0])
+
+/* Folders and keys with inheritable entries, and what is made in them:
+ * path (below C:\otw449\ or HKCU\Software\otw449\), SDDL (NULL: none). */
+static const struct { const char *path, *sddl; } inh_files[] = {
+    {"inh", "D:P(A;OICI;FA;;;WD)(A;OICI;FA;;;%P)"},
+    {"inh\\inherited", NULL},
+    {"inh\\protected", "D:P(A;;FA;;;WD)"},
+    {"inh\\explicit", "D:(A;;FA;;;WD)"},
+    {"inh-acp-read", "D:P(A;OICI;FA;;;WD)(A;OICI;FR;;;AC)"},
+    {"inh-acp-read\\inherited", NULL},
+    {"inh-acp-read\\explicit-package", "D:(A;;FA;;;%P)"},
+    {"inh-acp-read\\deny-package", "D:(D;;FW;;;%P)"},
+};
+#define NINHFILES (sizeof inh_files / sizeof inh_files[0])
+static const struct { const char *path, *sddl; } inh_keys[] = {
+    {"inh", "D:P(A;CI;GA;;;WD)(A;CI;GA;;;%P)"},
+    {"inh\\inherited", NULL},
+    {"inh\\protected", "D:P(A;;GA;;;WD)"},
+    {"inh\\explicit", "D:(A;;GA;;;WD)"},
+    {"inh-acp-read", "D:P(A;CI;GA;;;WD)(A;CI;GR;;;AC)"},
+    {"inh-acp-read\\inherited", NULL},
+    {"inh-acp-read\\explicit-package", "D:(A;;GA;;;%P)"},
+    {"inh-acp-read\\deny-package", "D:(D;;GW;;;%P)"},
+};
+#define NINHKEYS (sizeof inh_keys / sizeof inh_keys[0])
+
+/* `sddl` with %P and %C expanded and, for a file or a key (`protect`), a
+ * DACL made protected. */
+static void ac_sddl(char *buf, const char *sddl, BOOL protect) {
+    char tmp[2048];
+    expand_sddl(tmp, sddl);
+    if (protect && !strncmp(tmp, "D:(", 3))
+        sprintf(buf, "D:P%s", tmp + 2);
+    else
+        strcpy(buf, tmp);
+}
+
+static BOOL sa_of(SECURITY_ATTRIBUTES *sa, const char *sddl, BOOL protect) {
+    char text[2048];
+    sa->nLength = sizeof *sa;
+    sa->bInheritHandle = FALSE;
+    sa->lpSecurityDescriptor = NULL;
+    ac_sddl(text, sddl, protect);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(text, SDDL_REVISION_1, &sa->lpSecurityDescriptor, NULL)) {
+        say("  bad sddl %s: %lu\n", text, GetLastError());
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static void print_named_sd(const char *what, const char *name, SE_OBJECT_TYPE type) {
+    PSECURITY_DESCRIPTOR sd = NULL;
+    SECURITY_INFORMATION info = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
+    DWORD e = GetNamedSecurityInfoA(name, type, info, NULL, NULL, NULL, NULL, &sd);
+    if (e) {
+        say("  %s: GetNamedSecurityInfo error %lu\n", what, e);
+        return;
+    }
+    say("  %s: %s\n", what, sddl_of(sd, info));
+    LocalFree(sd);
+}
+
+static void ac_object_name(char *buf, const Kind *k, const char *tag) {
+    sprintf(buf, "Global\\otw449_%s_%s", k->kind, tag);
+}
+
+static void make_ac_objects(void) {
+    for (size_t v = 0; v < NACVARS; v++) {
+        SECURITY_ATTRIBUTES sa, *psa = NULL;
+        if (ac_vars[v].sddl) {
+            if (!sa_of(&sa, ac_vars[v].sddl, FALSE))
+                continue;
+            psa = &sa;
+        }
+        for (size_t i = 0; i < NKINDS; i++) {
+            char name[256];
+            ac_object_name(name, &kinds[i], ac_vars[v].tag);
+            HANDLE h = kinds[i].create(name, psa);
+            if (!h) {
+                say("  %s: create fails, error %lu\n", name, GetLastError());
+                continue;
+            }
+            print_handle_sd(name, h); /* kept open */
+        }
+    }
+}
+
+static void make_dir_objects(const char *tag) {
+    say("the elevated side's objects in its directory (child %s running):\n", tag);
+    for (size_t v = 0; v < NDIRVARS; v++) {
+        SECURITY_ATTRIBUTES sa, *psa = NULL;
+        const char *sddl = NULL;
+        for (size_t w = 0; w < NACVARS; w++)
+            if (!strcmp(ac_vars[w].tag, dir_vars[v]))
+                sddl = ac_vars[w].sddl;
+        if (sddl) {
+            if (!sa_of(&sa, sddl, FALSE))
+                continue;
+            psa = &sa;
+        }
+        for (size_t i = 0; i < NKINDS; i++) {
+            char name[512];
+            sprintf(name, "%s\\otw449_%s_dir-%s", ac_path, kinds[i].kind, dir_vars[v]);
+            HANDLE h = kinds[i].create(name, psa);
+            if (!h) {
+                say("  %s: create fails, error %lu\n", name, GetLastError());
+                continue;
+            }
+            print_handle_sd(name, h);
+        }
+    }
+}
+
+static void make_ac_file(const char *path, const char *sddl, BOOL dir, BOOL protect) {
+    SECURITY_ATTRIBUTES sa, *psa = NULL;
+    if (sddl) {
+        if (!sa_of(&sa, sddl, protect))
+            return;
+        psa = &sa;
+    }
+    if (dir) {
+        if (!CreateDirectoryA(path, psa)) {
+            say("  %s: CreateDirectory fails, error %lu\n", path, GetLastError());
+            return;
+        }
+    } else {
+        HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, psa, CREATE_ALWAYS, 0, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            say("  %s: CreateFile fails, error %lu\n", path, GetLastError());
+            return;
+        }
+        DWORD n;
+        WriteFile(h, "otw449", 6, &n, NULL);
+        CloseHandle(h);
+    }
+    print_named_sd(path, path, SE_FILE_OBJECT);
+}
+
+static void make_ac_files(void) {
+    print_named_sd("C:\\otw449", "C:\\otw449", SE_FILE_OBJECT);
+    for (size_t v = 0; v < NACVARS; v++) {
+        char path[256];
+        sprintf(path, "C:\\otw449\\f_%s", ac_vars[v].tag);
+        /* A file's own descriptor: protected, so only its entries count. */
+        make_ac_file(path, ac_vars[v].sddl, FALSE, TRUE);
+    }
+    for (size_t f = 0; f < NINHFILES; f++) {
+        char path[256];
+        sprintf(path, "C:\\otw449\\%s", inh_files[f].path);
+        make_ac_file(path, inh_files[f].sddl, strchr(inh_files[f].path, '\\') == NULL, FALSE);
+    }
+}
+
+static void make_ac_key(const char *sub, const char *sddl, BOOL protect) {
+    SECURITY_ATTRIBUTES sa, *psa = NULL;
+    if (sddl) {
+        if (!sa_of(&sa, sddl, protect))
+            return;
+        psa = &sa;
+    }
+    char path[300];
+    sprintf(path, "Software\\otw449\\%s", sub);
+    HKEY k;
+    LONG e = RegCreateKeyExA(HKEY_CURRENT_USER, path, 0, NULL, 0, KEY_ALL_ACCESS, psa, &k, NULL);
+    if (e) {
+        say("  HKCU\\%s: RegCreateKeyEx fails, error %ld\n", path, e);
+        return;
+    }
+    RegSetValueExA(k, "v", 0, REG_SZ, (const BYTE *)"otw449", 7);
+    PSECURITY_DESCRIPTOR sd = NULL;
+    SECURITY_INFORMATION info = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
+    DWORD r = GetSecurityInfo(k, SE_REGISTRY_KEY, info, NULL, NULL, NULL, NULL, &sd);
+    if (r)
+        say("  HKCU\\%s: GetSecurityInfo error %lu\n", path, r);
+    else
+        say("  HKCU\\%s: %s\n", path, sddl_of(sd, info));
+    LocalFree(sd);
+    RegCloseKey(k);
+}
+
+static void make_ac_keys(void) {
+    HKEY k;
+    RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\otw449", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL);
+    PSECURITY_DESCRIPTOR sd = NULL;
+    SECURITY_INFORMATION info = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
+    if (!GetSecurityInfo(k, SE_REGISTRY_KEY, info, NULL, NULL, NULL, NULL, &sd)) {
+        say("  HKCU\\Software\\otw449: %s\n", sddl_of(sd, info));
+        LocalFree(sd);
+    }
+    RegCloseKey(k);
+    for (size_t v = 0; v < NACVARS; v++)
+        make_ac_key(ac_vars[v].tag, ac_vars[v].sddl, TRUE);
+    for (size_t f = 0; f < NINHKEYS; f++)
+        make_ac_key(inh_keys[f].path, inh_keys[f].sddl, FALSE);
+}
+
+static const struct { const char *what; DWORD access; } key_access[] = {
+    {"open KEY_READ", KEY_READ},
+    {"open KEY_QUERY_VALUE", KEY_QUERY_VALUE},
+    {"open KEY_SET_VALUE", KEY_SET_VALUE},
+    {"open KEY_READ|KEY_WRITE", KEY_READ | KEY_WRITE},
+};
+
+typedef struct {
+    USHORT Length, MaximumLength;
+    PWSTR Buffer;
+} U_STRING;
+typedef struct {
+    ULONG Length;
+    HANDLE RootDirectory;
+    U_STRING *ObjectName;
+    ULONG Attributes;
+    PVOID SecurityDescriptor, SecurityQualityOfService;
+} O_ATTRIBUTES;
+typedef LONG(NTAPI *nt_open_key_t)(PHANDLE, ACCESS_MASK, O_ATTRIBUTES *);
+
+/* A key opened by its full name (\REGISTRY\USER\<user>\Software\otw449\
+ * SUB), not through HKEY_CURRENT_USER's handle: NtOpenKey's status. */
+static void say_open_key(const char *user, const char *sub) {
+    static nt_open_key_t nt_open_key;
+    if (!nt_open_key)
+        nt_open_key = (nt_open_key_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtOpenKey");
+    WCHAR name[512];
+    swprintf(name, 512, L"\\REGISTRY\\USER\\%hs\\Software\\otw449\\%hs", user, sub);
+    say("  HKCU\\Software\\otw449\\%s:\n", sub);
+    for (size_t a = 0; a < sizeof key_access / sizeof key_access[0]; a++) {
+        U_STRING us = {(USHORT)(wcslen(name) * 2), (USHORT)(wcslen(name) * 2 + 2), name};
+        O_ATTRIBUTES oa = {sizeof oa, NULL, &us, 0x40 /* OBJ_CASE_INSENSITIVE */, NULL, NULL};
+        HANDLE h = NULL;
+        LONG st = nt_open_key(&h, key_access[a].access, &oa);
+        if (st >= 0) {
+            say("    %s: ok\n", key_access[a].what);
+            CloseHandle(h);
+        } else {
+            say("    %s: fails, status %#lx\n", key_access[a].what, (unsigned long)st);
+        }
+    }
+}
+
+static void say_open_file(const char *path) {
+    say("  %s:\n", path);
+    for (size_t a = 0; a < sizeof pipe_access / sizeof pipe_access[0]; a++) {
+        SetLastError(0);
+        HANDLE h = CreateFileA(path, pipe_access[a].access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        DWORD e = GetLastError();
+        if (h != INVALID_HANDLE_VALUE) {
+            say("    %s: ok\n", pipe_access[a].what);
+            CloseHandle(h);
+        } else {
+            say("    %s: fails, error %lu\n", pipe_access[a].what, e);
+        }
+    }
+}
+
+/* report(), with the kernel's name of what was opened or made
+ * (NtQueryObject ObjectNameInformation). */
+static const char *kernel_name(HANDLE h) {
+    typedef LONG(NTAPI * query_t)(HANDLE, int, PVOID, ULONG, PULONG);
+    static query_t query;
+    if (!query)
+        query = (query_t)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryObject");
+    static BYTE buf[4096];
+    static char name[1024];
+    ULONG n = 0;
+    strcpy(name, "?");
+    if (query(h, 1 /* ObjectNameInformation */, buf, sizeof buf - 2, &n) >= 0) {
+        U_STRING *us = (U_STRING *)buf;
+        sprintf(name, "%.*ls", us->Length / 2, us->Buffer ? us->Buffer : L"");
+    }
+    return name;
+}
+
+static void report_named(const char *what, HANDLE h) {
+    DWORD e = GetLastError();
+    if (!h) {
+        say("    %s: fails, error %lu\n", what, e);
+        return;
+    }
+    say("    %s: ok%s, named %s\n", what, e == ERROR_ALREADY_EXISTS ? " (ERROR_ALREADY_EXISTS)" : "", kernel_name(h));
+    CloseHandle(h);
+}
+
+/* Open an object every way: all access, read/sync, modify, CreateX. */
+static void say_open_object(const Kind *k, const char *name) {
+    say("  %s:\n", name);
+    SetLastError(0);
+    report_named("open all-access", k->open(name, k->all));
+    SetLastError(0);
+    report_named("open read/sync", k->open(name, k->read));
+    SetLastError(0);
+    report_named("open modify/write", k->open(name, k->write));
+    SetLastError(0);
+    report_named("create (no SA)", k->create(name, NULL));
+}
+
+/* In the AppContainer: the elevated side's objects, files and keys, then
+ * objects of its own, kept open until the parent says go. */
+static int acobj_child_main(int argc, char **argv) {
+    if (argc < 7)
+        return 2;
+    const char *tag = argv[2];
+    HANDLE ready = (HANDLE)(ULONG_PTR)_strtoui64(argv[3], NULL, 10);
+    HANDLE go = (HANDLE)(ULONG_PTR)_strtoui64(argv[4], NULL, 10);
+    HANDLE tok;
+    char user[200] = "";
+    BYTE buf[8192];
+    DWORD n;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        print_token("its token", tok);
+        print_app_container(tok);
+        if (GetTokenInformation(tok, TokenUser, buf, sizeof buf, &n)) {
+            LPSTR s;
+            ConvertSidToStringSidA(((TOKEN_USER *)buf)->User.Sid, &s);
+            lstrcpynA(user, s, sizeof user);
+            LocalFree(s);
+        }
+        if (GetTokenInformation(tok, TokenAppContainerSid, buf, sizeof buf, &n) && ((TOKEN_APPCONTAINER_INFORMATION *)buf)->TokenAppContainer) {
+            LPSTR s;
+            ConvertSidToStringSidA(((TOKEN_APPCONTAINER_INFORMATION *)buf)->TokenAppContainer, &s);
+            lstrcpynA(ac_text, s, sizeof ac_text);
+            LocalFree(s);
+        }
+        CloseHandle(tok);
+    }
+    SetEvent((HANDLE)(ULONG_PTR)_strtoui64(argv[5], NULL, 10));
+    WaitForSingleObject((HANDLE)(ULONG_PTR)_strtoui64(argv[6], NULL, 10), 60000);
+    say("the elevated side's objects, as %s:\n", tag);
+    for (size_t v = 0; v < NACVARS; v++)
+        for (size_t i = 0; i < NKINDS; i++) {
+            char name[256];
+            ac_object_name(name, &kinds[i], ac_vars[v].tag);
+            say_open_object(&kinds[i], name);
+        }
+    say("the elevated side's objects in its directory, as %s:\n", tag);
+    for (size_t v = 0; v < NDIRVARS; v++)
+        for (size_t i = 0; i < NKINDS; i++) {
+            char name[256];
+            sprintf(name, "Local\\otw449_%s_dir-%s", kinds[i].kind, dir_vars[v]);
+            say_open_object(&kinds[i], name);
+        }
+    say("the elevated side's files, as %s:\n", tag);
+    for (size_t v = 0; v < NACVARS; v++) {
+        char path[256];
+        sprintf(path, "C:\\otw449\\f_%s", ac_vars[v].tag);
+        say_open_file(path);
+    }
+    for (size_t f = 0; f < NINHFILES; f++) {
+        char path[256];
+        sprintf(path, "C:\\otw449\\%s", inh_files[f].path);
+        say_open_file(path);
+    }
+    say("the elevated side's keys, as %s:\n", tag);
+    for (size_t v = 0; v < NACVARS; v++)
+        say_open_key(user, ac_vars[v].tag);
+    for (size_t f = 0; f < NINHKEYS; f++)
+        say_open_key(user, inh_keys[f].path);
+
+    say("its own objects:\n");
+    static const char *forms[] = {"otw449c_%s_%s", "Local\\otw449c_%s_%s-local", "Global\\otw449c_%s_%s-global"};
+    HANDLE keep[64] = {0};
+    int kept = 0;
+    char made[64][256];
+    int nmade = 0;
+    for (int f = 0; f < 3; f++)
+        for (size_t i = 0; i < NKINDS; i++) {
+            char name[256];
+            sprintf(name, forms[f], tag, kinds[i].kind);
+            SetLastError(0);
+            HANDLE h = kinds[i].create(name, NULL);
+            if (!h) {
+                say("  %s: create fails, error %lu\n", name, GetLastError());
+                continue;
+            }
+            print_handle_sd(name, h);
+            say("    named %s\n", kernel_name(h));
+            keep[kept++] = h;
+            strcpy(made[nmade++], name);
+        }
+    /* Events of its own with a descriptor that grants its package or not. */
+    static const struct { const char *tag, *sddl; } own_sa[] = {
+        {"sa-everyone", "D:(A;;GA;;;WD)"},
+        {"sa-package", "D:(A;;GA;;;WD)(A;;GA;;;%P)"},
+        {"sa-acp", "D:(A;;GA;;;WD)(A;;GA;;;AC)"},
+        {"sa-nulldacl", "D:NO_ACCESS_CONTROL"},
+    };
+    for (size_t s = 0; s < sizeof own_sa / sizeof own_sa[0]; s++) {
+        char name[256];
+        sprintf(name, "otw449c_%s_event-%s", tag, own_sa[s].tag);
+        SECURITY_ATTRIBUTES sa;
+        if (!sa_of(&sa, own_sa[s].sddl, FALSE))
+            continue;
+        SetLastError(0);
+        HANDLE h = CreateEventA(&sa, TRUE, FALSE, name);
+        if (!h) {
+            say("  %s: create fails, error %lu\n", name, GetLastError());
+            continue;
+        }
+        print_handle_sd(name, h);
+        say("    named %s\n", kernel_name(h));
+        keep[kept++] = h;
+        strcpy(made[nmade++], name);
+    }
+    say("its own objects, opened by itself:\n");
+    for (int m = 0; m < nmade; m++) {
+        const Kind *k = &kinds[0];
+        for (size_t i = 0; i < NKINDS; i++)
+            if (strstr(made[m], kinds[i].kind))
+                k = &kinds[i];
+        say("  %s:\n", made[m]);
+        SetLastError(0);
+        report_named("open all-access", k->open(made[m], k->all));
+    }
+    SetEvent(ready);
+    WaitForSingleObject(go, 120000);
+    for (int i = 0; i < kept; i++)
+        CloseHandle(keep[i]);
+    return 0;
+}
+
+/* The child's objects, by each name, as whoever this thread is. */
+static void open_child_objects(const char *tag) {
+    for (size_t i = 0; i < NKINDS; i++) {
+        const Kind *k = &kinds[i];
+        char names[6][600];
+        sprintf(names[0], "otw449c_%s_%s", tag, k->kind);
+        sprintf(names[1], "Local\\otw449c_%s_%s", tag, k->kind);
+        sprintf(names[2], "%s\\otw449c_%s_%s", ac_path, tag, k->kind);
+        sprintf(names[3], "%s\\otw449c_%s_%s-local", ac_path, tag, k->kind);
+        sprintf(names[4], "Global\\otw449c_%s_%s-global", tag, k->kind);
+        sprintf(names[5], "%s\\otw449c_%s_%s-global", ac_path, tag, k->kind);
+        for (int j = 0; j < 6; j++) {
+            say("  %s:\n", names[j]);
+            SetLastError(0);
+            report_named("open all-access", k->open(names[j], k->all));
+        }
+    }
+    static const char *sa_tags[] = {"sa-everyone", "sa-package", "sa-acp", "sa-nulldacl"};
+    for (size_t s = 0; s < 4; s++) {
+        char name[600];
+        sprintf(name, "%s\\otw449c_%s_event-%s", ac_path, tag, sa_tags[s]);
+        say("  %s:\n", name);
+        SetLastError(0);
+        report_named("open all-access", OpenEventA(EVENT_ALL_ACCESS, FALSE, name));
+    }
+}
+
+static int acobjects_main(void) {
+    ProcessIdToSessionId(GetCurrentProcessId(), &session_id);
+    say("session %lu\n", session_id);
+    HRESULT hr = CreateAppContainerProfile(AC9_NAME, L"otw449", L"otw449", NULL, 0, &ac_sid);
+    if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS))
+        hr = DeriveAppContainerSidFromAppContainerName(AC9_NAME, &ac_sid);
+    if (FAILED(hr)) {
+        say("CreateAppContainerProfile %#lx\n", (unsigned long)hr);
+        return 1;
+    }
+    LPSTR s;
+    ConvertSidToStringSidA(ac_sid, &s);
+    lstrcpynA(ac_text, s, sizeof ac_text);
+    LocalFree(s);
+    say("package otw449.appcontainer %s\n", ac_text);
+    PSID *groups = NULL, *caps = NULL;
+    DWORD ngroups = 0, ncaps = 0;
+    typedef BOOL(WINAPI * derive_t)(LPCWSTR, PSID **, DWORD *, PSID **, DWORD *);
+    derive_t derive = (derive_t)GetProcAddress(GetModuleHandleA("kernelbase.dll"), "DeriveCapabilitySidsFromName");
+    if (!derive || !derive(CAP9_NAME, &groups, &ngroups, &caps, &ncaps) || !ncaps) {
+        say("DeriveCapabilitySidsFromName error %lu\n", GetLastError());
+        return 1;
+    }
+    cap_sid = caps[0];
+    ConvertSidToStringSidA(cap_sid, &s);
+    lstrcpynA(cap_text, s, sizeof cap_text);
+    LocalFree(s);
+    say("capability otw449Capability %s\n", cap_text);
+    {
+        typedef BOOL(WINAPI * path_t)(HANDLE, PSID, ULONG, LPWSTR, PULONG);
+        path_t get_path = (path_t)GetProcAddress(GetModuleHandleA("kernelbase.dll"), "GetAppContainerNamedObjectPath");
+        WCHAR p[512];
+        ULONG len = 0;
+        if (get_path && get_path(NULL, ac_sid, 512, p, &len)) {
+            sprintf(ac_path, "%ls", p);
+            say("GetAppContainerNamedObjectPath %s\n", ac_path);
+        } else {
+            say("GetAppContainerNamedObjectPath error %lu\n", GetLastError());
+            sprintf(ac_path, "AppContainerNamedObjects\\%s", ac_text);
+        }
+    }
+    {
+        SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, FALSE};
+        ConvertStringSecurityDescriptorToSecurityDescriptorA(
+            "D:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;GRGX;;;WD)(A;OICI;GRGX;;;AC)(A;OICI;GRGX;;;S-1-15-2-2)",
+            SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL);
+        CreateDirectoryA("C:\\otw449", &sa);
+        char self[MAX_PATH];
+        GetModuleFileNameA(NULL, self, sizeof self);
+        strcpy(child_exe, "C:\\otw449\\namedsec.exe");
+        if (!CopyFileA(self, child_exe, FALSE))
+            say("CopyFile error %lu\n", GetLastError());
+    }
+    HANDLE self;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &self);
+    print_token("elevated side's token", self);
+    CloseHandle(self);
+
+    say("\nthe elevated side's objects:\n");
+    make_ac_objects();
+    say("the elevated side's files:\n");
+    make_ac_files();
+    say("the elevated side's keys:\n");
+    make_ac_keys();
+
+    HANDLE filtered = filtered_from_own(FALSE);
+    if (filtered)
+        print_token("filtered Medium token", filtered);
+    child_verb = "acobjchild";
+    cap_label = "capability otw449Capability";
+    child_things = "objects";
+    child_opens = open_child_objects;
+    child_started = make_dir_objects;
+    static const struct { const char *tag; BOOL lpac, cap, from_filtered; } children[] = {
+        {"ac", FALSE, TRUE, TRUE},
+        {"ac-nocap", FALSE, FALSE, TRUE},
+        {"lpac", TRUE, TRUE, TRUE},
+        {"ac-elevated", FALSE, TRUE, FALSE},
+    };
+    for (size_t c = 0; c < sizeof children / sizeof children[0]; c++)
+        run_child(children[c].tag, children[c].lpac, children[c].cap, children[c].from_filtered ? filtered : NULL, filtered);
+    RegDeleteTreeA(HKEY_CURRENT_USER, "Software\\otw449");
+    DeleteAppContainerProfile(AC9_NAME);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     out = stdout;
     if (argc > 1 && !strcmp(argv[1], "child"))
         return child_main(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "appcontainer"))
         return appcontainer_main();
+    if (argc > 1 && !strcmp(argv[1], "acobjchild"))
+        return acobj_child_main(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "appcontainer-objects"))
+        return acobjects_main();
     {
         HKEY k;
         DWORD v, n = sizeof v;
