@@ -3090,6 +3090,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "SelectPalette"
         | "SetTextJustification"
         | "PtInRegion" => 3,
+        "RectInRegion" | "SetLayout" => 2,
+        "GetLayout" => 1,
+        "GdiEntry13" => 0,
         "CombineRgn"
         | "CreateDCA"
         | "CreateICA"
@@ -3918,6 +3921,24 @@ pub fn dispatch(
             Some(region) => ok(ctx.shared.borrow_mut().gdi.insert(GdiObject::Region(region))),
             None => ok(0),
         },
+        // Device contexts are laid out left to right: SetLayout says the
+        // old layout (0) and changes nothing (a right-to-left one is
+        // not drawn mirrored).
+        "SetLayout" | "GetLayout" => ok(0),
+        // GdiEntry13, DdQueryDisplaySettingsUniqueness: a count that
+        // changes with the display mode. WPF's composition engine looks
+        // it up by name and calls it without checking (#58).
+        "GdiEntry13" => ok(1),
+        // RectInRegion(region, RECT*): whether any of the rectangle is in
+        // the region (WPF's dirty regions).
+        "RectInRegion" => {
+            let rect = read_rect(memory, args[1]).unwrap_or_default();
+            let inside = match ctx.shared.borrow().gdi.objects.get(&args[0]) {
+                Some(GdiObject::Region(region)) => region.intersects_rect(&rect),
+                _ => false,
+            };
+            ok(inside as u32)
+        }
         "PtInRegion" => {
             let inside = match ctx.shared.borrow().gdi.objects.get(&args[0]) {
                 Some(GdiObject::Region(region)) => region.contains(a(1), a(2)),
@@ -6990,6 +7011,16 @@ mod tests {
         let square = gdi(&ctx, &mut memory, "CreateRoundRectRgn", &[0, 0, 10, 10, 1, 1]);
         assert_eq!(bounds(&mut memory, square), [0, 0, 9, 9]);
         assert_eq!(inside(&mut memory, square, 0, 0), 1);
+        // RectInRegion: any part of the rectangle in the region (WPF, #58).
+        let overlaps = |memory: &mut Reads, rgn: u32, rect: [i32; 4]| {
+            let bytes: Vec<u8> = rect.iter().flat_map(|v| v.to_le_bytes()).collect();
+            memory.write_bytes(0x2200, &bytes);
+            gdi(&ctx, memory, "RectInRegion", &[rgn, 0x2200])
+        };
+        assert_eq!(overlaps(&mut memory, square, [5, 5, 30, 30]), 1);
+        assert_eq!(overlaps(&mut memory, square, [12, 0, 30, 30]), 0);
+        assert_eq!(gdi(&ctx, &mut memory, "SetLayout", &[0x10, 1]), 0, "the old layout: left to right");
+        assert_eq!(gdi(&ctx, &mut memory, "GdiEntry13", &[]), 1, "the display mode's uniqueness");
     }
     // ── AlphaBlend, GetRegionData, ExtCreateRegion (#257, #258) ──
 

@@ -43,6 +43,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegisterPowerSettingNotification"
         | "WTSRegisterSessionNotificationEx" | "GetRandomRgn" | "GetICMProfileW" | "GetICMProfileA" | "ImmGetDescriptionW"
         | "ImmGetDescriptionA" | "ImmGetIMEFileNameW" | "ImmGetIMEFileNameA" => 3,
+        "WTSQuerySessionInformationW" | "WTSQuerySessionInformationA" => 5,
+        "WTSFreeMemory" => 1,
         name => return modes_arg_count(name),
     })
 }
@@ -244,6 +246,52 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ctx.shared.borrow_mut().nt6.sessions.insert(hwnd);
             1
+        }
+        // (server, session, class, buffer*, bytes*): what one asks of the
+        // one session, the console's, in a buffer WTSFreeMemory gives
+        // back. WPF asks whether it is a remote session (#58).
+        "WTSQuerySessionInformationW" | "WTSQuerySessionInformationA" => {
+            const WTS_SESSION_ID: u32 = 4;
+            const WTS_USER_NAME: u32 = 5;
+            const WTS_WIN_STATION_NAME: u32 = 6;
+            const WTS_DOMAIN_NAME: u32 = 7;
+            const WTS_CONNECT_STATE: u32 = 8;
+            const WTS_CLIENT_NAME: u32 = 10;
+            const WTS_CLIENT_PROTOCOL_TYPE: u32 = 16;
+            const WTS_IS_REMOTE_SESSION: u32 = 29;
+            let wide = name.ends_with('W');
+            let string = |text: &str| -> Vec<u8> {
+                if wide {
+                    text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+                } else {
+                    text.bytes().chain([0]).collect()
+                }
+            };
+            let value: Vec<u8> = match p(2) {
+                WTS_SESSION_ID => 1u32.to_le_bytes().to_vec(),
+                WTS_CONNECT_STATE => 0u32.to_le_bytes().to_vec(), // WTSActive
+                WTS_CLIENT_PROTOCOL_TYPE => 0u16.to_le_bytes().to_vec(), // the console
+                WTS_IS_REMOTE_SESSION => 0u32.to_le_bytes().to_vec(),
+                WTS_WIN_STATION_NAME => string("Console"),
+                WTS_USER_NAME | WTS_DOMAIN_NAME | WTS_CLIENT_NAME => string(""),
+                _ => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
+            };
+            if p(3) == 0 || p(4) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let Some(block) = ctx.shared.borrow_mut().heap.alloc(value.len() as u32) else {
+                return Some(fail(ctx, 8)); // ERROR_NOT_ENOUGH_MEMORY
+            };
+            let _ = memory.write_bytes(block, &value);
+            let _ = memory.write_ptr(p(3), block as u64);
+            let _ = memory.write_u32(p(4), value.len() as u32);
+            1
+        }
+        "WTSFreeMemory" => {
+            if p(0) != 0 {
+                ctx.shared.borrow_mut().heap.free(p(0));
+            }
+            0
         }
         "WTSUnRegisterSessionNotification" | "WTSUnRegisterSessionNotificationEx" => {
             let hwnd = if name.ends_with("Ex") { p(1) } else { p(0) };
@@ -553,6 +601,24 @@ mod tests {
         let (ctx, mut memory) = x64();
         assert_eq!(super::arg_count("GetMessageExtraInfo"), Some(0));
         assert_eq!(call(&ctx, &mut memory, "GetMessageExtraInfo", &[]) & 0xFFFF_FF00, 0);
+    }
+
+    #[test]
+    fn the_session_is_the_console_and_not_remote() {
+        // WPF: WTSQuerySessionInformation(WTS_CURRENT_SERVER_HANDLE,
+        // WTS_CURRENT_SESSION, WTSIsRemoteSession, ...) (#58).
+        let (ctx, mut memory) = x64();
+        assert_eq!(call(&ctx, &mut memory, "WTSQuerySessionInformationW", &[0, u32::MAX as u64, 29, 0x100, 0x110]), 1);
+        let buffer = memory.read_u32(0x100).unwrap();
+        assert_ne!(buffer, 0);
+        assert_eq!(memory.read_u32(0x110), Some(4));
+        assert_eq!(memory.read_u32(buffer), Some(0), "not a remote session");
+        assert_eq!(call(&ctx, &mut memory, "WTSQuerySessionInformationW", &[0, u32::MAX as u64, 6, 0x100, 0x110]), 1);
+        let station = memory.read_u32(0x100).unwrap();
+        assert_eq!(memory.read_bytes(station, 16), Some("Console\0".encode_utf16().flat_map(u16::to_le_bytes).collect()));
+        assert_eq!(call(&ctx, &mut memory, "WTSFreeMemory", &[station as u64]), 0);
+        assert_eq!(call(&ctx, &mut memory, "WTSQuerySessionInformationW", &[0, u32::MAX as u64, 99, 0x100, 0x110]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
     }
 
     #[test]

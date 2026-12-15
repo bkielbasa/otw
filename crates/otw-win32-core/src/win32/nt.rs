@@ -244,6 +244,24 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RtlDeleteGrowableFunctionTable" | "RtlDeleteFunctionTable" => 1,
         "GetSecurityDescriptorControl" => 3,
         "RegisterTraceGuidsW" => 8,
+        // RTL bitmaps (WPF's composition engine keeps its handle tables in
+        // them), the native names of the SList functions, debugger output,
+        // and the classic event tracing a provider asks about (#58).
+        "RtlInitializeBitMap" | "RtlClearBits" | "RtlSetBits" | "RtlFindClearBits" | "RtlFindClearBitsAndSet"
+        | "RtlAreBitsSet" | "RtlAreBitsClear" => 3,
+        "RtlNumberOfSetBits" | "RtlClearAllBits" | "RtlSetAllBits" => 1,
+        "RtlInterlockedFlushSList" | "RtlInterlockedPopEntrySList" | "RtlQueryDepthSList" => 1,
+        "RtlInterlockedPushEntrySList" => 2,
+        "DbgPrintEx" | "DbgPrompt" => 3,
+        "DbgPrint" => 1,
+        "DbgBreakPoint" => 0,
+        // (A TRACEHANDLE first: one 64-bit argument, two 32-bit slots.)
+        "GetTraceEnableFlags" | "GetTraceEnableLevel" | "UnregisterTraceGuids" => 2,
+        "GetTraceLoggerHandle" => 1,
+        "TraceEvent" => 3,
+        "TraceMessage" => 4,
+        "AllocateLocallyUniqueId" => 1,
+        "GetGuiResources" => 2,
         "GlobalMemoryStatusEx" | "IsValidSecurityDescriptor" => 1,
         "GetSystemCpuSetInformation" => 5,
         "GetUserPreferredUILanguages" | "GetThreadPreferredUILanguages" | "GetUserDefaultPreferredUILanguages" => 4,
@@ -578,6 +596,49 @@ fn unicode_string(memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
     let (length, _, buffer) = read_counted(memory, va);
     let bytes = memory.read_bytes(buffer, length as usize).unwrap_or_default();
     bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+/// An RTL_BITMAP: its size in bits and its buffer of ULONGs.
+struct RtlBitmap {
+    size: u32,
+    buffer: u32,
+}
+
+impl RtlBitmap {
+    fn read(memory: &mut dyn GuestMemory, header: u32) -> Self {
+        let size = memory.read_u32(header).unwrap_or(0);
+        let buffer = memory.read_ptr(header + memory.ptr_size()).unwrap_or(0) as u32;
+        Self { size, buffer }
+    }
+
+    fn get(&self, memory: &mut dyn GuestMemory, bit: u32) -> bool {
+        bit < self.size && memory.read_bytes(self.buffer + bit / 8, 1).is_some_and(|b| b[0] >> (bit % 8) & 1 != 0)
+    }
+
+    /// Set or clear `count` bits from `start` (those inside the map).
+    fn fill(&self, memory: &mut dyn GuestMemory, start: u32, count: u32, set: bool) {
+        let end = start.saturating_add(count).min(self.size);
+        for bit in start..end {
+            let at = self.buffer + bit / 8;
+            let byte = memory.read_bytes(at, 1).map_or(0, |b| b[0]);
+            let mask = 1u8 << (bit % 8);
+            let _ = memory.write_bytes(at, &[if set { byte | mask } else { byte & !mask }]);
+        }
+    }
+
+    /// The first run of `count` clear bits, looked for from `hint` on and
+    /// then from the start.
+    fn find_clear(&self, memory: &mut dyn GuestMemory, count: u32, hint: u32) -> Option<u32> {
+        if count == 0 {
+            return Some(if hint < self.size { hint } else { 0 });
+        }
+        if count > self.size {
+            return None;
+        }
+        let hint = if hint >= self.size { 0 } else { hint };
+        let last = self.size - count;
+        (hint..=last).chain(0..hint.min(last + 1)).find(|&start| (start..start + count).all(|bit| !self.get(memory, bit)))
+    }
 }
 
 /// SLIST_HEADER: the first entry and the depth. In a 64-bit process the
@@ -1176,6 +1237,65 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(first as u64)
         }
         "QueryDepthSList" => ok(slist(memory, p(0)).1 as u64),
+        "RtlInterlockedFlushSList" | "RtlInterlockedPopEntrySList" | "RtlQueryDepthSList" | "RtlInterlockedPushEntrySList" => {
+            let name = &name[3..];
+            call(ctx, memory, name, a)
+        }
+        // ── RTL bitmaps: RTL_BITMAP { ULONG SizeOfBitMap; PULONG Buffer } ──
+        "RtlInitializeBitMap" => {
+            let _ = memory.write_u32(p(0), p(2));
+            let _ = memory.write_ptr(p(0) + memory.ptr_size(), p(1) as u64);
+            ok(0)
+        }
+        "RtlClearAllBits" | "RtlSetAllBits" => {
+            let bitmap = RtlBitmap::read(memory, p(0));
+            bitmap.fill(memory, 0, bitmap.size, name == "RtlSetAllBits");
+            ok(0)
+        }
+        "RtlClearBits" | "RtlSetBits" => {
+            let bitmap = RtlBitmap::read(memory, p(0));
+            bitmap.fill(memory, p(1), p(2), name == "RtlSetBits");
+            ok(0)
+        }
+        "RtlAreBitsSet" | "RtlAreBitsClear" => {
+            let bitmap = RtlBitmap::read(memory, p(0));
+            let want = name == "RtlAreBitsSet";
+            let (start, count) = (p(1), p(2));
+            let all = count != 0 && start.checked_add(count).is_some_and(|end| end <= bitmap.size) && (start..start + count).all(|i| bitmap.get(memory, i) == want);
+            ok(all as u64)
+        }
+        "RtlNumberOfSetBits" => {
+            let bitmap = RtlBitmap::read(memory, p(0));
+            ok((0..bitmap.size).filter(|&i| bitmap.get(memory, i)).count() as u64)
+        }
+        "RtlFindClearBits" | "RtlFindClearBitsAndSet" => {
+            let bitmap = RtlBitmap::read(memory, p(0));
+            match bitmap.find_clear(memory, p(1), p(2)) {
+                Some(index) => {
+                    if name == "RtlFindClearBitsAndSet" {
+                        bitmap.fill(memory, index, p(1), true);
+                    }
+                    ok(index as u64)
+                }
+                None => ok(u32::MAX as u64),
+            }
+        }
+        // ── Debugger output and classic event tracing: no debugger, no
+        // trace session ──
+        // (No debugger to break into: going on is what a program that
+        // checked IsDebuggerPresent first would do.)
+        "DbgPrintEx" | "DbgPrint" | "DbgPrompt" | "DbgBreakPoint" => ok(0),
+        "GetTraceEnableFlags" | "GetTraceEnableLevel" | "TraceEvent" | "TraceMessage" | "UnregisterTraceGuids" => ok(0),
+        "GetTraceLoggerHandle" => {
+            set_error(ctx, 6); // ERROR_INVALID_HANDLE
+            ok(u64::MAX)
+        }
+        "AllocateLocallyUniqueId" => {
+            static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0x1_0000);
+            let luid = NEXT.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+            ok(memory.write_u64(p(0), luid).is_some() as u64)
+        }
+        "GetGuiResources" => ok(16),
         // ── Synchronisation objects with the Vista signatures ──
         "CreateEventExW" | "CreateEventExA" => {
             // (security, name, flags: 1 manual reset, 2 initially set, access)
@@ -1604,7 +1724,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(0x887A_0004)
         }
-        "D3D10CreateDevice1" | "Direct3DCreate9Ex" | "D2D1CreateFactory" => ok(0x8000_4005),
+        "D3D10CreateDevice1" | "D2D1CreateFactory" => ok(0x8000_4005),
+        // No Direct3D 9 adapter: Direct3DCreate9Ex says so and leaves no
+        // object, Direct3DCreate9 gives none, and WPF's composition
+        // engine draws in software (#58).
+        "Direct3DCreate9Ex" => {
+            if p(1) != 0 {
+                let _ = memory.write_ptr(p(1), 0);
+            }
+            ok(0x8876_086A) // D3DERR_NOTAVAILABLE
+        }
         "Direct3DCreate9" => ok(0),
         // DWM_TIMING_INFO (packed) of a 60 Hz display: rates, the refresh
         // period and the last vertical blank in performance-counter ticks
@@ -3544,6 +3673,53 @@ mod tests {
             let target = u64::from_le_bytes(stub[8..16].try_into().unwrap());
             assert_ne!(target, 0, "{name}");
         }
+    }
+
+    #[test]
+    fn rtl_bitmaps_find_clear_runs_and_set_them() {
+        use super::call;
+        // wpfgfx's handle tables: RtlInitializeBitMap over a buffer, then
+        // RtlFindClearBitsAndSet for free slots, RtlClearBits to free (#58).
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let (header, buffer) = (0x5000u64, 0x6000u64);
+        memory.write_bytes(buffer as u32, &[0; 8]).unwrap();
+        let c = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, a: &[u64]| call(&ctx, memory, name, a).unwrap().wide.unwrap();
+        c(&mut memory, "RtlInitializeBitMap", &[header, buffer, 64]);
+        assert_eq!(memory.read_u32(header as u32), Some(64));
+        assert_eq!(memory.read_u64(header as u32 + 8), Some(buffer));
+        assert_eq!(c(&mut memory, "RtlFindClearBitsAndSet", &[header, 3, 0]), 0);
+        assert_eq!(c(&mut memory, "RtlFindClearBitsAndSet", &[header, 2, 0]), 3);
+        assert_eq!(memory.read_bytes(buffer as u32, 1), Some(vec![0x1F]));
+        c(&mut memory, "RtlClearBits", &[header, 1, 1]);
+        assert_eq!(c(&mut memory, "RtlFindClearBitsAndSet", &[header, 1, 0]), 1, "the freed slot");
+        assert_eq!(c(&mut memory, "RtlFindClearBits", &[header, 4, 62]), 5, "from the hint, then from the start");
+        assert_eq!(c(&mut memory, "RtlNumberOfSetBits", &[header]), 5);
+        assert_eq!(c(&mut memory, "RtlAreBitsSet", &[header, 0, 5]), 1);
+        assert_eq!(c(&mut memory, "RtlAreBitsClear", &[header, 5, 59]), 1);
+        c(&mut memory, "RtlSetBits", &[header, 5, 59]);
+        assert_eq!(c(&mut memory, "RtlFindClearBitsAndSet", &[header, 1, 0]), u32::MAX as u64, "full");
+    }
+
+    #[test]
+    fn direct3d_9_is_not_available_and_leaves_no_object() {
+        use super::call;
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        memory.write_u64(0x5000, 0xDEAD_BEEF).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "Direct3DCreate9Ex", &[32, 0x5000]).unwrap().wide, Some(0x8876_086A));
+        assert_eq!(memory.read_u64(0x5000), Some(0), "*ppD3D is NULL");
+        assert_eq!(call(&ctx, &mut memory, "Direct3DCreate9", &[32]).unwrap().wide, Some(0));
+    }
+
+    #[test]
+    fn rtl_slist_names_are_the_kernel32_functions() {
+        use super::call;
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        let (head, entry) = (0x5000u64, 0x6010u64);
+        memory.write_bytes(head as u32, &[0; 16]).unwrap();
+        call(&ctx, &mut memory, "RtlInterlockedPushEntrySList", &[head, entry]).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "RtlQueryDepthSList", &[head]).unwrap().wide, Some(1));
+        assert_eq!(call(&ctx, &mut memory, "RtlInterlockedFlushSList", &[head]).unwrap().wide, Some(entry));
+        assert_eq!(call(&ctx, &mut memory, "RtlQueryDepthSList", &[head]).unwrap().wide, Some(0));
     }
 
     #[test]

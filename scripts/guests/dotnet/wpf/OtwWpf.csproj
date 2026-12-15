@@ -10,6 +10,12 @@
     <Nullable>disable</Nullable>
     <AssemblyName>OtwWpf</AssemblyName>
     <RootNamespace>OtwWpf</RootNamespace>
-    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Cultures from Windows' NLS (kernel32), not ICU. WPF asks for its
+         language's specific culture; with InvariantGlobalization that
+         throws, and the exception a finally raises while it unwinds
+         takes CoreCLR down on OTW (a collided unwind, see the issue). -->
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
+  </ItemGroup>
 </Project>
