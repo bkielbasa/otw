@@ -1053,7 +1053,7 @@ impl Runner {
             answer.unwrap_or_else(|| !self.data.borrow().iter().any(|&(s, e)| address >= s && address < e))
         };
         if !allowed {
-            log!("OTW kernel: DEP: {} tried to run data at {address:#x}", self.name);
+            log!("OTW kernel: {}", otw_vm::kernel::pe::dep_violation(&self.name, address));
             return false;
         }
         self.space.allow_execute(address)
@@ -2336,7 +2336,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
     // Data must not run as code (DEP), as Windows decides by default.
     let dep = otw_vm::platform::env::var("OTW_DEP").unwrap_or_default();
     if otw_vm::kernel::pe::dep_for(&dep, x64, main.dll_characteristics()) && runner.space.keep_data_from_running() {
-        log!("OTW kernel: {path}: data cannot run as code (DEP)");
+        log!("OTW kernel: {}", otw_vm::kernel::pe::dep_notice(path));
     }
 
     // The modules, where the loader placed them.

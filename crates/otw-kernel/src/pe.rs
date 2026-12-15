@@ -203,6 +203,20 @@ pub fn dep_for(mode: &str, is64: bool, dll_characteristics: u16) -> bool {
     }
 }
 
+/// The kernel log's line when `program` starts with DEP on. It states a
+/// setting, not a fault: a line that read like one ("data cannot run as
+/// code") was taken for the reason a program died (#434), when every
+/// program with DEP logs it as it starts.
+pub fn dep_notice(program: &str) -> String {
+    format!("{program}: DEP is on (its data pages may not run as code)")
+}
+
+/// The kernel log's line when DEP stopped `program` running data at
+/// `address`: the access violation that may end it.
+pub fn dep_violation(program: &str, address: u64) -> String {
+    format!("DEP: {program} tried to run data at {address:#x} (access violation)")
+}
+
 /// The low address a 64-bit program linked without relocations at
 /// `preferred` (above 4 GiB) is mapped at too, besides `preferred`: that
 /// base cut to 32 bits. OTW reads guest memory through 32-bit addresses,
@@ -951,6 +965,22 @@ mod tests {
         assert!(dep_for("OptOut", false, 0));
         assert!(dep_for("AlwaysOn", false, 0));
         assert!(!dep_for("AlwaysOff", true, NX_COMPAT));
+    }
+
+    /// #434: the line every program with DEP logs as it starts read like a
+    /// fault ("data cannot run as code (DEP)") and was blamed for a
+    /// NotepadNext that had just handed over to the first copy and exited
+    /// 0. It states the setting; a real violation names the address.
+    #[test]
+    fn the_dep_start_line_states_a_setting_and_a_violation_names_the_address() {
+        let notice = dep_notice("C:\\NotepadNext.exe");
+        assert!(notice.starts_with("C:\\NotepadNext.exe: DEP is on"), "{notice}");
+        for alarming in ["cannot", "tried", "violation", "fault"] {
+            assert!(!notice.contains(alarming), "{notice}");
+        }
+        let violation = dep_violation("NotepadNext.exe", 0x7_0000_1234);
+        assert_eq!(violation, "DEP: NotepadNext.exe tried to run data at 0x700001234 (access violation)");
+        assert_ne!(dep_notice("a.exe"), dep_violation("a.exe", 0));
     }
 }
 
