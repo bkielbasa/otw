@@ -1008,7 +1008,7 @@ fn set_clip(ctx: &ApiContext, this: u32, clip: Clip) {
 /// A swap chain for composition presented: every target showing it is
 /// composed again (Windows' compositor picks a new frame up without a
 /// commit).
-pub(super) fn presented(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: u32) {
+pub(super) fn presented(ctx: &ApiContext, chain: u32) {
     let targets: Vec<u32> = {
         let shared = ctx.shared.borrow();
         let objects = &shared.ext.get::<State>().objects;
@@ -1038,7 +1038,33 @@ pub(super) fn presented(ctx: &ApiContext, memory: &mut dyn GuestMemory, chain: u
         };
         objects.iter().filter(|(_, (o, _))| matches!(o, Object::DcompTarget { root, .. } if *root != 0 && shows(*root))).map(|(va, _)| *va).collect()
     };
+    // Present returns before DWM composes (Firefox turns its video
+    // overlay off when a Present takes 2 ms five times in a row, #391).
+    let now = clock();
+    let mut shared = ctx.shared.borrow_mut();
+    let pending = &mut shared.ext.get_mut::<State>().pending;
     for target in targets {
+        pending.entry(target).or_insert(now);
+    }
+}
+
+/// How long a presented frame waits for a Commit or vertical blank
+/// before the next call composes it: a frame at 60 Hz.
+const COMPOSE_WITHIN: f64 = 1.0 / 60.0;
+
+/// Compose the targets presented to: those waiting a frame or more, or
+/// (`all`, at a vertical blank) all of them.
+pub(super) fn compose_due(ctx: &ApiContext, memory: &mut dyn GuestMemory, all: bool) {
+    let due: Vec<u32> = {
+        let shared = ctx.shared.borrow();
+        let Some(state) = shared.ext.find::<State>() else { return };
+        if state.pending.is_empty() {
+            return;
+        }
+        let now = clock();
+        state.pending.iter().filter(|(_, since)| all || now - **since >= COMPOSE_WITHIN).map(|(target, _)| *target).collect()
+    };
+    for target in due {
         compose(ctx, memory, target);
     }
 }
@@ -1124,6 +1150,7 @@ fn window_content(gdi: &crate::win32::gdi::GdiState, hwnd: u32) -> Option<dcomp:
 
 /// Compose a target's visual tree into its window.
 fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
+    ctx.shared.borrow_mut().ext.get_mut::<State>().pending.remove(&target);
     let Some(Object::DcompTarget { hwnd, root, .. }) = object(ctx, target) else { return };
     if root == 0 {
         return;
@@ -1328,6 +1355,9 @@ mod tests {
             }
         }
         assert_eq!(invoke(&ctx, &mut m, Kind::SwapChain, "Present", &[u64::from(chain), 0, 0]), S_OK);
+        // Present returns first; the vertical blank shows the frame.
+        assert_eq!(ctx.shared.borrow().gdi.surfaces.get(&hwnd).unwrap().pixels[0] & 0xFF_FFFF, 0xFF_FFFF);
+        compose_due(&ctx, &mut m, true);
         let shared = ctx.shared.borrow();
         let surface = shared.gdi.surfaces.get(&hwnd).expect("the window's surface");
         assert_eq!(surface.pixels[0] & 0xFF_FFFF, 0x00FF00);
@@ -1626,9 +1656,10 @@ mod tests {
         assert_eq!(invoke(&ctx, &mut m, Kind::DcompVisual, "SetContent", &[u64::from(root), u64::from(surface)]), S_OK);
         assert_eq!(invoke(&ctx, &mut m, Kind::DcompSource, "Release", &[u64::from(surface)]), 1);
 
-        // Present: the frame shows, no Commit needed.
+        // Present: the frame shows at the vertical blank, no Commit needed.
         fill_chain(&ctx, first, 0xFF00_FF00);
         assert_eq!(invoke(&ctx, &mut m, Kind::SwapChain, "Present", &[u64::from(first), 0, 0]), S_OK);
+        compose_due(&ctx, &mut m, true);
         assert_eq!((window_pixel(&ctx, hwnd, 0, 0), window_pixel(&ctx, hwnd, 3, 1), window_pixel(&ctx, hwnd, 4, 0)), (0x00FF00, 0x00FF00, 0));
 
         // DCSurfaceVideo makes a new swap chain for a new size or format
@@ -1637,6 +1668,7 @@ mod tests {
         let second = get_ptr(&mut m, 0x9070);
         fill_chain(&ctx, second, 0xFFFF_0000);
         assert_eq!(invoke(&ctx, &mut m, Kind::SwapChain, "Present", &[u64::from(second), 0, 0]), S_OK);
+        compose_due(&ctx, &mut m, true);
         assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0xFF0000);
         // The old one presenting changes nothing.
         fill_chain(&ctx, first, 0xFF00_00FF);
@@ -1727,6 +1759,7 @@ mod tests {
         assert_eq!(invoke(ctx, m, Kind::DcompVisual, "SetContent", &[u64::from(root), u64::from(chain)]), S_OK);
         fill_chain(ctx, chain, 0xFF00_FF00);
         assert_eq!(invoke(ctx, m, Kind::SwapChain, "Present", &[u64::from(chain), 0, 0]), S_OK);
+        compose_due(ctx, m, true);
         (dcomp, root, hwnd)
     }
 
@@ -2186,5 +2219,41 @@ mod tests {
     fn invoke_on(ctx: &ApiContext, m: &mut dyn GuestMemory, kind: Kind, method: &str, args: &[u64]) -> u64 {
         let outcome = super::super::call(ctx, m, &format!("{}{method}", com::prefix(kind)), args).unwrap();
         outcome.wide.unwrap_or(u64::from(outcome.value))
+    }
+
+    /// Present on a composition swap chain returns before the frame is
+    /// composed, as with DWM (Firefox times its video swap chain's
+    /// Present and turns the overlay off at 2 ms, #391): the Commit, the
+    /// vertical blank or a call a frame later composes it.
+    #[test]
+    fn a_composition_present_leaves_composing_to_commit_or_the_next_frame() {
+        let (ctx, mut m) = x64();
+        let (device, dcomp, hwnd) = window_and_device(&ctx, &mut m);
+        let root = target_and_root(&ctx, &mut m, dcomp, hwnd);
+        chain_desc(&mut m, 0x8000, 4, 2);
+        let factory = singleton(&ctx, &mut m, Kind::Factory);
+        assert_eq!(invoke(&ctx, &mut m, Kind::Factory, "CreateSwapChainForComposition", &[u64::from(factory), u64::from(device), 0x8000, 0, 0x9020]), S_OK);
+        let chain = get_ptr(&mut m, 0x9020);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompVisual, "SetContent", &[u64::from(root), u64::from(chain)]), S_OK);
+        let before = window_pixel(&ctx, hwnd, 0, 0);
+        assert_ne!(before, 0x00FF00);
+        let present = |m: &mut Sparse, colour: u32| {
+            fill_chain(&ctx, chain, colour);
+            assert_eq!(invoke(&ctx, m, Kind::SwapChain, "Present", &[u64::from(chain), 0, 0]), S_OK);
+        };
+        // Committed: shown.
+        present(&mut m, 0xFF00_FF00);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), before);
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompDevice, "Commit", &[u64::from(dcomp)]), S_OK);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x00FF00);
+        // Not committed: a call within the frame leaves it, one after it
+        // composes it.
+        present(&mut m, 0xFFFF_0000);
+        compose_due(&ctx, &mut m, false);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0x00FF00);
+        ::std::thread::sleep(::std::time::Duration::from_millis(20));
+        assert_eq!(invoke(&ctx, &mut m, Kind::DcompVisual, "SetOffsetX", &[u64::from(root), 0]), S_OK);
+        assert_eq!(window_pixel(&ctx, hwnd, 0, 0), 0xFF0000);
+        assert!(ctx.shared.borrow().ext.get::<State>().pending.is_empty());
     }
 }

@@ -255,6 +255,11 @@ pub struct State {
     /// DirectComposition's animated properties (#378): (object,
     /// property) and the animation bound to it.
     animated: std::collections::BTreeMap<(u32, u32), super::dcomp::Bound>,
+    /// DirectComposition targets a composition swap chain's Present
+    /// left to compose, and since when (#391): the next Commit, vertical
+    /// blank or call a frame later composes them, as DWM does after
+    /// Present returns.
+    pending: std::collections::BTreeMap<u32, f64>,
     /// The device each device child (resource, view, state, shader, back
     /// buffer) was made by, for GetDevice: a program with several devices
     /// checks a texture's is the one it uses (ANGLE's
@@ -673,6 +678,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if name.starts_with("D3D_") {
         wait_for_draw(ctx, thread, name);
     }
+    composition::compose_due(ctx, memory, false);
     let started = std::time::Instant::now();
     let value = if let Some(method) = name.strip_prefix("D3D_") {
         let (kind, method) = method.split_once('_')?;
@@ -3151,7 +3157,7 @@ fn present(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32) -> u64 {
         if let Some((Object::SwapChain(chain), _)) = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.get_mut(&this) {
             chain.presents += 1;
         }
-        composition::presented(ctx, memory, this);
+        composition::presented(ctx, this);
         return S_OK;
     }
     let picture = {
@@ -3313,6 +3319,8 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
             // Firefox's vertical-blank thread calls this in a loop as its
             // clock: it must wait for the (60 Hz) blank, as DwmFlush does,
             // or the thread spins a processor.
+            // The blank is when DWM shows what was presented.
+            composition::compose_due(ctx, memory, true);
             let now = ctx.shared.borrow().ticks();
             let wait = vblank_wait(now);
             crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName("Sleep".into()), &[wait], 0);
