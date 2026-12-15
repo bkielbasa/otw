@@ -748,7 +748,7 @@ CRATES = [
     ("otw-win32-dwrite", ["win32::dwrite", "win32::colr"]),
     ("otw-win32-gdiplus", ["win32::gdiplus", "win32::nt6::gdiplus"]),
     ("otw-win32-audio", ["win32::audio"]),
-    ("otw-win32-msi", ["win32::msi", "win32::cab", "win32::fdi", "win32::advpack", "win32::inf"]),
+    ("otw-win32-msi", ["win32::msi", "win32::cab", "win32::quantum", "win32::fdi", "win32::advpack", "win32::inf"]),
     ("otw-win32-net", ["win32::inet", "win32::winsock", "win32::ws2", "win32::firewall", "win32::nt6::winhttp",
                        "win32::nt6::inet", "win32::nt6::iphlp", "win32::nt6::net", "win32::nt6::urlmon"]),
     ("otw-win32-crypto", ["win32::cryptapi", "win32::cryptkey", "win32::trust", "win32::nt6::wintrust", "win32::nt6::crypt"]),
