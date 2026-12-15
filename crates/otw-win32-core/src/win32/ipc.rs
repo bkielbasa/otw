@@ -172,6 +172,23 @@ fn post(ctx: &ApiContext, port: u32, bytes: u32, key: u64, overlapped: u64) {
     sync::signal(ctx, port);
 }
 
+/// An overlapped operation starts: as on Windows, its event is unset
+/// first. Qt's pipe reader reads at once what is there (the event set),
+/// then starts a read that waits; left set, the event woke the reader's
+/// thread-pool wait at once, GetOverlappedResult said ERROR_IO_INCOMPLETE,
+/// and Qt took the pipe for broken: NotepadNext's single-instance server
+/// hung up on the second copy after its first frame (#35).
+fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u32) {
+    if overlapped == 0 {
+        return;
+    }
+    let (_, _, event_at) = overlapped_fields(memory, overlapped);
+    let event = memory.read_ptr(event_at).unwrap_or(0) as u32 & !1;
+    if event != 0 {
+        sync::reset_event(&mut ctx.shared.borrow_mut().sync, event);
+    }
+}
+
 /// Finish an overlapped operation: its status and byte count, its event,
 /// and a packet for the handle's completion port.
 fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32, status: u64, bytes: u32, at_once: bool) {
@@ -506,6 +523,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "ConnectNamedPipe" => {
             let (pipe, _) = pipe_end(ctx, p(0))?;
+            start(ctx, memory, p(1));
             let connected = kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.connected));
             if connected {
                 return fail(ERROR_PIPE_CONNECTED, 0);
@@ -578,6 +596,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "ReadFile" => {
             // (handle, buffer, length, &read, overlapped)
             let (pipe, side) = pipe_end(ctx, p(0))?;
+            start(ctx, memory, p(4));
             loop {
                 match take(pipe, side, p(2), false) {
                     Some(Ok(bytes)) => {
@@ -617,6 +636,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "WriteFile" => {
             // (handle, buffer, length, &written, overlapped)
             pipe_end(ctx, p(0))?;
+            start(ctx, memory, p(4));
             let bytes = memory.read_bytes(p(1), p(2) as usize).unwrap_or_default();
             let written = match pipe_write(ctx, p(0), &bytes)? {
                 Ok(written) => written as u32,
@@ -1382,6 +1402,47 @@ mod tests {
     }
 
     #[test]
+    fn a_second_process_finds_a_named_section_and_reads_what_the_first_wrote() {
+        // #35: Qt's SingleApplication (QSharedMemory): the first NotepadNext
+        // makes a named paging-file section and notes itself in it; the
+        // second makes one of the same name, gets ERROR_ALREADY_EXISTS and
+        // the same memory, and reads whom to hand its file to.
+        let first = ApiContext::default();
+        first.shared.borrow_mut().pid = 0x7A40;
+        first.shared.borrow_mut().x64 = true;
+        let second = ApiContext::default();
+        second.shared.borrow_mut().pid = 0x7A44;
+        second.shared.borrow_mut().x64 = true;
+        let (mut fm, mut sm) = (Views::default(), Views::default());
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let name: Vec<u8> = "qipc_sharedmemory_otwtest35\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        fm.write_bytes(0x100, &name).unwrap();
+        sm.write_bytes(0x100, &name).unwrap();
+        let mine = wide(call(&first, &mut fm, "CreateFileMappingW", &[u64::MAX, 0, 4, 0, 0x1000, 0x100]));
+        assert_ne!(mine, 0);
+        assert_eq!(first.shared.borrow().last_error, 0, "a new section");
+        let view = wide(call(&first, &mut fm, "MapViewOfFile", &[mine, 6, 0, 0, 0])) as u32;
+        fm.write_bytes(view, &0x7A40u32.to_le_bytes()).unwrap();
+
+        let theirs = wide(call(&second, &mut sm, "CreateFileMappingW", &[u64::MAX, 0, 4, 0, 0x1000, 0x100]));
+        assert_ne!(theirs, 0);
+        assert_eq!(second.shared.borrow().last_error, ERROR_ALREADY_EXISTS);
+        let there = wide(call(&second, &mut sm, "MapViewOfFile", &[theirs, 6, 0, 0, 0])) as u32;
+        assert_eq!(sm.read_u32(there).unwrap(), 0x7A40, "the first one's note");
+        // And OpenFileMappingW by the name finds it too.
+        let opened = wide(call(&second, &mut sm, "OpenFileMappingW", &[6, 0, 0x100]));
+        assert_ne!(opened, 0);
+        sm.write_bytes(there + 8, b"ack").unwrap();
+        assert_eq!(fm.read_bytes(view + 8, 3).unwrap(), b"ack", "the same memory both ways");
+        let close = |ctx: &ApiContext, m: &mut Views, handle: u64| {
+            let _ = crate::win32::dispatch_with_memory(ctx, m, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("CloseHandle".into()), &[handle as u32], 0);
+        };
+        close(&first, &mut fm, mine);
+        close(&second, &mut sm, theirs);
+        close(&second, &mut sm, opened);
+    }
+
+    #[test]
     fn a_reserved_section_mapped_twice_is_the_same_memory_in_both_views() {
         // The .NET runtime's executable memory (W^X): a 2 TiB section made
         // with SEC_RESERVE, each piece mapped to run and to write.
@@ -1598,6 +1659,97 @@ mod tests {
         assert!(start.elapsed() >= std::time::Duration::from_millis(50), "it succeeded at once, the read not done");
         assert_eq!(lone.memory.read_u64(overlapped), Some(STATUS_SUCCESS));
         assert_eq!(lone.memory.read_bytes(0x400, 5).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn another_process_connecting_sets_the_event_of_an_overlapped_connect() {
+        // #35: Qt's QLocalServer (NotepadNext's single-instance server)
+        // waits for clients with ConnectNamedPipe, overlapped, on a manual
+        // event a thread-pool wait watches. A second NotepadNext opened the
+        // pipe, the connect completed, and the event stayed unset: it was
+        // handle 0x20d, and the low bit of an OVERLAPPED's hEvent means "no
+        // completion packet", so 0x20c was set instead. Kernel object
+        // handles are multiples of 4 now, as Windows' are.
+        const SERVER: u32 = 0x7A30;
+        const CLIENT: u32 = 0x7A34;
+        let (server, mut sm) = crate::win32::nt6::testing::x64();
+        server.shared.borrow_mut().pid = SERVER;
+        let (client, mut cm) = crate::win32::nt6::testing::x64();
+        client.shared.borrow_mut().pid = CLIENT;
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        // Something else of the process took an odd number first.
+        let odd = server.shared.borrow_mut().alloc_handle() | 1;
+        server.shared.borrow_mut().next_handle = odd;
+        let event = crate::win32::sync::dispatch(&server, &mut sm, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u32;
+        assert_eq!(event & 3, 0, "{event:#x}: its low bits are the program's");
+        let name: Vec<u8> = "\\\\.\\pipe\\otw-test-35\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        sm.write_bytes(0x100, &name).unwrap();
+        cm.write_bytes(0x100, &name).unwrap();
+        let open_mode = 3 | 0x4000_0000;
+        let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, open_mode, 0, 255, 0, 0, 3000, 0])) as u32;
+        let overlapped = 0x300;
+        sm.write_u64(overlapped + 24, event as u64).unwrap();
+        assert_eq!(wide(call(&server, &mut sm, "ConnectNamedPipe", &[pipe as u64, overlapped as u64])), 0);
+        assert_eq!(server.shared.borrow().last_error, ERROR_IO_PENDING);
+        let signalled = |sm: &mut dyn GuestMemory| crate::win32::sync::dispatch(&server, sm, "WaitForSingleObject", &[event, 0]).unwrap().value == 0;
+        assert!(!signalled(&mut sm));
+        // The second copy opens the pipe.
+        let end = wide(call(&client, &mut cm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
+        assert_ne!(end, u32::MAX);
+        // The server's threads look: the connect is done, its event set.
+        assert!(poll(&server, &mut sm));
+        assert_eq!(sm.read_u64(overlapped), Some(STATUS_SUCCESS));
+        assert!(signalled(&mut sm), "the event of the connect is set");
+        assert_eq!(wide(call(&server, &mut sm, "GetOverlappedResult", &[pipe as u64, overlapped as u64, 0x380, 0])), 1);
+        // What the client writes, the server reads.
+        cm.write_bytes(0x500, b"init").unwrap();
+        assert_eq!(wide(call(&client, &mut cm, "WriteFile", &[end as u64, 0x500, 4, 0x510, 0])), 1);
+        assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x600, 16, 0x610, 0])), 1);
+        assert_eq!(sm.read_bytes(0x600, 4).unwrap(), b"init");
+    }
+
+    #[test]
+    fn a_read_that_waits_unsets_the_event_a_read_done_at_once_set() {
+        // #35: Qt's pipe reader reads what is there with an overlapped
+        // ReadFile that completes at once (its event set), then starts one
+        // that waits, on the same OVERLAPPED. Windows unsets the event as
+        // an operation starts; OTW left it set, the reader's thread-pool
+        // wait fired, GetOverlappedResult said ERROR_IO_INCOMPLETE and Qt
+        // took the pipe for broken.
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        ctx.shared.borrow_mut().pid = 0x7A38;
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        assert_eq!(wide(call(&ctx, &mut m, "CreatePipe", &[0x100, 0x108, 0, 0])), 1);
+        let (read, write) = (m.read_u32(0x100).unwrap(), m.read_u32(0x108).unwrap());
+        let event = crate::win32::sync::dispatch(&ctx, &mut m, "CreateEventW", &[0, 0, 0, 0]).unwrap().value as u32;
+        let signalled = |m: &mut dyn GuestMemory| crate::win32::sync::dispatch(&ctx, m, "WaitForSingleObject", &[event, 0]).unwrap().value == 0;
+        let overlapped = 0x300;
+        m.write_u64(overlapped + 24, event as u64).unwrap();
+        m.write_bytes(0x500, b"header!!").unwrap();
+        assert_eq!(wide(call(&ctx, &mut m, "WriteFile", &[write as u64, 0x500, 8, 0x510, 0])), 1);
+        // Done at once: its event is set (and nobody takes it).
+        assert_eq!(wide(call(&ctx, &mut m, "ReadFile", &[read as u64, 0x600, 0x1000, 0x610, overlapped as u64])), 1);
+        // The next waits: the event is unset until data comes.
+        assert_eq!(wide(call(&ctx, &mut m, "ReadFile", &[read as u64, 0x600, 0x1000, 0x610, overlapped as u64])), 0);
+        assert_eq!(ctx.shared.borrow().last_error, ERROR_IO_PENDING);
+        assert!(!signalled(&mut m), "the event of the read that waits is unset");
+        m.write_bytes(0x500, b"body").unwrap();
+        assert_eq!(wide(call(&ctx, &mut m, "WriteFile", &[write as u64, 0x500, 4, 0x510, 0])), 1);
+        assert!(poll(&ctx, &mut m));
+        assert!(signalled(&mut m));
+        assert_eq!(m.read_bytes(0x600, 4).unwrap(), b"body");
+    }
+
+    #[test]
+    fn an_overlapped_event_with_its_low_bit_set_is_set_without_a_packet() {
+        // The other half of the rule: a program that sets bit 0 of hEvent
+        // still gets its event (the handle without the bit) set.
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let event = crate::win32::sync::dispatch(&ctx, &mut m, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u32;
+        let overlapped = 0x300;
+        m.write_u64(overlapped + 24, (event | 1) as u64).unwrap();
+        complete(&ctx, &mut m, 0x1234, overlapped, STATUS_SUCCESS, 0, true);
+        assert_eq!(crate::win32::sync::dispatch(&ctx, &mut m, "WaitForSingleObject", &[event, 0]).unwrap().value, 0);
     }
 
     #[test]

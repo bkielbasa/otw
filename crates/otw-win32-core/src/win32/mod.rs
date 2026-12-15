@@ -1393,6 +1393,21 @@ impl SharedState {
         crate::win32::clock::uptime_ms()
     }
 
+    /// A handle for a kernel object (an event, a mutex, a thread...): a
+    /// multiple of 4, as Windows' are. Programs use the low two bits: an
+    /// OVERLAPPED's hEvent with bit 0 set asks for no completion-port
+    /// packet, and Qt's QLocalServer gave ConnectNamedPipe its event
+    /// 0x20d, read as 0x20c with the bit set, so the event was never
+    /// signalled and a second NotepadNext's connection was never seen
+    /// (#35).
+    pub fn alloc_kernel_handle(&mut self) -> u32 {
+        self.next_handle = self.next_handle.wrapping_add(4) & !3;
+        if self.next_handle < 0x200 {
+            self.next_handle = 0x200;
+        }
+        self.next_handle
+    }
+
     pub fn alloc_handle(&mut self) -> u32 {
         self.next_handle = self.next_handle.wrapping_add(1);
         if self.next_handle < 0x200 {

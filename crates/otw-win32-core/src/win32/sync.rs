@@ -563,7 +563,7 @@ fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> u32 {
         }
     }
     let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.alloc_handle();
+    let handle = shared.alloc_kernel_handle();
     if matches!(object, Object::Process { exit: None, .. }) {
         shared.sync.processes.push(handle);
     }
@@ -1582,6 +1582,18 @@ pub fn set_event(sync: &mut SyncState, handle: u32) {
     }
     if let Some(Object::Event { signaled, .. }) = sync.objects.get_mut(&handle) {
         *signaled = true;
+    }
+}
+
+/// Unset an event (an overlapped operation starting: Windows resets its
+/// OVERLAPPED's event first, so a wait on it is for this operation).
+pub fn reset_event(sync: &mut SyncState, handle: u32) {
+    if let Some(&pid) = sync.shared.get(&handle) {
+        crate::win32::kobj::with(|k| k.set_event(pid, handle, Some(false)));
+        return;
+    }
+    if let Some(Object::Event { signaled, .. }) = sync.objects.get_mut(&handle) {
+        *signaled = false;
     }
 }
 
