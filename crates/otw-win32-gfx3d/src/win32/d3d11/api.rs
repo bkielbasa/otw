@@ -3376,8 +3376,12 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
         (Kind::Output, "GetDesc1") => {
             let (w, h) = screen(ctx);
             let at = p(1);
+            // DXGI_OUTPUT_DESC1: DXGI_OUTPUT_DESC (its HMONITOR a
+            // pointer), then BitsPerColor, ColorSpace and eleven floats:
+            // 144 bytes for a 32-bit program, which has it on its stack
+            // with a /GS cookie right after (#391).
             let after = 88 + ptr(memory);
-            let _ = memory.write_bytes(at, &vec![0u8; after as usize + 56]);
+            let _ = memory.write_bytes(at, &vec![0u8; after as usize + 52]);
             write_wide(memory, at, "\\\\.\\DISPLAY1", 32);
             for (i, v) in [0, 0, w, h, 1, 1].iter().enumerate() {
                 let _ = memory.write_u32(at + 64 + i as u32 * 4, *v);
@@ -3584,7 +3588,7 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::win32::nt6::testing::{x64, Sparse};
+    use crate::win32::nt6::testing::{x64, x86, Sparse};
 
     #[test]
     fn its_dll_name_is_lowered_without_allocating() {
@@ -4330,5 +4334,26 @@ mod tests {
         run_draw(&ctx, 6, DrawCall::Vertices(3, 0, 1, 0));
         assert!(crate::win32::slow::take_released().is_empty());
         assert_eq!(ctx.shared.borrow().ext.get::<State>().resources.len(), 2);
+    }
+
+    /// IDXGIOutput6::GetDesc1 writes DXGI_OUTPUT_DESC1 and nothing
+    /// after it: 144 bytes for a 32-bit program, 148 for a 64-bit one.
+    /// Four bytes more were 32-bit Firefox's stack cookie, and it
+    /// ended in __fastfail (#391).
+    #[test]
+    fn get_desc1_writes_no_more_than_dxgi_output_desc1() {
+        for (bits, size) in [(32, 144u32), (64, 148)] {
+            let (ctx, mut m) = if bits == 32 { x86() } else { x64() };
+            let output = singleton(&ctx, &mut m, Kind::Output);
+            let _ = m.write_bytes(0x8000, &[0xCC; 160]);
+            let hr = call(&ctx, &mut m, "D3D_Output_GetDesc1", &[u64::from(output), 0x8000]).unwrap();
+            assert_eq!(hr.wide.unwrap_or(u64::from(hr.value)), S_OK);
+            let bytes = m.read_bytes(0x8000, 160).unwrap();
+            assert!(bytes[size as usize..].iter().all(|&b| b == 0xCC), "{bits}-bit: written past {size}");
+            // BitsPerColor, and the last float (MaxFullFrameLuminance).
+            let after = if bits == 32 { 92 } else { 96 };
+            assert_eq!(u32::from_le_bytes(bytes[after..after + 4].try_into().unwrap()), 8);
+            assert_eq!(f32::from_le_bytes(bytes[size as usize - 4..size as usize].try_into().unwrap()), 270.0);
+        }
     }
 }
