@@ -162,28 +162,14 @@ impl Path {
     }
 }
 
-// ── WidenPath (#315) ─────────────────────────────────────────────────────
+// ── WidenPath (#315, #325): see `widen` ─────────────────────────────────
 
-/// A pen as WidenPath sees it: its whole style, its width (the width it
-/// was made with: logical units, not scaled to the device) and the DC's
-/// mitre limit.
-#[derive(Clone, Copy, Debug)]
-pub struct WidenPen {
-    pub style: u32,
-    pub width: i32,
-    pub miter: f32,
-}
-
-/// Half away from zero (Wine's `round` in path.c).
-fn round_away(v: f64) -> i32 {
-    v.round() as i32
-}
+mod widen;
+pub use widen::WidenPen;
 
 /// How a curve's points become whole device points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Snap {
-    /// To the nearest, halves up (Wine's `PATH_ScaleNormalizedPoint`).
-    Nearest,
     /// As Windows' paths show (#339, #353), in GDI's 28.4 fixed point
     /// (sixteenths of a pixel): a Bézier's ends go to the nearest
     /// sixteenth; each control point is kept as its offset from the end
@@ -201,10 +187,7 @@ enum Snap {
 /// A Bézier's four points, `f` in device units, as whole points the way
 /// `snap` says.
 fn snap_bezier(f: [(f64, f64); 4], snap: Snap) -> [(i32, i32); 4] {
-    let clockwise = match snap {
-        Snap::Nearest => return f.map(|(x, y)| (gdi_round(x), gdi_round(y))),
-        Snap::Fixed { clockwise } => clockwise,
-    };
+    let Snap::Fixed { clockwise } = snap;
     // A margin for the error of cos and sin, so a value on a sixteenth
     // stays there.
     const MARGIN: f64 = 1e-6;
@@ -242,130 +225,6 @@ fn arc_part(out: &mut Vec<(i32, i32)>, corners: [(f64, f64); 2], from: f64, to: 
     };
     let points = snap_bezier([scale(0), scale(1), scale(2), scale(3)], snap);
     out.extend_from_slice(&points[usize::from(!with_start)..]);
-}
-
-/// The outline a pen would paint along a flattened path's figures
-/// (device points with PT_* types), as WidenPath makes it: for each
-/// figure, one side (its start cap, the outer or inner corner points of
-/// each vertex and its end cap) then the other side back; a closed
-/// figure is two figures, its outer and inner sides. None if the path
-/// is not made of figures that each start with a move.
-///
-/// This is Wine's `PATH_WidenPath` (dlls/win32u/path.c), but for one
-/// thing: Wine puts a square cap's corners ahead of the line's end
-/// (at 45 degrees either side of the line's direction), so a square cap
-/// came out shorter than a flat one; they are behind it here, half the
-/// pen's width out, as the cap is drawn. Like Wine, the corners' and
-/// round caps' Bézier points become points of lines, every point but a
-/// figure's first is a PT_LINETO, and the pen's dashes are not followed.
-pub fn widen(points: &[(i32, i32, u8)], pen: WidenPen) -> Option<Vec<(i32, i32, u8)>> {
-    use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, SQRT_2};
-    let endcap = pen.style & gdipen::PS_ENDCAP_MASK;
-    let join = pen.style & gdipen::PS_JOIN_MASK;
-    let width_in = pen.width / 2;
-    let width_out = pen.width - width_in;
-    let (inw, outw) = (width_in as f64, width_out as f64);
-    // The figures.
-    let mut strokes: Vec<Vec<(i32, i32, u8)>> = Vec::new();
-    for (i, &p) in points.iter().enumerate() {
-        if (i == 0 || points[i - 1].2 & PT_CLOSEFIGURE != 0) && p.2 != PT_MOVETO {
-            return None;
-        }
-        match p.2 {
-            PT_MOVETO => strokes.push(vec![p]),
-            PT_LINETO | 3 => strokes.last_mut()?.push(p),
-            _ => return None,
-        }
-    }
-    let mut out = Vec::new();
-    for stroke in strokes.iter().filter(|s| s.len() >= 2) {
-        let n = stroke.len();
-        let closed = stroke[n - 1].2 & PT_CLOSEFIGURE != 0;
-        let pt = |i: usize| (stroke[i].0 as f64, stroke[i].1 as f64);
-        let (mut up, mut down): (Vec<(i32, i32)>, Vec<(i32, i32)>) = (Vec::new(), Vec::new());
-        for j in 0..n {
-            if !closed && (j == 0 || j == n - 1) {
-                let ((xo, yo), (xa, ya)) = if j == 0 { (pt(0), pt(1)) } else { (pt(j), pt(j - 1)) };
-                let theta = (ya - yo).atan2(xa - xo);
-                let at = |r: f64, angle: f64| (xo as i32 + round_away(r * angle.cos()), yo as i32 + round_away(r * angle.sin()));
-                match endcap {
-                    gdipen::PS_ENDCAP_SQUARE => {
-                        up.push(at(SQRT_2 * outw, theta + 3.0 * FRAC_PI_4));
-                        up.push(at(SQRT_2 * inw, theta - 3.0 * FRAC_PI_4));
-                    }
-                    gdipen::PS_ENDCAP_FLAT => {
-                        up.push(at(outw, theta + FRAC_PI_2));
-                        up.push((xo as i32 - round_away(inw * (theta + FRAC_PI_2).cos()), yo as i32 - round_away(inw * (theta + FRAC_PI_2).sin())));
-                    }
-                    _ => {
-                        let corners = [(xo - inw, yo - inw), (xo + outw, yo + outw)];
-                        arc_part(&mut up, corners, theta + FRAC_PI_2, theta + 3.0 * FRAC_PI_4, j == 0, Snap::Nearest);
-                        arc_part(&mut up, corners, theta + 3.0 * FRAC_PI_4, theta + PI, false, Snap::Nearest);
-                        arc_part(&mut up, corners, theta + PI, theta + 5.0 * FRAC_PI_4, false, Snap::Nearest);
-                        arc_part(&mut up, corners, theta + 5.0 * FRAC_PI_4, theta + 3.0 * FRAC_PI_2, false, Snap::Nearest);
-                    }
-                }
-                continue;
-            }
-            // A vertex: the points of the corner, the inner side's and the
-            // outer side's.
-            let (previous, next) = if j > 0 && j < n - 1 {
-                (j - 1, j + 1)
-            } else if j == 0 {
-                (n - 1, 1)
-            } else {
-                (j - 1, 0)
-            };
-            let ((xo, yo), (xa, ya), (xb, yb)) = (pt(j), pt(previous), pt(next));
-            let theta = (yo - ya).atan2(xo - xa);
-            let mut alpha = (yb - yo).atan2(xb - xo) - theta;
-            if alpha > 0.0 {
-                alpha -= PI;
-            } else {
-                alpha += PI;
-            }
-            let mut joint = join;
-            if joint == gdipen::PS_JOIN_MITER && (pen.miter as f64) < (1.0 / (alpha / 2.0).sin()).abs() {
-                joint = gdipen::PS_JOIN_BEVEL;
-            }
-            if alpha == 0.0 {
-                continue;
-            }
-            let (o, s) = (xo as i32, yo as i32);
-            // +1 where Wine adds, -1 where it takes away, for alpha > 0.
-            let k = if alpha > 0.0 { 1 } else { -1 };
-            let off = |r: f64, angle: f64| (round_away(r * angle.cos()), round_away(r * angle.sin()));
-            let (inside, outside) = if alpha > 0.0 { (&mut up, &mut down) } else { (&mut down, &mut up) };
-            let a = off(inw, theta + FRAC_PI_2);
-            inside.push((o - k * a.0, s - k * a.1));
-            let b = off(inw, FRAC_PI_2 + alpha + theta);
-            inside.push((o + k * b.0, s + k * b.1));
-            match joint {
-                gdipen::PS_JOIN_MITER => {
-                    let miter_width = (outw / (FRAC_PI_2 - alpha.abs() / 2.0).cos()).abs();
-                    let m = off(miter_width, theta + alpha / 2.0);
-                    outside.push((o + m.0, s + m.1));
-                }
-                _ => {
-                    let a = off(outw, theta + FRAC_PI_2);
-                    let b = off(outw, FRAC_PI_2 + alpha + theta);
-                    outside.push((o + k * a.0, s + k * a.1));
-                    if joint != gdipen::PS_JOIN_BEVEL {
-                        let m = off(outw, theta + alpha / 2.0);
-                        outside.push((o + m.0, s + m.1));
-                    }
-                    outside.push((o - k * b.0, s - k * b.1));
-                }
-            }
-        }
-        for (i, p) in up.iter().enumerate() {
-            out.push((p.0, p.1, if i == 0 { PT_MOVETO } else { PT_LINETO }));
-        }
-        for (i, p) in down.iter().rev().enumerate() {
-            out.push((p.0, p.1, if i == 0 && closed { PT_MOVETO } else { PT_LINETO }));
-        }
-    }
-    Some(out)
 }
 
 /// A cubic Bézier as lines (the points after `from`): its four points
@@ -739,6 +598,31 @@ pub fn linear(attrs: &DcAttrs) -> [f32; 4] {
     [x.0 - o.0, x.1 - o.1, y.0 - o.0, y.1 - o.1]
 }
 
+/// `path` widened by `pen` (#325): the outline worked out in logical
+/// units (`l`, the DC's logical to device transform, takes them to the
+/// device), its points whole device units.
+fn widened(path: &Path, pen: &WidenPen, l: [f32; 4]) -> Vec<(f32, f32, u8)> {
+    let [xx, yx, xy, yy] = l.map(f64::from);
+    let det = xx * yy - xy * yx;
+    let (to_logical, to_device): (Box<dyn Fn((f64, f64)) -> (f64, f64)>, Box<dyn Fn((f64, f64)) -> (f64, f64)>) = if det.abs() > 1e-12 {
+        (Box::new(move |(x, y)| ((x * yy - y * xy) / det, (y * xx - x * yx) / det)), Box::new(move |(x, y)| (xx * x + xy * y, yx * x + yy * y)))
+    } else {
+        (Box::new(|p| p), Box::new(|p| p))
+    };
+    let figures: Vec<(Vec<(f64, f64)>, bool)> =
+        path.polygons().into_iter().map(|(points, closed)| (points.into_iter().map(|(x, y)| to_logical((f64::from(x), f64::from(y)))).collect(), closed)).collect();
+    let mut out = Vec::new();
+    for figure in widen::outline(&figures, pen) {
+        let n = figure.len();
+        for (i, p) in figure.into_iter().enumerate() {
+            let (x, y) = to_device(p);
+            let kind = if i == 0 { PT_MOVETO } else if i + 1 == n { PT_LINETO | PT_CLOSEFIGURE } else { PT_LINETO };
+            out.push((gdi_round(x) as f32, gdi_round(y) as f32, kind));
+        }
+    }
+    out
+}
+
 fn read_xform(memory: &mut dyn GuestMemory, va: u32) -> Option<[f32; 6]> {
     if va == 0 {
         return None;
@@ -841,14 +725,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     Some(GdiObject::Pen(pen)) => pen.clone(),
                     _ => gdi::Pen::plain(0, 1, 0),
                 };
-                let cosmetic_ext = pen.ext.is_some() && pen.style & gdipen::PS_TYPE_MASK != gdipen::PS_GEOMETRIC;
-                (!cosmetic_ext).then_some(WidenPen { style: pen.style, width: pen.width, miter: dc.attrs.miter_limit })
+                let geometric = pen.style & gdipen::PS_TYPE_MASK == gdipen::PS_GEOMETRIC;
+                let cosmetic_ext = pen.ext.is_some() && !geometric;
+                let dashes = match &pen.ext {
+                    Some(ext) if geometric => gdipen::PenDraw::dash_pattern(pen.style, pen.width.max(1), true, &ext.entries),
+                    _ => Vec::new(),
+                };
+                let widen = WidenPen { style: pen.style, width: f64::from(pen.width.max(1)), miter: f64::from(dc.attrs.miter_limit), dashes };
+                (!cosmetic_ext).then_some((widen, linear(&dc.attrs)))
             });
             let widened = match (shared.gdipath.paths.get(&hdc), pen) {
-                (Some(path), Some(Some(pen))) if !path.open => {
-                    let flat: Vec<(i32, i32, u8)> = path.flattened().points.iter().map(|&(x, y, t)| (x.round() as i32, y.round() as i32, t)).collect();
-                    widen(&flat, pen).map(|points| Path { points: points.into_iter().map(|(x, y, t)| (x as f32, y as f32, t)).collect(), ..path.clone() })
-                }
+                (Some(path), Some(Some((pen, l)))) if !path.open => Some(Path { points: widened(path, &pen, l), ..path.clone() }),
                 _ => {
                     shared.last_error = ERROR_CAN_NOT_COMPLETE;
                     None
@@ -1307,38 +1194,25 @@ mod tests {
         (0..n).map(|i| (memory.read_u32(0x3000 + i * 8).unwrap() as i32, memory.read_u32(0x3004 + i * 8).unwrap() as i32, kinds[i as usize])).collect()
     }
 
+    // #325: the rules Windows' points show (scripts/windows-oracle,
+    // gdipath/widen_tests.rs has every case recorded there).
+
     #[test]
-    fn widen_path_outlines_a_corner_with_its_mitre_and_flat_ends() {
-        // Width 4: 2 each side.
+    fn widen_path_outlines_an_open_figure_as_one_closed_figure() {
+        let (m, l, c) = (PT_MOVETO, PT_LINETO, PT_LINETO | PT_CLOSEFIGURE);
+        // Width 4 round the L (10,10) (20,10) (20,20), as on Windows: the
+        // start cap from the left side (10,8) to the right (10,12), the
+        // right side to the corner, where the line turns right: the first
+        // line's end (20,12), the vertex, the second's start (18,10); the
+        // end cap; the left side back with the mitre (22,8) between the
+        // ends; closed.
         let path = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER, 4, &[(10, 10), (20, 10), (20, 20)]);
-        // One side: the start's (10,12) (10,8), the outer corner's mitre
-        // 2/cos(45°) out at -45° (22,8), the end's (22,20) (18,20); then
-        // the inner side back: the second line's offset (18,10), the
-        // first's (20,12). Wine's PATH_WidenPath gives the same points.
-        let (m, l) = (PT_MOVETO, PT_LINETO);
-        assert_eq!(path, [(10, 12, m), (10, 8, l), (22, 8, l), (22, 20, l), (18, 20, l), (18, 10, l), (20, 12, l)]);
+        assert_eq!(path, [(10, 8, m), (10, 12, l), (20, 12, l), (20, 10, l), (18, 10, l), (18, 20, l), (22, 20, l), (22, 10, l), (22, 8, l), (20, 8, c)]);
+        // A bevel has nothing between the ends; a square cap is half a
+        // width past the end.
+        let bevel = widened(gdipen::PS_ENDCAP_SQUARE | gdipen::PS_JOIN_BEVEL, 4, &[(10, 10), (20, 10), (20, 20)]);
+        assert_eq!(bevel, [(8, 8, m), (8, 12, l), (20, 12, l), (20, 10, l), (18, 10, l), (18, 22, l), (22, 22, l), (22, 10, l), (20, 8, c)]);
     }
-
-    #[test]
-    fn widen_path_puts_a_square_cap_behind_the_end() {
-        let path = widened(gdipen::PS_ENDCAP_SQUARE, 4, &[(10, 10), (20, 10)]);
-        let (m, l) = (PT_MOVETO, PT_LINETO);
-        // Half the width (2) past each end: 2√2 at 135° and -135° from
-        // the line's direction.
-        assert_eq!(path, [(8, 12, m), (8, 8, l), (22, 8, l), (22, 12, l)]);
-        // A round cap is four quarter-turn Béziers each end, their points
-        // kept as lines: 13 for the first (with its start), 12 for the
-        // second; it starts a half width out on the left.
-        let path = widened(0, 4, &[(10, 10), (20, 10)]);
-        assert_eq!(path.len(), 25);
-        assert_eq!(path[0], (10, 12, m));
-        assert!(path[1..].iter().all(|p| p.2 == l));
-        assert!(path.iter().all(|p| (8..=22).contains(&p.0) && (8..=12).contains(&p.1)), "{path:?}");
-    }
-
-    // #325: WidenPath's points, worked out by hand from Wine's
-    // PATH_WidenPath. Wine's own test only asks for more than six points;
-    // none of these has been checked on Windows yet.
 
     #[test]
     fn widen_path_has_more_points_than_its_polyline_for_any_width() {
@@ -1350,53 +1224,43 @@ mod tests {
     }
 
     #[test]
-    fn widen_path_bevels_and_rounds_a_corner() {
-        let l = [(10, 10), (20, 10), (20, 20)];
-        let (m, t) = (PT_MOVETO, PT_LINETO);
-        // The outer corner: the first line's offset (20,8), then the
-        // second's (22,10); a round join puts 2 out along the bisector,
-        // (21.4,8.6) rounded, between them.
-        let bevel = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_BEVEL, 4, &l);
-        assert_eq!(bevel, [(10, 12, m), (10, 8, t), (20, 8, t), (22, 10, t), (22, 20, t), (18, 20, t), (18, 10, t), (20, 12, t)]);
-        let round = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_ROUND, 4, &l);
-        assert_eq!(round, [(10, 12, m), (10, 8, t), (20, 8, t), (21, 9, t), (22, 10, t), (22, 20, t), (18, 20, t), (18, 10, t), (20, 12, t)]);
-        // A mitre longer than the DC's limit (10) is a bevel: the corner
-        // of a 170-degree turn.
+    fn widen_path_bevels_a_mitre_over_the_limit() {
+        // A 170-degree turn: the mitre would be 22 widths long, over the
+        // DC's limit of 10, so it is a bevel.
         let sharp = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER, 4, &[(10, 10), (100, 10), (10, 18)]);
         let bevelled = widened(gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_BEVEL, 4, &[(10, 10), (100, 10), (10, 18)]);
         assert_eq!(sharp, bevelled);
+        assert_eq!(sharp.len(), 9);
     }
 
     #[test]
-    fn widen_path_makes_a_closed_figure_two_outlines() {
-        // A closed square, 4 wide with mitred corners: the outer outline is
-        // the square 2 bigger each way, its corners the mitres; the inner
-        // one each corner's two offsets, 2 inside. Each starts with a move
-        // and neither is closed (Wine's PATH_WidenPath).
+    fn widen_path_makes_a_closed_figure_two_closed_outlines() {
+        // The right side (inside a clockwise square) from the second
+        // vertex round, each corner the two ends with the vertex between;
+        // then the left side back from the first vertex, with mitres.
+        let (m, l, c) = (PT_MOVETO, PT_LINETO, PT_LINETO | PT_CLOSEFIGURE);
         let square = [(10, 10), (20, 10), (20, 20), (10, 20)];
         let path = widened_by("Polygon", gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER, 4, &square, 1);
-        let moves: Vec<usize> = path.iter().enumerate().filter(|p| p.1 .2 == PT_MOVETO).map(|p| p.0).collect();
-        assert_eq!(moves, [0, 4]);
-        assert!(path.iter().all(|p| p.2 & PT_CLOSEFIGURE == 0));
-        let mut outer: Vec<(i32, i32)> = path[..4].iter().map(|p| (p.0, p.1)).collect();
-        outer.sort();
-        assert_eq!(outer, [(8, 8), (8, 22), (22, 8), (22, 22)]);
-        let inner: Vec<(i32, i32)> = path[4..].iter().map(|p| (p.0, p.1)).collect();
-        assert_eq!(inner.len(), 8);
-        assert!(inner.iter().all(|&(x, y)| (10..=20).contains(&x) && (10..=20).contains(&y) && (x == 12 || x == 18 || y == 12 || y == 18)), "{inner:?}");
+        assert_eq!(
+            path,
+            [
+                (20, 12, m), (20, 10, l), (18, 10, l), (18, 20, l), (20, 20, l), (20, 18, l), (10, 18, l), (10, 20, l), (12, 20, l), (12, 10, l), (10, 10, l), (10, 12, c),
+                (10, 8, m), (8, 8, l), (8, 10, l), (8, 20, l), (8, 22, l), (10, 22, l), (20, 22, l), (22, 22, l), (22, 20, l), (22, 10, l), (22, 8, l), (20, 8, c),
+            ]
+        );
     }
 
     #[test]
-    fn widen_path_ignores_dashes_and_keeps_the_pens_logical_width() {
-        let l = [(10, 10), (20, 10), (20, 20)];
+    fn widen_path_follows_a_geometric_pens_dashes_and_scales_its_width() {
+        let (m, l, c) = (PT_MOVETO, PT_LINETO, PT_LINETO | PT_CLOSEFIGURE);
         let style = gdipen::PS_ENDCAP_FLAT | gdipen::PS_JOIN_MITER;
-        // A dashed pen widens to the solid one's outline.
-        assert_eq!(widened(style | 1, 4, &l), widened(style, 4, &l));
-        // Two device pixels a unit: the points are doubled but the width
-        // stays 4 pixels (Wine uses the pen's width as it was made).
-        let scaled = widened_by("Polyline", style, 4, &l, 2);
-        let (m, t) = (PT_MOVETO, PT_LINETO);
-        assert_eq!(scaled, [(20, 22, m), (20, 18, t), (42, 18, t), (42, 40, t), (38, 40, t), (38, 20, t), (40, 22, t)]);
+        // PS_DASH 4 wide: dashes of 12 with gaps of 4, each a figure.
+        let dashed = widened(style | 1, 4, &[(20, 20), (100, 20)]);
+        assert_eq!(dashed.len(), 20);
+        assert_eq!(dashed[..8], [(20, 18, m), (20, 22, l), (32, 22, l), (32, 18, c), (36, 18, m), (36, 22, l), (48, 22, l), (48, 18, c)]);
+        // Two device pixels a unit: the pen is 4 units, 8 pixels, wide.
+        let scaled = widened_by("Polyline", style, 4, &[(10, 10), (20, 10), (20, 20)], 2);
+        assert_eq!(scaled, [(20, 16, m), (20, 24, l), (40, 24, l), (40, 20, l), (36, 20, l), (36, 40, l), (44, 40, l), (44, 20, l), (44, 16, l), (40, 16, c)]);
     }
 
     #[test]
@@ -1619,3 +1483,6 @@ mod tests {
 
 #[cfg(test)]
 mod windows_paths;
+
+#[cfg(test)]
+mod widen_tests;
