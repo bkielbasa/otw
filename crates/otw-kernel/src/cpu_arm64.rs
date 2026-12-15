@@ -314,10 +314,15 @@ fn sync_space(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
 /// (before the subsystem touches the program's memory through it; as
 /// `cpu::keep_up`, #414).
 fn keep_up(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
-    let behind = state.try_borrow().is_ok_and(|state| state.cursor.is_some() && state.process.space.changes() != state.space_seen.get());
-    if behind {
+    if behind(state) {
         sync_space(uc, state);
     }
+}
+
+/// Whether other CPUs changed the address space since this one last
+/// applied the changes (as `cpu::behind`).
+fn behind(state: &RefCell<RunState<'_>>) -> bool {
+    state.try_borrow().is_ok_and(|state| state.cursor.is_some() && state.process.space.changes() != state.space_seen.get())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -700,26 +705,37 @@ fn parallel_threads() -> bool {
     on
 }
 
-struct HookEntry {
+struct HookEntry<'a> {
+    run: Rc<RefCell<RunState<'a>>>,
     _hold: super::lock::Hold,
     flags: Arc<super::space::CpuFlags>,
     /// The CPU's engine, stopped on the way out if a stop came meanwhile.
     engine: usize,
 }
 
-impl HookEntry {
-    fn new(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, lock: &Arc<BigLock>) -> Self {
+impl<'a> HookEntry<'a> {
+    fn new(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'a>>>, lock: &Arc<BigLock>) -> Self {
         let flags = state.borrow().flags.clone();
         flags.in_guest.store(false, Ordering::SeqCst);
         sync_space(uc, state);
         let hold = super::lock::Hold::new(lock);
         sync_space(uc, state);
-        Self { _hold: hold, flags, engine: uc.get_handle() as usize }
+        Self { run: state.clone(), _hold: hold, flags, engine: uc.get_handle() as usize }
     }
 }
 
-impl Drop for HookEntry {
+impl Drop for HookEntry<'_> {
     fn drop(&mut self) {
+        // Unmaps other threads made while the call had given the lock up
+        // are applied before guest code runs on (as `cpu::HookEntry`,
+        // #416).
+        if behind(&self.run) {
+            // SAFETY: the hook's own engine, open while its hook runs; the
+            // wrapper made here does not close it (`from_handle`).
+            if let Ok(mut uc) = unsafe { Unicorn::from_handle(self.engine as *mut _) } {
+                sync_space(&mut uc, &self.run);
+            }
+        }
         self.flags.back_to_guest(self.engine);
     }
 }

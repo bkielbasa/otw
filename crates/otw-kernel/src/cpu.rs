@@ -428,11 +428,16 @@ fn sync_space(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
 /// message to nowhere, and the IPC thread read the buffer's old bytes
 /// ("failed to read handle payload", #414).
 fn keep_up(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {
-    // (A caller changing the CPU's state meanwhile: it is left as it is.)
-    let behind = state.try_borrow().is_ok_and(|state| state.cursor.is_some() && state.process.space.changes() != state.space_seen.get());
-    if behind {
+    if behind(state) {
         sync_space(uc, state);
     }
+}
+
+/// Whether other CPUs changed the address space since this one last
+/// applied the changes (one atomic load). (A caller changing the CPU's
+/// state meanwhile: it is left as it is.)
+fn behind(state: &RefCell<RunState<'_>>) -> bool {
+    state.try_borrow().is_ok_and(|state| state.cursor.is_some() && state.process.space.changes() != state.space_seen.get())
 }
 
 /// A thread off the CPU.
@@ -2428,16 +2433,18 @@ impl Drop for ParallelCpus {
 
 /// A hook entered from guest code: the CPU is in the system (not running
 /// guest code) and holds the lock, and has applied other CPUs' memory
-/// changes; on leaving it goes back to guest code.
-struct HookEntry {
+/// changes; on leaving it applies those made meanwhile and goes back to
+/// guest code.
+struct HookEntry<'a> {
+    run: Rc<RefCell<RunState<'a>>>,
     _hold: super::lock::Hold,
     flags: Arc<super::space::CpuFlags>,
     /// The CPU's engine, stopped on the way out if a stop came meanwhile.
     engine: usize,
 }
 
-impl HookEntry {
-    fn new(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, lock: &Arc<BigLock>) -> Self {
+impl<'a> HookEntry<'a> {
+    fn new(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'a>>>, lock: &Arc<BigLock>) -> Self {
         let flags = state.borrow().flags.clone();
         flags.in_guest.store(false, Ordering::SeqCst);
         // Applying the changes needs only the address space, not the lock
@@ -2446,12 +2453,27 @@ impl HookEntry {
         sync_space(uc, state);
         let hold = super::lock::Hold::new(lock);
         sync_space(uc, state);
-        Self { _hold: hold, flags, engine: uc.get_handle() as usize }
+        Self { run: state.clone(), _hold: hold, flags, engine: uc.get_handle() as usize }
     }
 }
 
-impl Drop for HookEntry {
+impl Drop for HookEntry<'_> {
     fn drop(&mut self) {
+        // A call that gave the lock up in the middle (a wait, a sleep,
+        // slow work) let other threads unmap memory meanwhile, and nobody
+        // stopped this CPU for it (it was not running guest code then):
+        // back in guest code with its old mappings, it would read and
+        // write memory the program has freed, or what was there before
+        // the address was given out again (#416: 32-bit Firefox's main
+        // thread read a pointer to nowhere). Still under the lock, which
+        // every unmap is made under.
+        if behind(&self.run) {
+            // SAFETY: the hook's own engine, open while its hook runs; the
+            // wrapper made here does not close it (`from_handle`).
+            if let Ok(mut uc) = unsafe { Unicorn::from_handle(self.engine as *mut _) } {
+                sync_space(&mut uc, &self.run);
+            }
+        }
         self.flags.back_to_guest(self.engine);
     }
 }
@@ -3947,6 +3969,54 @@ mod tests {
         let mut memory = UnicornGuestMemory { uc: &mut other, run: Some(&other_state) };
         assert_eq!(memory.read_bytes(BUFFER as u32 + 0x10, 7), None);
         assert_eq!(memory.write_u32(BUFFER as u32, 1), None);
+    }
+
+    /// #416: a call that gives the process's lock up in the middle (a
+    /// wait, a sleep, slow work) lets the other threads unmap memory
+    /// meanwhile, and nobody stops this CPU for it: it is not running
+    /// guest code then. Back in guest code with its old mappings it read
+    /// what the address held before it was freed and given out again, and
+    /// 32-bit Firefox's main thread went on with a pointer to nowhere
+    /// (access violation reading 0x48400000). Leaving the call
+    /// (`HookEntry`'s drop) applies the changes first.
+    #[test]
+    fn a_cpu_leaving_a_call_does_not_run_on_with_memory_freed_meanwhile() {
+        const CODE: u64 = 0x0040_0000;
+        const BUFFER: u64 = 0x4840_0000;
+        let process = ProcessShared::new(true);
+        let lock = process.lock.clone();
+        let mut main = thread_cpu(false).unwrap();
+        let mut other = thread_cpu(false).unwrap();
+        let main_state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        let other_state = RefCell::new(RunState::new(process.clone()));
+        let cursor = process.space.attach(&mut main);
+        main_state.borrow_mut().cursor = Some(cursor);
+        other_state.borrow_mut().cursor = Some(process.space.attach(&mut other));
+        let flags = main_state.borrow().flags.clone();
+        process.space.register(cursor, main.get_handle() as usize, flags);
+        // The call (nop, hooked), then the program reads the buffer twice:
+        // mov eax, [BUFFER]; mov ebx, [BUFFER + 4]
+        map_in(&mut main, &main_state, CODE, 0x1000).unwrap();
+        map_in(&mut main, &main_state, BUFFER, 0x1000).unwrap();
+        let code = [0x90, 0xA1, 0x00, 0x00, 0x40, 0x48, 0x8B, 0x1D, 0x04, 0x00, 0x40, 0x48];
+        main.mem_write(CODE, &code).unwrap();
+        main.mem_write(BUFFER, &[0x11; 8]).unwrap();
+        let hook_state = main_state.clone();
+        main.add_code_hook(CODE, CODE, move |uc, _, _| {
+            let _entry = HookEntry::new(uc, &hook_state, &lock);
+            // The call waits without the lock; another thread frees the
+            // buffer and gets the same address for memory of its own.
+            let depth = lock.release_all();
+            sync_space(&mut other, &other_state);
+            assert!(unmap_in(&mut other, &other_state, BUFFER, 0x1000));
+            map_in(&mut other, &other_state, BUFFER, 0x1000).unwrap();
+            other.mem_write(BUFFER, &[0x22; 8]).unwrap();
+            lock.reacquire(depth);
+        })
+        .unwrap();
+        main.emu_start(CODE, CODE + code.len() as u64, 0, 0).unwrap();
+        assert_eq!(main.reg_read(Reg::EAX).unwrap(), 0x2222_2222, "the program reads the memory there now, not the freed memory");
+        assert_eq!(main.reg_read(Reg::EBX).unwrap(), 0x2222_2222);
     }
 
     #[test]
