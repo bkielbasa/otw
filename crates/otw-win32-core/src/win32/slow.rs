@@ -776,6 +776,32 @@ mod call_tests {
     }
 
     #[test]
+    fn a_files_times_by_path_and_by_handle_agree() {
+        // The .NET Framework's loader reads an assembly's write time and
+        // size with GetFileAttributesEx and again, from the open file,
+        // with GetFileInformationByHandle; when they differ it takes the
+        // file as changed under it and stops with "CLR error 80004005".
+        // GetFileInformationByHandle wrote no times at all (#57).
+        let drive = Drive::new("times");
+        std::fs::write(drive.0.join("Profile/mscorlib.dll"), b"MZ...").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        memory.write_bytes(PATH, &crate::win32::nt6::testing::wide("C:\\Profile\\mscorlib.dll"));
+        assert_eq!(call(&ctx, &mut memory, "GetFileAttributesExW", &[PATH, 0, DATA]).0, 1);
+        let by_path: Vec<u64> = (0..3).map(|i| memory.read_u64(DATA + 4 + i * 8).unwrap()).collect();
+        text(&mut memory, 0x1800, "C:\\Profile\\mscorlib.dll");
+        let (handle, _) = call(&ctx, &mut memory, "CreateFileA", &[0x1800, 0x8000_0000, 1, 0, 3, 0x80, 0]);
+        assert_ne!(handle, u32::MAX);
+        let info = crate::win32::nt::call(&ctx, &mut memory, "GetFileInformationByHandle", &[handle as u64, OTHER as u64]);
+        assert_eq!(info.map(|outcome| outcome.value), Some(1));
+        let by_handle: Vec<u64> = (0..3).map(|i| memory.read_u64(OTHER + 4 + i * 8).unwrap()).collect();
+        assert_eq!(by_path, by_handle, "creation, access and write times");
+        assert!(by_path[2] > 116_444_736_000_000_000, "the file's own write time: {:#x}", by_path[2]);
+        assert_eq!(memory.read_u32(DATA + 32), Some(5));
+        assert_eq!(memory.read_u32(OTHER + 36), Some(5), "nFileSizeLow");
+    }
+
+    #[test]
     fn folders_are_made_listed_and_files_moved_and_deleted_without_the_lock() {
         let drive = Drive::new("folders");
         let ctx = ApiContext::default();

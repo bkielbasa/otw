@@ -362,7 +362,13 @@ fn read_filetime(memory: &mut dyn GuestMemory, va: u32) -> u64 {
     lo | (hi << 32)
 }
 
-fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
+/// A host file's creation, last access and last write times as FILETIMEs.
+/// Every call that reports a file's times goes through here, so they
+/// agree to the 100 ns: the .NET Framework's loader takes an assembly's
+/// write time from GetFileAttributesEx and again from
+/// GetFileInformationByHandle, and refuses the file as changed when they
+/// differ.
+pub(crate) fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
     let convert = |time: std::io::Result<std::time::SystemTime>| {
         time.ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())

@@ -1438,9 +1438,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 set_error(ctx, 6);
                 return ok(0);
             };
-            let directory = ctx.shared.borrow().files.get(&p(0)).and_then(|f| f.metadata().ok()).is_some_and(|m| m.is_dir());
+            // The times are GetFileAttributesEx's (the .NET Framework's
+            // loader checks that both report the same write time).
+            let metadata = ctx.shared.borrow().files.get(&p(0)).and_then(|f| f.metadata().ok());
+            let directory = metadata.as_ref().is_some_and(|m| m.is_dir());
+            let (created, accessed, written) = metadata.as_ref().map_or((0, 0, 0), crate::win32::kernel32::metadata_times);
             let mut bytes = (if directory { 0x10u32 } else { 0x80 }).to_le_bytes().to_vec();
-            bytes.extend_from_slice(&[0u8; 24]);
+            for time in [created, accessed, written] {
+                bytes.extend_from_slice(&time.to_le_bytes());
+            }
             bytes.extend_from_slice(&0x4F54_5700u32.to_le_bytes());
             bytes.extend_from_slice(&((length >> 32) as u32).to_le_bytes());
             bytes.extend_from_slice(&(length as u32).to_le_bytes());

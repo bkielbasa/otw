@@ -1065,15 +1065,10 @@ fn native(
                 }
                 Ok(Some(meta)) => {
                     let attributes: u32 = if meta.is_dir() { 0x10 } else { 0x20 };
-                    let modified = meta
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs() * 10_000_000 + 116_444_736_000_000_000)
-                        .unwrap_or(0);
+                    let (created, accessed, written) = crate::win32::kernel32::metadata_times(&meta);
                     let mut data = attributes.to_le_bytes().to_vec();
-                    for _ in 0..3 {
-                        data.extend_from_slice(&modified.to_le_bytes());
+                    for time in [created, accessed, written] {
+                        data.extend_from_slice(&time.to_le_bytes());
                     }
                     data.extend_from_slice(&((meta.len() >> 32) as u32).to_le_bytes());
                     data.extend_from_slice(&(meta.len() as u32).to_le_bytes());
