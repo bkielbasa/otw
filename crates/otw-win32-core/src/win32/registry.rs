@@ -624,10 +624,13 @@ impl Registry {
         }
         // The .NET Framework unpacked onto drive C: is installed: the keys
         // its installer writes (`mscoree::installed_keys`); what is there
-        // stays.
-        if crate::win32::mscoree::framework_on_drive() {
-            for (path, name, value) in crate::win32::mscoree::installed_keys() {
-                let path = split(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{path}"));
+        // stays. The 32-bit framework's keys are in the 32-bit view.
+        for x64 in [true, false] {
+            if !crate::win32::mscoree::framework_on_drive(x64) {
+                continue;
+            }
+            for (path, name, value) in crate::win32::mscoree::installed_keys(x64) {
+                let path = split(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{}{path}", if x64 { "" } else { "WOW6432Node\\" }));
                 self.root.create(&path);
                 let key = self.root.find_mut(&path).expect("created");
                 match value {
@@ -1717,6 +1720,39 @@ fn merged_values(root: &Key, paths: &[Vec<String>]) -> Option<Vec<Value>> {
 
 /// Access rights that change a key (KEY_SET_VALUE, KEY_CREATE_SUB_KEY,
 /// DELETE, WRITE_DAC, WRITE_OWNER).
+/// The keys under `HKLM\SOFTWARE` that 64-bit Windows keeps apart for
+/// 32-bit programs (the registry redirector shows a 32-bit process
+/// `HKLM\SOFTWARE\WOW6432Node\X` when it opens `HKLM\SOFTWARE\X`)
+/// and whose two views differ on OTW: the .NET Framework's, whose
+/// `InstallRoot` names `Framework64` for 64-bit programs and `Framework`
+/// for 32-bit ones (#444). OTW keeps one view of the rest: 32-bit
+/// installers have always written theirs straight under `SOFTWARE`.
+const WOW64_SPLIT: [&str; 2] = ["Microsoft\\.NETFramework", "Microsoft\\NET Framework Setup"];
+
+/// `KEY_WOW64_64KEY`, `KEY_WOW64_32KEY`: the view of the registry asked
+/// for, whatever the process's own.
+const KEY_WOW64_64KEY: u32 = 0x100;
+const KEY_WOW64_32KEY: u32 = 0x200;
+
+/// The 32-bit view of a key ([`WOW64_SPLIT`]): `HKLM\SOFTWARE\X` as
+/// `HKLM\SOFTWARE\WOW6432Node\X`, for the keys kept apart; any other
+/// key as it is.
+pub fn wow64_view(path: &[String]) -> Vec<String> {
+    let under_software = path.len() > 2 && path[0].eq_ignore_ascii_case("HKEY_LOCAL_MACHINE") && path[1].eq_ignore_ascii_case("SOFTWARE");
+    let split_key = under_software
+        && WOW64_SPLIT.iter().any(|key| {
+            let parts = split(key);
+            path.len() >= 2 + parts.len() && path[2..2 + parts.len()].iter().zip(&parts).all(|(a, b)| a.eq_ignore_ascii_case(b))
+        });
+    if !split_key {
+        return path.to_vec();
+    }
+    let mut view = path[..2].to_vec();
+    view.push("WOW6432Node".into());
+    view.extend(path[2..].iter().cloned());
+    view
+}
+
 const WRITE_ACCESS: u32 = 0x0002 | 0x0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0000;
 
 /// The data a value is set to (`size` bytes at `va`), as it is kept:
@@ -1758,6 +1794,14 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
         "RegNotifyChangeKeyValue" => SUCCESS,
         "RegOpenKey" | "RegOpenKeyEx" | "RegCreateKey" | "RegCreateKeyEx" => {
             let path = sub_path(memory, args[1]);
+            // A 32-bit program's view of the keys kept apart for it.
+            let access = match name {
+                "RegOpenKeyEx" => args[3],
+                "RegCreateKeyEx" => args[5],
+                _ => 0,
+            };
+            let thirty_two = access & KEY_WOW64_32KEY != 0 || (memory.ptr_size() == 4 && access & KEY_WOW64_64KEY == 0);
+            let path = if thirty_two { wow64_view(&path) } else { path };
             let out = match name {
                 "RegOpenKey" | "RegCreateKey" => args[2],
                 "RegOpenKeyEx" => args[4],
@@ -2619,6 +2663,75 @@ mod tests {
         assert_eq!(bob.create(HKU, "S-1-5-21-1-2-3-1000\\Software\\Evil"), Err(ACCESS_DENIED));
         let key = bob.open(HKCU, "Software\\App", 1);
         assert_eq!(key, Err(NOT_FOUND), "Bob's HKCU is his own");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// [`Flat`] of a 64-bit process.
+    struct Flat64(Flat);
+
+    impl GuestMemory for Flat64 {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+    }
+
+    /// 64-bit Windows shows a 32-bit process the 32-bit view of the .NET
+    /// Framework's keys (`WOW6432Node`): its shim reads `InstallRoot`
+    /// there and loads the 32-bit runtime from `Framework` (#444).
+    #[test]
+    fn a_32_bit_process_sees_the_32_bit_frameworks_keys() {
+        let root = drive("wow64-netfx");
+        for framework in ["Framework64", "Framework"] {
+            let folder = root.join(format!("WINDOWS/Microsoft.NET/{framework}/v4.0.30319"));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("clr.dll"), b"MZ").unwrap();
+        }
+        const NETFX: &str = "SOFTWARE\\Microsoft\\.NETFramework";
+        const X64_ROOT: &str = "C:\\WINDOWS\\Microsoft.NET\\Framework64\\";
+        const X86_ROOT: &str = "C:\\WINDOWS\\Microsoft.NET\\Framework\\";
+        let mut x86 = Calls::new(user(1002, false));
+        let key = x86.open(HKLM, NETFX, 1).unwrap();
+        assert_eq!(x86.get(key, "InstallRoot").as_deref(), Some(X86_ROOT));
+        // KEY_WOW64_64KEY: the 64-bit view.
+        let key = x86.open(HKLM, NETFX, 1 | KEY_WOW64_64KEY).unwrap();
+        assert_eq!(x86.get(key, "InstallRoot").as_deref(), Some(X64_ROOT));
+        // Opened a part at a time, the same.
+        let microsoft = x86.open(HKLM, "SOFTWARE\\Microsoft", 1).unwrap();
+        let key = x86.open(microsoft, ".NETFramework", 1).unwrap();
+        assert_eq!(x86.get(key, "InstallRoot").as_deref(), Some(X86_ROOT));
+        let full = x86.open(HKLM, "SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full", 1).unwrap();
+        assert_eq!(x86.get(full, "InstallPath").as_deref(), Some("C:\\WINDOWS\\Microsoft.NET\\Framework\\v4.0.30319\\"));
+        assert!(x86.open(HKLM, "SOFTWARE\\Microsoft\\.NETFramework\\v4.0.30319\\SKUs\\.NETFramework,Version=v4.8", 1).is_ok());
+        // Every other key has one view (32-bit installers write theirs
+        // under SOFTWARE itself).
+        assert_eq!(wow64_view(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows")), split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows"));
+        let user = split("HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\.NETFramework");
+        assert_eq!(wow64_view(&user), user);
+
+        // A 64-bit process: the 64-bit view, unless it asks for the other.
+        let token = x86.token.clone();
+        let mut memory = Flat64(Flat(vec![0; 0x1000]));
+        let mut open64 = |access: u32| {
+            let _ = memory.write_bytes(NAME, &[NETFX.as_bytes(), &[0]].concat());
+            assert_eq!(call(&mut memory, &token, "RegOpenKeyEx", false, &[HKLM, NAME, 0, access, OUT]), SUCCESS);
+            let key = memory.read_u32(OUT).unwrap();
+            let _ = memory.write_bytes(VALUE, b"InstallRoot\0");
+            let _ = memory.write_u32(0x20, 0x80);
+            assert_eq!(call(&mut memory, &token, "RegQueryValueEx", false, &[key, VALUE, 0, 0, 0x400, 0x20]), SUCCESS);
+            String::from_utf8_lossy(&read_cstr(&mut memory, 0x400)).into_owned()
+        };
+        assert_eq!(open64(1), X64_ROOT);
+        assert_eq!(open64(1 | KEY_WOW64_32KEY), X86_ROOT);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

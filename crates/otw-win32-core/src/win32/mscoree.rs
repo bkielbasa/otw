@@ -208,19 +208,27 @@ pub enum Value {
 }
 
 /// The .NET Framework 4.8 installer's registry keys that the runtime and
-/// programs read (HKEY_LOCAL_MACHINE, the 64-bit view; from its MSI's
-/// Registry table): where the framework is, the versions installed
-/// (`NDP\v4\Full`, what installers check for .NET 4.x), and the target
-/// frameworks it serves (`SKUs`: the shim refuses a program whose
-/// `.config` names a `sku` not listed there). Keys alone have no values.
-/// (path under HKLM\SOFTWARE, value name, value)
-pub fn installed_keys() -> Vec<(String, &'static str, Option<Value>)> {
+/// programs read (HKEY_LOCAL_MACHINE, the 64-bit view, or with `x64`
+/// false the 32-bit one, `WOW6432Node`; from its MSI's Registry table):
+/// where the framework is, the versions installed (`NDP\v4\Full`, what
+/// installers check for .NET 4.x), and the target frameworks it serves
+/// (`SKUs`: the shim refuses a program whose `.config` names a `sku` not
+/// listed there). Keys alone have no values. The two views differ in the
+/// framework's folder: a 32-bit process's shim reads `InstallRoot` and
+/// loads the runtime from there (#444).
+/// (path under HKLM\SOFTWARE, or under its WOW6432Node, value name, value)
+pub fn installed_keys(x64: bool) -> Vec<(String, &'static str, Option<Value>)> {
     const NETFX: &str = "Microsoft\\.NETFramework";
     const NDP: &str = "Microsoft\\NET Framework Setup\\NDP";
     const RELEASE: u32 = 528_049;
     const VERSION: &str = "4.8.03761";
+    let (root, install_path) = if x64 {
+        (FRAMEWORK64, "C:\\WINDOWS\\Microsoft.NET\\Framework64\\v4.0.30319\\")
+    } else {
+        (FRAMEWORK32, "C:\\WINDOWS\\Microsoft.NET\\Framework\\v4.0.30319\\")
+    };
     let mut keys: Vec<(String, &'static str, Option<Value>)> = vec![
-        (NETFX.into(), "InstallRoot", Some(Value::Sz("C:\\WINDOWS\\Microsoft.NET\\Framework64\\"))),
+        (NETFX.into(), "InstallRoot", Some(Value::Sz(root))),
         (format!("{NDP}\\v4.0"), "", Some(Value::Sz("deprecated"))),
         (format!("{NDP}\\v4.0\\Client"), "Version", Some(Value::Sz("4.0.0.0"))),
         (format!("{NDP}\\v4.0\\Client"), "Install", Some(Value::Dword(1))),
@@ -234,7 +242,7 @@ pub fn installed_keys() -> Vec<(String, &'static str, Option<Value>)> {
             keys.push((key.clone(), "Release", Some(Value::Dword(RELEASE))));
             if !key.ends_with("1033") {
                 keys.push((key.clone(), "MSI", Some(Value::Dword(1))));
-                keys.push((key, "InstallPath", Some(Value::Sz("C:\\WINDOWS\\Microsoft.NET\\Framework64\\v4.0.30319\\"))));
+                keys.push((key, "InstallPath", Some(Value::Sz(install_path))));
             }
         }
     }
@@ -252,9 +260,10 @@ pub fn installed_keys() -> Vec<(String, &'static str, Option<Value>)> {
     keys
 }
 
-/// Whether the .NET Framework 4 is on drive C: (its 64-bit runtime).
-pub fn framework_on_drive() -> bool {
-    let path = Runtime::of("v4.0").expect("a version").path(true);
+/// Whether the .NET Framework 4 is on drive C: (its 64-bit runtime, or
+/// with `x64` false its 32-bit one).
+pub fn framework_on_drive(x64: bool) -> bool {
+    let path = Runtime::of("v4.0").expect("a version").path(x64);
     crt::host_path(path.as_bytes()).is_some_and(|host| host.is_file())
 }
 
@@ -329,7 +338,9 @@ pub fn forwarded(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> 
     address
 }
 
-/// The x64 argument count of an MSCOREE function.
+/// The argument count of an MSCOREE function OTW has of its own: the
+/// same for a 64-bit caller and a 32-bit one (`stdcall`, which removes
+/// its stack slots; `_CorExeMain` takes none).
 pub fn arg_count(name: &ImportName) -> Option<usize> {
     Some(match name.as_str()? {
         "_CorExeMain" => 0,
@@ -337,7 +348,9 @@ pub fn arg_count(name: &ImportName) -> Option<usize> {
     })
 }
 
-/// A call of an MSCOREE function from a 64-bit program.
+/// A call of an MSCOREE function, from a 64-bit program or a 32-bit one
+/// (built for x86, or "Any CPU, prefer 32-bit": `kernel::clrimage`
+/// leaves those 32-bit, and their entry stub jumps here).
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, _args: &[u64]) -> Option<ApiOutcome> {
     let x64 = memory.ptr_size() == 8;
     match name.as_str()? {
@@ -407,6 +420,10 @@ mod tests {
         assert!(crate::win32::has_implementation("mscoree.dll", &entry));
         let ctx = ApiContext::default();
         assert_eq!(crate::win32::x64::arg_count(&ctx, "mscoree.dll", &entry), Some(0));
+        // A 32-bit program's entry stub jumps to it too (#444): stdcall,
+        // no arguments.
+        assert_eq!(crate::win32::arg_count("mscoree.dll", &entry), Some(0));
+        assert_eq!(crate::win32::arg_count("MSCOREE.DLL", &ImportName::ByName("CreateConfigStream".into())), None);
         // The rest is the runtime's shim's (`forwarded`).
         assert_eq!(arg_count(&ImportName::ByName("CreateConfigStream".into())), None);
         assert!(crate::win32::kernel32::exports("MSCOREE.DLL", "CreateConfigStream"));

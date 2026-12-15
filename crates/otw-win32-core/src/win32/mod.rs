@@ -2397,6 +2397,11 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if msvcrt::is_msvcrt(dll) {
         return msvcrt::arg_count(name.as_str()?);
     }
+    // MSCOREE's `_CorExeMain`, which a 32-bit .NET program's entry stub
+    // jumps to (#444).
+    if mscoree::is_mscoree(dll) {
+        return mscoree::arg_count(name);
+    }
     if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
         return nt::arg_count(text);
     }
@@ -2757,6 +2762,10 @@ pub fn dispatch_with_memory(
             return crate::win32::ole::dispatch(ctx, memory, dll, name, args);
         }
         return mfc::dispatch(ctx, memory, dll, *ordinal, args);
+    }
+    if mscoree::is_mscoree(dll) {
+        let wide: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();
+        return mscoree::call(ctx, memory, name, &wide);
     }
     if crate::win32::ole::arg_count(dll, name).is_some() {
         return crate::win32::ole::dispatch(ctx, memory, dll, name, args);
