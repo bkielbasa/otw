@@ -30,8 +30,45 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetFileVersionInfoExA" | "GetFileVersionInfoExW" => 5,
         "GetFileVersionInfoA" | "GetFileVersionInfoW" | "VerQueryValueA" | "VerQueryValueW" => 4,
         "VerFindFileA" | "VerInstallFileA" => 8,
+        "VerLanguageNameA" | "VerLanguageNameW" => 3,
         _ => return None,
     })
+}
+
+/// The name VerLanguageName gives a language identifier, as an English
+/// Windows 11 names it (testdata/netfx443-windows.txt); a language not
+/// listed is named as neutral.
+fn language_name(lang: u32) -> &'static str {
+    match lang & 0xFFFF {
+        0x0400 => "Process Default Language",
+        0x007F => "Invariant Language (Invariant Country)",
+        0x0401 => "Arabic (Saudi Arabia)",
+        0x0404 => "Chinese (Traditional, Taiwan)",
+        0x0405 => "Czech (Czechia)",
+        0x0406 => "Danish (Denmark)",
+        0x0407 => "German (Germany)",
+        0x0408 => "Greek (Greece)",
+        0x0409 => "English (United States)",
+        0x040B => "Finnish (Finland)",
+        0x040C => "French (France)",
+        0x040D => "Hebrew (Israel)",
+        0x040E => "Hungarian (Hungary)",
+        0x0410 => "Italian (Italy)",
+        0x0411 => "Japanese (Japan)",
+        0x0412 => "Korean (Korea)",
+        0x0413 => "Dutch (Netherlands)",
+        0x0414 => "Norwegian Bokmål (Norway)",
+        0x0415 => "Polish (Poland)",
+        0x0416 => "Portuguese (Brazil)",
+        0x0419 => "Russian (Russia)",
+        0x041D => "Swedish (Sweden)",
+        0x041F => "Turkish (Türkiye)",
+        0x0804 => "Chinese (Simplified, Mainland China)",
+        0x0809 => "English (United Kingdom)",
+        0x0816 => "Portuguese (Portugal)",
+        0x0C0A => "Spanish (Spain, International Sort)",
+        _ => "Language Neutral",
+    }
 }
 
 /// "VS_VERSION_INFO" in UTF-16.
@@ -159,6 +196,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 None => 0,
             }
         }
+        // (language, buffer, its length in characters): the characters
+        // copied, at most length - 1 and a NUL; with no buffer, 0.
+        "VerLanguageNameA" | "VerLanguageNameW" => {
+            let name = language_name(args[0]);
+            let units: Vec<u16> = if wide { name.encode_utf16().collect() } else { crate::win32::unicode::wide_to_ansi(&name.encode_utf16().collect::<Vec<_>>()).into_iter().map(u16::from).collect() };
+            if args[1] == 0 || args[2] == 0 {
+                0
+            } else {
+                let copied = units.len().min(args[2] as usize - 1);
+                let mut bytes: Vec<u8> = if wide {
+                    units[..copied].iter().flat_map(|u| u.to_le_bytes()).collect()
+                } else {
+                    units[..copied].iter().map(|&u| u as u8).collect()
+                };
+                bytes.extend_from_slice(if wide { &[0, 0] } else { &[0] });
+                let _ = memory.write_bytes(args[1], &bytes);
+                copied as u32
+            }
+        }
         "VerQueryValueA" | "VerQueryValueW" => {
             // (block, sub-block, &pointer, &length)
             let total = memory.read_bytes(args[0], 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
@@ -265,6 +321,36 @@ mod tests {
         fn ptr_size(&self) -> u32 {
             8
         }
+    }
+
+    #[test]
+    fn languages_are_named_as_an_english_windows_names_them() {
+        // Windows Forms' ThreadExceptionDialog reads the program's version
+        // and names its language (FileVersionInfo, #443). What Windows
+        // answered: scripts/windows-oracle/netfx443.c.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap();
+        let windows = include_str!("testdata/netfx443-windows.txt");
+        let mut seen = 0;
+        for line in windows.lines().filter_map(|l| l.strip_prefix("lang ")).filter(|l| !l.starts_with("cut")) {
+            let mut parts = line.splitn(4, ' ');
+            let lang = u32::from_str_radix(parts.next().unwrap(), 16).unwrap();
+            let (copied, bufferless): (u32, u32) = (parts.next().unwrap().parse().unwrap(), parts.next().unwrap().parse().unwrap());
+            let name = parts.next().unwrap();
+            let outcome = call(&mut m, "VerLanguageNameW", &[lang, 0x100, 128]);
+            assert_eq!((outcome.value, outcome.arg_count), (copied, 3), "{line}");
+            let wide: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            assert_eq!(m.read_bytes(0x100, wide.len()).unwrap(), wide, "{line}");
+            assert_eq!(call(&mut m, "VerLanguageNameW", &[lang, 0, 0]).value, bufferless, "no buffer: {line}");
+            seen += 1;
+        }
+        assert_eq!(seen, 29);
+        // Too small a buffer: cut, NUL-terminated ("lang cut 8: 7").
+        assert_eq!(call(&mut m, "VerLanguageNameW", &[0x0409, 0x200, 8]).value, 7);
+        assert_eq!(m.read_bytes(0x200, 16).unwrap(), "English\0".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        assert_eq!(call(&mut m, "VerLanguageNameA", &[0x0409, 0x300, 8]).value, 7);
+        assert_eq!(m.read_bytes(0x300, 8).unwrap(), b"English\0");
     }
 
     #[test]
