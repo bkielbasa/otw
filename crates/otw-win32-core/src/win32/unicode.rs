@@ -726,7 +726,7 @@ fn string_type(unit: u16) -> u16 {
     flags
 }
 
-fn case_map(unit: u16, upper: bool) -> u16 {
+pub fn case_map(unit: u16, upper: bool) -> u16 {
     let Some(ch) = char::from_u32(unit as u32) else {
         return unit;
     };
