@@ -1049,3 +1049,70 @@ D3D11TRI.EXE (Direct3D 11, the gfx3d leaf) from the start menu:
 
 Each drew its window: the triangle, the four colour squares and the
 green and magenta quads.
+
+## The core's functions take `&mut dyn GuestMemory` (#411)
+
+The copies `-Zshare-generics` removed came from ~900 functions generic
+over the guest memory, `fn f<M: GuestMemory + ?Sized>(memory: &mut M)`:
+in the core (~550), in `otw-kernel` (`eh`, the context readers, the
+image mapper, `read_cstr`), and in the leaves. In OTW they are only ever
+instantiated with `M = dyn GuestMemory` (the CPU back ends hand the
+subsystem a `&mut dyn GuestMemory`, `SystemCalls::call`), so making them
+take `&mut dyn GuestMemory` changes no code that runs; it only stops each
+crate from compiling the core again. The rewrite was mechanical
+(`<M: GuestMemory + ?Sized>` dropped, `&mut M` and `&M` became `&mut dyn
+GuestMemory` and `&dyn GuestMemory`, `::<M>` went), plus:
+- five calls that passed `memory` and a value read from it in one
+  argument list, `f(memory, memory.current_thread())`, read the value
+  first. A `&mut dyn` argument is coerced (its object lifetime is
+  shortened), and a coercion is not a two-phase borrow, so the second
+  argument may no longer borrow `memory`; with `&mut M` it was a plain
+  reborrow, which is.
+- the core's `AsDyn(&mut *memory)` wrappers (a second vtable in
+  front of the first) are gone. `AsDyn` stays for tests that hold a
+  concrete memory.
+
+What each crate compiles of the core's code, counted in the rlibs of a
+debug build with `-Zshare-generics=n` (functions under
+`otw_win32_core::`, not counting std's generics instantiated with the
+core's types):
+
+| crate | before | after |
+|---|---|---|
+| `otw-win32-core` itself | 9,798 | 7,525 |
+| each of gfx3d, gdiplus, comctl, shell, com, audio, msi, dwrite | 2,303-2,328 | 0-14 |
+| net, crypto | 30, 8 | 10, 4 |
+
+What is left is the core's functions that take a closure
+(`with_dc`, `with_painter`, `slow::rendering`, `convert_message`), one
+instance per closure, which no sharing could merge.
+
+`otw-kernel.efi` (release, fat LTO, one codegen unit, h13, rustc
+1.100.1; "shared" is `-Zshare-generics=y`), in bytes:
+
+| | before, plain | before, shared | after, plain | after, shared |
+|---|---|---|---|---|
+| x86_64-otw-uefi.json (the image's) | 23,671,296 | 15,144,960 | **15,042,560** | 15,107,072 |
+| x86_64-unknown-uefi | 23,647,232 | 16,251,904 | **15,117,824** | 16,197,120 |
+| aarch64-unknown-uefi (the image's) | 27,169,792 | 13,078,016 | 18,244,608 | **13,059,584** |
+
+So without sharing the split now costs nothing: the plain kernels are
+about 1% larger than the unsplit plain ones (14,899,200, 14,950,400 and
+18,051,584). With sharing, the x86_64 kernels are larger than without
+(by 0.4% and 7%, as before the split), and the ARM64 one 28% smaller
+(as before the split: 12,924,416 against 18,051,584): that is a
+property of the ARM64 build, not of the crates. So
+`baremetal/.cargo/config.toml` turns sharing off for the two x86_64
+targets and keeps it for `aarch64-unknown-uefi`, with `RUSTC_BOOTSTRAP`
+in `[env]` for that one (the image's x86_64 kernel needs it anyway, for
+`-Zbuild-std`). Without the ARM64 flag everything would build on
+stable, at 5.2 MB more of ARM64 kernel.
+
+The time of a call through the core did not change measurably
+(`dispatch_with_memory` in a loop, release build, before and after
+binaries alternated ten times on h13): GetTickCount, lstrlenA,
+MultiByteToWideChar, SetRect, GetSystemMetrics, CreateSolidBrush with
+DeleteObject and a leaf's ImageList_GetBkColor all within the host's
+noise (medians 3-13% faster after, minimums -15% to +22%, under a load
+of 40 on 20 cores). Nothing else was to be expected: the code that runs
+is the same `dyn` instance as before.
