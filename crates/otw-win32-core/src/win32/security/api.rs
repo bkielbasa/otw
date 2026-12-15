@@ -33,6 +33,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "IsUserAnAdmin" | "RevertToSelf" | "RegDisablePredefinedCache" | "RegDisablePredefinedCacheEx" => 0,
         "SetKernelObjectSecurity" => 3,
         "IsValidAcl" => 1,
+        "DeleteAce" => 2,
+        "GetAce" => 3,
+        "GetAclInformation" => 4,
+        "AddAce" => 5,
         "BuildTrusteeWithSidW" | "BuildTrusteeWithSidA" | "DeriveAppContainerSidFromAppContainerName" => 2,
         "CreateAppContainerProfile" => 6,
         "DeleteAppContainerProfile" | "AppContainerUnregisterSid" | "AppContainerFreeMemory" => 1,
@@ -67,6 +71,16 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AllocateAndInitializeSid" => 11,
         _ => return None,
     })
+}
+
+/// An ACL's bytes, as long as its header says it is.
+fn acl_bytes(memory: &mut dyn GuestMemory, acl: u32) -> Vec<u8> {
+    let head = memory.read_bytes(acl, 8).unwrap_or_default();
+    if head.len() < 8 {
+        return head;
+    }
+    let size = (u16::from_le_bytes([head[2], head[3]]) as usize).max(8);
+    memory.read_bytes(acl, size).unwrap_or(head)
 }
 
 fn set_error(ctx: &ApiContext, code: u32) {
@@ -592,6 +606,61 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             0 => 1,
             code => fail(ctx, code),
         },
+        // (acl, index, &ace): where the ACE is in the ACL.
+        "GetAce" => match super::acl::spans(&acl_bytes(memory, args[0])) {
+            Ok((spans, _)) => match spans.get(args[1] as usize) {
+                Some(&(at, _)) => {
+                    let _ = memory.write_ptr(args[2], args[0] as u64 + at as u64);
+                    1
+                }
+                None => fail(ctx, 87),
+            },
+            Err(code) => fail(ctx, code),
+        },
+        // (acl, index)
+        "DeleteAce" => {
+            let mut acl = acl_bytes(memory, args[0]);
+            match super::acl::delete_ace(&mut acl, args[1] as usize) {
+                Ok(()) => {
+                    let _ = memory.write_bytes(args[0], &acl);
+                    1
+                }
+                Err(code) => fail(ctx, code),
+            }
+        }
+        // (acl, revision, index, ACEs, their length)
+        "AddAce" => {
+            let mut acl = acl_bytes(memory, args[0]);
+            let aces = memory.read_bytes(args[3], args[4] as usize).unwrap_or_default();
+            match super::acl::add_aces(&mut acl, args[2], &aces) {
+                Ok(()) => {
+                    let _ = memory.write_bytes(args[0], &acl);
+                    1
+                }
+                Err(code) => fail(ctx, code),
+            }
+        }
+        // (acl, &information, its length, class): AclRevisionInformation
+        // (1) or AclSizeInformation (2: ACEs, bytes used, bytes free).
+        "GetAclInformation" => {
+            let acl = acl_bytes(memory, args[0]);
+            match (super::acl::spans(&acl), args[3]) {
+                (Err(code), _) => fail(ctx, code),
+                (Ok(_), 1) if args[2] >= 4 => {
+                    let _ = memory.write_u32(args[1], acl[0] as u32);
+                    1
+                }
+                (Ok((spans, used)), 2) if args[2] >= 12 => {
+                    let mut info = (spans.len() as u32).to_le_bytes().to_vec();
+                    info.extend_from_slice(&(used as u32).to_le_bytes());
+                    info.extend_from_slice(&((acl.len() - used) as u32).to_le_bytes());
+                    let _ = memory.write_bytes(args[1], &info);
+                    1
+                }
+                (Ok(_), 1 | 2) => fail(ctx, 122), // ERROR_INSUFFICIENT_BUFFER
+                _ => fail(ctx, 87),
+            }
+        }
         // (acl): its header and entries parse, within its size.
         "IsValidAcl" => {
             let head = memory.read_bytes(args[0], 8).unwrap_or_default();

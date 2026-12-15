@@ -93,6 +93,67 @@ pub fn parse(acl: &[u8]) -> Result<Vec<Ace>, u32> {
     Ok(aces)
 }
 
+/// Where each ACE of an ACL lies in it (offset, length), and the bytes
+/// its header and ACEs use.
+pub fn spans(acl: &[u8]) -> Result<(Vec<(usize, usize)>, usize), u32> {
+    if acl.len() < 8 || !(2..=4).contains(&acl[0]) {
+        return Err(ERROR_INVALID_ACL);
+    }
+    let size = (u16::from_le_bytes([acl[2], acl[3]]) as usize).min(acl.len());
+    let count = u16::from_le_bytes([acl[4], acl[5]]) as usize;
+    let mut spans = Vec::with_capacity(count);
+    let mut at = 8;
+    for _ in 0..count {
+        let header = acl.get(at..at + 4).ok_or(ERROR_INVALID_ACL)?;
+        let length = u16::from_le_bytes([header[2], header[3]]) as usize;
+        if length < 4 || at + length > size {
+            return Err(ERROR_INVALID_ACL);
+        }
+        spans.push((at, length));
+        at += length;
+    }
+    Ok((spans, at))
+}
+
+/// `DeleteAce`: the ACL without its ACE `index`, the ACEs after it moved
+/// up (the ACL's size stays; the room is free at its end).
+pub fn delete_ace(acl: &mut [u8], index: usize) -> Result<(), u32> {
+    let (spans, used) = spans(acl)?;
+    let &(at, length) = spans.get(index).ok_or(87u32)?; // ERROR_INVALID_PARAMETER
+    acl.copy_within(at + length..used, at);
+    acl[used - length..used].fill(0);
+    let count = (spans.len() - 1) as u16;
+    acl[4..6].copy_from_slice(&count.to_le_bytes());
+    Ok(())
+}
+
+/// `AddAce`: `aces` (whole ACEs, one after another) put in before ACE
+/// `index` (at the end for an index past the last, `MAXDWORD`).
+pub fn add_aces(acl: &mut [u8], index: u32, aces: &[u8]) -> Result<(), u32> {
+    let (spans, used) = spans(acl)?;
+    let size = (u16::from_le_bytes([acl[2], acl[3]]) as usize).min(acl.len());
+    // The list: whole ACEs filling it exactly.
+    let mut added = 0u16;
+    let mut at = 0;
+    while at < aces.len() {
+        let length = aces.get(at + 2..at + 4).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+        if length < 4 || at + length > aces.len() {
+            return Err(87); // ERROR_INVALID_PARAMETER
+        }
+        at += length;
+        added += 1;
+    }
+    if used + aces.len() > size {
+        return Err(1344); // ERROR_ALLOTTED_SPACE_EXCEEDED
+    }
+    let at = spans.get(index as usize).map_or(used, |&(at, _)| at);
+    acl.copy_within(at..used, at + aces.len());
+    acl[at..at + aces.len()].copy_from_slice(aces);
+    let count = spans.len() as u16 + added;
+    acl[4..6].copy_from_slice(&count.to_le_bytes());
+    Ok(())
+}
+
 /// An ACL holding `aces`.
 pub fn build(aces: &[Ace]) -> Vec<u8> {
     let body: Vec<u8> = aces.iter().flat_map(Ace::bytes).collect();
@@ -203,5 +264,33 @@ mod tests {
         assert_eq!(set_entries(&old, &revoke).unwrap().len(), 1);
         let audit = [Entry { permissions: 1, mode: 5, inheritance: 0, trustee: sid("S-1-1-0") }];
         assert_eq!(set_entries(&old, &audit), Err(ERROR_INVALID_PARAMETER));
+    }
+
+    #[test]
+    fn aces_are_deleted_and_added_in_place() {
+        // What the .NET Framework's shim does to a descriptor's DACL: one
+        // ACE out, others in, the ACL's size kept.
+        let everyone = Sid::from_bytes(&[1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]).unwrap();
+        let system = Sid::from_bytes(&[1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0]).unwrap();
+        let first = Ace::new(0, 0, 1, everyone.clone());
+        let second = Ace::new(0, 0, 2, system.clone());
+        let mut acl = build(&[first.clone(), second.clone()]);
+        let size = acl.len();
+        acl.resize(size + 40, 0);
+        acl[2..4].copy_from_slice(&((size + 40) as u16).to_le_bytes());
+        delete_ace(&mut acl, 0).unwrap();
+        let (spans, used) = spans(&acl).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(used, 8 + second.bytes().len());
+        assert_eq!(parse(&acl).unwrap()[0].mask, 2);
+        assert_eq!(delete_ace(&mut acl, 5), Err(87));
+        // Back in, before the other; then one at the end.
+        add_aces(&mut acl, 0, &first.bytes()).unwrap();
+        add_aces(&mut acl, u32::MAX, &Ace::new(1, 0, 3, everyone).bytes()).unwrap();
+        let masks: Vec<u32> = parse(&acl).unwrap().iter().map(|ace| ace.mask).collect();
+        assert_eq!(masks, vec![1, 2, 3]);
+        assert_eq!(add_aces(&mut acl, 0, &[0, 0, 200, 0]), Err(87), "not a whole ACE");
+        let big = Ace::new(0, 0, 4, system).bytes().repeat(4);
+        assert_eq!(add_aces(&mut acl, 0, &big), Err(1344), "no room");
     }
 }
