@@ -62,6 +62,7 @@ pub fn subsystem_only(dll: &str) -> bool {
             | "msimg32"
             | "dbghelp"
             | "ntdll"
+            | "mscoree"
     )
 }
 
@@ -516,6 +517,13 @@ pub fn proc_address(
         }
         if let Some(native) = crate::win32::native::address(ctx, memory, dll, &name, || kernel32::dynamic_thunk(ctx, dll, &name)) {
             return Some(native);
+        }
+        // MSCOREE's functions it has not got of its own are the runtime's
+        // shim's (`mscoreei.dll`), as Windows' MSCOREE forwards them.
+        if crate::win32::mscoree::is_mscoree(dll) {
+            if let Some(address) = crate::win32::mscoree::forwarded(ctx, memory, &name) {
+                return Some(address);
+            }
         }
         return kernel32::dynamic_thunk(ctx, dll, &name);
     }

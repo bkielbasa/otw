@@ -108,6 +108,8 @@ fn system_module(name: &str) -> Option<u32> {
         "ucrtbase" => 0xBE70_0000,
         "opengl32" => 0xBE40_0000,
         "glu32" => 0xBE3C_0000,
+        // The .NET Framework's shim (`mscoree.rs`), part of Windows.
+        "mscoree" => 0xBE60_0000,
         // Its functions are the subsystem's (`msvcrt.rs`); programs that
         // load it themselves (UPX-packed ones) get them too.
         "msvcrt" => 0xBE6C_0000,
@@ -217,6 +219,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE70_0000 => "ucrtbase.dll",
         0xBE40_0000 => "OPENGL32.dll",
         0xBE3C_0000 => "GLU32.dll",
+        0xBE60_0000 => "MSCOREE.DLL",
         0xBE6C_0000 => "MSVCRT.dll",
         _ => return None,
     })
@@ -300,6 +303,9 @@ const KERNELBASE_ONLY: &[&str] =
 /// (as `system_module_name` names it): not KERNELBASE's own functions in
 /// KERNEL32.
 pub fn exports(dll: &str, name: &str) -> bool {
+    if crate::win32::mscoree::is_mscoree(dll) {
+        return crate::win32::mscoree::exports(name);
+    }
     !(dll.eq_ignore_ascii_case("KERNEL32.dll") && KERNELBASE_ONLY.contains(&name))
 }
 

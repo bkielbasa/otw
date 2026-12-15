@@ -747,6 +747,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if crate::win32::msvcrt::is_msvcrt(dll) {
         return crate::win32::msvcrt64::arg_count(by_name(name)?);
     }
+    if crate::win32::mscoree::is_mscoree(dll) {
+        return crate::win32::mscoree::arg_count(name);
+    }
     // The leaves (DirectWrite, GDI+, audio, OpenGL, Direct3D 11, the Task
     // Scheduler, the Windows Runtime, ...).
     if let Some(count) = crate::win32::dlls::registry::arg_count64(dll, name) {
@@ -837,6 +840,9 @@ pub fn call(
     }
     if crate::win32::msvcrt::is_msvcrt(dll) {
         return crate::win32::msvcrt64::call(ctx, memory, by_name(name)?, args);
+    }
+    if crate::win32::mscoree::is_mscoree(dll) {
+        return crate::win32::mscoree::call(ctx, memory, name, args);
     }
     // The leaves (DirectWrite, GDI+, audio, OpenGL, Direct3D 11, the Task
     // Scheduler, the Windows Runtime, ...).

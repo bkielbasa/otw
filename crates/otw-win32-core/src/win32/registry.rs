@@ -622,6 +622,22 @@ impl Registry {
             let key = self.root.find_mut(&path).expect("created");
             key.set_value(name, REG_SZ, sz(value.as_bytes()));
         }
+        // The .NET Framework unpacked onto drive C: is installed: the keys
+        // its installer writes (`mscoree::installed_keys`); what is there
+        // stays.
+        if crate::win32::mscoree::framework_on_drive() {
+            for (path, name, value) in crate::win32::mscoree::installed_keys() {
+                let path = split(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{path}"));
+                self.root.create(&path);
+                let key = self.root.find_mut(&path).expect("created");
+                match value {
+                    Some(_) if key.value(name).is_some() => {}
+                    Some(crate::win32::mscoree::Value::Sz(text)) => key.set_value(name, REG_SZ, sz(text.as_bytes())),
+                    Some(crate::win32::mscoree::Value::Dword(number)) => key.set_value(name, REG_DWORD, number.to_le_bytes().to_vec()),
+                    None => {}
+                }
+            }
+        }
         // The machine's processor, as installers look it up (Visual C++'s
         // tells x64 from ARM64 by it).
         let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
@@ -2261,6 +2277,33 @@ mod tests {
         flush();
         let text = std::fs::read_to_string(root.join("WINDOWS/REGISTRY.REG")).unwrap();
         assert!(text.contains("\"Parent\"=\"1\"") && text.contains("\"Child\"=\"2\""));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_net_framework_on_drive_c_has_its_installers_keys() {
+        // Unpacked onto drive C:, the framework is installed: its
+        // installer's keys are there (the shim looks the `.config`'s sku up
+        // under SKUs; installers check NDP\v4\Full's Release).
+        let root = crate::win32::crt::TestDir::drive("registry-netfx").kept();
+        let framework = root.join("WINDOWS/Microsoft.NET/Framework64/v4.0.30319");
+        std::fs::create_dir_all(&framework).unwrap();
+        std::fs::write(framework.join("clr.dll"), b"MZ").unwrap();
+        const FULL: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full";
+        assert_eq!(query(FULL, "Release").map(|(kind, data)| (kind, data)), Some((REG_DWORD, 528_049u32.to_le_bytes().to_vec())));
+        assert_eq!(query(FULL, "Version").map(|(_, data)| data), Some(b"4.8.03761".to_vec()));
+        assert!(key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\.NETFramework\\v4.0.30319\\SKUs\\.NETFramework,Version=v4.8"));
+        assert_eq!(
+            query("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\.NETFramework", "InstallRoot").map(|(_, data)| data),
+            Some(b"C:\\WINDOWS\\Microsoft.NET\\Framework64\\".to_vec())
+        );
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+        // Without it, none of them.
+        let root = crate::win32::crt::TestDir::drive("registry-no-netfx").kept();
+        std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+        assert!(!key_exists(FULL));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

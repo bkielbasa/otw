@@ -81,6 +81,7 @@ pub mod pending_moves;
 pub mod msvcrt;
 pub mod msvcrt64;
 pub mod module;
+pub mod mscoree;
 pub mod dlls;
 pub mod ole;
 pub mod once;
@@ -2548,6 +2549,7 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 || ipc::arg_count(text).is_some()
                 || seh64::arg_count(text).is_some()
                 || x64::x64_only(text).is_some()
+                || (mscoree::is_mscoree(dll) && mscoree::arg_count(name).is_some())
                 || (msvcrt::is_msvcrt(dll) && (msvcrt64::arg_count(text).is_some() || msvcrt::data_import(text).is_some()))
         })
 }
