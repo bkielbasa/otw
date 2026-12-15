@@ -489,6 +489,37 @@ mod tests {
         assert_eq!(path_from_url("http://h/a"), None);
     }
 
+    /// A 32-bit caller reaches the same code (#444: the 32-bit clr.dll
+    /// turns its program's codebase back into a path; a 32-bit stub that
+    /// answered E_INVALIDARG failed the program's load with it).
+    #[test]
+    fn a_32_bit_caller_turns_a_file_url_into_a_path() {
+        struct Flat(Vec<u8>);
+        impl GuestMemory for Flat {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+        }
+        let ctx = crate::win32::ApiContext::default();
+        let mut memory = Flat(vec![0; 0x2000]);
+        let url: Vec<u16> = "file:///C:/apps/hello32/hello32.exe".encode_utf16().collect();
+        unicode::write_wide(&mut memory, 0x100, &url, true);
+        let _ = memory.write_u32(0x10, 260);
+        // No 32-bit handler of its own: the shared code, by `x86`.
+        assert_eq!(crate::win32::modern::arg_count("PathCreateFromUrlW"), None);
+        assert!(crate::win32::x86::serves("SHLWAPI.dll", "PathCreateFromUrlW"));
+        let outcome = crate::win32::x86::call(&ctx, &mut memory, "SHLWAPI.dll", "PathCreateFromUrlW", &[0x100, 0x400, 0x10, 0]).unwrap();
+        assert_eq!((outcome.value, outcome.arg_count), (0, 4));
+        assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x400)), "C:\\apps\\hello32\\hello32.exe");
+    }
+
     #[test]
     fn urls_are_taken_apart() {
         let url = "http://user:pw@host.example:8080/a/b?q=1#f";
