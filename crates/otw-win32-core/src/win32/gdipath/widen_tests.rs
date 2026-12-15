@@ -239,7 +239,7 @@ fn known_difference(name: &str) -> Option<&'static str> {
     match name {
         // Windows draws a PS_INSIDEFRAME pen's Rectangle into a path half
         // a width smaller (and without GM_COMPATIBLE's lost right and
-        // bottom edge); OTW records the rectangle as for any pen.
+        // bottom edge); OTW records the rectangle as for any pen (#429).
         "plain_insideframe10" => Some("PS_INSIDEFRAME shapes in a path"),
         _ => None,
     }
