@@ -27,4 +27,6 @@ branch of its own and push that branch:
 then copy the files over (`sed 's/\r$//'`: the runner writes CRLF) and
 delete the branch (`git push origin --delete ci-oracle`).
 
-Runs so far: 49495676928 (2026-12-15, Windows 10.0.26100, fxc 10.1).
+Runs so far: 49495676928 (2026-12-15, Windows 10.0.26100, fxc 10.1);
+49509647624 (2026-12-15, Windows 10.0.26100: the PS_INSIDEFRAME shapes and
+U-turns of #429).

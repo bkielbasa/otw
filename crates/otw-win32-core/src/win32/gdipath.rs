@@ -339,16 +339,70 @@ fn corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) -> Option<[(i32,
     Some([c0, c1])
 }
 
+/// A shape's box as `corners`, or for a PS_INSIDEFRAME pen (`inset`, half
+/// its width in logical units, not zero) moved in as `inset_box` says.
+fn frame_corners(attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) -> Option<[(f64, f64); 2]> {
+    if inset == 0.0 {
+        let [c0, c1] = corners(attrs, x1, y1, x2, y2)?;
+        return Some([(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)]);
+    }
+    let (a, b) = (device_point(attrs, x1, y1), device_point(attrs, x2, y2));
+    let (c0, c1) = ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)));
+    if !attrs.advanced && (c0.0 == c1.0 || c0.1 == c1.1) {
+        return None;
+    }
+    Some(inset_box(attrs, [(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)], inset))
+}
+
+/// A shape's device box (top left, bottom right) drawn with a
+/// PS_INSIDEFRAME pen (#429): moved in by `inset`, half the pen's width,
+/// each way, as the pen's width goes on the device. Windows keeps it in
+/// its 28.4 fixed point, so a pen of 9 puts it half a pixel in, and it
+/// has no GM_COMPATIBLE lost right and bottom edge: Rectangle(20,20,80,60)
+/// is (25,25)-(75,55) for a pen of 10 and (24.5,24.5)-(75.5,55.5) for one
+/// of 9 (widened: 20 to 80 and 20 to 60 both times). A pen wider than
+/// the box leaves a line through its middle.
+fn inset_box(attrs: &DcAttrs, c: [(f64, f64); 2], inset: f64) -> [(f64, f64); 2] {
+    let l = linear(attrs).map(f64::from);
+    let (dx, dy) = (l[0].hypot(l[1]) * inset, l[2].hypot(l[3]) * inset);
+    let inward = |lo: f64, hi: f64, d: f64| {
+        let (lo, hi) = (lo + d, hi - d);
+        if lo > hi {
+            let mid = (lo + hi) / 2.0;
+            (mid, mid)
+        } else {
+            (lo, hi)
+        }
+    };
+    let ((l0, r0), (t0, b0)) = (inward(c[0].0, c[1].0, dx), inward(c[0].1, c[1].1, dy));
+    [(l0, t0), (r0, b0)]
+}
+
+/// Half the width of the DC's pen (logical units) if it is a
+/// PS_INSIDEFRAME pen, which draws a shape inside its box (#429); else 0.
+fn inside_frame(ctx: &ApiContext, attrs: &DcAttrs) -> f64 {
+    match ctx.shared.borrow().gdi.objects.get(&attrs.pen) {
+        Some(GdiObject::Pen(pen)) if pen.style & gdipen::PS_STYLE_MASK == gdipen::PS_INSIDEFRAME => f64::from(pen.width.max(1)) / 2.0,
+        _ => 0.0,
+    }
+}
+
 /// Rectangle: four lines from the top-right corner, counterclockwise on
-/// the screen (clockwise with AD_CLOCKWISE), closed.
-fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) {
-    let Some([c0, c1]) = corners(attrs, x1, y1, x2, y2) else { return };
+/// the screen (clockwise with AD_CLOCKWISE), closed. `inset`: see
+/// `frame_corners`.
+fn add_rectangle(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) {
+    let Some([c0, c1]) = frame_corners(attrs, x1, y1, x2, y2, inset) else { return };
     let mut points = [(c1.0, c0.1), c0, (c0.0, c1.1), c1];
     if attrs.arc_direction == 2 {
         points.reverse();
     }
     for (i, &p) in points.iter().enumerate() {
-        path.push(p, if i == 0 { PT_MOVETO } else { PT_LINETO });
+        let p = (p.0 as f32, p.1 as f32);
+        if i == 0 {
+            path.begin(p);
+        } else {
+            path.line(p);
+        }
     }
     path.close();
 }
@@ -378,9 +432,8 @@ fn push_closed(path: &mut Path, attrs: &DcAttrs, mut points: Vec<(i32, i32)>, ki
 /// offset from a side: so the last point is the first, where Wine's
 /// offsets from the bottom left a box of odd height a pixel short
 /// (Windows: (39,30) both ends for Ellipse(20,20,40,40)).
-fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32) {
-    let Some([c0, c1]) = corners(attrs, x1, y1, x2, y2) else { return };
-    let corners = [(c0.0 as f64, c0.1 as f64), (c1.0 as f64, c1.1 as f64)];
+fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, inset: f64) {
+    let Some(corners) = frame_corners(attrs, x1, y1, x2, y2, inset) else { return };
     let mut points = Vec::with_capacity(13);
     for (i, &(from, to)) in QUARTERS.iter().enumerate() {
         arc_part(&mut points, corners, from, to, i == 0, Snap::Fixed { clockwise: attrs.arc_direction == 2 });
@@ -400,21 +453,22 @@ fn add_ellipse(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: 
 /// top at 35 + 2.5 · 24/25 = 37.4, which is 37 on Windows, where a
 /// corner of 5 in the smaller rectangle puts it at 37.5, 38 (#339).
 #[allow(clippy::too_many_arguments)]
-fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, ew: i32, eh: i32) {
+fn add_round_rect(path: &mut Path, attrs: &DcAttrs, x1: i32, y1: i32, x2: i32, y2: i32, ew: i32, eh: i32, inset: f64) {
     if ew == 0 || eh == 0 {
-        return add_rectangle(path, attrs, x1, y1, x2, y2);
+        return add_rectangle(path, attrs, x1, y1, x2, y2, inset);
     }
-    let Some([c0, c1]) = corners(attrs, x1, y1, x2, y2) else { return };
-    // The whole rectangle: one more each way in GM_COMPATIBLE.
-    let grow = if attrs.advanced { 0 } else { 1 };
-    let (l, t, r, b) = (c0.0 as f64, c0.1 as f64, (c1.0 + grow) as f64, (c1.1 + grow) as f64);
+    let Some([c0, c1]) = frame_corners(attrs, x1, y1, x2, y2, inset) else { return };
+    // The whole rectangle: one more each way in GM_COMPATIBLE (a
+    // PS_INSIDEFRAME pen's box has lost no edges).
+    let grow = if attrs.advanced || inset != 0.0 { 0.0 } else { 1.0 };
+    let (l, t, r, b) = (c0.0, c0.1, c1.0 + grow, c1.1 + grow);
     let (o, e) = (device_point(attrs, 0, 0), device_point(attrs, ew, eh));
     let (mut ew, mut eh) = (((e.0 - o.0).abs() as f64).min(r - l), ((e.1 - o.1).abs() as f64).min(b - t));
     if ew == 0.0 || eh == 0.0 {
         (ew, eh) = (0.0, 0.0);
     }
     // Into the rectangle less its edges.
-    let (sx, sy) = if grow == 1 { ((r - l - 1.0) / (r - l), (b - t - 1.0) / (b - t)) } else { (1.0, 1.0) };
+    let (sx, sy) = if grow == 1.0 { ((r - l - 1.0) / (r - l), (b - t - 1.0) / (b - t)) } else { (1.0, 1.0) };
     let squeeze = |(x, y): (f64, f64)| (l + (x - l) * sx, t + (y - t) * sy);
     // Top right, top left, bottom left, bottom right.
     let boxes = [[(r - ew, t), (r, t + eh)], [(l, t), (l + ew, t + eh)], [(l, b - eh), (l + ew, b)], [(r - ew, b - eh), (r, b)]];
@@ -450,7 +504,7 @@ enum ArcEnd {
 /// the end lies on still gets a Bézier of no length after it, as on
 /// Windows.
 #[allow(clippy::too_many_arguments)]
-fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), end: (i32, i32), clockwise: bool, kind: ArcEnd, shrink: bool) {
+fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), end: (i32, i32), clockwise: bool, kind: ArcEnd, shrink: bool, inset: f64) {
     use core::f64::consts::{FRAC_PI_2, PI};
     if rect[0] == rect[2] || rect[1] == rect[3] {
         return;
@@ -468,6 +522,12 @@ fn add_arc(path: &mut Path, attrs: &DcAttrs, rect: [i32; 4], start: (i32, i32), 
         let t = c[0].1.trunc();
         c[0].1 = c[1].1;
         c[1].1 = t;
+    }
+    // A PS_INSIDEFRAME pen's arc is of the box moved in (and not less
+    // its right and bottom edges).
+    let shrink = shrink && inset == 0.0;
+    if inset != 0.0 {
+        c = inset_box(attrs, c, inset);
     }
     let angle = |p: (i32, i32)| {
         let p = f(p.0, p.1);
@@ -918,6 +978,9 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         }
         _ => {}
     }
+    // A PS_INSIDEFRAME pen's shapes and arcs go in by half its width
+    // (not AngleArc's, which has no box).
+    let inset = if matches!(name, "Rectangle" | "Ellipse" | "RoundRect" | "Arc" | "ArcTo" | "Chord" | "Pie") { inside_frame(ctx, &attrs) } else { 0.0 };
     let mut added = Path::default();
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -1046,9 +1109,9 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 new_pos = logical.last().copied();
             }
         }
-        "Rectangle" => add_rectangle(path, &attrs, a(1), a(2), a(3), a(4)),
-        "Ellipse" => add_ellipse(path, &attrs, a(1), a(2), a(3), a(4)),
-        "RoundRect" => add_round_rect(path, &attrs, a(1), a(2), a(3), a(4), a(5), a(6)),
+        "Rectangle" => add_rectangle(path, &attrs, a(1), a(2), a(3), a(4), inset),
+        "Ellipse" => add_ellipse(path, &attrs, a(1), a(2), a(3), a(4), inset),
+        "RoundRect" => add_round_rect(path, &attrs, a(1), a(2), a(3), a(4), a(5), a(6), inset),
         "Arc" | "ArcTo" | "Chord" | "Pie" => {
             let kind = match name {
                 "Arc" => ArcEnd::Arc,
@@ -1057,7 +1120,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 _ => ArcEnd::Pie,
             };
             let rect = [a(1), a(2), a(3), a(4)];
-            add_arc(path, &attrs, rect, (a(5), a(6)), (a(7), a(8)), attrs.arc_direction == 2, kind, true);
+            add_arc(path, &attrs, rect, (a(5), a(6)), (a(7), a(8)), attrs.arc_direction == 2, kind, true, inset);
             if kind == ArcEnd::To {
                 new_pos = gdi::arc_end(rect[0], rect[1], rect[2], rect[3], (a(7), a(8)));
             }
@@ -1068,7 +1131,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             let (sweep, (from, to)) = angle_arc.expect("worked out above");
             let (x, y, r) = (a(1), a(2), args[3] as i32);
             let rect = [x.wrapping_sub(r), y.wrapping_sub(r), x.wrapping_add(r), y.wrapping_add(r)];
-            add_arc(path, &attrs, rect, from, to, sweep < 0.0, ArcEnd::To, false);
+            add_arc(path, &attrs, rect, from, to, sweep < 0.0, ArcEnd::To, false, 0.0);
             new_pos = Some(to);
         }
         _ => {

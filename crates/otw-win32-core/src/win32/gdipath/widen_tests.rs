@@ -40,6 +40,8 @@ pub(super) enum Map {
     Aniso21,
     /// GM_ADVANCED, a world transform scaling by two.
     World2,
+    /// GM_ADVANCED, the identity.
+    Advanced,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +58,14 @@ pub(super) enum Figure {
     Two,
     /// A Polyline left in a path not ended.
     Open,
+    /// RoundRect of the first two points' box, the third the corners'
+    /// size.
+    RoundRect,
+    /// Chord, Pie and Arc of the first two points' box, the third and
+    /// fourth points the radials.
+    Chord,
+    Pie,
+    Arc,
 }
 
 pub(super) struct Case {
@@ -113,6 +123,9 @@ fn run(c: &Case) -> Result<Vec<(i32, i32, u8)>, u32> {
             call(&ctx, &mut m, "SetWindowExtEx", &[hdc, 1, 1, 0]);
             call(&ctx, &mut m, "SetViewportExtEx", &[hdc, 2, if c.map == Map::Iso2 { 2 } else { 1 }, 0]);
         }
+        Map::Advanced => {
+            call(&ctx, &mut m, "SetGraphicsMode", &[hdc, 2]);
+        }
         Map::World2 => {
             call(&ctx, &mut m, "SetGraphicsMode", &[hdc, 2]);
             for (i, v) in [2.0f32, 0.0, 0.0, 2.0, 0.0, 0.0].iter().enumerate() {
@@ -139,6 +152,15 @@ fn run(c: &Case) -> Result<Vec<(i32, i32, u8)>, u32> {
         Figure::PolyBezier => call(&ctx, &mut m, "PolyBezier", &[hdc, 0x1000, n]),
         Figure::Rectangle => call(&ctx, &mut m, "Rectangle", &[hdc, p(0)[0], p(0)[1], p(1)[0], p(1)[1]]),
         Figure::Ellipse => call(&ctx, &mut m, "Ellipse", &[hdc, p(0)[0], p(0)[1], p(1)[0], p(1)[1]]),
+        Figure::RoundRect => call(&ctx, &mut m, "RoundRect", &[hdc, p(0)[0], p(0)[1], p(1)[0], p(1)[1], p(2)[0], p(2)[1]]),
+        Figure::Chord | Figure::Pie | Figure::Arc => {
+            let name = match c.figure {
+                Figure::Chord => "Chord",
+                Figure::Pie => "Pie",
+                _ => "Arc",
+            };
+            call(&ctx, &mut m, name, &[hdc, p(0)[0], p(0)[1], p(1)[0], p(1)[1], p(2)[0], p(2)[1], p(3)[0], p(3)[1]])
+        }
         Figure::Two => {
             for k in [0, 2] {
                 call(&ctx, &mut m, "MoveToEx", &[hdc, p(k)[0], p(k)[1], 0]);
@@ -179,7 +201,7 @@ fn check(c: &Case) -> Check {
     let round = c.style & gdipen::PS_ENDCAP_MASK == gdipen::PS_ENDCAP_ROUND || (corners && c.style & gdipen::PS_JOIN_MASK == gdipen::PS_JOIN_ROUND);
     let diagonal = c.points.windows(2).any(|w| w[0].0 != w[1].0 && w[0].1 != w[1].1);
     match c.figure {
-        Figure::Ellipse | Figure::PolyBezier => Check::Area,
+        Figure::Ellipse | Figure::PolyBezier | Figure::RoundRect | Figure::Chord | Figure::Pie | Figure::Arc => Check::Area,
         _ if round => Check::Area,
         _ if diagonal => Check::Pixel,
         _ => Check::Exact,
@@ -234,22 +256,11 @@ fn compare(c: &Case, got: &[(i32, i32, u8)], windows: &[(i32, i32, u8)]) -> Opti
     }
 }
 
-/// Cases OTW does not make as Windows does, and why.
-fn known_difference(name: &str) -> Option<&'static str> {
-    match name {
-        // Windows draws a PS_INSIDEFRAME pen's Rectangle into a path half
-        // a width smaller (and without GM_COMPATIBLE's lost right and
-        // bottom edge); OTW records the rectangle as for any pen (#429).
-        "plain_insideframe10" => Some("PS_INSIDEFRAME shapes in a path"),
-        _ => None,
-    }
-}
-
 #[test]
 fn widen_path_makes_windows_outlines() {
     let mut wrong = Vec::new();
     let mut exact = 0;
-    for c in CASES.iter().filter(|c| known_difference(c.name).is_none()) {
+    for c in CASES {
         match (run(c), c.windows) {
             (Ok(got), Ok(windows)) => {
                 if let Some(why) = compare(c, &got, windows) {
@@ -263,7 +274,7 @@ fn widen_path_makes_windows_outlines() {
     }
     assert!(wrong.is_empty(), "{} of {} cases unlike Windows:\n{}", wrong.len(), CASES.len(), wrong.join("\n"));
     // Every case but the round, curved and diagonal ones is exact.
-    let need = CASES.iter().filter(|c| known_difference(c.name).is_none() && (c.windows.is_err() || check(c) == Check::Exact)).count();
+    let need = CASES.iter().filter(|c| c.windows.is_err() || check(c) == Check::Exact).count();
     assert!(exact >= need, "{exact} exact, {need} expected");
 }
 

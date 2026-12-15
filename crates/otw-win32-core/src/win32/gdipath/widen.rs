@@ -14,8 +14,9 @@
 //!   from the second vertex's join round to the first's, then the left
 //!   side backward from the first vertex's join.
 //! - At a corner the side the line turns towards (the inner side, or the
-//!   right side of a U-turn) gets the first line's end, the vertex itself
-//!   and the second line's start; the other side the two ends with the
+//!   right side of a U-turn, the left of one going straight west or
+//!   south) gets the first line's end, the vertex itself and the second
+//!   line's start; the other side the two ends with the
 //!   mitre's point between them (a mitre longer than the DC's limit times
 //!   the width is a bevel), nothing between them (bevel), or an arc
 //!   (round). A round join's inner side also gets an arc between the two
@@ -85,6 +86,12 @@ fn normal(d: P) -> P {
     (-d.1, d.0)
 }
 
+/// A U-turn after a line going `a` turns with its inner side on the
+/// left: for a line going straight west or south (down the screen) only.
+fn uturn_left_inner(a: P) -> bool {
+    (a.1.abs() < 1e-12 && a.0 < 0.0) || (a.0.abs() < 1e-12 && a.1 > 0.0)
+}
+
 struct Widener<'a> {
     pen: &'a WidenPen,
     half: f64,
@@ -143,9 +150,10 @@ impl Widener<'_> {
             out.push(e);
             return;
         }
-        // The right side is the inner one when the line turns right (and
-        // on a U-turn).
-        let inner = if cross.abs() < 1e-12 { right } else { (cross > 0.0) == right };
+        // The right side is the inner one when the line turns right, and
+        // on a U-turn but for one going west or south and back, whose
+        // left side is (Windows, a U-turn each of 20 ways: #429).
+        let inner = if cross.abs() < 1e-12 { right != uturn_left_inner(a) } else { (cross > 0.0) == right };
         let angle = |p: P| (p.1 - v.1).atan2(p.0 - v.0);
         // The turn from one end's angle to the other's, the short way.
         let turn = |from: P, to: P| {
@@ -161,7 +169,23 @@ impl Widener<'_> {
         if inner {
             out.extend_from_slice(&[e, v, s]);
             if self.join == gdipen::PS_JOIN_ROUND {
-                self.arc(v, angle(s), turn(s, e), out);
+                // A U-turn's inner arc goes round the back, behind the
+                // vertex (Windows' uturn_round: through (57,20) for a
+                // line from (20,20) to (60,20) and back).
+                let t = if cross.abs() < 1e-12 {
+                    let back = (-a.1).atan2(-a.0);
+                    let mut half = back - angle(s);
+                    while half > PI / 2.0 + 1e-9 {
+                        half -= 2.0 * PI;
+                    }
+                    while half < -PI / 2.0 - 1e-9 {
+                        half += 2.0 * PI;
+                    }
+                    2.0 * half
+                } else {
+                    turn(s, e)
+                };
+                self.arc(v, angle(s), t, out);
                 out.extend_from_slice(&[v, s]);
             }
             return;

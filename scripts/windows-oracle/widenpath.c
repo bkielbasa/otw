@@ -12,11 +12,11 @@
 #include <stdio.h>
 
 enum { EXT, PLAIN, EXT_COSMETIC, EXT_USER, EXT_USER_ODD };
-enum { F_POLYLINE, F_POLYGON, F_POLYLINE_CLOSE, F_POLYBEZIER, F_RECT, F_ELLIPSE, F_TWO, F_OPEN_PATH };
-enum { MAP_NONE, MAP_ISO2, MAP_ANISO21, MAP_WORLD2 };
+enum { F_POLYLINE, F_POLYGON, F_POLYLINE_CLOSE, F_POLYBEZIER, F_RECT, F_ELLIPSE, F_TWO, F_OPEN_PATH, F_ROUNDRECT, F_CHORD, F_PIE, F_ARC };
+enum { MAP_NONE, MAP_ISO2, MAP_ANISO21, MAP_WORLD2, MAP_ADVANCED };
 static const char *pen_names[] = { "Ext", "Plain", "ExtCosmetic", "ExtUser", "ExtUserOdd" };
-static const char *figure_names[] = { "Polyline", "Polygon", "PolylineClose", "PolyBezier", "Rectangle", "Ellipse", "Two", "Open" };
-static const char *map_names[] = { "None", "Iso2", "Aniso21", "World2" };
+static const char *figure_names[] = { "Polyline", "Polygon", "PolylineClose", "PolyBezier", "Rectangle", "Ellipse", "Two", "Open", "RoundRect", "Chord", "Pie", "Arc" };
+static const char *map_names[] = { "None", "Iso2", "Aniso21", "World2", "Advanced" };
 
 typedef struct {
     const char *name;
@@ -94,6 +94,37 @@ static const Case cases[] = {
     { "collinear", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 20 }, { 40, 20 }, { 60, 20 } } },
     { "repeated", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 20 }, { 20, 20 }, { 60, 20 } } },
     { "uturn", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 20 }, { 60, 20 }, { 20, 20 } } },
+    /* U-turns each way (#429: which side is the inner one). */
+    { "uturn_round", EXT, G | FLAT | JROUND, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 20 }, { 60, 20 }, { 20, 20 } } },
+    { "uturn_west", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 20 }, { 20, 20 }, { 60, 20 } } },
+    { "uturn_west_round", EXT, G | FLAT | JROUND, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 20 }, { 20, 20 }, { 60, 20 } } },
+    { "uturn_south", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 20 }, { 20, 60 }, { 20, 20 } } },
+    { "uturn_south_round", EXT, G | FLAT | JROUND, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 20 }, { 20, 60 }, { 20, 20 } } },
+    { "uturn_north", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 60 }, { 20, 20 }, { 20, 60 } } },
+    { "uturn_north_round", EXT, G | FLAT | JROUND, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 60 }, { 20, 20 }, { 20, 60 } } },
+    { "uturn_diagonal", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 20, 20 }, { 50, 60 }, { 20, 20 } } },
+    { "uturn_diagonal_back", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 50, 60 }, { 20, 20 }, { 50, 60 } } },
+    { "uturn_40_0", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 100, 60 }, { 60, 60 } } },
+    { "uturn_40_10", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 100, 70 }, { 60, 60 } } },
+    { "uturn_40_30", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 100, 90 }, { 60, 60 } } },
+    { "uturn_30_40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 90, 100 }, { 60, 60 } } },
+    { "uturn_10_40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 70, 100 }, { 60, 60 } } },
+    { "uturn_0_40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 60, 100 }, { 60, 60 } } },
+    { "uturn_m10_40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 50, 100 }, { 60, 60 } } },
+    { "uturn_m30_40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 30, 100 }, { 60, 60 } } },
+    { "uturn_m40_30", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 20, 90 }, { 60, 60 } } },
+    { "uturn_m40_10", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 20, 70 }, { 60, 60 } } },
+    { "uturn_m40_0", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 20, 60 }, { 60, 60 } } },
+    { "uturn_m40_m10", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 20, 50 }, { 60, 60 } } },
+    { "uturn_m40_m30", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 20, 30 }, { 60, 60 } } },
+    { "uturn_m30_m40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 30, 20 }, { 60, 60 } } },
+    { "uturn_m10_m40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 50, 20 }, { 60, 60 } } },
+    { "uturn_0_m40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 60, 20 }, { 60, 60 } } },
+    { "uturn_10_m40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 70, 20 }, { 60, 60 } } },
+    { "uturn_30_m40", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 90, 20 }, { 60, 60 } } },
+    { "uturn_40_m30", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 100, 30 }, { 60, 60 } } },
+    { "uturn_40_m10", EXT, G | FLAT | MITER, 6, 0, MAP_NONE, F_POLYLINE, 3, { { 60, 60 }, { 100, 50 }, { 60, 60 } } },
+    { "flat_closed_round", PLAIN, PS_SOLID, 10, 0, MAP_NONE, F_POLYGON, 2, { { 60, 40 }, { 40, 40 } } },
     /* Closed figures. */
     { "square4_miter", EXT, G | FLAT | MITER, 4, 0, MAP_NONE, F_POLYGON, SQUARE_SMALL },
     { "square10_miter", EXT, G | FLAT | MITER, 10, 0, MAP_NONE, F_POLYGON, SQUARE_BIG },
@@ -125,6 +156,31 @@ static const Case cases[] = {
     { "plain10", PLAIN, PS_SOLID, 10, 0, MAP_NONE, F_POLYLINE, L_BIG },
     { "plain10_dash", PLAIN, PS_DASH, 10, 0, MAP_NONE, F_POLYLINE, L_BIG },
     { "plain_insideframe10", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_RECT, 2, { { 20, 20 }, { 80, 60 } } },
+    /* PS_INSIDEFRAME shapes (#429): odd and even widths, a geometric pen,
+       an Ellipse, a Polygon (not moved in), a backwards box, mappings, a pen
+       as wide as the box. */
+    { "plain_insideframe9", PLAIN, PS_INSIDEFRAME, 9, 0, MAP_NONE, F_RECT, 2, { { 20, 20 }, { 80, 60 } } },
+    { "plain_insideframe1", PLAIN, PS_INSIDEFRAME, 1, 0, MAP_NONE, F_RECT, 2, { { 20, 20 }, { 80, 60 } } },
+    { "ext_insideframe10", EXT, G | PS_INSIDEFRAME | FLAT | MITER, 10, 0, MAP_NONE, F_RECT, 2, { { 20, 20 }, { 80, 60 } } },
+    { "ext_insideframe7", EXT, G | PS_INSIDEFRAME | FLAT | MITER, 7, 0, MAP_NONE, F_RECT, 2, { { 20, 20 }, { 80, 60 } } },
+    { "plain_insideframe10_back", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_RECT, 2, { { 80, 60 }, { 20, 20 } } },
+    { "plain_insideframe10_ellipse", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_ELLIPSE, 2, { { 20, 20 }, { 80, 60 } } },
+    { "plain_insideframe9_ellipse", PLAIN, PS_INSIDEFRAME, 9, 0, MAP_NONE, F_ELLIPSE, 2, { { 20, 20 }, { 80, 60 } } },
+    { "plain_insideframe10_polygon", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_POLYGON, SQUARE_BIG },
+    { "plain_insideframe5_iso2", PLAIN, PS_INSIDEFRAME, 5, 0, MAP_ISO2, F_RECT, 2, { { 10, 10 }, { 40, 30 } } },
+    { "plain_insideframe5_aniso21", PLAIN, PS_INSIDEFRAME, 5, 0, MAP_ANISO21, F_RECT, 2, { { 10, 10 }, { 40, 30 } } },
+    { "plain_insideframe5_world2", PLAIN, PS_INSIDEFRAME, 5, 0, MAP_WORLD2, F_RECT, 2, { { 10, 10 }, { 40, 30 } } },
+    { "plain_insideframe10_advanced", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_ADVANCED, F_RECT, 2, { { 20, 20 }, { 80, 60 } } },
+    { "plain_insideframe40", PLAIN, PS_INSIDEFRAME, 40, 0, MAP_NONE, F_RECT, 2, { { 20, 20 }, { 80, 60 } } },
+    /* RoundRect (the third point the corners' size), Chord, Pie and Arc
+       (the third and fourth points the radials) with PS_INSIDEFRAME, and
+       with a plain pen to compare. */
+    { "plain10_roundrect", PLAIN, PS_SOLID, 10, 0, MAP_NONE, F_ROUNDRECT, 3, { { 20, 20 }, { 80, 60 }, { 20, 16 } } },
+    { "plain_insideframe10_roundrect", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_ROUNDRECT, 3, { { 20, 20 }, { 80, 60 }, { 20, 16 } } },
+    { "plain_insideframe9_roundrect", PLAIN, PS_INSIDEFRAME, 9, 0, MAP_NONE, F_ROUNDRECT, 3, { { 20, 20 }, { 80, 60 }, { 20, 16 } } },
+    { "plain_insideframe10_chord", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_CHORD, 4, { { 20, 20 }, { 80, 60 }, { 80, 20 }, { 20, 60 } } },
+    { "plain_insideframe10_pie", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_PIE, 4, { { 20, 20 }, { 80, 60 }, { 80, 20 }, { 20, 60 } } },
+    { "plain_insideframe10_arc", PLAIN, PS_INSIDEFRAME, 10, 0, MAP_NONE, F_ARC, 4, { { 20, 20 }, { 80, 60 }, { 80, 20 }, { 20, 60 } } },
     { "cosmetic", EXT_COSMETIC, PS_COSMETIC | PS_SOLID, 1, 0, MAP_NONE, F_POLYLINE, L_BIG },
     /* Under a mapping. */
     { "iso2", EXT, G | FLAT | MITER, 4, 0, MAP_ISO2, F_POLYLINE, L_SMALL },
@@ -178,6 +234,18 @@ static void draw(HDC hdc, const Case *c)
     case F_ELLIPSE:
         Ellipse(hdc, p[0].x, p[0].y, p[1].x, p[1].y);
         break;
+    case F_ROUNDRECT:
+        RoundRect(hdc, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y);
+        break;
+    case F_CHORD:
+        Chord(hdc, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y);
+        break;
+    case F_PIE:
+        Pie(hdc, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y);
+        break;
+    case F_ARC:
+        Arc(hdc, p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y);
+        break;
     case F_TWO:
         MoveToEx(hdc, p[0].x, p[0].y, NULL);
         LineTo(hdc, p[1].x, p[1].y);
@@ -204,6 +272,9 @@ static void map(HDC hdc, int how)
     case MAP_WORLD2:
         SetGraphicsMode(hdc, GM_ADVANCED);
         SetWorldTransform(hdc, &x);
+        break;
+    case MAP_ADVANCED: /* GM_ADVANCED, the identity */
+        SetGraphicsMode(hdc, GM_ADVANCED);
         break;
     }
 }
