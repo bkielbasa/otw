@@ -38,6 +38,9 @@ enum Change {
     Unmap { start: u64, size: u64, _keep: Vec<Arc<SharedMemory>> },
     /// Where code may run changed (DEP): cached translations go.
     Execute,
+    /// Code in [start, end) changed (FlushInstructionCache): its cached
+    /// translations go.
+    Code { start: u64, end: u64 },
 }
 
 /// No fetch was denied (`install_dep`'s slot).
@@ -574,6 +577,9 @@ impl AddressSpace {
                     let _ = uc.mem_unmap(*start, *size);
                 }
                 Change::Execute => flush = true,
+                Change::Code { start, end } => {
+                    let _ = uc.ctl_remove_cache(*start, *end);
+                }
             }
         }
         let end = inner.end();
@@ -778,6 +784,26 @@ impl AddressSpace {
         !inner.dep || inner.executable.range(..=address).next_back().is_some_and(|(_, &end)| address < end)
     }
 
+    /// Code in [start, end) was written (FlushInstructionCache): this
+    /// CPU's translations of it go at once, the other CPUs' when they next
+    /// enter the system, as a thread on another processor sees new code
+    /// after its next serializing instruction.
+    ///
+    /// Unicorn notices code written through the address it runs at, but
+    /// not through another mapping of the same memory: a JIT that writes
+    /// through a read-write view and runs the code through a read-execute
+    /// one (CoreCLR's W^X double mapping, #171) ran its old translations,
+    /// a stub patched to jump to compiled code still jumped to the
+    /// pre-stub, which patched it again, forever.
+    pub fn flush_code(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, start: u64, end: u64) {
+        self.sync(uc, cursor);
+        remove_translations(uc, start, end);
+        let mut inner = self.lock();
+        if inner.cpus.len() > 1 {
+            inner.push(cursor.0, Change::Code { start, end });
+        }
+    }
+
     /// Let code run in [start, end), in this CPU at once and in the others
     /// as they next need it.
     pub fn allow_execute(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, start: u64, end: u64) -> bool {
@@ -902,9 +928,80 @@ impl AddressSpace {
     }
 }
 
+/// Drop a CPU's translations of the code in [start, end): all of them
+/// for an empty or huge range (FlushInstructionCache(NULL, 0) means the
+/// whole process).
+pub fn remove_translations(uc: &mut Unicorn<'_, ()>, start: u64, end: u64) {
+    if end <= start || end - start > 0x100_0000 {
+        let _ = uc.ctl_flush_tb();
+    } else {
+        let _ = uc.ctl_remove_cache(start, end);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run the code at `at` up to the next page (where Unicorn's stop
+    /// address does not touch its translation); what it put in EAX.
+    fn run_eax(uc: &mut Unicorn<'_, ()>, at: u64) -> u64 {
+        uc.emu_start(at, at + 0x1000, 0, 0).unwrap();
+        uc.reg_read(unicorn_engine::RegisterX86::RAX).unwrap()
+    }
+
+    /// `mov eax, value; jmp` to the next page.
+    fn mov_eax(value: u8) -> [u8; 10] {
+        [0xB8, value, 0, 0, 0, 0xE9, 0xF6, 0x0F, 0, 0]
+    }
+
+    /// Memory mapped twice, read-write at one address and run at another
+    /// (CoreCLR's W^X double mapping): code written through the first runs
+    /// through the second once the program flushes the instruction cache.
+    #[test]
+    fn code_written_through_another_mapping_runs_after_flush_code() {
+        use unicorn_engine::{Arch, Mode};
+        const RX: u64 = 0x40_0000;
+        const RW: u64 = 0x80_0000;
+        let space = AddressSpace::new();
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut cursor = space.attach(&mut uc);
+        let memory = SharedMemory::new(0x2000).unwrap();
+        assert!(space.map_memory(&mut uc, &mut cursor, RX, 0x2000, memory.clone(), 0));
+        assert!(space.map_memory(&mut uc, &mut cursor, RW, 0x2000, memory, 0));
+        uc.mem_write(RW, &mov_eax(1)).unwrap(); // mov eax, 1
+        assert_eq!(run_eax(&mut uc, RX), 1);
+        uc.mem_write(RW, &mov_eax(2)).unwrap(); // mov eax, 2
+        assert_eq!(run_eax(&mut uc, RX), 1, "Unicorn runs its old translation: the write went through the other mapping");
+        space.flush_code(&mut uc, &mut cursor, RX, RX + 10);
+        assert_eq!(run_eax(&mut uc, RX), 2, "FlushInstructionCache: the new code runs");
+        uc.mem_write(RW, &mov_eax(3)).unwrap();
+        space.flush_code(&mut uc, &mut cursor, 0, 0);
+        assert_eq!(run_eax(&mut uc, RX), 3, "the whole process's code (NULL, 0)");
+    }
+
+    #[test]
+    fn another_cpu_drops_its_translations_of_flushed_code_when_it_syncs() {
+        use unicorn_engine::{Arch, Mode};
+        const RX: u64 = 0x40_0000;
+        const RW: u64 = 0x80_0000;
+        let space = AddressSpace::new();
+        let mut first = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut second = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut cursor = space.attach(&mut first);
+        let mut other = space.attach(&mut second);
+        let memory = SharedMemory::new(0x2000).unwrap();
+        assert!(space.map_memory(&mut first, &mut cursor, RX, 0x2000, memory.clone(), 0));
+        assert!(space.map_memory(&mut first, &mut cursor, RW, 0x2000, memory, 0));
+        space.sync(&mut second, &mut other);
+        first.mem_write(RW, &mov_eax(1)).unwrap();
+        assert_eq!(run_eax(&mut second, RX), 1);
+        first.mem_write(RW, &mov_eax(2)).unwrap();
+        space.flush_code(&mut first, &mut cursor, RX, RX + 10);
+        assert_eq!(run_eax(&mut second, RX), 1, "not yet: the other CPU has not entered the system");
+        space.sync(&mut second, &mut other);
+        assert_eq!(run_eax(&mut second, RX), 2);
+    }
 
     #[test]
     fn executable_ranges_are_cut_where_code_may_no_longer_run() {

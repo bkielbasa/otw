@@ -1603,6 +1603,22 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         }
     }
 
+    fn flush_instruction_cache(&mut self, va: u64, size: u64) {
+        let end = va.saturating_add(size);
+        let Some(run) = self.run else {
+            super::space::remove_translations(self.uc, va, end);
+            return;
+        };
+        let (space, cursor) = {
+            let state = run.borrow();
+            (state.process.space.clone(), state.cursor)
+        };
+        match cursor {
+            Some(mut cursor) => space.flush_code(self.uc, &mut cursor, va, end),
+            None => super::space::remove_translations(self.uc, va, end),
+        }
+    }
+
     fn create_thread(&mut self, entry: u32, param: u32, stack_size: u32) -> Option<u32> {
         let run = self.run?;
         let stack_size = align_up(stack_size.clamp(0x1_0000, 0x100_0000), PAGE_SIZE);
