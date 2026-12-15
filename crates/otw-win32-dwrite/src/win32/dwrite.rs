@@ -10,7 +10,9 @@
 //! `colr`), and its system font fallback (IDWriteFontFallback: the fonts
 //! a character the asked-for family lacks comes from, as GDI links them,
 //! `fontlink`); font faces up to IDWriteFontFace5, with their font
-//! resources and face references.
+//! resources and face references; the text analyzer (IDWriteTextAnalyzer
+//! and IDWriteTextAnalyzer1: scripts, bidi levels, line breakpoints,
+//! simple shaping and placements, `analyzer`) and number substitutions.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -18,6 +20,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use std::collections::HashMap;
+
+mod analyzer;
 
 use crate::win32::{
     colr,
@@ -105,6 +109,8 @@ enum Kind {
     Resource,
     Reference,
     ColorRuns,
+    Analyzer,
+    NumberSubstitution,
 }
 
 const UNKNOWN: [&str; 3] = ["QueryInterface", "AddRef", "Release"];
@@ -291,10 +297,31 @@ fn methods(kind: Kind) -> &'static [&'static str] {
         // IDWriteColorGlyphRunEnumerator and ...Enumerator1, whose
         // GetCurrentRun (of a DWRITE_COLOR_GLYPH_RUN1) is a new slot.
         Kind::ColorRuns => &["MoveNext", "GetCurrentRun", "GetCurrentRun1"],
+        // IDWriteTextAnalyzer and IDWriteTextAnalyzer1 (#439)
+        Kind::Analyzer => &[
+            "AnalyzeScript",
+            "AnalyzeBidi",
+            "AnalyzeNumberSubstitution",
+            "AnalyzeLineBreakpoints",
+            "GetGlyphs",
+            "GetGlyphPlacements",
+            "GetGdiCompatibleGlyphPlacements",
+            "ApplyCharacterSpacing",
+            "GetBaseline",
+            "AnalyzeVerticalGlyphOrientation",
+            "GetGlyphOrientationTransform",
+            "GetScriptProperties",
+            "GetTextComplexity",
+            "GetJustificationOpportunities",
+            "JustifyGlyphAdvances",
+            "GetJustifiedGlyphs",
+        ],
+        // IDWriteNumberSubstitution: IUnknown's methods only.
+        Kind::NumberSubstitution => &[],
     }
 }
 
-const KINDS: [Kind; 17] = [
+const KINDS: [Kind; 19] = [
     Kind::Factory,
     Kind::Collection,
     Kind::Family,
@@ -312,6 +339,8 @@ const KINDS: [Kind; 17] = [
     Kind::Resource,
     Kind::Reference,
     Kind::ColorRuns,
+    Kind::Analyzer,
+    Kind::NumberSubstitution,
 ];
 
 fn prefix(kind: Kind) -> String {
@@ -363,6 +392,9 @@ fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Resource => &["1f803a76-6871-48e8-987f-b975551c50f2"],
         Kind::Reference => &["5e7fa7ca-dde3-424c-89f0-9fcd6fed58cd", "c081fe77-2fd1-41ac-a5a3-34983c4ba61a"],
         Kind::ColorRuns => &["d31fbe17-f157-41a2-8d24-cb779e0560e8", "7c5f86da-c7a1-4f05-b8e1-55a179fe5a35"],
+        // IDWriteTextAnalyzer, IDWriteTextAnalyzer1
+        Kind::Analyzer => &["b7e6163e-7f46-43b4-84b3-e4e6249c365d", "80dad800-e21f-4e83-96ce-bfcce500db7c"],
+        Kind::NumberSubstitution => &["14885cc9-bab0-4f90-b6ed-5c366a2cd03d"],
     }
 }
 
@@ -405,6 +437,10 @@ enum Object {
     /// them, `stride` bytes apart from `block` (the runs' arrays after
     /// them), and the one MoveNext came to (None before the first).
     ColorRuns { block: u32, count: u32, stride: u32, current: Option<u32> },
+    /// The text analyzer (one per process).
+    Analyzer,
+    /// A number substitution: its DWRITE_NUMBER_SUBSTITUTION_METHOD.
+    NumberSubstitution { method: u32 },
 }
 
 impl Object {
@@ -427,6 +463,8 @@ impl Object {
             Object::Resource(_) => Kind::Resource,
             Object::Reference(..) => Kind::Reference,
             Object::ColorRuns { .. } => Kind::ColorRuns,
+            Object::Analyzer => Kind::Analyzer,
+            Object::NumberSubstitution { .. } => Kind::NumberSubstitution,
         }
     }
 }
@@ -516,6 +554,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
     }
     if matches!(name, "DW_Fallback_MapCharacters" | "DW_Face_GetRecommendedRenderingMode2" | "DW_Face_GetRecommendedRenderingMode3") {
         return Some(12);
+    }
+    // GetGdiCompatibleGlyphPlacements has 21 arguments after `this`.
+    if name.starts_with("DW_Analyzer_") {
+        return Some(22);
     }
     name.starts_with("DW_").then_some(10)
 }
@@ -632,6 +674,22 @@ fn method_args(kind: Kind, method: &str) -> Option<usize> {
             _ => return None,
         },
         (Kind::ColorRuns, name) => methods(Kind::ColorRuns).contains(&name).then_some(1)?,
+        (Kind::Analyzer, name) => match name {
+            "GetScriptProperties" => 2,
+            "GetGlyphOrientationTransform" => 3,
+            "AnalyzeScript" | "AnalyzeBidi" | "AnalyzeNumberSubstitution" | "AnalyzeLineBreakpoints"
+            | "AnalyzeVerticalGlyphOrientation" => 4,
+            "GetTextComplexity" => 6,
+            "JustifyGlyphAdvances" => 7,
+            "GetBaseline" => 8,
+            "GetJustificationOpportunities" => 9,
+            "ApplyCharacterSpacing" => 11,
+            "GetGlyphs" | "GetJustifiedGlyphs" => 17,
+            "GetGlyphPlacements" => 18,
+            "GetGdiCompatibleGlyphPlacements" => 21,
+            _ => return None,
+        },
+        (Kind::NumberSubstitution, _) => return None,
     })
 }
 
@@ -643,6 +701,10 @@ fn joined(name: &str) -> &'static [usize] {
         "DW_Stream_ReadFileFragment" => &[2, 3],
         // (offset, size)
         "DW_Reference_EnqueueFileFragmentDownloadRequest" => &[1, 2],
+        // A DWRITE_SCRIPT_ANALYSIS by value (8 bytes).
+        "DW_Analyzer_GetScriptProperties" => &[1],
+        "DW_Analyzer_GetBaseline" => &[5],
+        "DW_Analyzer_GetJustificationOpportunities" | "DW_Analyzer_GetJustifiedGlyphs" => &[3],
         _ => &[],
     }
 }
@@ -2960,6 +3022,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             _ => ok(E_INVALIDARG),
         },
+        // ── Text analysis (#439) ──
+        (Object::Factory, "CreateTextAnalyzer") => {
+            let analyzer = singleton(ctx, memory, SYSTEM, Object::Analyzer);
+            put_ptr(memory, p(1), analyzer);
+            ok(S_OK)
+        }
+        (Object::Factory, "CreateNumberSubstitution") => {
+            // (method, locale, ignore user override, &substitution)
+            if p(1) > 4 || p(2) == 0 {
+                put_ptr(memory, p(4), 0);
+                return ok(E_INVALIDARG);
+            }
+            let substitution = new_object(ctx, memory, SYSTEM, Object::NumberSubstitution { method: p(1) });
+            put_ptr(memory, p(4), substitution);
+            ok(S_OK)
+        }
+        (Object::Analyzer, method) if analyzer::implemented(method) => ok(analyzer::call(ctx, memory, method, a)),
         (_, method) => {
             if trace() || crate::win32::stub_missing() {
                 eprintln!("[dwrite] {kind_name}.{method} is not implemented");

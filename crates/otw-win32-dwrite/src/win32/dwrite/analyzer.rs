@@ -1,0 +1,1500 @@
+//! IDWriteTextAnalyzer and IDWriteTextAnalyzer1 (#439): what WPF measures
+//! every piece of its text with (DirectWriteForwarder's TextAnalyzer).
+//!
+//! The analyses (script, bidi levels, line breakpoints, number
+//! substitution) read the program's IDWriteTextAnalysisSource and tell its
+//! IDWriteTextAnalysisSink; GetGlyphs shapes simply, a glyph per
+//! character from the font's cmap (no GSUB), and the placements are the
+//! font's advances with its `kern` table's pairs (no GPOS). The values
+//! follow what Windows 11's DirectWrite answers for the same strings and
+//! font (scripts/windows-oracle/textanalyzer.cpp, run 49656817041): its
+//! script numbers, the bits it sets in the shaping properties, the
+//! conditions at the edges of a part of the text.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+/// DWRITE_SCRIPT_SHAPES_NO_VISUAL: control characters.
+pub(super) const NO_VISUAL: u32 = 1;
+
+/// DirectWrite's script numbers (DWRITE_SCRIPT_ANALYSIS::script): 0 for
+/// text of no script (spaces, digits, symbols on their own), 1 for
+/// control characters (with NO_VISUAL), then Unicode 6.0's scripts in
+/// alphabetical order. Seen on Windows: Arabic 3, Cyrillic 22, Greek 30,
+/// Han 33, Hebrew 36, Katakana 44, Latin 49; the others follow from the
+/// order.
+pub(super) mod script {
+    pub const NONE: u16 = 0;
+    pub const COMMON: u16 = 1;
+    pub const ARABIC: u16 = 3;
+    pub const ARMENIAN: u16 = 4;
+    pub const BENGALI: u16 = 9;
+    pub const CYRILLIC: u16 = 22;
+    pub const DEVANAGARI: u16 = 24;
+    pub const GEORGIAN: u16 = 27;
+    pub const GREEK: u16 = 30;
+    pub const GUJARATI: u16 = 31;
+    pub const GURMUKHI: u16 = 32;
+    pub const HAN: u16 = 33;
+    pub const HANGUL: u16 = 34;
+    pub const HEBREW: u16 = 36;
+    pub const HIRAGANA: u16 = 37;
+    pub const KANNADA: u16 = 43;
+    pub const KATAKANA: u16 = 44;
+    pub const KHMER: u16 = 47;
+    pub const LAO: u16 = 48;
+    pub const LATIN: u16 = 49;
+    pub const MALAYALAM: u16 = 56;
+    pub const TAMIL: u16 = 87;
+    pub const TELUGU: u16 = 88;
+    pub const THAI: u16 = 90;
+}
+
+/// The code points of a UTF-16 text: (index of its first unit, code
+/// point, units). A lone surrogate is a code point of its own.
+pub(super) fn code_points(text: &[u16]) -> Vec<(usize, u32, usize)> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let unit = text[i];
+        if (0xD800..0xDC00).contains(&unit) && text.get(i + 1).is_some_and(|&low| (0xDC00..0xE000).contains(&low)) {
+            let code = 0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(text[i + 1]) - 0xDC00);
+            out.push((i, code, 2));
+            i += 2;
+        } else {
+            out.push((i, u32::from(unit), 1));
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Characters DirectWrite gives the control script, NO_VISUAL: the C0 and
+/// C1 controls, the soft hyphen, zero-width and direction marks, the line
+/// and paragraph separators, the byte order mark.
+pub(super) fn is_control(code: u32) -> bool {
+    matches!(code, 0..=0x1F | 0x7F..=0x9F | 0xAD | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFEFF)
+}
+
+/// Unicode's White_Space characters: DWRITE_LINE_BREAKPOINT's
+/// isWhitespace, and the blank justification of their glyphs.
+pub(super) fn is_whitespace(code: u32) -> bool {
+    matches!(code, 0x09..=0x0D | 0x20 | 0x85 | 0xA0 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000)
+}
+
+/// Combining marks (Unicode's Mn, the common blocks): part of the
+/// cluster of the character before them.
+pub(super) fn is_mark(code: u32) -> bool {
+    matches!(
+        code,
+        0x0300..=0x036F
+            | 0x0483..=0x0489
+            | 0x0591..=0x05BD
+            | 0x05BF
+            | 0x05C1..=0x05C2
+            | 0x05C4..=0x05C5
+            | 0x05C7
+            | 0x0610..=0x061A
+            | 0x064B..=0x065F
+            | 0x0670
+            | 0x06D6..=0x06DC
+            | 0x06DF..=0x06E4
+            | 0x06E7..=0x06E8
+            | 0x06EA..=0x06ED
+            | 0x0900..=0x0902
+            | 0x093A
+            | 0x093C
+            | 0x0941..=0x0948
+            | 0x094D
+            | 0x0951..=0x0957
+            | 0x0E31
+            | 0x0E34..=0x0E3A
+            | 0x0E47..=0x0E4E
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x200C..=0x200D
+            | 0x20D0..=0x20FF
+            | 0x302A..=0x302D
+            | 0x3099..=0x309A
+            | 0xFE00..=0xFE0F
+            | 0xFE20..=0xFE2F
+            | 0xE0100..=0xE01EF
+    )
+}
+
+/// The script of a character, None for one of no script of its own
+/// (spaces, digits, punctuation, symbols, marks), which takes its
+/// neighbours'.
+pub(super) fn script_of(code: u32) -> Option<u16> {
+    use script::*;
+    if is_control(code) {
+        return Some(COMMON);
+    }
+    if is_mark(code) {
+        return None;
+    }
+    Some(match code {
+        0x41..=0x5A | 0x61..=0x7A | 0xAA | 0xBA | 0xC0..=0xD6 | 0xD8..=0xF6 | 0xF8..=0x2AF | 0x1D00..=0x1D25 | 0x1E00..=0x1EFF => LATIN,
+        0x2C60..=0x2C7F | 0xA720..=0xA7FF | 0xFB00..=0xFB06 | 0xFF21..=0xFF3A | 0xFF41..=0xFF5A => LATIN,
+        0x370..=0x373 | 0x375..=0x377 | 0x37A..=0x37D | 0x37F..=0x383 | 0x386 | 0x388..=0x3E1 | 0x3F0..=0x3FF | 0x1F00..=0x1FFF => GREEK,
+        0x400..=0x52F | 0x1C80..=0x1C8F | 0x2DE0..=0x2DFF | 0xA640..=0xA69F => CYRILLIC,
+        0x531..=0x58F | 0xFB13..=0xFB17 => ARMENIAN,
+        0x591..=0x5FF | 0xFB1D..=0xFB4F => HEBREW,
+        0x600..=0x604 | 0x606..=0x60B | 0x60D..=0x61A | 0x61C..=0x61E | 0x620..=0x63F | 0x641..=0x64A | 0x656..=0x66F | 0x671..=0x6DC | 0x6DE..=0x6FF => ARABIC,
+        0x750..=0x77F | 0x8A0..=0x8FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFE => ARABIC,
+        0x900..=0x950 | 0x953..=0x963 | 0x966..=0x97F | 0xA8E0..=0xA8FF => DEVANAGARI,
+        0x980..=0x9FF => BENGALI,
+        0xA00..=0xA7F => GURMUKHI,
+        0xA80..=0xAFF => GUJARATI,
+        0xB80..=0xBFF => TAMIL,
+        0xC00..=0xC7F => TELUGU,
+        0xC80..=0xCFF => KANNADA,
+        0xD00..=0xD7F => MALAYALAM,
+        0xE01..=0xE3A | 0xE40..=0xE5B => THAI,
+        0xE80..=0xEFF => LAO,
+        0x10A0..=0x10FF | 0x2D00..=0x2D2F => GEORGIAN,
+        0x1100..=0x11FF | 0x3131..=0x318E | 0xA960..=0xA97F | 0xAC00..=0xD7FF | 0xFFA0..=0xFFDC => HANGUL,
+        0x1780..=0x17FF | 0x19E0..=0x19FF => KHMER,
+        0x3041..=0x3096 | 0x309D..=0x309F => HIRAGANA,
+        0x30A1..=0x30FA | 0x30FD..=0x30FF | 0x31F0..=0x31FF | 0x32D0..=0x32FE | 0xFF66..=0xFF6F | 0xFF71..=0xFF9D => KATAKANA,
+        0x2E80..=0x2FDF | 0x3005 | 0x3007 | 0x3021..=0x3029 | 0x3038..=0x303B | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF => HAN,
+        _ => return None,
+    })
+}
+
+/// A run of AnalyzeScript: (first unit, units, script, shapes).
+pub(super) type ScriptRun = (u32, u32, u16, u32);
+
+/// The script runs of a text, as AnalyzeScript reports them: characters
+/// of no script take the script of the run before them, else of the one
+/// after, within the stretch between control characters (which are runs
+/// of their own, NO_VISUAL); a stretch of no script at all is script 0.
+pub(super) fn script_runs(text: &[u16]) -> Vec<ScriptRun> {
+    let points = code_points(text);
+    let mut scripts: Vec<Option<u16>> = points.iter().map(|&(_, code, _)| script_of(code)).collect();
+    let control: Vec<bool> = points.iter().map(|&(_, code, _)| is_control(code)).collect();
+    // Forwards: from the strong script before (not across a control).
+    let mut last: Option<u16> = None;
+    for (i, s) in scripts.iter_mut().enumerate() {
+        if control[i] {
+            last = None;
+        } else if s.is_some() {
+            last = *s;
+        } else {
+            *s = last;
+        }
+    }
+    // Backwards: what is still open takes the script after it.
+    let mut next: Option<u16> = None;
+    for i in (0..scripts.len()).rev() {
+        if control[i] {
+            next = None;
+        } else if scripts[i].is_some() {
+            next = scripts[i];
+        } else {
+            scripts[i] = next;
+        }
+    }
+    let mut runs: Vec<ScriptRun> = Vec::new();
+    for (i, &(at, _, units)) in points.iter().enumerate() {
+        let (script, shapes) = if control[i] { (script::COMMON, NO_VISUAL) } else { (scripts[i].unwrap_or(script::NONE), 0) };
+        match runs.last_mut() {
+            Some(run) if run.2 == script && run.3 == shapes => run.1 += units as u32,
+            _ => runs.push((at as u32, units as u32, script, shapes)),
+        }
+    }
+    runs
+}
+
+/// DWRITE_SCRIPT_PROPERTIES of a script: (ISO 15924 code, its number,
+/// cluster lookahead, justification character, the flags'
+/// restrictCaretToClusters 1, usesWordDividers 2, isDiscreteWriting 4,
+/// isBlockWriting 8, isDistributedWithinCluster 16, isConnectedWriting
+/// 32, isCursiveWriting 64). Latin, Greek, Han and the control script's
+/// as Windows has them.
+pub(super) fn script_properties(script: u16) -> (&'static [u8; 4], u32, u32, u32, u32) {
+    use script::*;
+    const WORDS: u32 = 2 | 4;
+    match script {
+        COMMON => (b"Zyyy", 998, 1, 0x20, WORDS),
+        LATIN => (b"Latn", 215, 1, 0x20, WORDS),
+        GREEK => (b"Grek", 200, 1, 0x20, WORDS),
+        CYRILLIC => (b"Cyrl", 220, 1, 0x20, WORDS),
+        ARMENIAN => (b"Armn", 230, 1, 0x20, WORDS),
+        GEORGIAN => (b"Geor", 240, 1, 0x20, WORDS),
+        HEBREW => (b"Hebr", 125, 1, 0x20, 1 | 2),
+        ARABIC => (b"Arab", 160, 1, 0x640, 1 | 2 | 32 | 64),
+        DEVANAGARI => (b"Deva", 315, 8, 0x20, 1 | 2 | 32),
+        BENGALI => (b"Beng", 325, 8, 0x20, 1 | 2 | 32),
+        GURMUKHI => (b"Guru", 310, 8, 0x20, 1 | 2 | 32),
+        GUJARATI => (b"Gujr", 320, 8, 0x20, 1 | 2 | 32),
+        TAMIL => (b"Taml", 346, 8, 0x20, 1 | 2),
+        TELUGU => (b"Telu", 340, 8, 0x20, 1 | 2),
+        KANNADA => (b"Knda", 345, 8, 0x20, 1 | 2),
+        MALAYALAM => (b"Mlym", 347, 8, 0x20, 1 | 2),
+        THAI => (b"Thai", 352, 1, 0x20, 1 | 4),
+        LAO => (b"Laoo", 356, 1, 0x20, 1 | 4),
+        KHMER => (b"Khmr", 355, 8, 0x20, 1 | 4),
+        HANGUL => (b"Hang", 286, 1, 0x20, WORDS),
+        HAN => (b"Hani", 500, 8, 0x20, 4 | 8),
+        HIRAGANA => (b"Hira", 410, 8, 0x20, 4 | 8),
+        KATAKANA => (b"Kana", 411, 8, 0x20, 4 | 8),
+        _ => (b"Zzzz", 999, 1, 0x20, WORDS),
+    }
+}
+
+// ── Bidi levels (Unicode's algorithm for one paragraph, no embeddings) ──
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Bidi {
+    L,
+    R,
+    AL,
+    EN,
+    ES,
+    ET,
+    AN,
+    CS,
+    NSM,
+    BN,
+    B,
+    S,
+    WS,
+    ON,
+}
+
+fn bidi_class(code: u32) -> Bidi {
+    use Bidi::*;
+    match code {
+        0x0A | 0x0D | 0x1C..=0x1E | 0x85 | 0x2029 => B,
+        0x09 | 0x0B | 0x1F => S,
+        0x0C | 0x20 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x205F | 0x3000 => WS,
+        0x00..=0x08 | 0x0E..=0x1B | 0x7F..=0x84 | 0x86..=0x9F | 0xAD | 0x200B..=0x200D | 0x2060..=0x2064 | 0xFEFF => BN,
+        0x30..=0x39 | 0xB2 | 0xB3 | 0xB9 | 0x6F0..=0x6F9 | 0x2070..=0x2079 | 0x2080..=0x2089 | 0xFF10..=0xFF19 => EN,
+        0x660..=0x669 | 0x66B | 0x66C | 0x600..=0x605 => AN,
+        0x2B | 0x2D | 0x207A | 0x207B | 0x208A | 0x208B | 0x2212 | 0xFE62 | 0xFE63 | 0xFF0B | 0xFF0D => ES,
+        0x23..=0x25 | 0xA2..=0xA5 | 0xB0 | 0xB1 | 0x2030..=0x2034 | 0x20A0..=0x20CF | 0x212E | 0x2213 | 0xFF03..=0xFF05 => ET,
+        0x2C | 0x2E | 0x2F | 0x3A | 0xA0 | 0x60C | 0x202F | 0x2044 | 0xFE50 | 0xFE52 | 0xFE55 | 0xFF0C | 0xFF0E | 0xFF0F | 0xFF1A => CS,
+        0x5BE | 0x5C0 | 0x5C3 | 0x5C6 | 0x5D0..=0x5FF | 0x7C0..=0x85F | 0xFB1D..=0xFB4F | 0x10800..=0x10FFF => R,
+        0x608 | 0x60B | 0x60D | 0x61B..=0x64A | 0x66D..=0x66F | 0x671..=0x6D5 | 0x6E5 | 0x6E6 | 0x6EE | 0x6EF | 0x6FA..=0x7BF => AL,
+        0x860..=0x8FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFE => AL,
+        _ if is_mark(code) => NSM,
+        _ if script_of(code).is_some_and(|s| s > script::COMMON) => L,
+        // Other letters (no script of OTW's table) are left to right;
+        // punctuation, symbols and emoji are neutral.
+        0x41..=0x5A | 0x61..=0x7A | 0xC0..=0x24F => L,
+        _ if code < 0x2000 && char::from_u32(code).is_some_and(|c| c.is_alphabetic()) => L,
+        _ if char::from_u32(code).is_some_and(|c| c.is_alphabetic()) && !(0x1F000..=0x1FAFF).contains(&code) => L,
+        _ => ON,
+    }
+}
+
+/// The resolved bidi level of each code unit of a paragraph whose
+/// direction is right to left (`rtl`) or left to right.
+pub(super) fn bidi_levels(text: &[u16], rtl: bool) -> Vec<u8> {
+    use Bidi::*;
+    let base: u8 = u8::from(rtl);
+    let base_dir = if rtl { R } else { L };
+    let points = code_points(text);
+    let n = points.len();
+    let mut types: Vec<Bidi> = points.iter().map(|&(_, code, _)| bidi_class(code)).collect();
+    let original = types.clone();
+    // The characters the rules look at: all but BN (X9).
+    let live: Vec<usize> = (0..n).filter(|&i| types[i] != BN).collect();
+    // W1: a mark takes the type before it (a neutral after a separator).
+    let mut previous = base_dir;
+    for &i in &live {
+        if types[i] == NSM {
+            types[i] = if matches!(previous, B | S | WS) { ON } else { previous };
+        }
+        previous = types[i];
+    }
+    // W2: European digits after Arabic letters are Arabic; W3: AL is R.
+    let mut strong = base_dir;
+    for &i in &live {
+        match types[i] {
+            L | R | AL => strong = types[i],
+            EN if strong == AL => types[i] = AN,
+            _ => {}
+        }
+    }
+    for &i in &live {
+        if types[i] == AL {
+            types[i] = R;
+        }
+    }
+    // W4: one separator between two numbers of a kind joins them.
+    for k in 1..live.len().saturating_sub(1) {
+        let (a, i, b) = (types[live[k - 1]], types[live[k]], types[live[k + 1]]);
+        if a == EN && b == EN && matches!(i, ES | CS) {
+            types[live[k]] = EN;
+        } else if a == AN && b == AN && i == CS {
+            types[live[k]] = AN;
+        }
+    }
+    // W5: terminators next to European digits are digits.
+    let mut k = 0;
+    while k < live.len() {
+        if types[live[k]] == ET {
+            let start = k;
+            while k < live.len() && types[live[k]] == ET {
+                k += 1;
+            }
+            let touches = (start > 0 && types[live[start - 1]] == EN) || (k < live.len() && types[live[k]] == EN);
+            if touches {
+                for &i in &live[start..k] {
+                    types[i] = EN;
+                }
+            }
+        } else {
+            k += 1;
+        }
+    }
+    // W6: the separators and terminators left are neutral; W7: European
+    // digits after left-to-right text are left to right.
+    for &i in &live {
+        if matches!(types[i], ES | ET | CS) {
+            types[i] = ON;
+        }
+    }
+    let mut strong = base_dir;
+    for &i in &live {
+        match types[i] {
+            L | R => strong = types[i],
+            EN if strong == L => types[i] = L,
+            _ => {}
+        }
+    }
+    // N1, N2: neutrals between text of one direction go that way (digits
+    // count as right to left), else the paragraph's.
+    let direction = |t: Bidi| match t {
+        L => Some(L),
+        R | EN | AN => Some(R),
+        _ => None,
+    };
+    let mut k = 0;
+    while k < live.len() {
+        if direction(types[live[k]]).is_none() {
+            let start = k;
+            while k < live.len() && direction(types[live[k]]).is_none() {
+                k += 1;
+            }
+            let before = if start == 0 { base_dir } else { direction(types[live[start - 1]]).unwrap_or(base_dir) };
+            let after = if k == live.len() { base_dir } else { direction(types[live[k]]).unwrap_or(base_dir) };
+            let resolved = if before == after { before } else { base_dir };
+            for &i in &live[start..k] {
+                types[i] = resolved;
+            }
+        } else {
+            k += 1;
+        }
+    }
+    // I1, I2: the implicit levels.
+    let mut levels: Vec<u8> = types
+        .iter()
+        .map(|&t| match (base % 2, t) {
+            (0, R) => base + 1,
+            (0, AN | EN) => base + 2,
+            (1, L | EN | AN) => base + 1,
+            _ => base,
+        })
+        .collect();
+    // BN takes the level of the character before it (the paragraph's at
+    // the start).
+    let mut level = base;
+    for i in 0..n {
+        if original[i] == BN {
+            levels[i] = level;
+        } else {
+            level = levels[i];
+        }
+    }
+    // L1: separators, and whitespace before them and at the end, are at
+    // the paragraph's level.
+    let mut trailing = true;
+    for i in (0..n).rev() {
+        match original[i] {
+            B | S => {
+                levels[i] = base;
+                trailing = true;
+            }
+            WS | BN if trailing => levels[i] = base,
+            _ => trailing = false,
+        }
+    }
+    let mut out = Vec::with_capacity(text.len());
+    for (i, &(_, _, units)) in points.iter().enumerate() {
+        out.extend(core::iter::repeat_n(levels[i], units));
+    }
+    out
+}
+
+// ── Line breakpoints (Unicode's line breaking, simplified) ──
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Break {
+    /// A hard break: BK, CR, LF, NL.
+    Hard,
+    Cr,
+    Lf,
+    Space,
+    ZeroWidth,
+    Glue,
+    /// Closing punctuation and separators no line starts with: CL, CP,
+    /// EX, IS, SY.
+    Close,
+    Open,
+    Quote,
+    /// Break after: BA, HY (hyphens, tabs, the soft hyphen).
+    After,
+    Mark,
+    Ideographic,
+    Alphabetic,
+}
+
+fn break_class(code: u32) -> Break {
+    use Break::*;
+    match code {
+        0x0D => Cr,
+        0x0A => Lf,
+        0x0B | 0x0C | 0x85 | 0x2028 | 0x2029 => Hard,
+        0x20 => Space,
+        0x200B => ZeroWidth,
+        0xA0 | 0x202F | 0x2007 | 0x2011 | 0x2060 | 0xFEFF | 0x034F => Glue,
+        0x21 | 0x29 | 0x2C | 0x2E | 0x2F | 0x3A | 0x3B | 0x3F | 0x5D | 0x7D | 0x3001 | 0x3002 | 0xFF09 | 0xFF0C | 0xFF0E | 0xFF1A
+        | 0xFF1B | 0xFF01 | 0xFF1F | 0x300D | 0x300F | 0x3011 | 0x3009 | 0x300B => Close,
+        0x28 | 0x5B | 0x7B | 0xA1 | 0xBF | 0x300C | 0x300E | 0x3010 | 0x3008 | 0x300A | 0xFF08 => Open,
+        0x22 | 0x27 | 0xAB | 0xBB | 0x2018 | 0x2019 | 0x201C | 0x201D => Quote,
+        0x09 | 0x2D | 0xAD | 0x2010 | 0x2012 | 0x2013 | 0x1680 | 0x2000..=0x2006 | 0x2008..=0x200A => After,
+        _ if is_mark(code) => Mark,
+        _ if matches!(script_of(code), Some(script::HAN | script::HIRAGANA | script::KATAKANA))
+            || (0x1F300..=0x1FAFF).contains(&code)
+            || (0x3000..=0x303F).contains(&code)
+            || (0xFF01..=0xFF60).contains(&code) =>
+        {
+            Ideographic
+        }
+        _ => Alphabetic,
+    }
+}
+
+/// DWRITE_BREAK_CONDITION's NEUTRAL, CAN_BREAK, MAY_NOT_BREAK and
+/// MUST_BREAK.
+pub(super) const NEUTRAL: u8 = 0;
+pub(super) const CAN_BREAK: u8 = 1;
+pub(super) const MAY_NOT_BREAK: u8 = 2;
+pub(super) const MUST_BREAK: u8 = 3;
+
+/// The condition between two characters of these classes.
+fn break_between(a: Break, b: Break) -> u8 {
+    use Break::*;
+    match (a, b) {
+        (Cr, Lf) => MAY_NOT_BREAK,
+        (Hard | Cr | Lf, _) => MUST_BREAK,
+        (_, Hard | Cr | Lf | Space | ZeroWidth) => MAY_NOT_BREAK,
+        (ZeroWidth, _) => CAN_BREAK,
+        (_, Mark) => MAY_NOT_BREAK,
+        (Glue, _) | (_, Glue) => MAY_NOT_BREAK,
+        (_, Close) => MAY_NOT_BREAK,
+        (Open, _) => MAY_NOT_BREAK,
+        (Space, _) => CAN_BREAK,
+        (Quote, _) | (_, Quote) => MAY_NOT_BREAK,
+        (_, After) => MAY_NOT_BREAK,
+        (After, _) => CAN_BREAK,
+        (Ideographic, _) | (_, Ideographic) => CAN_BREAK,
+        _ => MAY_NOT_BREAK,
+    }
+}
+
+/// The DWRITE_LINE_BREAKPOINT of each code unit of `text`: the condition
+/// before it (bits 0-1), after it (2-3), whether it is whitespace (bit 4)
+/// and a soft hyphen (bit 5). `at_start`: the text starts the program's
+/// (no break before it), else the condition before is neutral; `at_end`:
+/// nothing follows it (a break may come after), else neutral.
+pub(super) fn line_breakpoints(text: &[u16], at_start: bool, at_end: bool) -> Vec<u8> {
+    let points = code_points(text);
+    let classes: Vec<Break> = points.iter().map(|&(_, code, _)| break_class(code)).collect();
+    let mut out = vec![0u8; text.len()];
+    for (i, &(at, code, units)) in points.iter().enumerate() {
+        let before = if i == 0 {
+            if at_start { MAY_NOT_BREAK } else { NEUTRAL }
+        } else {
+            break_between(classes[i - 1], classes[i])
+        };
+        let after = if i + 1 == points.len() {
+            if !at_end {
+                NEUTRAL
+            } else if matches!(classes[i], Break::Hard | Break::Cr | Break::Lf) {
+                MUST_BREAK
+            } else {
+                CAN_BREAK
+            }
+        } else {
+            break_between(classes[i], classes[i + 1])
+        };
+        let flags = u8::from(is_whitespace(code)) << 4 | u8::from(code == 0xAD) << 5;
+        out[at] = before | after << 2 | flags;
+        // The second unit of a pair: inside the character.
+        if units == 2 {
+            out[at] = before | MAY_NOT_BREAK << 2 | flags;
+            out[at + 1] = MAY_NOT_BREAK | after << 2 | flags;
+        }
+    }
+    out
+}
+
+// ── Shaping ──
+
+/// What GetGlyphs makes of a text: for each code unit its cluster's first
+/// glyph and its DWRITE_SHAPING_TEXT_PROPERTIES, and the glyphs with
+/// their DWRITE_SHAPING_GLYPH_PROPERTIES.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Shaped {
+    pub clusters: Vec<u16>,
+    pub text_props: Vec<u16>,
+    pub glyphs: Vec<u16>,
+    pub glyph_props: Vec<u16>,
+}
+
+/// DWRITE_SHAPING_TEXT_PROPERTIES' isShapedAlone and canBreakShapingAfter.
+const SHAPED_ALONE: u16 = 1;
+const CAN_BREAK_SHAPING_AFTER: u16 = 4;
+/// DWRITE_SHAPING_GLYPH_PROPERTIES: justification (bits 0-3: 2 a
+/// character, 4 a blank), isClusterStart, isDiacritic, isZeroWidthSpace;
+/// Windows also sets bit 8 (reserved) on every glyph of a cmap.
+const JUSTIFY_CHARACTER: u16 = 2;
+const JUSTIFY_BLANK: u16 = 4;
+const CLUSTER_START: u16 = 0x10;
+const DIACRITIC: u16 = 0x20;
+const ZERO_WIDTH_SPACE: u16 = 0x40;
+const MAPPED: u16 = 0x100;
+
+/// The character a right-to-left run draws in place of a mirrored one.
+pub(super) fn mirrored(code: u32) -> u32 {
+    match code {
+        0x28 => 0x29,
+        0x29 => 0x28,
+        0x3C => 0x3E,
+        0x3E => 0x3C,
+        0x5B => 0x5D,
+        0x5D => 0x5B,
+        0x7B => 0x7D,
+        0x7D => 0x7B,
+        0xAB => 0xBB,
+        0xBB => 0xAB,
+        0x2039 => 0x203A,
+        0x203A => 0x2039,
+        0x2264 => 0x2265,
+        0x2265 => 0x2264,
+        0x3008 => 0x3009,
+        0x3009 => 0x3008,
+        0x300A => 0x300B,
+        0x300B => 0x300A,
+        0x300C => 0x300D,
+        0x300D => 0x300C,
+        0x3010 => 0x3011,
+        0x3011 => 0x3010,
+        _ => code,
+    }
+}
+
+/// Simple shaping, a glyph per character in the text's order (right to
+/// left too: a run's glyphs are drawn from its right): `glyph_of` the
+/// font's glyph of a character (0 when it has none). A combining mark is
+/// a glyph of the cluster of the character before it; the zero-width
+/// space is the space's glyph, of no width.
+pub(super) fn shape(text: &[u16], rtl: bool, glyph_of: impl Fn(u32) -> u16) -> Shaped {
+    let mut shaped = Shaped { clusters: vec![0; text.len()], text_props: vec![0; text.len()], ..Shaped::default() };
+    let points = code_points(text);
+    let mut cluster_start = 0u16;
+    for (i, &(at, code, units)) in points.iter().enumerate() {
+        let joins = i > 0 && is_mark(code);
+        let glyph_index = shaped.glyphs.len() as u16;
+        if !joins {
+            cluster_start = glyph_index;
+        }
+        let code = if rtl { mirrored(code) } else { code };
+        let (glyph, props) = if code == 0x200B {
+            (glyph_of(0x20), MAPPED | CLUSTER_START | ZERO_WIDTH_SPACE)
+        } else if joins {
+            (glyph_of(code), MAPPED | DIACRITIC)
+        } else if is_whitespace(code) || is_control(code) && code != 0xAD {
+            (glyph_of(code), MAPPED | CLUSTER_START | JUSTIFY_BLANK)
+        } else {
+            (glyph_of(code), MAPPED | CLUSTER_START | JUSTIFY_CHARACTER)
+        };
+        shaped.glyphs.push(glyph);
+        shaped.glyph_props.push(props);
+        for unit in at..at + units {
+            shaped.clusters[unit] = cluster_start;
+        }
+        // A cluster's last character may end a shaping run; the one
+        // before a mark joined to it may not.
+        if joins && at > 0 {
+            shaped.text_props[at - 1] &= !CAN_BREAK_SHAPING_AFTER;
+        }
+        shaped.text_props[at + units - 1] = CAN_BREAK_SHAPING_AFTER | if code == 0x20 { SHAPED_ALONE } else { 0 };
+    }
+    shaped
+}
+
+/// Whether a glyph of these DWRITE_SHAPING_GLYPH_PROPERTIES takes no
+/// room: the zero-width space's, a combining mark's.
+pub(super) fn zero_width(props: u16) -> bool {
+    props & (ZERO_WIDTH_SPACE | DIACRITIC) != 0
+}
+
+/// The advances of glyphs in design units: each glyph's own (`advance`)
+/// with the font's kerning with the glyph after it (`kern`), none for a
+/// glyph of no width.
+pub(super) fn design_advances(glyphs: &[u16], props: &[u16], advance: impl Fn(u16) -> i32, kern: impl Fn(u16, u16) -> i32) -> Vec<i32> {
+    (0..glyphs.len())
+        .map(|i| {
+            if props.get(i).is_some_and(|&p| zero_width(p)) {
+                return 0;
+            }
+            let next = (i + 1..glyphs.len()).find(|&j| !props.get(j).is_some_and(|&p| zero_width(p)));
+            advance(glyphs[i]) + next.map_or(0, |j| kern(glyphs[i], glyphs[j]))
+        })
+        .collect()
+}
+
+/// A design-unit advance as GDI-compatible placements have it: in whole
+/// pixels at the whole number of pixels per em nearest `ppem` (13 DIPs at
+/// 1.25 pixels per DIP: 16), back in DIPs (`pixels_per_dip`).
+pub(super) fn gdi_advance(advance: i32, units_per_em: u16, ppem: f32, pixels_per_dip: f32) -> f32 {
+    let ppem = ppem.round();
+    if !(ppem > 0.0) || units_per_em == 0 || !(pixels_per_dip > 0.0) {
+        return advance as f32 * ppem.max(0.0) / f32::from(units_per_em.max(1));
+    }
+    (advance as f32 * ppem / f32::from(units_per_em)).round() / pixels_per_dip
+}
+
+/// GetTextComplexity: whether the text is all simple (a glyph per
+/// character, nothing for shaping to change), how many characters from
+/// its start are of the same kind as the first, and the glyphs of the
+/// simple ones.
+pub(super) fn text_complexity(text: &[u16], glyph_of: impl Fn(u32) -> u16) -> (bool, u32, Vec<u16>) {
+    let simple = |unit: u16| {
+        let code = u32::from(unit);
+        !(0xD800..0xE000).contains(&code)
+            && !is_control(code)
+            && !is_mark(code)
+            && matches!(script_of(code), None | Some(script::LATIN | script::GREEK | script::CYRILLIC | script::ARMENIAN | script::GEORGIAN))
+            && !matches!(bidi_class(code), Bidi::R | Bidi::AL | Bidi::AN)
+    };
+    let Some(&first) = text.first() else { return (true, 0, Vec::new()) };
+    let kind = simple(first);
+    let run = text.iter().take_while(|&&u| simple(u) == kind).count();
+    let glyphs = text[..run].iter().map(|&u| if kind { glyph_of(u32::from(u)) } else { 0 }).collect();
+    (kind, run as u32, glyphs)
+}
+
+// ── The COM methods ──
+
+use super::{coords_of, db_of, face_data, float_arg, int_at, kern_adjustment, object_in, program_call, release, trace, Object};
+use super::{ApiContext, GuestMemory, E_INVALIDARG, E_NOT_SUFFICIENT_BUFFER, S_OK};
+
+/// IDWriteTextAnalysisSource's GetTextAtPosition, GetParagraphReadingDirection
+/// and GetNumberSubstitution; IDWriteTextAnalysisSink's SetScriptAnalysis,
+/// SetLineBreakpoints, SetBidiLevel and SetNumberSubstitution.
+const GET_TEXT_AT_POSITION: u32 = 3;
+const GET_PARAGRAPH_READING_DIRECTION: u32 = 5;
+const GET_NUMBER_SUBSTITUTION: u32 = 7;
+const SET_SCRIPT_ANALYSIS: u32 = 3;
+const SET_LINE_BREAKPOINTS: u32 = 4;
+const SET_BIDI_LEVEL: u32 = 5;
+const SET_NUMBER_SUBSTITUTION: u32 = 6;
+
+/// The methods OTW has; the others answer E_NOTIMPL.
+pub(super) fn implemented(method: &str) -> bool {
+    matches!(
+        method,
+        "AnalyzeScript"
+            | "AnalyzeBidi"
+            | "AnalyzeNumberSubstitution"
+            | "AnalyzeLineBreakpoints"
+            | "GetGlyphs"
+            | "GetGlyphPlacements"
+            | "GetGdiCompatibleGlyphPlacements"
+            | "GetScriptProperties"
+            | "GetTextComplexity"
+    )
+}
+
+/// A block of OTW's in the process's memory, freed when dropped... by hand:
+/// `free` after the calls that use it.
+fn scratch(ctx: &ApiContext, size: u32) -> u32 {
+    ctx.shared.borrow_mut().heap.alloc(size.max(16)).unwrap_or(0)
+}
+
+fn free(ctx: &ApiContext, block: u32) {
+    if block != 0 {
+        ctx.shared.borrow_mut().heap.free(block);
+    }
+}
+
+fn read_u16s(memory: &mut dyn GuestMemory, at: u64, count: u32) -> Vec<u16> {
+    if at == 0 || count == 0 {
+        return vec![0; count as usize];
+    }
+    let bytes = memory.read_bytes_at(at, count as usize * 2).unwrap_or_default();
+    let mut out: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    out.resize(count as usize, 0);
+    out
+}
+
+fn write_u16s(memory: &mut dyn GuestMemory, at: u64, values: &[u16]) {
+    if at != 0 && !values.is_empty() {
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = memory.write_bytes_at(at, &bytes);
+    }
+}
+
+fn write_u32_at(memory: &mut dyn GuestMemory, at: u64, value: u32) {
+    if at != 0 {
+        let _ = memory.write_bytes_at(at, &value.to_le_bytes());
+    }
+}
+
+/// `length` code units of the program's IDWriteTextAnalysisSource from
+/// `position` on (fewer if it has fewer): GetTextAtPosition as many times
+/// as it takes, each giving a pointer to its text and how many units are
+/// there.
+fn source_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32, length: u32) -> Vec<u16> {
+    let out = scratch(ctx, 16);
+    if out == 0 {
+        return Vec::new();
+    }
+    let length = length.min(1 << 24);
+    let mut text = Vec::new();
+    while (text.len() as u32) < length {
+        let at = position + text.len() as u32;
+        let _ = memory.write_bytes(out, &[0; 16]);
+        if !super::succeeded(program_call(memory, source, GET_TEXT_AT_POSITION, &[u64::from(at), u64::from(out), u64::from(out) + 8])) {
+            break;
+        }
+        let (va, count) = (memory.read_ptr(out).unwrap_or(0), memory.read_u32(out + 8).unwrap_or(0));
+        let count = count.min(length - text.len() as u32);
+        if va == 0 || count == 0 {
+            break;
+        }
+        let units = read_u16s(memory, va, count);
+        text.extend(units);
+    }
+    free(ctx, out);
+    text
+}
+
+/// Whether the source has text at `position` (after the part analysed).
+fn has_text_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32) -> bool {
+    !source_text(ctx, memory, source, position, 1).is_empty()
+}
+
+/// The face, its fonts' data and its instance's coordinates, of a font
+/// face the program hands over (one of OTW's).
+fn face_of(ctx: &ApiContext, object: u64) -> Option<(std::sync::Arc<crate::win32::fonts::FaceData>, Vec<f32>)> {
+    let (Object::Face(face, _), set) = object_in(ctx, object)? else { return None };
+    let db = db_of(ctx, set);
+    let data = face_data(ctx, &db, face);
+    let coords = coords_of(ctx, object as u32, &data);
+    Some((data, coords))
+}
+
+/// A FLOAT argument at `index` (`this` is 0), `s` its S register in ARM64
+/// code: in XMM`index` for the first four of x64 code, else in its stack
+/// slot's low half (as 32-bit code has it).
+fn float_at(memory: &mut dyn GuestMemory, a: &[u64], index: usize, s: usize) -> f32 {
+    if memory.ptr_size() == 4 || (!memory.is_arm64() && index >= 4) {
+        f32::from_bits(a.get(index).copied().unwrap_or(0) as u32)
+    } else {
+        float_arg(memory, a, index, s)
+    }
+}
+
+/// An analyzer method: its HRESULT.
+pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64]) -> u64 {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    match method {
+        "AnalyzeScript" | "AnalyzeBidi" | "AnalyzeNumberSubstitution" | "AnalyzeLineBreakpoints" => {
+            // (source, position, length, sink)
+            let (source, position, length, sink) = (arg(1), arg(2) as u32, arg(3) as u32, arg(4));
+            if source == 0 || sink == 0 {
+                return E_INVALIDARG;
+            }
+            if length == 0 {
+                return S_OK;
+            }
+            let result = match method {
+                "AnalyzeScript" => analyze_script(ctx, memory, source, position, length, sink),
+                "AnalyzeBidi" => analyze_bidi(ctx, memory, source, position, length, sink),
+                "AnalyzeNumberSubstitution" => analyze_numbers(ctx, memory, source, position, length, sink),
+                _ => analyze_breakpoints(ctx, memory, source, position, length, sink),
+            };
+            u64::from(result)
+        }
+        "GetGlyphs" => get_glyphs(ctx, memory, a),
+        "GetGlyphPlacements" | "GetGdiCompatibleGlyphPlacements" => placements(ctx, memory, a, method == "GetGdiCompatibleGlyphPlacements"),
+        "GetScriptProperties" => {
+            // (DWRITE_SCRIPT_ANALYSIS by value, &properties)
+            let (code, number, lookahead, justification, flags) = script_properties(arg(1) as u16);
+            let mut bytes = Vec::with_capacity(20);
+            bytes.extend_from_slice(code);
+            for value in [number, lookahead, justification, flags] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            if arg(2) == 0 {
+                return E_INVALIDARG;
+            }
+            let _ = memory.write_bytes_at(arg(2), &bytes);
+            S_OK
+        }
+        "GetTextComplexity" => {
+            // (text, length, face, &simple, &length read, &glyphs)
+            let Some((data, _)) = face_of(ctx, arg(3)) else { return E_INVALIDARG };
+            let text = read_u16s(memory, arg(1), (arg(2) as u32).min(1 << 24));
+            let (simple, read, glyphs) = text_complexity(&text, |c| data.glyph_index(c));
+            write_u32_at(memory, arg(4), u32::from(simple));
+            write_u32_at(memory, arg(5), read);
+            write_u16s(memory, arg(6), &glyphs);
+            S_OK
+        }
+        _ => super::E_NOTIMPL,
+    }
+}
+
+/// The HRESULT of a call into the program's sink: a failure ends the
+/// analysis with it.
+fn sink_failed(result: Option<u32>) -> Option<u32> {
+    result.filter(|hr| hr & 0x8000_0000 != 0)
+}
+
+fn analyze_script(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32, length: u32, sink: u64) -> u32 {
+    let text = source_text(ctx, memory, source, position, length);
+    let block = scratch(ctx, 8);
+    let mut result = S_OK as u32;
+    for (start, units, script, shapes) in script_runs(&text) {
+        let mut bytes = [0u8; 8];
+        bytes[..2].copy_from_slice(&script.to_le_bytes());
+        bytes[4..].copy_from_slice(&shapes.to_le_bytes());
+        let _ = memory.write_bytes(block, &bytes);
+        if trace() {
+            eprintln!("[dwrite] SetScriptAnalysis {} {units} script {script} shapes {shapes}", position + start);
+        }
+        if let Some(hr) = sink_failed(program_call(memory, sink, SET_SCRIPT_ANALYSIS, &[u64::from(position + start), u64::from(units), u64::from(block)])) {
+            result = hr;
+            break;
+        }
+    }
+    free(ctx, block);
+    result
+}
+
+fn analyze_bidi(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32, length: u32, sink: u64) -> u32 {
+    // DWRITE_READING_DIRECTION_RIGHT_TO_LEFT is 1.
+    let rtl = program_call(memory, source, GET_PARAGRAPH_READING_DIRECTION, &[]) == Some(1);
+    let text = source_text(ctx, memory, source, position, length);
+    let levels = bidi_levels(&text, rtl);
+    let explicit = u64::from(rtl);
+    let mut start = 0;
+    while start < levels.len() {
+        let mut end = start + 1;
+        while end < levels.len() && levels[end] == levels[start] {
+            end += 1;
+        }
+        let args = [u64::from(position) + start as u64, (end - start) as u64, explicit, u64::from(levels[start])];
+        if let Some(hr) = sink_failed(program_call(memory, sink, SET_BIDI_LEVEL, &args)) {
+            return hr;
+        }
+        start = end;
+    }
+    S_OK as u32
+}
+
+/// DWRITE_NUMBER_SUBSTITUTION_METHOD's CONTEXTUAL, NATIONAL and
+/// TRADITIONAL: the ones that put other digits in place of European ones
+/// whatever the locale. FROM_CULTURE (of the locales OTW has, whose digits
+/// are European) and NONE leave them, and Windows tells the sink nothing.
+fn substitutes(ctx: &ApiContext, substitution: u64) -> bool {
+    match object_in(ctx, substitution) {
+        Some((Object::NumberSubstitution { method }, _)) => matches!(method, 1 | 3 | 4),
+        _ => true,
+    }
+}
+
+fn analyze_numbers(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32, length: u32, sink: u64) -> u32 {
+    let block = scratch(ctx, 16);
+    if block == 0 {
+        return super::E_FAIL as u32;
+    }
+    let end = position.saturating_add(length);
+    let mut at = position;
+    let mut result = S_OK as u32;
+    while at < end {
+        let _ = memory.write_bytes(block, &[0; 16]);
+        let called = program_call(memory, source, GET_NUMBER_SUBSTITUTION, &[u64::from(at), u64::from(block), u64::from(block) + 8]);
+        let (count, substitution) = (memory.read_u32(block).unwrap_or(0), memory.read_ptr(block + 8).unwrap_or(0));
+        if !super::succeeded(called) || count == 0 {
+            break;
+        }
+        let count = count.min(end - at);
+        if substitution != 0 {
+            if substitutes(ctx, substitution) {
+                if let Some(hr) = sink_failed(program_call(memory, sink, SET_NUMBER_SUBSTITUTION, &[u64::from(at), u64::from(count), substitution])) {
+                    result = hr;
+                }
+            }
+            // The source handed over a reference.
+            release(ctx, memory, substitution);
+        }
+        if result != S_OK as u32 {
+            break;
+        }
+        at += count;
+    }
+    free(ctx, block);
+    result
+}
+
+fn analyze_breakpoints(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, position: u32, length: u32, sink: u64) -> u32 {
+    let text = source_text(ctx, memory, source, position, length);
+    if text.is_empty() {
+        return S_OK as u32;
+    }
+    let at_end = !has_text_at(ctx, memory, source, position + text.len() as u32);
+    let breakpoints = line_breakpoints(&text, position == 0, at_end);
+    let block = scratch(ctx, breakpoints.len() as u32);
+    if block == 0 {
+        return super::E_FAIL as u32;
+    }
+    let _ = memory.write_bytes(block, &breakpoints);
+    let result = sink_failed(program_call(memory, sink, SET_LINE_BREAKPOINTS, &[u64::from(position), breakpoints.len() as u64, u64::from(block)]));
+    free(ctx, block);
+    result.unwrap_or(S_OK as u32)
+}
+
+fn get_glyphs(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    // (text, length, face, sideways, right to left, &script analysis,
+    // locale, number substitution, features, feature range lengths,
+    // feature ranges, most glyphs, &cluster map, &text properties,
+    // &glyphs, &glyph properties, &glyph count)
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let length = (arg(2) as u32).min(1 << 24);
+    let (rtl, most) = (arg(5) as u32 != 0, arg(12) as u32);
+    let (clusters, text_props, glyphs, glyph_props, count) = (arg(13), arg(14), arg(15), arg(16), arg(17));
+    let Some((data, _)) = face_of(ctx, arg(3)) else { return E_INVALIDARG };
+    if arg(1) == 0 || count == 0 {
+        return E_INVALIDARG;
+    }
+    let text = read_u16s(memory, arg(1), length);
+    let shaped = shape(&text, rtl, |c| data.glyph_index(c));
+    if trace() {
+        eprintln!("[dwrite] GetGlyphs {} units -> {} glyphs (room for {most})", text.len(), shaped.glyphs.len());
+    }
+    if shaped.glyphs.len() as u32 > most {
+        return E_NOT_SUFFICIENT_BUFFER;
+    }
+    write_u16s(memory, clusters, &shaped.clusters);
+    write_u16s(memory, text_props, &shaped.text_props);
+    write_u16s(memory, glyphs, &shaped.glyphs);
+    write_u16s(memory, glyph_props, &shaped.glyph_props);
+    write_u32_at(memory, count, shaped.glyphs.len() as u32);
+    S_OK
+}
+
+fn placements(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], gdi: bool) -> u64 {
+    // (text, cluster map, text properties, length, glyphs, glyph
+    // properties, count, face, em size, [pixels per dip, transform,
+    // natural,] sideways, right to left, &script analysis, locale,
+    // features, feature range lengths, feature ranges, &advances,
+    // &offsets)
+    let floats = if gdi { 2 } else { 1 };
+    let at = |memory: &mut dyn GuestMemory, position: usize| a.get(int_at(memory, position, floats)).copied().unwrap_or(0);
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let em = float_at(memory, a, 9, 0);
+    let (pixels_per_dip, transform) = if gdi { (float_at(memory, a, 10, 1), at(memory, 11)) } else { (1.0, 0) };
+    let after = if gdi { 13 } else { 10 };
+    let sideways = at(memory, after) as u32 != 0;
+    let (advances_out, offsets_out) = (at(memory, after + 7), at(memory, after + 8));
+    let count = (arg(7) as u32).min(1 << 24);
+    let Some((data, coords)) = face_of(ctx, arg(8)) else { return E_INVALIDARG };
+    if count == 0 {
+        return S_OK;
+    }
+    if arg(5) == 0 || advances_out == 0 {
+        return E_INVALIDARG;
+    }
+    let glyphs = read_u16s(memory, arg(5), count);
+    let props = read_u16s(memory, arg(6), count);
+    let kern = data.table(b"kern").unwrap_or(&[]);
+    let metric = if sideways { 4 } else { 1 };
+    let design = design_advances(&glyphs, &props, |g| data.glyph_metrics_at(g, &coords)[metric], |l, r| if sideways { 0 } else { kern_adjustment(kern, l, r) });
+    let advances: Vec<f32> = if gdi {
+        // The transform's vertical scale (a DWRITE_MATRIX's m21, m22).
+        let scale = if transform == 0 {
+            1.0
+        } else {
+            let m = memory.read_bytes_at(transform, 16).unwrap_or_else(|| vec![0; 16]);
+            let f = |i: usize| f32::from_le_bytes([m[i * 4], m[i * 4 + 1], m[i * 4 + 2], m[i * 4 + 3]]);
+            let s = (f(2) * f(2) + f(3) * f(3)).sqrt();
+            if s > 0.0 { s } else { 1.0 }
+        };
+        let ppd = if pixels_per_dip > 0.0 { pixels_per_dip } else { 1.0 };
+        design.iter().map(|&d| gdi_advance(d, data.units_per_em, em * ppd * scale, ppd * scale)).collect()
+    } else {
+        let scale = em / f32::from(data.units_per_em.max(1));
+        design.iter().map(|&d| d as f32 * scale).collect()
+    };
+    let bytes: Vec<u8> = advances.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let _ = memory.write_bytes_at(advances_out, &bytes);
+    if offsets_out != 0 {
+        let _ = memory.fill_bytes_at(offsets_out, 0, count as usize * 8);
+    }
+    S_OK
+}
+
+#[cfg(test)]
+mod tests {
+    //! The expected values are what Windows 11's DirectWrite answered for
+    //! the same strings and LiberationSans (fonts/), recorded by
+    //! scripts/windows-oracle/textanalyzer.cpp (run 49656817041).
+    use super::*;
+    use crate::win32::nt6::testing::Sparse;
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    fn liberation() -> (std::sync::Arc<Vec<u8>>, crate::win32::fonts::FaceData) {
+        let path = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/LiberationSans-Regular.ttf"));
+        let bytes = std::sync::Arc::new(std::fs::read(path).unwrap());
+        (bytes.clone(), crate::win32::fonts::FaceData::parse(bytes, 0))
+    }
+
+    #[test]
+    fn scripts_are_windows_numbers_and_neutrals_join_the_run_before() {
+        assert_eq!(script_runs(&units("Hello from WPF")), [(0, 14, 49, 0)]);
+        // Controls are runs of their own, NO_VISUAL.
+        assert_eq!(script_runs(&units("a b\r\nc\td")), [(0, 3, 49, 0), (3, 2, 1, 1), (5, 1, 49, 0), (6, 1, 1, 1), (7, 1, 49, 0)]);
+        // The space and digits stay Latin; "!" after Hebrew is Hebrew.
+        assert_eq!(script_runs(&units("abc 123 \u{5E9}\u{5DC}\u{5D5}\u{5DD}!")), [(0, 8, 49, 0), (8, 5, 36, 0)]);
+        assert_eq!(script_runs(&units("\u{65E5}\u{672C}\u{8A9E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}.")), [(0, 3, 33, 0), (3, 5, 44, 0)]);
+        assert_eq!(script_runs(&units("\u{391}\u{3B2}\u{3B3} \u{416}\u{436} \u{627}\u{644}")), [(0, 4, 30, 0), (4, 3, 22, 0), (7, 2, 3, 0)]);
+        // Spaces between controls: no script (0); a control does not
+        // pass a script on.
+        assert_eq!(script_runs(&units("\u{AD}\u{200B}\u{A0} \u{2028}z")), [(0, 2, 1, 1), (2, 2, 0, 0), (4, 1, 1, 1), (5, 1, 49, 0)]);
+        // A part of the text with no letters: a mark, spaces, an emoji.
+        assert_eq!(script_runs(&units("\u{301} \u{1F600} ")), [(0, 5, 0, 0)]);
+        assert_eq!(script_runs(&units("e\u{301} \u{1F600} A")), [(0, 7, 49, 0)]);
+    }
+
+    #[test]
+    fn script_properties_are_windows() {
+        assert_eq!(script_properties(script::LATIN), (b"Latn", 215, 1, 0x20, 2 | 4));
+        assert_eq!(script_properties(script::GREEK), (b"Grek", 200, 1, 0x20, 2 | 4));
+        assert_eq!(script_properties(script::HAN), (b"Hani", 500, 8, 0x20, 4 | 8));
+        assert_eq!(script_properties(script::COMMON), (b"Zyyy", 998, 1, 0x20, 2 | 4));
+    }
+
+    /// Bidi runs: (first unit, units, level).
+    fn bidi_runs(text: &str, rtl: bool) -> Vec<(usize, usize, u8)> {
+        let levels = bidi_levels(&units(text), rtl);
+        let mut runs: Vec<(usize, usize, u8)> = Vec::new();
+        for (i, &level) in levels.iter().enumerate() {
+            match runs.last_mut() {
+                Some(run) if run.2 == level => run.1 += 1,
+                _ => runs.push((i, 1, level)),
+            }
+        }
+        runs
+    }
+
+    #[test]
+    fn bidi_levels_are_windows() {
+        assert_eq!(bidi_runs("Hello from WPF", false), [(0, 14, 0)]);
+        assert_eq!(bidi_runs("Hello from WPF", true), [(0, 14, 2)]);
+        // Separators are at the paragraph's level.
+        assert_eq!(bidi_runs("a b\r\nc\td", true), [(0, 3, 2), (3, 2, 1), (5, 1, 2), (6, 1, 1), (7, 1, 2)]);
+        let hebrew = "abc 123 \u{5E9}\u{5DC}\u{5D5}\u{5DD}!";
+        assert_eq!(bidi_runs(hebrew, false), [(0, 8, 0), (8, 4, 1), (12, 1, 0)]);
+        assert_eq!(bidi_runs(hebrew, true), [(0, 7, 2), (7, 6, 1)]);
+        assert_eq!(bidi_runs("\u{65E5}\u{672C}\u{8A9E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}.", true), [(0, 7, 2), (7, 1, 1)]);
+        assert_eq!(bidi_runs("\u{391}\u{3B2}\u{3B3} \u{416}\u{436} \u{627}\u{644}", false), [(0, 7, 0), (7, 2, 1)]);
+        assert_eq!(bidi_runs("\u{391}\u{3B2}\u{3B3} \u{416}\u{436} \u{627}\u{644}", true), [(0, 6, 2), (6, 3, 1)]);
+        assert_eq!(bidi_runs("\u{AD}\u{200B}\u{A0} \u{2028}z", true), [(0, 5, 1), (5, 1, 2)]);
+        assert_eq!(bidi_runs("e\u{301} \u{1F600} A", true), [(0, 7, 2)]);
+    }
+
+    /// Breakpoints as the oracle prints them: before, after, w, s.
+    fn printed(breakpoints: &[u8]) -> String {
+        breakpoints
+            .iter()
+            .map(|b| format!("{}{}{}{}", b & 3, b >> 2 & 3, if b & 16 != 0 { 'w' } else { '-' }, if b & 32 != 0 { 's' } else { '-' }))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn line_breakpoints_are_windows() {
+        let whole = |text: &str| printed(&line_breakpoints(&units(text), true, true));
+        assert_eq!(whole("Hello from WPF"), "22-- 22-- 22-- 22-- 22-- 21w- 12-- 22-- 22-- 22-- 21w- 12-- 22-- 21--");
+        assert_eq!(whole("Clicks: 0"), "22-- 22-- 22-- 22-- 22-- 22-- 22-- 21w- 11--");
+        assert_eq!(whole("a b\r\nc\td"), "22-- 21w- 12-- 22w- 23w- 32-- 21w- 11--");
+        assert_eq!(whole("\u{65E5}\u{672C}\u{8A9E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}."), "21-- 11-- 11-- 11-- 11-- 11-- 12-- 21--");
+        assert_eq!(whole("x-y (z) \"q\", 3.5%"), "22-- 21-- 12-- 21w- 12-- 22-- 22-- 21w- 12-- 22-- 22-- 22-- 21w- 12-- 22-- 22-- 21--");
+        assert_eq!(whole("e\u{301} \u{1F600} A"), "22-- 22-- 21w- 12-- 22-- 21w- 11--");
+        assert_eq!(whole("\u{AD}\u{200B}\u{A0} \u{2028}z"), "22-s 21-- 12w- 22w- 23w- 31--");
+        assert_eq!(whole("abc 123 \u{5E9}\u{5DC}\u{5D5}\u{5DD}!"), "22-- 22-- 22-- 21w- 12-- 22-- 22-- 21w- 12-- 22-- 22-- 22-- 21--");
+        // A part of a text: neutral at both edges.
+        let part = printed(&line_breakpoints(&units("Hello from WPF")[1..13], false, false));
+        assert_eq!(part, "02-- 22-- 22-- 22-- 21w- 12-- 22-- 22-- 22-- 21w- 12-- 20--");
+        let part = printed(&line_breakpoints(&units("a b\r\nc\td")[1..7], false, false));
+        assert_eq!(part, "01w- 12-- 22w- 23w- 32-- 20w-");
+    }
+
+    #[test]
+    fn glyphs_are_a_glyph_per_character_with_windows_properties() {
+        let (_, data) = liberation();
+        let shaped = |text: &str, rtl: bool| shape(&units(text), rtl, |c| data.glyph_index(c));
+        let hello = shaped("Hello from WPF", false);
+        assert_eq!(hello.glyphs, [43, 72, 79, 79, 82, 3, 73, 85, 82, 80, 3, 58, 51, 41]);
+        assert_eq!(hello.clusters, (0..14).collect::<Vec<u16>>());
+        assert_eq!(hello.text_props, [4, 4, 4, 4, 4, 5, 4, 4, 4, 4, 5, 4, 4, 4]);
+        assert_eq!(hello.glyph_props, [0x112, 0x112, 0x112, 0x112, 0x112, 0x114, 0x112, 0x112, 0x112, 0x112, 0x114, 0x112, 0x112, 0x112]);
+        assert_eq!(shaped("Hello from WPF", true), hello, "right to left: the same glyphs in the text's order");
+        // Controls are blanks with the font's missing glyph.
+        let controls = shaped("a b\r\nc\td", false);
+        assert_eq!(controls.glyphs, [68, 3, 69, 0, 0, 70, 0, 71]);
+        assert_eq!(controls.glyph_props, [0x112, 0x114, 0x112, 0x114, 0x114, 0x112, 0x114, 0x112]);
+        // The soft hyphen is drawn; the zero-width space is the space's
+        // glyph, of no width; a no-break space is a blank.
+        let spaces = shaped("\u{AD}\u{200B}\u{A0} \u{2028}z", false);
+        assert_eq!(spaces.glyphs, [111, 3, 98, 3, 0, 93]);
+        assert_eq!(spaces.glyph_props, [0x112, 0x150, 0x114, 0x114, 0x114, 0x112]);
+        assert_eq!(spaces.text_props, [4, 4, 4, 5, 4, 4]);
+        // Right to left, brackets are mirrored.
+        assert_eq!(shaped("x-y (z) \"q\", 3.5%", false).glyphs[4..7], [11, 93, 12]);
+        assert_eq!(shaped("x-y (z) \"q\", 3.5%", true).glyphs[4..7], [12, 93, 11]);
+        // A surrogate pair is one cluster; its first unit cannot end a
+        // shaping run. (Windows makes "e" and its accent one glyph, é,
+        // from the font's GSUB; OTW keeps the accent a glyph of the
+        // cluster.)
+        let emoji = shaped("e\u{301} \u{1F600} A", false);
+        assert_eq!(emoji.clusters, [0, 0, 2, 3, 3, 4, 5]);
+        assert_eq!(emoji.text_props, [0, 4, 5, 0, 4, 5, 4]);
+        assert_eq!(emoji.glyphs[2..], [3, 0, 3, 36]);
+        assert_eq!(emoji.glyph_props[0], 0x112);
+        assert_eq!(emoji.glyph_props[1], 0x120, "the accent: a diacritic, not a cluster's start");
+    }
+
+    fn advances_at(data: &crate::win32::fonts::FaceData, text: &str, em: f32) -> Vec<f32> {
+        let shaped = shape(&units(text), false, |c| data.glyph_index(c));
+        let kern = data.table(b"kern").unwrap_or(&[]);
+        let design = design_advances(&shaped.glyphs, &shaped.glyph_props, |g| data.glyph_metrics(g)[1], |l, r| super::super::kern_adjustment(kern, l, r));
+        design.iter().map(|&d| d as f32 * em / f32::from(data.units_per_em)).collect()
+    }
+
+    fn close(got: &[f32], want: &[f32]) {
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 0.001, "{got:?} is not {want:?}");
+        }
+    }
+
+    #[test]
+    fn placements_are_the_fonts_advances_with_its_kerning() {
+        let (_, data) = liberation();
+        close(&advances_at(&data, "Hello from WPF", 24.0), &[17.3320, 13.3477, 5.3320, 5.3320, 13.3477, 6.6680, 6.6680, 7.9922, 13.3477, 19.9922, 6.6680, 22.6523, 16.0078, 14.6602]);
+        close(&advances_at(&data, "x-y (z) \"q\", 3.5%", 24.0), &[12.0, 7.9922, 12.0, 6.6680, 7.9922, 12.0, 7.9922, 6.6680, 8.5195, 13.3477, 8.5195, 6.6680, 6.6680, 13.3477, 6.6680, 13.3477, 21.3398]);
+        // The space before "A" is kerned (the font's kern table), the
+        // zero-width space takes no room.
+        let kerned = advances_at(&data, " A", 24.0);
+        close(&kerned[..1], &[5.3438]);
+        close(&advances_at(&data, "\u{AD}\u{200B}\u{A0}", 24.0), &[7.9922, 0.0, 6.6680]);
+    }
+
+    #[test]
+    fn gdi_compatible_advances_are_whole_pixels_at_whole_pixels_per_em() {
+        let (_, data) = liberation();
+        // 13 DIPs at 1.25 pixels per DIP: 16 pixels per em; Windows'
+        // GDI-natural advances ("Hello from WPF").
+        let shaped = shape(&units("Hello from WPF"), false, |c| data.glyph_index(c));
+        let got: Vec<f32> = shaped.glyphs.iter().map(|&g| gdi_advance(data.glyph_metrics(g)[1], data.units_per_em, 13.0 * 1.25, 1.25)).collect();
+        close(&got, &[9.6, 7.2, 3.2, 3.2, 7.2, 3.2, 3.2, 4.0, 7.2, 10.4, 3.2, 12.0, 8.8, 8.0]);
+    }
+
+    #[test]
+    fn simple_text_is_counted_from_its_start() {
+        let (_, data) = liberation();
+        let (simple, read, glyphs) = text_complexity(&units("Hello"), |c| data.glyph_index(c));
+        assert_eq!((simple, read), (true, 5));
+        assert_eq!(glyphs, [43, 72, 79, 79, 82]);
+        let (simple, read, _) = text_complexity(&units("\u{5E9}\u{5DC}ab"), |c| data.glyph_index(c));
+        assert_eq!((simple, read), (false, 2));
+        assert_eq!(text_complexity(&[], |_| 0), (true, 0, Vec::new()));
+    }
+
+    // ── Through the COM interface, with a program's source and sink ──
+
+    /// What the program's sink heard.
+    #[derive(Debug, PartialEq)]
+    enum Heard {
+        Script(u64, u64, u16, u32),
+        Breakpoints(u64, Vec<u8>),
+        Bidi(u64, u64, u64, u64),
+        Numbers(u64, u64, u64),
+    }
+
+    /// A program with an IDWriteTextAnalysisSource over `text` (handed out
+    /// `piece` units at a time) and an IDWriteTextAnalysisSink.
+    struct Program {
+        memory: Sparse,
+        text: Vec<u16>,
+        piece: usize,
+        rtl: bool,
+        substitution: u64,
+        heard: Vec<Heard>,
+        asked: Vec<(u64, u64)>,
+    }
+
+    const SOURCE: u32 = 0x1000;
+    const SINK: u32 = 0x1100;
+    const TABLES: u32 = 0x1200;
+    const TEXT: u32 = 0x2000;
+    const SOURCE_METHODS: u64 = 0x7000_0000;
+    const SINK_METHODS: u64 = 0x7100_0000;
+
+    impl Program {
+        fn new(ptr_size: u32, text: &str) -> Self {
+            let mut program = Program { memory: Sparse::new(ptr_size), text: units(text), piece: usize::MAX, rtl: false, substitution: 0, heard: Vec::new(), asked: Vec::new() };
+            for slot in 0..8u32 {
+                let _ = program.memory.write_ptr(TABLES + slot * ptr_size, SOURCE_METHODS + u64::from(slot));
+                let _ = program.memory.write_ptr(TABLES + 0x80 + slot * ptr_size, SINK_METHODS + u64::from(slot));
+            }
+            let _ = program.memory.write_ptr(SOURCE, u64::from(TABLES));
+            let _ = program.memory.write_ptr(SINK, u64::from(TABLES + 0x80));
+            let bytes: Vec<u8> = program.text.iter().flat_map(|u| u.to_le_bytes()).collect();
+            let _ = program.memory.write_bytes(TEXT, &bytes);
+            program
+        }
+    }
+
+    impl GuestMemory for Program {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+            if func >= SINK_METHODS {
+                assert_eq!(arg(0), u64::from(SINK));
+                let heard = match func - SINK_METHODS {
+                    3 => {
+                        let bytes = self.memory.read_bytes(arg(3) as u32, 8).unwrap();
+                        Heard::Script(arg(1), arg(2), u16::from_le_bytes([bytes[0], bytes[1]]), u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]))
+                    }
+                    4 => Heard::Breakpoints(arg(1), self.memory.read_bytes(arg(3) as u32, arg(2) as usize).unwrap()),
+                    5 => Heard::Bidi(arg(1), arg(2), arg(3), arg(4)),
+                    6 => Heard::Numbers(arg(1), arg(2), arg(3)),
+                    _ => return Some(1),
+                };
+                self.heard.push(heard);
+                return Some(0);
+            }
+            assert_eq!(arg(0), u64::from(SOURCE));
+            match func - SOURCE_METHODS {
+                // GetTextAtPosition(position, &text, &count)
+                3 => {
+                    let at = arg(1) as usize;
+                    self.asked.push((3, arg(1)));
+                    let count = self.text.len().saturating_sub(at).min(self.piece);
+                    let text = if count == 0 { 0 } else { u64::from(TEXT) + at as u64 * 2 };
+                    let _ = self.memory.write_ptr(arg(2) as u32, text);
+                    let _ = self.memory.write_u32(arg(3) as u32, count as u32);
+                    Some(0)
+                }
+                5 => Some(u64::from(self.rtl)),
+                // GetNumberSubstitution(position, &length, &substitution)
+                7 => {
+                    let _ = self.memory.write_u32(arg(2) as u32, (self.text.len() - arg(1) as usize) as u32);
+                    let _ = self.memory.write_ptr(arg(3) as u32, self.substitution);
+                    Some(0)
+                }
+                _ => Some(1),
+            }
+        }
+    }
+
+    fn dw(ctx: &ApiContext, m: &mut Program, name: &str, args: &[u64]) -> u64 {
+        let outcome = super::super::call(ctx, m, name, args).unwrap_or_else(|| panic!("{name} not handled"));
+        if m.ptr_size() == 4 { u64::from(outcome.value) } else { outcome.wide.unwrap() }
+    }
+
+    fn analyzer(ctx: &ApiContext, m: &mut Program) -> u64 {
+        let mut factory_out = 0x500;
+        let _ = super::super::call(ctx, m, "DWriteCreateFactory", &[0, 0, factory_out]);
+        let factory = m.read_ptr(factory_out as u32).unwrap();
+        factory_out += 0x10;
+        assert_eq!(dw(ctx, m, "DW_Factory_CreateTextAnalyzer", &[factory, factory_out]), S_OK);
+        m.read_ptr(factory_out as u32).unwrap()
+    }
+
+    #[test]
+    fn the_factory_makes_a_text_analyzer_that_is_also_an_idwritetextanalyzer1() {
+        let ctx = ApiContext::default();
+        let mut m = Program::new(8, "");
+        let analyzer = analyzer(&ctx, &mut m);
+        assert_ne!(analyzer, 0);
+        for iid in ["b7e6163e-7f46-43b4-84b3-e4e6249c365d", "80dad800-e21f-4e83-96ce-bfcce500db7c"] {
+            let _ = m.write_bytes(0x600, &super::super::guid_bytes(iid));
+            assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_QueryInterface", &[analyzer, 0x600, 0x700]), S_OK, "{iid}");
+            assert_eq!(m.read_ptr(0x700), Some(analyzer));
+        }
+        // The vtable has IDWriteTextAnalyzer1's methods in their slots.
+        let table = m.read_ptr(analyzer as u32).unwrap() as u32;
+        let slot = |m: &mut Program, i: u32| m.read_ptr(table + i * 8).unwrap() as u32;
+        assert_eq!(slot(&mut m, 7), ctx.builtin_proc("DW_Analyzer_GetGlyphs"));
+        assert_eq!(slot(&mut m, 9), ctx.builtin_proc("DW_Analyzer_GetGdiCompatibleGlyphPlacements"));
+        assert_eq!(slot(&mut m, 14), ctx.builtin_proc("DW_Analyzer_GetScriptProperties"));
+        assert_eq!(slot(&mut m, 15), ctx.builtin_proc("DW_Analyzer_GetTextComplexity"));
+    }
+
+    #[test]
+    fn analyses_read_the_programs_source_and_tell_its_sink() {
+        let ctx = ApiContext::default();
+        let mut m = Program::new(8, "a b\r\nc\td");
+        // The source hands out three units at a time (WPF's hands out
+        // what it has).
+        m.piece = 3;
+        let analyzer = analyzer(&ctx, &mut m);
+        let (source, sink) = (u64::from(SOURCE), u64::from(SINK));
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeScript", &[analyzer, source, 0, 8, sink]), S_OK);
+        assert_eq!(m.heard, [Heard::Script(0, 3, 49, 0), Heard::Script(3, 2, 1, 1), Heard::Script(5, 1, 49, 0), Heard::Script(6, 1, 1, 1), Heard::Script(7, 1, 49, 0)]);
+        m.heard.clear();
+        // A part: its positions are the text's, its edges neutral.
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeLineBreakpoints", &[analyzer, source, 1, 6, sink]), S_OK);
+        assert_eq!(m.heard, [Heard::Breakpoints(1, line_breakpoints(&units(" b\r\nc\t"), false, false))]);
+        m.heard.clear();
+        m.rtl = true;
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeBidi", &[analyzer, source, 0, 8, sink]), S_OK);
+        assert_eq!(m.heard, [Heard::Bidi(0, 3, 1, 2), Heard::Bidi(3, 2, 1, 1), Heard::Bidi(5, 1, 1, 2), Heard::Bidi(6, 1, 1, 1), Heard::Bidi(7, 1, 1, 2)]);
+        // No source or sink: E_INVALIDARG; nothing to analyse: S_OK.
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeScript", &[analyzer, 0, 0, 8, sink]), E_INVALIDARG);
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeScript", &[analyzer, source, 0, 0, sink]), S_OK);
+    }
+
+    #[test]
+    fn number_substitution_tells_the_sink_only_of_substituting_methods() {
+        let ctx = ApiContext::default();
+        let mut m = Program::new(8, "abc 123");
+        let analyzer = analyzer(&ctx, &mut m);
+        let factory = m.read_ptr(0x500).unwrap();
+        let _ = m.write_bytes(0x800, &[b'e', 0, b'n', 0, 0, 0]);
+        // FROM_CULTURE (0) for en-us: Windows tells the sink nothing.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateNumberSubstitution", &[factory, 0, 0x800, 0, 0x810]), S_OK);
+        m.substitution = m.read_ptr(0x810).unwrap();
+        assert_ne!(m.substitution, 0);
+        let (source, sink) = (u64::from(SOURCE), u64::from(SINK));
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeNumberSubstitution", &[analyzer, source, 0, 7, sink]), S_OK);
+        assert_eq!(m.heard, []);
+        // NATIONAL (3): the run with its substitution.
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateNumberSubstitution", &[factory, 3, 0x800, 0, 0x810]), S_OK);
+        m.substitution = m.read_ptr(0x810).unwrap();
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_AnalyzeNumberSubstitution", &[analyzer, source, 0, 7, sink]), S_OK);
+        assert_eq!(m.heard, [Heard::Numbers(0, 7, m.substitution)]);
+        assert_eq!(dw(&ctx, &mut m, "DW_Factory_CreateNumberSubstitution", &[factory, 9, 0x800, 0, 0x810]), E_INVALIDARG);
+    }
+
+    /// A face of LiberationSans for the program.
+    fn liberation_face(ctx: &ApiContext, m: &mut Program) -> u64 {
+        let (bytes, _) = liberation();
+        let set = super::super::add_set(ctx, vec![("LIBERATIONSANS-REGULAR.TTF".into(), bytes, super::super::Origin::Local)]);
+        u64::from(super::super::face_object(ctx, m, set, 0, 0))
+    }
+
+    #[test]
+    fn get_glyphs_then_placements_as_a_64_bit_program_calls_them() {
+        let ctx = ApiContext::default();
+        let mut m = Program::new(8, "Hello from WPF");
+        let analyzer = analyzer(&ctx, &mut m);
+        let face = liberation_face(&ctx, &mut m);
+        let _ = m.write_bytes(0x900, &[49, 0, 0, 0, 0, 0, 0, 0]);
+        let text = u64::from(TEXT);
+        // (text, length, face, sideways, rtl, &analysis, locale, numbers,
+        // features, lengths, ranges, most, &clusters, &text props,
+        // &glyphs, &glyph props, &count)
+        let mut args = vec![analyzer, text, 14, face, 0, 0, 0x900, 0, 0, 0, 0, 0, 13, 0x3000, 0x3100, 0x3200, 0x3300, 0x3400];
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGlyphs", &args), E_NOT_SUFFICIENT_BUFFER, "room for 13 glyphs of 14");
+        args[12] = 20;
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGlyphs", &args), S_OK);
+        assert_eq!(m.read_u32(0x3400), Some(14));
+        let glyphs = read_u16s(&mut m, 0x3200, 14);
+        assert_eq!(glyphs, [43, 72, 79, 79, 82, 3, 73, 85, 82, 80, 3, 58, 51, 41]);
+        assert_eq!(read_u16s(&mut m, 0x3000, 14), (0..14).collect::<Vec<u16>>());
+        assert_eq!(read_u16s(&mut m, 0x3300, 2), [0x112, 0x112]);
+        // GetGlyphPlacements: the em size in its stack slot (the tenth
+        // argument).
+        let em = u64::from(24.0f32.to_bits());
+        let args = [analyzer, text, 0x3000, 0x3100, 14, 0x3200, 0x3300, 14, face, em, 0, 0, 0x900, 0, 0, 0, 0, 0x4000, 0x4100];
+        let _ = m.write_bytes(0x4100, &[0xFF; 14 * 8]);
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGlyphPlacements", &args), S_OK);
+        let advances: Vec<f32> = (0..14).map(|i| f32::from_bits(m.read_u32(0x4000 + i * 4).unwrap())).collect();
+        close(&advances, &[17.3320, 13.3477, 5.3320, 5.3320, 13.3477, 6.6680, 6.6680, 7.9922, 13.3477, 19.9922, 6.6680, 22.6523, 16.0078, 14.6602]);
+        assert_eq!(m.read_bytes(0x4100, 14 * 8), Some(vec![0; 14 * 8]), "no offsets");
+        // GetGdiCompatibleGlyphPlacements: em size and pixels per DIP in
+        // the tenth and eleventh slots, no transform, GDI natural.
+        let ppd = u64::from(1.25f32.to_bits());
+        let em = u64::from(13.0f32.to_bits());
+        let args = [analyzer, text, 0x3000, 0x3100, 14, 0x3200, 0x3300, 14, face, em, ppd, 0, 1, 0, 0, 0x900, 0, 0, 0, 0, 0x4000, 0x4100];
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGdiCompatibleGlyphPlacements", &args), S_OK);
+        let advances: Vec<f32> = (0..14).map(|i| f32::from_bits(m.read_u32(0x4000 + i * 4).unwrap())).collect();
+        close(&advances, &[9.6, 7.2, 3.2, 3.2, 7.2, 3.2, 3.2, 4.0, 7.2, 10.4, 3.2, 12.0, 8.8, 8.0]);
+        // A face that is not one of OTW's.
+        let mut bad = args;
+        bad[8] = 0x1234;
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGdiCompatibleGlyphPlacements", &bad), E_INVALIDARG);
+    }
+
+    #[test]
+    fn a_32_bit_program_passes_floats_and_the_script_analysis_in_stack_slots() {
+        let ctx = ApiContext::default();
+        let mut m = Program::new(4, "Hi");
+        let analyzer = analyzer(&ctx, &mut m);
+        let face = liberation_face(&ctx, &mut m);
+        // Each method removes its slots: this and its arguments, the
+        // script analysis by value taking two.
+        assert_eq!(super::super::arg_count32("DW_Analyzer_GetGlyphs"), Some(18));
+        assert_eq!(super::super::arg_count32("DW_Analyzer_GetGlyphPlacements"), Some(19));
+        assert_eq!(super::super::arg_count32("DW_Analyzer_GetGdiCompatibleGlyphPlacements"), Some(22));
+        assert_eq!(super::super::arg_count32("DW_Analyzer_GetScriptProperties"), Some(4));
+        assert_eq!(super::super::arg_count32("DW_Analyzer_AnalyzeScript"), Some(5));
+        let slots = super::super::widen32("DW_Analyzer_GetScriptProperties", &[analyzer as u32, 33, 0, 0x900]);
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetScriptProperties", &slots), S_OK);
+        assert_eq!(m.read_bytes(0x900, 8), Some(b"Hani\xF4\x01\0\0".to_vec()));
+        let text = u64::from(TEXT);
+        let args = [analyzer, text, 2, face, 0, 0, 0x900, 0, 0, 0, 0, 0, 8, 0x3000, 0x3100, 0x3200, 0x3300, 0x3400];
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGlyphs", &args), S_OK);
+        let em = u64::from(24.0f32.to_bits());
+        let args = [analyzer, text, 0x3000, 0x3100, 2, 0x3200, 0x3300, 2, face, em, 0, 0, 0x900, 0, 0, 0, 0, 0x4000, 0x4100];
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetGlyphPlacements", &args), S_OK);
+        assert_eq!(f32::from_bits(m.read_u32(0x4000).unwrap()), 1479.0 * 24.0 / 2048.0, "H at 24 DIPs");
+    }
+
+    #[test]
+    fn analysis_methods_answer_e_notimpl_for_what_otw_lacks() {
+        let ctx = ApiContext::default();
+        let mut m = Program::new(8, "");
+        let analyzer = analyzer(&ctx, &mut m);
+        assert_eq!(dw(&ctx, &mut m, "DW_Analyzer_GetJustifiedGlyphs", &[analyzer]), super::super::E_NOTIMPL);
+    }
+}
