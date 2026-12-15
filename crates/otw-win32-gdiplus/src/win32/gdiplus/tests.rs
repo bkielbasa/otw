@@ -802,6 +802,21 @@ fn path_strings_are_glyph_outlines() {
 }
 
 #[test]
+fn winforms_gets_gdis_halftone_palette() {
+    // Graphics.GetHalftonePalette, as Windows Forms paints a form (#443):
+    // an HPALETTE, not a status; no parameters.
+    let (ctx, mut m) = x64();
+    assert_eq!(arg_count("GdipCreateHalftonePalette"), Some(0));
+    let palette = call(&ctx, &mut m, "GdipCreateHalftonePalette", &[]).unwrap().wide.unwrap() as u32;
+    assert_ne!(palette, 0);
+    let entries = match ctx.shared.borrow().gdi.objects.get(&palette) {
+        Some(crate::win32::gdi::GdiObject::Palette(entries)) => entries.len(),
+        _ => panic!("not a palette"),
+    };
+    assert_eq!(entries, 256);
+}
+
+#[test]
 fn winforms_makes_its_default_font_from_a_logfont() {
     // SystemFonts.MessageBoxFont: Font.FromLogFont, then its name, size,
     // unit and height; ToHfont reads the LOGFONT back. A 64-bit program.

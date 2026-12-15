@@ -132,6 +132,12 @@ fn startup(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             OK
         }
         "GdiplusNotificationUnhook" | "GdiplusShutdown" => OK,
+        // GDI's halftone palette; Windows Forms asks for it when it paints
+        // (Graphics.GetHalftonePalette).
+        "GdipCreateHalftonePalette" => {
+            gdi::dispatch(ctx, memory, &crate::kernel::pe::ImportName::ByName("CreateHalftonePalette".into()), &[0])
+                .map_or(0, |outcome| outcome.value)
+        }
         "GdipAlloc" => ctx.shared.borrow_mut().heap.alloc(a.u(0).max(1)).unwrap_or(0),
         "GdipFree" => {
             if a.u(0) != 0 {

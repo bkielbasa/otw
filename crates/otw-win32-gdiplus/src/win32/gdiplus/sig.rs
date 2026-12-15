@@ -14,6 +14,8 @@ pub fn signature(name: &str) -> Option<&'static str> {
         // ── Start-up and memory ──
         "GdiplusShutdown" | "GdipAlloc" | "GdipFree" | "GdiplusNotificationHook" | "GdiplusNotificationUnhook" => "p",
         "GdiplusStartup" => "ppp",
+        // An HPALETTE, not a status.
+        "GdipCreateHalftonePalette" => "",
 
         // ── Images ──
         "GdipDisposeImage" | "GdipImageForceValidation" => "p",
