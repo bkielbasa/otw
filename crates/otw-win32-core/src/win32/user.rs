@@ -3959,6 +3959,10 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
             }
             let mut shared = ctx.shared.borrow_mut();
             let flags = key_flags(&shared.gui);
+            if button.is_some() && std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
+                eprintln!("[input] button {:?} {} at {x},{y} -> {target:#x} {class:?} hit {hit} (captured {captured}, flags {flags:#x}, thread {})", button, if down { "down" } else { "up" }, memory.current_thread());
+            }
             let mut message = if hit == HTCLIENT {
                 let (cx, cy) = client_screen_origin(&shared.gui, target);
                 GuestMessage {
@@ -4035,6 +4039,10 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 return false;
             }
             let flags = key_flags(&shared.gui);
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
+                eprintln!("[input] wheel {delta} at {x},{y} -> {target:#x} {class:?} (capture {capture:#x}, focus {:#x}, thread {})", shared.gui.focus_hwnd, memory.current_thread());
+            }
             shared.gui.message_pos = (x, y);
             shared.gui.queue.push_back(GuestMessage {
                 hwnd: target,
@@ -7281,10 +7289,16 @@ fn dispatch_call(
             let mut shared = ctx.shared.borrow_mut();
             let previous = shared.gui.capture;
             shared.gui.capture = args[0];
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                eprintln!("[input] SetCapture {:#x} (was {previous:#x})", args[0]);
+            }
             ok(previous)
         }
         "ReleaseCapture" => {
             let previous = std::mem::take(&mut ctx.shared.borrow_mut().gui.capture);
+            if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+                eprintln!("[input] ReleaseCapture (was {previous:#x})");
+            }
             if previous != 0 {
                 send(ctx, memory, previous, WM_CAPTURECHANGED, 0, 0);
             }
@@ -9657,6 +9671,78 @@ mod tests {
         assert_eq!((keys[0x14], keys[0x90], keys[0x91]), (1, 0, 1));
         assert_eq!(key_state(&[0x80; 256], 0x14), 0x80, "held, not toggled");
         assert_eq!(key_state(&[0x81; 256], 0x41), 0x81, "other keys as they are");
+    }
+
+    /// A process with top-level popup windows (no frame: all client)
+    /// handled by DefWindowProc, `hwnd` at (x, y) `width` by `height`,
+    /// later ones on top; the first one active.
+    fn windows_at(tops: &[(u32, i32, i32, i32, i32)]) -> ApiContext {
+        let ctx = ApiContext { procs: std::rc::Rc::new([(0x7000, "DefWindowProcA".to_string())].into_iter().collect()), ..ApiContext::default() };
+        for &(hwnd, x, y, width, height) in tops {
+            let window = GuestWindow { hwnd, visible: true, style: WS_POPUP, wndproc: 0x7000, x, y, width, height, ..Default::default() };
+            ctx.shared.borrow_mut().gui.windows.push(window);
+        }
+        ctx.shared.borrow_mut().gui.active_hwnd = tops[0].0;
+        ctx
+    }
+
+    #[test]
+    fn after_a_middle_click_the_wheel_goes_to_the_window_under_the_pointer() {
+        // #53, as Firefox takes a middle click on a link (seen in QEMU
+        // with a PS/2 wheel mouse): it captures the mouse on any press
+        // and releases it on a button-up whose wParam has no button down
+        // (MK_LBUTTON, MK_RBUTTON, MK_MBUTTON); the new tab opens in the
+        // background, and the notches after it scroll the page.
+        let ctx = windows_at(&[(0x10, 100, 100, 300, 200), (0x20, 600, 100, 100, 100)]);
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let take = || ctx.shared.borrow_mut().gui.queue.pop_back().map(|m| (m.hwnd, m.message, m.wparam));
+        assert!(route_input(&ctx, &mut memory, RawInput::Button { x: 150, y: 160, button: 2, down: true }));
+        assert_eq!(take(), Some((0x10, 0x0207, 0x10)), "WM_MBUTTONDOWN with MK_MBUTTON");
+        call(&mut memory, "SetCapture", &[0x10]);
+        assert!(route_input(&ctx, &mut memory, RawInput::Button { x: 150, y: 160, button: 2, down: false }));
+        assert_eq!(take(), Some((0x10, 0x0208, 0)), "WM_MBUTTONUP with no button down: Firefox lets the capture go");
+        call(&mut memory, "ReleaseCapture", &[]);
+        assert_eq!(call(&mut memory, "GetCapture", &[]), 0);
+        for delta in [-WHEEL_DELTA, -WHEEL_DELTA, WHEEL_DELTA] {
+            assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta, horizontal: false }));
+            assert_eq!(take(), Some((0x10, WM_MOUSEWHEEL, (delta as i16 as u16 as u32) << 16)), "no MK_MBUTTON left in the flags");
+        }
+        assert_eq!(take(), None);
+    }
+
+    #[test]
+    fn the_wheel_goes_to_the_window_with_the_mouse_captured_until_it_lets_go() {
+        let ctx = windows_at(&[(0x10, 100, 100, 300, 200), (0x20, 600, 100, 100, 100)]);
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let wheel_to = |memory: &mut crate::win32::nt6::testing::Sparse| {
+            assert!(route_input(&ctx, memory, RawInput::Wheel { x: 150, y: 160, delta: -WHEEL_DELTA, horizontal: false }));
+            ctx.shared.borrow_mut().gui.queue.pop_back().map(|m| m.hwnd)
+        };
+        call(&mut memory, "SetCapture", &[0x20]);
+        assert_eq!(wheel_to(&mut memory), Some(0x20), "the captured window's, wherever the pointer is");
+        call(&mut memory, "ReleaseCapture", &[]);
+        assert_eq!(wheel_to(&mut memory), Some(0x10), "then the window under the pointer's again");
+    }
+
+    #[test]
+    fn the_wheel_goes_to_a_popup_under_the_pointer_and_past_it_once_hidden() {
+        // A middle click off a link: Firefox's autoscroll popup
+        // (MozillaDropShadowWindowClass) shows under the pointer, as a
+        // top-level window over the browser's. The first notch is the
+        // popup's (Windows gives the wheel to the window under the
+        // pointer, and Firefox ends autoscrolling); once it is hidden, the
+        // browser's window takes the next ones.
+        let ctx = windows_at(&[(0x10, 100, 100, 300, 200), (0x30, 134, 144, 32, 32)]);
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut wheel_to = || {
+            assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: -WHEEL_DELTA, horizontal: false }));
+            ctx.shared.borrow_mut().gui.queue.pop_back().map(|m| m.hwnd)
+        };
+        assert_eq!(wheel_to(), Some(0x30));
+        ctx.shared.borrow_mut().gui.windows[1].visible = false;
+        assert_eq!(wheel_to(), Some(0x10));
     }
 
     #[test]

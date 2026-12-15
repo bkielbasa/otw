@@ -898,6 +898,9 @@ impl Desktop {
         }
         let r = if matches!(event, RawInput::Button { down: true, .. }) { list.last().unwrap() } else { &list[index] };
         let Some(mut shared) = look_state_mut(r, Look::Input) else { return };
+        if matches!(event, RawInput::Wheel { .. } | RawInput::Button { .. }) && otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
+            log!("OTW kernel: [input] {event:?} to pid {} (program {} of {}), {} queued", shared.pid, index + 1, list.len(), shared.gui.input.len());
+        }
         if let (RawInput::Move { .. }, Some(RawInput::Move { .. })) = (event, shared.gui.input.back()) {
             shared.gui.input.pop_back();
         }
