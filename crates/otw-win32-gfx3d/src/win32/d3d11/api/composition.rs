@@ -167,7 +167,9 @@ fn float_at(memory: &mut dyn GuestMemory, a: &[u64], position: usize) -> f32 {
 /// An argument's type, for where a call passes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Arg {
-    /// A pointer or a 32-bit integer.
+    /// A pointer or a 32-bit integer (no animation method has one
+    /// before a float yet; `places` handles it for those that would).
+    #[cfg_attr(not(test), allow(dead_code))]
     Int,
     /// A 64-bit integer (a LARGE_INTEGER).
     I64,
