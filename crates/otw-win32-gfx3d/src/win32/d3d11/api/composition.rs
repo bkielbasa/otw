@@ -166,10 +166,9 @@ fn float_at(memory: &mut dyn GuestMemory, a: &[u64], position: usize) -> f32 {
 
 /// An argument's type, for where a call passes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Arg {
-    /// A pointer or a 32-bit integer (no animation method has one
-    /// before a float yet; `places` handles it for those that would).
-    #[cfg_attr(not(test), allow(dead_code))]
+pub(super) enum Arg {
+    /// A pointer or a 32-bit integer (the video context's stream
+    /// methods have them before their floats, #391).
     Int,
     /// A 64-bit integer (a LARGE_INTEGER).
     I64,
@@ -227,7 +226,7 @@ fn places(arm64: bool, x64: bool, signature: &[Arg]) -> Vec<Place> {
 
 /// The arguments after `this` of a call with `signature`, as their bits
 /// (a float's in the low 32).
-fn arguments(memory: &mut dyn GuestMemory, a: &[u64], signature: &[Arg]) -> Vec<u64> {
+pub(super) fn arguments(memory: &mut dyn GuestMemory, a: &[u64], signature: &[Arg]) -> Vec<u64> {
     let x64 = ptr(memory) == 8;
     let slot = |i: usize| a.get(i).copied().unwrap_or(0);
     places(memory.is_arm64(), x64, signature)

@@ -32,6 +32,7 @@ use crate::win32::{raster, ApiContext, ApiOutcome, GuestMemory};
 
 mod composition;
 mod reflection;
+mod video;
 
 const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
@@ -121,6 +122,15 @@ enum Object {
     DcompEffectGroup(super::dcomp::EffectGroup),
     /// An animation function (#378).
     DcompAnimation(super::dcomp::Animation),
+    /// ID3D11VideoDevice of `device` (#391).
+    VideoDevice { device: u32 },
+    /// ID3D11VideoContext of the immediate context `context`.
+    VideoContext { context: u32 },
+    /// A video processor enumerator: its content description.
+    VideoEnumerator([u32; 10]),
+    VideoProcessor(Box<video::Processor>),
+    /// A video processor input or output view.
+    VideoView(video::VideoView),
 }
 
 /// An ID3D11ClassInstance: its linkage, its name (none when created by
@@ -174,6 +184,11 @@ impl Object {
             Object::FactoryMedia => Kind::FactoryMedia,
             Object::DcompEffectGroup(_) => Kind::DcompEffectGroup,
             Object::DcompAnimation(_) => Kind::DcompAnimation,
+            Object::VideoDevice { .. } => Kind::VideoDevice,
+            Object::VideoContext { .. } => Kind::VideoContext,
+            Object::VideoEnumerator(_) => Kind::VideoProcessorEnumerator,
+            Object::VideoProcessor(_) => Kind::VideoProcessor,
+            Object::VideoView(v) => v.kind,
             Object::DcompTransform(t) => {
                 use super::dcomp::Transform as T;
                 match t {
@@ -929,6 +944,20 @@ fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u32,
             return S_OK;
         }
         Object::Multithread { device, .. } => return query(ctx, memory, device, iid_at, out),
+        // The device's and its immediate context's video sides (#391):
+        // Firefox's DCLayerTree turns its video overlay on with them.
+        Object::Device { .. } if is(com::ID3D11VIDEODEVICE) || is(com::ID3D11VIDEODEVICE1) => {
+            let side = video::side(ctx, memory, this, true);
+            put_ptr(memory, out, side);
+            return S_OK;
+        }
+        Object::Context { .. } if [com::ID3D11VIDEOCONTEXT, com::ID3D11VIDEOCONTEXT1, com::ID3D11VIDEOCONTEXT2].iter().any(|g| is(g)) => {
+            let side = video::side(ctx, memory, this, false);
+            put_ptr(memory, out, side);
+            return S_OK;
+        }
+        Object::VideoDevice { device } => return query(ctx, memory, device, iid_at, out),
+        Object::VideoContext { context } => return query(ctx, memory, context, iid_at, out),
         Object::DxgiDevice { device } if is(com::ID3D11DEVICE) => {
             give(ctx, memory, out, device);
             return S_OK;
@@ -1028,7 +1057,11 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                     unbind_all(ctx, context);
                 }
             }
-            Object::DxgiDevice { .. } | Object::Factory | Object::Adapter | Object::Output => {}
+            // A device's lock stays with its flag: Firefox protects its
+            // compositor device, lets the lock go, and later refuses to
+            // fill a video texture on a device whose fresh lock says it
+            // is unprotected (#391).
+            Object::DxgiDevice { .. } | Object::Factory | Object::Adapter | Object::Output | Object::Multithread { .. } => {}
             Object::Blob { data, .. } => {
                 let data = *data;
                 state.objects.remove(&this);
@@ -1049,7 +1082,10 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
             }
             // A view holds its resource (CreateXView took a reference),
             // as do a resource's DXGI side and keyed mutex.
-            Object::DxgiResource { resource } | Object::KeyedMutex { resource } | Object::View { resource, .. } => {
+            Object::DxgiResource { resource }
+            | Object::KeyedMutex { resource }
+            | Object::View { resource, .. }
+            | Object::VideoView(video::VideoView { resource, .. }) => {
                 let resource = *resource;
                 state.objects.remove(&this);
                 drop(shared);
@@ -1137,6 +1173,12 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType => {
             reflection::call(ctx, memory, kind, method, this, a)
         }
+        Kind::VideoDevice
+        | Kind::VideoContext
+        | Kind::VideoProcessorEnumerator
+        | Kind::VideoProcessor
+        | Kind::VideoProcessorInputView
+        | Kind::VideoProcessorOutputView => video::call(ctx, memory, kind, method, this, a),
         _ => child(ctx, memory, method, this, a),
     }
 }
@@ -1386,6 +1428,12 @@ fn child(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this: u32
 
 /// D3D11_FORMAT_SUPPORT bits OTW gives a format.
 fn format_support(format: u32) -> u32 {
+    // The YUV formats: 2D textures the CPU fills and the video processor
+    // reads and writes (#391); no decoder writes them, no shader samples
+    // them.
+    if super::video::is_yuv(format) {
+        return 0x20 | 0x20000 | 0x1000_0000 | 0x2000_0000;
+    }
     if !format::is_known(format) {
         return 0;
     }
@@ -1408,6 +1456,9 @@ fn format_support(format: u32) -> u32 {
     if matches!(format, format::R8G8B8A8_UNORM | format::B8G8R8A8_UNORM | format::R8G8B8A8_UNORM_SRGB | format::B8G8R8A8_UNORM_SRGB | format::R10G10B10A2_UNORM | format::R16G16B16A16_FLOAT) {
         bits |= 0x80000; // DISPLAY
     }
+    if super::video::supported(format) {
+        bits |= 0x1000_0000 | 0x2000_0000; // VIDEO_PROCESSOR_OUTPUT, _INPUT
+    }
     bits
 }
 
@@ -1426,7 +1477,11 @@ fn create_texture(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, de
     };
     // (3D textures are 2048 a side in D3D11.)
     let largest = if kind == Kind::Texture3D { 2048 } else { 16384 };
-    if !format::is_known(format) || width == 0 || width > largest || height > largest || depth > 2048 || array > 2048 {
+    // The YUV formats are 2D, one level, with even sides (#391).
+    let yuv = super::video::is_yuv(format);
+    let yuv_ok = !yuv || (kind == Kind::Texture2D && super::video::fits(format, width, height));
+    let mips = if yuv { 1 } else { mips };
+    if !(format::is_known(format) || yuv) || !yuv_ok || width == 0 || width > largest || height > largest || depth > 2048 || array > 2048 {
         if trace() {
             eprintln!("[d3d] Create{kind:?}: format {format}, {width}x{height}x{depth} [{array}]: refused");
         }
@@ -3264,6 +3319,75 @@ fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str
             S_OK
         }
         (Kind::Output, "ReleaseOwnership") => S_OK,
+        // IDXGIOutput1: DXGI_MODE_DESC1 has a Stereo BOOL after
+        // DXGI_MODE_DESC's seven UINTs.
+        (Kind::Output, "GetDisplayModeList1") => {
+            let (count_at, modes) = (p(3), p(4));
+            if modes == 0 {
+                let _ = memory.write_u32(count_at, 1);
+            } else if u32_at(memory, count_at) >= 1 {
+                let (w, h) = screen(ctx);
+                for (i, v) in [w, h, 60, 1, p(1), 0, 0, 0].iter().enumerate() {
+                    let _ = memory.write_u32(modes + i as u32 * 4, *v);
+                }
+                let _ = memory.write_u32(count_at, 1);
+            }
+            S_OK
+        }
+        (Kind::Output, "FindClosestMatchingMode1") => {
+            let (w, h) = screen(ctx);
+            let format = u32_at(memory, p(1) + 16);
+            for (i, v) in [w, h, 60, 1, if format == 0 { format::B8G8R8A8_UNORM } else { format }, 0, 0, 0].iter().enumerate() {
+                let _ = memory.write_u32(p(2) + i as u32 * 4, *v);
+            }
+            S_OK
+        }
+        (Kind::Output, "DuplicateOutput" | "DuplicateOutput1") => {
+            put_ptr(memory, if method == "DuplicateOutput" { p(2) } else { p(5) }, 0);
+            DXGI_ERROR_UNSUPPORTED
+        }
+        // IDXGIOutput2, 3, 4 (#391): DirectComposition shows swap chains
+        // as overlays of RGB formats; there are no YUV overlay planes, so
+        // Firefox's video swap chains are BGRA.
+        (Kind::Output, "SupportsOverlays") => 1,
+        (Kind::Output, "CheckOverlaySupport") => {
+            // (format, device, &DXGI_OVERLAY_SUPPORT_FLAG): DIRECT, SCALING.
+            let flags = if matches!(p(1), format::B8G8R8A8_UNORM | format::R8G8B8A8_UNORM) { 1 | 2 } else { 0 };
+            let _ = memory.write_u32(p(3), flags);
+            S_OK
+        }
+        (Kind::Output, "CheckOverlayColorSpaceSupport") => {
+            // (format, colour space, device, &flags): sRGB (G22 P709) BGRA.
+            let flags = u32::from(matches!(p(1), format::B8G8R8A8_UNORM | format::R8G8B8A8_UNORM) && p(2) == 0);
+            let _ = memory.write_u32(p(4), flags);
+            S_OK
+        }
+        // IDXGIOutput6: DXGI_OUTPUT_DESC1 is DXGI_OUTPUT_DESC, then bits
+        // per colour, colour space, the primaries, white point and
+        // luminances: an 8-bit sRGB monitor.
+        (Kind::Output, "GetDesc1") => {
+            let (w, h) = screen(ctx);
+            let at = p(1);
+            let after = 88 + ptr(memory);
+            let _ = memory.write_bytes(at, &vec![0u8; after as usize + 56]);
+            write_wide(memory, at, "\\\\.\\DISPLAY1", 32);
+            for (i, v) in [0, 0, w, h, 1, 1].iter().enumerate() {
+                let _ = memory.write_u32(at + 64 + i as u32 * 4, *v);
+            }
+            let _ = memory.write_ptr(at + 88, 0x0001_0001);
+            let _ = memory.write_u32(at + after, 8);
+            let _ = memory.write_u32(at + after + 4, 0);
+            for (i, v) in [0.64f32, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.3290, 0.5, 270.0, 270.0].iter().enumerate() {
+                let _ = memory.write_u32(at + after + 8 + i as u32 * 4, v.to_bits());
+            }
+            S_OK
+        }
+        // (&DXGI_HARDWARE_COMPOSITION_SUPPORT_FLAGS): composition scales
+        // in full screen and windowed.
+        (Kind::Output, "CheckHardwareCompositionSupport") => {
+            let _ = memory.write_u32(p(1), 1 | 2);
+            S_OK
+        }
         (Kind::Output, _) => E_NOTIMPL,
         (Kind::DxgiDevice, "GetAdapter") => {
             let adapter = singleton(ctx, memory, Kind::Adapter);
@@ -3412,6 +3536,39 @@ fn swap_chain(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, this
         }
         "IsTemporaryMonoSupported" => 0,
         "GetBackgroundColor" | "GetRotation" | "GetCoreWindow" => E_NOTIMPL,
+        // IDXGISwapChain2, 3, 4 (#391): Firefox's DCSurfaceVideo sets its
+        // video swap chain's colour space.
+        "SetSourceSize" | "SetMaximumFrameLatency" | "SetMatrixTransform" | "SetHDRMetaData" => S_OK,
+        "GetSourceSize" => {
+            if p(1) != 0 {
+                let _ = memory.write_u32(p(1), chain.width);
+            }
+            if p(2) != 0 {
+                let _ = memory.write_u32(p(2), chain.height);
+            }
+            S_OK
+        }
+        "GetMaximumFrameLatency" => {
+            if p(1) != 0 {
+                let _ = memory.write_u32(p(1), 1);
+            }
+            S_OK
+        }
+        "GetFrameLatencyWaitableObject" => 0,
+        "GetMatrixTransform" => DXGI_ERROR_INVALID_CALL,
+        "GetCurrentBackBufferIndex" => 0,
+        // (colour space, &DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG):
+        // PRESENT for the ones composition knows.
+        "CheckColorSpaceSupport" => {
+            if p(2) != 0 {
+                let _ = memory.write_u32(p(2), u32::from(super::video::ColorSpace::from_dxgi(p(1)).is_some()));
+            }
+            S_OK
+        }
+        "SetColorSpace1" => if super::video::ColorSpace::from_dxgi(p(1)).is_some() { S_OK } else { E_INVALIDARG },
+        // (count, width, height, format, flags, node masks, queues): as
+        // ResizeBuffers.
+        "ResizeBuffers1" => swap_chain(ctx, memory, "ResizeBuffers", this, &a[..a.len().min(6)]),
         _ => E_NOTIMPL,
     }
 }
@@ -3663,6 +3820,11 @@ mod tests {
         value(&mut m, "Leave", &[u64::from(lock)]);
         // The same lock again, and the device back from it.
         assert_eq!(ask(&mut m), (S_OK, lock));
+        // Let go of entirely and asked for again: still protected (#391).
+        let release = |m: &mut Sparse| value(m, "Release", &[u64::from(lock)]);
+        while release(&mut m) > 0 {}
+        let (_, again) = ask(&mut m);
+        assert_eq!(value(&mut m, "GetMultithreadProtected", &[u64::from(again)]), 1);
         let _ = m.write_bytes(0x9000, &com::guid_bytes(com::ID3D11DEVICE));
         let hr = call(&ctx, &mut m, "D3D_Multithread_QueryInterface", &[u64::from(lock), 0x9000, 0x9200]).unwrap().wide.unwrap();
         assert_eq!((hr, get_ptr(&mut m, 0x9200)), (S_OK, device));

@@ -9,6 +9,7 @@ pub mod com;
 pub mod dcomp;
 pub mod pipeline;
 pub mod stats;
+pub mod video;
 // The shader interpreter, formats and tessellator are the crate
 // `otw-shader` (#402), here where they were.
 pub use otw_shader::{bc, dxbc, format, tessellator};

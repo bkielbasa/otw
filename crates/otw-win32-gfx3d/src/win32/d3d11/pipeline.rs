@@ -91,10 +91,12 @@ impl Texture {
     }
 
     /// A level's size in elements (texels, or blocks).
+    /// A planar YUV format's (NV12's) rows include its chroma plane's,
+    /// after the luma plane's (#391).
     pub fn mip_elements(&self, mip: u32) -> (u32, u32, u32) {
         let (w, h, d) = self.mip_size(mip);
         let b = self.block();
-        (w.div_ceil(b), h.div_ceil(b), d)
+        (w.div_ceil(b), super::video::rows(self.format, h.div_ceil(b)), d)
     }
 
     pub fn mip_size(&self, mip: u32) -> (u32, u32, u32) {
@@ -103,7 +105,9 @@ impl Texture {
 
     /// Bytes per element (a texel, or a block).
     pub fn element_size(&self) -> usize {
-        bc::block_bytes(self.format).unwrap_or_else(|| format::size(self.format).unwrap_or(4) as usize)
+        bc::block_bytes(self.format)
+            .or_else(|| super::video::element_size(self.format))
+            .unwrap_or_else(|| format::size(self.format).unwrap_or(4) as usize)
     }
 
     /// Bytes per row of elements (of blocks: four rows of texels).
@@ -121,6 +125,25 @@ impl Texture {
     }
 
     /// Byte offset of element (x, y, z) in a subresource of level `mip`.
+    /// The plane a view of `format` reads of a planar video texture
+    /// (NV12, P010, P016): the luma plane through a one-channel format
+    /// (R8, R16), the chroma plane, half the size, through a two-channel
+    /// one (R8G8, R16G16). Its first byte, size in texels, bytes per
+    /// texel and per row. None for other textures.
+    pub fn plane(&self, format: u32, mip: u32) -> Option<(usize, u32, u32, usize, usize)> {
+        if !super::video::is_planar(self.format) {
+            return None;
+        }
+        let (w, h, _) = self.mip_size(mip);
+        let luma = self.element_size();
+        let row = w as usize * luma;
+        if format::size(format).unwrap_or(0) as usize == 2 * luma {
+            Some((row * h as usize, w.div_ceil(2), h.div_ceil(2), 2 * luma, row))
+        } else {
+            Some((0, w, h, luma, row))
+        }
+    }
+
     pub fn offset(&self, mip: u32, x: u32, y: u32, z: u32) -> usize {
         let (w, h, _) = self.mip_elements(mip);
         ((z as usize * h as usize + y as usize) * w as usize + x as usize) * self.element_size()
@@ -642,6 +665,9 @@ impl<'a> Binds<'a> {
         let format = view.format_of(t);
         let mip = mip.min(t.mips - 1);
         let (w, h, d) = t.mip_size(mip);
+        // A video texture's view reads one of its planes (#391).
+        let planar = t.plane(format, mip);
+        let (w, h) = planar.map_or((w, h), |(_, w, h, _, _)| (w, h));
         // TEXTURE1D(ARRAY) 2/3, TEXTURE2D(ARRAY) 4/5, 3D 8, CUBE 9/10.
         let (u, v, slice, z) = match view.dimension {
             2 => (coord[0], 0.5, view.first_slice, 0),
@@ -660,14 +686,16 @@ impl<'a> Binds<'a> {
         let Some(data) = t.data.get(subresource) else { return [0.0; 4] };
         let (u, v) = (u + offset[0] as f32 / w as f32, v + offset[1] as f32 / h as f32);
         let decoded = t.is_compressed().then(|| self.decoded(view.resource, t, mip, subresource));
-        let size = t.element_size();
-        let row = w as usize * size;
+        let (base, size, row) = planar.map_or_else(
+            || (0, t.element_size(), w as usize * t.element_size()),
+            |(base, _, _, size, row)| (base, size, row),
+        );
         let plane = row * h as usize;
         let fetch = |x: i32, y: i32| -> [f32; 4] {
             let texel = match &decoded {
                 Some(texels) => texels.get((z as usize * h as usize + y as usize) * w as usize + x as usize).copied().unwrap_or([0.0; 4]),
                 None => {
-                    let at = z as usize * plane + y as usize * row + x as usize * size;
+                    let at = base + z as usize * plane + y as usize * row + x as usize * size;
                     data.get(at..at + size).map(|b| format::read_f32(format, b)).unwrap_or([0.0; 4])
                 }
             };
@@ -789,10 +817,16 @@ impl Bindings for Binds<'_> {
                     return [0; 4];
                 }
                 let (w, h, d) = t.mip_size(mip);
+                let planar = t.plane(format, mip);
+                let (w, h) = planar.map_or((w, h), |(_, w, h, _, _)| (w, h));
                 if x < 0 || y < 0 || z < 0 || x as u32 >= w || y as u32 >= h || z as u32 >= d {
                     return [0; 4];
                 }
                 let subresource = t.subresource(mip, slice);
+                if let Some((base, _, _, size, row)) = planar {
+                    let at = base + y as usize * row + x as usize * size;
+                    return t.data.get(subresource).and_then(|data| data.get(at..at + size)).map(|b| format::read(format, b)).unwrap_or([0; 4]);
+                }
                 if t.is_compressed() {
                     let texels = self.decoded(view.resource, t, mip, subresource);
                     let at = (z as usize * h as usize + y as usize) * w as usize + x as usize;
@@ -901,6 +935,8 @@ impl Bindings for Binds<'_> {
                     return [0.0, 0.0, 0.0, mips];
                 }
                 let (w, h, d) = t.mip_size(level);
+                // A video texture's chroma view is its plane's size.
+                let (w, h) = t.plane(view.format_of(t), level).map_or((w, h), |(_, w, h, _, _)| (w, h));
                 let third = match view.dimension {
                     8 => d as f32,
                     3 | 5 | 7 => if view.slices == 0 { t.array as f32 } else { view.slices as f32 },

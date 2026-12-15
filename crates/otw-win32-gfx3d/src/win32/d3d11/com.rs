@@ -97,9 +97,19 @@ pub enum Kind {
     DcompEffectGroup,
     /// IDCompositionAnimation: an animation function (#378).
     DcompAnimation,
+    /// ID3D11VideoDevice(1): the device's video side (#391).
+    VideoDevice,
+    /// ID3D11VideoContext(1, 2): the immediate context's video side.
+    VideoContext,
+    /// ID3D11VideoProcessorEnumerator(1), ID3D11VideoProcessor and the
+    /// processor's input and output views.
+    VideoProcessorEnumerator,
+    VideoProcessor,
+    VideoProcessorInputView,
+    VideoProcessorOutputView,
 }
 
-pub const KINDS: [Kind; 59] = [
+pub const KINDS: [Kind; 65] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -159,6 +169,12 @@ pub const KINDS: [Kind; 59] = [
     Kind::DcompTransform3DGroup,
     Kind::DcompEffectGroup,
     Kind::DcompAnimation,
+    Kind::VideoDevice,
+    Kind::VideoContext,
+    Kind::VideoProcessorEnumerator,
+    Kind::VideoProcessor,
+    Kind::VideoProcessorInputView,
+    Kind::VideoProcessorOutputView,
 ];
 
 /// Whether an interface starts with IUnknown's three methods (all but a
@@ -222,6 +238,14 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
                 "GetDisplaySurfaceData",
                 "GetFrameStatistics",
             ],
+            // IDXGIOutput1 to IDXGIOutput6 (#391: Firefox asks for
+            // overlay and hardware composition support).
+            &["GetDisplayModeList1", "FindClosestMatchingMode1", "GetDisplaySurfaceData1", "DuplicateOutput"],
+            &["SupportsOverlays"],
+            &["CheckOverlaySupport"],
+            &["CheckOverlayColorSpaceSupport"],
+            &["DuplicateOutput1"],
+            &["GetDesc1", "CheckHardwareCompositionSupport"],
         ]),
         Kind::DxgiDevice => join(&[
             &OBJECT,
@@ -259,6 +283,19 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
                 "SetRotation",
                 "GetRotation",
             ],
+            // IDXGISwapChain2, 3 and 4 (#391: Firefox's video swap chain
+            // sets its colour space).
+            &[
+                "SetSourceSize",
+                "GetSourceSize",
+                "SetMaximumFrameLatency",
+                "GetMaximumFrameLatency",
+                "GetFrameLatencyWaitableObject",
+                "SetMatrixTransform",
+                "GetMatrixTransform",
+            ],
+            &["GetCurrentBackBufferIndex", "CheckColorSpaceSupport", "SetColorSpace1", "ResizeBuffers1"],
+            &["SetHDRMetaData"],
         ]),
         Kind::Device => vec![
             "CreateBuffer",
@@ -557,6 +594,46 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         Kind::DcompEffectGroup => vec!["SetOpacityAnimation", "SetOpacity", "SetTransform3D"],
         // dcompanimation.h's.
         Kind::DcompAnimation => vec!["Reset", "SetAbsoluteBeginTime", "AddCubic", "AddSinusoidal", "AddRepeat", "End"],
+        Kind::VideoDevice => vec![
+            "CreateVideoDecoder",
+            "CreateVideoProcessor",
+            "CreateAuthenticatedChannel",
+            "CreateCryptoSession",
+            "CreateVideoDecoderOutputView",
+            "CreateVideoProcessorInputView",
+            "CreateVideoProcessorOutputView",
+            "CreateVideoProcessorEnumerator",
+            "GetVideoDecoderProfileCount",
+            "GetVideoDecoderProfile",
+            "CheckVideoDecoderFormat",
+            "GetVideoDecoderConfigCount",
+            "GetVideoDecoderConfig",
+            "GetContentProtectionCaps",
+            "CheckCryptoKeyExchange",
+            "SetPrivateData",
+            "SetPrivateDataInterface",
+            // ID3D11VideoDevice1
+            "GetCryptoSessionPrivateDataSize",
+            "GetVideoDecoderCaps",
+            "CheckVideoDecoderDownsampling",
+            "RecommendVideoDecoderDownsampleParameters",
+        ],
+        Kind::VideoContext => join(&[&CHILD, &VIDEO_CONTEXT]),
+        Kind::VideoProcessorEnumerator => join(&[
+            &CHILD,
+            &[
+                "GetVideoProcessorContentDesc",
+                "CheckVideoProcessorFormat",
+                "GetVideoProcessorCaps",
+                "GetVideoProcessorRateConversionCaps",
+                "GetVideoProcessorCustomRate",
+                "GetVideoProcessorFilterRange",
+                // ID3D11VideoProcessorEnumerator1
+                "CheckVideoProcessorFormatConversion",
+            ],
+        ]),
+        Kind::VideoProcessor => join(&[&CHILD, &["GetContentDesc", "GetRateConversionCaps"]]),
+        Kind::VideoProcessorInputView | Kind::VideoProcessorOutputView => join(&[&CHILD, &["GetResource", "GetDesc"]]),
         Kind::InputLayout
         | Kind::VertexShader
         | Kind::PixelShader
@@ -566,6 +643,89 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
         | Kind::ComputeShader => CHILD.to_vec(),
     }
 }
+
+/// ID3D11VideoContext's methods after ID3D11DeviceChild's, then
+/// ID3D11VideoContext1's and ID3D11VideoContext2's.
+pub const VIDEO_CONTEXT: [&str; 76] = [
+    "GetDecoderBuffer",
+    "ReleaseDecoderBuffer",
+    "DecoderBeginFrame",
+    "DecoderEndFrame",
+    "SubmitDecoderBuffers",
+    "DecoderExtension",
+    "VideoProcessorSetOutputTargetRect",
+    "VideoProcessorSetOutputBackgroundColor",
+    "VideoProcessorSetOutputColorSpace",
+    "VideoProcessorSetOutputAlphaFillMode",
+    "VideoProcessorSetOutputConstriction",
+    "VideoProcessorSetOutputStereoMode",
+    "VideoProcessorSetOutputExtension",
+    "VideoProcessorGetOutputTargetRect",
+    "VideoProcessorGetOutputBackgroundColor",
+    "VideoProcessorGetOutputColorSpace",
+    "VideoProcessorGetOutputAlphaFillMode",
+    "VideoProcessorGetOutputConstriction",
+    "VideoProcessorGetOutputStereoMode",
+    "VideoProcessorGetOutputExtension",
+    "VideoProcessorSetStreamFrameFormat",
+    "VideoProcessorSetStreamColorSpace",
+    "VideoProcessorSetStreamOutputRate",
+    "VideoProcessorSetStreamSourceRect",
+    "VideoProcessorSetStreamDestRect",
+    "VideoProcessorSetStreamAlpha",
+    "VideoProcessorSetStreamPalette",
+    "VideoProcessorSetStreamPixelAspectRatio",
+    "VideoProcessorSetStreamLumaKey",
+    "VideoProcessorSetStreamStereoFormat",
+    "VideoProcessorSetStreamAutoProcessingMode",
+    "VideoProcessorSetStreamFilter",
+    "VideoProcessorSetStreamExtension",
+    "VideoProcessorGetStreamFrameFormat",
+    "VideoProcessorGetStreamColorSpace",
+    "VideoProcessorGetStreamOutputRate",
+    "VideoProcessorGetStreamSourceRect",
+    "VideoProcessorGetStreamDestRect",
+    "VideoProcessorGetStreamAlpha",
+    "VideoProcessorGetStreamPalette",
+    "VideoProcessorGetStreamPixelAspectRatio",
+    "VideoProcessorGetStreamLumaKey",
+    "VideoProcessorGetStreamStereoFormat",
+    "VideoProcessorGetStreamAutoProcessingMode",
+    "VideoProcessorGetStreamFilter",
+    "VideoProcessorGetStreamExtension",
+    "VideoProcessorBlt",
+    "NegotiateCryptoSessionKeyExchange",
+    "EncryptionBlt",
+    "DecryptionBlt",
+    "StartSessionKeyRefresh",
+    "FinishSessionKeyRefresh",
+    "GetEncryptionBltKey",
+    "NegotiateAuthenticatedChannelKeyExchange",
+    "QueryAuthenticatedChannel",
+    "ConfigureAuthenticatedChannel",
+    "VideoProcessorSetStreamRotation",
+    "VideoProcessorGetStreamRotation",
+    // ID3D11VideoContext1
+    "SubmitDecoderBuffers1",
+    "GetDataForNewHardwareKey",
+    "CheckCryptoSessionStatus",
+    "DecoderEnableDownsampling",
+    "DecoderUpdateDownsampling",
+    "VideoProcessorSetOutputColorSpace1",
+    "VideoProcessorSetOutputShaderUsage",
+    "VideoProcessorGetOutputColorSpace1",
+    "VideoProcessorGetOutputShaderUsage",
+    "VideoProcessorSetStreamColorSpace1",
+    "VideoProcessorSetStreamMirror",
+    "VideoProcessorGetStreamColorSpace1",
+    "VideoProcessorGetStreamMirror",
+    "VideoProcessorGetBehaviorHints",
+    // ID3D11VideoContext2
+    "VideoProcessorSetOutputHDRMetaData",
+    "VideoProcessorGetOutputHDRMetaData",
+    "VideoProcessorSetStreamHDRMetaData",
+    "VideoProcessorGetStreamHDRMetaData",
+];
 
 /// IDCompositionSurface's methods.
 const SURFACE: [&str; 5] = ["BeginDraw", "EndDraw", "SuspendDraw", "ResumeDraw", "Scroll"];
@@ -669,6 +829,17 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
     if matches!(kind, Kind::ShaderReflection | Kind::ReflectionBuffer | Kind::ReflectionVariable | Kind::ReflectionType) {
         return reflection_arg_count(kind, method);
     }
+    if matches!(
+        kind,
+        Kind::VideoDevice
+            | Kind::VideoContext
+            | Kind::VideoProcessorEnumerator
+            | Kind::VideoProcessor
+            | Kind::VideoProcessorInputView
+            | Kind::VideoProcessorOutputView
+    ) {
+        return video_arg_count(kind, method);
+    }
     Some(match method {
         "QueryInterface" => 2,
         "AddRef" | "Release" => 0,
@@ -739,6 +910,19 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "ResizeTarget" | "GetContainingOutput" | "GetLastPresentCount" | "GetFullscreenDesc" | "GetHwnd" | "GetRestrictToOutput"
         | "SetBackgroundColor" | "GetBackgroundColor" | "SetRotation" | "GetRotation" => 1,
         "IsTemporaryMonoSupported" => 0,
+        // IDXGISwapChain2, 3, 4
+        "SetSourceSize" | "GetSourceSize" | "CheckColorSpaceSupport" => 2,
+        "GetFrameLatencyWaitableObject" | "GetCurrentBackBufferIndex" => 0,
+        "SetMatrixTransform" | "GetMatrixTransform" | "SetColorSpace1" => 1,
+        "ResizeBuffers1" => 7,
+        "SetHDRMetaData" => 3,
+        // IDXGIOutput1 to 6
+        "GetDisplayModeList1" | "CheckOverlayColorSpaceSupport" => 4,
+        "FindClosestMatchingMode1" | "CheckOverlaySupport" => 3,
+        "GetDisplaySurfaceData1" | "CheckHardwareCompositionSupport" => 1,
+        "DuplicateOutput" => 2,
+        "DuplicateOutput1" => 5,
+        "SupportsOverlays" => 0,
         // ID3D11Device
         "CreateBuffer" | "CreateTexture1D" | "CreateTexture2D" | "CreateTexture3D" | "CreateShaderResourceView"
         | "CreateUnorderedAccessView" | "CreateRenderTargetView" | "CreateDepthStencilView" | "OpenSharedResource"
@@ -804,6 +988,59 @@ fn dcomp_arg_count(kind: Kind, method: &str) -> Option<usize> {
     })
 }
 
+/// The video interfaces' methods' arguments after `this` (#391): a
+/// pointer, handle, enum, BOOL or FLOAT a slot each; a SIZE by value
+/// two.
+fn video_arg_count(kind: Kind, method: &str) -> Option<usize> {
+    if !vtable_methods(kind).contains(&method) {
+        return None;
+    }
+    Some(match method {
+        "AddRef" | "Release" | "GetVideoDecoderProfileCount" => 0,
+        "GetDevice" | "GetResource" | "GetDesc" | "GetContentDesc" | "GetRateConversionCaps" | "GetVideoProcessorContentDesc"
+        | "GetVideoProcessorCaps" | "DecoderEndFrame" | "FinishSessionKeyRefresh" => 1,
+        "QueryInterface" | "SetPrivateDataInterface" | "CreateAuthenticatedChannel" | "CreateVideoProcessorEnumerator"
+        | "GetVideoDecoderProfile" | "GetVideoDecoderConfigCount" | "CheckVideoProcessorFormat" | "GetVideoProcessorRateConversionCaps"
+        | "GetVideoProcessorFilterRange" | "ReleaseDecoderBuffer" | "DecoderExtension" | "CheckCryptoSessionStatus"
+        | "DecoderUpdateDownsampling" => 2,
+        "GetPrivateData" | "SetPrivateData" | "CreateVideoDecoder" | "CreateVideoProcessor" | "CreateVideoDecoderOutputView"
+        | "CheckVideoDecoderFormat" | "GetVideoDecoderConfig" | "GetContentProtectionCaps" | "GetVideoProcessorCustomRate"
+        | "SubmitDecoderBuffers" | "SubmitDecoderBuffers1" | "NegotiateCryptoSessionKeyExchange" | "StartSessionKeyRefresh"
+        | "GetEncryptionBltKey" | "NegotiateAuthenticatedChannelKeyExchange" => 3,
+        "CreateCryptoSession" | "CreateVideoProcessorInputView" | "CreateVideoProcessorOutputView" | "CheckCryptoKeyExchange"
+        | "GetDecoderBuffer" | "DecoderBeginFrame" | "ConfigureAuthenticatedChannel" | "GetDataForNewHardwareKey"
+        | "DecoderEnableDownsampling" => 4,
+        "GetCryptoSessionPrivateDataSize" | "RecommendVideoDecoderDownsampleParameters" | "CheckVideoProcessorFormatConversion"
+        | "EncryptionBlt" | "QueryAuthenticatedChannel" | "VideoProcessorBlt" => 5,
+        "GetVideoDecoderCaps" | "CheckVideoDecoderDownsampling" | "VideoProcessorGetBehaviorHints" => 7,
+        "DecryptionBlt" => 8,
+        // (processor, ...)
+        "VideoProcessorSetOutputColorSpace" | "VideoProcessorGetOutputColorSpace" | "VideoProcessorSetOutputStereoMode"
+        | "VideoProcessorGetOutputStereoMode" | "VideoProcessorSetOutputColorSpace1" | "VideoProcessorGetOutputColorSpace1"
+        | "VideoProcessorSetOutputShaderUsage" | "VideoProcessorGetOutputShaderUsage" => 2,
+        "VideoProcessorSetOutputTargetRect" | "VideoProcessorGetOutputTargetRect" | "VideoProcessorSetOutputBackgroundColor"
+        | "VideoProcessorGetOutputBackgroundColor" | "VideoProcessorSetOutputAlphaFillMode" | "VideoProcessorGetOutputAlphaFillMode"
+        | "VideoProcessorGetOutputConstriction" | "VideoProcessorSetStreamFrameFormat" | "VideoProcessorGetStreamFrameFormat"
+        | "VideoProcessorSetStreamColorSpace" | "VideoProcessorGetStreamColorSpace" | "VideoProcessorSetStreamAutoProcessingMode"
+        | "VideoProcessorGetStreamAutoProcessingMode" | "VideoProcessorSetStreamColorSpace1" | "VideoProcessorGetStreamColorSpace1" => 3,
+        // (processor, BOOL, SIZE): a 32-bit caller pushes the SIZE's
+        // two LONGs.
+        "VideoProcessorSetOutputConstriction" => 4,
+        "VideoProcessorSetOutputExtension" | "VideoProcessorGetOutputExtension" | "VideoProcessorSetStreamSourceRect"
+        | "VideoProcessorGetStreamSourceRect" | "VideoProcessorSetStreamDestRect" | "VideoProcessorGetStreamDestRect"
+        | "VideoProcessorSetStreamAlpha" | "VideoProcessorGetStreamAlpha" | "VideoProcessorSetStreamPalette"
+        | "VideoProcessorGetStreamPalette" | "VideoProcessorSetStreamRotation" | "VideoProcessorGetStreamRotation"
+        | "VideoProcessorSetOutputHDRMetaData" | "VideoProcessorGetOutputHDRMetaData" => 4,
+        "VideoProcessorSetStreamOutputRate" | "VideoProcessorGetStreamOutputRate" | "VideoProcessorSetStreamPixelAspectRatio"
+        | "VideoProcessorGetStreamPixelAspectRatio" | "VideoProcessorSetStreamLumaKey" | "VideoProcessorGetStreamLumaKey"
+        | "VideoProcessorSetStreamFilter" | "VideoProcessorGetStreamFilter" | "VideoProcessorSetStreamExtension"
+        | "VideoProcessorGetStreamExtension" | "VideoProcessorSetStreamMirror" | "VideoProcessorGetStreamMirror"
+        | "VideoProcessorSetStreamHDRMetaData" | "VideoProcessorGetStreamHDRMetaData" => 5,
+        "VideoProcessorSetStreamStereoFormat" | "VideoProcessorGetStreamStereoFormat" => 8,
+        _ => return None,
+    })
+}
+
 /// A shader reflection's methods' arguments after `this`.
 fn reflection_arg_count(kind: Kind, method: &str) -> Option<usize> {
     if !vtable_methods(kind).contains(&method) {
@@ -860,13 +1097,37 @@ pub const IDCOMPOSITIONTRANSFORM: &str = "fd55faa7-37e0-4c20-95d2-9be45bc33f55";
 pub const IDCOMPOSITIONEFFECTGROUP: &str = "a7929a74-e6b2-4bd6-8b95-4040119ca34d";
 pub const IDCOMPOSITIONANIMATION: &str = "cbfd91d9-51b2-45e4-b3de-d19ccfb863c5";
 pub const IDXGIFACTORYMEDIA: &str = "41e7d1f2-a591-4f7b-a2e5-fa9c843e1c12";
+pub const IDXGIOUTPUT: &str = "ae02eedb-c735-4690-8d52-5a8dc20213aa";
+pub const IDXGIOUTPUTS: [&str; 6] = [
+    "00cddea8-939b-4b83-a340-a685226666cc",
+    "595e39d1-2724-4663-99b1-da969de28364",
+    "8a6bb301-7e7e-41f4-a8e0-5b32f7f99b18",
+    "dc7dca35-2196-414d-9f53-617884032a60",
+    "80a07424-ab52-42eb-833c-0c42fd282d98",
+    "068346e8-aaec-4b84-add7-137f513f77a1",
+];
+pub const IDXGISWAPCHAIN3: &str = "94d99bdb-f1f8-4ab0-b236-7da0170edab1";
+pub const ID3D11VIDEODEVICE: &str = "10ec4d5b-975a-4689-b9e4-d0aac30fe333";
+pub const ID3D11VIDEODEVICE1: &str = "29da1d51-1321-4454-804b-f5fc9f861f0f";
+pub const ID3D11VIDEOCONTEXT: &str = "61f21c45-3c0e-4a74-9cea-67100d9ad5e4";
+pub const ID3D11VIDEOCONTEXT1: &str = "a7f026da-a5f8-4487-a564-15e34357651e";
+pub const ID3D11VIDEOCONTEXT2: &str = "c4e7374c-6243-4d1b-ae87-52b4f740e261";
 
 /// The interfaces an object answers QueryInterface for with itself.
 pub fn interfaces(kind: Kind) -> &'static [&'static str] {
     match kind {
         Kind::Factory => &[IDXGIOBJECT, IDXGIFACTORY, IDXGIFACTORY1, IDXGIFACTORY2],
         Kind::Adapter => &[IDXGIOBJECT, IDXGIADAPTER, IDXGIADAPTER1, IDXGIADAPTER2],
-        Kind::Output => &[IDXGIOBJECT, "ae02eedb-c735-4690-8d52-5a8dc20213aa"],
+        Kind::Output => &[
+            IDXGIOBJECT,
+            IDXGIOUTPUT,
+            IDXGIOUTPUTS[0],
+            IDXGIOUTPUTS[1],
+            IDXGIOUTPUTS[2],
+            IDXGIOUTPUTS[3],
+            IDXGIOUTPUTS[4],
+            IDXGIOUTPUTS[5],
+        ],
         Kind::Device => &[ID3D11DEVICE, ID3D11DEVICE1],
         Kind::DxgiDevice => &[IDXGIOBJECT, IDXGIDEVICE, IDXGIDEVICE1, IDXGIDEVICE2, IDXGIDEVICE3],
         Kind::Context => &[ID3D11DEVICECHILD, "c0bfa96c-e089-44fb-8eaf-26f8796190da"],
@@ -875,6 +1136,9 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
             IDXGIDEVICESUBOBJECT,
             "310d36a0-d2e7-4c0a-aa04-6a9d23b8886a", // IDXGISwapChain
             "790a45f7-0d42-4876-983a-0a55cfe6f4aa", // IDXGISwapChain1
+            "a8be2ac4-199f-4946-b331-79599fb98de7", // IDXGISwapChain2
+            IDXGISWAPCHAIN3,
+            "3d585d5a-bd4a-489e-b1f4-3dbcb6452ffb", // IDXGISwapChain4
         ],
         Kind::Buffer => &[ID3D11DEVICECHILD, ID3D11RESOURCE, "48570b85-d1ee-4fcd-a250-eb350722b037"],
         Kind::Texture1D => &[ID3D11DEVICECHILD, ID3D11RESOURCE, "f8fb5c27-c6b3-4f75-a4c8-439af2ef564c"],
@@ -926,6 +1190,14 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::DcompTransform3DGroup => &[IDCOMPOSITIONEFFECT, IDCOMPOSITIONTRANSFORM3D],
         Kind::DcompEffectGroup => &[IDCOMPOSITIONEFFECT, IDCOMPOSITIONEFFECTGROUP],
         Kind::DcompAnimation => &[IDCOMPOSITIONANIMATION],
+        Kind::VideoDevice => &[ID3D11VIDEODEVICE, ID3D11VIDEODEVICE1],
+        Kind::VideoContext => &[ID3D11DEVICECHILD, ID3D11VIDEOCONTEXT, ID3D11VIDEOCONTEXT1, ID3D11VIDEOCONTEXT2],
+        Kind::VideoProcessorEnumerator => {
+            &[ID3D11DEVICECHILD, "31627037-53ab-4200-9061-05faa9ab45f9", "465217f2-5568-43cf-b5b9-f61d54531ca1"]
+        }
+        Kind::VideoProcessor => &[ID3D11DEVICECHILD, "1d7b0652-185f-41c6-85ce-0c5be3d4ae6c"],
+        Kind::VideoProcessorInputView => &[ID3D11DEVICECHILD, ID3D11VIEW, "11ec5a5f-51dc-4945-ab34-6e8c21300ea5"],
+        Kind::VideoProcessorOutputView => &[ID3D11DEVICECHILD, ID3D11VIEW, "a048285e-25a9-4527-bd93-d68b68c44254"],
     }
 }
 
@@ -1028,8 +1300,10 @@ mod tests {
         assert_eq!(total(Kind::Context), 115);
         assert_eq!(total(Kind::Factory), 25);
         assert_eq!(total(Kind::Adapter), 12);
-        assert_eq!(total(Kind::Output), 19);
-        assert_eq!(total(Kind::SwapChain), 29);
+        // IDXGIOutput6 (#391).
+        assert_eq!(total(Kind::Output), 29);
+        // IDXGISwapChain4 (#391).
+        assert_eq!(total(Kind::SwapChain), 41);
         assert_eq!(total(Kind::DxgiDevice), 18);
         assert_eq!(total(Kind::Texture2D), 11);
         assert_eq!(total(Kind::RenderTargetView), 9);
@@ -1087,6 +1361,21 @@ mod tests {
         // IDCompositionAnimation.
         assert_eq!(total(Kind::DcompEffectGroup), 6);
         assert_eq!(total(Kind::DcompAnimation), 9);
+        // #391: d3d11_1.h's ID3D11VideoDevice1, d3d11_4.h's
+        // ID3D11VideoContext2, ID3D11VideoProcessorEnumerator1.
+        assert_eq!(total(Kind::VideoDevice), 24);
+        assert_eq!(total(Kind::VideoContext), 83);
+        assert_eq!(total(Kind::VideoProcessorEnumerator), 14);
+        assert_eq!(total(Kind::VideoProcessor), 9);
+        assert_eq!(total(Kind::VideoProcessorInputView), 9);
+        assert_eq!(total(Kind::VideoProcessorOutputView), 9);
+        let at = |k, m: &str| vtable_methods(k).iter().position(|x| *x == m).unwrap();
+        assert_eq!(at(Kind::VideoContext, "VideoProcessorBlt"), 53);
+        assert_eq!(at(Kind::VideoContext, "VideoProcessorSetOutputColorSpace1"), 70);
+        assert_eq!(at(Kind::VideoContext, "VideoProcessorSetStreamColorSpace1"), 74);
+        assert_eq!(at(Kind::VideoDevice, "CreateVideoProcessorEnumerator"), 10);
+        assert_eq!(at(Kind::Output, "CheckOverlaySupport"), 24);
+        assert_eq!(at(Kind::SwapChain, "SetColorSpace1"), 38);
     }
 
     #[test]

@@ -1331,3 +1331,36 @@ fn copy_region_copies_bytes_of_buffers() {
     copy_region(&mut resources, 2, 0, [6, 0, 0], 1, 0, Some([0, 0, 0, 4, 1, 1]));
     assert_eq!(resources[&2].buffer().unwrap(), &vec![0, 0, 4, 5, 6, 7, 0, 0]);
 }
+
+#[test]
+fn views_of_a_video_texture_read_its_luma_or_its_chroma_plane() {
+    // WebRender draws an NV12 frame through two views of it: R8 reads
+    // the luma plane, R8G8 the half-size Cb, Cr plane after it (#391).
+    let mut t = Texture::new(super::super::video::NV12, 4, 2, 1, 1, 1);
+    t.data[0] = vec![10, 11, 12, 13, 20, 21, 22, 23, 100, 200, 101, 201];
+    let mut resources = HashMap::new();
+    resources.insert(1, texture(t));
+    let view = |format| View { resource: 1, format, dimension: 4, mips: 1, slices: 1, ..View::default() };
+    let stage = Stage {
+        resources: vec![Some(view(61)), Some(view(49))],
+        samplers: [Some(sampler(0)); 16],
+        ..Stage::default()
+    };
+    let uavs = core::cell::RefCell::new(Uavs::new());
+    let binds = Binds::new(&resources, &stage, &uavs);
+    let unorm = |v: u8| (f32::from(v) / 255.0).to_bits();
+    assert_eq!(binds.load(0, [3, 1, 0, 0], [0; 3])[0], unorm(23));
+    assert_eq!(binds.load(1, [1, 0, 0, 0], [0; 3])[..2], [unorm(101), unorm(201)]);
+    // The chroma plane is 2x1: its second texel's centre is at u 0.75.
+    assert_eq!(binds.load(1, [2, 0, 0, 0], [0; 3]), [0; 4]);
+    let chroma = binds.sample(1, 0, [0.75, 0.5, 0.0, 0.0], Lod::Level(0.0), None, [0; 3]);
+    assert_eq!((chroma[0] * 255.0).round(), 101.0);
+    assert_eq!((chroma[1] * 255.0).round(), 201.0);
+    let luma = binds.sample(0, 0, [0.125, 0.75, 0.0, 0.0], Lod::Level(0.0), None, [0; 3]);
+    assert_eq!((luma[0] * 255.0).round(), 20.0);
+    // Asked for their size (GetDimensions), the views give their plane's.
+    assert_eq!(binds.resinfo(0, 0)[..2], [4.0, 2.0]);
+    assert_eq!(binds.resinfo(1, 0)[..2], [2.0, 1.0]);
+    // A plain texture has no planes.
+    assert_eq!(Texture::new(28, 4, 2, 1, 1, 1).plane(61, 0), None);
+}
