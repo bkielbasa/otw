@@ -19,10 +19,15 @@ cd "$(dirname "$0")/.."
 DOTNET=$(command -v dotnet || echo "$HOME/.dotnet/dotnet")
 [ -x "$DOTNET" ] || { echo "build-dotnet-guests.sh: no .NET SDK (dotnet on PATH or ~/.dotnet)" >&2; exit 1; }
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+# No compiler server or MSBuild node left running afterwards: one outlives
+# the build by minutes and keeps the build host's job slot (its lock file
+# descriptor) held.
+export MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0
 out="$PWD/target/dotnet"
 for app in winforms:OtwForms wpf:OtwWpf eh:OtwEh; do
   dir=${app%%:*} name=${app##*:}
   "$DOTNET" publish "scripts/guests/dotnet/$dir/$name.csproj" -c Release -r win-x64 --self-contained \
-    -o "$out/$name" -p:BaseIntermediateOutputPath="$out/obj/$name/" -p:BaseOutputPath="$out/bin/$name/" --nologo -v quiet
+    -o "$out/$name" -p:BaseIntermediateOutputPath="$out/obj/$name/" -p:BaseOutputPath="$out/bin/$name/" --nologo -v quiet \
+    -p:UseSharedCompilation=false -nodeReuse:false
   echo "built $out/$name/$name.exe"
 done
