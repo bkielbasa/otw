@@ -1783,6 +1783,53 @@ mod tests {
     }
 
     #[test]
+    fn what_a_client_wrote_before_it_left_is_read_by_a_server_that_looks_later() {
+        // #446: a second NotepadNext that runs while the first is still
+        // drawing its window connects, writes its first frame, waits
+        // 100 ms for an answer and leaves. The first copy's server looks
+        // only when its event loop runs: as on Windows, the connection is
+        // there, the frame can be read, the answer finds nobody
+        // (ERROR_NO_DATA) and the next read sees the pipe broken.
+        const SERVER: u32 = 0x7A3C;
+        const CLIENT: u32 = 0x7A40;
+        let (server, mut sm) = crate::win32::nt6::testing::x64();
+        server.shared.borrow_mut().pid = SERVER;
+        let (client, mut cm) = crate::win32::nt6::testing::x64();
+        client.shared.borrow_mut().pid = CLIENT;
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let event = crate::win32::sync::dispatch(&server, &mut sm, "CreateEventW", &[0, 1, 0, 0]).unwrap().value as u32;
+        let name: Vec<u8> = "\\\\.\\pipe\\otw-test-446\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        sm.write_bytes(0x100, &name).unwrap();
+        cm.write_bytes(0x100, &name).unwrap();
+        let pipe = wide(call(&server, &mut sm, "CreateNamedPipeW", &[0x100, 3 | 0x4000_0000, 0, 255, 0, 0, 3000, 0])) as u32;
+        let overlapped = 0x300;
+        sm.write_u64(overlapped + 24, event as u64).unwrap();
+        assert_eq!(wide(call(&server, &mut sm, "ConnectNamedPipe", &[pipe as u64, overlapped as u64])), 0);
+        assert_eq!(server.shared.borrow().last_error, ERROR_IO_PENDING);
+        // The client comes, writes and goes before the server looks.
+        let end = wide(call(&client, &mut cm, "CreateFileW", &[0x100, 0xC000_0000, 0, 0, 3, 0x4000_0000, 0])) as u32;
+        assert_ne!(end, u32::MAX);
+        cm.write_bytes(0x500, b"\x07\0\0\0\0\0\0\0init!!!").unwrap();
+        assert_eq!(wide(call(&client, &mut cm, "WriteFile", &[end as u64, 0x500, 15, 0x510, 0])), 1);
+        assert!(call(&client, &mut cm, "CloseHandle", &[end as u64]).is_some());
+        // The server's event loop runs: the connection is there...
+        assert_eq!(wide(call(&server, &mut sm, "GetOverlappedResult", &[pipe as u64, overlapped as u64, 0x380, 0])), 1);
+        assert_eq!(crate::win32::sync::dispatch(&server, &mut sm, "WaitForSingleObject", &[event, 0]).unwrap().value, 0);
+        // ...with all the client wrote.
+        let read = 0x340;
+        assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x600, 0x1000, 0x610, read])), 1);
+        assert_eq!(sm.read_u32(0x610), Some(15));
+        assert_eq!(sm.read_bytes(0x600, 15).unwrap(), b"\x07\0\0\0\0\0\0\0init!!!");
+        // Its answer finds nobody; then the pipe is broken.
+        sm.write_bytes(0x700, b"\x01").unwrap();
+        assert_eq!(wide(call(&server, &mut sm, "WriteFile", &[pipe as u64, 0x700, 1, 0x710, 0])), 0);
+        assert_eq!(server.shared.borrow().last_error, ERROR_NO_DATA);
+        assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x600, 0x1000, 0x610, read])), 0);
+        assert_eq!(server.shared.borrow().last_error, ERROR_BROKEN_PIPE);
+        assert!(call(&server, &mut sm, "CloseHandle", &[pipe as u64]).is_some());
+    }
+
+    #[test]
     fn a_read_that_waits_unsets_the_event_a_read_done_at_once_set() {
         // #35: Qt's pipe reader reads what is there with an overlapped
         // ReadFile that completes at once (its event set), then starts one
