@@ -155,6 +155,18 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
         set_range(&mut ctx.shared.borrow_mut().vmem.ranges, address & !(PAGE - 1), (address + size + PAGE - 1) & !(PAGE - 1), Some(protect));
         return Ok(address & !(PAGE - 1));
     }
+    // Committing pages of a thread's stack: OTW maps a stack whole, so
+    // they are there. The .NET Framework's runtime, started by a native
+    // host, commits the reserved part of the thread's stack before it
+    // runs managed code on it (#444); refused, ICLRRuntimeHost::Start
+    // failed with E_FAIL (a 64-bit host: a fail-fast, stack overflow).
+    if address != 0 && kind & MEM_COMMIT != 0 && kind & MEM_RESERVE == 0 {
+        if let Some((_, base)) = thread_stack(ctx, memory, address) {
+            if address as u64 + size as u64 <= base.next_multiple_of(PAGE) as u64 {
+                return Ok(address & !(PAGE - 1));
+            }
+        }
+    }
     let mut shared = ctx.shared.borrow_mut();
     // Committing inside a reservation.
     if address != 0 {
@@ -428,16 +440,22 @@ const PAGE_GUARD: u32 = 0x100;
 /// above it, as on Windows, where the stack grows into the guard page.
 /// OTW maps a stack whole; this is how it is described.
 fn stack_query(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<[u32; 7]> {
+    let (limit, base) = thread_stack(ctx, memory, page)?;
+    Some(stack_region(limit, base, page))
+}
+
+/// The stack [StackLimit, StackBase) of a thread of the process (bounds
+/// from its TEB) that `address` is in.
+fn thread_stack(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> Option<(u32, u32)> {
     // NT_TIB's StackBase and StackLimit: pointer-sized, after ExceptionList.
     let width = memory.ptr_size();
     let mut tebs: Vec<u32> = ctx.shared.borrow().sync.tebs.values().copied().collect();
     tebs.push(memory.current_tib());
-    let (limit, base) = tebs.into_iter().filter(|&teb| teb != 0).find_map(|teb| {
+    tebs.into_iter().filter(|&teb| teb != 0).find_map(|teb| {
         let base = memory.read_u32(teb + width)?;
         let limit = memory.read_u32(teb + 2 * width)?;
-        (limit < base && page >= limit && page < base).then_some((limit, base))
-    })?;
-    Some(stack_region(limit, base, page))
+        (limit < base && address >= limit && address < base).then_some((limit, base))
+    })
 }
 
 /// The region of a stack [limit, base) that `page` is in (see
@@ -1183,6 +1201,40 @@ mod tests {
         let private = listed.values().filter(|p| !p.shared).count() as u64;
         assert_eq!(working_counts(&state, &layout), (listed.len() as u64, private));
         assert!(private < listed.len() as u64, "some pages are an image's");
+    }
+
+    /// The .NET Framework's runtime, started by a native host
+    /// (ICLRRuntimeHost::Start), commits the reserved part of the
+    /// thread's stack (#444): its pages are there, the commit succeeds.
+    #[test]
+    fn committing_a_threads_stack_succeeds() {
+        struct Teb(Vec<u8>);
+        impl GuestMemory for Teb {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+            fn current_tib(&self) -> u32 {
+                0x100
+            }
+        }
+        let ctx = ApiContext::default();
+        let mut memory = Teb(vec![0; 0x1000]);
+        let (limit, base) = (0x10_0000, 0x20_0000);
+        let _ = memory.write_u32(0x100 + 4, base);
+        let _ = memory.write_u32(0x100 + 8, limit);
+        // What clr.dll asked for: the stack above its guard page.
+        assert_eq!(alloc(&ctx, &mut memory, limit + PAGE, 0xF000, MEM_COMMIT, 0x04), Ok(limit + PAGE));
+        assert_eq!(alloc(&ctx, &mut memory, base - 0x10, 0x10, MEM_COMMIT, 0x04), Ok(base - PAGE));
+        // Past its top, or reserving there: not the stack's to give.
+        assert_eq!(alloc(&ctx, &mut memory, base - PAGE, 2 * PAGE, MEM_COMMIT, 0x04).ok(), None);
+        assert!(alloc(&ctx, &mut memory, limit + PAGE, PAGE, MEM_COMMIT | MEM_RESERVE, 0x04) != Ok(limit + PAGE));
     }
 
     #[test]
