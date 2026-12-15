@@ -1170,6 +1170,14 @@ fn messages_waiting(ctx: &ApiContext, thread: u32) -> bool {
     crate::win32::user::messages_for(&shared.gui, now, thread)
 }
 
+/// [`messages_waiting`], for a GetMessage call with this filter.
+fn messages_waiting_for(ctx: &ApiContext, thread: u32, filter: crate::win32::user::MessageFilter) -> bool {
+    crate::win32::xmsg::take(ctx);
+    let shared = ctx.shared.borrow();
+    let now = shared.ticks();
+    crate::win32::user::messages_for_filter(&shared.gui, now, thread, filter)
+}
+
 /// Thread-local storage of a 64-bit process: in each thread's TEB, where
 /// the program's own TlsGetValue and TlsSetValue keep it (native.rs).
 /// `teb` is the calling thread's.
@@ -2031,16 +2039,21 @@ fn message_park_ms(gui: &crate::win32::GuiState, thread: u32, now: u64) -> u64 {
 /// `MESSAGE_PARK_LIMIT_MS` passed (for what comes without a wake-up:
 /// a window another thread invalidated). Returns at once if one came
 /// meanwhile. For threads that park (`GuestMemory::parks_for_messages`).
-pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32) {
+/// Only what the GetMessage call's `filter` takes counts: a message it
+/// leaves (another window's) neither ends the park nor shortens it, else
+/// the call looked again at once, for good, without ever giving the lock
+/// up (#440).
+pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, filter: crate::win32::user::MessageFilter) {
     let pid = ctx.shared.borrow().pid;
     // (Interest first: what comes after this last look wakes the park.)
     let _interest = crate::win32::kobj::interest(pid, &[crate::win32::kobj::KEY_MESSAGES]);
-    if messages_waiting(ctx, thread) || memory.stopping() {
+    if messages_waiting_for(ctx, thread, filter) || memory.stopping() {
         return;
     }
     let ms = {
         let shared = ctx.shared.borrow();
-        message_park_ms(&shared.gui, thread, shared.ticks())
+        let now = shared.ticks();
+        crate::win32::user::next_timer_due_for(&shared.gui, thread, filter).map_or(MESSAGE_PARK_LIMIT_MS, |due| due.saturating_sub(now).min(MESSAGE_PARK_LIMIT_MS))
     };
     if ms == 0 {
         return;
@@ -4856,6 +4869,90 @@ mod tests {
         assert_eq!((message.message, message.wparam), (0x0113, 7), "WM_TIMER of timer 7");
         assert!(took >= std::time::Duration::from_millis(20) && took < std::time::Duration::from_millis(500), "{took:?}");
         assert!(thread.1.get() <= unwoken_looks(took.as_millis() as u64), "looked {} times in {took:?}", thread.1.get());
+    }
+
+    /// #440: .NET's SystemEvents thread waits in GetMessageW for its one
+    /// window (the broadcast window). With a message for another window
+    /// of the program waiting (a window gone, which every thread's loop
+    /// may take), the park looked at all the thread's messages, found
+    /// one, returned at once, and GetMessage, whose filter left that
+    /// message, looked again: for good, holding the process's lock, so no
+    /// other thread of the program made a call again and the WinForms
+    /// program never ended once its form closed. It now parks, giving the
+    /// lock up, until something the call takes comes (here its window's
+    /// timer), and leaves the other message where it is.
+    #[test]
+    fn get_message_for_one_window_parks_while_another_windows_message_waits() {
+        const MINE: u32 = 0x0001_0500;
+        const GONE: u32 = 0x0001_0900;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().pid = 0x7_600C;
+        let left = crate::win32::GuestMessage { hwnd: GONE, message: 0x0401, wparam: 1, lparam: 2 };
+        ctx.shared.borrow_mut().gui.posted.push_back(left);
+        let due = ctx.shared.borrow().ticks() + 40;
+        // A timer of another window, overdue, and one of the window the
+        // call is for.
+        ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: GONE, thread: 5, id: 3, interval: 1, proc_va: 0, due: 0 });
+        ctx.shared.borrow_mut().gui.timers.push(crate::win32::GuestTimer { hwnd: MINE, thread: 5, id: 7, interval: 40, proc_va: 0, due });
+        let returned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut thread = on_desktop();
+        let (lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "GetMessageW");
+        let other = {
+            let returned = returned.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                // Another thread's call, while GetMessage waits.
+                lock.acquire();
+                let after = returned.load(std::sync::atomic::Ordering::SeqCst);
+                lock.release();
+                after
+            })
+        };
+        let began = std::time::Instant::now();
+        let message = crate::win32::user::fetch_message(&ctx, &mut thread, MINE, 0, 0, true, true).expect("a message");
+        let took = began.elapsed();
+        returned.store(true, std::sync::atomic::Ordering::SeqCst);
+        drop(hold);
+        assert_eq!((message.hwnd, message.message, message.wparam), (MINE, 0x0113, 7), "WM_TIMER of its window's timer");
+        assert!(!other.join().unwrap(), "another thread got the lock while GetMessage waited");
+        assert!(thread.1.get() <= unwoken_looks(took.as_millis() as u64), "looked {} times in {took:?}", thread.1.get());
+        assert_eq!(ctx.shared.borrow().gui.posted.front(), Some(&left), "the other window's message stays");
+    }
+
+    #[test]
+    fn what_a_get_message_filter_leaves_does_not_count_as_waiting() {
+        use crate::win32::user::{messages_for, messages_for_filter, next_timer_due_for, MessageFilter};
+        let mut gui = crate::win32::GuiState::default();
+        let mine = MessageFilter { hwnd: 0x500, min: 0, max: 0 };
+        let any = MessageFilter::default();
+        // A message for a window gone: any loop of the thread's takes it,
+        // GetMessage for window 0x500 does not.
+        gui.posted.push_back(crate::win32::GuestMessage { hwnd: 0x900, message: 0x0401, wparam: 0, lparam: 0 });
+        assert!(messages_for(&gui, 1000, 5));
+        assert!(messages_for_filter(&gui, 1000, 5, any));
+        assert!(!messages_for_filter(&gui, 1000, 5, mine));
+        // Nor a range that leaves it out.
+        assert!(!messages_for_filter(&gui, 1000, 5, MessageFilter { hwnd: 0, min: 0x0100, max: 0x0109 }));
+        assert!(messages_for_filter(&gui, 1000, 5, MessageFilter { hwnd: 0, min: 0x0400, max: 0x0401 }));
+        // Another window's timer, overdue: not this call's, and not what
+        // it sleeps until either.
+        gui.posted.clear();
+        gui.timers.push(crate::win32::GuestTimer { hwnd: 0x900, thread: 5, id: 1, interval: 1, proc_va: 0, due: 900 });
+        assert!(messages_for(&gui, 1000, 5));
+        assert!(!messages_for_filter(&gui, 1000, 5, mine));
+        assert_eq!(next_timer_due_for(&gui, 5, mine), None);
+        assert_eq!(next_timer_due_for(&gui, 5, any), Some(900));
+        gui.timers.push(crate::win32::GuestTimer { hwnd: 0x500, thread: 5, id: 2, interval: 1, proc_va: 0, due: 1005 });
+        assert_eq!(next_timer_due_for(&gui, 5, mine), Some(1005));
+        assert!(!messages_for_filter(&gui, 1000, 5, mine));
+        assert!(messages_for_filter(&gui, 1005, 5, mine));
+        // Not for a range without WM_TIMER.
+        assert!(!messages_for_filter(&gui, 1005, 5, MessageFilter { hwnd: 0x500, min: 0x0100, max: 0x0109 }));
+        // WM_QUIT ends any GetMessage.
+        gui.timers.clear();
+        gui.quit = true;
+        assert!(messages_for_filter(&gui, 1000, 5, mine));
     }
 
     /// A thread of a program on a host whose pump returns at once (the X11

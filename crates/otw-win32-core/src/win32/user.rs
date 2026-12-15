@@ -4139,6 +4139,49 @@ pub fn next_timer_due(gui: &GuiState, thread: u32) -> Option<u64> {
     gui.timers.iter().filter(|t| timer_for(gui, t, thread)).map(|t| t.due).min()
 }
 
+/// What a GetMessage or PeekMessage call takes: messages of the window
+/// `hwnd` (and its children; 0: any) numbered `min..=max` (both 0: any).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MessageFilter {
+    pub hwnd: u32,
+    pub min: u32,
+    pub max: u32,
+}
+
+impl MessageFilter {
+    /// Whether a message numbered `message` is in the range.
+    fn wants(&self, message: u32) -> bool {
+        self.min == 0 && self.max == 0 || (self.min..=self.max).contains(&message)
+    }
+
+    /// Whether the window timer `timer` gives this call its WM_TIMER.
+    fn takes_timer(&self, timer: &GuestTimer) -> bool {
+        (self.hwnd == 0 || timer.hwnd == self.hwnd) && self.wants(WM_TIMER)
+    }
+}
+
+/// [`messages_for`], for a GetMessage call with this filter: only what
+/// [`fetch_message`] would take, or must handle (sent messages, input to
+/// route, WM_QUIT). With a message for another of the thread's windows
+/// waiting (or for a window gone, which every thread may take), a
+/// GetMessage for its one window (.NET's SystemEvents thread, on its
+/// broadcast window) must sleep, not look again at once (#440).
+pub fn messages_for_filter(gui: &GuiState, now: u64, thread: u32, filter: MessageFilter) -> bool {
+    let MessageFilter { hwnd, min, max } = filter;
+    gui.posted.iter().chain(&gui.queue).any(|m| owned_by(gui, m.hwnd, thread) && matches_filter(m, hwnd, min, max, gui))
+        || gui.thread_posted.iter().any(|(t, m)| *t == thread && matches_filter(m, hwnd, min, max, gui))
+        || gui.sent.iter().any(|s| !s.taken && gui.window(s.hwnd).is_some_and(|w| w.thread == thread))
+        || gui.sent.iter().any(|s| s.from == thread && s.callback.is_some() && s.result.is_some())
+        || input_waits_for(gui, thread)
+        || (gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread))
+        || gui.timers.iter().any(|t| t.due <= now && timer_for(gui, t, thread) && filter.takes_timer(t))
+}
+
+/// [`next_timer_due`], for a GetMessage call with this filter.
+pub fn next_timer_due_for(gui: &GuiState, thread: u32, filter: MessageFilter) -> Option<u64> {
+    gui.timers.iter().filter(|t| timer_for(gui, t, thread) && filter.takes_timer(t)).map(|t| t.due).min()
+}
+
 fn timer_for(gui: &GuiState, timer: &GuestTimer, thread: u32) -> bool {
     (timer.thread == 0 || timer.thread == thread) && owned_by(gui, timer.hwnd, thread)
 }
@@ -4371,7 +4414,7 @@ pub fn fetch_message(
             // after it slept up to 10 ms more with the lock held: VLC's
             // Qt thread in GetMessageW held vlc.exe's lock 60-70% of the
             // time, and its decoder threads queued for it (#176).
-            crate::win32::sync::park_for_messages(ctx, memory, thread);
+            crate::win32::sync::park_for_messages(ctx, memory, thread, MessageFilter { hwnd, min, max });
             continue;
         }
         memory.sync_memory();
