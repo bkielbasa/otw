@@ -40,7 +40,7 @@ pub mod roiid;
 mod ui10;
 pub mod win10;
 
-pub use display::set_graphics_mode;
+pub use display::{message_taken, set_graphics_mode};
 pub use process::Counters;
 
 #[derive(Debug, Default)]
@@ -75,6 +75,9 @@ pub struct State {
     pub input_scopes: HashMap<u32, Vec<u32>>,
     /// A 32-bit process's DEP (SetProcessDEPPolicy), once asked or set.
     pub dep: Option<win10::Dep>,
+    /// Each thread's message extra information (SetMessageExtraInfo),
+    /// where it is not 0.
+    pub message_extra: HashMap<u32, u64>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {

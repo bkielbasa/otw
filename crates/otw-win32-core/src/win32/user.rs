@@ -1591,7 +1591,12 @@ pub fn send_callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// (written at `msg`) goes to the thread's hooks first, with whether it is
 /// taken off the queue (PM_REMOVE). Qt's event dispatcher has one: it is
 /// where it lets itself be woken for posted events again (#126).
+/// A message taken off the queue also gives the thread its extra
+/// information (GetMessageExtraInfo), as on Windows.
 fn get_message_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, msg: u32, remove: bool) {
+    if remove {
+        crate::win32::nt6::message_taken(ctx, memory.current_thread());
+    }
     if ctx.shared.borrow().gui.hooks.iter().any(|h| h.kind == WH_GETMESSAGE) {
         let _ = call_hooks(ctx, memory, WH_GETMESSAGE, 0, 0, u32::from(remove), msg);
     }
@@ -8523,6 +8528,38 @@ mod tests {
         post(&ctx, 0x403);
         assert_eq!(call(&ctx, &mut qt, "PeekMessageA", &[MSG, 0, 0, 0, 1]).unwrap().value, 1);
         assert_eq!(qt.calls.len(), 2);
+    }
+
+    /// A message GetMessage or PeekMessage(PM_REMOVE) takes gives the
+    /// thread its extra information, as Windows 10.0.26100 does
+    /// (scripts/windows-oracle/wpfuser.cpp, #460): after
+    /// SetMessageExtraInfo(0x55), taking a posted WM_USER or WM_KEYDOWN
+    /// leaves GetMessageExtraInfo 0. PM_NOREMOVE takes nothing; another
+    /// thread's is its own.
+    #[test]
+    fn taking_a_message_gives_the_thread_its_extra_information() {
+        const MSG: u32 = 0x10_0000;
+        let ctx = ApiContext::default();
+        // (A 32-bit program's calls: the extra information's through the
+        // shared code's 32-bit path, as its imports go.)
+        fn call(ctx: &ApiContext, memory: &mut HookedThread, name: &str, args: &[u32]) -> u32 {
+            crate::win32::x86::call(ctx, memory, "USER32.dll", name, args)
+                .or_else(|| dispatch(ctx, memory, &ImportName::ByName(name.into()), args, 0))
+                .unwrap()
+                .value
+        }
+        let mut thread = HookedThread { thread: 4120, ..Default::default() };
+        let mut other = HookedThread { thread: 4100, ..Default::default() };
+        assert_eq!(call(&ctx, &mut other, "SetMessageExtraInfo", &[0x77]), 0);
+        for message in [0x0400, WM_KEYDOWN] {
+            assert_eq!(call(&ctx, &mut thread, "SetMessageExtraInfo", &[0x55]), 0);
+            ctx.shared.borrow_mut().gui.posted.push_back(GuestMessage { hwnd: 0, message, wparam: 0, lparam: 0 });
+            assert_eq!(call(&ctx, &mut thread, "PeekMessageA", &[MSG, 0, 0, 0, 0]), 1);
+            assert_eq!(call(&ctx, &mut thread, "GetMessageExtraInfo", &[]), 0x55, "PM_NOREMOVE");
+            assert_eq!(call(&ctx, &mut thread, "PeekMessageA", &[MSG, 0, 0, 0, 1]), 1);
+            assert_eq!(call(&ctx, &mut thread, "GetMessageExtraInfo", &[]), 0, "{message:#x} taken");
+        }
+        assert_eq!(call(&ctx, &mut other, "GetMessageExtraInfo", &[]), 0x77);
     }
 
     /// #137: the mouse over a window is made a message by the window's own

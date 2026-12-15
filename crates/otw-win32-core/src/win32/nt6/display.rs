@@ -36,7 +36,7 @@ pub const REFRESH_HZ: u32 = 60;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GdiFlush" | "GetMessageExtraInfo" => 0,
-        "GetLastInputInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
+        "GetLastInputInfo" | "SetMessageExtraInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
         | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" | "IsGUIThread" => 1,
         "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "GetGUIThreadInfo" | "WTSUnRegisterSessionNotificationEx"
         | "DwmExtendFrameIntoClientArea" => 2,
@@ -126,6 +126,17 @@ pub fn modes_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: 
     })
 }
 
+/// GetMessage or PeekMessage(PM_REMOVE) took a message off the thread's
+/// queue: the thread's extra information is now the message's, and no
+/// message OTW queues carries any (posted ones have none on Windows
+/// either; input has what SendInput gave, which OTW's input never sets).
+pub fn message_taken(ctx: &ApiContext, thread: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    if !shared.nt6.message_extra.is_empty() {
+        shared.nt6.message_extra.remove(&thread);
+    }
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     if let Some(value) = modes_api(ctx, memory, name, a) {
@@ -173,10 +184,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // queue, so each is a GUI thread already. Firefox's GPU process
         // asserts IsGUIThread(TRUE) and crashed on the stub's 0 (#192).
         "IsGUIThread" => 1,
-        // The extra information of the last input message: none (0), so
-        // mouse messages are the mouse's, not a pen's or touch's (those
-        // carry 0xFF515700 in Windows).
-        "GetMessageExtraInfo" => 0,
+        // The thread's message extra information: what it set last
+        // (SetMessageExtraInfo), or that of the last message it took
+        // (`message_taken`). OTW's input carries none (0), so mouse
+        // messages are the mouse's, not a pen's or touch's (those carry
+        // 0xFF515700 in Windows).
+        "GetMessageExtraInfo" => {
+            let thread = memory.current_thread();
+            ctx.shared.borrow().nt6.message_extra.get(&thread).copied().unwrap_or(0)
+        }
+        // (LPARAM): the thread's from now on (all 64 bits in a 64-bit
+        // process), the one it replaces returned. WPF's dispatcher sets it
+        // as it processes its queue (#460).
+        "SetMessageExtraInfo" => {
+            let thread = memory.current_thread();
+            let mut shared = ctx.shared.borrow_mut();
+            let before = if a[0] != 0 { shared.nt6.message_extra.insert(thread, a[0]) } else { shared.nt6.message_extra.remove(&thread) };
+            before.unwrap_or(0)
+        }
         // (thread, GUITHREADINFO): the active, focus and capture windows
         // and the caret, which OTW keeps for the whole process. cbSize is
         // 72 in a 64-bit process (handles are 8 bytes), 48 in a 32-bit one.
@@ -601,6 +626,56 @@ mod tests {
         let (ctx, mut memory) = x64();
         assert_eq!(super::arg_count("GetMessageExtraInfo"), Some(0));
         assert_eq!(call(&ctx, &mut memory, "GetMessageExtraInfo", &[]) & 0xFFFF_FF00, 0);
+    }
+
+    /// Sparse memory as seen from thread `.1`.
+    struct OnThread<'a>(&'a mut crate::win32::nt6::testing::Sparse, u32);
+    impl GuestMemory for OnThread<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.0.ptr_size()
+        }
+        fn current_thread(&self) -> u32 {
+            self.1
+        }
+    }
+
+    #[test]
+    fn message_extra_info_is_each_threads_own_and_set_returns_the_one_before() {
+        // WPF's dispatcher calls SetMessageExtraInfo as it processes its
+        // queue (#460). Windows 10.0.26100 (scripts/windows-oracle/
+        // wpfuser.cpp, 64-bit): Get 0 at first; Set(0x1234) -> 0, Get
+        // 0x1234; Set(0x0123456789abcdef) -> 0x1234, Get all 64 bits; a
+        // second thread: Get 0, Set(7) -> 0, Get 7; the first's unchanged.
+        let (ctx, mut memory) = x64();
+        let set = |memory: &mut OnThread, value: u64| super::call(&ctx, memory, "SetMessageExtraInfo", &[value]).unwrap();
+        let get = |memory: &mut OnThread| super::call(&ctx, memory, "GetMessageExtraInfo", &[]).unwrap();
+        assert_eq!(super::arg_count("SetMessageExtraInfo"), Some(1));
+        let mut first = OnThread(&mut memory, 1);
+        assert_eq!(get(&mut first), 0);
+        assert_eq!(set(&mut first, 0x1234), 0);
+        assert_eq!(get(&mut first), 0x1234);
+        assert_eq!(set(&mut first, 0x0123_4567_89AB_CDEF), 0x1234);
+        assert_eq!(get(&mut first), 0x0123_4567_89AB_CDEF);
+        let mut second = OnThread(first.0, 2);
+        assert_eq!(get(&mut second), 0);
+        assert_eq!(set(&mut second, 7), 0);
+        assert_eq!(get(&mut second), 7);
+        let mut first = OnThread(second.0, 1);
+        assert_eq!(get(&mut first), 0x0123_4567_89AB_CDEF);
+        // A message taken off the first thread's queue is its extra
+        // information now (a posted one's: 0); the second's stays.
+        super::message_taken(&ctx, 1);
+        assert_eq!(get(&mut first), 0);
+        assert_eq!(get(&mut OnThread(first.0, 2)), 7);
     }
 
     #[test]
