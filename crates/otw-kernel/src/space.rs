@@ -945,11 +945,23 @@ impl AddressSpace {
         let revoked = inner.take_executable(start & !0xFFF, (start + size + 0xFFF) & !0xFFF);
         if !revoked.is_empty() {
             inner.push(cursor.0, Change::Execute);
+            // The program is changing its code's protection, a JIT about
+            // to write it or done writing it: every CPU drops what it
+            // translated there (#522). An x86 JIT need not call
+            // FlushInstructionCache, and another CPU's write does not
+            // reach this CPU's translations; a TLB flush leaves them, and
+            // the blocks chained to them, in place.
+            for &(start, end) in &revoked {
+                inner.push(cursor.0, Change::Code { start, end });
+            }
         }
         drop(inner);
         if !revoked.is_empty() {
             self.bump();
             let _ = uc.ctl_flush_tlb();
+            for &(start, end) in &revoked {
+                remove_translations(uc, start, end);
+            }
             self.barrier(cursor.0);
         }
     }
@@ -1115,6 +1127,35 @@ mod tests {
         space.flush_code(&mut uc, &mut cursor, RX, RX + 10);
         assert!(space.allow_execute(&mut uc, &mut cursor, RX, RX + 0x2000));
         assert_eq!(run_eax(&mut uc, RX), 2, "the code written meanwhile runs");
+    }
+
+    /// #522: a JIT on one CPU makes its code writable, rewrites it and
+    /// makes it executable again, without FlushInstructionCache (x86 does
+    /// not need it): another CPU that ran the old code runs the new.
+    #[test]
+    fn code_another_cpu_rewrote_behind_a_protection_change_runs_anew() {
+        use unicorn_engine::{Arch, Mode};
+        const RX: u64 = 0x40_0000;
+        let space = Arc::new(AddressSpace::new());
+        space.keep_data_from_running();
+        let mut jit = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut other = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        assert!(space.install_dep(&mut jit).unwrap().is_some());
+        assert!(space.install_dep(&mut other).unwrap().is_some());
+        let mut cursor = space.attach(&mut jit);
+        let mut theirs = space.attach(&mut other);
+        assert!(space.map(&mut jit, &mut cursor, RX, 0x2000));
+        assert!(space.allow_execute(&mut jit, &mut cursor, RX, RX + 0x2000));
+        jit.mem_write(RX, &mov_eax(1)).unwrap();
+        space.sync(&mut other, &mut theirs);
+        assert_eq!(run_eax(&mut other, RX), 1);
+        // VirtualProtect(RW), the write, VirtualProtect(RX).
+        space.forbid_execute(&mut jit, &mut cursor, RX, 0x2000);
+        jit.mem_write(RX, &mov_eax(2)).unwrap();
+        space.forbid_execute(&mut jit, &mut cursor, RX, 0x2000);
+        assert!(space.allow_execute(&mut jit, &mut cursor, RX, RX + 0x2000));
+        space.sync(&mut other, &mut theirs);
+        assert_eq!(run_eax(&mut other, RX), 2, "the other CPU runs the rewritten code");
     }
 
     #[test]
