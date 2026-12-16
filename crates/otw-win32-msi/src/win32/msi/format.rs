@@ -2,7 +2,8 @@
 //! (an installed file's path), `[$Component]` (its folder), `[%NAME]` (the
 //! environment), `[1]` (a record field), `[\x]` (the character x), `[~]`
 //! (a NUL). Brackets nest (`[[Indirect]]`); a `{...}` group disappears when
-//! something inside it was not set.
+//! something inside it was not set, and one with no reference in it stays
+//! as it is, braces and all (`CLSID\{...}`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -89,6 +90,13 @@ fn expand(chars: &[char], mut at: usize, resolve: &dyn Fn(&str) -> Option<String
                     out.extend(&chars[at..]);
                     break;
                 };
+                // A group with no reference in it stays as it is, braces
+                // and all (a class ID: `CLSID\{...}`).
+                if !chars[at + 1..close].contains(&'[') {
+                    out.extend(&chars[at..=close]);
+                    at = close + 1;
+                    continue;
+                }
                 let (group, group_complete) = expand(&chars[..close], at + 1, resolve, None);
                 if group_complete {
                     out.push_str(&group);
@@ -135,5 +143,9 @@ mod tests {
         assert_eq!(format("[Missing]", &resolve), "");
         assert_eq!(format("unclosed [bracket", &resolve), "unclosed [bracket");
         assert_eq!(format("#1", &resolve), "#1");
+        // A group with nothing to expand keeps its braces: the class IDs
+        // of a package's COM registrations (#483).
+        assert_eq!(format("CLSID\\{0E5C4C4A-1B2B-4C3D-8E9F-A0B1C2D3E4F5}\\InprocServer32", &resolve), "CLSID\\{0E5C4C4A-1B2B-4C3D-8E9F-A0B1C2D3E4F5}\\InprocServer32");
+        assert_eq!(format("{x}{ [ProductVersion]}", &resolve), "{x} 14.44");
     }
 }
