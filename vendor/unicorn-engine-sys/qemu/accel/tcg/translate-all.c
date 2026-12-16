@@ -1140,37 +1140,50 @@ static void uc_loop_exit(struct uc_struct *uc)
     cpu_loop_exit(uc->cpu);
 }
 
-static void uc_invalidate_tb(struct uc_struct *uc, uint64_t start_addr, size_t len) 
+/*
+ * OTW (#522): the guest-physical range [start_addr, start_addr + len) is
+ * found in the memory map region by region, and each region's part is
+ * dropped at its own RAM offsets. Unicorn turned only the first address
+ * into a RAM offset, through the CPU's TLB, and dropped that offset plus
+ * the length: past the first region it dropped another block's
+ * translations and kept the range's own, and when the TLB would not let
+ * the first page be fetched (a TLB hook denying execution, a page being
+ * written by a JIT) it dropped nothing at all.
+ */
+static void uc_invalidate_tb(struct uc_struct *uc, uint64_t start_addr, size_t len)
 {
-    tb_page_addr_t start, end;
+    uint64_t addr = start_addr;
+    uint64_t end_addr = start_addr + len;
+    int left = 0, right = uc->mapped_block_count, i;
 
-    uc->nested_level++;
-    if (sigsetjmp(uc->jmp_bufs[uc->nested_level - 1], 0) != 0) {
-        // We a get cpu fault in get_page_addr_code, ignore it.
-        uc->nested_level--;
-        return;
+    if (end_addr < start_addr) {
+        end_addr = UINT64_MAX;
     }
-
-    // GPA to ram addr
-    // https://raw.githubusercontent.com/android/platform_external_qemu/master/docs/QEMU-MEMORY-MANAGEMENT.TXT
-    // start_addr : GPA
-    // start (returned): ram addr
-    // (GPA -> HVA via memory_region_get_ram_addr(mr) + GPA + block->host,
-    // GVA -> GPA via tlb & softmmu
-    // HVA -> HPA via host mmu)
-    start = get_page_addr_code(uc->cpu->env_ptr, start_addr) & (target_ulong)(-1);
-
-    uc->nested_level--;
-
-    // For 32bit target.
-    end = (start + len) & (target_ulong)(-1);
-
-    // We get a wrap?
-    if (start > end) {
-        return;
+    /* The first region ending after addr (the blocks are sorted). */
+    while (left < right) {
+        int mid = left + (right - left) / 2;
+        if (uc->mapped_blocks[mid]->end <= addr) {
+            left = mid + 1;
+        } else {
+            right = mid;
+        }
     }
+    for (i = left; i < uc->mapped_block_count && addr < end_addr; i++) {
+        MemoryRegion *mr = uc->mapped_blocks[i];
+        uint64_t from, to;
+        ram_addr_t base;
 
-    tb_invalidate_phys_range(uc, start, end);
+        if (mr->addr >= end_addr) {
+            break;
+        }
+        from = MAX(addr, mr->addr);
+        to = MIN(end_addr, mr->end);
+        if (from < to && memory_region_is_ram(mr) && mr->ram_block) {
+            base = memory_region_get_ram_addr(mr);
+            tb_invalidate_phys_range(uc, base + (from - mr->addr), base + (to - mr->addr));
+        }
+        addr = to;
+    }
 }
 
 static uc_err uc_gen_tb(struct uc_struct *uc, uint64_t addr, uc_tb *out_tb) 

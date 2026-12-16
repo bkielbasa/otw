@@ -34,6 +34,16 @@ shared host memory, and so that hooks can run guest code:
   one a handler had mended) came as a double fault, interrupt 8, and its
   third as a triple fault that halted the CPU.
 
+- `qemu/accel/tcg/translate-all.c` (#522): `uc_invalidate_tb` (behind
+  `uc_ctl_remove_cache` and every unmap) finds the range in the memory map
+  region by region and drops each part's translations at that region's own
+  RAM offsets. Unicorn turned only the first address into a RAM offset,
+  through the CPU's TLB, and dropped that offset plus the length: across
+  two regions it dropped another block's translations and kept the range's
+  own, and where the TLB would not let the first page be fetched (OTW's DEP
+  hook, a JIT's code while it is written) it dropped nothing. Another CPU's
+  rewritten code then ran as it was translated before.
+
 - `qemu/accel/tcg/atomic_template.h`: the exchange helpers (`xchg`, and so
   every `xchg` with memory) and the min/max read-modify-write helpers use host
   atomics; Unicorn had a plain load and store, so two CPUs could both take a

@@ -636,9 +636,7 @@ impl AddressSpace {
                     let _ = uc.mem_unmap(*start, *size);
                 }
                 Change::Execute => flush = true,
-                Change::Code { start, end } => {
-                    let _ = uc.ctl_remove_cache(*start, *end);
-                }
+                Change::Code { start, end } => remove_translations(uc, *start, *end),
             }
         }
         let mut inner = self.lock();
@@ -991,7 +989,8 @@ impl AddressSpace {
 
 /// Drop a CPU's translations of the code in [start, end): all of them
 /// for an empty or huge range (FlushInstructionCache(NULL, 0) means the
-/// whole process).
+/// whole process). Unicorn drops them region by region, whatever the
+/// CPU's TLB says of the pages (OTW.md, #522).
 pub fn remove_translations(uc: &mut Unicorn<'_, ()>, start: u64, end: u64) {
     if end <= start || end - start > 0x100_0000 {
         let _ = uc.ctl_flush_tb();
@@ -1062,6 +1061,60 @@ mod tests {
         assert_eq!(run_eax(&mut second, RX), 1, "not yet: the other CPU has not entered the system");
         space.sync(&mut second, &mut other);
         assert_eq!(run_eax(&mut second, RX), 2);
+    }
+
+    /// #522: code flushed across two regions next to each other, whose
+    /// memory Unicorn keeps apart (another region's in between): the
+    /// second region's rewritten code runs, not its old translation.
+    #[test]
+    fn flushed_code_across_two_regions_runs_anew_in_both() {
+        use unicorn_engine::{Arch, Mode};
+        const RX: u64 = 0x40_0000;
+        const RW: u64 = 0x80_0000;
+        let space = AddressSpace::new();
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut cursor = space.attach(&mut uc);
+        let first = SharedMemory::new(0x1000).unwrap();
+        let between = SharedMemory::new(0x1000).unwrap();
+        let second = SharedMemory::new(0x1000).unwrap();
+        assert!(space.map_memory(&mut uc, &mut cursor, RX, 0x1000, first, 0));
+        assert!(space.map_memory(&mut uc, &mut cursor, 0x100_0000, 0x1000, between, 0));
+        assert!(space.map_memory(&mut uc, &mut cursor, RX + 0x1000, 0x1000, second.clone(), 0));
+        assert!(space.map_memory(&mut uc, &mut cursor, RW, 0x1000, second, 0));
+        uc.mem_write(RW, &mov_eax(1)).unwrap();
+        assert_eq!(run_eax(&mut uc, RX + 0x1000), 1);
+        uc.mem_write(RW, &mov_eax(2)).unwrap();
+        space.flush_code(&mut uc, &mut cursor, RX + 0x800, RX + 0x1010);
+        assert_eq!(run_eax(&mut uc, RX + 0x1000), 2, "the second region's new code runs");
+    }
+
+    /// #522: a JIT rewrites its code while the pages are not executable
+    /// (W^X) and flushes then, the CPU stopped in that code: the flush
+    /// reaches the translations though the TLB would not let the page be
+    /// fetched, and the new code runs once it is executable again.
+    #[test]
+    fn code_flushed_while_not_executable_runs_anew() {
+        use unicorn_engine::{Arch, Mode};
+        const RX: u64 = 0x40_0000;
+        const RW: u64 = 0x80_0000;
+        let space = Arc::new(AddressSpace::new());
+        space.keep_data_from_running();
+        let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        assert!(space.install_dep(&mut uc).unwrap().is_some());
+        let mut cursor = space.attach(&mut uc);
+        let memory = SharedMemory::new(0x2000).unwrap();
+        assert!(space.map_memory(&mut uc, &mut cursor, RX, 0x2000, memory.clone(), 0));
+        assert!(space.map_memory(&mut uc, &mut cursor, RW, 0x2000, memory, 0));
+        assert!(space.allow_execute(&mut uc, &mut cursor, RX, RX + 0x2000));
+        uc.mem_write(RW, &mov_eax(1)).unwrap();
+        assert_eq!(run_eax(&mut uc, RX), 1);
+        space.forbid_execute(&mut uc, &mut cursor, RX, 0x2000);
+        // Stopped in that code: the TLB hook lets no probe of its page by.
+        uc.reg_write(unicorn_engine::RegisterX86::RIP, RX).unwrap();
+        uc.mem_write(RW, &mov_eax(2)).unwrap();
+        space.flush_code(&mut uc, &mut cursor, RX, RX + 10);
+        assert!(space.allow_execute(&mut uc, &mut cursor, RX, RX + 0x2000));
+        assert_eq!(run_eax(&mut uc, RX), 2, "the code written meanwhile runs");
     }
 
     #[test]
