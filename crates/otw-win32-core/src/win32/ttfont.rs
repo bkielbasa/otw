@@ -1746,6 +1746,13 @@ impl Font {
 /// drawing its text as ExtTextOut would. The DC's colour, background mode
 /// and alignment are as they were afterwards.
 pub fn draw_text_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], color: u32) {
+    draw_text_in(ctx, memory, hdc, x, y, units, color, None);
+}
+
+/// `draw_text_at`, clipped to a rectangle (ExtTextOut's ETO_CLIPPED) when
+/// one is given: a control's text cut at its cell, a column of a list.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], color: u32, clip: Option<crate::win32::gfx::Rect>) {
     let saved = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return };
@@ -1756,7 +1763,8 @@ pub fn draw_text_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x:
         (saved, dc.attrs.clone())
     };
     let ((color, mode, align), attrs) = saved;
-    text_out(ctx, memory, hdc, &attrs, x, y, 0, None, units, None);
+    let options = if clip.is_some() { ETO_CLIPPED } else { 0 };
+    text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
     if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
         dc.attrs.text_color = color;
         dc.attrs.bk_mode = mode;

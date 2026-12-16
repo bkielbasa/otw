@@ -1214,9 +1214,270 @@ fn client_size(ctx: &ApiContext, hwnd: u32) -> (i32, i32) {
         .unwrap_or((0, 0))
 }
 
+/// A small icon's size (SM_CXSMICON): the least a row is high, as
+/// Windows makes it even without an image list.
+const SMALL_ICON: i32 = 16;
+/// LVM_GETITEMRECT's parts.
+const LVIR_BOUNDS: u32 = 0;
+const LVIR_ICON: u32 = 1;
+const LVIR_LABEL: u32 = 2;
+const LVIR_SELECTBOUNDS: u32 = 3;
+/// LVHITTESTINFO's flags.
+const LVHT_NOWHERE: u32 = 0x1;
+const LVHT_ONITEMICON: u32 = 0x2;
+const LVHT_ONITEMLABEL: u32 = 0x4;
+const LVHT_ONITEMSTATEICON: u32 = 0x8;
+const LVHT_ABOVE: u32 = 0x8;
+const LVHT_BELOW: u32 = 0x10;
+const LVHT_TORIGHT: u32 = 0x20;
+const LVHT_TOLEFT: u32 = 0x40;
+const LVS_EX_FULLROWSELECT: u32 = 0x20;
+/// LVFINDINFO's flags: by lParam, by text (whole or its start), around
+/// to the first item.
+const LVFI_PARAM: u32 = 0x1;
+const LVFI_STRING: u32 = 0x2;
+const LVFI_PARTIAL: u32 = 0x8;
+const LVFI_WRAP: u32 = 0x20;
+/// LVM_SETCOLUMNWIDTH's widths that measure: the widest text, or the
+/// header's (the last column: the rest of the list).
+const LVSCW_AUTOSIZE: i32 = -1;
+const LVSCW_AUTOSIZE_USEHEADER: i32 = -2;
+/// What Windows adds to the widest text of an autosized column, and to
+/// its header's text.
+const TRAILING_LABEL_PADDING: i32 = 12;
+const TRAILING_HEADER_PADDING: i32 = 11;
+
+/// The font a list view measures and draws its text in (#525): a
+/// TrueType WM_SETFONT font (WinForms' Segoe UI 9) with its own face, as
+/// GetTextExtentPoint32 measures it and ExtTextOut draws it; else OTW's
+/// bitmap face, as before. The tree view's too.
+pub(crate) struct ListFont {
+    handle: u32,
+    truetype: Option<crate::win32::ttfont::Font>,
+}
+
+impl ListFont {
+    pub(crate) fn of(ctx: &ApiContext, hwnd: u32) -> Self {
+        let shared = ctx.shared.borrow();
+        let handle = shared.gui.window(hwnd).map_or(0, |w| w.font);
+        let truetype = if handle == 0 { None } else { crate::win32::ttfont::handle_font(&shared, handle) };
+        Self { handle, truetype }
+    }
+
+    /// Text's width, as GetTextExtentPoint32 measures it in the font.
+    pub(crate) fn width(&self, text: &[u8]) -> i32 {
+        match &self.truetype {
+            Some(font) => font.ansi_width(text),
+            None => user::text_width(text),
+        }
+    }
+
+    /// The font's cell height (tmHeight).
+    fn text_height(&self) -> i32 {
+        self.truetype.as_ref().map_or(ROW_HEIGHT - 2, |font| font.text_metrics().height)
+    }
+
+    /// A row of the report, list and small icon views: the font's height
+    /// or the small images', and a pixel, as Windows makes it (17 for
+    /// Segoe UI 9). The bitmap face keeps OTW's 16.
+    fn row_height(&self, image: Option<(i32, i32)>) -> i32 {
+        match &self.truetype {
+            Some(_) => self.text_height().max(image.map_or(SMALL_ICON, |i| i.1)) + 1,
+            None => ROW_HEIGHT,
+        }
+    }
+
+    /// The column header's height: the font's and a border.
+    fn header_height(&self) -> i32 {
+        match &self.truetype {
+            Some(_) => self.text_height() + 4,
+            None => HEADER_HEIGHT,
+        }
+    }
+
+    /// Where text goes down in a cell `top`..`top + height`: in its
+    /// middle (the bitmap face a pixel under a row's top, as before).
+    pub(crate) fn text_top(&self, top: i32, height: i32) -> i32 {
+        match &self.truetype {
+            Some(_) => top + (height - self.text_height()) / 2,
+            None => top + (height - ROW_HEIGHT) / 2 + 1,
+        }
+    }
+
+    /// Text cut to `room` pixels with an ellipsis at its end when it is
+    /// wider, as a column's text is (DrawText's DT_END_ELLIPSIS).
+    fn fit(&self, text: &[u8], room: i32) -> Vec<u8> {
+        ellipsize(text, room, |t| self.width(t))
+    }
+}
+
+/// `text` as it fits in `room` pixels, measured by `width`: all of it,
+/// or as much as fits before "...", or "..." alone (clipped where it is
+/// drawn) when nothing does (DT_END_ELLIPSIS).
+fn ellipsize(text: &[u8], room: i32, width: impl Fn(&[u8]) -> i32) -> Vec<u8> {
+    if width(text) <= room {
+        return text.to_vec();
+    }
+    let dots = width(b"...");
+    let kept = (0..text.len()).rev().find(|&n| width(&text[..n]) + dots <= room).unwrap_or(0);
+    [&text[..kept], b"..."].concat()
+}
+
+/// A text a list draws in its TrueType font after painting the rest:
+/// where, clipped to what, in which colour.
+pub(crate) struct ListText {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) text: Vec<u8>,
+    pub(crate) clip: crate::win32::gfx::Rect,
+    pub(crate) color: u32,
+}
+
+/// Draw the texts in the list's TrueType font with its face.
+fn draw_list_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, font: &ListFont, texts: &[ListText]) {
+    if texts.is_empty() {
+        return;
+    }
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.font = font.handle;
+    }
+    for text in texts {
+        let units = unicode::ansi_to_wide(&text.text);
+        crate::win32::ttfont::draw_text_in(ctx, memory, hdc, text.x, text.y, &units, crate::win32::gfx::rgb_to_colorref(text.color), Some(text.clip));
+    }
+}
+
+/// An item's parts, in the list's client coordinates (LVM_GETITEMRECT):
+/// all of it, its image, its label, what is highlighted when it is
+/// selected, and its checkbox.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ItemRects {
+    bounds: crate::win32::gfx::Rect,
+    icon: crate::win32::gfx::Rect,
+    label: crate::win32::gfx::Rect,
+    select: crate::win32::gfx::Rect,
+    state: Option<crate::win32::gfx::Rect>,
+    /// Where the label's text is (and its margins): what a hit test
+    /// finds the label at.
+    text: crate::win32::gfx::Rect,
+}
+
+impl ItemRects {
+    fn part(&self, code: u32) -> Option<crate::win32::gfx::Rect> {
+        Some(match code {
+            LVIR_BOUNDS => self.bounds,
+            LVIR_ICON => self.icon,
+            LVIR_LABEL => self.label,
+            LVIR_SELECTBOUNDS => self.select,
+            _ => return None,
+        })
+    }
+
+    /// What of the item (x, y) is on (LVHT_*), if any: its checkbox,
+    /// its image or its label's text.
+    fn hit(&self, x: i32, y: i32) -> Option<u32> {
+        if self.state.is_some_and(|s| s.contains(x, y)) {
+            Some(LVHT_ONITEMSTATEICON)
+        } else if self.icon.contains(x, y) {
+            Some(LVHT_ONITEMICON)
+        } else if self.text.contains(x, y) {
+            Some(LVHT_ONITEMLABEL)
+        } else {
+            None
+        }
+    }
+}
+
+/// What a report view's row is laid out with.
+struct ReportLayout<'a> {
+    header: i32,
+    row_height: i32,
+    columns: &'a [(Vec<u8>, i32)],
+    checkboxes: bool,
+    image: Option<(i32, i32)>,
+    /// The client's width left of the scroll bar.
+    list_width: i32,
+}
+
+impl ReportLayout<'_> {
+    /// Where the first column ends: the label's room.
+    fn first_end(&self) -> i32 {
+        self.columns.first().map_or(self.list_width, |c| c.1)
+    }
+
+    /// Row `row` (from the top one shown) whose label is `text_width`
+    /// wide: a checkbox, the small image, then the label to the first
+    /// column's end, highlighted as wide as its text and 4.
+    fn item(&self, row: i32, text_width: i32) -> ItemRects {
+        use crate::win32::gfx::Rect;
+        let (y, height) = (self.header + row * self.row_height, self.row_height);
+        let mut x = 2;
+        let state = self.checkboxes.then(|| Rect::sized(x, y + (height - 13) / 2, 13, 13));
+        if self.checkboxes {
+            x += 17;
+        }
+        let icon = match self.image {
+            Some((width, _)) => {
+                let icon = Rect::new(x, y, x + width, y + height);
+                x += width + 2;
+                icon
+            }
+            None => Rect::new(x, y, x, y + height),
+        };
+        let end = self.first_end();
+        let label = Rect::new(x, y, end.max(x), y + height);
+        let text = Rect::new(x, y, x + (text_width + 4).min((end - x).max(0)), y + height);
+        let select = Rect::new(icon.left, y, text.right, y + height);
+        let right = if self.columns.is_empty() { self.list_width } else { self.columns.iter().map(|c| c.1).sum() };
+        ItemRects { bounds: Rect::new(0, y, right, y + height), icon, label, select, state, text }
+    }
+
+    /// Column `sub`'s cell on row `row` (LVM_GETSUBITEMRECT).
+    fn cell(&self, row: i32, sub: usize) -> Option<crate::win32::gfx::Rect> {
+        let left: i32 = self.columns.iter().take(sub).map(|c| c.1).sum();
+        let width = self.columns.get(sub)?.1;
+        let y = self.header + row * self.row_height;
+        Some(crate::win32::gfx::Rect::new(left, y, left + width, y + self.row_height))
+    }
+
+    /// The column at x, if any.
+    fn column_at(&self, x: i32) -> Option<usize> {
+        let mut left = 0;
+        for (index, (_, width)) in self.columns.iter().enumerate() {
+            if x >= left && x < left + width {
+                return Some(index);
+            }
+            left += width;
+        }
+        None
+    }
+}
+
+/// An item's parts in an icon view, in its cell `at` of `cell` size:
+/// its image (`image` size) and its label `text_width` wide, under the
+/// image in large icons, beside it otherwise, `row` high.
+fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, (iw, ih): (i32, i32), text_width: i32, row: i32) -> ItemRects {
+    use crate::win32::gfx::Rect;
+    let (icon, label) = if view == LVS_ICON {
+        let label_left = at.left + (at.width() - text_width - 4).max(0) / 2;
+        (Rect::sized(at.left + (at.width() - iw) / 2, at.top + 2, iw, ih), Rect::new(label_left, at.top + ih + 4, label_left + text_width + 4, at.top + ih + 4 + row))
+    } else {
+        let left = at.left + 2 + iw + 2;
+        (Rect::sized(at.left + 2, at.top + (at.height() - ih) / 2, iw, ih), Rect::new(left, at.top, left + text_width + 4, at.top + at.height()))
+    };
+    let select = icon.union(&label);
+    ItemRects { bounds: select, icon, label, select, state: None, text: label }
+}
+
 fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
-    if style & LVS_NOCOLUMNHEADER != 0 || view_of(ctx, hwnd) != LVS_REPORT { 0 } else { HEADER_HEIGHT }
+    if style & LVS_NOCOLUMNHEADER != 0 || view_of(ctx, hwnd) != LVS_REPORT { 0 } else { ListFont::of(ctx, hwnd).header_height() }
+}
+
+/// A row's height in report view: the font's, or the small images'.
+fn row_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let small = with_list(ctx, hwnd, |list| list.images[1]);
+    ListFont::of(ctx, hwnd).row_height(list_image(ctx, small, -1).0)
 }
 
 /// The list's view: LVM_SETVIEW's, else its style's (LVS_TYPEMASK).
@@ -1254,30 +1515,179 @@ fn icon_cell(view: u32, index: usize, (width, height): (i32, i32), cell: (i32, i
 }
 
 /// The cell size of an icon view: a large icon's spacing, or a small
-/// image (16 without a list), a gap and the widest label.
-fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32) -> (i32, i32) {
+/// image (16 without a list), a gap and the widest label, as high as the
+/// image and a margin or a `row` of text.
+fn icon_cell_size(view: u32, image: Option<(i32, i32)>, widest: i32, row: i32) -> (i32, i32) {
     if view == LVS_ICON {
         return (ICON_CELL.0.max(image.map_or(32, |i| i.0) + 8), ICON_CELL.1.max(image.map_or(32, |i| i.1) + 24));
     }
     debug_assert!(view == LVS_SMALLICON || view == LVS_LIST);
     let (w, h) = image.unwrap_or((16, 16));
-    (w + 4 + widest + 8, (h + 2).max(ROW_HEIGHT))
+    (w + 4 + widest + 8, (h + 2).max(row))
 }
 
-/// The item of an icon view at (x, y), if any.
-fn icon_item_at(ctx: &ApiContext, hwnd: u32, view: u32, x: i32, y: i32) -> Option<usize> {
-    let (count, list_images) = with_list(ctx, hwnd, |list| (list.items.len(), list.images));
-    let size = client_size(ctx, hwnd);
-    let which = if view == LVS_ICON { 0 } else { 1 };
-    let (image, _) = list_image(ctx, list_images[which], -1);
-    let widest = (0..count).map(|i| with_list(ctx, hwnd, |list| list.items.get(i)).map_or(0, |item| user::text_width(item.texts.first().map_or(&[][..], |t| t)))).max().unwrap_or(0);
-    let cell = icon_cell_size(view, image, widest);
-    (0..count).find(|&i| icon_cell(view, i, size, cell).contains(x, y))
+/// An icon view's items: their labels (asked of the parent when it keeps
+/// them), images and states.
+fn icon_items(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> Vec<(Vec<u8>, i32, u32)> {
+    let count = with_list(ctx, hwnd, |list| list.items.len());
+    let mut items = Vec::new();
+    for index in 0..count {
+        let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { break };
+        let label = if item.is_callback(0) { display_text(ctx, memory, hwnd, index, 0) } else { item.texts.first().cloned().unwrap_or_default() };
+        items.push((label, item.image, item.state));
+    }
+    items
+}
+
+/// How an icon view lays its items out: the cells, the images' size,
+/// a label's height, the client's size and the image list it shows.
+struct IconLayout {
+    view: u32,
+    cell: (i32, i32),
+    image: (i32, i32),
+    row: i32,
+    size: (i32, i32),
+    list: u32,
+}
+
+impl IconLayout {
+    /// The layout of a view whose labels are `widths` wide in its font.
+    fn of(ctx: &ApiContext, hwnd: u32, view: u32, font: &ListFont, widths: &[i32]) -> Self {
+        let lists = with_list(ctx, hwnd, |list| list.images);
+        let list = lists[if view == LVS_ICON { 0 } else { 1 }];
+        let (image, _) = list_image(ctx, list, -1);
+        let row = font.row_height(if view == LVS_ICON { None } else { image });
+        let cell = icon_cell_size(view, image, widths.iter().copied().max().unwrap_or(0), row);
+        let image = image.unwrap_or(if view == LVS_ICON { (32, 32) } else { (16, 16) });
+        Self { view, cell, image, row, size: client_size(ctx, hwnd), list }
+    }
+
+    fn cell_of(&self, index: usize) -> crate::win32::gfx::Rect {
+        icon_cell(self.view, index, self.size, self.cell)
+    }
+
+    /// Item `index`'s parts, its label `text_width` wide.
+    fn item(&self, index: usize, text_width: i32) -> ItemRects {
+        icon_item_rects(self.view, self.cell_of(index), self.image, text_width, self.row)
+    }
+}
+
+/// The item of an icon view whose cell (x, y) is in, if any.
+fn icon_item_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32, x: i32, y: i32) -> Option<usize> {
+    let font = ListFont::of(ctx, hwnd);
+    let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    (0..widths.len()).find(|&i| layout.cell_of(i).contains(x, y))
+}
+
+/// A report view's layout, its columns `columns`.
+fn report_layout<'a>(ctx: &ApiContext, hwnd: u32, columns: &'a [(Vec<u8>, i32)]) -> ReportLayout<'a> {
+    let (ex_style, small, total) = with_list(ctx, hwnd, |list| (list.ex_style, list.images[1], list.items.len()));
+    let (width, _) = client_size(ctx, hwnd);
+    let list_width = if total > visible_rows(ctx, hwnd) { width - crate::win32::user::SCROLL_SIZE } else { width };
+    ReportLayout {
+        header: header_height(ctx, hwnd),
+        row_height: row_height(ctx, hwnd),
+        columns,
+        checkboxes: ex_style & LVS_EX_CHECKBOXES != 0,
+        image: list_image(ctx, small, -1).0,
+        list_width,
+    }
+}
+
+/// Item `index`'s parts in the list's view (LVM_GETITEMRECT); None past
+/// the items.
+fn item_rects(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> Option<ItemRects> {
+    let view = view_of(ctx, hwnd);
+    let font = ListFont::of(ctx, hwnd);
+    if view != LVS_REPORT {
+        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+        let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+        return widths.get(index).map(|&width| layout.item(index, width));
+    }
+    let (columns, top, total) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len()));
+    if index >= total {
+        return None;
+    }
+    let label = display_text(ctx, memory, hwnd, index, 0);
+    Some(report_layout(ctx, hwnd, &columns).item(index as i32 - top as i32, font.width(&label)))
+}
+
+/// LVM_HITTEST (`subitems` false) and LVM_SUBITEMHITTEST at (x, y): the
+/// item there (-1 for none), its subitem and what of it is there
+/// (LVHT_*). An item is hit on its checkbox, its image or its label's
+/// text (a whole row with LVS_EX_FULLROWSELECT); a subitem anywhere in
+/// its cell.
+fn hit_test(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, x: i32, y: i32, subitems: bool) -> (i32, i32, u32) {
+    let (width, height) = client_size(ctx, hwnd);
+    let outside = if x < 0 { LVHT_TOLEFT } else if x >= width { LVHT_TORIGHT } else { 0 } | if y < 0 { LVHT_ABOVE } else if y >= height { LVHT_BELOW } else { 0 };
+    if outside != 0 {
+        return (-1, -1, outside);
+    }
+    let view = view_of(ctx, hwnd);
+    let font = ListFont::of(ctx, hwnd);
+    if view != LVS_REPORT {
+        let widths: Vec<i32> = icon_items(ctx, memory, hwnd).iter().map(|(label, ..)| font.width(label)).collect();
+        let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+        return widths.iter().enumerate().find_map(|(i, &w)| layout.item(i, w).hit(x, y).map(|flags| (i as i32, 0, flags))).unwrap_or((-1, -1, LVHT_NOWHERE));
+    }
+    let (columns, top, total, ex_style) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top, list.items.len(), list.ex_style));
+    let layout = report_layout(ctx, hwnd, &columns);
+    if y < layout.header {
+        return (-1, -1, LVHT_NOWHERE);
+    }
+    let row = (y - layout.header) / layout.row_height;
+    let index = top + row as usize;
+    if index >= total {
+        return (-1, -1, LVHT_NOWHERE);
+    }
+    let rects = layout.item(row, font.width(&display_text(ctx, memory, hwnd, index, 0)));
+    let in_row = rects.bounds.contains(x, y) || columns.is_empty() && x < layout.list_width;
+    let column = layout.column_at(x);
+    let flags = match (rects.hit(x, y), subitems) {
+        (Some(flags), _) if column.unwrap_or(0) == 0 => Some(flags),
+        _ if subitems && column.is_some() => Some(LVHT_ONITEMLABEL),
+        _ if ex_style & LVS_EX_FULLROWSELECT != 0 && in_row => Some(LVHT_ONITEMLABEL),
+        _ => None,
+    };
+    match flags {
+        Some(flags) => (index as i32, column.unwrap_or(0) as i32, flags),
+        None => (-1, -1, LVHT_NOWHERE),
+    }
+}
+
+/// LVM_SETCOLUMNWIDTH's measured widths: LVSCW_AUTOSIZE, the widest
+/// text of column `column` in the list's font (the first column's with
+/// its checkbox and image) and the padding Windows adds;
+/// LVSCW_AUTOSIZE_USEHEADER, that or the header's text and its padding,
+/// or the last column the rest of the list. None for no such column.
+fn autosize_width(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, column: usize, mode: i32) -> Option<i32> {
+    let (columns, total, owner_data, top, ex_style, small) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.items.len(), list.items.is_virtual(), list.top, list.ex_style, list.images[1]));
+    let title = &columns.get(column)?.0;
+    let font = ListFont::of(ctx, hwnd);
+    let header = font.width(title) + TRAILING_HEADER_PADDING;
+    if mode == LVSCW_AUTOSIZE_USEHEADER && column + 1 == columns.len() {
+        let left: i32 = columns[..column].iter().map(|c| c.1).sum();
+        return Some((client_size(ctx, hwnd).0 - left).max(header));
+    }
+    // A virtual list measures the rows shown: the others are its owner's.
+    let rows = if owner_data { top..(top + visible_rows(ctx, hwnd)).min(total) } else { 0..total };
+    let mut widest = rows.map(|i| font.width(&display_text(ctx, memory, hwnd, i, column))).max().unwrap_or(0);
+    if column == 0 {
+        if let (Some((width, _)), _) = list_image(ctx, small, -1) {
+            widest += width + 2;
+        }
+        if ex_style & LVS_EX_CHECKBOXES != 0 {
+            widest += 17;
+        }
+    }
+    let width = widest + TRAILING_LABEL_PADDING;
+    Some(if mode == LVSCW_AUTOSIZE_USEHEADER { width.max(header) } else { width })
 }
 
 fn visible_rows(ctx: &ApiContext, hwnd: u32) -> usize {
     let (_, height) = client_size(ctx, hwnd);
-    ((height - header_height(ctx, hwnd)) / ROW_HEIGHT).max(1) as usize
+    ((height - header_height(ctx, hwnd)) / row_height(ctx, hwnd)).max(1) as usize
 }
 
 fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
@@ -1302,6 +1712,76 @@ fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::
     }
 }
 
+/// Draw a list's texts: in its TrueType font with that face, or in the
+/// bitmap face through the painter, each clipped to its cell.
+pub(crate) fn draw_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, font: &ListFont, texts: &[ListText]) {
+    if font.truetype.is_some() {
+        return draw_list_texts(ctx, memory, hdc, font, texts);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    user::with_painter(&mut shared, hwnd, true, |p| {
+        for text in texts {
+            let narrowed = p.clip.intersect_rect(&text.clip.offset(p.ox, p.oy));
+            let saved = std::mem::replace(&mut p.clip, narrowed);
+            p.text(text.x, text.y, &text.text, text.color, false);
+            p.clip = saved;
+        }
+    });
+}
+
+/// An icon view's labels: each in its label's rectangle, a little in
+/// from its left, in the middle (#525).
+fn icon_texts(font: &ListFont, items: &[(Vec<u8>, ItemRects, bool)], focused: bool) -> Vec<ListText> {
+    use crate::win32::gdi::sys_color;
+    items
+        .iter()
+        .map(|(label, rects, selected)| {
+            let color = if *selected && focused { sys_color(14) } else { sys_color(8) };
+            let at = rects.label;
+            ListText { x: at.left + 2, y: font.text_top(at.top, at.height()), text: label.clone(), clip: at, color }
+        })
+        .collect()
+}
+
+/// A report view's texts: each column's title, and each row's label and
+/// subitems, cut with an ellipsis to their column and clipped to it
+/// (#525). `shown` are the rows from the top one shown.
+fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], focused: bool) -> Vec<ListText> {
+    use crate::win32::{gdi::sys_color, gfx::Rect};
+    let mut texts = Vec::new();
+    if layout.header > 0 {
+        let mut x = 0;
+        for (title, width) in layout.columns {
+            let clip = Rect::new(x, 0, (x + width - 4).min(layout.list_width), layout.header);
+            texts.push(ListText { x: x + 5, y: font.text_top(0, layout.header), text: font.fit(title, clip.right - (x + 5)), clip, color: sys_color(18) });
+            x += width;
+        }
+    }
+    let row_height = layout.row_height;
+    for (row, item) in shown.iter().enumerate() {
+        let label = item.texts.first().cloned().unwrap_or_default();
+        let rects = layout.item(row as i32, font.width(&label));
+        let y = rects.bounds.top;
+        let text_y = font.text_top(y, row_height);
+        let selected = item.state & LVIS_SELECTED != 0;
+        let color = if selected && focused { sys_color(14) } else { sys_color(8) };
+        let first_end = layout.first_end();
+        let clip = Rect::new(rects.label.left, y, (first_end - 2).min(layout.list_width), y + row_height);
+        let at = rects.label.left + 2;
+        texts.push(ListText { x: at, y: text_y, text: font.fit(&label, clip.right - at), clip, color });
+        let mut column_x = first_end;
+        for (index, (_, width)) in layout.columns.iter().enumerate().skip(1) {
+            if let Some(sub) = item.texts.get(index) {
+                let clip = Rect::new(column_x, y, (column_x + width - 2).min(layout.list_width), y + row_height);
+                let at = column_x + 6;
+                texts.push(ListText { x: at, y: text_y, text: font.fit(sub, clip.right - at), clip, color: sys_color(8) });
+            }
+            column_x += width;
+        }
+    }
+    texts
+}
+
 /// An icon view (LVS_ICON, LVS_SMALLICON, LVS_LIST): each item in its
 /// cell, its image from the normal (large icons) or small image list and
 /// its label beside it, or under it for large icons; selected labels
@@ -1310,49 +1790,38 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
-    let (count, list_images) = with_list(ctx, hwnd, |list| (list.items.len(), list.images));
-    let which = if view == LVS_ICON { 0 } else { 1 };
-    let mut items = Vec::new();
-    for index in 0..count {
-        let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { break };
-        let label = if item.is_callback(0) { display_text(ctx, memory, hwnd, index, 0) } else { item.texts.first().cloned().unwrap_or_default() };
-        let (_, image) = list_image(ctx, list_images[which], item.image);
-        items.push((label, image, item.state));
-    }
-    let (image_size, _) = list_image(ctx, list_images[which], -1);
-    let widest = items.iter().map(|(label, _, _)| user::text_width(label)).max().unwrap_or(0);
-    let cell = icon_cell_size(view, image_size, widest);
-    let (iw, ih) = image_size.unwrap_or(if view == LVS_ICON { (32, 32) } else { (16, 16) });
-    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
-    let mut shared = ctx.shared.borrow_mut();
-    user::with_painter(&mut shared, hwnd, true, |p| {
-        use crate::win32::{gdi::sys_color, gfx::Rect};
-        p.fill(Rect::new(0, 0, width, height), sys_color(5));
-        for (index, (label, image, state)) in items.iter().enumerate() {
-            let at = icon_cell(view, index, (width, height), cell);
-            if at.top >= height || at.left >= width {
-                continue;
-            }
-            let selected = state & LVIS_SELECTED != 0;
-            let text_width = user::text_width(label);
-            let (image_at, label_rect) = if view == LVS_ICON {
-                let label_left = at.left + (cell.0 - text_width - 4).max(0) / 2;
-                ((at.left + (cell.0 - iw) / 2, at.top + 2), Rect::new(label_left, at.top + ih + 4, label_left + text_width + 4, at.top + ih + 4 + ROW_HEIGHT))
-            } else {
-                let left = at.left + 2 + iw + 2;
-                ((at.left + 2, at.top + (cell.1 - ih) / 2), Rect::new(left, at.top, left + text_width + 4, at.top + cell.1))
-            };
-            if let Some(image) = image {
-                paint_image(p, image_at.0, image_at.1, image);
-            }
-            if selected {
-                p.fill(label_rect, if focused { sys_color(13) } else { sys_color(15) });
-            }
-            let color = if selected && focused { sys_color(14) } else { sys_color(8) };
-            p.text(label_rect.left + 2, label_rect.top + (label_rect.height() - ROW_HEIGHT) / 2 + 1, label, color, false);
+    let font = ListFont::of(ctx, hwnd);
+    let items = icon_items(ctx, memory, hwnd);
+    let widths: Vec<i32> = items.iter().map(|(label, ..)| font.width(label)).collect();
+    let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
+    // The items whose cells are in the window: label, parts, selected.
+    let mut shown = Vec::new();
+    let mut images = Vec::new();
+    for (index, (label, image, state)) in items.into_iter().enumerate() {
+        let at = layout.cell_of(index);
+        if at.top >= height || at.left >= width {
+            continue;
         }
-    });
-    drop(shared);
+        images.push(list_image(ctx, layout.list, image).1);
+        shown.push((label, layout.item(index, widths[index]), state & LVIS_SELECTED != 0));
+    }
+    let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            use crate::win32::{gdi::sys_color, gfx::Rect};
+            p.fill(Rect::new(0, 0, width, height), sys_color(5));
+            for ((_, rects, selected), image) in shown.iter().zip(&images) {
+                if let Some(image) = image {
+                    paint_image(p, rects.icon.left, rects.icon.top, image);
+                }
+                if *selected {
+                    p.fill(rects.label, if focused { sys_color(13) } else { sys_color(15) });
+                }
+            }
+        });
+    }
+    draw_texts(ctx, memory, hwnd, hdc, &font, &icon_texts(&font, &shown, focused));
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
 }
@@ -1366,13 +1835,13 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
-    let header = header_height(ctx, hwnd);
+    let font = ListFont::of(ctx, hwnd);
     let rows = visible_rows(ctx, hwnd);
     // Only the rows shown are copied (a virtual list's others do not
     // exist), and the parent gives the texts it keeps itself.
-    let (columns_kept, ex_style, top, total, mut shown) = with_list(ctx, hwnd, |list| {
+    let (columns_kept, top, total, mut shown) = with_list(ctx, hwnd, |list| {
         let shown: Vec<ListItem> = (list.top..(list.top + rows).min(list.items.len())).filter_map(|i| list.items.get(i)).collect();
-        (list.columns.clone(), list.ex_style, list.top, list.items.len(), shown)
+        (list.columns.clone(), list.top, list.items.len(), shown)
     });
     let columns = columns_kept.len().max(1);
     for (offset, item) in shown.iter_mut().enumerate() {
@@ -1386,94 +1855,63 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             }
         }
     }
+    let layout = report_layout(ctx, hwnd, &columns_kept);
     // Each row's small image, when the list has a small image list.
-    let (small_size, _) = list_image(ctx, small_images, -1);
     let row_images: Vec<Option<crate::win32::icon::IconImage>> = shown.iter().map(|item| list_image(ctx, small_images, item.image).1).collect();
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
-    let checkboxes = ex_style & LVS_EX_CHECKBOXES != 0;
     let scrollbar = total > rows;
-    let list_width = if scrollbar { width - crate::win32::user::SCROLL_SIZE } else { width };
-    let mut shared = ctx.shared.borrow_mut();
-    user::with_painter(&mut shared, hwnd, true, |p| {
-        use crate::win32::{gdi::sys_color, gfx::Rect};
-        p.fill(Rect::new(0, 0, width, height), sys_color(5));
-        // Column headers.
-        let mut x = 0;
-        if header > 0 {
-            for (title, column_width) in &columns_kept {
-                let cell = Rect::new(x, 0, (x + column_width).min(list_width), header);
-                p.fill(cell, sys_color(15));
-                p.raised_button(cell);
-                p.text(x + 5, 2, title, sys_color(18), false);
-                x += column_width;
+    let (header, row_height, list_width) = (layout.header, layout.row_height, layout.list_width);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            use crate::win32::{gdi::sys_color, gfx::Rect};
+            p.fill(Rect::new(0, 0, width, height), sys_color(5));
+            // Column headers.
+            let mut x = 0;
+            if header > 0 {
+                for (_, column_width) in &columns_kept {
+                    let cell = Rect::new(x, 0, (x + column_width).min(list_width), header);
+                    p.fill(cell, sys_color(15));
+                    p.raised_button(cell);
+                    x += column_width;
+                }
+                if x < list_width {
+                    let rest = Rect::new(x, 0, list_width, header);
+                    p.fill(rest, sys_color(15));
+                    p.raised_button(rest);
+                }
             }
-            if x < list_width {
-                let rest = Rect::new(x, 0, list_width, header);
-                p.fill(rest, sys_color(15));
-                p.raised_button(rest);
-            }
-        }
-        for (row, item) in shown.iter().enumerate() {
-            let y = header + row as i32 * ROW_HEIGHT;
-            let selected = item.state & LVIS_SELECTED != 0;
-            let mut x = 2;
-            if checkboxes {
-                let check = Rect::sized(x, y + 1, 13, 13);
-                p.fill(check, 0xFFFFFF);
-                p.sunken(check);
-                if (item.state & LVIS_STATEIMAGEMASK) >> 12 == 2 {
-                    let (cx, cy) = (check.left + 3, check.top + 5);
-                    for i in 0..3 {
-                        p.vline(cx + i, cy + i, cy + 3 + i, 0x000000);
+            for (row, item) in shown.iter().enumerate() {
+                let label = item.texts.first().map_or(&[][..], |t| t);
+                let rects = layout.item(row as i32, font.width(label));
+                let y = rects.bounds.top;
+                if let Some(check) = rects.state {
+                    p.fill(check, 0xFFFFFF);
+                    p.sunken(check);
+                    if (item.state & LVIS_STATEIMAGEMASK) >> 12 == 2 {
+                        let (cx, cy) = (check.left + 3, check.top + 5);
+                        for i in 0..3 {
+                            p.vline(cx + i, cy + i, cy + 3 + i, 0x000000);
+                        }
+                        for i in 0..4 {
+                            p.vline(cx + 3 + i, cy + 1 - i, cy + 4 - i, 0x000000);
+                        }
                     }
-                    for i in 0..4 {
-                        p.vline(cx + 3 + i, cy + 1 - i, cy + 4 - i, 0x000000);
-                    }
                 }
-                x += 17;
-            }
-            if let Some((iw, ih)) = small_size {
-                if let Some(Some(image)) = row_images.get(row) {
-                    paint_image(p, x, y + (ROW_HEIGHT - ih) / 2, image);
+                if let (Some((_, ih)), Some(Some(image))) = (layout.image, row_images.get(row)) {
+                    paint_image(p, rects.icon.left, y + (row_height - ih) / 2, image);
                 }
-                x += iw + 2;
-            }
-            let first_width = columns_kept.first().map(|c| c.1).unwrap_or(list_width) - x;
-            let label = item.texts.first().cloned().unwrap_or_default();
-            let label_width = crate::win32::user::text_width(&label) + 4;
-            let label_rect = Rect::new(x, y, x + label_width.min(first_width.max(0)), y + ROW_HEIGHT);
-            if selected {
-                p.fill(label_rect, if focused { sys_color(13) } else { sys_color(15) });
-            }
-            // Each column's text is clipped to the column.
-            let clip_to = |p: &mut crate::win32::user::Painter<'_>, rect: Rect, paint: &dyn Fn(&mut crate::win32::user::Painter<'_>)| {
-                let narrowed = p.clip.intersect_rect(&rect.offset(p.ox, p.oy));
-                let saved = std::mem::replace(&mut p.clip, narrowed);
-                paint(p);
-                p.clip = saved;
-            };
-            let first_end = columns_kept.first().map(|c| c.1).unwrap_or(list_width);
-            let color = if selected && focused { sys_color(14) } else { sys_color(8) };
-            clip_to(p, Rect::new(x, y, first_end - 2, y + ROW_HEIGHT), &|p| {
-                p.text(x + 2, y + 1, &label, color, false);
-            });
-            let mut column_x = first_end;
-            for (index, (_, column_width)) in columns_kept.iter().enumerate().skip(1) {
-                if let Some(sub) = item.texts.get(index) {
-                    let start = column_x;
-                    clip_to(p, Rect::new(start, y, start + column_width - 2, y + ROW_HEIGHT), &|p| {
-                        p.text(start + 6, y + 1, sub, sys_color(8), false);
-                    });
+                if item.state & LVIS_SELECTED != 0 {
+                    p.fill(rects.text, if focused { sys_color(13) } else { sys_color(15) });
                 }
-                column_x += column_width;
             }
-        }
-        if scrollbar {
-            let bar = Rect::new(list_width, 0, width, height);
-            crate::win32::user::draw_scroll_bar(p, bar, true, 0, total.min(i32::MAX as usize) as i32 - 1, top.min(i32::MAX as usize) as i32, rows as u32);
-        }
-    });
-    drop(shared);
+            if scrollbar {
+                let bar = Rect::new(list_width, 0, width, height);
+                crate::win32::user::draw_scroll_bar(p, bar, true, 0, total.min(i32::MAX as usize) as i32 - 1, top.min(i32::MAX as usize) as i32, rows as u32);
+            }
+        });
+    }
+    draw_texts(ctx, memory, hwnd, hdc, &font, &report_texts(&layout, &font, &shown, focused));
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
 }
@@ -1667,18 +2105,107 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x103A => 1, // LVM_SETCOLUMNORDERARRAY
         // LVM_DELETECOLUMN
         0x101C => u32::from(with_list(ctx, hwnd, |list| (wparam as usize) < list.columns.len() && { list.columns.remove(wparam as usize); true })),
-        // LVM_GETCOLUMNWIDTH, LVM_SETCOLUMNWIDTH (LVSCW_AUTOSIZE* fill the client)
+        // LVM_GETCOLUMNWIDTH, LVM_SETCOLUMNWIDTH (LVSCW_AUTOSIZE and
+        // LVSCW_AUTOSIZE_USEHEADER measure the texts in the list's font;
+        // another width under 0 fills the client)
         0x101D => with_list(ctx, hwnd, |list| list.columns.get(wparam as usize).map(|c| c.1 as u32).unwrap_or(0)),
         0x101E => {
             let full = client_size(ctx, hwnd).0;
+            // The width is a short in the low word: WinForms sends
+            // MAKELPARAM(LVSCW_AUTOSIZE, 0), 0xFFFF.
+            let requested = lparam as u16 as i16 as i32;
+            let measured = matches!(requested, LVSCW_AUTOSIZE | LVSCW_AUTOSIZE_USEHEADER).then(|| autosize_width(ctx, memory, hwnd, wparam as usize, requested)).flatten();
             with_list(ctx, hwnd, |list| {
                 let others: i32 = list.columns.iter().enumerate().filter(|(i, _)| *i != wparam as usize).map(|(_, c)| c.1).sum();
                 if let Some(column) = list.columns.get_mut(wparam as usize) {
-                    column.1 = if (lparam as i32) < 0 { (full - others).max(40) } else { lparam as i32 };
+                    column.1 = match measured {
+                        Some(width) => width,
+                        None if requested < 0 => (full - others).max(40),
+                        None => requested,
+                    };
                 }
             });
             invalidate_control(ctx, hwnd);
             1
+        }
+        // LVM_FINDITEMA/W(start, LVFINDINFO): the first item after
+        // `start` (-1: from the first) with that lParam or text; -1 for
+        // none. WinForms finds an item's index so (LVFI_PARAM, its ID).
+        0x100D | 0x1053 => {
+            let ptr = memory.ptr_size();
+            let flags = rd(memory, lparam);
+            let wanted_text = (flags & (LVFI_STRING | LVFI_PARTIAL) != 0).then(|| {
+                let va = memory.read_ptr(lparam + ptr).unwrap_or(0) as u32;
+                text(memory, va, msg == 0x1053)
+            });
+            let wanted_param = memory.read_ptr(lparam + 2 * ptr).unwrap_or(0) as u32;
+            let total = count();
+            let start = if wparam as i32 == -1 { 0 } else { wparam as usize + 1 };
+            let order: Vec<usize> = if flags & LVFI_WRAP != 0 { (start..total).chain(0..start.min(total)).collect() } else { (start..total).collect() };
+            if with_list(ctx, hwnd, |list| list.items.is_virtual()) {
+                return u32::MAX;
+            }
+            for index in order {
+                let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { continue };
+                let found = match &wanted_text {
+                    Some(wanted) => {
+                        let label = display_text(ctx, memory, hwnd, index, 0).to_ascii_lowercase();
+                        let wanted = wanted.to_ascii_lowercase();
+                        if flags & LVFI_PARTIAL != 0 { label.starts_with(&wanted) } else { label == wanted }
+                    }
+                    None => flags & LVFI_PARAM != 0 && item.lparam == wanted_param,
+                };
+                if found {
+                    return index as u32;
+                }
+            }
+            u32::MAX
+        }
+        // LVM_GETSTRINGWIDTHA/W: a text's width in the list's font.
+        0x1011 | 0x1057 => {
+            if lparam == 0 {
+                return 0;
+            }
+            let value = text(memory, lparam, msg == 0x1057);
+            ListFont::of(ctx, hwnd).width(&value) as u32
+        }
+        // LVM_GETITEMRECT(item, RECT whose left names the part).
+        0x100E => {
+            let code = rd(memory, lparam);
+            let Some(rect) = item_rects(ctx, memory, hwnd, wparam as usize).and_then(|rects| rects.part(code)) else { return 0 };
+            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            1
+        }
+        // LVM_GETSUBITEMRECT(item, RECT: top the subitem, left the part),
+        // report view only. Subitem 0 is the item (its bounds the row's).
+        0x1038 => {
+            let (sub, code) = (rd(memory, lparam + 4) as usize, rd(memory, lparam));
+            if view_of(ctx, hwnd) != LVS_REPORT || code > LVIR_SELECTBOUNDS {
+                return 0;
+            }
+            let Some(rects) = item_rects(ctx, memory, hwnd, wparam as usize) else { return 0 };
+            let rect = if sub == 0 {
+                rects.part(code)
+            } else {
+                let (columns, top) = with_list(ctx, hwnd, |list| (list.columns.clone(), list.top));
+                let row = wparam as i32 - top as i32;
+                report_layout(ctx, hwnd, &columns).cell(row, sub).map(|cell| if code == LVIR_ICON { crate::win32::gfx::Rect::new(cell.left, cell.top, cell.left, cell.bottom) } else { cell })
+            };
+            let Some(rect) = rect else { return 0 };
+            let _ = crate::win32::gdi::write_rect(memory, lparam, rect);
+            1
+        }
+        // LVM_HITTEST, LVM_SUBITEMHITTEST(LVHITTESTINFO): the item at its
+        // point, or -1.
+        0x1012 | 0x1039 => {
+            let (x, y) = (rd(memory, lparam) as i32, rd(memory, lparam + 4) as i32);
+            let (item, sub, flags) = hit_test(ctx, memory, hwnd, x, y, msg == 0x1039);
+            let _ = memory.write_u32(lparam + 8, flags);
+            let _ = memory.write_u32(lparam + 12, item as u32);
+            if msg == 0x1039 {
+                let _ = memory.write_u32(lparam + 16, sub as u32);
+            }
+            item as u32
         }
         // LVM_SETITEMSTATE (index -1: all), LVM_GETITEMSTATE
         0x102B => {
@@ -1795,7 +2322,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let (x, y) = ((lparam & 0xFFFF) as i16 as i32, (lparam >> 16) as i16 as i32);
             let view = view_of(ctx, hwnd);
             if view != LVS_REPORT {
-                let Some(index) = icon_item_at(ctx, hwnd, view, x, y) else { return 0 };
+                let Some(index) = icon_item_at(ctx, memory, hwnd, view, x, y) else { return 0 };
                 set_state(ctx, memory, hwnd, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
                 list_notify(ctx, memory, hwnd, if msg == 0x0203 { NM_DBLCLK } else { NM_CLICK }, index as i32, 0, 0);
                 if msg == 0x0203 {
@@ -1804,12 +2331,13 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 return 0;
             }
             let header = header_height(ctx, hwnd);
+            let row_height = row_height(ctx, hwnd);
             let (width, _) = client_size(ctx, hwnd);
             let rows = visible_rows(ctx, hwnd);
             let (top, total) = with_list(ctx, hwnd, |list| (list.top, list.items.len()));
             if total > rows && x >= width - crate::win32::user::SCROLL_SIZE {
                 // The scroll bar: arrows step, the track pages.
-                let step: isize = if y < header + 16 { -1 } else if y > header + (rows as i32 * ROW_HEIGHT) - 16 { 1 } else if y < header + (rows as i32 * ROW_HEIGHT) / 2 { -(rows as isize) } else { rows as isize };
+                let step: isize = if y < header + 16 { -1 } else if y > header + (rows as i32 * row_height) - 16 { 1 } else if y < header + (rows as i32 * row_height) / 2 { -(rows as isize) } else { rows as isize };
                 with_list(ctx, hwnd, |list| list.top = (list.top as isize + step).clamp(0, (total - rows) as isize) as usize);
                 invalidate_control(ctx, hwnd);
                 return 0;
@@ -1817,7 +2345,7 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             if y < header {
                 return 0;
             }
-            let index = top + ((y - header) / ROW_HEIGHT) as usize;
+            let index = top + ((y - header) / row_height) as usize;
             if index >= total {
                 return 0;
             }
@@ -2008,7 +2536,7 @@ mod tests {
     #[test]
     fn small_icons_lay_out_left_to_right_and_lists_top_to_bottom() {
         // WinForms' ListView, View.SmallIcon with a 16x16 ImageList (#171).
-        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30);
+        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30, ROW_HEIGHT);
         assert_eq!(cell, (16 + 4 + 30 + 8, ROW_HEIGHT.max(18)));
         let size = (2 * cell.0 + 10, 100);
         assert_eq!(icon_cell(LVS_SMALLICON, 0, size, cell), crate::win32::gfx::Rect::sized(0, 0, cell.0, cell.1));
@@ -2017,7 +2545,9 @@ mod tests {
         let size = (300, 2 * cell.1 + 5);
         assert_eq!(icon_cell(LVS_LIST, 1, size, cell).top, cell.1, "a list goes down");
         assert_eq!(icon_cell(LVS_LIST, 2, size, cell).left, cell.0, "then right");
-        assert_eq!(icon_cell_size(LVS_ICON, Some((32, 32)), 30), ICON_CELL);
+        assert_eq!(icon_cell_size(LVS_ICON, Some((32, 32)), 30, ROW_HEIGHT), ICON_CELL);
+        // A taller row of text (a TrueType font's) makes the cells taller.
+        assert_eq!(icon_cell_size(LVS_SMALLICON, Some((16, 16)), 30, 21).1, 21);
     }
 
     #[test]
@@ -2050,12 +2580,12 @@ mod tests {
         assert_eq!(header_height(&ctx, hwnd), 0, "no header in small icon view");
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108F, 0, 0), LVS_SMALLICON);
         // A click in the second item's cell (right of the first) is on it.
-        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), user::text_width(b"Two").max(user::text_width(b"One")));
+        let cell = icon_cell_size(LVS_SMALLICON, Some((16, 16)), user::text_width(b"Two").max(user::text_width(b"One")), ROW_HEIGHT);
         let second = icon_cell(LVS_SMALLICON, 1, client_size(&ctx, hwnd), cell);
         assert_eq!(second.top, 0, "beside the first");
-        assert_eq!(icon_item_at(&ctx, hwnd, LVS_SMALLICON, second.left + 3, second.top + 3), Some(1));
-        assert_eq!(icon_item_at(&ctx, hwnd, LVS_SMALLICON, 3, 3), Some(0));
-        assert_eq!(icon_item_at(&ctx, hwnd, LVS_SMALLICON, 5, 150), None);
+        assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, second.left + 3, second.top + 3), Some(1));
+        assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, 3, 3), Some(0));
+        assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, 5, 150), None);
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_REPORT, 0), 1, "LVM_SETVIEW");
         assert_eq!(header_height(&ctx, hwnd), HEADER_HEIGHT);
     }
@@ -2176,5 +2706,270 @@ mod tests {
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102F, 5, 0), 1);
         assert!(with_list(&ctx, hwnd, |list| list.items.states().is_empty()));
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x102C, 6, u32::MAX), 0);
+    }
+    /// A GDI font of this face and height (a LOGFONT's lfHeight).
+    fn font_handle(ctx: &ApiContext, face: &str, height: i32) -> u32 {
+        let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+        ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf))
+    }
+
+    /// DejaVu Sans at 16 pixels, as a GDI font and as the TrueType font
+    /// it is; None (the test skips) without it in the fonts folder.
+    fn dejavu(ctx: &ApiContext) -> Option<(u32, crate::win32::ttfont::Font)> {
+        let handle = font_handle(ctx, "DejaVu Sans", -16);
+        let font = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle).filter(|f| f.face.win_family == "DejaVu Sans");
+        if font.is_none() {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+        }
+        Some((handle, font?))
+    }
+
+    /// Put a NUL-terminated string at `va` (a text's address is above
+    /// 64K); its address.
+    fn put(memory: &mut Sparse, va: u32, text: &[u8]) -> u32 {
+        memory.write_bytes(va, &[text, b"\0"].concat());
+        va
+    }
+
+    /// A report view in `font` with columns (title, width) and rows of
+    /// texts (the item's, then its subitems').
+    fn report(ctx: &ApiContext, memory: &mut Sparse, font: u32, columns: &[(&[u8], i32)], rows: &[&[&[u8]]]) -> u32 {
+        let hwnd = list(ctx, LVS_REPORT);
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = font;
+        let (column, item) = (0x4000, 0x4100);
+        for (index, (title, width)) in columns.iter().enumerate() {
+            let text = put(memory, 0x5_0000 + 0x40 * index as u32, title);
+            let view = crate::win32::x64::View::new(memory, &crate::win32::x64::LVCOLUMN, column);
+            for (field, value) in [(0, 0x2 | 0x4), (2, *width as u32), (3, text)] {
+                view.set(memory, field, value);
+            }
+            listview_proc(ctx, memory, hwnd, 0x101B, index as u32, column);
+        }
+        for (index, texts) in rows.iter().enumerate() {
+            for (sub, value) in texts.iter().enumerate() {
+                let text = put(memory, 0x6_0000 + 0x40 * (index * 8 + sub) as u32, value);
+                for (field, value) in [(0, 1), (1, index as u32), (2, sub as u32), (5, text)] {
+                    crate::win32::x64::View::new(memory, &crate::win32::x64::LVITEM, item).set(memory, field, value);
+                }
+                listview_proc(ctx, memory, hwnd, if sub == 0 { 0x1007 } else { 0x102E }, index as u32, item);
+            }
+        }
+        hwnd
+    }
+
+    /// LVM_GETITEMRECT (or LVM_GETSUBITEMRECT for `sub`) of `part`.
+    fn item_rect(ctx: &ApiContext, memory: &mut Sparse, hwnd: u32, index: u32, sub: Option<u32>, part: u32) -> Option<crate::win32::gfx::Rect> {
+        let rect = 0x7000;
+        for (offset, value) in [(0, part), (4, sub.unwrap_or(0)), (8, 0), (12, 0)] {
+            memory.write_u32(rect + offset, value);
+        }
+        let ok = listview_proc(ctx, memory, hwnd, if sub.is_some() { 0x1038 } else { 0x100E }, index, rect);
+        let at = |memory: &mut Sparse, offset: u32| memory.read_u32(rect + offset).unwrap() as i32;
+        (ok != 0).then(|| crate::win32::gfx::Rect::new(at(memory, 0), at(memory, 4), at(memory, 8), at(memory, 12)))
+    }
+
+    /// LVM_HITTEST (LVM_SUBITEMHITTEST with `subitems`) at (x, y): the
+    /// item, the subitem and the flags.
+    fn hit(ctx: &ApiContext, memory: &mut Sparse, hwnd: u32, x: i32, y: i32, subitems: bool) -> (i32, i32, u32) {
+        let info = 0x7100;
+        for (offset, value) in [(0, x as u32), (4, y as u32), (8, 0), (12, 0), (16, 0x55)] {
+            memory.write_u32(info + offset, value);
+        }
+        let item = listview_proc(ctx, memory, hwnd, if subitems { 0x1039 } else { 0x1012 }, 0, info) as i32;
+        assert_eq!(memory.read_u32(info + 12).unwrap() as i32, item);
+        (item, memory.read_u32(info + 16).unwrap() as i32, memory.read_u32(info + 8).unwrap())
+    }
+
+    #[test]
+    fn ellipsize_keeps_what_fits_before_the_dots() {
+        // Every character 5 wide: "..." is 15.
+        let width = |t: &[u8]| 5 * t.len() as i32;
+        assert_eq!(ellipsize(b"abcdef", 30, width), b"abcdef", "it fits");
+        assert_eq!(ellipsize(b"abcdef", 29, width), b"ab...", "two and the dots in 29");
+        assert_eq!(ellipsize(b"abcdef", 10, width), b"...", "nothing fits before the dots");
+        assert_eq!(ellipsize(b"", 0, width), b"");
+    }
+
+    /// #525: a report view given a TrueType font (WinForms' Segoe UI)
+    /// measures with it: its rows are the font's height and a pixel (the
+    /// small icon's 16 at least), its header the font's and a border;
+    /// LVM_GETSTRINGWIDTH is GetTextExtentPoint32's width; an item's
+    /// label (LVM_GETITEMRECT) runs to its column's end and its selection
+    /// is its text's width and 4; hit tests find the label's text, a
+    /// subitem's cell, the whole row with LVS_EX_FULLROWSELECT; autosized
+    /// columns are the widest text and Windows' padding. A raster font
+    /// keeps the bitmap face's measures.
+    #[test]
+    fn a_report_view_in_a_truetype_font_measures_rows_items_and_strings() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let hwnd = report(&ctx, &mut memory, handle, &[(b"Name", 100), (b"Size", 60)], &[&[b"il", b"Mmm"], &[b"Wide name", b"12 KB"]]);
+        let height = font.text_metrics().height;
+        let (row, header) = (height.max(16) + 1, height + 4);
+        assert_eq!((row_height(&ctx, hwnd), header_height(&ctx, hwnd)), (row, header));
+        assert_eq!(visible_rows(&ctx, hwnd), ((200 - header) / row) as usize);
+        let text = put(&mut memory, 0x7_2000, b"Mmm");
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, text) as i32, font.ansi_width(b"Mmm"), "LVM_GETSTRINGWIDTHA");
+        assert_eq!(font.ansi_width(b"Mmm"), 14 + 2 * 16, "DejaVu Sans at 16: M 14, m 16");
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, 0), 0);
+        let il = font.ansi_width(b"il");
+        use crate::win32::gfx::Rect;
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 0, None, LVIR_SELECTBOUNDS), Some(Rect::new(2, header, 2 + il + 4, header + row)));
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1, None, LVIR_LABEL), Some(Rect::new(2, header + row, 100, header + 2 * row)));
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1, None, LVIR_BOUNDS), Some(Rect::new(0, header + row, 160, header + 2 * row)));
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 2, None, LVIR_BOUNDS), None, "past the items");
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1, Some(1), LVIR_BOUNDS), Some(Rect::new(100, header + row, 160, header + 2 * row)), "LVM_GETSUBITEMRECT");
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 1, Some(0), LVIR_BOUNDS), Some(Rect::new(0, header + row, 160, header + 2 * row)), "subitem 0: the row");
+        // Hit tests, the second row's last pixel row included.
+        assert_eq!(hit(&ctx, &mut memory, hwnd, 4, header + 2 * row - 1, false), (1, 0x55, LVHT_ONITEMLABEL));
+        assert_eq!(hit(&ctx, &mut memory, hwnd, 2 + il + 6, header + 2, false), (-1, 0x55, LVHT_NOWHERE), "past the label's text");
+        assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, false).0, -1, "a subitem is not the item");
+        assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, true), (0, 1, LVHT_ONITEMLABEL), "LVM_SUBITEMHITTEST");
+        assert_eq!(hit(&ctx, &mut memory, hwnd, 4, header + 2 * row + 1, false).2, LVHT_NOWHERE, "below the items");
+        assert_eq!(hit(&ctx, &mut memory, hwnd, -1, 5, false), (-1, 0x55, LVHT_TOLEFT));
+        listview_proc(&ctx, &mut memory, hwnd, 0x1036, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
+        assert_eq!(hit(&ctx, &mut memory, hwnd, 120, header + 2, false), (0, 0x55, LVHT_ONITEMLABEL), "the whole row");
+        // Autosized columns: the widest text and 12; with the header, the
+        // header's text and 11 when wider; the last column the rest.
+        let widest = font.ansi_width(b"Mmm").max(font.ansi_width(b"12 KB"));
+        listview_proc(&ctx, &mut memory, hwnd, 0x101E, 1, LVSCW_AUTOSIZE as u32);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 1, 0) as i32, widest + TRAILING_LABEL_PADDING);
+        listview_proc(&ctx, &mut memory, hwnd, 0x101E, 0, LVSCW_AUTOSIZE_USEHEADER as u32);
+        let first = (font.ansi_width(b"Wide name") + TRAILING_LABEL_PADDING).max(font.ansi_width(b"Name") + TRAILING_HEADER_PADDING);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 0, 0) as i32, first);
+        listview_proc(&ctx, &mut memory, hwnd, 0x101E, 1, LVSCW_AUTOSIZE_USEHEADER as u32);
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 1, 0) as i32, 300 - first);
+        // A raster font keeps the bitmap face.
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = font_handle(&ctx, "MS Sans Serif", -11);
+        assert_eq!((row_height(&ctx, hwnd), header_height(&ctx, hwnd)), (ROW_HEIGHT, HEADER_HEIGHT));
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1011, 0, text) as i32, user::text_width(b"Mmm"));
+    }
+
+    /// #525: LVM_FINDITEM finds an item by its lParam (WinForms asks it
+    /// for an item's index, then that item's rectangle and hit tests),
+    /// or by its text, whole or its start, after `start`, around with
+    /// LVFI_WRAP; -1 for none. LVM_SETCOLUMNWIDTH takes its width from
+    /// the low word, as WinForms' MAKELPARAM(LVSCW_AUTOSIZE, 0) gives it.
+    #[test]
+    fn find_item_by_param_or_text_and_column_widths_in_the_low_word() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = report(&ctx, &mut memory, 0, &[(b"Name", 100), (b"Size", 60)], &[&[b"One", b"1"], &[b"Two", b"22"], &[b"Three", b"333"]]);
+        for index in 0..3 {
+            let item = state_item(&mut memory, 0, 0);
+            for (field, value) in [(0, 4), (1, index), (8, 100 + index)] {
+                crate::win32::x64::View::new(&mut memory, &crate::win32::x64::LVITEM, item).set(&mut memory, field, value);
+            }
+            assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1006, 0, item), 1, "LVM_SETITEMA lParam");
+        }
+        let info = 0x7_3000;
+        let find = |memory: &mut Sparse, flags: u32, text: &[u8], param: u32, start: u32| {
+            let va = put(memory, 0x7_4000, text);
+            for (offset, value) in [(0, flags), (4, va), (8, param)] {
+                memory.write_u32(info + offset, value);
+            }
+            listview_proc(&ctx, memory, hwnd, 0x100D, start, info) as i32
+        };
+        assert_eq!(find(&mut memory, LVFI_PARAM, b"", 102, u32::MAX), 2);
+        assert_eq!(find(&mut memory, LVFI_PARAM, b"", 107, u32::MAX), -1);
+        assert_eq!(find(&mut memory, LVFI_STRING, b"two", 0, u32::MAX), 1, "no case");
+        assert_eq!(find(&mut memory, LVFI_PARTIAL | LVFI_STRING, b"T", 0, 1), 2, "after the start");
+        assert_eq!(find(&mut memory, LVFI_PARTIAL | LVFI_STRING, b"T", 0, 2), -1);
+        assert_eq!(find(&mut memory, LVFI_PARTIAL | LVFI_STRING | LVFI_WRAP, b"T", 0, 2), 1, "around");
+        listview_proc(&ctx, &mut memory, hwnd, 0x101E, 1, 0xFFFF);
+        let widest = ["1", "22", "333"].iter().map(|t| user::text_width(t.as_bytes())).max().unwrap();
+        assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x101D, 1, 0) as i32, widest + TRAILING_LABEL_PADDING, "0xFFFF is LVSCW_AUTOSIZE");
+    }
+
+    /// #525: a report view's texts are cut with an ellipsis to their
+    /// column (DT_END_ELLIPSIS), in the TrueType font's widths or the
+    /// bitmap face's, and clipped to it; texts that fit are whole. The
+    /// header's titles too.
+    #[test]
+    fn column_texts_are_cut_with_an_ellipsis_to_their_column() {
+        let ctx = ApiContext::default();
+        let Some((handle, truetype)) = dejavu(&ctx) else { return };
+        let columns: Vec<(Vec<u8>, i32)> = vec![(b"A very long title".to_vec(), 70), (b"Size".to_vec(), 60)];
+        let mut item = ListItem::default();
+        item.set_text(0, Some(b"Wide name that does not fit".to_vec()));
+        item.set_text(1, Some(b"Mmmmmmmmm".to_vec()));
+        let mut short = ListItem::default();
+        short.set_text(0, Some(b"il".to_vec()));
+        short.set_text(1, Some(b"12".to_vec()));
+        for font in [ListFont { handle, truetype: Some(truetype.clone()) }, ListFont { handle: 0, truetype: None }] {
+            let layout = ReportLayout { header: font.header_height(), row_height: font.row_height(None), columns: &columns, checkboxes: false, image: None, list_width: 300 };
+            let texts = report_texts(&layout, &font, &[item.clone(), short.clone()], false);
+            let shown: Vec<&[u8]> = texts.iter().map(|t| &t.text[..]).collect();
+            assert_eq!(texts.len(), 2 + 2 + 2, "two titles, two rows of two");
+            for text in &texts {
+                assert!(font.width(&text.text) <= text.clip.right - text.x || text.text == b"...", "{:?} fits its column", String::from_utf8_lossy(&text.text));
+            }
+            for cut in [0, 2, 3] {
+                assert!(shown[cut].ends_with(b"...") && shown[cut].len() > 3, "{:?} is cut", String::from_utf8_lossy(shown[cut]));
+            }
+            assert_eq!(&shown[1..2], [&b"Size"[..]]);
+            assert_eq!(&shown[4..], [&b"il"[..], b"12"]);
+            // Each text in its own column, its rows a row apart.
+            assert_eq!((texts[2].clip.left, texts[2].clip.right, texts[3].clip.left, texts[3].clip.right), (2, 68, 70, 128));
+            assert_eq!(texts[4].clip.top - texts[2].clip.top, layout.row_height);
+            assert_eq!(texts[2].clip.top, layout.header);
+        }
+    }
+
+    /// #525: a list's text in a TrueType font is drawn with its face
+    /// (as ExtTextOut draws it: as wide as it measures) and cut at its
+    /// cell.
+    #[test]
+    fn list_texts_in_a_truetype_font_are_drawn_with_it_and_clipped() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let list_font = ListFont { handle, truetype: Some(font.clone()) };
+        let target = ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Bitmap(crate::win32::gdi::Bitmap { surface: crate::win32::gfx::Surface::new(120, 40, 24), dib: None }));
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+        let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
+        call(&mut memory, "SelectObject", &[hdc, target]);
+        call(&mut memory, "PatBlt", &[hdc, 0, 0, 120, 40, 0x00FF_0062]); // WHITENESS
+        use crate::win32::gfx::Rect;
+        let texts = [
+            ListText { x: 2, y: 2, text: b"Mmm".to_vec(), clip: Rect::new(0, 0, 120, 20), color: 0 },
+            ListText { x: 2, y: 21, text: b"Mmm".to_vec(), clip: Rect::new(0, 20, 20, 40), color: 0 },
+        ];
+        draw_list_texts(&ctx, &mut memory, hdc, &list_font, &texts);
+        let shared = ctx.shared.borrow();
+        let s = shared.gdi.bitmap_surface(target).unwrap();
+        let ink = |rows: core::ops::Range<i32>| -> Vec<i32> { (0..120).filter(|&x| rows.clone().any(|y| s.get(x, y).is_some_and(|p| p & 0xFF < 0x80))).collect() };
+        let whole = ink(0..20);
+        let width = font.ansi_width(b"Mmm");
+        assert!(whole.first().is_some_and(|&x| x >= 2) && whole.last().is_some_and(|&x| x < 2 + width && x >= 2 + width - 4), "Mmm drawn {whole:?}, {width} wide");
+        let cut = ink(20..40);
+        assert!(!cut.is_empty() && cut.iter().all(|&x| x < 20), "the cut one stops at its cell: {cut:?}");
+    }
+
+    /// #525: an icon view in a TrueType font makes its cells as wide as
+    /// the widest label in it, and its labels (LVM_GETITEMRECT) as wide
+    /// as their text and 4; a hit test finds the image and the label.
+    #[test]
+    fn an_icon_view_in_a_truetype_font_measures_its_labels() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let hwnd = report(&ctx, &mut memory, handle, &[], &[&[b"One"], &[b"Mmm"], &[b"il"]]);
+        listview_proc(&ctx, &mut memory, hwnd, 0x108E, LVS_SMALLICON, 0);
+        let images = 0x00A1_0002;
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(images, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
+        listview_proc(&ctx, &mut memory, hwnd, 0x1003, 1, images);
+        let widest = [&b"One"[..], b"Mmm", b"il"].iter().map(|t| font.ansi_width(t)).max().unwrap();
+        let cell = 16 + 4 + widest + 8;
+        let row = font.text_metrics().height.max(16) + 1;
+        use crate::win32::gfx::Rect;
+        let second = item_rect(&ctx, &mut memory, hwnd, 1, None, LVIR_LABEL).unwrap();
+        assert_eq!(second, Rect::new(cell + 2 + 16 + 2, 0, cell + 2 + 16 + 2 + font.ansi_width(b"Mmm") + 4, 18.max(row)));
+        assert_eq!(item_rect(&ctx, &mut memory, hwnd, 2, None, LVIR_ICON).map(|r| r.left), Some(2 * cell + 2));
+        assert_eq!(hit(&ctx, &mut memory, hwnd, second.left + 3, 5, false).0, 1);
+        assert_eq!(hit(&ctx, &mut memory, hwnd, cell + 4, 5, false), (1, 0x55, LVHT_ONITEMICON));
+        assert_eq!(hit(&ctx, &mut memory, hwnd, second.right + 1, 5, false).2, LVHT_NOWHERE, "past the label, in the cell");
+        assert_eq!(icon_item_at(&ctx, &mut memory, hwnd, LVS_SMALLICON, second.right + 1, 5), Some(1), "a click in the cell picks it");
     }
 }
