@@ -409,7 +409,10 @@ pub fn drive_c_mounted(drive: &otw_vm::fat32::Fat32FileSystem) {
         return;
     }
     match drive.cleanly_shut_down() {
-        Ok(false) => log!("OTW kernel: drive C: was not shut down cleanly last time"),
+        Ok(false) => {
+            log!("OTW kernel: drive C: was not shut down cleanly last time: checking it");
+            check_drive(drive);
+        }
         Ok(true) => {}
         Err(e) => log!("OTW kernel: drive C:'s state cannot be read: {e}"),
     }
@@ -417,6 +420,24 @@ pub fn drive_c_mounted(drive: &otw_vm::fat32::Fat32FileSystem) {
         log!("OTW kernel: drive C: cannot be marked in use: {e}");
     }
     *DRIVE_C.lock().unwrap() = Some(drive.clone());
+}
+
+/// Check drive C: after an unclean shutdown (as Windows' autochk does at
+/// the start), and tell the user what is wrong (#28).
+fn check_drive(drive: &otw_vm::fat32::Fat32FileSystem) {
+    let started = crate::apic::now_us();
+    match drive.check() {
+        Ok(report) => {
+            log!("OTW kernel: checked {} in {} ms", report.summary("drive C:"), (crate::apic::now_us() - started) / 1000);
+            for problem in &report.problems {
+                log!("OTW kernel:   {problem}");
+            }
+            if let Some(text) = report.notice("Drive C:") {
+                crate::desktop::notify(String::from("Disk Check"), text);
+            }
+        }
+        Err(e) => log!("OTW kernel: drive C: cannot be checked: {e}"),
+    }
 }
 
 /// Put the file systems away and flush the disks.
