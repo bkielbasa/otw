@@ -1589,6 +1589,15 @@ pub fn dispatch(
                     }
                 }
             };
+            // A file is no folder to search: Windows fails the search with
+            // ERROR_DIRECTORY (STATUS_NOT_A_DIRECTORY), and finds no "."
+            // in it. NSIS tests for a folder with IfFileExists "x\*.*":
+            // given dots inside a file, Mozilla's installer took every file
+            // in its core folder for a folder and copied none.
+            if std::fs::metadata(&host_dir).is_ok_and(|meta| !meta.is_dir()) {
+                set_error(ctx, 267); // ERROR_DIRECTORY
+                return ok(INVALID);
+            }
             let list = |d: &std::path::Path| -> Vec<(Vec<u8>, std::fs::Metadata)> {
                 std::fs::read_dir(d)
                     .map(|it| {

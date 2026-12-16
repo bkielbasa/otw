@@ -2144,6 +2144,11 @@ mod access_tests {
         assert!(list(&mut memory, "C:\\ProgramData\\empty\\*.txt").is_empty());
         assert_eq!(ctx.shared.borrow().last_error, 2);
         assert!(!list(&mut memory, "C:\\*").contains(&".\\".to_string()), "none in a drive's root");
+        // A file is no folder: no dots in it, and the search fails with
+        // ERROR_DIRECTORY. NSIS's IfFileExists "file\*.*" (its test for a
+        // folder) found them, and Firefox's installer copied nothing.
+        assert!(list(&mut memory, "C:\\ProgramData\\a.txt\\*.*").is_empty());
+        assert_eq!(ctx.shared.borrow().last_error, 267);
         assert_eq!(crate::win32::kernel32::dot_entries(b"C:\\"), Vec::<&[u8]>::new());
         assert_eq!(crate::win32::kernel32::dot_entries(b"C:\\x"), [b".".as_slice(), b"..".as_slice()]);
     }
