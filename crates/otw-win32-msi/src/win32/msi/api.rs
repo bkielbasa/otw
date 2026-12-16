@@ -1251,6 +1251,17 @@ mod tests {
     use super::*;
     use crate::win32::nt6::testing::Sparse;
 
+    /// As on 64-bit Windows, a package's 32-bit system files go to
+    /// SysWOW64 and its 64-bit ones to the system folder (#37): the x86
+    /// Visual C++ runtime's DLLs no longer overwrite the x64 one's.
+    #[test]
+    fn the_32_bit_system_folder_is_syswow64() {
+        let props = system_properties(&ApiContext::default());
+        let get = |name: &str| props.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str());
+        assert_eq!(get("SystemFolder"), Some("C:\\WINDOWS\\SysWOW64\\"));
+        assert_eq!(get("System64Folder"), Some("C:\\WINDOWS\\SYSTEM\\"));
+    }
+
     #[test]
     fn command_lines_give_properties() {
         let props = parse_properties(r#"MSIFASTINSTALL="7" NOVSUI="1" REBOOT=ReallySuppress TARGETDIR="C:\My ""App""" junk"#);

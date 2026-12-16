@@ -735,6 +735,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Both Visual C++ runtimes installed (#37): the x64 one's DLLs in the
+    /// system folder, the x86 one's under the same names in SysWOW64. A
+    /// 64-bit program loads the first, a 32-bit one the second, by name
+    /// or (under WOW64, through the file system redirector) by its
+    /// System32 path; a 32-bit DLL a drive kept in System32 from before
+    /// SysWOW64 is still found by name.
+    #[test]
+    fn each_kind_of_program_loads_its_own_visual_cpp_runtime() {
+        let root = crate::win32::crt::TestDir::drive("vcruntime-bitness").kept();
+        for dir in ["APP", "WINDOWS/SYSTEM", "WINDOWS/SYSTEM32", "WINDOWS/SysWOW64"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let x86 = pe(false, true, &[], &["_Query_perf_frequency"]);
+        let x64 = pe(true, true, &[], &["_Query_perf_frequency"]);
+        std::fs::write(root.join("WINDOWS/SYSTEM/msvcp140.dll"), &x64).unwrap();
+        std::fs::write(root.join("WINDOWS/SysWOW64/msvcp140.dll"), &x86).unwrap();
+        std::fs::write(root.join("WINDOWS/SYSTEM32/old32.dll"), &x86).unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let find = |name: &str, wanted: Bitness| find_dll(&ctx, name, Some(wanted), &mut |_| false).map(|(guest, _, _)| String::from_utf8(guest).unwrap());
+        let (x86_process, x64_process) = (Bitness { x64: false, arm64: false }, Bitness { x64: true, arm64: false });
+        assert_eq!(find("msvcp140.dll", x64_process).as_deref(), Some("C:\\WINDOWS\\SYSTEM\\msvcp140.dll"));
+        assert_eq!(find("msvcp140.dll", x86_process).as_deref(), Some("C:\\WINDOWS\\SysWOW64\\msvcp140.dll"));
+        assert_eq!(find("old32.dll", x86_process).as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\old32.dll"));
+        let (_, bytes, _) = find_dll(&ctx, "C:\\WINDOWS\\System32\\msvcp140.dll", Some(x86_process), &mut |_| false).unwrap();
+        assert!(x86_process.fits(&bytes), "System32 is SysWOW64 for it");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_process_loads_dlls_of_its_own_kind_and_any_cpu_assemblies() {
         let (x86, x64, arm64) =
