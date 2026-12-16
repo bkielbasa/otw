@@ -1,0 +1,228 @@
+//! ILSpy 9.1, a real open-source WPF program for .NET 8, on the runner
+//! (#58).
+//!
+//! The asset: ILSpy's own self-contained release for win-x64 (it carries
+//! Microsoft's .NET 8 runtime and the Windows Desktop runtime with WPF),
+//! `ILSpy_selfcontained_9.1.0.7988-x64.zip` from
+//! https://github.com/icsharpcode/ILSpy/releases/tag/v9.1, SHA-256
+//! 7685c297d4bd51630592c17d0341c4823b85771e7c0404b6a104e9644bbc650c.
+//! It is not kept in the repository: put it in `binaries/apps/` (on the
+//! build hosts, `~/otw-assets/installers`). Without it the test says
+//! "skipping" and passes.
+
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
+
+const ZIP: &str = "ILSpy_selfcontained_9.1.0.7988-x64.zip";
+
+fn package() -> Option<PathBuf> {
+    let zip = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/apps").join(ZIP);
+    if zip.is_file() {
+        Some(zip)
+    } else {
+        eprintln!("skipping: {ZIP} is not in binaries/apps");
+        None
+    }
+}
+
+fn u16_at(data: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([data[at], data[at + 1]]) as usize
+}
+
+fn u32_at(data: &[u8], at: usize) -> usize {
+    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize
+}
+
+/// Unpack a ZIP file (stored or deflated entries) into `dir`, folders
+/// kept.
+fn unzip(zip: &[u8], dir: &Path) {
+    let end = (0..=zip.len() - 22).rev().find(|&i| zip[i..i + 4] == [0x50, 0x4B, 0x05, 0x06]).expect("a ZIP file");
+    let entries = u16_at(zip, end + 10);
+    let mut at = u32_at(zip, end + 16);
+    for _ in 0..entries {
+        let method = u16_at(zip, at + 10);
+        let compressed = u32_at(zip, at + 20);
+        let name_length = u16_at(zip, at + 28);
+        let skip = u16_at(zip, at + 30) + u16_at(zip, at + 32);
+        let local = u32_at(zip, at + 42);
+        let name = String::from_utf8_lossy(&zip[at + 46..at + 46 + name_length]).into_owned();
+        at += 46 + name_length + skip;
+        let target = dir.join(&name);
+        if name.ends_with('/') {
+            fs::create_dir_all(&target).unwrap();
+            continue;
+        }
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let start = local + 30 + u16_at(zip, local + 26) + u16_at(zip, local + 28);
+        let data = &zip[start..start + compressed];
+        let bytes = if method == 8 { otw_vm::win32::cab::inflate(data).expect("deflate data") } else { data.to_vec() };
+        fs::write(target, bytes).unwrap();
+    }
+}
+
+/// A screenshot: its width and pixels (0xRRGGBB).
+fn read_ppm(path: &Path) -> (usize, Vec<u32>) {
+    let bytes = fs::read(path).expect("the screenshot");
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        fields.push(String::from_utf8_lossy(&bytes[start..at]).into_owned());
+    }
+    let width: usize = fields[1].parse().unwrap();
+    let pixels = bytes[at + 1..].chunks_exact(3).map(|c| (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect();
+    (width, pixels)
+}
+
+/// The pixels of a screenshot in a rectangle `[x, y, w, h]`.
+fn area((width, pixels): &(usize, Vec<u32>), [x, y, w, h]: [usize; 4]) -> Vec<u32> {
+    (y..y + h).flat_map(|row| (x..x + w).map(move |column| row * width + column)).map(|i| pixels[i]).collect()
+}
+
+fn count(pixels: &[u32], test: impl Fn(u32) -> bool) -> usize {
+    pixels.iter().filter(|&&p| test(p)).count()
+}
+
+fn changed(a: &[u32], b: &[u32]) -> usize {
+    a.iter().zip(b).filter(|(a, b)| a != b).count()
+}
+
+fn brightness(p: u32) -> u32 {
+    (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF)
+}
+
+/// The tree's selection (WPF's highlight, #3399FF).
+const SELECTED: u32 = 0x3399FF;
+const DESKTOP: u32 = 0x008080;
+
+#[test]
+#[ignore = "runs ILSpy, a real .NET 8 WPF program (CoreCLR's JIT under the emulator): slow; `make test-real`"]
+fn ilspy_opens_its_main_window_and_takes_input() {
+    let Some(zip) = package() else {
+        return;
+    };
+    std::env::set_var("OTW_STUB_MISSING", "1");
+    let drive = std::env::temp_dir().join(format!("otw-dotnet-ilspy-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    fs::create_dir_all(drive.join("TEMP")).unwrap();
+    unzip(&fs::read(zip).unwrap(), &drive.join("ILSpy"));
+    let fonts = std::env::var_os("OTW_FONTS_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+    std::env::set_var("OTW_FONT_DIRS", &fonts);
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    let shots = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let shot = |name: &str| shots.join(format!("ilspy-{name}.ppm"));
+    // The window is at (10, 10), 750 by 550 (ILSpy's first start); its
+    // assembly list is the runtime's eight assemblies, System.Linq third,
+    // WindowsBase sixth. A first click into the list (on WindowsBase)
+    // makes its pane the active one: on Windows it selects the row as
+    // well, here not yet (#467). Then expand System.Linq with a click on
+    // its expander, select it with a click (it is decompiled), move to its
+    // first child with Down and expand that with Right, open the File
+    // menu and close it with Escape, and type into the search pane the
+    // toolbar's magnifier opens.
+    let steps: [(&str, &str); 8] = [
+        ("f ILSpy 600; t 30", "main"),
+        ("m 100 207; d; u; t 40", "active"),
+        ("m 30 156; d; u; t 20", "expand"),
+        ("m 100 156; d; u; t 40", "select"),
+        ("k 40; t 20; k 39; t 20", "keys"),
+        ("m 30 41; d; u; t 10", "menu"),
+        ("k 27; t 5", "closed"),
+        ("m 630 70; d; u; t 20; k 85 U; k 82 r; k 73 i; t 40", "search"),
+    ];
+    for (_, name) in steps {
+        let _ = fs::remove_file(shot(name));
+    }
+    let script: Vec<String> = steps.iter().map(|(input, name)| format!("{input}; s {}", shot(name).display())).collect();
+    // OTW_ILSPY_INPUT: another script (to look into something), the
+    // checks skipped.
+    let custom = std::env::var("OTW_ILSPY_INPUT").ok();
+    std::env::set_var("OTW_INPUT", custom.clone().unwrap_or(script.join("; ")));
+    let program = "C:\\ILSpy\\ILSpy.exe".to_string();
+    let (exited, exit) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        NestedLauncher::new().install(&shared);
+        let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\"").as_bytes(), shared).unwrap();
+        let _ = exited.send(vm.run().map(|e| e.exit_code).map_err(|e| format!("{e:?}")));
+    });
+    if custom.is_some() {
+        eprintln!("ILSpy's end: {:?}", exit.recv());
+        return;
+    }
+    // The program runs on (it has no end of its own): the test is done
+    // when the last screenshot is there.
+    let last = shot("search");
+    let started = std::time::Instant::now();
+    while !last.is_file() {
+        if let Ok(end) = exit.try_recv() {
+            panic!("ILSpy ended before the script did: {end:?}");
+        }
+        assert!(started.elapsed().as_secs() < 1500, "the script did not finish");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let read = |name: &str| read_ppm(&shot(name));
+    let (main, active, expand, select) = (read("main"), read("active"), read("expand"), read("select"));
+    let (keys, menu, closed, search) = (read("keys"), read("menu"), read("closed"), read("search"));
+
+    // The main window, drawn: its tree's text, and the about page's
+    // (light text on a dark text view).
+    let window = area(&main, [10, 10, 750, 550]);
+    assert!(count(&window, |p| p != DESKTOP) > window.len() * 99 / 100, "the window covers its place");
+    let tree = [60, 115, 260, 130];
+    assert!(count(&area(&main, tree), |p| brightness(p) < 300) > 1000, "the assemblies' names");
+    let text_view = [330, 115, 400, 415];
+    assert!(count(&area(&main, text_view), |p| brightness(p) > 450) > 3000, "the about page's text");
+
+    // A click in the list: its pane's caption takes the active colour
+    // (from the About page's tab).
+    const ACTIVE: u32 = 0x007ACC;
+    let (caption, tab) = ([25, 95, 55, 15], [330, 95, 30, 15]);
+    assert!(count(&area(&main, caption), |p| p == ACTIVE) < 50 && count(&area(&main, tab), |p| p == ACTIVE) > 200, "the About tab active");
+    assert!(count(&area(&active, caption), |p| p == ACTIVE) > 400 && count(&area(&active, tab), |p| p == ACTIVE) < 50, "the Assemblies pane active");
+    // A click on System.Linq's expander: its children under it.
+    let children = [40, 165, 280, 135];
+    assert!(changed(&area(&active, children), &area(&expand, children)) > 1500, "System.Linq's children");
+    // A click on System.Linq: selected, and decompiled into the text view.
+    let linq_row = [60, 150, 210, 13];
+    assert!(count(&area(&expand, linq_row), |p| p == SELECTED) < 50, "nothing selected yet");
+    assert!(count(&area(&select, linq_row), |p| p == SELECTED) > 1000, "System.Linq selected");
+    assert!(changed(&area(&expand, text_view), &area(&select, text_view)) > 5000, "System.Linq decompiled");
+    // Down: its first child (Metadata) selected; Right: expanded.
+    let metadata_row = [80, 166, 55, 14];
+    assert!(count(&area(&keys, linq_row), |p| p == SELECTED) < 50, "System.Linq no longer selected");
+    assert!(count(&area(&keys, metadata_row), |p| p == SELECTED) > 300, "Metadata selected");
+    let below = [60, 180, 250, 170];
+    assert!(changed(&area(&select, below), &area(&keys, below)) > 1500, "Metadata's children");
+    // The File menu, open and closed.
+    let file_menu = [15, 52, 275, 220];
+    assert!(changed(&area(&keys, file_menu), &area(&menu, file_menu)) > 10000, "the File menu open");
+    assert!(changed(&area(&menu, file_menu), &area(&closed, file_menu)) > 10000, "the File menu closed");
+    // The search pane, with what was typed found.
+    let pane = [328, 92, 420, 220];
+    assert!(changed(&area(&closed, pane), &area(&search, pane)) > 20000, "the search pane");
+    let box_text = [332, 117, 220, 16];
+    assert!(count(&area(&search, box_text), |p| brightness(p) < 450) > 20, "\"Uri\" in the search box");
+    let results = [330, 162, 400, 150];
+    assert!(count(&area(&search, results), |p| brightness(p) < 300) > 800, "the search's results");
+    let _ = fs::remove_dir_all(&drive);
+}
+
+/// The bare-metal kernel's heap refuses a block too large to give, where
+/// Linux would promise it: the runner here does too.
+#[global_allocator]
+static HEAP: otw_vm::kernel::sized::TestHeap = otw_vm::kernel::sized::TestHeap;
