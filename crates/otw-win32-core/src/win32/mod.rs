@@ -832,6 +832,9 @@ pub struct GuiState {
     /// The end of a scripted wait in seconds (`t n`): the script goes on
     /// then even while the program is busy.
     pub script_until: Option<std::time::Instant>,
+    /// The screen as the script's last `s` step saw it: what its `c` step
+    /// (wait until a part of the screen changes) compares with (#476).
+    pub script_mark: Option<crate::win32::gfx::Surface>,
     /// The script is lent to a program this one started, until it ends
     /// (see `spawn`): meanwhile this one has no input and does not exit
     /// for being idle.
@@ -904,6 +907,7 @@ impl Default for GuiState {
             script: None,
             script_wait: 0,
             script_until: None,
+            script_mark: None,
             script_lent: false,
             alt_alone: false,
             published: Vec::new(),

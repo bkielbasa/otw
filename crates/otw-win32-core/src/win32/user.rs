@@ -4548,6 +4548,119 @@ pub(crate) fn foreground_step(command: &str, foreground: Option<(&str, &str)>) -
     Some(format!("f {text} {left:.1}"))
 }
 
+/// How often the scripted input's screen steps (`c`, `p`) look at the
+/// screen.
+const SCREEN_POLL_MS: u64 = 250;
+
+/// The pixels a screen step (`c`, `p`) counts in its rectangle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScreenTest {
+    /// `c`: those that differ from the script's mark (its last `s`).
+    Changed,
+    /// `p RRGGBB`: those of this colour.
+    Colour(u32),
+    /// `p <N`: those darker than N (red + green + blue below N: text).
+    Darker(u32),
+}
+
+/// A screen step of the scripted input: wait until at least `min` pixels
+/// of the rectangle pass `test`, `seconds` at most.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScreenWait {
+    pub rect: [i32; 4],
+    pub test: ScreenTest,
+    pub min: usize,
+    pub seconds: f64,
+}
+
+/// `c x y w h min [seconds]` or `p x y w h colour min [seconds]` (colour
+/// `RRGGBB` or `<N`), the seconds 60 if not given; None if it is not one.
+pub(crate) fn parse_screen_wait(command: &str) -> Option<ScreenWait> {
+    let parts: Vec<&str> = command.split_whitespace().collect();
+    if parts.len() < 5 {
+        return None;
+    }
+    let (test, rest) = match parts[0] {
+        "c" => (ScreenTest::Changed, &parts[5..]),
+        "p" => {
+            let colour = parts.get(5)?;
+            let test = match colour.strip_prefix('<') {
+                Some(level) => ScreenTest::Darker(level.parse().ok()?),
+                None => ScreenTest::Colour(u32::from_str_radix(colour.trim_start_matches('#'), 16).ok()? & 0xFF_FFFF),
+            };
+            (test, parts.get(6..)?)
+        }
+        _ => return None,
+    };
+    let mut rect = [0; 4];
+    for (i, v) in rect.iter_mut().enumerate() {
+        *v = parts[i + 1].parse().ok()?;
+    }
+    let min = rest.first()?.parse().ok()?;
+    let seconds = match rest.get(1) {
+        Some(s) => s.parse().ok()?,
+        None => 60.0,
+    };
+    if rest.len() > 2 {
+        return None;
+    }
+    Some(ScreenWait { rect, test, min, seconds })
+}
+
+/// How many pixels of `screen` in the step's rectangle pass its test
+/// (`mark`: what `c` compares with; a pixel the mark does not have
+/// counts as changed).
+pub(crate) fn screen_count(wait: &ScreenWait, screen: &Surface, mark: Option<&Surface>) -> usize {
+    let [x, y, w, h] = wait.rect;
+    let (x0, y0) = (x.max(0), y.max(0));
+    let (x1, y1) = (x.saturating_add(w).min(screen.width), y.saturating_add(h).min(screen.height));
+    let mut count = 0;
+    for row in y0..y1 {
+        for column in x0..x1 {
+            let pixel = screen.pixels[(row * screen.width + column) as usize] & 0xFF_FFFF;
+            count += usize::from(match wait.test {
+                ScreenTest::Changed => match mark {
+                    Some(mark) if column < mark.width && row < mark.height => mark.pixels[(row * mark.width + column) as usize] & 0xFF_FFFF != pixel,
+                    _ => true,
+                },
+                ScreenTest::Colour(colour) => pixel == colour,
+                ScreenTest::Darker(level) => (pixel >> 16 & 0xFF) + (pixel >> 8 & 0xFF) + (pixel & 0xFF) < level,
+            });
+        }
+    }
+    count
+}
+
+/// One look of a screen step (`c`, `p`) at the screen: what is left of
+/// the step, to look again in [`SCREEN_POLL_MS`], or None to go on with
+/// the script (enough pixels pass, or the time is up: told, the script
+/// goes on as written and the test's own checks fail). A fixed `t n`
+/// before a screenshot was not enough on a loaded host: ILSpy's tree and
+/// search were drawn after the screenshot (#476). The time left counts
+/// the looks, so a program too busy to look for input does not use it up.
+pub(crate) fn screen_step(command: &str, screen: &Surface, mark: Option<&Surface>) -> Option<String> {
+    let Some(wait) = parse_screen_wait(command) else {
+        eprintln!("[script] {command}: not a screen step; the script goes on");
+        return None;
+    };
+    let count = screen_count(&wait, screen, mark);
+    let trace = std::env::var_os("OTW_TRACE_INPUT").is_some();
+    if count >= wait.min {
+        if trace {
+            eprintln!("[script] {command}: {count} pixels");
+        }
+        return None;
+    }
+    if wait.seconds <= 0.0 {
+        eprintln!("[script] {command}: {count} pixels in time, not {}; the script goes on", wait.min);
+        return None;
+    }
+    let left = (wait.seconds - SCREEN_POLL_MS as f64 / 1000.0).max(0.0);
+    let keep = if wait.test == ScreenTest::Changed { 6 } else { 7 };
+    let head: Vec<&str> = command.split_whitespace().take(keep).collect();
+    Some(format!("{} {left:.2}", head.join(" ")))
+}
+
 /// Scripted input for headless runs (`OTW_INPUT`), e.g.
 /// `m 100 120; d; m 200 220; u; k 65 a; w 2; s /tmp/shot.ppm`:
 /// `t n` waits n seconds (and goes on even while the program is busy),
@@ -4557,6 +4670,14 @@ pub(crate) fn foreground_step(command: &str, foreground: Option<(&str, &str)>) -
 /// foreground window has the class `text` or a title that starts so
 /// (a dialog a key opens comes up when it comes up: #408), `q` end OTW
 /// (every program) at once.
+/// Screen steps wait for the program to have drawn something, up to n
+/// seconds (60 if not given), rather than a fixed time (#476):
+/// `c x y w h min [n]` until at least `min` pixels of the rectangle differ
+/// from the screen at the last `s` (`s` without a path only takes that
+/// mark; with no mark, the screen as the step starts), and
+/// `p x y w h colour min [n]` until at least `min` of them are `colour`
+/// (`RRGGBB`) or, as `<N`, darker than N (red + green + blue: text).
+/// Out of time, they say so and the script goes on.
 /// Returns true if an event was fed.
 pub fn feed_script(ctx: &ApiContext) -> bool {
     // Lent to a program this one started, until that ends (or, while this
@@ -4601,6 +4722,17 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
             // Not yet: look again in a while, a timed wait as `t`.
             script(&mut shared.gui).push_front(again);
             shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+        }
+        return true;
+    }
+    if matches!(command.split_whitespace().next(), Some("c" | "p")) {
+        let screen = screen_of(&shared);
+        if shared.gui.script_mark.is_none() {
+            shared.gui.script_mark = Some(screen.clone());
+        }
+        if let Some(again) = screen_step(&command, &screen, shared.gui.script_mark.as_ref()) {
+            script(&mut shared.gui).push_front(again);
+            shared.gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(SCREEN_POLL_MS));
         }
         return true;
     }
@@ -4678,7 +4810,12 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
             let path = parts.get(1).map(|p| p.to_string()).unwrap_or_default();
             drop(shared);
             debug_windows(ctx);
-            write_screenshot(ctx, &path);
+            let screen = screen_of(&ctx.shared.borrow());
+            if !path.is_empty() {
+                write_ppm(&screen, &path);
+            }
+            // What a later `c` step compares with.
+            ctx.shared.borrow_mut().gui.script_mark = Some(screen);
             return true;
         }
         "q" => {
@@ -4761,10 +4898,14 @@ pub fn screen_of(shared: &SharedState) -> Surface {
 
 /// [`write_screenshot`] of a program's state.
 pub fn write_screenshot_of(shared: &SharedState, path: &str) {
-    let screen = screen_of(shared);
+    write_ppm(&screen_of(shared), path);
+}
+
+/// A screen as a PPM file.
+fn write_ppm(screen: &Surface, path: &str) {
     let (w, h) = (screen.width, screen.height);
     let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
-    for pixel in screen.pixels {
+    for &pixel in &screen.pixels {
         out.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, pixel as u8]);
     }
     let _ = std::fs::write(path, out);
@@ -10421,6 +10562,107 @@ mod tests {
         assert!(shared.gui.input.is_empty(), "no key fed");
         let until = shared.gui.script_until.expect("a timed wait");
         assert!(until >= before + std::time::Duration::from_millis(FOREGROUND_POLL_MS) && until <= std::time::Instant::now() + std::time::Duration::from_millis(FOREGROUND_POLL_MS));
+    }
+
+    /// #476: the screen steps' syntax: a rectangle, what is counted in it
+    /// and how many, and the seconds (60 if not given).
+    #[test]
+    fn screen_steps_parse() {
+        let rect = [60, 150, 210, 13];
+        assert_eq!(parse_screen_wait("c 60 150 210 13 1500"), Some(ScreenWait { rect, test: ScreenTest::Changed, min: 1500, seconds: 60.0 }));
+        assert_eq!(parse_screen_wait("c 60 150 210 13 1500 300"), Some(ScreenWait { rect, test: ScreenTest::Changed, min: 1500, seconds: 300.0 }));
+        assert_eq!(parse_screen_wait("p 60 150 210 13 3399FF 1000 2.5"), Some(ScreenWait { rect, test: ScreenTest::Colour(0x3399FF), min: 1000, seconds: 2.5 }));
+        assert_eq!(parse_screen_wait("p 60 150 210 13 #007acc 400"), Some(ScreenWait { rect, test: ScreenTest::Colour(0x007ACC), min: 400, seconds: 60.0 }));
+        assert_eq!(parse_screen_wait("p 60 150 210 13 <300 800"), Some(ScreenWait { rect, test: ScreenTest::Darker(300), min: 800, seconds: 60.0 }));
+        assert_eq!(parse_screen_wait("p -5 0 10 10 0 1").map(|w| w.rect), Some([-5, 0, 10, 10]));
+        for bad in ["c", "c 1 2 3", "c 1 2 3 4", "c 1 2 3 x 5", "c 1 2 3 4 5 6 7", "p 1 2 3 4 3399FF", "p 1 2 3 4 blue 5", "p 1 2 3 4 <x 5", "t 5", "w 1 2 3 4 5"] {
+            assert_eq!(parse_screen_wait(bad), None, "{bad}");
+        }
+    }
+
+    /// A 4 by 3 screen of `colour` with pixels `(x, y, colour)` set.
+    fn screen_with(colour: u32, set: &[(i32, i32, u32)]) -> Surface {
+        let mut screen = Surface::new(4, 3, 24);
+        screen.pixels.fill(colour);
+        for &(x, y, c) in set {
+            screen.pixels[(y * 4 + x) as usize] = c;
+        }
+        screen
+    }
+
+    /// What the steps count: changed pixels against the mark, pixels of a
+    /// colour (the alpha byte ignored), darker ones; only inside both the
+    /// rectangle and the screen, and with no mark (or a smaller one)
+    /// everything counts as changed.
+    #[test]
+    fn screen_steps_count_the_pixels_of_their_rectangle() {
+        let mark = screen_with(0xFFFFFF, &[]);
+        let screen = screen_with(0xFFFFFF, &[(0, 0, 0x3399FF), (1, 1, 0xFF3399FF), (2, 1, 0x101010), (3, 2, 0x3399FF)]);
+        let wait = |command: &str| parse_screen_wait(command).unwrap();
+        assert_eq!(screen_count(&wait("c 0 0 4 3 1"), &screen, Some(&mark)), 4);
+        assert_eq!(screen_count(&wait("c 0 0 2 2 1"), &screen, Some(&mark)), 2, "inside the rectangle only");
+        assert_eq!(screen_count(&wait("c -10 -10 100 100 1"), &screen, Some(&mark)), 4, "inside the screen only");
+        assert_eq!(screen_count(&wait("c 0 0 4 3 1"), &screen, None), 12, "no mark: all of it");
+        let mut small = Surface::new(2, 2, 24);
+        small.pixels.fill(0xFFFFFF);
+        assert_eq!(screen_count(&wait("c 0 0 4 3 1"), &screen, Some(&small)), 2 + 8, "past the mark: changed");
+        assert_eq!(screen_count(&wait("p 0 0 4 3 3399FF 1"), &screen, None), 3);
+        assert_eq!(screen_count(&wait("p 0 0 4 3 <300 1"), &screen, None), 1, "the dark one");
+        assert_eq!(screen_count(&wait("p 0 0 4 3 <600 1"), &screen, None), 4, "the blue ones too");
+        assert_eq!(screen_count(&wait("p 4 3 10 10 3399FF 1"), &screen, None), 0, "off the screen");
+    }
+
+    /// One look: done when enough pixels pass; else the step again with
+    /// a look's time less; out of time, the script goes on.
+    #[test]
+    fn a_screen_step_waits_until_enough_pixels_pass() {
+        let mark = screen_with(0xFFFFFF, &[]);
+        let drawn = screen_with(0xFFFFFF, &[(0, 0, 0), (1, 0, 0)]);
+        assert_eq!(screen_step("c 0 0 4 3 2 5", &drawn, Some(&mark)), None);
+        assert_eq!(screen_step("c 0 0 4 3 3 5", &drawn, Some(&mark)), Some("c 0 0 4 3 3 4.75".into()));
+        assert_eq!(screen_step("c 0 0 4 3 3", &mark, Some(&mark)), Some("c 0 0 4 3 3 59.75".into()));
+        assert_eq!(screen_step("p 0 0 4 3 000000 3 0.1", &drawn, None), Some("p 0 0 4 3 000000 3 0.00".into()));
+        assert_eq!(screen_step("p 0 0 4 3 000000 3 0.00", &drawn, None), None, "out of time");
+        assert_eq!(screen_step("p 0 0 4 3 <10 2 1", &drawn, None), None);
+        assert_eq!(screen_step("c 0 0", &drawn, None), None, "not a step: skipped");
+    }
+
+    /// The steps fed from a program's script: while the screen does not
+    /// pass, nothing after them is fed and they look again as a timed wait
+    /// (`t`) that every way of waiting for messages honours; `s` marks the
+    /// screen a `c` step compares with. A program with no windows shows
+    /// the teal desktop.
+    #[test]
+    fn screen_steps_hold_back_the_input_after_them() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.screen = (4, 3);
+        ctx.shared.borrow_mut().gui.script = Some(["p 0 0 4 3 FF0000 1 5", "k 13"].map(String::from).into());
+        let before = std::time::Instant::now();
+        assert!(feed_script(&ctx));
+        {
+            let shared = ctx.shared.borrow();
+            assert_eq!(shared.gui.script, Some(["p 0 0 4 3 FF0000 1 4.75", "k 13"].map(String::from).into()));
+            assert!(shared.gui.input.is_empty(), "no key fed");
+            let until = shared.gui.script_until.expect("a timed wait");
+            assert!(until >= before + std::time::Duration::from_millis(SCREEN_POLL_MS));
+        }
+        // The desktop's colour passes at once; the key comes next.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.screen = (4, 3);
+        ctx.shared.borrow_mut().gui.script = Some(["s", "c 0 0 4 3 1 5", "p 0 0 4 3 008080 12 5", "k 13"].map(String::from).into());
+        assert!(feed_script(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script_mark.as_ref().map(|m| (m.width, m.height)), Some((4, 3)), "s without a path: the mark");
+        assert!(feed_script(&ctx));
+        assert_eq!(ctx.shared.borrow().gui.script.as_ref().and_then(|s| s.front().cloned()).as_deref(), Some("c 0 0 4 3 1 4.75"), "nothing changed since the mark");
+        // The screen changes (a mark of another colour stands for it).
+        ctx.shared.borrow_mut().gui.script_mark = Some(screen_with(0xFFFFFF, &[]));
+        ctx.shared.borrow_mut().gui.script_until = None;
+        assert!(feed_script(&ctx));
+        assert!(feed_script(&ctx));
+        assert!(feed_script(&ctx));
+        let shared = ctx.shared.borrow();
+        assert!(shared.gui.script.as_ref().is_some_and(|s| s.is_empty()), "{:?}", shared.gui.script);
+        assert_eq!(shared.gui.input.len(), 2, "the key, down and up");
     }
 
     /// #415: the thread feeding the script loops in `feed_script` for the
