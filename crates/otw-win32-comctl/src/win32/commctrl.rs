@@ -26,7 +26,10 @@ const WM_NOTIFY: u32 = 0x004E;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "InitCommonControls" => 0,
-        "ImageList_GetImageCount" | "ImageList_Destroy" => 1,
+        "ImageList_GetImageCount" | "ImageList_Destroy" | "ImageList_Read" => 1,
+        "ImageList_Write" => 2,
+        "ImageList_WriteEx" => 3,
+        "ImageList_ReadEx" => 4,
         "ImageList_SetImageCount" | "ImageList_Remove" | "ImageList_SetBkColor" => 2,
         "ImageList_GetBkColor" => 1,
         "ImageList_Add" | "ImageList_AddMasked" | "ImageList_ReplaceIcon" | "ImageList_GetIconSize"
@@ -62,11 +65,72 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
 // ── Image lists ─────────────────────────────────────────────────────────
 
 /// An image list: equal-sized images with transparency (`None` pixels).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ImageList {
     pub width: i32,
     pub height: i32,
     pub images: Vec<IconImage>,
+    /// `ILC_*` flags it was made with (`ILC_MASK`, the colour depth).
+    pub flags: u32,
+    /// The images it was made room for (`ImageList_Create`'s `cInitial`).
+    pub initial: u32,
+    /// How many images' room it grows by, rounded up to 4 as Windows
+    /// does (`cGrow`).
+    pub grow: u32,
+    /// The images it has room for (`cMaxImage`), grown as Windows grows
+    /// it: an image list stream records it and sizes its bitmaps by it.
+    pub max: u32,
+    /// Its background colour (`CLR_NONE`: none).
+    pub background: u32,
+    /// The images overlays 1 to 4 are (-1: none).
+    pub overlays: [i16; 4],
+}
+
+/// `CLR_NONE`.
+pub const CLR_NONE: u32 = 0xFFFF_FFFF;
+
+impl Default for ImageList {
+    fn default() -> Self {
+        Self { width: 0, height: 0, images: Vec::new(), flags: 0, initial: 0, grow: 4, max: 1, background: CLR_NONE, overlays: [-1; 4] }
+    }
+}
+
+impl ImageList {
+    /// A list as `ImageList_Create(cx, cy, flags, initial, grow)` makes it.
+    pub fn new(width: i32, height: i32, flags: u32, initial: u32, grow: u32) -> Self {
+        let initial = initial.min(0xFFFF);
+        let grow = (grow.max(1).min(256) + 3) & !3;
+        Self { width, height, flags, initial, grow, max: initial + 1, ..Self::default() }
+    }
+
+    /// Make room for `adding` more images, as Windows grows its bitmaps:
+    /// when they would reach `max`, by `max(adding, grow)` and one more.
+    pub fn reserve(&mut self, adding: usize) {
+        let adding = adding.min(u32::MAX as usize / 4) as u32;
+        let count = self.images.len().min(u32::MAX as usize / 4) as u32;
+        if count + adding >= self.max {
+            self.max = self.max.saturating_add(adding.max(self.grow)).saturating_add(1);
+        }
+    }
+
+    /// Add images at the end: the index of the first.
+    pub fn push(&mut self, images: Vec<IconImage>) -> usize {
+        self.reserve(images.len());
+        let first = self.images.len();
+        self.images.extend(images);
+        first
+    }
+
+    /// Remove every image: room for `grow` stays.
+    pub fn clear(&mut self) {
+        self.images.clear();
+        self.max = self.grow;
+    }
+
+    /// A blank (see-through) image of the list's size.
+    pub fn blank(&self) -> IconImage {
+        IconImage { width: self.width, height: self.height, pixels: vec![None; self.width.max(0) as usize * self.height.max(0) as usize] }
+    }
 }
 
 /// A process's image lists, by handle (in its state: `SharedState::ext`).
@@ -87,12 +151,17 @@ fn images_fit(width: i32, height: i32, count: usize) -> bool {
 }
 
 fn new_image_list(ctx: &ApiContext, width: i32, height: i32) -> u32 {
-    if !images_fit(width, height, 1) {
+    add_image_list(ctx, ImageList::new(width, height, 0, 0, 4))
+}
+
+/// Give `list` a handle (0 if its images could not be kept).
+pub fn add_image_list(ctx: &ApiContext, list: ImageList) -> u32 {
+    if !images_fit(list.width, list.height, list.images.len().max(1)) {
         return 0;
     }
     let mut shared = ctx.shared.borrow_mut();
     let handle = IMAGE_LIST_BASE + shared.alloc_handle();
-    shared.ext.get_mut::<ImageLists>().insert(handle, ImageList { width, height, images: Vec::new() });
+    shared.ext.get_mut::<ImageLists>().insert(handle, list);
     handle
 }
 
@@ -539,7 +608,7 @@ fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, count: 
     };
     images.resize(count as usize, IconImage { width: bw, height: bh, pixels: vec![None; bw.max(0) as usize * bh.max(0) as usize] });
     if let Some(l) = ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&list) {
-        l.images.extend(images);
+        l.push(images);
     }
     first
 }
@@ -1242,7 +1311,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(u32::from(data.is_some()))
         }
         "DefSubclassProc" => ok(def_subclass_proc(ctx, memory, args[0], args[1], args[2], args[3])),
-        "ImageList_Create" => ok(new_image_list(ctx, args[0] as i32, args[1] as i32)),
+        "ImageList_Write" | "ImageList_WriteEx" | "ImageList_Read" | "ImageList_ReadEx" => {
+            crate::win32::imagelist_stream::dispatch(ctx, memory, name, args).and_then(|value| ok(value))
+        }
+        "ImageList_Create" => ok(add_image_list(ctx, ImageList::new(args[0] as i32, args[1] as i32, args[2], args[3], args[4]))),
         "ImageList_Destroy" => ok(u32::from(ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().remove(&args[0]).is_some())),
         "ImageList_GetImageCount" => ok(ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| l.images.len() as u32).unwrap_or(0)),
         "ImageList_SetImageCount" => {
@@ -1251,15 +1323,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if !images_fit(list.width, list.height, args[1] as usize) {
                 return ok(0);
             }
-            let blank = IconImage { width: list.width, height: list.height, pixels: vec![None; list.width.max(0) as usize * list.height.max(0) as usize] };
+            let blank = list.blank();
             list.images.resize(args[1] as usize, blank);
+            list.max = args[1] + 1;
             ok(1)
         }
         "ImageList_Remove" => {
             let mut shared = ctx.shared.borrow_mut();
             let Some(list) = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]) else { return ok(0) };
             if args[1] as i32 == -1 {
-                list.images.clear();
+                list.clear();
             } else if (args[1] as usize) < list.images.len() {
                 list.images.remove(args[1] as usize);
             }
@@ -1278,10 +1351,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             list.width = args[1] as i32;
             list.height = args[2] as i32;
             list.images.clear();
+            list.max = list.initial + 1;
             ok(1)
         }
-        "ImageList_GetBkColor" => ok(u32::MAX),
-        "ImageList_SetBkColor" => ok(u32::MAX),
+        "ImageList_GetBkColor" => ok(ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map_or(CLR_NONE, |l| l.background)),
+        "ImageList_SetBkColor" => {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(list) = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]) else { return ok(CLR_NONE) };
+            ok(std::mem::replace(&mut list.background, args[1]))
+        }
         "ImageList_Add" | "ImageList_AddMasked" | "ImageList_Replace" => {
             // Add(list, colour, mask), AddMasked(list, colour, key colour),
             // Replace(list, index, colour, mask)
@@ -1306,9 +1384,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     _ => ok(0),
                 }
             } else {
-                let first = list.images.len() as u32;
-                list.images.extend(images);
-                ok(first)
+                ok(list.push(images) as u32)
             }
         }
         "ImageList_ReplaceIcon" => {
@@ -1319,8 +1395,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let list = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]).expect("checked above");
             let index = args[1] as i32;
             if index < 0 || index as usize >= list.images.len() {
-                list.images.push(image);
-                ok(list.images.len() as u32 - 1)
+                ok(list.push(vec![image]) as u32)
             } else {
                 list.images[index as usize] = image;
                 ok(index as u32)
@@ -1441,7 +1516,7 @@ mod tests {
 
     #[test]
     fn bitmaps_split_into_images() {
-        let list = ImageList { width: 2, height: 1, images: Vec::new() };
+        let list = ImageList { width: 2, height: 1, ..ImageList::default() };
         let mut strip = Surface::new(4, 1, 24);
         strip.pixels = vec![0xC0C0C0, 0x112233, 0x445566, 0xC0C0C0];
         let images = split(&list, &strip, None, Some(0xC0C0C0));

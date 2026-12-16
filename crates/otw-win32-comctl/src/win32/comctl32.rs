@@ -2029,7 +2029,7 @@ mod tests {
         let mut memory = Sparse::default();
         let hwnd = list(&ctx, LVS_SMALLICON);
         let images = 0x00A1_0001;
-        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(images, crate::win32::commctrl::ImageList { width: 16, height: 16, images: Vec::new() });
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(images, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1003, 1, images), 0, "no list before");
         assert_eq!(listview_proc(&ctx, &mut memory, hwnd, 0x1002, 1, 0), images);
         let item = 0x1000;

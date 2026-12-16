@@ -474,7 +474,7 @@ mod tests {
         let hwnd = 0x400;
         ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), style: TCS_OWNERDRAWFIXED, ..Default::default() });
         let list = 0x00A1_0001;
-        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(list, crate::win32::commctrl::ImageList { width: 16, height: 16, images: Vec::new() });
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(list, crate::win32::commctrl::ImageList { width: 16, height: 16, ..Default::default() });
         let text = b"new 1".to_vec();
         let label = ctx.shared.borrow().gdi.font(0).face().text_width(&text);
         let mut tabs = Tabs { padding: (16, 0), image_list: list, ..Tabs::default() };

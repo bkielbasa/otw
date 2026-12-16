@@ -39,6 +39,7 @@ pub mod win32 {
 
     pub mod comctl32;
     pub mod commctrl;
+    pub mod imagelist_stream;
     pub mod treeview;
     pub mod rebar;
     pub mod tabs;
