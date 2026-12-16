@@ -2080,7 +2080,11 @@ fn show_crash(pid: u32) -> bool {
     let Some(crash) = otw_vm::win32::werfault::take(pid) else { return false };
     let (title, text) = otw_vm::win32::werfault::dialog(&crash);
     log!("OTW kernel: process {pid:#x}: {}", text.lines().next().unwrap_or(""));
-    crate::desktop::program_crashed(title, text);
+    // WER's DontShowUI, Disabled or the program's WER_FAULT_REPORTING_NO_UI:
+    // the report without the dialog (#487).
+    if crash.ui {
+        crate::desktop::program_crashed(title, text);
+    }
     true
 }
 

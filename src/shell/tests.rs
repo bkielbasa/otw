@@ -2937,6 +2937,7 @@ fn a_program_that_stopped_working_is_told_with_one_answer_to_close_it() {
         address: 0x40_1234,
         place: Some(String::from("CRASH.EXE+0x1234")),
         dump: None,
+        ui: true,
     };
     let (title, text) = crate::win32::werfault::dialog(&crash);
     f.shell.show_stopped(&title, &text);

@@ -40,6 +40,7 @@ pub mod objctx;
 mod url;
 pub mod roiid;
 mod ui10;
+pub mod wer;
 pub mod win10;
 
 pub use display::{message_taken, set_graphics_mode};
@@ -83,6 +84,8 @@ pub struct State {
     pub message_extra: HashMap<u32, u64>,
     /// COM's context objects, by apartment (`objctx`).
     pub contexts: HashMap<u32, objctx::Context>,
+    /// Windows Error Reporting's registrations (`wer`).
+    pub wer: wer::State,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -105,6 +108,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| win10::arg_count(name))
         .or_else(|| ui10::arg_count(name))
         .or_else(|| minidump::arg_count(name))
+        .or_else(|| wer::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
@@ -133,7 +137,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| nls::call(ctx, memory, name, &a))
         .or_else(|| win10::call(ctx, memory, name, &a))
         .or_else(|| ui10::call(ctx, memory, name, &a))
-        .or_else(|| minidump::call(ctx, memory, name, &a))?;
+        .or_else(|| minidump::call(ctx, memory, name, &a))
+        .or_else(|| wer::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
