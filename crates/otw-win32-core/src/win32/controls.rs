@@ -3782,12 +3782,89 @@ fn end_dialog(ctx: &ApiContext, dialog: u32, result: u32) {
     }
 }
 
-/// Dialog base units (horizontal, vertical) for the default dialog font.
+/// Dialog base units (horizontal, vertical) for the default dialog font:
+/// a dialog whose template names no font (no DS_SETFONT), and
+/// GetDialogBaseUnits.
 fn base_units() -> (i32, i32) {
     let face = gfx::pick_face(13, false);
     let sample = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let average = (face.text_width(sample) + 26) / 52;
     (average.max(5), face.height)
+}
+
+/// The dialog base units of a GDI font, as Windows' dialog manager takes
+/// them from its template's font (GdiGetCharDimensions): the average
+/// width of "A-Za-z" (their advances' sum / 52, rounded) and the font's
+/// cell height (tmHeight). A TrueType font is measured with its face, a
+/// raster one (MS Sans Serif, MS Shell Dlg) with OTW's bitmap face.
+pub fn font_base_units(shared: &crate::win32::SharedState, font: u32) -> (i32, i32) {
+    let font = EditFont::of(shared, font);
+    (font.average.max(1), font.height.max(1))
+}
+
+/// A window's dialog base units: those its template's font gave it (fixed
+/// when it was made, as Windows keeps them), else the default ones.
+pub fn dialog_base_units(shared: &crate::win32::SharedState, hwnd: u32) -> (i32, i32) {
+    shared.gui.window(hwnd).and_then(|w| w.dlg_base_units).unwrap_or_else(base_units)
+}
+
+/// Dialog units to pixels with base units `(bx, by)`, as MapDialogRect:
+/// MulDiv(x, bx, 4) and MulDiv(y, by, 8), rounded half away from zero.
+pub fn map_dialog_units(x: i32, y: i32, (bx, by): (i32, i32)) -> (i32, i32) {
+    let mul_div = |value: i32, base: i32, div: i32| {
+        let product = value * base;
+        let half = div / 2;
+        if product < 0 { (product - half) / div } else { (product + half) / div }
+    };
+    (mul_div(x, bx, 4), mul_div(y, by, 8))
+}
+
+/// DS_SETFONT: the template names its font.
+pub const DS_SETFONT: u32 = 0x40;
+/// DS_FIXEDSYS (with DS_SETFONT: DS_SHELLFONT).
+pub const DS_FIXEDSYS: u32 = 0x08;
+/// DS_SHELLFONT: the template's "MS Shell Dlg" is "MS Shell Dlg 2".
+pub const DS_SHELLFONT: u32 = DS_SETFONT | DS_FIXEDSYS;
+
+/// The point size a template gives to ask for the system's message font.
+const MESSAGE_FONT_POINTS: u16 = 0x7FFF;
+
+/// The LOGFONT of the font a template names, as Windows' dialog manager
+/// creates it: the point size at 96 dpi (an em of MulDiv(points, 96, 72)
+/// pixels), the template's weight, italic and charset; a point size of
+/// 0x7FFF asks for the system's message font. With DS_SHELLFONT, "MS
+/// Shell Dlg" is "MS Shell Dlg 2" (Windows 2000 and later), which
+/// FontSubstitutes makes Tahoma; plain "MS Shell Dlg" is Microsoft Sans
+/// Serif (learn.microsoft.com: "Using MS Shell Dlg and MS Shell Dlg 2").
+pub fn template_logfont(style: u32, font: &TemplateFont) -> LogFont {
+    let base = LogFont {
+        height: 0,
+        width: 0,
+        escapement: 0,
+        weight: 0,
+        italic: false,
+        underline: false,
+        strike: false,
+        charset: 1, // DEFAULT_CHARSET
+        pitch: 0,
+        quality: 0,
+        face: Vec::new(),
+    };
+    if font.point_size == MESSAGE_FONT_POINTS {
+        let (face, height) = user::MESSAGE_FONT;
+        return LogFont { height, weight: 400, charset: 0, face: face.as_bytes().to_vec(), ..base };
+    }
+    let shell = style & DS_SHELLFONT == DS_SHELLFONT && font.face.eq_ignore_ascii_case(b"MS Shell Dlg");
+    let face = if shell { b"MS Shell Dlg 2".to_vec() } else { font.face.clone() };
+    let points = i32::from(font.point_size);
+    LogFont {
+        height: -((points * 96 + 36) / 72),
+        weight: i32::from(font.weight),
+        italic: font.italic,
+        charset: font.charset,
+        face,
+        ..base
+    }
 }
 
 fn read_sz_or_ord(
@@ -3837,6 +3914,19 @@ pub struct TemplateItem {
     pub extra_va: u32,
 }
 
+/// The font a dialog template names (DS_SETFONT): its point size and
+/// typeface, and in a `DLGTEMPLATEEX` its weight, italic and charset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TemplateFont {
+    pub point_size: u16,
+    /// 0 (FW_DONTCARE) in a `DLGTEMPLATE`.
+    pub weight: u16,
+    pub italic: bool,
+    /// DEFAULT_CHARSET (1) in a `DLGTEMPLATE`.
+    pub charset: u8,
+    pub face: Vec<u8>,
+}
+
 /// A dialog template (`DLGTEMPLATE` or `DLGTEMPLATEEX`), in dialog units.
 #[derive(Clone, Debug)]
 pub struct DialogTemplate {
@@ -3848,6 +3938,8 @@ pub struct DialogTemplate {
     pub cy: i32,
     pub class: Option<String>,
     pub title: Vec<u8>,
+    /// Its font, when its style has DS_SETFONT.
+    pub font: Option<TemplateFont>,
     pub items: Vec<TemplateItem>,
 }
 
@@ -3869,11 +3961,19 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
     let _menu = read_sz_or_ord(memory, &mut cursor);
     let (class_ord, class_name) = read_sz_or_ord(memory, &mut cursor);
     let (_, title) = read_sz_or_ord(memory, &mut cursor);
-    if style & 0x40 != 0 {
+    let font = (style & DS_SETFONT != 0).then(|| {
         // DS_SETFONT: point size (and weight, italic, charset), typeface.
+        let point_size = read16(memory, cursor);
+        let (weight, italic, charset) = if extended {
+            let bytes = memory.read_bytes(cursor + 4, 2).unwrap_or_else(|| vec![0, 1]);
+            (read16(memory, cursor + 2), bytes[0] != 0, bytes[1])
+        } else {
+            (0, false, 1)
+        };
         cursor += if extended { 6 } else { 2 };
-        let _ = read_sz_or_ord(memory, &mut cursor);
-    }
+        let (_, face) = read_sz_or_ord(memory, &mut cursor);
+        TemplateFont { point_size, weight, italic, charset, face }
+    });
     let class = match (class_ord, class_name.is_empty()) {
         (Some(_), _) | (None, true) => None,
         (None, false) => Some(String::from_utf8_lossy(&class_name).into_owned()),
@@ -3916,13 +4016,12 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
         };
         items.push(TemplateItem { style: item_style, ex_style: item_ex, x: ix, y: iy, cx: icx, cy: icy, id, class, title, extra_va });
     }
-    Some(DialogTemplate { style, ex_style, x, y, cx, cy, class, title, items })
+    Some(DialogTemplate { style, ex_style, x, y, cx, cy, class, title, font, items })
 }
 
-/// Size in pixels of dialog units.
+/// Size in pixels of dialog units of the default dialog font.
 pub fn dialog_units_to_pixels(x: i32, y: i32) -> (i32, i32) {
-    let (bx, by) = base_units();
-    ((x * bx + 2) / 4, (y * by + 4) / 8)
+    map_dialog_units(x, y, base_units())
 }
 
 /// Create a dialog from a DLGTEMPLATE or DLGTEMPLATEEX in guest memory.
@@ -3976,9 +4075,28 @@ pub fn create_dialog_from(
 ) -> u32 {
     let DialogTemplate { style, ex_style, x, y, cx, cy, .. } = *template;
     let title = template.title.clone();
-    let (bx, by) = base_units();
-    let to_px = |value: i32, base: i32, div: i32| (value * base + div / 2) / div;
-    let (width, height) = (to_px(cx, bx, 4), to_px(cy, by, 8));
+    // The template's font (DS_SETFONT), which its controls are given and
+    // whose base units scale its dialog units; with none, OTW's default
+    // dialog font (MS Sans Serif 8) and its base units.
+    let font = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(match &template.font {
+        Some(font) => template_logfont(style, font),
+        None => LogFont {
+            height: -11,
+            width: 0,
+            escapement: 0,
+            weight: 400,
+            italic: false,
+            underline: false,
+            strike: false,
+            charset: 0,
+            pitch: 0x22,
+            quality: 0,
+            face: b"MS Sans Serif".to_vec(),
+        },
+    }));
+    let units = if template.font.is_some() { font_base_units(&ctx.shared.borrow(), font) } else { base_units() };
+    let to_px = |x: i32, y: i32| map_dialog_units(x, y, units);
+    let (width, height) = to_px(cx, cy);
     let (window_style, ex) = dialog_styles(style, ex_style);
     let (l, t, r, b) = user::nc_insets_for(window_style, ex, false);
     let (owner_x, owner_y) = if owner != 0 {
@@ -3990,9 +4108,10 @@ pub fn create_dialog_from(
     let full_w = width + l + r;
     let full_h = height + t + b;
     let (mut px, mut py) = if window_style & WS_CHILD != 0 {
-        (to_px(x, bx, 4), to_px(y, by, 8))
+        to_px(x, y)
     } else {
-        (owner_x + to_px(x, bx, 4), owner_y + to_px(y, by, 8))
+        let (dx, dy) = to_px(x, y);
+        (owner_x + dx, owner_y + dy)
     };
     if style & 0x800 != 0 || (window_style & WS_CHILD == 0 && x == 0 && y == 0) {
         // DS_CENTER (and the common 0,0 template) centre over the owner.
@@ -4007,19 +4126,6 @@ pub fn create_dialog_from(
     px = px.clamp(0, (sw - full_w).max(0));
     py = py.clamp(0, (sh - full_h).max(0));
     let class = template.class.clone().unwrap_or_else(|| "#32770".to_string());
-    let font = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(LogFont {
-        height: -11,
-        width: 0,
-        escapement: 0,
-        weight: 400,
-        italic: false,
-        underline: false,
-        strike: false,
-        charset: 0,
-        pitch: 0x22,
-        quality: 0,
-        face: b"MS Sans Serif".to_vec(),
-    }));
     let hwnd = user::create_window(
         ctx,
         memory,
@@ -4058,9 +4164,19 @@ pub fn create_dialog_from(
                 w.extra[4..8].copy_from_slice(&dlg_proc.to_le_bytes());
             }
             w.font = font;
+            w.dlg_base_units = Some(units);
+        }
+    }
+    // Windows sends the dialog its font before its controls are made.
+    if template.font.is_some() {
+        send(ctx, memory, hwnd, WM_SETFONT, font, 0);
+        if !is_window(ctx, hwnd) {
+            return 0;
         }
     }
     for item in &template.items {
+        let (item_x, item_y) = to_px(item.x, item.y);
+        let (item_cx, item_cy) = to_px(item.cx, item.cy);
         let child = user::create_window(
             ctx,
             memory,
@@ -4069,10 +4185,10 @@ pub fn create_dialog_from(
                 class: item.class.clone(),
                 title: item.title.clone(),
                 style: item.style | WS_CHILD,
-                x: to_px(item.x, bx, 4),
-                y: to_px(item.y, by, 8),
-                width: to_px(item.cx, bx, 4),
-                height: to_px(item.cy, by, 8),
+                x: item_x,
+                y: item_y,
+                width: item_cx,
+                height: item_cy,
                 parent: hwnd,
                 menu: item.id,
                 instance,
@@ -5520,19 +5636,12 @@ pub fn dispatch(
             ok(is_dialog_message(ctx, memory, args[0], message) as u32)
         }
         "MapDialogRect" => {
-            let (bx, by) = base_units();
+            // In the dialog's own base units (its template's font).
+            let units = dialog_base_units(&ctx.shared.borrow(), args[0]);
             let rect = gdi::read_rect(memory, args[1]).unwrap_or_default();
-            let map = |v: i32, base: i32, div: i32| (v * base + div / 2) / div;
-            let _ = gdi::write_rect(
-                memory,
-                args[1],
-                Rect::new(
-                    map(rect.left, bx, 4),
-                    map(rect.top, by, 8),
-                    map(rect.right, bx, 4),
-                    map(rect.bottom, by, 8),
-                ),
-            );
+            let (left, top) = map_dialog_units(rect.left, rect.top, units);
+            let (right, bottom) = map_dialog_units(rect.right, rect.bottom, units);
+            let _ = gdi::write_rect(memory, args[1], Rect::new(left, top, right, bottom));
             ok(1)
         }
         "GetDialogBaseUnits" => {
@@ -6519,6 +6628,213 @@ mod tests {
         assert!(is_dialog_message(&ctx, &mut program, 0x30, enter(0x34)));
         assert_eq!(program.commands(), [(0x30, 2, BN_CLICKED, 0x33)]);
     }
+
+    /// UTF-16 of `text` and its terminator.
+    fn wide_z(text: &str) -> Vec<u8> {
+        text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    }
+
+    /// A dialog template of `style`, 100 x 60 dialog units, naming `font`
+    /// (points, weight, italic, charset, face; DLGTEMPLATE keeps the
+    /// points and face only) when given, with one push button, id 1,
+    /// "OK", at (7, 7), 50 x 14. A DLGTEMPLATEEX when `extended`.
+    fn dialog_template(style: u32, extended: bool, font: Option<(u16, u16, u8, u8, &str)>) -> Vec<u8> {
+        let mut t = Vec::new();
+        let style = if font.is_some() { style | DS_SETFONT } else { style };
+        if extended {
+            t.extend_from_slice(&1u16.to_le_bytes());
+            t.extend_from_slice(&0xFFFFu16.to_le_bytes());
+            t.extend_from_slice(&0u32.to_le_bytes()); // helpID
+            t.extend_from_slice(&0u32.to_le_bytes()); // exStyle
+            t.extend_from_slice(&style.to_le_bytes());
+        } else {
+            t.extend_from_slice(&style.to_le_bytes());
+            t.extend_from_slice(&0u32.to_le_bytes());
+        }
+        for value in [1u16, 0, 0, 100, 60, 0, 0] {
+            t.extend_from_slice(&value.to_le_bytes()); // items, x, y, cx, cy, menu, class
+        }
+        t.extend(wide_z("Setup"));
+        if let Some((points, weight, italic, charset, face)) = font {
+            t.extend_from_slice(&points.to_le_bytes());
+            if extended {
+                t.extend_from_slice(&weight.to_le_bytes());
+                t.extend_from_slice(&[italic, charset]);
+            }
+            t.extend(wide_z(face));
+        }
+        while t.len() % 4 != 0 {
+            t.push(0);
+        }
+        if extended {
+            t.extend_from_slice(&0u32.to_le_bytes()); // helpID
+            t.extend_from_slice(&0u32.to_le_bytes()); // exStyle
+            t.extend_from_slice(&0x5001_0001u32.to_le_bytes()); // BS_DEFPUSHBUTTON
+        } else {
+            t.extend_from_slice(&0x5001_0001u32.to_le_bytes());
+            t.extend_from_slice(&0u32.to_le_bytes());
+        }
+        for value in [7u16, 7, 50, 14] {
+            t.extend_from_slice(&value.to_le_bytes());
+        }
+        if extended {
+            t.extend_from_slice(&1u32.to_le_bytes());
+        } else {
+            t.extend_from_slice(&1u16.to_le_bytes());
+        }
+        t.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        t.extend_from_slice(&0x0080u16.to_le_bytes()); // Button
+        t.extend(wide_z("OK"));
+        t.extend_from_slice(&0u16.to_le_bytes()); // no creation data
+        t
+    }
+
+    fn parsed(bytes: &[u8]) -> DialogTemplate {
+        let mut memory = Sparse::default();
+        memory.write_bytes(0x1000, bytes).unwrap();
+        parse_template(&mut memory, 0x1000).unwrap()
+    }
+
+    /// #510: DS_SETFONT's font is read from both template formats (the
+    /// point size and face of a DLGTEMPLATE; DLGTEMPLATEEX's weight,
+    /// italic and charset too), and the controls after it still are.
+    #[test]
+    fn a_dialog_template_names_its_font() {
+        let plain = parsed(&dialog_template(DS_SHELLFONT, false, Some((8, 0, 0, 0, "MS Shell Dlg"))));
+        assert_eq!(plain.font, Some(TemplateFont { point_size: 8, weight: 0, italic: false, charset: 1, face: b"MS Shell Dlg".to_vec() }));
+        let extended = parsed(&dialog_template(DS_SETFONT, true, Some((9, 700, 1, 0xEE, "Segoe UI"))));
+        assert_eq!(extended.font, Some(TemplateFont { point_size: 9, weight: 700, italic: true, charset: 0xEE, face: b"Segoe UI".to_vec() }));
+        for template in [&plain, &extended] {
+            assert_eq!((template.cx, template.cy, template.title.as_slice()), (100, 60, &b"Setup"[..]));
+            let item = &template.items[0];
+            assert_eq!((item.class.as_str(), item.id, item.x, item.y, item.cx, item.cy, item.title.as_slice()), ("Button", 1, 7, 7, 50, 14, &b"OK"[..]));
+        }
+        assert_eq!(parsed(&dialog_template(0, false, None)).font, None, "no DS_SETFONT");
+        assert_eq!(parsed(&dialog_template(0, false, None)).items[0].id, 1);
+    }
+
+    /// #510: the LOGFONT a template's font makes, as Windows' dialog
+    /// manager creates it at 96 dpi: DS_SHELLFONT's "MS Shell Dlg" is "MS
+    /// Shell Dlg 2" (Tahoma), plain DS_SETFONT's stays "MS Shell Dlg"
+    /// (Microsoft Sans Serif); 8 points are an em of 11 pixels, 9 of 12;
+    /// 0x7FFF points ask for the message font.
+    #[test]
+    fn a_template_font_is_the_logfont_windows_makes_of_it() {
+        let font = |points: u16, weight: u16, face: &str| TemplateFont { point_size: points, weight, italic: false, charset: 1, face: face.as_bytes().to_vec() };
+        let shell = template_logfont(DS_SHELLFONT | 0x80, &font(8, 0, "MS Shell Dlg"));
+        assert_eq!((shell.face.as_slice(), shell.height, shell.weight, shell.charset), (&b"MS Shell Dlg 2"[..], -11, 0, 1));
+        assert_eq!(template_logfont(DS_SHELLFONT, &font(8, 0, "ms shell dlg")).face, b"MS Shell Dlg 2");
+        assert_eq!(template_logfont(DS_SETFONT, &font(8, 0, "MS Shell Dlg")).face, b"MS Shell Dlg", "without DS_FIXEDSYS");
+        assert_eq!(template_logfont(DS_SHELLFONT, &font(8, 0, "Tahoma")).face, b"Tahoma", "only MS Shell Dlg is mapped");
+        let segoe = template_logfont(DS_SHELLFONT, &font(9, 400, "Segoe UI"));
+        assert_eq!((segoe.face.as_slice(), segoe.height, segoe.weight), (&b"Segoe UI"[..], -12, 400));
+        assert_eq!(template_logfont(DS_SETFONT, &font(10, 0, "MS Sans Serif")).height, -13);
+        let message = template_logfont(DS_SETFONT, &font(0x7FFF, 0, "MS Shell Dlg"));
+        assert_eq!((message.face.as_slice(), message.height, message.weight), (&b"Segoe UI"[..], -12, 400));
+    }
+
+    /// #510: a font's dialog base units, as GdiGetCharDimensions measures
+    /// them: Tahoma 8 (Wine's, with Tahoma's metrics) is 6 x 13, as
+    /// Windows' MS Shell Dlg 2 8 is; MS Sans Serif 8 and plain MS Shell
+    /// Dlg 8 keep OTW's bitmap face and the base units every dialog had
+    /// before (7 x 13); Segoe UI 9 (Selawik) is 7 x 16.
+    #[test]
+    fn a_dialog_font_gives_the_base_units_windows_measures() {
+        let ctx = ApiContext::default();
+        let units = |face: &str, height: i32| {
+            let handle = font_handle(&ctx, face, height);
+            font_base_units(&ctx.shared.borrow(), handle)
+        };
+        assert_eq!(units("MS Shell Dlg 2", -11), (6, 13));
+        assert_eq!(units("Tahoma", -11), (6, 13));
+        assert_eq!(units("MS Shell Dlg", -11), base_units());
+        assert_eq!(units("MS Sans Serif", -11), base_units());
+        // OTW's bitmap face is wider than Windows' MS Sans Serif (6 x
+        // 13); dialogs in it are laid out by its own width, so its text
+        // fits them.
+        assert_eq!(base_units(), (7, 13), "OTW's bitmap face at 8 points");
+        assert_eq!(units("Segoe UI", -12), (7, 16));
+        // The rounding of MapDialogRect (MulDiv): half away from zero.
+        assert_eq!(map_dialog_units(7, 7, (6, 13)), (11, 11));
+        assert_eq!(map_dialog_units(50, 14, (6, 13)), (75, 23));
+        assert_eq!(map_dialog_units(50, 14, (7, 16)), (88, 28));
+        assert_eq!(map_dialog_units(-7, -7, (6, 13)), (-11, -11));
+    }
+
+    /// The built-in procedures a dialog and its controls use, and the
+    /// program's dialog procedure.
+    fn with_dialog_procs() -> ApiContext {
+        let procs = [(BUTTON_PROC, "OTW_ButtonProc"), (STATIC_PROC, "OTW_StaticProc"), (EDIT_PROC, "OTW_EditProc"), (DEF_DLG_PROC, "DefDlgProcA")];
+        ApiContext {
+            builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+            procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+            ..ApiContext::default()
+        }
+    }
+
+    /// A dialog made from `template` (at 0x1000) with the program's
+    /// procedure; its window and its button.
+    fn make_dialog(ctx: &ApiContext, program: &mut Program, template: &[u8]) -> (u32, u32) {
+        program.memory.write_bytes(0x1000, template).unwrap();
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        let dialog = create_dialog(ctx, program, 0x40_0000, 0x1000, 0, PROGRAM_PROC, 0);
+        assert_ne!(dialog, 0);
+        (dialog, dialog_item(ctx, dialog, 1))
+    }
+
+    /// #510: a dialog takes its template's font: the dialog is sent it
+    /// (WM_SETFONT, before WM_INITDIALOG) and so is each control; its
+    /// controls are placed and sized in its base units, and MapDialogRect
+    /// on it uses them.
+    #[test]
+    fn a_dialog_gives_its_controls_its_template_font_and_lays_them_out_by_it() {
+        for (style, face, points, size) in [
+            // Tahoma 8: 6 x 13 base units.
+            (DS_SHELLFONT, "MS Shell Dlg", 8, (11, 11, 75, 23)),
+            // Segoe UI 9: 7 x 16.
+            (DS_SETFONT, "Segoe UI", 9, (12, 14, 88, 28)),
+        ] {
+            let ctx = with_dialog_procs();
+            let mut program = Program::default();
+            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(style, false, Some((points, 0, 0, 0, face))));
+            let font = ctx.shared.borrow().gui.window(dialog).unwrap().font;
+            let expected = template_logfont(style | DS_SETFONT, &TemplateFont { point_size: points, weight: 0, italic: false, charset: 1, face: face.as_bytes().to_vec() });
+            assert_eq!(ctx.shared.borrow().gdi.font(font).face, expected.face);
+            assert_eq!(ctx.shared.borrow().gdi.font(font).height, expected.height);
+            // The dialog's procedure was sent the font before WM_INITDIALOG.
+            let setfont = program.sent.iter().position(|m| m.0 == dialog && m.1 == WM_SETFONT && m.2 == font);
+            let init = program.sent.iter().position(|m| m.0 == dialog && m.1 == WM_INITDIALOG);
+            assert!(setfont.is_some() && setfont < init, "{face}: {:?}", program.sent);
+            let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
+            assert_eq!(w.font, font, "{face}: the button was given the font");
+            assert_eq!((w.x, w.y, w.width, w.height), size, "{face}");
+            let units = font_base_units(&ctx.shared.borrow(), font);
+            assert_eq!(ctx.shared.borrow().gui.window(dialog).unwrap().dlg_base_units, Some(units));
+            // MapDialogRect(dialog, {7, 7, 57, 21}).
+            let _ = gdi::write_rect(&mut program, 0x3000, Rect::new(7, 7, 57, 21));
+            dispatch(&ctx, &mut program, "MapDialogRect", &[dialog, 0x3000], 2, 0).unwrap();
+            let rect = gdi::read_rect(&mut program, 0x3000).unwrap();
+            assert_eq!((rect.left, rect.top, rect.width(), rect.height()), size, "{face}: MapDialogRect");
+        }
+    }
+
+    /// #510: a template naming MS Sans Serif 8, or plain MS Shell Dlg 8,
+    /// or no font at all, keeps the bitmap face and the layout dialogs had.
+    #[test]
+    fn a_dialog_in_ms_sans_serif_keeps_its_layout() {
+        for font in [Some((8, 0, 0, 0, "MS Sans Serif")), Some((8, 0, 0, 0, "MS Shell Dlg")), None] {
+            let ctx = with_dialog_procs();
+            let mut program = Program::default();
+            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80, false, font));
+            let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
+            // 7 x 13 base units.
+            assert_eq!((w.x, w.y, w.width, w.height), (12, 11, 88, 23), "{font:?}");
+            assert!(crate::win32::ttfont::handle_font(&ctx.shared.borrow(), w.font).is_none(), "{font:?}: the bitmap face");
+            let client = user::client_size(ctx.shared.borrow().gui.window(dialog).unwrap());
+            assert_eq!(client, (175, 98), "{font:?}: 100 x 60 dialog units");
+        }
+    }
+
 }
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's

@@ -502,6 +502,9 @@ pub struct GuestWindow {
     pub dlg_proc: u32,
     pub dlg_result: Option<u32>,
     pub dlg_lparam: u32,
+    /// A dialog's base units (horizontal, vertical): its template's
+    /// font's, which MapDialogRect scales by. None: not a dialog.
+    pub dlg_base_units: Option<(i32, i32)>,
     /// Its window region (`SetWindowRgn`), relative to the window's
     /// top-left corner (not the client area's): outside it the window
     /// neither shows nor takes the mouse. None: the whole rectangle.

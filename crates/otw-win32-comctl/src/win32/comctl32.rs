@@ -14,7 +14,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::{
-    controls::{self, DialogTemplate, TemplateItem},
+    controls::{self, DialogTemplate, TemplateFont, TemplateItem},
     unicode,
     user::{self, ResName},
     ApiContext, ApiOutcome, GuestMemory,
@@ -226,8 +226,10 @@ fn frame_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: &Dialog
     push16(&mut bytes, 0); // menu
     push16(&mut bytes, 0); // class
     push_text(&mut bytes, &frame.title);
-    push16(&mut bytes, 8);
-    push_text(&mut bytes, b"MS Sans Serif");
+    if let Some(font) = &frame.font {
+        push16(&mut bytes, font.point_size);
+        push_text(&mut bytes, &font.face);
+    }
     for item in &frame.items {
         while bytes.len() % 4 != 0 {
             bytes.push(0);
@@ -370,8 +372,10 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         items.push(button(IDHELP, 7, b"&Help", true));
     }
     let mut frame = DialogTemplate {
-        // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK | DS_CENTER | DS_SETFONT
-        style: 0x80C8_0000 | 0x80 | 0x4 | 0x800 | 0x40,
+        // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK | DS_CENTER | DS_SHELLFONT:
+        // comctl32's own template, "MS Shell Dlg" 8 (Tahoma, as on
+        // Windows 2000 and later).
+        style: 0x80C8_0000 | 0x80 | 0x4 | 0x800 | controls::DS_SHELLFONT,
         ex_style: 0x0001_0000, // WS_EX_CONTROLPARENT
         x: 0,
         y: 0,
@@ -379,6 +383,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         cy: height,
         class: None,
         title: caption,
+        font: Some(TemplateFont { point_size: 8, weight: 0, italic: false, charset: 1, face: b"MS Shell Dlg".to_vec() }),
         items,
     };
     if callback != 0 {

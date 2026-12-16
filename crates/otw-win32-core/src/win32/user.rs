@@ -1911,15 +1911,20 @@ pub fn is_descendant(gui: &GuiState, hwnd: u32, ancestor: u32) -> bool {
 /// LOGFONTA of the system's fonts as Windows has had them since Vista:
 /// Segoe UI 9 (an em of 12 pixels at 96 dpi), regular — the caption,
 /// small caption, menu, status, message and icon title fonts alike
-/// (Selawik stands in for Segoe UI). Dialogs keep their own font (MS Sans
-/// Serif, `controls::create_dialog_from`), as Windows' DS_SETFONT ones do.
+/// (Selawik stands in for Segoe UI). Dialogs take their template's font
+/// (`controls::create_dialog_from`), as Windows' DS_SETFONT ones do.
 fn system_logfont() -> Vec<u8> {
+    let (face, height) = MESSAGE_FONT;
     let mut font = vec![0u8; 60];
-    font[0..4].copy_from_slice(&(-12i32).to_le_bytes());
+    font[0..4].copy_from_slice(&height.to_le_bytes());
     font[16..20].copy_from_slice(&400u32.to_le_bytes());
-    font[28..36].copy_from_slice(b"Segoe UI");
+    font[28..28 + face.len()].copy_from_slice(face.as_bytes());
     font
 }
+
+/// The system's message font (and its caption, menu, status and icon
+/// title fonts): face and LOGFONT height, Segoe UI 9 at 96 dpi.
+pub const MESSAGE_FONT: (&str, i32) = ("Segoe UI", -12);
 
 /// The common controls COMCTL32 provides; a genuine COMCTL32 registers
 /// its own.
