@@ -2942,6 +2942,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(E_INVALIDARG);
             }
             if wanted {
+                let two_level = if aliased { aliased_coverage(&rendered.coverage, width) } else { Vec::new() };
                 let (left, top) = (i64::from(left), i64::from(top));
                 let (r_left, r_top) = (i64::from(rendered.left), i64::from(rendered.top));
                 let rows = i64::from(rendered.bottom - rendered.top).max(0);
@@ -2956,10 +2957,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     let mut row = Vec::with_capacity((x_to - x_from) as usize * channels);
                     for x in x_from..x_to {
                         let sx = (left + x - r_left) as usize;
-                        let mut value = rendered.coverage[sy as usize * width + sx];
-                        if aliased {
-                            value = if value >= 128 { 255 } else { 0 };
-                        }
+                        let at = sy as usize * width + sx;
+                        let value = if aliased { two_level[at] } else { rendered.coverage[at] };
                         row.extend(core::iter::repeat_n(value, channels));
                     }
                     let at = (y as usize * w + x_from as usize) * channels;
@@ -3049,6 +3048,41 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(E_NOTIMPL)
         }
     }
+}
+
+/// Coverage made two-level for an aliased texture (DWRITE_TEXTURE_ALIASED_1x1):
+/// a pixel half covered or more is on. Outlines are not hinted, so a stem
+/// thinner than a pixel can fall across two rows (or columns) and cover
+/// neither's half: Segoe UI's crossbar of "T" at 9 points (Selawik's, 0.94
+/// of a pixel) vanished, and Firefox's "New Tab" read "New 1ab". As a
+/// rasterizer's dropout control does, the pixel of such a pair that holds
+/// more of the stem (the first of two equal ones) is on.
+fn aliased_coverage(coverage: &[u8], width: usize) -> Vec<u8> {
+    let height = if width == 0 { 0 } else { coverage.len() / width };
+    let at = |x: usize, y: usize, dx: isize, dy: isize| -> u32 {
+        let (x, y) = (x as isize + dx, y as isize + dy);
+        if x < 0 || y < 0 || x >= width as isize || y >= height as isize {
+            0
+        } else {
+            u32::from(coverage[y as usize * width + x as usize])
+        }
+    };
+    // `v` in a line of five (above to below, or left to right): the
+    // stronger of a pair neither of which is half covered, that together
+    // cover three quarters of a pixel or more, with little on either side
+    // (a thin stem across the line, not a run along it).
+    let thin = |v: u32, other: u32, outside: [u32; 2]| other < 128 && v + other >= 192 && outside.iter().all(|&o| o < 64);
+    let dropout = |[b2, b1, v, a1, a2]: [u32; 5]| (thin(v, a1, [b1, a2]) && v >= a1) || (thin(v, b1, [b2, a1]) && v > b1);
+    (0..height * width)
+        .map(|i| {
+            let (x, y) = (i % width, i / width);
+            let v = u32::from(coverage[i]);
+            let column = [-2, -1, 0, 1, 2].map(|d| at(x, y, 0, d));
+            let row = [-2, -1, 0, 1, 2].map(|d| at(x, y, d, 0));
+            let on = v >= 128 || (v >= 64 && (dropout(column) || dropout(row)));
+            if on { 255 } else { 0 }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -5276,4 +5310,41 @@ mod tests {
         let entries = crate::win32::entry_points();
         assert!(entries.contains(&("DWrite.dll".to_owned(), "DW_Factory_GetSystemFontCollection".to_owned())));
     }
+    #[test]
+    fn an_aliased_stem_thinner_than_a_pixel_keeps_one_row_or_column() {
+        // A bar 0.94 pixel high split evenly between two rows: the first
+        // row is on, the second off; a column split so: the left one.
+        let bar = [0, 0, 0, 120, 120, 120, 120, 120, 120, 0, 0, 0];
+        assert_eq!(aliased_coverage(&bar, 3), [0, 0, 0, 255, 255, 255, 0, 0, 0, 0, 0, 0]);
+        let stem = [[0, 120, 120, 0]; 4].concat();
+        assert_eq!(aliased_coverage(&stem, 4), [[0, 255, 0, 0]; 4].concat());
+        // Half covered or more is on, as before; an edge of a thick stem
+        // under half stays off, and a faint pixel is never turned on.
+        let thick = [100, 255, 255, 100, 40, 40, 200, 30];
+        assert_eq!(aliased_coverage(&thick, 4), [0, 255, 255, 0, 0, 0, 255, 0]);
+    }
+
+    #[test]
+    fn segoe_uis_t_keeps_its_crossbar_when_aliased_at_any_baseline() {
+        // Firefox's tab title in the system's message font (Segoe UI 9,
+        // an em of 12 pixels, #493), drawn aliased: Selawik's "T" has its
+        // crossbar, as wide as the letter, wherever the baseline falls.
+        let db = committed_fonts();
+        let face = db.faces.iter().position(|f| f.family == "Selawik" && f.weight == 400 && f.style == 0).expect("Selawik");
+        let data = db.face_data(face);
+        let glyph = data.glyph_index(u32::from('T'));
+        let scale = 12.0 / data.units_per_em as f32;
+        for tenth in 0..10 {
+            let rendered = fonts::render(&data, &[(glyph, 2.0, 12.0 + tenth as f32 / 10.0)], [scale, 0.0, 0.0, scale]);
+            let width = (rendered.right - rendered.left) as usize;
+            let on = aliased_coverage(&rendered.coverage, width);
+            let widest = on.chunks(width).map(|row| row.iter().filter(|&&v| v == 255).count()).max().unwrap_or(0);
+            // The letter's columns: those a quarter covered somewhere (the
+            // bar's ends may cover part of a pixel's width).
+            let ink = (0..width).filter(|&x| rendered.coverage.chunks(width).any(|row| row[x] >= 64)).count();
+            let rows: Vec<String> = rendered.coverage.chunks(width).map(|row| row.iter().map(|v| format!("{v:4}")).collect()).collect();
+            assert!(ink >= 5 && widest + 1 >= ink, "baseline +0.{tenth}: the widest row has {widest} of the {ink} columns on:\n{}", rows.join("\n"));
+        }
+    }
+
 }
