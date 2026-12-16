@@ -67,6 +67,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AdjustTokenPrivileges" => 6,
         "LookupAccountSidA" | "LookupAccountSidW" | "LookupAccountNameA" | "LookupAccountNameW" => 7,
         "AllocateAndInitializeSid" => 11,
+        "AccessCheck" => 8,
         _ => return None,
     })
 }
@@ -144,6 +145,10 @@ fn alloc(ctx: &ApiContext, size: u32) -> u32 {
 
 /// ERROR_INVALID_SECURITY_DESCR.
 const INVALID_SECURITY_DESCR: u32 = 1338;
+const ACCESS_DENIED: u32 = 5;
+const NOACCESS: u32 = 998;
+/// PRIVILEGE_SET with its one LUID_AND_ATTRIBUTES.
+const PRIVILEGE_SET_SIZE: u32 = 20;
 
 /// Where a program's security descriptor keeps its parts.
 fn descriptor_parts(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> Option<descriptor::Parts> {
@@ -1116,6 +1121,40 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             1
         }
         // (descriptor, &present, &acl, &defaulted)
+        // AccessCheck(descriptor, client token, desired access,
+        // &GENERIC_MAPPING, privilege set, &its length, &granted, &status):
+        // TRUE with the verdict in *status (FALSE: ERROR_ACCESS_DENIED),
+        // FALSE when the call itself is wrong. LibreOffice asks it whether
+        // it may write to its folders and files as it starts (#482).
+        "AccessCheck" => {
+            let Some(token) = token_of(ctx, args[1]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_HANDLE), count));
+            };
+            let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
+            };
+            let words = memory.read_bytes(args[3], 16).filter(|_| args[3] != 0 && args[6] != 0 && args[7] != 0);
+            let Some(words) = words else {
+                return Some(ApiOutcome::new(fail(ctx, NOACCESS), count));
+            };
+            let word = |i: usize| u32::from_le_bytes([words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3]]);
+            let mapping = super::object_acl::Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) };
+            // The privileges used: none. The buffer must hold an empty set.
+            if args[5] != 0 {
+                if memory.read_u32(args[5]).unwrap_or(0) < PRIVILEGE_SET_SIZE || args[4] == 0 {
+                    let _ = memory.write_u32(args[5], PRIVILEGE_SET_SIZE);
+                    return Some(ApiOutcome::new(fail(ctx, INSUFFICIENT_BUFFER), count));
+                }
+                let _ = memory.write_bytes(args[4], &[0; 8]);
+            }
+            let dacl = (parts.control & descriptor::SE_DACL_PRESENT != 0 && parts.dacl != 0).then(|| acl_bytes(memory, parts.dacl as u32));
+            let owner = read_sid(memory, parts.owner as u32);
+            let (granted, allowed) = super::object_acl::access_check(&token, dacl.as_deref(), owner.as_ref(), args[2], mapping);
+            let _ = memory.write_u32(args[6], granted);
+            let _ = memory.write_u32(args[7], allowed as u32);
+            set_error(ctx, if allowed { 0 } else { ACCESS_DENIED });
+            1
+        }
         "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => {
             let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
@@ -1971,6 +2010,45 @@ mod tests {
         assert!(token_information(&alice(false), 99, 0, 4).is_none());
         let label = token_information(&alice(true), 25, 0, 8).unwrap();
         assert_eq!(Sid::from_bytes(&label[16..]).unwrap().to_string(), sid::HIGH_INTEGRITY);
+    }
+
+    #[test]
+    fn access_check_as_libreoffice_makes_it() {
+        // #482: LibreOffice duplicates its process token and asks
+        // AccessCheck, with the file mapping, whether it may write.
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut memory = Sparse::new(8);
+        let call = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, memory, name, args).unwrap().value;
+        assert_eq!(call(&ctx, &mut memory, "OpenProcessToken", &[0xFFFF_FFFF, 0xA, 0x100]), 1);
+        let process = memory.read_u32(0x100).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "DuplicateToken", &[process, 2, 0x108]), 1);
+        let token = memory.read_u32(0x108).unwrap();
+        // GENERIC_MAPPING for files; a privilege set of 20 bytes.
+        for (i, word) in [0x0012_0089u32, 0x0012_0116, 0x0012_00A0, 0x001F_01FF].into_iter().enumerate() {
+            memory.write_u32(0x200 + 4 * i as u32, word).unwrap();
+        }
+        memory.write_u32(0x220, 20).unwrap();
+        let check = |memory: &mut Sparse, descriptor: &[u8], desired: u32| {
+            memory.write_bytes(0x400, descriptor).unwrap();
+            let result = call(&ctx, memory, "AccessCheck", &[0x400, token, desired, 0x200, 0x240, 0x220, 0x230, 0x234]);
+            (result, memory.read_u32(0x230).unwrap(), memory.read_u32(0x234).unwrap())
+        };
+        // A NULL DACL, as OTW gives a file's: FILE_GENERIC_WRITE granted.
+        let open = descriptor::self_relative(None, None, Some(&[]));
+        assert_eq!(check(&mut memory, &open, 0x4000_0000), (1, 0x0012_0116, 1));
+        // A DACL that grants someone else only: denied, and said so.
+        let other = super::super::acl::build(&[super::super::acl::Ace::new(0, 0, 0x1000_0000, Sid::parse("S-1-5-21-1-1-1-500").unwrap())]);
+        let closed = descriptor::self_relative(None, None, Some(&other));
+        assert_eq!(check(&mut memory, &closed, 0x4000_0000), (1, 0, 0));
+        assert_eq!(ctx.shared.borrow().last_error, 5);
+        // Too small a privilege set: how big it must be.
+        memory.write_u32(0x220, 4).unwrap();
+        assert_eq!(check(&mut memory, &open, 0x4000_0000).0, 0);
+        assert_eq!(memory.read_u32(0x220), Some(20));
+        assert_eq!(call(&ctx, &mut memory, "AccessCheck", &[0x400, 0x1234, 1, 0x200, 0x240, 0x220, 0x230, 0x234]), 0, "not a token");
     }
 
     #[test]

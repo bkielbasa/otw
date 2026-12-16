@@ -774,6 +774,36 @@ fn rights_and_denials(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: 
     (granted, denied)
 }
 
+/// AccessCheck's verdict for `token` on a descriptor with `dacl` (None:
+/// a NULL DACL or none, which grants everything) and `owner`, for
+/// `desired` (generic rights mapped with `mapping`; MAXIMUM_ALLOWED for
+/// all the DACL grants): (the rights granted, whether every right asked
+/// for is). The owner may always read and change the DACL (READ_CONTROL,
+/// WRITE_DAC) unless an entry denies it.
+pub fn access_check(token: &Token, dacl: Option<&[u8]>, owner: Option<&Sid>, desired: u32, mapping: Mapping) -> (u32, bool) {
+    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+    const OWNER_RIGHTS: u32 = 0x0006_0000;
+    let maximum = desired & MAXIMUM_ALLOWED != 0;
+    let wanted = mapping.map(desired & !MAXIMUM_ALLOWED);
+    let available = match dacl {
+        None => mapping.all | wanted,
+        Some(dacl) => {
+            let aces = acl::parse(dacl).unwrap_or_default();
+            let (mut granted, denied) = user_rights(token, &aces, mapping);
+            if owner.is_some_and(|owner| token.granting_sids().contains(owner)) {
+                granted |= OWNER_RIGHTS & !denied;
+            }
+            granted
+        }
+    };
+    let all = wanted & !available == 0 && (!maximum || available != 0);
+    match (all, maximum) {
+        (false, _) => (0, false),
+        (true, true) => (available | wanted, true),
+        (true, false) => (wanted, true),
+    }
+}
+
 /// Whether `token` holds the capability `name` (an AppContainer's).
 pub fn has_capability(token: &Token, name: &str) -> bool {
     token.limits.app_container.as_ref().is_some_and(|ac| ac.capabilities.contains(&super::sid::capability(name).0))
@@ -816,6 +846,36 @@ mod tests {
         assert_eq!(named_key(&token, "CURRENT_USER\\Software"), Some(key(&split("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software"))));
         assert_eq!(named_key(&token, "CLASSES_ROOT\\CLSID"), Some(key(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID"))));
         assert_eq!(named_key(&token, "NOWHERE\\x"), None);
+    }
+
+    #[test]
+    fn access_check_holds_a_token_to_the_dacl_it_is_given() {
+        // #482: LibreOffice asks AccessCheck whether it may write to its
+        // folders and files (hundreds of times as it starts).
+        let token = alice();
+        let user = token.granting_sids()[0].clone();
+        let other = Sid::new(5, &[21, 9, 9, 9, 1001]);
+        let (read, write) = (FILE_MAPPING.read, FILE_MAPPING.write);
+        // A NULL DACL: everything.
+        assert_eq!(access_check(&token, None, None, 0x4000_0000, FILE_MAPPING), (write, true));
+        assert_eq!(access_check(&token, None, None, 0x0200_0000, FILE_MAPPING), (FILE_MAPPING.all, true));
+        // The user may read, not write.
+        let dacl = acl::build(&[grant(ACCESS_ALLOWED, 0, 0x8000_0000, user.clone())]);
+        assert_eq!(access_check(&token, Some(&dacl), None, 0x8000_0000, FILE_MAPPING), (read, true));
+        assert_eq!(access_check(&token, Some(&dacl), None, 0xC000_0000, FILE_MAPPING), (0, false));
+        assert_eq!(access_check(&token, Some(&dacl), None, 0x0200_0000, FILE_MAPPING), (read, true));
+        // Another user's grant is not this one's; an entry denying comes
+        // first.
+        let dacl = acl::build(&[grant(ACCESS_ALLOWED, 0, 0x1000_0000, other.clone())]);
+        assert_eq!(access_check(&token, Some(&dacl), None, 0x8000_0000, FILE_MAPPING), (0, false));
+        let dacl = acl::build(&[grant(ACCESS_DENIED, 0, 0x0000_0002, user.clone()), grant(ACCESS_ALLOWED, 0, 0x1000_0000, user.clone())]);
+        assert_eq!(access_check(&token, Some(&dacl), None, 0x8000_0000, FILE_MAPPING), (read, true));
+        assert_eq!(access_check(&token, Some(&dacl), None, 0x0000_0002, FILE_MAPPING), (0, false), "FILE_WRITE_DATA is denied");
+        // An empty DACL grants nothing, but its owner may read and change it.
+        let empty = acl::build(&[]);
+        assert_eq!(access_check(&token, Some(&empty), None, 0x0200_0000, FILE_MAPPING), (0, false));
+        assert_eq!(access_check(&token, Some(&empty), Some(&user), 0x0004_0000, FILE_MAPPING), (0x0004_0000, true));
+        assert_eq!(access_check(&token, Some(&empty), Some(&other), 0x0004_0000, FILE_MAPPING), (0, false));
     }
 
     #[test]
