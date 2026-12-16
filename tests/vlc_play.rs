@@ -298,7 +298,9 @@ fn vlc_plays_a_1080p_clip() {
         "C:\\Users\\admin\\clip1080.mp4",
         "vlc_1080",
         &format!("t {seconds}; s {}; q", shot.display()),
-        &[("OTW_TRACE_GL_FRAMES", "1")],
+        // Each thread on a host thread of its own, so the program is told
+        // of the host's processors and VLC decodes on several (#435).
+        &[("OTW_TRACE_GL_FRAMES", "1"), ("OTW_PARALLEL_THREADS", "1")],
         Duration::from_secs(seconds + 60),
     );
     if keep.is_none() {
@@ -328,13 +330,23 @@ fn vlc_plays_a_1080p_clip() {
     let first_frame = first_frame.expect("a frame was shown");
     assert!(first_frame < Duration::from_secs(60), "the first frame came after {first_frame:?}; see {log}");
     // A swap is not a new picture: VLC shows its last one again every
-    // 80 ms. Headless, its decoder (emulated, and on the one processor
-    // OTW reports) is far slower than the clip's 30 frames a second, and
-    // VLC drops what comes too late: 1 to 4 new pictures, whatever
-    // OTW_DRAW_CPUS or OTW_PARALLEL_THREADS (#181). The clip's end below
-    // is what must hold.
+    // 80 ms. Headless, its decoder runs emulated, and VLC drops what
+    // comes too late. Told of one processor, it decoded H.264 on one
+    // thread: 1 to 4 new pictures of the clip's 180 (#181). Told of the
+    // host's (#435, eight at most), it makes a frame thread for each and
+    // one more, six at most for H.264: on h13 6 threads, and 178 new
+    // pictures.
+    let threads: Option<u32> = trace
+        .lines()
+        .find_map(|l| l.split("allowing ").nth(1)?.split(" thread(s) for decoding").next()?.trim().parse().ok());
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    eprintln!("vlc_1080: the decoder allowed {threads:?} threads ({cpus} host CPUs)");
+    if cpus > 1 {
+        assert!(threads.is_some_and(|n| n > 1), "VLC decoded on {threads:?} threads with {cpus} CPUs; see {log}");
+    }
     assert!(frames.len() >= 3, "{} frames shown; see {log}", frames.len());
-    assert!(pictures >= 1, "no picture shown; see {log}");
+    let least = if cpus > 1 { 10 } else { 1 };
+    assert!(pictures >= least, "{pictures} new pictures shown (at least {least}); see {log}");
     // The call: since #168 the thread comes off the CPU while its frame
     // is shaded (in bands on all the host's CPUs since #164: about 12 ms
     // a frame, 0.1 s on one CPU before), so a draw call

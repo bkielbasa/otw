@@ -203,7 +203,8 @@ mod tests {
         // threads on two CPUs got the same memory for two objects: GC heap
         // corruption (#468). Every way of asking says the same.
         assert_eq!(processors_seen(8), [0xFF, 8, 0xFF, 0xFF, 8, 8, 0xFF, 0xFF, 8, 8, 8]);
-        // The runner runs one thread at a time: one, as before.
+        // Threads taking turns (one CPU, OTW_PARALLEL_THREADS=0, the
+        // runner without it): one, as before.
         assert_eq!(processors_seen(1), [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
         // One group of 64 at most.
         assert_eq!(processors_seen(200)[..3], [u64::MAX, 64, u64::MAX]);

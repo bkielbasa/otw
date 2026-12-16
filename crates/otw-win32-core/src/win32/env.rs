@@ -20,7 +20,9 @@ pub struct State {
     completed: bool,
 }
 
-fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, String)> {
+/// `processors`: what the process is told of (`SharedState::processors`),
+/// also as `NUMBER_OF_PROCESSORS` (#435).
+fn defaults(x64: bool, token: &crate::win32::security::Token, processors: u32) -> Vec<(String, String)> {
     let mut vars: Vec<(&str, &str)> = vec![
         ("COMSPEC", "C:\\WINDOWS\\SYSTEM\\CMD.EXE"),
         ("PATH", "C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND"),
@@ -38,7 +40,6 @@ fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, St
             ("HOMEDRIVE", "C:"),
             ("HOMEPATH", "\\WINDOWS"),
             ("LOCALAPPDATA", "C:\\WINDOWS\\Local Settings\\Application Data"),
-            ("NUMBER_OF_PROCESSORS", "1"),
             ("OS", "Windows_NT"),
             ("PROCESSOR_ARCHITECTURE", "AMD64"),
             ("ProgramData", "C:\\WINDOWS\\All Users"),
@@ -52,6 +53,9 @@ fn defaults(x64: bool, token: &crate::win32::security::Token) -> Vec<(String, St
         ]);
     }
     let mut vars: Vec<(String, String)> = vars.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    if x64 {
+        vars.push(("NUMBER_OF_PROCESSORS".to_string(), processors.clamp(1, 64).to_string()));
+    }
     // A user's own name and folders (the legacy user keeps Windows 95's).
     if let Some(user) = crate::win32::security::profile::environment(token) {
         for (name, value) in user {
@@ -88,21 +92,21 @@ fn app_container_folders(vars: &mut Vec<(String, String)>, token: &crate::win32:
 }
 
 fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) -> R {
-    let (x64, token) = {
+    let (x64, token, processors) = {
         let shared = ctx.shared.borrow();
-        (shared.x64, shared.token.clone())
+        (shared.x64, shared.token.clone(), shared.processors)
     };
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.env;
     let given = state.vars.is_some();
-    let vars = state.vars.get_or_insert_with(|| defaults(x64, &token));
+    let vars = state.vars.get_or_insert_with(|| defaults(x64, &token, processors));
     if x64 && given && !state.completed {
         // A 64-bit program started from a 32-bit one (OTW's command
         // prompt keeps Windows 95's variables) has the NT ones all the
         // same, as every 64-bit process on Windows does: .NET's
         // application host finds the runtime in %ProgramFiles%\dotnet.
-        let windows_95: Vec<String> = defaults(false, &token).into_iter().map(|(k, _)| k).collect();
-        for (name, value) in defaults(true, &token) {
+        let windows_95: Vec<String> = defaults(false, &token, processors).into_iter().map(|(k, _)| k).collect();
+        for (name, value) in defaults(true, &token, processors) {
             let nt_only = !windows_95.iter().any(|k| k.eq_ignore_ascii_case(&name));
             if nt_only && !vars.iter().any(|(k, _)| k.eq_ignore_ascii_case(&name)) {
                 vars.push((name, value));
@@ -189,6 +193,25 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::security::{Sid, Token};
+
+    #[test]
+    fn number_of_processors_is_the_count_the_process_is_told_of() {
+        // As GetSystemInfo tells it (#435): .NET and others size their
+        // pools by the variable.
+        for (processors, told) in [(1, "1"), (8, "8"), (200, "64")] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = true;
+            ctx.shared.borrow_mut().processors = processors;
+            assert_eq!(get(&ctx, "NUMBER_OF_PROCESSORS").as_deref(), Some(told));
+            assert!(block(&ctx).contains(&format!("NUMBER_OF_PROCESSORS={told}")));
+        }
+        // A 64-bit program started from a 32-bit one gets it too.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().processors = 4;
+        set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string()]);
+        assert_eq!(get(&ctx, "NUMBER_OF_PROCESSORS").as_deref(), Some("4"));
+    }
 
     #[test]
     fn a_user_gets_their_own_names_and_folders() {

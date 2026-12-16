@@ -646,11 +646,15 @@ impl Registry {
         let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
         self.root.create(&environment);
         let key = self.root.find_mut(&environment).expect("created");
-        for (name, value) in [("PROCESSOR_ARCHITECTURE", "AMD64"), ("OS", "Windows_NT"), ("NUMBER_OF_PROCESSORS", "1")] {
+        for (name, value) in [("PROCESSOR_ARCHITECTURE", "AMD64"), ("OS", "Windows_NT")] {
             if key.value(name).is_none() {
                 key.set_value(name, REG_SZ, sz(value.as_bytes()));
             }
         }
+        // As many as a new process is told of (#435), whatever an earlier
+        // run saved.
+        let processors = crate::win32::machine_processors().clamp(1, 64).to_string();
+        key.set_value("NUMBER_OF_PROCESSORS", REG_SZ, sz(processors.as_bytes()));
     }
 
     /// What Windows 95 Setup leaves for programs to find.
@@ -2366,7 +2370,14 @@ mod tests {
             synced: 0,
             transactions: Transactions::default(),
         };
+        // What an earlier run saved, when every process was told of one.
+        let environment = split("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment");
+        registry.root.create(&environment);
+        registry.root.find_mut(&environment).unwrap().set_value("NUMBER_OF_PROCESSORS", REG_SZ, sz(b"99"));
         registry.seed_nt();
+        // As many processors as a new process is told of (#435).
+        let told = crate::win32::machine_processors().to_string();
+        assert_eq!(registry.root.find(&environment).unwrap().value("NUMBER_OF_PROCESSORS").map(|v| v.data.clone()), Some(sz(told.as_bytes())));
         let key = registry.root.find(&split(NT_CURRENT_VERSION)).unwrap();
         assert_eq!(key.value("currentbuildnumber").map(|v| v.data.clone()), Some(sz(b"19045")));
         assert_eq!(key.value("CurrentMajorVersionNumber").map(|v| (v.kind, v.data.clone())), Some((REG_DWORD, 10u32.to_le_bytes().to_vec())));

@@ -2382,7 +2382,10 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
     // turns; the program is told of as many processors (#468).
     // (32-bit processes' too, #373.)
     let parallel = crate::thread_tasks::own_tasks(true, apic::cpu_count(), otw_vm::platform::env::var("OTW_PARALLEL_THREADS").ok().as_deref());
-    shared.borrow_mut().processors = crate::thread_tasks::processors(parallel, apic::cpu_count());
+    let processors = crate::thread_tasks::processors(parallel, apic::cpu_count());
+    shared.borrow_mut().processors = processors;
+    // The registry's NUMBER_OF_PROCESSORS says the same (#435).
+    otw_vm::win32::set_machine_processors(processors);
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
         Err(otw_vm::vm::StartError::Missing(missing)) => return (Ended::Missing(missing), shared),
