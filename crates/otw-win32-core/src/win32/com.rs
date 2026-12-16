@@ -120,13 +120,18 @@ pub fn guid(text: &str) -> [u8; 16] {
     out
 }
 
-/// Call method `index` of a COM object's vtable.
+/// Call method `index` of a COM object's vtable, whose entries are
+/// pointers of the process's size: read as 32-bit ones in a 64-bit process,
+/// AddRef (entry 1) was the upper half of QueryInterface's address, 0, and
+/// LibreOffice's CoRegisterClassObject jumped there on bare metal (#482).
 fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> Option<u32> {
-    let vtable = memory.read_u32(object)?;
-    let function = memory.read_u32(vtable + index * 4)?;
-    let mut all = vec![object];
-    all.extend_from_slice(args);
-    memory.call_guest(function, &all)
+    let vtable = u32::try_from(memory.read_ptr(object)?).ok()?;
+    let function = memory.read_ptr(vtable + index * memory.ptr_size())?;
+    if function == 0 {
+        return None;
+    }
+    let all: Vec<u64> = core::iter::once(object).chain(args.iter().copied()).map(u64::from).collect();
+    memory.call_guest_at(function, &all).map(|value| value as u32)
 }
 
 /// A guest copy of a GUID (freed by the caller).
@@ -220,9 +225,10 @@ pub fn create_instance(
 ) -> u32 {
     let _ = memory.write_ptr(out, 0);
     let factory_iid = temp_guid(ctx, memory, &IID_ICLASSFACTORY);
-    let slot = ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0);
+    let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
+    let _ = memory.write_ptr(slot, 0);
     let status = get_class_object(ctx, memory, clsid, factory_iid, slot);
-    let factory = memory.read_u32(slot).unwrap_or(0);
+    let factory = memory.read_ptr(slot).and_then(|p| u32::try_from(p).ok()).unwrap_or(0);
     free(ctx, factory_iid);
     free(ctx, slot);
     if status != S_OK || factory == 0 {
@@ -273,15 +279,15 @@ pub fn dispatch(
         // DLLs forwarding to OLE32 (COMCAT.DLL): no class factories here;
         // CoCreateInstance makes the classes OLE32 serves directly.
         "DllGetClassObject" => {
-            let _ = memory.write_u32(args[2], 0);
+            let _ = memory.write_ptr(args[2], 0);
             0x8004_0111 // CLASS_E_CLASSNOTAVAILABLE
         }
         "CoCreateInstance" if refused(ctx, &read_guid(memory, args[0]), args[2]) => {
-            let _ = memory.write_u32(args[4], 0);
+            let _ = memory.write_ptr(args[4], 0);
             E_ACCESSDENIED
         }
         "CoGetClassObject" if refused(ctx, &read_guid(memory, args[0]), args[1]) => {
-            let _ = memory.write_u32(args[4], 0);
+            let _ = memory.write_ptr(args[4], 0);
             E_ACCESSDENIED
         }
         "CoCreateInstance" => {
@@ -329,9 +335,10 @@ pub fn dispatch(
             // is already running.
             const IID_IRUNNABLEOBJECT: [u8; 16] = [0x26, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
             let iid = temp_guid(ctx, memory, &IID_IRUNNABLEOBJECT);
-            let slot = ctx.shared.borrow_mut().heap.alloc(4).unwrap_or(0);
+            let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
+            let _ = memory.write_ptr(slot, 0);
             let result = if method(memory, args[0], 0, &[iid, slot]) == Some(S_OK) {
-                let runnable = memory.read_u32(slot).unwrap_or(0);
+                let runnable = memory.read_ptr(slot).and_then(|p| u32::try_from(p).ok()).unwrap_or(0);
                 let result = method(memory, runnable, 4, &[0]).unwrap_or(S_OK);
                 let _ = method(memory, runnable, 2, &[]);
                 result
@@ -508,6 +515,55 @@ mod tests {
         assert!(!refused(&ctx, &clsid, 4));
         ctx.shared.borrow_mut().token = alice.clone();
         assert!(!refused(&ctx, &clsid, 4));
+    }
+
+    #[test]
+    fn a_64_bit_object_s_methods_are_its_vtable_s_pointers() {
+        // #482: LibreOffice's CoRegisterClassObject(factory): AddRef is
+        // the second 8-byte entry of its vtable, not the upper half of the
+        // first.
+        #[derive(Default)]
+        struct X64 {
+            bytes: Vec<u8>,
+            called: Vec<(u64, Vec<u64>)>,
+        }
+        impl GuestMemory for X64 {
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.bytes.get(va as usize..va as usize + len).map(<[u8]>::to_vec)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.bytes.get_mut(va as usize..va as usize + bytes.len())?.copy_from_slice(bytes);
+                Some(())
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.write_bytes(va, &value.to_le_bytes())
+            }
+            fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+                self.called.push((func, args.to_vec()));
+                Some(1)
+            }
+        }
+        let ctx = ApiContext::default();
+        let mut memory = X64 { bytes: vec![0; 0x200], ..Default::default() };
+        // The object at 0x100, its vtable at 0x180: QueryInterface, AddRef,
+        // Release in a DLL above 4 GB.
+        memory.write_ptr(0x100, 0x180).unwrap();
+        for (i, function) in [0x1_8000_1000u64, 0x1_8000_2000, 0x1_8000_3000].into_iter().enumerate() {
+            memory.write_ptr(0x180 + 8 * i as u32, function).unwrap();
+        }
+        // (clsid, object, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE, &cookie)
+        assert_eq!(dispatch(&ctx, &mut memory, "CoRegisterClassObject", &[0x10, 0x100, 4, 1, 0x40]).unwrap().value, S_OK);
+        let cookie = memory.read_u32(0x40).unwrap();
+        assert_eq!(memory.called, [(0x1_8000_2000, vec![0x100])], "AddRef");
+        assert_eq!(dispatch(&ctx, &mut memory, "CoRevokeClassObject", &[cookie]).unwrap().value, S_OK);
+        assert_eq!(memory.called[1], (0x1_8000_3000, vec![0x100]), "Release");
+        // An object with no such method is not called at 0.
+        memory.write_ptr(0x188, 0).unwrap();
+        assert_eq!(method(&mut memory, 0x100, 1, &[]), None);
+        assert_eq!(memory.called.len(), 2);
     }
 
     #[test]
