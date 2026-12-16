@@ -1310,6 +1310,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegOpenKey" | "RegCreateKey" | "RegRenameKey" => 3,
         "RegQueryValue" | "RegEnumKey" => 4,
         "RegOpenKeyEx" | "RegSetValue" | "RegNotifyChangeKeyValue" => 5,
+        "RegDeleteKeyEx" => 4,
         "RegQueryValueEx" | "RegSetValueEx" | "RegSetKeyValue" => 6,
         "RegEnumKeyEx" | "RegEnumValue" => 8,
         "RegCreateKeyEx" => 9,
@@ -1718,41 +1719,152 @@ fn merged_values(root: &Key, paths: &[Vec<String>]) -> Option<Vec<Value>> {
     found.then_some(values)
 }
 
-/// Access rights that change a key (KEY_SET_VALUE, KEY_CREATE_SUB_KEY,
-/// DELETE, WRITE_DAC, WRITE_OWNER).
-/// The keys under `HKLM\SOFTWARE` that 64-bit Windows keeps apart for
-/// 32-bit programs (the registry redirector shows a 32-bit process
-/// `HKLM\SOFTWARE\WOW6432Node\X` when it opens `HKLM\SOFTWARE\X`)
-/// and whose two views differ on OTW: the .NET Framework's, whose
-/// `InstallRoot` names `Framework64` for 64-bit programs and `Framework`
-/// for 32-bit ones (#444). OTW keeps one view of the rest: 32-bit
-/// installers have always written theirs straight under `SOFTWARE`.
+/// The keys under `HKLM\SOFTWARE` whose 32-bit view shows nothing of the
+/// 64-bit one on OTW: the .NET Framework's, whose `InstallRoot` names
+/// `Framework64` for 64-bit programs and `Framework` for 32-bit ones
+/// (#444). The rest of a 32-bit program's view falls back on the 64-bit
+/// one ([`wow64_fallback`]).
 const WOW64_SPLIT: [&str; 2] = ["Microsoft\\.NETFramework", "Microsoft\\NET Framework Setup"];
+
+/// The keys under `HKLM\SOFTWARE` that 64-bit Windows (7 and later)
+/// shares between the 64-bit and the 32-bit view: the registry
+/// redirector leaves them as they are ("Registry Keys Affected by
+/// WOW64"). OTW shares all of `Classes` (Windows redirects a few of its
+/// keys, `CLSID` among them: OTW's COM finds a 32-bit server's
+/// registration where a 64-bit one's is).
+const WOW64_SHARED: [&str; 44] = [
+    "Classes",
+    "Clients",
+    "Policies",
+    "RegisteredApplications",
+    "Microsoft\\COM3",
+    "Microsoft\\Cryptography\\Calais\\Current",
+    "Microsoft\\Cryptography\\Calais\\Readers",
+    "Microsoft\\Cryptography\\Services",
+    "Microsoft\\CTF\\SystemShared",
+    "Microsoft\\CTF\\TIP",
+    "Microsoft\\DFS",
+    "Microsoft\\Driver Signing",
+    "Microsoft\\EnterpriseCertificates",
+    "Microsoft\\EventSystem",
+    "Microsoft\\MSMQ",
+    "Microsoft\\Non-Driver Signing",
+    "Microsoft\\Notepad\\DefaultFonts",
+    "Microsoft\\OLE",
+    "Microsoft\\RAS",
+    "Microsoft\\RPC",
+    "Microsoft\\Shared Tools\\MSInfo",
+    "Microsoft\\SystemCertificates",
+    "Microsoft\\TermServLicensing",
+    "Microsoft\\Transaction Server",
+    "Microsoft\\Windows\\CurrentVersion\\App Paths",
+    "Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cursors\\Schemes",
+    "Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers",
+    "Microsoft\\Windows\\CurrentVersion\\Explorer\\DriveIcons",
+    "Microsoft\\Windows\\CurrentVersion\\Explorer\\KindMap",
+    "Microsoft\\Windows\\CurrentVersion\\Group Policy",
+    "Microsoft\\Windows\\CurrentVersion\\Policies",
+    "Microsoft\\Windows\\CurrentVersion\\PreviewHandlers",
+    "Microsoft\\Windows\\CurrentVersion\\Setup",
+    "Microsoft\\Windows\\CurrentVersion\\Telephony\\Locations",
+    "Microsoft\\Windows NT\\CurrentVersion\\Console",
+    "Microsoft\\Windows NT\\CurrentVersion\\FontDpi",
+    "Microsoft\\Windows NT\\CurrentVersion\\FontLink",
+    "Microsoft\\Windows NT\\CurrentVersion\\FontMapper",
+    "Microsoft\\Windows NT\\CurrentVersion\\Fonts",
+    "Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes",
+    "Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options",
+    "Microsoft\\Windows NT\\CurrentVersion\\ProfileList",
+    "Microsoft\\Windows NT\\CurrentVersion\\Time Zones",
+    "Microsoft\\Windows NT\\CurrentVersion\\Print",
+];
 
 /// `KEY_WOW64_64KEY`, `KEY_WOW64_32KEY`: the view of the registry asked
 /// for, whatever the process's own.
-const KEY_WOW64_64KEY: u32 = 0x100;
-const KEY_WOW64_32KEY: u32 = 0x200;
+pub const KEY_WOW64_64KEY: u32 = 0x100;
+pub const KEY_WOW64_32KEY: u32 = 0x200;
 
-/// The 32-bit view of a key ([`WOW64_SPLIT`]): `HKLM\SOFTWARE\X` as
-/// `HKLM\SOFTWARE\WOW6432Node\X`, for the keys kept apart; any other
-/// key as it is.
+/// The 32-bit view's own key, `WOW6432Node`, under `HKLM\SOFTWARE`.
+const WOW64_NODE: &str = "WOW6432Node";
+
+/// Whether `path`'s parts from `at` on start with one of `keys`.
+fn starts_with_any(path: &[String], at: usize, keys: &[&str]) -> bool {
+    keys.iter().any(|key| {
+        let parts = split(key);
+        path.len() >= at + parts.len() && path[at..at + parts.len()].iter().zip(&parts).all(|(a, b)| a.eq_ignore_ascii_case(b))
+    })
+}
+
+/// Whether `path` is `HKLM\SOFTWARE\...` (with something below it).
+fn under_software(path: &[String]) -> bool {
+    path.len() > 2 && path[0].eq_ignore_ascii_case("HKEY_LOCAL_MACHINE") && path[1].eq_ignore_ascii_case("SOFTWARE")
+}
+
+/// The 32-bit view of a key, as 64-bit Windows' registry redirector shows
+/// it to a 32-bit program (#465): `HKLM\SOFTWARE\X` is
+/// `HKLM\SOFTWARE\WOW6432Node\X`, but for the keys both views share
+/// ([`WOW64_SHARED`]); any other key (and one in `WOW6432Node` already)
+/// as it is.
 pub fn wow64_view(path: &[String]) -> Vec<String> {
-    let under_software = path.len() > 2 && path[0].eq_ignore_ascii_case("HKEY_LOCAL_MACHINE") && path[1].eq_ignore_ascii_case("SOFTWARE");
-    let split_key = under_software
-        && WOW64_SPLIT.iter().any(|key| {
-            let parts = split(key);
-            path.len() >= 2 + parts.len() && path[2..2 + parts.len()].iter().zip(&parts).all(|(a, b)| a.eq_ignore_ascii_case(b))
-        });
-    if !split_key {
+    if !under_software(path) || path[2].eq_ignore_ascii_case(WOW64_NODE) || starts_with_any(path, 2, &WOW64_SHARED) {
         return path.to_vec();
     }
     let mut view = path[..2].to_vec();
-    view.push("WOW6432Node".into());
+    view.push(WOW64_NODE.into());
     view.extend(path[2..].iter().cloned());
     view
 }
 
+/// [`wow64_view`] of a key path written out (`HKEY_LOCAL_MACHINE\...`);
+/// a key under another root as it is.
+pub fn wow64_key(path: &str) -> String {
+    let mut parts = split(path);
+    if !parts.first().is_some_and(|root| root.eq_ignore_ascii_case("HKEY_LOCAL_MACHINE") || root.eq_ignore_ascii_case("HKLM")) {
+        return path.to_string();
+    }
+    parts[0] = "HKEY_LOCAL_MACHINE".into();
+    let view = wow64_view(&parts);
+    if view.len() == parts.len() { path.to_string() } else { view.join("\\") }
+}
+
+/// Where a 32-bit program's read of a key in the 32-bit view goes when
+/// the view does not have it: the same key in the 64-bit view. OTW kept
+/// one view before #465, so what 32-bit programs wrote then (and what
+/// OTW itself keeps there: the Windows version, its folders) is in the
+/// 64-bit one; a key or value of the 32-bit view's own comes first. The
+/// .NET Framework's keys ([`WOW64_SPLIT`]) have none.
+fn wow64_fallback(path: &[String]) -> Option<Vec<String>> {
+    if !under_software(path) || path.len() < 4 || !path[2].eq_ignore_ascii_case(WOW64_NODE) || starts_with_any(path, 3, &WOW64_SPLIT) {
+        return None;
+    }
+    let mut native = path[..2].to_vec();
+    native.extend(path[3..].iter().cloned());
+    Some(native)
+}
+
+/// The key a registry function names in the view it asks for: the
+/// 32-bit one ([`wow64_view`]) for a 32-bit process (`x86`) or with
+/// `KEY_WOW64_32KEY`, unless it asks for the 64-bit one
+/// (`KEY_WOW64_64KEY`).
+fn in_view(path: Vec<String>, access: u32, x86: bool) -> Vec<String> {
+    let thirty_two = access & KEY_WOW64_32KEY != 0 || (x86 && access & KEY_WOW64_64KEY == 0);
+    if thirty_two { wow64_view(&path) } else { path }
+}
+
+/// [`read_paths`] of a key as a process sees it: a 32-bit process's
+/// reads of its view fall back on the 64-bit one ([`wow64_fallback`]).
+fn view_read_paths(token: &Token, path: &[String], x86: bool) -> Vec<Vec<String>> {
+    let mut paths = read_paths(token, path);
+    if x86 {
+        if let Some(native) = wow64_fallback(path) {
+            paths.extend(read_paths(token, &native));
+        }
+    }
+    paths
+}
+
+/// Access rights that change a key (KEY_SET_VALUE, KEY_CREATE_SUB_KEY,
+/// DELETE, WRITE_DAC, WRITE_OWNER).
 const WRITE_ACCESS: u32 = 0x0002 | 0x0004 | 0x0001_0000 | 0x0004_0000 | 0x0008_0000;
 
 /// The data a value is set to (`size` bytes at `va`), as it is kept:
@@ -1771,14 +1883,84 @@ fn value_data(memory: &mut dyn GuestMemory, kind: u32, va: u32, size: u32, wide:
     data
 }
 
+/// Delete the key at `path` (with everything under it) as `token` may.
+fn delete_key_at(token: &Token, path: &[String]) -> u32 {
+    let target = match write_target(token, path) {
+        Ok(target) => target,
+        Err(code) => return code,
+    };
+    let Some((last, parent)) = target.split_last() else {
+        return INVALID_PARAMETER;
+    };
+    with(|r| {
+        let removed = r.root.find_mut(parent).is_some_and(|parent| {
+            let before = parent.subkeys.len();
+            parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
+            parent.subkeys.len() != before
+        });
+        if removed {
+            r.changed(&target);
+            SUCCESS
+        } else if target != path && r.root.find(path).is_some() {
+            // Only the virtual store's copy is the program's to delete.
+            ACCESS_DENIED
+        } else {
+            NOT_FOUND
+        }
+    })
+}
+
+/// Take everything under the key at `path` and its values away (the key
+/// stays), as `token` may.
+fn clear_key_at(token: &Token, path: &[String]) -> u32 {
+    let target = match write_target(token, path) {
+        Ok(target) => target,
+        Err(code) => return code,
+    };
+    with(|r| match r.root.find_mut(&target) {
+        Some(key) => {
+            key.subkeys.clear();
+            key.values.clear();
+            r.changed(&target);
+            SUCCESS
+        }
+        None => NOT_FOUND,
+    })
+}
+
+/// Delete one value of the key at `path`, as `token` may.
+fn delete_value_at(token: &Token, path: &[String], value: &str) -> u32 {
+    let target = match write_target(token, path) {
+        Ok(target) => target,
+        Err(code) => return code,
+    };
+    with(|r| {
+        let removed = r.root.find_mut(&target).is_some_and(|key| {
+            let before = key.values.len();
+            key.values.retain(|v| !v.name.eq_ignore_ascii_case(value));
+            key.values.len() != before
+        });
+        if removed {
+            r.changed(&target);
+            SUCCESS
+        } else if target != path && r.root.find(path).and_then(|k| k.value(value)).is_some() {
+            ACCESS_DENIED
+        } else {
+            NOT_FOUND
+        }
+    })
+}
+
 fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, args: &[u32]) -> u32 {
     let Some(base) = with(|r| r.path(args[0])) else {
         return BAD_HANDLE;
     };
+    // A 32-bit process sees the 32-bit view (`wow64_view`).
+    let x86 = memory.ptr_size() == 4;
     let sub_path = |memory: &mut dyn GuestMemory, va: u32| {
         let mut path = base.clone();
         path.extend(split(&read_name(memory, va, wide).replace('/', "\\")));
-        path
+        in_view(path, 0, x86)
     };
     match name {
         "RegCloseKey" => with(|r| {
@@ -1793,15 +1975,15 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
         }),
         "RegNotifyChangeKeyValue" => SUCCESS,
         "RegOpenKey" | "RegOpenKeyEx" | "RegCreateKey" | "RegCreateKeyEx" => {
-            let path = sub_path(memory, args[1]);
-            // A 32-bit program's view of the keys kept apart for it.
+            // The key in the view the process sees or asks for.
             let access = match name {
                 "RegOpenKeyEx" => args[3],
                 "RegCreateKeyEx" => args[5],
                 _ => 0,
             };
-            let thirty_two = access & KEY_WOW64_32KEY != 0 || (memory.ptr_size() == 4 && access & KEY_WOW64_64KEY == 0);
-            let path = if thirty_two { wow64_view(&path) } else { path };
+            let mut path = base.clone();
+            path.extend(split(&read_name(memory, args[1], wide).replace('/', "\\")));
+            let path = in_view(path, access, x86);
             let out = match name {
                 "RegOpenKey" | "RegCreateKey" => args[2],
                 "RegOpenKeyEx" => args[4],
@@ -1816,7 +1998,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             // missing one fails as missing.
             let writing = creating || (name == "RegOpenKeyEx" && args[3] & WRITE_ACCESS != 0);
             if writing && !creating && may_read(token, &path) {
-                let readable = read_paths(token, &path);
+                let readable = view_read_paths(token, &path, x86);
                 if !with(|r| readable.iter().any(|p| r.root.find(p).is_some())) {
                     let _ = memory.write_ptr(out, 0);
                     return NOT_FOUND;
@@ -1837,7 +2019,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                 let _ = memory.write_ptr(out, 0);
                 return ACCESS_DENIED;
             };
-            let readable = read_paths(token, &path);
+            let readable = view_read_paths(token, &path, x86);
             let result = with(|r| {
                 let exists = readable.iter().any(|p| r.root.find(p).is_some());
                 let existed = if creating {
@@ -1871,31 +2053,22 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                 }
             }
         }
-        "RegDeleteKey" => {
-            let path = sub_path(memory, args[1]);
-            let target = match write_target(token, &path) {
-                Ok(target) => target,
-                Err(code) => return code,
+        "RegDeleteKey" | "RegDeleteKeyEx" => {
+            let path = if name == "RegDeleteKeyEx" {
+                // RegDeleteKeyEx(key, subkey, view, reserved).
+                let mut path = base.clone();
+                path.extend(split(&read_name(memory, args[1], wide).replace('/', "\\")));
+                in_view(path, args[2], x86)
+            } else {
+                sub_path(memory, args[1])
             };
-            let Some((last, parent)) = target.split_last() else {
-                return INVALID_PARAMETER;
-            };
-            with(|r| {
-                let removed = r.root.find_mut(parent).is_some_and(|parent| {
-                    let before = parent.subkeys.len();
-                    parent.subkeys.retain(|k| !k.name.eq_ignore_ascii_case(last));
-                    parent.subkeys.len() != before
-                });
-                if removed {
-                    r.changed(&target);
-                    SUCCESS
-                } else if target != path && r.root.find(&path).is_some() {
-                    // Only the virtual store's copy is the program's to delete.
-                    ACCESS_DENIED
-                } else {
-                    NOT_FOUND
-                }
-            })
+            let status = delete_key_at(token, &path);
+            // A 32-bit program's key from before the 32-bit view was its
+            // own is in the 64-bit view.
+            match wow64_fallback(&path) {
+                Some(native) if status == NOT_FOUND && x86 => delete_key_at(token, &native),
+                _ => status,
+            }
         }
         // RegDeleteTree(key, subkey): the subkey with everything under it;
         // without a subkey, everything under the key and its values (the
@@ -1904,19 +2077,11 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             if args[1] != 0 && !read_name(memory, args[1], wide).is_empty() {
                 return call(memory, token, "RegDeleteKey", wide, args);
             }
-            let target = match write_target(token, &base) {
-                Ok(target) => target,
-                Err(code) => return code,
-            };
-            with(|r| match r.root.find_mut(&target) {
-                Some(key) => {
-                    key.subkeys.clear();
-                    key.values.clear();
-                    r.changed(&target);
-                    SUCCESS
-                }
-                None => NOT_FOUND,
-            })
+            let status = clear_key_at(token, &base);
+            match wow64_fallback(&base) {
+                Some(native) if status == NOT_FOUND && x86 => clear_key_at(token, &native),
+                _ => status,
+            }
         }
         // RegRenameKey(key, subkey, new name): the key (or its subkey)
         // takes the new name; handles to it and under it follow it.
@@ -1964,25 +2129,12 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
         }
         "RegDeleteValue" => {
             let value = read_name(memory, args[1], wide);
-            let target = match write_target(token, &base) {
-                Ok(target) => target,
-                Err(code) => return code,
-            };
-            with(|r| {
-                let removed = r.root.find_mut(&target).is_some_and(|key| {
-                    let before = key.values.len();
-                    key.values.retain(|v| !v.name.eq_ignore_ascii_case(&value));
-                    key.values.len() != before
-                });
-                if removed {
-                    r.changed(&target);
-                    SUCCESS
-                } else if target != base && r.root.find(&base).and_then(|k| k.value(&value)).is_some() {
-                    ACCESS_DENIED
-                } else {
-                    NOT_FOUND
-                }
-            })
+            let status = delete_value_at(token, &base, &value);
+            // A value a 32-bit program set before its view was its own.
+            match wow64_fallback(&base) {
+                Some(native) if status == NOT_FOUND && x86 => delete_value_at(token, &native, &value),
+                _ => status,
+            }
         }
         "RegSetValue" => {
             // RegSetValue(key, subkey, REG_SZ, data, length): a subkey's default.
@@ -2026,8 +2178,11 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             };
             let kind = args[3];
             let data = value_data(memory, kind, args[4], args[5], wide);
+            // A 32-bit program's key that is only in the 64-bit view (from
+            // before its own view): the write makes its view's.
+            let fallback = if x86 { wow64_fallback(&base) } else { None };
             with(|r| {
-                if r.root.find(&base).is_none() && r.root.find(&target).is_none() {
+                if r.root.find(&base).is_none() && r.root.find(&target).is_none() && !fallback.as_ref().is_some_and(|native| r.root.find(native).is_some()) {
                     return BAD_HANDLE;
                 }
                 // The first write of a virtualized key makes its copy.
@@ -2044,7 +2199,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             if !may_read(token, &path) {
                 return ACCESS_DENIED;
             }
-            let paths = read_paths(token, &path);
+            let paths = view_read_paths(token, &path, x86);
             let Some(data) = with(|r| {
                 let keys: Vec<&Key> = paths.iter().filter_map(|p| r.root.find(p)).collect();
                 if keys.is_empty() {
@@ -2064,7 +2219,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             if !may_read(token, &base) {
                 return ACCESS_DENIED;
             }
-            let paths = read_paths(token, &base);
+            let paths = view_read_paths(token, &base, x86);
             let Some((kind, data)) = with(|r| {
                 let found = paths.iter().filter_map(|p| r.root.find(p)).find_map(|k| k.value(&value))?;
                 Some((found.kind, found.data.clone()))
@@ -2080,7 +2235,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             if !may_read(token, &base) {
                 return ACCESS_DENIED;
             }
-            let paths = read_paths(token, &base);
+            let paths = view_read_paths(token, &base, x86);
             let Some(child) = with(|r| merged_subkeys(&r.root, &paths).and_then(|names| names.get(args[1] as usize).cloned())) else {
                 return NO_MORE_ITEMS;
             };
@@ -2111,7 +2266,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             if !may_read(token, &base) {
                 return ACCESS_DENIED;
             }
-            let paths = read_paths(token, &base);
+            let paths = view_read_paths(token, &base, x86);
             let Some(value) = with(|r| merged_values(&r.root, &paths).and_then(|values| values.get(args[1] as usize).cloned())) else {
                 return NO_MORE_ITEMS;
             };
@@ -2132,7 +2287,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
             if !may_read(token, &base) {
                 return ACCESS_DENIED;
             }
-            let paths = read_paths(token, &base);
+            let paths = view_read_paths(token, &base, x86);
             let Some(info) = with(|r| {
                 let subkeys = merged_subkeys(&r.root, &paths)?;
                 let values = merged_values(&r.root, &paths)?;
@@ -2712,9 +2867,10 @@ mod tests {
         let full = x86.open(HKLM, "SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full", 1).unwrap();
         assert_eq!(x86.get(full, "InstallPath").as_deref(), Some("C:\\WINDOWS\\Microsoft.NET\\Framework\\v4.0.30319\\"));
         assert!(x86.open(HKLM, "SOFTWARE\\Microsoft\\.NETFramework\\v4.0.30319\\SKUs\\.NETFramework,Version=v4.8", 1).is_ok());
-        // Every other key has one view (32-bit installers write theirs
-        // under SOFTWARE itself).
-        assert_eq!(wow64_view(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows")), split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows"));
+        // Nothing of the 64-bit view shows through in the 32-bit one.
+        set("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\.NETFramework", "Only64", REG_SZ, b"yes");
+        let key = x86.open(HKLM, NETFX, 1).unwrap();
+        assert_eq!(x86.get(key, "Only64"), None);
         let user = split("HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\.NETFramework");
         assert_eq!(wow64_view(&user), user);
 
@@ -2734,6 +2890,170 @@ mod tests {
         assert_eq!(open64(1 | KEY_WOW64_32KEY), X86_ROOT);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// 64-bit Windows' registry redirector (#465): a 32-bit process's
+    /// `HKLM\SOFTWARE\X` is `HKLM\SOFTWARE\WOW6432Node\X`, so a 32-bit and
+    /// a 64-bit install of one product keep their keys apart;
+    /// KEY_WOW64_64KEY / KEY_WOW64_32KEY pick a view.
+    #[test]
+    fn a_32_bit_process_writes_the_32_bit_view() {
+        let root = drive("wow64-split");
+        let token = user(1000, true);
+        let mut x86 = Calls::new(token.clone());
+        let mut x64 = Calls64::new(token.clone());
+        const APP: &str = "SOFTWARE\\Vendor\\Product";
+        let key = x86.create(HKLM, APP).unwrap();
+        assert_eq!(x86.set(key, "Path", "C:\\Program Files (x86)\\Product"), SUCCESS);
+        assert!(key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Vendor\\Product"));
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Vendor\\Product"));
+        // The 64-bit one's install of the same product.
+        assert_eq!(x64.open(HKLM, APP, 1), Err(NOT_FOUND));
+        let key = x64.create(HKLM, APP, 0).unwrap();
+        assert_eq!(x64.set(key, "Path", "C:\\Program Files\\Product"), SUCCESS);
+        // Each sees its own.
+        let key = x86.open(HKLM, APP, 1).unwrap();
+        assert_eq!(x86.get(key, "Path").as_deref(), Some("C:\\Program Files (x86)\\Product"));
+        let key = x64.open(HKLM, APP, 1).unwrap();
+        assert_eq!(x64.get(key, "Path").as_deref(), Some("C:\\Program Files\\Product"));
+        // The other's on asking: the 32-bit view from the 64-bit process,
+        // and the 64-bit view from the 32-bit one.
+        let key = x64.open(HKLM, APP, 1 | KEY_WOW64_32KEY).unwrap();
+        assert_eq!(x64.get(key, "Path").as_deref(), Some("C:\\Program Files (x86)\\Product"));
+        let key = x86.open(HKLM, APP, 1 | KEY_WOW64_64KEY).unwrap();
+        assert_eq!(x86.get(key, "Path").as_deref(), Some("C:\\Program Files\\Product"));
+        // Opened a part at a time, and through a key opened in a view.
+        let software = x86.open(HKLM, "SOFTWARE", 1).unwrap();
+        let key = x86.open(software, "Vendor\\Product", 1).unwrap();
+        assert_eq!(x86.get(key, "Path").as_deref(), Some("C:\\Program Files (x86)\\Product"));
+        let wow = x64.open(HKLM, "SOFTWARE\\WOW6432Node\\Vendor", 1).unwrap();
+        let key = x64.open(wow, "Product", 1).unwrap();
+        assert_eq!(x64.get(key, "Path").as_deref(), Some("C:\\Program Files (x86)\\Product"));
+        // A subkey's value set through the parent's handle (RegSetValue)
+        // lands in the view too.
+        x86.put(NAME, "Vendor\\Other");
+        x86.put(DATA, "x86");
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegSetValue", false, &[software, NAME, REG_SZ, DATA, 4]), SUCCESS);
+        assert!(key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Vendor\\Other"));
+        // RegDeleteKeyEx takes the view it is told.
+        x86.put(NAME, APP);
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKeyEx", false, &[HKLM, NAME, KEY_WOW64_64KEY, 0]), SUCCESS);
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Vendor\\Product"));
+        assert!(key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Vendor\\Product"));
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), SUCCESS);
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Vendor\\Product"));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The keys 64-bit Windows shares between the views stay where they
+    /// are for a 32-bit process: the machine's classes (COM servers, file
+    /// types), App Paths, the font substitutes.
+    #[test]
+    fn shared_keys_have_one_view() {
+        for path in [
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\{1}\\InprocServer32",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\app.exe",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Vendor",
+            "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services",
+            "HKEY_CURRENT_USER\\Software\\Vendor",
+        ] {
+            assert_eq!(wow64_view(&split(path)), split(path), "{path}");
+        }
+        for (path, view) in [
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X", "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X"),
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86", "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86"),
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion"),
+        ] {
+            assert_eq!(wow64_view(&split(path)), split(view), "{path}");
+        }
+        assert_eq!(wow64_key("HKLM\\SOFTWARE\\Vendor"), "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Vendor");
+        assert_eq!(wow64_key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\X"), "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\X");
+        assert_eq!(wow64_key("HKEY_CLASSES_ROOT\\X"), "HKEY_CLASSES_ROOT\\X");
+    }
+
+    /// What OTW kept in its one view before #465 stays a 32-bit program's:
+    /// a key a 32-bit installer wrote then (and the Windows version OTW
+    /// keeps in the 64-bit view) is read where the 32-bit view has none,
+    /// a value of its own coming first; a write makes the 32-bit view's
+    /// key; its uninstaller deletes the old key and values.
+    #[test]
+    fn a_32_bit_process_reads_the_64_bit_view_where_its_own_has_nothing() {
+        let root = drive("wow64-fallback");
+        set("HKEY_LOCAL_MACHINE\\SOFTWARE\\Old\\App", "Path", REG_SZ, b"C:\\Old");
+        set("HKEY_LOCAL_MACHINE\\SOFTWARE\\Old\\App", "Colour", REG_SZ, b"blue");
+        create_key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Old\\App\\Plugins");
+        let mut x86 = Calls::new(user(1000, true));
+        let key = x86.open(HKLM, "SOFTWARE\\Old\\App", 1).unwrap();
+        assert_eq!(x86.get(key, "Path").as_deref(), Some("C:\\Old"));
+        let version = x86.open(HKLM, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 1).unwrap();
+        assert_eq!(x86.get(version, "CurrentBuild").as_deref(), Some("19045"));
+        // Listing: the subkey of the old key.
+        let _ = x86.memory.write_u32(0x24, 0x40);
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegEnumKeyEx", false, &[key, 0, 0x500, 0x24, 0, 0, 0, 0]), SUCCESS);
+        assert_eq!(read_cstr(&mut x86.memory, 0x500), b"Plugins");
+        // A write through the handle makes the 32-bit view's key; its
+        // value comes first, the others still show.
+        assert_eq!(x86.set(key, "Colour", "red"), SUCCESS);
+        assert_eq!(query("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Old\\App", "Colour").map(|(_, d)| d), Some(b"red".to_vec()));
+        assert_eq!(x86.get(key, "Colour").as_deref(), Some("red"));
+        assert_eq!(x86.get(key, "Path").as_deref(), Some("C:\\Old"));
+        // Its uninstaller: the old value, then the old key.
+        x86.put(VALUE, "Path");
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteValue", false, &[key, VALUE]), SUCCESS);
+        assert!(query("HKEY_LOCAL_MACHINE\\SOFTWARE\\Old\\App", "Path").is_none());
+        x86.put(NAME, "SOFTWARE\\Old\\App");
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), SUCCESS);
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Old\\App"));
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), SUCCESS);
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Old\\App"));
+        assert_eq!(call(&mut x86.memory, &x86.token, "RegDeleteKey", false, &[HKLM, NAME]), NOT_FOUND);
+        // A 64-bit process sees the 32-bit view as it is.
+        set("HKEY_LOCAL_MACHINE\\SOFTWARE\\Only64", "X", REG_SZ, b"1");
+        let mut x64 = Calls64::new(user(1000, true));
+        assert_eq!(x64.open(HKLM, "SOFTWARE\\WOW6432Node\\Only64", 1), Err(NOT_FOUND));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// [`Calls`] from a 64-bit process.
+    struct Calls64 {
+        token: Token,
+        memory: Flat64,
+    }
+
+    impl Calls64 {
+        fn new(token: Token) -> Self {
+            set_current_user(&token.hkcu());
+            Self { token, memory: Flat64(Flat(vec![0; 0x1000])) }
+        }
+        fn put(&mut self, at: u32, text: &str) {
+            let _ = self.memory.write_bytes(at, &[text.as_bytes(), &[0]].concat());
+        }
+        fn open(&mut self, root: u32, path: &str, access: u32) -> Result<u32, u32> {
+            self.put(NAME, path);
+            let status = call(&mut self.memory, &self.token, "RegOpenKeyEx", false, &[root, NAME, 0, access, OUT]);
+            if status == SUCCESS { Ok(self.memory.read_u32(OUT).unwrap()) } else { Err(status) }
+        }
+        fn create(&mut self, root: u32, path: &str, access: u32) -> Result<u32, u32> {
+            self.put(NAME, path);
+            let status = call(&mut self.memory, &self.token, "RegCreateKeyEx", false, &[root, NAME, 0, 0, 0, 0x20006 | access, 0, OUT, 0]);
+            if status == SUCCESS { Ok(self.memory.read_u32(OUT).unwrap()) } else { Err(status) }
+        }
+        fn set(&mut self, key: u32, value: &str, data: &str) -> u32 {
+            self.put(VALUE, value);
+            self.put(DATA, data);
+            call(&mut self.memory, &self.token, "RegSetValueEx", false, &[key, VALUE, 0, REG_SZ, DATA, data.len() as u32 + 1])
+        }
+        fn get(&mut self, key: u32, value: &str) -> Option<String> {
+            self.put(VALUE, value);
+            let _ = self.memory.write_u32(0x20, 0x80);
+            let status = call(&mut self.memory, &self.token, "RegQueryValueEx", false, &[key, VALUE, 0, 0, 0x400, 0x20]);
+            (status == SUCCESS).then(|| String::from_utf8_lossy(&read_cstr(&mut self.memory, 0x400)).into_owned())
+        }
     }
 
     /// What NotepadNext's NSIS installer (MultiUser plug-in, `SetRegView
@@ -2840,9 +3160,10 @@ mod tests {
         // Its own value wins; the others still come from the real key.
         assert_eq!(game.get(key, "Level").as_deref(), Some("7"));
         assert_eq!(game.get(key, "Path").as_deref(), Some("C:\\Game"));
-        assert_eq!(query("HKEY_LOCAL_MACHINE\\SOFTWARE\\Game", "Level").unwrap().1, b"1");
+        // A 32-bit program's key, and its copy, in the 32-bit view.
+        assert_eq!(query("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Game", "Level").unwrap().1, b"1");
         assert_eq!(
-            query("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\Game", "Level").unwrap().1,
+            query("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\WOW6432Node\\Game", "Level").unwrap().1,
             b"7"
         );
         // Deleting the real key is not the program's to do.

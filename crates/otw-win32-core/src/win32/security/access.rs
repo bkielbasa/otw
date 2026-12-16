@@ -392,6 +392,14 @@ const READ_WHEN_OPENED_FOR_WRITING: &[&str] = &["HKEY_LOCAL_MACHINE\\SOFTWARE\\M
 /// Whether an open for writing of `path` that may not write is a read
 /// instead (see `READ_WHEN_OPENED_FOR_WRITING`).
 pub fn opens_for_reading_instead(path: &[String]) -> bool {
+    // A 32-bit program's (in the 32-bit view, `HKLM\SOFTWARE\WOW6432Node`).
+    let native: Vec<String>;
+    let path = if path.len() > 2 && eq(&path[0], "HKEY_LOCAL_MACHINE") && eq(&path[1], "SOFTWARE") && eq(&path[2], "WOW6432Node") {
+        native = path[..2].iter().chain(&path[3..]).cloned().collect();
+        &native[..]
+    } else {
+        path
+    };
     READ_WHEN_OPENED_FOR_WRITING.iter().any(|key| {
         let key: Vec<&str> = key.split('\\').collect();
         path.len() >= key.len() && path.iter().zip(&key).all(|(a, b)| eq(a, b))

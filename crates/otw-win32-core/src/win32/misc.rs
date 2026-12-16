@@ -1190,16 +1190,24 @@ pub fn run_once(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     // Windows then restarts again, and IE's shell resumes RunOnceEx.
     for boot in 0..5 {
         apply_wininit(ctx);
-        let mut commands = crate::win32::registry::values(KEY);
-        if commands.is_empty() && boot > 0 && !crate::win32::registry::subkeys(EX).is_empty() {
-            commands.push(("RunOnceEx".into(), 1, b"rundll32.exe iernonce.dll,RunOnceExProcess".to_vec()));
+        // The 64-bit view's, then the 32-bit view's (32-bit installers
+        // write theirs there, #465), as Explorer runs both.
+        let views = [KEY.to_string(), crate::win32::registry::wow64_key(KEY)];
+        let mut commands: Vec<(String, String, Vec<u8>)> = Vec::new();
+        for key in &views {
+            let mut theirs = crate::win32::registry::values(key);
+            theirs.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+            commands.extend(theirs.into_iter().map(|(name, _, command)| (key.clone(), name, command)));
+        }
+        let pending_ex = [EX.to_string(), crate::win32::registry::wow64_key(EX)].iter().any(|ex| !crate::win32::registry::subkeys(ex).is_empty());
+        if commands.is_empty() && boot > 0 && pending_ex {
+            commands.push((KEY.into(), "RunOnceEx".into(), b"rundll32.exe iernonce.dll,RunOnceExProcess".to_vec()));
         }
         if commands.is_empty() {
             break;
         }
-        commands.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
-        for (name, _, command) in commands {
-            crate::win32::registry::delete_value(KEY, &name);
+        for (key, name, command) in commands {
+            crate::win32::registry::delete_value(&key, &name);
             let command = String::from_utf8_lossy(&command).into_owned();
             eprintln!("[process] RunOnce {name}: {command}");
             let text = ctx.shared.borrow_mut().heap.alloc(command.len() as u32 + 1).unwrap_or(0);
