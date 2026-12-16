@@ -7,7 +7,9 @@
 //! Escape closes it. `ApplicationConfiguration.Initialize` turns visual
 //! styles on (an activation context of the comctl32 6 manifest), so the
 //! button draws itself through OTW's built-in theme (#480). The program writes where its controls are and what
-//! happened to a report file; the test checks the screen there.
+//! happened to a report file; the test checks the screen there. A
+//! TreeView's rows and a ComboBox's drop-down list follow their Segoe UI
+//! font (#533, #546): the test opens the list and looks at it too.
 //!
 //! The program is self-contained (it carries Microsoft's .NET runtime),
 //! so it is built, not kept in the repository: scripts/build-dotnet-guests.sh
@@ -98,16 +100,19 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "120");
     let shot = drive.join("shot.ppm");
+    let list_shot = drive.join("list.ppm");
     // The form at (40, 40) (StartPosition.Manual): its button at
     // (54, 302) on the screen, 100 x 30, the ListView's first item at
     // (136, 74). Two clicks on the button, one on the first item, then
-    // Escape. The screenshot waits for the form's red, lime and blue
+    // Escape. Then a click on the ComboBox at (294, 532) opens its list,
+    // a second screenshot, Escape closes it. The screenshot waits for the form's red, lime and blue
     // (the picture, the list's squares, the swatches, the panel's star)
     // to be drawn, not a fixed time (#476).
     let script = format!(
         "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
-         p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; k 27; t 30",
-        shot.display()
+         p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; k 27; t 30",
+        shot.display(),
+        list_shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
     let shared = Rc::new(RefCell::new(SharedState::default()));
@@ -245,6 +250,40 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         assert_eq!(past, 0, "no text past the last column: {report}");
         let label = (dx..dx + c0).filter(|&x| (dy + rows[0][0]..dy + rows[0][0] + rows[0][1]).any(|y| dark(x, y))).count() as i32;
         assert!(label >= rows[0][2] / 2, "the first row's label is drawn ({label} inked columns): {report}");
+    }
+    // #533: the tree's rows are as high as Windows makes them for its
+    // font (its cell, 3 more, rounded down to even), each node's
+    // rectangle (TVM_GETITEMRECT) one row under the last, and a hit test
+    // in the third finds it. #546: the combo's list's rows are the
+    // font's cell (CB_GETITEMHEIGHT); open, the list highlights the
+    // chosen first item for a row of that height and draws the second.
+    if let Some(&[tree_height, combo_height, cell, _]) = places.get("heights") {
+        assert_eq!(tree_height, (cell + 3) & !1, "the tree's rows: {report}");
+        assert_eq!(combo_height, cell, "the combo's list's rows: {report}");
+        let nodes: Vec<[i32; 4]> = (0..).map_while(|i| places.get(format!("node{i}").as_str()).copied()).collect();
+        assert_eq!(nodes.len(), 4, "{report}");
+        for (i, node) in nodes.iter().enumerate() {
+            assert_eq!((node[1], node[3]), (i as i32 * tree_height, tree_height), "node {i}: {report}");
+        }
+        assert_eq!(places.get("thit").map(|h| h[0]), Some(2), "{report}");
+        let [tx, ty, ..] = places["tree"];
+        let dark = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80);
+        for (i, node) in nodes.iter().enumerate() {
+            let ink = (tx + node[0]..tx + node[0] + node[2]).filter(|&x| (ty + node[1]..ty + node[1] + node[3]).any(|y| dark(x, y))).count();
+            assert!(ink as i32 >= node[2] / 3, "node {i}'s label is drawn in its row ({ink} inked columns): {report}");
+        }
+        let (list_width, list_pixels) = read_ppm(&list_shot);
+        let at = |x: i32, y: i32| list_pixels[y as usize * list_width + x as usize];
+        let [cx, cy, ..] = places["combo"];
+        let column = cx + 180;
+        let top = (cy + 10..cy + 60).find(|&y| at(column, y) == 0).expect("the list's frame under the combo");
+        let highlight = at(column, top + 1);
+        assert_ne!(highlight, 0xFFFFFF, "the first item is highlighted");
+        let run = (top + 1..).take_while(|&y| at(column, y) == highlight).count() as i32;
+        assert_eq!(run, combo_height, "the highlighted row is one row high");
+        let ink = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0xA0);
+        let second = (cx..cx + 170).filter(|&x| (top + 1 + combo_height..top + 1 + 2 * combo_height).any(|y| ink(x, y))).count();
+        assert!(second >= 10, "the second item is drawn in its row ({second} inked columns)");
     }
     let _ = fs::remove_dir_all(&drive);
 }

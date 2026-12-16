@@ -11,7 +11,10 @@
 //     text in it (#481);
 //   - a ListView in details view in that font: its rows, a column too
 //     narrow for its text (cut with an ellipsis), one autosized to its
-//     texts (#525).
+//     texts (#525);
+//   - a TreeView in that font, its rows as high as Windows makes them
+//     for it (#533), and a ComboBox whose drop-down list draws its items
+//     in it, in rows of its height (#546).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -114,6 +117,8 @@ class MainForm : Form
     readonly TextBox box = new TextBox();
     readonly TabControl tabs = new TabControl();
     readonly ListView details = new ListView();
+    readonly TreeView tree = new TreeView();
+    readonly ComboBox combo = new ComboBox();
     int clicks;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -134,7 +139,7 @@ class MainForm : Form
         Text = "OTW WinForms";
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(480, 470);
+        ClientSize = new Size(480, 560);
         BackColor = SystemColors.Control;
         KeyPreview = true;
 
@@ -200,7 +205,21 @@ class MainForm : Form
         details.Items.Add(new ListViewItem(new[] { "Wil mm", "12 KB", "A description far too long for its column" }));
         details.Items.Add(new ListViewItem(new[] { "i", "3 MB", "Short" }));
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details });
+        tree.Location = new Point(10, 470);
+        tree.Size = new Size(220, 80);
+        var fruit = tree.Nodes.Add("Fruit");
+        fruit.Nodes.Add("Apple");
+        fruit.Nodes.Add("Mmm wide pear");
+        tree.Nodes.Add("Vegetables");
+        fruit.Expand();
+
+        combo.Location = new Point(250, 470);
+        combo.Width = 220;
+        combo.DropDownStyle = ComboBoxStyle.DropDownList;
+        combo.Items.AddRange(new object[] { "Wil mm", "Second item", "Third" });
+        combo.SelectedIndex = 0;
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -211,7 +230,7 @@ class MainForm : Form
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -258,6 +277,21 @@ class MainForm : Form
             var second = details.Items[1].GetBounds(ItemBoundsPortion.Entire);
             var found = details.HitTest(ColumnWidth(0) + 4, second.Y + second.Height / 2);
             Program.Log($"hit {(found.Item == null ? -1 : found.Item.Index)} {(found.SubItem == null ? -1 : found.Item.SubItems.IndexOf(found.SubItem))} 0 0");
+            // The tree's rows (TVM_GETITEMHEIGHT) and the combo's list's
+            // (CB_GETITEMHEIGHT) beside the font's cell height (#533, #546);
+            // each visible node's text rectangle (TVM_GETITEMRECT) and
+            // what a hit test in the middle of the third finds.
+            var cell = TextRenderer.MeasureText("Wil", tree.Font, Size.Empty, TextFormatFlags.NoPadding).Height;
+            Program.Log($"heights {tree.ItemHeight} {combo.ItemHeight} {cell} 0");
+            var nodes = new[] { tree.Nodes[0], tree.Nodes[0].Nodes[0], tree.Nodes[0].Nodes[1], tree.Nodes[1] };
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var r = nodes[i].Bounds;
+                Program.Log($"node{i} {r.X} {r.Y} {r.Width} {r.Height}");
+            }
+            var third = nodes[2].Bounds;
+            var hit = tree.HitTest(third.X + 2, third.Y + third.Height / 2).Node;
+            Program.Log($"thit {Array.IndexOf(nodes, hit)} 0 0 0");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
     }
