@@ -181,7 +181,7 @@ fn cng_arg_count(name: &str) -> Option<usize> {
         "BCryptOpenAlgorithmProvider" | "BCryptHashData" | "BCryptFinishHash" => 4,
         "BCryptDuplicateHash" => 5,
         "BCryptGetProperty" => 6,
-        "BCryptCreateHash" => 7,
+        "BCryptCreateHash" | "BCryptHash" => 7,
         _ => return None,
     })
 }
@@ -202,6 +202,21 @@ fn cng_algorithm(name: &str) -> Option<u32> {
         "SHA384" => Some(CALG_SHA_384),
         "SHA512" => Some(CALG_SHA_512),
         _ => None,
+    }
+}
+
+/// The algorithm of a provider handle: one BCryptOpenAlgorithmProvider
+/// gave, or one of Windows 10's pseudo-handles (BCRYPT_MD5_ALG_HANDLE
+/// 0x21, SHA1 0x31, SHA256 0x41, SHA384 0x51, SHA512 0x61), which need no
+/// opening: .NET 8 hashes with them (SHA256.HashData, IncrementalHash).
+fn provider_algorithm(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    match handle {
+        0x21 => Some(CALG_MD5),
+        0x31 => Some(CALG_SHA1),
+        0x41 => Some(CALG_SHA_256),
+        0x51 => Some(CALG_SHA_384),
+        0x61 => Some(CALG_SHA_512),
+        _ => ctx.shared.borrow().ext.get::<CryptState>().algorithms.get(&handle).copied(),
     }
 }
 
@@ -245,10 +260,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         // (object, property, out, out size, &size, flags): of a provider
         // or of a hash.
         "BCryptGetProperty" => {
-            let algorithm = {
-                let shared = ctx.shared.borrow();
-                shared.ext.get::<CryptState>().algorithms.get(&args[0]).copied().or_else(|| shared.ext.get::<CryptState>().hashes.get(&args[0]).map(|h| h.algorithm))
-            };
+            let algorithm = provider_algorithm(ctx, args[0]).or_else(|| ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).map(|h| h.algorithm));
             let Some(algorithm) = algorithm else {
                 return STATUS_INVALID_HANDLE;
             };
@@ -273,7 +285,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         // (algorithm, &hash, object, object size, secret, secret size,
         // flags): a keyed hash (HMAC) is not served.
         "BCryptCreateHash" => {
-            let Some(algorithm) = ctx.shared.borrow().ext.get::<CryptState>().algorithms.get(&args[0]).copied() else {
+            let Some(algorithm) = provider_algorithm(ctx, args[0]) else {
                 return STATUS_INVALID_HANDLE;
             };
             if args[5] != 0 {
@@ -285,6 +297,25 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
             let _ = memory.write_ptr(args[1], u64::from(handle));
+            STATUS_SUCCESS
+        }
+        // (algorithm, secret, secret size, input, input size, out, out
+        // size): a hash in one call (Windows 10), as .NET 8's
+        // SHA256.HashData makes it (ILSpy names its single-instance mutex
+        // with it, #58). The size must be the digest's; no keyed hash.
+        "BCryptHash" => {
+            let Some(mut hash) = provider_algorithm(ctx, args[0]).and_then(Hash::new) else {
+                return STATUS_INVALID_HANDLE;
+            };
+            if args[2] != 0 {
+                return STATUS_NOT_SUPPORTED;
+            }
+            if args[6] != hash.size() {
+                return STATUS_INVALID_PARAMETER;
+            }
+            let data = if args[4] == 0 { Vec::new() } else { memory.read_bytes(args[3], args[4] as usize).unwrap_or_default() };
+            hash.update(&data);
+            let _ = memory.write_bytes(args[5], &hash.value());
             STATUS_SUCCESS
         }
         // (hash, &copy, object, object size, flags)
@@ -948,6 +979,38 @@ mod tests {
         assert_eq!((outcome.value, outcome.arg_count), (0, 1));
         assert_eq!(memory.read_bytes(0x100, 1), Some(vec![0]));
         assert_eq!(dispatch_for(&ctx, &mut memory, "bcrypt.dll", "BCryptGetFipsAlgorithmMode", &[0]).unwrap().value, STATUS_INVALID_PARAMETER);
+    }
+
+    #[test]
+    fn cng_hashes_in_one_call_and_with_the_pseudo_handles() {
+        // .NET 8's SHA256.HashData: BCryptHash with BCRYPT_SHA256_ALG_HANDLE
+        // (0x41), no provider opened (ILSpy's single-instance mutex name,
+        // #58); IncrementalHash makes a hash on the same handle.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(8);
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch_for(&ctx, memory, "bcrypt.dll", name, args).unwrap().value;
+        let text = b"abc";
+        let _ = memory.write_bytes(0x200, text);
+        assert_eq!(call(&mut memory, "BCryptHash", &[0x41, 0, 0, 0x200, 3, 0x300, 32]), 0);
+        assert_eq!(hex(&memory.read_bytes(0x300, 32).unwrap()), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(call(&mut memory, "BCryptHash", &[0x31, 0, 0, 0x200, 3, 0x300, 20]), 0);
+        assert_eq!(hex(&memory.read_bytes(0x300, 20).unwrap()), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        // Nothing to hash: the empty input's digest.
+        assert_eq!(call(&mut memory, "BCryptHash", &[0x21, 0, 0, 0, 0, 0x300, 16]), 0);
+        assert_eq!(hex(&memory.read_bytes(0x300, 16).unwrap()), "d41d8cd98f00b204e9800998ecf8427e");
+        // The wrong size, a key, an unknown handle.
+        assert_eq!(call(&mut memory, "BCryptHash", &[0x41, 0, 0, 0x200, 3, 0x300, 20]), STATUS_INVALID_PARAMETER);
+        assert_eq!(call(&mut memory, "BCryptHash", &[0x41, 0x200, 3, 0x200, 3, 0x300, 32]), STATUS_NOT_SUPPORTED);
+        assert_eq!(call(&mut memory, "BCryptHash", &[0x99, 0, 0, 0x200, 3, 0x300, 32]), STATUS_INVALID_HANDLE);
+        // A hash made on a pseudo-handle, and its properties.
+        assert_eq!(call(&mut memory, "BCryptCreateHash", &[0x41, 0x104, 0, 0, 0, 0, 0x20]), 0);
+        let hash = memory.read_u32(0x104).unwrap();
+        assert_eq!(call(&mut memory, "BCryptHashData", &[hash, 0x200, 3, 0]), 0);
+        assert_eq!(call(&mut memory, "BCryptFinishHash", &[hash, 0x340, 32, 0]), 0);
+        assert_eq!(hex(&memory.read_bytes(0x340, 32).unwrap()), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        put_wide(&mut memory, 0x500, "HashDigestLength");
+        assert_eq!(call(&mut memory, "BCryptGetProperty", &[0x61, 0x500, 0x108, 4, 0x10C, 0]), 0);
+        assert_eq!(memory.read_u32(0x108), Some(64));
     }
 
     #[test]
