@@ -1067,6 +1067,9 @@ fn native(
             let path = wide_to_ansi(&read_wstr(memory, args[0]));
             let paths = crate::win32::crt::Paths::of(ctx);
             let found = crate::win32::slow::io(ctx, || paths.resolve(&path, crate::win32::security::FileOp::Read).map(|p| std::fs::metadata(p).ok()));
+            if std::env::var_os("OTW_TRACE_FILES").is_some() {
+                eprintln!("[file] GetFileAttributesExW {:?}: {}", String::from_utf8_lossy(&path), if matches!(found, Ok(Some(_))) { "there" } else { "not there" });
+            }
             match found {
                 Err(code) => {
                     // A sandboxed process: its broker may ask for it
