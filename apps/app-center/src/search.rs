@@ -152,6 +152,7 @@ mod tests {
             hash: "0".repeat(64),
             tags: tags.iter().map(|s| s.to_string()).collect(),
             commands: commands.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
         }
     }
 

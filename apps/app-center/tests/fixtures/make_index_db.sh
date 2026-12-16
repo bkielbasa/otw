@@ -19,6 +19,10 @@ CREATE TABLE [tags2](rowid INTEGER PRIMARY KEY, [tag] TEXT NOT NULL);
 CREATE TABLE [tags2_map]([tag] INT64 NOT NULL, [package] INT64 NOT NULL, PRIMARY KEY([tag], [package])) WITHOUT ROWID;
 CREATE TABLE [commands2](rowid INTEGER PRIMARY KEY, [command] TEXT NOT NULL);
 CREATE TABLE [commands2_map]([command] INT64 NOT NULL, [package] INT64 NOT NULL, PRIMARY KEY([command], [package])) WITHOUT ROWID;
+CREATE TABLE [productcodes2]([productcode] TEXT NOT NULL, [package] INT64 NOT NULL, PRIMARY KEY([productcode], [package])) WITHOUT ROWID;
+CREATE TABLE [norm_names2]([norm_name] TEXT NOT NULL, [package] INT64 NOT NULL, PRIMARY KEY([norm_name], [package])) WITHOUT ROWID;
+CREATE TABLE [norm_publishers2]([norm_publisher] TEXT NOT NULL, [package] INT64 NOT NULL, PRIMARY KEY([norm_publisher], [package])) WITHOUT ROWID;
+CREATE TABLE [upgradecodes2]([upgradecode] TEXT NOT NULL, [package] INT64 NOT NULL, PRIMARY KEY([upgradecode], [package])) WITHOUT ROWID;
 INSERT INTO metadata SELECT * FROM real.metadata;
 CREATE TEMP TABLE keep AS SELECT rowid AS r FROM real.packages WHERE id IN (
   '7zip.7zip', '7zip.7zr', 'Notepad++.Notepad++', 'Microsoft.WindowsTerminal',
@@ -29,6 +33,10 @@ INSERT INTO tags2_map SELECT * FROM real.tags2_map WHERE package IN (SELECT r FR
 INSERT INTO tags2 SELECT * FROM real.tags2 WHERE rowid IN (SELECT tag FROM tags2_map);
 INSERT INTO commands2_map SELECT * FROM real.commands2_map WHERE package IN (SELECT r FROM keep);
 INSERT INTO commands2 SELECT * FROM real.commands2 WHERE rowid IN (SELECT command FROM commands2_map);
+INSERT INTO productcodes2 SELECT * FROM real.productcodes2 WHERE package IN (SELECT r FROM keep);
+INSERT INTO norm_names2 SELECT * FROM real.norm_names2 WHERE package IN (SELECT r FROM keep);
+INSERT INTO norm_publishers2 SELECT * FROM real.norm_publishers2 WHERE package IN (SELECT r FROM keep);
+INSERT INTO upgradecodes2 SELECT * FROM real.upgradecodes2 WHERE package IN (SELECT r FROM keep);
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
 INSERT INTO packages (rowid, id, name, moniker, latest_version, hash)
   SELECT 100000 + i, printf('Synthetic.Package%04d', i), printf('Synthetic Package %d', i),

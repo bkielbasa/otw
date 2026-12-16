@@ -7,7 +7,8 @@
 //! MSZIP-compressed version list ([`mszip`]) and the YAML manifests
 //! ([`manifest`]). It searches the index ([`search`]), picks the installer
 //! that suits OTW best ([`select`]) and downloads it, checking its SHA-256
-//! ([`download`], [`hash`]).
+//! ([`download`], [`hash`]). It matches installed programs to packages and
+//! updates them ([`upgrade`], [`normalize`]).
 
 pub mod cli;
 pub mod details;
@@ -18,13 +19,17 @@ pub mod hash;
 pub mod index;
 pub mod manifest;
 pub mod mszip;
+pub mod normalize;
 pub mod search;
 pub mod select;
 pub mod source;
 pub mod sqlite;
 pub mod ui;
+pub mod upgrade;
 pub mod util;
 pub mod version;
+#[cfg(windows)]
+pub mod winsys;
 pub mod zip;
 
 pub use error::{Error, Result};

@@ -12,6 +12,10 @@ Usage:
   app-center show <id> [--version V] [--arch x64|x86|arm64] [--versions]
   app-center download <id> [--version V] [--arch x64|x86|arm64] [--dir PATH] [--any-type]
   app-center update
+  app-center list
+  app-center install <id> [--version V] [--arch A]
+  app-center upgrade [<id> | --all]
+  app-center pin <id> | unpin <id> | skip <id> [--version V]
 
 <id> is a package identifier such as 7zip.7zip, or a name or moniker that
 only one package has.
@@ -22,6 +26,7 @@ Options:
   --dir PATH      where to save the installer (default: the current directory)
   --any-type      also accept MSIX/AppX installers, which OTW cannot install
   --versions      list every version (show)
+  --all           upgrade every program that has an update (not pinned or skipped)
   --limit N       number of results (search, default 20)
   --source URL    the winget source (default https://cdn.winget.microsoft.com/cache)
   --cache DIR     where to keep the index (default: APP_CENTER_CACHE or the user cache)
@@ -48,6 +53,27 @@ pub enum Command {
         any_type: bool,
     },
     Update,
+    /// Installed programs and their packages.
+    List,
+    /// Installs a package silently and records it.
+    Install {
+        id: String,
+        version: Option<String>,
+        arch: Arch,
+    },
+    /// Without an id or --all: lists what can be updated.
+    Upgrade {
+        id: Option<String>,
+        all: bool,
+    },
+    Pin {
+        id: String,
+        pinned: bool,
+    },
+    Skip {
+        id: String,
+        version: Option<String>,
+    },
     Help,
 }
 
@@ -80,6 +106,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Options> {
     let mut cache = None;
     let mut refresh = false;
     let mut help = false;
+    let mut all = false;
 
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
@@ -110,6 +137,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Options> {
             "--source" => source = Some(value("--source")?),
             "--cache" => cache = Some(PathBuf::from(value("--cache")?)),
             "--refresh" => refresh = true,
+            "--all" => all = true,
             s if s.starts_with('-') && s.len() > 1 => {
                 return Err(Error::Usage(format!("unknown option {s}")));
             }
@@ -148,6 +176,30 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Options> {
                 any_type,
             },
             "update" => Command::Update,
+            "list" => Command::List,
+            "install" => Command::Install {
+                id: need("a package id")?,
+                version,
+                arch,
+            },
+            "upgrade" => {
+                let r = rest();
+                if all && !r.is_empty() {
+                    return Err(Error::Usage("upgrade takes a package id or --all, not both".into()));
+                }
+                Command::Upgrade {
+                    id: (!r.is_empty()).then_some(r),
+                    all,
+                }
+            }
+            "pin" | "unpin" => Command::Pin {
+                id: need("a package id")?,
+                pinned: positional[0] == "pin",
+            },
+            "skip" => Command::Skip {
+                id: need("a package id")?,
+                version,
+            },
             other => return Err(Error::Usage(format!("unknown command {other:?}"))),
         }
     };
@@ -282,6 +334,45 @@ mod tests {
         assert!(p(&["show", "x", "--bogus"]).is_err());
         assert!(p(&["download", "x", "--arch", "mips"]).is_err());
         assert!(p(&["download", "x", "--dir"]).is_err());
+    }
+
+    #[test]
+    fn updating_commands() {
+        assert_eq!(p(&["list"]).unwrap().command, Command::List);
+        assert_eq!(
+            p(&["upgrade"]).unwrap().command,
+            Command::Upgrade { id: None, all: false }
+        );
+        assert_eq!(
+            p(&["upgrade", "--all"]).unwrap().command,
+            Command::Upgrade { id: None, all: true }
+        );
+        assert_eq!(
+            p(&["upgrade", "notepad++"]).unwrap().command,
+            Command::Upgrade { id: Some("notepad++".into()), all: false }
+        );
+        assert!(p(&["upgrade", "x", "--all"]).is_err());
+        assert_eq!(
+            p(&["install", "notepad++", "--version", "8.9.8"]).unwrap().command,
+            Command::Install {
+                id: "notepad++".into(),
+                version: Some("8.9.8".into()),
+                arch: crate::select::native_arch()
+            }
+        );
+        assert!(p(&["install"]).is_err());
+        assert_eq!(
+            p(&["unpin", "A.B"]).unwrap().command,
+            Command::Pin { id: "A.B".into(), pinned: false }
+        );
+        assert_eq!(
+            p(&["pin", "A.B"]).unwrap().command,
+            Command::Pin { id: "A.B".into(), pinned: true }
+        );
+        assert_eq!(
+            p(&["skip", "A.B", "--version", "2"]).unwrap().command,
+            Command::Skip { id: "A.B".into(), version: Some("2".into()) }
+        );
     }
 
     #[test]

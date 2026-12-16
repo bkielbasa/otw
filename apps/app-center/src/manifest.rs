@@ -104,6 +104,29 @@ pub struct Installer {
     pub scope: Option<String>,
     pub locale: Option<String>,
     pub silent_switch: Option<String>,
+    /// `InstallerSwitches.Custom`: always passed.
+    pub custom_switch: Option<String>,
+    /// `InstallerSwitches.Upgrade`: passed when updating.
+    pub upgrade_switch: Option<String>,
+    /// The uninstall key name (non-MSI) or MSI product code it writes.
+    pub product_code: Option<String>,
+    /// What the installed program shows in the uninstall registry, when
+    /// the manifest says.
+    pub apps_and_features: Vec<ArpEntry>,
+    /// `ElevationRequirement`: elevatesSelf, elevationRequired,
+    /// elevationProhibited.
+    pub elevation: Option<String>,
+}
+
+/// An `AppsAndFeaturesEntries` item: how the program appears in the
+/// uninstall registry, where that differs from the manifest's own fields.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ArpEntry {
+    pub display_name: Option<String>,
+    pub publisher: Option<String>,
+    pub display_version: Option<String>,
+    pub product_code: Option<String>,
+    pub upgrade_code: Option<String>,
 }
 
 impl Installer {
@@ -202,6 +225,24 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
     let root_scope = opt(root, "Scope");
     let root_locale = opt(root, "InstallerLocale");
     let root_switch = switch(root);
+    let named_switch = |y: &Yaml, name: &str| opt(&y["InstallerSwitches"], name);
+    let arp = |y: &Yaml| -> Vec<ArpEntry> {
+        y["AppsAndFeaturesEntries"]
+            .as_vec()
+            .map(|v| {
+                v.iter()
+                    .map(|e| ArpEntry {
+                        display_name: opt(e, "DisplayName"),
+                        publisher: opt(e, "Publisher"),
+                        display_version: opt(e, "DisplayVersion"),
+                        product_code: opt(e, "ProductCode"),
+                        upgrade_code: opt(e, "UpgradeCode"),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let root_arp = arp(root);
 
     let mut installers = Vec::new();
     for item in root["Installers"]
@@ -232,6 +273,18 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
             scope: opt(item, "Scope").or_else(|| root_scope.clone()),
             locale: opt(item, "InstallerLocale").or_else(|| root_locale.clone()),
             silent_switch: switch(item).or_else(|| root_switch.clone()),
+            custom_switch: named_switch(item, "Custom").or_else(|| named_switch(root, "Custom")),
+            upgrade_switch: named_switch(item, "Upgrade").or_else(|| named_switch(root, "Upgrade")),
+            product_code: opt(item, "ProductCode").or_else(|| opt(root, "ProductCode")),
+            apps_and_features: {
+                let own = arp(item);
+                if own.is_empty() {
+                    root_arp.clone()
+                } else {
+                    own
+                }
+            },
+            elevation: opt(item, "ElevationRequirement").or_else(|| opt(root, "ElevationRequirement")),
         });
     }
 
@@ -401,6 +454,32 @@ mod tests {
         assert_eq!(m.installers.len(), 1);
         assert_eq!(m.installers[0].architecture, Some(Arch::X86));
         assert_eq!(m.installers[0].installer_type, "");
+    }
+
+    #[test]
+    fn notepadpp_says_what_it_writes_in_the_registry() {
+        let m = parse_manifest(&fixture("notepadpp-8.9.9.1.yaml")).unwrap();
+        let nsis = &m.installers[0];
+        assert_eq!(nsis.product_code.as_deref(), Some("Notepad++"));
+        assert_eq!(nsis.elevation.as_deref(), Some("elevatesSelf"));
+        assert!(nsis.apps_and_features.is_empty());
+        let msi = m.installers.iter().find(|i| i.installer_type == "wix").unwrap();
+        assert_eq!(msi.product_code.as_deref(), Some("{A23B657D-838B-4C9B-8F9D-386E50C1A76B}"));
+        assert_eq!(
+            msi.apps_and_features[0].upgrade_code.as_deref(),
+            Some("{CDB13460-04DF-4708-A7FD-4CB4A0684605}")
+        );
+    }
+
+    #[test]
+    fn switches_and_registry_entries_from_the_top_level() {
+        let text = "PackageIdentifier: A.B\nPackageVersion: 2.0\nInstallerSwitches:\n  Custom: /NOICONS\n  Upgrade: /UPGRADE\nAppsAndFeaturesEntries:\n- DisplayName: B App\n  DisplayVersion: 2.0.0.5\nInstallers:\n- InstallerUrl: https://e.com/b.exe\n  InstallerType: inno\n";
+        let m = parse_manifest(text).unwrap();
+        let i = &m.installers[0];
+        assert_eq!(i.custom_switch.as_deref(), Some("/NOICONS"));
+        assert_eq!(i.upgrade_switch.as_deref(), Some("/UPGRADE"));
+        assert_eq!(i.apps_and_features[0].display_name.as_deref(), Some("B App"));
+        assert_eq!(i.apps_and_features[0].display_version.as_deref(), Some("2.0.0.5"));
     }
 
     #[test]

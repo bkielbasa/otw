@@ -1,0 +1,1018 @@
+//! Keeping installed programs up to date.
+//!
+//! What is installed comes from the uninstall registry
+//! (`...\CurrentVersion\Uninstall`, read by the front end, see
+//! [`System`]). Each program is matched to a package as winget does it
+//! ([`Matcher`]): first what the App Center itself recorded when it
+//! installed it, then the uninstall key's name or Windows Installer
+//! product code (the index's `productcodes2`), then the normalized display
+//! name and publisher together (`norm_names2`, `norm_publishers2`, see
+//! [`crate::normalize`]). A match that is not unique is no match.
+//!
+//! A program can be updated when the package's newest version is newer
+//! than its `DisplayVersion` by winget's ordering ([`crate::version`]);
+//! where the index gives the range of versions the package's programs
+//! write in the registry (`arp_max_version`), that is compared instead.
+//!
+//! Updating ([`install`]) downloads the newest installer (the same kind as
+//! the one installed: the one whose product code is the program's key, or
+//! a Windows Installer package for a Windows Installer product, and the
+//! same architecture), checks its SHA-256, runs it silently
+//! ([`Launch::for_installer`]), then reads the registry again to see that
+//! the new version is there, and records what was installed in the App
+//! Center's [`State`], which also keeps the programs the user pinned and
+//! the versions they skipped.
+
+use crate::download;
+use crate::error::{Error, Result};
+use crate::index::{Index, Package};
+use crate::manifest::{Arch, Installer, Manifest};
+use crate::normalize::{normalize_name, normalize_publisher};
+use crate::select::{self, Preferences};
+use crate::source::{Fetch, Source};
+use crate::version::Version;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+/// Who a program is installed for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// HKEY_LOCAL_MACHINE: every user.
+    Machine,
+    /// HKEY_CURRENT_USER.
+    User,
+}
+
+/// A value of an uninstall key.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RegValue {
+    Text(String),
+    Dword(u32),
+}
+
+/// A program as its uninstall key tells of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InstalledApp {
+    /// The key's name: a Windows Installer product code, or a name the
+    /// installer chose ("Notepad++").
+    pub key: String,
+    pub name: String,
+    pub publisher: String,
+    /// DisplayVersion; empty when the program gives none.
+    pub version: String,
+    pub scope: Scope,
+    /// x86 for a key in the 32-bit view (WOW6432Node).
+    pub arch: Option<Arch>,
+    /// A Windows Installer product (WindowsInstaller = 1).
+    pub msi: bool,
+    pub uninstall: Option<String>,
+}
+
+impl InstalledApp {
+    /// Makes one from an uninstall key's values; None for what Settings'
+    /// Apps page does not list either: keys without a DisplayName, system
+    /// components and updates of other programs.
+    pub fn from_values(
+        key: &str,
+        values: &[(String, RegValue)],
+        scope: Scope,
+        arch: Option<Arch>,
+    ) -> Option<InstalledApp> {
+        let get = |name: &str| values.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v);
+        let text = |name: &str| match get(name) {
+            Some(RegValue::Text(t)) => Some(t.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty()),
+            Some(RegValue::Dword(d)) => Some(d.to_string()),
+            None => None,
+        };
+        let flag = |name: &str| match get(name) {
+            Some(RegValue::Dword(d)) => *d != 0,
+            Some(RegValue::Text(t)) => t.trim().trim_end_matches('\0') == "1",
+            None => false,
+        };
+        let name = text("DisplayName")?;
+        if flag("SystemComponent") || text("ParentKeyName").is_some() {
+            return None;
+        }
+        Some(InstalledApp {
+            key: key.to_string(),
+            name,
+            publisher: text("Publisher").unwrap_or_default(),
+            version: text("DisplayVersion").unwrap_or_default(),
+            scope,
+            arch,
+            msi: flag("WindowsInstaller"),
+            uninstall: text("UninstallString"),
+        })
+    }
+}
+
+/// How a program was matched to its package.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MatchedBy {
+    NameAndPublisher,
+    ProductCode,
+    /// The App Center installed it and noted its key.
+    Recorded,
+}
+
+impl MatchedBy {
+    pub fn label(self) -> &'static str {
+        match self {
+            MatchedBy::Recorded => "installed by App Center",
+            MatchedBy::ProductCode => "product code",
+            MatchedBy::NameAndPublisher => "name and publisher",
+        }
+    }
+}
+
+/// Looks programs up in the index.
+pub struct Matcher<'a> {
+    index: &'a Index,
+    codes: HashMap<String, Vec<usize>>,
+    names: HashMap<&'a str, Vec<usize>>,
+    publishers: HashMap<&'a str, Vec<usize>>,
+}
+
+impl<'a> Matcher<'a> {
+    pub fn new(index: &'a Index) -> Matcher<'a> {
+        let mut codes: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut names: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut publishers: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, p) in index.packages.iter().enumerate() {
+            for c in p.product_codes.iter().chain(&p.upgrade_codes) {
+                codes.entry(c.to_lowercase()).or_default().push(i);
+            }
+            for n in &p.norm_names {
+                names.entry(n.as_str()).or_default().push(i);
+            }
+            for n in &p.norm_publishers {
+                publishers.entry(n.as_str()).or_default().push(i);
+            }
+        }
+        Matcher {
+            index,
+            codes,
+            names,
+            publishers,
+        }
+    }
+
+    /// Packages whose normalized names and publishers both have the
+    /// program's.
+    fn by_name(&self, app: &InstalledApp) -> Vec<usize> {
+        let name = normalize_name(&app.name);
+        let publisher = normalize_publisher(&app.publisher);
+        if name.name.is_empty() || publisher.is_empty() {
+            return Vec::new();
+        }
+        let Some(by_publisher) = self.publishers.get(publisher.as_str()) else {
+            return Vec::new();
+        };
+        let mut out: Vec<usize> = Vec::new();
+        for n in name.with_arch().iter().chain(std::iter::once(&name.name)) {
+            for i in self.names.get(n.as_str()).into_iter().flatten() {
+                if by_publisher.contains(i) && !out.contains(i) {
+                    out.push(*i);
+                }
+            }
+            if !out.is_empty() {
+                break;
+            }
+        }
+        out
+    }
+
+    /// The package of an installed program, if exactly one fits.
+    pub fn find(&self, app: &InstalledApp, state: &State) -> Option<(&'a Package, MatchedBy)> {
+        if let Some(r) = state.records.iter().find(|r| r.key.eq_ignore_ascii_case(&app.key)) {
+            if let Some(p) = self.index.get(&r.id) {
+                return Some((p, MatchedBy::Recorded));
+            }
+        }
+        let by_name = self.by_name(app);
+        if let Some(by_code) = self.codes.get(&app.key.to_lowercase()) {
+            let mut by_code = by_code.clone();
+            by_code.dedup();
+            if by_code.len() > 1 {
+                // Several packages install this key: the one whose name
+                // fits too.
+                by_code.retain(|i| by_name.contains(i));
+            }
+            if let [one] = by_code[..] {
+                return Some((&self.index.packages[one], MatchedBy::ProductCode));
+            }
+        }
+        match by_name[..] {
+            [one] => Some((&self.index.packages[one], MatchedBy::NameAndPublisher)),
+            _ => None,
+        }
+    }
+}
+
+/// The version a package would update an installed `version` to, if it is
+/// newer: the newest version, judged by the registry versions the index
+/// gives for the package where it has them.
+pub fn newer_version(package: &Package, installed: &str) -> Option<String> {
+    if installed.trim().is_empty() || package.latest_version.is_empty() {
+        // An unknown version is not offered an update (as winget does).
+        return None;
+    }
+    let have = Version::parse(installed);
+    let newest = match &package.arp_max_version {
+        Some(arp) => Version::parse(arp),
+        None => Version::parse(&package.latest_version),
+    };
+    (have < newest).then(|| package.latest_version.clone())
+}
+
+/// Why an available update is held back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hold {
+    Pinned,
+    /// The user skipped this version.
+    Skipped,
+}
+
+/// An installed program and the newer version of its package.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Available {
+    pub app: InstalledApp,
+    pub id: String,
+    pub package_name: String,
+    pub available: String,
+    pub matched_by: MatchedBy,
+    pub hold: Option<Hold>,
+}
+
+/// An installed program and what it was matched to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub app: InstalledApp,
+    /// The package and how it was matched; None if none was.
+    pub package: Option<(String, MatchedBy)>,
+    /// A newer version, if the package has one.
+    pub available: Option<String>,
+}
+
+/// Every installed program with its package and newer version, in the
+/// order given.
+pub fn list(index: &Index, apps: &[InstalledApp], state: &State) -> Vec<Listed> {
+    let matcher = Matcher::new(index);
+    apps.iter()
+        .map(|app| match matcher.find(app, state) {
+            Some((p, by)) => Listed {
+                app: app.clone(),
+                package: Some((p.id.clone(), by)),
+                available: newer_version(p, &app.version),
+            },
+            None => Listed {
+                app: app.clone(),
+                package: None,
+                available: None,
+            },
+        })
+        .collect()
+}
+
+/// The installed programs that have a newer version, by name.
+pub fn available_updates(index: &Index, apps: &[InstalledApp], state: &State) -> Vec<Available> {
+    let matcher = Matcher::new(index);
+    let mut out: Vec<Available> = Vec::new();
+    for app in apps {
+        let Some((package, matched_by)) = matcher.find(app, state) else {
+            continue;
+        };
+        let Some(available) = newer_version(package, &app.version) else {
+            continue;
+        };
+        // One program in both registry views is offered once.
+        if out.iter().any(|a| a.id == package.id && a.app.key.eq_ignore_ascii_case(&app.key)) {
+            continue;
+        }
+        let hold = if state.is_pinned(&package.id) {
+            Some(Hold::Pinned)
+        } else if state.skipped(&package.id) == Some(available.as_str()) {
+            Some(Hold::Skipped)
+        } else {
+            None
+        };
+        out.push(Available {
+            app: app.clone(),
+            id: package.id.clone(),
+            package_name: package.name.clone(),
+            available,
+            matched_by,
+            hold,
+        });
+    }
+    out.sort_by(|a, b| a.app.name.to_lowercase().cmp(&b.app.name.to_lowercase()));
+    out
+}
+
+/// What the App Center installed: the package, its version and the
+/// uninstall key it wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    pub id: String,
+    pub version: String,
+    pub key: String,
+}
+
+/// The App Center's own notes: what it installed, the pinned packages and
+/// the skipped versions. Kept as a small tab-separated text file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct State {
+    pub records: Vec<Record>,
+    /// Package ids, lower case.
+    pub pins: BTreeSet<String>,
+    /// Package id (lower case) → the version skipped.
+    pub skips: BTreeMap<String, String>,
+}
+
+impl State {
+    pub fn parse(text: &str) -> State {
+        let mut state = State::default();
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            match fields[..] {
+                ["installed", id, version, key] => state.records.push(Record {
+                    id: id.into(),
+                    version: version.into(),
+                    key: key.into(),
+                }),
+                ["pin", id] => {
+                    state.pins.insert(id.to_lowercase());
+                }
+                ["skip", id, version] => {
+                    state.skips.insert(id.to_lowercase(), version.into());
+                }
+                // Comments, blank lines and what a newer App Center wrote.
+                _ => {}
+            }
+        }
+        state
+    }
+
+    pub fn to_text(&self) -> String {
+        let mut out = String::from("# App Center: installed programs, pins and skipped versions\n");
+        for r in &self.records {
+            out.push_str(&format!("installed\t{}\t{}\t{}\n", r.id, r.version, r.key));
+        }
+        for id in &self.pins {
+            out.push_str(&format!("pin\t{id}\n"));
+        }
+        for (id, v) in &self.skips {
+            out.push_str(&format!("skip\t{id}\t{v}\n"));
+        }
+        out
+    }
+
+    /// Reads the state file; a missing one is an empty state.
+    pub fn load(path: &Path) -> Result<State> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(State::parse(&text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Writes it whole, through a temporary file.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, self.to_text())?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.pins.contains(&id.to_lowercase())
+    }
+
+    pub fn pin(&mut self, id: &str, pinned: bool) {
+        if pinned {
+            self.pins.insert(id.to_lowercase());
+        } else {
+            self.pins.remove(&id.to_lowercase());
+        }
+    }
+
+    pub fn skipped(&self, id: &str) -> Option<&str> {
+        self.skips.get(&id.to_lowercase()).map(String::as_str)
+    }
+
+    pub fn skip(&mut self, id: &str, version: &str) {
+        self.skips.insert(id.to_lowercase(), version.to_string());
+    }
+
+    /// Notes that `id` `version` was installed under `key` (one record per
+    /// key).
+    pub fn record(&mut self, id: &str, version: &str, key: &str) {
+        self.records.retain(|r| !r.key.eq_ignore_ascii_case(key));
+        self.records.push(Record {
+            id: id.into(),
+            version: version.into(),
+            key: key.into(),
+        });
+        // Installing a version ends skipping it.
+        if self.skipped(id) == Some(version) {
+            self.skips.remove(&id.to_lowercase());
+        }
+    }
+}
+
+/// Where the state file is: `APP_CENTER_DATA`, else
+/// `%LOCALAPPDATA%\AppCenter` (Windows) or `~/.local/share/app-center`.
+pub fn default_state_file() -> PathBuf {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let dir = if let Some(dir) = env("APP_CENTER_DATA") {
+        dir
+    } else if let (true, Some(dir)) = (cfg!(windows), env("LOCALAPPDATA")) {
+        dir.join("AppCenter")
+    } else if let Some(dir) = env("XDG_DATA_HOME") {
+        dir.join("app-center")
+    } else if let Some(home) = env("HOME").or_else(|| env("USERPROFILE")) {
+        home.join(".local").join("share").join("app-center")
+    } else {
+        std::env::temp_dir().join("app-center")
+    };
+    dir.join("state.tsv")
+}
+
+/// How to run an installer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Launch {
+    /// The program: the installer, or `msiexec.exe` for a package.
+    pub program: String,
+    /// Its command line, without the program.
+    pub args: String,
+    /// Whether it asks no questions.
+    pub silent: bool,
+    /// Ask for an administrator's rights up front ("runas"): the manifest
+    /// says the installer needs them and does not ask itself.
+    pub elevate: bool,
+}
+
+fn quote(path: &Path) -> String {
+    format!("\"{}\"", path.display())
+}
+
+impl Launch {
+    /// The command line winget would use: the manifest's silent switch, or
+    /// the installer type's own (NSIS `/S`, Inno Setup `/VERYSILENT ...`,
+    /// WiX Burn and Windows Installer `/quiet /norestart`), then its custom
+    /// switch, and its upgrade switch when updating.
+    pub fn for_installer(installer: &Installer, path: &Path, upgrade: bool) -> Result<Launch> {
+        let kind = installer.installer_type.as_str();
+        let default_silent = match kind {
+            "nullsoft" => Some("/S"),
+            "inno" => Some("/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART"),
+            "burn" | "msi" | "wix" => Some("/quiet /norestart"),
+            "exe" | "" => None,
+            other => {
+                return Err(Error::NotFound(format!(
+                    "{other} installers cannot be run by the App Center yet"
+                )))
+            }
+        };
+        let silent_switch = installer.silent_switch.as_deref().or(default_silent);
+        let mut args = Vec::new();
+        let program = if matches!(kind, "msi" | "wix") {
+            args.push(format!("/i {}", quote(path)));
+            "msiexec.exe".to_string()
+        } else {
+            path.display().to_string()
+        };
+        if let Some(s) = silent_switch {
+            args.push(s.to_string());
+        }
+        if let Some(c) = &installer.custom_switch {
+            args.push(c.clone());
+        }
+        if upgrade {
+            if let Some(u) = &installer.upgrade_switch {
+                args.push(u.clone());
+            }
+        }
+        let elevate = installer.elevation.as_deref() == Some("elevationRequired")
+            || (matches!(kind, "msi" | "wix") && installer.scope.as_deref() != Some("user"));
+        Ok(Launch {
+            program,
+            args: args.join(" "),
+            silent: silent_switch.is_some(),
+            elevate,
+        })
+    }
+}
+
+/// Whether an installer's exit code means it installed: 0, and Windows
+/// Installer's "restart needed" codes (3010, 1641).
+pub fn succeeded(installer: &Installer, code: u32) -> bool {
+    code == 0 || (matches!(installer.installer_type.as_str(), "msi" | "wix" | "burn") && (code == 3010 || code == 1641))
+}
+
+/// What a front end provides: the uninstall registry, and running a
+/// program to its end.
+pub trait System {
+    fn installed_apps(&self) -> Vec<InstalledApp>;
+    /// Runs it and waits; its exit code.
+    fn run(&mut self, launch: &Launch) -> Result<u32>;
+}
+
+/// The installers to choose among when updating `app`: those that write
+/// its key, else those of its kind (Windows Installer or not).
+pub fn installers_for(manifest: &Manifest, app: Option<&InstalledApp>) -> Vec<Installer> {
+    let Some(app) = app else {
+        return manifest.installers.clone();
+    };
+    let same_key: Vec<Installer> = manifest
+        .installers
+        .iter()
+        .filter(|i| i.product_code.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&app.key)))
+        .cloned()
+        .collect();
+    if !same_key.is_empty() {
+        return same_key;
+    }
+    let is_msi = |i: &Installer| {
+        matches!(i.installer_type.as_str(), "msi" | "wix")
+            || (i.installer_type == "zip" && matches!(i.nested_installer_type.as_deref(), Some("msi" | "wix")))
+    };
+    let same_kind: Vec<Installer> = manifest.installers.iter().filter(|i| is_msi(i) == app.msi).cloned().collect();
+    if same_kind.is_empty() {
+        manifest.installers.clone()
+    } else {
+        same_kind
+    }
+}
+
+/// What [`install`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Installed {
+    pub id: String,
+    /// The package version installed.
+    pub version: String,
+    /// The program's uninstall entry afterwards, if one was found.
+    pub app: Option<InstalledApp>,
+}
+
+/// Progress of [`install`], for the front end to show.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Downloading { url: String },
+    Downloaded { done: u64, total: Option<u64> },
+    Running { launch: Launch },
+}
+
+/// Installs `version` (or the newest) of `package`, over `previous` when
+/// updating it: downloads the installer into `dir`, checks it, runs it
+/// silently, finds the program in the registry afterwards and records it.
+#[allow(clippy::too_many_arguments)]
+pub fn install<F: Fetch>(
+    src: &Source<F>,
+    system: &mut dyn System,
+    state: &mut State,
+    package: &Package,
+    version: Option<&str>,
+    previous: Option<&InstalledApp>,
+    prefs: &Preferences,
+    dir: &Path,
+    step: &mut dyn FnMut(Step),
+) -> Result<Installed> {
+    let versions = src.versions(package)?;
+    let entry = Source::<F>::pick_version(&versions, version)?;
+    let manifest = src.manifest(entry)?;
+    let candidates = installers_for(&manifest, previous);
+    let mut prefs = prefs.clone();
+    if let Some(arch) = previous.and_then(|p| p.arch.clone()) {
+        prefs.arch = arch;
+    }
+    let choice = select::choose(&candidates, &prefs)
+        .map_err(|e| Error::NotFound(format!("{} {}: {e}", manifest.id, manifest.version)))?;
+    let installer = choice.installer.clone();
+    let launch_check = Launch::for_installer(&installer, Path::new("setup"), previous.is_some())?;
+    if !launch_check.silent {
+        return Err(Error::NotFound(format!(
+            "{} {}: the installer has no silent switch, so it cannot be installed unattended",
+            manifest.id, manifest.version
+        )));
+    }
+    std::fs::create_dir_all(dir)?;
+    step(Step::Downloading { url: installer.url.clone() });
+    let fallback = format!("{}-{}.exe", manifest.id, manifest.version);
+    let done = download::download(&src.fetch, &installer, dir, &fallback, &mut |n, total| {
+        step(Step::Downloaded { done: n, total })
+    })?;
+    let launch = Launch::for_installer(&installer, &done.path, previous.is_some())?;
+    step(Step::Running { launch: launch.clone() });
+    let code = system.run(&launch);
+    let _ = std::fs::remove_file(&done.path);
+    let code = code?;
+    if !succeeded(&installer, code) {
+        return Err(Error::Http(format!(
+            "the {} {} installer failed (exit code {code})",
+            manifest.id, manifest.version
+        )));
+    }
+    // The program as the registry now has it: under its old key, the key
+    // the installer writes, or matched by name.
+    let apps = system.installed_apps();
+    let keys: Vec<&str> = previous
+        .map(|p| p.key.as_str())
+        .into_iter()
+        .chain(installer.product_code.as_deref())
+        .collect();
+    let mut found = apps.iter().find(|a| keys.iter().any(|k| a.key.eq_ignore_ascii_case(k))).cloned();
+    if found.is_none() {
+        let one = Index {
+            packages: vec![package.clone()],
+        };
+        let matcher = Matcher::new(&one);
+        found = apps.iter().find(|a| matcher.find(a, &State::default()).is_some()).cloned();
+    }
+    if let Some(app) = &found {
+        state.record(&manifest.id, &manifest.version, &app.key);
+    }
+    Ok(Installed {
+        id: manifest.id,
+        version: manifest.version,
+        app: found,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::tests::{fake_source, temp_dir, FakeFetch, BASE};
+
+    fn app(key: &str, name: &str, publisher: &str, version: &str) -> InstalledApp {
+        InstalledApp {
+            key: key.into(),
+            name: name.into(),
+            publisher: publisher.into(),
+            version: version.into(),
+            scope: Scope::Machine,
+            arch: None,
+            msi: false,
+            uninstall: None,
+        }
+    }
+
+    fn index() -> Index {
+        let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/index.db")).unwrap();
+        Index::from_sqlite(&data).unwrap()
+    }
+
+    fn text(s: &str) -> RegValue {
+        RegValue::Text(s.into())
+    }
+
+    #[test]
+    fn uninstall_keys_become_apps() {
+        let values = vec![
+            ("DisplayName".to_string(), text("Notepad++ (64-bit x64)")),
+            ("DisplayVersion".to_string(), text("8.9.8")),
+            ("Publisher".to_string(), text("Notepad++ Team")),
+            ("UninstallString".to_string(), text("\"C:\\Program Files\\Notepad++\\uninstall.exe\"")),
+        ];
+        let a = InstalledApp::from_values("Notepad++", &values, Scope::Machine, None).unwrap();
+        assert_eq!(a.name, "Notepad++ (64-bit x64)");
+        assert_eq!(a.version, "8.9.8");
+        assert!(!a.msi);
+        let msi = vec![
+            ("DisplayName".to_string(), text("Thing")),
+            ("WindowsInstaller".to_string(), RegValue::Dword(1)),
+        ];
+        assert!(InstalledApp::from_values("{X}", &msi, Scope::User, None).unwrap().msi);
+        // Not listed: no name, system components, updates of others.
+        assert!(InstalledApp::from_values("A", &[], Scope::Machine, None).is_none());
+        let hidden = vec![("DisplayName".to_string(), text("H")), ("SystemComponent".to_string(), RegValue::Dword(1))];
+        assert!(InstalledApp::from_values("H", &hidden, Scope::Machine, None).is_none());
+        let update = vec![("DisplayName".to_string(), text("U")), ("ParentKeyName".to_string(), text("Office"))];
+        assert!(InstalledApp::from_values("U", &update, Scope::Machine, None).is_none());
+    }
+
+    #[test]
+    fn matched_by_uninstall_key() {
+        let idx = index();
+        let m = Matcher::new(&idx);
+        let state = State::default();
+        // Notepad++'s NSIS installer writes the key "Notepad++".
+        let (p, by) = m.find(&app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8"), &state).unwrap();
+        assert_eq!((p.id.as_str(), by), ("Notepad++.Notepad++", MatchedBy::ProductCode));
+        // Keys compare without case; MSI product codes too.
+        let (p, _) = m.find(&app("NOTEPAD++", "x", "y", "1"), &state).unwrap();
+        assert_eq!(p.id, "Notepad++.Notepad++");
+        let (p, by) = m.find(&app("{CDB13460-04DF-4708-A7FD-4CB4A0684605}", "x", "y", "1"), &state).unwrap();
+        assert_eq!((p.id.as_str(), by), ("Notepad++.Notepad++", MatchedBy::ProductCode));
+        // Firefox's key carries its version and locale.
+        let (p, _) = m.find(&app("Mozilla Firefox 100.0.1 (x64 en-US)", "Mozilla Firefox (x64 en-US)", "Mozilla", "100.0.1"), &state).unwrap();
+        assert_eq!(p.id, "Mozilla.Firefox");
+    }
+
+    #[test]
+    fn matched_by_name_and_publisher() {
+        let idx = index();
+        let m = Matcher::new(&idx);
+        let state = State::default();
+        // A Firefox version whose key the index does not list.
+        let firefox = app("Mozilla Firefox 161.0 (x64 en-US)", "Mozilla Firefox (x64 en-US)", "Mozilla", "161.0");
+        let (p, by) = m.find(&firefox, &state).unwrap();
+        assert_eq!((p.id.as_str(), by), ("Mozilla.Firefox", MatchedBy::NameAndPublisher));
+        let next = app("NotepadNextKey", "NotepadNext", "NotepadNext", "0.14");
+        assert_eq!(m.find(&next, &state).unwrap().0.id, "dail8859.NotepadNext");
+        // The name alone is not enough.
+        assert!(m.find(&app("K", "Mozilla Firefox", "Someone Else", "1"), &state).is_none());
+        assert!(m.find(&app("K", "Unknown Thing", "Mozilla", "1"), &state).is_none());
+    }
+
+    #[test]
+    fn what_the_app_center_recorded_wins() {
+        let idx = index();
+        let m = Matcher::new(&idx);
+        let mut state = State::default();
+        state.record("7zip.7zip", "26.06", "MyKey");
+        let (p, by) = m.find(&app("mykey", "Whatever", "", "1"), &state).unwrap();
+        assert_eq!((p.id.as_str(), by), ("7zip.7zip", MatchedBy::Recorded));
+    }
+
+    #[test]
+    fn newer_versions_by_winget_rules() {
+        let p = |latest: &str, arp: Option<&str>| Package {
+            id: "A.B".into(),
+            latest_version: latest.into(),
+            arp_max_version: arp.map(Into::into),
+            ..Default::default()
+        };
+        assert_eq!(newer_version(&p("8.9.9.1", None), "8.9.8").as_deref(), Some("8.9.9.1"));
+        assert_eq!(newer_version(&p("8.9.9.1", None), "8.9.9.1"), None);
+        assert_eq!(newer_version(&p("8.9.9.1", None), "8.9.10"), None);
+        assert_eq!(newer_version(&p("1.10", None), "1.9").as_deref(), Some("1.10"));
+        assert_eq!(newer_version(&p("1.0", None), "1.0-beta").as_deref(), Some("1.0"));
+        // Unknown installed versions are not offered anything.
+        assert_eq!(newer_version(&p("2", None), ""), None);
+        // The registry's versions, where the package's differ.
+        assert_eq!(newer_version(&p("2024.1", Some("24.1.0.7")), "24.1.0.7"), None);
+        assert_eq!(newer_version(&p("2024.1", Some("24.1.0.7")), "23.9.0.1").as_deref(), Some("2024.1"));
+    }
+
+    #[test]
+    fn updates_with_pins_and_skips() {
+        let idx = index();
+        let apps = vec![
+            app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8"),
+            app("Mozilla Firefox 100.0.1 (x64 en-US)", "Mozilla Firefox (x64 en-US)", "Mozilla", "100.0.1"),
+            app("Unknown", "Something", "Nobody", "1.0"),
+            app("Current", "NotepadNext", "NotepadNext", "99"),
+        ];
+        let mut state = State::default();
+        let ups = available_updates(&idx, &apps, &state);
+        let ids: Vec<&str> = ups.iter().map(|u| u.id.as_str()).collect();
+        assert_eq!(ids, ["Mozilla.Firefox", "Notepad++.Notepad++"]);
+        let npp = &ups[1];
+        assert_eq!(npp.available, idx.get("Notepad++.Notepad++").unwrap().latest_version);
+        assert_eq!(npp.hold, None);
+        state.pin("mozilla.firefox", true);
+        state.skip("Notepad++.Notepad++", &npp.available);
+        let ups = available_updates(&idx, &apps, &state);
+        assert_eq!(ups[0].hold, Some(Hold::Pinned));
+        assert_eq!(ups[1].hold, Some(Hold::Skipped));
+        // A newer version than the skipped one is offered again.
+        state.skip("Notepad++.Notepad++", "8.9.9");
+        assert_eq!(available_updates(&idx, &apps, &state)[1].hold, None);
+        // Listing shows every program, matched or not.
+        let listed = list(&idx, &apps, &State::default());
+        assert_eq!(listed.len(), 4);
+        assert_eq!(listed[2].package, None);
+        assert_eq!(listed[3].package.as_ref().unwrap().0, "dail8859.NotepadNext");
+        assert_eq!(listed[3].available, None);
+    }
+
+    #[test]
+    fn state_round_trips() {
+        let mut s = State::default();
+        s.record("A.B", "1.0", "{KEY}");
+        s.record("A.B", "1.1", "{key}");
+        s.pin("C.D", true);
+        s.skip("E.F", "2.0");
+        let back = State::parse(&s.to_text());
+        assert_eq!(back, s);
+        assert_eq!(back.records.len(), 1, "one record per key");
+        assert_eq!(back.records[0].version, "1.1");
+        assert!(back.is_pinned("c.d"));
+        assert_eq!(back.skipped("e.f"), Some("2.0"));
+        // Installing the skipped version ends the skip.
+        let mut s = back;
+        s.record("E.F", "2.0", "EF");
+        assert_eq!(s.skipped("E.F"), None);
+        s.pin("C.D", false);
+        assert!(!s.is_pinned("C.D"));
+        // Unknown lines are ignored.
+        assert_eq!(State::parse("future\tthing\n\n# c\n"), State::default());
+        let dir = temp_dir("state");
+        let path = dir.join("sub").join("state.tsv");
+        assert_eq!(State::load(&path).unwrap(), State::default());
+        s.save(&path).unwrap();
+        assert_eq!(State::load(&path).unwrap(), s);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn inst(kind: &str) -> Installer {
+        Installer {
+            installer_type: kind.into(),
+            url: "https://e.com/setup.exe".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn silent_command_lines() {
+        let path = Path::new("C:\\dl\\setup.exe");
+        let l = Launch::for_installer(&inst("nullsoft"), path, false).unwrap();
+        assert_eq!((l.program.as_str(), l.args.as_str(), l.silent, l.elevate), ("C:\\dl\\setup.exe", "/S", true, false));
+        let l = Launch::for_installer(&inst("inno"), path, false).unwrap();
+        assert_eq!(l.args, "/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
+        let l = Launch::for_installer(&inst("burn"), path, false).unwrap();
+        assert_eq!(l.args, "/quiet /norestart");
+        let l = Launch::for_installer(&inst("msi"), Path::new("C:\\dl\\x.msi"), false).unwrap();
+        assert_eq!((l.program.as_str(), l.args.as_str(), l.elevate), ("msiexec.exe", "/i \"C:\\dl\\x.msi\" /quiet /norestart", true));
+        // A plain exe is silent only if the manifest says how.
+        assert!(!Launch::for_installer(&inst("exe"), path, false).unwrap().silent);
+        let mut exe = inst("exe");
+        exe.silent_switch = Some("--silent".into());
+        exe.custom_switch = Some("--no-desktop-icon".into());
+        exe.upgrade_switch = Some("--upgrade".into());
+        exe.elevation = Some("elevationRequired".into());
+        let l = Launch::for_installer(&exe, path, true).unwrap();
+        assert_eq!((l.args.as_str(), l.silent, l.elevate), ("--silent --no-desktop-icon --upgrade", true, true));
+        assert_eq!(Launch::for_installer(&exe, path, false).unwrap().args, "--silent --no-desktop-icon");
+        assert!(Launch::for_installer(&inst("msix"), path, false).is_err());
+        assert!(Launch::for_installer(&inst("portable"), path, false).is_err());
+    }
+
+    #[test]
+    fn exit_codes() {
+        assert!(succeeded(&inst("nullsoft"), 0));
+        assert!(!succeeded(&inst("nullsoft"), 1));
+        assert!(succeeded(&inst("msi"), 3010));
+        assert!(!succeeded(&inst("nullsoft"), 3010));
+    }
+
+    #[test]
+    fn the_same_kind_of_installer_updates() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/notepadpp-8.9.9.1.yaml")).unwrap();
+        let m = crate::manifest::parse_manifest(&text).unwrap();
+        // The NSIS installers write "Notepad++".
+        let list = installers_for(&m, Some(&app("Notepad++", "n", "p", "1")));
+        assert!(list.len() == 3 && list.iter().all(|i| i.installer_type == "nullsoft"));
+        // An MSI product: the MSI.
+        let mut msi = app("{SOME-OTHER-CODE}", "n", "p", "1");
+        msi.msi = true;
+        let list = installers_for(&m, Some(&msi));
+        assert!(list.iter().all(|i| i.installer_type == "wix"), "{list:?}");
+        // Nothing installed: every installer.
+        assert_eq!(installers_for(&m, None).len(), m.installers.len());
+    }
+
+    /// A machine whose registry the "installer" changes.
+    struct FakeSystem {
+        apps: Vec<InstalledApp>,
+        ran: Vec<Launch>,
+        code: u32,
+        becomes: Option<InstalledApp>,
+    }
+
+    impl System for FakeSystem {
+        fn installed_apps(&self) -> Vec<InstalledApp> {
+            self.apps.clone()
+        }
+        fn run(&mut self, launch: &Launch) -> Result<u32> {
+            assert!(Path::new(&launch.program).is_file(), "the installer is there while it runs");
+            self.ran.push(launch.clone());
+            if let Some(app) = self.becomes.take() {
+                self.apps.retain(|a| !a.key.eq_ignore_ascii_case(&app.key));
+                self.apps.push(app);
+            }
+            Ok(self.code)
+        }
+    }
+
+    /// An MSZIP buffer (one block) of `data`, as the CDN serves version
+    /// lists.
+    fn mszip(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x0a, 0x51, 0xe5, 0xc0, 0x18, 0, 0, 2];
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        let mut block = b"CK".to_vec();
+        block.extend(miniz_oxide::deflate::compress_to_vec(data, 6));
+        out.extend_from_slice(&(block.len() as u32).to_le_bytes());
+        out.extend(block);
+        out
+    }
+
+    /// The fake source with a Notepad++ whose newest version's NSIS
+    /// installer is `installer`.
+    fn npp_source(cache: &Path, installer: &[u8]) -> (crate::source::Source<FakeFetch>, Package) {
+        let mut src = fake_source(cache);
+        let package = Package {
+            id: "Notepad++.Notepad++".into(),
+            name: "Notepad++".into(),
+            latest_version: "8.9.9.1".into(),
+            hash: "0123456789".into(),
+            ..Default::default()
+        };
+        let versions = "sV: 1.0\nvD:\n- v: 8.9.9.1\n  rP: manifests/n/npp/8.9.9.1\n- v: 8.9.8\n  rP: manifests/n/npp/8.9.8\n";
+        src.fetch.files.insert(format!("{BASE}/packages/Notepad++.Notepad++/01234567/versionData.mszyml"), mszip(versions.as_bytes()));
+        let sha = crate::hash::sha256_hex(installer);
+        let manifest = format!(
+            "PackageIdentifier: Notepad++.Notepad++\nPackageVersion: 8.9.9.1\nPackageName: Notepad++\nPublisher: Notepad++ Team\nInstallers:\n\
+- Architecture: x64\n  InstallerType: wix\n  InstallerUrl: https://dl.test/npp.msi\n  InstallerSha256: {sha}\n  ProductCode: '{{A23B}}'\n\
+- Architecture: x64\n  InstallerType: nullsoft\n  InstallerUrl: https://dl.test/npp.x64.exe\n  InstallerSha256: {sha}\n  ProductCode: Notepad++\n  Scope: machine\n\
+- Architecture: x86\n  InstallerType: nullsoft\n  InstallerUrl: https://dl.test/npp.exe\n  InstallerSha256: {sha}\n  ProductCode: Notepad++\n  Scope: machine\n"
+        );
+        src.fetch.files.insert(format!("{BASE}/manifests/n/npp/8.9.9.1"), manifest.into_bytes());
+        for url in ["https://dl.test/npp.msi", "https://dl.test/npp.x64.exe", "https://dl.test/npp.exe"] {
+            src.fetch.files.insert(url.into(), installer.to_vec());
+        }
+        (src, package)
+    }
+
+    #[test]
+    fn updating_runs_the_same_installer_silently_and_records_it() {
+        let dir = temp_dir("upgrade");
+        let (src, package) = npp_source(&dir.join("cache"), b"MZ new notepad++");
+        let old = app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8");
+        let mut system = FakeSystem {
+            apps: vec![old.clone()],
+            ran: Vec::new(),
+            code: 0,
+            becomes: Some(app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.9.1")),
+        };
+        let mut state = State::default();
+        let mut steps = Vec::new();
+        let done = install(&src, &mut system, &mut state, &package, None, Some(&old), &Preferences::default(), &dir.join("dl"), &mut |s| {
+            steps.push(s)
+        })
+        .unwrap();
+        assert_eq!(done.version, "8.9.9.1");
+        assert_eq!(done.app.as_ref().unwrap().version, "8.9.9.1");
+        // The x64 NSIS installer (the kind that wrote the key), with /S.
+        assert_eq!(system.ran.len(), 1);
+        assert!(system.ran[0].program.ends_with("npp.x64.exe"), "{:?}", system.ran[0]);
+        assert_eq!(system.ran[0].args, "/S");
+        assert!(matches!(steps[0], Step::Downloading { ref url } if url == "https://dl.test/npp.x64.exe"));
+        // Recorded, and the installer deleted.
+        assert_eq!(state.records, [Record { id: "Notepad++.Notepad++".into(), version: "8.9.9.1".into(), key: "Notepad++".into() }]);
+        assert!(!dir.join("dl").join("npp.x64.exe").exists());
+
+        // A 32-bit installation gets the x86 installer.
+        let mut old32 = old.clone();
+        old32.arch = Some(Arch::X86);
+        system.becomes = Some(old32.clone());
+        install(&src, &mut system, &mut state, &package, None, Some(&old32), &Preferences::default(), &dir.join("dl"), &mut |_| {}).unwrap();
+        assert!(system.ran[1].program.ends_with("npp.exe"), "{:?}", system.ran[1]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_installer_is_an_error() {
+        let dir = temp_dir("upgrade-fail");
+        let (src, package) = npp_source(&dir.join("cache"), b"MZ");
+        let old = app("Notepad++", "Notepad++", "Notepad++ Team", "8.9.8");
+        let mut system = FakeSystem {
+            apps: vec![old.clone()],
+            ran: Vec::new(),
+            code: 2,
+            becomes: None,
+        };
+        let mut state = State::default();
+        let err = install(&src, &mut system, &mut state, &package, None, Some(&old), &Preferences::default(), &dir.join("dl"), &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("exit code 2"), "{err}");
+        assert!(state.records.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fresh_install_is_found_by_its_key() {
+        let dir = temp_dir("install");
+        let (src, package) = npp_source(&dir.join("cache"), b"MZ npp");
+        let mut system = FakeSystem {
+            apps: Vec::new(),
+            ran: Vec::new(),
+            code: 0,
+            becomes: Some(app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8")),
+        };
+        let mut state = State::default();
+        let done = install(&src, &mut system, &mut state, &package, None, None, &Preferences::default(), &dir.join("dl"), &mut |_| {}).unwrap();
+        assert_eq!(done.app.unwrap().key, "Notepad++");
+        assert_eq!(state.records[0].key, "Notepad++");
+        // A version that does not exist.
+        let err = install(&src, &mut system, &mut state, &package, Some("1.0"), None, &Preferences::default(), &dir.join("dl"), &mut |_| {});
+        assert!(err.is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

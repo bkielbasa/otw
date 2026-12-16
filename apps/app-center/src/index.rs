@@ -17,6 +17,19 @@ pub struct Package {
     pub hash: String,
     pub tags: Vec<String>,
     pub commands: Vec<String>,
+    /// The lowest and highest `DisplayVersion` its programs write in the
+    /// uninstall registry, when that differs from the package version.
+    pub arp_min_version: Option<String>,
+    pub arp_max_version: Option<String>,
+    /// Lower case: Windows Installer product codes and the names of the
+    /// uninstall keys its installers write ("notepad++").
+    pub product_codes: Vec<String>,
+    /// Lower case Windows Installer upgrade codes.
+    pub upgrade_codes: Vec<String>,
+    /// Its programs' names and publishers, normalized as
+    /// [`crate::normalize`] does ("mozillafirefox", "mozillafirefox(X64)").
+    pub norm_names: Vec<String>,
+    pub norm_publishers: Vec<String>,
 }
 
 impl Package {
@@ -72,6 +85,21 @@ fn many_to_many(db: &Database, values: &str, map: &str) -> Result<HashMap<i64, V
     Ok(out)
 }
 
+/// Reads a table of (text, package rowid) pairs such as `productcodes2`
+/// into package → texts. A table the index lacks gives nothing.
+fn pairs(db: &Database, table: &str) -> HashMap<i64, Vec<String>> {
+    let mut out: HashMap<i64, Vec<String>> = HashMap::new();
+    let Ok(rows) = db.table(table) else {
+        return out;
+    };
+    for row in rows {
+        if let (Some(value), Some(pkg)) = (row.get(0).as_text(), row.get(1).as_int()) {
+            out.entry(pkg).or_default().push(value.to_string());
+        }
+    }
+    out
+}
+
 fn text(row: &Row, i: usize) -> Option<String> {
     row.get(i)
         .as_text()
@@ -96,6 +124,10 @@ impl Index {
         }
         let mut tags = many_to_many(&db, "tags2", "tags2_map")?;
         let mut commands = many_to_many(&db, "commands2", "commands2_map")?;
+        let mut product_codes = pairs(&db, "productcodes2");
+        let mut upgrade_codes = pairs(&db, "upgradecodes2");
+        let mut norm_names = pairs(&db, "norm_names2");
+        let mut norm_publishers = pairs(&db, "norm_publishers2");
         let mut packages = Vec::new();
         for row in db.table("packages")? {
             let Some(rowid) = row.rowid else { continue };
@@ -110,6 +142,12 @@ impl Index {
                 hash: row.get(7).as_blob().map(to_hex).unwrap_or_default(),
                 tags: tags.remove(&rowid).unwrap_or_default(),
                 commands: commands.remove(&rowid).unwrap_or_default(),
+                arp_min_version: text(&row, 5),
+                arp_max_version: text(&row, 6),
+                product_codes: product_codes.remove(&rowid).unwrap_or_default(),
+                upgrade_codes: upgrade_codes.remove(&rowid).unwrap_or_default(),
+                norm_names: norm_names.remove(&rowid).unwrap_or_default(),
+                norm_publishers: norm_publishers.remove(&rowid).unwrap_or_default(),
             });
         }
         Ok(Index { packages })
@@ -153,6 +191,21 @@ mod tests {
             "{:?}",
             seven.commands
         );
+    }
+
+    #[test]
+    fn loads_what_matches_installed_programs() {
+        let index = fixture_index();
+        let npp = index.get("Notepad++.Notepad++").unwrap();
+        assert!(npp.product_codes.iter().any(|c| c == "notepad++"), "{:?}", npp.product_codes);
+        assert_eq!(npp.norm_names, ["notepad"]);
+        assert_eq!(npp.norm_publishers, ["notepadteam"]);
+        assert_eq!(npp.upgrade_codes, ["{cdb13460-04df-4708-a7fd-4cb4a0684605}"]);
+        let firefox = index.get("Mozilla.Firefox").unwrap();
+        assert!(firefox.norm_names.iter().any(|n| n == "mozillafirefox(X64)"), "{:?}", firefox.norm_names);
+        assert_eq!(firefox.norm_publishers, ["mozilla"]);
+        // The synthetic packages have none.
+        assert!(index.get("Synthetic.Package0001").unwrap().product_codes.is_empty());
     }
 
     #[test]

@@ -5,6 +5,7 @@ use app_center::index::Index;
 use app_center::manifest::{Manifest, VersionEntry};
 use app_center::select::{self, Preferences};
 use app_center::source::{default_cache_dir, Http, IndexOrigin, Source, DEFAULT_SOURCE};
+use app_center::upgrade::{self, Hold, State, Step, System};
 use app_center::{download, resolve, search, Error, Result};
 use std::io::Write;
 use std::time::Instant;
@@ -133,6 +134,108 @@ fn run(opts: Options) -> Result<()> {
             print_versions(&versions, all_versions);
             Ok(())
         }
+        Command::List => {
+            let index = load_index(&src, opts.refresh)?;
+            let sys = system()?;
+            let (state, _) = load_state()?;
+            let mut apps = sys.installed_apps();
+            apps.sort_by_key(|a| a.name.to_lowercase());
+            let listed = upgrade::list(&index, &apps, &state);
+            let w = listed.iter().map(|l| l.app.name.chars().count().min(40)).max().unwrap_or(4).max(4);
+            let wid = listed.iter().filter_map(|l| l.package.as_ref()).map(|p| p.0.len()).max().unwrap_or(2).max(2);
+            let wv = listed.iter().map(|l| l.app.version.len()).max().unwrap_or(7).max(7);
+            println!("{:<w$}  {:<wid$}  {:<wv$}  Available", "Name", "Id", "Version");
+            println!("{}", "-".repeat(w + wid + wv + 15));
+            for l in &listed {
+                let name: String = l.app.name.chars().take(40).collect();
+                let id = l.package.as_ref().map(|p| p.0.as_str()).unwrap_or("");
+                println!("{:<w$}  {:<wid$}  {:<wv$}  {}", name, id, l.app.version, l.available.as_deref().unwrap_or(""));
+            }
+            Ok(())
+        }
+        Command::Install { id, version, arch } => {
+            let index = load_index(&src, opts.refresh)?;
+            let package = resolve(&index, &id)?;
+            let mut sys = system()?;
+            let (mut state, path) = load_state()?;
+            let prefs = Preferences { arch, ..Default::default() };
+            let result = run_install(&src, sys.as_mut(), &mut state, package, version.as_deref(), None, &prefs);
+            state.save(&path)?;
+            result
+        }
+        Command::Upgrade { id, all } => {
+            let index = load_index(&src, opts.refresh)?;
+            let mut sys = system()?;
+            let (mut state, path) = load_state()?;
+            let updates = upgrade::available_updates(&index, &sys.installed_apps(), &state);
+            let chosen: Vec<&upgrade::Available> = match (&id, all) {
+                (Some(id), _) => {
+                    let package = resolve(&index, id)?;
+                    let found: Vec<_> = updates.iter().filter(|u| u.id == package.id).collect();
+                    if found.is_empty() {
+                        println!("No update for {}: it is not installed, or it is up to date.", package.id);
+                        return Ok(());
+                    }
+                    found
+                }
+                (None, true) => updates.iter().filter(|u| u.hold.is_none()).collect(),
+                (None, false) => {
+                    if updates.is_empty() {
+                        println!("Every program the App Center knows is up to date.");
+                        return Ok(());
+                    }
+                    let w = updates.iter().map(|u| u.app.name.chars().count().min(40)).max().unwrap_or(4).max(4);
+                    let wid = updates.iter().map(|u| u.id.len()).max().unwrap_or(2).max(2);
+                    let wv = updates.iter().map(|u| u.app.version.len()).max().unwrap_or(7).max(7);
+                    println!("{:<w$}  {:<wid$}  {:<wv$}  Available", "Name", "Id", "Version");
+                    println!("{}", "-".repeat(w + wid + wv + 15));
+                    for u in &updates {
+                        let name: String = u.app.name.chars().take(40).collect();
+                        let note = match u.hold {
+                            Some(Hold::Pinned) => "  (pinned)",
+                            Some(Hold::Skipped) => "  (skipped)",
+                            None => "",
+                        };
+                        println!("{:<w$}  {:<wid$}  {:<wv$}  {}{note}", name, u.id, u.app.version, u.available);
+                    }
+                    println!("{} can be updated: app-center upgrade --all, or app-center upgrade <id>.", updates.iter().filter(|u| u.hold.is_none()).count());
+                    return Ok(());
+                }
+            };
+            let mut failed = 0;
+            for u in chosen {
+                println!("Updating {} from {} to {} ({}).", u.app.name, u.app.version, u.available, u.id);
+                let Some(package) = index.get(&u.id) else { continue };
+                if let Err(e) = run_install(&src, sys.as_mut(), &mut state, package, None, Some(&u.app), &Preferences::default()) {
+                    eprintln!("app-center: {e}");
+                    failed += 1;
+                }
+                state.save(&path)?;
+            }
+            if failed > 0 {
+                return Err(Error::Http(format!("{failed} update(s) failed")));
+            }
+            Ok(())
+        }
+        Command::Pin { id, pinned } => {
+            let index = load_index(&src, opts.refresh)?;
+            let package = resolve(&index, &id)?;
+            let (mut state, path) = load_state()?;
+            state.pin(&package.id, pinned);
+            state.save(&path)?;
+            println!("{} is {}.", package.id, if pinned { "pinned: upgrade --all leaves it as it is" } else { "no longer pinned" });
+            Ok(())
+        }
+        Command::Skip { id, version } => {
+            let index = load_index(&src, opts.refresh)?;
+            let package = resolve(&index, &id)?;
+            let (mut state, path) = load_state()?;
+            let version = version.unwrap_or_else(|| package.latest_version.clone());
+            state.skip(&package.id, &version);
+            state.save(&path)?;
+            println!("{} {} is skipped; a newer version will be offered.", package.id, version);
+            Ok(())
+        }
         Command::Download {
             id,
             version,
@@ -194,6 +297,69 @@ fn run(opts: Options) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// This machine's uninstall registry and installers.
+#[cfg(windows)]
+fn system() -> Result<Box<dyn System>> {
+    Ok(Box::new(app_center::winsys::Windows))
+}
+
+#[cfg(not(windows))]
+fn system() -> Result<Box<dyn System>> {
+    Err(Error::Usage(
+        "looking at installed programs needs Windows (or OTW)".into(),
+    ))
+}
+
+fn load_state() -> Result<(State, std::path::PathBuf)> {
+    let path = upgrade::default_state_file();
+    Ok((State::load(&path)?, path))
+}
+
+/// Installs or updates one package, printing what happens.
+fn run_install(
+    src: &Source<Http>,
+    sys: &mut dyn System,
+    state: &mut State,
+    package: &app_center::index::Package,
+    version: Option<&str>,
+    previous: Option<&upgrade::InstalledApp>,
+    prefs: &Preferences,
+) -> Result<()> {
+    let dir = src.cache_dir.join("installers");
+    let mut last = Instant::now();
+    let done = upgrade::install(src, sys, state, package, version, previous, prefs, &dir, &mut |step| match step {
+        Step::Downloading { url } => println!("Downloading {url}"),
+        Step::Downloaded { done, total } => {
+            if last.elapsed().as_millis() >= 250 || Some(done) == total {
+                last = Instant::now();
+                match total {
+                    Some(t) if t > 0 => eprint!("\r  {} / {} ({}%)   ", human_size(done), human_size(t), done * 100 / t),
+                    _ => eprint!("\r  {}   ", human_size(done)),
+                }
+                let _ = std::io::stderr().flush();
+            }
+        }
+        Step::Running { launch } => {
+            eprintln!();
+            println!("SHA-256 verified. Running {} {}", launch.program, launch.args);
+        }
+    })?;
+    match &done.app {
+        Some(app) => println!(
+            "Installed {} {}: \"{}\" {} is in the list of installed programs.",
+            done.id,
+            done.version,
+            app.name,
+            if app.version.is_empty() { "(no version)" } else { &app.version }
+        ),
+        None => println!(
+            "Installed {} {}, but it is not in the list of installed programs.",
+            done.id, done.version
+        ),
+    }
+    Ok(())
 }
 
 fn print_manifest(m: &Manifest) {
