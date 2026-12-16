@@ -66,6 +66,24 @@ pub struct InstalledApp {
     /// A Windows Installer product (WindowsInstaller = 1).
     pub msi: bool,
     pub uninstall: Option<String>,
+    /// DisplayIcon: the file its icon is in, and which icon
+    /// (`"C:\\Program Files\\Notepad++\\notepad++.exe,0"`).
+    pub icon: Option<(String, i32)>,
+}
+
+/// Splits a `DisplayIcon` value into the file and the icon's index:
+/// quotes are dropped, a trailing `,N` (or `,-N`, a resource id) is the
+/// index, 0 when there is none.
+pub fn icon_location(value: &str) -> Option<(String, i32)> {
+    let value = value.trim().trim_end_matches('\0').trim();
+    let (path, index) = match value.rsplit_once(',') {
+        Some((path, n)) if n.trim().parse::<i32>().is_ok() => {
+            (path.trim(), n.trim().parse::<i32>().unwrap_or(0))
+        }
+        _ => (value, 0),
+    };
+    let path = path.trim_matches('"').trim();
+    (!path.is_empty()).then(|| (path.to_string(), index))
 }
 
 impl InstalledApp {
@@ -109,6 +127,7 @@ impl InstalledApp {
             arch,
             msi: flag("WindowsInstaller"),
             uninstall: text("UninstallString"),
+            icon: text("DisplayIcon").and_then(|v| icon_location(&v)),
         })
     }
 }
@@ -490,7 +509,7 @@ impl Launch {
             "burn" | "msi" | "wix" => Some("/quiet /norestart"),
             "exe" | "" => None,
             other => {
-                return Err(Error::NotFound(format!(
+                return Err(Error::Unsupported(format!(
                     "{other} installers cannot be run by the App Center yet"
                 )))
             }
@@ -539,6 +558,28 @@ pub trait System {
     fn installed_apps(&self) -> Vec<InstalledApp>;
     /// Runs it and waits; its exit code.
     fn run(&mut self, launch: &Launch) -> Result<u32>;
+
+    /// Runs installers that need an administrator's rights one after the
+    /// other, asking for those rights once for all of them where the
+    /// system can (Windows: one elevated helper that starts them all),
+    /// telling `report` as each starts and ends. An error is for the whole
+    /// batch (the user declined): the ones not reported did not run.
+    fn run_elevated(
+        &mut self,
+        launches: &[Launch],
+        report: &mut dyn FnMut(crate::batch::BatchEvent),
+    ) -> Result<()> {
+        use crate::batch::BatchEvent;
+        for (i, launch) in launches.iter().enumerate() {
+            report(BatchEvent::Started(i));
+            match self.run(launch) {
+                Ok(code) => report(BatchEvent::Exited(i, code)),
+                Err(Error::Declined) if i == 0 => return Err(Error::Declined),
+                Err(e) => report(BatchEvent::Failed(i, e.to_string())),
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The installers to choose among when updating `app`: those that write
@@ -596,6 +637,99 @@ pub enum Step {
     Running { launch: Launch },
 }
 
+/// What [`plan`] chose to install.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Planned {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub installer: Installer,
+}
+
+impl Planned {
+    /// The name the installer gets when its URL gives none.
+    pub fn fallback_name(&self) -> String {
+        format!("{}-{}.exe", self.id, self.version)
+    }
+
+    /// How to run it once downloaded to `path`.
+    pub fn launch(&self, path: &Path, upgrade: bool) -> Result<Launch> {
+        Launch::for_installer(&self.installer, path, upgrade)
+    }
+}
+
+/// Chooses the installer of `version` (or the newest) of `package` that
+/// would update `previous` (or install it fresh): its manifest, the same
+/// kind and architecture of installer, one that runs silently.
+pub fn plan<F: Fetch>(
+    src: &Source<F>,
+    package: &Package,
+    version: Option<&str>,
+    previous: Option<&InstalledApp>,
+    prefs: &Preferences,
+) -> Result<Planned> {
+    let versions = src.versions(package)?;
+    let entry = Source::<F>::pick_version(&versions, version)?;
+    let manifest = src.manifest(entry)?;
+    let candidates = installers_for(&manifest, previous);
+    let mut prefs = prefs.clone();
+    if let Some(arch) = previous.and_then(|p| p.arch.clone()) {
+        prefs.arch = arch;
+    }
+    let choice = select::choose(&candidates, &prefs)
+        .map_err(|e| Error::NotFound(format!("{} {}: {e}", manifest.id, manifest.version)))?;
+    let installer = choice.installer.clone();
+    let launch_check = Launch::for_installer(&installer, Path::new("setup"), previous.is_some())?;
+    if !launch_check.silent {
+        return Err(Error::Unsupported(format!(
+            "{} {}: the installer has no silent switch, so it cannot be installed unattended",
+            manifest.id, manifest.version
+        )));
+    }
+    Ok(Planned {
+        id: manifest.id,
+        name: manifest.name,
+        version: manifest.version,
+        installer,
+    })
+}
+
+/// The program as the registry has it after its installer ran: under its
+/// old key, the key the installer writes, or matched to `package` by name.
+pub fn find_after(
+    apps: &[InstalledApp],
+    package: &Package,
+    previous: Option<&InstalledApp>,
+    installer: &Installer,
+) -> Option<InstalledApp> {
+    let keys: Vec<&str> = previous
+        .map(|p| p.key.as_str())
+        .into_iter()
+        .chain(installer.product_code.as_deref())
+        .collect();
+    let found = apps
+        .iter()
+        .find(|a| keys.iter().any(|k| a.key.eq_ignore_ascii_case(k)))
+        .cloned();
+    if found.is_some() {
+        return found;
+    }
+    let one = Index {
+        packages: vec![package.clone()],
+    };
+    let matcher = Matcher::new(&one);
+    apps.iter()
+        .find(|a| matcher.find(a, &State::default()).is_some())
+        .cloned()
+}
+
+/// Whether running `launch` over `previous` needs an administrator's
+/// rights: the manifest says so, or the program is installed for every
+/// user (its files are in Program Files, its key in HKEY_LOCAL_MACHINE).
+pub fn needs_admin(launch: &Launch, previous: Option<&InstalledApp>) -> bool {
+    launch.elevate || previous.is_none_or(|p| p.scope == Scope::Machine)
+}
+
 /// Installs `version` (or the newest) of `package`, over `previous` when
 /// updating it: downloads the installer into `dir`, checks it, runs it
 /// silently, finds the program in the registry afterwards and records it.
@@ -611,83 +745,53 @@ pub fn install<F: Fetch>(
     dir: &Path,
     step: &mut dyn FnMut(Step),
 ) -> Result<Installed> {
-    let versions = src.versions(package)?;
-    let entry = Source::<F>::pick_version(&versions, version)?;
-    let manifest = src.manifest(entry)?;
-    let candidates = installers_for(&manifest, previous);
-    let mut prefs = prefs.clone();
-    if let Some(arch) = previous.and_then(|p| p.arch.clone()) {
-        prefs.arch = arch;
-    }
-    let choice = select::choose(&candidates, &prefs)
-        .map_err(|e| Error::NotFound(format!("{} {}: {e}", manifest.id, manifest.version)))?;
-    let installer = choice.installer.clone();
-    let launch_check = Launch::for_installer(&installer, Path::new("setup"), previous.is_some())?;
-    if !launch_check.silent {
-        return Err(Error::NotFound(format!(
-            "{} {}: the installer has no silent switch, so it cannot be installed unattended",
-            manifest.id, manifest.version
-        )));
-    }
+    let planned = plan(src, package, version, previous, prefs)?;
     std::fs::create_dir_all(dir)?;
     step(Step::Downloading {
-        url: installer.url.clone(),
+        url: planned.installer.url.clone(),
     });
-    let fallback = format!("{}-{}.exe", manifest.id, manifest.version);
-    let done = download::download(&src.fetch, &installer, dir, &fallback, &mut |n, total| {
-        step(Step::Downloaded { done: n, total })
-    })?;
-    let launch = Launch::for_installer(&installer, &done.path, previous.is_some())?;
+    let done = download::download(
+        &src.fetch,
+        &planned.installer,
+        dir,
+        &planned.fallback_name(),
+        &mut |n, total| step(Step::Downloaded { done: n, total }),
+    )?;
+    let launch = planned.launch(&done.path, previous.is_some())?;
     step(Step::Running {
         launch: launch.clone(),
     });
     let code = system.run(&launch);
     let _ = std::fs::remove_file(&done.path);
     let code = code?;
-    if !succeeded(&installer, code) {
-        return Err(Error::Http(format!(
-            "the {} {} installer failed (exit code {code})",
-            manifest.id, manifest.version
-        )));
+    if !succeeded(&planned.installer, code) {
+        return Err(Error::Installer {
+            name: format!("{} {}", planned.id, planned.version),
+            code,
+        });
     }
-    // The program as the registry now has it: under its old key, the key
-    // the installer writes, or matched by name.
-    let apps = system.installed_apps();
-    let keys: Vec<&str> = previous
-        .map(|p| p.key.as_str())
-        .into_iter()
-        .chain(installer.product_code.as_deref())
-        .collect();
-    let mut found = apps
-        .iter()
-        .find(|a| keys.iter().any(|k| a.key.eq_ignore_ascii_case(k)))
-        .cloned();
-    if found.is_none() {
-        let one = Index {
-            packages: vec![package.clone()],
-        };
-        let matcher = Matcher::new(&one);
-        found = apps
-            .iter()
-            .find(|a| matcher.find(a, &State::default()).is_some())
-            .cloned();
-    }
+    let found = find_after(
+        &system.installed_apps(),
+        package,
+        previous,
+        &planned.installer,
+    );
     if let Some(app) = &found {
-        state.record(&manifest.id, &manifest.version, &app.key);
+        state.record(&planned.id, &planned.version, &app.key);
     }
     Ok(Installed {
-        id: manifest.id,
-        version: manifest.version,
+        id: planned.id,
+        version: planned.version,
         app: found,
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::source::tests::{fake_source, temp_dir, FakeFetch, BASE};
 
-    fn app(key: &str, name: &str, publisher: &str, version: &str) -> InstalledApp {
+    pub(crate) fn app(key: &str, name: &str, publisher: &str, version: &str) -> InstalledApp {
         InstalledApp {
             key: key.into(),
             name: name.into(),
@@ -697,6 +801,7 @@ mod tests {
             arch: None,
             msi: false,
             uninstall: None,
+            icon: None,
         }
     }
 
@@ -749,6 +854,55 @@ mod tests {
             ("ParentKeyName".to_string(), text("Office")),
         ];
         assert!(InstalledApp::from_values("U", &update, Scope::Machine, None).is_none());
+    }
+
+    #[test]
+    fn display_icons_name_a_file_and_an_icon() {
+        assert_eq!(
+            icon_location("C:\\Program Files\\Notepad++\\notepad++.exe"),
+            Some(("C:\\Program Files\\Notepad++\\notepad++.exe".into(), 0))
+        );
+        assert_eq!(
+            icon_location("\"C:\\Program Files\\7-Zip\\7zFM.exe\",0"),
+            Some(("C:\\Program Files\\7-Zip\\7zFM.exe".into(), 0))
+        );
+        assert_eq!(
+            icon_location("C:\\Windows\\Installer\\{X}\\app.ico, -101"),
+            Some(("C:\\Windows\\Installer\\{X}\\app.ico".into(), -101))
+        );
+        // A comma that is part of the name stays.
+        assert_eq!(
+            icon_location("C:\\a,b\\x.exe"),
+            Some(("C:\\a,b\\x.exe".into(), 0))
+        );
+        assert_eq!(icon_location("  \"\" "), None);
+        let values = vec![
+            ("DisplayName".to_string(), text("Notepad++")),
+            (
+                "DisplayIcon".to_string(),
+                text("C:\\Program Files\\Notepad++\\notepad++.exe"),
+            ),
+        ];
+        let a = InstalledApp::from_values("Notepad++", &values, Scope::Machine, None).unwrap();
+        assert_eq!(a.icon.unwrap().0, "C:\\Program Files\\Notepad++\\notepad++.exe");
+    }
+
+    #[test]
+    fn programs_for_every_user_need_an_administrator() {
+        let mut l = Launch {
+            program: "setup.exe".into(),
+            args: "/S".into(),
+            silent: true,
+            elevate: false,
+        };
+        let mut a = app("K", "N", "P", "1");
+        assert!(needs_admin(&l, Some(&a)), "machine scope");
+        a.scope = Scope::User;
+        assert!(!needs_admin(&l, Some(&a)));
+        l.elevate = true;
+        assert!(needs_admin(&l, Some(&a)), "the manifest asks for it");
+        l.elevate = false;
+        assert!(needs_admin(&l, None), "a fresh install may go anywhere");
     }
 
     #[test]
@@ -1032,11 +1186,11 @@ mod tests {
     }
 
     /// A machine whose registry the "installer" changes.
-    struct FakeSystem {
-        apps: Vec<InstalledApp>,
-        ran: Vec<Launch>,
-        code: u32,
-        becomes: Option<InstalledApp>,
+    pub(crate) struct FakeSystem {
+        pub(crate) apps: Vec<InstalledApp>,
+        pub(crate) ran: Vec<Launch>,
+        pub(crate) code: u32,
+        pub(crate) becomes: Option<InstalledApp>,
     }
 
     impl System for FakeSystem {
@@ -1059,7 +1213,7 @@ mod tests {
 
     /// An MSZIP buffer (one block) of `data`, as the CDN serves version
     /// lists.
-    fn mszip(data: &[u8]) -> Vec<u8> {
+    pub(crate) fn mszip(data: &[u8]) -> Vec<u8> {
         let mut out = vec![0x0a, 0x51, 0xe5, 0xc0, 0x18, 0, 0, 2];
         out.extend_from_slice(&(data.len() as u64).to_le_bytes());
         out.extend_from_slice(&(data.len() as u64).to_le_bytes());
@@ -1072,7 +1226,7 @@ mod tests {
 
     /// The fake source with a Notepad++ whose newest version's NSIS
     /// installer is `installer`.
-    fn npp_source(cache: &Path, installer: &[u8]) -> (crate::source::Source<FakeFetch>, Package) {
+    pub(crate) fn npp_source(cache: &Path, installer: &[u8]) -> (crate::source::Source<FakeFetch>, Package) {
         let mut src = fake_source(cache);
         let package = Package {
             id: "Notepad++.Notepad++".into(),

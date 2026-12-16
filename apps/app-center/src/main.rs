@@ -5,6 +5,7 @@ use app_center::index::Index;
 use app_center::manifest::{Manifest, VersionEntry};
 use app_center::select::{self, Preferences};
 use app_center::source::{default_cache_dir, Http, IndexOrigin, Source, DEFAULT_SOURCE};
+use app_center::updater::Progress;
 use app_center::upgrade::{self, Hold, State, Step, System};
 use app_center::{download, resolve, search, Error, Result};
 use std::io::Write;
@@ -260,29 +261,63 @@ fn run(opts: Options) -> Result<()> {
                     return Ok(());
                 }
             };
-            let mut failed = 0;
-            for u in chosen {
+            let jobs: Vec<app_center::updater::Job> = chosen
+                .iter()
+                .filter_map(|u| {
+                    Some(app_center::updater::Job {
+                        key: u.id.clone(),
+                        package: index.get(&u.id)?.clone(),
+                        previous: u.app.clone(),
+                    })
+                })
+                .collect();
+            for u in &chosen {
                 println!(
                     "Updating {} from {} to {} ({}).",
                     u.app.name, u.app.version, u.available, u.id
                 );
-                let Some(package) = index.get(&u.id) else {
-                    continue;
-                };
-                if let Err(e) = run_install(
-                    &src,
-                    sys.as_mut(),
-                    &mut state,
-                    package,
-                    None,
-                    Some(&u.app),
-                    &Preferences::default(),
-                ) {
-                    eprintln!("app-center: {e}");
-                    failed += 1;
-                }
-                state.save(&path)?;
             }
+            let dir = src.cache_dir.join("installers");
+            let mut failed = 0;
+            let mut last = Instant::now();
+            app_center::updater::update_all(
+                &src,
+                sys.as_mut(),
+                &jobs,
+                &Preferences::default(),
+                &dir,
+                None,
+                &mut |p| match p {
+                    Progress::Downloading { key, done, total } => {
+                        if last.elapsed().as_millis() >= 250 || Some(done) == total {
+                            last = Instant::now();
+                            eprint!("\r  {key}: {}   ", progress_text(done, total));
+                            let _ = std::io::stderr().flush();
+                        }
+                    }
+                    Progress::Downloaded { key } => {
+                        eprintln!("\r  {key}: downloaded, SHA-256 verified")
+                    }
+                    Progress::WaitingForPermission { key } => {
+                        println!("  {key}: asking for an administrator's rights")
+                    }
+                    Progress::Installing { key } => println!("  {key}: installing silently"),
+                    Progress::Finished { key, result } => match result {
+                        Ok(done) => {
+                            if let Some(app) = &done.app {
+                                state.record(&done.id, &done.version, &app.key);
+                            }
+                            println!("Updated {key} to {}.", done.version);
+                        }
+                        Err(e) => {
+                            eprintln!("app-center: {key}: {e}");
+                            failed += 1;
+                        }
+                    },
+                    _ => {}
+                },
+            );
+            state.save(&path)?;
             if failed > 0 {
                 return Err(Error::Http(format!("{failed} update(s) failed")));
             }
@@ -392,6 +427,19 @@ fn system() -> Result<Box<dyn System>> {
     Err(Error::Usage(
         "looking at installed programs needs Windows (or OTW)".into(),
     ))
+}
+
+/// "1.2 MiB / 4.0 MiB (30%)", or the bytes so far.
+fn progress_text(done: u64, total: Option<u64>) -> String {
+    match total {
+        Some(t) if t > 0 => format!(
+            "{} / {} ({}%)",
+            human_size(done),
+            human_size(t),
+            done * 100 / t
+        ),
+        _ => human_size(done),
+    }
 }
 
 fn load_state() -> Result<(State, std::path::PathBuf)> {

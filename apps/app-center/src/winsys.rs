@@ -3,6 +3,7 @@
 //! for an administrator's rights where the installer's manifest wants
 //! them) and waited for.
 
+use crate::batch::{self, BatchEvent, ResultsReader};
 use crate::error::{Error, Result};
 use crate::manifest::Arch;
 use crate::upgrade::{InstalledApp, Launch, RegValue, Scope, System};
@@ -11,7 +12,12 @@ use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
     HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
 };
-use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+
+/// ShellExecuteEx's error when the user declined the elevation prompt.
+const ERROR_CANCELLED: i32 = 1223;
+/// WaitForSingleObject's "still running".
+const WAIT_TIMEOUT: u32 = 258;
 use windows_sys::Win32::UI::Shell::{
     ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
 };
@@ -157,16 +163,16 @@ pub fn installed_apps() -> Vec<InstalledApp> {
     out
 }
 
-/// Runs a program through the shell and waits for it to end.
-pub fn run(launch: &Launch) -> Result<u32> {
+/// Starts a program through the shell; its process handle.
+fn start(program: &str, args: &str, elevate: bool) -> Result<isize> {
     let verb = wide("runas");
-    let file = wide(&launch.program);
-    let params = wide(&launch.args);
+    let file = wide(program);
+    let params = wide(args);
     // SAFETY: a zeroed SHELLEXECUTEINFOW is valid (all pointers null).
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-    info.lpVerb = if launch.elevate {
+    info.lpVerb = if elevate {
         verb.as_ptr()
     } else {
         std::ptr::null()
@@ -177,22 +183,101 @@ pub fn run(launch: &Launch) -> Result<u32> {
     // SAFETY: every string lives across the call.
     let ok = unsafe { ShellExecuteExW(&mut info) };
     if ok == 0 {
-        return Err(Error::Io(std::io::Error::last_os_error()));
+        let e = std::io::Error::last_os_error();
+        return Err(if e.raw_os_error() == Some(ERROR_CANCELLED) {
+            Error::Declined
+        } else {
+            Error::Launch(format!("{program} could not be started: {e}"))
+        });
     }
     if info.hProcess == 0 {
-        return Err(Error::Http(format!(
-            "{} did not start a process to wait for",
-            launch.program
+        return Err(Error::Launch(format!(
+            "{program} did not start a process to wait for"
         )));
     }
+    Ok(info.hProcess)
+}
+
+/// Waits for a process (calling `tick` every 200 ms meanwhile), closes its
+/// handle and gives its exit code.
+fn wait(process: isize, tick: &mut dyn FnMut()) -> u32 {
     let mut code = 0u32;
-    // SAFETY: hProcess is ours (SEE_MASK_NOCLOSEPROCESS) until closed here.
+    // SAFETY: process is ours (SEE_MASK_NOCLOSEPROCESS) until closed here.
     unsafe {
-        WaitForSingleObject(info.hProcess, INFINITE);
-        GetExitCodeProcess(info.hProcess, &mut code);
-        CloseHandle(info.hProcess);
+        while WaitForSingleObject(process, 200) == WAIT_TIMEOUT {
+            tick();
+        }
+        GetExitCodeProcess(process, &mut code);
+        CloseHandle(process);
     }
-    Ok(code)
+    code
+}
+
+/// Runs a program through the shell and waits for it to end.
+pub fn run(launch: &Launch) -> Result<u32> {
+    let process = start(&launch.program, &launch.args, launch.elevate)?;
+    Ok(wait(process, &mut || {}))
+}
+
+fn quote_arg(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', ""))
+}
+
+/// Runs several installers with one elevation prompt: this program again,
+/// elevated, as the batch helper ([`batch`]), whose results file is read
+/// while it runs.
+pub fn run_elevated(launches: &[Launch], report: &mut dyn FnMut(BatchEvent)) -> Result<()> {
+    if let [one] = launches {
+        // One installer: ask for it directly, so that the prompt names it.
+        report(BatchEvent::Started(0));
+        let code = run(&Launch {
+            elevate: true,
+            ..one.clone()
+        })?;
+        report(BatchEvent::Exited(0, code));
+        return Ok(());
+    }
+    let exe = std::env::current_exe()?;
+    let dir = std::env::temp_dir().join(format!("AppCenter-batch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let plan = dir.join("plan.tsv");
+    let results = dir.join("results.tsv");
+    std::fs::write(&plan, batch::write_plan(launches))?;
+    let _ = std::fs::remove_file(&results);
+    let args = format!(
+        "--run-batch {} {}",
+        quote_arg(&plan.display().to_string()),
+        quote_arg(&results.display().to_string())
+    );
+    let process = start(&exe.display().to_string(), &args, true);
+    let process = match process {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(e);
+        }
+    };
+    let mut reader = ResultsReader::new();
+    let mut poll = |report: &mut dyn FnMut(BatchEvent)| {
+        if let Ok(text) = std::fs::read_to_string(&results) {
+            for event in reader.read(&text) {
+                report(event);
+            }
+        }
+    };
+    wait(process, &mut || poll(report));
+    poll(report);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+/// The batch helper's side: runs the plan's installers (they inherit its
+/// rights). Its exit code is how many failed.
+pub fn run_batch_helper(plan: &std::path::Path, results: &std::path::Path) -> u32 {
+    match batch::run_helper(plan, results, &mut |l| run(l)) {
+        Ok(failed) => failed as u32,
+        Err(_) => u32::MAX,
+    }
 }
 
 /// This machine.
@@ -205,5 +290,13 @@ impl System for Windows {
 
     fn run(&mut self, launch: &Launch) -> Result<u32> {
         run(launch)
+    }
+
+    fn run_elevated(
+        &mut self,
+        launches: &[Launch],
+        report: &mut dyn FnMut(BatchEvent),
+    ) -> Result<()> {
+        run_elevated(launches, report)
     }
 }

@@ -8,8 +8,10 @@
 //! ([`manifest`]). It searches the index ([`search`]), picks the installer
 //! that suits OTW best ([`select`]) and downloads it, checking its SHA-256
 //! ([`download`], [`hash`]). It matches installed programs to packages and
-//! updates them ([`upgrade`], [`normalize`]).
+//! updates them ([`upgrade`], [`normalize`]), several at a time with one
+//! request for an administrator's rights ([`updater`], [`batch`]).
 
+pub mod batch;
 pub mod cli;
 pub mod details;
 pub mod download;
@@ -25,6 +27,7 @@ pub mod select;
 pub mod source;
 pub mod sqlite;
 pub mod ui;
+pub mod updater;
 pub mod upgrade;
 pub mod util;
 pub mod version;

@@ -93,19 +93,40 @@ pub fn friendly_error(e: &Error) -> Message {
         ),
         Error::NotFound(d) => msg("Not found", d.clone()),
         Error::Io(err) => msg("Couldn't save the file", err.to_string()),
-        Error::Format(_) => msg("Something went wrong", "The app's information couldn't be read. Try again later."),
+        Error::Format(_) => msg(
+            "Something went wrong",
+            "The app's information couldn't be read. Try again later.",
+        ),
         Error::Cancelled => msg("Download cancelled", ""),
         Error::Usage(_) => msg("Something went wrong", "Try again later."),
+        Error::Installer { code, .. } => msg(
+            "The installer reported a problem",
+            format!(
+                "It stopped with error code {code}, so the app may not have been updated. \
+                 Close the app if it is open, then select Retry."
+            ),
+        ),
+        Error::Declined => msg(
+            "Permission wasn't given",
+            "Updating needs an administrator's permission, and the request was declined \
+             or closed. Nothing was changed. Select Retry to ask again.",
+        ),
+        Error::Launch(_) => msg(
+            "The installer couldn't start",
+            "The downloaded installer could not be started. Select Retry to download it again.",
+        ),
+        Error::Unsupported(_) => msg(
+            "Can't update this app automatically",
+            "Its installer has to be clicked through by hand. Find the app on the \
+             Discover page, download it and run the installer yourself.",
+        ),
     }
 }
 
 /// Why a package has nothing to download.
 pub fn no_choice_message(n: &NoChoice) -> Message {
     match n {
-        NoChoice::NoInstallers => msg(
-            "Not available",
-            "This app has nothing to download.",
-        ),
+        NoChoice::NoInstallers => msg("Not available", "This app has nothing to download."),
         NoChoice::NoArch { .. } => msg(
             "Not available for this computer",
             "This app isn't made for this computer's processor.",
@@ -302,12 +323,38 @@ mod tests {
     }
 
     #[test]
+    fn update_errors_are_plain_and_say_what_to_do() {
+        let m = friendly_error(&Error::Installer {
+            name: "Notepad++.Notepad++ 8.9.9.1".into(),
+            code: 2,
+        });
+        assert_eq!(m.title, "The installer reported a problem");
+        assert!(
+            m.detail.contains("code 2") && m.detail.contains("Retry"),
+            "{}",
+            m.detail
+        );
+        assert!(
+            !m.detail.contains("Notepad++.Notepad++"),
+            "no package ids: {}",
+            m.detail
+        );
+        let m = friendly_error(&Error::Declined);
+        assert!(m.detail.contains("Nothing was changed") && m.detail.contains("Retry"));
+        let m = friendly_error(&Error::Unsupported("no silent switch".into()));
+        assert!(!m.detail.contains("silent"), "{}", m.detail);
+        assert!(m.detail.contains("Discover"));
+        assert!(friendly_error(&Error::Launch("CreateProcess 2".into()))
+            .detail
+            .contains("Retry"));
+    }
+
+    #[test]
     fn open_labels() {
         assert_eq!(open_label("7z2606-x64.exe"), "Run installer");
         assert_eq!(open_label("tool.ZIP"), "Open archive");
         assert_eq!(open_label("x.msi"), "Open installer");
     }
-
 
     #[test]
     fn ellipsizing() {

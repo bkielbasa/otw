@@ -69,6 +69,11 @@ pub trait Fetch {
         }
         Ok(out)
     }
+    /// The size of what `url` serves, when the server says, without
+    /// downloading it.
+    fn length(&self, url: &str) -> Result<Option<u64>> {
+        Ok(self.open(url)?.length)
+    }
 }
 
 /// What [`Source::index_with_progress`] is doing.
@@ -169,6 +174,16 @@ impl Fetch for Http {
             body: Box::new(resp.into_reader()),
             length,
         })
+    }
+
+    /// A HEAD request; servers that refuse one (405) give no size.
+    fn length(&self, url: &str) -> Result<Option<u64>> {
+        match self.agent.head(url).call() {
+            Ok(resp) => Ok(resp.header("Content-Length").and_then(|v| v.parse().ok())),
+            // Updating will say what is wrong, if anything.
+            Err(ureq::Error::Status(..)) => Ok(None),
+            Err(other) => Err(Error::Http(format!("{url}: {other}"))),
+        }
     }
 }
 

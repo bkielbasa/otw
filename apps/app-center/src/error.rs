@@ -22,6 +22,15 @@ pub enum Error {
     Usage(String),
     /// The user stopped the operation.
     Cancelled,
+    /// An installer ran and ended with an exit code that means it failed.
+    Installer { name: String, code: u32 },
+    /// The user said no when asked for an administrator's rights.
+    Declined,
+    /// A program could not be started.
+    Launch(String),
+    /// What the App Center cannot do unattended (an installer without a
+    /// silent switch, an installer type it cannot run).
+    Unsupported(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -49,11 +58,48 @@ impl fmt::Display for Error {
             ),
             Error::Usage(e) => write!(f, "{e}"),
             Error::Cancelled => write!(f, "cancelled"),
+            Error::Installer { name, code } => {
+                write!(f, "the {name} installer failed (exit code {code})")
+            }
+            Error::Declined => write!(f, "permission to make changes was not given"),
+            Error::Launch(e) => write!(f, "{e}"),
+            Error::Unsupported(e) => write!(f, "{e}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl Error {
+    /// A copy, for reporting one failure for several things (an `io::Error`
+    /// cannot be cloned: it becomes its message).
+    pub fn duplicate(&self) -> Error {
+        match self {
+            Error::Io(e) => Error::Io(std::io::Error::new(e.kind(), e.to_string())),
+            Error::Http(s) => Error::Http(s.clone()),
+            Error::Format(s) => Error::Format(s.clone()),
+            Error::NotFound(s) => Error::NotFound(s.clone()),
+            Error::HashMismatch {
+                what,
+                expected,
+                actual,
+            } => Error::HashMismatch {
+                what: what.clone(),
+                expected: expected.clone(),
+                actual: actual.clone(),
+            },
+            Error::Usage(s) => Error::Usage(s.clone()),
+            Error::Cancelled => Error::Cancelled,
+            Error::Installer { name, code } => Error::Installer {
+                name: name.clone(),
+                code: *code,
+            },
+            Error::Declined => Error::Declined,
+            Error::Launch(s) => Error::Launch(s.clone()),
+            Error::Unsupported(s) => Error::Unsupported(s.clone()),
+        }
+    }
+}
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
