@@ -9856,6 +9856,38 @@ mod tests {
     }
 
     #[test]
+    fn a_click_and_then_space_reach_a_window_that_draws_its_own_button() {
+        // #58: a WPF window is one window (HwndWrapper) with no child
+        // windows; WPF finds its Button itself from the client point of
+        // WM_LBUTTONDOWN, captures the mouse, and runs Click on the
+        // WM_LBUTTONUP, asking GetKeyState(VK_LBUTTON) which buttons are
+        // down as it takes each. Then Space, to the window with the focus,
+        // presses the focused Button again. The window at (40, 40), its
+        // button's middle at (104, 222) on the screen.
+        let ctx = windows_at(&[(0x1008, 40, 40, 400, 260)]);
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x1008;
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
+        let mut take = |memory: &mut crate::win32::nt6::testing::Sparse| {
+            let m = fetch_message(&ctx, memory, 0, 0, 0, true, false).map(|m| (m.hwnd, m.message, m.wparam, m.lparam));
+            let held = call(memory, "GetKeyState", &[0x01]) & 0x8000 != 0;
+            (m, held)
+        };
+        assert!(route_input(&ctx, &mut memory, RawInput::Button { x: 104, y: 222, button: 0, down: true }));
+        assert_eq!(take(&mut memory), (Some((0x1008, 0x0201, 0x01, make_long(64, 182))), true), "WM_LBUTTONDOWN, MK_LBUTTON, at the client point; the button down");
+        call(&mut memory, "SetCapture", &[0x1008]);
+        assert!(route_input(&ctx, &mut memory, RawInput::Button { x: 104, y: 222, button: 0, down: false }));
+        assert_eq!(take(&mut memory), (Some((0x1008, 0x0202, 0, make_long(64, 182))), false), "WM_LBUTTONUP with no button down; the button up");
+        assert_eq!(call(&mut memory, "ReleaseCapture", &[]), 1);
+        assert_eq!(call(&mut memory, "GetCapture", &[]), 0);
+        for down in [true, false] {
+            assert!(route_input(&ctx, &mut memory, RawInput::Key { vk: 0x20, down, ch: down.then_some(0x20) }));
+        }
+        let keys: Vec<(u32, u32, u32)> = std::iter::from_fn(|| fetch_message(&ctx, &mut memory, 0, 0, 0, true, false)).map(|m| (m.hwnd, m.message, m.wparam)).collect();
+        assert_eq!(keys, [(0x1008, WM_KEYDOWN, 0x20), (0x1008, WM_KEYUP, 0x20)], "Space to the window with the focus");
+    }
+
+    #[test]
     fn the_wheel_goes_to_the_window_with_the_mouse_captured_until_it_lets_go() {
         let ctx = windows_at(&[(0x10, 100, 100, 300, 200), (0x20, 600, 100, 100, 100)]);
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);

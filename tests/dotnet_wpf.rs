@@ -13,6 +13,10 @@
 //! window's content in software and presents it with BitBlt from a DIB
 //! section: the test checks the screenshot for the canvas, the shapes,
 //! the text and the button where the program reports them (#462).
+//! It takes input: a click on the button and then Space (the button has
+//! the focus) each run its Click handler, which redraws the label as
+//! "Clicks: 1" and "Clicks: 2" (#58: the focus change the click makes
+//! used to throw out of AutomationPeer, #457).
 //!
 //! The program is self-contained (it carries Microsoft's .NET runtime), so
 //! it is built, not kept in the repository: scripts/build-dotnet-guests.sh
@@ -93,11 +97,23 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "60");
-    // The window titled "OTW WPF" at (40, 40): its screenshot; Escape
-    // closes it. (No click on its button yet: the focus change made
-    // AutomationPeer's type initializer throw, #457.)
-    let shot = drive.join("shot.ppm");
-    std::env::set_var("OTW_INPUT", format!("f OTW 60; t 5; s {}; k 27; t 30", shot.display()));
+    // The window titled "OTW WPF" at (40, 40): its screenshot; a click
+    // on its button, (104, 222) on the screen (the button's middle, as
+    // the report says below), a screenshot; Space, now that the button
+    // has the keyboard focus, presses it again, a screenshot; Escape
+    // closes the window. The screenshots go to the test's own folder in
+    // target/, kept for a look afterwards.
+    let shots = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let shot = shots.join("dotnet-wpf.ppm");
+    let clicked = shots.join("dotnet-wpf-clicked.ppm");
+    let spaced = shots.join("dotnet-wpf-space.ppm");
+    for path in [&shot, &clicked, &spaced] {
+        let _ = fs::remove_file(path);
+    }
+    std::env::set_var(
+        "OTW_INPUT",
+        format!("f OTW 60; t 5; s {}; m 104 222; d; u; t 5; s {}; k 32 #32; t 5; s {}; k 27; t 30", shot.display(), clicked.display(), spaced.display()),
+    );
     // The program runs on a thread of its own, so that a run that never
     // ends fails the test in time rather than holding it: after its
     // window has closed, CoreCLR's shutdown used to wait for good (its
@@ -146,6 +162,12 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     let [cx, cy, ..] = place("canvas");
     assert_eq!(place("rectangle"), [cx + 10, cy + 60, 80, 60]);
     assert_eq!(place("button"), [cx + 10, cy + 145, 100, 30]);
+    // The script clicked the button's middle: its Click handler ran, and
+    // Space with the focus on the button (the click gave it) ran it again.
+    let [bx, by, bw, bh] = place("button");
+    assert_eq!((bx + bw / 2, by + bh / 2), (104, 222), "where the script clicks");
+    let clicks: Vec<&str> = lines.iter().copied().filter(|l| l.starts_with("click")).collect();
+    assert_eq!(clicks, ["click 1", "click 2"], "{report}");
 
     // What WPF drew (its software renderer, presented with BitBlt): the
     // white canvas, the red rectangle, the blue ellipse and the lime
@@ -175,9 +197,31 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     let ink = dark(place("label"));
     assert!(ink > 40, "{ink} dark pixels of \"Clicks: N\"");
     // The button: its face not the canvas's white, its caption dark.
-    let [bx, by, bw, bh] = place("button");
     assert_ne!(at(bx + 5, by + bh / 2), 0xFFFFFF, "the button's face");
     assert!(dark([bx + 10, by + 5, bw - 20, bh - 10]) > 20, "the button's caption");
+
+    // The label after the click and after Space: "Clicks: 1", "Clicks: 2"
+    // drawn over "Clicks: 0". "Clicks: " stays as it was, the digit is
+    // new each time.
+    let [lx, ly, lw, lh] = place("label");
+    let ink = |pixels: &[u32]| -> Vec<(i32, i32)> {
+        (ly..ly + lh).flat_map(|y| (lx..lx + lw + 10).map(move |x| (x, y))).filter(|&(x, y)| (0..3).all(|i| pixels[y as usize * width + x as usize] >> (8 * i) & 0xFF < 0x60)).collect()
+    };
+    let digit = lx + lw - 10;
+    let split = |ink: Vec<(i32, i32)>| -> (Vec<(i32, i32)>, Vec<(i32, i32)>) { ink.into_iter().partition(|&(x, _)| x < digit) };
+    let (words, zero) = split(ink(&pixels));
+    for (shot, what) in [(&clicked, "after the click"), (&spaced, "after Space")] {
+        let (_, after) = read_ppm(shot);
+        let (words_after, digit_after) = split(ink(&after));
+        assert_eq!(words_after, words, "\"Clicks: \" {what}");
+        assert!(digit_after.len() > 10, "a digit {what}");
+        assert_ne!(digit_after, zero, "the digit {what} is not 0's");
+        // The rest of the window is as it was: the rectangle.
+        assert_eq!(after[(ry + rh / 2) as usize * width + (rx + rw / 2) as usize], 0xFF0000, "{what}");
+    }
+    let (_, one) = split(ink(&read_ppm(&clicked).1));
+    let (_, two) = split(ink(&read_ppm(&spaced).1));
+    assert_ne!(one, two, "\"Clicks: 2\" after Space");
     let _ = fs::remove_dir_all(&drive);
 }
 
