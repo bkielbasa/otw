@@ -35,6 +35,15 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+/// Whether `name` of `dll` is one of these functions that KERNEL32 (and
+/// KERNELBASE) exports itself: VerLanguageName is KERNEL32's on Windows,
+/// VERSION.dll only forwarding it, and .NET's FileVersionInfo imports it
+/// from KERNEL32 (ILSpy's about page, #58).
+pub fn kernel32_own(dll: &str, name: &str) -> bool {
+    matches!(name, "VerLanguageNameA" | "VerLanguageNameW")
+        && (dll.eq_ignore_ascii_case("kernel32.dll") || dll.eq_ignore_ascii_case("kernelbase.dll") || dll.eq_ignore_ascii_case("kernel32"))
+}
+
 /// The name VerLanguageName gives a language identifier, as an English
 /// Windows 11 names it (testdata/netfx443-windows.txt); a language not
 /// listed is named as neutral.
@@ -351,6 +360,23 @@ mod tests {
         assert_eq!(m.read_bytes(0x200, 16).unwrap(), "English\0".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
         assert_eq!(call(&mut m, "VerLanguageNameA", &[0x0409, 0x300, 8]).value, 7);
         assert_eq!(m.read_bytes(0x300, 8).unwrap(), b"English\0");
+    }
+
+    #[test]
+    fn ver_language_name_is_kernel32s_too() {
+        // .NET's FileVersionInfo P/Invokes it from KERNEL32: without it
+        // ILSpy's about page threw EntryPointNotFoundException (#58).
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = Sparse::default();
+        for dll in ["KERNEL32.dll", "KERNELBASE.dll", "VERSION.dll"] {
+            let import = crate::kernel::pe::ImportName::named("VerLanguageNameW");
+            assert_eq!(crate::win32::x64::arg_count(&ctx, dll, import), Some(3), "{dll}");
+            let outcome = crate::win32::dispatch_with_memory(&ctx, &mut m, dll, import, &[0x0409, 0x100, 64], 0).unwrap();
+            assert_eq!(outcome.value, 23, "{dll}");
+        }
+        assert!(!kernel32_own("KERNEL32.dll", "VerQueryValueW"), "the rest are VERSION.dll's alone");
+        assert!(!kernel32_own("USER32.dll", "VerLanguageNameW"));
     }
 
     #[test]

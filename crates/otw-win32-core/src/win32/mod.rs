@@ -2507,7 +2507,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if dll.eq_ignore_ascii_case(ktm::DLL) {
         return ktm::arg_count(name);
     }
-    if dll.eq_ignore_ascii_case("version.dll") {
+    if dll.eq_ignore_ascii_case("version.dll") || version::kernel32_own(dll, name) {
         if let Some(count) = version::arg_count(name) {
             return Some(count);
         }
@@ -2825,7 +2825,7 @@ pub fn dispatch_with_memory(
         if dll.eq_ignore_ascii_case(ktm::DLL) {
             return ktm::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case("version.dll") {
+        if dll.eq_ignore_ascii_case("version.dll") || version::kernel32_own(dll, text) {
             return version::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("shell32.dll") && shell::arg_count(text).is_some() {
