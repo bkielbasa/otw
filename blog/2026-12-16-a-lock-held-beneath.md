@@ -1,9 +1,9 @@
 ---
 title: "A lock held beneath: how running threads nested on one stack deadlocked ILSpy under load"
 date: 2026-12-16
-issue: [475]
+issue: [475, 478]
 tags: [concurrency, scheduling, locking, seh, dotnet, emulation, debugging]
-description: "A scheduler that runs other threads inside a blocked thread's call, on the same host stack, has the interrupt handler's problem: what runs on top cannot wait for a lock held by what it interrupted. ILSpy hung under load when thread-pool threads, in exception handlers or in yield loops, waited for a CoreCLR lock held by the thread beneath them."
+description: "A scheduler that runs other threads inside a blocked thread's call, on the same host stack, has the interrupt handler's problem: what runs on top cannot wait for a lock held by what it interrupted. ILSpy hung under load when thread-pool threads, in exception handlers or in yield loops, waited for a CoreCLR lock held by the thread beneath them. The general fix: handlers the emulator returns into, rather than calls."
 ---
 
 There is an old rule for interrupt handlers: never take a spinlock in a
@@ -234,6 +234,114 @@ Before the fix, 2 to 5 of every 6 hung. Form 4 needed the third rule; the
 first version of the fix, which did not have it, still hung on the Mac in
 2 of 3 runs.
 
+## The fifth form, and taking the handler off the host stack
+
+The put-offs above are special cases: each names one situation in which
+a thread must not enter a handler. A week later the Mac showed one they
+did not name:
+
+```
+running [4100, 4128, 4144, 4120]
+thread 4100:  ResetEvent(278); CreateThread; ResumeThread   (starts a background GC)
+              WaitForSingleObject(3f4, INFINITE) under way
+thread 4128:  RaiseException(e0434352) under way
+              WaitForSingleObject(278, INFINITE) under way  (in its handler)
+thread 4144:  put off 6 times, then dispatched (1 s limit); waits on 278 too
+```
+
+The UI thread was itself running a GC. It had reset the GC-done event
+(278), started the background GC thread and was waiting for it, an
+ordinary wait at the bottom of the stack. A pool thread run from that wait
+threw a CLR exception, and its handler waited for the GC to end. Only the
+UI thread sets 278, after its own wait returns, and its wait could not
+return while 4128 sat on top of it. Putting off every exception raised
+over the first thread's wait would have covered this one, at the price of
+up to a second's delay for each. That was the moment to stop adding
+rules and remove the reason a handler cannot wait.
+
+The reason is a Rust frame. OTW's exception dispatcher walked the stack
+and called each handler with `call_guest`, a nested emulation that
+returns when the guest code returns to a sentinel address. While a
+handler runs, that frame is on the host stack. A guest thread can come
+off the CPU only by unwinding its emulation back to the scheduler, and
+that frame is in the way.
+
+So the dispatcher no longer calls handlers. It became a state machine
+with one step per handler: the vectored handlers, each frame's language
+handler, the top-level filter, the continue handlers. When a step needs
+a handler, the API call that raised (`RaiseException`, or the fault's
+entry into the dispatcher) does not call it. It *returns into it*. OTW
+builds a frame under the exception's record and context, as the nested
+call would have, puts the handler's arguments in RCX, RDX, R8 and R9,
+and sets the return address to a thunk, `OTW_HandlerReturn64`. The
+dispatch state is saved, keyed by the thread and that frame. When the
+handler returns, it lands in the thunk. That is an ordinary API call:
+it looks up the saved state, reads RAX, and takes the next step, which
+again either returns into the next handler or resumes the context.
+
+```mermaid
+sequenceDiagram
+    participant G as guest thread
+    participant O as OTW (Rust)
+    Note over G,O: before: the handler runs inside OTW's call
+    G->>O: RaiseException
+    O->>G: call_guest(handler) (Rust frame stays on the host stack)
+    G->>O: WaitForSingleObject: cannot come off the CPU
+    Note over G,O: after: the handler runs in the thread's own code
+    G->>O: RaiseException
+    O-->>G: return into handler, return address = thunk
+    G->>O: WaitForSingleObject: comes off the CPU, back later
+    G->>O: handler returns into OTW_HandlerReturn64
+    O-->>G: return into the next handler, or resume the context
+```
+
+Nothing of the dispatch is on the host stack between steps. Inside a
+handler the thread is like a thread anywhere else in its code: when it
+waits, it comes off the CPU, the UI thread's wait sees the GC done, and
+the UI thread goes on.
+
+Two details make it behave like Windows. A stack walk that starts inside
+a handler (a nested exception, or the handler's own `RtlUnwindEx`) meets
+the thunk as a return address. On Windows it would meet
+`RtlpExecuteHandlerForException` and then the dispatcher's frame, so OTW
+continues the walk at the exception's context, as it already did for the
+sentinel. And a handler need not return at all: CoreCLR's unwinds to the
+catching frame from inside itself. A saved dispatch whose handler frame
+lies below the stack pointer the thread resumes at is over, so OTW
+forgets it there.
+
+With the handlers off the host stack, the put-offs are no longer needed
+on the x64 runner and are skipped there. They remain for ARM64 and
+32-bit programs, whose dispatchers still call handlers nested.
+
+The first run of the new dispatcher found one more form of the same
+deadlock, without any exception. During a search, the UI thread waited
+for a GC to end. Five pool threads, run from that wait, spun in
+`Sleep(0)`, and each `Sleep(0)` ran the next spinner on top of itself:
+
+```
+running [4100, 4196, 4200, 4176, 4184, 4188, 4164]
+thread 4100:  WaitForSingleObject([278, ffffffff]) under way
+thread 4196:  WaitForSingleObject([278, ffffffff]) = 0; Sleep([0]) under way
+thread 4200:  WaitForSingleObject([278, ffffffff]) = 0; Sleep([0]) under way
+...
+thread 4164:  FindStringOrdinal ... (the search, still working)
+```
+
+The GC had ended long before; every pool thread's own wait on 278 had
+returned. Only the UI thread, at the bottom, had not been able to see
+it. The earlier fix had made a yield come off the CPU only during a
+preemption. A yield by any thread that is running nested now comes off
+the CPU. The thread beneath runs the ready threads one after another
+from its own wait loop, so the spinners take turns side by side instead
+of piling up.
+
+On the Mac, ILSpy's test passed 8 runs of 8 with both changes, each in
+31 to 33 seconds. Before them, 3 of 4 passed and the fourth hung; with
+the new dispatcher alone, 3 of 5 passed and two stopped taking keys in
+the search; a third such run, with a stall dump, showed the `Sleep(0)`
+pile above.
+
 ## What it teaches
 
 - If your scheduler runs a thread on top of another one's stack, you have
@@ -249,6 +357,13 @@ first version of the fix, which did not have it, still hung on the Mac in
 - A yield has to give the CPU away. If yielding means "run the others on
   top of me", a spin loop never unwinds, and the thread it is waiting for
   stays buried underneath it.
+- Special cases are a sign. Each put-off named one way into the
+  deadlock, and the program found another. The general fix was to remove
+  the host frame that pinned the thread: a call from the emulator into
+  guest code becomes a return into it, with a synthetic return address
+  that brings the guest back to the next step. Continuation-passing on
+  the guest's own stack costs nothing per call and leaves the thread free
+  to come off the CPU anywhere.
 - Move the blocking point, not the lock. Raising the exception again at
   the next run, at the bottom of the stack, made the nested case behave
   like the ordinary one.
