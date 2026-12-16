@@ -50,6 +50,8 @@ pub enum Command {
     Users,
     /// The Settings window, on a section (its first one: `None`).
     Settings(Option<super::settings::Section>),
+    /// Settings' Apps, on Startup apps (what starts at logon).
+    StartupApps,
     /// Start a program (or a shortcut's) with an administrator's rights.
     RunAsAdmin(VolPath),
     /// Make a picture the desktop's background.

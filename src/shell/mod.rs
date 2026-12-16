@@ -38,6 +38,7 @@ pub mod search;
 pub mod settings;
 pub mod setup;
 pub mod sound;
+pub mod startup;
 pub mod taskmgr;
 mod tasks;
 mod tray;
@@ -515,6 +516,11 @@ pub struct Shell {
     task_launches: std::collections::VecDeque<LaunchRequest>,
     /// The Task Scheduler's runs, once enabled (`enable_tasks`).
     tasks: Option<crate::win32::taskschd::runner::Runner>,
+    /// What logons start (the Startup folders, the Run keys), once enabled
+    /// (`enable_startup`).
+    startup: Option<startup::Session>,
+    /// Logons since the shell started: each runs its startup programs once.
+    logons: u64,
     screen: (i32, i32),
     icon_cache: RefCell<HashMap<String, Option<Bitmap>>>,
     /// What the Menu button's search can find, gathered when first needed.
@@ -657,6 +663,9 @@ enum Pending {
     /// End these processes (Task Manager: another user's, or elevated);
     /// at once, or asking them to close first.
     EndTasks(Vec<u32>, bool),
+    /// Switch a startup program of everyone's on or off (Settings' Startup
+    /// apps): its id, on.
+    Startup(String, bool),
 }
 
 /// Explorer operations that can go on with an administrator's rights.
@@ -854,6 +863,8 @@ impl Shell {
             launch: None,
             task_launches: std::collections::VecDeque::new(),
             tasks: None,
+            startup: None,
+            logons: 0,
             screen: (1024, 700),
             icon_cache: RefCell::new(HashMap::new()),
             search_index: RefCell::new(None),
@@ -1038,6 +1049,8 @@ impl Shell {
         }
         self.places = Places::of(&token);
         self.user = Some(token);
+        // A new logon: its startup programs run (`startup`).
+        self.logons += 1;
         // Their own background.
         self.load_wallpaper();
         self.login = None;
@@ -1125,6 +1138,7 @@ impl Shell {
             self.finish_elevation(elevation::Answer::declined());
         }
         self.pending.clear();
+        self.startup_logged_off();
         self.explorer = None;
         self.close_settings();
         self.clip = None;
@@ -1544,6 +1558,7 @@ impl Shell {
             Pending::Updates => self.updates_approved(),
             Pending::DateTime => self.unlock_datetime(),
             Pending::Network => self.unlock_network(),
+            Pending::Startup(id, on) => self.switch_startup_now(&id, on),
             Pending::EndTasks(pids, now) => {
                 let token = token.unwrap_or_else(|| self.acting_token());
                 self.end_processes_with(&pids, now, &token);
@@ -1880,6 +1895,11 @@ impl Shell {
                 match section {
                     Some(section) => self.open_settings(section),
                     None => self.open_settings_home(),
+                }
+                if page.eq_ignore_ascii_case("startupapps") {
+                    if let Some(page) = self.apps_page() {
+                        page.tab = apps::Tab::Startup;
+                    }
                 }
                 if defaults {
                     // On the web browser: what a browser sends the user
@@ -2602,6 +2622,12 @@ impl Shell {
             Command::Users => self.open_users(),
             Command::Settings(None) => self.open_settings_home(),
             Command::Settings(Some(section)) => self.open_settings(section),
+            Command::StartupApps => {
+                self.open_settings(settings::Section::Apps);
+                if let Some(page) = self.apps_page() {
+                    page.tab = apps::Tab::Startup;
+                }
+            }
             Command::SetWallpaper(path) => self.set_wallpaper_picture(&path),
             Command::RunAsAdmin(path) => self.run_as_admin(path),
             Command::TaskManager => self.open_task_manager(),
@@ -3382,6 +3408,7 @@ impl Shell {
         changed |= self.tick_panel(Instant::now());
         changed |= self.tick_updates();
         changed |= self.tick_tasks();
+        changed |= self.tick_startup();
         // Folders and pages programs asked for (not over the log-on
         // screen: they wait).
         if self.login.is_none() && !self.secure_shown() {

@@ -1,4 +1,4 @@
-//! The Apps page of the Settings window, in two tabs.
+//! The Apps page of the Settings window, in three tabs.
 //!
 //! Installed apps: the programs installers registered for uninstalling
 //! (`...\CurrentVersion\Uninstall`, the machine's and its 32-bit view under
@@ -13,6 +13,10 @@
 //! for `http`, `win32::userchoice::browsers`), and for each kind of file
 //! some program opens, which one the user wants (`win32::assoc`: their
 //! UserChoice).
+//!
+//! Startup apps: what starts when the user logs on (`super::startup`: the
+//! Run keys, the Startup folders), each with a switch kept where Windows
+//! keeps it (StartupApproved). Everyone's take an administrator to switch.
 //!
 //! The page changes nothing itself: it gives [`Outcome`]s for the shell.
 
@@ -143,15 +147,17 @@ pub fn installed(hkcu: &str) -> Vec<App> {
 pub enum Tab {
     Installed,
     Defaults,
+    Startup,
 }
 
-pub const TABS: [Tab; 2] = [Tab::Installed, Tab::Defaults];
+pub const TABS: [Tab; 3] = [Tab::Installed, Tab::Defaults, Tab::Startup];
 
 impl Tab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Installed => "Installed apps",
             Self::Defaults => "Default apps",
+            Self::Startup => "Startup apps",
         }
     }
 }
@@ -186,6 +192,8 @@ pub enum Outcome {
     Uninstall(App, bool),
     /// Open this kind of file with this program from now on.
     Choose(String, Handler),
+    /// Start this program (its `startup::Entry::id`) at logon, or not.
+    Startup(String, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +206,9 @@ pub enum Hit {
     Quiet,
     Kind(usize),
     Choice(usize),
+    /// A startup program's row, its switch.
+    Starter(usize),
+    StarterSwitch(usize),
 }
 
 pub struct Page {
@@ -219,6 +230,10 @@ pub struct Page {
     pub message: Option<(String, bool)>,
     /// When it was last read from the registry.
     pub read_at: Option<std::time::Instant>,
+    /// What starts at logon, and whether it is switched on.
+    pub startup: Vec<(super::startup::Entry, bool)>,
+    pub starter: Option<usize>,
+    pub starter_scroll: usize,
 }
 
 impl Page {
@@ -239,6 +254,9 @@ impl Page {
             kind_scroll: 0,
             message: None,
             read_at: None,
+            startup: Vec::new(),
+            starter: None,
+            starter_scroll: 0,
         }
     }
 
@@ -336,6 +354,34 @@ impl Page {
         Rect::sized(left, self.top() + 104 + index as i32 * (BUTTON_H + 6), (self.rect.right - 18 - left).min(320), BUTTON_H)
     }
 
+    /// Startup apps' list.
+    pub fn starters_rect(&self) -> Rect {
+        Rect::new(self.left(), self.top() + 80, self.rect.right - 18, self.rect.bottom - 18 - BUTTON_H - 12)
+    }
+
+    pub fn starter_rect(&self, index: usize) -> Option<Rect> {
+        let list = self.starters_rect();
+        let rows = (list.height() / ROW).max(1) as usize;
+        if index < self.starter_scroll || index >= self.starter_scroll + rows {
+            return None;
+        }
+        let top = list.top + (index - self.starter_scroll) as i32 * ROW;
+        Some(Rect::new(list.left, top, list.right, top + ROW))
+    }
+
+    /// The switch of a startup program's row.
+    pub fn starter_switch_rect(&self, index: usize) -> Option<Rect> {
+        let row = self.starter_rect(index)?;
+        Some(Rect::sized(row.right - 12 - form::SWITCH_W - 34, row.top + (ROW - form::SWITCH_H) / 2, form::SWITCH_W + 34, form::SWITCH_H))
+    }
+
+    fn switch_starter(&self, index: usize) -> Outcome {
+        match self.startup.get(index) {
+            Some((entry, on)) => Outcome::Startup(entry.id(), !on),
+            None => Outcome::Nothing,
+        }
+    }
+
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         if let Some(&tab) = TABS.iter().find(|&&t| self.tab_rect(t).contains(x, y)) {
             return Some(Hit::Tab(tab));
@@ -363,6 +409,10 @@ impl Page {
                 }
                 let choices = self.kind.and_then(|k| self.kinds.get(k)).map_or(0, |k| k.choices.len());
                 (0..choices).find(|&i| self.choice_rect(i).contains(x, y)).map(Hit::Choice)
+            }
+            Tab::Startup => {
+                let i = (self.starter_scroll..self.startup.len()).find(|&i| self.starter_rect(i).is_some_and(|r| r.contains(x, y)))?;
+                Some(if self.starter_switch_rect(i).is_some_and(|r| r.contains(x, y)) { Hit::StarterSwitch(i) } else { Hit::Starter(i) })
             }
         }
     }
@@ -412,6 +462,14 @@ impl Page {
                     Some(handler) => Outcome::Choose(kind.ext.clone(), handler.clone()),
                     None => Outcome::Nothing,
                 }
+            }
+            Some(Hit::Starter(index)) => {
+                self.starter = Some(index);
+                Outcome::Redraw
+            }
+            Some(Hit::StarterSwitch(index)) => {
+                self.starter = Some(index);
+                self.switch_starter(index)
             }
         }
     }
@@ -464,6 +522,27 @@ impl Page {
                 });
                 Outcome::Redraw
             }
+            Tab::Startup => {
+                if self.startup.is_empty() {
+                    return Outcome::Nothing;
+                }
+                let last = self.startup.len() - 1;
+                let to = match (key, self.starter) {
+                    (Key::Char(' ') | Key::Enter, Some(i)) => return self.switch_starter(i),
+                    (Key::Down, Some(i)) => (i + 1).min(last),
+                    (Key::Up, Some(i)) => i.saturating_sub(1),
+                    (Key::Down | Key::Up, None) => 0,
+                    _ => return Outcome::Nothing,
+                };
+                self.starter = Some(to);
+                let rows = (self.starters_rect().height() / ROW).max(1) as usize;
+                if to < self.starter_scroll {
+                    self.starter_scroll = to;
+                } else if to >= self.starter_scroll + rows {
+                    self.starter_scroll = to + 1 - rows;
+                }
+                Outcome::Redraw
+            }
         }
     }
 
@@ -477,6 +556,11 @@ impl Page {
                 let rows = (self.kinds_rect().height() / EXT_ROW).max(1) as usize;
                 let max = self.kinds.len().saturating_sub(rows);
                 self.kind_scroll = (self.kind_scroll as i32 - lines * 3).clamp(0, max as i32) as usize;
+            }
+            Tab::Startup => {
+                let rows = (self.starters_rect().height() / ROW).max(1) as usize;
+                let max = self.startup.len().saturating_sub(rows);
+                self.starter_scroll = (self.starter_scroll as i32 - lines).clamp(0, max as i32) as usize;
             }
         }
     }
@@ -498,13 +582,42 @@ impl Page {
         let (left, top) = (self.left(), self.top());
         let width = r.right - 18 - left;
         p.text(left, top, b"Apps", theme::TEXT, true);
-        p.text(left, top + 18, &fit("Uninstall programs, and choose which program opens each kind of file.", width), theme::TEXT_DIM, false);
+        p.text(left, top + 18, &fit("Uninstall programs, choose which program opens each kind of file, and what starts when you log on.", width), theme::TEXT_DIM, false);
         for tab in TABS {
             form::choice(p, self.tab_rect(tab), tab.label(), self.tab == tab, true);
         }
         match self.tab {
             Tab::Installed => self.paint_installed(p),
             Tab::Defaults => self.paint_defaults(p),
+            Tab::Startup => self.paint_startup(p),
+        }
+    }
+
+    fn paint_startup(&self, p: &mut Painter<'_>) {
+        let list = self.starters_rect();
+        theme::rounded_box(p, list, 3, theme::WELL, theme::BORDER);
+        if self.startup.is_empty() {
+            p.text(list.left + 12, list.top + 12, b"Nothing starts when you log on.", theme::TEXT_DIM, false);
+        }
+        for (index, (entry, on)) in self.startup.iter().enumerate() {
+            let Some(row) = self.starter_rect(index) else { continue };
+            if self.starter == Some(index) {
+                p.fill(Rect::new(row.left + 1, row.top + 1, row.right - 1, row.bottom - 1), theme::SELECTION);
+            }
+            let switch = self.starter_switch_rect(index).unwrap_or(row);
+            let width = switch.left - row.left - 24;
+            p.text(row.left + 12, row.top + 5, &fit(&entry.display_name(), width), theme::TEXT, true);
+            let detail = format!("{}  ·  {}", entry.source.place(), entry.command);
+            p.text(row.left + 12, row.top + 21, &fit(&detail, width), theme::TEXT_DIM, false);
+            form::switch(p, switch, *on, true, if *on { "On" } else { "Off" });
+        }
+        let note = match (&self.message, self.starter.and_then(|i| self.startup.get(i))) {
+            (Some((message, failed)), _) => Some((message.clone(), *failed)),
+            (None, Some((e, _))) if e.source.machine() => Some(("Started for everyone: switching it needs an administrator.".to_string(), false)),
+            _ => None,
+        };
+        if let Some((message, failed)) = note {
+            form::note(p, self.left(), self.rect.bottom - 18 - BUTTON_H + 5, self.rect.right - 18 - self.left(), &message, failed);
         }
     }
 
@@ -642,6 +755,7 @@ impl Shell {
                 .into_iter()
                 .map(|ext| Kind { current: assoc::default_handler(&ext, &hkcu).filter(there), choices: assoc::candidates(&ext, &hkcu).into_iter().filter(there).collect(), ext }),
         );
+        let startup = self.startup_listed();
         let generation = registry::generation();
         let window = self.settings.as_mut().expect("open");
         let content = window.content_rect();
@@ -654,6 +768,8 @@ impl Shell {
         page.read_at = Some(std::time::Instant::now());
         page.icons = icons;
         page.kinds = kinds;
+        page.startup = startup;
+        page.starter = page.starter.filter(|&i| i < page.startup.len());
         self.apps_generation = generation;
     }
 
@@ -721,6 +837,7 @@ impl Shell {
                 self.show_apps();
                 self.apps_said(format!("Web links open with {} from now on.", browser.name), false);
             }
+            Outcome::Startup(id, on) => self.switch_startup(&id, on),
             Outcome::Choose(ext, handler) => {
                 let hkcu = self.user_hkcu();
                 assoc::choose(&ext, &handler, &hkcu);
@@ -754,7 +871,7 @@ impl Shell {
 
     /// A program named by a command (`C:\...`, or a bare name found in
     /// `C:\WINDOWS` and its SYSTEM folder, as MsiExec.exe is).
-    fn program_on_drive(&self, program: &str) -> Option<VolPath> {
+    pub(super) fn program_on_drive(&self, program: &str) -> Option<VolPath> {
         let volume = self.volume.as_ref()?;
         let path = parse_path(program);
         if program.contains('\\') {

@@ -186,6 +186,7 @@ impl Shell {
             ("Apps", Command::Settings(Some(super::settings::Section::Apps)), Builtin::Program),
             ("Uninstall a program", Command::Settings(Some(super::settings::Section::Apps)), Builtin::Program),
             ("Default apps", Command::Settings(Some(super::settings::Section::Apps)), Builtin::Program),
+            ("Startup apps", Command::StartupApps, Builtin::Program),
             ("Firewall", Command::Firewall, Builtin::Shield),
             ("Display settings", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
             ("Personalisation", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),

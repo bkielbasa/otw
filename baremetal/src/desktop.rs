@@ -192,6 +192,8 @@ pub fn run(system: &System) -> ! {
     shell.set_screen(width as i32, height as i32);
     // Someone logs on first (or makes the first account).
     shell.enable_accounts(Box::new(otw_vm::shell::DriveAccounts));
+    // What a logon starts: the Startup folders, the Run keys (#547).
+    shell.enable_startup();
     // What the computer has, for Settings' About page.
     let disks = system.disks.clone();
     shell.set_facts(Box::new(move || facts(&disks)));

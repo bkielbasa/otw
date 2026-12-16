@@ -67,7 +67,7 @@ pub enum Section {
 pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
     let page = page.to_ascii_lowercase();
     let section = match page.as_str() {
-        "defaultapps" | "appsfeatures" | "appsfeatures-app" | "optionalfeatures" => Section::Apps,
+        "defaultapps" | "startupapps" | "appsfeatures" | "appsfeatures-app" | "optionalfeatures" => Section::Apps,
         "display" | "screenrotation" => Section::Display,
         "sound" | "sound-devices" | "apps-volume" => Section::Sound,
         "dateandtime" | "regionformatting" => Section::DateTime,

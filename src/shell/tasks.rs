@@ -21,7 +21,7 @@ impl super::Shell {
     /// Who tasks run for: the user logged on (locked or not), or the
     /// legacy user on a desktop without accounts; None before anyone
     /// logged on.
-    fn task_user(&self) -> Option<Token> {
+    pub(super) fn task_user(&self) -> Option<Token> {
         match (&self.user, &self.login) {
             (Some(user), _) => Some(user.clone()),
             (None, None) if self.accounts.is_none() => Some(Token::legacy()),
