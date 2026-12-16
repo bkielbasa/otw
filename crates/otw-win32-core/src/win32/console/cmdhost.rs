@@ -145,7 +145,10 @@ impl<'a> Win32Host<'a> {
         let mut out = Vec::new();
         loop {
             let bytes = self.memory.read_bytes(data, 320).unwrap_or_default();
-            if bytes.len() == 320 {
+            // (cmd's own commands never take "." and "..".)
+            let name = bytes.get(44..).unwrap_or_default();
+            let dot = matches!(&name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())], b"." | b"..");
+            if bytes.len() == 320 && !dot {
                 out.push(find_entry(&bytes));
             }
             if self.api("FindNextFileA", &[find, data]) == 0 {

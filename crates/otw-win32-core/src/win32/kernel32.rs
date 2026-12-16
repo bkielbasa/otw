@@ -410,6 +410,18 @@ pub(crate) fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
     go(&pattern, &name)
 }
 
+/// The entries Windows lists for "." and ".." in a search of the folder
+/// `dir` (a path of drive C:): both, except in a drive's root.
+pub(crate) fn dot_entries(dir: &[u8]) -> Vec<&'static [u8]> {
+    let trimmed = dir.strip_suffix(b"\\").or_else(|| dir.strip_suffix(b"/")).unwrap_or(dir);
+    let root = trimmed.is_empty() || (trimmed.len() == 2 && trimmed[1] == b':');
+    if root {
+        Vec::new()
+    } else {
+        vec![b".", b".."]
+    }
+}
+
 /// Fill a WIN32_FIND_DATAA for a host directory entry.
 fn write_find_data(
     memory: &mut dyn GuestMemory,
@@ -1585,6 +1597,22 @@ pub fn dispatch(
                 }
             }
             entries.sort_by(|a, b| a.0.cmp(&b.0));
+            // "." and ".." first, as Windows lists them in any folder but a
+            // drive's root: an empty folder is still found. LibreOffice
+            // opens its folders with FindFirstFile(folder\*.*) and takes
+            // ERROR_FILE_NOT_FOUND for a folder it cannot open; its empty
+            // share\uno_packages\cache\uno_packages stopped it starting
+            // (#482).
+            let dots: Vec<&[u8]> = dot_entries(dir).into_iter().filter(|dot| wildcard_match(&pattern, dot)).collect();
+            if !dots.is_empty() {
+                if let Ok(own) = std::fs::metadata(&host_dir) {
+                    let parent = host_dir.parent().and_then(|parent| std::fs::metadata(parent).ok()).unwrap_or_else(|| own.clone());
+                    let mut listed: Vec<(Vec<u8>, std::fs::Metadata)> =
+                        dots.into_iter().map(|dot| (dot.to_vec(), if dot == b"." { own.clone() } else { parent.clone() })).collect();
+                    listed.append(&mut entries);
+                    entries = listed;
+                }
+            }
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] FindFirstFile {:?} in {host_dir:?}: {} found", String::from_utf8_lossy(&pattern), entries.len());
             }

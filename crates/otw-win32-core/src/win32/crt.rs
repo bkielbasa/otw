@@ -2093,6 +2093,45 @@ mod access_tests {
     }
 
     #[test]
+    fn a_search_of_a_folder_finds_its_dots_first() {
+        // #482: as on Windows, "." and ".." come first in a folder (not a
+        // drive's root), so an empty folder is found: LibreOffice took
+        // ERROR_FILE_NOT_FOUND from FindFirstFile(empty\*.*) for a folder
+        // it could not open, and did not start.
+        let drive = drive("dots");
+        std::fs::create_dir_all(drive.0.join("ProgramData/empty")).unwrap();
+        std::fs::write(drive.0.join("ProgramData/a.txt"), b"x").unwrap();
+        let ctx = context(alice());
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| crate::win32::kernel32::dispatch(&ctx, memory, name, args).unwrap().value;
+        let list = |memory: &mut crate::win32::nt6::testing::Sparse, pattern: &str| {
+            memory.write_bytes(0x1000, format!("{pattern}\0").as_bytes());
+            let handle = call(memory, "FindFirstFileA", &[0x1000, 0x2000]);
+            let mut names = Vec::new();
+            if handle != u32::MAX {
+                loop {
+                    let name = String::from_utf8(crate::win32::read_cstr(memory, 0x2000 + 44)).unwrap();
+                    let directory = memory.read_u32(0x2000).unwrap() & 0x10 != 0;
+                    names.push(format!("{name}{}", if directory { "\\" } else { "" }));
+                    if call(memory, "FindNextFileA", &[handle, 0x2000]) == 0 {
+                        break;
+                    }
+                }
+                call(memory, "FindClose", &[handle]);
+            }
+            names
+        };
+        assert_eq!(list(&mut memory, "C:\\ProgramData\\empty\\*.*"), [".\\", "..\\"]);
+        assert_eq!(list(&mut memory, "C:\\ProgramData\\*"), [".\\", "..\\", "a.txt", "empty\\"]);
+        assert_eq!(list(&mut memory, "C:\\ProgramData\\*.txt"), ["a.txt"], "a pattern the dots do not match");
+        assert!(list(&mut memory, "C:\\ProgramData\\empty\\*.txt").is_empty());
+        assert_eq!(ctx.shared.borrow().last_error, 2);
+        assert!(!list(&mut memory, "C:\\*").contains(&".\\".to_string()), "none in a drive's root");
+        assert_eq!(crate::win32::kernel32::dot_entries(b"C:\\"), Vec::<&[u8]>::new());
+        assert_eq!(crate::win32::kernel32::dot_entries(b"C:\\x"), [b".".as_slice(), b"..".as_slice()]);
+    }
+
+    #[test]
     fn a_search_lists_its_folder_once() {
         // FindNextFile listed the whole folder again on each call: 4,600
         // entries of a Windows disk's System32 took minutes.
