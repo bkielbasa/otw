@@ -50,5 +50,6 @@ notepadpp_setup	otw-win32-comctl,otw-win32-shell	comctl 3/3, shell 9/9
 paint_alloc	-	core only
 vcredist_keys	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 18827/16, gdiplus 8/8, msi 1276/15
 vcredist_setup	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	com 56481/16, gdiplus 24/8, msi 2308/15
+vcredist_x86	otw-win32-com,otw-win32-gdiplus,otw-win32-msi	not traced (vc_redist.x86 and .x64 side by side, #37, #465): as vcredist_setup, Burn and Windows Installer
 vlc_play	otw-win32-audio,otw-win32-com,otw-win32-crypto,otw-win32-gfx3d,otw-win32-net,otw-win32-shell	audio 2606564/8, com 4/2, crypto 1030/1, gfx3d 35869/53, net 18/3, shell 126/9
 vlc_setup	otw-win32-com,otw-win32-crypto,otw-win32-net,otw-win32-shell	com 2/2, crypto 388/1, net 8/3, shell 63/9
