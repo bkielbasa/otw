@@ -38,6 +38,7 @@ pub mod win32 {
     pub use otw_win32_core::win32::*;
 
     pub mod inet;
+    pub mod pac;
     pub mod winsock;
     pub mod ws2;
     pub mod firewall;
