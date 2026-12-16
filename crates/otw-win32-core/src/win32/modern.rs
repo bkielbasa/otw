@@ -57,6 +57,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SystemFunction040" | "SystemFunction041" => 3,
         // (condition mask as two stack slots, type mask, condition)
         "VerSetConditionMask" | "IUnknown_QueryService" => 4,
+        // (info, type mask, condition mask as two stack slots)
+        "RtlVerifyVersionInfo" => 4,
         "InitiateSystemShutdownExW" => 6,
         "SetNamedSecurityInfoW" => 7,
         _ => return None,
@@ -443,6 +445,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "RtlGetVersion" => {
             unicode::write_version_info(memory, args[0], &unicode::os_version(ctx), true);
             ok(0)
+        }
+        // NTDLL's RtlVerifyVersionInfo(info, type mask, condition mask):
+        // VerifyVersionInfoW's comparison against the real version, as
+        // RtlGetVersion tells it; STATUS_SUCCESS when it matches,
+        // STATUS_REVISION_MISMATCH when not. WPF's PresentationNative
+        // answers its IsWindows*OrGreater with it (#468): with each one
+        // false, OSVersionHelper.GetOsVersion threw "Could not detect OS!"
+        // the first time text needed a composite font (ILSpy's tree).
+        "RtlVerifyVersionInfo" => {
+            if args[1] == 0 || args[2] | args[3] == 0 {
+                return ok(0xC000_000D); // STATUS_INVALID_PARAMETER
+            }
+            let matches = unicode::version_matches(memory, args, true, unicode::os_version(ctx));
+            ok(if matches { 0 } else { 0xC000_0059 }) // STATUS_REVISION_MISMATCH
         }
         // OTW keeps one system folder: there is no redirection to turn off.
         "Wow64DisableWow64FsRedirection" => {
@@ -1379,6 +1395,46 @@ mod tests {
         memory.write_u32(0x108, minor).unwrap();
         let mask = condition << 3 | condition;
         call(ctx, &mut memory, "KERNEL32.dll", "VerifyVersionInfoW", &[0x100, 3, mask, 0])
+    }
+
+    #[test]
+    fn rtl_verify_version_info_compares_with_the_real_version() {
+        // Issue #468: WPF's PresentationNative asks RtlVerifyVersionInfo
+        // for each IsWindows*OrGreater. It was missing (its stub said
+        // STATUS_NOT_IMPLEMENTED: "no"), so WPF took the system for older
+        // than XP SP2 and OSVersionHelper.GetOsVersion threw. Like
+        // RtlGetVersion it tells the real version, also to a program
+        // whose manifest stops at Windows 8 (ILSpy's has Windows 10).
+        for supported in [None, Some(SupportedOs::Windows10)] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = true;
+            ctx.shared.borrow_mut().supported_os = supported;
+            assert_eq!(arg_count("RtlVerifyVersionInfo"), Some(4));
+            // (major, minor, build, VER_MAJORVERSION | VER_MINORVERSION
+            // [| VER_BUILDNUMBER], VER_GREATER_EQUAL each)
+            let verify = |major: u32, minor: u32, build: Option<u32>| {
+                let mut memory = Flat(vec![0; 0x400]);
+                memory.write_u32(0x100, 284).unwrap();
+                memory.write_u32(0x104, major).unwrap();
+                memory.write_u32(0x108, minor).unwrap();
+                memory.write_u32(0x10C, build.unwrap_or(0)).unwrap();
+                let (types, mask) = match build {
+                    Some(_) => (7, 3 << 6 | 3 << 3 | 3),
+                    None => (3, 3 << 3 | 3),
+                };
+                call(&ctx, &mut memory, "ntdll.dll", "RtlVerifyVersionInfo", &[0x100, types, mask, 0])
+            };
+            assert_eq!(verify(10, 0, Some(17763)), 0, "Windows 10 RS5 or later");
+            assert_eq!(verify(10, 0, None), 0, "Windows 10 or later");
+            assert_eq!(verify(6, 1, None), 0, "Windows 7 or later");
+            assert_eq!(verify(5, 1, None), 0, "XP or later");
+            assert_eq!(verify(10, 0, Some(30000)), 0xC000_0059, "not a later build");
+            assert_eq!(verify(11, 0, None), 0xC000_0059, "not a later major version");
+            // No type or no condition: an invalid parameter, as on Windows.
+            let mut memory = Flat(vec![0; 0x400]);
+            assert_eq!(call(&ctx, &mut memory, "ntdll.dll", "RtlVerifyVersionInfo", &[0x100, 0, 3, 0]), 0xC000_000D);
+            assert_eq!(call(&ctx, &mut memory, "ntdll.dll", "RtlVerifyVersionInfo", &[0x100, 3, 0, 0]), 0xC000_000D);
+        }
     }
 
     #[test]

@@ -1954,12 +1954,22 @@ pub fn write_version_info(memory: &mut dyn GuestMemory, info: u32, version: &OsV
     }
 }
 
-/// `VerifyVersionInfo(info, type mask, condition mask low, high)`.
+/// `VerifyVersionInfo(info, type mask, condition mask low, high)`, against
+/// the version the program is told (`compat_version`).
 pub fn verify_version(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> u32 {
+    let ok = version_matches(memory, args, wide, compat_version(ctx));
+    if !ok {
+        ctx.shared.borrow_mut().last_error = 0x47E; // ERROR_OLD_WIN_VERSION
+    }
+    u32::from(ok)
+}
+
+/// Whether `ours` meets what `(info, type mask, condition mask low, high)`
+/// asks, as VerifyVersionInfo and ntdll's RtlVerifyVersionInfo compare.
+pub fn version_matches(memory: &mut dyn GuestMemory, args: &[u32], wide: bool, ours: OsVersion) -> bool {
     let (info, types) = (args[0], args[1]);
     let mask = args[2] as u64 | (args[3] as u64) << 32;
     let condition = |bit: u32| ((mask >> (bit.trailing_zeros() * 3)) & 7) as u32;
-    let ours = compat_version(ctx);
     let csd = if wide { 256 } else { 128 };
     let read = |memory: &mut dyn GuestMemory, offset: u32, size: u32| -> u32 {
         let bytes = memory.read_bytes(info + offset, size as usize).unwrap_or_default();
@@ -1998,8 +2008,5 @@ pub fn verify_version(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
     if types & 0x80 != 0 {
         ok &= compare(1, read(memory, 26 + csd, 1) as u64, condition(0x80));
     }
-    if !ok {
-        ctx.shared.borrow_mut().last_error = 0x47E; // ERROR_OLD_WIN_VERSION
-    }
-    u32::from(ok)
+    ok
 }

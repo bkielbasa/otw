@@ -239,7 +239,7 @@ fn split_args(name: &str) -> &'static [usize] {
         "MonitorFromPoint" | "WindowFromPoint" => &[0],
         "PtInRect" | "ChildWindowFromPoint" | "ChildWindowFromPointEx" | "RealChildWindowFromPoint"
         | "DragDetect" => &[1],
-        "VerifyVersionInfoW" | "VerifyVersionInfoA" => &[2],
+        "VerifyVersionInfoW" | "VerifyVersionInfoA" | "RtlVerifyVersionInfo" => &[2],
         "LockFileEx" | "UnlockFileEx" => &[],
         // IAudioClient::Initialize's buffer duration and period.
         "WASAPI_Client_Initialize" => &[3, 4],
