@@ -5,10 +5,14 @@
 //   - an owner-drawn ListBox (a colour swatch and the colour's name);
 //   - a panel painted in OnPaint: a linear gradient, a filled path and
 //     text;
-//   - a button that counts its clicks in a label.
+//   - a button that counts its clicks in a label;
+//   - a TextBox and a TabControl given a TrueType font (Segoe UI 9 pt),
+//     which measure and draw their text in it (#481).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
-// "closed"), which the test reads to know where to look and click.
+// "closed"), which the test reads to know where to look and click; and
+// where the TextBox puts its characters and the TabControl its tabs,
+// beside the widths GDI measures for that text in their font.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -99,6 +103,8 @@ class MainForm : Form
     readonly Button button = new Button();
     readonly Label label = new Label();
     readonly ImageList images = new ImageList();
+    readonly TextBox box = new TextBox();
+    readonly TabControl tabs = new TabControl();
     int clicks;
 
     public MainForm()
@@ -106,7 +112,7 @@ class MainForm : Form
         Text = "OTW WinForms";
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(480, 300);
+        ClientSize = new Size(480, 380);
         BackColor = SystemColors.Control;
         KeyPreview = true;
 
@@ -154,7 +160,19 @@ class MainForm : Form
         label.Size = new Size(200, 20);
         label.Text = "Clicks: 0";
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label });
+        var segoe = new Font("Segoe UI", 9f);
+        box.Font = segoe;
+        box.Location = new Point(340, 244);
+        box.Width = 130;
+        box.Text = "Wil mm";
+
+        tabs.Font = segoe;
+        tabs.Location = new Point(10, 290);
+        tabs.Size = new Size(460, 80);
+        foreach (var name in new[] { "General", "Wide tab", "i" })
+            tabs.TabPages.Add(new TabPage(name));
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -162,11 +180,28 @@ class MainForm : Form
         Shown += (s, e) =>
         {
             Program.Log("shown");
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
             }
+            // The text box's characters (EM_POSFROMCHAR; none past the
+            // last) and the width GDI measures for the text before each
+            // (GetTextExtentPoint32).
+            for (int i = 0; i <= box.Text.Length; i++)
+            {
+                var at = i < box.Text.Length ? box.GetPositionFromCharIndex(i) : new Point(-1, -1);
+                var width = TextRenderer.MeasureText(box.Text.Substring(0, i), box.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                Program.Log($"char{i} {at.X} {at.Y} {width} 0");
+            }
+            // Each tab (TCM_GETITEMRECT) and its label's width.
+            for (int i = 0; i < tabs.TabCount; i++)
+            {
+                var r = tabs.GetTabRect(i);
+                var width = TextRenderer.MeasureText(tabs.TabPages[i].Text, tabs.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                Program.Log($"tab{i} {r.X} {r.Width} {width} 0");
+            }
+            Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name);
         };
     }
 

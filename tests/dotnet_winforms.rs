@@ -179,6 +179,35 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     assert!([look::FACE, look::FACE_HOT, look::FACE_PRESSED].contains(&face), "the button's face is {face:06x}");
     let outline = at(bx + bw / 2, by);
     assert!([look::LINE, theme::ACCENT, theme::ACCENT_STRONG].contains(&outline), "the button's outline is {outline:06x}");
+    // #481: the TextBox and the TabControl, given Segoe UI (TrueType,
+    // Selawik standing in): the text box puts each character (EM_POSFROMCHAR)
+    // where GDI measures the text before it (GetTextExtentPoint32, through
+    // TextRenderer), and draws it there; each tab is its label's measured
+    // width and the same padding, its label drawn inside it. (A program
+    // built before these controls were added has none to check.)
+    if let (Some(&[bx, by, _, bh]), Some(&[tx, ty, ..])) = (places.get("box"), places.get("tabs")) {
+        let row = |name: &str| places.get(name).copied();
+        let chars: Vec<[i32; 4]> = (0..).map_while(|i| row(&format!("char{i}"))).collect();
+        assert_eq!(chars.len(), "Wil mm".len() + 1, "{report}");
+        let (x0, y0) = (chars[0][0], chars[0][1]);
+        assert!(x0 >= 0 && y0 >= 0, "{report}");
+        for (i, c) in chars.iter().enumerate().take(chars.len() - 1) {
+            assert_eq!((c[0] - x0, c[1]), (c[2], y0), "character {i} where its text is measured: {report}");
+        }
+        let width = chars[chars.len() - 1][2];
+        let dark = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80);
+        let ink: Vec<i32> = (bx..bx + 130).filter(|&x| (by..by + bh).any(|y| dark(x, y))).collect();
+        assert!(!ink.is_empty(), "the text box's text is drawn");
+        let (first, last) = (ink[0] - bx, ink[ink.len() - 1] - bx);
+        assert!(first >= x0 - 1 && last <= x0 + width && last - first >= width - 4, "the text drawn at {first}..{last}, measured {x0}..{}: {report}", x0 + width);
+        let tabs: Vec<[i32; 4]> = (0..).map_while(|i| row(&format!("tab{i}"))).collect();
+        assert_eq!(tabs.len(), 3, "{report}");
+        for (i, t) in tabs.iter().enumerate() {
+            assert_eq!(t[1] - t[2], tabs[0][1] - tabs[0][2], "tab {i} is its label's width and the padding: {report}");
+            let label = (tx + t[0]..tx + t[0] + t[1]).flat_map(|x| (ty..ty + 20).map(move |y| (x, y))).filter(|&(x, y)| dark(x, y)).count();
+            assert!(label > 3, "tab {i}'s label is drawn in it ({label} dark pixels)");
+        }
+    }
     let _ = fs::remove_dir_all(&drive);
 }
 
