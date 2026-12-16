@@ -167,6 +167,14 @@ pub struct BigLock {
     /// had: #349): the process's state is no one's to look at again, and
     /// the lock is never given up.
     abandoned: std::sync::atomic::AtomicBool,
+    /// How long a thread spins for it, in microseconds, if not [`SPIN`]
+    /// (0): a test spins for as long as the holder takes, so that what it
+    /// checks does not hang on how busy the host is (#470).
+    #[cfg(test)]
+    spin_us: std::sync::atomic::AtomicU64,
+    /// How many times a thread began to spin for it.
+    #[cfg(test)]
+    spun: std::sync::atomic::AtomicU64,
 }
 
 /// What a thread of a process does on finding the process's lock
@@ -327,6 +335,18 @@ impl BigLock {
         self.abandoned.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// How long a thread finding it held spins before it sleeps.
+    fn spin_limit(&self) -> std::time::Duration {
+        #[cfg(test)]
+        {
+            let us = self.spin_us.load(std::sync::atomic::Ordering::Relaxed);
+            if us != 0 {
+                return std::time::Duration::from_micros(us);
+            }
+        }
+        SPIN
+    }
+
     /// Take the lock; false (not taken) if it was abandoned.
     #[track_caller]
     fn acquire_as(self: &Arc<Self>, urgent: bool) -> bool {
@@ -343,11 +363,14 @@ impl BigLock {
         let contended = self.busy.load(std::sync::atomic::Ordering::Relaxed) && self.holder.load(std::sync::atomic::Ordering::Relaxed) != thread_tag();
         let started = contended.then(std::time::Instant::now);
         if let Some(started) = started {
+            let limit = self.spin_limit();
+            #[cfg(test)]
+            self.spun.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let mut spins = 0u32;
             while self.busy.load(std::sync::atomic::Ordering::Relaxed) && !self.abandoned() {
                 std::hint::spin_loop();
                 spins += 1;
-                if spins % 64 == 0 && started.elapsed() >= SPIN {
+                if spins % 64 == 0 && started.elapsed() >= limit {
                     break;
                 }
             }
@@ -1162,7 +1185,7 @@ mod tests {
                 // (For a while at most: a lock never given up would leave
                 // the test waiting for good.)
                 let began = std::time::Instant::now();
-                while !stop.load(std::sync::atomic::Ordering::Relaxed) && began.elapsed() < std::time::Duration::from_secs(3) {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) && began.elapsed() < std::time::Duration::from_secs(10) {
                     lock.acquire();
                     let started = std::time::Instant::now();
                     while started.elapsed() < std::time::Duration::from_micros(200) {
@@ -1183,7 +1206,10 @@ mod tests {
         }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         busy.join().unwrap();
-        assert!(longest < std::time::Duration::from_millis(100), "waited {longest:?} for the lock");
+        // (Handed the lock, a thread waits ~2 ms; without the hand-off it
+        // waited until the other stopped, 10 s. The bound leaves room for
+        // a host busy with other work (#470).)
+        assert!(longest < std::time::Duration::from_secs(1), "waited {longest:?} for the lock");
     }
 
     #[test]
@@ -1205,35 +1231,29 @@ mod tests {
         // time; going to sleep for it and being woken cost ~200 us a time
         // on the bare-metal kernel (#102). A thread finding it held spins
         // first, and gets it without sleeping.
+        // (The holder gives it up once the waiter spins, and the waiter
+        // spins for as long as that takes: a hold timed in microseconds
+        // outlasted the 40 us spin whenever the host was busy, and the
+        // waiter slept (#470).)
         let lock = BigLock::new();
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let busy = {
-            let (lock, stop) = (lock.clone(), stop.clone());
-            std::thread::spawn(move || {
-                let began = std::time::Instant::now();
-                while !stop.load(std::sync::atomic::Ordering::Relaxed) && began.elapsed() < std::time::Duration::from_secs(3) {
-                    lock.acquire();
-                    let held = std::time::Instant::now();
-                    while held.elapsed() < std::time::Duration::from_micros(5) {
-                        std::hint::spin_loop();
-                    }
-                    lock.release();
-                    let gap = std::time::Instant::now();
-                    while gap.elapsed() < std::time::Duration::from_micros(5) {
-                        std::hint::spin_loop();
-                    }
-                }
-            })
-        };
-        until(&lock, |o| o.thread.is_some());
-        for _ in 0..2000 {
+        lock.spin_us.store(60_000_000, std::sync::atomic::Ordering::Relaxed);
+        for round in 1..=50 {
             lock.acquire();
+            let other = lock.clone();
+            let waiter = std::thread::spawn(move || {
+                other.acquire();
+                other.release();
+            });
+            let started = std::time::Instant::now();
+            while lock.spun.load(std::sync::atomic::Ordering::SeqCst) < round {
+                assert!(started.elapsed() < std::time::Duration::from_secs(10), "the waiter never spun for the lock");
+                std::thread::yield_now();
+            }
             lock.release();
+            waiter.join().unwrap();
         }
-        stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        busy.join().unwrap();
         let slept = lock.slept.load(std::sync::atomic::Ordering::Relaxed);
-        assert!(slept < 1000, "went to sleep {slept} times (of 2000 acquisitions here and as many there)");
+        assert_eq!(slept, 0, "went to sleep {slept} times (of 50 acquisitions of a lock held)");
     }
 
     #[test]
@@ -1244,15 +1264,14 @@ mod tests {
         PROFILING.store(true, std::sync::atomic::Ordering::Relaxed);
         let lock = BigLock::new();
         lock.acquire();
-        let started = std::time::Instant::now();
         for _ in 0..1000 {
             lock.acquire();
             lock.release();
         }
-        let took = started.elapsed();
         lock.release();
         assert_eq!(lock.take_stats().contended, 0);
-        assert!(took < SPIN * 500, "1000 nested holds took {took:?}");
+        // (Counted, not timed: a busy host stretched the 1000 holds.)
+        assert_eq!(lock.spun.load(std::sync::atomic::Ordering::SeqCst), 0, "spun for itself");
     }
 
     #[test]
