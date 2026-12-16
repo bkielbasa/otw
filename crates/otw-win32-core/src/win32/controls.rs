@@ -122,6 +122,52 @@ fn control_text(
     user::free_scratch(ctx, va);
 }
 
+/// Whether a control's font (WM_SETFONT's, else DEFAULT_GUI_FONT) is
+/// TrueType: its text is then measured and drawn with that face, not
+/// OTW's bitmap face (a raster name such as MS Sans Serif keeps it).
+fn control_truetype(ctx: &ApiContext, hwnd: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    let font = shared.gui.window(hwnd).map(|w| w.font).filter(|&f| f != 0).unwrap_or(gdi::STOCK_BASE + 17 * 4);
+    crate::win32::ttfont::names_truetype(crate::win32::fonts::db(), &shared.ttfont, &shared.gdi.font(font))
+}
+
+/// A control's text as shown: each `&` marking a mnemonic dropped, `&&`
+/// one `&`.
+fn without_mnemonic(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.iter();
+    while let Some(&b) = bytes.next() {
+        if b == b'&' {
+            if let Some(&next) = bytes.next() {
+                out.push(next);
+            }
+        } else {
+            out.push(b);
+        }
+    }
+    out
+}
+
+/// A control's label drawn with DrawText (`format`, its mnemonic
+/// underlined) in the TrueType font selected into `hdc`, in the button
+/// text colour, or embossed grey when disabled, as Windows draws a
+/// disabled control's text.
+fn truetype_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rect, text: &[u8], format: u32, disabled: bool) {
+    let set_color = |color: gfx::Rgb| {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.text_color = gfx::rgb_to_colorref(color);
+        }
+    };
+    if disabled {
+        set_color(sys_color(20));
+        control_text(ctx, memory, hdc, rect.offset(1, 1), text, format);
+        set_color(sys_color(16));
+    } else {
+        set_color(sys_color(18));
+    }
+    control_text(ctx, memory, hdc, rect, text, format);
+}
+
 fn select_font(ctx: &ApiContext, hwnd: u32, hdc: u32) {
     let font = ctx
         .shared
@@ -235,8 +281,16 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
         7 => {
             let (text_color, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
             let _ = text_color;
+            let truetype = control_truetype(ctx, hwnd);
             let face = gfx::pick_face(13, false);
-            let top = face.height / 2;
+            // The caption's size: in the control's TrueType font, else in
+            // the bitmap face.
+            let (label_width, label_height) = if truetype {
+                gdi::text_extent(ctx, hdc, &without_mnemonic(&text))
+            } else {
+                (user::text_width(&text), face.height)
+            };
+            let top = label_height / 2;
             let _ = fill;
             with_client(ctx, hwnd, |p| {
                 // Group boxes are transparent: only the frame and caption.
@@ -259,9 +313,12 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                 );
                 p.hline(frame.left, frame.right, frame.bottom - 1, sys_color(20));
                 p.vline(frame.right - 1, frame.top, frame.bottom, sys_color(20));
-                let width = user::text_width(&text);
+                let width = label_width;
                 if width > 0 {
-                    p.fill(Rect::new(7, 0, 9 + width + 2, face.height), sys_color(15));
+                    p.fill(Rect::new(7, 0, 9 + width + 2, label_height), sys_color(15));
+                    if truetype {
+                        return;
+                    }
                     if disabled {
                         p.disabled_text(9, 0, &text);
                     } else {
@@ -269,9 +326,13 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                     }
                 }
             });
+            if truetype && label_width > 0 {
+                truetype_label(ctx, memory, hdc, Rect::new(9, 0, cw, label_height), &text, 0x20, disabled);
+            }
         }
         2 | 3 | 4 | 5 | 6 | 9 => {
             let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
+            let truetype = control_truetype(ctx, hwnd);
             let radio = kind == 4 || kind == 9;
             let check = window.control.check & 0x3;
             let pressed = window.control.pressed;
@@ -361,6 +422,9 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                         }
                     }
                 }
+                if truetype {
+                    return;
+                }
                 let face = gfx::pick_face(13, false);
                 let ty = (ch - face.height) / 2;
                 if disabled {
@@ -380,6 +444,15 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
                     );
                 }
             });
+            if truetype {
+                // The label in the control's TrueType font, beside the box.
+                let (width, height) = gdi::text_extent(ctx, hdc, &without_mnemonic(&text));
+                let ty = (ch - height) / 2;
+                truetype_label(ctx, memory, hdc, Rect::new(17, 0, cw, ch), &text, 0x20 | 0x4, disabled);
+                if focused {
+                    with_client(ctx, hwnd, |p| focus_rect(p, Rect::new(15, ty - 1, 19 + width, ty + height + 1)));
+                }
+            }
         }
         0xB => {
             // Owner-draw: WM_DRAWITEM to the parent.
@@ -2175,6 +2248,9 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
     let face = gfx::pick_face(13, false);
     let owner_drawn = window.style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
     let height = lb_item_height(&window);
+    let truetype = control_truetype(ctx, hwnd);
+    // The items a TrueType font draws once the rows are: (top, text, colour).
+    let mut labels: Vec<(i32, Vec<u8>, gfx::Rgb)> = Vec::new();
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(
@@ -2209,19 +2285,12 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
                     dctx.mono,
                 );
             }
-            gfx::draw_text(
-                target,
-                face,
-                sx + 2,
-                sy,
-                text,
-                if selected {
-                    sys_color(14)
-                } else {
-                    sys_color(8)
-                },
-                false,
-            );
+            let color = if selected { sys_color(14) } else { sys_color(8) };
+            if truetype {
+                labels.push((y, text.clone(), color));
+            } else {
+                gfx::draw_text(target, face, sx + 2, sy, text, color, false);
+            }
             if selected && focused {
                 let mut painter = Painter {
                     surface: target.surface,
@@ -2236,6 +2305,10 @@ fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc:
             }
         }
     });
+    for (y, text, color) in labels {
+        let units = crate::win32::unicode::ansi_to_wide(&text);
+        crate::win32::ttfont::draw_text_at(ctx, memory, hdc, 2, y, &units, gfx::rgb_to_colorref(color));
+    }
     if owner_drawn {
         listbox_paint_owner_drawn(ctx, memory, &window, hdc);
     }
@@ -2869,6 +2942,8 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     let height = ch.min(21);
     let face = gfx::pick_face(13, false);
     let text = window.text.clone();
+    let truetype = control_truetype(ctx, hwnd);
+    let highlighted = kind == 3 && focused;
     with_client(ctx, hwnd, |p| {
         let field = Rect::new(0, 0, cw, height);
         p.fill(
@@ -2894,8 +2969,13 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
         // The text stays out of the button.
         let narrowed = p.clip.intersect_rect(&Rect::new(0, 0, inner.right, height).offset(p.ox, p.oy));
         p.clip = narrowed;
-        if kind == 3 && focused {
+        if highlighted {
             p.fill(inner, sys_color(13));
+        }
+        if truetype {
+            return;
+        }
+        if highlighted {
             p.text(4, (height - face.height) / 2, &text, sys_color(14), false);
         } else {
             p.text(
@@ -2911,7 +2991,22 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
             );
         }
     });
-    let _ = (memory, hdc);
+    if truetype {
+        // In the control's TrueType font, left of the button.
+        select_font(ctx, hwnd, hdc);
+        let color = if highlighted {
+            sys_color(14)
+        } else if window.disabled {
+            sys_color(17)
+        } else {
+            sys_color(8)
+        };
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.text_color = gfx::rgb_to_colorref(color);
+        }
+        // DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX.
+        control_text(ctx, memory, hdc, Rect::new(4, 0, cw - 20, height), &text, 0x20 | 0x4 | 0x800);
+    }
 }
 
 fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
@@ -6773,6 +6868,64 @@ mod tests {
         assert_eq!(map_dialog_units(50, 14, (6, 13)), (75, 23));
         assert_eq!(map_dialog_units(50, 14, (7, 16)), (88, 28));
         assert_eq!(map_dialog_units(-7, -7, (6, 13)), (-11, -11));
+    }
+
+    /// #510: a check box's and a group box's labels, and a list box's
+    /// items, are drawn in the control's TrueType font (a dialog in
+    /// Tahoma gives them theirs), as wide as GDI measures them in it; in a
+    /// raster font (MS Sans Serif) they keep the bitmap face.
+    #[test]
+    fn check_boxes_group_boxes_and_list_boxes_draw_in_their_truetype_font() {
+        let label = "Mmmmmmmmmm";
+        for face in ["MS Shell Dlg 2", "MS Sans Serif"] {
+            let ctx = ApiContext::default();
+            let mut memory = Sparse::default();
+            let font = font_handle(&ctx, face, -11);
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 300, height: 200, ..Default::default() });
+            for (hwnd, class, style, y, height) in [(0x31, "Button", 3, 10, 15), (0x32, "Button", 7, 40, 40), (0x33, "ListBox", 0x40, 100, 60)] {
+                ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                    hwnd,
+                    parent: 0x20,
+                    class: class.into(),
+                    title: label.into(),
+                    style: WS_CHILD | WS_VISIBLE | style,
+                    x: 10,
+                    y,
+                    width: 250,
+                    height,
+                    font,
+                    visible: true,
+                    ..Default::default()
+                });
+            }
+            listbox_proc(&ctx, &mut memory, 0x33, WM_CREATE, 0, 0);
+            memory.write_bytes(0x1000, &[label.as_bytes(), b"\0"].concat()).unwrap();
+            listbox_proc(&ctx, &mut memory, 0x33, 0x0180, 0, 0x1000); // LB_ADDSTRING
+            let get_dc = |memory: &mut Sparse, hwnd: u32| crate::win32::user::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[hwnd], 0).unwrap().value;
+            let (hdc, list_dc) = (get_dc(&mut memory, 0x31), get_dc(&mut memory, 0x33));
+            paint_button(&ctx, &mut memory, 0x31, hdc);
+            let group_dc = get_dc(&mut memory, 0x32);
+            paint_button(&ctx, &mut memory, 0x32, group_dc);
+            listbox_paint(&ctx, &mut memory, 0x33, list_dc);
+            // How wide the label is in the font (TrueType) or in the bitmap face.
+            let truetype = control_truetype(&ctx, 0x31);
+            assert_eq!(truetype, face == "MS Shell Dlg 2");
+            let width = if truetype { gdi::text_extent(&ctx, hdc, label.as_bytes()).0 } else { user::text_width(label.as_bytes()) };
+            if truetype {
+                assert!((width - user::text_width(label.as_bytes())).abs() > 6, "{width}: the faces differ in width");
+            }
+            let shared = ctx.shared.borrow();
+            let surface = shared.gdi.surfaces.get(&0x20).unwrap();
+            // The rightmost dark (text) pixel in rows top..bottom, right of `from`.
+            let right = |from: i32, top: i32, bottom: i32| {
+                (from..300).rev().find(|&x| (top..bottom).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300)))
+            };
+            // The check box's label starts 17 pixels in; the group box's 9; the list's items 2.
+            for (name, left, top, bottom) in [("check box", 10 + 17, 10, 25), ("group box", 10 + 9, 40, 40 + 12), ("list box", 10 + 2, 100, 100 + 14)] {
+                let end = right(left + 1, top, bottom).unwrap_or(0);
+                assert!((left + width - 4..=left + width).contains(&end), "{face}: {name}'s text ends at {end}, {width} pixels from {left}");
+            }
+        }
     }
 
     /// The built-in procedures a dialog and its controls use, and the
