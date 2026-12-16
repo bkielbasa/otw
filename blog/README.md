@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A lock held beneath: how running threads nested on one stack deadlocked ILSpy under load](2026-12-16-a-lock-held-beneath.md) (#475)
 - [One processor said, eight ran: how .NET's uniprocessor allocator corrupted its own heap](2026-12-16-one-processor-said-eight-ran.md) (#468)
 - [A click eaten by a focus handler: why the first click into ILSpy's assembly tree selects nothing, and how a startup hook showed it](2026-12-16-a-click-eaten-by-focus.md) (#467)
 - [A debug print that crashed .NET: why an emulated API must raise its exceptions from inside itself](2026-12-16-where-an-exception-is-raised.md) (#58)
