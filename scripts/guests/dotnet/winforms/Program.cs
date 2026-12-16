@@ -8,17 +8,24 @@
 //   - a button that counts its clicks in a label;
 //   - a TextBox and a TabControl in WinForms' default font, the system's
 //     message font (Segoe UI 9 pt, #493), which measure and draw their
-//     text in it (#481).
+//     text in it (#481);
+//   - a ListView in details view in that font: its rows, a column too
+//     narrow for its text (cut with an ellipsis), one autosized to its
+//     texts (#525).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
 // where the TextBox puts its characters and the TabControl its tabs,
-// beside the widths GDI measures for that text in their font.
+// beside the widths GDI measures for that text in their font; and where
+// the list views put their items and labels (LVM_GETITEMRECT), how wide
+// they measure a text (LVM_GETSTRINGWIDTH), what a hit test finds and an
+// autosized column's width, beside GDI's measures (#525).
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace OtwForms;
@@ -106,14 +113,28 @@ class MainForm : Form
     readonly ImageList images = new ImageList();
     readonly TextBox box = new TextBox();
     readonly TabControl tabs = new TabControl();
+    readonly ListView details = new ListView();
     int clicks;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, string lparam);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
+    const int LVM_GETSTRINGWIDTHW = 0x1057, LVM_GETCOLUMNWIDTH = 0x101D;
+
+    /// A column's width as the list has it (ColumnHeader.Width asks the
+    /// header control, which may be missing).
+    int ColumnWidth(int column) => (int)SendMessage(details.Handle, LVM_GETCOLUMNWIDTH, (IntPtr)column, IntPtr.Zero);
+
+    /// A text's width as GDI measures it in a font.
+    static int Measured(string text, Font font) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding).Width;
 
     public MainForm()
     {
         Text = "OTW WinForms";
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(480, 380);
+        ClientSize = new Size(480, 470);
         BackColor = SystemColors.Control;
         KeyPreview = true;
 
@@ -170,7 +191,16 @@ class MainForm : Form
         foreach (var name in new[] { "General", "Wide tab", "i" })
             tabs.TabPages.Add(new TabPage(name));
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs });
+        details.Location = new Point(10, 380);
+        details.Size = new Size(460, 80);
+        details.View = View.Details;
+        details.Columns.Add("Name", 120);
+        details.Columns.Add("Size", 60);
+        details.Columns.Add("A rather long column title", 90);
+        details.Items.Add(new ListViewItem(new[] { "Wil mm", "12 KB", "A description far too long for its column" }));
+        details.Items.Add(new ListViewItem(new[] { "i", "3 MB", "Short" }));
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -178,7 +208,10 @@ class MainForm : Form
         Shown += (s, e) =>
         {
             Program.Log("shown");
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs) })
+            // The details view's second column, autosized to its texts
+            // (LVSCW_AUTOSIZE) before anything is measured.
+            details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -199,6 +232,32 @@ class MainForm : Form
                 var width = TextRenderer.MeasureText(tabs.TabPages[i].Text, tabs.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
                 Program.Log($"tab{i} {r.X} {r.Width} {width} 0");
             }
+            // The small icons' labels (LVM_GETITEMRECT, LVIR_LABEL) and
+            // their texts' widths.
+            for (int i = 0; i < list.Items.Count; i++)
+            {
+                var r = list.Items[i].GetBounds(ItemBoundsPortion.Label);
+                Program.Log($"item{i} {r.X} {r.Y} {r.Width} {Measured(list.Items[i].Text, list.Font)}");
+            }
+            // The details view's rows (LVIR_BOUNDS) and their label's
+            // text's width and height.
+            for (int i = 0; i < details.Items.Count; i++)
+            {
+                var r = details.Items[i].GetBounds(ItemBoundsPortion.Entire);
+                var size = TextRenderer.MeasureText(details.Items[i].Text, details.Font, Size.Empty, TextFormatFlags.NoPadding);
+                Program.Log($"drow{i} {r.Y} {r.Height} {size.Width} {size.Height}");
+            }
+            // LVM_GETSTRINGWIDTH beside GDI's width.
+            var strings = new[] { "Wil mm", "A rather long column title" };
+            for (int i = 0; i < strings.Length; i++)
+                Program.Log($"strw{i} {(int)SendMessage(details.Handle, LVM_GETSTRINGWIDTHW, IntPtr.Zero, strings[i])} {Measured(strings[i], details.Font)} 0 0");
+            // The columns' widths, and the widest text of the autosized one.
+            Program.Log($"cols {ColumnWidth(0)} {ColumnWidth(1)} {ColumnWidth(2)} {Math.Max(Measured("12 KB", details.Font), Measured("3 MB", details.Font))}");
+            // What a hit test (LVM_SUBITEMHITTEST) finds in the second
+            // row's second column.
+            var second = details.Items[1].GetBounds(ItemBoundsPortion.Entire);
+            var found = details.HitTest(ColumnWidth(0) + 4, second.Y + second.Height / 2);
+            Program.Log($"hit {(found.Item == null ? -1 : found.Item.Index)} {(found.SubItem == null ? -1 : found.Item.SubItems.IndexOf(found.SubItem))} 0 0");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
     }

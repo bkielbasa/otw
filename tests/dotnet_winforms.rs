@@ -214,6 +214,38 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
             assert!(label > 3, "tab {i}'s label is drawn in it ({label} dark pixels)");
         }
     }
+    // #525: the list views in Segoe UI measure and draw with it. The
+    // small icons' labels are their text's measured width and the same
+    // margin; the details view's rows are as high as the text at least
+    // and follow each other; LVM_GETSTRINGWIDTH is GDI's width; the
+    // autosized column is its widest text and Windows' 12; a hit test in
+    // the second row's second column finds them; and no text is drawn
+    // past the last column (the long one is cut with an ellipsis).
+    if let Some(&[dx, dy, dw, dh]) = places.get("details") {
+        let row = |name: &str| places.get(name).copied();
+        let items: Vec<[i32; 4]> = (0..).map_while(|i| row(&format!("item{i}"))).collect();
+        assert_eq!(items.len(), 3, "{report}");
+        for item in &items {
+            assert_eq!(item[2] - item[3], items[0][2] - items[0][3], "a label is its text's width and a margin: {report}");
+        }
+        let rows: Vec<[i32; 4]> = (0..).map_while(|i| row(&format!("drow{i}"))).collect();
+        assert_eq!(rows.len(), 2, "{report}");
+        assert!(rows[0][1] >= rows[0][3], "a row is as high as its text: {report}");
+        assert_eq!(rows[1][0] - rows[0][0], rows[0][1], "rows follow each other: {report}");
+        for i in 0..2 {
+            let [lvm, gdi, ..] = row(&format!("strw{i}")).expect("LVM_GETSTRINGWIDTH");
+            assert_eq!(lvm, gdi, "LVM_GETSTRINGWIDTH {i}: {report}");
+        }
+        let [c0, c1, c2, widest] = row("cols").expect("the columns");
+        assert_eq!(c1, widest + 12, "the autosized column: {report}");
+        assert_eq!(row("hit").map(|h| (h[0], h[1])), Some((1, 1)), "{report}");
+        let dark = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80);
+        let body = dy + rows[0][0]..(dy + rows[1][0] + rows[1][1]).min(dy + dh);
+        let past = (dx + c0 + c1 + c2..dx + dw).filter(|&x| body.clone().any(|y| dark(x, y))).count();
+        assert_eq!(past, 0, "no text past the last column: {report}");
+        let label = (dx..dx + c0).filter(|&x| (dy + rows[0][0]..dy + rows[0][0] + rows[0][1]).any(|y| dark(x, y))).count() as i32;
+        assert!(label >= rows[0][2] / 2, "the first row's label is drawn ({label} inked columns): {report}");
+    }
     let _ = fs::remove_dir_all(&drive);
 }
 
