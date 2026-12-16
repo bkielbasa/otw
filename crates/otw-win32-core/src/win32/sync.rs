@@ -27,6 +27,24 @@ const WAIT_FAILED: u32 = u32::MAX;
 const INFINITE: u32 = u32::MAX;
 const STILL_ACTIVE: u32 = 0x103;
 const CREATE_SUSPENDED: u32 = 0x4;
+/// CreateThread's flag that makes its stack size the reserve.
+const STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 0x1_0000;
+/// A thread's stack reserve: a program's default (its SizeOfStackReserve,
+/// which linkers make 1 MB), and the step a larger one is rounded to.
+const STACK_RESERVE: u32 = 0x10_0000;
+
+/// The stack (reserved) a new thread gets for CreateThread's size and
+/// flags. Without STACK_SIZE_PARAM_IS_A_RESERVATION the size is what is
+/// committed at first, and the thread still has the default reserve to
+/// grow into (more, rounded up to 1 MB, for a larger size). LibreOffice
+/// starts threads with 64 KB through _beginthreadex: given only that,
+/// one of them wrote past its stack on bare metal (#482).
+fn thread_stack(size: u32, flags: u32) -> u32 {
+    if size != 0 && flags & STACK_SIZE_PARAM_IS_A_RESERVATION != 0 {
+        return size;
+    }
+    size.max(1).div_ceil(STACK_RESERVE).saturating_mul(STACK_RESERVE)
+}
 
 /// A waitable object.
 #[derive(Clone, Debug)]
@@ -3210,7 +3228,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 token
             };
             let start = ctx.builtin_proc("OTW_ThreadStart");
-            let stack = if args[1] == 0 { 0x10_0000 } else { args[1] };
+            let stack = thread_stack(args[1], args[4]);
             let Some(id) = memory.create_thread(start, token, stack) else {
                 ctx.shared.borrow_mut().last_error = 8;
                 return ok(0);
@@ -5048,6 +5066,8 @@ mod tests {
         bytes: HashMap<u32, u8>,
         resumed: Option<crate::win32::Resume>,
         resumed_full: Option<crate::kernel::memory::FullRegisters>,
+        /// The stack size each thread was created with.
+        stacks: Vec<u32>,
     }
 
     impl GuestMemory for Thread {
@@ -5072,7 +5092,8 @@ mod tests {
         fn map_region(&mut self, preferred: u32, _size: u32) -> Option<u32> {
             Some(preferred)
         }
-        fn create_thread(&mut self, _entry: u32, _param: u32, _stack_size: u32) -> Option<u32> {
+        fn create_thread(&mut self, _entry: u32, _param: u32, stack_size: u32) -> Option<u32> {
+            self.stacks.push(stack_size);
             Some(8)
         }
         fn registers(&mut self) -> Option<crate::kernel::memory::Registers> {
@@ -5094,6 +5115,18 @@ mod tests {
         fn request_resume_full(&mut self, registers: crate::kernel::memory::FullRegisters) {
             self.resumed_full = Some(registers);
         }
+    }
+
+    #[test]
+    fn a_thread_s_stack_size_is_committed_out_of_a_reserve() {
+        // #482: LibreOffice's _beginthreadex(64 KB) threads need more than
+        // 64 KB; on Windows that size is only the first commit.
+        let ctx = context(true, true);
+        let mut memory = Thread { x64: true, ..Default::default() };
+        for (size, flags) in [(0, 0), (0x1_0000, 0), (0x10_0000, 0), (0x18_0000, 0), (0x1_0000, STACK_SIZE_PARAM_IS_A_RESERVATION), (0, STACK_SIZE_PARAM_IS_A_RESERVATION)] {
+            assert_ne!(dispatch(&ctx, &mut memory, "CreateThread", &[0, size, 0x40_1000, 0, flags, 0]).unwrap().value, 0);
+        }
+        assert_eq!(memory.stacks, [0x10_0000, 0x10_0000, 0x10_0000, 0x20_0000, 0x1_0000, 0x10_0000]);
     }
 
     /// CreateThread(start, parameter), then the new thread's first call.
