@@ -16,7 +16,8 @@
 //! It takes input: a click on the button and then Space (the button has
 //! the focus) each run its Click handler, which redraws the label as
 //! "Clicks: 1" and "Clicks: 2" (#58: the focus change the click makes
-//! used to throw out of AutomationPeer, #457).
+//! used to throw out of AutomationPeer, #457). Keys typed after a click
+//! in its text box go there.
 //!
 //! The program is self-contained (it carries Microsoft's .NET runtime), so
 //! it is built, not kept in the repository: scripts/build-dotnet-guests.sh
@@ -107,12 +108,13 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     let shot = shots.join("dotnet-wpf.ppm");
     let clicked = shots.join("dotnet-wpf-clicked.ppm");
     let spaced = shots.join("dotnet-wpf-space.ppm");
-    for path in [&shot, &clicked, &spaced] {
+    let typed = shots.join("dotnet-wpf-typed.ppm");
+    for path in [&shot, &clicked, &spaced, &typed] {
         let _ = fs::remove_file(path);
     }
     std::env::set_var(
         "OTW_INPUT",
-        format!("f OTW 60; t 5; s {}; m 104 222; d; u; t 5; s {}; k 32 #32; t 5; s {}; k 27; t 30", shot.display(), clicked.display(), spaced.display()),
+        format!("f OTW 60; t 5; s {}; m 104 222; d; u; t 5; s {}; k 32 #32; t 5; s {}; m 354 224; d; u; t 2; k 65 a; k 66 b; k 67 c; t 5; s {}; k 27; t 30", shot.display(), clicked.display(), spaced.display(), typed.display()),
     );
     // The program runs on a thread of its own, so that a run that never
     // ends fails the test in time rather than holding it: after its
@@ -168,6 +170,9 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     assert_eq!((bx + bw / 2, by + bh / 2), (104, 222), "where the script clicks");
     let clicks: Vec<&str> = lines.iter().copied().filter(|l| l.starts_with("click")).collect();
     assert_eq!(clicks, ["click 1", "click 2"], "{report}");
+    // A click in the text box gave it the focus and the keys typed "abc"
+    // there (WM_CHAR, from TranslateMessage).
+    assert!(lines.contains(&"typed abc"), "{report}");
 
     // What WPF drew (its software renderer, presented with BitBlt): the
     // white canvas, the red rectangle, the blue ellipse and the lime
@@ -222,6 +227,12 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     let (_, one) = split(ink(&read_ppm(&clicked).1));
     let (_, two) = split(ink(&read_ppm(&spaced).1));
     assert_ne!(one, two, "\"Clicks: 2\" after Space");
+    // The text box: empty at first, "abc" in it once typed.
+    let [tx, ty, tw, th] = place("box");
+    let letters = |pixels: &[u32]| (ty + 4..ty + th - 4).flat_map(|y| (tx + 4..tx + tw - 4).map(move |x| (x, y))).filter(|&(x, y)| (0..3).all(|i| pixels[y as usize * width + x as usize] >> (8 * i) & 0xFF < 0x60)).count();
+    assert_eq!(letters(&pixels), 0, "the empty text box");
+    let ink = letters(&read_ppm(&typed).1);
+    assert!(ink > 15, "{ink} dark pixels of \"abc\" in the text box");
     let _ = fs::remove_dir_all(&drive);
 }
 

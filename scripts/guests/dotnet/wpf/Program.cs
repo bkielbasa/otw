@@ -1,9 +1,9 @@
 // A .NET 8 WPF program for OTW's tests (#58): a window (code, no XAML)
 // with a text block, a red rectangle, a blue ellipse, a green polygon and
-// a button that counts its clicks. Escape closes it. With a file named on
-// the command line it writes there what happened ("started", "shown",
-// the window's title, the controls' places on the screen, "click N",
-// "closed"; "exception ..." for each exception WPF's dispatcher meets).
+// a button that counts its clicks and a text box. Escape closes it. With
+// a file named on the command line it writes there what happened
+// ("started", "shown", the window's title, the controls' places on the
+// screen, "click N", "typed TEXT" (the text box's text) and "closed"; "exception ..." for each exception WPF's dispatcher meets).
 // "--software" as a second argument asks for WPF's software renderer for
 // the whole process (RenderOptions.ProcessRenderMode).
 using System;
@@ -94,6 +94,10 @@ static class Program
         canvas.Children.Add(polygon);
         canvas.Children.Add(button);
         canvas.Children.Add(label);
+        // A text box to type into: what it holds when the window closes.
+        var box = new TextBox { Width = 120, Height = 24 };
+        Canvas.SetLeft(box, 250); Canvas.SetTop(box, 150);
+        canvas.Children.Add(box);
         var window = new Window
         {
             Title = "OTW WPF",
@@ -105,6 +109,7 @@ static class Program
             Content = canvas,
         };
         window.KeyDown += (s, e) => { if (e.Key == Key.Escape) window.Close(); };
+        window.Closed += (s, e) => Log("typed " + box.Text);
         window.ContentRendered += (s, e) =>
         {
             Log("shown");
@@ -114,7 +119,7 @@ static class Program
             var title = new StringBuilder(64);
             GetWindowTextW(source?.Handle ?? IntPtr.Zero, title, title.Capacity);
             Log("title " + title);
-            foreach (var (name, element) in new (string, FrameworkElement)[] { ("canvas", canvas), ("text", text), ("rectangle", rectangle), ("ellipse", ellipse), ("button", button), ("label", label) })
+            foreach (var (name, element) in new (string, FrameworkElement)[] { ("canvas", canvas), ("text", text), ("rectangle", rectangle), ("ellipse", ellipse), ("button", button), ("label", label), ("box", box) })
             {
                 var at = element.PointToScreen(new Point(0, 0));
                 Log($"{name} {(int)at.X} {(int)at.Y} {(int)element.ActualWidth} {(int)element.ActualHeight}");
