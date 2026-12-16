@@ -116,6 +116,11 @@ pub trait System: Send + Sync {
     fn memory(&self) -> Option<(u64, u64)> {
         None
     }
+    /// The volume holding `path`: its free and total bytes, and the
+    /// bytes of its clusters (what a file takes at the least).
+    fn disk_space(&self, _path: &str) -> Option<(u64, u64, u32)> {
+        None
+    }
     /// The Bluetooth adapter, if the machine has one OTW drives.
     fn bluetooth(&self) -> Option<&dyn super::bluetooth::Bluetooth> {
         None

@@ -236,6 +236,29 @@ pub fn drive_file_system(letter: u8) -> (String, String) {
     (kind, label)
 }
 
+/// A drive's free and total bytes and its cluster size, as the volume
+/// behind it says (#482: the 8 GB free OTW reported for a drive C: of
+/// 2 GB let LibreOffice's installer start an install that could not
+/// fit). None when unknown.
+pub fn drive_space(letter: u8) -> Option<(u64, u64, u32)> {
+    let root = root_of(letter)?;
+    crate::platform::load::disk_space(&root.to_string_lossy())
+}
+
+/// The drive letter a root path names (`C:\`, `d:`), its first byte (a
+/// unit, wide); C: for none or a path without one.
+pub fn root_letter(memory: &mut dyn crate::win32::GuestMemory, va: u32, wide: bool) -> u8 {
+    if va == 0 {
+        return b'C';
+    }
+    let bytes = memory.read_bytes(va, if wide { 4 } else { 2 }).unwrap_or_default();
+    let (first, second) = if wide { (bytes.first().copied(), bytes.get(2).copied()) } else { (bytes.first().copied(), bytes.get(1).copied()) };
+    match (first, second) {
+        (Some(letter), Some(b':')) if letter.is_ascii_alphabetic() => letter.to_ascii_uppercase(),
+        _ => b'C',
+    }
+}
+
 /// The host directory behind a drive letter.
 fn root_of(drive: u8) -> Option<PathBuf> {
     match drive.to_ascii_uppercase() {

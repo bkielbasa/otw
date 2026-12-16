@@ -412,7 +412,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(u32::from(removed))
         }
         "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" => {
-            let (free, total) = (8u64 << 30, 16u64 << 30);
+            // The volume's own numbers (#482); a drive whose volume does
+            // not say, 8 GB free of 16.
+            let letter = crate::win32::crt::root_letter(memory, args[0], name.ends_with('W'));
+            let (free, total) = crate::win32::crt::drive_space(letter).map_or((8u64 << 30, 16u64 << 30), |(free, total, _)| (free, total));
             for (index, value) in [(1, free), (2, total), (3, free)] {
                 if args[index] != 0 {
                     write_u64(memory, args[index], value);
@@ -729,6 +732,34 @@ mod tests {
         let contents: Vec<u8> = (0..(3 << 20) + 123).map(|i: u32| (i * 31 % 251) as u8).collect();
         std::fs::write(&path, &contents).unwrap();
         (path, contents)
+    }
+
+    /// #482: GetDiskFreeSpaceEx says what the volume behind the drive has
+    /// free, not a fixed 8 GB: an installer checks that its files fit.
+    #[test]
+    fn free_disk_space_is_the_volumes() {
+        let drive = crate::win32::crt::TestDir::drive("xp-disk-space");
+        let (free, total, cluster) = crate::platform::load::disk_space(&drive.to_string_lossy()).unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Process::default();
+        let root: Vec<u8> = "C:\\\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        memory.write_bytes(0x1000, &root).unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "GetDiskFreeSpaceExW", &[0x1000, 0x2000, 0x2008, 0x2010]).unwrap().value, 1);
+        let value = |memory: &mut Process, at: u32| memory.read_u64(at).unwrap();
+        let (caller_free, size, all_free) = (value(&mut memory, 0x2000), value(&mut memory, 0x2008), value(&mut memory, 0x2010));
+        assert_eq!(size, total);
+        // The host's other programs write meanwhile: near, not equal.
+        assert!(caller_free.abs_diff(free) < 1 << 30 && all_free == caller_free, "{caller_free} of {size}, {free} free");
+        assert_ne!((caller_free, size), (8 << 30, 16 << 30));
+        // GetDiskFreeSpace: in the volume's clusters, of 512-byte sectors.
+        assert_eq!(crate::win32::kernel32::dispatch(&ctx, &mut memory, "GetDiskFreeSpaceW", &[0x1000, 0x2100, 0x2104, 0x2108, 0x210C]).unwrap().value, 1);
+        let sectors = memory.read_u32(0x2100).unwrap();
+        assert_eq!((sectors, memory.read_u32(0x2104).unwrap()), (cluster / 512, 512));
+        assert_eq!(memory.read_u32(0x210C).unwrap() as u64, (total / cluster as u64).min(u32::MAX as u64));
+        assert_eq!(crate::win32::crt::root_letter(&mut memory, 0x1000, true), b'C');
+        memory.write_bytes(0x1100, b"d:\\\0").unwrap();
+        assert_eq!(crate::win32::crt::root_letter(&mut memory, 0x1100, false), b'D');
+        assert_eq!(crate::win32::crt::root_letter(&mut memory, 0, false), b'C');
     }
 
     #[test]

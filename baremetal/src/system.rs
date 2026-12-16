@@ -249,6 +249,20 @@ impl System for Kernel {
         Some((total as u64, free as u64))
     }
 
+    fn disk_space(&self, path: &str) -> Option<(u64, u64, u32)> {
+        // Drive C:'s free clusters (#482); read-only, what it keeps in
+        // memory may grow to the memory free.
+        on_drive(path)?;
+        let drive = self.drive.as_ref()?;
+        let cluster = drive.cluster_size();
+        let total = drive.cluster_count() as u64 * cluster as u64;
+        if !drive.writable() {
+            return Some(((crate::memory().1 as u64).min(total), total, cluster));
+        }
+        let free = drive.free_cluster_count().ok()? as u64 * cluster as u64;
+        Some((free, total, cluster))
+    }
+
     fn bluetooth(&self) -> Option<&dyn otw_vm::platform::bluetooth::Bluetooth> {
         Some(&crate::bluetooth::Kernel)
     }

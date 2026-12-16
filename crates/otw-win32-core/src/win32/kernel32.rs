@@ -1711,9 +1711,16 @@ pub fn dispatch(
             set_error(ctx, 2);
             ok(0)
         }
-        // The root path does not matter: one drive size for all.
+        // The volume's free and total space, in its clusters of 512-byte
+        // sectors (#482); a drive whose volume does not say, 800 MB free
+        // of 1 GB in clusters of 4 KiB.
         "GetDiskFreeSpaceA" | "GetDiskFreeSpaceW" => {
-            for (index, value) in [8u32, 512, 200_000, 250_000].iter().enumerate() {
+            let letter = crate::win32::crt::root_letter(memory, args[0], name.ends_with('W'));
+            let clusters = |bytes: u64, cluster: u32| (bytes / cluster.max(512) as u64).min(u32::MAX as u64) as u32;
+            let (sectors, free, total) = crate::win32::crt::drive_space(letter)
+                .map(|(free, total, cluster)| (cluster.max(512) / 512, clusters(free, cluster), clusters(total, cluster)))
+                .unwrap_or((8, 200_000, 250_000));
+            for (index, value) in [sectors, 512, free, total].iter().enumerate() {
                 if args[index + 1] != 0 {
                     let _ = memory.write_u32(args[index + 1], *value);
                 }

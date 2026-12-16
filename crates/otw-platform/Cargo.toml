@@ -12,8 +12,9 @@ hashbrown = { version = "0.15", default-features = false, features = ["default-h
 # Floating point functions without std (unused with std).
 libm = "0.2"
 
-# The host's memory figures (macOS's sysctls; Linux reads /proc).
-[target.'cfg(target_os = "macos")'.dependencies]
+# The host's memory figures (macOS's sysctls; Linux reads /proc) and its
+# volumes' free space (statvfs).
+[target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
 
 [features]

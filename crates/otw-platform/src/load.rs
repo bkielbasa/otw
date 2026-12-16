@@ -126,6 +126,34 @@ pub fn memory() -> Option<(u64, u64)> {
     }
 }
 
+/// The volume holding `path` (a directory on the system's drive): its
+/// free and total bytes, as a program may still write them, and the size
+/// of its clusters, the least a file takes (#482: `GetDiskFreeSpaceEx`
+/// said 8 GB free of a drive C: of 2 GB, and LibreOffice's installer
+/// filled it).
+pub fn disk_space(path: &str) -> Option<(u64, u64, u32)> {
+    #[cfg(not(feature = "std"))]
+    return super::bare::system().disk_space(path);
+    #[cfg(all(feature = "std", unix))]
+    {
+        let path = ::std::ffi::CString::new(path).ok()?;
+        // SAFETY: statvfs fills the zeroed structure it is given.
+        unsafe {
+            let mut stat: libc::statvfs = core::mem::zeroed();
+            if libc::statvfs(path.as_ptr(), &mut stat) != 0 {
+                return None;
+            }
+            let unit = stat.f_frsize as u64;
+            Some((stat.f_bavail as u64 * unit, stat.f_blocks as u64 * unit, (stat.f_frsize as u32).max(512)))
+        }
+    }
+    #[cfg(all(feature = "std", not(unix)))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
@@ -136,5 +164,13 @@ mod tests {
             assert!(total > 0);
             assert!(free <= total);
         }
+    }
+
+    #[test]
+    fn the_host_drive_has_space() {
+        let (free, total, cluster) = disk_space(env!("CARGO_MANIFEST_DIR")).unwrap();
+        assert!(total > 0 && free <= total, "{free} of {total}");
+        assert!(cluster.is_power_of_two() && cluster >= 512, "{cluster}");
+        assert!(disk_space("/no/such/folder/here").is_none());
     }
 }
