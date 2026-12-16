@@ -10,6 +10,13 @@ use super::io;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ThreadId(u64);
 
+impl ThreadId {
+    /// The number the kernel knows the thread by (its task's id).
+    pub fn as_u64(&self) -> u64 {
+        self.0
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Thread {
     id: ThreadId,

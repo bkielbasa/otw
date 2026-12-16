@@ -115,6 +115,78 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
     }))
 }
 
+/// Where task `id` is and what it does, for a report that found a lock
+/// held for good (#472): running on a CPU, ready, asleep (or waiting on a
+/// word), or not found (ended or given up); its process, the import it
+/// serves (an `IatEntry` of its runner, 0: none), its profile tag, the
+/// kernel-wide locks it holds, and (switched out) the return addresses
+/// into the kernel's image on its kernel stack, as offsets from the
+/// image's base.
+pub struct Described {
+    pub place: alloc::string::String,
+    pub pid: u32,
+    pub call: usize,
+    pub tag: usize,
+    pub locks: u32,
+    pub stack: Vec<u64>,
+}
+
+pub fn describe(id: u64) -> Option<Described> {
+    let of = |task: *mut Task, place: alloc::string::String| {
+        // SAFETY: a task listed where it was found, read while the list
+        // (or, running, its CPU) has it.
+        let t = unsafe { &*task };
+        Described { place, pid: t.pid, call: t.call, tag: t.tag, locks: t.locks, stack: Vec::new() }
+    };
+    for (index, current) in CURRENT.iter().enumerate() {
+        let task = current.load(Ordering::SeqCst);
+        if !task.is_null() && unsafe { (*task).id } == id {
+            return Some(of(task, alloc::format!("running on CPU {index}")));
+        }
+    }
+    let scan = |task: *mut Task| -> Vec<u64> {
+        // SAFETY: switched out and kept so (its list is locked): its
+        // stack from its saved pointer up is not changing.
+        let t = unsafe { &*task };
+        let Some(stack) = t.stack.as_ref() else { return Vec::new() };
+        let (low, high) = (stack.as_ptr() as u64, stack.as_ptr() as u64 + stack.len() as u64);
+        let (base, size) = crate::profile::image_range();
+        let mut found = Vec::new();
+        let mut at = t.rsp.max(low) & !7;
+        while at + 8 <= high && found.len() < 64 {
+            let word = unsafe { core::ptr::read(at as *const u64) };
+            if word > base && word < base + size {
+                found.push(word - base);
+            }
+            at += 8;
+        }
+        found
+    };
+    for task in READY.lock().iter() {
+        if unsafe { (*task.0).id } == id {
+            let mut d = of(task.0, alloc::string::String::from("ready"));
+            d.stack = scan(task.0);
+            return Some(d);
+        }
+    }
+    let sleeping = SLEEPING.lock();
+    for task in sleeping.iter() {
+        if unsafe { (*task.0).id } == id {
+            let due = unsafe { (*task.0).wake_at.load(Ordering::SeqCst) };
+            let word = WAITERS.lock().iter().find(|(_, t)| t.0 == task.0).map(|(k, _)| *k);
+            let left = due.saturating_sub(apic::now_us());
+            let place = match word {
+                Some(word) => alloc::format!("waiting on the word at {word:#x} (for {} ms more at most)", left / 1000),
+                None => alloc::format!("asleep (for {} ms more)", left / 1000),
+            };
+            let mut d = of(task.0, place);
+            d.stack = scan(task.0);
+            return Some(d);
+        }
+    }
+    None
+}
+
 /// The running task.
 pub fn current() -> &'static mut Task {
     unsafe { &mut *CURRENT[cpu()].load(Ordering::SeqCst) }

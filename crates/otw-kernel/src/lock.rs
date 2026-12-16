@@ -582,6 +582,11 @@ impl BigLock {
         format!("held by {thread:?} {depth} deep, taken at {at:?}, in {what}")
     }
 
+    /// The thread holding it (none: free).
+    pub fn holder(&self) -> Option<ThreadId> {
+        self.owner.lock().unwrap_or_else(|p| p.into_inner()).thread
+    }
+
     /// Whether this host thread holds it (what everything touching the
     /// process's state — not thread-safe — must check first).
     pub fn held(&self) -> bool {
@@ -935,6 +940,7 @@ mod tests {
         let lock = BigLock::new();
         let free = lock.holder_said();
         assert!(free.starts_with("held by None 0 deep"), "{free}");
+        assert_eq!(lock.holder(), None);
         let (taken, done) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
         let holder = {
             let lock = lock.clone();
@@ -950,6 +956,8 @@ mod tests {
         let id = taken.1.recv().unwrap();
         assert!(Hold::try_urgent(&lock).is_none(), "a look does not wait for a held lock");
         assert!(lock.holder_said().starts_with(&format!("held by Some({id:?}) 2 deep")), "{}", lock.holder_said());
+        // The holder itself, for the report to say what its task does (#472).
+        assert_eq!(lock.holder(), Some(id));
         done.0.send(()).unwrap();
         holder.join().unwrap();
         assert!(Hold::try_urgent(&lock).is_some());

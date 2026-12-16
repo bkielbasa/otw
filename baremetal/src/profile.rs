@@ -76,6 +76,17 @@ fn image_base() -> u64 {
     core::ptr::addr_of!(__ImageBase) as u64
 }
 
+/// The kernel's image in memory: its base and size (the PE header's
+/// SizeOfImage), for telling return addresses into it on a stack.
+pub fn image_range() -> (u64, u64) {
+    let base = image_base();
+    // SAFETY: the image's own headers, mapped for good.
+    unsafe {
+        let pe = base + core::ptr::read_unaligned((base + 0x3C) as *const u32) as u64;
+        (base, core::ptr::read_unaligned((pe + 24 + 56) as *const u32) as u64)
+    }
+}
+
 /// A sample: kind, task, address or tag, address space.
 pub struct Sample {
     pub kind: u64,

@@ -148,6 +148,9 @@ pub fn report() {
         let Some(_hold) = hold else {
             if !runner.lock.abandoned() {
                 lines.push(alloc::format!("OTW kernel: [threads] {}: its lock is {}", runner.name, runner.lock.holder_said()));
+                if let Some(holder) = runner.lock.holder() {
+                    lines.push(describe_task(holder.as_u64()));
+                }
             }
             continue;
         };
@@ -211,6 +214,24 @@ pub fn report() {
         log!("{line}");
         crate::sched::yield_now();
     }
+}
+
+/// What task `id` (a lock's holder) is doing, for the status report
+/// (#472).
+fn describe_task(id: u64) -> String {
+    let Some(d) = crate::sched::describe(id) else {
+        return alloc::format!("OTW kernel: [threads]   task {id} is not running, ready or asleep (ended or given up)");
+    };
+    let call = if d.call == 0 { String::from("none") } else { otw_vm::kernel::iat::call_name(unsafe { &*(d.call as *const IatEntry) }) };
+    let tag = crate::profile::name(d.tag);
+    let stack: Vec<String> = d.stack.iter().map(|o| alloc::format!("{o:#x}")).collect();
+    alloc::format!(
+        "OTW kernel: [threads]   task {id} is {}, process {:#x}, in {call}, doing {tag:?}, {} kernel locks; kernel stack: {}",
+        d.place,
+        d.pid,
+        d.locks,
+        stack.join(" ")
+    )
 }
 
 /// Where the CPUs' time went since the last report (OTW_PROFILE): idle,
