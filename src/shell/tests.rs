@@ -2905,3 +2905,51 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
     assert_eq!(master(), (percent as f32 / 100.0, true));
     crate::audio::mixer::with(|m| m.set_master(1.0, false));
 }
+
+#[test]
+fn the_system_offers_a_file_and_yes_opens_it() {
+    // The report of the kernel's last stop (#28): copied to C:\OTW, and
+    // offered at the next start.
+    let mut f = fixture("offer-file");
+    std::fs::create_dir_all(f.root.join("C/OTW")).unwrap();
+    std::fs::write(f.root.join("C/OTW/CRASH.TXT"), b"OTW has stopped.").unwrap();
+    let path = vec![String::from("OTW"), String::from("CRASH.TXT")];
+    f.shell.offer_to_open("OTW stopped unexpectedly", "Show its report?", path.clone());
+    assert_eq!(f.shell.dialog_title(), Some("OTW stopped unexpectedly"));
+    let no = f.shell.dialog_button_rect("No").unwrap();
+    click(&mut f.shell, center(no));
+    assert_eq!(f.shell.dialog_title(), None);
+    assert!(f.shell.take_launch().is_none(), "No opens nothing");
+    f.shell.offer_to_open("OTW stopped unexpectedly", "Show its report?", path);
+    let yes = f.shell.dialog_button_rect("Yes").unwrap();
+    click(&mut f.shell, center(yes));
+    let launch = f.shell.take_launch().expect("the report opens");
+    assert_eq!(launch.path, "\\WINDOWS\\NOTEPAD.EXE");
+    assert!(launch.arguments.contains("CRASH.TXT"), "{}", launch.arguments);
+}
+
+#[test]
+fn a_program_that_stopped_working_is_told_with_one_answer_to_close_it() {
+    let mut f = fixture("stopped");
+    let crash = crate::win32::werfault::Crash {
+        program: String::from("CRASH.EXE"),
+        code: 0xC000_0005,
+        address: 0x40_1234,
+        place: Some(String::from("CRASH.EXE+0x1234")),
+        dump: None,
+    };
+    let (title, text) = crate::win32::werfault::dialog(&crash);
+    f.shell.show_stopped(&title, &text);
+    assert_eq!(f.shell.dialog_title(), Some("CRASH.EXE"));
+    let lines = &f.shell.dialog.as_ref().unwrap().lines;
+    assert_eq!(lines[0], "CRASH.EXE has stopped working");
+    assert!(lines.iter().any(|l| l.contains("0xc0000005")), "{lines:?}");
+    assert!(f.shell.dialog_button_rect("Yes").is_none());
+    let close = f.shell.dialog_button_rect("Close program").expect("its one answer");
+    click(&mut f.shell, center(close));
+    assert_eq!(f.shell.dialog_title(), None);
+    // Enter closes it too.
+    f.shell.show_stopped(&title, &text);
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.dialog_title(), None);
+}

@@ -406,6 +406,9 @@ enum Confirmed {
     Elevate(Elevated, String),
     /// End a process and those it started (Task Manager).
     EndTree(u32),
+    /// Open a file the system offers to show (the report of the kernel's
+    /// last stop, #28).
+    Show(VolPath),
 }
 
 enum DialogKind {
@@ -420,6 +423,9 @@ enum DialogKind {
     Overwrite,
     /// A program's window does not respond (its process): close it, or wait?
     Hung(u32),
+    /// A program stopped working (an exception nobody handled, #28): its
+    /// one answer closes it.
+    Stopped,
 }
 
 struct Dialog {
@@ -1276,6 +1282,18 @@ impl Shell {
         self.message(title, text);
     }
 
+    /// "<program> has stopped working" (#28): Windows Error Reporting's
+    /// dialog, whose one answer closes the program (ended already).
+    pub fn show_stopped(&mut self, title: &str, text: &str) {
+        self.dialog = Some(self.make_dialog(title, text, DialogKind::Stopped));
+    }
+
+    /// A question from the system whose Yes opens `path` (a file on drive
+    /// C:, from its root), e.g. the report of the kernel's last stop.
+    pub fn offer_to_open(&mut self, title: &str, text: &str, path: VolPath) {
+        self.dialog = Some(self.make_dialog(title, text, DialogKind::Confirm(Confirmed::Show(path))));
+    }
+
     /// The running program exited: take the focus back and show any files
     /// it saved.
     pub fn program_exited(&mut self, error: Option<String>) {
@@ -1755,7 +1773,7 @@ impl Shell {
     }
 
     fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
-        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_)) {
+        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped) {
             440
         } else if text_width(&bytes(text)) > 600 {
             420
@@ -3305,6 +3323,7 @@ impl Shell {
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
             DialogKind::Run(_) | DialogKind::Extract { .. } => &[DialogButton::Ok, DialogButton::Cancel],
             DialogKind::Prompt(_) | DialogKind::Hung(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
+            DialogKind::Stopped => &[DialogButton::Choice(0)],
             DialogKind::Overwrite => &[DialogButton::Replace, DialogButton::Skip, DialogButton::ReplaceAll, DialogButton::Cancel],
         };
         let width = match &dialog.kind {
@@ -3315,13 +3334,13 @@ impl Shell {
                 .max()
                 .unwrap_or(75)
                 .max(75),
-            DialogKind::Hung(_) => 140,
+            DialogKind::Hung(_) | DialogKind::Stopped => 140,
             _ => 75,
         };
         let r = dialog.rect;
         let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_)) {
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -3412,6 +3431,7 @@ impl Shell {
             (DialogButton::Choice(index), DialogKind::Prompt(request)) => request.choices[index.min(1)].replace('&', "&&"),
             (DialogButton::Choice(0), DialogKind::Hung(_)) => "&Close the program".into(),
             (DialogButton::Choice(_), DialogKind::Hung(_)) => "&Wait".into(),
+            (DialogButton::Choice(_), DialogKind::Stopped) => "&Close program".into(),
             (DialogButton::Choice(_), _) => String::new(),
         }
     }
@@ -3531,6 +3551,7 @@ impl Shell {
                     let cancel = match dialog.kind {
                         DialogKind::Message => DialogButton::Ok,
                         DialogKind::Prompt(_) | DialogKind::Hung(_) => DialogButton::Choice(1),
+                        DialogKind::Stopped => DialogButton::Choice(0),
                         DialogKind::Overwrite | DialogKind::Extract { .. } => DialogButton::Cancel,
                         _ => DialogButton::No,
                     };
@@ -4073,6 +4094,7 @@ impl Shell {
             (DialogKind::Prompt(request), DialogButton::Choice(choice)) => self.answer_prompt(request.id, choice),
             (DialogKind::Hung(pid), DialogButton::Choice(0)) => self.end_processes(vec![pid], true),
             (DialogKind::Hung(pid), _) => self.waited.push(pid),
+            (DialogKind::Confirm(Confirmed::Show(path)), DialogButton::Yes) => self.open_path(path, 0),
             (DialogKind::Confirm(Confirmed::EndTree(pid)), DialogButton::Yes) => {
                 let tree = crate::win32::procs::tree(pid, &crate::win32::procs::snapshot());
                 self.end_processes(tree, true);
@@ -4120,6 +4142,7 @@ impl Shell {
         if let Some(dialog) = &mut self.dialog {
             let choice = match (&mut dialog.kind, key) {
                 (DialogKind::Hung(_), Key::Enter | Key::Escape) => Some(DialogButton::Choice(1)),
+                (DialogKind::Stopped, Key::Enter | Key::Escape) => Some(DialogButton::Choice(0)),
                 (_, Key::Enter) => Some(match dialog.kind {
                     DialogKind::Confirm(_) => DialogButton::Yes,
                     DialogKind::Prompt(_) => DialogButton::Choice(0),
