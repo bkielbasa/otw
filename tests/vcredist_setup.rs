@@ -132,7 +132,10 @@ fn vcredist_installs_is_found_installed_and_uninstalls() {
     for product in ["{43B0D101-A022-48F4-9D04-BA404CEB1D53}", "{86AB2CC9-08BD-4643-B0F9-F82D006D72FF}"] {
         assert!(otw_vm::win32::registry::query(&format!("{uninstall}\\{product}"), "DisplayName").is_some(), "{product} is registered");
     }
-    let (_, bundle) = otw_vm::win32::registry::query(&format!("{uninstall}\\{{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}}"), "DisplayName").expect("the bundle is registered");
+    // Burn's engine is a 32-bit program: the bundle's entry is in the
+    // 32-bit view, as on 64-bit Windows (#465).
+    let bundles = "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    let (_, bundle) = otw_vm::win32::registry::query(&format!("{bundles}\\{{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}}"), "DisplayName").expect("the bundle is registered");
     assert!(String::from_utf8_lossy(&bundle).contains("Visual C++"));
 
     // Again: everything is there already.
