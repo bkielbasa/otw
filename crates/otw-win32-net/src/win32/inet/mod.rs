@@ -11,6 +11,8 @@
 //!   request line with the whole URL for http, a CONNECT tunnel for
 //!   https), the exchange of a request for a response, redirects, and
 //!   the body as it is read;
+//! - [`autoproxy`]: proxy auto-config scripts fetched, kept and run
+//!   (`win32::pac`) for WinHTTP and for sessions with the user's settings;
 //! - [`handles`]: the program's HINTERNETs (sessions, connections,
 //!   requests); the API itself is `nt6::inet`.
 //!
@@ -26,6 +28,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod autoproxy;
 pub mod client;
 pub mod handles;
 pub mod http;

@@ -64,17 +64,26 @@ pub enum Proxy {
     Direct,
     /// A proxy list and a bypass list, as WinINet takes them.
     Named { list: String, bypass: String },
+    /// A proxy auto-config script's choice for each URL (#42), and what
+    /// to do when the script cannot be fetched or run.
+    AutoConfig { script: String, fallback: Box<Proxy> },
 }
 
 impl Proxy {
-    /// The user's settings (INTERNET_OPEN_TYPE_PRECONFIG). A proxy
-    /// auto-config script is not run: without a proxy server named, the
-    /// requests go directly.
-    pub fn preconfigured() -> Proxy {
+    /// The user's settings (INTERNET_OPEN_TYPE_PRECONFIG): their proxy
+    /// auto-config script when they set one and `autoproxy` allows it
+    /// (not INTERNET_OPEN_TYPE_PRECONFIG_WITH_NO_AUTOPROXY), with the
+    /// proxy server they named, or none, when the script fails, as
+    /// WinINet falls back.
+    pub fn preconfigured(autoproxy: bool) -> Proxy {
         let settings = crate::win32::netcfg::proxy::ProxySettings::load();
-        match settings.server {
+        let named = match settings.server {
             Some(list) if settings.enabled => Proxy::Named { list, bypass: settings.bypass.unwrap_or_default() },
             _ => Proxy::Direct,
+        };
+        match settings.autoconfig {
+            Some(script) if autoproxy => Proxy::AutoConfig { script, fallback: Box::new(named) },
+            _ => named,
         }
     }
 
@@ -83,6 +92,11 @@ impl Proxy {
         match self {
             Proxy::Direct => None,
             Proxy::Named { list, bypass } => crate::win32::netcfg::proxy::proxy_for(list, bypass, url.secure, &url.host),
+            // The script's first HTTP proxy (it is fetched directly).
+            Proxy::AutoConfig { script, fallback } => match super::autoproxy::proxy_list_for(script, &url.text(), "", CONNECT_TIMEOUT) {
+                Ok(list) => list.and_then(|list| list.split(';').find_map(crate::win32::pac::host_port)),
+                Err(_) => fallback.for_url(url),
+            },
         }
     }
 }

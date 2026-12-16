@@ -441,8 +441,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 // DIRECT.
                 1 => Proxy::Direct,
-                // PRECONFIG, PRECONFIG_WITH_NO_AUTOPROXY: the user's.
-                0 | 4 => Proxy::preconfigured(),
+                // PRECONFIG (with the user's script), and
+                // PRECONFIG_WITH_NO_AUTOPROXY: the user's.
+                0 | 4 => Proxy::preconfigured(p(1) == 0),
                 _ => return Some(fail(ctx, ERROR_INVALID_PARAMETER)),
             };
             let session = Session { agent, proxy, flags: p(4), callback: 0 };
@@ -840,7 +841,7 @@ fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, optio
             let (list, bypass) = (super::read_text(memory, list_at, wide), super::read_text(memory, bypass_at, wide));
             let proxy = match access {
                 3 if !list.is_empty() => Proxy::Named { list, bypass },
-                0 | 4 => Proxy::preconfigured(),
+                0 | 4 => Proxy::preconfigured(access == 0),
                 _ => Proxy::Direct,
             };
             with_handles(ctx, |handles| match handles.get_mut(handle).map(|e| &mut e.item) {

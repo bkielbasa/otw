@@ -1,31 +1,91 @@
 //! WinHTTP's proxy configuration: the user's Internet settings
 //! (WinHttpGetIEProxyConfigForCurrentUser) and the machine's default
 //! (WinHttp{Get,Set}DefaultProxyConfiguration), as Settings keeps them
-//! (`netcfg::proxy`). Qt's system proxy and others ask these. Strings are
-//! given in GlobalAlloc'd memory, for the caller's GlobalFree.
+//! (`netcfg::proxy`); and proxy auto-config (#42): sessions
+//! (WinHttpOpen, WinHttpSetTimeouts, WinHttpCloseHandle) to ask
+//! WinHttpGetProxyForUrl which proxy a script picks for a URL, the script
+//! found by WPAD (WinHttpDetectAutoProxyConfigUrl) or named. Qt's system
+//! proxy and others ask these. Strings are given in GlobalAlloc'd memory,
+//! for the caller's GlobalFree. Sessions make no requests yet.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use std::collections::BTreeMap;
+use std::time::Duration;
+
 use super::fail;
+use crate::win32::inet::autoproxy::{self, ERROR_AUTODETECTION_FAILED as ERROR_WINHTTP_AUTODETECTION_FAILED};
 use crate::win32::netcfg::proxy::{ProxySettings, WinHttpDefault};
 use crate::win32::{ApiContext, GuestMemory};
 
 const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_WINHTTP_AUTODETECTION_FAILED: u32 = 12180;
-/// WINHTTP_ACCESS_TYPE_NO_PROXY, _NAMED_PROXY.
+const ERROR_WINHTTP_INVALID_URL: u32 = 12005;
+const ERROR_WINHTTP_UNRECOGNIZED_SCHEME: u32 = 12006;
+/// WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, _NO_PROXY, _NAMED_PROXY,
+/// _AUTOMATIC_PROXY.
+const DEFAULT_PROXY: u32 = 0;
 const NO_PROXY: u32 = 1;
 const NAMED_PROXY: u32 = 3;
+const AUTOMATIC_PROXY: u32 = 4;
+/// WINHTTP_AUTOPROXY_AUTO_DETECT, _CONFIG_URL, _HOST_LOWERCASE.
+const AUTOPROXY_AUTO_DETECT: u32 = 1;
+const AUTOPROXY_CONFIG_URL: u32 = 2;
+const AUTOPROXY_HOST_LOWERCASE: u32 = 8;
+/// WINHTTP_AUTO_DETECT_TYPE_DHCP, _DNS_A.
+const DETECT_DHCP: u32 = 1;
+const DETECT_DNS_A: u32 = 2;
+/// WinHTTP's default connect timeout.
+const CONNECT_TIMEOUT_MS: u32 = 60_000;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "WinHttpGetIEProxyConfigForCurrentUser" | "WinHttpGetDefaultProxyConfiguration" | "WinHttpSetDefaultProxyConfiguration" => 1,
-        "WinHttpDetectAutoProxyConfigUrl" => 2,
+        "WinHttpCheckPlatform" => 0,
+        "WinHttpGetIEProxyConfigForCurrentUser" | "WinHttpGetDefaultProxyConfiguration" | "WinHttpSetDefaultProxyConfiguration" | "WinHttpCloseHandle" => 1,
+        "WinHttpDetectAutoProxyConfigUrl" | "WinHttpResetAutoProxy" => 2,
+        "WinHttpGetProxyForUrl" => 4,
+        "WinHttpOpen" | "WinHttpSetTimeouts" => 5,
         _ => return None,
     })
+}
+
+/// A session (WinHttpOpen).
+#[derive(Clone, Debug)]
+struct Session {
+    /// Connect timeout in milliseconds (WinHttpSetTimeouts).
+    connect_ms: u32,
+}
+
+/// The process's WinHTTP sessions.
+#[derive(Debug, Default)]
+pub struct Sessions {
+    next: u32,
+    open: BTreeMap<u32, Session>,
+}
+
+fn with_sessions<R>(ctx: &ApiContext, f: impl FnOnce(&mut Sessions) -> R) -> R {
+    f(ctx.shared.borrow_mut().ext.get_mut::<Sessions>())
+}
+
+fn program(ctx: &ApiContext) -> String {
+    let shared = ctx.shared.borrow();
+    if !shared.program_path.is_empty() {
+        return crate::win32::unicode::ansi_to_string(&shared.program_path);
+    }
+    drop(shared);
+    ctx.modules.borrow().first().map(|m| m.name.clone()).unwrap_or_default()
+}
+
+/// A timeout in milliseconds (0 and -1: a long wait).
+fn timeout(ms: u32) -> Duration {
+    match ms {
+        0 | u32::MAX => Duration::from_secs(600),
+        ms => Duration::from_millis(u64::from(ms)),
+    }
 }
 
 /// A string for the caller to free with GlobalFree (0 for none).
@@ -99,12 +159,118 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             WinHttpDefault { proxy, bypass }.save();
             1
         }
-        // (flags, &url): there is no WPAD to find one.
+        // (flags, &url): WPAD by DNS (`wpad.` and the DNS suffix and its
+        // parents); DHCP's option 252 is not asked for.
         "WinHttpDetectAutoProxyConfigUrl" => {
-            if p(1) != 0 {
-                let _ = memory.write_ptr(p(1), 0);
+            if p(0) & (DETECT_DHCP | DETECT_DNS_A) == 0 || p(1) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
-            fail(ctx, ERROR_WINHTTP_AUTODETECTION_FAILED)
+            let _ = memory.write_ptr(p(1), 0);
+            let found = if p(0) & DETECT_DNS_A != 0 { crate::win32::slow::blocking(ctx, autoproxy::detect) } else { None };
+            match found {
+                Some(url) => {
+                    let va = global_text(ctx, memory, Some(&url));
+                    let _ = memory.write_ptr(p(1), va);
+                    1
+                }
+                None => fail(ctx, ERROR_WINHTTP_AUTODETECTION_FAILED),
+            }
+        }
+        "WinHttpCheckPlatform" => 1,
+        // (agent, access type, proxy, bypass, flags)
+        "WinHttpOpen" => {
+            let access = p(1);
+            if !matches!(access, DEFAULT_PROXY | NO_PROXY | NAMED_PROXY | AUTOMATIC_PROXY) || (access == NAMED_PROXY && p(2) == 0) {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            with_sessions(ctx, |sessions| {
+                sessions.next = if sessions.next == 0 { 0x00DD_0004 } else { sessions.next + 4 };
+                sessions.open.insert(sessions.next, Session { connect_ms: CONNECT_TIMEOUT_MS });
+                sessions.next as u64
+            })
+        }
+        "WinHttpCloseHandle" => {
+            if with_sessions(ctx, |sessions| sessions.open.remove(&p(0))).is_none() {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            }
+            1
+        }
+        // (handle, resolve, connect, send, receive): -1 is infinite.
+        "WinHttpSetTimeouts" => {
+            if (1..=4).any(|i| (p(i) as i32) < -1) {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let set = with_sessions(ctx, |sessions| sessions.open.get_mut(&p(0)).map(|session| session.connect_ms = p(2)));
+            if set.is_none() {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            }
+            1
+        }
+        // (session, flags): the scripts kept are fetched again. Returns
+        // an error code.
+        "WinHttpResetAutoProxy" => {
+            if with_sessions(ctx, |sessions| sessions.open.contains_key(&p(0))) {
+                autoproxy::forget();
+                0
+            } else {
+                u64::from(ERROR_INVALID_HANDLE)
+            }
+        }
+        // (session, url, WINHTTP_AUTOPROXY_OPTIONS, WINHTTP_PROXY_INFO)
+        "WinHttpGetProxyForUrl" => {
+            let Some(session) = with_sessions(ctx, |sessions| sessions.open.get(&p(0)).cloned()) else {
+                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            };
+            if p(1) == 0 || p(2) == 0 || p(3) == 0 {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let url = super::read_text(memory, p(1), true);
+            // dwFlags, dwAutoDetectFlags, then lpszAutoConfigUrl (at 8 in
+            // both layouts).
+            let flags = memory.read_u32(p(2)).unwrap_or(0);
+            let detect = memory.read_u32(p(2) + 4).unwrap_or(0);
+            let script_at = memory.read_ptr(p(2) + 8).unwrap_or(0) as u32;
+            let named = if flags & AUTOPROXY_CONFIG_URL != 0 { Some(super::read_text(memory, script_at, true)) } else { None };
+            let detecting = flags & AUTOPROXY_AUTO_DETECT != 0;
+            if (!detecting && named.is_none())
+                || named.as_deref().is_some_and(str::is_empty)
+                || (detecting && detect & (DETECT_DHCP | DETECT_DNS_A) == 0)
+            {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+            }
+            let lower = url.to_ascii_lowercase();
+            if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+                return Some(fail(ctx, if url.contains("://") { ERROR_WINHTTP_UNRECOGNIZED_SCHEME } else { ERROR_WINHTTP_INVALID_URL }));
+            }
+            if crate::win32::pac::url_host(&url).is_none() {
+                return Some(fail(ctx, ERROR_WINHTTP_INVALID_URL));
+            }
+            let program = program(ctx);
+            let lowercase = flags & AUTOPROXY_HOST_LOWERCASE != 0;
+            let wait = timeout(session.connect_ms);
+            let result = crate::win32::slow::blocking(ctx, move || {
+                // WPAD first, then the script named.
+                let found = if detecting && detect & DETECT_DNS_A != 0 { autoproxy::detect() } else { None };
+                let mut last = ERROR_WINHTTP_AUTODETECTION_FAILED;
+                for script in found.into_iter().chain(named) {
+                    match autoproxy::proxy_list_with(&script, &url, lowercase, &program, wait) {
+                        Ok(list) => return Ok(list),
+                        Err(code) => last = code,
+                    }
+                }
+                Err(last)
+            });
+            match result {
+                Ok(list) => {
+                    let access = if list.is_some() { NAMED_PROXY } else { NO_PROXY };
+                    let proxy = global_text(ctx, memory, list.as_deref());
+                    let _ = memory.write_u32(p(3), access);
+                    let _ = memory.write_ptr(p(3) + size, proxy);
+                    let _ = memory.write_ptr(p(3) + 2 * size, 0);
+                    1
+                }
+                Err(code) => fail(ctx, code),
+            }
         }
         _ => return None,
     })
@@ -153,5 +319,135 @@ mod tests {
         assert_eq!(last_error(&ctx), ERROR_ACCESS_DENIED);
         assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[3, 0x400]), 0);
         assert_eq!(last_error(&ctx), ERROR_WINHTTP_AUTODETECTION_FAILED);
+    }
+
+    /// A server that answers every request with a proxy auto-config
+    /// script.
+    fn serve_script(script: &'static str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut request = [0u8; 2048];
+                let _ = stream.read(&mut request);
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{script}", script.len());
+            }
+        });
+        format!("http://127.0.0.1:{port}/proxy.pac")
+    }
+
+    const SCRIPT: &str = "function FindProxyForURL(url, host) {
+        if (isPlainHostName(host) || host == 'lower.example') return 'DIRECT';
+        if (shExpMatch(url, 'https://*')) return 'PROXY tls.example:3128; DIRECT';
+        return 'PROXY a.example:8080; PROXY b.example:8080';
+    }";
+
+    /// WinHttpGetProxyForUrl for `url` with `flags` and `script` (at
+    /// 0x2000): its result, and the access type and proxy it gave.
+    fn ask(ctx: &ApiContext, m: &mut Sparse, session: u64, url: &str, flags: u32, script: &str) -> (u64, u32, String) {
+        let text = |m: &mut Sparse, at: u32, t: &str| m.write_bytes(at, &super::super::testing::wide(t));
+        text(m, 0x1000, url);
+        text(m, 0x2000, script);
+        let _ = m.write_u32(0x500, flags);
+        let _ = m.write_u32(0x504, 0);
+        let _ = m.write_u64(0x508, 0x2000);
+        let _ = m.write_u32(0x600, 0xFFFF);
+        let _ = m.write_u64(0x608, 0xDEAD);
+        let result = call(ctx, m, "WinHttpGetProxyForUrl", &[session, 0x1000, 0x500, 0x600]);
+        let proxy = m.read_u64(0x608).unwrap() as u32;
+        let proxy = if proxy == 0 || result == 0 { String::new() } else { read_wide(m, proxy) };
+        (result, m.read_u32(0x600).unwrap(), proxy)
+    }
+
+    #[test]
+    fn a_script_picks_the_proxy_for_each_url() {
+        let _drive = crate::win32::netcfg::tests::Drive::new("winhttp-pac");
+        let (ctx, mut m): (ApiContext, Sparse) = x64();
+        let script = serve_script(SCRIPT);
+        assert_eq!(call(&ctx, &mut m, "WinHttpCheckPlatform", &[]), 1);
+        let session = call(&ctx, &mut m, "WinHttpOpen", &[0, NO_PROXY as u64, 0, 0, 0]);
+        assert_ne!(session, 0);
+        assert_eq!(call(&ctx, &mut m, "WinHttpSetTimeouts", &[session, 0, 5000, 5000, 5000]), 1);
+        assert_eq!(ask(&ctx, &mut m, session, "http://www.example.com/a", AUTOPROXY_CONFIG_URL, &script), (1, NAMED_PROXY, "a.example:8080;b.example:8080".into()));
+        assert_eq!(ask(&ctx, &mut m, session, "https://www.example.com/", AUTOPROXY_CONFIG_URL, &script), (1, NAMED_PROXY, "tls.example:3128".into()));
+        assert_eq!(ask(&ctx, &mut m, session, "http://intranet/", AUTOPROXY_CONFIG_URL, &script), (1, NO_PROXY, String::new()));
+        // The host as the URL has it, unless the program asks for it in
+        // lower case.
+        assert_eq!(ask(&ctx, &mut m, session, "http://LOWER.example/", AUTOPROXY_CONFIG_URL, &script).1, NAMED_PROXY);
+        assert_eq!(ask(&ctx, &mut m, session, "http://LOWER.example/", AUTOPROXY_CONFIG_URL | AUTOPROXY_HOST_LOWERCASE, &script).1, NO_PROXY);
+        // What is wrong with the call.
+        assert_eq!(ask(&ctx, &mut m, session, "ftp://x/", AUTOPROXY_CONFIG_URL, &script).0, 0);
+        assert_eq!(last_error(&ctx), ERROR_WINHTTP_UNRECOGNIZED_SCHEME);
+        assert_eq!(ask(&ctx, &mut m, session, "no url", AUTOPROXY_CONFIG_URL, &script).0, 0);
+        assert_eq!(last_error(&ctx), ERROR_WINHTTP_INVALID_URL);
+        assert_eq!(ask(&ctx, &mut m, session, "http://x/", 0, &script).0, 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        assert_eq!(ask(&ctx, &mut m, session, "http://x/", AUTOPROXY_CONFIG_URL, "").0, 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        assert_eq!(ask(&ctx, &mut m, 0x1234, "http://x/", AUTOPROXY_CONFIG_URL, &script).0, 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_HANDLE);
+        // Detection alone, with no WPAD server to find.
+        crate::win32::registry::set(crate::win32::netcfg::TCPIP, "Domain", 1, b"otw-test.invalid");
+        let _ = m.write_u32(0x500, AUTOPROXY_AUTO_DETECT);
+        let _ = m.write_u32(0x504, DETECT_DNS_A);
+        assert_eq!(call(&ctx, &mut m, "WinHttpGetProxyForUrl", &[session, 0x1000, 0x500, 0x600]), 0);
+        assert_eq!(last_error(&ctx), ERROR_WINHTTP_AUTODETECTION_FAILED);
+        assert_eq!(ask(&ctx, &mut m, session, "http://x/", AUTOPROXY_AUTO_DETECT, &script).0, 0, "no detect flags");
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        // A script that cannot be fetched, one that cannot be run.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert_eq!(ask(&ctx, &mut m, session, "http://x/", AUTOPROXY_CONFIG_URL, &format!("http://127.0.0.1:{closed}/x.pac")).0, 0);
+        assert_eq!(last_error(&ctx), autoproxy::ERROR_UNABLE_TO_DOWNLOAD_SCRIPT);
+        let broken = serve_script("function FindProxyForURL(url, host) { return isInNet(; }");
+        assert_eq!(ask(&ctx, &mut m, session, "http://x/", AUTOPROXY_CONFIG_URL, &broken).0, 0);
+        assert_eq!(last_error(&ctx), autoproxy::ERROR_BAD_AUTO_PROXY_SCRIPT);
+        assert_eq!(call(&ctx, &mut m, "WinHttpResetAutoProxy", &[session, 0]), 0);
+        assert_eq!(call(&ctx, &mut m, "WinHttpCloseHandle", &[session]), 1);
+        assert_eq!(call(&ctx, &mut m, "WinHttpCloseHandle", &[session]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_HANDLE);
+        assert_eq!(call(&ctx, &mut m, "WinHttpOpen", &[0, NAMED_PROXY as u64, 0, 0, 0]), 0, "a named proxy needs its name");
+        assert_eq!(call(&ctx, &mut m, "WinHttpOpen", &[0, 2, 0, 0, 0]), 0);
+    }
+
+    #[test]
+    fn a_32_bit_program_gets_the_proxy_in_its_layout() {
+        use super::super::testing::{call32, x86};
+        let _drive = crate::win32::netcfg::tests::Drive::new("winhttp-pac32");
+        let (ctx, mut m) = x86();
+        let script = serve_script(SCRIPT);
+        let session = call32(&ctx, &mut m, "winhttp.dll", "WinHttpOpen", &[0, NO_PROXY, 0, 0, 0]) as u32;
+        assert_ne!(session, 0);
+        m.write_bytes(0x1000, &super::super::testing::wide("http://www.example.com/"));
+        m.write_bytes(0x2000, &super::super::testing::wide(&script));
+        // WINHTTP_AUTOPROXY_OPTIONS: flags, detect flags, the script's
+        // address at 8; WINHTTP_PROXY_INFO: access, proxy at 4, bypass at 8.
+        let _ = m.write_u32(0x500, AUTOPROXY_CONFIG_URL);
+        let _ = m.write_u32(0x508, 0x2000);
+        assert_eq!(call32(&ctx, &mut m, "winhttp.dll", "WinHttpGetProxyForUrl", &[session, 0x1000, 0x500, 0x600]), 1);
+        assert_eq!(m.read_u32(0x600), Some(NAMED_PROXY));
+        let proxy = m.read_u32(0x604).unwrap();
+        assert_eq!(read_wide(&mut m, proxy), "a.example:8080;b.example:8080");
+        assert_eq!(m.read_u32(0x608), Some(0));
+    }
+
+    #[test]
+    fn wpad_finds_the_script_by_the_dns_suffix() {
+        // The hosts file names wpad.<suffix>, as a network's DNS would.
+        let drive = crate::win32::netcfg::tests::Drive::new("winhttp-wpad");
+        let etc = drive.0.join("WINDOWS").join("System32").join("drivers").join("etc");
+        std::fs::create_dir_all(&etc).unwrap();
+        std::fs::write(etc.join("hosts"), "127.0.0.1 wpad.eng.corp.example\n").unwrap();
+        crate::win32::netcfg::hosts::forget();
+        crate::win32::registry::set(crate::win32::netcfg::TCPIP, "Domain", 1, b"eng.corp.example");
+        let (ctx, mut m): (ApiContext, Sparse) = x64();
+        assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[u64::from(DETECT_DHCP | DETECT_DNS_A), 0x400]), 1);
+        let url = m.read_u64(0x400).unwrap() as u32;
+        assert_eq!(read_wide(&mut m, url), "http://wpad.eng.corp.example/wpad.dat");
+        assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[u64::from(DETECT_DHCP), 0x400]), 0, "DHCP's option is not asked");
+        assert_eq!(last_error(&ctx), ERROR_WINHTTP_AUTODETECTION_FAILED);
+        assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[0, 0x400]), 0, "no way to detect");
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
     }
 }
