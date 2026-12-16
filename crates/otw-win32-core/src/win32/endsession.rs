@@ -5,6 +5,13 @@
 //! `WM_ENDSESSION` (TRUE: the session ends; FALSE: it goes on after all)
 //! and the programs are ended.
 //!
+//! A program still busy with `WM_ENDSESSION` after the timeout holds the
+//! session up too, as on Windows since Vista: a Qt 6 program (NotepadNext)
+//! agrees to WM_QUERYENDSESSION and asks "Save file?" only once it is told
+//! the session ends, inside WM_ENDSESSION (#51). The user sees it among the
+//! programs that are still running and may go back; ended at once, its
+//! unsaved work would be lost unasked.
+//!
 //! The order of the messages is all here, over [`Messenger`]: the kernel
 //! delivers them to other processes (`xmsg`), the tests to pretend ones.
 
@@ -63,6 +70,9 @@ enum Phase {
     Asking { since: u64 },
     Blocked,
     Ending { since: u64 },
+    /// Programs still busy with WM_ENDSESSION after the timeout hold it
+    /// up: the user decides.
+    EndingBlocked,
     Done,
 }
 
@@ -93,6 +103,8 @@ pub struct EndSession {
     lparam: u32,
     /// Programs that do not answer are not waited for.
     force_if_hung: bool,
+    /// EWX_FORCE: programs are neither asked nor waited for.
+    forced: bool,
     cancelled: bool,
 }
 
@@ -108,6 +120,7 @@ impl EndSession {
             phase: Phase::Asking { since: now },
             lparam,
             force_if_hung,
+            forced: force,
             cancelled: false,
         };
         if force {
@@ -200,11 +213,28 @@ impl EndSession {
             }
             Phase::Ending { since } => {
                 let timed_out = now.saturating_sub(since) >= ANSWER_MS;
-                if !Self::collect(&mut self.states, true, timed_out, m) {
+                // Unless it is forced, a program still busy with
+                // WM_ENDSESSION is not given up on: it holds the session
+                // up (it may be asking whether to save).
+                let give_up = timed_out && (self.forced || self.force_if_hung);
+                if !Self::collect(&mut self.states, true, give_up, m) {
+                    if timed_out {
+                        self.phase = Phase::EndingBlocked;
+                        return self.step(m);
+                    }
                     return Progress::Ending;
                 }
                 self.phase = Phase::Done;
                 self.step(m)
+            }
+            Phase::EndingBlocked => {
+                // Those that answer (or end) meanwhile no longer hold it
+                // up; once none does, the session ends.
+                if Self::collect(&mut self.states, true, false, m) {
+                    self.phase = Phase::Done;
+                    return self.step(m);
+                }
+                Progress::Blocked(self.busy_ending(m))
             }
             Phase::Done if self.cancelled => Progress::Cancelled,
             Phase::Done => Progress::Finished(self.states.iter().map(|s| s.program.pid).collect()),
@@ -227,19 +257,58 @@ impl EndSession {
         out
     }
 
-    /// "Shut down anyway": the programs get WM_ENDSESSION and are ended.
+    /// The programs still busy with WM_ENDSESSION.
+    fn busy_ending(&self, m: &mut dyn Messenger) -> Vec<(u32, String, Holdup)> {
+        self.states
+            .iter()
+            .filter(|s| s.ends.iter().any(|a| matches!(a, Answer::Waiting(_))) && m.alive(s.program.pid))
+            .map(|s| (s.program.pid, s.program.name.clone(), Holdup::NotResponding))
+            .collect()
+    }
+
+    /// Stop waiting for the answers to WM_ENDSESSION.
+    fn abandon_ends(&mut self, m: &mut dyn Messenger) {
+        for state in &mut self.states {
+            for answer in &mut state.ends {
+                if let Answer::Waiting(id) = *answer {
+                    m.abandon(state.program.pid, id);
+                    *answer = Answer::Silent;
+                }
+            }
+        }
+    }
+
+    /// "Shut down anyway": the programs get WM_ENDSESSION and are ended
+    /// (those still busy with it, without waiting longer).
     pub fn force(&mut self, m: &mut dyn Messenger) {
-        if self.phase == Phase::Blocked {
-            self.send_end(true, m);
+        match self.phase {
+            Phase::Blocked => self.send_end(true, m),
+            Phase::EndingBlocked => {
+                self.abandon_ends(m);
+                self.phase = Phase::Done;
+            }
+            _ => {}
         }
     }
 
     /// "Cancel": the session goes on; the programs that agreed to end are
     /// told it does not (WM_ENDSESSION with FALSE).
+    ///
+    /// Once WM_ENDSESSION is out it cannot be taken back: going back while
+    /// a program is still busy with it (asking whether to save) leaves the
+    /// programs running, no longer waited for.
     pub fn cancel(&mut self, m: &mut dyn Messenger) {
-        if matches!(self.phase, Phase::Blocked | Phase::Asking { .. }) {
-            self.cancelled = true;
-            self.send_end(false, m);
+        match self.phase {
+            Phase::Blocked | Phase::Asking { .. } => {
+                self.cancelled = true;
+                self.send_end(false, m);
+            }
+            Phase::EndingBlocked => {
+                self.cancelled = true;
+                self.abandon_ends(m);
+                self.phase = Phase::Done;
+            }
+            _ => {}
         }
     }
 }
@@ -429,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_hangs_in_wm_endsession_is_not_waited_for_long() {
+    fn a_program_still_busy_with_wm_endsession_holds_the_session_up() {
         struct Stuck(Fake);
         impl Messenger for Stuck {
             fn send(&mut self, pid: u32, hwnd: u32, message: u32, wparam: u32, lparam: u32) -> u64 {
@@ -442,6 +511,9 @@ mod tests {
             fn answer(&mut self, id: u64) -> Option<u32> {
                 self.0.answer(id)
             }
+            fn abandon(&mut self, pid: u32, id: u64) {
+                self.0.abandon(pid, id)
+            }
             fn alive(&mut self, pid: u32) -> bool {
                 self.0.alive(pid)
             }
@@ -449,11 +521,105 @@ mod tests {
                 self.0.now
             }
         }
+        // Waited for (it may be asking whether to save), then named
+        // among the programs still running; "anyway" ends them.
         let mut stuck = Stuck(Fake::default());
         let mut session = EndSession::start(programs(), false, false, false, &mut stuck);
         assert_eq!(session.step(&mut stuck), Progress::Ending);
+        stuck.0.now = ANSWER_MS - 1;
         assert_eq!(session.step(&mut stuck), Progress::Ending);
-        stuck.0.now = 2 * ANSWER_MS;
+        stuck.0.now = ANSWER_MS;
+        let busy = vec![(1, "Notepad".into(), Holdup::NotResponding), (2, "Paint".into(), Holdup::NotResponding)];
+        assert_eq!(session.step(&mut stuck), Progress::Blocked(busy.clone()));
+        stuck.0.now = 10 * ANSWER_MS;
+        assert_eq!(session.step(&mut stuck), Progress::Blocked(busy));
+        session.force(&mut stuck);
         assert_eq!(session.step(&mut stuck), Progress::Finished(vec![1, 2]));
+        assert_eq!(stuck.0.abandoned.len(), 3, "each window's WM_ENDSESSION given up on");
+
+        // Forced if hung (the power button), it is not waited for long.
+        let mut stuck = Stuck(Fake::default());
+        let mut session = EndSession::start(programs(), false, false, true, &mut stuck);
+        assert_eq!(session.step(&mut stuck), Progress::Ending);
+        stuck.0.now = ANSWER_MS;
+        assert_eq!(session.step(&mut stuck), Progress::Finished(vec![1, 2]));
+    }
+
+    /// As NotepadNext (Qt 6) does: it agrees to WM_QUERYENDSESSION, then,
+    /// told the session ends, asks "Save file?" inside WM_ENDSESSION.
+    struct AsksOnEnd {
+        fake: Fake,
+        /// WM_ENDSESSION's id of the window that asks.
+        asking: Option<u64>,
+    }
+
+    impl Messenger for AsksOnEnd {
+        fn send(&mut self, pid: u32, hwnd: u32, message: u32, wparam: u32, lparam: u32) -> u64 {
+            let id = self.fake.send(pid, hwnd, message, wparam, lparam);
+            if message == WM_ENDSESSION && wparam == 1 && hwnd == 0x11 {
+                self.fake.pending.insert(id, None);
+                self.asking = Some(id);
+            }
+            id
+        }
+        fn answer(&mut self, id: u64) -> Option<u32> {
+            self.fake.answer(id)
+        }
+        fn abandon(&mut self, pid: u32, id: u64) {
+            self.fake.abandon(pid, id)
+        }
+        fn alive(&mut self, pid: u32) -> bool {
+            self.fake.alive(pid)
+        }
+        fn now_ms(&mut self) -> u64 {
+            self.fake.now
+        }
+    }
+
+    #[test]
+    fn a_log_off_cancelled_while_a_program_asks_whether_to_save_keeps_the_session() {
+        let mut m = AsksOnEnd { fake: Fake::default(), asking: None };
+        let mut session = EndSession::start(programs(), true, false, false, &mut m);
+        assert_eq!(session.step(&mut m), Progress::Ending);
+        m.fake.now = ANSWER_MS;
+        assert_eq!(session.step(&mut m), Progress::Blocked(vec![(1, "Notepad".into(), Holdup::NotResponding)]));
+        session.cancel(&mut m);
+        assert_eq!(session.step(&mut m), Progress::Cancelled);
+        // Asked first, then told, each flagged as a log-off; nothing
+        // after the user went back (WM_ENDSESSION cannot be taken back).
+        let all: Vec<_> = m.fake.sent.iter().map(|&(h, msg, w, l)| (h, msg, w, l == ENDSESSION_LOGOFF)).collect();
+        assert_eq!(
+            all,
+            [
+                (0x10, WM_QUERYENDSESSION, 0, true),
+                (0x11, WM_QUERYENDSESSION, 0, true),
+                (0x20, WM_QUERYENDSESSION, 0, true),
+                (0x10, WM_ENDSESSION, 1, true),
+                (0x11, WM_ENDSESSION, 1, true),
+                (0x20, WM_ENDSESSION, 1, true),
+            ]
+        );
+        assert_eq!(m.fake.abandoned, [m.asking.unwrap()]);
+    }
+
+    #[test]
+    fn a_program_that_answers_after_asking_lets_the_session_end() {
+        let mut m = AsksOnEnd { fake: Fake::default(), asking: None };
+        let mut session = EndSession::start(programs(), true, false, false, &mut m);
+        assert_eq!(session.step(&mut m), Progress::Ending);
+        m.fake.now = ANSWER_MS;
+        assert!(matches!(session.step(&mut m), Progress::Blocked(_)));
+        // The user saved (or did not) in the program's own box: it returns.
+        let id = m.asking.unwrap();
+        m.fake.pending.insert(id, Some(0));
+        assert_eq!(session.step(&mut m), Progress::Finished(vec![1, 2]));
+        // Or it ended meanwhile.
+        let mut m = AsksOnEnd { fake: Fake::default(), asking: None };
+        let mut session = EndSession::start(programs(), true, false, false, &mut m);
+        session.step(&mut m);
+        m.fake.now = ANSWER_MS;
+        assert!(matches!(session.step(&mut m), Progress::Blocked(_)));
+        m.fake.dead.push(1);
+        assert_eq!(session.step(&mut m), Progress::Finished(vec![1, 2]));
     }
 }

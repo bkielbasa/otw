@@ -829,6 +829,12 @@ impl Kernel {
         self.top_levels.push(window);
     }
 
+    /// The top-level windows of process `pid` that are not message-only,
+    /// oldest first: what the end of the session asks (#51).
+    pub fn top_levels_of(&self, pid: u32) -> Vec<u32> {
+        self.top_levels.iter().filter(|w| w.pid == pid && !w.message_only).map(|w| w.hwnd).collect()
+    }
+
     /// A top-level window's title changed.
     /// The foreground window's class and title, when it is a top-level
     /// window there is (the scripted input's `f` step).
@@ -1718,6 +1724,20 @@ mod tests {
         assert!(registry().get(&(0x3940_0000, KEY_MESSAGES)).is_some_and(|p| p.len() == 1));
         drop(registered);
         assert!(registry().get(&(0x3940_0000, KEY_MESSAGES)).is_none());
+    }
+
+    #[test]
+    fn a_process_s_top_level_windows_are_those_the_session_s_end_asks() {
+        let mut k = Kernel::default();
+        let top = |hwnd, pid, message_only| TopLevel { hwnd, pid, class: "C".into(), title: String::new(), message_only };
+        k.add_top_level(top(0x10, 1, false));
+        k.add_top_level(top(0x20, 2, false));
+        k.add_top_level(top(0x11, 1, true));
+        k.add_top_level(top(0x12, 1, false));
+        assert_eq!(k.top_levels_of(1), [0x10, 0x12], "its own, not message-only, oldest first");
+        k.remove_window(0x10);
+        assert_eq!(k.top_levels_of(1), [0x12]);
+        assert!(k.top_levels_of(3).is_empty());
     }
 
     #[test]
