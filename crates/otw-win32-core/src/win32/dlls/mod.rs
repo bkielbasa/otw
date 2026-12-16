@@ -77,13 +77,13 @@ const WINDOWS_DLLS: &[&str] = &[
     "msvcp_win", "msvcp60", "msvcirt", "mfc30", "mfco30", "mfcans32", "mfcuia32", "mfcd30", "mfcn30",
     "authz", "avicap32", "avifil32", "bcp47langs", "bluetoothapis", "cabinet", "clbcatq", "comsvcs", "coremessaging",
     "cryptnet", "cryptui", "ctl3d32", "d3d10", "d3d10_1", "d3d10core", "d3d12", "d3d8", "dciman32", "ddraw",
-    "dhcpcsvc", "dinput", "dinput8", "dpapi", "dxcore", "dxva2", "esent", "evr", "faultrep", "fwpuclnt",
-    "gdi32full", "glu32", "hlink", "icm32", "icmp", "ieframe", "iertutil", "imagehlp", "inetmib1", "ksuser",
-    "mapi32", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
+    "dhcpcsvc", "dinput", "dinput8", "dpapi", "dxcore", "dxva2", "esent", "evr", "faultrep", "fontsub", "fwpuclnt",
+    "gdi32full", "glu32", "hlink", "httpapi", "icm32", "icmp", "ieframe", "iertutil", "imagehlp", "inetmib1", "ksuser",
+    "mapi32", "mfplay", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
     "netutils", "newdev", "ninput", "normaliz", "ntdsapi", "odbc32", "olecli32", "oledlg", "olepro32", "olesvr32",
     "olethk32", "opengl32", "pdh", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "samlib",
     "schannel", "sechost", "sfc", "sfc_os", "shdocvw", "shfolder", "slc", "srvcli", "sxs", "tapi32", "tbs",
-    "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "win32u", "windowscodecs", "winnsi", "winscard", "winsta",
+    "twinapi", "url", "usp10", "vssapi", "wbemprox", "wimgapi", "win32u", "windowscodecs", "winnsi", "winscard", "winsta",
     "wintypes", "winusb", "wkscli", "wlanapi", "wldap32", "ws2help", "wsnmp32", "xaudio2_8", "xaudio2_9",
     "xinput9_1_0", "xmllite",
 ];
@@ -307,6 +307,28 @@ mod tests {
         // A program's own DLLs are not.
         assert!(!builtin_dll("Qt6Core.dll"));
         assert!(!builtin_dll("libcrypto-1_1-x64.dll"));
+    }
+
+    /// #482: the system DLLs LibreOffice 26.8's soffice.bin and the DLLs
+    /// it loads with it (mergedlo.dll's 81 among them) import: all
+    /// Windows', so it starts.
+    #[test]
+    fn libreoffices_system_dlls_are_the_systems() {
+        let missing: Vec<&str> = [
+            "advapi32.dll", "api-ms-win-crt-convert-l1-1-0.dll", "api-ms-win-crt-environment-l1-1-0.dll",
+            "api-ms-win-crt-filesystem-l1-1-0.dll", "api-ms-win-crt-heap-l1-1-0.dll", "api-ms-win-crt-locale-l1-1-0.dll",
+            "api-ms-win-crt-math-l1-1-0.dll", "api-ms-win-crt-multibyte-l1-1-0.dll", "api-ms-win-crt-runtime-l1-1-0.dll",
+            "api-ms-win-crt-stdio-l1-1-0.dll", "api-ms-win-crt-string-l1-1-0.dll", "api-ms-win-crt-time-l1-1-0.dll",
+            "api-ms-win-crt-utility-l1-1-0.dll", "bcrypt.dll", "crypt32.dll", "d2d1.dll", "d3d9.dll", "dbghelp.dll",
+            "fontsub.dll", "gdi32.dll", "gdiplus.dll", "httpapi.dll", "iphlpapi.dll", "kernel32.dll", "mfplat.dll",
+            "mfplay.dll", "mfreadwrite.dll", "mpr.dll", "ncrypt.dll", "netapi32.dll", "ole32.dll", "oleaut32.dll",
+            "oledlg.dll", "propsys.dll", "secur32.dll", "setupapi.dll", "shell32.dll", "shlwapi.dll", "user32.dll",
+            "userenv.dll", "usp10.dll", "version.dll", "wer.dll", "winhttp.dll", "winmm.dll", "ws2_32.dll",
+        ]
+        .into_iter()
+        .filter(|dll| !builtin_dll(dll))
+        .collect();
+        assert!(missing.is_empty(), "not the system's: {missing:?}");
     }
 
     #[test]
