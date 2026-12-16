@@ -1,4 +1,7 @@
-//! URLMON's feature controls: the switches of Internet Explorer's engine
+//! URLMON's MIME type detection (`FindMimeFromData`) and its feature
+//! controls.
+//!
+//! The feature controls: the switches of Internet Explorer's engine
 //! (`INTERNETFEATURELIST`) that a program hosting the WebBrowser control
 //! turns on or off for its own process. Mozilla's NSIS WebBrowser plug-in
 //! (Firefox's stub installer) sets 27 of them in its DllMain, before it
@@ -21,6 +24,8 @@ use crate::win32::{ApiContext, GuestMemory};
 const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
 const E_FAIL: u64 = 0x8000_4005;
+const E_INVALIDARG: u64 = 0x8007_0057;
+const E_OUTOFMEMORY: u64 = 0x8007_000E;
 
 /// `FEATURE_ENTRY_COUNT`: features are numbered below it.
 pub const FEATURE_ENTRY_COUNT: u32 = 28;
@@ -81,10 +86,78 @@ impl Features {
     }
 }
 
+/// The MIME type of a file by its extension, as Windows' registry
+/// (HKCR\.ext Content Type) has the usual ones.
+fn mime_of_extension(url: &str) -> Option<&'static str> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let (_, extension) = name.rsplit_once('.')?;
+    Some(match extension.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jpe" => "image/jpeg",
+        "gif" => "image/gif",
+        "bmp" | "dib" => "image/bmp",
+        "ico" => "image/x-icon",
+        "tif" | "tiff" => "image/tiff",
+        "svg" => "image/svg+xml",
+        "wdp" | "jxr" => "image/vnd.ms-photo",
+        "htm" | "html" => "text/html",
+        "txt" => "text/plain",
+        "xml" => "text/xml",
+        "css" => "text/css",
+        "js" => "application/javascript",
+        "json" => "application/json",
+        "xaml" => "application/xaml+xml",
+        "pdf" => "application/pdf",
+        "zip" => "application/x-zip-compressed",
+        "exe" | "dll" => "application/x-msdownload",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "ttf" => "application/x-font-ttf",
+        _ => return None,
+    })
+}
+
+/// The MIME type of data by its first bytes (urlmon's sniffing of the
+/// kinds it knows).
+fn mime_of_data(data: &[u8]) -> Option<&'static str> {
+    let starts = |magic: &[u8]| data.starts_with(magic);
+    Some(if starts(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if starts(b"GIF87a") || starts(b"GIF89a") {
+        "image/gif"
+    } else if starts(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if starts(b"BM") && data.len() >= 14 {
+        "image/bmp"
+    } else if starts(b"%PDF") {
+        "application/pdf"
+    } else if starts(b"PK\x03\x04") {
+        "application/x-zip-compressed"
+    } else if starts(b"MZ") {
+        "application/x-msdownload"
+    } else {
+        return None;
+    })
+}
+
+/// What `FindMimeFromData` finds: the data's own kind first, then the
+/// URL's extension, then the type the caller proposed; with nothing to
+/// go on, None (E_FAIL).
+pub fn find_mime(url: Option<&str>, data: &[u8], proposed: Option<&str>) -> Option<String> {
+    mime_of_data(data)
+        .or_else(|| url.and_then(mime_of_extension))
+        .map(str::to_string)
+        .or_else(|| proposed.filter(|p| !p.is_empty()).map(str::to_string))
+        .or_else(|| (!data.is_empty()).then(|| "application/octet-stream".to_string()))
+}
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CoInternetSetFeatureEnabled" => 3,
         "CoInternetIsFeatureEnabled" => 2,
+        "FindMimeFromData" => 8,
         _ => return None,
     })
 }
@@ -101,6 +174,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CoInternetIsFeatureEnabled" => {
             let thread = memory.current_thread();
             ctx.shared.borrow().ext.get::<Features>().is_enabled(thread, p(0), p(1))
+        }
+        // (bind context, URL, buffer, size, proposed type, flags, &type,
+        // reserved): the type in a CoTaskMemAlloc'd string. WPF asks for
+        // a resource's type by its pack URI when it opens one (ILSpy's
+        // images, #58).
+        "FindMimeFromData" => {
+            let text = |memory: &mut dyn GuestMemory, at: u32| (at != 0).then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, at)));
+            let url = text(memory, p(1));
+            let proposed = text(memory, p(4));
+            let data = if p(2) != 0 && p(3) != 0 { memory.read_bytes(p(2), p(3).min(256) as usize).unwrap_or_default() } else { Vec::new() };
+            if p(6) == 0 {
+                return Some(E_INVALIDARG);
+            }
+            let Some(mime) = find_mime(url.as_deref(), &data, proposed.as_deref()) else {
+                let _ = memory.write_ptr(p(6), 0);
+                return Some(E_FAIL);
+            };
+            let units: Vec<u16> = mime.encode_utf16().collect();
+            let at = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2).unwrap_or(0);
+            if at == 0 {
+                return Some(E_OUTOFMEMORY);
+            }
+            crate::win32::unicode::write_wide(memory, at, &units, true);
+            let _ = memory.write_ptr(p(6), u64::from(at));
+            S_OK
         }
         _ => return None,
     })
@@ -158,6 +256,29 @@ mod tests {
         assert_eq!(features.is_enabled(1, 3, ON_THREAD), S_OK);
         assert_eq!(features.is_enabled(2, 3, ON_THREAD), S_FALSE);
         assert_eq!(features.is_enabled(1, 3, ON_PROCESS), S_FALSE);
+    }
+
+    #[test]
+    fn find_mime_from_data_goes_by_the_data_then_the_extension() {
+        // WPF opens ILSpy's images by pack URI and asks for their type
+        // (#58): by the URL's extension, with no data.
+        let (ctx, mut m) = x86();
+        let url: Vec<u8> = "pack://application:,,,/ILSpy;component/Images/Assembly.PNG".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x1000, &url).unwrap();
+        assert_eq!(call(&ctx, &mut m, "FindMimeFromData", &[0, 0x1000, 0, 0, 0, 0, 0x100, 0]), S_OK);
+        let out = m.read_u32(0x100).unwrap();
+        assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut m, out)), "image/png");
+        // The data's own kind wins over the extension.
+        m.write_bytes(0x2000, b"GIF89a\x01\x00").unwrap();
+        assert_eq!(call(&ctx, &mut m, "FindMimeFromData", &[0, 0x1000, 0x2000, 8, 0, 0, 0x100, 0]), S_OK);
+        let out = m.read_u32(0x100).unwrap();
+        assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut m, out)), "image/gif");
+        // Nothing to go on: E_FAIL (WPF then takes no type); no out pointer.
+        assert_eq!(find_mime(Some("pack://application:,,,/x.unknownext"), &[], None), None);
+        assert_eq!(find_mime(None, &[], Some("text/plain")).as_deref(), Some("text/plain"));
+        assert_eq!(find_mime(Some("file:///C:/a/b.xaml?x=1"), &[], None).as_deref(), Some("application/xaml+xml"));
+        assert_eq!(find_mime(None, &[1, 2, 3], None).as_deref(), Some("application/octet-stream"));
+        assert_eq!(call(&ctx, &mut m, "FindMimeFromData", &[0, 0x1000, 0, 0, 0, 0, 0, 0]), E_INVALIDARG);
     }
 
     /// 32-bit programs reach them through URLMON by name.
