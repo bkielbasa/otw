@@ -9888,6 +9888,42 @@ mod tests {
     }
 
     #[test]
+    fn a_click_into_the_active_focused_window_changes_no_win32_focus_or_activation() {
+        // #467: WPF keeps its element focus apart from Win32's. The click
+        // on a row of ILSpy's assembly tree reaches its one HWND (the
+        // window active and focused since it was shown) as WM_LBUTTONDOWN
+        // alone: no WM_MOUSEACTIVATE, no WM_KILLFOCUS/WM_SETFOCUS (which
+        // would run WPF's focus restoring, HwndKeyboardInputProvider's
+        // OnSetFocus). Each Focus() of a WPF element then asks
+        // GetFocus, SetFocus(itself), GetFocus: SetFocus of the window
+        // that already has the focus sends nothing and answers it, and
+        // GetFocus still names it, so WPF's AcquireFocus succeeds. That
+        // the first click there only activates the pane is ILSpy's own
+        // doing (AssemblyListPane focuses itself when its pane becomes
+        // active with nothing selected), as on Windows.
+        let ctx = windows_at(&[(0x1008, 10, 10, 750, 550)]);
+        let mut program = Program::default();
+        ctx.shared.borrow_mut().gui.windows[0].wndproc = PROGRAM_PROC;
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0x1008;
+        assert!(route_input(&ctx, &mut program, RawInput::Button { x: 100, y: 207, button: 0, down: true }));
+        let sent: Vec<u32> = program.sent.iter().map(|&(_, message, _, _)| message).collect();
+        for message in [WM_MOUSEACTIVATE, WM_ACTIVATE, WM_NCACTIVATE, WM_KILLFOCUS, WM_SETFOCUS] {
+            assert!(!sent.contains(&message), "{message:#x} sent: {sent:x?}");
+        }
+        let messages: Vec<u32> = take_all(&ctx, &mut program).iter().map(|&(_, message, _, _)| message).collect();
+        assert!(messages.contains(&WM_LBUTTONDOWN), "{messages:x?}");
+        program.sent.clear();
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut program, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        for _ in 0..2 {
+            assert_eq!(call("GetFocus", &[]), 0x1008);
+            assert_eq!(call("SetFocus", &[0x1008]), 0x1008, "the window that had it");
+            assert_eq!(call("GetFocus", &[]), 0x1008);
+            assert_eq!(call("GetActiveWindow", &[]), 0x1008);
+        }
+        assert_eq!(program.sent, [], "nothing sent to the window");
+    }
+
+    #[test]
     fn the_wheel_goes_to_the_window_with_the_mouse_captured_until_it_lets_go() {
         let ctx = windows_at(&[(0x10, 100, 100, 300, 200), (0x20, 600, 100, 100, 100)]);
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);
@@ -10018,7 +10054,9 @@ mod tests {
         fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
             assert_eq!(func, PROGRAM_PROC);
             self.sent.push((args[0], args[1], args[2], args[3]));
-            Some(0)
+            // A point is in the client area, as DefWindowProc answers for
+            // a window with no frame.
+            Some(if args[1] == WM_NCHITTEST { HTCLIENT as u32 } else { 0 })
         }
     }
 

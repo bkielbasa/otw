@@ -125,20 +125,28 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     let shots = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let shot = |name: &str| shots.join(format!("ilspy-{name}.ppm"));
     // The window is at (10, 10), 750 by 550 (ILSpy's first start); its
-    // assembly list is the runtime's eight assemblies, System.Linq third,
-    // WindowsBase sixth. A first click into the list (on WindowsBase)
-    // makes its pane the active one: on Windows it selects the row as
-    // well, here not yet (#467). Then expand System.Linq with a click on
-    // its expander, select it with a click (it is decompiled), move to its
-    // first child with Down and expand that with Right, open the File
-    // menu and close it with Escape, and type into the search pane the
-    // toolbar's magnifier opens.
-    let steps: [(&str, &str); 8] = [
+    // assembly list is the runtime's eight assemblies, System.Private.Uri
+    // second, System.Linq third, WindowsBase sixth. A first click into the
+    // list (on WindowsBase) only makes its pane the active one, as on
+    // Windows (#467): with nothing selected yet (a first start shows the
+    // About page), ILSpy 9.1's AssemblyListPane focuses itself as its pane
+    // becomes active, in the middle of the row's own Focus(), so
+    // ListBoxItem does not select the row. Then expand System.Linq with a
+    // click on its expander, select it with a click (it is decompiled),
+    // move to its first child with Down and expand that with Right. A
+    // click into the text view makes its tab the active pane again; now,
+    // with a node selected, ILSpy defers its focusing and one click on
+    // System.Private.Uri selects it. Then open the File menu and close it
+    // with Escape, and type into the search pane the toolbar's magnifier
+    // opens.
+    let steps: [(&str, &str); 10] = [
         ("f ILSpy 600; t 30", "main"),
         ("m 100 207; d; u; t 40", "active"),
         ("m 30 156; d; u; t 60", "expand"),
         ("m 100 156; d; u; t 80", "select"),
         ("k 40; t 20; k 39; t 20", "keys"),
+        ("m 500 400; d; u; t 20", "editor"),
+        ("m 100 139; d; u; t 40", "reselect"),
         ("m 30 41; d; u; t 10", "menu"),
         ("k 27; t 5", "closed"),
         ("m 630 70; d; u; t 20; k 85 U; k 82 r; k 73 i; t 40", "search"),
@@ -177,7 +185,8 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     std::thread::sleep(std::time::Duration::from_secs(2));
     let read = |name: &str| read_ppm(&shot(name));
     let (main, active, expand, select) = (read("main"), read("active"), read("expand"), read("select"));
-    let (keys, menu, closed, search) = (read("keys"), read("menu"), read("closed"), read("search"));
+    let (keys, editor, reselect) = (read("keys"), read("editor"), read("reselect"));
+    let (menu, closed, search) = (read("menu"), read("closed"), read("search"));
 
     // The main window, drawn: its tree's text, and the about page's
     // (dark text on the Light theme's text view).
@@ -214,9 +223,19 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     assert!(count(&area(&keys, metadata_row), |p| p == SELECTED) > 300, "Metadata selected");
     let below = [60, 180, 250, 170];
     assert!(changed(&area(&select, below), &area(&keys, below)) > 1500, "Metadata's children");
+    // A click into the text view: its tab active, the Assemblies pane not.
+    let decompiled_tab = [330, 95, 150, 15];
+    assert!(count(&area(&editor, caption), |p| p == ACTIVE) < 50 && count(&area(&editor, decompiled_tab), |p| p == ACTIVE) > 200, "the text view's tab active");
+    // One click on System.Private.Uri: the pane active again, the row
+    // selected and decompiled.
+    let uri_row = [60, 133, 210, 13];
+    assert!(count(&area(&editor, uri_row), |p| p == SELECTED) < 50, "System.Private.Uri not selected yet");
+    assert!(count(&area(&reselect, caption), |p| p == ACTIVE) > 400, "the Assemblies pane active again");
+    assert!(count(&area(&reselect, uri_row), |p| p == SELECTED) > 1000, "System.Private.Uri selected with one click");
+    assert!(changed(&area(&editor, text_view), &area(&reselect, text_view)) > 5000, "System.Private.Uri decompiled");
     // The File menu, open and closed.
     let file_menu = [15, 52, 275, 220];
-    assert!(changed(&area(&keys, file_menu), &area(&menu, file_menu)) > 10000, "the File menu open");
+    assert!(changed(&area(&reselect, file_menu), &area(&menu, file_menu)) > 10000, "the File menu open");
     assert!(changed(&area(&menu, file_menu), &area(&closed, file_menu)) > 10000, "the File menu closed");
     // The search pane, with what was typed found.
     let pane = [328, 92, 420, 220];
