@@ -65,6 +65,8 @@ const CALLS: &[&str] = &[
     // A debug string: nothing to do but print it, if OTW prints them.
     "OutputDebugStringA",
     "OutputDebugStringW",
+    // A barrier on the processors (the kernel's, not the process's state).
+    "FlushProcessWriteBuffers",
 ];
 
 /// How many arguments a call takes, for those taking more than the four in
@@ -442,6 +444,10 @@ pub fn call(name: &str, args: &[u64], memory: &mut dyn Memory) -> Option<u64> {
     match name {
         "timeGetTime" | "GetTickCount" => Some(crate::win32::clock::uptime_ms() & 0xFFFF_FFFF),
         "GetTickCount64" => Some(crate::win32::clock::uptime_ms()),
+        "FlushProcessWriteBuffers" => {
+            crate::platform::barrier::flush_process_write_buffers();
+            Some(0)
+        }
         "GetSystemTimeAsFileTime" | "GetSystemTimePreciseAsFileTime" => {
             memory.write(arg(0)?, &crate::win32::clock::now_filetime().to_le_bytes())?;
             Some(0)
@@ -591,6 +597,18 @@ mod tests {
         // stderr is a file now (SetStdHandle above): not noted.
         ucrt::call(&ctx, &mut memory, "fputc", &[u64::from(b'x'), stderr]);
         assert_eq!(kernel.log_stream(), 0, "a redirected stderr is not the log");
+    }
+
+    #[test]
+    fn flush_process_write_buffers_goes_without_the_lock_and_is_a_barrier() {
+        // CoreCLR calls it each time it stops threads for a collection
+        // (#468): the barrier is the kernel's, nothing of the process's
+        // state, so it needs no lock (and waits for no thread holding it).
+        assert!(handles("KERNEL32.dll", "FlushProcessWriteBuffers") && handles("api-ms-win-core-processthreads-l1-1-0.dll", "FlushProcessWriteBuffers"));
+        let mut program = Program { bytes: BTreeMap::new(), absent: 0..0 };
+        let before = crate::platform::barrier::count();
+        assert_eq!(call("FlushProcessWriteBuffers", &[], &mut program), Some(0));
+        assert!(crate::platform::barrier::count() > before);
     }
 
     #[test]

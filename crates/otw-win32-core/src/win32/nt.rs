@@ -736,10 +736,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             memory.flush_instruction_cache(arg(1), arg(2));
             ok(STATUS_SUCCESS)
         }
-        "FlushProcessWriteBuffers" | "SwitchToThread" => {
-            if name == "SwitchToThread" {
-                win32(ctx, memory, "KERNEL32.dll", "Sleep", &[0]);
-            }
+        // A barrier on every processor running the process's threads
+        // (CoreCLR's thread suspension for a collection relies on it, #468).
+        "FlushProcessWriteBuffers" => {
+            crate::platform::barrier::flush_process_write_buffers();
+            ok(0)
+        }
+        "SwitchToThread" => {
+            win32(ctx, memory, "KERNEL32.dll", "Sleep", &[0]);
             ok(1)
         }
         "GetCurrentProcessorNumber" => ok(0),
@@ -4239,6 +4243,26 @@ mod tests {
             assert!(super::NTDLL_EXPORTS.contains(&name), "{name}");
             // And to 32-bit callers through the stdcall path (`x86`).
             assert_eq!(crate::win32::x86::arg_count("ntdll.dll", name), Some(count), "{name}");
+        }
+    }
+
+    #[test]
+    fn flush_process_write_buffers_is_a_barrier_on_every_processor() {
+        // CoreCLR sets "a collection waits", calls FlushProcessWriteBuffers,
+        // then reads each thread's GC mode; the threads set their mode and
+        // read the flag with no fence of their own. The call doing nothing
+        // let a thread on another processor run on in cooperative mode
+        // while the collector moved its objects (#468): it asks the
+        // platform for the barrier (on bare metal an interrupt to every
+        // other processor, answered).
+        use crate::kernel::pe::ImportName;
+        use crate::win32::nt6::testing::Sparse;
+        let ctx = crate::win32::ApiContext::default();
+        let mut m = Sparse::new(8);
+        for dll in ["KERNEL32.dll", "api-ms-win-core-processthreads-l1-1-0.dll"] {
+            let before = crate::platform::barrier::count();
+            crate::kernel::syscall::SystemCalls::call(&ctx, &mut m, dll, &ImportName::ByName("FlushProcessWriteBuffers".into()), &crate::kernel::syscall::Args::from_wide(&[], true), 0).unwrap();
+            assert!(crate::platform::barrier::count() > before, "{dll}: the barrier was asked for");
         }
     }
 }

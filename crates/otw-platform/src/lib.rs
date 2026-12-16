@@ -155,6 +155,7 @@ pub mod env {
 }
 #[cfg(feature = "std")]
 mod host_env;
+pub mod barrier;
 pub mod bluetooth;
 pub mod lines;
 pub mod load;

@@ -68,7 +68,27 @@ pub fn end_boot_tables() {
 
 pub fn load_page_attributes() {}
 
-pub fn flush_done() {}
+/// Each CPU's count of SGI 1 handled (`cpu_acks`).
+static FLUSHES: crate::cpu_acks::Acks = crate::cpu_acks::Acks::new();
+
+/// This CPU handled SGI 1 (its translations flushed, `dsb ish` run).
+pub fn flush_done() {
+    FLUSHES.handled(crate::apic::cpu_index());
+}
+
+/// `FlushProcessWriteBuffers`: every other CPU interrupted with SGI 1
+/// (its handler's `dsb ish` makes what that CPU wrote before visible),
+/// and each has answered (#468). Translations need no interrupt here
+/// (`tlbi ...is` reaches every CPU), memory ordering does.
+pub fn flush_write_buffers() {
+    let count = crate::apic::cpu_count();
+    unsafe { core::arch::asm!("dsb ish", options(nostack)) };
+    if count < 2 {
+        return;
+    }
+    let deadline = crate::apic::now_us() + 100_000;
+    FLUSHES.interrupt_others(crate::apic::cpu_index(), count, |index| crate::apic::send_sgi(index, 1), || crate::apic::now_us() >= deadline);
+}
 
 pub fn kernel_ttbr1() -> u64 {
     KERNEL_TTBR1.load(Ordering::SeqCst)

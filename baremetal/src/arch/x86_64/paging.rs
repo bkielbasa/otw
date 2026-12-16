@@ -273,32 +273,41 @@ pub fn map_device(physical: u64, size: u64) -> u64 {
 
 // ── Processes' address spaces ──
 
-static FLUSHES_PENDING: AtomicU64 = AtomicU64::new(0);
+/// Each CPU's count of flush interrupts handled (`cpu_acks`).
+static FLUSHES: crate::cpu_acks::Acks = crate::cpu_acks::Acks::new();
 
-/// A CPU emptied its translation cache.
+/// This CPU emptied its translation cache (its flush interrupt's handler).
 pub fn flush_done() {
-    FLUSHES_PENDING.fetch_sub(1, Ordering::SeqCst);
+    FLUSHES.handled(crate::apic::cpu_index());
 }
 
 /// Make every other CPU forget cached translations, and wait until they
-/// have (before freed pages are given out again).
+/// have (before freed pages are given out again). Being interrupted also
+/// drains each CPU's store buffer: this is the memory barrier across CPUs
+/// too (`flush_write_buffers`).
 fn shootdown() {
     let count = crate::apic::cpu_count();
     if count < 2 {
+        core::sync::atomic::fence(Ordering::SeqCst);
         return;
     }
-    let me = crate::apic::cpu_index();
-    FLUSHES_PENDING.fetch_add(count as u64 - 1, Ordering::SeqCst);
-    for index in (0..count).filter(|&i| i != me) {
-        if let Some(id) = crate::apic::apic_id_of(index) {
-            crate::apic::send_ipi(id, crate::arch::FLUSH_VECTOR as u32);
-        }
-    }
     let deadline = crate::apic::now_us() + 100_000;
-    while FLUSHES_PENDING.load(Ordering::SeqCst) > 0 && crate::apic::now_us() < deadline {
-        core::hint::spin_loop();
-    }
-    FLUSHES_PENDING.store(0, Ordering::SeqCst);
+    FLUSHES.interrupt_others(
+        crate::apic::cpu_index(),
+        count,
+        |index| {
+            if let Some(id) = crate::apic::apic_id_of(index) {
+                crate::apic::send_ipi(id, crate::arch::FLUSH_VECTOR as u32);
+            }
+        },
+        || crate::apic::now_us() >= deadline,
+    );
+}
+
+/// `FlushProcessWriteBuffers`: every other CPU interrupted (which drains
+/// its store buffer), and each has answered (#468).
+pub fn flush_write_buffers() {
+    shootdown();
 }
 
 /// A process's page tables: its lower half (4 KiB pages), the kernel's

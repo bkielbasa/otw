@@ -24,6 +24,7 @@ mod arch;
 mod bluetooth;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod console;
+mod cpu_acks;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod desktop;
 mod dhcp_hold;

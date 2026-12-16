@@ -120,6 +120,13 @@ pub trait System: Send + Sync {
     fn bluetooth(&self) -> Option<&dyn super::bluetooth::Bluetooth> {
         None
     }
+    /// A memory barrier on every processor that may run the program's
+    /// threads (`FlushProcessWriteBuffers`, see `barrier`): when it
+    /// returns, each has made what it wrote before visible, and reads
+    /// after it what the caller wrote before. One processor: a fence.
+    fn flush_write_buffers(&self) {
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// Why a network operation did not succeed.

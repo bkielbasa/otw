@@ -232,6 +232,10 @@ impl System for Kernel {
         apic::cpu_count()
     }
 
+    fn flush_write_buffers(&self) {
+        crate::paging::flush_write_buffers();
+    }
+
     fn cpu_times(&self) -> Option<(otw_vm::platform::load::CpuTimes, Vec<otw_vm::platform::load::CpuTimes>)> {
         Some(crate::load::cpu_times(apic::cpu_count()))
     }
