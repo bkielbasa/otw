@@ -413,8 +413,8 @@ pub fn dispatch(
         "SetProcessWorkingSetSize" => 1,
         // No event log. (Services: `services`.)
         "RegisterEventSourceW" | "RegisterEventSourceA" => 0x5E0,
-        // (key, information, descriptor): its DACL is kept on the key, for
-        // an AppContainer's access checks (#421).
+        // (key, information, descriptor): its DACL is kept on the key, and
+        // holds every token's access to it and below it (#421, #538).
         "RegSetKeySecurity" => {
             use crate::win32::security::api;
             let key = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY);

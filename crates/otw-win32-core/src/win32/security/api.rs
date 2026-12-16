@@ -1405,10 +1405,11 @@ pub fn set_object_dacl(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: O
         }
         return super::access::ACCESS_DENIED;
     }
-    // A file or folder whose owner OTW does not know yet: whoever first
-    // sets its DACL (it may, so it can write there) is taken for it, so
-    // that an elevated program's folder is the administrators' (#530).
-    if matches!(object, super::object_acl::Object::File(_)) && super::object_acl::owner(&object).is_none() {
+    // A file, folder or key whose owner OTW does not know yet: whoever
+    // first sets its DACL (it may, so it can write there) is taken for
+    // it, so that an elevated program's folder is the administrators', and
+    // a user who shuts a key of theirs may open it again (#530, #538).
+    if matches!(object, super::object_acl::Object::File(_) | super::object_acl::Object::Key(_)) && super::object_acl::owner(&object).is_none() {
         super::object_acl::set_owner(object.clone(), super::object_acl::default_owner(&token(ctx)));
     }
     store_dacl(memory, object, information, dacl)
@@ -1478,10 +1479,22 @@ pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object:
 /// level, is its label. Without one it inherits what the folders above
 /// it hand down.
 pub fn secure_new_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8], attributes: u32) {
-    use super::object_acl;
-    let Some(object) = object_acl::file(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest))) else {
+    let Some(object) = super::object_acl::file(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest))) else {
         return;
     };
+    secure_new(ctx, memory, object, attributes);
+}
+
+/// A registry key at `path` (its root spelled out) that RegCreateKeyEx
+/// just made, with the SECURITY_ATTRIBUTES at `attributes` (#538, #452):
+/// as [`secure_new_file`], its descriptor's DACL (nothing inherited),
+/// owner and label are kept.
+pub fn secure_new_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[String], attributes: u32) {
+    secure_new(ctx, memory, super::object_acl::key(path), attributes);
+}
+
+fn secure_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::object_acl::Object, attributes: u32) {
+    use super::object_acl;
     let token = token(ctx);
     let ptr = crate::win32::ptr_size(ctx);
     let descriptor = if attributes == 0 { 0 } else { memory.read_ptr(attributes + ptr).unwrap_or(0) as u32 };

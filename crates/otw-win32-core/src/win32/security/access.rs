@@ -43,7 +43,10 @@
 //!
 //! The registry: `HKEY_LOCAL_MACHINE` is read-only unless elevated (the
 //! firewall policy under it with it); a process may read and write its
-//! own `HKEY_USERS\<SID>` and not another user's.
+//! own `HKEY_USERS\<SID>` and not another user's. The access lists
+//! programs set on keys (RegSetKeySecurity, SetNamedSecurityInfo,
+//! RegCreateKeyEx's SECURITY_ATTRIBUTES), and what keys hand down, hold
+//! every token as files' do (#538): see [`registry`].
 //!
 //! UAC virtualization, for old programs that expect to write where only
 //! administrators may (a 32-bit program, unelevated, with no manifest
@@ -617,7 +620,10 @@ pub const REGISTRY_READ: &str = "registryRead";
 /// to no writing up in integrity (keys are medium).
 pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
     let decision = registry_unlimited(token, op, path);
-    if !token.is_limited() || decision == Decision::Deny {
+    if !token.is_limited() {
+        return key_held_to_kept(token, op, path, decision);
+    }
+    if decision == Decision::Deny {
         return decision;
     }
     let sids = |list: &[&str]| -> Vec<Sid> { list.iter().filter_map(|s| Sid::parse(s)).collect() };
@@ -660,6 +666,33 @@ pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
     let held = if op == RegOp::Write { label.policy & super::object_acl::NO_WRITE_UP != 0 } else { label.policy & super::object_acl::NO_READ_UP != 0 };
     if held && super::object_acl::label_integrity(token) < label.rid {
         trace_denial(token, "integrity", &path.join("\\"));
+        return Decision::Deny;
+    }
+    decision
+}
+
+/// What the access lists kept on a registry key, and handed down to it by
+/// the keys above it, add to the hive's own rules for a token in no
+/// sandbox (#538), as [`held_to_kept`] does for files (#530): a right an
+/// entry denies before one grants it, or one a protected DACL (or one a
+/// key was made with) does not grant, is denied; where they say nothing,
+/// the hive's rules decide. They only take away (a DACL built from the
+/// NULL one OTW hands out, #452, could grant what Windows never would).
+/// Elevated tokens are held too, as on Windows. A key's own rights:
+/// KEY_QUERY_VALUE to read, KEY_SET_VALUE to write.
+fn key_held_to_kept(token: &Token, op: RegOp, path: &[String], decision: Decision) -> Decision {
+    use super::object_acl;
+    if !object_acl::any_key_security() {
+        return decision;
+    }
+    let target: Vec<String> = match &decision {
+        Decision::Deny => return Decision::Deny,
+        Decision::Redirect(store) => store.split('\\').map(String::from).collect(),
+        Decision::Allow => path.to_vec(),
+    };
+    let rights = if op == RegOp::Read { 0x1 } else { 0x2 };
+    if object_acl::dacl_verdict(token, &object_acl::key(&target), rights, object_acl::KEY_MAPPING) == Some(false) {
+        trace_kept(token, "its access list", &target.join("\\"));
         return Decision::Deny;
     }
     decision
@@ -1564,5 +1597,87 @@ mod tests {
         }
         assert!(!may_change_security(&standard("Bob", 1001), &super::super::object_acl::file(startup).unwrap()));
         assert!(may_change_security(&user("Alice", 1000, true, true), &super::super::object_acl::file(startup).unwrap()));
+    }
+
+    // ── Access lists kept on registry keys, for every token (#538) ──
+
+    #[test]
+    fn a_key_for_administrators_only_is_shut_to_a_medium_token() {
+        // RegSetKeySecurity with D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA) on a key
+        // of the machine's and on one of Bob's own: his Medium token (and
+        // an administrator's unelevated one) may neither read nor write
+        // them or what is under them; elevated, they may. Keys beside
+        // them, with nothing kept, are as before.
+        use super::super::acl::{build, Ace, ACCESS_ALLOWED};
+        use super::super::object_acl;
+        let all = |text: &str| Ace::new(ACCESS_ALLOWED, 2, 0xF_003F, sid_of(text));
+        let dacl = build(&[all(sid::LOCAL_SYSTEM), all(sid::ADMINISTRATORS)]);
+        let bob = standard("Bob", 1001);
+        let machine = key(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw538\Secure");
+        let own = key(r"HKEY_USERS\S-1-5-21-1-2-3-1001\Software\Otw538\Secure");
+        for path in [&machine, &own] {
+            object_acl::set(object_acl::key(path), Some(&dacl), true).unwrap();
+        }
+        let under = |p: &[String]| [p.to_vec(), vec!["Sub".to_string()]].concat();
+        let elevated = user("Alice", 1000, true, true);
+        for token in [bob.clone(), alice()] {
+            for path in [machine.clone(), under(&machine), own.clone(), under(&own)] {
+                assert_eq!(registry(&token, RegOp::Read, &path), Decision::Deny, "{} reads {path:?}", token.user.name);
+                assert_eq!(registry(&token, RegOp::Write, &path), Decision::Deny, "{} writes {path:?}", token.user.name);
+            }
+        }
+        for token in [elevated.clone(), Token::legacy()] {
+            for path in [machine.clone(), under(&machine), own.clone()] {
+                assert_eq!(registry(&token, RegOp::Read, &path), Decision::Allow, "{path:?}");
+                assert_eq!(registry(&token, RegOp::Write, &path), Decision::Allow, "{path:?}");
+            }
+        }
+        // Nothing kept beside them: as before.
+        assert_eq!(registry(&bob, RegOp::Write, &key(r"HKEY_USERS\S-1-5-21-1-2-3-1001\Software\Otw538\Open")), Decision::Allow);
+        assert_eq!(registry(&bob, RegOp::Read, &key(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw538\Open")), Decision::Allow);
+        assert_eq!(registry(&bob, RegOp::Write, &key(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw538\Open")), Decision::Deny);
+        // A virtualized program's write to the machine's key goes to its
+        // store, which nothing holds.
+        assert!(matches!(registry(&virtualized(standard("Bob", 1001)), RegOp::Write, &key(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw538\Open")), Decision::Redirect(_)));
+        // Who may change them: not Bob, an elevated administrator may.
+        assert!(!may_change_security(&bob, &object_acl::key(&own)));
+        assert!(may_change_security(&elevated, &object_acl::key(&own)));
+        // Its owner may (he shut it himself), whatever the DACL says.
+        object_acl::set_owner(object_acl::key(&own), bob.user.sid.clone());
+        assert!(may_change_security(&bob, &object_acl::key(&own)));
+        for path in [&machine, &own] {
+            object_acl::forget_tree(&object_acl::key(path));
+        }
+        assert_eq!(registry(&bob, RegOp::Write, &own), Decision::Allow, "nothing kept: the hive's rules");
+    }
+
+    #[test]
+    fn a_key_dacl_only_takes_away_and_reads_in_order() {
+        // A grant does not add to the hive's rules (Users full control on
+        // a machine key leaves it read-only to Bob); a denial of writing
+        // alone leaves reading; one not protected leaves the rest to the
+        // hive's rules; a sandbox's checks are its own as before.
+        use super::super::acl::{build, Ace, ACCESS_ALLOWED, ACCESS_DENIED};
+        use super::super::object_acl;
+        let bob = standard("Bob", 1001);
+        let users = sid_of(sid::USERS);
+        let machine = key(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw538Grant");
+        object_acl::set(object_acl::key(&machine), Some(&build(&[Ace::new(ACCESS_ALLOWED, 2, 0xF_003F, users.clone())])), true).unwrap();
+        assert_eq!(registry(&bob, RegOp::Write, &machine), Decision::Deny);
+        assert_eq!(registry(&bob, RegOp::Read, &machine), Decision::Allow);
+        let own = key(r"HKEY_USERS\S-1-5-21-1-2-3-1001\Software\Otw538Deny");
+        object_acl::set(object_acl::key(&own), Some(&build(&[Ace::new(ACCESS_DENIED, 2, 0x2, users.clone())])), false).unwrap();
+        assert_eq!(registry(&bob, RegOp::Write, &own), Decision::Deny);
+        assert_eq!(registry(&bob, RegOp::Read, &own), Decision::Allow, "only writing is denied");
+        assert_eq!(registry(&bob, RegOp::Write, &[own.clone(), vec!["Sub".into()]].concat()), Decision::Deny, "handed down");
+        // A low-integrity token of Bob's: refused writing as before, and
+        // reading as the DACL says.
+        let mut low = bob.clone();
+        assert!(low.set_integrity(token::LOW));
+        assert_eq!(registry(&low, RegOp::Write, &own), Decision::Deny);
+        assert_eq!(registry(&low, RegOp::Read, &own), Decision::Allow);
+        for path in [&machine, &own] {
+            object_acl::forget_tree(&object_acl::key(path));
+        }
     }
 }

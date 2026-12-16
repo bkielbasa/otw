@@ -197,6 +197,28 @@ thread_local! {
     /// The transaction the registry call under way on this host thread
     /// runs in.
     static IN_TRANSACTION: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// The key the registry call under way on this host thread made (the
+    /// key, or its virtual-store copy): RegCreateKeyEx gives it the
+    /// descriptor its SECURITY_ATTRIBUTES name (#538).
+    static MADE: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A key `token` just made at `path`: what was kept for an old key of
+/// that name is gone with it, and its creator owns it where a DACL above
+/// it is kept (#538).
+fn key_made(token: &Token, path: &[String]) {
+    use crate::win32::security::object_acl;
+    let object = object_acl::key(path);
+    object_acl::forget_tree(&object);
+    object_acl::created(object, object_acl::default_owner(token));
+    MADE.with(|m| *m.borrow_mut() = Some(path.to_vec()));
+}
+
+/// A key that is gone (deleted, or under one cleared): what was kept for
+/// it and below it goes too (#538).
+fn key_gone(path: &[String]) {
+    use crate::win32::security::object_acl;
+    object_acl::forget_tree(&object_acl::key(path));
 }
 
 /// Apply what a transaction changed (`work` against `base`, the tree it
@@ -1493,7 +1515,15 @@ pub fn dispatch(
         Some(access) if acts_on_the_key(base, access) => unconfined(&token),
         _ => token,
     };
+    MADE.with(|m| m.borrow_mut().take());
     let mut status = call_transacted(memory, &token, pid, base, wide, args);
+    // A key made with SECURITY_ATTRIBUTES keeps their DACL, owner and
+    // label (#538, #452).
+    if let Some(made) = MADE.with(|m| m.borrow_mut().take()) {
+        if status == SUCCESS && base == "RegCreateKeyEx" && args[6] != 0 {
+            crate::win32::security::api::secure_new_key(ctx, memory, &made, args[6]);
+        }
+    }
     if status == ACCESS_DENIED && matches!(base, "RegOpenKey" | "RegOpenKeyEx" | "RegCreateKey" | "RegCreateKeyEx") {
         // A sandboxed process: its broker may open it for it.
         if brokered_open(ctx, memory, base, wide, args) {
@@ -2030,6 +2060,7 @@ fn delete_key_at(token: &Token, path: &[String]) -> u32 {
         });
         if removed {
             r.changed(&target);
+            key_gone(&target);
             SUCCESS
         } else if target != path && r.root.find(path).is_some() {
             // Only the virtual store's copy is the program's to delete.
@@ -2049,9 +2080,13 @@ fn clear_key_at(token: &Token, path: &[String]) -> u32 {
     };
     with(|r| match r.root.find_mut(&target) {
         Some(key) => {
+            let gone: Vec<String> = key.subkeys.iter().map(|k| k.name.clone()).collect();
             key.subkeys.clear();
             key.values.clear();
             r.changed(&target);
+            for name in gone {
+                key_gone(&[target.clone(), vec![name]].concat());
+            }
             SUCCESS
         }
         None => NOT_FOUND,
@@ -2159,6 +2194,7 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                     let made = !r.root.create(target);
                     if made {
                         r.changed(target);
+                        key_made(token, target);
                     }
                     exists || !made
                 } else if !exists {
@@ -2956,6 +2992,73 @@ mod tests {
         assert_eq!(bob.create(HKU, "S-1-5-21-1-2-3-1000\\Software\\Evil"), Err(ACCESS_DENIED));
         let key = bob.open(HKCU, "Software\\App", 1);
         assert_eq!(key, Err(NOT_FOUND), "Bob's HKCU is his own");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_key_made_with_a_dacl_keeps_it_for_every_token_and_loses_it_when_deleted() {
+        // #538: an elevated program makes HKLM\SOFTWARE\Otw538Made with
+        // RegCreateKeyEx and SECURITY_ATTRIBUTES whose descriptor is
+        // D:P(A;CI;KA;;;SY)(A;CI;KA;;;BA). A standard user's program may
+        // not read it; the administrator's may. Deleted and made again
+        // without one, the key is everyone's to read as before. A user's
+        // own key made so is shut to the user's Medium token too, until
+        // its owner, the user, changes the DACL back.
+        use crate::win32::security::acl::{build, Ace, ACCESS_ALLOWED};
+        use crate::win32::security::{descriptor, object_acl, sid};
+        let root = drive("made-dacl");
+        let ctx = ApiContext::default();
+        let elevated = user(1000, true);
+        let standard = Token::user("S", crate::win32::security::Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\S", false);
+        let mut memory = Flat(vec![0; 0x1000]);
+        let all = |text: &str| Ace::new(ACCESS_ALLOWED, 2, 0xF_003F, crate::win32::security::Sid::parse(text).unwrap());
+        let mut sd = descriptor::self_relative(None, None, Some(&build(&[all(sid::LOCAL_SYSTEM), all(sid::ADMINISTRATORS)])));
+        sd[3] |= 0x10; // SE_DACL_PROTECTED (0x1000)
+        let _ = memory.write_bytes(0x700, &sd);
+        let _ = memory.write_u32(0x600, 12);
+        let _ = memory.write_u32(0x604, 0x700);
+        let _ = memory.write_u32(0x608, 0);
+        let mut subkey: &str;
+        let mut run = |token: &Token, name: &str, key: &str, args: &[u32]| {
+            ctx.shared.borrow_mut().token = token.clone();
+            let _ = memory.write_bytes(NAME, &[key.as_bytes(), &[0]].concat());
+            dispatch(&ctx, &mut memory, name, args).unwrap().value
+        };
+        // RegCreateKeyExA(root, name, 0, class, options, access, attributes, out, disposition).
+        subkey = "SOFTWARE\\Otw538Made";
+        assert_eq!(run(&elevated, "RegCreateKeyExA", subkey, &[HKLM, NAME, 0, 0, 0, 0xF003F, 0x600, OUT, 0]), SUCCESS);
+        let object = object_acl::key(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Otw538Made"));
+        assert!(object_acl::dacl(&object).is_some(), "kept");
+        assert_eq!(object_acl::owner(&object).map(|o| o.to_string()).as_deref(), Some(sid::ADMINISTRATORS));
+        // KEY_READ.
+        assert_eq!(run(&standard, "RegOpenKeyExA", subkey, &[HKLM, NAME, 0, 0x2_0019, OUT]), ACCESS_DENIED, "a standard user may not read it");
+        assert_eq!(run(&elevated, "RegOpenKeyExA", subkey, &[HKLM, NAME, 0, 0x2_0019, OUT]), SUCCESS);
+        subkey = "SOFTWARE\\Otw538Made\\Sub";
+        assert_eq!(run(&elevated, "RegCreateKeyExA", subkey, &[HKLM, NAME, 0, 0, 0, 0xF003F, 0, OUT, 0]), SUCCESS, "what it hands down: SYSTEM, Administrators");
+        assert_eq!(run(&standard, "RegOpenKeyExA", subkey, &[HKLM, NAME, 0, 0x2_0019, OUT]), ACCESS_DENIED);
+        // Deleted (and what is under it), and made again with nothing.
+        assert_eq!(run(&elevated, "RegDeleteTreeA", subkey, &[HKLM, NAME]), SUCCESS);
+        subkey = "SOFTWARE\\Otw538Made";
+        assert_eq!(run(&elevated, "RegDeleteKeyA", subkey, &[HKLM, NAME]), SUCCESS);
+        assert_eq!(object_acl::dacl(&object), None, "the old key's DACL went with it");
+        assert_eq!(run(&elevated, "RegCreateKeyExA", subkey, &[HKLM, NAME, 0, 0, 0, 0xF003F, 0, OUT, 0]), SUCCESS);
+        assert_eq!(run(&standard, "RegOpenKeyExA", subkey, &[HKLM, NAME, 0, 0x2_0019, OUT]), SUCCESS, "the machine's keys: everyone reads");
+        assert_eq!(object_acl::dacl(&object), None);
+        // The user's own key, made with the same descriptor.
+        subkey = "Software\\Otw538Mine";
+        assert_eq!(run(&standard, "RegCreateKeyExA", subkey, &[HKCU, NAME, 0, 0, 0, 0xF003F, 0x600, OUT, 0]), SUCCESS);
+        let mine = object_acl::key(&split("HKEY_USERS\\S-1-5-21-1-2-3-1001\\Software\\Otw538Mine"));
+        assert_eq!(object_acl::owner(&mine), Some(standard.user.sid.clone()), "its maker's");
+        assert_eq!(run(&standard, "RegOpenKeyExA", subkey, &[HKCU, NAME, 0, 0x2_0019, OUT]), ACCESS_DENIED);
+        assert!(crate::win32::security::access::may_change_security(&standard, &mine), "its owner may open it again");
+        // Without SECURITY_ATTRIBUTES nothing is kept.
+        subkey = "Software\\Otw538Plain";
+        assert_eq!(run(&standard, "RegCreateKeyExA", subkey, &[HKCU, NAME, 0, 0, 0, 0xF003F, 0, OUT, 0]), SUCCESS);
+        assert_eq!(object_acl::dacl(&object_acl::key(&split("HKEY_USERS\\S-1-5-21-1-2-3-1001\\Software\\Otw538Plain"))), None);
+        assert_eq!(run(&standard, "RegOpenKeyExA", subkey, &[HKCU, NAME, 0, 0x2_0019, OUT]), SUCCESS);
+        object_acl::forget_tree(&mine);
+        object_acl::forget_tree(&object);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

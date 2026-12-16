@@ -191,15 +191,36 @@ fn stored() -> MutexGuard<'static, HashMap<Object, Stored>> {
 /// none).
 static ANY_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether a DACL, label or owner was ever kept for a registry key: until
+/// one is, the registry's checks of a token in no sandbox need not look.
+static ANY_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn note(object: &Object) {
-    if matches!(object, Object::File(_)) {
-        ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+    match object {
+        Object::File(_) => ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed),
+        Object::Key(_) => ANY_KEY.store(true, std::sync::atomic::Ordering::Relaxed),
+        Object::Kernel(_) => {}
     }
 }
 
 /// Whether anything is kept for files and folders (see [`ANY_FILE`]).
 pub fn any_file_security() -> bool {
     ANY_FILE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether anything is kept for registry keys (see [`ANY_KEY`]).
+pub fn any_key_security() -> bool {
+    ANY_KEY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether anything is kept for `object`'s kind (files, keys); kernel
+/// objects always look.
+fn any_for(object: &Object) -> bool {
+    match object {
+        Object::File(_) => any_file_security(),
+        Object::Key(_) => any_key_security(),
+        Object::Kernel(_) => true,
+    }
 }
 
 /// The owners of files and folders OTW knows (#530): what a process made
@@ -222,12 +243,12 @@ pub fn set_owner(object: Object, owner: Sid) {
     owners().insert(object, owner);
 }
 
-/// A file or folder `owner` just made: its owner is kept when a DACL is
-/// kept on it or above it (so an inherited CREATOR OWNER entry, and the
-/// owner's right to change the DACL, are its creator's); elsewhere
-/// nothing needs it.
+/// A file, folder or registry key `owner` just made: its owner is kept
+/// when a DACL is kept on it or above it (so an inherited CREATOR OWNER
+/// entry, and the owner's right to change the DACL, are its creator's);
+/// elsewhere nothing needs it.
 pub fn created(object: Object, owner: Sid) {
-    if !any_file_security() {
+    if !any_for(&object) {
         return;
     }
     let kept = {
@@ -239,18 +260,18 @@ pub fn created(object: Object, owner: Sid) {
     }
 }
 
-/// Forget what was kept for a file or folder that is not there (any
-/// more) and for everything below it: a new one made in its place starts
-/// with what it inherits, not with what an old one of that name had.
+/// Forget what was kept for a file, folder or registry key that is not
+/// there (any more) and for everything below it: a new one made in its
+/// place starts with what it inherits, not with what an old one of that
+/// name had (#530, #538).
 pub fn forget_tree(object: &Object) {
-    if !any_file_security() {
+    if !any_for(object) {
         return;
     }
-    let Object::File(parts) = object else {
-        forget(object);
-        return;
+    let under = |other: &Object| match (object, other) {
+        (Object::File(parts), Object::File(o)) | (Object::Key(parts), Object::Key(o)) => o.len() >= parts.len() && o[..parts.len()] == parts[..],
+        _ => other == object,
     };
-    let under = |other: &Object| matches!(other, Object::File(o) if o.len() >= parts.len() && o[..parts.len()] == parts[..]);
     stored().retain(|o, _| !under(o));
     labels().retain(|o, _| !under(o));
     owners().retain(|o, _| !under(o));
@@ -499,7 +520,7 @@ pub fn user_verdict(token: &Token, object: &Object, desired: u32, mapping: Mappi
 /// all (a NULL DACL grants everything); None: they say nothing either
 /// way, and what the place grants, inherited into it, decides.
 pub fn dacl_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
-    if matches!(object, Object::File(_)) && !any_file_security() {
+    if !any_for(object) {
         return None;
     }
     first_pass(token, object, desired, mapping)
