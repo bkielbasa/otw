@@ -1,7 +1,7 @@
 ---
 title: "An exception thrown while unwinding: collided unwinds, and a catch that never returns to its caller"
 date: 2026-12-15
-issue: [437, 450, 451]
+issue: [437, 450, 451, 459]
 tags: [seh, dotnet, emulation, debugging, ntdll, testing]
 description: "On x64 Windows, an exception raised inside a finally while another one unwinds does not walk the dead frames again: RtlUnwindEx's helper frame sends the walk to the frame being unwound. An unwinder that skips this runs finally blocks twice. CoreCLR then resumes with its own context restore, which skips every callback level the emulator had stacked."
 ---
@@ -154,3 +154,43 @@ Not everything is done. A catch block that itself throws (WPF's startup
 does this when its culture is missing) still resumes the outer method with
 wrong locals (#451). A program that caught any exception also exits with
 code 2 instead of 0 (#450).
+
+## Later: a thread that never comes back (#459)
+
+The check at the sentinel has a blind spot: it only fires if the thread
+ever returns to *some* sentinel. A WPF program on OTW closed its window,
+`Main` returned 0, and the process never ended. Its finalizer thread had
+caught an exception while running a finalizer; CoreCLR resumed after the
+catch with `ClrRestoreNonvolatileContext`, and the thread went on to its
+final job at shutdown: set an event, then sleep forever. It never returned
+to a sentinel again, so OTW counted it four callback levels deep for good.
+On OTW's single-CPU runner, threads that wait run the others nested on the
+host stack, and a thread inside a callback cannot be taken off the CPU
+(its host frames are under it). The main thread, waiting for the
+finalizer's event, sat under the finalizer on that stack and never ran
+again.
+
+The fix moves the test to every system call: a thread whose stack pointer
+is at or above its innermost level's boundary, on its own stack (between
+the `StackLimit` and `StackBase` in its thread block, so a callback on a
+fiber's stack does not count), has left that level; the levels end and the
+call is made again outside them. "At or above", not "above": a `longjmp`
+back into the function that called `SendMessage`, followed by any call,
+arrives at exactly the boundary's stack pointer, because that function
+pushes its next return address into the same slot.
+
+```mermaid
+sequenceDiagram
+    participant M as main thread
+    participant F as finalizer thread
+    participant O as emulator
+    M->>O: WaitForMultipleObjects(shutdown event)
+    O->>F: run it (nested on the host stack)
+    F->>O: RaiseException (level 1, sp S)
+    O->>F: handlers (levels 2..4)
+    F->>F: catch, ClrRestoreNonvolatileContext: sp > S
+    F->>O: SetEvent(shutdown event)
+    Note over O: before: still "in a callback"<br/>after: sp >= S, levels 1..4 end, SetEvent made again
+    F->>O: SleepEx(INFINITE)
+    O-->>M: before: F cannot come off the CPU, M never runs<br/>after: F waits off the CPU, M sees its event
+```
