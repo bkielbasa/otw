@@ -3829,6 +3829,16 @@ pub const DS_SHELLFONT: u32 = DS_SETFONT | DS_FIXEDSYS;
 /// The point size a template gives to ask for the system's message font.
 const MESSAGE_FONT_POINTS: u16 = 0x7FFF;
 
+/// Whether a template's font is one a dialog can take: the message font
+/// (0x7FFF points), or a named face of 1 to 72 points. IrfanView's setup
+/// builds its templates in memory with DS_SETFONT, 21,152 points and no
+/// face name; such a font is left alone and the dialog keeps OTW's default
+/// font and base units, as all dialogs had before #510 (laid out by a font
+/// of 28,203 pixels, its pages would not fit the screen).
+pub fn usable_template_font(font: &TemplateFont) -> bool {
+    font.point_size == MESSAGE_FONT_POINTS || (!font.face.is_empty() && (1..=72).contains(&font.point_size))
+}
+
 /// The LOGFONT of the font a template names, as Windows' dialog manager
 /// creates it: the point size at 96 dpi (an em of MulDiv(points, 96, 72)
 /// pixels), the template's weight, italic and charset; a point size of
@@ -4078,7 +4088,8 @@ pub fn create_dialog_from(
     // The template's font (DS_SETFONT), which its controls are given and
     // whose base units scale its dialog units; with none, OTW's default
     // dialog font (MS Sans Serif 8) and its base units.
-    let font = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(match &template.font {
+    let template_font = template.font.as_ref().filter(|font| usable_template_font(font));
+    let font = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(match template_font {
         Some(font) => template_logfont(style, font),
         None => LogFont {
             height: -11,
@@ -4094,7 +4105,7 @@ pub fn create_dialog_from(
             face: b"MS Sans Serif".to_vec(),
         },
     }));
-    let units = if template.font.is_some() { font_base_units(&ctx.shared.borrow(), font) } else { base_units() };
+    let units = if template_font.is_some() { font_base_units(&ctx.shared.borrow(), font) } else { base_units() };
     let to_px = |x: i32, y: i32| map_dialog_units(x, y, units);
     let (width, height) = to_px(cx, cy);
     let (window_style, ex) = dialog_styles(style, ex_style);
@@ -4168,7 +4179,7 @@ pub fn create_dialog_from(
         }
     }
     // Windows sends the dialog its font before its controls are made.
-    if template.font.is_some() {
+    if template_font.is_some() {
         send(ctx, memory, hwnd, WM_SETFONT, font, 0);
         if !is_window(ctx, hwnd) {
             return 0;
@@ -6729,6 +6740,9 @@ mod tests {
         let segoe = template_logfont(DS_SHELLFONT, &font(9, 400, "Segoe UI"));
         assert_eq!((segoe.face.as_slice(), segoe.height, segoe.weight), (&b"Segoe UI"[..], -12, 400));
         assert_eq!(template_logfont(DS_SETFONT, &font(10, 0, "MS Sans Serif")).height, -13);
+        assert!(usable_template_font(&font(8, 0, "MS Shell Dlg")) && usable_template_font(&font(0x7FFF, 0, "")));
+        assert!(!usable_template_font(&font(0x52A0, 400, "")), "IrfanView's setup");
+        assert!(!usable_template_font(&font(8, 400, "")) && !usable_template_font(&font(0, 400, "Tahoma")));
         let message = template_logfont(DS_SETFONT, &font(0x7FFF, 0, "MS Shell Dlg"));
         assert_eq!((message.face.as_slice(), message.height, message.weight), (&b"Segoe UI"[..], -12, 400));
     }
@@ -6819,13 +6833,20 @@ mod tests {
     }
 
     /// #510: a template naming MS Sans Serif 8, or plain MS Shell Dlg 8,
-    /// or no font at all, keeps the bitmap face and the layout dialogs had.
+    /// or no font at all, or one no dialog can take (no face, thousands of
+    /// points), keeps the bitmap face and the layout dialogs had.
     #[test]
     fn a_dialog_in_ms_sans_serif_keeps_its_layout() {
-        for font in [Some((8, 0, 0, 0, "MS Sans Serif")), Some((8, 0, 0, 0, "MS Shell Dlg")), None] {
+        for (extended, font) in [
+            (false, Some((8, 0, 0, 0, "MS Sans Serif"))),
+            (false, Some((8, 0, 0, 0, "MS Shell Dlg"))),
+            (false, None),
+            // IrfanView's setup: DS_SETFONT, 0x52A0 points, no face.
+            (true, Some((0x52A0, 400, 0, 0, ""))),
+        ] {
             let ctx = with_dialog_procs();
             let mut program = Program::default();
-            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80, false, font));
+            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80, extended, font));
             let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
             // 7 x 13 base units.
             assert_eq!((w.x, w.y, w.width, w.height), (12, 11, 88, 23), "{font:?}");
