@@ -345,11 +345,18 @@ pub fn dispatch(
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => {
             crate::win32::unicode::verify_version(ctx, memory, args, name.ends_with('W'))
         }
-        // Activation contexts (side-by-side manifests): none, as on
-        // Windows before XP; programs then use the system's DLLs.
+        // Activation contexts (side-by-side manifests): one naming
+        // comctl32 6 turns visual styles on (Windows Forms'
+        // EnableVisualStyles makes one); others fail, as on Windows before
+        // XP, and programs use the system's DLLs.
         "CreateActCtxW" | "CreateActCtxA" => {
-            ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
-            u32::MAX
+            match crate::win32::uxtheme::create_activation_context(ctx, memory, args[0], name == "CreateActCtxW") {
+                Some(handle) => handle,
+                None => {
+                    ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
+                    u32::MAX
+                }
+            }
         }
         "ActivateActCtx" | "GetCurrentActCtx" => {
             let out = if name == "ActivateActCtx" { args[1] } else { args[0] };

@@ -1,0 +1,326 @@
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::look::{self, Class};
+use super::*;
+use crate::win32::nt6::testing::Sparse;
+use crate::win32::theme;
+
+fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
+        .unwrap_or_else(|| panic!("{name} not handled"))
+        .value
+}
+
+fn ux(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    api(ctx, memory, "UxTheme.dll", name, args)
+}
+
+fn wide(memory: &mut dyn GuestMemory, va: u32, text: &str) -> u32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    unicode::write_wide(memory, va, &units, true);
+    va
+}
+
+fn themed_ctx() -> ApiContext {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    ctx
+}
+
+#[test]
+fn only_programs_using_comctl32_6_are_themed() {
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let button = wide(&mut memory, 0x100, "BUTTON");
+    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), 0);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 0);
+    assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, button]), 0, "no theme: the classic look");
+    assert_eq!(ux(&ctx, &mut memory, "GetCurrentThemeName", &[0x200, 260, 0, 0, 0, 0]), E_PROP_ID_UNSUPPORTED);
+
+    let ctx = themed_ctx();
+    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), 1);
+    // What WinForms' VisualStyleRenderer.IsSupported asks.
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 7);
+    assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, button]), handle(Class::Button));
+}
+
+#[test]
+fn theme_handles_name_the_first_class_of_the_list_the_style_has() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let list = wide(&mut memory, 0x100, "Explorer::TreeView;TreeView");
+    let theme = ux(&ctx, &mut memory, "OpenThemeData", &[0x1234, list]);
+    assert_eq!(class_of(theme), Some(Class::TreeView));
+    assert_eq!(ux(&ctx, &mut memory, "GetWindowTheme", &[0x1234]), theme);
+    let list = wide(&mut memory, 0x100, "NoSuchClass;Edit");
+    assert_eq!(class_of(ux(&ctx, &mut memory, "OpenThemeDataEx", &[0, list, 0])), Some(Class::Edit));
+    let list = wide(&mut memory, 0x100, "NoSuchClass");
+    assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, list]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 1168);
+    for class in look::CLASSES {
+        assert_eq!(class_of(handle(class)), Some(class));
+    }
+    assert_eq!(class_of(0), None);
+    assert_eq!(class_of(HANDLE_BASE + 1000), None);
+    assert_eq!(ux(&ctx, &mut memory, "CloseThemeData", &[theme]), S_OK);
+}
+
+#[test]
+fn set_window_theme_with_empty_names_and_app_properties_turn_theming_off() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let list = wide(&mut memory, 0x100, "BUTTON");
+    let empty = wide(&mut memory, 0x180, "");
+    let explorer = wide(&mut memory, 0x190, "Explorer");
+    assert_eq!(ux(&ctx, &mut memory, "SetWindowTheme", &[0x50, empty, empty]), S_OK);
+    assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0x50, list]), 0, "themed off");
+    assert_ne!(ux(&ctx, &mut memory, "OpenThemeData", &[0x60, list]), 0, "another window");
+    ux(&ctx, &mut memory, "SetWindowTheme", &[0x50, explorer, 0]);
+    assert_ne!(ux(&ctx, &mut memory, "OpenThemeData", &[0x50, list]), 0, "on again");
+    ux(&ctx, &mut memory, "SetThemeAppProperties", &[1]);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeAppProperties", &[]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "OpenThemeData", &[0, list]), 0, "controls not allowed");
+}
+
+#[test]
+fn manifests_naming_common_controls_6_turn_visual_styles_on() {
+    let v6 = r#"<?xml version="1.0"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency><dependentAssembly>
+    <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
+       processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+  </dependentAssembly></dependency>
+</assembly>"#;
+    assert!(manifest_uses_common_controls_6(v6));
+    assert!(manifest_uses_common_controls_6(&v6.replace("version=\"6.0.0.0\"", "version='6.0.0.0'")));
+    // The name after the version, any case.
+    assert!(manifest_uses_common_controls_6(
+        "<assemblyIdentity version=\"6.0.0.0\" type=\"win32\" name=\"microsoft.windows.COMMON-CONTROLS\"/>"
+    ));
+    assert!(!manifest_uses_common_controls_6(&v6.replace("6.0.0.0", "5.82.0.0")));
+    assert!(!manifest_uses_common_controls_6("<assembly><trustInfo/></assembly>"));
+    assert!(!manifest_uses_common_controls_6(""));
+}
+
+/// A module image at `base` with one RT_MANIFEST resource, `id`.
+fn module_with_manifest(memory: &mut dyn GuestMemory, base: u32, id: u32, manifest: &str) {
+    memory.write_bytes(base, b"MZ").unwrap();
+    memory.write_u32(base + 0x3C, 0x40).unwrap();
+    memory.write_bytes(base + 0x40, b"PE\0\0").unwrap();
+    let optional = base + 0x40 + 24;
+    memory.write_bytes(optional, &0x10Bu16.to_le_bytes()).unwrap();
+    memory.write_u32(optional + 92, 16).unwrap(); // NumberOfRvaAndSizes
+    memory.write_u32(optional + 96 + 16, 0x1000).unwrap(); // the resource directory
+    memory.write_u32(optional + 96 + 20, 0x200).unwrap();
+    let root = base + 0x1000;
+    // Three levels, one id entry each: type 24, name `id`, language.
+    let directory = |memory: &mut dyn GuestMemory, at: u32, id: u32, next: u32| {
+        memory.write_bytes(at, &[0u8; 12]).unwrap();
+        memory.write_bytes(at + 12, &[0, 0, 1, 0]).unwrap();
+        memory.write_u32(at + 16, id).unwrap();
+        memory.write_u32(at + 20, next).unwrap();
+    };
+    directory(memory, root, 24, 0x8000_0018);
+    directory(memory, root + 0x18, id, 0x8000_0030);
+    directory(memory, root + 0x30, 0x409, 0x48);
+    memory.write_u32(root + 0x48, 0x1100).unwrap();
+    memory.write_u32(root + 0x4C, manifest.len() as u32).unwrap();
+    memory.write_bytes(base + 0x1100, manifest.as_bytes()).unwrap();
+}
+
+#[test]
+fn enable_visual_styles_activation_context_themes_the_program() {
+    // Windows Forms' EnableVisualStyles: CreateActCtxW with its module's
+    // manifest resource #101 (ACTCTX_FLAG_HMODULE_VALID |
+    // ACTCTX_FLAG_RESOURCE_NAME_VALID); 32- and 64-bit ACTCTX layouts.
+    let v6 = "<assembly><dependency><dependentAssembly><assemblyIdentity name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.0.0\"/></dependentAssembly></dependency></assembly>";
+    for x64 in [false, true] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = x64;
+        let mut memory = Sparse::new(if x64 { 8 } else { 4 });
+        module_with_manifest(&mut memory, 0x40_0000, 101, v6);
+        let actctx = 0x100;
+        memory.write_u32(actctx, if x64 { 56 } else { 32 }).unwrap();
+        memory.write_u32(actctx + 4, 0x88).unwrap();
+        let (resource, module) = if x64 { (32, 48) } else { (20, 28) };
+        memory.write_u32(actctx + resource, 101).unwrap();
+        memory.write_u32(actctx + module, 0x40_0000).unwrap();
+        assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
+        let handle = api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxW", &[actctx]);
+        assert_eq!(handle, ACTIVATION_CONTEXT, "x64 {x64}");
+        assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 1, "x64 {x64}");
+    }
+    // Another manifest: no context, and no theme.
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    module_with_manifest(&mut memory, 0x40_0000, 2, "<assembly><trustInfo/></assembly>");
+    memory.write_u32(0x100, 32).unwrap();
+    memory.write_u32(0x104, 0x88).unwrap();
+    memory.write_u32(0x100 + 20, 2).unwrap();
+    memory.write_u32(0x100 + 28, 0x40_0000).unwrap();
+    assert_eq!(api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxW", &[0x100]), u32::MAX);
+    assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), 0);
+}
+
+#[test]
+fn parts_states_and_properties_answer_from_the_style() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let button = handle(Class::Button);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[button, 1, 0]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[button, 3, 0]), 1);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[button, 40, 0]), 0);
+    assert_eq!(ux(&ctx, &mut memory, "IsThemePartDefined", &[0, 1, 0]), 0, "not a theme");
+    assert_eq!(ux(&ctx, &mut memory, "IsThemeBackgroundPartiallyTransparent", &[button, 1, 1]), 1, "rounded");
+    assert_eq!(ux(&ctx, &mut memory, "IsThemeBackgroundPartiallyTransparent", &[handle(Class::Edit), 1, 1]), 0);
+    // Colours: COLORREFs.
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 4, tmt::TEXTCOLOR, 0x200]), S_OK);
+    assert_eq!(memory.read_u32(0x200), Some(gfx::rgb_to_colorref(look::INK_DISABLED)));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 2, tmt::BORDERCOLOR, 0x200]), S_OK);
+    assert_eq!(memory.read_u32(0x200), Some(gfx::rgb_to_colorref(theme::ACCENT)));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 1, 9999, 0x200]), E_PROP_ID_UNSUPPORTED);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[0x10, 1, 1, tmt::TEXTCOLOR, 0x200]), E_HANDLE);
+    // Sizes: a check box's own size, a push button as large as drawn.
+    gdi::write_rect(&mut memory, 0x300, Rect::new(0, 0, 75, 23));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemePartSize", &[button, 0, 3, 1, 0, 1, 0x200]), S_OK);
+    assert_eq!((memory.read_u32(0x200), memory.read_u32(0x204)), (Some(13), Some(13)));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemePartSize", &[button, 0, 1, 1, 0x300, 2, 0x200]), S_OK);
+    assert_eq!((memory.read_u32(0x200), memory.read_u32(0x204)), (Some(75), Some(23)));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemePartSize", &[button, 0, 1, 1, 0, 0, 0x200]), S_OK);
+    assert_eq!((memory.read_u32(0x200), memory.read_u32(0x204)), (Some(6), Some(6)), "TS_MIN: the margins");
+    // Margins and the content rectangle.
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeMargins", &[button, 0, 1, 1, tmt::CONTENTMARGINS, 0, 0x200]), S_OK);
+    assert_eq!(memory.read_bytes(0x200, 16).unwrap(), [3u32, 3, 3, 3].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeBackgroundContentRect", &[button, 0, 1, 1, 0x300, 0x400]), S_OK);
+    assert_eq!(gdi::read_rect(&mut memory, 0x400), Some(Rect::new(3, 3, 72, 20)));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeBackgroundExtent", &[button, 0, 1, 1, 0x400, 0x500]), S_OK);
+    assert_eq!(gdi::read_rect(&mut memory, 0x500), Some(Rect::new(0, 0, 75, 23)));
+    // Ints, enums, bools.
+    let progress = handle(Class::Progress);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeInt", &[progress, 3, 1, tmt::PROGRESSCHUNKSIZE, 0x200]), S_OK);
+    assert_eq!(memory.read_u32(0x200), Some(8));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeInt", &[button, 1, 1, tmt::BORDERSIZE, 0x200]), S_OK);
+    assert_eq!(memory.read_u32(0x200), Some(1));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeMetric", &[button, 0, 1, 1, tmt::BORDERSIZE, 0x200]), S_OK);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeEnumValue", &[button, 1, 1, tmt::BGTYPE, 0x200]), S_OK);
+    assert_eq!(memory.read_u32(0x200), Some(1), "BT_BORDERFILL");
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeBool", &[button, 4, 1, tmt::BORDERONLY, 0x200]), S_OK);
+    assert_eq!(memory.read_u32(0x200), Some(1), "a group box is a border");
+    assert_eq!(ux(&ctx, &mut memory, "GetThemePropertyOrigin", &[button, 1, 1, tmt::TEXTCOLOR, 0x200]), S_OK);
+    assert_eq!(memory.read_u32(0x200), Some(2), "PO_PART");
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeFont", &[button, 0, 1, 1, 210, 0x200]), E_PROP_ID_UNSUPPORTED, "the DC's font");
+    // The system's colours and sizes through the theme.
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeSysColor", &[button, 15]), gfx::rgb_to_colorref(gdi::sys_color(15)));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeSysBool", &[button, 1001]), 0);
+}
+
+#[test]
+fn hit_tests_and_regions_cover_the_rectangle() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let button = handle(Class::Button);
+    gdi::write_rect(&mut memory, 0x300, Rect::new(10, 10, 50, 30));
+    assert_eq!(ux(&ctx, &mut memory, "HitTestThemeBackground", &[button, 0, 1, 1, 0, 0x300, 0, 20, 20, 0x200]), S_OK);
+    assert_eq!(memory.read_bytes(0x200, 2), Some(vec![1, 0]), "HTCLIENT");
+    ux(&ctx, &mut memory, "HitTestThemeBackground", &[button, 0, 1, 1, 0, 0x300, 0, 5, 20, 0x200]);
+    assert_eq!(memory.read_bytes(0x200, 2), Some(vec![0, 0]), "HTNOWHERE");
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeBackgroundRegion", &[button, 0, 1, 1, 0x300, 0x200]), S_OK);
+    assert_ne!(memory.read_u32(0x200), Some(0));
+}
+
+#[test]
+fn theme_names_and_documentation() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    assert_eq!(ux(&ctx, &mut memory, "GetCurrentThemeName", &[0x200, 260, 0x600, 64, 0x700, 64]), S_OK);
+    assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x200)), THEME_FILE);
+    assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x600)), "NormalColor");
+    assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0x700)), "NormalSize");
+    assert_eq!(ux(&ctx, &mut memory, "GetCurrentThemeName", &[0x200, 5, 0, 0, 0, 0]), E_INSUFFICIENT_BUFFER);
+    let file = wide(&mut memory, 0x800, THEME_FILE);
+    let property = wide(&mut memory, 0x900, "DisplayName");
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeDocumentationProperty", &[file, property, 0xA00, 64]), S_OK);
+    assert_eq!(String::from_utf16_lossy(&unicode::read_wstr(&mut memory, 0xA00)), DISPLAY_NAME);
+    let property = wide(&mut memory, 0x900, "NoSuch");
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeDocumentationProperty", &[file, property, 0xA00, 64]), E_PROP_ID_UNSUPPORTED);
+}
+
+/// A memory DC with a 40x30 top-down 32-bit DIB section; its bits' VA.
+fn dib_dc(ctx: &ApiContext, memory: &mut Sparse) -> (u32, u32) {
+    let header: Vec<u8> = [40u32, 40, (-30i32) as u32]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .chain([1u16, 32].iter().flat_map(|v| v.to_le_bytes()))
+        .chain([0u8; 24])
+        .collect();
+    memory.write_bytes(0x1000, &header).unwrap();
+    let dc = api(ctx, memory, "GDI32.dll", "CreateCompatibleDC", &[0]);
+    let section = api(ctx, memory, "GDI32.dll", "CreateDIBSection", &[dc, 0x1000, 0, 0x1100, 0, 0]);
+    api(ctx, memory, "GDI32.dll", "SelectObject", &[dc, section]);
+    let bits = memory.read_u32(0x1100).unwrap();
+    (dc, bits)
+}
+
+fn pixel(memory: &mut Sparse, bits: u32, x: u32, y: u32) -> u32 {
+    memory.read_u32(bits + (y * 40 + x) * 4).unwrap() & 0xFF_FFFF
+}
+
+#[test]
+fn draw_theme_background_paints_the_part_into_a_dc_within_its_clip() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let (dc, bits) = dib_dc(&ctx, &mut memory);
+    gdi::write_rect(&mut memory, 0x300, Rect::new(5, 5, 35, 25));
+    let button = handle(Class::Button);
+    assert_eq!(ux(&ctx, &mut memory, "DrawThemeBackground", &[button, dc, 1, 1, 0x300, 0]), S_OK);
+    assert_eq!(pixel(&mut memory, bits, 20, 15), look::FACE);
+    assert_eq!(pixel(&mut memory, bits, 20, 5), look::LINE);
+    assert_eq!(pixel(&mut memory, bits, 20, 4), 0, "outside");
+    // A clip rectangle: the left half only, pressed.
+    gdi::write_rect(&mut memory, 0x310, Rect::new(0, 0, 20, 30));
+    ux(&ctx, &mut memory, "DrawThemeBackground", &[button, dc, 1, 3, 0x300, 0x310]);
+    assert_eq!(pixel(&mut memory, bits, 10, 15), look::FACE_PRESSED);
+    assert_eq!(pixel(&mut memory, bits, 25, 15), look::FACE, "clipped");
+    // DrawThemeBackgroundEx with DTBGOPTS's clip.
+    memory.write_u32(0x320, 24).unwrap();
+    memory.write_u32(0x324, 1).unwrap();
+    gdi::write_rect(&mut memory, 0x328, Rect::new(20, 0, 40, 30));
+    ux(&ctx, &mut memory, "DrawThemeBackgroundEx", &[button, dc, 1, 2, 0x300, 0x320]);
+    assert_eq!(pixel(&mut memory, bits, 25, 15), look::FACE_HOT);
+    assert_eq!(pixel(&mut memory, bits, 10, 15), look::FACE_PRESSED, "clipped");
+    // A checked check box.
+    gdi::write_rect(&mut memory, 0x300, Rect::new(0, 0, 13, 13));
+    ux(&ctx, &mut memory, "DrawThemeBackground", &[button, dc, 3, 5, 0x300, 0]);
+    assert_eq!(pixel(&mut memory, bits, 1, 1), theme::ACCENT_STRONG);
+    // A part the style lacks draws nothing.
+    assert_eq!(ux(&ctx, &mut memory, "DrawThemeBackground", &[button, dc, 40, 1, 0x300, 0]), E_PROP_ID_UNSUPPORTED);
+}
+
+#[test]
+fn theme_text_goes_through_gdi_in_the_parts_colour() {
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let (dc, bits) = dib_dc(&ctx, &mut memory);
+    let fill = api(&ctx, &mut memory, "GDI32.dll", "GetStockObject", &[0]); // WHITE_BRUSH
+    gdi::write_rect(&mut memory, 0x300, Rect::new(0, 0, 40, 30));
+    api(&ctx, &mut memory, "USER32.dll", "FillRect", &[dc, 0x300, fill]);
+    api(&ctx, &mut memory, "GDI32.dll", "SetTextColor", &[dc, 0x0000FF]);
+    let text = wide(&mut memory, 0x400, "WW");
+    let tab = handle(Class::Tooltip);
+    // DT_CENTER | DT_VCENTER | DT_SINGLELINE
+    assert_eq!(ux(&ctx, &mut memory, "DrawThemeText", &[tab, dc, 1, 1, text, u32::MAX, 0x25, 0, 0x300]), S_OK);
+    let colours: Vec<u32> = (0..30).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| pixel(&mut memory, bits, x, y)).collect();
+    assert!(colours.iter().any(|&c| c == theme::TEXT), "the tooltip's text colour");
+    assert!(!colours.contains(&0xFF0000), "not the DC's");
+    assert_eq!(api(&ctx, &mut memory, "GDI32.dll", "GetTextColor", &[dc]), 0x0000FF, "the DC's colour is back");
+    // Measuring.
+    gdi::write_rect(&mut memory, 0x500, Rect::new(0, 0, 0, 0));
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeTextExtent", &[tab, dc, 1, 1, text, u32::MAX, 0x20, 0, 0x600]), S_OK);
+    let extent = gdi::read_rect(&mut memory, 0x600).unwrap();
+    assert!(extent.width() > 5 && extent.height() > 5, "{extent:?}");
+}

@@ -1,13 +1,13 @@
 //! Functions from Windows versions after 95 that current programs import
 //! (Notepad++ among them): fiber-local storage, slim locks and condition
 //! variables, one-time initialisation, thread-pool work, the `*Ex` locale
-//! functions taking locale names, and many small USER32, SHLWAPI, theme,
-//! DWM, crypto and shell functions.
+//! functions taking locale names, and many small USER32, SHLWAPI, buffered
+//! painting, DWM, crypto and shell functions (visual styles: uxtheme.rs).
 //!
 //! Most map onto what the subsystem already has. Where Windows 95 had no
-//! such thing (visual styles, the DWM, code signing, cryptographic
-//! providers), the functions report what an unthemed system without those
-//! services reports, so programs take their fallback paths.
+//! such thing (the DWM, code signing, cryptographic providers), the
+//! functions report what a system without those services reports, so
+//! programs take their fallback paths.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -28,19 +28,19 @@ const INVALID: u32 = u32::MAX;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "IsOS" => 1,
-        "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "IsThemeActive" | "IsAppThemed" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
-        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "CloseThemeData" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
+        "GetTickCount64" | "AreFileApisANSI" | "GetCaretBlinkTime" | "ImageList_EndDrag" | "BufferedPaintInit" | "BufferedPaintUnInit" | "UnregisterApplicationRestart" => 0,
+        "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
         "UnRegisterTypeLib" => 5,
-        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "OpenThemeData" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" | "EnableThemeDialogTexture" => 2,
-        "InitOnceComplete" | "SetWindowTheme" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "DrawThemeParentBackground" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
+        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" => 2,
+        "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
-        "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "GetThemeColor" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
-        "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "DrawThemeBackground" | "GetThemeFont" | "GetThemeTransitionDuration" | "ImmSetCompositionStringW" | "GetThemeBackgroundContentRect" | "SHGetValueA" | "SHGetValueW" => 6,
+        "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
+        "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "AssocQueryStringW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
         "SystemParametersInfoForDpi" | "SetCoalescableTimer" => 5,
-        "GetDateFormatEx" | "GetThemePartSize" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" => 7,
+        "GetDateFormatEx" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" => 7,
         "ReadDirectoryChangesW" | "BeginBufferedAnimation" => 8,
-        "CompareStringEx" | "LCMapStringEx" | "DrawThemeTextEx" => 9,
+        "CompareStringEx" | "LCMapStringEx" => 9,
         "AlphaBlend" | "TransparentBlt" => 11,
         "GradientFill" => 6,
         "ReportEventW" | "ReportEventA" => 9,
@@ -785,13 +785,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let l = if args[2] != 0 { (l as i32 + delta * 240 / 1000).clamp(0, 240) } else { (l as i32 + delta).clamp(0, 240) };
             ok(hls_to_rgb(h as u16, l as u16, s as u16))
         }
-        // ── Visual styles, the DWM: not there (classic look) ──
-        "OpenThemeData" => ok(0),
-        "IsThemeActive" | "IsAppThemed" => ok(0),
-        "CloseThemeData" | "SetWindowTheme" | "EnableThemeDialogTexture" | "BufferedPaintInit"
-        | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => ok(S_OK),
-        "GetThemeColor" | "GetThemeFont" | "GetThemeBackgroundContentRect" | "DrawThemeBackground"
-        | "DrawThemeTextEx" | "GetThemePartSize" | "GetThemeTransitionDuration" | "DrawThemeParentBackground" => ok(E_FAIL),
+        // ── Buffered painting, the DWM (visual styles: uxtheme.rs) ──
+        "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => ok(S_OK),
         "BeginBufferedAnimation" | "BeginBufferedPaint" | "BufferedPaintRenderAnimation" | "EndBufferedPaint" => ok(0),
         "DwmGetColorizationColor" | "DwmSetWindowAttribute" => ok(E_FAIL),
         // (window, attribute, buffer, size): nothing set (not cloaked, no

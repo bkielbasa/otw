@@ -38,6 +38,7 @@ pub mod ktm;
 pub mod waits;
 pub mod workers;
 pub mod modern;
+pub mod uxtheme;
 pub mod native;
 pub mod x64;
 pub mod x86;
@@ -1124,6 +1125,9 @@ pub struct SharedState {
     /// (`<supportedOS>`): what GetVersionEx and VerifyVersionInfo tell it
     /// (`unicode::compat_version`).
     pub supported_os: Option<crate::kernel::resources::SupportedOs>,
+    /// Visual styles: whether the program uses comctl32 6 and sees OTW's
+    /// built-in theme (`uxtheme`).
+    pub uxtheme: uxtheme::State,
     pub heap_next: u32,
     pub next_handle: u32,
     pub registered_messages: u32,
@@ -1298,6 +1302,7 @@ impl Default for SharedState {
             needs_nt: false,
             processors: machine_processors(),
             supported_os: None,
+            uxtheme: uxtheme::State::default(),
             heap_next: HEAP_BASE,
             next_handle: 0x200,
             registered_messages: 0xC000,
@@ -1596,6 +1601,7 @@ impl ApiContext {
         shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
         shared.borrow_mut().needs_nt = !image.main().is64 && unicode::needs_nt(image.main());
         shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();
+        shared.borrow_mut().uxtheme.themed = crate::kernel::resources::manifest(image.main()).is_some_and(|text| uxtheme::manifest_uses_common_controls_6(&text));
         {
             // UAC virtualization: an old 32-bit program, unelevated, that
             // does not say what it needs (no requestedExecutionLevel).
@@ -2640,6 +2646,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         .or_else(|| unicode::arg_count(dll, name))
         .or_else(|| xp::arg_count(name))
         .or_else(|| misc::arg_count(name))
+        .or_else(|| uxtheme::arg_count(name))
         .or_else(|| modern::arg_count(name))
     {
         return Some(count);
@@ -3002,6 +3009,9 @@ pub fn dispatch_with_memory(
         }
         if misc::arg_count(text).is_some() {
             return misc::dispatch(ctx, memory, text, args);
+        }
+        if uxtheme::arg_count(text).is_some() {
+            return uxtheme::dispatch(ctx, memory, text, args);
         }
         if modern::arg_count(text).is_some() {
             return modern::dispatch(ctx, memory, text, args);

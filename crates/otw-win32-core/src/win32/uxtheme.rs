@@ -1,0 +1,808 @@
+//! UxTheme.dll: one built-in visual style, OTW's own look, drawn by OTW
+//! (no .msstyles file). Programs that use comctl32 6 (a manifest naming
+//! Microsoft.Windows.Common-Controls 6, or an activation context made
+//! from one, as Windows Forms' `Application.EnableVisualStyles` makes)
+//! see a theme: `IsAppThemed` is true, `OpenThemeData` gives handles for
+//! the common classes, and the parts draw, measure and colour themselves
+//! as [`look`] says. Every other program sees none, as before (Windows
+//! 95's classic look), since a program that asks takes its themed path.
+//!
+//! A theme handle is a class: [`HANDLE_BASE`] plus the class's index.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+pub mod draw;
+pub mod look;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use self::look::{Class, Look};
+use crate::{
+    kernel::pe::ImportName,
+    win32::{gdi, gfx::{self, Rect}, unicode, user::Painter, ApiContext, ApiOutcome, GuestMemory},
+};
+
+const S_OK: u32 = 0;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const E_POINTER: u32 = 0x8000_4003;
+const E_HANDLE: u32 = 0x8007_0006;
+/// HRESULT_FROM_WIN32(ERROR_NOT_FOUND): no such property.
+const E_PROP_ID_UNSUPPORTED: u32 = 0x8007_0490;
+/// HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER).
+const E_INSUFFICIENT_BUFFER: u32 = 0x8007_007A;
+
+/// The first theme handle.
+pub const HANDLE_BASE: u32 = 0x7A70_0100;
+
+/// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS | STAP_ALLOW_WEBCONTENT.
+const STAP_ALL: u32 = 7;
+const STAP_ALLOW_CONTROLS: u32 = 2;
+
+/// The name Windows 10 gives its theme, so that programs keyed to known
+/// themes (WPF picks its Aero2 styles by it) take their Windows 10 path.
+pub const THEME_FILE: &str = "C:\\Windows\\Resources\\Themes\\Aero\\Aero.msstyles";
+/// What `GetThemeDocumentationProperty` says the theme is.
+pub const DISPLAY_NAME: &str = "OTW";
+
+/// A process's theme state.
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    /// The program uses comctl32 6 (its manifest, or an activation
+    /// context it made): it is themed.
+    pub themed: bool,
+    /// `SetThemeAppProperties`'s flags, `None` until set (all allowed).
+    pub app_properties: Option<u32>,
+    /// The theme each window last opened (`GetWindowTheme`).
+    pub window_themes: BTreeMap<u32, u32>,
+    /// Windows themed off with `SetWindowTheme(hwnd, L"", L"")`.
+    pub unthemed_windows: BTreeSet<u32>,
+}
+
+impl State {
+    pub fn app_properties(&self) -> u32 {
+        if self.themed {
+            self.app_properties.unwrap_or(STAP_ALL)
+        } else {
+            0
+        }
+    }
+}
+
+/// The handle of a class.
+pub fn handle(class: Class) -> u32 {
+    HANDLE_BASE + class.index()
+}
+
+/// The class of a handle.
+pub fn class_of(handle: u32) -> Option<Class> {
+    let index = handle.checked_sub(HANDLE_BASE)?;
+    look::CLASSES.get(index as usize).copied()
+}
+
+/// The first class of a `;`-separated class list the style has.
+pub fn class_in_list(list: &str) -> Option<Class> {
+    list.split(';').find_map(Class::named)
+}
+
+/// Whether a manifest makes the program use comctl32 6: it depends on
+/// Microsoft.Windows.Common-Controls, version 6 or later.
+pub fn manifest_uses_common_controls_6(manifest: &str) -> bool {
+    let lower = manifest.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("microsoft.windows.common-controls").map(|found| from + found) {
+        from = at + 1;
+        // The assemblyIdentity element around the name.
+        let start = lower[..at].rfind('<').unwrap_or(0);
+        let end = lower[at..].find('>').map_or(lower.len(), |e| at + e);
+        let tag = &lower[start..end];
+        let Some(version) = tag.find("version").map(|v| &tag[v + "version".len()..]) else { continue };
+        let digits: String = version.trim_start_matches(|c: char| c == '=' || c == '"' || c == '\'' || c.is_whitespace()).chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.parse::<u32>().is_ok_and(|major| major >= 6) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The handle `CreateActCtx` gives for an activation context that names
+/// comctl32 6 (the only kind OTW makes: other manifests still fail, and
+/// programs use the system's DLLs).
+pub const ACTIVATION_CONTEXT: u32 = 0x7A70_0001;
+
+/// Text of a manifest resource or file (UTF-8, or UTF-16 with its mark).
+fn manifest_text(data: &[u8]) -> String {
+    if let Some(rest) = data.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&units);
+    }
+    String::from_utf8_lossy(data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data)).into_owned()
+}
+
+/// The manifest an ACTCTX names: a resource of a loaded module
+/// (ACTCTX_FLAG_HMODULE_VALID), a resource of a PE file, or a manifest
+/// file. `wide` for CreateActCtxW.
+pub fn activation_context_manifest(ctx: &ApiContext, memory: &mut dyn GuestMemory, actctx: u32, wide: bool) -> Option<String> {
+    const RESOURCE_NAME_VALID: u32 = 0x8;
+    const HMODULE_VALID: u32 = 0x80;
+    let x64 = ctx.shared.borrow().x64;
+    let pointer = |memory: &mut dyn GuestMemory, offset32: u32, offset64: u32| -> u32 {
+        if x64 {
+            memory.read_u32(actctx + offset64).unwrap_or(0)
+        } else {
+            memory.read_u32(actctx + offset32).unwrap_or(0)
+        }
+    };
+    let flags = memory.read_u32(actctx + 4)?;
+    let source = pointer(memory, 8, 8);
+    let resource = if flags & RESOURCE_NAME_VALID != 0 { pointer(memory, 20, 32) } else { 0 };
+    let module = if flags & HMODULE_VALID != 0 { pointer(memory, 28, 48) } else { 0 };
+    // Numbered resources only (a manifest is #1, #2 or WinForms' #101).
+    let id = if resource != 0 && resource < 0x10000 { resource } else { 1 };
+    if module != 0 {
+        use crate::win32::user::{find_resource, ResName};
+        let (va, size) = find_resource(memory, module, &ResName::Id(24), &ResName::Id(id))?;
+        let data = memory.read_bytes(va, size.min(1 << 20) as usize)?;
+        return Some(manifest_text(&data));
+    }
+    if source == 0 {
+        return None;
+    }
+    let path = if wide { unicode::wide_to_ansi(&unicode::read_wstr(memory, source)) } else { crate::win32::read_cstr(memory, source) };
+    let host = crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Read).ok()?;
+    let bytes = std::fs::read(host).ok()?;
+    if bytes.starts_with(b"MZ") {
+        let image = crate::kernel::pe::PeImage::parse(bytes).ok()?;
+        let data = crate::kernel::resources::find(&image, 24, Some(id))?;
+        return Some(manifest_text(data));
+    }
+    Some(manifest_text(&bytes))
+}
+
+/// CreateActCtx for a manifest that names comctl32 6: the program is
+/// themed from now on, and gets [`ACTIVATION_CONTEXT`]. `None` for any
+/// other.
+pub fn create_activation_context(ctx: &ApiContext, memory: &mut dyn GuestMemory, actctx: u32, wide: bool) -> Option<u32> {
+    let manifest = activation_context_manifest(ctx, memory, actctx, wide)?;
+    if !manifest_uses_common_controls_6(&manifest) {
+        return None;
+    }
+    ctx.shared.borrow_mut().uxtheme.themed = true;
+    Some(ACTIVATION_CONTEXT)
+}
+
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "IsThemeActive" | "IsAppThemed" | "IsCompositionActive" | "GetThemeAppProperties" => 0,
+        "CloseThemeData" | "GetWindowTheme" | "SetThemeAppProperties" | "EnableTheming" | "IsThemeDialogTextureEnabled" => 1,
+        "OpenThemeData" | "EnableThemeDialogTexture" | "GetThemeSysColor" | "GetThemeSysColorBrush" | "GetThemeSysSize"
+        | "GetThemeSysBool" => 2,
+        "OpenThemeDataEx" | "OpenThemeDataForDpi" | "SetWindowTheme" | "IsThemePartDefined"
+        | "IsThemeBackgroundPartiallyTransparent" | "DrawThemeParentBackground" | "GetThemeSysFont" | "GetThemeSysInt" => 3,
+        "DrawThemeParentBackgroundEx" | "GetThemeSysString" | "GetThemeDocumentationProperty" => 4,
+        "GetThemeColor" | "GetThemeInt" | "GetThemeBool" | "GetThemeEnumValue" | "GetThemePosition" | "GetThemeRect"
+        | "GetThemeIntList" | "GetThemePropertyOrigin" | "GetThemeTextMetrics" => 5,
+        "DrawThemeBackground" | "DrawThemeBackgroundEx" | "GetThemeBackgroundContentRect" | "GetThemeBackgroundExtent"
+        | "GetThemeBackgroundRegion" | "GetThemeMetric" | "GetThemeFont" | "GetThemeString" | "GetThemeFilename"
+        | "GetThemeTransitionDuration" | "GetCurrentThemeName" => 6,
+        "GetThemePartSize" | "GetThemeMargins" | "DrawThemeIcon" => 7,
+        "DrawThemeEdge" => 8,
+        "DrawThemeText" | "DrawThemeTextEx" | "GetThemeTextExtent" => 9,
+        // (theme, hdc, part, state, options, rect, region, POINT, &code)
+        "HitTestThemeBackground" => 10,
+        _ => return None,
+    })
+}
+
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, dll, &ImportName::ByName(name.into()), args, 0)
+        .map(|o| o.value)
+        .unwrap_or(0)
+}
+
+fn wide_string(memory: &mut dyn GuestMemory, va: u32) -> String {
+    if va == 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&unicode::read_wstr(memory, va))
+}
+
+/// Write `text` with its NUL into a buffer of `capacity` characters.
+fn write_text(memory: &mut dyn GuestMemory, va: u32, capacity: u32, text: &str) -> u32 {
+    if va == 0 {
+        return E_POINTER;
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if capacity == 0 {
+        return E_INSUFFICIENT_BUFFER;
+    }
+    let shown = units.len().min(capacity as usize - 1);
+    unicode::write_wide(memory, va, &units[..shown], true);
+    if shown < units.len() {
+        E_INSUFFICIENT_BUFFER
+    } else {
+        S_OK
+    }
+}
+
+fn colorref(rgb: gfx::Rgb) -> u32 {
+    gfx::rgb_to_colorref(rgb)
+}
+
+/// The look of a part, with state 0 meaning the first state.
+fn part_look(class: Class, part: i32, state: i32) -> Option<Look> {
+    look::look(class, part, state.max(1))
+}
+
+/// Theme property ids (vssym32.h's TMT_*).
+mod tmt {
+    pub const BORDERCOLOR: u32 = 3801;
+    pub const FILLCOLOR: u32 = 3802;
+    pub const TEXTCOLOR: u32 = 3803;
+    pub const EDGELIGHTCOLOR: u32 = 3804;
+    pub const EDGEHIGHLIGHTCOLOR: u32 = 3805;
+    pub const EDGESHADOWCOLOR: u32 = 3806;
+    pub const EDGEDKSHADOWCOLOR: u32 = 3807;
+    pub const EDGEFILLCOLOR: u32 = 3808;
+    pub const GLYPHTEXTCOLOR: u32 = 3819;
+    pub const FILLCOLORHINT: u32 = 3821;
+    pub const BORDERCOLORHINT: u32 = 3822;
+    pub const ACCENTCOLORHINT: u32 = 3823;
+    pub const TEXTCOLORHINT: u32 = 3824;
+    pub const ROUNDCORNERWIDTH: u32 = 2401;
+    pub const ROUNDCORNERHEIGHT: u32 = 2402;
+    pub const BORDERSIZE: u32 = 2403;
+    pub const PROGRESSCHUNKSIZE: u32 = 2411;
+    pub const PROGRESSSPACESIZE: u32 = 2412;
+    pub const SIZINGMARGINS: u32 = 3601;
+    pub const CONTENTMARGINS: u32 = 3602;
+    pub const CAPTIONMARGINS: u32 = 3603;
+    pub const TRANSPARENT: u32 = 2201;
+    pub const BORDERONLY: u32 = 2203;
+    pub const BGTYPE: u32 = 4001;
+    pub const BORDERTYPE: u32 = 4002;
+    pub const FILLTYPE: u32 = 4003;
+    pub const SIZINGTYPE: u32 = 4004;
+    pub const HALIGN: u32 = 4005;
+    pub const CONTENTALIGNMENT: u32 = 4006;
+    pub const VALIGN: u32 = 4007;
+    pub const GLYPHTYPE: u32 = 4012;
+    pub const CAPTIONFONT: u32 = 801;
+    pub const ICONTITLEFONT: u32 = 806;
+}
+
+/// GetThemeColor's answer: a part's colour property.
+pub fn theme_color(class: Class, part: i32, state: i32, property: u32) -> Option<gfx::Rgb> {
+    let look = part_look(class, part, state)?;
+    match property {
+        tmt::BORDERCOLOR | tmt::BORDERCOLORHINT => look.border.or(look.fill),
+        tmt::FILLCOLOR | tmt::FILLCOLORHINT => look.fill.or(Some(look::FIELD)),
+        tmt::TEXTCOLOR | tmt::TEXTCOLORHINT => Some(look.text),
+        tmt::GLYPHTEXTCOLOR => Some(look.glyph_color),
+        tmt::ACCENTCOLORHINT => Some(crate::win32::theme::ACCENT),
+        tmt::EDGELIGHTCOLOR => Some(look::sys_color(22)),
+        tmt::EDGEHIGHLIGHTCOLOR => Some(look::sys_color(20)),
+        tmt::EDGESHADOWCOLOR => Some(look::sys_color(16)),
+        tmt::EDGEDKSHADOWCOLOR => Some(look::sys_color(21)),
+        tmt::EDGEFILLCOLOR => Some(look::sys_color(15)),
+        _ => None,
+    }
+}
+
+/// GetThemeInt's (and GetThemeMetric's) answer.
+pub fn theme_int(class: Class, part: i32, state: i32, property: u32) -> Option<i32> {
+    let look = part_look(class, part, state)?;
+    match property {
+        tmt::BORDERSIZE => Some(look::border_size(class, part, state)),
+        tmt::ROUNDCORNERWIDTH | tmt::ROUNDCORNERHEIGHT => Some(look.radius * 2),
+        // Progress bars fill smoothly: one chunk is the whole bar's
+        // height wide, with no space between chunks.
+        tmt::PROGRESSCHUNKSIZE if class == Class::Progress => Some(8),
+        tmt::PROGRESSSPACESIZE if class == Class::Progress => Some(0),
+        _ => None,
+    }
+}
+
+/// GetThemeEnumValue's answer.
+pub fn theme_enum(class: Class, part: i32, state: i32, property: u32) -> Option<i32> {
+    let look = part_look(class, part, state)?;
+    match property {
+        // BT_BORDERFILL, or BT_NONE for a part that draws nothing.
+        tmt::BGTYPE => Some(if look.fill.is_none() && look.border.is_none() && look.glyph == look::Glyph::None { 2 } else { 1 }),
+        // BT_RECT / BT_ROUNDRECT.
+        tmt::BORDERTYPE => Some(i32::from(look.radius > 0)),
+        // FT_SOLID, ST_STRETCH.
+        tmt::FILLTYPE | tmt::SIZINGTYPE => Some(0),
+        // HA_CENTER, CA_CENTER, VA_CENTER.
+        tmt::HALIGN | tmt::VALIGN => Some(1),
+        tmt::CONTENTALIGNMENT => Some(if matches!((class, part), (Class::Button, 1)) { 1 } else { 0 }),
+        // GT_NONE: no image glyph.
+        tmt::GLYPHTYPE => Some(0),
+        _ => None,
+    }
+}
+
+/// GetThemeBool's answer.
+pub fn theme_bool(class: Class, part: i32, state: i32, property: u32) -> Option<bool> {
+    let look = part_look(class, part, state)?;
+    match property {
+        tmt::TRANSPARENT => Some(look.partly_transparent()),
+        tmt::BORDERONLY => Some(look.fill.is_none() && look.border.is_some()),
+        _ => None,
+    }
+}
+
+/// GetThemeMargins' answer (left, right, top, bottom).
+pub fn theme_margins(class: Class, part: i32, state: i32, property: u32) -> Option<(i32, i32, i32, i32)> {
+    part_look(class, part, state)?;
+    match property {
+        tmt::CONTENTMARGINS => Some(look::content_margins(class, part)),
+        tmt::SIZINGMARGINS => {
+            let b = look::border_size(class, part, state);
+            Some((b, b, b, b))
+        }
+        tmt::CAPTIONMARGINS => Some((0, 0, 0, 0)),
+        _ => None,
+    }
+}
+
+/// GetThemePartSize's answer: TS_MIN (0), TS_TRUE (1) or TS_DRAW (2),
+/// with the rectangle it will be drawn in, if given.
+pub fn part_size(class: Class, part: i32, state: i32, kind: u32, rect: Option<Rect>) -> Option<(i32, i32)> {
+    part_look(class, part, state)?;
+    let own = look::true_size(class, part, state.max(1));
+    Some(match (kind, own, rect) {
+        // The smallest it can be: its border and content margins.
+        (0, None, _) => {
+            let (l, r, t, b) = look::content_margins(class, part);
+            let border = look::border_size(class, part, state) * 2;
+            ((l + r).max(border), (t + b).max(border))
+        }
+        (_, Some(size), _) => size,
+        (2, None, Some(rect)) => (rect.width(), rect.height()),
+        _ => {
+            let border = look::border_size(class, part, state) * 2;
+            (border, border)
+        }
+    })
+}
+
+/// Content rectangle: the bounds less the content margins.
+pub fn content_rect(class: Class, part: i32, bounds: Rect) -> Rect {
+    let (l, r, t, b) = look::content_margins(class, part);
+    Rect::new(bounds.left + l, bounds.top + t, bounds.right - r, bounds.bottom - b)
+}
+
+/// The rectangle around a content rectangle (GetThemeBackgroundExtent).
+pub fn extent_rect(class: Class, part: i32, content: Rect) -> Rect {
+    let (l, r, t, b) = look::content_margins(class, part);
+    Rect::new(content.left - l, content.top - t, content.right + r, content.bottom + b)
+}
+
+/// Draw a part into the DC: its rectangle and clip rectangle in logical
+/// coordinates.
+fn draw_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, look: &Look, rect: Rect, clip: Option<Rect>) {
+    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
+        let mut region = target.clip.clone();
+        if let Some(clip) = clip {
+            region = region.intersect_rect(&dctx.rect(clip.left, clip.top, clip.right, clip.bottom));
+        }
+        let mut painter = Painter { surface: target.surface, clip: region, ox: 0, oy: 0 };
+        draw::draw(&mut painter, look, device);
+    });
+}
+
+/// The look a `DrawThemeEdge` edge (BDR_* bits, BF_* sides) draws.
+fn draw_edge(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rect, edge: u32, flags: u32) -> Rect {
+    const BF_LEFT: u32 = 1;
+    const BF_TOP: u32 = 2;
+    const BF_RIGHT: u32 = 4;
+    const BF_BOTTOM: u32 = 8;
+    const BF_MIDDLE: u32 = 0x800;
+    // Flat: one line in the outline colour (sunken edges a little darker),
+    // two for an edge with inner and outer parts, as OTW draws edges.
+    let lines = (edge & 0x3 != 0) as i32 + (edge & 0xC != 0) as i32;
+    let sunken = edge & 0x2 != 0 || edge & 0x8 != 0;
+    let color = if sunken { look::LINE_HOT } else { look::LINE };
+    let look = Look {
+        fill: (flags & BF_MIDDLE != 0).then_some(look::FACE_DISABLED),
+        border: Some(color),
+        radius: 0,
+        sides: [flags & BF_LEFT != 0, flags & BF_TOP != 0, flags & BF_RIGHT != 0, flags & BF_BOTTOM != 0],
+        glyph: look::Glyph::None,
+        glyph_color: color,
+        round: false,
+        text: look::INK,
+    };
+    if lines > 0 {
+        draw_background(ctx, memory, hdc, &look, rect, None);
+    }
+    let inset = lines.min(1);
+    let [l, t, r, b] = look.sides.map(i32::from);
+    Rect::new(rect.left + l * inset, rect.top + t * inset, rect.right - r * inset, rect.bottom - b * inset)
+}
+
+/// DrawThemeText(Ex): the text in the part's colour (or `color`), with
+/// GDI's DrawTextW. Returns DrawTextW's value.
+#[allow(clippy::too_many_arguments)]
+fn draw_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, color: gfx::Rgb, text: u32, count: u32, flags: u32, rect: u32) -> u32 {
+    let old_color = call(ctx, memory, "GDI32.dll", "SetTextColor", &[hdc, colorref(color)]);
+    let old_mode = call(ctx, memory, "GDI32.dll", "SetBkMode", &[hdc, 1]);
+    let result = call(ctx, memory, "USER32.dll", "DrawTextW", &[hdc, text, count, rect, flags]);
+    call(ctx, memory, "GDI32.dll", "SetBkMode", &[hdc, old_mode]);
+    call(ctx, memory, "GDI32.dll", "SetTextColor", &[hdc, old_color]);
+    result
+}
+
+/// DrawThemeParentBackground: the parent paints its background and client
+/// area into `hdc`, shifted so that it lands under the child.
+fn draw_parent_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32, rect: Option<Rect>) -> u32 {
+    let parent = call(ctx, memory, "USER32.dll", "GetParent", &[hwnd]);
+    if parent == 0 {
+        return S_OK;
+    }
+    let scratch = crate::win32::user::scratch(ctx, 16);
+    if scratch == 0 {
+        return E_INVALIDARG;
+    }
+    // The child's client origin in the parent's client coordinates.
+    let _ = memory.write_bytes(scratch, &[0u8; 8]);
+    call(ctx, memory, "USER32.dll", "MapWindowPoints", &[hwnd, parent, scratch, 1]);
+    let dx = memory.read_u32(scratch).unwrap_or(0) as i32;
+    let dy = memory.read_u32(scratch + 4).unwrap_or(0) as i32;
+    let saved = call(ctx, memory, "GDI32.dll", "SaveDC", &[hdc]);
+    if let Some(rect) = rect {
+        call(ctx, memory, "GDI32.dll", "IntersectClipRect", &[hdc, rect.left as u32, rect.top as u32, rect.right as u32, rect.bottom as u32]);
+    }
+    call(ctx, memory, "GDI32.dll", "OffsetViewportOrgEx", &[hdc, (-dx) as u32, (-dy) as u32, 0]);
+    const WM_ERASEBKGND: u32 = 0x14;
+    const WM_PRINTCLIENT: u32 = 0x318;
+    const PRF_CLIENT: u32 = 4;
+    call(ctx, memory, "USER32.dll", "SendMessageW", &[parent, WM_ERASEBKGND, hdc, 0]);
+    call(ctx, memory, "USER32.dll", "SendMessageW", &[parent, WM_PRINTCLIENT, hdc, PRF_CLIENT]);
+    if saved != 0 {
+        call(ctx, memory, "GDI32.dll", "RestoreDC", &[hdc, saved]);
+    }
+    crate::win32::user::free_scratch(ctx, scratch);
+    S_OK
+}
+
+/// A system font (TMT_CAPTIONFONT..TMT_ICONTITLEFONT) as a LOGFONTW
+/// written to `out`.
+fn sys_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, out: u32) -> u32 {
+    if !(tmt::CAPTIONFONT..=tmt::ICONTITLEFONT).contains(&id) {
+        return E_INVALIDARG;
+    }
+    let scratch = crate::win32::user::scratch(ctx, 512);
+    if scratch == 0 {
+        return E_INVALIDARG;
+    }
+    let _ = memory.write_bytes(scratch, &[0u8; 512]);
+    let offset = if id == tmt::ICONTITLEFONT {
+        call(ctx, memory, "USER32.dll", "SystemParametersInfoW", &[0x1F, 92, scratch, 0]);
+        0
+    } else {
+        let _ = memory.write_u32(scratch, 504);
+        call(ctx, memory, "USER32.dll", "SystemParametersInfoW", &[0x29, 504, scratch, 0]);
+        // NONCLIENTMETRICSW: caption, small caption, menu, status,
+        // message fonts.
+        [24, 124, 224, 316, 408][(id - tmt::CAPTIONFONT) as usize]
+    };
+    let font = memory.read_bytes(scratch + offset, 92).unwrap_or_default();
+    let _ = memory.write_bytes(out, &font);
+    crate::win32::user::free_scratch(ctx, scratch);
+    S_OK
+}
+
+fn read_rect(memory: &mut dyn GuestMemory, va: u32) -> Option<Rect> {
+    gdi::read_rect(memory, va)
+}
+
+fn write_int(memory: &mut dyn GuestMemory, va: u32, value: i32) -> u32 {
+    if va == 0 || memory.write_u32(va, value as u32).is_none() {
+        return E_POINTER;
+    }
+    S_OK
+}
+
+/// Whether the process is themed.
+pub fn themed(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().uxtheme.themed
+}
+
+pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let count = arg_count(name)?;
+    if args.len() < count {
+        return None;
+    }
+    let ok = |value: u32| Some(ApiOutcome::new(value, count));
+    let int = |i: usize| args[i] as i32;
+    // The class of a theme handle (argument 0).
+    let class = || class_of(args[0]);
+    let value = match name {
+        "IsThemeActive" | "IsAppThemed" => u32::from(themed(ctx)),
+        "IsCompositionActive" => 0,
+        "GetThemeAppProperties" => ctx.shared.borrow().uxtheme.app_properties(),
+        "SetThemeAppProperties" => {
+            ctx.shared.borrow_mut().uxtheme.app_properties = Some(args[0] & STAP_ALL);
+            0
+        }
+        "EnableTheming" | "EnableThemeDialogTexture" => S_OK,
+        "IsThemeDialogTextureEnabled" => 0,
+        "OpenThemeData" | "OpenThemeDataEx" | "OpenThemeDataForDpi" => {
+            let hwnd = args[0];
+            let list = wide_string(memory, args[1]);
+            let opened = {
+                let state = &ctx.shared.borrow().uxtheme;
+                let allowed = state.app_properties() & STAP_ALLOW_CONTROLS != 0 && !state.unthemed_windows.contains(&hwnd);
+                if allowed { class_in_list(&list).map(handle) } else { None }
+            };
+            match opened {
+                Some(theme) => {
+                    if hwnd != 0 {
+                        ctx.shared.borrow_mut().uxtheme.window_themes.insert(hwnd, theme);
+                    }
+                    theme
+                }
+                None => {
+                    ctx.shared.borrow_mut().last_error = 1168; // ERROR_NOT_FOUND
+                    0
+                }
+            }
+        }
+        "CloseThemeData" => S_OK,
+        "GetWindowTheme" => ctx.shared.borrow().uxtheme.window_themes.get(&args[0]).copied().unwrap_or(0),
+        "SetWindowTheme" => {
+            // (hwnd, sub-application, sub-id list): both empty strings
+            // turn the window's theme off; anything else leaves it on.
+            let off = args[1] != 0 && args[2] != 0 && wide_string(memory, args[1]).is_empty() && wide_string(memory, args[2]).is_empty();
+            let mut shared = ctx.shared.borrow_mut();
+            if off {
+                shared.uxtheme.unthemed_windows.insert(args[0]);
+                shared.uxtheme.window_themes.remove(&args[0]);
+            } else {
+                shared.uxtheme.unthemed_windows.remove(&args[0]);
+            }
+            S_OK
+        }
+        "IsThemePartDefined" => u32::from(class().is_some_and(|class| look::defined(class, int(1), int(2)))),
+        "IsThemeBackgroundPartiallyTransparent" => {
+            u32::from(class().and_then(|class| part_look(class, int(1), int(2))).is_none_or(|look| look.partly_transparent()))
+        }
+        "DrawThemeBackground" | "DrawThemeBackgroundEx" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let clip = if name == "DrawThemeBackground" {
+                read_rect(memory, args[5])
+            } else if args[5] != 0 && memory.read_u32(args[5] + 4).unwrap_or(0) & 1 != 0 {
+                // DTBGOPTS { dwSize, dwFlags, rcClip }: DTBG_CLIPRECT.
+                read_rect(memory, args[5] + 8)
+            } else {
+                None
+            };
+            match part_look(class, int(2), int(3)) {
+                Some(look) => {
+                    draw_background(ctx, memory, args[1], &look, rect, clip);
+                    S_OK
+                }
+                None => E_PROP_ID_UNSUPPORTED,
+            }
+        }
+        "DrawThemeParentBackground" | "DrawThemeParentBackgroundEx" => {
+            let rect = read_rect(memory, if name == "DrawThemeParentBackground" { args[2] } else { args[3] });
+            draw_parent_background(ctx, memory, args[0], args[1], rect)
+        }
+        "DrawThemeEdge" => {
+            // (theme, hdc, part, state, rect, edge, flags, &content)
+            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let content = draw_edge(ctx, memory, args[1], rect, args[5], args[6]);
+            if args[7] != 0 {
+                let _ = gdi::write_rect(memory, args[7], content);
+            }
+            S_OK
+        }
+        "DrawThemeIcon" => {
+            // (theme, hdc, part, state, rect, image list, index)
+            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            call(ctx, memory, "COMCTL32.dll", "ImageList_Draw", &[args[5], args[6], args[1], rect.left as u32, rect.top as u32, 1]);
+            S_OK
+        }
+        "DrawThemeText" | "DrawThemeTextEx" => {
+            // DrawThemeText(theme, hdc, part, state, text, count, flags,
+            // flags2, rect); DrawThemeTextEx(theme, hdc, part, state, text,
+            // count, flags, rect, DTTOPTS*).
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            let look = part_look(class, int(2), int(3));
+            let mut color = look.map_or(look::INK, |look| look.text);
+            let rect = if name == "DrawThemeText" { args[8] } else { args[7] };
+            let mut flags = args[6];
+            if name == "DrawThemeText" {
+                // DTT_GRAYED.
+                if args[7] & 1 != 0 {
+                    color = look::INK_DISABLED;
+                }
+            } else if args[8] != 0 {
+                // DTTOPTS { dwSize, dwFlags, crText, ... }: DTT_TEXTCOLOR,
+                // DTT_CALCRECT.
+                let options = memory.read_u32(args[8] + 4).unwrap_or(0);
+                if options & 1 != 0 {
+                    color = gfx::colorref_to_rgb(memory.read_u32(args[8] + 8).unwrap_or(0));
+                }
+                if options & 0x200 != 0 {
+                    flags |= 0x400; // DT_CALCRECT
+                }
+            }
+            if rect == 0 {
+                return ok(E_POINTER);
+            }
+            draw_text(ctx, memory, args[1], color, args[4], args[5], flags, rect);
+            S_OK
+        }
+        "GetThemeTextExtent" => {
+            // (theme, hdc, part, state, text, count, flags, &bounds,
+            // &extent): DrawTextW measuring (DT_CALCRECT).
+            let Some(out) = (args[8] != 0).then_some(args[8]) else { return ok(E_POINTER) };
+            let bounds = read_rect(memory, args[7]).unwrap_or_default();
+            let _ = gdi::write_rect(memory, out, bounds);
+            call(ctx, memory, "USER32.dll", "DrawTextW", &[args[1], args[4], args[5], out, args[6] | 0x400]);
+            S_OK
+        }
+        "GetThemeTextMetrics" => {
+            if call(ctx, memory, "GDI32.dll", "GetTextMetricsW", &[args[1], args[4]]) != 0 {
+                S_OK
+            } else {
+                E_INVALIDARG
+            }
+        }
+        "GetThemeBackgroundContentRect" | "GetThemeBackgroundExtent" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let out = if name == "GetThemeBackgroundContentRect" {
+                content_rect(class, int(2), rect)
+            } else {
+                extent_rect(class, int(2), rect)
+            };
+            if gdi::write_rect(memory, args[5], out).is_none() {
+                return ok(E_POINTER);
+            }
+            S_OK
+        }
+        "GetThemeBackgroundRegion" => {
+            let Some(rect) = read_rect(memory, args[4]) else { return ok(E_POINTER) };
+            let region = call(ctx, memory, "GDI32.dll", "CreateRectRgn", &[rect.left as u32, rect.top as u32, rect.right as u32, rect.bottom as u32]);
+            let _ = memory.write_ptr(args[5], u64::from(region));
+            S_OK
+        }
+        "HitTestThemeBackground" => {
+            // HTCLIENT inside the rectangle, HTNOWHERE outside.
+            let Some(rect) = read_rect(memory, args[5]) else { return ok(E_POINTER) };
+            let inside = rect.contains(int(7), int(8));
+            if args[9] != 0 {
+                let _ = memory.write_bytes(args[9], &u16::from(inside).to_le_bytes());
+            }
+            S_OK
+        }
+        "GetThemePartSize" => {
+            // (theme, hdc, part, state, rect, TS_*, &SIZE)
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            match part_size(class, int(2), int(3), args[5], read_rect(memory, args[4])) {
+                Some((w, h)) => {
+                    let _ = memory.write_u32(args[6], w as u32);
+                    let _ = memory.write_u32(args[6] + 4, h as u32);
+                    S_OK
+                }
+                None => E_PROP_ID_UNSUPPORTED,
+            }
+        }
+        "GetThemeMargins" => {
+            // (theme, hdc, part, state, property, rect, &MARGINS)
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            let margins = theme_margins(class, int(2), int(3), args[4]);
+            let (l, r, t, b) = margins.unwrap_or((0, 0, 0, 0));
+            let mut bytes = Vec::with_capacity(16);
+            for value in [l, r, t, b] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            if args[6] == 0 || memory.write_bytes(args[6], &bytes).is_none() {
+                return ok(E_POINTER);
+            }
+            if margins.is_some() { S_OK } else { E_PROP_ID_UNSUPPORTED }
+        }
+        "GetThemeColor" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            match theme_color(class, int(1), int(2), args[3]) {
+                Some(color) => write_int(memory, args[4], colorref(color) as i32),
+                None => E_PROP_ID_UNSUPPORTED,
+            }
+        }
+        "GetThemeInt" | "GetThemeMetric" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            // GetThemeMetric has the DC second.
+            let (part, state, property, out) = if name == "GetThemeInt" { (1, 2, 3, 4) } else { (2, 3, 4, 5) };
+            match theme_int(class, int(part), int(state), args[property]) {
+                Some(value) => write_int(memory, args[out], value),
+                None => E_PROP_ID_UNSUPPORTED,
+            }
+        }
+        "GetThemeEnumValue" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            match theme_enum(class, int(1), int(2), args[3]) {
+                Some(value) => write_int(memory, args[4], value),
+                None => E_PROP_ID_UNSUPPORTED,
+            }
+        }
+        "GetThemeBool" => {
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            match theme_bool(class, int(1), int(2), args[3]) {
+                Some(value) => write_int(memory, args[4], i32::from(value)),
+                None => E_PROP_ID_UNSUPPORTED,
+            }
+        }
+        "GetThemePropertyOrigin" => {
+            // PO_PART (2) where the part has the property, PO_NOTFOUND (4).
+            let Some(class) = class() else { return ok(E_HANDLE) };
+            let (part, state, property) = (int(1), int(2), args[3]);
+            let found = theme_color(class, part, state, property).is_some()
+                || theme_int(class, part, state, property).is_some()
+                || theme_enum(class, part, state, property).is_some()
+                || theme_bool(class, part, state, property).is_some()
+                || theme_margins(class, part, state, property).is_some();
+            write_int(memory, args[4], if found { 2 } else { 4 })
+        }
+        // No fonts of their own (as Windows 10's parts): the DC's font
+        // stays.
+        "GetThemeFont" | "GetThemePosition" | "GetThemeRect" | "GetThemeIntList" | "GetThemeString" | "GetThemeFilename"
+        | "GetThemeSysInt" | "GetThemeSysString" => E_PROP_ID_UNSUPPORTED,
+        "GetThemeTransitionDuration" => {
+            // (theme, part, from, to, property, &duration): no animation.
+            write_int(memory, args[5], 0)
+        }
+        "GetThemeSysColor" => colorref(look::sys_color(args[1])),
+        "GetThemeSysColorBrush" => call(ctx, memory, "USER32.dll", "GetSysColorBrush", &[args[1]]),
+        "GetThemeSysSize" => call(ctx, memory, "USER32.dll", "GetSystemMetrics", &[args[1]]),
+        // TMT_FLATMENUS and the others: off.
+        "GetThemeSysBool" => 0,
+        "GetThemeSysFont" => {
+            if args[2] == 0 {
+                return ok(E_POINTER);
+            }
+            sys_font(ctx, memory, args[1], args[2])
+        }
+        "GetCurrentThemeName" => {
+            if !themed(ctx) {
+                return ok(E_PROP_ID_UNSUPPORTED);
+            }
+            let mut result = S_OK;
+            for (at, size, text) in [(args[0], args[1], THEME_FILE), (args[2], args[3], "NormalColor"), (args[4], args[5], "NormalSize")] {
+                if at != 0 {
+                    let written = write_text(memory, at, size, text);
+                    if result == S_OK {
+                        result = written;
+                    }
+                }
+            }
+            result
+        }
+        "GetThemeDocumentationProperty" => {
+            // (theme file, property, buffer, size)
+            let property = wide_string(memory, args[1]).to_ascii_lowercase();
+            let text = match property.as_str() {
+                "displayname" => DISPLAY_NAME,
+                "author" | "company" => "OTW",
+                "tooltip" | "description" => "OTW's built-in visual style",
+                "version" => "1.0",
+                "copyright" | "url" => "",
+                _ => return ok(E_PROP_ID_UNSUPPORTED),
+            };
+            write_text(memory, args[2], args[3], text)
+        }
+        _ => return None,
+    };
+    ok(value)
+}
+
+#[cfg(test)]
+mod tests;

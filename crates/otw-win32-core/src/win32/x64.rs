@@ -239,6 +239,7 @@ fn split_args(name: &str) -> &'static [usize] {
         "MonitorFromPoint" | "WindowFromPoint" => &[0],
         "PtInRect" | "ChildWindowFromPoint" | "ChildWindowFromPointEx" | "RealChildWindowFromPoint"
         | "DragDetect" => &[1],
+        "HitTestThemeBackground" => &[7],
         "VerifyVersionInfoW" | "VerifyVersionInfoA" | "RtlVerifyVersionInfo" => &[2],
         "LockFileEx" | "UnlockFileEx" => &[],
         // IAudioClient::Initialize's buffer duration and period.
