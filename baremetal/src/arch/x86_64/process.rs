@@ -286,6 +286,12 @@ impl ArchProcess for Arch {
         let mut regs = Box::new(UserRegs::new(runner.x64, function, 0));
         regs.cs = caller.cs;
         regs.fx = caller.fx;
+        // The caller's nonvolatile registers, as Windows' code calling back
+        // leaves them: an unwind from inside the callback goes on past it
+        // with them (#541).
+        let mut full = full_registers(&regs);
+        otw_vm::kernel::levels::inherit_nonvolatile(&mut full, &full_registers(caller), runner.x64);
+        set_full_registers(&mut regs, &full, false);
         if runner.x64 {
             let stack_args = args.len().saturating_sub(4);
             // Home area, stack arguments, return address; RSP = 8 (mod 16)

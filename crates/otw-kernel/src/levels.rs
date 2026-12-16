@@ -41,9 +41,67 @@ pub fn left_level(innermost: Option<u64>, sp: u64, limit: u64, base: u64) -> boo
     limit <= boundary && boundary <= sp && sp <= base
 }
 
+/// The general registers a function must give back as it found them
+/// (callee-saved), as indices into [`FullRegisters::gpr`]: RBX, RBP, RSI,
+/// RDI and R12-R15 in the x64 convention; EBX, EBP, ESI and EDI in the
+/// i386 one.
+///
+/// [`FullRegisters::gpr`]: crate::memory::FullRegisters
+pub fn nonvolatile(x64: bool) -> &'static [usize] {
+    if x64 {
+        &[3, 5, 6, 7, 12, 13, 14, 15]
+    } else {
+        &[3, 5, 6, 7]
+    }
+}
+
+/// A callback starts with its caller's nonvolatile registers (`callback`
+/// is what it starts with otherwise: its arguments, stack and entry).
+///
+/// On Windows the program's function is called by the system's code, which
+/// left them as the program's frames above had them (it saved and restores
+/// any it used, and its unwind data says where). An unwind from inside the
+/// callback (an exception it raises, a fault in it) crosses the system's
+/// frames to the program's frames above with those registers, and a frame
+/// there that addresses its locals through RBP finds its establisher frame
+/// by it. OTW's frames have no unwind data: the walk goes on past the
+/// callback level with the registers the callback started with. The
+/// headless runner calls back with the caller's registers as they are; the
+/// bare-metal one started each callback with them zeroed, and a frame
+/// above it with a frame pointer was looked for at RBP 0 - offset (an
+/// unwind "passed its target frame" and the program ended in terminate(),
+/// #541).
+pub fn inherit_nonvolatile(callback: &mut crate::memory::FullRegisters, caller: &crate::memory::FullRegisters, x64: bool) {
+    for &index in nonvolatile(x64) {
+        callback.gpr[index] = caller.gpr[index];
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::FullRegisters;
+
+    #[test]
+    fn a_callback_starts_with_its_callers_nonvolatile_registers() {
+        let mut caller = FullRegisters::default();
+        for (index, value) in caller.gpr.iter_mut().enumerate() {
+            *value = 0x100 + index as u64;
+        }
+        // The callback's own: RCX, RDX, R8, R9 the arguments, RSP its stack.
+        let mut callback = FullRegisters::default();
+        callback.gpr[1] = 0xA1;
+        callback.gpr[4] = 0x5000;
+        inherit_nonvolatile(&mut callback, &caller, true);
+        // RBX, RBP, RSI, RDI, R12-R15 the caller's; the rest its own.
+        let expected = [0, 0xA1, 0, 0x103, 0x5000, 0x105, 0x106, 0x107, 0, 0, 0, 0, 0x10C, 0x10D, 0x10E, 0x10F];
+        assert_eq!(callback.gpr, expected);
+        // A 32-bit callback: EBX, EBP, ESI, EDI.
+        let mut callback = FullRegisters::default();
+        inherit_nonvolatile(&mut callback, &caller, false);
+        assert_eq!(callback.gpr[..8], [0, 0, 0, 0x103, 0, 0x105, 0x106, 0x107]);
+        assert_eq!(callback.gpr[12], 0);
+    }
 
     const LIMIT: u64 = 0x4100_0000;
     const BASE: u64 = 0x4107_0000;
