@@ -13,7 +13,11 @@ mod stubs;
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
-use otw_vm::{kernel::pe::PeImage, vm::Vm, win32::SharedState};
+use otw_vm::{
+    kernel::pe::PeImage,
+    vm::{NestedLauncher, Vm},
+    win32::{registry, SharedState},
+};
 
 const NAME: &str = "npp.8.9.9.1.Installer.exe";
 
@@ -61,6 +65,8 @@ fn notepadpp_installs_and_finish_closes_setup() {
 
     let image = PeImage::parse(fs::read(&setup).unwrap()).unwrap();
     let shared = Rc::new(RefCell::new(SharedState::default()));
+    // Its children (SysWOW64\regsvr32 for NppShell.dll) run too.
+    NestedLauncher::new().install(&shared);
     let vm = Vm::with_modules_shared(vec![(NAME.into(), image)], shared.clone(), NAME.into()).unwrap();
     // NSIS reads its payload from its own file.
     fs::copy(&setup, drive.join(NAME)).unwrap();
@@ -81,6 +87,20 @@ fn notepadpp_installs_and_finish_closes_setup() {
     assert!(app.machine && app.uninstall.as_deref().is_some_and(|u| u.ends_with("uninstall.exe\"")), "{app:?}");
     let programs = otw_vm::win32::assoc::candidates(".txt", "HKEY_USERS\\.DEFAULT");
     assert!(programs.iter().any(|h| h.name == "Notepad++"), "{programs:?}");
+    // NppShell.dll (#540). On a 64-bit system the 32-bit installer puts in
+    // the x64 NppShell.dll (Explorer is 64-bit) and registers its class
+    // twice: itself, as a 32-bit process, in the 32-bit view of the
+    // classes; and through SysWOW64\regsvr32, which hands a 64-bit DLL to
+    // the 64-bit regsvr32, whose DllRegisterServer writes the 64-bit view.
+    // Both entries are there on Windows too.
+    let shell = fs::read(install.join("contextMenu/NppShell.dll")).unwrap();
+    assert_eq!(otw_vm::win32::spawn::headers_are_64bit(&shell), Some(true), "the x64 NppShell.dll");
+    let clsid = "{B298D29A-A6ED-11DE-BA8C-A68E55D89593}";
+    for classes in ["Classes\\WOW6432Node", "Classes"] {
+        let key = format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{classes}\\CLSID\\{clsid}\\InProcServer32");
+        let server = registry::query(&key, "").map(|(_, data)| String::from_utf8_lossy(&data).into_owned());
+        assert!(server.as_deref().is_some_and(|s| s.contains("Notepad++\\contextMenu\\NppShell.dll")), "{key}: {server:?}");
+    }
     let _ = fs::remove_dir_all(&drive);
 }
 
