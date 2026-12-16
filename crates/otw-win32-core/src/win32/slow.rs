@@ -824,7 +824,9 @@ mod call_tests {
         let (search, released) = call(&ctx, &mut memory, "FindFirstFileA", &[PATH, DATA]);
         assert_ne!(search, u32::MAX);
         assert!(!released.is_empty() && released.iter().all(|r| *r), "{released:?}");
-        assert_eq!(ctx.shared.borrow().finds[&search].entries.len(), 3);
+        // "." and ".." first, as Windows lists a folder that is not a
+        // drive's root (#482), then the three files.
+        assert_eq!(ctx.shared.borrow().finds[&search].entries.len(), 5);
         // MoveFileEx (MOVEFILE_REPLACE_EXISTING) over a file there.
         text(&mut memory, PATH, "C:\\Profile\\storage\\1");
         text(&mut memory, OTHER, "C:\\Profile\\storage\\2");
