@@ -11,6 +11,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use crate::win32::{
+    comctl32::{draw_texts, ListFont, ListText},
     gdi::sys_color,
     gfx::Rect,
     icon,
@@ -330,6 +331,7 @@ fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
     if x < 0 || y < 0 || x >= width || y >= height {
         return (0, 0x1); // TVHT_NOWHERE
     }
+    let font = ListFont::of(ctx, hwnd);
     with_tree(ctx, hwnd, |tree| {
         let rows = rows(tree);
         let row = (y / ROW_HEIGHT) as usize + tree.top;
@@ -337,7 +339,7 @@ fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
             return (0, 0x1);
         };
         let (button, state, image, text) = layout(tree, style, depth);
-        let label_end = text + user::text_width(&tree.items[&handle].text) + 4;
+        let label_end = text + font.width(&tree.items[&handle].text) + 4;
         let flags = if x < button.max(0) {
             0x8 // TVHT_ONITEMINDENT
         } else if x < button + tree.indent && style & TVS_HASBUTTONS != 0 && x < state {
@@ -398,7 +400,9 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let rows = rows(&tree);
     let visible = (height / ROW_HEIGHT).max(1) as usize;
+    let font = ListFont::of(ctx, hwnd);
     let mut images = Vec::new();
+    let mut texts = Vec::new();
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
@@ -427,16 +431,20 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     let index = if item.state & TVIS_SELECTED != 0 { item.selected_image } else { item.image };
                     images.push((tree.normal_images, index, image, y));
                 }
-                let label = Rect::new(text, y, text + user::text_width(&item.text) + 4, y + ROW_HEIGHT);
+                let label = Rect::new(text, y, text + font.width(&item.text) + 4, y + ROW_HEIGHT);
                 let selected = item.state & TVIS_SELECTED != 0;
                 if selected {
                     p.fill(label, if focused { sys_color(13) } else { sys_color(15) });
                 }
+                // The label, in the tree's font (a TrueType one with its
+                // face, #525), after the rest.
                 let color = if selected && focused { sys_color(14) } else { sys_color(8) };
-                p.text(text + 2, y + 1, &item.text, color, false);
+                let clip = Rect::new(text, y, width.max(label.right), y + ROW_HEIGHT);
+                texts.push(ListText { x: text + 2, y: font.text_top(y, ROW_HEIGHT), text: item.text.clone(), clip, color });
             }
         });
     }
+    draw_texts(ctx, memory, hwnd, hdc, &font, &texts);
     for (list, index, x, y) in images {
         let image = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).and_then(|l| l.images.get(index.max(0) as usize).cloned());
         if let Some(image) = image {
@@ -507,13 +515,14 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let handle = memory.read_ptr(lparam).unwrap_or(0) as u32;
             let style = style(ctx, hwnd);
             let (width, _) = client_size(ctx, hwnd);
+            let font = ListFont::of(ctx, hwnd);
             let found = with_tree(ctx, hwnd, |tree| {
                 let rows = rows(tree);
                 let row = rows.iter().position(|(h, _)| *h == handle)?;
                 let depth = rows[row].1;
                 let y = (row as i32 - tree.top as i32) * ROW_HEIGHT;
                 let (_, _, _, text) = layout(tree, style, depth);
-                let end = text + user::text_width(&tree.items[&handle].text) + 4;
+                let end = text + font.width(&tree.items[&handle].text) + 4;
                 Some(if wparam != 0 { (text, y, end, y + ROW_HEIGHT) } else { (0, y, width, y + ROW_HEIGHT) })
             });
             match found {
@@ -779,5 +788,65 @@ mod tests {
         assert_eq!(state_image(0x1000), Some(1)); // INDEXTOSTATEIMAGEMASK(1)
         assert_eq!(state_image(0x2000 | 0x2), Some(2)); // checked, selected
         assert_eq!(state_image(0x0002), None);
+    }
+
+    #[derive(Default)]
+    struct Sparse(std::collections::BTreeMap<u32, u8>);
+    impl GuestMemory for Sparse {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+    }
+
+    /// #525: a tree view given a TrueType font with WM_SETFONT measures
+    /// its labels in it: an item's text rectangle (TVM_GETITEMRECT) is
+    /// its text's width (GetTextExtentPoint32) and 4, and a hit test finds
+    /// the label to its end and the row's right past it; a raster font
+    /// keeps the bitmap face's widths.
+    #[test]
+    fn a_tree_in_a_truetype_font_measures_its_labels_with_it() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let font = |face: &str, height: i32| {
+            let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+            ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf))
+        };
+        let (dejavu, raster) = (font("DejaVu Sans", -16), font("MS Sans Serif", -11));
+        let Some(truetype) = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).filter(|f| f.face.win_family == "DejaVu Sans") else {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        };
+        let hwnd = 0x300;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 100, font: dejavu, ..Default::default() });
+        memory.write_bytes(0x2_0000, b"Mmm\0");
+        // TVINSERTSTRUCT: the root, last, a TVITEM with TVIF_TEXT.
+        let insert = 0x1_0000;
+        for (offset, value) in [(0, TVI_ROOT), (4, TVI_LAST), (8, TVIF_TEXT), (8 + 16, 0x2_0000)] {
+            memory.write_u32(insert + offset, value);
+        }
+        let item = treeview_proc(&ctx, &mut memory, hwnd, 0x1100, 0, insert);
+        assert_ne!(item, 0);
+        let text_rect = |memory: &mut Sparse| {
+            let rect = 0x1_1000;
+            memory.write_u32(rect, item);
+            assert_eq!(treeview_proc(&ctx, memory, hwnd, 0x1104, 1, rect), 1, "TVM_GETITEMRECT");
+            (memory.read_u32(rect).unwrap() as i32, memory.read_u32(rect + 8).unwrap() as i32)
+        };
+        let (left, right) = text_rect(&mut memory);
+        assert_eq!(right - left, truetype.ansi_width(b"Mmm") + 4);
+        assert_eq!(hit_test(&ctx, hwnd, right - 2, 5), (item, 0x4), "TVHT_ONITEMLABEL");
+        assert_eq!(hit_test(&ctx, hwnd, right + 1, 5), (item, 0x20), "TVHT_ONITEMRIGHT");
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = raster;
+        let (left, right) = text_rect(&mut memory);
+        assert_eq!(right - left, user::text_width(b"Mmm") + 4);
     }
 }
