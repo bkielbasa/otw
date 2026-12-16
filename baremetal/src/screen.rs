@@ -52,6 +52,54 @@ pub unsafe fn blue_screen(info: &crate::BootInfo, message: &str, last_line: &str
     put_text(40, 80 + 22 * 20, last_line);
 }
 
+/// The crash screen (#28): `lines` in white on blue from the top left,
+/// at `scale` (each character 6 by 10 pixels at 1).
+pub unsafe fn crash_screen(info: &crate::BootInfo, lines: &[alloc::string::String], scale: usize) {
+    let (blue, white) = if info.bgr { (0x0000_00AAu32, 0x00FF_FFFFu32) } else { (0x00AA_0000u32, 0x00FF_FFFFu32) };
+    for row in 0..info.height {
+        for column in 0..info.width {
+            *info.framebuffer.add(row * info.stride + column) = blue;
+        }
+    }
+    let (x0, y0) = (MARGIN * scale, MARGIN * scale);
+    for (line, text) in lines.iter().enumerate() {
+        for (i, c) in text.chars().enumerate() {
+            let code = c as u32;
+            if !(32..127).contains(&code) {
+                continue;
+            }
+            for row in 0..7 {
+                for column in 0..5 {
+                    if !glyph_pixel((code - 32) as usize, row, column) {
+                        continue;
+                    }
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            let x = x0 + (i * 6 + column) * scale + dx;
+                            let y = y0 + (line * 10 + row) * scale + dy;
+                            if x < info.width && y < info.height {
+                                *info.framebuffer.add(y * info.stride + x) = white;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The crash screen's margin, in unscaled pixels.
+const MARGIN: usize = 12;
+
+/// The crash screen's scale for a screen of `width` by `height` pixels,
+/// and the characters it then holds across and down.
+pub fn crash_layout(width: usize, height: usize) -> (usize, usize, usize) {
+    let scale = if width >= 1600 && height >= 1000 { 2 } else { 1 };
+    let columns = (width / scale).saturating_sub(2 * MARGIN) / 6;
+    let rows = (height / scale).saturating_sub(2 * MARGIN) / 10;
+    (scale, columns, rows)
+}
+
 /// A line of text alone on a black screen (the machine is stopped: "It is
 /// now safe to turn off your computer"), in the glyphs of the stop screen.
 pub unsafe fn black_screen(info: &crate::BootInfo, text: &str) {

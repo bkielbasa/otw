@@ -192,6 +192,13 @@ pub fn current() -> &'static mut Task {
     unsafe { &mut *CURRENT[cpu()].load(Ordering::SeqCst) }
 }
 
+/// The running task's stack (low, high), when it has one of its own (a
+/// CPU's start task has not).
+pub fn current_stack() -> Option<(u64, u64)> {
+    let stack = current().stack.as_ref()?;
+    Some((stack.as_ptr() as u64, stack.as_ptr() as u64 + stack.len() as u64))
+}
+
 #[cfg_attr(target_arch = "x86_64", allow(dead_code))]
 pub fn current_teb() -> u64 {
     current().teb

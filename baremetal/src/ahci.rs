@@ -186,18 +186,34 @@ impl Disk for SataDisk {
         if data.len() % 512 != 0 {
             return Err("a write of part of a sector");
         }
-        let mut port = self.port.lock();
-        let mut done = 0;
-        while done < data.len() {
-            let n = (data.len() - done).min(MAX_READ);
-            unsafe { core::ptr::copy_nonoverlapping(data[done..].as_ptr(), port.buffer.pointer, n) };
-            port.command(0x35, lba + (done / 512) as u64, (n / 512) as u16, n, true)?; // WRITE DMA EXT
-            done += n;
-        }
-        Ok(())
+        write_on(&mut self.port.lock(), lba, data)
     }
 
     fn flush(&self) -> Result<(), &'static str> {
         self.port.lock().command(0xEA, 0, 0, 0, false) // FLUSH CACHE EXT
     }
+
+    fn write_stopped(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
+        if data.len() % 512 != 0 {
+            return Err("a write of part of a sector");
+        }
+        let mut port = self.port.lock_within(crate::disk::STOP_SPINS).ok_or("the disk is in use")?;
+        write_on(&mut port, lba, data)
+    }
+
+    fn flush_stopped(&self) -> Result<(), &'static str> {
+        self.port.lock_within(crate::disk::STOP_SPINS).ok_or("the disk is in use")?.command(0xEA, 0, 0, 0, false)
+    }
+}
+
+/// Write whole sectors from `lba`, the port's lock held.
+fn write_on(port: &mut Port, lba: u64, data: &[u8]) -> Result<(), &'static str> {
+    let mut done = 0;
+    while done < data.len() {
+        let n = (data.len() - done).min(MAX_READ);
+        unsafe { core::ptr::copy_nonoverlapping(data[done..].as_ptr(), port.buffer.pointer, n) };
+        port.command(0x35, lba + (done / 512) as u64, (n / 512) as u16, n, true)?; // WRITE DMA EXT
+        done += n;
+    }
+    Ok(())
 }

@@ -20,6 +20,11 @@ rustflags = [
     "--cfg", "poly1305_force_soft",
     "--cfg", "chacha20_force_soft",
     "--cfg", 'curve25519_dalek_backend="serial"',
+    # Windows x64 unwind data (.pdata/.xdata) for the crash screen's stack
+    # walk (#28), and the linker's map, from which build-os-image.sh makes
+    # the symbol file the crash screen names functions with.
+    "-C", "force-unwind-tables=yes",
+    "-C", "link-arg=/MAP",
 ]
 
 [target.x86_64-otw-uefi]
@@ -29,5 +34,18 @@ rustflags = [
     "--cfg", "poly1305_force_soft",
     "--cfg", "chacha20_force_soft",
     "--cfg", 'curve25519_dalek_backend="serial"',
+    # Windows x64 unwind data (.pdata/.xdata) for the crash screen's stack
+    # walk (#28), and the linker's map, from which build-os-image.sh makes
+    # the symbol file the crash screen names functions with.
+    "-C", "force-unwind-tables=yes",
+    "-C", "link-arg=/MAP",
 ]
 
+
+# The ARM64 kernel keeps its frame records (X29 chained), which the crash
+# screen's stack walk follows (#28), and the linker's map for its symbols.
+[target.aarch64-unknown-uefi]
+rustflags = [
+    "-C", "force-frame-pointers=yes",
+    "-C", "link-arg=/MAP",
+]

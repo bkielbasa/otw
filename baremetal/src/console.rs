@@ -10,6 +10,8 @@ struct Writer;
 impl fmt::Write for Writer {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         crate::io::serial_write_str(s);
+        // Kept for the crash screen and report (#28).
+        crate::crash::logged(s.as_bytes());
         Ok(())
     }
 }

@@ -160,7 +160,9 @@ const USAGE: &str = "usage: otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIR
        otw-disk space IMAGE LABEL [--grow MIB] [--replace] DIRECTORY[+DIRECTORY...]...
        otw-disk grow IMAGE LABEL MIB
        otw-disk check IMAGE LABEL
-       otw-disk link FILE TARGET [DESCRIPTION]";
+       otw-disk link FILE TARGET [DESCRIPTION]
+       otw-disk symbols MAP OUT
+       otw-disk cat IMAGE LABEL PATH";
 
 /// The volume in partition `label` of `image`.
 fn open_volume(image: &str, label: &str) -> Result<Fat32FileSystem, String> {
@@ -251,6 +253,19 @@ fn run(args: &[String]) -> Result<String, String> {
             let description = rest.first().map(String::as_str).unwrap_or("");
             std::fs::write(file, shortcut(target, description)).map_err(|e| format!("{file}: {e}"))?;
             Ok(format!("{file}: a shortcut to {target}"))
+        }
+        [command, image, label, path] if command == "cat" => {
+            // A file of the image, e.g. the kernel's crash report (#28).
+            let bytes = open_volume(image, label)?.read_file(path).map_err(|e| format!("{path}: {e}"))?;
+            Ok(String::from_utf8_lossy(&bytes).trim_end().to_string())
+        }
+        [command, map, out] if command == "symbols" => {
+            // The kernel's function names for its crash screen (#28), from
+            // the linker's map.
+            let text = std::fs::read_to_string(map).map_err(|e| format!("{map}: {e}"))?;
+            let symbols = otw_vm::kernel::crash::Symbols::from_map(&text).ok_or_else(|| format!("{map}: not a linker map"))?;
+            std::fs::write(out, symbols.text()).map_err(|e| format!("{out}: {e}"))?;
+            Ok(format!("{out}: {} function names of build {:08x}", symbols.entries.len(), symbols.timestamp))
         }
         [command, image, label, mib] if command == "grow" => {
             let mib = megabytes(mib)?;
@@ -388,5 +403,22 @@ mod tests {
         assert_eq!(fs.read_file("/A/two.bin").unwrap(), [2u8; 2000]);
         assert!(run(&["check", &image, "OTW-C"].map(String::from)).unwrap().contains("0 lost"));
         std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn a_file_of_the_image_is_printed_and_a_linker_map_becomes_symbols() {
+        let path = grow::tests::image("cat.img", 8192, 1);
+        let image = path.to_string_lossy().into_owned();
+        open_volume(&image, "OTW-C").unwrap().write_file("/CRASH.TXT", b"OTW has stopped.\nReason: forced\n").unwrap();
+        assert_eq!(run(&["cat", &image, "OTW-C", "CRASH.TXT"].map(String::from)).unwrap(), "OTW has stopped.\nReason: forced");
+        assert!(run(&["cat", &image, "OTW-C", "MISSING.TXT"].map(String::from)).is_err());
+        std::fs::remove_file(path).ok();
+        let dir = gpt::tests::scratch("symbols");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (map, out) = (dir.join("kernel.map"), dir.join("KERNEL.SYM"));
+        std::fs::write(&map, " Timestamp is 12cea600 (x)\n Preferred load address is 0000000140000000\n 0001:00001000       _RNvCs1_10otw_kernel5fatal 0000000140002000     a.o\n").unwrap();
+        let said = run(&["symbols".to_string(), map.to_string_lossy().into(), out.to_string_lossy().into()]).unwrap();
+        assert!(said.ends_with("1 function names of build 12cea600"), "{said}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "OTW-SYMBOLS 12cea600\n2000 otw_kernel::fatal\n");
     }
 }

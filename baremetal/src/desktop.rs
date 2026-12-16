@@ -286,7 +286,9 @@ fn start_services() {
     crate::sched::spawn(|| {
         let ended = crate::process::run(services::boot::PROGRAM, services::boot::COMMAND_LINE, Some(services::local_system()));
         match ended {
-            crate::process::Ended::Exited(code) | crate::process::Ended::Terminated(code) => log!("OTW kernel: services.exe is done ({code})"),
+            crate::process::Ended::Exited(code) | crate::process::Ended::Terminated(code) | crate::process::Ended::Crashed(code) => {
+                log!("OTW kernel: services.exe is done ({code})")
+            }
             crate::process::Ended::Failed(why) => log!("OTW kernel: services.exe failed: {why}"),
             crate::process::Ended::Missing(missing) => log!("OTW kernel: services.exe cannot run: {missing}"),
         }
@@ -352,6 +354,11 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
                 // (Not when the user cancelled an installer, say.)
                 otw_vm::win32::msi::exit_is_failure(code).then(|| (name.clone(), format!("{name} exited with code {code}.")))
             }
+            // Shown already ("has stopped working").
+            crate::process::Ended::Crashed(code) => {
+                log!("OTW kernel: {name} stopped working ({code:#x})");
+                None
+            }
             crate::process::Ended::Failed(why) => {
                 log!("OTW kernel: {name} failed: {why}");
                 Some((String::from("Program Error"), format!("{name}: {why}")))
@@ -363,6 +370,24 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
             NOTICES.lock().unwrap().push(notice);
         }
     });
+}
+
+/// The report of the kernel's last stop, found at this start (#28): to
+/// copy to C:\OTW\CRASH.TXT and offer once the desktop is up.
+static CRASH_REPORT: otw_vm::platform::sync::Mutex<Option<String>> = otw_vm::platform::sync::Mutex::new(None);
+
+/// The kernel stopped the last time it ran: its report is offered on the
+/// desktop.
+pub fn crash_report_found(text: &str) {
+    *CRASH_REPORT.lock().unwrap() = Some(String::from(text));
+}
+
+/// A program stopped working (an exception nobody handled, #28): the
+/// dialog Windows Error Reporting shows, with its one answer, to close it.
+static CRASHED: otw_vm::platform::sync::Mutex<Vec<(String, String)>> = otw_vm::platform::sync::Mutex::new(Vec::new());
+
+pub fn program_crashed(title: String, text: String) {
+    CRASHED.lock().unwrap().push((title, text));
 }
 
 /// Show a message on the desktop (title, text): a system message about a
@@ -392,7 +417,9 @@ impl otw_vm::shell::updates::Host for UpdateHost {
         log!("OTW kernel: updates: running {command_line}");
         crate::sched::spawn(move || {
             match crate::process::run(&path, &command_line, None) {
-                crate::process::Ended::Exited(code) | crate::process::Ended::Terminated(code) => log!("OTW kernel: updates: {name} exited with {code}"),
+                crate::process::Ended::Exited(code) | crate::process::Ended::Terminated(code) | crate::process::Ended::Crashed(code) => {
+                    log!("OTW kernel: updates: {name} exited with {code}")
+                }
                 crate::process::Ended::Failed(why) => log!("OTW kernel: updates: {name} failed: {why}"),
                 crate::process::Ended::Missing(missing) => log!("OTW kernel: updates: {name} cannot run: {missing}"),
             }
@@ -584,6 +611,20 @@ impl Desktop {
                     false
                 });
             }
+        }
+        if let Some(report) = CRASH_REPORT.lock().unwrap().take() {
+            let (title, text, path) = otw_vm::kernel::crash::offer(&report);
+            let root = otw_vm::win32::crt::drive_root();
+            let _ = otw_vm::platform::fs::create_dir_all(root.join("OTW"));
+            match otw_vm::platform::fs::write(root.join("OTW").join("CRASH.TXT"), report.as_bytes()) {
+                Ok(()) => self.shell.offer_to_open(&title, &text, path),
+                Err(_) => self.shell.show_message(&title, &report),
+            }
+            self.dirty = true;
+        }
+        for (title, text) in core::mem::take(&mut *CRASHED.lock().unwrap()) {
+            self.shell.show_stopped(&title, &text);
+            self.dirty = true;
         }
         for (title, text) in core::mem::take(&mut *NOTICES.lock().unwrap()) {
             self.shell.show_message(&title, &text);

@@ -42,6 +42,18 @@ impl<T> SpinLock<T> {
         self.locked.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| self.taken())
     }
 
+    /// The lock if it comes free within `spins` tries (the way to a
+    /// stop: the CPU stopping may be the one holding it).
+    pub fn lock_within(&self, spins: u32) -> Option<Guard<'_, T>> {
+        for _ in 0..spins {
+            if let Some(guard) = self.try_lock() {
+                return Some(guard);
+            }
+            core::hint::spin_loop();
+        }
+        None
+    }
+
     pub fn lock(&self) -> Guard<'_, T> {
         while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
             core::hint::spin_loop();

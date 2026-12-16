@@ -468,6 +468,9 @@ pub fn profile_report() {
 /// How a program run ended.
 pub enum Ended {
     Exited(u32),
+    /// An exception nobody handled ended it: shown already ("has stopped
+    /// working", #28).
+    Crashed(u32),
     /// Another process (Task Manager, TerminateProcess) ended it.
     Terminated(u32),
     Failed(String),
@@ -1290,7 +1293,11 @@ impl Runner {
             } else if kernel_entry {
                 // With the process's vectored handlers and top-level filter.
                 let handlers = self.syscalls.exception_handlers();
-                Some(eh::dispatcher_with(&mut memory, args[0] as u32, args[1] as u32, &handlers))
+                let syscalls = &self.syscalls;
+                let (record, context) = (args[0], args[1]);
+                Some(eh::dispatcher_reporting(&mut memory, record as u32, context as u32, &handlers, &mut |memory| {
+                    syscalls.unhandled_exception(memory, record, context)
+                }))
             } else {
                 self.syscalls.call(&mut memory, &entry.dll, &entry.name, &Args::from_wide(args, x64), return_address as u32)
             }
@@ -2061,7 +2068,20 @@ pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security
     // (Handed over: once it runs, its runner holds the state, #370.)
     let (ended, _) = run_process(shared, path, command_line, b"");
     finish_process(pid, path, &ended);
-    ended
+    match ended {
+        Ended::Exited(code) if show_crash(pid) => Ended::Crashed(code),
+        ended => ended,
+    }
+}
+
+/// A process ended: if an exception nobody handled ended it, say so on
+/// the desktop as Windows Error Reporting does (#28). Whether it did.
+fn show_crash(pid: u32) -> bool {
+    let Some(crash) = otw_vm::win32::werfault::take(pid) else { return false };
+    let (title, text) = otw_vm::win32::werfault::dialog(&crash);
+    log!("OTW kernel: process {pid:#x}: {}", text.lines().next().unwrap_or(""));
+    crate::desktop::program_crashed(title, text);
+    true
 }
 
 /// A process ended: its exit code for those who wait for it, its handles
@@ -2277,7 +2297,7 @@ pub(crate) fn on_abandoned_lock() {
 /// because a DLL it needs is missing, the message Windows shows.
 fn exit_code(path: &str, ended: &Ended) -> u32 {
     match ended {
-        Ended::Exited(code) | Ended::Terminated(code) => *code,
+        Ended::Exited(code) | Ended::Terminated(code) | Ended::Crashed(code) => *code,
         Ended::Failed(_) => 0xC000_0005,
         Ended::Missing(missing) => {
             let program = path.rsplit('\\').next().unwrap_or(path);
@@ -2336,6 +2356,7 @@ impl otw_vm::win32::Launcher for KernelLauncher {
                 log!("OTW kernel: process {pid:#x} failed: {why}");
             }
             log!("OTW kernel: process {pid:#x} is gone, its memory freed (at {} ms)", apic::now_us() / 1000);
+            show_crash(pid);
             spawn::ended(&shared, exit_code(&path, &ended));
             crate::sched::current().pid = 0;
             crate::load::forget(pid);

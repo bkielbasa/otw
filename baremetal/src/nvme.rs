@@ -230,6 +230,21 @@ pub fn probe(device: &pci::Device) -> Option<Nvme> {
     })
 }
 
+impl Nvme {
+    /// Write whole sectors from `lba`, the controller's lock held.
+    fn write_on(&self, controller: &mut Controller, lba: u64, data: &[u8]) -> Result<(), &'static str> {
+        let mut done = 0;
+        while done < data.len() {
+            let n = (data.len() - done).min(MAX_READ);
+            unsafe { core::ptr::copy_nonoverlapping(data[done..].as_ptr(), controller.buffer.pointer, n) };
+            let first = lba + (done / self.sector_size) as u64;
+            controller.transfer(0x01, first, n / self.sector_size, self.sector_size)?;
+            done += n;
+        }
+        Ok(())
+    }
+}
+
 impl Disk for Nvme {
     fn name(&self) -> String {
         self.name.clone()
@@ -264,16 +279,23 @@ impl Disk for Nvme {
         if data.len() % self.sector_size != 0 {
             return Err("a write of part of a sector");
         }
-        let mut controller = self.controller.lock();
-        let mut done = 0;
-        while done < data.len() {
-            let n = (data.len() - done).min(MAX_READ);
-            unsafe { core::ptr::copy_nonoverlapping(data[done..].as_ptr(), controller.buffer.pointer, n) };
-            let first = lba + (done / self.sector_size) as u64;
-            controller.transfer(0x01, first, n / self.sector_size, self.sector_size)?;
-            done += n;
+        self.write_on(&mut self.controller.lock(), lba, data)
+    }
+
+    fn write_stopped(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
+        if data.len() % self.sector_size != 0 {
+            return Err("a write of part of a sector");
         }
-        Ok(())
+        let mut controller = self.controller.lock_within(crate::disk::STOP_SPINS).ok_or("the disk is in use")?;
+        self.write_on(&mut controller, lba, data)
+    }
+
+    fn flush_stopped(&self) -> Result<(), &'static str> {
+        let mut controller = self.controller.lock_within(crate::disk::STOP_SPINS).ok_or("the disk is in use")?;
+        let mut command = [0u32; 16];
+        command[0] = 0x00; // FLUSH
+        command[1] = 1;
+        controller.run(true, command).map(|_| ())
     }
 
     fn flush(&self) -> Result<(), &'static str> {

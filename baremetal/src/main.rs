@@ -24,6 +24,7 @@ mod arch;
 mod bluetooth;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod console;
+mod crash;
 mod cpu_acks;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod desktop;
@@ -448,6 +449,19 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     }
     // What the boot path decided about an update, on the boot partition.
     update::after_disks();
+    // Last time's crash report, and the file for the next (#28).
+    let crashed_before = crash::after_disks();
+    // A kernel built to stop a few seconds after its start (a panic, or
+    // with `fault` a CPU exception), to see the crash screen and its
+    // report; not again at the start after it, which shows the report.
+    if let Some(how) = option_env!("OTW_TEST_PANIC").filter(|v| *v != "0") {
+        if !crashed_before {
+            sched::spawn(move || {
+                sched::sleep_us(8_000_000);
+                crash::force(how)
+            });
+        }
+    }
     // A kernel built to fail before its desktop, to test the rollback of
     // an update (never set for releases).
     if option_env!("OTW_TEST_FAIL_BOOT").is_some_and(|v| v != "0") {
@@ -544,6 +558,7 @@ fn find_disks(boot_partition: Option<[u8; 16]>) -> (Vec<String>, Option<disk::fa
                 let volume = Arc::new(disk::PartitionVolume::new(&partition));
                 if let Ok(fs) = disk::fat32::Fat32FileSystem::from_volume(volume) {
                     vga::set_esp(fs);
+                    crash::esp_found(disk, partition.first_lba);
                 }
             }
             if drive_c.is_none() && partition.name == "OTW-C" {
@@ -736,10 +751,23 @@ pub fn halt() -> ! {
 
 /// Stop the machine with `message` on the screen (and in the log).
 pub fn fatal(message: &str) -> ! {
+    fatal_at(message, crash::Where::Here)
+}
+
+/// Stop the machine: the crash screen with `message`, the registers at
+/// `at` and the stack from there (#28), the report saved for the next
+/// start.
+pub fn fatal_at(message: &str, at: crash::Where) -> ! {
     arch::disable_interrupts();
     log!("OTW kernel: stopped: {message}");
+    let last_line = if update::on_trial() {
+        "This is an update on trial: OTW restarts in 10 seconds with the version it had."
+    } else {
+        "Restart the machine to continue."
+    };
+    let reported = crash::stop(message, at, last_line);
     let info = BOOT_INFO.load(Ordering::SeqCst);
-    if !info.is_null() {
+    if !reported && !info.is_null() {
         // The screen as it is now (the mode may have changed since the
         // start), else as the firmware left it.
         let mut now = unsafe { *info };
@@ -750,11 +778,6 @@ pub fn fatal(message: &str) -> ! {
             now.stride = screen.stride;
             now.bgr = screen.bgr;
         }
-        let last_line = if update::on_trial() {
-            "This is an update on trial: OTW restarts in 10 seconds with the version it had."
-        } else {
-            "Restart the machine to continue."
-        };
         unsafe { screen::blue_screen(&now, message, last_line) };
     }
     // An update on trial that stops: restart, and the kernel installed

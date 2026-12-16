@@ -134,6 +134,19 @@ fi
 # C:\Program Files\App Center with a shortcut on the desktop and in the
 # Start menu. OTW_APP_CENTER=0 leaves it out.
 (cd "$ROOT" && scripts/cargo.sh build --quiet --no-default-features --features std ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"} --bin otw-disk)
+# The kernel's function names for its crash screen (#28): from the map the
+# linker wrote with it (baremetal/.cargo/config.toml asks for one), the
+# newest, in EFI\OTW\KERNEL.SYM.
+kernel_map=
+while IFS= read -r -d '' map; do
+  [[ -z "$kernel_map" || "$map" -nt "$kernel_map" ]] && kernel_map="$map"
+done < <(find "$ROOT/baremetal/target/$kernel_dir/release" -name otw_kernel.map -print0 2>/dev/null)
+if [[ -n "$kernel_map" ]]; then
+  mkdir -p "$ESP/EFI/OTW"
+  "$ROOT/target/debug/otw-disk" symbols "$kernel_map" "$ESP/EFI/OTW/KERNEL.SYM"
+else
+  echo "    (no linker map: the crash screen gives addresses only)"
+fi
 APPS="$ROOT/apps/app-center/target/$APP_TARGET/release"
 if [[ "${OTW_APP_CENTER:-$default_app_center}" != 0 ]] && ARCH="$ARCH" "$ROOT/scripts/build-app-center.sh" >/dev/null; then
   # The shortcuts go where every user sees them (the public desktop, the

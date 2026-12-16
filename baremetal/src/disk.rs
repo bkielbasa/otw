@@ -31,7 +31,20 @@ pub trait Disk: Send + Sync {
     fn flush(&self) -> Result<(), &'static str> {
         Ok(())
     }
+    /// `write` when the kernel stops (#28): with interrupts off, the
+    /// driver's lock taken only if it comes free soon (the CPU stopping
+    /// may hold it), nothing allocated.
+    fn write_stopped(&self, _lba: u64, _data: &[u8]) -> Result<(), &'static str> {
+        Err("the disk cannot be written when the kernel stops")
+    }
+    /// `flush`, the same way.
+    fn flush_stopped(&self) -> Result<(), &'static str> {
+        Ok(())
+    }
 }
+
+/// How long a stopping kernel tries for a disk driver's lock.
+pub const STOP_SPINS: u32 = 50_000_000;
 
 pub struct Partition {
     pub disk: Arc<dyn Disk>,

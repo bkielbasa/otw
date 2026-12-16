@@ -471,6 +471,10 @@ pub fn set_user_entry_stack(rsp0: u64) {
 }
 
 extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
+    // The kernel is stopping on another CPU (#28): this one halts.
+    if crate::crash::STOPPED.load(Ordering::Relaxed) && frame.vector >= 32 {
+        halt_forever();
+    }
     if frame.vector == TIMER_VECTOR as u64 {
         crate::profile::sample(frame.cs & 3 == 3, frame.rip);
         let (idle, pid) = crate::sched::charged();
@@ -555,12 +559,14 @@ fn exception(frame: &Frame) -> ! {
         "  rax {:#x} rbx {:#x} rcx {:#x} rdx {:#x} rsi {:#x} rdi {:#x} rbp {:#x}",
         frame.rax, frame.rbx, frame.rcx, frame.rdx, frame.rsi, frame.rdi, frame.rbp
     );
-    crate::fatal(&alloc::format!(
-        "{} at {:#x} (address {:#x})",
-        NAMES[frame.vector as usize & 31],
-        frame.rip,
-        cr2
-    ))
+    let gpr = [
+        frame.rax, frame.rcx, frame.rdx, frame.rbx, frame.rsp, frame.rbp, frame.rsi, frame.rdi, frame.r8, frame.r9, frame.r10, frame.r11, frame.r12,
+        frame.r13, frame.r14, frame.r15,
+    ];
+    crate::fatal_at(
+        &alloc::format!("{} at {:#x} (address {:#x})", NAMES[frame.vector as usize & 31], frame.rip, cr2),
+        crate::crash::Where::X64 { gpr, rip: frame.rip, rflags: frame.rflags, cr2, error: frame.error },
+    )
 }
 
 pub fn enable_interrupts() {

@@ -236,6 +236,10 @@ const SLOT_NAMES: [&str; 16] = [
 ];
 
 extern "C" fn handle_vector(frame: &mut Frame, slot: u64) {
+    // The kernel is stopping on another CPU (#28): this one halts.
+    if crate::crash::STOPPED.load(core::sync::atomic::Ordering::Relaxed) && matches!(slot, 1 | 5 | 9 | 13) {
+        crate::arch::halt_forever();
+    }
     let simd = unsafe { (frame as *const Frame as *const u8).add(core::mem::size_of::<Frame>()) };
     match slot {
         1 | 5 => {
@@ -273,11 +277,13 @@ extern "C" fn handle_vector(frame: &mut Frame, slot: u64) {
                 );
             }
             crate::log!("  x30={:#018x}", frame.x[30]);
-            crate::fatal(&alloc::format!(
-                "{slot_name} ({ec_name}, EC={ec:#04x}, ISS={iss:#x}) at {:#x}, FAR={:#x}",
-                frame.elr,
-                frame.far
-            ));
+            // The stack as it was: above the frame the vector saved
+            // (816 bytes with the SIMD registers).
+            let sp = frame as *const Frame as u64 + 816;
+            crate::fatal_at(
+                &alloc::format!("{slot_name} ({ec_name}, EC={ec:#04x}, ISS={iss:#x}) at {:#x}, FAR={:#x}", frame.elr, frame.far),
+                crate::crash::Where::Arm64 { x: frame.x, sp, elr: frame.elr, esr: frame.esr, far: frame.far },
+            );
         }
     }
 }
