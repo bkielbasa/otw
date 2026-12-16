@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::index::Package;
 use crate::select::Preferences;
 use crate::source::{Fetch, Source};
-use crate::upgrade::{self, InstalledApp, Installed, Launch, Planned, System};
+use crate::upgrade::{self, Installed, InstalledApp, Launch, Planned, System};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,21 +28,33 @@ pub struct Job {
 #[derive(Debug)]
 pub enum Progress {
     /// Reading its manifest and choosing the installer.
-    Preparing { key: String },
+    Preparing {
+        key: String,
+    },
     Downloading {
         key: String,
         done: u64,
         total: Option<u64>,
     },
     /// Every byte is in; the download is being checked.
-    Verifying { key: String },
+    Verifying {
+        key: String,
+    },
     /// Downloaded and checked; waiting for the other downloads.
-    Downloaded { key: String },
+    Downloaded {
+        key: String,
+    },
     /// Waiting for the user to allow the change (one request for all).
-    WaitingForPermission { key: String },
-    Installing { key: String },
+    WaitingForPermission {
+        key: String,
+    },
+    Installing {
+        key: String,
+    },
     /// Its installer ended well; the others in its batch may still run.
-    Ran { key: String },
+    Ran {
+        key: String,
+    },
     /// Done, or failed (`Error::Cancelled` when it was cancelled before its
     /// installer started).
     Finished {
@@ -177,8 +189,8 @@ pub fn update_all<F: Fetch>(
 
     // 3. Run them: the user's own first, each as it is; then the rest with
     // one request for an administrator's rights.
-    let (admin, own): (Vec<usize>, Vec<usize>) =
-        (0..ready.len()).partition(|&i| upgrade::needs_admin(&ready[i].launch, Some(&ready[i].job.previous)));
+    let (admin, own): (Vec<usize>, Vec<usize>) = (0..ready.len())
+        .partition(|&i| upgrade::needs_admin(&ready[i].launch, Some(&ready[i].job.previous)));
     for &i in &own {
         let r = &mut ready[i];
         report(Progress::Installing {
@@ -209,7 +221,9 @@ pub fn update_all<F: Fetch>(
                     key: keys[n].clone(),
                 });
             }
-            BatchEvent::Failed(n, why) if n < keys.len() => codes[n] = Some(Err(Error::Launch(why))),
+            BatchEvent::Failed(n, why) if n < keys.len() => {
+                codes[n] = Some(Err(Error::Launch(why)))
+            }
             _ => {}
         });
         for (n, code) in codes.into_iter().enumerate() {
@@ -222,17 +236,17 @@ pub fn update_all<F: Fetch>(
     }
 
     // 4. See what the registry says now.
-    let apps = if ready
-        .iter()
-        .any(|r| matches!(r.code, Some(Ok(_))))
-    {
+    let apps = if ready.iter().any(|r| matches!(r.code, Some(Ok(_)))) {
         system.installed_apps()
     } else {
         Vec::new()
     };
     for r in ready {
         let _ = std::fs::remove_file(&r.path);
-        let result = match r.code.unwrap_or_else(|| Err(Error::Launch("not run".into()))) {
+        let result = match r
+            .code
+            .unwrap_or_else(|| Err(Error::Launch("not run".into())))
+        {
             Err(e) => Err(e),
             Ok(code) if !upgrade::succeeded(&r.planned.installer, code) => Err(Error::Installer {
                 name: format!("{} {}", r.planned.id, r.planned.version),
@@ -358,7 +372,12 @@ mod tests {
     }
 
     fn npp(version: &str) -> InstalledApp {
-        app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", version)
+        app(
+            "Notepad++",
+            "Notepad++ (64-bit x64)",
+            "Notepad++ Team",
+            version,
+        )
     }
 
     struct Run {
@@ -366,30 +385,44 @@ mod tests {
         finished: Vec<(String, std::result::Result<Installed, String>)>,
     }
 
-    fn run(src: &Source<FakeFetch>, m: &mut Machine, jobs: &[Job], dir: &Path, cancel: Option<&AtomicBool>) -> Run {
+    fn run(
+        src: &Source<FakeFetch>,
+        m: &mut Machine,
+        jobs: &[Job],
+        dir: &Path,
+        cancel: Option<&AtomicBool>,
+    ) -> Run {
         let mut out = Run {
             events: Vec::new(),
             finished: Vec::new(),
         };
-        update_all(src, m, jobs, &Preferences::default(), dir, cancel, &mut |p| {
-            let name = match &p {
-                Progress::Preparing { .. } => "preparing",
-                Progress::Downloading { .. } => "downloading",
-                Progress::Verifying { .. } => "verifying",
-                Progress::Downloaded { .. } => "downloaded",
-                Progress::WaitingForPermission { .. } => "waiting",
-                Progress::Installing { .. } => "installing",
-                Progress::Ran { .. } => "ran",
-                Progress::Finished { .. } => "finished",
-            };
-            let line = format!("{} {name}", p.key());
-            if out.events.last() != Some(&line) {
-                out.events.push(line);
-            }
-            if let Progress::Finished { key, result } = p {
-                out.finished.push((key, result.map_err(|e| e.to_string())));
-            }
-        });
+        update_all(
+            src,
+            m,
+            jobs,
+            &Preferences::default(),
+            dir,
+            cancel,
+            &mut |p| {
+                let name = match &p {
+                    Progress::Preparing { .. } => "preparing",
+                    Progress::Downloading { .. } => "downloading",
+                    Progress::Verifying { .. } => "verifying",
+                    Progress::Downloaded { .. } => "downloaded",
+                    Progress::WaitingForPermission { .. } => "waiting",
+                    Progress::Installing { .. } => "installing",
+                    Progress::Ran { .. } => "ran",
+                    Progress::Finished { .. } => "finished",
+                };
+                let line = format!("{} {name}", p.key());
+                if out.events.last() != Some(&line) {
+                    out.events.push(line);
+                }
+                if let Progress::Finished { key, result } = p {
+                    out.finished.push((key, result.map_err(|e| e.to_string())));
+                }
+            },
+        );
         out
     }
 
@@ -424,9 +457,17 @@ mod tests {
         };
         m.installers
             .insert("npp.x64.exe".into(), (0, Some(npp("8.9.9.1"))));
-        m.installers
-            .insert("tool-setup.exe".into(), (0, Some(user_app("Tool_is1", "2.0"))));
-        let r = run(&src, &mut m, &jobs(&npp_package, &tool), &dir.join("dl"), None);
+        m.installers.insert(
+            "tool-setup.exe".into(),
+            (0, Some(user_app("Tool_is1", "2.0"))),
+        );
+        let r = run(
+            &src,
+            &mut m,
+            &jobs(&npp_package, &tool),
+            &dir.join("dl"),
+            None,
+        );
         assert_eq!(
             r.events,
             [
@@ -455,7 +496,17 @@ mod tests {
             assert!(done.app.is_some());
         }
         assert_eq!(r.finished[0].1.as_ref().unwrap().version, "8.9.9.1");
-        assert_eq!(r.finished[1].1.as_ref().unwrap().app.as_ref().unwrap().version, "2.0");
+        assert_eq!(
+            r.finished[1]
+                .1
+                .as_ref()
+                .unwrap()
+                .app
+                .as_ref()
+                .unwrap()
+                .version,
+            "2.0"
+        );
         // The installers are deleted afterwards.
         assert_eq!(std::fs::read_dir(dir.join("dl")).unwrap().count(), 0);
         std::fs::remove_dir_all(dir).unwrap();
@@ -486,7 +537,11 @@ mod tests {
         assert_eq!(m.elevated.len(), 1, "one request: {:?}", m.elevated);
         assert_eq!(m.elevated[0].len(), 2);
         assert!(m.direct.is_empty());
-        assert!(r.finished.iter().all(|(_, res)| res.is_ok()), "{:?}", r.finished);
+        assert!(
+            r.finished.iter().all(|(_, res)| res.is_ok()),
+            "{:?}",
+            r.finished
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -500,12 +555,29 @@ mod tests {
         };
         m.installers
             .insert("npp.x64.exe".into(), (0, Some(npp("8.9.9.1"))));
-        m.installers
-            .insert("tool-setup.exe".into(), (0, Some(user_app("Tool_is1", "2.0"))));
-        let r = run(&src, &mut m, &jobs(&npp_package, &tool), &dir.join("dl"), None);
+        m.installers.insert(
+            "tool-setup.exe".into(),
+            (0, Some(user_app("Tool_is1", "2.0"))),
+        );
+        let r = run(
+            &src,
+            &mut m,
+            &jobs(&npp_package, &tool),
+            &dir.join("dl"),
+            None,
+        );
         let npp_result = &r.finished.iter().find(|(k, _)| k == "npp").unwrap().1;
-        assert_eq!(npp_result.as_ref().unwrap_err(), &Error::Declined.to_string());
-        assert!(r.finished.iter().find(|(k, _)| k == "tool").unwrap().1.is_ok());
+        assert_eq!(
+            npp_result.as_ref().unwrap_err(),
+            &Error::Declined.to_string()
+        );
+        assert!(r
+            .finished
+            .iter()
+            .find(|(k, _)| k == "tool")
+            .unwrap()
+            .1
+            .is_ok());
         assert!(m.apps.iter().any(|a| a.version == "8.9.8"));
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -514,13 +586,27 @@ mod tests {
     fn a_failing_installer_and_a_bad_download_fail_alone() {
         let (dir, mut src, npp_package, tool) = setup("update-fail");
         // Tool's download is damaged on the way.
-        src.fetch
-            .files
-            .insert("https://dl.test/tool-setup.exe".into(), b"tampered".to_vec());
+        src.fetch.files.insert(
+            "https://dl.test/tool-setup.exe".into(),
+            b"tampered".to_vec(),
+        );
         let mut m = Machine::default();
         m.installers.insert("npp.x64.exe".into(), (2, None));
-        let r = run(&src, &mut m, &jobs(&npp_package, &tool), &dir.join("dl"), None);
-        let get = |k: &str| r.finished.iter().find(|(key, _)| key == k).unwrap().1.clone();
+        let r = run(
+            &src,
+            &mut m,
+            &jobs(&npp_package, &tool),
+            &dir.join("dl"),
+            None,
+        );
+        let get = |k: &str| {
+            r.finished
+                .iter()
+                .find(|(key, _)| key == k)
+                .unwrap()
+                .1
+                .clone()
+        };
         assert!(get("npp").unwrap_err().contains("exit code 2"));
         assert!(get("tool").unwrap_err().contains("SHA-256"));
         // Only Notepad++ ran.
@@ -534,7 +620,13 @@ mod tests {
         let (dir, src, npp_package, tool) = setup("update-cancel");
         let mut m = Machine::default();
         let cancel = AtomicBool::new(true);
-        let r = run(&src, &mut m, &jobs(&npp_package, &tool), &dir.join("dl"), Some(&cancel));
+        let r = run(
+            &src,
+            &mut m,
+            &jobs(&npp_package, &tool),
+            &dir.join("dl"),
+            Some(&cancel),
+        );
         assert_eq!(r.finished.len(), 2);
         assert!(r
             .finished
@@ -570,7 +662,8 @@ mod tests {
             answer: vec![Ok(0), Err(Error::Launch("gone".into()))],
         };
         let mut events = Vec::new();
-        s.run_elevated(&[l("a"), l("b")], &mut |e| events.push(e)).unwrap();
+        s.run_elevated(&[l("a"), l("b")], &mut |e| events.push(e))
+            .unwrap();
         assert_eq!(
             events,
             [

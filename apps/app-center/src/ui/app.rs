@@ -666,18 +666,7 @@ impl App {
             }
             Event::Update(p) => self.updates.progress(p),
             Event::UpdatesDone => {
-                let failed = self
-                    .updates
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.phase, super::updates::Phase::Failed(_)))
-                    .count();
-                let updated = self
-                    .updates
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.phase, super::updates::Phase::Updated { .. }))
-                    .count();
+                let (updated, failed) = self.updates.batch_summary();
                 self.status = Some(match failed {
                     0 => StatusLine {
                         kind: Kind::Success,

@@ -139,6 +139,8 @@ pub struct Updates {
     cancelling: bool,
     /// Programs in the running batch, for "2 of 3".
     batch_size: usize,
+    /// The programs of the last batch, for its summary.
+    batch: Vec<String>,
     /// The control the keyboard is on.
     pub focus: Option<Action>,
     pub scroll: Scroll,
@@ -255,13 +257,7 @@ impl Updates {
             }
         }
         self.items = items;
-        if !self
-            .focus
-            .as_ref()
-            .is_some_and(|f| self.focusables().contains(f))
-        {
-            self.focus = None;
-        }
+        self.keep_focus();
         self.resolve(index)
     }
 
@@ -344,6 +340,7 @@ impl Updates {
         self.running = true;
         self.cancelling = false;
         self.batch_size = jobs.len();
+        self.batch = jobs.iter().map(|j| j.key.clone()).collect();
         // The keyboard stays where it was if that is still there, else on
         // Cancel.
         if !self
@@ -388,6 +385,11 @@ impl Updates {
                     if let Some(app) = &done.app {
                         self.state.record(&done.id, &done.version, &app.key);
                         effects.push(Effect::SaveState(self.state.clone()));
+                        // Its name as the new version gives it ("7-Zip 26.06
+                        // (x64)"); "from" keeps the old version.
+                        if let Some(item) = self.item_mut(&key) {
+                            item.available.app.name = app.name.clone();
+                        }
                     }
                     Phase::Updated {
                         version: done
@@ -408,6 +410,19 @@ impl Updates {
         effects
     }
 
+    /// How many of the last batch were updated, and how many failed.
+    pub fn batch_summary(&self) -> (usize, usize) {
+        let of_batch = || self.items.iter().filter(|i| self.batch.contains(&i.key));
+        (
+            of_batch()
+                .filter(|i| matches!(i.phase, Phase::Updated { .. }))
+                .count(),
+            of_batch()
+                .filter(|i| matches!(i.phase, Phase::Failed(_)))
+                .count(),
+        )
+    }
+
     /// The batch has ended: look at the registry again.
     pub fn batch_done(&mut self) -> Vec<Effect> {
         self.running = false;
@@ -420,7 +435,23 @@ impl Updates {
         if self.focus == Some(Action::CancelUpdates) {
             self.focus = Some(Action::UpdateAll);
         }
-        self.start_check()
+        let effects = self.start_check();
+        self.keep_focus();
+        effects
+    }
+
+    /// The keyboard's control went away (disabled or gone): the first one
+    /// there is instead, so that the keyboard is never lost.
+    fn keep_focus(&mut self) {
+        if self.focus.is_none() {
+            return;
+        }
+        let all = self.focusables();
+        // With nothing to go to (all disabled while checking) it waits
+        // where it is.
+        if !self.focus.as_ref().is_some_and(|f| all.contains(f)) && !all.is_empty() {
+            self.focus = all.into_iter().next();
+        }
     }
 
     // ── Skip and pin ────────────────────────────────────────────────────
@@ -493,17 +524,22 @@ impl Updates {
         if !self.running {
             return None;
         }
-        let active: Vec<&Item> = self.items.iter().filter(|i| i.phase.active()).collect();
-        let total = self.batch_size.max(1);
-        let done = total.saturating_sub(active.len());
-        let current = active
+        // Done: installed (the rest of the batch may still be running) or
+        // finished one way or another.
+        let pending: Vec<&Item> = self
+            .items
             .iter()
-            .find(|i| !matches!(i.phase, Phase::Queued | Phase::Downloaded | Phase::Ran))
-            .or(active.first());
+            .filter(|i| i.phase.active() && i.phase != Phase::Ran)
+            .collect();
+        let total = self.batch_size.max(1);
+        let done = total.saturating_sub(pending.len());
+        let current = pending
+            .iter()
+            .find(|i| !matches!(i.phase, Phase::Queued | Phase::Downloaded))
+            .or(pending.first());
         let label = match current {
             Some(i) if total > 1 => format!(
-                "Updating {} of {total}: {} — {}",
-                (done + 1).min(total),
+                "{done} of {total} done · {} — {}",
                 i.available.app.name,
                 phase_text(&i.phase).to_lowercase()
             ),
@@ -1149,7 +1185,7 @@ mod tests {
         assert_eq!(overall.fraction, Some(0.0));
         assert_eq!(
             overall.label,
-            "Updating 1 of 2: Notepad++ (64-bit x64) — downloading..."
+            "0 of 2 done · Notepad++ (64-bit x64) — downloading..."
         );
         assert_eq!(app.status_line().text, overall.label);
         let v = step(&mut app, Progress::Verifying { key: NPP.into() });
@@ -1205,6 +1241,66 @@ mod tests {
         assert!(!app.busy());
     }
 
+    /// Seen in the VM: one batch, 7-Zip's installer done while Notepad++'s
+    /// runs; then everything updated, Update all disabled.
+    #[test]
+    fn the_batch_counts_what_has_installed_and_keeps_the_keyboard() {
+        let mut app = listed();
+        app.updates.focus = Some(Action::UpdateAll);
+        app.action(&Action::UpdateAll);
+        for p in [
+            Progress::Downloaded { key: SEVEN.into() },
+            Progress::Downloaded { key: NPP.into() },
+            Progress::WaitingForPermission { key: SEVEN.into() },
+            Progress::WaitingForPermission { key: NPP.into() },
+            Progress::Installing { key: SEVEN.into() },
+            Progress::Ran { key: SEVEN.into() },
+            Progress::Installing { key: NPP.into() },
+        ] {
+            app.on_event(Event::Update(p));
+        }
+        let v = app.updates_view();
+        let overall = v.progress.clone().unwrap();
+        assert_eq!(overall.fraction, Some(0.5));
+        assert_eq!(
+            overall.label,
+            "1 of 2 done · Notepad++ (64-bit x64) — installing..."
+        );
+        assert_eq!(
+            row(&v, SEVEN).status.as_ref().unwrap().1,
+            "Installed, finishing up..."
+        );
+        // The new version's registry name replaces the old one.
+        app.on_event(Event::Update(Progress::Finished {
+            key: SEVEN.into(),
+            result: Ok(Installed {
+                id: "7zip.7zip".into(),
+                version: "26.06".into(),
+                app: Some(installed(
+                    "7-Zip",
+                    "7-Zip 26.06 (x64)",
+                    "Igor Pavlov",
+                    "26.06",
+                )),
+            }),
+        }));
+        app.on_event(finished(NPP, "8.9.9.1"));
+        let r = app.updates_view();
+        assert_eq!(row(&r, SEVEN).name, "7-Zip 26.06 (x64)");
+        assert_eq!(
+            row(&r, SEVEN).installed,
+            "24.09",
+            "\"from\" keeps the old version"
+        );
+        app.on_event(Event::UpdatesDone);
+        app.on_event(Event::UpdatesChecked(Ok(Checked {
+            updates: Vec::new(),
+            state: State::default(),
+        })));
+        // Update all is disabled now: the keyboard moves to Check again.
+        assert_eq!(app.updates.focus, Some(Action::CheckUpdates));
+    }
+
     #[test]
     fn a_failure_is_explained_and_can_be_retried_alone() {
         let mut app = listed();
@@ -1248,6 +1344,11 @@ mod tests {
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].key, NPP);
         assert!(row(&app.updates_view(), NPP).error.is_none());
+        // Its summary is about this batch alone (seen in the VM: "2 apps
+        // updated" after updating one).
+        app.on_event(finished(NPP, "8.9.9.1"));
+        app.on_event(Event::UpdatesDone);
+        assert_eq!(app.status_line().text, "1 app updated.");
     }
 
     #[test]
