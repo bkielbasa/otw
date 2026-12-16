@@ -37,6 +37,7 @@ const TVIS_EXPANDED: u32 = 0x20;
 
 const TVS_HASBUTTONS: u32 = 0x1;
 const TVS_LINESATROOT: u32 = 0x4;
+const TVS_NONEVENHEIGHT: u32 = 0x4000;
 
 const WM_NOTIFY: u32 = 0x4E;
 const NM_CLICK: u32 = (-2i32) as u32;
@@ -46,8 +47,6 @@ const TVN_SELCHANGEDA: u32 = (-402i32) as u32;
 const TVN_ITEMEXPANDINGA: u32 = (-405i32) as u32;
 const TVN_ITEMEXPANDEDA: u32 = (-406i32) as u32;
 const TVN_KEYDOWN: u32 = (-412i32) as u32;
-
-const ROW_HEIGHT: i32 = 16;
 
 #[derive(Clone, Debug, Default)]
 pub struct TreeItem {
@@ -74,6 +73,9 @@ pub struct TreeView {
     normal_images: u32,
     state_images: u32,
     indent: i32,
+    /// The item height TVM_SETITEMHEIGHT gave; 0 while it follows the
+    /// font and the images.
+    item_height: i32,
 }
 
 fn rd(memory: &mut dyn GuestMemory, va: u32) -> u32 {
@@ -206,6 +208,26 @@ fn layout(tree: &TreeView, style: u32, depth: i32) -> (i32, i32, i32, i32) {
     (button, state, image, x + 2)
 }
 
+/// The height of every row (#533): what TVM_SETITEMHEIGHT gave, else
+/// the font's and the images' as Windows makes it.
+fn item_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let (set, lists) = with_tree(ctx, hwnd, |tree| (tree.item_height, [tree.normal_images, tree.state_images]));
+    if set > 0 {
+        return set;
+    }
+    let image = {
+        let shared = ctx.shared.borrow();
+        let known = shared.ext.get::<crate::win32::commctrl::ImageLists>();
+        lists.iter().filter(|&&list| list != 0).filter_map(|list| known.get(list).map(|l| l.height)).max().unwrap_or(0)
+    };
+    ListFont::of(ctx, hwnd).tree_item_height(image, style(ctx, hwnd) & TVS_NONEVENHEIGHT == 0)
+}
+
+/// The rows that fit in the window, at least one.
+fn rows_that_fit(ctx: &ApiContext, hwnd: u32) -> usize {
+    (client_size(ctx, hwnd).1 / item_height(ctx, hwnd)).max(1) as usize
+}
+
 fn invalidate(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     user::invalidate(&mut shared.gui, hwnd, None, true, false);
@@ -332,9 +354,10 @@ fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
         return (0, 0x1); // TVHT_NOWHERE
     }
     let font = ListFont::of(ctx, hwnd);
+    let row_height = item_height(ctx, hwnd);
     with_tree(ctx, hwnd, |tree| {
         let rows = rows(tree);
-        let row = (y / ROW_HEIGHT) as usize + tree.top;
+        let row = (y / row_height) as usize + tree.top;
         let Some(&(handle, depth)) = rows.get(row) else {
             return (0, 0x1);
         };
@@ -363,9 +386,8 @@ fn hit_test(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, u32) {
 /// keep its range, page and position in step with the first visible row.
 fn sync_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let total = with_tree(ctx, hwnd, |tree| rows(tree).len());
-    let fits = |ctx: &ApiContext| (client_size(ctx, hwnd).1 / ROW_HEIGHT).max(1) as usize;
-    user::show_scroll_bar(ctx, memory, hwnd, 1, total > fits(ctx));
-    let visible = fits(ctx);
+    user::show_scroll_bar(ctx, memory, hwnd, 1, total > rows_that_fit(ctx, hwnd));
+    let visible = rows_that_fit(ctx, hwnd);
     let top = with_tree(ctx, hwnd, |tree| {
         tree.top = tree.top.min(total.saturating_sub(visible));
         tree.top
@@ -399,8 +421,14 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (width, height) = client_size(ctx, hwnd);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let rows = rows(&tree);
-    let visible = (height / ROW_HEIGHT).max(1) as usize;
+    let row_height = item_height(ctx, hwnd);
+    let visible = (height / row_height).max(1) as usize;
     let font = ListFont::of(ctx, hwnd);
+    let image_top = |list: u32| {
+        let height = ctx.shared.borrow().ext.get::<crate::win32::commctrl::ImageLists>().get(&list).map_or(16, |l| l.height);
+        (row_height - height) / 2
+    };
+    let (state_top, image_top) = (image_top(tree.state_images), image_top(tree.normal_images));
     let mut images = Vec::new();
     let mut texts = Vec::new();
     {
@@ -409,11 +437,11 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             p.fill(Rect::new(0, 0, width, height), sys_color(5));
             for (row, &(handle, depth)) in rows.iter().enumerate().skip(tree.top).take(visible) {
                 let item = &tree.items[&handle];
-                let y = (row - tree.top) as i32 * ROW_HEIGHT;
+                let y = (row - tree.top) as i32 * row_height;
                 let (button, state, image, text) = layout(&tree, style, depth);
                 let has_children = item.has_children || !item.children.is_empty();
                 if style & TVS_HASBUTTONS != 0 && has_children && button >= 0 {
-                    let boxed = Rect::sized(button + tree.indent / 2 - 4, y + 4, 9, 9);
+                    let boxed = Rect::sized(button + tree.indent / 2 - 4, y + (row_height - 8) / 2, 9, 9);
                     p.fill(boxed, 0xFFFFFF);
                     p.hline(boxed.left, boxed.right - 1, boxed.top, 0x808080);
                     p.hline(boxed.left, boxed.right - 1, boxed.bottom - 1, 0x808080);
@@ -425,13 +453,13 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     }
                 }
                 if let (true, Some(index)) = (tree.state_images != 0, state_image(item.state)) {
-                    images.push((tree.state_images, index, state, y));
+                    images.push((tree.state_images, index, state, y + state_top));
                 }
                 if tree.normal_images != 0 {
                     let index = if item.state & TVIS_SELECTED != 0 { item.selected_image } else { item.image };
-                    images.push((tree.normal_images, index, image, y));
+                    images.push((tree.normal_images, index, image, y + image_top));
                 }
-                let label = Rect::new(text, y, text + font.width(&item.text) + 4, y + ROW_HEIGHT);
+                let label = Rect::new(text, y, text + font.width(&item.text) + 4, y + row_height);
                 let selected = item.state & TVIS_SELECTED != 0;
                 if selected {
                     p.fill(label, if focused { sys_color(13) } else { sys_color(15) });
@@ -439,8 +467,8 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 // The label, in the tree's font (a TrueType one with its
                 // face, #525), after the rest.
                 let color = if selected && focused { sys_color(14) } else { sys_color(8) };
-                let clip = Rect::new(text, y, width.max(label.right), y + ROW_HEIGHT);
-                texts.push(ListText { x: text + 2, y: font.text_top(y, ROW_HEIGHT), text: item.text.clone(), clip, color });
+                let clip = Rect::new(text, y, width.max(label.right), y + row_height);
+                texts.push(ListText { x: text + 2, y: font.text_top(y, row_height), text: item.text.clone(), clip, color });
             }
         });
     }
@@ -516,14 +544,15 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             let style = style(ctx, hwnd);
             let (width, _) = client_size(ctx, hwnd);
             let font = ListFont::of(ctx, hwnd);
+            let row_height = item_height(ctx, hwnd);
             let found = with_tree(ctx, hwnd, |tree| {
                 let rows = rows(tree);
                 let row = rows.iter().position(|(h, _)| *h == handle)?;
                 let depth = rows[row].1;
-                let y = (row as i32 - tree.top as i32) * ROW_HEIGHT;
+                let y = (row as i32 - tree.top as i32) * row_height;
                 let (_, _, _, text) = layout(tree, style, depth);
                 let end = text + font.width(&tree.items[&handle].text) + 4;
-                Some(if wparam != 0 { (text, y, end, y + ROW_HEIGHT) } else { (0, y, width, y + ROW_HEIGHT) })
+                Some(if wparam != 0 { (text, y, end, y + row_height) } else { (0, y, width, y + row_height) })
             });
             match found {
                 Some((l, t, r, b)) => {
@@ -631,7 +660,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             1
         }
         // TVM_GETVISIBLECOUNT
-        0x1110 => (client_size(ctx, hwnd).1 / ROW_HEIGHT).max(1) as u32,
+        0x1110 => rows_that_fit(ctx, hwnd) as u32,
         // TVM_HITTEST: TVHITTESTINFO { POINT, flags, item }
         0x1111 => {
             let (x, y) = (rd(memory, lparam) as i32, rd(memory, lparam + 4) as i32);
@@ -643,7 +672,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // TVM_ENSUREVISIBLE
         0x1114 => {
-            let visible = (client_size(ctx, hwnd).1 / ROW_HEIGHT).max(1) as usize;
+            let visible = rows_that_fit(ctx, hwnd);
             with_tree(ctx, hwnd, |tree| {
                 // Expand the parents.
                 let mut parent = tree.items.get(&lparam).map(|i| i.parent).unwrap_or(0);
@@ -677,8 +706,26 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             invalidate(ctx, hwnd);
             1
         }
-        // TVM_GETITEMHEIGHT, TVM_SETITEMHEIGHT
-        0x111C | 0x111B => ROW_HEIGHT as u32,
+        // TVM_GETITEMHEIGHT
+        0x111C => item_height(ctx, hwnd) as u32,
+        // TVM_SETITEMHEIGHT: a height (below 1 is 1, an odd one rounded
+        // down unless TVS_NONEVENHEIGHT), or -1 for the font's again; the
+        // old height back.
+        0x111B => {
+            let old = item_height(ctx, hwnd);
+            let asked = wparam as i32;
+            let height = if asked == -1 {
+                0
+            } else if style(ctx, hwnd) & TVS_NONEVENHEIGHT == 0 {
+                (asked & !1).max(1)
+            } else {
+                asked.max(1)
+            };
+            with_tree(ctx, hwnd, |tree| tree.item_height = height);
+            sync_scroll(ctx, memory, hwnd);
+            invalidate(ctx, hwnd);
+            old as u32
+        }
         // TVM_GETITEMSTATE (item, mask)
         0x1127 => with_tree(ctx, hwnd, |tree| tree.items.get(&wparam).map(|i| i.state & lparam).unwrap_or(0)),
         // TVM_SETBKCOLOR, TVM_SETTEXTCOLOR, TVM_SETTOOLTIPS, ...
@@ -691,7 +738,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // WM_VSCROLL: lines, pages, the thumb.
         0x0115 => {
             let top = with_tree(ctx, hwnd, |tree| tree.top as i64);
-            let page = (client_size(ctx, hwnd).1 / ROW_HEIGHT).max(1) as i64;
+            let page = rows_that_fit(ctx, hwnd) as i64;
             let target = match wparam & 0xFFFF {
                 0 => top - 1,
                 1 => top + 1,
@@ -848,5 +895,74 @@ mod tests {
         ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = raster;
         let (left, right) = text_rect(&mut memory);
         assert_eq!(right - left, user::text_width(b"Mmm") + 4);
+    }
+
+    /// #533: a tree's rows are as high as Windows makes them from its
+    /// font: a TrueType font's cell height, its external leading and 3,
+    /// rounded down to even (DejaVu Sans -16: 19 + 3 = 22; -15: 18 + 3,
+    /// 20; TVS_NONEVENHEIGHT 21); the bitmap face 16; taller images
+    /// win. TVM_SETITEMHEIGHT sets it (odd rounded down, -1 back to the
+    /// font's) and returns the old one; hit tests, TVM_GETITEMRECT and
+    /// TVM_GETVISIBLECOUNT go by it.
+    #[test]
+    fn a_trees_rows_are_as_high_as_its_font() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let font = |face: &str, height: i32| {
+            let lf = crate::win32::gdi::LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+            ctx.shared.borrow_mut().gdi.insert(crate::win32::gdi::GdiObject::Font(lf))
+        };
+        let (dejavu, smaller, raster) = (font("DejaVu Sans", -16), font("DejaVu Sans", -15), font("MS Sans Serif", -11));
+        let Some(truetype) = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).filter(|f| f.face.win_family == "DejaVu Sans") else {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        };
+        assert_eq!(truetype.text_metrics().height, 19);
+        let hwnd = 0x300;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTreeView32".into(), width: 200, height: 100, font: dejavu, ..Default::default() });
+        let set_font = |font: u32, style: u32| {
+            let mut shared = ctx.shared.borrow_mut();
+            let window = shared.gui.window_mut(hwnd).unwrap();
+            (window.font, window.style) = (font, style);
+        };
+        let height = |memory: &mut Sparse| treeview_proc(&ctx, memory, hwnd, 0x111C, 0, 0);
+        assert_eq!(height(&mut memory), 22, "DejaVu Sans -16");
+        assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x1110, 0, 0), 100 / 22, "TVM_GETVISIBLECOUNT");
+        set_font(smaller, 0);
+        let tm = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), smaller).unwrap().text_metrics();
+        let natural = tm.height + tm.external_leading + 3;
+        assert_eq!(height(&mut memory) as i32, natural & !1, "rounded down to even");
+        set_font(smaller, TVS_NONEVENHEIGHT);
+        assert_eq!(height(&mut memory) as i32, natural, "TVS_NONEVENHEIGHT keeps it odd");
+        set_font(raster, 0);
+        assert_eq!(height(&mut memory), 16, "the bitmap face");
+        // A state image list 20 high makes the rows 20.
+        let list = 0x7777;
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::commctrl::ImageLists>().insert(list, crate::win32::commctrl::ImageList { width: 16, height: 20, ..Default::default() });
+        treeview_proc(&ctx, &mut memory, hwnd, 0x1109, 2, list);
+        assert_eq!(height(&mut memory), 20, "taller images");
+        treeview_proc(&ctx, &mut memory, hwnd, 0x1109, 2, 0);
+        set_font(dejavu, 0);
+        // TVM_SETITEMHEIGHT: the old height back, an odd one rounded down.
+        assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x111B, 31, 0), 22);
+        assert_eq!(height(&mut memory), 30);
+        // Rows of 30: the second item's rectangle starts at 30, and a hit
+        // at y 35 finds it.
+        memory.write_bytes(0x2_0000, b"One\0");
+        let insert = 0x1_0000;
+        for (offset, value) in [(0, TVI_ROOT), (4, TVI_LAST), (8, TVIF_TEXT), (8 + 16, 0x2_0000)] {
+            memory.write_u32(insert + offset, value);
+        }
+        let _first = treeview_proc(&ctx, &mut memory, hwnd, 0x1100, 0, insert);
+        let second = treeview_proc(&ctx, &mut memory, hwnd, 0x1100, 0, insert);
+        let rect = 0x1_1000;
+        memory.write_u32(rect, second);
+        assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x1104, 0, rect), 1, "TVM_GETITEMRECT");
+        assert_eq!((memory.read_u32(rect + 4).unwrap(), memory.read_u32(rect + 12).unwrap()), (30, 60));
+        assert_eq!(hit_test(&ctx, hwnd, 30, 35).0, second);
+        assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x1110, 0, 0), 100 / 30);
+        // -1: the font's again.
+        assert_eq!(treeview_proc(&ctx, &mut memory, hwnd, 0x111B, u32::MAX, 0), 30);
+        assert_eq!(height(&mut memory), 22);
     }
 }

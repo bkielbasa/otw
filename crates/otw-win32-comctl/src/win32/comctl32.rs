@@ -1305,6 +1305,23 @@ impl ListFont {
         }
     }
 
+    /// A tree view's item height as Windows makes it from its font
+    /// (#533): the cell height, its external leading and 3 pixels, or
+    /// the images' height (`image`) when taller, rounded down to an even
+    /// height unless the tree is TVS_NONEVENHEIGHT (`even` false): 18 for
+    /// Segoe UI 9, 16 for Tahoma 8. The bitmap face keeps OTW's 16.
+    pub(crate) fn tree_item_height(&self, image: i32, even: bool) -> i32 {
+        let text = match &self.truetype {
+            Some(font) => {
+                let tm = font.text_metrics();
+                tm.height + tm.external_leading + 3
+            }
+            None => ROW_HEIGHT,
+        };
+        let height = text.max(image);
+        if even { height & !1 } else { height }
+    }
+
     /// The column header's height: the font's and a border.
     fn header_height(&self) -> i32 {
         match &self.truetype {
