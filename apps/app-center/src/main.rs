@@ -141,15 +141,40 @@ fn run(opts: Options) -> Result<()> {
             let mut apps = sys.installed_apps();
             apps.sort_by_key(|a| a.name.to_lowercase());
             let listed = upgrade::list(&index, &apps, &state);
-            let w = listed.iter().map(|l| l.app.name.chars().count().min(40)).max().unwrap_or(4).max(4);
-            let wid = listed.iter().filter_map(|l| l.package.as_ref()).map(|p| p.0.len()).max().unwrap_or(2).max(2);
-            let wv = listed.iter().map(|l| l.app.version.len()).max().unwrap_or(7).max(7);
-            println!("{:<w$}  {:<wid$}  {:<wv$}  Available", "Name", "Id", "Version");
+            let w = listed
+                .iter()
+                .map(|l| l.app.name.chars().count().min(40))
+                .max()
+                .unwrap_or(4)
+                .max(4);
+            let wid = listed
+                .iter()
+                .filter_map(|l| l.package.as_ref())
+                .map(|p| p.0.len())
+                .max()
+                .unwrap_or(2)
+                .max(2);
+            let wv = listed
+                .iter()
+                .map(|l| l.app.version.len())
+                .max()
+                .unwrap_or(7)
+                .max(7);
+            println!(
+                "{:<w$}  {:<wid$}  {:<wv$}  Available",
+                "Name", "Id", "Version"
+            );
             println!("{}", "-".repeat(w + wid + wv + 15));
             for l in &listed {
                 let name: String = l.app.name.chars().take(40).collect();
                 let id = l.package.as_ref().map(|p| p.0.as_str()).unwrap_or("");
-                println!("{:<w$}  {:<wid$}  {:<wv$}  {}", name, id, l.app.version, l.available.as_deref().unwrap_or(""));
+                println!(
+                    "{:<w$}  {:<wid$}  {:<wv$}  {}",
+                    name,
+                    id,
+                    l.app.version,
+                    l.available.as_deref().unwrap_or("")
+                );
             }
             Ok(())
         }
@@ -158,8 +183,19 @@ fn run(opts: Options) -> Result<()> {
             let package = resolve(&index, &id)?;
             let mut sys = system()?;
             let (mut state, path) = load_state()?;
-            let prefs = Preferences { arch, ..Default::default() };
-            let result = run_install(&src, sys.as_mut(), &mut state, package, version.as_deref(), None, &prefs);
+            let prefs = Preferences {
+                arch,
+                ..Default::default()
+            };
+            let result = run_install(
+                &src,
+                sys.as_mut(),
+                &mut state,
+                package,
+                version.as_deref(),
+                None,
+                &prefs,
+            );
             state.save(&path)?;
             result
         }
@@ -173,7 +209,10 @@ fn run(opts: Options) -> Result<()> {
                     let package = resolve(&index, id)?;
                     let found: Vec<_> = updates.iter().filter(|u| u.id == package.id).collect();
                     if found.is_empty() {
-                        println!("No update for {}: it is not installed, or it is up to date.", package.id);
+                        println!(
+                            "No update for {}: it is not installed, or it is up to date.",
+                            package.id
+                        );
                         return Ok(());
                     }
                     found
@@ -184,10 +223,23 @@ fn run(opts: Options) -> Result<()> {
                         println!("Every program the App Center knows is up to date.");
                         return Ok(());
                     }
-                    let w = updates.iter().map(|u| u.app.name.chars().count().min(40)).max().unwrap_or(4).max(4);
+                    let w = updates
+                        .iter()
+                        .map(|u| u.app.name.chars().count().min(40))
+                        .max()
+                        .unwrap_or(4)
+                        .max(4);
                     let wid = updates.iter().map(|u| u.id.len()).max().unwrap_or(2).max(2);
-                    let wv = updates.iter().map(|u| u.app.version.len()).max().unwrap_or(7).max(7);
-                    println!("{:<w$}  {:<wid$}  {:<wv$}  Available", "Name", "Id", "Version");
+                    let wv = updates
+                        .iter()
+                        .map(|u| u.app.version.len())
+                        .max()
+                        .unwrap_or(7)
+                        .max(7);
+                    println!(
+                        "{:<w$}  {:<wid$}  {:<wv$}  Available",
+                        "Name", "Id", "Version"
+                    );
                     println!("{}", "-".repeat(w + wid + wv + 15));
                     for u in &updates {
                         let name: String = u.app.name.chars().take(40).collect();
@@ -196,17 +248,36 @@ fn run(opts: Options) -> Result<()> {
                             Some(Hold::Skipped) => "  (skipped)",
                             None => "",
                         };
-                        println!("{:<w$}  {:<wid$}  {:<wv$}  {}{note}", name, u.id, u.app.version, u.available);
+                        println!(
+                            "{:<w$}  {:<wid$}  {:<wv$}  {}{note}",
+                            name, u.id, u.app.version, u.available
+                        );
                     }
-                    println!("{} can be updated: app-center upgrade --all, or app-center upgrade <id>.", updates.iter().filter(|u| u.hold.is_none()).count());
+                    println!(
+                        "{} can be updated: app-center upgrade --all, or app-center upgrade <id>.",
+                        updates.iter().filter(|u| u.hold.is_none()).count()
+                    );
                     return Ok(());
                 }
             };
             let mut failed = 0;
             for u in chosen {
-                println!("Updating {} from {} to {} ({}).", u.app.name, u.app.version, u.available, u.id);
-                let Some(package) = index.get(&u.id) else { continue };
-                if let Err(e) = run_install(&src, sys.as_mut(), &mut state, package, None, Some(&u.app), &Preferences::default()) {
+                println!(
+                    "Updating {} from {} to {} ({}).",
+                    u.app.name, u.app.version, u.available, u.id
+                );
+                let Some(package) = index.get(&u.id) else {
+                    continue;
+                };
+                if let Err(e) = run_install(
+                    &src,
+                    sys.as_mut(),
+                    &mut state,
+                    package,
+                    None,
+                    Some(&u.app),
+                    &Preferences::default(),
+                ) {
                     eprintln!("app-center: {e}");
                     failed += 1;
                 }
@@ -223,7 +294,15 @@ fn run(opts: Options) -> Result<()> {
             let (mut state, path) = load_state()?;
             state.pin(&package.id, pinned);
             state.save(&path)?;
-            println!("{} is {}.", package.id, if pinned { "pinned: upgrade --all leaves it as it is" } else { "no longer pinned" });
+            println!(
+                "{} is {}.",
+                package.id,
+                if pinned {
+                    "pinned: upgrade --all leaves it as it is"
+                } else {
+                    "no longer pinned"
+                }
+            );
             Ok(())
         }
         Command::Skip { id, version } => {
@@ -233,7 +312,10 @@ fn run(opts: Options) -> Result<()> {
             let version = version.unwrap_or_else(|| package.latest_version.clone());
             state.skip(&package.id, &version);
             state.save(&path)?;
-            println!("{} {} is skipped; a newer version will be offered.", package.id, version);
+            println!(
+                "{} {} is skipped; a newer version will be offered.",
+                package.id, version
+            );
             Ok(())
         }
         Command::Download {
@@ -329,30 +411,52 @@ fn run_install(
 ) -> Result<()> {
     let dir = src.cache_dir.join("installers");
     let mut last = Instant::now();
-    let done = upgrade::install(src, sys, state, package, version, previous, prefs, &dir, &mut |step| match step {
-        Step::Downloading { url } => println!("Downloading {url}"),
-        Step::Downloaded { done, total } => {
-            if last.elapsed().as_millis() >= 250 || Some(done) == total {
-                last = Instant::now();
-                match total {
-                    Some(t) if t > 0 => eprint!("\r  {} / {} ({}%)   ", human_size(done), human_size(t), done * 100 / t),
-                    _ => eprint!("\r  {}   ", human_size(done)),
+    let done = upgrade::install(
+        src,
+        sys,
+        state,
+        package,
+        version,
+        previous,
+        prefs,
+        &dir,
+        &mut |step| match step {
+            Step::Downloading { url } => println!("Downloading {url}"),
+            Step::Downloaded { done, total } => {
+                if last.elapsed().as_millis() >= 250 || Some(done) == total {
+                    last = Instant::now();
+                    match total {
+                        Some(t) if t > 0 => eprint!(
+                            "\r  {} / {} ({}%)   ",
+                            human_size(done),
+                            human_size(t),
+                            done * 100 / t
+                        ),
+                        _ => eprint!("\r  {}   ", human_size(done)),
+                    }
+                    let _ = std::io::stderr().flush();
                 }
-                let _ = std::io::stderr().flush();
             }
-        }
-        Step::Running { launch } => {
-            eprintln!();
-            println!("SHA-256 verified. Running {} {}", launch.program, launch.args);
-        }
-    })?;
+            Step::Running { launch } => {
+                eprintln!();
+                println!(
+                    "SHA-256 verified. Running {} {}",
+                    launch.program, launch.args
+                );
+            }
+        },
+    )?;
     match &done.app {
         Some(app) => println!(
             "Installed {} {}: \"{}\" {} is in the list of installed programs.",
             done.id,
             done.version,
             app.name,
-            if app.version.is_empty() { "(no version)" } else { &app.version }
+            if app.version.is_empty() {
+                "(no version)"
+            } else {
+                &app.version
+            }
         ),
         None => println!(
             "Installed {} {}, but it is not in the list of installed programs.",

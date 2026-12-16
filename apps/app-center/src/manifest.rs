@@ -284,7 +284,8 @@ pub fn parse_manifest(text: &str) -> Result<Manifest> {
                     own
                 }
             },
-            elevation: opt(item, "ElevationRequirement").or_else(|| opt(root, "ElevationRequirement")),
+            elevation: opt(item, "ElevationRequirement")
+                .or_else(|| opt(root, "ElevationRequirement")),
         });
     }
 
@@ -463,8 +464,15 @@ mod tests {
         assert_eq!(nsis.product_code.as_deref(), Some("Notepad++"));
         assert_eq!(nsis.elevation.as_deref(), Some("elevatesSelf"));
         assert!(nsis.apps_and_features.is_empty());
-        let msi = m.installers.iter().find(|i| i.installer_type == "wix").unwrap();
-        assert_eq!(msi.product_code.as_deref(), Some("{A23B657D-838B-4C9B-8F9D-386E50C1A76B}"));
+        let msi = m
+            .installers
+            .iter()
+            .find(|i| i.installer_type == "wix")
+            .unwrap();
+        assert_eq!(
+            msi.product_code.as_deref(),
+            Some("{A23B657D-838B-4C9B-8F9D-386E50C1A76B}")
+        );
         assert_eq!(
             msi.apps_and_features[0].upgrade_code.as_deref(),
             Some("{CDB13460-04DF-4708-A7FD-4CB4A0684605}")
@@ -478,8 +486,14 @@ mod tests {
         let i = &m.installers[0];
         assert_eq!(i.custom_switch.as_deref(), Some("/NOICONS"));
         assert_eq!(i.upgrade_switch.as_deref(), Some("/UPGRADE"));
-        assert_eq!(i.apps_and_features[0].display_name.as_deref(), Some("B App"));
-        assert_eq!(i.apps_and_features[0].display_version.as_deref(), Some("2.0.0.5"));
+        assert_eq!(
+            i.apps_and_features[0].display_name.as_deref(),
+            Some("B App")
+        );
+        assert_eq!(
+            i.apps_and_features[0].display_version.as_deref(),
+            Some("2.0.0.5")
+        );
     }
 
     #[test]

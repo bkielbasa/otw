@@ -8,11 +8,13 @@ use crate::manifest::Arch;
 use crate::upgrade::{InstalledApp, Launch, RegValue, Scope, System};
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
-    KEY_READ, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
+    HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
 };
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
-use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+use windows_sys::Win32::UI::Shell::{
+    ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 const UNINSTALL: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
@@ -88,11 +90,16 @@ fn values(key: HKEY) -> Vec<(String, RegValue)> {
         let data = &data[..(data_len as usize).min(data.len())];
         let value = match kind {
             REG_SZ | REG_EXPAND_SZ => {
-                let units: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let units: Vec<u16> = data
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect();
                 let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
                 RegValue::Text(String::from_utf16_lossy(&units[..end]))
             }
-            REG_DWORD if data.len() >= 4 => RegValue::Dword(u32::from_le_bytes([data[0], data[1], data[2], data[3]])),
+            REG_DWORD if data.len() >= 4 => {
+                RegValue::Dword(u32::from_le_bytes([data[0], data[1], data[2], data[3]]))
+            }
             _ => continue,
         };
         out.push((name, value));
@@ -100,7 +107,14 @@ fn values(key: HKEY) -> Vec<(String, RegValue)> {
     out
 }
 
-fn read_view(root: HKEY, path: &str, flags: u32, scope: Scope, arch: Option<Arch>, out: &mut Vec<InstalledApp>) {
+fn read_view(
+    root: HKEY,
+    path: &str,
+    flags: u32,
+    scope: Scope,
+    arch: Option<Arch>,
+    out: &mut Vec<InstalledApp>,
+) {
     let Some(list) = open(root, path, flags) else {
         return;
     };
@@ -121,9 +135,23 @@ fn read_view(root: HKEY, path: &str, flags: u32, scope: Scope, arch: Option<Arch
 /// (WOW6432Node) and the user's.
 pub fn installed_apps() -> Vec<InstalledApp> {
     let mut out = Vec::new();
-    read_view(HKEY_LOCAL_MACHINE, UNINSTALL, KEY_WOW64_64KEY, Scope::Machine, None, &mut out);
+    read_view(
+        HKEY_LOCAL_MACHINE,
+        UNINSTALL,
+        KEY_WOW64_64KEY,
+        Scope::Machine,
+        None,
+        &mut out,
+    );
     if cfg!(target_pointer_width = "64") {
-        read_view(HKEY_LOCAL_MACHINE, UNINSTALL_32, 0, Scope::Machine, Some(Arch::X86), &mut out);
+        read_view(
+            HKEY_LOCAL_MACHINE,
+            UNINSTALL_32,
+            0,
+            Scope::Machine,
+            Some(Arch::X86),
+            &mut out,
+        );
     }
     read_view(HKEY_CURRENT_USER, UNINSTALL, 0, Scope::User, None, &mut out);
     out
@@ -138,7 +166,11 @@ pub fn run(launch: &Launch) -> Result<u32> {
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-    info.lpVerb = if launch.elevate { verb.as_ptr() } else { std::ptr::null() };
+    info.lpVerb = if launch.elevate {
+        verb.as_ptr()
+    } else {
+        std::ptr::null()
+    };
     info.lpFile = file.as_ptr();
     info.lpParameters = params.as_ptr();
     info.nShow = SW_SHOWNORMAL;
@@ -148,7 +180,10 @@ pub fn run(launch: &Launch) -> Result<u32> {
         return Err(Error::Io(std::io::Error::last_os_error()));
     }
     if info.hProcess == 0 {
-        return Err(Error::Http(format!("{} did not start a process to wait for", launch.program)));
+        return Err(Error::Http(format!(
+            "{} did not start a process to wait for",
+            launch.program
+        )));
     }
     let mut code = 0u32;
     // SAFETY: hProcess is ours (SEE_MASK_NOCLOSEPROCESS) until closed here.

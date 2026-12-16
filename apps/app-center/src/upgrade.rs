@@ -78,9 +78,16 @@ impl InstalledApp {
         scope: Scope,
         arch: Option<Arch>,
     ) -> Option<InstalledApp> {
-        let get = |name: &str| values.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v);
+        let get = |name: &str| {
+            values
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v)
+        };
         let text = |name: &str| match get(name) {
-            Some(RegValue::Text(t)) => Some(t.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty()),
+            Some(RegValue::Text(t)) => {
+                Some(t.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty())
+            }
             Some(RegValue::Dword(d)) => Some(d.to_string()),
             None => None,
         };
@@ -184,7 +191,11 @@ impl<'a> Matcher<'a> {
 
     /// The package of an installed program, if exactly one fits.
     pub fn find(&self, app: &InstalledApp, state: &State) -> Option<(&'a Package, MatchedBy)> {
-        if let Some(r) = state.records.iter().find(|r| r.key.eq_ignore_ascii_case(&app.key)) {
+        if let Some(r) = state
+            .records
+            .iter()
+            .find(|r| r.key.eq_ignore_ascii_case(&app.key))
+        {
             if let Some(p) = self.index.get(&r.id) {
                 return Some((p, MatchedBy::Recorded));
             }
@@ -286,7 +297,10 @@ pub fn available_updates(index: &Index, apps: &[InstalledApp], state: &State) ->
             continue;
         };
         // One program in both registry views is offered once.
-        if out.iter().any(|a| a.id == package.id && a.app.key.eq_ignore_ascii_case(&app.key)) {
+        if out
+            .iter()
+            .any(|a| a.id == package.id && a.app.key.eq_ignore_ascii_case(&app.key))
+        {
             continue;
         }
         let hold = if state.is_pinned(&package.id) {
@@ -426,7 +440,11 @@ impl State {
 /// Where the state file is: `APP_CENTER_DATA`, else
 /// `%LOCALAPPDATA%\AppCenter` (Windows) or `~/.local/share/app-center`.
 pub fn default_state_file() -> PathBuf {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     let dir = if let Some(dir) = env("APP_CENTER_DATA") {
         dir
     } else if let (true, Some(dir)) = (cfg!(windows), env("LOCALAPPDATA")) {
@@ -510,7 +528,9 @@ impl Launch {
 /// Whether an installer's exit code means it installed: 0, and Windows
 /// Installer's "restart needed" codes (3010, 1641).
 pub fn succeeded(installer: &Installer, code: u32) -> bool {
-    code == 0 || (matches!(installer.installer_type.as_str(), "msi" | "wix" | "burn") && (code == 3010 || code == 1641))
+    code == 0
+        || (matches!(installer.installer_type.as_str(), "msi" | "wix" | "burn")
+            && (code == 3010 || code == 1641))
 }
 
 /// What a front end provides: the uninstall registry, and running a
@@ -530,7 +550,11 @@ pub fn installers_for(manifest: &Manifest, app: Option<&InstalledApp>) -> Vec<In
     let same_key: Vec<Installer> = manifest
         .installers
         .iter()
-        .filter(|i| i.product_code.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&app.key)))
+        .filter(|i| {
+            i.product_code
+                .as_deref()
+                .is_some_and(|c| c.eq_ignore_ascii_case(&app.key))
+        })
         .cloned()
         .collect();
     if !same_key.is_empty() {
@@ -538,9 +562,15 @@ pub fn installers_for(manifest: &Manifest, app: Option<&InstalledApp>) -> Vec<In
     }
     let is_msi = |i: &Installer| {
         matches!(i.installer_type.as_str(), "msi" | "wix")
-            || (i.installer_type == "zip" && matches!(i.nested_installer_type.as_deref(), Some("msi" | "wix")))
+            || (i.installer_type == "zip"
+                && matches!(i.nested_installer_type.as_deref(), Some("msi" | "wix")))
     };
-    let same_kind: Vec<Installer> = manifest.installers.iter().filter(|i| is_msi(i) == app.msi).cloned().collect();
+    let same_kind: Vec<Installer> = manifest
+        .installers
+        .iter()
+        .filter(|i| is_msi(i) == app.msi)
+        .cloned()
+        .collect();
     if same_kind.is_empty() {
         manifest.installers.clone()
     } else {
@@ -600,13 +630,17 @@ pub fn install<F: Fetch>(
         )));
     }
     std::fs::create_dir_all(dir)?;
-    step(Step::Downloading { url: installer.url.clone() });
+    step(Step::Downloading {
+        url: installer.url.clone(),
+    });
     let fallback = format!("{}-{}.exe", manifest.id, manifest.version);
     let done = download::download(&src.fetch, &installer, dir, &fallback, &mut |n, total| {
         step(Step::Downloaded { done: n, total })
     })?;
     let launch = Launch::for_installer(&installer, &done.path, previous.is_some())?;
-    step(Step::Running { launch: launch.clone() });
+    step(Step::Running {
+        launch: launch.clone(),
+    });
     let code = system.run(&launch);
     let _ = std::fs::remove_file(&done.path);
     let code = code?;
@@ -624,13 +658,19 @@ pub fn install<F: Fetch>(
         .into_iter()
         .chain(installer.product_code.as_deref())
         .collect();
-    let mut found = apps.iter().find(|a| keys.iter().any(|k| a.key.eq_ignore_ascii_case(k))).cloned();
+    let mut found = apps
+        .iter()
+        .find(|a| keys.iter().any(|k| a.key.eq_ignore_ascii_case(k)))
+        .cloned();
     if found.is_none() {
         let one = Index {
             packages: vec![package.clone()],
         };
         let matcher = Matcher::new(&one);
-        found = apps.iter().find(|a| matcher.find(a, &State::default()).is_some()).cloned();
+        found = apps
+            .iter()
+            .find(|a| matcher.find(a, &State::default()).is_some())
+            .cloned();
     }
     if let Some(app) = &found {
         state.record(&manifest.id, &manifest.version, &app.key);
@@ -661,7 +701,11 @@ mod tests {
     }
 
     fn index() -> Index {
-        let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/index.db")).unwrap();
+        let data = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/index.db"
+        ))
+        .unwrap();
         Index::from_sqlite(&data).unwrap()
     }
 
@@ -675,7 +719,10 @@ mod tests {
             ("DisplayName".to_string(), text("Notepad++ (64-bit x64)")),
             ("DisplayVersion".to_string(), text("8.9.8")),
             ("Publisher".to_string(), text("Notepad++ Team")),
-            ("UninstallString".to_string(), text("\"C:\\Program Files\\Notepad++\\uninstall.exe\"")),
+            (
+                "UninstallString".to_string(),
+                text("\"C:\\Program Files\\Notepad++\\uninstall.exe\""),
+            ),
         ];
         let a = InstalledApp::from_values("Notepad++", &values, Scope::Machine, None).unwrap();
         assert_eq!(a.name, "Notepad++ (64-bit x64)");
@@ -685,12 +732,22 @@ mod tests {
             ("DisplayName".to_string(), text("Thing")),
             ("WindowsInstaller".to_string(), RegValue::Dword(1)),
         ];
-        assert!(InstalledApp::from_values("{X}", &msi, Scope::User, None).unwrap().msi);
+        assert!(
+            InstalledApp::from_values("{X}", &msi, Scope::User, None)
+                .unwrap()
+                .msi
+        );
         // Not listed: no name, system components, updates of others.
         assert!(InstalledApp::from_values("A", &[], Scope::Machine, None).is_none());
-        let hidden = vec![("DisplayName".to_string(), text("H")), ("SystemComponent".to_string(), RegValue::Dword(1))];
+        let hidden = vec![
+            ("DisplayName".to_string(), text("H")),
+            ("SystemComponent".to_string(), RegValue::Dword(1)),
+        ];
         assert!(InstalledApp::from_values("H", &hidden, Scope::Machine, None).is_none());
-        let update = vec![("DisplayName".to_string(), text("U")), ("ParentKeyName".to_string(), text("Office"))];
+        let update = vec![
+            ("DisplayName".to_string(), text("U")),
+            ("ParentKeyName".to_string(), text("Office")),
+        ];
         assert!(InstalledApp::from_values("U", &update, Scope::Machine, None).is_none());
     }
 
@@ -700,15 +757,46 @@ mod tests {
         let m = Matcher::new(&idx);
         let state = State::default();
         // Notepad++'s NSIS installer writes the key "Notepad++".
-        let (p, by) = m.find(&app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8"), &state).unwrap();
-        assert_eq!((p.id.as_str(), by), ("Notepad++.Notepad++", MatchedBy::ProductCode));
+        let (p, by) = m
+            .find(
+                &app(
+                    "Notepad++",
+                    "Notepad++ (64-bit x64)",
+                    "Notepad++ Team",
+                    "8.9.8",
+                ),
+                &state,
+            )
+            .unwrap();
+        assert_eq!(
+            (p.id.as_str(), by),
+            ("Notepad++.Notepad++", MatchedBy::ProductCode)
+        );
         // Keys compare without case; MSI product codes too.
         let (p, _) = m.find(&app("NOTEPAD++", "x", "y", "1"), &state).unwrap();
         assert_eq!(p.id, "Notepad++.Notepad++");
-        let (p, by) = m.find(&app("{CDB13460-04DF-4708-A7FD-4CB4A0684605}", "x", "y", "1"), &state).unwrap();
-        assert_eq!((p.id.as_str(), by), ("Notepad++.Notepad++", MatchedBy::ProductCode));
+        let (p, by) = m
+            .find(
+                &app("{CDB13460-04DF-4708-A7FD-4CB4A0684605}", "x", "y", "1"),
+                &state,
+            )
+            .unwrap();
+        assert_eq!(
+            (p.id.as_str(), by),
+            ("Notepad++.Notepad++", MatchedBy::ProductCode)
+        );
         // Firefox's key carries its version and locale.
-        let (p, _) = m.find(&app("Mozilla Firefox 100.0.1 (x64 en-US)", "Mozilla Firefox (x64 en-US)", "Mozilla", "100.0.1"), &state).unwrap();
+        let (p, _) = m
+            .find(
+                &app(
+                    "Mozilla Firefox 100.0.1 (x64 en-US)",
+                    "Mozilla Firefox (x64 en-US)",
+                    "Mozilla",
+                    "100.0.1",
+                ),
+                &state,
+            )
+            .unwrap();
         assert_eq!(p.id, "Mozilla.Firefox");
     }
 
@@ -718,14 +806,26 @@ mod tests {
         let m = Matcher::new(&idx);
         let state = State::default();
         // A Firefox version whose key the index does not list.
-        let firefox = app("Mozilla Firefox 161.0 (x64 en-US)", "Mozilla Firefox (x64 en-US)", "Mozilla", "161.0");
+        let firefox = app(
+            "Mozilla Firefox 161.0 (x64 en-US)",
+            "Mozilla Firefox (x64 en-US)",
+            "Mozilla",
+            "161.0",
+        );
         let (p, by) = m.find(&firefox, &state).unwrap();
-        assert_eq!((p.id.as_str(), by), ("Mozilla.Firefox", MatchedBy::NameAndPublisher));
+        assert_eq!(
+            (p.id.as_str(), by),
+            ("Mozilla.Firefox", MatchedBy::NameAndPublisher)
+        );
         let next = app("NotepadNextKey", "NotepadNext", "NotepadNext", "0.14");
         assert_eq!(m.find(&next, &state).unwrap().0.id, "dail8859.NotepadNext");
         // The name alone is not enough.
-        assert!(m.find(&app("K", "Mozilla Firefox", "Someone Else", "1"), &state).is_none());
-        assert!(m.find(&app("K", "Unknown Thing", "Mozilla", "1"), &state).is_none());
+        assert!(m
+            .find(&app("K", "Mozilla Firefox", "Someone Else", "1"), &state)
+            .is_none());
+        assert!(m
+            .find(&app("K", "Unknown Thing", "Mozilla", "1"), &state)
+            .is_none());
     }
 
     #[test]
@@ -746,24 +846,49 @@ mod tests {
             arp_max_version: arp.map(Into::into),
             ..Default::default()
         };
-        assert_eq!(newer_version(&p("8.9.9.1", None), "8.9.8").as_deref(), Some("8.9.9.1"));
+        assert_eq!(
+            newer_version(&p("8.9.9.1", None), "8.9.8").as_deref(),
+            Some("8.9.9.1")
+        );
         assert_eq!(newer_version(&p("8.9.9.1", None), "8.9.9.1"), None);
         assert_eq!(newer_version(&p("8.9.9.1", None), "8.9.10"), None);
-        assert_eq!(newer_version(&p("1.10", None), "1.9").as_deref(), Some("1.10"));
-        assert_eq!(newer_version(&p("1.0", None), "1.0-beta").as_deref(), Some("1.0"));
+        assert_eq!(
+            newer_version(&p("1.10", None), "1.9").as_deref(),
+            Some("1.10")
+        );
+        assert_eq!(
+            newer_version(&p("1.0", None), "1.0-beta").as_deref(),
+            Some("1.0")
+        );
         // Unknown installed versions are not offered anything.
         assert_eq!(newer_version(&p("2", None), ""), None);
         // The registry's versions, where the package's differ.
-        assert_eq!(newer_version(&p("2024.1", Some("24.1.0.7")), "24.1.0.7"), None);
-        assert_eq!(newer_version(&p("2024.1", Some("24.1.0.7")), "23.9.0.1").as_deref(), Some("2024.1"));
+        assert_eq!(
+            newer_version(&p("2024.1", Some("24.1.0.7")), "24.1.0.7"),
+            None
+        );
+        assert_eq!(
+            newer_version(&p("2024.1", Some("24.1.0.7")), "23.9.0.1").as_deref(),
+            Some("2024.1")
+        );
     }
 
     #[test]
     fn updates_with_pins_and_skips() {
         let idx = index();
         let apps = vec![
-            app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8"),
-            app("Mozilla Firefox 100.0.1 (x64 en-US)", "Mozilla Firefox (x64 en-US)", "Mozilla", "100.0.1"),
+            app(
+                "Notepad++",
+                "Notepad++ (64-bit x64)",
+                "Notepad++ Team",
+                "8.9.8",
+            ),
+            app(
+                "Mozilla Firefox 100.0.1 (x64 en-US)",
+                "Mozilla Firefox (x64 en-US)",
+                "Mozilla",
+                "100.0.1",
+            ),
             app("Unknown", "Something", "Nobody", "1.0"),
             app("Current", "NotepadNext", "NotepadNext", "99"),
         ];
@@ -772,7 +897,10 @@ mod tests {
         let ids: Vec<&str> = ups.iter().map(|u| u.id.as_str()).collect();
         assert_eq!(ids, ["Mozilla.Firefox", "Notepad++.Notepad++"]);
         let npp = &ups[1];
-        assert_eq!(npp.available, idx.get("Notepad++.Notepad++").unwrap().latest_version);
+        assert_eq!(
+            npp.available,
+            idx.get("Notepad++.Notepad++").unwrap().latest_version
+        );
         assert_eq!(npp.hold, None);
         state.pin("mozilla.firefox", true);
         state.skip("Notepad++.Notepad++", &npp.available);
@@ -786,7 +914,10 @@ mod tests {
         let listed = list(&idx, &apps, &State::default());
         assert_eq!(listed.len(), 4);
         assert_eq!(listed[2].package, None);
-        assert_eq!(listed[3].package.as_ref().unwrap().0, "dail8859.NotepadNext");
+        assert_eq!(
+            listed[3].package.as_ref().unwrap().0,
+            "dail8859.NotepadNext"
+        );
         assert_eq!(listed[3].available, None);
     }
 
@@ -831,23 +962,43 @@ mod tests {
     fn silent_command_lines() {
         let path = Path::new("C:\\dl\\setup.exe");
         let l = Launch::for_installer(&inst("nullsoft"), path, false).unwrap();
-        assert_eq!((l.program.as_str(), l.args.as_str(), l.silent, l.elevate), ("C:\\dl\\setup.exe", "/S", true, false));
+        assert_eq!(
+            (l.program.as_str(), l.args.as_str(), l.silent, l.elevate),
+            ("C:\\dl\\setup.exe", "/S", true, false)
+        );
         let l = Launch::for_installer(&inst("inno"), path, false).unwrap();
         assert_eq!(l.args, "/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
         let l = Launch::for_installer(&inst("burn"), path, false).unwrap();
         assert_eq!(l.args, "/quiet /norestart");
         let l = Launch::for_installer(&inst("msi"), Path::new("C:\\dl\\x.msi"), false).unwrap();
-        assert_eq!((l.program.as_str(), l.args.as_str(), l.elevate), ("msiexec.exe", "/i \"C:\\dl\\x.msi\" /quiet /norestart", true));
+        assert_eq!(
+            (l.program.as_str(), l.args.as_str(), l.elevate),
+            (
+                "msiexec.exe",
+                "/i \"C:\\dl\\x.msi\" /quiet /norestart",
+                true
+            )
+        );
         // A plain exe is silent only if the manifest says how.
-        assert!(!Launch::for_installer(&inst("exe"), path, false).unwrap().silent);
+        assert!(
+            !Launch::for_installer(&inst("exe"), path, false)
+                .unwrap()
+                .silent
+        );
         let mut exe = inst("exe");
         exe.silent_switch = Some("--silent".into());
         exe.custom_switch = Some("--no-desktop-icon".into());
         exe.upgrade_switch = Some("--upgrade".into());
         exe.elevation = Some("elevationRequired".into());
         let l = Launch::for_installer(&exe, path, true).unwrap();
-        assert_eq!((l.args.as_str(), l.silent, l.elevate), ("--silent --no-desktop-icon --upgrade", true, true));
-        assert_eq!(Launch::for_installer(&exe, path, false).unwrap().args, "--silent --no-desktop-icon");
+        assert_eq!(
+            (l.args.as_str(), l.silent, l.elevate),
+            ("--silent --no-desktop-icon --upgrade", true, true)
+        );
+        assert_eq!(
+            Launch::for_installer(&exe, path, false).unwrap().args,
+            "--silent --no-desktop-icon"
+        );
         assert!(Launch::for_installer(&inst("msix"), path, false).is_err());
         assert!(Launch::for_installer(&inst("portable"), path, false).is_err());
     }
@@ -862,7 +1013,11 @@ mod tests {
 
     #[test]
     fn the_same_kind_of_installer_updates() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/notepadpp-8.9.9.1.yaml")).unwrap();
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/notepadpp-8.9.9.1.yaml"
+        ))
+        .unwrap();
         let m = crate::manifest::parse_manifest(&text).unwrap();
         // The NSIS installers write "Notepad++".
         let list = installers_for(&m, Some(&app("Notepad++", "n", "p", "1")));
@@ -889,7 +1044,10 @@ mod tests {
             self.apps.clone()
         }
         fn run(&mut self, launch: &Launch) -> Result<u32> {
-            assert!(Path::new(&launch.program).is_file(), "the installer is there while it runs");
+            assert!(
+                Path::new(&launch.program).is_file(),
+                "the installer is there while it runs"
+            );
             self.ran.push(launch.clone());
             if let Some(app) = self.becomes.take() {
                 self.apps.retain(|a| !a.key.eq_ignore_ascii_case(&app.key));
@@ -924,7 +1082,10 @@ mod tests {
             ..Default::default()
         };
         let versions = "sV: 1.0\nvD:\n- v: 8.9.9.1\n  rP: manifests/n/npp/8.9.9.1\n- v: 8.9.8\n  rP: manifests/n/npp/8.9.8\n";
-        src.fetch.files.insert(format!("{BASE}/packages/Notepad++.Notepad++/01234567/versionData.mszyml"), mszip(versions.as_bytes()));
+        src.fetch.files.insert(
+            format!("{BASE}/packages/Notepad++.Notepad++/01234567/versionData.mszyml"),
+            mszip(versions.as_bytes()),
+        );
         let sha = crate::hash::sha256_hex(installer);
         let manifest = format!(
             "PackageIdentifier: Notepad++.Notepad++\nPackageVersion: 8.9.9.1\nPackageName: Notepad++\nPublisher: Notepad++ Team\nInstallers:\n\
@@ -932,8 +1093,15 @@ mod tests {
 - Architecture: x64\n  InstallerType: nullsoft\n  InstallerUrl: https://dl.test/npp.x64.exe\n  InstallerSha256: {sha}\n  ProductCode: Notepad++\n  Scope: machine\n\
 - Architecture: x86\n  InstallerType: nullsoft\n  InstallerUrl: https://dl.test/npp.exe\n  InstallerSha256: {sha}\n  ProductCode: Notepad++\n  Scope: machine\n"
         );
-        src.fetch.files.insert(format!("{BASE}/manifests/n/npp/8.9.9.1"), manifest.into_bytes());
-        for url in ["https://dl.test/npp.msi", "https://dl.test/npp.x64.exe", "https://dl.test/npp.exe"] {
+        src.fetch.files.insert(
+            format!("{BASE}/manifests/n/npp/8.9.9.1"),
+            manifest.into_bytes(),
+        );
+        for url in [
+            "https://dl.test/npp.msi",
+            "https://dl.test/npp.x64.exe",
+            "https://dl.test/npp.exe",
+        ] {
             src.fetch.files.insert(url.into(), installer.to_vec());
         }
         (src, package)
@@ -943,36 +1111,82 @@ mod tests {
     fn updating_runs_the_same_installer_silently_and_records_it() {
         let dir = temp_dir("upgrade");
         let (src, package) = npp_source(&dir.join("cache"), b"MZ new notepad++");
-        let old = app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8");
+        let old = app(
+            "Notepad++",
+            "Notepad++ (64-bit x64)",
+            "Notepad++ Team",
+            "8.9.8",
+        );
         let mut system = FakeSystem {
             apps: vec![old.clone()],
             ran: Vec::new(),
             code: 0,
-            becomes: Some(app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.9.1")),
+            becomes: Some(app(
+                "Notepad++",
+                "Notepad++ (64-bit x64)",
+                "Notepad++ Team",
+                "8.9.9.1",
+            )),
         };
         let mut state = State::default();
         let mut steps = Vec::new();
-        let done = install(&src, &mut system, &mut state, &package, None, Some(&old), &Preferences::default(), &dir.join("dl"), &mut |s| {
-            steps.push(s)
-        })
+        let done = install(
+            &src,
+            &mut system,
+            &mut state,
+            &package,
+            None,
+            Some(&old),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |s| steps.push(s),
+        )
         .unwrap();
         assert_eq!(done.version, "8.9.9.1");
         assert_eq!(done.app.as_ref().unwrap().version, "8.9.9.1");
         // The x64 NSIS installer (the kind that wrote the key), with /S.
         assert_eq!(system.ran.len(), 1);
-        assert!(system.ran[0].program.ends_with("npp.x64.exe"), "{:?}", system.ran[0]);
+        assert!(
+            system.ran[0].program.ends_with("npp.x64.exe"),
+            "{:?}",
+            system.ran[0]
+        );
         assert_eq!(system.ran[0].args, "/S");
-        assert!(matches!(steps[0], Step::Downloading { ref url } if url == "https://dl.test/npp.x64.exe"));
+        assert!(
+            matches!(steps[0], Step::Downloading { ref url } if url == "https://dl.test/npp.x64.exe")
+        );
         // Recorded, and the installer deleted.
-        assert_eq!(state.records, [Record { id: "Notepad++.Notepad++".into(), version: "8.9.9.1".into(), key: "Notepad++".into() }]);
+        assert_eq!(
+            state.records,
+            [Record {
+                id: "Notepad++.Notepad++".into(),
+                version: "8.9.9.1".into(),
+                key: "Notepad++".into()
+            }]
+        );
         assert!(!dir.join("dl").join("npp.x64.exe").exists());
 
         // A 32-bit installation gets the x86 installer.
         let mut old32 = old.clone();
         old32.arch = Some(Arch::X86);
         system.becomes = Some(old32.clone());
-        install(&src, &mut system, &mut state, &package, None, Some(&old32), &Preferences::default(), &dir.join("dl"), &mut |_| {}).unwrap();
-        assert!(system.ran[1].program.ends_with("npp.exe"), "{:?}", system.ran[1]);
+        install(
+            &src,
+            &mut system,
+            &mut state,
+            &package,
+            None,
+            Some(&old32),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(
+            system.ran[1].program.ends_with("npp.exe"),
+            "{:?}",
+            system.ran[1]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -988,9 +1202,19 @@ mod tests {
             becomes: None,
         };
         let mut state = State::default();
-        let err = install(&src, &mut system, &mut state, &package, None, Some(&old), &Preferences::default(), &dir.join("dl"), &mut |_| {})
-            .unwrap_err()
-            .to_string();
+        let err = install(
+            &src,
+            &mut system,
+            &mut state,
+            &package,
+            None,
+            Some(&old),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("exit code 2"), "{err}");
         assert!(state.records.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
@@ -1004,14 +1228,40 @@ mod tests {
             apps: Vec::new(),
             ran: Vec::new(),
             code: 0,
-            becomes: Some(app("Notepad++", "Notepad++ (64-bit x64)", "Notepad++ Team", "8.9.8")),
+            becomes: Some(app(
+                "Notepad++",
+                "Notepad++ (64-bit x64)",
+                "Notepad++ Team",
+                "8.9.8",
+            )),
         };
         let mut state = State::default();
-        let done = install(&src, &mut system, &mut state, &package, None, None, &Preferences::default(), &dir.join("dl"), &mut |_| {}).unwrap();
+        let done = install(
+            &src,
+            &mut system,
+            &mut state,
+            &package,
+            None,
+            None,
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        )
+        .unwrap();
         assert_eq!(done.app.unwrap().key, "Notepad++");
         assert_eq!(state.records[0].key, "Notepad++");
         // A version that does not exist.
-        let err = install(&src, &mut system, &mut state, &package, Some("1.0"), None, &Preferences::default(), &dir.join("dl"), &mut |_| {});
+        let err = install(
+            &src,
+            &mut system,
+            &mut state,
+            &package,
+            Some("1.0"),
+            None,
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        );
         assert!(err.is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }

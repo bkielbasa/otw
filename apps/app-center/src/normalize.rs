@@ -71,11 +71,17 @@ fn is_delimiter(c: char) -> bool {
 }
 
 fn is_open(c: char) -> bool {
-    matches!(c, '(' | '[' | '{' | '\u{2018}' | '\u{201c}' | '\u{300c}' | '\u{ff08}')
+    matches!(
+        c,
+        '(' | '[' | '{' | '\u{2018}' | '\u{201c}' | '\u{300c}' | '\u{ff08}'
+    )
 }
 
 fn is_close(c: char) -> bool {
-    matches!(c, ')' | ']' | '}' | '\u{2019}' | '\u{201d}' | '\u{300d}' | '\u{ff09}')
+    matches!(
+        c,
+        ')' | ']' | '}' | '\u{2019}' | '\u{201d}' | '\u{300d}' | '\u{ff09}'
+    )
 }
 
 fn upper(c: char) -> char {
@@ -146,7 +152,9 @@ fn edition(s: &[char], j: usize) -> usize {
 
 /// `[\p{Pd}\p{Pc}\p{Z}]?BIT S?` from `j`.
 fn bit(s: &[char], mut j: usize) -> Option<usize> {
-    if j < s.len() && (s[j] == '-' || s[j] == '_' || s[j] == ' ' || ('\u{2010}'..='\u{2015}').contains(&s[j])) {
+    if j < s.len()
+        && (s[j] == '-' || s[j] == '_' || s[j] == ' ' || ('\u{2010}'..='\u{2015}').contains(&s[j]))
+    {
         j += 1;
     }
     let mut j = word_at(s, j, "BIT")?;
@@ -233,27 +241,216 @@ fn remove_arch(s: &mut Chars) -> Option<Arch> {
 }
 
 const LOCALES: &[&str] = &[
-    "af-za", "am-et", "ar-ae", "ar-bh", "ar-dz", "ar-eg", "ar-iq", "ar-jo", "ar-kw", "ar-lb", "ar-ly",
-    "ar-ma", "arn-cl", "ar-om", "ar-qa", "ar-sa", "ar-sy", "ar-tn", "ar-ye", "as-in", "ba-ru", "be-by",
-    "bg-bg", "bn-bd", "bn-in", "bo-cn", "br-fr", "ca-es", "ca-es-valencia", "co-fr", "cs-cz", "cy-gb",
-    "da-dk", "de-at", "de-ch", "de-de", "de-li", "de-lu", "dsb-de", "dv-mv", "el-gr", "en-au", "en-bz",
-    "en-ca", "en-gb", "en-ie", "en-in", "en-jm", "en-my", "en-nz", "en-ph", "en-sg", "en-tt", "en-us",
-    "en-za", "en-zw", "es-ar", "es-bo", "es-cl", "es-co", "es-cr", "es-do", "es-ec", "es-es", "es-gt",
-    "es-hn", "es-mx", "es-ni", "es-pa", "es-pe", "es-pr", "es-py", "es-sv", "es-us", "es-uy", "es-ve",
-    "et-ee", "eu-es", "fa-ir", "fi-fi", "fil-ph", "fo-fo", "fr-be", "fr-ca", "fr-ch", "fr-fr", "fr-lu",
-    "fr-mc", "fy-nl", "ga-ie", "gd-db", "gl-es", "gsw-fr", "gu-in", "he-il", "hi-in", "hr-ba", "hr-hr",
-    "hsb-de", "hu-hu", "hy-am", "id-id", "ig-ng", "ii-cn", "is-is", "it-ch", "it-it", "ja-jp", "ka-ge",
-    "kk-kz", "kl-gl", "km-kh", "kn-in", "kok-in", "ko-kr", "ky-kg", "lb-lu", "lo-la", "lt-lt", "lv-lv",
-    "mi-nz", "mk-mk", "ml-in", "mn-mn", "moh-ca", "mr-in", "ms-bn", "ms-my", "mt-mt", "nb-no", "ne-np",
-    "nl-be", "nl-nl", "nn-no", "nso-za", "oc-fr", "or-in", "pa-in", "pl-pl", "prs-af", "ps-af", "pt-br",
-    "pt-pt", "qut-gt", "quz-bo", "quz-ec", "quz-pe", "rm-ch", "ro-ro", "ru-ru", "rw-rw", "sah-ru",
-    "sa-in", "se-fi", "se-no", "se-se", "si-lk", "sk-sk", "sl-si", "sma-no", "sma-se", "smj-no",
-    "smj-se", "smn-fi", "sms-fi", "sq-al", "sv-fi", "sv-se", "sw-ke", "syr-sy", "ta-in", "te-in",
-    "th-th", "tk-tm", "tn-za", "tr-tr", "tt-ru", "ug-cn", "uk-ua", "ur-pk", "vi-vn", "wo-sn", "xh-za",
-    "yo-ng", "zh-cn", "zh-hk", "zh-mo", "zh-sg", "zh-tw", "zu-za", "az-cyrl-az", "az-latn-az",
-    "bs-cyrl-ba", "bs-latn-ba", "ha-latn-ng", "iu-cans-ca", "iu-latn-ca", "mn-mong-cn", "sr-cyrl-ba",
-    "sr-cyrl-cs", "sr-cyrl-me", "sr-cyrl-rs", "sr-latn-ba", "sr-latn-cs", "sr-latn-me", "sr-latn-rs",
-    "tg-cyrl-tj", "tzm-latn-dz", "uz-cyrl-uz", "uz-latn-uz",
+    "af-za",
+    "am-et",
+    "ar-ae",
+    "ar-bh",
+    "ar-dz",
+    "ar-eg",
+    "ar-iq",
+    "ar-jo",
+    "ar-kw",
+    "ar-lb",
+    "ar-ly",
+    "ar-ma",
+    "arn-cl",
+    "ar-om",
+    "ar-qa",
+    "ar-sa",
+    "ar-sy",
+    "ar-tn",
+    "ar-ye",
+    "as-in",
+    "ba-ru",
+    "be-by",
+    "bg-bg",
+    "bn-bd",
+    "bn-in",
+    "bo-cn",
+    "br-fr",
+    "ca-es",
+    "ca-es-valencia",
+    "co-fr",
+    "cs-cz",
+    "cy-gb",
+    "da-dk",
+    "de-at",
+    "de-ch",
+    "de-de",
+    "de-li",
+    "de-lu",
+    "dsb-de",
+    "dv-mv",
+    "el-gr",
+    "en-au",
+    "en-bz",
+    "en-ca",
+    "en-gb",
+    "en-ie",
+    "en-in",
+    "en-jm",
+    "en-my",
+    "en-nz",
+    "en-ph",
+    "en-sg",
+    "en-tt",
+    "en-us",
+    "en-za",
+    "en-zw",
+    "es-ar",
+    "es-bo",
+    "es-cl",
+    "es-co",
+    "es-cr",
+    "es-do",
+    "es-ec",
+    "es-es",
+    "es-gt",
+    "es-hn",
+    "es-mx",
+    "es-ni",
+    "es-pa",
+    "es-pe",
+    "es-pr",
+    "es-py",
+    "es-sv",
+    "es-us",
+    "es-uy",
+    "es-ve",
+    "et-ee",
+    "eu-es",
+    "fa-ir",
+    "fi-fi",
+    "fil-ph",
+    "fo-fo",
+    "fr-be",
+    "fr-ca",
+    "fr-ch",
+    "fr-fr",
+    "fr-lu",
+    "fr-mc",
+    "fy-nl",
+    "ga-ie",
+    "gd-db",
+    "gl-es",
+    "gsw-fr",
+    "gu-in",
+    "he-il",
+    "hi-in",
+    "hr-ba",
+    "hr-hr",
+    "hsb-de",
+    "hu-hu",
+    "hy-am",
+    "id-id",
+    "ig-ng",
+    "ii-cn",
+    "is-is",
+    "it-ch",
+    "it-it",
+    "ja-jp",
+    "ka-ge",
+    "kk-kz",
+    "kl-gl",
+    "km-kh",
+    "kn-in",
+    "kok-in",
+    "ko-kr",
+    "ky-kg",
+    "lb-lu",
+    "lo-la",
+    "lt-lt",
+    "lv-lv",
+    "mi-nz",
+    "mk-mk",
+    "ml-in",
+    "mn-mn",
+    "moh-ca",
+    "mr-in",
+    "ms-bn",
+    "ms-my",
+    "mt-mt",
+    "nb-no",
+    "ne-np",
+    "nl-be",
+    "nl-nl",
+    "nn-no",
+    "nso-za",
+    "oc-fr",
+    "or-in",
+    "pa-in",
+    "pl-pl",
+    "prs-af",
+    "ps-af",
+    "pt-br",
+    "pt-pt",
+    "qut-gt",
+    "quz-bo",
+    "quz-ec",
+    "quz-pe",
+    "rm-ch",
+    "ro-ro",
+    "ru-ru",
+    "rw-rw",
+    "sah-ru",
+    "sa-in",
+    "se-fi",
+    "se-no",
+    "se-se",
+    "si-lk",
+    "sk-sk",
+    "sl-si",
+    "sma-no",
+    "sma-se",
+    "smj-no",
+    "smj-se",
+    "smn-fi",
+    "sms-fi",
+    "sq-al",
+    "sv-fi",
+    "sv-se",
+    "sw-ke",
+    "syr-sy",
+    "ta-in",
+    "te-in",
+    "th-th",
+    "tk-tm",
+    "tn-za",
+    "tr-tr",
+    "tt-ru",
+    "ug-cn",
+    "uk-ua",
+    "ur-pk",
+    "vi-vn",
+    "wo-sn",
+    "xh-za",
+    "yo-ng",
+    "zh-cn",
+    "zh-hk",
+    "zh-mo",
+    "zh-sg",
+    "zh-tw",
+    "zu-za",
+    "az-cyrl-az",
+    "az-latn-az",
+    "bs-cyrl-ba",
+    "bs-latn-ba",
+    "ha-latn-ng",
+    "iu-cans-ca",
+    "iu-latn-ca",
+    "mn-mong-cn",
+    "sr-cyrl-ba",
+    "sr-cyrl-cs",
+    "sr-cyrl-me",
+    "sr-cyrl-rs",
+    "sr-latn-ba",
+    "sr-latn-cs",
+    "sr-latn-me",
+    "sr-latn-rs",
+    "tg-cyrl-tj",
+    "tzm-latn-dz",
+    "uz-cyrl-uz",
+    "uz-latn-uz",
 ];
 
 /// `(?<![A-Z])((?:\p{Lu}{2,3}(-(CANS|CYRL|LATN|MONG))?-\p{Lu}{2})(?![A-Z])(?:-VALENCIA)?)`
@@ -383,8 +580,15 @@ fn version_delimited(s: &[char], i: usize) -> Option<usize> {
         }
         // ([\p{Po}\p{Pd}\p{Pc}]?[\p{L}\p{Nd}]+)*
         loop {
-            let k = if j < s.len() && is_delimiter(s[j]) { j + 1 } else { j };
-            let e = k + s[k.min(s.len())..].iter().take_while(|c| is_alnum(**c)).count();
+            let k = if j < s.len() && is_delimiter(s[j]) {
+                j + 1
+            } else {
+                j
+            };
+            let e = k + s[k.min(s.len())..]
+                .iter()
+                .take_while(|c| is_alnum(**c))
+                .count();
             if e == k {
                 break;
             }
@@ -445,8 +649,15 @@ fn version_word(s: &[char], i: usize) -> Option<usize> {
                 if j == g {
                     continue;
                 }
-                let j = any_word_at(s, j, &["RC", "SP", "B", "A", "R", "V"]).into_iter().max().unwrap_or(j);
-                let j = if j < s.len() && is_digit(s[j]) { j + 1 } else { j };
+                let j = any_word_at(s, j, &["RC", "SP", "B", "A", "R", "V"])
+                    .into_iter()
+                    .max()
+                    .unwrap_or(j);
+                let j = if j < s.len() && is_digit(s[j]) {
+                    j + 1
+                } else {
+                    j
+                };
                 return Some(j);
             }
         }
@@ -514,14 +725,23 @@ fn empty_parens(s: &[char], i: usize) -> Option<usize> {
 
 /// `[CDEF]:\\` at `i`.
 fn drive_at(s: &[char], i: usize) -> bool {
-    i + 2 < s.len() && matches!(upper(s[i]), 'C' | 'D' | 'E' | 'F') && s[i + 1] == ':' && s[i + 2] == '\\'
+    i + 2 < s.len()
+        && matches!(upper(s[i]), 'C' | 'D' | 'E' | 'F')
+        && s[i + 1] == ':'
+        && s[i + 2] == '\\'
 }
 
 /// The end of `[CDEF]:\\(.+?\\)*[^\s]*\\?` from a drive at `i`: up to the
 /// last backslash, then to the next white space.
 fn path_end(s: &[char], i: usize, stop: Option<char>) -> usize {
-    let limit = stop.and_then(|c| s[i..].iter().rposition(|x| *x == c).map(|p| i + p)).unwrap_or(s.len());
-    let last = s[i..limit].iter().rposition(|c| *c == '\\').map(|p| i + p + 1).unwrap_or(i + 3);
+    let limit = stop
+        .and_then(|c| s[i..].iter().rposition(|x| *x == c).map(|p| i + p))
+        .unwrap_or(s.len());
+    let last = s[i..limit]
+        .iter()
+        .rposition(|c| *c == '\\')
+        .map(|p| i + p + 1)
+        .unwrap_or(i + 3);
     let mut e = last;
     while e < limit && !s[e].is_whitespace() {
         e += 1;
@@ -603,7 +823,9 @@ fn uri_protocol(s: &[char], i: usize) -> Option<usize> {
     if i > 0 && is_letter(s[i - 1]) {
         return None;
     }
-    any_word_at(s, i, &["HTTPS://", "HTTP://", "FTP://"]).into_iter().max()
+    any_word_at(s, i, &["HTTPS://", "HTTP://", "FTP://"])
+        .into_iter()
+        .max()
 }
 
 fn leading_symbols(s: &[char], i: usize) -> Option<usize> {
@@ -671,10 +893,50 @@ fn keep_kb_numbers(s: &mut Chars) {
 }
 
 const LEGAL_ENTITY_SUFFIXES: &[&str] = &[
-    "ab", "ad", "ag", "aps", "as", "asa", "bv", "co", "cv", "doo", "ev", "ges", "gesmbh", "gmbh", "inc",
-    "kg", "ks", "ps", "llc", "lp", "ltd", "ltda", "mbh", "nv", "plc", "sl", "pty", "pvt", "sa", "sarl",
-    "sc", "sca", "sp", "spa", "srl", "sro", "company", "corp", "corporation", "holding", "holdings",
-    "incorporated", "limited", "subsidiary",
+    "ab",
+    "ad",
+    "ag",
+    "aps",
+    "as",
+    "asa",
+    "bv",
+    "co",
+    "cv",
+    "doo",
+    "ev",
+    "ges",
+    "gesmbh",
+    "gmbh",
+    "inc",
+    "kg",
+    "ks",
+    "ps",
+    "llc",
+    "lp",
+    "ltd",
+    "ltda",
+    "mbh",
+    "nv",
+    "plc",
+    "sl",
+    "pty",
+    "pvt",
+    "sa",
+    "sarl",
+    "sc",
+    "sca",
+    "sp",
+    "spa",
+    "srl",
+    "sro",
+    "company",
+    "corp",
+    "corporation",
+    "holding",
+    "holdings",
+    "incorporated",
+    "limited",
+    "subsidiary",
 ];
 
 /// Trims, cuts at "@@" and takes off surrounding quotes or parentheses.
@@ -684,7 +946,9 @@ fn prepare(text: &str) -> Chars {
         s.truncate(3 + at);
     }
     let mut s: Chars = s.trim().chars().collect();
-    while s.len() >= 2 && ((s[0] == '"' && s[s.len() - 1] == '"') || (s[0] == '(' && s[s.len() - 1] == ')')) {
+    while s.len() >= 2
+        && ((s[0] == '"' && s[s.len() - 1] == '"') || (s[0] == '(' && s[s.len() - 1] == ')'))
+    {
         s = s[1..s.len() - 1].to_vec();
     }
     s
@@ -708,7 +972,12 @@ fn split_join(s: &[char], keep: impl Fn(char) -> bool, stop_on_suffix: bool) -> 
         }
         words.push(w);
     }
-    words.concat().chars().filter(|c| is_alnum(*c)).flat_map(char::to_lowercase).collect()
+    words
+        .concat()
+        .chars()
+        .filter(|c| is_alnum(*c))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Normalizes a program's name as winget does.
@@ -859,7 +1128,10 @@ mod tests {
         assert_eq!(name("Foo XX-YY"), "fooxxyy");
         assert_eq!(normalize_name("Foo de-DE").locale.as_deref(), Some("de-de"));
         // Two of the same language: the language.
-        assert_eq!(normalize_name("Foo en-US en-GB").locale.as_deref(), Some("en"));
+        assert_eq!(
+            normalize_name("Foo en-US en-GB").locale.as_deref(),
+            Some("en")
+        );
         assert_eq!(normalize_name("Foo en-US de-DE").locale, None);
     }
 
@@ -875,7 +1147,10 @@ mod tests {
         assert_eq!(normalize_publisher("Microsoft Corporation"), "microsoft");
         assert_eq!(normalize_publisher("Notepad++ Team"), "notepadteam");
         assert_eq!(normalize_publisher("Igor Pavlov"), "igorpavlov");
-        assert_eq!(normalize_publisher("The Document Foundation"), "thedocumentfoundation");
+        assert_eq!(
+            normalize_publisher("The Document Foundation"),
+            "thedocumentfoundation"
+        );
         assert_eq!(normalize_publisher("VideoLAN"), "videolan");
         assert_eq!(normalize_publisher("Mozilla"), "mozilla");
         // Everything from a legal-entity suffix on goes.
@@ -900,14 +1175,23 @@ mod tests {
         for p in index.packages.iter().filter(|p| !p.norm_names.is_empty()) {
             tried += 1;
             let n = normalize_name(&p.name);
-            if p.norm_names.contains(&n.name) || n.with_arch().is_some_and(|a| p.norm_names.contains(&a)) {
+            if p.norm_names.contains(&n.name)
+                || n.with_arch().is_some_and(|a| p.norm_names.contains(&a))
+            {
                 same += 1;
             } else if misses.len() < 40 {
-                misses.push(format!("{:?} -> {:?}, index {:?}", p.name, n.name, p.norm_names));
+                misses.push(format!(
+                    "{:?} -> {:?}, index {:?}",
+                    p.name, n.name, p.norm_names
+                ));
             }
         }
         let rate = same as f64 / tried as f64;
-        eprintln!("{same} of {tried} ({:.1}%) agree; some that do not:\n{}", rate * 100.0, misses.join("\n"));
+        eprintln!(
+            "{same} of {tried} ({:.1}%) agree; some that do not:\n{}",
+            rate * 100.0,
+            misses.join("\n")
+        );
         assert!(rate > 0.8, "{rate}");
     }
 }

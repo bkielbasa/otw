@@ -197,15 +197,33 @@ mod tests {
     fn loads_what_matches_installed_programs() {
         let index = fixture_index();
         let npp = index.get("Notepad++.Notepad++").unwrap();
-        assert!(npp.product_codes.iter().any(|c| c == "notepad++"), "{:?}", npp.product_codes);
+        assert!(
+            npp.product_codes.iter().any(|c| c == "notepad++"),
+            "{:?}",
+            npp.product_codes
+        );
         assert_eq!(npp.norm_names, ["notepad"]);
         assert_eq!(npp.norm_publishers, ["notepadteam"]);
-        assert_eq!(npp.upgrade_codes, ["{cdb13460-04df-4708-a7fd-4cb4a0684605}"]);
+        assert_eq!(
+            npp.upgrade_codes,
+            ["{cdb13460-04df-4708-a7fd-4cb4a0684605}"]
+        );
         let firefox = index.get("Mozilla.Firefox").unwrap();
-        assert!(firefox.norm_names.iter().any(|n| n == "mozillafirefox(X64)"), "{:?}", firefox.norm_names);
+        assert!(
+            firefox
+                .norm_names
+                .iter()
+                .any(|n| n == "mozillafirefox(X64)"),
+            "{:?}",
+            firefox.norm_names
+        );
         assert_eq!(firefox.norm_publishers, ["mozilla"]);
         // The synthetic packages have none.
-        assert!(index.get("Synthetic.Package0001").unwrap().product_codes.is_empty());
+        assert!(index
+            .get("Synthetic.Package0001")
+            .unwrap()
+            .product_codes
+            .is_empty());
     }
 
     #[test]

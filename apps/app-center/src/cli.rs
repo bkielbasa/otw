@@ -185,7 +185,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Options> {
             "upgrade" => {
                 let r = rest();
                 if all && !r.is_empty() {
-                    return Err(Error::Usage("upgrade takes a package id or --all, not both".into()));
+                    return Err(Error::Usage(
+                        "upgrade takes a package id or --all, not both".into(),
+                    ));
                 }
                 Command::Upgrade {
                     id: (!r.is_empty()).then_some(r),
@@ -341,19 +343,30 @@ mod tests {
         assert_eq!(p(&["list"]).unwrap().command, Command::List);
         assert_eq!(
             p(&["upgrade"]).unwrap().command,
-            Command::Upgrade { id: None, all: false }
+            Command::Upgrade {
+                id: None,
+                all: false
+            }
         );
         assert_eq!(
             p(&["upgrade", "--all"]).unwrap().command,
-            Command::Upgrade { id: None, all: true }
+            Command::Upgrade {
+                id: None,
+                all: true
+            }
         );
         assert_eq!(
             p(&["upgrade", "notepad++"]).unwrap().command,
-            Command::Upgrade { id: Some("notepad++".into()), all: false }
+            Command::Upgrade {
+                id: Some("notepad++".into()),
+                all: false
+            }
         );
         assert!(p(&["upgrade", "x", "--all"]).is_err());
         assert_eq!(
-            p(&["install", "notepad++", "--version", "8.9.8"]).unwrap().command,
+            p(&["install", "notepad++", "--version", "8.9.8"])
+                .unwrap()
+                .command,
             Command::Install {
                 id: "notepad++".into(),
                 version: Some("8.9.8".into()),
@@ -363,15 +376,24 @@ mod tests {
         assert!(p(&["install"]).is_err());
         assert_eq!(
             p(&["unpin", "A.B"]).unwrap().command,
-            Command::Pin { id: "A.B".into(), pinned: false }
+            Command::Pin {
+                id: "A.B".into(),
+                pinned: false
+            }
         );
         assert_eq!(
             p(&["pin", "A.B"]).unwrap().command,
-            Command::Pin { id: "A.B".into(), pinned: true }
+            Command::Pin {
+                id: "A.B".into(),
+                pinned: true
+            }
         );
         assert_eq!(
             p(&["skip", "A.B", "--version", "2"]).unwrap().command,
-            Command::Skip { id: "A.B".into(), version: Some("2".into()) }
+            Command::Skip {
+                id: "A.B".into(),
+                version: Some("2".into())
+            }
         );
     }
 
