@@ -103,13 +103,13 @@ fn ie5_installs_and_shows_a_page() {
     // script still waits, so that the restart's RunOnceEx progress box
     // (iernonce.dll, which registers MSHTML and the other DLLs) has input
     // to wait for: with none left, a headless modal box is cancelled.
-    const NEXT: &str = "m 657 511; d; u";
+    const NEXT: &str = "m 637 511; d; u";
     let down = "k 0x28; w 1; ".repeat(13);
     std::env::set_var(
         "OTW_INPUT",
         format!(
-            "w 3; m 441 432; d; u; w 1; {NEXT}; w 8; m 277 369; d; u; w 1; {NEXT}; w 6; \
-             m 320 407; d; u; w 2; {down}m 320 343; d; u; w 2; {NEXT}; t 60; {NEXT}; w 5; {NEXT}; t 120"
+            "w 3; m 452 432; d; u; w 1; {NEXT}; w 8; m 310 369; d; u; w 1; {NEXT}; w 6; \
+             m 347 407; d; u; w 2; {down}m 347 343; d; u; w 2; {NEXT}; t 60; {NEXT}; w 5; {NEXT}; t 120"
         ),
     );
     run(b"C:\\IE5\\ie5setup.exe", "\"C:\\IE5\\ie5setup.exe\"");

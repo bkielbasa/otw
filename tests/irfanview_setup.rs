@@ -64,10 +64,10 @@ fn irfanview_installs_and_shows_a_picture() {
     // Next on the welcome, associations, what's new and ready pages; then
     // Done on the last page (with "Start IrfanView" unchecked first, so the
     // test does not depend on launching).
-    const NEXT: &str = "m 630 535; d; u; w 3";
+    const NEXT: &str = "m 613 535; d; u; w 3";
     std::env::set_var(
         "OTW_INPUT",
-        format!("w 3; {NEXT}; {NEXT}; {NEXT}; {NEXT}; w 30; m 268 433; d; u; w 1; m 550 535; d; u; w 5"),
+        format!("w 3; {NEXT}; {NEXT}; {NEXT}; {NEXT}; w 30; m 302 433; d; u; w 1; m 545 535; d; u; w 5"),
     );
 
     let image = PeImage::parse(fs::read(&setup).unwrap()).unwrap();
