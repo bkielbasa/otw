@@ -1110,6 +1110,14 @@ pub trait GuestMemory {
         false
     }
 
+    /// Whether exception handlers run in guest code: the call that raised
+    /// returns into each handler, which returns into the next step of the
+    /// dispatch (`seh64`), rather than as callbacks nested in that call.
+    /// A handler can then come off the CPU when it waits (#478).
+    fn handlers_in_guest(&self) -> bool {
+        false
+    }
+
     /// Guest address of the user-mode exception dispatcher, where raised
     /// exceptions continue.
     fn exception_dispatcher(&self) -> Option<u32> {
@@ -1329,6 +1337,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn resume_pending(&self) -> bool {
         self.0.resume_pending()
+    }
+    fn handlers_in_guest(&self) -> bool {
+        self.0.handlers_in_guest()
     }
     fn exception_dispatcher(&self) -> Option<u32> {
         self.0.exception_dispatcher()

@@ -2000,6 +2000,13 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
             .unwrap_or(false)
     }
 
+    /// A 64-bit process's exception handlers run in guest code: a thread
+    /// in one that waits comes off the CPU, rather than run the others
+    /// nested over itself until it is done (#478).
+    fn handlers_in_guest(&self) -> bool {
+        self.run.is_some_and(|run| run.borrow().x64)
+    }
+
     fn exception_dispatcher(&self) -> Option<u32> {
         self.run
             .map(|run| run.borrow().dispatcher)

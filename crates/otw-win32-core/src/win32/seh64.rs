@@ -51,6 +51,7 @@ const STATUS_UNWIND: u32 = 0xC000_0027;
 const STATUS_LONGJUMP: u32 = 0x8000_0026;
 const STATUS_UNWIND_CONSOLIDATE: u32 = 0x8000_0029;
 const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
+const STATUS_INVALID_DISPOSITION: u32 = 0xC000_0026;
 
 const DISPATCHER_CONTEXT_SIZE: u32 = 0x50;
 const DISPATCHER_CONTEXT_ARM64_SIZE: u32 = 0x58;
@@ -70,6 +71,11 @@ pub struct State {
     /// pointer at its call: where an exception raised in a termination
     /// handler collides with the unwind (#437).
     collided: Vec<(u32, Collided)>,
+    /// `OTW_HandlerReturn64`'s thunk, once a handler has run in guest code.
+    handler_return: Option<u32>,
+    /// The dispatches whose handler runs in guest code (`run_in_guest`),
+    /// of every thread, oldest first.
+    in_guest: Vec<InGuest>,
 }
 
 /// An unwind (RtlUnwindEx) calling a frame's language handler. On Windows
@@ -102,6 +108,7 @@ fn trace() -> bool {
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "OTW_DispatchException64" | "RtlRestoreContext" => 2,
+        HANDLER_RETURN => 0,
         "RtlCaptureContext" | "RtlRaiseException" | "SetUnhandledExceptionFilter" | "UnhandledExceptionFilter" => 1,
         "RtlLookupFunctionEntry" => 3,
         "RtlVirtualUnwind" => 8,
@@ -828,7 +835,21 @@ fn settle(
     collided: &mut Option<Collided>,
 ) -> bool {
     let arm64 = memory.is_arm64();
-    while reg_pc(arm64, regs) == SENTINEL_BASE as u64 {
+    loop {
+        // The return from a handler run in guest code: on beyond it.
+        if !arm64 {
+            if let Some((beyond, unwound)) = beyond_handler(ctx, memory.current_thread(), regs) {
+                if trace() {
+                    eprintln!("[eh64] past a handler's call: on at {:#x} sp {:#x}", beyond.rip, beyond.gpr[4]);
+                }
+                *regs = beyond;
+                *unwound_to_call = unwound;
+                continue;
+            }
+        }
+        if reg_pc(arm64, regs) != SENTINEL_BASE as u64 {
+            break;
+        }
         let Some(level) = levels.pop() else { return false };
         let unwinding = ctx.shared.borrow().seh.collided.iter().rev().find(|(at, _)| *at == level).map(|(_, c)| c.clone());
         if let Some(unwinding) = unwinding {
@@ -964,177 +985,495 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
     continued
 }
 
-enum Outcome {
-    Handled,
-    /// A frame handler went on at the context.
-    Continue,
-    /// A vectored handler or the top-level filter did (Windows does not
-    /// hold that against EXCEPTION_NONCONTINUABLE).
-    Resume,
-    Unhandled,
+/// One exception's dispatch (NTDLL's `RtlDispatchException` and what
+/// `KiUserExceptionDispatcher` does after it) as a series of steps: each
+/// handler it calls is a step's end, and the next step begins with what
+/// that handler returned. The vectored handlers first, then each frame's
+/// language handler, then the top-level filter; when one of them goes on
+/// at the context, the vectored continue handlers before it does.
+///
+/// Two ways to run it. Called from the subsystem (`run_nested`), each
+/// handler runs as a callback nested in the call that raised: inside it
+/// the thread cannot come off the CPU. In guest code (`run_in_guest`,
+/// the headless x64 runner), the call that raised returns into the
+/// handler, the handler returns into `OTW_HandlerReturn64`, which takes
+/// the next step: no callback level, so a handler that waits comes off
+/// the CPU like any other code. On the runner, where threads that wait
+/// inside a callback run the others nested on the host stack, a thread
+/// run from another's wait that raised and, in its handler, waited for
+/// something only that thread could do waited for good (#478).
+#[derive(Clone, Debug)]
+struct Dispatch {
+    record: u32,
+    context: u32,
+    /// EXCEPTION_POINTERS for the vectored handlers and the filter (0
+    /// when the process has none of them).
+    pointers: u32,
+    handlers: eh::Vectored,
+    code: u32,
+    flags: u32,
+    stage: Stage,
+    /// The frame walk: where it is, whether unwound to a call, the
+    /// callback levels it has not passed yet, a collided unwind it met.
+    regs: FullRegisters,
+    unwound: bool,
+    levels: Vec<u32>,
+    collided: Option<Collided>,
+    /// The context and dispatcher context handed to frame handlers.
+    work: u32,
+    dc: u32,
+    /// Where the walk goes on when the running frame handler says
+    /// ExceptionContinueSearch.
+    next: (FullRegisters, bool),
+    steps: u32,
+    /// The exception's context as the dispatch began: where a walk from
+    /// inside one of its handlers goes on past the handler's call.
+    beyond: (FullRegisters, bool),
+    /// Run nested: the stack pointer of the callback level its frame
+    /// handlers run in (a `boundaries` entry while they do).
+    boundary: Option<u32>,
+    /// The top-level filter took the crash (EXCEPTION_EXECUTE_HANDLER):
+    /// its own report, no "has stopped working" (#28).
+    filter_took: bool,
 }
 
-fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32, handlers: &eh::Vectored, pointers: u32) -> Outcome {
-    // Vectored handlers first: handler(&EXCEPTION_POINTERS).
-    match eh::call_vectored(memory, &handlers.exception, pointers as u64) {
-        None => return Outcome::Handled,
-        Some(true) => return Outcome::Resume,
-        Some(false) => {}
-    }
-    let arm64 = memory.is_arm64();
-    let mut regs = ctx_read(memory, context);
-    let mut unwound = arm64 && (rd32(memory, context as u64) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
-    let mut levels = memory.callback_levels();
-    let (work, dc) = (alloc(ctx, ctx_size(arm64)), alloc(ctx, dc_alloc_size(arm64)));
-    let mut outcome = Outcome::Unhandled;
-    // Handlers that walk the stack (unwinding) continue past their own
-    // call at the exception's context.
-    let boundary = memory.full_registers().map(|r| reg_sp(arm64, &r) as u32).unwrap_or(0);
-    ctx.shared.borrow_mut().seh.boundaries.push((boundary, (regs.clone(), unwound)));
-    let mut collided = None;
-    for _ in 0..4096 {
-        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels, &mut collided) {
-            break;
-        }
-        let Some(step) = step(ctx, memory, UNW_FLAG_EHANDLER, &regs, unwound, &mut levels) else { break };
-        // Past a collided unwind: the frame being unwound's handler goes
-        // on from the unwind's scope index.
-        let scope_index = collided.take().map(|c: Collided| rd32(memory, (c.dc + DC_SCOPE_INDEX) as u64)).unwrap_or(0);
-        if step.handler != 0 {
-            if trace() {
-                let pc = reg_pc(arm64, &regs);
-                let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
-                eprintln!(
-                    "[eh64] frame {:#x} at {pc:#x} ({module}): handler {:#x} (sp {:#x} fp {:#x})",
-                    step.frame,
-                    step.handler,
-                    reg_sp(arm64, &regs),
-                    if arm64 { regs.arm64_x[29] } else { regs.gpr[5] }
-                );
-            }
-            // While dispatching, Windows' DispatcherContext.ContextRecord
-            // is the caller's context (the frame virtually unwound), as
-            // CoreCLR's first pass takes it; while unwinding, the frame's own.
-            ctx_write(memory, work, &step.next, step.next_unwound);
-            fill_dispatcher_context(memory, dc, &regs, &step, 0, work);
-            let _ = memory.write_u32(dc + DC_SCOPE_INDEX, scope_index);
-            let result = memory.call_guest_at(step.handler, &[record as u64, step.frame, context as u64, dc as u64]);
-            if memory.resume_pending() || memory.stopping() || result.is_none() {
-                outcome = Outcome::Handled;
-                break;
-            }
-            if result == Some(0) {
-                outcome = Outcome::Continue;
-                break;
-            }
-        }
-        regs = step.next;
-        unwound = step.next_unwound;
-    }
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        if let Some(index) = shared.seh.boundaries.iter().rposition(|(at, _)| *at == boundary) {
-            shared.seh.boundaries.remove(index);
-        }
-    }
-    release(ctx, work);
-    release(ctx, dc);
-    outcome
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Start,
+    /// Vectored handler `n` is running.
+    Vectored(usize),
+    /// A frame's language handler is running.
+    Frame,
+    /// The top-level filter is running.
+    Filter,
+    /// Continue handler `n` is running (or is to run, at 0 with no
+    /// result yet).
+    Continuing(usize),
 }
+
+/// What a step ends with.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// Call a handler with these arguments.
+    Call(u64, Vec<u64>),
+    /// Go on at the context (as handlers may have changed it).
+    Resume,
+    /// The process ends with this code.
+    Terminate(u32),
+}
+
+impl Dispatch {
+    fn new(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32) -> Dispatch {
+        let code = memory.read_u32(record).unwrap_or(0);
+        let flags = memory.read_u32(record + 4).unwrap_or(0);
+        // The vectored handlers', the continue handlers' and the top-level
+        // filter's EXCEPTION_POINTERS, for a process that has any of them.
+        let handlers = super::nt::exception_handlers(ctx);
+        let pointers = if handlers == eh::Vectored::default() {
+            0
+        } else {
+            let pointers = alloc(ctx, 16);
+            let _ = memory.write_u64(pointers, record as u64);
+            let _ = memory.write_u64(pointers + 8, context as u64);
+            pointers
+        };
+        let arm64 = memory.is_arm64();
+        let regs = ctx_read(memory, context);
+        let unwound = arm64 && (rd32(memory, context as u64) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
+        Dispatch {
+            record,
+            context,
+            pointers,
+            handlers,
+            code,
+            flags,
+            stage: Stage::Start,
+            beyond: (regs.clone(), unwound),
+            next: (regs.clone(), unwound),
+            regs,
+            unwound,
+            levels: memory.callback_levels(),
+            collided: None,
+            work: 0,
+            dc: 0,
+            steps: 0,
+            boundary: None,
+            filter_took: false,
+        }
+    }
+
+    /// The next step, `returned` what the handler that ran last returned
+    /// (None at the start, or when a nested call could not be made).
+    fn advance(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, returned: Option<u64>) -> Next {
+        let continued = returned.map(|r| r as u32 as i32) == Some(eh::EXCEPTION_CONTINUE_EXECUTION);
+        match self.stage {
+            Stage::Start => self.vectored(ctx, memory, 0),
+            Stage::Vectored(n) => {
+                if trace() {
+                    eprintln!("[eh] vectored handler {:#x}: {returned:x?}", self.handlers.exception[n]);
+                }
+                if continued {
+                    self.continuing(0, None)
+                } else {
+                    self.vectored(ctx, memory, n + 1)
+                }
+            }
+            Stage::Frame => match returned {
+                // ExceptionContinueExecution.
+                Some(0) => {
+                    self.end_walk(ctx);
+                    if self.flags & EH_NONCONTINUABLE != 0 {
+                        eprintln!("[eh] a handler continued a noncontinuable exception {:#010x}; terminating", self.code);
+                        release(ctx, self.pointers);
+                        return Next::Terminate(STATUS_NONCONTINUABLE_EXCEPTION);
+                    }
+                    self.continuing(0, None)
+                }
+                Some(_) => {
+                    (self.regs, self.unwound) = self.next.clone();
+                    self.walk(ctx, memory)
+                }
+                // The handler could not be called: no frame takes it.
+                None => {
+                    self.end_walk(ctx);
+                    self.unhandled(ctx)
+                }
+            },
+            Stage::Filter => {
+                self.filter_took = returned.map(|r| r as u32 as i32) == Some(super::xp::EXCEPTION_EXECUTE_HANDLER);
+                // EXCEPTION_CONTINUE_EXECUTION: go on with the context.
+                if continued {
+                    self.continuing(0, None)
+                } else {
+                    release(ctx, self.pointers);
+                    Next::Terminate(self.code)
+                }
+            }
+            Stage::Continuing(n) => self.continuing(n + 1, Some(continued)),
+        }
+    }
+
+    fn vectored(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, n: usize) -> Next {
+        match self.handlers.exception.get(n) {
+            Some(&handler) => {
+                self.stage = Stage::Vectored(n);
+                Next::Call(handler, vec![self.pointers as u64])
+            }
+            None => {
+                let arm64 = memory.is_arm64();
+                self.work = alloc(ctx, ctx_size(arm64));
+                self.dc = alloc(ctx, dc_alloc_size(arm64));
+                if let Some(boundary) = self.boundary {
+                    // Handlers that walk the stack (unwinding) continue
+                    // past their own call at the exception's context.
+                    ctx.shared.borrow_mut().seh.boundaries.push((boundary, self.beyond.clone()));
+                }
+                self.walk(ctx, memory)
+            }
+        }
+    }
+
+    /// On up the stack to the next frame with a language handler.
+    fn walk(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Next {
+        let arm64 = memory.is_arm64();
+        while self.steps < 4096 {
+            self.steps += 1;
+            if !settle(ctx, memory, &mut self.regs, &mut self.unwound, &mut self.levels, &mut self.collided) {
+                break;
+            }
+            let Some(step) = step(ctx, memory, UNW_FLAG_EHANDLER, &self.regs, self.unwound, &mut self.levels) else { break };
+            // Past a collided unwind: the frame being unwound's handler goes
+            // on from the unwind's scope index.
+            let scope_index = self.collided.take().map(|c: Collided| rd32(memory, (c.dc + DC_SCOPE_INDEX) as u64)).unwrap_or(0);
+            if step.handler != 0 {
+                if trace() {
+                    let pc = reg_pc(arm64, &self.regs);
+                    let module = module_of(ctx, memory, pc).map(|(base, _)| module_name(ctx, base)).unwrap_or_default();
+                    eprintln!(
+                        "[eh64] frame {:#x} at {pc:#x} ({module}): handler {:#x} (sp {:#x} fp {:#x})",
+                        step.frame,
+                        step.handler,
+                        reg_sp(arm64, &self.regs),
+                        if arm64 { self.regs.arm64_x[29] } else { self.regs.gpr[5] }
+                    );
+                }
+                // While dispatching, Windows' DispatcherContext.ContextRecord
+                // is the caller's context (the frame virtually unwound), as
+                // CoreCLR's first pass takes it; while unwinding, the frame's own.
+                ctx_write(memory, self.work, &step.next, step.next_unwound);
+                fill_dispatcher_context(memory, self.dc, &self.regs, &step, 0, self.work);
+                let _ = memory.write_u32(self.dc + DC_SCOPE_INDEX, scope_index);
+                self.stage = Stage::Frame;
+                self.next = (step.next.clone(), step.next_unwound);
+                return Next::Call(step.handler, vec![self.record as u64, step.frame, self.context as u64, self.dc as u64]);
+            }
+            self.regs = step.next;
+            self.unwound = step.next_unwound;
+        }
+        self.end_walk(ctx);
+        self.unhandled(ctx)
+    }
+
+    /// No frame took it: the top-level filter (SetUnhandledExceptionFilter)
+    /// has its say, as UnhandledExceptionFilter gives it on Windows (the
+    /// .NET runtime reports the exception there).
+    fn unhandled(&mut self, ctx: &ApiContext) -> Next {
+        if self.handlers.filter != 0 {
+            self.stage = Stage::Filter;
+            return Next::Call(self.handlers.filter, vec![self.pointers as u64]);
+        }
+        release(ctx, self.pointers);
+        Next::Terminate(self.code)
+    }
+
+    /// The continue handlers, each until one continues (`continued` says
+    /// whether the last did), then on at the context (#284).
+    fn continuing(&mut self, n: usize, continued: Option<bool>) -> Next {
+        if continued != Some(true) {
+            if let Some(&handler) = self.handlers.continue_.get(n) {
+                self.stage = Stage::Continuing(n);
+                return Next::Call(handler, vec![self.pointers as u64]);
+            }
+        }
+        Next::Resume
+    }
+
+    /// The frame walk is over: its blocks go.
+    fn end_walk(&mut self, ctx: &ApiContext) {
+        if let Some(boundary) = self.boundary.take() {
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(index) = shared.seh.boundaries.iter().rposition(|(at, _)| *at == boundary) {
+                shared.seh.boundaries.remove(index);
+            }
+        }
+        for block in [std::mem::take(&mut self.work), std::mem::take(&mut self.dc)] {
+            if block != 0 {
+                release(ctx, block);
+            }
+        }
+    }
+}
+
+/// The name of the call a handler run in guest code returns into.
+pub const HANDLER_RETURN: &str = "OTW_HandlerReturn64";
 
 /// Dispatch an exception whose record and context are in guest memory,
-/// then resume or end the process.
+/// then resume or end the process: in guest code where the runner can
+/// (`GuestMemory::handlers_in_guest`), otherwise nested.
 fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32, count: usize) -> ApiOutcome {
-    let code = memory.read_u32(record).unwrap_or(0);
-    let flags = memory.read_u32(record + 4).unwrap_or(0);
     if trace() {
-        eprintln!("[eh64] dispatch {code:#010x} at {:#x}", memory.read_u64(record + 0x10).unwrap_or(0));
+        eprintln!("[eh64] dispatch {:#010x} at {:#x}", memory.read_u32(record).unwrap_or(0), memory.read_u64(record + 0x10).unwrap_or(0));
     }
-    let terminate = |code: u32| ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) };
-    // The vectored handlers', the continue handlers' and the top-level
-    // filter's EXCEPTION_POINTERS, for a process that has any of them.
-    let handlers = super::nt::exception_handlers(ctx);
-    let pointers = if handlers == eh::Vectored::default() {
-        0
-    } else {
-        let pointers = alloc(ctx, 16);
-        let _ = memory.write_u64(pointers, record as u64);
-        let _ = memory.write_u64(pointers + 8, context as u64);
-        pointers
-    };
+    let mut dispatch = Dispatch::new(ctx, memory, record, context);
+    if let Some(thunk) = handler_return_thunk(ctx, memory) {
+        // Dispatches this thread left (resumed above them) are over.
+        let sp = memory.full_registers().map(|r| r.gpr[4] as u32).unwrap_or(0);
+        forget_left(ctx, memory.current_thread(), sp);
+        let next = dispatch.advance(ctx, memory, None);
+        return run_in_guest(ctx, memory, dispatch, next, sp, thunk, count);
+    }
+    run_nested(ctx, memory, dispatch, count)
+}
+
+/// The thunk a handler run in guest code returns into, where the runner
+/// runs handlers so: the headless x64 runner (not ARM64's, not a 32-bit
+/// process, not bare metal, whose threads have stacks of their own).
+fn handler_return_thunk(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u32> {
+    if !memory.handlers_in_guest() || memory.is_arm64() || memory.ptr_size() != 8 {
+        return None;
+    }
+    if let Some(thunk) = ctx.shared.borrow().seh.handler_return {
+        return Some(thunk);
+    }
+    let thunk = super::kernel32::import_thunk(ctx, "KERNEL32.dll", HANDLER_RETURN)?;
+    ctx.shared.borrow_mut().seh.handler_return = Some(thunk);
+    Some(thunk)
+}
+
+/// Each handler a nested call, the dispatch's steps in one go.
+fn run_nested(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut dispatch: Dispatch, count: usize) -> ApiOutcome {
+    dispatch.boundary = Some(memory.full_registers().map(|r| reg_sp(memory.is_arm64(), &r) as u32).unwrap_or(0));
     let taken_over = |memory: &mut dyn GuestMemory| memory.resume_pending() || memory.stopping();
-    let mut outcome = dispatch(ctx, memory, record, context, &handlers, pointers);
-    if let Outcome::Handled = outcome {
-        // (A handler that took over keeps the block: it may still look.)
-        if taken_over(memory) {
-            return ApiOutcome::new(0, count);
-        }
-        outcome = Outcome::Unhandled;
-    }
-    // Whether the top-level filter took the crash (its own report).
-    let mut filter_took = false;
-    if let Outcome::Unhandled = outcome {
-        // The top-level filter (SetUnhandledExceptionFilter) has its
-        // say, as UnhandledExceptionFilter gives it on Windows: the
-        // .NET runtime reports the exception there.
-        if handlers.filter != 0 {
-            let verdict = memory.call_guest_at(handlers.filter, &[pointers as u64]).map(|r| r as u32 as i32);
-            filter_took = verdict == Some(super::xp::EXCEPTION_EXECUTE_HANDLER);
-            if taken_over(memory) {
-                release(ctx, pointers);
-                return ApiOutcome::new(0, count);
+    let mut next = dispatch.advance(ctx, memory, None);
+    loop {
+        match next {
+            Next::Call(handler, args) => {
+                let result = memory.call_guest_at(handler, &args);
+                if taken_over(memory) {
+                    // A handler took over (resumed elsewhere, or the process
+                    // ends). (It keeps EXCEPTION_POINTERS: it may still look.)
+                    dispatch.end_walk(ctx);
+                    return ApiOutcome::new(0, count);
+                }
+                next = dispatch.advance(ctx, memory, result);
             }
-            // EXCEPTION_CONTINUE_EXECUTION: go on with the context.
-            if verdict == Some(eh::EXCEPTION_CONTINUE_EXECUTION) {
-                outcome = Outcome::Resume;
-            }
+            Next::Resume | Next::Terminate(_) => return finish(ctx, memory, &dispatch, next, count),
         }
     }
-    match outcome {
-        Outcome::Continue if flags & EH_NONCONTINUABLE != 0 => {
-            eprintln!("[eh] a handler continued a noncontinuable exception {code:#010x}; terminating");
-            release(ctx, pointers);
-            terminate(STATUS_NONCONTINUABLE_EXCEPTION)
-        }
-        Outcome::Continue | Outcome::Resume => {
-            // The vectored continue handlers see it first (#284).
-            if eh::call_vectored(memory, &handlers.continue_, pointers as u64).is_none() {
-                return ApiOutcome::new(0, count);
+}
+
+/// Call the next handler in guest code: the call being made (the one
+/// that raised, or `OTW_HandlerReturn64`) returns into it, with a frame
+/// under `below` (the stack pointer the dispatch began at, under its
+/// record and context) whose return address is `thunk`.
+fn run_in_guest(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: Dispatch, next: Next, below: u32, thunk: u32, count: usize) -> ApiOutcome {
+    let Next::Call(handler, args) = next else {
+        return finish(ctx, memory, &dispatch, next, count);
+    };
+    let frame = handler_frame(below, args.len());
+    let mut bytes = vec![0u8; 8 * (args.len().max(4) + 1)];
+    bytes[..8].copy_from_slice(&(thunk as u64).to_le_bytes());
+    for (index, arg) in args.iter().enumerate().skip(4) {
+        bytes[8 + index * 8..16 + index * 8].copy_from_slice(&arg.to_le_bytes());
+    }
+    let _ = memory.write_bytes(frame, &bytes);
+    let mut regs = memory.full_registers().unwrap_or_default();
+    regs.rip = handler;
+    regs.gpr[4] = frame as u64;
+    // RCX, RDX, R8, R9.
+    for (register, arg) in [1usize, 2, 8, 9].into_iter().zip(&args) {
+        regs.gpr[register] = *arg;
+    }
+    if trace() {
+        eprintln!("[eh64] {:?}: handler {handler:#x} in guest code, frame {frame:#x}", dispatch.stage);
+    }
+    let thread = memory.current_thread();
+    ctx.shared.borrow_mut().seh.in_guest.push(InGuest { thread, frame, below, dispatch });
+    memory.request_resume_full(regs);
+    ApiOutcome::new(0, count)
+}
+
+/// Where a handler called in guest code gets its frame: under `below`, as
+/// a nested call would (a gap, then the return address, the 32-byte home
+/// area and any further arguments), 8 off 16-byte alignment at entry.
+fn handler_frame(below: u32, args: usize) -> u32 {
+    let slots = args.max(4) as u32;
+    ((below.wrapping_sub(0x80 + 8 * (slots + 1))) & !0xF).wrapping_sub(8)
+}
+
+/// A handler run in guest code returned (into `OTW_HandlerReturn64`):
+/// the dispatch it belongs to takes its next step.
+fn handler_returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> ApiOutcome {
+    let regs = memory.full_registers().unwrap_or_default();
+    let thread = memory.current_thread();
+    let frame = (regs.gpr[4] as u32).wrapping_sub(8);
+    let found = {
+        let mut shared = ctx.shared.borrow_mut();
+        let in_guest = &mut shared.seh.in_guest;
+        match in_guest.iter().rposition(|d| d.thread == thread && d.frame == frame) {
+            Some(index) => {
+                // Dispatches of this thread begun after it, deeper in its
+                // handler, were left without returning: over.
+                let left: Vec<InGuest> = in_guest.drain(index + 1..).collect();
+                let (keep, gone): (Vec<_>, Vec<_>) = left.into_iter().partition(|d| d.thread != thread);
+                in_guest.extend(keep);
+                Some((in_guest.remove(index), gone))
             }
-            release(ctx, pointers);
-            let regs = ctx_read(memory, context);
+            None => None,
+        }
+    };
+    let Some((InGuest { below, mut dispatch, .. }, gone)) = found else {
+        eprintln!("[eh64] thread {thread}: a handler returned at {frame:#x} with no dispatch there; terminating");
+        return ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(STATUS_INVALID_DISPOSITION) };
+    };
+    for mut left in gone {
+        left.dispatch.end_walk(ctx);
+    }
+    let Some(thunk) = handler_return_thunk(ctx, memory) else {
+        return ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(STATUS_INVALID_DISPOSITION) };
+    };
+    let next = dispatch.advance(ctx, memory, Some(regs.gpr[0]));
+    run_in_guest(ctx, memory, dispatch, next, below, thunk, count)
+}
+
+/// A dispatch whose handler runs in guest code.
+#[derive(Clone, Debug)]
+pub struct InGuest {
+    thread: u32,
+    /// Where the handler's return address is.
+    frame: u32,
+    /// The stack pointer the dispatch began at.
+    below: u32,
+    dispatch: Dispatch,
+}
+
+/// The thread has gone on at `sp`: its dispatches in guest code whose
+/// handlers' frames are under it are over (a handler unwound to a catch
+/// above them, or went on there itself).
+fn forget_left(ctx: &ApiContext, thread: u32, sp: u32) {
+    let gone: Vec<InGuest> = {
+        let mut shared = ctx.shared.borrow_mut();
+        let in_guest = &mut shared.seh.in_guest;
+        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(in_guest).into_iter().partition(|d| d.thread == thread && d.frame < sp);
+        *in_guest = keep;
+        // A thread that ended mid-dispatch, or never came back: at most a
+        // few hundred kept.
+        let excess = in_guest.len().saturating_sub(256);
+        in_guest.drain(..excess);
+        gone
+    };
+    for mut left in gone {
+        left.dispatch.end_walk(ctx);
+    }
+}
+
+/// Where a walk reaches the return into `OTW_HandlerReturn64` (a handler
+/// run in guest code, `regs` just past its frame): the exception's
+/// context beyond it, as the call to the handler from a dispatcher frame
+/// would go on on Windows.
+fn beyond_handler(ctx: &ApiContext, thread: u32, regs: &FullRegisters) -> Option<(FullRegisters, bool)> {
+    let shared = ctx.shared.borrow();
+    if shared.seh.handler_return != Some(regs.rip as u32) || regs.rip >> 32 != 0 {
+        return None;
+    }
+    let frame = (regs.gpr[4] as u32).wrapping_sub(8);
+    shared.seh.in_guest.iter().rev().find(|d| d.thread == thread && d.frame == frame).map(|d| d.dispatch.beyond.clone())
+}
+
+/// How a dispatch ends: on at the context (after the continue handlers),
+/// or the process ends.
+fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, next: Next, count: usize) -> ApiOutcome {
+    match next {
+        Next::Terminate(code) => {
+            if code == dispatch.code {
+                // "<program> has stopped working" (#28), unless the filter
+                // reported it itself.
+                if !dispatch.filter_took {
+                    super::werfault::report(ctx, memory, dispatch.record as u64, dispatch.context as u64);
+                }
+                report_unhandled(ctx, memory, dispatch.record, dispatch.context, code);
+            }
+            ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
+        }
+        _ => {
+            release(ctx, dispatch.pointers);
+            let regs = ctx_read(memory, dispatch.context);
             memory.request_resume_full(regs);
             ApiOutcome::new(0, count)
         }
-        _ => {
-            release(ctx, pointers);
-            // "<program> has stopped working" (#28), unless the filter
-            // reported it itself.
-            if !filter_took {
-                super::werfault::report(ctx, memory, record as u64, context as u64);
-            }
-            let at = memory.read_u64(record + 0x10).unwrap_or(0);
-            eprintln!(
-                "[eh] unhandled exception {code:#010x} at {at:#x}{}; this program has performed an illegal operation and will be shut down",
-                module_offset(&ctx.modules.borrow(), at).map(|place| format!(" ({place})")).unwrap_or_default()
-            );
-            if std::env::var_os("OTW_TRACE_FAULTS").is_some() && !memory.is_arm64() {
-                let regs = ctx_read(memory, context);
-                let names = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"];
-                let listed: Vec<String> = names.iter().zip(regs.gpr.iter()).map(|(name, value)| format!("{name} {value:#x}")).collect();
-                eprintln!("[eh] registers: {}", listed.join(" "));
-                let rsp = regs.gpr[4];
-                let stack: Vec<String> = (0..24u64)
-                    .map(|i| rd64(memory, rsp + i * 8))
-                    .map(|value| match module_offset(&ctx.modules.borrow(), value) {
-                        Some(place) => format!("{value:#x}={place}"),
-                        None => format!("{value:#x}"),
-                    })
-                    .collect();
-                eprintln!("[eh] stack: {}", stack.join(" "));
-            }
-            terminate(code)
-        }
+    }
+}
+
+fn report_unhandled(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32, code: u32) {
+    let at = memory.read_u64(record + 0x10).unwrap_or(0);
+    eprintln!(
+        "[eh] unhandled exception {code:#010x} at {at:#x}{}; this program has performed an illegal operation and will be shut down",
+        module_offset(&ctx.modules.borrow(), at).map(|place| format!(" ({place})")).unwrap_or_default()
+    );
+    if std::env::var_os("OTW_TRACE_FAULTS").is_some() && !memory.is_arm64() {
+        let regs = ctx_read(memory, context);
+        let names = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"];
+        let listed: Vec<String> = names.iter().zip(regs.gpr.iter()).map(|(name, value)| format!("{name} {value:#x}")).collect();
+        eprintln!("[eh] registers: {}", listed.join(" "));
+        let rsp = regs.gpr[4];
+        let stack: Vec<String> = (0..24u64)
+            .map(|i| rd64(memory, rsp + i * 8))
+            .map(|value| match module_offset(&ctx.modules.borrow(), value) {
+                Some(place) => format!("{value:#x}={place}"),
+                None => format!("{value:#x}"),
+            })
+            .collect();
+        eprintln!("[eh] stack: {}", stack.join(" "));
     }
 }
 
@@ -1276,6 +1615,7 @@ fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegiste
     if trace() {
         eprintln!("[eh64] resume at {:#x} sp {:#x}", reg_pc(arm64, &regs), reg_sp(arm64, &regs));
     }
+    forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs) as u32);
     memory.request_resume_full(regs);
 }
 
@@ -1399,12 +1739,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     // Raised in another thread's preemption: the thread comes off the CPU
-    // and raises it when it next runs (#475).
-    if matches!(name, "OTW_DispatchException64" | "RaiseException" | "RtlRaiseException") && super::sync::put_off_dispatch(ctx, memory) {
+    // and raises it when it next runs (#475). Not where handlers run in
+    // guest code: there they come off the CPU themselves when they wait
+    // (#478).
+    if matches!(name, "OTW_DispatchException64" | "RaiseException" | "RtlRaiseException")
+        && handler_return_thunk(ctx, memory).is_none()
+        && super::sync::put_off_dispatch(ctx, memory)
+    {
         return Some(ApiOutcome::new(0, count));
     }
     match name {
         "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
+        HANDLER_RETURN => Some(handler_returned(ctx, memory, count)),
         // The whole address: a filter above 4 GiB is called there (#271).
         "SetUnhandledExceptionFilter" => ok(std::mem::replace(&mut ctx.shared.borrow_mut().unhandled_filter, arg(0))),
         // The C runtime's frame asks it with the whole pointers (#310).
@@ -1491,6 +1837,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if arg(1) != 0 {
                 restore(ctx, memory, regs, unwound, arg(1) as u32);
             } else {
+                forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs) as u32);
                 memory.request_resume_full(regs);
             }
             ok(0)
@@ -1811,7 +2158,7 @@ mod tests {
 
     /// An x64 module at `BASE` with one function (0x1000..0x1100) that
     /// reserves 0x28 bytes and has a language handler at 0x1800.
-    fn module_with_a_handler(memory: &mut Recorded) {
+    fn module_with_a_handler(memory: &mut dyn GuestMemory) {
         let base = BASE as u32;
         memory.write_bytes(base, b"MZ").unwrap();
         memory.write_u32(base + 0x3C, 0x80).unwrap();
@@ -1860,7 +2207,7 @@ mod tests {
             regs.rip = AT + 3;
             regs.gpr[4] = SP;
             crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
-            dispatch(&ctx, &mut memory, RECORD, CONTEXT, &eh::Vectored::default(), 0);
+            dispatch_and_finish(&ctx, &mut memory, RECORD, CONTEXT, 4);
             memory.calls
         };
         let calls = dispatched(true);
@@ -1930,7 +2277,7 @@ mod tests {
         regs.rip = BASE + 0x1A02;
         regs.gpr[4] = S;
         crate::kernel::context64::write(&mut memory, CONTEXT, &regs);
-        dispatch(&ctx, &mut memory, RECORD, CONTEXT, &eh::Vectored::default(), 0);
+        dispatch_and_finish(&ctx, &mut memory, RECORD, CONTEXT, 4);
         let (handler, args) = memory.calls[0].clone();
         assert_eq!(handler, BASE + 0x1800);
         assert_eq!(args[1], S, "the frame");
@@ -2890,5 +3237,261 @@ mod tests {
         assert_eq!([regs.gpr[6], regs.gpr[3], regs.gpr[5]], [0x51, 0xB3, 0xB9]);
         assert_eq!([saved.gpr[6], saved.gpr[3], saved.gpr[5]], [Some(S + 0x40), Some(S + 0x48), Some(S + 0x50)]);
         assert_eq!(saved.gpr[7], None, "rdi is not popped in this epilog");
+    }
+
+    /// A 64-bit thread on the headless runner, where handlers run in
+    /// guest code (#478): the registers the call being made has, and where
+    /// it goes on. A nested call into guest code fails the test.
+    #[derive(Default)]
+    struct GuestRun {
+        bytes: std::collections::BTreeMap<u32, u8>,
+        regs: FullRegisters,
+        resumed: Option<FullRegisters>,
+    }
+
+    impl GuestMemory for GuestRun {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            4128
+        }
+        fn handlers_in_guest(&self) -> bool {
+            true
+        }
+        fn full_registers(&mut self) -> Option<FullRegisters> {
+            Some(self.regs.clone())
+        }
+        fn set_full_registers(&mut self, registers: &FullRegisters) {
+            let rip = self.regs.rip;
+            self.regs = registers.clone();
+            self.regs.rip = rip;
+        }
+        fn request_resume_full(&mut self, registers: FullRegisters) {
+            self.resumed = Some(registers);
+        }
+        fn resume_pending(&self) -> bool {
+            self.resumed.is_some()
+        }
+        fn call_guest_at(&mut self, func: u64, _args: &[u64]) -> Option<u64> {
+            panic!("{func:#x} called nested: inside it the thread could not come off the CPU");
+        }
+        fn threads_beneath(&self) -> Vec<u32> {
+            vec![4100, 4144]
+        }
+        fn suspend_thread(&mut self) -> bool {
+            panic!("the exception was put off");
+        }
+    }
+
+    const THUNKS: u32 = 0x7F00_0000;
+    /// Where the raising code's stack is, and where it called from.
+    const SP: u64 = 0x9_0000;
+    const CALLER: u64 = 0x40_1234;
+
+    fn guest_ctx() -> ApiContext {
+        let mut ctx = ApiContext::default();
+        ctx.builtin = Rc::new(HashMap::from([("__dynamic_base".to_string(), THUNKS)]));
+        ctx
+    }
+
+    /// A thread at `CALLER`'s call, its stack at `SP`.
+    fn raising() -> GuestRun {
+        let mut memory = GuestRun::default();
+        memory.regs.gpr[4] = SP;
+        memory.regs.gpr[3] = 0xB3;
+        memory.write_u64(SP as u32, CALLER).unwrap();
+        memory
+    }
+
+    /// What the guest does with a dispatch that runs its handlers in it:
+    /// the call made returned into a handler, which `answer`s (it may make
+    /// calls of its own) and returns into OTW_HandlerReturn64, until the
+    /// thread goes on elsewhere or the process ends. The handlers called,
+    /// with their arguments, and how it ended.
+    #[allow(clippy::type_complexity)]
+    fn run_handlers(
+        ctx: &ApiContext,
+        memory: &mut GuestRun,
+        mut outcome: ApiOutcome,
+        answer: &mut dyn FnMut(&ApiContext, &mut GuestRun, u64, [u64; 4]) -> u64,
+    ) -> (Vec<(u64, [u64; 4])>, Result<FullRegisters, u32>) {
+        let mut called = Vec::new();
+        loop {
+            if let Some(code) = outcome.exit_code {
+                return (called, Err(code));
+            }
+            let regs = memory.resumed.take().expect("the thread goes on somewhere");
+            let thunk = ctx.shared.borrow().seh.handler_return.expect("a handler's return thunk") as u64;
+            if memory.read_u64(regs.gpr[4] as u32) != Some(thunk) {
+                return (called, Ok(regs));
+            }
+            assert_eq!(regs.gpr[4] % 16, 8, "8 off 16-byte alignment at a handler's entry");
+            assert!(regs.gpr[4] < SP - 0x80, "under the raising code's stack");
+            let args = [regs.gpr[1], regs.gpr[2], regs.gpr[8], regs.gpr[9]];
+            called.push((regs.rip, args));
+            memory.regs = regs.clone();
+            let rax = answer(ctx, memory, regs.rip, args);
+            if memory.resumed.is_some() {
+                // The handler went on elsewhere itself (RtlUnwindEx).
+                return (called, Ok(memory.resumed.take().unwrap()));
+            }
+            // `ret`: into the thunk, the handler's frame popped.
+            memory.regs = regs.clone();
+            memory.regs.gpr[0] = rax;
+            memory.regs.gpr[4] += 8;
+            memory.regs.rip = thunk;
+            outcome = call(ctx, memory, HANDLER_RETURN, &[]).unwrap();
+        }
+    }
+
+    #[test]
+    fn handlers_run_in_guest_code_and_return_into_the_next_step() {
+        // The same dispatches as when each handler is a nested call
+        // (`the_continue_handlers_follow_...`), with no nested call:
+        // vectored handlers, the top-level filter and the continue
+        // handlers each run in the thread's own code.
+        let ctx = guest_ctx();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.nt.vectored = vec![(1, 0x5000), (2, 0x5100)];
+            shared.nt.continue_handlers = vec![(3, 0x6000), (4, 0x6100), (5, 0x6200)];
+            shared.unhandled_filter = 0x8800;
+        }
+        assert_eq!(arg_count(HANDLER_RETURN), Some(0));
+        let dispatched = |continuing: &[u64]| {
+            let mut memory = raising();
+            let outcome = call(&ctx, &mut memory, "RaiseException", &[0xC000_0005, 0, 0, 0]).unwrap();
+            assert_eq!(outcome.exit_code, None);
+            let mut answer = |_: &ApiContext, _: &mut GuestRun, handler: u64, _: [u64; 4]| {
+                if continuing.contains(&handler) { 0xFFFF_FFFF } else { 0 }
+            };
+            let (called, end) = run_handlers(&ctx, &mut memory, outcome, &mut answer);
+            assert!(ctx.shared.borrow().seh.in_guest.is_empty(), "no dispatch left over");
+            (called, end, memory)
+        };
+        // A vectored handler continues: the continue handlers until one
+        // continues, then on at the context: the caller of RaiseException.
+        let (called, end, _) = dispatched(&[0x5000, 0x6100]);
+        assert_eq!(called.iter().map(|c| c.0).collect::<Vec<_>>(), [0x5000, 0x6000, 0x6100]);
+        let end = end.expect("goes on");
+        assert_eq!((end.rip, end.gpr[4], end.gpr[3]), (CALLER, SP + 8, 0xB3));
+        // Each saw the same EXCEPTION_POINTERS in RCX.
+        let pointers = called[0].1[0];
+        assert!(called.iter().all(|c| c.1[0] == pointers));
+        // The filter continues.
+        let (called, end, _) = dispatched(&[0x8800]);
+        assert_eq!(called.iter().map(|c| c.0).collect::<Vec<_>>(), [0x5000, 0x5100, 0x8800, 0x6000, 0x6100, 0x6200]);
+        assert_eq!(end.unwrap().rip, CALLER);
+        // The filter has the process end.
+        let (called, end, memory) = dispatched(&[]);
+        assert_eq!(called.iter().map(|c| c.0).collect::<Vec<_>>(), [0x5000, 0x5100, 0x8800]);
+        assert_eq!(end, Err(0xC000_0005));
+        drop(memory);
+        // Raised over two threads on the host stack (#475 put such an
+        // exception off, taking the thread off the CPU: `suspend_thread`
+        // fails the test): here it is dispatched at once, a handler that
+        // waits coming off the CPU itself.
+        let mut memory = raising();
+        let outcome = call(&ctx, &mut memory, "RaiseException", &[0xC000_0005, 0, 0, 0]).unwrap();
+        assert_eq!(memory.resumed.as_ref().map(|r| r.rip), Some(0x5000), "into the first handler");
+        let (_, end) = run_handlers(&ctx, &mut memory, outcome, &mut |_, _, _, _| 0);
+        assert_eq!(end, Err(0xC000_0005));
+    }
+
+    /// A frame with a language handler (`module_with_a_handler`'s function,
+    /// at `frame`'s stack pointer), as an exception's context at `CONTEXT`.
+    fn faulting_in_a_function(memory: &mut GuestRun, context: u32, frame: u64) {
+        module_with_a_handler(memory);
+        let mut regs = FullRegisters::default();
+        regs.rip = BASE + 0x1050;
+        regs.gpr[4] = frame;
+        crate::kernel::context64::write(memory, context, &regs);
+    }
+
+    #[test]
+    fn a_walk_from_a_handler_run_in_guest_code_goes_on_past_its_call() {
+        // A fault in a function with a handler. The handler, running in
+        // guest code, raises an exception of its own: that walk goes from
+        // the handler through its return into OTW_HandlerReturn64 on to the
+        // first exception's frames, as on Windows past the dispatcher's
+        // frame, and the function's handler is asked again.
+        const CONTEXT: u32 = 0x5000;
+        const FRAME: u64 = 0xA_0000;
+        let mut ctx = guest_ctx();
+        ctx.image_base = BASE as u32;
+        let mut memory = raising();
+        faulting_in_a_function(&mut memory, CONTEXT, FRAME);
+        memory.write_u32(RECORD, 0xC000_0005).unwrap();
+        let outcome = call(&ctx, &mut memory, "OTW_DispatchException64", &[RECORD as u64, CONTEXT as u64]).unwrap();
+        let mut nested = Vec::new();
+        let mut answer = |ctx: &ApiContext, memory: &mut GuestRun, handler: u64, args: [u64; 4]| {
+            assert_eq!(handler, BASE + 0x1800);
+            assert_eq!(args[0], RECORD as u64);
+            assert_eq!(args[1], FRAME, "the function's frame");
+            assert_eq!(args[2], CONTEXT as u64);
+            // The handler (a leaf of the module) raises, from its entry.
+            let entry = memory.regs.gpr[4];
+            memory.regs.gpr[4] = entry - 8;
+            memory.write_u64(entry as u32 - 8, BASE + 0x1804).unwrap();
+            let raised = call(ctx, memory, "RaiseException", &[0xE043_4352, 0, 0, 0]).unwrap();
+            assert_eq!(ctx.shared.borrow().seh.in_guest.len(), 2, "both dispatches under way");
+            let (called, end) = run_handlers(ctx, memory, raised, &mut |_, _, _, _| 1);
+            nested.push((called, end));
+            1
+        };
+        let (called, end) = run_handlers(&ctx, &mut memory, outcome, &mut answer);
+        assert_eq!(called.len(), 1);
+        let (nested_called, nested_end) = &nested[0];
+        assert_eq!(nested_called.len(), 1, "the function's handler, asked from the nested walk: {nested_called:x?}");
+        assert_eq!(nested_called[0].0, BASE + 0x1800);
+        assert_eq!(nested_called[0].1[1], FRAME);
+        assert_eq!(*nested_end, Err(0xE043_4352), "no frame took the nested one");
+        // ExceptionContinueSearch, and no frame further: the process ends.
+        assert_eq!(end, Err(0xC000_0005));
+    }
+
+    #[test]
+    fn a_handler_run_in_guest_code_unwinds_to_its_target_and_its_dispatch_is_over() {
+        // CoreCLR's handler, run in guest code, takes the exception: it
+        // unwinds (RtlUnwindEx) from inside itself, past its own call, to
+        // the frame that catches. The thread goes on there, and the
+        // dispatch it left is forgotten.
+        const CONTEXT: u32 = 0x5000;
+        const FRAME: u64 = 0xA_0000;
+        let mut ctx = guest_ctx();
+        ctx.image_base = BASE as u32;
+        let mut memory = raising();
+        faulting_in_a_function(&mut memory, CONTEXT, FRAME);
+        memory.write_u32(RECORD, 0xC000_0005).unwrap();
+        let outcome = call(&ctx, &mut memory, "OTW_DispatchException64", &[RECORD as u64, CONTEXT as u64]).unwrap();
+        let mut answer = |ctx: &ApiContext, memory: &mut GuestRun, _: u64, args: [u64; 4]| {
+            let entry = memory.regs.gpr[4];
+            memory.regs.gpr[4] = entry - 8;
+            memory.write_u64(entry as u32 - 8, BASE + 0x1804).unwrap();
+            call(ctx, memory, "RtlUnwindEx", &[args[1], BASE + 0x1080, RECORD as u64, 0x77, CONTEXT as u64, 0]).unwrap();
+            0
+        };
+        let (called, end) = run_handlers(&ctx, &mut memory, outcome, &mut answer);
+        assert_eq!(called.len(), 1);
+        let end = end.expect("on at the catch");
+        assert_eq!((end.rip, end.gpr[4], end.gpr[0]), (BASE + 0x1080, FRAME, 0x77));
+        assert!(ctx.shared.borrow().seh.in_guest.is_empty(), "the dispatch left is over");
+        // A handler that returns where no dispatch is: the process ends.
+        memory.regs.gpr[4] = FRAME;
+        let lost = call(&ctx, &mut memory, HANDLER_RETURN, &[]).unwrap();
+        assert_eq!(lost.exit_code, Some(STATUS_INVALID_DISPOSITION));
     }
 }
