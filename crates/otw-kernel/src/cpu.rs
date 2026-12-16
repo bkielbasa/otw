@@ -1267,10 +1267,10 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
     /// restored afterwards. Returns RAX (EAX in a 32-bit process).
     fn call_guest_full(&mut self, func: u64, args: &[u64], ebp: Option<u32>, ecx: Option<u32>) -> Option<u64> {
         let run = self.run?;
-
-        if func == 0 {
-            return None;
-        }
+        // A function of 0 is called all the same: the fetch from 0 is an
+        // access violation in the program's context, which its handlers
+        // see, as on Windows (#543). (Skipping the call hid the bug that
+        // made it, #482.)
         {
             let state = run.borrow();
             if state.exit_code.is_some()
@@ -3357,7 +3357,9 @@ fn install_hooks<'a>(
             // Read 0, write 1, execute 8 (DEP).
             let kind = match access {
                 MemType::WRITE_UNMAPPED | MemType::WRITE_PROT => 1,
-                MemType::FETCH_PROT => 8,
+                // An instruction fetch: execute, as the CPU's page fault
+                // reports it with no-execute on (bare metal; Windows).
+                MemType::FETCH_PROT | MemType::FETCH_UNMAPPED => 8,
                 _ => 0,
             };
             let eip = uc.reg_read(Reg::EIP).unwrap_or(0) as u32;

@@ -126,10 +126,9 @@ pub fn guid(text: &str) -> [u8; 16] {
 /// LibreOffice's CoRegisterClassObject jumped there on bare metal (#482).
 fn method(memory: &mut dyn GuestMemory, object: u32, index: u32, args: &[u32]) -> Option<u32> {
     let vtable = u32::try_from(memory.read_ptr(object)?).ok()?;
+    // (A method of 0 is called: an access violation the program sees, as
+    // on Windows, #543.)
     let function = memory.read_ptr(vtable + index * memory.ptr_size())?;
-    if function == 0 {
-        return None;
-    }
     let all: Vec<u64> = core::iter::once(object).chain(args.iter().copied()).map(u64::from).collect();
     memory.call_guest_at(function, &all).map(|value| value as u32)
 }
@@ -560,10 +559,12 @@ mod tests {
         assert_eq!(memory.called, [(0x1_8000_2000, vec![0x100])], "AddRef");
         assert_eq!(dispatch(&ctx, &mut memory, "CoRevokeClassObject", &[cookie]).unwrap().value, S_OK);
         assert_eq!(memory.called[1], (0x1_8000_3000, vec![0x100]), "Release");
-        // An object with no such method is not called at 0.
+        // An object with no such method is called at 0 all the same, as
+        // Windows does: the runner makes that an access violation the
+        // program's handlers see (#543), not a call skipped.
         memory.write_ptr(0x188, 0).unwrap();
-        assert_eq!(method(&mut memory, 0x100, 1, &[]), None);
-        assert_eq!(memory.called.len(), 2);
+        assert_eq!(method(&mut memory, 0x100, 1, &[]), Some(1));
+        assert_eq!(memory.called[2], (0, vec![0x100]));
     }
 
     #[test]

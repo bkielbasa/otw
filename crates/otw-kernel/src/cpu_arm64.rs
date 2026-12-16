@@ -824,9 +824,8 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn call_guest_full(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         let run = self.run?;
-        if func == 0 {
-            return None;
-        }
+        // A function of 0 is called all the same: an access violation the
+        // program's handlers see (#543).
         {
             let state = run.borrow();
             if state.exit_code.is_some()
