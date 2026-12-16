@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [1.5 GB of files that need 2 GB: how LibreOffice's installer looked hung](2026-12-16-an-installer-that-froze-the-screen.md) (#482)
 - [A lock held beneath: how running threads nested on one stack deadlocked ILSpy under load](2026-12-16-a-lock-held-beneath.md) (#475, #478)
 - [The spinner went first: why a WPF view shows its old page after the progress overlay is gone](2026-12-16-the-spinner-went-first.md) (#477)
 - [A lock held beneath: how running threads nested on one stack deadlocked ILSpy under load](2026-12-16-a-lock-held-beneath.md) (#475)
