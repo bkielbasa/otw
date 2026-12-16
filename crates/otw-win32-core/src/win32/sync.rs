@@ -305,6 +305,18 @@ pub fn suspend_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> b
     true
 }
 
+/// Whether the calling thread's process is ending: it exits (or faulted)
+/// or another process ended it. Every wait then returns at once, without
+/// giving the process's lock up (`wait`: `Outcome::Timeout`), so a call
+/// that waits in a loop of its own (`Sleep` until something comes) must
+/// leave its loop when this says so: it went round for good holding the
+/// lock, and the thread ending the process waited for it for ever (#472:
+/// ILSpy's single-instance pipe server in a blocking ConnectNamedPipe on
+/// the bare-metal kernel, where a thread cannot come off the CPU).
+pub fn ending(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    memory.stopping() || crate::win32::kobj::terminated(ctx.shared.borrow().pid)
+}
+
 /// Take the running thread off the CPU for `ms` milliseconds, if it can
 /// come off (another thread is under it): the call it is in is made again
 /// when it next runs. A blocking read of a pipe waits this way, so the

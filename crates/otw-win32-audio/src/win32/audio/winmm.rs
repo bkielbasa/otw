@@ -181,6 +181,11 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u3
         if memory.suspend_thread() {
             return 0;
         }
+        // (The process ending: a wait returns at once, and this loop
+        // would go round for good holding the process's lock, #472.)
+        if crate::win32::sync::ending(ctx, memory) {
+            return 0;
+        }
         let _ = super::api(ctx, memory, "KERNEL32.dll", "Sleep", &[2]);
     }
 }
@@ -205,6 +210,11 @@ fn callback_loop(ctx: &ApiContext, memory: &mut dyn GuestMemory, token: u32) -> 
         // Off the CPU (this call is made again when the thread next runs),
         // or a short sleep while the program's other threads run.
         if memory.suspend_thread() {
+            return 0;
+        }
+        // (The process ending: a wait returns at once, and this loop
+        // would go round for good holding the process's lock, #472.)
+        if crate::win32::sync::ending(ctx, memory) {
             return 0;
         }
         let _ = super::api(ctx, memory, "KERNEL32.dll", "Sleep", &[2]);

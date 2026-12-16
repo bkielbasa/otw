@@ -308,9 +308,16 @@ pub fn has_pending(ctx: &ApiContext) -> bool {
     !ctx.shared.borrow().ipc.pending.is_empty()
 }
 
-/// Wait a moment for another process (the thread gives way to others).
-fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+/// Wait a moment for another process (the thread gives way to others);
+/// false, at once, if the process is ending: the caller's loop must end
+/// then (a wait returns at once without giving the lock up, #472).
+#[must_use]
+fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    if sync::ending(ctx, memory) {
+        return false;
+    }
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::kernel::pe::ImportName::named("Sleep"), &[1], 0);
+    !sync::ending(ctx, memory)
 }
 
 /// The process a process handle names.
@@ -617,7 +624,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if sync::nap_off_cpu(ctx, memory, 5) {
                     return ok(0);
                 }
-                nap(ctx, memory);
+                if !nap(ctx, memory) {
+                    return fail(ERROR_OPERATION_ABORTED, 0);
+                }
             }
             ok(1)
         }
@@ -705,7 +714,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         if sync::nap_off_cpu(ctx, memory, 5) {
                             return ok(0);
                         }
-                        nap(ctx, memory)
+                        if !nap(ctx, memory) {
+                            return fail(ERROR_OPERATION_ABORTED, 0);
+                        }
                     }
                 }
             }
@@ -750,7 +761,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if !wait {
                     return fail(ERROR_IO_INCOMPLETE, 0);
                 }
-                nap(ctx, memory);
+                if !nap(ctx, memory) {
+                    return fail(ERROR_OPERATION_ABORTED, 0);
+                }
             }
         }
         "CancelIo" | "CancelIoEx" => {
@@ -1793,6 +1806,72 @@ mod tests {
         assert_eq!(wide(call(&client, &mut cm, "WriteFile", &[end as u64, 0x500, 4, 0x510, 0])), 1);
         assert_eq!(wide(call(&server, &mut sm, "ReadFile", &[pipe as u64, 0x600, 16, 0x610, 0])), 1);
         assert_eq!(sm.read_bytes(0x600, 4).unwrap(), b"init");
+    }
+
+    /// A process that is ending (its first thread called ExitProcess)
+    /// on the bare-metal kernel: its threads cannot come off the CPU, and
+    /// every wait returns at once. Looked at more than `limit` times, the
+    /// call went round for good (it held the process's lock all along).
+    struct Ending {
+        memory: crate::win32::nt6::testing::Sparse,
+        looks: std::cell::Cell<u32>,
+        limit: u32,
+    }
+
+    impl GuestMemory for Ending {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn stopping(&self) -> bool {
+            self.looks.set(self.looks.get() + 1);
+            assert!(self.looks.get() < self.limit, "the call never left its loop while the process ended");
+            true
+        }
+    }
+
+    #[test]
+    fn a_blocking_pipe_call_ends_when_its_process_does() {
+        // #472: ILSpy's single-instance server waits in a blocking
+        // ConnectNamedPipe on a thread of its own. After Alt+F4 the first
+        // thread ends the process; the call naps (Sleep(1)) until a client
+        // comes, each nap returning at once without giving the lock up,
+        // so it went round for good holding it, and the process never
+        // ended. A blocking ReadFile and a GetOverlappedResult that waits
+        // nap so too: each gives up once the process ends.
+        const SERVER: u32 = 0x7A48;
+        let (server, sm) = crate::win32::nt6::testing::x64();
+        server.shared.borrow_mut().pid = SERVER;
+        let mut memory = Ending { memory: sm, looks: std::cell::Cell::new(0), limit: u32::MAX };
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let name: Vec<u8> = "\\\\.\\pipe\\otw-test-472\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        memory.write_bytes(0x100, &name).unwrap();
+        // Blocking (no FILE_FLAG_OVERLAPPED).
+        let pipe = wide(call(&server, &mut memory, "CreateNamedPipeW", &[0x100, 3, 0, 255, 0, 0, 3000, 0])) as u32;
+        assert_ne!(pipe, u32::MAX);
+        memory.limit = 1000;
+        assert_eq!(wide(call(&server, &mut memory, "ConnectNamedPipe", &[pipe as u64, 0])), 0, "the connect gave up");
+        assert_eq!(server.shared.borrow().last_error, ERROR_OPERATION_ABORTED);
+        memory.looks.set(0);
+        assert_eq!(wide(call(&server, &mut memory, "ReadFile", &[pipe as u64, 0x600, 16, 0x610, 0])), 0, "the read gave up");
+        assert_eq!(server.shared.borrow().last_error, ERROR_OPERATION_ABORTED);
+        // An overlapped connect, waited for.
+        memory.limit = u32::MAX;
+        let overlapped_pipe = wide(call(&server, &mut memory, "CreateNamedPipeW", &[0x100, 3 | 0x4000_0000, 0, 255, 0, 0, 3000, 0])) as u32;
+        assert_eq!(wide(call(&server, &mut memory, "ConnectNamedPipe", &[overlapped_pipe as u64, 0x300])), 0);
+        assert_eq!(server.shared.borrow().last_error, ERROR_IO_PENDING);
+        memory.looks.set(0);
+        memory.limit = 1000;
+        assert_eq!(wide(call(&server, &mut memory, "GetOverlappedResult", &[overlapped_pipe as u64, 0x300, 0x380, 1])), 0, "the wait gave up");
+        assert_eq!(server.shared.borrow().last_error, ERROR_OPERATION_ABORTED);
     }
 
     #[test]

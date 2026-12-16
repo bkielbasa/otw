@@ -586,7 +586,10 @@ impl Host for Win32Host<'_> {
     }
 
     fn interrupted(&mut self) -> bool {
-        crate::win32::console::take_events(self.ctx)
+        // An ending process is interrupted too: `timeout /t -1 /nobreak`
+        // sleeps until this says so, and while the process ends a sleep
+        // returns at once without giving its lock up (#472).
+        crate::win32::console::take_events(self.ctx) || crate::win32::sync::ending(self.ctx, &*self.memory)
     }
 }
 
@@ -659,6 +662,37 @@ mod tests {
         // A code with no text: the number, kept.
         assert_eq!(error_of(9876).message(), "The operation failed (error 9876).");
         assert_eq!(error_of(9876).code(), 9876);
+    }
+
+    #[test]
+    fn an_ending_process_is_interrupted() {
+        // #472: `timeout /t -1 /nobreak` sleeps until interrupted; while
+        // its process ends each sleep returns at once without giving the
+        // process's lock up, so it must stop sleeping then.
+        struct Ending(crate::win32::nt6::testing::Sparse, bool);
+        impl GuestMemory for Ending {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                self.0.ptr_size()
+            }
+            fn stopping(&self) -> bool {
+                self.1
+            }
+        }
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = 0x7A50;
+        let mut running = Ending(crate::win32::nt6::testing::Sparse::new(4), false);
+        assert!(!Win32Host::new(&ctx, &mut running).interrupted());
+        let mut ending = Ending(crate::win32::nt6::testing::Sparse::new(4), true);
+        assert!(Win32Host::new(&ctx, &mut ending).interrupted());
     }
 
     #[test]
