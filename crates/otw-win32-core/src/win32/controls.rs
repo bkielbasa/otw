@@ -3009,6 +3009,90 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     }
 }
 
+/// The TrueType font a combo box's drop-down list draws its items in
+/// (#546): the combo's WM_SETFONT font, else DEFAULT_GUI_FONT, when it
+/// names one; None keeps OTW's bitmap face.
+fn combo_list_font(ctx: &ApiContext, hwnd: u32) -> Option<(u32, crate::win32::ttfont::Font)> {
+    let shared = ctx.shared.borrow();
+    let font = shared.gui.window(hwnd).map(|w| w.font).filter(|&f| f != 0).unwrap_or(gdi::STOCK_BASE + 17 * 4);
+    crate::win32::ttfont::handle_font(&shared, font).map(|truetype| (font, truetype))
+}
+
+/// The height of a combo box's drop-down rows (CB_GETITEMHEIGHT 0): its
+/// TrueType font's cell height (tmHeight), as Windows' list makes them
+/// (#546); the bitmap face keeps the list box's 14.
+fn combo_list_item_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    combo_list_font(ctx, hwnd).map_or(LB_ITEM_HEIGHT, |(_, font)| font.text_metrics().height.max(1))
+}
+
+/// The item of a drop-down list under screen row `y`: `list_top` is the
+/// list's top (its 1-pixel frame above the first row), `top` the first
+/// item it shows.
+fn combo_list_row_at(list_top: i32, y: i32, top: i32, item_height: i32) -> i32 {
+    top + (y - list_top - 1).max(0) / item_height
+}
+
+/// Paint a combo box's drop-down list `popup`: a frame, `visible` rows of
+/// `item_height` from item `top`, `hot` highlighted, the items in the
+/// combo's TrueType font with its face (#546) or OTW's bitmap face.
+#[allow(clippy::too_many_arguments)]
+fn paint_combo_list(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    combo: u32,
+    popup: u32,
+    items: &[(Vec<u8>, u32)],
+    hot: i32,
+    top: i32,
+    visible: i32,
+    item_height: i32,
+) {
+    let truetype = combo_list_font(ctx, combo);
+    let (width, height) = ctx.shared.borrow().gui.window(popup).map_or((0, 0), |w| (w.width, w.height));
+    let mut labels = Vec::new();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        with_painter(&mut shared, popup, false, |p| {
+            let full = Rect::new(0, 0, width, height);
+            p.fill(full, sys_color(5));
+            p.hline(0, full.right, 0, 0);
+            p.hline(0, full.right, full.bottom - 1, 0);
+            p.vline(0, 0, full.bottom, 0);
+            p.vline(full.right - 1, 0, full.bottom, 0);
+            for row in 0..visible {
+                let index = top + row;
+                let Some((text, _)) = items.get(index as usize) else {
+                    break;
+                };
+                let y = 1 + row * item_height;
+                let selected = index == hot;
+                if selected {
+                    p.fill(Rect::new(1, y, full.right - 1, y + item_height), sys_color(13));
+                }
+                let color = if selected { sys_color(14) } else { sys_color(8) };
+                if truetype.is_some() {
+                    labels.push((y, text.clone(), color));
+                } else {
+                    p.text(3, y, text, color, false);
+                }
+            }
+        });
+    }
+    if let Some((font, truetype)) = truetype {
+        let hdc = ctx.shared.borrow_mut().gdi.new_dc(gdi::DcTarget::Window { hwnd: popup, client: true, paint: None });
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = font;
+        }
+        let cell = truetype.text_metrics().height;
+        for (y, text, color) in labels {
+            let units = crate::win32::unicode::ansi_to_wide(&text);
+            let clip = Rect::new(1, y, width - 1, y + item_height);
+            crate::win32::ttfont::draw_text_in(ctx, memory, hdc, 3, y + (item_height - cell) / 2, &units, gfx::rgb_to_colorref(color), Some(clip));
+        }
+        ctx.shared.borrow_mut().gdi.dcs.remove(&hdc);
+    }
+}
+
 fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     notify_parent(ctx, memory, hwnd, CBN_DROPDOWN);
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
@@ -3021,7 +3105,8 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     let (sx, sy) = user::window_screen_origin(&ctx.shared.borrow().gui, hwnd);
     let visible = items.len().min(10) as i32;
-    let rect = Rect::sized(sx, sy + 21, window.width, visible * LB_ITEM_HEIGHT + 2);
+    let item_height = combo_list_item_height(ctx, hwnd);
+    let rect = Rect::sized(sx, sy + 21, window.width, visible * item_height + 2);
     let popup = {
         let mut shared = ctx.shared.borrow_mut();
         let popup = shared.new_hwnd();
@@ -3035,6 +3120,7 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             style: WS_POPUP,
             visible: true,
             owner: hwnd,
+            font: window.font,
             ..Default::default()
         });
         user::ensure_surface(&mut shared, popup);
@@ -3042,53 +3128,20 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     };
     let mut hot = window.control.selected;
     let mut top = hot.max(0).min((items.len() as i32 - visible).max(0));
-    let draw = |ctx: &ApiContext, hot: i32, top: i32| {
-        let mut shared = ctx.shared.borrow_mut();
-        with_painter(&mut shared, popup, false, |p| {
-            let full = Rect::new(0, 0, rect.width(), rect.height());
-            p.fill(full, sys_color(5));
-            p.hline(0, full.right, 0, 0);
-            p.hline(0, full.right, full.bottom - 1, 0);
-            p.vline(0, 0, full.bottom, 0);
-            p.vline(full.right - 1, 0, full.bottom, 0);
-            for row in 0..visible {
-                let index = top + row;
-                let Some((text, _)) = items.get(index as usize) else {
-                    break;
-                };
-                let y = 1 + row * LB_ITEM_HEIGHT;
-                let selected = index == hot;
-                if selected {
-                    p.fill(
-                        Rect::new(1, y, full.right - 1, y + LB_ITEM_HEIGHT),
-                        sys_color(13),
-                    );
-                }
-                p.text(
-                    3,
-                    y,
-                    text,
-                    if selected {
-                        sys_color(14)
-                    } else {
-                        sys_color(8)
-                    },
-                    false,
-                );
-            }
-        });
+    let draw = |ctx: &ApiContext, memory: &mut dyn GuestMemory, hot: i32, top: i32| {
+        paint_combo_list(ctx, memory, hwnd, popup, &items, hot, top, visible, item_height);
     };
-    draw(ctx, hot, top);
+    draw(ctx, memory, hot, top);
     let mut chosen = None;
     let mut released_once = false;
     while let Some(event) = user::next_raw_input(ctx, memory) {
         match event {
             RawInput::Move { x, y } => {
                 if rect.contains(x, y) {
-                    let index = top + (y - rect.top - 1) / LB_ITEM_HEIGHT;
+                    let index = combo_list_row_at(rect.top, y, top, item_height);
                     if index != hot && (index as usize) < items.len() {
                         hot = index;
-                        draw(ctx, hot, top);
+                        draw(ctx, memory, hot, top);
                     }
                 }
             }
@@ -3119,7 +3172,7 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     } else if hot >= top + visible {
                         top = hot - visible + 1;
                     }
-                    draw(ctx, hot, top);
+                    draw(ctx, memory, hot, top);
                 }
                 _ => {}
             },
@@ -3274,7 +3327,8 @@ fn combo_proc(
             .unwrap_or(0),
         0x0140 => 0,
         0x0141 | 0x0142 | 0x0153 | 0x0155 => 1,
-        0x0154 => LB_ITEM_HEIGHT as u32,
+        // CB_GETITEMHEIGHT: the list's rows (#546); -1, the field's.
+        0x0154 => if wparam as i32 == -1 { LB_ITEM_HEIGHT as u32 } else { combo_list_item_height(ctx, hwnd) as u32 },
         0x014F => {
             if wparam != 0 {
                 combo_dropdown(ctx, memory, hwnd);
@@ -6925,6 +6979,60 @@ mod tests {
                 let end = right(left + 1, top, bottom).unwrap_or(0);
                 assert!((left + width - 4..=left + width).contains(&end), "{face}: {name}'s text ends at {end}, {width} pixels from {left}");
             }
+        }
+    }
+
+    /// #546: a combo box's drop-down list draws its items in the combo's
+    /// TrueType font (a dialog's Tahoma), as wide as GDI measures them,
+    /// in rows as high as the font's cell (CB_GETITEMHEIGHT), and a point
+    /// picks the row under it; a raster font keeps the bitmap face and
+    /// the list box's 14-pixel rows.
+    #[test]
+    fn a_combo_boxs_drop_down_list_draws_in_its_truetype_font() {
+        let label = "Mmmmmmmmmm";
+        for face in ["MS Shell Dlg 2", "MS Sans Serif"] {
+            let ctx = ApiContext::default();
+            let mut memory = Sparse::default();
+            let font = font_handle(&ctx, face, -11);
+            let (combo, popup) = (0x31, 0x40);
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: combo, class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, width: 250, height: 21, font, visible: true, ..Default::default() });
+            let truetype = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), font);
+            assert_eq!(truetype.is_some(), face == "MS Shell Dlg 2");
+            let height = combo_list_item_height(&ctx, combo);
+            match &truetype {
+                Some(font) => assert_eq!(height, font.text_metrics().height, "{face}: the font's cell"),
+                None => assert_eq!(height, LB_ITEM_HEIGHT),
+            }
+            assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0154, 0, 0), height as u32, "CB_GETITEMHEIGHT");
+            assert_eq!(combo_list_row_at(100, 101, 0, height), 0);
+            assert_eq!(combo_list_row_at(100, 100 + height, 0, height), 0);
+            assert_eq!(combo_list_row_at(100, 101 + height, 0, height), 1);
+            assert_eq!(combo_list_row_at(100, 101 + 2 * height, 4, height), 6);
+            let items: Vec<(Vec<u8>, u32)> = [label, "Two", "Three"].iter().map(|t| (t.as_bytes().to_vec(), 0)).collect();
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd: popup, class: "ComboLBox".into(), style: WS_POPUP, width: 250, height: 3 * height + 2, font, visible: true, ..Default::default() });
+                user::ensure_surface(&mut shared, popup);
+            }
+            paint_combo_list(&ctx, &mut memory, combo, popup, &items, 1, 0, 3, height);
+            let width = match &truetype {
+                Some(font) => font.ansi_width(label.as_bytes()),
+                None => user::text_width(label.as_bytes()),
+            };
+            if truetype.is_some() {
+                assert!((width - user::text_width(label.as_bytes())).abs() > 6, "{width}: the faces differ in width");
+            }
+            let shared = ctx.shared.borrow();
+            let surface = shared.gdi.surfaces.get(&popup).unwrap();
+            // The second row is highlighted from 1 + height for height rows.
+            let highlight = sys_color(13);
+            assert_eq!(surface.get(200, 1 + height), Some(highlight), "{face}");
+            assert_eq!(surface.get(200, height + height), Some(highlight), "{face}");
+            assert_ne!(surface.get(200, height), Some(highlight), "{face}");
+            assert_ne!(surface.get(200, 1 + 2 * height), Some(highlight), "{face}");
+            // The first item's text ends where its width in the font says.
+            let end = (4..249).rev().find(|&x| (1..1 + height).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300))).unwrap_or(0);
+            assert!((3 + width - 4..=3 + width).contains(&end), "{face}: the item ends at {end}, {width} pixels from 3");
         }
     }
 
