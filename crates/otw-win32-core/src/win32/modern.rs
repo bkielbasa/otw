@@ -406,9 +406,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_u32(args[1], name.len() as u32);
             ok(1)
         }
-        // OTW keeps 32-bit and 64-bit system files in one folder.
+        // 64-bit Windows' system folder for 32-bit programs (#37).
         "GetSystemWow64DirectoryW" => {
-            let path: Vec<u16> = "C:\\WINDOWS\\SYSTEM".encode_utf16().collect();
+            let path: Vec<u16> = crate::win32::crt::SYSWOW64.encode_utf16().collect();
             if (args[1] as usize) <= path.len() {
                 return ok(path.len() as u32 + 1);
             }
@@ -460,12 +460,23 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let matches = unicode::version_matches(memory, args, true, unicode::os_version(ctx));
             ok(if matches { 0 } else { 0xC000_0059 }) // STATUS_REVISION_MISMATCH
         }
-        // OTW keeps one system folder: there is no redirection to turn off.
+        // The calling thread's file system redirector (`crt::wow64_path`):
+        // Wow64DisableWow64FsRedirection(&old value) turns it off and
+        // gives what Wow64RevertWow64FsRedirection(old value) puts back
+        // (1: it was off); Wow64EnableWow64FsRedirection(on).
         "Wow64DisableWow64FsRedirection" => {
-            let _ = memory.write_ptr(args[0], 0);
+            let was_off = !set_fs_redirection(ctx, false);
+            let _ = memory.write_ptr(args[0], u64::from(was_off));
             ok(1)
         }
-        "Wow64RevertWow64FsRedirection" | "Wow64EnableWow64FsRedirection" => ok(1),
+        "Wow64RevertWow64FsRedirection" => {
+            set_fs_redirection(ctx, args[0] == 0);
+            ok(1)
+        }
+        "Wow64EnableWow64FsRedirection" => {
+            set_fs_redirection(ctx, args[0] & 0xFF != 0);
+            ok(1)
+        }
         // RtlEncryptMemory / RtlDecryptMemory(buffer, length, flags): for
         // memory only this process reads, kept as it is.
         "SystemFunction040" | "SystemFunction041" => ok(0),
@@ -1195,6 +1206,14 @@ fn update_layered(ctx: &ApiContext, memory: &mut dyn GuestMemory, layered: &Laye
     1
 }
 
+/// Turn the calling thread's file system redirector on or off (a 32-bit
+/// process's, `crt::wow64_path`); whether it was on.
+fn set_fs_redirection(ctx: &ApiContext, on: bool) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let thread = shared.current_thread;
+    if on { !shared.fs_redirection_off.remove(&thread) } else { shared.fs_redirection_off.insert(thread) }
+}
+
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -1246,6 +1265,47 @@ mod tests {
             culture = ask(Some(&culture), SPARENT);
         }
         assert_eq!(chain, ["zh-Hans-CN", "zh-Hans", "zh"]);
+    }
+
+    /// A 32-bit program under WOW64 has SysWOW64 as its system folder;
+    /// Wow64DisableWow64FsRedirection turns its thread's redirector off
+    /// and Wow64RevertWow64FsRedirection puts back what was (#37).
+    #[test]
+    fn a_wow64_thread_turns_its_file_system_redirector_off_and_back() {
+        use crate::win32::nt6::testing::{call32, read_wide, x86};
+        let (ctx, mut m) = x86();
+        ctx.shared.borrow_mut().needs_nt = true;
+        ctx.shared.borrow_mut().current_thread = 7;
+        let redirected = |ctx: &ApiContext| crate::win32::crt::Paths::of(ctx).absolute(b"C:\\WINDOWS\\System32\\x.dll");
+        assert_eq!(redirected(&ctx), b"C:\\WINDOWS\\SysWOW64\\x.dll");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "Wow64DisableWow64FsRedirection", &[0x100]), 1);
+        assert_eq!(m.read_u32(0x100), Some(0), "it was on");
+        assert_eq!(redirected(&ctx), b"C:\\WINDOWS\\System32\\x.dll");
+        // Another thread's stays on.
+        ctx.shared.borrow_mut().current_thread = 8;
+        assert_eq!(redirected(&ctx), b"C:\\WINDOWS\\SysWOW64\\x.dll");
+        ctx.shared.borrow_mut().current_thread = 7;
+        // Off twice: the inner revert leaves it off.
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "Wow64DisableWow64FsRedirection", &[0x104]), 1);
+        assert_eq!(m.read_u32(0x104), Some(1), "it was off");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "Wow64RevertWow64FsRedirection", &[1]), 1);
+        assert_eq!(redirected(&ctx), b"C:\\WINDOWS\\System32\\x.dll");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "Wow64RevertWow64FsRedirection", &[0]), 1);
+        assert_eq!(redirected(&ctx), b"C:\\WINDOWS\\SysWOW64\\x.dll");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "Wow64EnableWow64FsRedirection", &[0]), 1);
+        assert_eq!(redirected(&ctx), b"C:\\WINDOWS\\System32\\x.dll");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "Wow64EnableWow64FsRedirection", &[1]), 1);
+        assert_eq!(redirected(&ctx), b"C:\\WINDOWS\\SysWOW64\\x.dll");
+        // Its system folders.
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetSystemWow64DirectoryW", &[0x200, 64]), 19);
+        assert_eq!(read_wide(&mut m, 0x200), "C:\\WINDOWS\\SysWOW64");
+        assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetSystemDirectoryA", &[0x300, 64]), 19);
+        assert_eq!(crate::win32::read_cstr(&mut m, 0x300), b"C:\\WINDOWS\\SysWOW64");
+        // A Windows 95 program: SYSTEM, and no redirector.
+        let (old, mut m) = x86();
+        assert_eq!(call32(&old, &mut m, "KERNEL32.dll", "GetSystemDirectoryA", &[0x300, 64]), 17);
+        assert_eq!(crate::win32::read_cstr(&mut m, 0x300), b"C:\\WINDOWS\\SYSTEM");
+        assert_eq!(crate::win32::crt::Paths::of(&old).absolute(b"C:\\WINDOWS\\System32\\x.dll"), b"C:\\WINDOWS\\System32\\x.dll");
     }
 
     #[test]

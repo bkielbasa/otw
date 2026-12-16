@@ -371,7 +371,7 @@ pub const SYSTEM_FOLDERS: [&str; 3] = ["C:\\WINDOWS\\SYSTEM", "C:\\WINDOWS\\SYST
 /// redirector), so the 32-bit DLLs live there under the same names as the
 /// 64-bit ones in `System32` (the .NET Framework's `*_clr0400.dll`, #444).
 /// A 32-bit process looks here before `SYSTEM32`.
-pub const SYSWOW64: &str = "C:\\WINDOWS\\SysWOW64";
+pub const SYSWOW64: &str = crt::SYSWOW64;
 
 /// The kind of process a DLL is loaded into, and so the kind of DLL file
 /// a search by name takes.
@@ -483,7 +483,17 @@ fn find_dll(
         }
     }
     for guest in candidates {
-        let host = match crt::resolve(ctx, &guest, crate::win32::security::FileOp::Read) {
+        // A path the program gave goes through its file system redirector
+        // (`System32` is SysWOW64 for a 32-bit one); the folders searched
+        // by name are taken as they are, a DLL of the other kind passed
+        // over: a drive's 32-bit DLLs from before SysWOW64 may be in
+        // `System32`.
+        let resolved = if has_dir {
+            crt::resolve(ctx, &guest, crate::win32::security::FileOp::Read)
+        } else {
+            crt::resolve_unredirected(ctx, &guest, crate::win32::security::FileOp::Read)
+        };
+        let host = match resolved {
             Ok(host) => host,
             // There, and refused: its broker may open it.
             Err(5) => match crt::host_path(&crt::absolute(ctx, &guest)) {

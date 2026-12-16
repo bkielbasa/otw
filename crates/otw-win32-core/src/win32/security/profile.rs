@@ -200,6 +200,8 @@ fn legacy_special_folder(csidl: u32) -> Option<&'static str> {
         0x22 => "C:\\WINDOWS\\History",
         0x24 => "C:\\WINDOWS",
         0x25 => "C:\\WINDOWS\\SYSTEM",
+        // CSIDL_SYSTEMX86: the 32-bit system folder (#37).
+        0x29 => "C:\\WINDOWS\\SysWOW64",
         0x26 => "C:\\Program Files",
         0x2A => "C:\\Program Files (x86)",
         0x2B => "C:\\Program Files\\Common Files",

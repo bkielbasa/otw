@@ -337,6 +337,15 @@ pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u3
     crate::win32::slow::io(ctx, || paths.resolve(guest, op))
 }
 
+/// [`resolve`] past the file system redirector: the path as it is, for a
+/// 32-bit process too (Windows Installer, a 64-bit service on Windows;
+/// the loader's search by name, which takes only DLLs of the process's
+/// kind wherever it finds them).
+pub fn resolve_unredirected(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
+    let paths = Paths::of(ctx).unredirected();
+    crate::win32::slow::io(ctx, || paths.resolve(guest, op))
+}
+
 /// What turning a process's guest paths into host files needs from the
 /// process — who it acts as and its current directory — taken out of it,
 /// so that the disk work can be done without the process's lock (`slow`).
@@ -344,28 +353,145 @@ pub fn resolve(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Result<PathBuf, u3
 pub struct Paths {
     token: Token,
     current_dir: Vec<u8>,
+    /// A 32-bit process: it reads a system file from the other of its
+    /// system folders when its own lacks it ([`other_system_folder`]).
+    x86: bool,
+    /// A thread of a 32-bit process under WOW64 (one told it runs on
+    /// 64-bit Windows) with the file system redirector on
+    /// ([`wow64_path`]). A Windows 95 program has none: it is told its
+    /// system folder is `SYSTEM`, and knows nothing of `System32`.
+    redirect: bool,
 }
 
 impl Paths {
     pub fn of(ctx: &ApiContext) -> Self {
         let token = crate::win32::security::handles::effective(ctx);
-        Self { token, current_dir: ctx.shared.borrow().current_dir.clone() }
+        let shared = ctx.shared.borrow();
+        let x86 = !shared.x64;
+        let redirect = x86 && shared.needs_nt && !shared.fs_redirection_off.contains(&shared.current_thread);
+        Self { token, current_dir: shared.current_dir.clone(), x86, redirect }
     }
 
-    /// [`absolute`] against the process's current directory.
+    /// The paths as they are, with no file system redirector (Windows
+    /// Installer's, which is a 64-bit service on Windows).
+    pub fn unredirected(mut self) -> Self {
+        self.x86 = false;
+        self.redirect = false;
+        self
+    }
+
+    /// [`absolute`] against the process's current directory, as the
+    /// process's file system redirector shows it ([`wow64_path`]).
     pub fn absolute(&self, guest: &[u8]) -> Vec<u8> {
-        absolute_in(&self.current_dir, guest)
+        let path = absolute_in(&self.current_dir, guest);
+        if self.redirect { wow64_path(&path).unwrap_or(path) } else { path }
     }
 
     /// [`resolve`].
     pub fn resolve(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
-        resolve_as(&self.token, &self.absolute(guest), op)
+        let path = self.absolute(guest);
+        let host = resolve_as(&self.token, &path, op);
+        self.or_other_system_folder(&path, op, host, |path| resolve_as(&self.token, path, op))
     }
 
     /// [`resolve_existing`].
     pub fn resolve_existing(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
-        resolve_checked(&self.token, &self.absolute(guest), op, true)
+        let path = self.absolute(guest);
+        let host = resolve_checked(&self.token, &path, op, true);
+        self.or_other_system_folder(&path, op, host, |path| resolve_checked(&self.token, path, op, true))
     }
+
+    /// A 32-bit process reading a file in one of its system folders that
+    /// is only in the other: a drive's 32-bit system files from before
+    /// SysWOW64 are in `SYSTEM` ([`other_system_folder`]).
+    fn or_other_system_folder(
+        &self,
+        path: &[u8],
+        op: FileOp,
+        host: Result<PathBuf, u32>,
+        again: impl FnOnce(&[u8]) -> Result<PathBuf, u32>,
+    ) -> Result<PathBuf, u32> {
+        if !self.x86 || op != FileOp::Read {
+            return host;
+        }
+        let Some(other) = other_system_folder(path) else {
+            return host;
+        };
+        let missing = match &host {
+            Ok(found) => !found.exists(),
+            Err(code) => *code == 2 || *code == 3,
+        };
+        if !missing {
+            return host;
+        }
+        match again(&other) {
+            Ok(other) if other.is_file() && !is_64_bit_image(&other) => Ok(other),
+            _ => host,
+        }
+    }
+}
+
+/// 64-bit Windows' system folder for 32-bit programs.
+pub const SYSWOW64: &str = "C:\\WINDOWS\\SysWOW64";
+
+/// The folders under `System32` that 64-bit Windows does not redirect for
+/// 32-bit programs.
+const NOT_REDIRECTED: [&str; 5] = ["catroot", "catroot2", "drivers\\etc", "logfiles", "spool"];
+
+/// What a 32-bit program's path names under 64-bit Windows' file system
+/// redirector, when it is not the path itself: `C:\WINDOWS\System32\...`
+/// is `C:\WINDOWS\SysWOW64\...` (but for a few folders, [`NOT_REDIRECTED`]),
+/// and `C:\WINDOWS\Sysnative\...` the 64-bit system folder, OTW's
+/// `C:\WINDOWS\SYSTEM`. `path` is absolute.
+pub fn wow64_path(path: &[u8]) -> Option<Vec<u8>> {
+    let under = |folder: &[u8]| -> Option<&[u8]> {
+        let head = path.get(..folder.len())?;
+        if !head.eq_ignore_ascii_case(folder) {
+            return None;
+        }
+        let rest = &path[folder.len()..];
+        (rest.is_empty() || rest[0] == b'\\' || rest[0] == b'/').then_some(rest)
+    };
+    if let Some(rest) = under(b"C:\\WINDOWS\\System32") {
+        let inner = String::from_utf8_lossy(rest).replace('/', "\\");
+        let inner = inner.trim_start_matches('\\');
+        let exempt = NOT_REDIRECTED.iter().any(|folder| {
+            inner.len() >= folder.len()
+                && inner[..folder.len()].eq_ignore_ascii_case(folder)
+                && inner[folder.len()..].chars().next().is_none_or(|c| c == '\\')
+        });
+        return (!exempt).then(|| [SYSWOW64.as_bytes(), rest].concat());
+    }
+    under(b"C:\\WINDOWS\\Sysnative").map(|rest| [b"C:\\WINDOWS\\SYSTEM".as_slice(), rest].concat())
+}
+
+/// The same file in the other of a 32-bit program's system folders:
+/// `SysWOW64`'s in `SYSTEM` and the other way round. A drive's 32-bit
+/// system files from before OTW had SysWOW64 are in `SYSTEM`, which a
+/// Windows 95 program still has as its system folder.
+pub fn other_system_folder(path: &[u8]) -> Option<Vec<u8>> {
+    const SYSTEM: &[u8] = b"C:\\WINDOWS\\SYSTEM\\";
+    const WOW64: &[u8] = b"C:\\WINDOWS\\SysWOW64\\";
+    for (from, to) in [(WOW64, SYSTEM), (SYSTEM, WOW64)] {
+        if !path.get(..from.len()).is_some_and(|head| head.eq_ignore_ascii_case(from)) {
+            continue;
+        }
+        // A file in the folder itself, not further down.
+        let name = &path[from.len()..];
+        if name.is_empty() || name.iter().any(|&b| b == b'\\' || b == b'/') {
+            return None;
+        }
+        return Some([to, name].concat());
+    }
+    None
+}
+
+/// Whether a file is a 64-bit (PE32+) image: not one a 32-bit program
+/// finds in place of its own.
+fn is_64_bit_image(host: &std::path::Path) -> bool {
+    let Ok(bytes) = std::fs::read(host) else { return false };
+    let Some(pe) = bytes.get(0x3C..0x40).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize) else { return false };
+    bytes.get(pe..pe + 4) == Some(b"PE\0\0".as_slice()) && bytes.get(pe + 24..pe + 26) == Some([0x0B, 0x02].as_slice())
 }
 
 /// [`resolve`] for a call that only works on a file that is there (open
@@ -1839,6 +1965,71 @@ mod access_tests {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().token = token;
         ctx
+    }
+
+    /// 64-bit Windows' file system redirector for a 32-bit program
+    /// (#37): `System32` is `SysWOW64` (but for a few folders) and
+    /// `Sysnative` the 64-bit system folder.
+    #[test]
+    fn a_32_bit_programs_system32_is_syswow64() {
+        let path = |p: &str| wow64_path(p.as_bytes()).map(|p| String::from_utf8(p).unwrap());
+        assert_eq!(path("C:\\WINDOWS\\System32\\msvcp140.dll").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\msvcp140.dll"));
+        assert_eq!(path("c:\\windows\\SYSTEM32").as_deref(), Some("C:\\WINDOWS\\SysWOW64"));
+        assert_eq!(path("C:\\WINDOWS\\system32\\drivers\\etc\\hosts"), None);
+        assert_eq!(path("C:\\WINDOWS\\system32\\spool\\x"), None);
+        assert_eq!(path("C:\\WINDOWS\\system32\\drivers\\x.sys").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\drivers\\x.sys"));
+        assert_eq!(path("C:\\WINDOWS\\Sysnative\\cmd.exe").as_deref(), Some("C:\\WINDOWS\\SYSTEM\\cmd.exe"));
+        assert_eq!(path("C:\\WINDOWS\\System32x\\a"), None);
+        assert_eq!(path("C:\\WINDOWS\\SYSTEM\\a.dll"), None);
+        let other = |p: &str| other_system_folder(p.as_bytes()).map(|p| String::from_utf8(p).unwrap());
+        assert_eq!(other("C:\\WINDOWS\\SysWOW64\\a.dll").as_deref(), Some("C:\\WINDOWS\\SYSTEM\\a.dll"));
+        assert_eq!(other("c:\\windows\\system\\a.dll").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\a.dll"));
+        assert_eq!(other("C:\\WINDOWS\\SysWOW64\\sub\\a.dll"), None);
+        assert_eq!(other("C:\\WINDOWS\\SYSTEM32\\a.dll"), None);
+    }
+
+    /// A 32-bit program under WOW64 opens SysWOW64's file by its System32
+    /// path, and a 32-bit system file a drive kept in `SYSTEM` from before
+    /// SysWOW64 (or a Windows 95 program's look in `SYSTEM` for one in
+    /// SysWOW64) is still found; a 64-bit file there is not taken for it.
+    #[test]
+    fn a_32_bit_program_finds_its_system_files_in_either_folder() {
+        let drive = drive("wow64-files");
+        for dir in ["WINDOWS/SYSTEM", "WINDOWS/SysWOW64", "WINDOWS/System32"] {
+            std::fs::create_dir_all(drive.0.join(dir)).unwrap();
+        }
+        std::fs::write(drive.0.join("WINDOWS/SysWOW64/new32.dll"), b"MZ").unwrap();
+        std::fs::write(drive.0.join("WINDOWS/SYSTEM/old32.dll"), b"MZ").unwrap();
+        std::fs::write(drive.0.join("WINDOWS/System32/real.dll"), b"MZ").unwrap();
+        // A PE32+ image (PE header at 0x40, optional header magic 0x20B).
+        let mut x64 = vec![0u8; 0x60];
+        x64[..2].copy_from_slice(b"MZ");
+        x64[0x3C] = 0x40;
+        x64[0x40..0x44].copy_from_slice(b"PE\0\0");
+        x64[0x58..0x5A].copy_from_slice(&0x20Bu16.to_le_bytes());
+        std::fs::write(drive.0.join("WINDOWS/SYSTEM/only64.dll"), &x64).unwrap();
+        let ctx = context(Token::legacy());
+        ctx.shared.borrow_mut().needs_nt = true;
+        let found = |ctx: &ApiContext, p: &str| resolve(ctx, p.as_bytes(), FileOp::Read).ok().filter(|h| h.exists());
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\new32.dll"), Some(drive.0.join("WINDOWS/SysWOW64/new32.dll")));
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\SysWOW64\\old32.dll"), Some(drive.0.join("WINDOWS/SYSTEM/old32.dll")));
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\old32.dll"), Some(drive.0.join("WINDOWS/SYSTEM/old32.dll")));
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\SysWOW64\\only64.dll"), None);
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\real.dll"), None);
+        // Writing is not redirected to the other folder.
+        assert_eq!(resolve(&ctx, b"C:\\WINDOWS\\SysWOW64\\old32.dll", FileOp::Write).unwrap(), drive.0.join("WINDOWS/SysWOW64/old32.dll"));
+        // Past the redirector (Windows Installer's writes): the path itself.
+        assert_eq!(resolve_unredirected(&ctx, b"C:\\WINDOWS\\System32\\real.dll", FileOp::Read).unwrap(), drive.0.join("WINDOWS/System32/real.dll"));
+        // A Windows 95 program: no System32 redirection; its SYSTEM shows
+        // SysWOW64's 32-bit files.
+        let old = context(Token::legacy());
+        assert_eq!(found(&old, "C:\\WINDOWS\\System32\\real.dll"), Some(drive.0.join("WINDOWS/System32/real.dll")));
+        assert_eq!(found(&old, "C:\\WINDOWS\\SYSTEM\\new32.dll"), Some(drive.0.join("WINDOWS/SysWOW64/new32.dll")));
+        // A 64-bit program: neither.
+        let x64 = context(Token::legacy());
+        x64.shared.borrow_mut().x64 = true;
+        assert_eq!(found(&x64, "C:\\WINDOWS\\SYSTEM\\new32.dll"), None);
+        assert_eq!(found(&x64, "C:\\WINDOWS\\System32\\real.dll"), Some(drive.0.join("WINDOWS/System32/real.dll")));
     }
 
     #[test]

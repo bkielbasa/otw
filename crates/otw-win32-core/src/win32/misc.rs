@@ -40,6 +40,7 @@ fn known_folder(token: &crate::win32::security::Token, id: &[u8]) -> Option<Stri
         ("DE974D24-D9C6-4D3E-BF91-F4455120B917", 0x2C), // ProgramFilesCommonX86
         ("F38BF404-1D43-42F2-9305-67DE0B28FC23", 0x24), // Windows
         ("1AC14E77-02E7-4E5D-B744-2EB1AE5198B7", 0x25), // System
+        ("D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27", 0x29), // SystemX86
         ("A77F5D77-2E2B-44C3-A6A2-ABA601054A51", 0x02), // Programs
         ("625B53C3-AB48-4EC1-BA1F-A1EF4146FC19", 0x0B), // StartMenu
         ("B97D20BB-F46A-4C97-BA10-5E3608430854", 0x07), // Startup

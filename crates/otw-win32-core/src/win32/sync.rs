@@ -2142,10 +2142,16 @@ fn program_candidates(ctx: &ApiContext, application: &[u8], command_line: &[u8])
         let qualified = name.contains(&b':') || name.first() == Some(&b'\\');
         let mut candidates = vec![crate::win32::crt::absolute(ctx, &name)];
         if !qualified {
-            for dir in [current_dir.clone(), program_dir.clone(), b"C:\\WINDOWS\\SYSTEM".to_vec(), b"C:\\WINDOWS".to_vec()] {
-                if !dir.is_empty() {
-                    candidates.push([dir.as_slice(), b"\\", &name].concat());
-                }
+            // The caller's system folder (SysWOW64 for a 32-bit program
+            // under WOW64), then SYSTEM.
+            let mut dirs = vec![current_dir.clone(), program_dir.clone()];
+            let system = crate::win32::system_directory(ctx);
+            if system != "C:\\WINDOWS\\SYSTEM" {
+                dirs.push(system.as_bytes().to_vec());
+            }
+            dirs.extend([b"C:\\WINDOWS\\SYSTEM".to_vec(), b"C:\\WINDOWS".to_vec()]);
+            for dir in dirs.iter().filter(|dir| !dir.is_empty()) {
+                candidates.push([dir.as_slice(), b"\\", &name].concat());
             }
         }
         all.extend(candidates);

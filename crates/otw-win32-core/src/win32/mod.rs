@@ -1245,6 +1245,9 @@ pub struct SharedState {
     /// The thread making the current call (whose impersonation token
     /// access checks use).
     pub current_thread: u32,
+    /// The threads of a 32-bit process that turned the file system
+    /// redirector off (Wow64DisableWow64FsRedirection, `crt::wow64_path`).
+    pub fs_redirection_off: std::collections::BTreeSet<u32>,
     /// The id of the process's first thread: system-wide, as every thread
     /// id (`tid`), set as the process starts (1 for code run without a
     /// runner, such as unit tests).
@@ -1345,6 +1348,7 @@ impl Default for SharedState {
             std_handles: [0; 3],
             pending_token: None,
             current_thread: 1,
+            fs_redirection_off: Default::default(),
             main_thread: 1,
             stubbed: Default::default(),
             code_thunks: Default::default(),
@@ -2760,6 +2764,15 @@ pub fn dispatch(ctx: &ApiContext, dll: &str, name: &ImportName, args: &[u32]) ->
     dispatch_with_memory(ctx, &mut NoGuestMemory, dll, name, args, 0).map(|outcome| outcome.value)
 }
 
+/// The system folder a process is told (GetSystemDirectory): SysWOW64
+/// for a 32-bit program that runs under WOW64 (one that needs Windows
+/// NT, told it runs on 64-bit Windows 10), `C:\WINDOWS\SYSTEM` for
+/// 64-bit programs and Windows 95 ones.
+pub fn system_directory(ctx: &ApiContext) -> &'static str {
+    let shared = ctx.shared.borrow();
+    if !shared.x64 && shared.needs_nt { crate::win32::crt::SYSWOW64 } else { "C:\\WINDOWS\\SYSTEM" }
+}
+
 /// Dispatch one import call. `args` are the raw stack arguments in order and
 /// `caller` is the guest return address, used to identify the importing module
 /// for resource lookups with a null instance handle.
@@ -3536,8 +3549,11 @@ mod kernel32_base {
             "GetWindowsDirectoryA" => {
                 ApiOutcome::new(copy_path(memory, args[0], args[1], b"C:\\WINDOWS"), count)
             }
+            // A 32-bit program told it runs on 64-bit Windows 10 has
+            // SysWOW64 (its 32-bit DLLs under the same names as the 64-bit
+            // ones, #37); 64-bit programs and Windows 95 ones, SYSTEM.
             "GetSystemDirectoryA" => ApiOutcome::new(
-                copy_path(memory, args[0], args[1], b"C:\\WINDOWS\\SYSTEM"),
+                copy_path(memory, args[0], args[1], system_directory(ctx).as_bytes()),
                 count,
             ),
             // The guest has one fixed hard disk. Genuine GetDriveTypeA calls a
