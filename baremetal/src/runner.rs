@@ -1173,6 +1173,12 @@ impl Runner {
             }
             recent.push_back(index);
         }
+        // A thread that has left a callback without returning from it
+        // (#459): the levels it left end first, and the call is made again
+        // where the thread is.
+        if self.leave_left_levels(regs, thunk) {
+            return Some(Stop::Returned(0));
+        }
         let x64 = self.x64;
         let Some(return_address) = Arch::read_return_address(self, regs, x64) else {
             return Some(self.fail(format!("no return address for {}", entry.dll)));
@@ -1320,6 +1326,46 @@ impl Runner {
         }
         Arch::complete_call(regs, x64, return_address, &outcome);
         None
+    }
+
+    /// A system call at `thunk` from a thread whose stack pointer is at or above
+    /// its innermost callback level's boundary, on its own stack
+    /// (`levels::left_level`): it has left that level without returning
+    /// (CoreCLR going on after a catch from inside the exception handler
+    /// this kernel called, a `longjmp` out of a window procedure). The
+    /// resume this sets has the call made again, with these registers, in
+    /// the level the thread is in; true when the level ends (as for a
+    /// resume that belongs further out). Left counted inside the level,
+    /// the thread could never come off the CPU (#459).
+    fn leave_left_levels(&self, regs: &UserRegs, thunk: u64) -> bool {
+        let sp = Arch::stack_pointer(regs);
+        let Some(boundary) = self.levels.borrow().last().copied() else { return false };
+        if sp < boundary || self.resume.borrow().is_some() {
+            return false;
+        }
+        // NT_TIB's StackBase and StackLimit.
+        let tib = self.current_tib();
+        let bounds = if self.x64 {
+            self.read_u64(tib + 8).zip(self.read_u64(tib + 0x10))
+        } else {
+            self.read_u32(tib + 4).map(u64::from).zip(self.read_u32(tib + 8).map(u64::from))
+        };
+        let Some((base, limit)) = bounds else { return false };
+        if !otw_vm::kernel::levels::left_level(Some(boundary), sp, limit, base) {
+            return false;
+        }
+        if self.x64 {
+            let mut full = Arch::to_full_registers(regs);
+            full.rip = thunk;
+            full.arm64_pc = thunk;
+            *self.resume.borrow_mut() = Some(Arch::resume_from_full(&full));
+            *self.resume_full.borrow_mut() = Some(full);
+        } else {
+            let mut resume = Arch::longjmp_resume(regs);
+            resume.eip = thunk as u32;
+            *self.resume.borrow_mut() = Some(resume);
+        }
+        true
     }
 
     /// Call program code at `function` with `args` (from a system call

@@ -39,6 +39,7 @@ pub mod eh;
 pub mod heap;
 pub mod iat;
 pub mod layout;
+pub mod levels;
 pub mod image;
 pub mod loader;
 pub mod lock;

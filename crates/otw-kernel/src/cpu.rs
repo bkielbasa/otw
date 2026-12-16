@@ -1076,6 +1076,65 @@ fn apply_resume(uc: &mut Unicorn<'_, ()>, resume: &memory::Resume) -> Result<(),
     uc.reg_write(Reg::EIP, resume.eip as u64)
 }
 
+/// A system call at `thunk`, with the stack pointer at `sp`, from a thread
+/// that has left its innermost callback level without returning from it
+/// (`levels::left_level`: CoreCLR going on after a catch from inside the
+/// exception handler OTW called, a `longjmp` out of a window procedure).
+/// That level ends (its emulation runs on to the sentinel), and so does
+/// every level the thread has left, as for an exception's resume: the
+/// call is then made again, with these registers, in the level the thread
+/// is in. Left counted inside the level, the thread could never come off
+/// the CPU, and the threads under it on the host stack never went on
+/// (#459). True when the level ends.
+fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, thunk: u64, sp: u32) -> bool {
+    let (boundary, tib, x64) = {
+        let s = state.borrow();
+        let Some(&boundary) = s.levels.last() else { return false };
+        if s.resume.is_some() || sp < boundary {
+            return false;
+        }
+        (boundary, current_tib(&s), s.x64)
+    };
+    let read = |at: u32, wide: bool| {
+        let mut bytes = [0u8; 8];
+        let n = if wide { 8 } else { 4 };
+        uc.mem_read(u64::from(at), &mut bytes[..n]).ok().map(|_| u64::from_le_bytes(bytes))
+    };
+    // NT_TIB's StackBase and StackLimit.
+    let (Some(base), Some(limit)) = (if x64 { (read(tib + 8, true), read(tib + 0x10, true)) } else { (read(tib + 4, false), read(tib + 8, false)) }) else {
+        return false;
+    };
+    if !super::levels::left_level(Some(u64::from(boundary)), u64::from(sp), limit, base) {
+        return false;
+    }
+    let resume = if x64 {
+        let mut full = read_full(uc);
+        full.rip = thunk;
+        let resume = memory::Resume { eip: thunk as u32, esp: full.gpr[4] as u32, ebp: full.gpr[5] as u32, regs: None };
+        state.borrow_mut().resume_full = Some(full);
+        resume
+    } else {
+        let reg = |register: Reg| uc.reg_read(register).unwrap_or(0) as u32;
+        memory::Resume {
+            eip: thunk as u32,
+            esp: sp,
+            ebp: reg(Reg::EBP),
+            regs: Some([reg(Reg::EAX), reg(Reg::EBX), reg(Reg::ECX), reg(Reg::EDX), reg(Reg::ESI), reg(Reg::EDI)]),
+        }
+    };
+    {
+        let mut s = state.borrow_mut();
+        if std::env::var_os("OTW_TRACE_THREADS").is_some() || std::env::var_os("OTW_TRACE_EH").is_some() {
+            let thread = s.running.last().copied().unwrap_or_else(|| s.process.first_thread());
+            eprintln!("[thread] {thread} left its callback levels {:x?} at sp {sp:#x} (#459): they end, the call at {thunk:#x} is made again", s.levels);
+        }
+        s.resume = Some(resume);
+    }
+    // Finish just this level, as for a resume that belongs further out.
+    let _ = uc.reg_write(Reg::EIP, u64::from(SENTINEL_BASE));
+    true
+}
+
 /// Whether a resume target lies in the stack region of the innermost
 /// running level (the main program when no callback is active).
 fn resume_belongs_here(state: &RunState<'_>, resume: &memory::Resume) -> bool {
@@ -2866,6 +2925,12 @@ fn install_hooks<'a>(
                 }
             };
 
+            // A thread that has left a callback without returning from it
+            // (#459): the levels it left end first, and the call is made
+            // again where the thread is.
+            if leave_left_levels(uc, &thunk_state, address, esp) {
+                return;
+            }
             let kernel_entry = entry.dll == KERNEL_DLL;
             if kernel_entry && entry.name.as_str() == Some(THREAD_RETURN) {
                 // A thread's start routine returned: the thread ends.

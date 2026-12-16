@@ -683,6 +683,47 @@ fn apply_resume_full(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>
     }
 }
 
+/// As the x86 runner's `leave_left_levels` (#459): a system call at
+/// `thunk` from a thread whose stack pointer `sp` is at or above its innermost
+/// callback level's boundary, on its own stack, has left that level
+/// without returning (CoreCLR going on after a catch). The level ends, and
+/// every level it left; the call is made again, with these registers, in
+/// the level the thread is in. True when the level ends.
+fn leave_left_levels(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, thunk: u64, sp: u64) -> bool {
+    let (boundary, teb) = {
+        let s = state.borrow();
+        let Some(&boundary) = s.levels.last() else { return false };
+        if s.resume.is_some() || sp < u64::from(boundary) {
+            return false;
+        }
+        (boundary, current_tib(&s))
+    };
+    let read = |at: u32| {
+        let mut bytes = [0u8; 8];
+        uc.mem_read(u64::from(at), &mut bytes).ok().map(|_| u64::from_le_bytes(bytes))
+    };
+    // NT_TIB's StackBase and StackLimit.
+    let (Some(base), Some(limit)) = (read(teb + 8), read(teb + 0x10)) else {
+        return false;
+    };
+    if !super::levels::left_level(Some(u64::from(boundary)), sp, limit, base) {
+        return false;
+    }
+    let mut full = read_full(uc);
+    full.arm64_pc = thunk;
+    let mut s = state.borrow_mut();
+    if std::env::var_os("OTW_TRACE_THREADS").is_some() || std::env::var_os("OTW_TRACE_EH").is_some() {
+        let thread = s.running.last().copied().unwrap_or_else(|| s.process.first_thread());
+        eprintln!("[thread] {thread} left its callback levels {:x?} at sp {sp:#x} (#459): they end, the call at {thunk:#x} is made again", s.levels);
+    }
+    s.resume = Some(memory::Resume { eip: thunk as u32, esp: sp as u32, ebp: full.arm64_x[29] as u32, regs: None });
+    s.resume_full = Some(full);
+    drop(s);
+    // Finish just this level, as for a resume that belongs further out.
+    let _ = uc.reg_write(Reg::PC, u64::from(SENTINEL_BASE));
+    true
+}
+
 fn resume_belongs_here(state: &RunState<'_>, resume: &memory::Resume) -> bool {
     match state.levels.last() {
         Some(boundary) => resume.esp < *boundary,
@@ -1577,6 +1618,12 @@ fn dispatch_thunk<'a>(
         }
     };
 
+    // A thread that has left a callback without returning from it (#459):
+    // the levels it left end first, and the call is made again where the
+    // thread is.
+    if leave_left_levels(uc, thunk_state, u64::from(thunk_va), sp) {
+        return;
+    }
     let kernel_entry = entry.dll == KERNEL_DLL;
     if kernel_entry && entry.name.as_str() == Some(THREAD_RETURN) {
         let code = uc.reg_read(Reg::X0).unwrap_or(0) as u32;
