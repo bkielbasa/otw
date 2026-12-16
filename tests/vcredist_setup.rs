@@ -137,6 +137,17 @@ fn vcredist_installs_is_found_installed_and_uninstalls() {
     let bundles = "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
     let (_, bundle) = otw_vm::win32::registry::query(&format!("{bundles}\\{{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}}"), "DisplayName").expect("the bundle is registered");
     assert!(String::from_utf8_lossy(&bundle).contains("Visual C++"));
+    // Burn registers itself to go on after a restart (a RunOnce value,
+    // `/burn.runonce`) and takes that away once the bundle is done: the
+    // next logon (`shell::startup`) must not start the installer again
+    // (#547).
+    let mut users = otw_vm::win32::registry::subkeys("HKEY_USERS");
+    users.push(".DEFAULT".into());
+    for user in users {
+        let places = otw_vm::shell::startup::Places { hkcu: format!("HKEY_USERS\\{user}"), ..Default::default() };
+        let left: Vec<_> = otw_vm::shell::startup::entries(&places).into_iter().filter(|e| e.command.to_ascii_lowercase().contains("burn")).collect();
+        assert!(left.is_empty(), "left for the next logon: {left:?}");
+    }
 
     // Again: everything is there already.
     assert_eq!(run("/install /quiet /norestart"), 0);
