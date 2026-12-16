@@ -120,6 +120,12 @@ pub fn friendly_error(e: &Error) -> Message {
             "Its installer has to be clicked through by hand. Find the app on the \
              Discover page, download it and run the installer yourself.",
         ),
+        Error::Untrusted(_) => msg(
+            "The installer was changed",
+            "The downloaded installer no longer matched the one published for this \
+             update, so it was deleted instead of run. Nothing was changed. Select \
+             Retry to download it again.",
+        ),
     }
 }
 
@@ -347,6 +353,9 @@ mod tests {
         assert!(friendly_error(&Error::Launch("CreateProcess 2".into()))
             .detail
             .contains("Retry"));
+        let m = friendly_error(&Error::Untrusted("SHA-256 abc, expected def".into()));
+        assert!(!m.detail.contains("SHA"), "{}", m.detail);
+        assert!(m.detail.contains("Nothing was changed") && m.detail.contains("Retry"));
     }
 
     #[test]

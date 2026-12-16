@@ -141,11 +141,22 @@ pub struct Http {
 
 impl Http {
     pub fn new() -> Http {
+        Http::with_roots(extra_ca_bundle_path())
+    }
+
+    /// Trusting the compiled-in root certificates only: for the elevated
+    /// helper, which must not take a root from `SSL_CERT_FILE` or a file
+    /// the user may write.
+    pub fn trusted() -> Http {
+        Http::with_roots(None)
+    }
+
+    fn with_roots(extra: Option<PathBuf>) -> Http {
         let mut builder = ureq::AgentBuilder::new()
             .user_agent(concat!("app-center/", env!("CARGO_PKG_VERSION")))
             .timeout_connect(Duration::from_secs(30))
             .timeout_read(Duration::from_secs(120));
-        if let Some(tls) = extra_ca_bundle_path().and_then(|p| custom_tls_config(&p)) {
+        if let Some(tls) = extra.and_then(|p| custom_tls_config(&p)) {
             builder = builder.tls_config(tls);
         }
         Http {

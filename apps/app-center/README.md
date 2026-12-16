@@ -87,13 +87,31 @@ Several updates go together (`src/updater.rs`): every installer is chosen
 and downloaded (and checked) first; then the ones installed for the user
 alone run as they are, and the ones that need an administrator (a program
 for every user, or a manifest that says so) run together after **one**
-request for those rights. For more than one, the App Center starts itself
-elevated as a helper (`app-center-gui.exe --run-batch PLAN RESULTS`,
-`src/batch.rs`) that runs the installers one after the other (they inherit
-its rights, so nobody is asked again) and appends a line to the results
-file as each starts and ends, which the window reads to show which one is
-installing. Declining the request changes nothing and fails only those
-updates.
+request for those rights. The App Center starts itself elevated as a
+helper (`--run-batch PLAN RESULTS DOWNLOADS`, `src/batch.rs`) that runs
+the installers one after the other (they inherit its rights, so nobody is
+asked again) and appends a line to the results file as each is checked,
+starts and ends, which the window reads to show where each one is.
+Declining the request changes nothing and fails only those updates.
+
+The helper trusts nothing the unelevated App Center wrote, since any
+program running as the user could change those files after the user said
+yes:
+
+- The plan names only packages, versions, the uninstall keys of the
+  programs they update and installer architectures; a line with anything
+  else (a path, a command line, a quote) refuses the whole plan.
+- The helper downloads the package index itself over HTTPS, trusting the
+  compiled-in root certificates only (not `SSL_CERT_FILE` or
+  `C:\ProgramData\OTW\ca-certificates.crt`), and reads the version list and
+  manifest through it, each checked against the hash the step before gives.
+  The installer and its command line come from that manifest.
+- It copies each installer from DOWNLOADS (or downloads it again when it
+  is not there) into a new folder in `%SystemRoot%\Temp` made with a DACL
+  for SYSTEM and Administrators only, checks the copy's SHA-256 against
+  the manifest's and runs only a copy that matches. One that does not is
+  deleted and its update fails ("The installer was changed").
+- The results file must be new (nothing there is written through).
 
 ## The graphical App Center
 
@@ -233,7 +251,7 @@ and `src/bin/app-center-gui/` a thin Win32 front end.
 | `download`, `hash` | streaming download with SHA-256 verification, cancellable |
 | `details` | a package's manifest, versions and chosen installer in one owned value |
 | `upgrade`, `normalize` | installed programs matched to packages, updates, silent installs, the App Center's state |
-| `updater`, `batch` | updating several programs: download all, then one elevation request for those that need it; the elevated helper's plan and results files |
+| `updater`, `batch` | updating several programs: download all, then one elevation request for those that need it; the elevated helper: its plan of package names, its own index and checked copies |
 | `winsys` | (Windows) the uninstall registry, running installers, the elevated batch helper |
 | `cli` | argument parsing |
 | `ui::app` | the GUI's state machine: input and worker events in, effects and view models out |

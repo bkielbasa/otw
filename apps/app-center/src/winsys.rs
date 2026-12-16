@@ -6,12 +6,21 @@
 use crate::batch::{self, BatchEvent, ResultsReader};
 use crate::error::{Error, Result};
 use crate::manifest::Arch;
-use crate::upgrade::{InstalledApp, Launch, RegValue, Scope, System};
-use windows_sys::Win32::Foundation::CloseHandle;
+use crate::select::Preferences;
+use crate::source::{Http, Source, DEFAULT_SOURCE};
+use crate::upgrade::{Elevated, InstalledApp, Launch, RegValue, Scope, System};
+use std::path::{Path, PathBuf};
+use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_ALREADY_EXISTS};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER,
     HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
 };
+use windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 
 /// ShellExecuteEx's error when the user declined the elevation prompt.
@@ -223,31 +232,29 @@ fn quote_arg(s: &str) -> String {
     format!("\"{}\"", s.replace('"', ""))
 }
 
-/// Runs several installers with one elevation prompt: this program again,
-/// elevated, as the batch helper ([`batch`]), whose results file is read
-/// while it runs.
-pub fn run_elevated(launches: &[Launch], report: &mut dyn FnMut(BatchEvent)) -> Result<()> {
-    if let [one] = launches {
-        // One installer: ask for it directly, so that the prompt names it.
-        report(BatchEvent::Started(0));
-        let code = run(&Launch {
-            elevate: true,
-            ..one.clone()
-        })?;
-        report(BatchEvent::Exited(0, code));
-        return Ok(());
-    }
+/// Runs installers that need an administrator's rights with one elevation
+/// prompt: this program again, elevated, as the batch helper ([`batch`]),
+/// told only the packages, versions and programs; it finds, copies and
+/// checks each installer itself. Its results file is read while it runs.
+pub fn run_elevated(
+    items: &[Elevated],
+    downloads: &Path,
+    report: &mut dyn FnMut(BatchEvent),
+) -> Result<()> {
+    let entries: Vec<_> = items.iter().map(|i| i.entry.clone()).collect();
+    let plan_text = batch::write_plan(&entries)?;
     let exe = std::env::current_exe()?;
     let dir = std::env::temp_dir().join(format!("AppCenter-batch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let plan = dir.join("plan.tsv");
     let results = dir.join("results.tsv");
-    std::fs::write(&plan, batch::write_plan(launches))?;
-    let _ = std::fs::remove_file(&results);
+    std::fs::write(&plan, plan_text)?;
     let args = format!(
-        "--run-batch {} {}",
+        "--run-batch {} {} {}",
         quote_arg(&plan.display().to_string()),
-        quote_arg(&results.display().to_string())
+        quote_arg(&results.display().to_string()),
+        quote_arg(&downloads.display().to_string())
     );
     let process = start(&exe.display().to_string(), &args, true);
     let process = match process {
@@ -271,13 +278,98 @@ pub fn run_elevated(launches: &[Launch], report: &mut dyn FnMut(BatchEvent)) -> 
     Ok(())
 }
 
-/// The batch helper's side: runs the plan's installers (they inherit its
-/// rights). Its exit code is how many failed.
-pub fn run_batch_helper(plan: &std::path::Path, results: &std::path::Path) -> u32 {
-    match batch::run_helper(plan, results, &mut |l| run(l)) {
+/// Who may use the helper's folder: the system and administrators, full
+/// control, inherited by what is in it; nobody else (protected: nothing
+/// inherited from the folder above).
+const SAFE_FOLDER_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// A new folder only administrators can write, for the helper's copies of
+/// the installers: in the Windows folder's Temp, made with
+/// [`SAFE_FOLDER_SDDL`] from the start. A folder of that name that is
+/// there already (someone made it first) is never used.
+fn safe_folder() -> Result<PathBuf> {
+    let mut buf = [0u16; 260];
+    // SAFETY: buf has the room its length says.
+    let n = unsafe { GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return Err(Error::Launch(
+            "the Windows folder could not be found".into(),
+        ));
+    }
+    let base = PathBuf::from(String::from_utf16_lossy(&buf[..n])).join("Temp");
+    std::fs::create_dir_all(&base)?;
+    let sddl = wide(SAFE_FOLDER_SDDL);
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: sddl is NUL-terminated; descriptor is written on success.
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(Error::Launch(format!(
+            "the installers' folder could not be secured: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor,
+        bInheritHandle: 0,
+    };
+    let mut result = Err(Error::Launch(
+        "no new folder could be made for the installers".into(),
+    ));
+    for attempt in 0..16 {
+        let dir = base.join(format!("AppCenter-{}-{attempt}", std::process::id()));
+        let name = wide(&dir.display().to_string());
+        // SAFETY: name is NUL-terminated; attributes outlives the call.
+        if unsafe { CreateDirectoryW(name.as_ptr(), &attributes) } != 0 {
+            result = Ok(dir);
+            break;
+        }
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() != Some(ERROR_ALREADY_EXISTS as i32) {
+            result = Err(e.into());
+            break;
+        }
+    }
+    // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
+    unsafe { LocalFree(descriptor) };
+    result
+}
+
+/// The batch helper's side ([`batch::run_helper`]): its own package index
+/// (downloaded again, trusting the compiled-in root certificates only),
+/// the safe folder, and the installers run with its rights. Its exit code
+/// is how many failed.
+pub fn run_batch_helper(args: &batch::HelperArgs) -> u32 {
+    let safe = match safe_folder() {
+        Ok(dir) => dir,
+        Err(_) => return u32::MAX,
+    };
+    let load = || {
+        let src = Source::new(DEFAULT_SOURCE, Http::trusted(), safe.join("index"));
+        let (index, _) = src.index(true)?;
+        Ok((src, index))
+    };
+    let failed = batch::run_helper(args, load, &Preferences::default(), &safe, &mut Windows);
+    let _ = std::fs::remove_dir_all(&safe);
+    match failed {
         Ok(failed) => failed as u32,
         Err(_) => u32::MAX,
     }
+}
+
+/// When this program was started as the batch helper, does that work and
+/// gives the exit code; `None` otherwise.
+pub fn helper_main() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    let helper = batch::helper_args(&args)?;
+    Some(run_batch_helper(&helper).min(i32::MAX as u32) as i32)
 }
 
 /// This machine.
@@ -294,9 +386,10 @@ impl System for Windows {
 
     fn run_elevated(
         &mut self,
-        launches: &[Launch],
+        items: &[Elevated],
+        downloads: &Path,
         report: &mut dyn FnMut(BatchEvent),
     ) -> Result<()> {
-        run_elevated(launches, report)
+        run_elevated(items, downloads, report)
     }
 }

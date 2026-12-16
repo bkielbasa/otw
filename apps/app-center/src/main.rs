@@ -18,6 +18,12 @@ use std::time::Instant;
 static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
 fn main() {
+    // Started elevated by itself to run installers that need an
+    // administrator's rights (app_center::batch).
+    #[cfg(windows)]
+    if let Some(code) = app_center::winsys::helper_main() {
+        std::process::exit(code);
+    }
     let opts = match cli::parse(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(e) => {

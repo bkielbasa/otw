@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::index::Package;
 use crate::select::Preferences;
 use crate::source::{Fetch, Source};
-use crate::upgrade::{self, Installed, InstalledApp, Launch, Planned, System};
+use crate::upgrade::{self, Elevated, Installed, InstalledApp, Launch, Planned, System};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -199,11 +199,11 @@ pub fn update_all<F: Fetch>(
         r.code = Some(system.run(&r.launch));
     }
     if !admin.is_empty() {
-        let launches: Vec<Launch> = admin
+        let items: Vec<Elevated> = admin
             .iter()
-            .map(|&i| Launch {
-                elevate: true,
-                ..ready[i].launch.clone()
+            .map(|&i| {
+                let r = &ready[i];
+                Elevated::new(&r.planned, Some(&r.job.previous), r.launch.clone())
             })
             .collect();
         let mut codes: Vec<Option<Result<u32>>> = (0..admin.len()).map(|_| None).collect();
@@ -211,7 +211,11 @@ pub fn update_all<F: Fetch>(
         for key in &keys {
             report(Progress::WaitingForPermission { key: key.clone() });
         }
-        let outcome = system.run_elevated(&launches, &mut |event| match event {
+        let outcome = system.run_elevated(&items, dir, &mut |event| match event {
+            // The helper checks its own copy of the installer.
+            BatchEvent::Checking(n) if n < keys.len() => report(Progress::Verifying {
+                key: keys[n].clone(),
+            }),
             BatchEvent::Started(n) if n < keys.len() => report(Progress::Installing {
                 key: keys[n].clone(),
             }),
@@ -223,6 +227,9 @@ pub fn update_all<F: Fetch>(
             }
             BatchEvent::Failed(n, why) if n < keys.len() => {
                 codes[n] = Some(Err(Error::Launch(why)))
+            }
+            BatchEvent::Refused(n, why) if n < keys.len() => {
+                codes[n] = Some(Err(Error::Untrusted(why)))
             }
             _ => {}
         });
@@ -287,6 +294,10 @@ mod tests {
         /// Each request for an administrator's rights and what it ran.
         elevated: Vec<Vec<String>>,
         decline: bool,
+        /// What the helper was told, and where the downloads were.
+        plans: Vec<(Vec<crate::batch::PlanEntry>, PathBuf)>,
+        /// Installers (file names) whose checked copy would not match.
+        tampered: Vec<String>,
     }
 
     fn file_name(l: &Launch) -> String {
@@ -319,15 +330,25 @@ mod tests {
         }
         fn run_elevated(
             &mut self,
-            launches: &[Launch],
+            items: &[Elevated],
+            downloads: &Path,
             report: &mut dyn FnMut(BatchEvent),
         ) -> Result<()> {
-            assert!(launches.iter().all(|l| l.elevate));
-            self.elevated.push(launches.iter().map(file_name).collect());
+            self.elevated
+                .push(items.iter().map(|i| file_name(&i.launch)).collect());
+            self.plans.push((
+                items.iter().map(|i| i.entry.clone()).collect(),
+                downloads.to_path_buf(),
+            ));
             if self.decline {
                 return Err(Error::Declined);
             }
-            for (i, l) in launches.iter().enumerate() {
+            for (i, l) in items.iter().map(|i| &i.launch).enumerate() {
+                report(BatchEvent::Checking(i));
+                if self.tampered.contains(&file_name(l)) {
+                    report(BatchEvent::Refused(i, "SHA-256 does not match".into()));
+                    continue;
+                }
                 report(BatchEvent::Started(i));
                 let code = self.install(l);
                 report(BatchEvent::Exited(i, code));
@@ -482,6 +503,8 @@ mod tests {
                 // The user's own program needs nobody's permission.
                 "tool installing",
                 "npp waiting",
+                // The elevated helper checks its own copy first.
+                "npp verifying",
                 "npp installing",
                 "npp ran",
                 "npp finished",
@@ -542,6 +565,65 @@ mod tests {
             "{:?}",
             r.finished
         );
+        // The helper is told packages, versions, programs and
+        // architectures, and where the downloads are; nothing else.
+        let entry = |key: &str, arch| crate::batch::PlanEntry {
+            id: "Notepad++.Notepad++".into(),
+            version: "8.9.9.1".into(),
+            key: Some(key.into()),
+            arch: Some(arch),
+        };
+        use crate::manifest::Arch;
+        assert_eq!(
+            m.plans,
+            [(
+                vec![
+                    entry("Notepad++", Arch::X64),
+                    entry("Notepad++ (x86)", Arch::X86)
+                ],
+                dir.join("dl")
+            )]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_installer_changed_after_its_download_is_refused_alone() {
+        let (dir, src, npp_package, _) = setup("update-tampered");
+        let mut m = Machine::default();
+        m.installers.insert("npp.x64.exe".into(), (0, None));
+        m.installers.insert("npp.exe".into(), (0, None));
+        m.tampered.push("npp.x64.exe".into());
+        let mut x86 = npp("8.9.8");
+        x86.arch = Some(crate::manifest::Arch::X86);
+        x86.key = "Notepad++ (x86)".into();
+        let jobs = vec![
+            Job {
+                key: "a".into(),
+                package: npp_package.clone(),
+                previous: npp("8.9.8"),
+            },
+            Job {
+                key: "b".into(),
+                package: npp_package.clone(),
+                previous: x86,
+            },
+        ];
+        let r = run(&src, &mut m, &jobs, &dir.join("dl"), None);
+        assert!(
+            matches!(&r.finished[0], (k, Err(e)) if k == "a" && e.starts_with("SHA-256")),
+            "{:?}",
+            r.finished
+        );
+        assert!(
+            matches!(&r.finished[1], (k, Ok(_)) if k == "b"),
+            "{:?}",
+            r.finished
+        );
+        // Its copy is checked in the helper, after the request: the row
+        // says so meanwhile.
+        let at = |e: &str| r.events.iter().rposition(|x| x == e).unwrap();
+        assert!(at("a verifying") > at("a waiting"), "{:?}", r.events);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -651,18 +733,26 @@ mod tests {
                 self.answer.remove(0)
             }
         }
-        let l = |p: &str| Launch {
-            program: p.into(),
-            args: String::new(),
-            silent: true,
-            elevate: true,
+        let l = |p: &str| Elevated {
+            entry: crate::batch::PlanEntry {
+                id: p.into(),
+                version: "1".into(),
+                key: None,
+                arch: None,
+            },
+            launch: Launch {
+                program: p.into(),
+                args: String::new(),
+                silent: true,
+                elevate: false,
+            },
         };
         let mut s = Plain {
             ran: Vec::new(),
             answer: vec![Ok(0), Err(Error::Launch("gone".into()))],
         };
         let mut events = Vec::new();
-        s.run_elevated(&[l("a"), l("b")], &mut |e| events.push(e))
+        s.run_elevated(&[l("a"), l("b")], Path::new("dl"), &mut |e| events.push(e))
             .unwrap();
         assert_eq!(
             events,
@@ -678,7 +768,7 @@ mod tests {
             answer: vec![Err(Error::Declined)],
         };
         assert!(matches!(
-            s.run_elevated(&[l("a"), l("b")], &mut |_| {}),
+            s.run_elevated(&[l("a"), l("b")], Path::new("dl"), &mut |_| {}),
             Err(Error::Declined)
         ));
         assert_eq!(s.ran, ["a"], "not asked again for the second");

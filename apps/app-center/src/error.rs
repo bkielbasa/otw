@@ -31,6 +31,9 @@ pub enum Error {
     /// What the App Center cannot do unattended (an installer without a
     /// silent switch, an installer type it cannot run).
     Unsupported(String),
+    /// What the elevated helper would not trust: a plan that names more
+    /// than packages, an installer that is not the one its manifest names.
+    Untrusted(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -64,6 +67,7 @@ impl fmt::Display for Error {
             Error::Declined => write!(f, "permission to make changes was not given"),
             Error::Launch(e) => write!(f, "{e}"),
             Error::Unsupported(e) => write!(f, "{e}"),
+            Error::Untrusted(e) => write!(f, "{e}"),
         }
     }
 }
@@ -97,6 +101,7 @@ impl Error {
             Error::Declined => Error::Declined,
             Error::Launch(s) => Error::Launch(s.clone()),
             Error::Unsupported(s) => Error::Unsupported(s.clone()),
+            Error::Untrusted(s) => Error::Untrusted(s.clone()),
         }
     }
 }

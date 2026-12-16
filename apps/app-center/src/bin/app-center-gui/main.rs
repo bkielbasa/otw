@@ -26,13 +26,8 @@ mod worker;
 fn main() {
     // Started elevated by itself to run several installers with one
     // request for an administrator's rights (app_center::batch).
-    let args: Vec<String> = std::env::args().collect();
-    if let Some((plan, results)) = app_center::batch::helper_args(&args) {
-        let failed = app_center::winsys::run_batch_helper(
-            std::path::Path::new(&plan),
-            std::path::Path::new(&results),
-        );
-        std::process::exit(failed.min(i32::MAX as u32) as i32);
+    if let Some(code) = app_center::winsys::helper_main() {
+        std::process::exit(code);
     }
     window::run();
 }

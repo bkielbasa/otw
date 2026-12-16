@@ -561,24 +561,58 @@ pub trait System {
 
     /// Runs installers that need an administrator's rights one after the
     /// other, asking for those rights once for all of them where the
-    /// system can (Windows: one elevated helper that starts them all),
-    /// telling `report` as each starts and ends. An error is for the whole
-    /// batch (the user declined): the ones not reported did not run.
+    /// system can, telling `report` as each is checked, starts and ends.
+    /// An error is for the whole batch (the user declined): the ones not
+    /// reported did not run.
+    ///
+    /// Windows runs [`Elevated::entry`] only: an elevated helper finds,
+    /// copies and checks each installer itself ([`crate::batch`]), taking
+    /// nothing but bytes it checks from `downloads`. This default, for
+    /// systems without one, runs each [`Elevated::launch`].
     fn run_elevated(
         &mut self,
-        launches: &[Launch],
+        items: &[Elevated],
+        downloads: &Path,
         report: &mut dyn FnMut(crate::batch::BatchEvent),
     ) -> Result<()> {
         use crate::batch::BatchEvent;
-        for (i, launch) in launches.iter().enumerate() {
+        let _ = downloads;
+        for (i, item) in items.iter().enumerate() {
             report(BatchEvent::Started(i));
-            match self.run(launch) {
+            let launch = Launch {
+                elevate: true,
+                ..item.launch.clone()
+            };
+            match self.run(&launch) {
                 Ok(code) => report(BatchEvent::Exited(i, code)),
                 Err(Error::Declined) if i == 0 => return Err(Error::Declined),
                 Err(e) => report(BatchEvent::Failed(i, e.to_string())),
             }
         }
         Ok(())
+    }
+}
+
+/// An installer to run with an administrator's rights: the names the
+/// elevated helper is told (package, version, the program it updates),
+/// and how the App Center would run its own download.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Elevated {
+    pub entry: crate::batch::PlanEntry,
+    pub launch: Launch,
+}
+
+impl Elevated {
+    pub fn new(planned: &Planned, previous: Option<&InstalledApp>, launch: Launch) -> Elevated {
+        Elevated {
+            entry: crate::batch::PlanEntry {
+                id: planned.id.clone(),
+                version: planned.version.clone(),
+                key: previous.map(|p| p.key.clone()),
+                arch: planned.installer.architecture.clone(),
+            },
+            launch,
+        }
     }
 }
 
@@ -761,7 +795,31 @@ pub fn install<F: Fetch>(
     step(Step::Running {
         launch: launch.clone(),
     });
-    let code = system.run(&launch);
+    // One that needs an administrator's rights (the manifest says so, the
+    // program is installed for every user, or a new one will be) runs
+    // from the elevated helper's own checked copy, not from the user's
+    // download folder.
+    let for_everyone = match previous {
+        Some(p) => p.scope == Scope::Machine,
+        None => planned.installer.scope.as_deref() == Some("machine"),
+    };
+    let code = if launch.elevate || for_everyone {
+        let item = Elevated::new(&planned, previous, launch);
+        let mut code = None;
+        let outcome = system.run_elevated(std::slice::from_ref(&item), dir, &mut |e| match e {
+            crate::batch::BatchEvent::Exited(0, c) => code = Some(Ok(c)),
+            crate::batch::BatchEvent::Failed(0, why) => code = Some(Err(Error::Launch(why))),
+            crate::batch::BatchEvent::Refused(0, why) => code = Some(Err(Error::Untrusted(why))),
+            _ => {}
+        });
+        match (code, outcome) {
+            (Some(c), _) => c,
+            (None, Err(e)) => Err(e),
+            (None, Ok(())) => Err(Error::Launch("the installer did not run".into())),
+        }
+    } else {
+        system.run(&launch)
+    };
     let _ = std::fs::remove_file(&done.path);
     let code = code?;
     if !succeeded(&planned.installer, code) {
@@ -884,7 +942,10 @@ pub(crate) mod tests {
             ),
         ];
         let a = InstalledApp::from_values("Notepad++", &values, Scope::Machine, None).unwrap();
-        assert_eq!(a.icon.unwrap().0, "C:\\Program Files\\Notepad++\\notepad++.exe");
+        assert_eq!(
+            a.icon.unwrap().0,
+            "C:\\Program Files\\Notepad++\\notepad++.exe"
+        );
     }
 
     #[test]
@@ -1226,7 +1287,10 @@ pub(crate) mod tests {
 
     /// The fake source with a Notepad++ whose newest version's NSIS
     /// installer is `installer`.
-    pub(crate) fn npp_source(cache: &Path, installer: &[u8]) -> (crate::source::Source<FakeFetch>, Package) {
+    pub(crate) fn npp_source(
+        cache: &Path,
+        installer: &[u8],
+    ) -> (crate::source::Source<FakeFetch>, Package) {
         let mut src = fake_source(cache);
         let package = Package {
             id: "Notepad++.Notepad++".into(),
@@ -1306,6 +1370,8 @@ pub(crate) mod tests {
             system.ran[0]
         );
         assert_eq!(system.ran[0].args, "/S");
+        // A program for every user: run by way of the elevated helper.
+        assert!(system.ran[0].elevate);
         assert!(
             matches!(steps[0], Step::Downloading { ref url } if url == "https://dl.test/npp.x64.exe")
         );
@@ -1371,6 +1437,35 @@ pub(crate) mod tests {
         .to_string();
         assert!(err.contains("exit code 2"), "{err}");
         assert!(state.records.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_for_the_user_alone_is_updated_without_the_helper() {
+        let dir = temp_dir("install-user");
+        let (src, package) = npp_source(&dir.join("cache"), b"MZ npp");
+        let mut mine = app("Notepad++", "Notepad++", "Notepad++ Team", "8.9.8");
+        mine.scope = Scope::User;
+        let mut system = FakeSystem {
+            apps: vec![mine.clone()],
+            ran: Vec::new(),
+            code: 0,
+            becomes: None,
+        };
+        install(
+            &src,
+            &mut system,
+            &mut State::default(),
+            &package,
+            None,
+            Some(&mine),
+            &Preferences::default(),
+            &dir.join("dl"),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(system.ran.len(), 1);
+        assert!(!system.ran[0].elevate, "{:?}", system.ran[0]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
