@@ -139,17 +139,25 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // System.Private.Uri selects it. Then open the File menu and close it
     // with Escape, and type into the search pane the toolbar's magnifier
     // opens.
+    //
+    // Each step waits for what its checks below look for (a screen step
+    // of the script: `p` until enough pixels of a rectangle are a colour,
+    // or darker than a level; `c` until enough of them differ from the
+    // last screenshot), not a fixed time: on a loaded host ILSpy drew the
+    // search's results and Metadata's selection after a fixed wait was
+    // over (#476). The deadlines are generous; a step out of time lets
+    // the script go on and the check fails.
     let steps: [(&str, &str); 10] = [
-        ("f ILSpy 600; t 60", "main"),
-        ("m 100 207; d; u; t 40", "active"),
-        ("m 30 156; d; u; t 60", "expand"),
-        ("m 100 156; d; u; t 80", "select"),
-        ("k 40; t 20; k 39; t 20", "keys"),
-        ("m 500 400; d; u; t 20", "editor"),
-        ("m 100 139; d; u; t 40", "reselect"),
-        ("m 30 41; d; u; t 10", "menu"),
-        ("k 27; t 5", "closed"),
-        ("m 630 70; d; u; t 20; k 85 U; k 82 r; k 73 i; t 40", "search"),
+        ("f ILSpy 900; p 330 115 400 415 FFFFE1 124500 900; p 330 115 400 415 <300 3000 300; p 60 115 260 130 <300 1000 300; p 330 95 30 15 007ACC 200 300", "main"),
+        ("m 100 207; d; u; p 25 95 55 15 007ACC 400 300", "active"),
+        ("m 30 156; d; u; c 40 165 280 135 1500 300", "expand"),
+        ("m 100 156; d; u; p 60 150 210 13 3399FF 1000 300; c 330 115 400 415 5000 600", "select"),
+        ("k 40; p 80 166 55 14 3399FF 300 300; k 39; c 60 180 250 170 1500 300", "keys"),
+        ("m 500 400; d; u; p 330 95 150 15 007ACC 200 300", "editor"),
+        ("m 100 139; d; u; p 25 95 55 15 007ACC 400 300; p 60 133 210 13 3399FF 1000 300; c 330 115 400 415 5000 600", "reselect"),
+        ("m 30 41; d; u; c 15 52 275 220 10000 300", "menu"),
+        ("k 27; c 15 52 275 220 10000 300", "closed"),
+        ("m 630 70; d; u; c 328 92 420 220 20000 300; k 85 U; k 82 r; k 73 i; p 332 117 220 16 <450 20 300; p 330 162 400 150 <300 800 600", "search"),
     ];
     for (_, name) in steps {
         let _ = fs::remove_file(shot(name));
@@ -179,7 +187,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
         if let Ok(end) = exit.try_recv() {
             panic!("ILSpy ended before the script did: {end:?}");
         }
-        assert!(started.elapsed().as_secs() < 1500, "the script did not finish");
+        assert!(started.elapsed().as_secs() < 3600, "the script did not finish");
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
     std::thread::sleep(std::time::Duration::from_secs(2));

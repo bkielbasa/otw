@@ -103,7 +103,11 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     // the report says below), a screenshot; Space, now that the button
     // has the keyboard focus, presses it again, a screenshot; Escape
     // closes the window. The screenshots go to the test's own folder in
-    // target/, kept for a look afterwards.
+    // target/, kept for a look afterwards. Each screenshot waits for what
+    // it is taken for, not a fixed time (#476): the canvas's red, blue
+    // and lime shapes drawn; the label's digit, (224, 216) to (232, 227),
+    // changed since the last screenshot; "abc", from (299, 217), in the
+    // text box (more pixels than its caret).
     let shots = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let shot = shots.join("dotnet-wpf.ppm");
     let clicked = shots.join("dotnet-wpf-clicked.ppm");
@@ -114,7 +118,15 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     }
     std::env::set_var(
         "OTW_INPUT",
-        format!("f OTW 60; t 5; s {}; m 104 222; d; u; t 5; s {}; k 32 #32; t 5; s {}; m 354 224; d; u; t 2; k 65 a; k 66 b; k 67 c; t 5; s {}; k 27; t 30", shot.display(), clicked.display(), spaced.display(), typed.display()),
+        format!(
+            "f OTW 300; p 40 40 400 260 FF0000 4800 300; p 40 40 400 260 0000FF 3000 300; p 40 40 400 260 00FF00 2000 300; s {}; \
+             m 104 222; d; u; c 220 214 16 16 30 300; s {}; k 32 #32; c 220 214 16 16 30 300; s {}; \
+             m 354 224; d; u; t 2; k 65 a; k 66 b; k 67 c; c 296 214 60 16 60 300; s {}; k 27; t 30",
+            shot.display(),
+            clicked.display(),
+            spaced.display(),
+            typed.display()
+        ),
     );
     // The program runs on a thread of its own, so that a run that never
     // ends fails the test in time rather than holding it: after its

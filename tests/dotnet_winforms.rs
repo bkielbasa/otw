@@ -99,9 +99,12 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // The form at (40, 40) (StartPosition.Manual): its button at
     // (54, 302) on the screen, 100 x 30, the ListView's first item at
     // (136, 74). Two clicks on the button, one on the first item, then
-    // Escape.
+    // Escape. The screenshot waits for the form's red, lime and blue
+    // (the picture, the list's squares, the swatches, the panel's star)
+    // to be drawn, not a fixed time (#476).
     let script = format!(
-        "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; t 2; s {}; k 27; t 30",
+        "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
+         p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; k 27; t 30",
         shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
