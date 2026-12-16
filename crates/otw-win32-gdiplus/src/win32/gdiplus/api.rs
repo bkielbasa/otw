@@ -3192,7 +3192,10 @@ fn from_logfont(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> (String, f
         let bytes: Vec<u8> = memory.read_bytes(va + 28, 32).unwrap_or_default().into_iter().take_while(|&b| b != 0).collect();
         String::from_utf8_lossy(&bytes).into_owned()
     };
-    let face = if face.is_empty() { "Microsoft Sans Serif".into() } else { face };
+    // A name FontSubstitutes maps to another is that font, as GDI+ finds
+    // it: DEFAULT_GUI_FONT's "MS Shell Dlg" is Microsoft Sans Serif (the
+    // .NET Framework's SystemFonts.DefaultFont).
+    let face = if face.is_empty() { "Microsoft Sans Serif".into() } else { fonts::substitute(&face).to_string() };
     // A negative height is the em size; a positive one the cell's.
     let (em, ascent, descent, _) = design_units(&face);
     let size = match height {

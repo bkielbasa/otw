@@ -856,6 +856,33 @@ fn winforms_makes_its_default_font_from_a_logfont() {
 }
 
 #[test]
+fn a_logfont_of_a_substituted_name_is_the_font_it_stands_for() {
+    // The .NET Framework's SystemFonts.DefaultFont: Font.FromHfont of
+    // DEFAULT_GUI_FONT, whose LOGFONT names "MS Shell Dlg" 8; GDI+ makes it
+    // Microsoft Sans Serif (FontSubstitutes), as on Windows.
+    let (ctx, mut m) = x64();
+    let status = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]| call(ctx, m, name, args).unwrap().wide.unwrap() as u32;
+    assert_eq!(status(&ctx, &mut m, "GdiplusStartup", &[0x100, 0x110, 0x120]), OK);
+    for (name, family) in [("MS Shell Dlg", "Microsoft Sans Serif"), ("MS Shell Dlg 2", "Tahoma"), ("Segoe UI", "Segoe UI")] {
+        let mut lf = vec![0u8; 92];
+        lf[0..4].copy_from_slice(&(-11i32).to_le_bytes());
+        lf[16..20].copy_from_slice(&400u32.to_le_bytes());
+        for (i, u) in name.encode_utf16().enumerate() {
+            lf[28 + i * 2..30 + i * 2].copy_from_slice(&u.to_le_bytes());
+        }
+        let _ = m.write_bytes(0x200, &lf);
+        assert_eq!(status(&ctx, &mut m, "GdipCreateFontFromLogfontW", &[0, 0x200, 0x300]), OK);
+        let font = m.read_u64(0x300).unwrap();
+        assert_eq!(status(&ctx, &mut m, "GdipGetFamily", &[font, 0x320]), OK);
+        let handle = m.read_u64(0x320).unwrap();
+        assert_eq!(status(&ctx, &mut m, "GdipGetFamilyName", &[handle, 0x400, 0]), OK);
+        assert_eq!(read_wide(&mut m, 0x400), family, "{name}");
+        assert_eq!(status(&ctx, &mut m, "GdipGetFontSize", &[font, 0x310]), OK);
+        assert_eq!(f32::from_bits(m.read_u32(0x310).unwrap()), 11.0, "{name}");
+    }
+}
+
+#[test]
 fn a_family_has_the_metrics_of_the_font_standing_for_it() {
     let (em, ascent, descent, spacing) = design_units("No Such Family");
     assert_eq!((em, ascent, descent), (api::EM, api::ASCENT, api::DESCENT));
