@@ -90,18 +90,50 @@ impl Cmd<'_> {
         }
         match result {
             Err(Flow::Exit(code)) => Err(Flow::Exit(code)),
+            // Ending the batch job ends the batch files that called this
+            // one too.
+            Err(Flow::Terminate) if !outermost => Err(Flow::Terminate),
             _ => Ok(self.errorlevel),
+        }
+    }
+
+    /// Whether Ctrl+C was pressed and not acted on yet (kept until it is).
+    pub(super) fn ctrl_c_seen(&mut self) -> bool {
+        if self.host.interrupted() {
+            self.ctrl_c = true;
+        }
+        self.ctrl_c
+    }
+
+    /// Act on a Ctrl+C seen while a batch file runs: `^C`, then ask
+    /// "Terminate batch job (Y/N)?" until the answer is Y or N (a Ctrl+C
+    /// meanwhile, or the end of the input, is a yes).
+    /// `Err(Flow::Terminate)` for yes.
+    pub(super) fn ask_terminate(&mut self, io: Io) -> Result<(), Flow> {
+        self.ctrl_c = false;
+        self.out(io, "^C");
+        loop {
+            self.out(io, "Terminate batch job (Y/N)? ");
+            let answer = match self.host.read_line(io.stdin) {
+                Ok(Some(answer)) => answer,
+                _ => return Err(Flow::Terminate),
+            };
+            if self.host.interrupted() {
+                return Err(Flow::Terminate);
+            }
+            match answer.trim_start().chars().next().map(|c| c.to_ascii_lowercase()) {
+                Some('y') => return Err(Flow::Terminate),
+                Some('n') => return Ok(()),
+                _ => {}
+            }
         }
     }
 
     fn batch_loop(&mut self, io: Io) -> Run {
         loop {
-            if self.host.interrupted() {
+            if self.ctrl_c_seen() {
                 // Ctrl+C: end the batch job, or go on with it.
-                self.out(io, "^C");
-                if self.confirm("Terminate batch job", io) || self.host.interrupted() {
-                    return Err(Flow::ExitBatch);
-                }
+                self.ask_terminate(io)?;
             }
             let Some((text, parsed)) = self.next_command() else { return Ok(self.errorlevel) };
             let node = match parsed {

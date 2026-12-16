@@ -1619,3 +1619,176 @@ fn ctrl_c_in_a_batch_file_asks_to_terminate_it() {
     batch(&mut host, "@echo off\necho a\necho b\n", "");
     assert_eq!(host.out(), "^CTerminate batch job (Y/N)? a\r\nb\r\n");
 }
+
+#[test]
+fn terminate_batch_job_asks_until_y_or_n() {
+    let mut host = MemoryHost::new();
+    host.interrupts = 1;
+    host.type_input("x\r\nN\r\n");
+    batch(&mut host, "@echo off\necho a\n", "");
+    assert_eq!(host.out(), "^CTerminate batch job (Y/N)? Terminate batch job (Y/N)? a\r\n");
+    // The end of the input is a yes.
+    let mut host = MemoryHost::new();
+    host.interrupts = 1;
+    batch(&mut host, "@echo off\necho a\n", "");
+    assert_eq!(host.out(), "^CTerminate batch job (Y/N)? ");
+}
+
+#[test]
+fn ctrl_c_in_a_for_loop_of_a_batch_file_asks_too() {
+    // Ctrl+C during the first `pause`; N goes on with the loop.
+    let lines = "@echo off\nfor %%i in (a b c) do (echo %%i& pause >nul)\necho done\n";
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("n\r\n\r\n\r\n");
+    batch(&mut host, lines, "");
+    assert_eq!(host.out(), "a\r\n^CTerminate batch job (Y/N)? b\r\nc\r\ndone\r\n");
+    // Y ends the loop and the batch file.
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("y\r\n");
+    batch(&mut host, lines, "");
+    assert_eq!(host.out(), "a\r\n^CTerminate batch job (Y/N)? ");
+}
+
+#[test]
+fn ctrl_c_at_the_prompt_stops_a_for_loop() {
+    let mut host = MemoryHost::new();
+    host.interrupts = 1;
+    run(&mut host, "for %i in (a b c) do @echo %i");
+    assert_eq!(host.out(), "");
+}
+
+#[test]
+fn terminating_a_called_batch_file_ends_its_callers_too() {
+    let mut host = MemoryHost::new();
+    host.file("C:\\inner.bat", "@echo off\r\npause >nul\r\necho inner\r\n");
+    host.ctrl_c_in_wait = true;
+    host.type_input("y\r\n");
+    batch(&mut host, "@echo off\ncall C:\\inner.bat\necho outer\n", "");
+    assert_eq!(host.out(), "^CTerminate batch job (Y/N)? ");
+    // A called label too.
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("y\r\n");
+    batch(&mut host, "@echo off\ncall :sub\necho outer\ngoto :eof\n:sub\npause >nul\necho sub\n", "");
+    assert_eq!(host.out(), "^CTerminate batch job (Y/N)? ");
+}
+
+#[test]
+fn ctrl_c_ends_timeout_and_the_batch_file_asks() {
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("n\r\n");
+    batch(&mut host, "@echo off\ntimeout /t 5\necho level %ERRORLEVEL%\n", "");
+    assert_eq!(host.out(), "\r\nWaiting for 5 seconds, press a key to continue ...^CTerminate batch job (Y/N)? level -1073741510\r\n");
+    // /nobreak: only Ctrl+C ends it.
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("y\r\n");
+    batch(&mut host, "@echo off\ntimeout /t 5 /nobreak\necho after\n", "");
+    assert_eq!(host.out(), "\r\nWaiting for 5 seconds, press CTRL+C to quit ...^CTerminate batch job (Y/N)? ");
+    // -1 waits for the Ctrl+C.
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("y\r\n");
+    batch(&mut host, "@echo off\ntimeout /t -1 /nobreak\necho after\n", "");
+    assert_eq!(host.out(), "\r\nWaiting indefinitely, press CTRL+C to quit ...^CTerminate batch job (Y/N)? ");
+}
+
+#[test]
+fn timeout_keeps_the_width_of_its_count() {
+    let mut host = MemoryHost::new();
+    run(&mut host, "timeout /t 10 /nobreak");
+    let text = host.out();
+    assert!(text.starts_with("\r\nWaiting for 10 seconds, press CTRL+C to quit ...\rWaiting for  9 seconds,"), "{text}");
+    assert!(text.ends_with("\rWaiting for  0 seconds, press CTRL+C to quit ...\r\n"), "{text}");
+}
+
+#[test]
+fn ctrl_c_in_choice_gives_errorlevel_0() {
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("y\r\n");
+    batch(&mut host, "@choice\n@echo level %ERRORLEVEL%\n", "");
+    assert_eq!(host.out(), "[Y,N]?\r\n^CTerminate batch job (Y/N)? ");
+    let mut host = MemoryHost::new();
+    host.ctrl_c_in_wait = true;
+    host.type_input("n\r\n");
+    batch(&mut host, "@choice /t 5 /d y\n@echo level %ERRORLEVEL%\n", "");
+    assert_eq!(host.out(), "[Y,N]?\r\n^CTerminate batch job (Y/N)? level 0\r\n");
+}
+
+#[test]
+fn dir_d_lists_wide_down_the_columns() {
+    let mut host = MemoryHost::new();
+    host.window = (30, 25);
+    for name in ["a1.txt", "a2.txt", "a3.txt", "a4.txt", "a5.txt"] {
+        host.file(&format!("C:\\d\\{name}"), "");
+    }
+    // 8 characters a column: 3 columns in 30, 2 rows.
+    run(&mut host, "dir /d C:\\d\\*.txt");
+    let text = host.out();
+    assert!(text.contains("\r\n\r\na1.txt  a3.txt  a5.txt\r\na2.txt  a4.txt\r\n"), "{text}");
+    host.clear_output();
+    run(&mut host, "dir /w C:\\d\\*.txt");
+    let text = host.out();
+    assert!(text.contains("\r\n\r\na1.txt  a2.txt  a3.txt\r\na4.txt  a5.txt\r\n"), "{text}");
+    // /n is the long format there is anyway.
+    host.clear_output();
+    run(&mut host, "dir /n C:\\d\\*.txt");
+    assert!(host.out().contains(&format!("11/30/2026  10:15 AM {:>17} a1.txt\r\n", "0")), "{}", host.out());
+}
+
+#[test]
+fn xcopy_exclude_leaves_out_paths_containing_a_string() {
+    let mut host = xcopy_tree();
+    host.file("C:\\ex1.txt", "\\sub\\\r\n");
+    host.file("C:\\ex2.txt", ".LOG\r\n");
+    run(&mut host, "xcopy C:\\src C:\\dst /i /s /exclude:C:\\ex1.txt+C:\\ex2.txt");
+    assert_eq!(host.out(), "C:\\src\\a.txt\r\n1 File(s) copied\r\n");
+    assert!(!host.exists("C:\\dst\\sub") && !host.exists("C:\\dst\\b.log"));
+    // A list that cannot be read stops it.
+    host.clear_output();
+    assert_eq!(run(&mut host, "xcopy C:\\src C:\\dst /i /exclude:nolist.txt"), 4);
+    assert_eq!(host.err(), "Can't read file: nolist.txt\r\n");
+    assert_eq!(host.out(), "0 File(s) copied\r\n");
+}
+
+#[test]
+fn xcopy_u_updates_only_files_already_there() {
+    let mut host = xcopy_tree();
+    host.file("C:\\dst\\b.log", "OLD");
+    run(&mut host, "xcopy C:\\src C:\\dst /u /y");
+    assert_eq!(host.out(), "C:\\src\\b.log\r\n1 File(s) copied\r\n");
+    assert_eq!(host.read_file("C:\\dst\\b.log").unwrap(), "B");
+    assert!(!host.exists("C:\\dst\\a.txt"));
+}
+
+#[test]
+fn xcopy_p_asks_for_each_file_and_w_waits_first() {
+    let mut host = xcopy_tree();
+    host.type_input("x\r\nn\r\ny\r\n");
+    run(&mut host, "xcopy C:\\src C:\\dst /i /p");
+    assert_eq!(host.out(), "C:\\src\\a.txt (Y/N)? N\r\nC:\\src\\b.log (Y/N)? Y\r\n1 File(s) copied\r\n");
+    assert!(!host.exists("C:\\dst\\a.txt") && host.exists("C:\\dst\\b.log"));
+    let mut host = xcopy_tree();
+    host.type_input("\r\n");
+    run(&mut host, "xcopy C:\\src\\a.txt C:\\dst\\ /w /z");
+    assert_eq!(host.out(), "Press any key to begin copying file(s)\r\nC:\\src\\a.txt\r\n1 File(s) copied\r\n");
+}
+
+#[test]
+fn ctrl_c_ends_xcopy_with_errorlevel_2() {
+    let mut host = xcopy_tree();
+    host.ctrl_c_in_wait = true;
+    host.type_input("y\r\n");
+    batch(&mut host, "@xcopy C:\\src C:\\dst /i /p\n@echo level %ERRORLEVEL%\n", "");
+    assert_eq!(host.out(), "C:\\src\\a.txt (Y/N)? \r\n^CTerminate batch job (Y/N)? ");
+    assert!(!host.exists("C:\\dst\\a.txt"));
+    let mut host = xcopy_tree();
+    host.ctrl_c_in_wait = true;
+    host.type_input("n\r\n");
+    batch(&mut host, "@xcopy C:\\src C:\\dst /i /p\n@echo level %ERRORLEVEL%\n", "");
+    assert_eq!(host.out(), "C:\\src\\a.txt (Y/N)? \r\n^CTerminate batch job (Y/N)? level 2\r\n");
+}

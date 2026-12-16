@@ -96,6 +96,45 @@ impl<'a> Win32Host<'a> {
         va
     }
 
+    /// Wait for a key press on the console (no Enter needed), at most
+    /// `ms` milliseconds (`None`: as long as it takes), as `choice`,
+    /// `pause` and `timeout` read keys: the character typed, `\0` for a
+    /// key that types none (an arrow, F1) when `any` takes those (shift
+    /// and the like never count). `None` when the time ran out, or at
+    /// Ctrl+C (whose event stays for [`Host::interrupted`]) or the end of
+    /// the process. Records are taken as ReadConsoleInput gives them, so
+    /// nothing is echoed and the line editor is not involved.
+    fn console_key(&mut self, handle: Handle, ms: Option<u32>, any: bool) -> Option<char> {
+        let (count, record) = (self.at(0x900), self.at(0x800));
+        let mut waited = 0u32;
+        loop {
+            if crate::win32::console::events_pending(self.ctx) || crate::win32::sync::ending(self.ctx, &*self.memory) {
+                return None;
+            }
+            let _ = self.memory.write_u32(count, 0);
+            if self.api("GetNumberOfConsoleInputEvents", &[handle.0 as u32, count]) == 0 {
+                return None;
+            }
+            if self.memory.read_u32(count).unwrap_or(0) > 0 {
+                if self.api("ReadConsoleInputW", &[handle.0 as u32, record, 1, count]) == 0 {
+                    return None;
+                }
+                let bytes = self.memory.read_bytes(record, 20).unwrap_or_default();
+                if let Some(key) = key_of_record(&bytes, any) {
+                    return Some(key);
+                }
+                continue;
+            }
+            let step = match ms {
+                Some(limit) if waited >= limit => return None,
+                Some(limit) => (limit - waited).min(KEY_POLL_MS),
+                None => KEY_POLL_MS,
+            };
+            self.api("Sleep", &[step]);
+            waited = waited.saturating_add(step);
+        }
+    }
+
     fn find(&mut self, pattern: &str) -> Result<Vec<DirEntry>, Error> {
         let path = self.put_path(0, pattern);
         let data = self.at(0x800);
@@ -116,6 +155,31 @@ impl<'a> Win32Host<'a> {
         self.api("FindClose", &[find]);
         Ok(out)
     }
+}
+
+/// How often a wait for a key looks at the console's input.
+const KEY_POLL_MS: u32 = 20;
+
+/// The key an INPUT_RECORD (as ReadConsoleInputW writes it) is a press
+/// of: its character, or `\0` for a key without one when `any` takes
+/// those. Key releases, other events and the modifier keys alone are not
+/// presses.
+fn key_of_record(bytes: &[u8], any: bool) -> Option<char> {
+    if bytes.len() < 20 || u16::from_le_bytes([bytes[0], bytes[1]]) != 1 {
+        return None; // not a KEY_EVENT
+    }
+    if u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) == 0 {
+        return None; // going up
+    }
+    let vk = u16::from_le_bytes([bytes[10], bytes[11]]);
+    let ch = u16::from_le_bytes([bytes[14], bytes[15]]);
+    if ch != 0 {
+        return char::from_u32(u32::from(ch));
+    }
+    // Shift, Ctrl, Alt, Caps Lock, the Windows keys, Num Lock, Scroll
+    // Lock and their left and right forms.
+    let modifier = matches!(vk, 0x10..=0x12 | 0x14 | 0x5B | 0x5C | 0x90 | 0x91 | 0xA0..=0xA5);
+    (any && !modifier).then_some('\0')
 }
 
 fn error_of(code: u32) -> Error {
@@ -296,6 +360,30 @@ impl Host for Win32Host<'_> {
 
     fn sleep(&mut self, ms: u32) {
         self.api("Sleep", &[ms]);
+    }
+
+    fn wait_key(&mut self, handle: Handle) {
+        if self.console(handle) {
+            self.console_key(handle, None, true);
+        } else {
+            let _ = self.read_line(handle);
+        }
+    }
+
+    fn read_key(&mut self, handle: Handle) -> Option<char> {
+        if self.console(handle) {
+            return self.console_key(handle, None, false);
+        }
+        let line = self.read_line(handle).ok()??;
+        Some(line.chars().next().unwrap_or('\r'))
+    }
+
+    fn read_key_timeout(&mut self, handle: Handle, ms: u32) -> Option<char> {
+        if self.console(handle) {
+            return self.console_key(handle, Some(ms), false);
+        }
+        self.sleep(ms);
+        None
     }
 
     fn volume(&mut self, drive: char) -> Option<Volume> {
@@ -693,6 +781,106 @@ mod tests {
         assert!(!Win32Host::new(&ctx, &mut running).interrupted());
         let mut ending = Ending(crate::win32::nt6::testing::Sparse::new(4), true);
         assert!(Win32Host::new(&ctx, &mut ending).interrupted());
+    }
+
+    /// A process of its own on a new console of its own, as CMD.EXE runs
+    /// (its ctrl events kept for it to see, not ending it).
+    fn on_a_console() -> (ApiContext, crate::win32::nt6::testing::Sparse, u32) {
+        use crate::win32::console::with;
+        let ctx = ApiContext::default();
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().pid = pid;
+        let console = with(|s| {
+            let id = s.create("test");
+            s.attach(pid, id);
+            id
+        });
+        crate::win32::console::set_internal(pid);
+        (ctx, crate::win32::nt6::testing::Sparse::new(4), console)
+    }
+
+    fn type_keys(console: u32, keys: &[crate::win32::console::input::Key]) {
+        crate::win32::console::with(|s| {
+            let c = s.consoles.get_mut(&console).unwrap();
+            for key in keys {
+                c.input.push_back(crate::win32::console::input::Record::Key(*key));
+            }
+        });
+    }
+
+    fn stdin() -> Handle {
+        Handle(u64::from(crate::win32::console::STD_INPUT))
+    }
+
+    #[test]
+    fn a_key_is_read_without_enter_and_not_echoed() {
+        use crate::win32::console::input::Key;
+        let (ctx, mut memory, console) = on_a_console();
+        // `choice` gets the key at once: no Enter, nothing echoed by the
+        // console (choice shows the choice itself), the line mode kept.
+        let shift = Key { down: true, repeat: 1, vk: 0x10, scan: 0, ch: 0, state: 0 };
+        let mut up = Key::char(u16::from(b'y'));
+        up.down = false;
+        type_keys(console, &[shift, up, Key::char(u16::from(b'y')), Key::char(u16::from(b'n'))]);
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        assert_eq!(host.read_key(stdin()), Some('y'), "shift and a key going up are no presses");
+        assert_eq!(host.read_key_timeout(stdin(), 1000), Some('n'));
+        let left = crate::win32::console::with(|s| (s.consoles[&console].input.len(), s.consoles[&console].screen().line_text(0)));
+        assert_eq!(left, (0, String::new()));
+        assert_ne!(crate::win32::console::with(|s| s.consoles[&console].input_mode) & crate::win32::console::input::ENABLE_LINE_INPUT, 0);
+    }
+
+    #[test]
+    fn pause_takes_any_key_but_a_modifier() {
+        use crate::win32::console::input::Key;
+        let (ctx, mut memory, console) = on_a_console();
+        let ctrl = Key { down: true, repeat: 1, vk: 0x11, scan: 0, ch: 0, state: 0 };
+        let f1 = Key { down: true, repeat: 1, vk: 0x70, scan: 0, ch: 0, state: 0 };
+        let a = Key::char(u16::from(b'a'));
+        type_keys(console, &[ctrl, f1, a]);
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        host.wait_key(stdin());
+        // F1 ended the wait; the `a` is still there for the next read.
+        assert_eq!(crate::win32::console::with(|s| s.consoles[&console].input.len()), 1);
+        // A key without a character is no answer to `choice`.
+        type_keys(console, &[f1]);
+        assert_eq!(host.read_key(stdin()), Some('a'));
+    }
+
+    #[test]
+    fn a_timed_key_wait_runs_out_and_ctrl_c_ends_it() {
+        let (ctx, mut memory, _console) = on_a_console();
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        // No key: the time runs out (`timeout`'s second, `choice /t`).
+        assert_eq!(host.read_key_timeout(stdin(), 0), None);
+        assert_eq!(host.read_key_timeout(stdin(), 30), None);
+        // Ctrl+C ends a wait with no limit, and stays to be seen.
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::console::with(|s| s.processes.entry(pid).or_default().events.push_back(crate::win32::console::CTRL_C_EVENT));
+        crate::win32::console::PENDING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(host.read_key(stdin()), None);
+        host.wait_key(stdin());
+        assert!(host.interrupted(), "the event is left for the interpreter");
+        assert!(!host.interrupted());
+    }
+
+    #[test]
+    fn records_as_key_presses() {
+        let record = |kind: u16, down: u32, vk: u16, ch: u16| {
+            let mut b = vec![0u8; 20];
+            b[0..2].copy_from_slice(&kind.to_le_bytes());
+            b[4..8].copy_from_slice(&down.to_le_bytes());
+            b[10..12].copy_from_slice(&vk.to_le_bytes());
+            b[14..16].copy_from_slice(&ch.to_le_bytes());
+            b
+        };
+        assert_eq!(key_of_record(&record(1, 1, 0x41, u16::from(b'a')), false), Some('a'));
+        assert_eq!(key_of_record(&record(1, 1, 0x0D, 0x0D), false), Some('\r'));
+        assert_eq!(key_of_record(&record(1, 0, 0x41, u16::from(b'a')), true), None, "going up");
+        assert_eq!(key_of_record(&record(2, 1, 0x41, u16::from(b'a')), true), None, "a mouse event");
+        assert_eq!(key_of_record(&record(1, 1, 0x25, 0), false), None, "an arrow types nothing");
+        assert_eq!(key_of_record(&record(1, 1, 0x25, 0), true), Some('\0'));
+        assert_eq!(key_of_record(&record(1, 1, 0xA0, 0), true), None, "left shift");
     }
 
     #[test]

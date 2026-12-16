@@ -270,8 +270,14 @@ impl Cmd<'_> {
     fn for_each(&mut self, node: &For, rows: impl Iterator<Item = Vec<String>>, io: Io) -> Run {
         let mut code = 0;
         for row in rows {
-            if self.host.interrupted() {
-                break;
+            if self.ctrl_c_seen() {
+                // In a batch file the batch job may go on (the loop too);
+                // at the prompt the loop stops.
+                if self.frames.is_empty() {
+                    self.ctrl_c = false;
+                    break;
+                }
+                self.ask_terminate(io)?;
             }
             let bound = self.for_vars.len();
             for (i, value) in row.into_iter().enumerate() {

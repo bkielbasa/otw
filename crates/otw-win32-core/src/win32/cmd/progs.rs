@@ -12,6 +12,10 @@ use super::host::{attr, Error, Stamp};
 use super::path::{self, has_wildcards};
 use super::{Cmd, Io};
 
+/// The exit code of a program Ctrl+C ended (STATUS_CONTROL_C_EXIT), as
+/// `timeout` ends.
+const CONTROL_C_EXIT: i32 = 0xC000_013Au32 as i32;
+
 const TIMEOUT_RANGE: &str = "ERROR: Invalid value for timeout (/T) specified. Valid range is -1 to 99999.";
 
 /// A date as `xcopy /d:` takes it: `MM-DD-YYYY` or `MM/DD/YYYY`.
@@ -88,28 +92,38 @@ impl Cmd<'_> {
         if seconds < 0 {
             self.out(io, &format!("Waiting indefinitely, {ending} ..."));
             if nobreak {
-                while !self.host.interrupted() {
+                while !self.ctrl_c_seen() {
                     self.host.sleep(1000);
                 }
-            } else {
-                self.host.wait_key(io.stdin);
+                return CONTROL_C_EXIT;
+            }
+            self.host.wait_key(io.stdin);
+            if self.ctrl_c_seen() {
+                return CONTROL_C_EXIT;
             }
             self.out(io, "\r\n");
             return 0;
         }
+        // The count keeps its width, so that a shorter number written
+        // over a longer one leaves nothing of it.
+        let width = seconds.to_string().len();
         for left in (0..=seconds).rev() {
             let lead = if left == seconds { "" } else { "\r" };
-            self.out(io, &format!("{lead}Waiting for {left} seconds, {ending} ..."));
+            self.out(io, &format!("{lead}Waiting for {left:>width$} seconds, {ending} ..."));
             if left == 0 {
                 break;
             }
+            // Ctrl+C ends `timeout` as it ends any program: no new line,
+            // and a batch file asks whether to go on.
             if nobreak {
                 self.host.sleep(1000);
-                if self.host.interrupted() {
-                    break;
+                if self.ctrl_c_seen() {
+                    return CONTROL_C_EXIT;
                 }
             } else if self.host.read_key_timeout(io.stdin, 1000).is_some() {
                 break;
+            } else if self.ctrl_c_seen() {
+                return CONTROL_C_EXIT;
             }
         }
         self.out(io, "\r\n");
@@ -196,13 +210,15 @@ impl Cmd<'_> {
             let key = match timeout {
                 Some(seconds) => match self.host.read_key_timeout(io.stdin, seconds * 1000) {
                     Some(key) => Some(key),
+                    None if self.ctrl_c_seen() => None,
                     None => default,
                 },
                 None => self.host.read_key(io.stdin),
             };
             let Some(key) = key else {
                 self.out(io, "\r\n");
-                return 255;
+                // Ctrl+C: ERRORLEVEL 0, as Microsoft documents it.
+                return if self.ctrl_c_seen() { 0 } else { 255 };
             };
             if let Some(at) = position(key) {
                 break at;
@@ -358,10 +374,58 @@ impl Cmd<'_> {
         any
     }
 
+    /// The strings `xcopy /exclude:file1[+file2]...` reads from its files,
+    /// one per line (lower case): `Err` with the file it could not read.
+    fn xcopy_excludes(&mut self, args: &str) -> Result<Vec<String>, String> {
+        let mut strings = Vec::new();
+        for word in split_words(args) {
+            let word = path::unquote(&word);
+            let Some(list) = word.get(..9).filter(|w| w.eq_ignore_ascii_case("/exclude:")).map(|_| &word[9..]) else { continue };
+            for name in list.split('+').filter(|n| !n.is_empty()) {
+                let full = self.full_path(name);
+                let text = self.read_text(&full).map_err(|_| name.to_string())?;
+                strings.extend(text.lines().filter(|l| !l.is_empty()).map(str::to_lowercase));
+            }
+        }
+        Ok(strings)
+    }
+
+    /// `xcopy /p`: whether to copy a file, asked as `name (Y/N)? `.
+    fn xcopy_ask(&mut self, name: &str, io: Io) -> bool {
+        self.out(io, &format!("{name} (Y/N)? "));
+        loop {
+            match self.host.read_key(io.stdin) {
+                Some(key) if key.eq_ignore_ascii_case(&'y') || key.eq_ignore_ascii_case(&'n') => {
+                    self.out(io, &format!("{}\r\n", key.to_ascii_uppercase()));
+                    return key.eq_ignore_ascii_case(&'y');
+                }
+                None => {
+                    self.out(io, "\r\n");
+                    return false;
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
     /// `xcopy source [destination] [/s] [/e] [/i] [/y|/-y] [/q] [/f] [/l]
-    /// [/h] [/d[:date]] [/t] [/m] [/a] [/r] [/k] [/c]`.
+    /// [/h] [/d[:date]] [/t] [/m] [/a] [/r] [/k] [/c] [/p] [/w] [/u] [/z]
+    /// [/exclude:file1[+file2]...]`.
     pub(super) fn xcopy(&mut self, args: &str, io: Io) -> i32 {
         let options = Args::parse(args);
+        let excludes = match self.xcopy_excludes(args) {
+            Ok(excludes) => excludes,
+            Err(name) => {
+                self.errln(io, &format!("Can't read file: {name}"));
+                self.out(io, "0 File(s) copied\r\n");
+                return 4;
+            }
+        };
+        // Any of the strings anywhere in a file's full path leaves it out.
+        let excluded = |full: &str| {
+            let full = full.to_lowercase();
+            excludes.iter().any(|s| full.contains(s.as_str()))
+        };
         if options.words.is_empty() || options.words.len() > 2 {
             self.errln(io, "Invalid number of parameters");
             self.out(io, "0 File(s) copied\r\n");
@@ -396,6 +460,10 @@ impl Cmd<'_> {
         };
         let mut steps = Vec::new();
         self.xcopy_walk(&dir, "", &pattern, &options, &mut steps);
+        steps.retain(|step| match step {
+            Step::File { source, .. } => !excluded(source),
+            Step::Dir(relative) => !excluded(&format!("{}\\", path::join(&dir, relative))),
+        });
         let files = steps.iter().filter(|s| matches!(s, Step::File { .. })).count();
         if files == 0 && !options.has("t") {
             self.errln(io, &format!("File not found - {typed}"));
@@ -430,11 +498,21 @@ impl Cmd<'_> {
                 }
             }
         }
+        if options.has("w") {
+            self.out(io, "Press any key to begin copying file(s)");
+            self.host.wait_key(io.stdin);
+            self.out(io, "\r\n");
+        }
+        let (ask_each, existing_only) = (options.has("p"), options.has("u"));
         let newer_than = options.value('d').filter(|v| !v.is_empty()).and_then(|v| parse_date(&v));
         let newer_only = options.has("d");
         let mut copied = 0;
         let mut code = 0;
         for step in steps {
+            // Ctrl+C ends the copy: ERRORLEVEL 2, as Microsoft documents.
+            if self.ctrl_c_seen() {
+                return 2;
+            }
             let (source_file, relative) = match step {
                 Step::Dir(relative) => {
                     if !list {
@@ -461,7 +539,14 @@ impl Cmd<'_> {
                     }
                 }
             }
-            if !quiet {
+            if existing_only && self.host.metadata(&target).is_err() {
+                continue;
+            }
+            if ask_each && !list {
+                if !self.xcopy_ask(&source_file, io) {
+                    continue;
+                }
+            } else if !quiet {
                 let shown = format!("{shown_dir}{relative}");
                 if show_to {
                     self.outln(io, &format!("{shown} -> {target}"));

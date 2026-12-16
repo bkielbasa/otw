@@ -148,6 +148,8 @@ struct DirStyle {
     lower: bool,
     /// `/w`: names across the screen.
     wide: bool,
+    /// `/d`: as `/w`, but in order down each column.
+    by_column: bool,
     /// `/x`: the short name before the name.
     short: bool,
     /// `/q`: the owner before the name.
@@ -269,14 +271,18 @@ impl Cmd<'_> {
         }
     }
 
-    /// `dir [paths] [/b] [/s] [/a[:attrs]] [/o[:order]] [/l]`.
+    /// `dir [paths] [/b] [/s] [/a[:attrs]] [/o[:order]] [/l] [/w] [/d] [/x]
+    /// [/q] [/p] [/n]`.
     pub(super) fn dir(&mut self, args: &str, io: Io) -> i32 {
         let preset = self.env.get("DIRCMD").unwrap_or("").to_string();
         let args = Args::parse(&format!("{preset} {args}"));
         let bare = args.has("b");
         let recurse = args.has("s");
         let lower = args.has("l");
-        let style = DirStyle { bare, recurse, lower, wide: args.has("w"), short: args.has("x"), owner: args.has("q") };
+        // `/n` (names on the right) is the format there is anyway.
+        let by_column = args.has("d");
+        let wide = args.has("w") || by_column;
+        let style = DirStyle { bare, recurse, lower, wide, by_column, short: args.has("x"), owner: args.has("q") };
         let page = (args.has("p") && self.host.is_console(io.stdout)).then(|| self.host.console_size().1.saturating_sub(1).max(1));
         let mut pager = Pager { page, used: 0 };
         let attrs = args.value('a');
@@ -383,7 +389,7 @@ impl Cmd<'_> {
     }
 
     fn dir_listing(&mut self, dir: &str, pattern: &str, style: DirStyle, attrs: Option<&str>, order: Option<&str>) -> Listing {
-        let DirStyle { bare, recurse, lower, wide, short, owner } = style;
+        let DirStyle { bare, recurse, lower, wide, by_column, short, owner } = style;
         let mut entries: Vec<DirEntry> = Vec::new();
         if !bare && !is_root(dir) && path::matches(pattern, ".") {
             let own = self.host.metadata(dir).unwrap_or_default();
@@ -451,8 +457,12 @@ impl Cmd<'_> {
         }
         if wide {
             let width = cells.iter().map(|c| c.chars().count()).max().unwrap_or(0) + 2;
-            let columns = (self.host.console_size().0 / width).max(1);
-            for row in cells.chunks(columns) {
+            let columns = (self.host.console_size().0 / width).max(1).min(cells.len().max(1));
+            let rows = cells.len().div_ceil(columns);
+            // `/w` goes along each row, `/d` down each column.
+            let at = |row: usize, column: usize| if by_column { column * rows + row } else { row * columns + column };
+            for row in 0..rows {
+                let row: Vec<&String> = (0..columns).filter_map(|column| cells.get(at(row, column))).collect();
                 let mut line = String::new();
                 for (i, cell) in row.iter().enumerate() {
                     line.push_str(cell);

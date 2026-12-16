@@ -69,6 +69,10 @@ enum Flow {
     ExitBatch,
     /// `exit`: the interpreter ends with this code.
     Exit(i32),
+    /// Ctrl+C, and yes to "Terminate batch job (Y/N)?": every batch file
+    /// running ends (those that `call`ed it too), back to the prompt or
+    /// `cmd /c`.
+    Terminate,
 }
 
 /// A command's exit code, or how it left.
@@ -116,6 +120,9 @@ pub struct Cmd<'h> {
     command_line: String,
     /// Reading commands at the prompt: an open block asks for more lines.
     prompting: bool,
+    /// Ctrl+C was pressed and is still to be acted on (a running batch
+    /// file asks whether to end).
+    ctrl_c: bool,
 }
 
 impl<'h> Cmd<'h> {
@@ -163,6 +170,7 @@ impl<'h> Cmd<'h> {
             io: Io { stdin, stdout, stderr },
             command_line: "cmd.exe".to_string(),
             prompting: false,
+            ctrl_c: false,
         }
     }
 
@@ -188,6 +196,7 @@ impl<'h> Cmd<'h> {
             io,
             command_line: self.command_line.clone(),
             prompting: false,
+            ctrl_c: false,
             host: &mut *self.host,
         }
     }
@@ -295,6 +304,8 @@ impl<'h> Cmd<'h> {
                 Ok(Some(line)) => line,
                 _ => return self.errorlevel as u32,
             };
+            // A Ctrl+C from before the line is done with.
+            self.ctrl_c = false;
             if self.echo && !self.host.is_console(self.io.stdin) {
                 self.out(self.io, &format!("{line}\r\n"));
             }

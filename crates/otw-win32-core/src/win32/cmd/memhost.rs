@@ -136,6 +136,8 @@ pub struct MemoryHost {
     pub mapped: BTreeMap<char, String>,
     /// Ctrl+C presses still to report to the interpreter.
     pub interrupts: usize,
+    /// Ctrl+C is pressed during the next wait (for a key, or a sleep).
+    pub ctrl_c_in_wait: bool,
     /// The milliseconds the interpreter waited, in each wait.
     pub slept: Vec<u32>,
     /// The console window's size.
@@ -203,6 +205,7 @@ impl MemoryHost {
             shares: BTreeMap::new(),
             mapped: BTreeMap::new(),
             interrupts: 0,
+            ctrl_c_in_wait: false,
             slept: Vec::new(),
             window: (80, 25),
             refused: BTreeMap::new(),
@@ -304,6 +307,13 @@ impl MemoryHost {
         self.stdout.clear();
         self.stderr.clear();
         self.console.clear();
+    }
+
+    /// A wait begins: the Ctrl+C [`Self::ctrl_c_in_wait`] asked for comes.
+    fn wait_begins(&mut self) {
+        if core::mem::take(&mut self.ctrl_c_in_wait) {
+            self.interrupts += 1;
+        }
     }
 
     fn add_stream(&mut self, stream: Stream) -> Handle {
@@ -476,13 +486,36 @@ impl Host for MemoryHost {
         pressed
     }
 
+    fn read_key(&mut self, handle: Handle) -> Option<char> {
+        self.wait_begins();
+        if self.interrupts > 0 {
+            return None;
+        }
+        let line = self.read_line(handle).ok()??;
+        Some(line.chars().next().unwrap_or('\r'))
+    }
+
+    fn wait_key(&mut self, handle: Handle) {
+        self.wait_begins();
+        if self.interrupts == 0 {
+            let _ = self.read_line(handle);
+        }
+    }
+
     fn sleep(&mut self, ms: u32) {
+        self.wait_begins();
         self.slept.push(ms);
     }
 
     /// A line queued as console input is a key press: its first character
     /// (Enter for an empty line); with none queued the time runs out.
     fn read_key_timeout(&mut self, _handle: Handle, ms: u32) -> Option<char> {
+        // A Ctrl+C to come ends the wait (and is left for `interrupted`),
+        // as with the real console.
+        self.wait_begins();
+        if self.interrupts > 0 {
+            return None;
+        }
         if self.input.is_empty() {
             self.slept.push(ms);
             return None;

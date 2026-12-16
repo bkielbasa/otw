@@ -445,6 +445,13 @@ pub fn take_events(ctx: &ApiContext) -> bool {
     })
 }
 
+/// Whether ctrl events came for process `ctx` that [`take_events`] has
+/// not taken yet (they stay).
+pub fn events_pending(ctx: &ApiContext) -> bool {
+    let me = pid(ctx);
+    with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty()))
+}
+
 /// `cls`: the screen buffer `handle` names is cleared.
 pub fn clear(ctx: &ApiContext, handle: u32) {
     let me = pid(ctx);
