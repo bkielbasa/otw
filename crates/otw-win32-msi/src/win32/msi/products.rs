@@ -78,6 +78,9 @@ pub struct Product {
     pub install_date: String,
     pub system_component: bool,
     pub no_remove: bool,
+    /// A 64-bit package's: its entry in Add or Remove Programs is in the
+    /// 64-bit view, a 32-bit one's in the 32-bit view (`WOW6432Node`).
+    pub x64: bool,
     pub size_kb: u32,
     pub help_link: String,
     pub about_link: String,
@@ -103,7 +106,7 @@ pub fn register(sys: &mut dyn System, product: &Product, per_machine: bool, user
     let [major, minor, _, _] = version(&product.version);
     let language: u32 = product.language.parse().unwrap_or(0);
     let properties = format!("{USER_DATA}\\{sid}\\Products\\{packed}\\InstallProperties");
-    let uninstall = format!("{UNINSTALL}\\{}", product.code);
+    let uninstall = format!("{}\\{}", if product.x64 { UNINSTALL.to_string() } else { crate::win32::registry::wow64_key(UNINSTALL) }, product.code);
     for key in [properties.as_str(), uninstall.as_str()] {
         string(sys, key, "DisplayName", &product.name);
         string(sys, key, "DisplayVersion", &product.version);
@@ -181,7 +184,9 @@ pub fn unregister(sys: &mut dyn System, code: &str, _per_machine: bool) {
             }
         }
     }
-    sys.reg_delete_tree(&format!("{UNINSTALL}\\{code}"));
+    for uninstall in [UNINSTALL.to_string(), crate::win32::registry::wow64_key(UNINSTALL)] {
+        sys.reg_delete_tree(&format!("{uninstall}\\{code}"));
+    }
 }
 
 /// The InstallProperties key of an installed product, if it is.

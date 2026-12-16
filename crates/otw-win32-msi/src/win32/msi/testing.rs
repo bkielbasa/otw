@@ -181,6 +181,20 @@ pub const UPGRADE: &str = "{36F68A90-239C-34DF-B58C-64B30153CE35}";
 /// in a folder of its own only when CHOOSE is set, registry values, a
 /// launch condition, a property set by a custom action.
 pub fn package(code: &str, version: &str, embedded: bool) -> Vec<u8> {
+    package_for(code, version, embedded, true)
+}
+
+/// [`package`], or (`x64` false) its 32-bit (`Intel`) form, as the x86
+/// Visual C++ runtime's: its DLL in SystemFolder, its components without
+/// `msidbComponentAttributes64bit`.
+pub fn package_for(code: &str, version: &str, embedded: bool, x64: bool) -> Vec<u8> {
+    let (system_folder, bits) = if x64 { ("System64Folder", 256) } else { ("SystemFolder", 0) };
+    // Components of their own (as the two Visual C++ runtimes have).
+    let (runtime, keys) = if x64 {
+        ("{B33258FD-750C-3B42-8BE4-535B48E97DB4}", "{3639FCCA-5969-316D-AC18-E0C6B2B532E9}")
+    } else {
+        ("{0C3A2D63-8E1A-3F29-9C1B-5C6C0E8A1F42}", "{7A4D1B2E-3C5F-4E6A-8B9C-0D1E2F3A4B5C}")
+    };
     let sequence = vec![db::string_column("Action", true, false), db::string_column("Condition", false, true), db::int_column("Sequence", 2, false, true)];
     let actions = [
         ("FindRelatedProducts", "", 25),
@@ -232,7 +246,7 @@ pub fn package(code: &str, version: &str, embedded: bool) -> Vec<u8> {
             vec![db::string_column("Directory", true, false), db::string_column("Directory_Parent", false, true), db::string_column("DefaultDir", false, false)],
             vec![
                 vec![s("TARGETDIR"), s(""), s("SourceDir")],
-                vec![s("System64Folder"), s("TARGETDIR"), s("System64")],
+                vec![s(system_folder), s("TARGETDIR"), s("System")],
                 vec![s("APPDIR"), s("TARGETDIR"), s("APP|Test App")],
             ],
         ),
@@ -247,9 +261,9 @@ pub fn package(code: &str, version: &str, embedded: bool) -> Vec<u8> {
                 db::string_column("KeyPath", false, true),
             ],
             vec![
-                vec![s("Runtime"), s("{B33258FD-750C-3B42-8BE4-535B48E97DB4}"), s("System64Folder"), i(256), s(""), s("runtime.dll")],
+                vec![s("Runtime"), s(runtime), s(system_folder), i(bits), s(""), s("runtime.dll")],
                 vec![s("Chosen"), s("{22824972-0C4A-31B4-AEEF-9FC7596F1305}"), s("APPDIR"), i(0), s("CHOOSE"), s("chosen.txt")],
-                vec![s("Keys"), s("{3639FCCA-5969-316D-AC18-E0C6B2B532E9}"), s("TARGETDIR"), i(4), s(""), s("regInstalled")],
+                vec![s("Keys"), s(keys), s("TARGETDIR"), i(4 | bits), s(""), s("regInstalled")],
             ],
         ),
         (
@@ -318,7 +332,7 @@ pub fn package(code: &str, version: &str, embedded: bool) -> Vec<u8> {
         ),
     ];
     let cab = cabinet(&[("runtime.dll", b"MZ v1.0"), ("chosen.txt", b"chosen")]);
-    let summary = db::Summary { template: "x64;1033".into(), revision: "{11111111-2222-3333-4444-555555555555}".into(), pages: 500, words: 2, ..Default::default() };
+    let summary = db::Summary { template: if x64 { "x64;1033" } else { "Intel;1033" }.into(), revision: "{11111111-2222-3333-4444-555555555555}".into(), pages: 500, words: 2, ..Default::default() };
     let streams: Vec<(&str, Vec<u8>)> = if embedded { vec![("cab1.cab", cab)] } else { Vec::new() };
     db::build(&tables, &streams, Some(&summary))
 }
@@ -331,7 +345,7 @@ pub fn system() -> Vec<(String, String)> {
         ("ROOTDRIVE", "C:\\"),
         ("WindowsFolder", "C:\\WINDOWS\\"),
         ("System64Folder", "C:\\WINDOWS\\SYSTEM\\"),
-        ("SystemFolder", "C:\\WINDOWS\\SYSTEM\\"),
+        ("SystemFolder", "C:\\WINDOWS\\SysWOW64\\"),
         ("ProgramFilesFolder", "C:\\Program Files\\"),
         ("Privileged", "1"),
         ("UserSID", "S-1-5-21-1-2-3-1000"),

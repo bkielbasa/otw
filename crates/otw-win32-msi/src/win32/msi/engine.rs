@@ -483,6 +483,14 @@ impl Session {
         }
     }
 
+    /// A component's registry key in its view: a 32-bit component's
+    /// (no `msidbComponentAttributes64bit`) `HKLM\SOFTWARE` keys are the
+    /// 32-bit view's, as 64-bit Windows' installer writes them (#465).
+    fn component_key(&self, component: &str, key: String) -> String {
+        let x64 = self.components.get(component).is_some_and(|c| c.attributes & 0x100 != 0);
+        if x64 { key } else { crate::win32::registry::wow64_key(&key) }
+    }
+
     /// A registry root of the Registry table's numbering.
     fn root(&self, root: i32) -> &'static str {
         match root {
@@ -665,7 +673,19 @@ impl Session {
                 let name = self.format(locator.str("Name"));
                 // Type 2: the raw value; 0 a folder, 1 a file it names.
                 let kind = locator.int("Type").unwrap_or(0) & 0x0F;
-                if let Some(value) = sys.reg_string(&key, &name) {
+                // msidbLocatorType64bit: the 64-bit view; else the 32-bit
+                // one, then (a key from before OTW kept the views apart)
+                // the 64-bit one.
+                let views = if locator.int("Type").unwrap_or(0) & 0x10 != 0 {
+                    vec![key]
+                } else {
+                    let mut views = vec![crate::win32::registry::wow64_key(&key)];
+                    if views[0] != key {
+                        views.push(key);
+                    }
+                    views
+                };
+                if let Some(value) = views.iter().find_map(|key| sys.reg_string(key, &name)) {
                     let found = match kind {
                         2 => Some(value),
                         _ => {
@@ -1058,6 +1078,7 @@ impl Session {
                 continue;
             }
             let key = format!("{}\\{}", self.root(record.int("Root").unwrap_or(-1)), self.format(record.str("Key")));
+            let key = self.component_key(record.str("Component_"), key);
             let name = self.format(record.str("Name"));
             let raw_value = record.str("Value");
             if raw_value.is_empty() && matches!(name.as_str(), "+" | "*" | "-") {
@@ -1077,6 +1098,7 @@ impl Session {
                 continue;
             }
             let key = format!("{}\\{}", self.root(record.int("Root").unwrap_or(-1)), self.format(record.str("Key")));
+            let key = self.component_key(record.str("Component_"), key);
             match self.format(record.str("Name")).as_str() {
                 "-" => sys.reg_delete_tree(&key),
                 name => self.delete_value(sys, &key, name),
@@ -1091,6 +1113,7 @@ impl Session {
                 continue;
             }
             let key = format!("{}\\{}", self.root(record.int("Root").unwrap_or(-1)), self.format(record.str("Key")));
+            let key = self.component_key(record.str("Component_"), key);
             let name = self.format(record.str("Name"));
             if matches!(name.as_str(), "-" | "*") && record.str("Value").is_empty() {
                 sys.reg_delete_tree(&key);
@@ -1204,6 +1227,7 @@ impl Session {
             install_location: self.prop("ARPINSTALLLOCATION"),
             install_date: format!("{:04}{:02}{:02}", now[0], now[1], now[2]),
             system_component: !self.prop("ARPSYSTEMCOMPONENT").is_empty(),
+            x64: !self.prop("Msix64").is_empty(),
             no_remove: !self.prop("ARPNOREMOVE").is_empty(),
             size_kb: (self.db.records("File").iter().map(|r| r.int("FileSize").unwrap_or(0) as i64).sum::<i64>() / 1024) as u32,
             help_link: self.prop("ARPHELPLINK"),

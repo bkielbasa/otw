@@ -293,7 +293,8 @@ pub struct OtwSystem<'a> {
 
 impl OtwSystem<'_> {
     fn host(&self, path: &str, op: crate::win32::security::FileOp) -> Option<std::path::PathBuf> {
-        crate::win32::crt::resolve(self.ctx, &unicode::wide_to_ansi(&path.encode_utf16().collect::<Vec<_>>()), op).ok()
+        // Windows Installer is a 64-bit service: no file system redirector.
+        crate::win32::crt::resolve_unredirected(self.ctx, &unicode::wide_to_ansi(&path.encode_utf16().collect::<Vec<_>>()), op).ok()
     }
 }
 
@@ -435,8 +436,9 @@ pub fn system_properties(ctx: &ApiContext) -> Vec<(String, String)> {
         ("WindowsFolder", "C:\\WINDOWS\\".into()),
         ("WindowsVolume", "C:\\".into()),
         ("ROOTDRIVE", "C:\\".into()),
-        // OTW keeps 32-bit and 64-bit system files in one folder.
-        ("SystemFolder", "C:\\WINDOWS\\SYSTEM\\".into()),
+        // As on 64-bit Windows: 32-bit system files in SysWOW64, 64-bit
+        // ones in the system folder (OTW's System32), #37.
+        ("SystemFolder", "C:\\WINDOWS\\SysWOW64\\".into()),
         ("System64Folder", "C:\\WINDOWS\\SYSTEM\\".into()),
         ("System16Folder", "C:\\WINDOWS\\SYSTEM\\".into()),
         ("FontsFolder", "C:\\WINDOWS\\FONTS\\".into()),

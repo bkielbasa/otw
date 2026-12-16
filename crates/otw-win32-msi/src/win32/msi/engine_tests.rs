@@ -113,6 +113,41 @@ fn a_newer_version_replaces_the_older_one() {
     assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_some());
 }
 
+/// The x86 Visual C++ runtime's package after the x64 one, as on 64-bit
+/// Windows (#37, #465): its 32-bit components' files go to SysWOW64
+/// (SystemFolder), their `HKLM\SOFTWARE` keys and the product's entry
+/// in Add or Remove Programs to the 32-bit view (`WOW6432Node`), and
+/// taking it away leaves the x64 one's alone.
+#[test]
+fn a_32_bit_package_installs_into_the_32_bit_places() {
+    const X86: &str = "{8E7B3C0E-8D2B-4A1C-9F5E-0123456789AB}";
+    const WOW64: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node";
+    const UNINSTALL: &str = "Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    let mut sys = MemSystem::default();
+    assert_eq!(install(&mut sys, testing::package(PRODUCT, "1.0", true), &[]).0, ERROR_SUCCESS);
+    let (result, session) = install(&mut sys, testing::package_for(X86, "1.0", true, false), &[]);
+    assert_eq!(result, ERROR_SUCCESS, "{:#?}", session.log);
+    assert!(session.prop("Msix64").is_empty());
+    assert!(sys.file("C:\\WINDOWS\\SysWOW64\\runtime.dll").is_some());
+    assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_some(), "the x64 one's stays");
+    let installed = |sys: &mut MemSystem, key: &str| sys.value(key, "Installed").is_some();
+    assert!(installed(&mut sys, &format!("{WOW64}\\Test\\Runtimes\\x64")));
+    assert!(installed(&mut sys, "HKEY_LOCAL_MACHINE\\SOFTWARE\\Test\\Runtimes\\x64"));
+    // HKLM\SOFTWARE\Classes is in both views.
+    assert!(sys.value(&format!("{WOW64}\\Classes\\Installer\\Dependencies\\Test"), "").is_none());
+    assert!(sys.reg_string(&format!("{WOW64}\\{UNINSTALL}\\{X86}"), "UninstallString").is_some());
+    assert!(sys.reg_string(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{UNINSTALL}\\{X86}"), "UninstallString").is_none());
+    assert!(sys.reg_string(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{UNINSTALL}\\{PRODUCT}"), "UninstallString").is_some());
+
+    assert_eq!(uninstall(&mut sys, X86, &testing::system()), ERROR_SUCCESS);
+    assert!(sys.file("C:\\WINDOWS\\SysWOW64\\runtime.dll").is_none());
+    assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_some());
+    assert!(!installed(&mut sys, &format!("{WOW64}\\Test\\Runtimes\\x64")));
+    assert!(installed(&mut sys, "HKEY_LOCAL_MACHINE\\SOFTWARE\\Test\\Runtimes\\x64"));
+    assert!(sys.reg_string(&format!("{WOW64}\\{UNINSTALL}\\{X86}"), "UninstallString").is_none());
+    assert!(products::is_installed(&mut sys, PRODUCT) && !products::is_installed(&mut sys, X86));
+}
+
 #[test]
 fn versions_compare_and_pack() {
     assert!(version("14.44.35211") > version("14.0.0"));
