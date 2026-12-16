@@ -808,7 +808,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(S_OK)
         }
         // ── COMCTL32 v6 ──
-        "_TrackMouseEvent" => ok(1),
+        "_TrackMouseEvent" => ok(crate::win32::user::track_mouse_event(ctx, memory, args[0])),
         "ImageList_BeginDrag" | "ImageList_EndDrag" | "ImageList_DragEnter" | "ImageList_DragMove"
         | "ImageList_DragShowNolock" => ok(1),
         "LoadIconMetric" | "LoadIconWithScaleDown" => {

@@ -882,6 +882,62 @@ pub fn sync_surface_alpha(shared: &mut SharedState, top: u32) {
     }
 }
 
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
+
+/// The pointer is over `target` (its client area or not): the window
+/// `TrackMouseEvent` watches gets WM_MOUSELEAVE once the pointer is
+/// elsewhere, and the watch ends (themed buttons stop showing the pointer
+/// over them; WinForms' MouseLeave).
+pub fn mouse_left(gui: &mut GuiState, target: u32, client: bool) {
+    let watched = gui.mouse_leave;
+    if watched == 0 || (watched == target && client) {
+        return;
+    }
+    gui.mouse_leave = 0;
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        eprintln!("[input] mouse leaves {watched:#x} for {target:#x} (client {client})");
+    }
+    if gui.window(watched).is_some() {
+        gui.queue.push_back(GuestMessage { hwnd: watched, message: WM_MOUSELEAVE, wparam: 0, lparam: 0 });
+    }
+}
+
+/// TrackMouseEvent(&TRACKMOUSEEVENT { cbSize, dwFlags, hwndTrack, ... }):
+/// TME_LEAVE watches the window (WM_MOUSELEAVE, see [`mouse_left`]),
+/// TME_CANCEL stops, TME_QUERY says what is watched. Hover tracking
+/// (TME_HOVER) is taken and not reported. The window handle is at 8 in
+/// both the 32- and 64-bit structure.
+pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) -> u32 {
+    const TME_LEAVE: u32 = 2;
+    const TME_QUERY: u32 = 0x4000_0000;
+    const TME_CANCEL: u32 = 0x8000_0000;
+    let Some(flags) = memory.read_u32(va + 4) else { return 0 };
+    let hwnd = memory.read_u32(va + 8).unwrap_or(0);
+    if std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        eprintln!("[input] TrackMouseEvent {flags:#x} {hwnd:#x}");
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    if flags & TME_QUERY != 0 {
+        let watched = shared.gui.mouse_leave;
+        let _ = memory.write_u32(va + 4, if watched != 0 { TME_LEAVE } else { 0 });
+        let _ = memory.write_u32(va + 8, watched);
+        return 1;
+    }
+    if flags & TME_LEAVE != 0 {
+        if flags & TME_CANCEL != 0 {
+            if shared.gui.mouse_leave == hwnd {
+                shared.gui.mouse_leave = 0;
+            }
+        } else if shared.gui.window(hwnd).is_some() {
+            shared.gui.mouse_leave = hwnd;
+        } else {
+            shared.last_error = 1400; // ERROR_INVALID_WINDOW_HANDLE
+            return 0;
+        }
+    }
+    1
+}
+
 /// Draw the non-client area: frame, caption, menu bar, edges and scroll bars.
 pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     let Some(window) = shared.gui.window(hwnd).cloned() else {
@@ -4005,6 +4061,7 @@ fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) 
                 );
             }
             let mut shared = ctx.shared.borrow_mut();
+            mouse_left(&mut shared.gui, target, hit == HTCLIENT);
             let flags = key_flags(&shared.gui);
             if button.is_some() && std::env::var_os("OTW_TRACE_INPUT").is_some() {
                 let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();
@@ -11137,5 +11194,44 @@ mod tests {
         for line in ["same main Peek(W2dead) -> none err=1400", "input-self main pump -> WM_KEYUP hwnd=G wp=27 alive=1", "input-form   after destroy: focus=0 active=0"] {
             assert!(DEADQUEUE_WINDOWS.lines().any(|l| l == line), "{line}");
         }
+    }
+
+    #[test]
+    fn track_mouse_event_posts_mouse_leave_once_the_pointer_is_elsewhere() {
+        // WinForms' buttons ask TrackMouseEvent(TME_LEAVE) when the pointer
+        // comes over them and draw themselves "hot" until WM_MOUSELEAVE:
+        // without it a themed button stayed hot after the pointer left
+        // (#480).
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        for hwnd in [0x30, 0x31] {
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, visible: true, width: 50, height: 20, ..Default::default() });
+        }
+        let track = |memory: &mut crate::win32::nt6::testing::Sparse, flags: u32, hwnd: u32| {
+            memory.write_u32(0x100, 16).unwrap();
+            memory.write_u32(0x104, flags).unwrap();
+            memory.write_u32(0x108, hwnd).unwrap();
+            track_mouse_event(&ctx, memory, 0x100)
+        };
+        assert_eq!(track(&mut memory, 2, 0x30), 1);
+        let leaves = |ctx: &ApiContext| ctx.shared.borrow().gui.queue.iter().filter(|m| m.message == WM_MOUSELEAVE).map(|m| m.hwnd).collect::<Vec<_>>();
+        mouse_left(&mut ctx.shared.borrow_mut().gui, 0x30, true);
+        assert_eq!(leaves(&ctx), [], "still over it");
+        // TME_QUERY.
+        assert_eq!(track(&mut memory, 0x4000_0000, 0), 1);
+        assert_eq!((memory.read_u32(0x104), memory.read_u32(0x108)), (Some(2), Some(0x30)));
+        mouse_left(&mut ctx.shared.borrow_mut().gui, 0x31, true);
+        assert_eq!(leaves(&ctx), [0x30], "left for another window");
+        mouse_left(&mut ctx.shared.borrow_mut().gui, 0x20, true);
+        assert_eq!(leaves(&ctx), [0x30], "once");
+        // Over its frame counts as leaving; TME_CANCEL stops the watch.
+        track(&mut memory, 2, 0x31);
+        mouse_left(&mut ctx.shared.borrow_mut().gui, 0x31, false);
+        assert_eq!(leaves(&ctx), [0x30, 0x31]);
+        track(&mut memory, 2, 0x30);
+        track(&mut memory, 0x8000_0002, 0x30);
+        mouse_left(&mut ctx.shared.borrow_mut().gui, 0x31, true);
+        assert_eq!(leaves(&ctx), [0x30, 0x31], "cancelled");
+        assert_eq!(track(&mut memory, 2, 0x99), 0, "no such window");
     }
 }

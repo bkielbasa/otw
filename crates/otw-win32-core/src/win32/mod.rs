@@ -781,6 +781,9 @@ pub struct GuiState {
     pub message_time: u32,
     /// Window and point of the last button press, for double-click detection.
     pub last_click: (u32, u32, i32, i32, u64),
+    /// The window `TrackMouseEvent` (TME_LEAVE) watches: it gets
+    /// WM_MOUSELEAVE when the pointer moves to another window (0: none).
+    pub mouse_leave: u32,
     /// Desktop size reported to the guest (the host window's size).
     pub screen: (i32, i32),
     /// Set while a modal loop (menu tracking, window move) owns input.
@@ -886,6 +889,7 @@ impl Default for GuiState {
             message_pos: (0, 0),
             message_time: 0,
             last_click: (0, 0, 0, 0, 0),
+            mouse_leave: 0,
             screen: (1024, 700),
             modal: 0,
             open_menus: Vec::new(),
