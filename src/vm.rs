@@ -317,11 +317,16 @@ impl Vm {
         let mut inputs = vec![(name, image)];
         let mut paths = Vec::new();
         for (dll, dll_host, bytes) in companion_modules(&host, &inputs[0].1) {
-            if let Ok(image) = PeImage::parse(bytes) {
-                if let Some(guest) = win32::crt::guest_path_of(&dll_host) {
-                    paths.push((dll.clone(), guest));
+            match PeImage::parse(bytes) {
+                Ok(image) => {
+                    if let Some(guest) = win32::crt::guest_path_of(&dll_host) {
+                        paths.push((dll.clone(), guest));
+                    }
+                    inputs.push((dll, image));
                 }
-                inputs.push((dll, image));
+                // Said, as the runner says it: the program is then told
+                // the DLL "was not found".
+                Err(error) => eprintln!("ignoring {}: {error}", dll_host.display()),
             }
         }
         check_imports(&inputs)?;

@@ -16,8 +16,13 @@ const PE_SIGNATURE: &[u8; 4] = b"PE\0\0";
 const COFF_HEADER_SIZE: usize = 20;
 const SECTION_HEADER_SIZE: usize = 40;
 const IMPORT_DESCRIPTOR_SIZE: usize = 20;
-const MAX_IMPORT_DESCRIPTORS: usize = 64;
-const MAX_NAMES_PER_DLL: usize = 16384;
+/// DLLs a module may import from: Windows sets no limit; this only
+/// bounds a table without its closing entry (LibreOffice's mergedlo.dll
+/// imports from 81 DLLs, and with a limit of 64 its program was told the
+/// DLL "was not found": #482).
+const MAX_IMPORT_DESCRIPTORS: usize = 4096;
+/// Functions imported from one DLL: as many as 16-bit ordinals number.
+const MAX_NAMES_PER_DLL: usize = 0x10000;
 /// Exports a DLL may have: as many as 16-bit ordinals number (Qt 6's DLLs
 /// export over 10,000 functions each).
 const MAX_EXPORTS: usize = 0x10000;
@@ -838,6 +843,16 @@ mod tests {
         put32(&mut file, section + 20, 0x200);
         file.extend(data);
         file
+    }
+
+    #[test]
+    fn a_dll_importing_from_81_dlls_loads() {
+        // #482: LibreOffice's mergedlo.dll imports from 81 DLLs.
+        let names: Vec<String> = (0..81).map(|i| format!("dll{i}.dll")).collect();
+        let imports: Vec<(&str, &[&str])> = names.iter().map(|name| (name.as_str(), &["f"][..])).collect();
+        let image = PeImage::parse(testing::pe(true, true, &imports, &[])).expect("parsed");
+        assert_eq!(image.imports.len(), 81);
+        assert_eq!(image.imports[80].dll, "dll80.dll");
     }
 
     #[test]
