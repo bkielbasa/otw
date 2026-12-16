@@ -730,8 +730,28 @@ fn step(
         return None;
     }
     let raw_pc = reg_pc(arm64, &regs);
-    if raw_pc == 0 {
+    // A return address of 0 ends the stack. A fault at 0 (a call through a
+    // function pointer of 0, #543) is a leaf frame, as RtlVirtualUnwind
+    // takes any code with no function entry: its return address at the
+    // stack pointer (or in LR). The walk goes on to the caller, through
+    // OTW's callback level when the system made the call (#541).
+    if raw_pc == 0 && unwound {
         return None;
+    }
+    if raw_pc == 0 {
+        let frame = reg_sp(arm64, &regs);
+        let mut next = regs.clone();
+        if arm64 {
+            let lr = regs.arm64_x[30];
+            if lr == 0 {
+                return None;
+            }
+            next.arm64_pc = lr;
+        } else {
+            next.rip = rd64(memory, frame);
+            next.gpr[4] = frame + 8;
+        }
+        return Some(Step { control_pc: 0, unwound, handler: 0, data: 0, frame, base: 0, entry: 0, next, next_unwound: true });
     }
     let control_pc = if arm64 && unwound { raw_pc.saturating_sub(2) } else { raw_pc };
     let mut next = regs.clone();
@@ -3247,6 +3267,7 @@ mod tests {
         bytes: std::collections::BTreeMap<u32, u8>,
         regs: FullRegisters,
         resumed: Option<FullRegisters>,
+        levels: Vec<u32>,
     }
 
     impl GuestMemory for GuestRun {
@@ -3290,6 +3311,9 @@ mod tests {
         }
         fn threads_beneath(&self) -> Vec<u32> {
             vec![4100, 4144]
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            self.levels.clone()
         }
         fn suspend_thread(&mut self) -> bool {
             panic!("the exception was put off");
@@ -3493,5 +3517,174 @@ mod tests {
         memory.regs.gpr[4] = FRAME;
         let lost = call(&ctx, &mut memory, HANDLER_RETURN, &[]).unwrap();
         assert_eq!(lost.exit_code, Some(STATUS_INVALID_DISPOSITION));
+    }
+
+    /// OTW called the program through a function pointer of 0 (#543,
+    /// #541): `module_with_a_handler`'s function called an API at
+    /// `API_CALL` (its stack pointer there, the return address
+    /// BASE+0x1050, is the callback level), the API called 0 with its
+    /// return address OTW's callback sentinel at `FAULT_SP`. The fault's
+    /// context: at 0, that stack.
+    const API_CALL: u64 = 0xA_0000;
+    const FAULT_SP: u64 = 0x9_F000;
+
+    fn called_through_0(memory: &mut dyn GuestMemory, context: u32) {
+        module_with_a_handler(memory);
+        memory.write_u64(API_CALL as u32, BASE + 0x1050).unwrap();
+        memory.write_u64(FAULT_SP as u32, SENTINEL_BASE as u64).unwrap();
+        memory.write_u32(RECORD, 0xC000_0005).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.gpr[4] = FAULT_SP;
+        crate::kernel::context64::write(memory, context, &regs);
+    }
+
+    #[test]
+    fn a_fault_at_0_is_a_leaf_whose_return_address_is_the_callers() {
+        // As RtlVirtualUnwind takes code with no function entry: the
+        // return address at the stack pointer. A return address of 0 ends
+        // the stack as before.
+        let ctx = ApiContext::default();
+        let mut memory = Recorded::default();
+        memory.write_u64(FAULT_SP as u32, BASE + 0x1050).unwrap();
+        let mut regs = FullRegisters::default();
+        regs.gpr[4] = FAULT_SP;
+        let leaf = step(&ctx, &mut memory, UNW_FLAG_EHANDLER, &regs, false, &mut Vec::new()).expect("a leaf's step");
+        assert_eq!((leaf.frame, leaf.handler, leaf.next.rip, leaf.next.gpr[4]), (FAULT_SP, 0, BASE + 0x1050, FAULT_SP + 8));
+        assert!(leaf.next_unwound);
+        assert!(step(&ctx, &mut memory, UNW_FLAG_EHANDLER, &regs, true, &mut Vec::new()).is_none(), "a return to 0: the end");
+    }
+
+    /// Bare metal (and ARM64, 32-bit): each handler a nested call into
+    /// guest code at a callback level of its own. The handler at
+    /// BASE+0x1800 unwinds to its function (RtlUnwindEx) when `unwinds`.
+    struct NestedRun<'a> {
+        ctx: &'a ApiContext,
+        bytes: std::collections::BTreeMap<u32, u8>,
+        regs: FullRegisters,
+        levels: Vec<u32>,
+        calls: Vec<(u64, Vec<u64>)>,
+        resumed: Option<FullRegisters>,
+        unwinds: bool,
+    }
+
+    impl GuestMemory for NestedRun<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.bytes.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn full_registers(&mut self) -> Option<FullRegisters> {
+            Some(self.regs.clone())
+        }
+        fn set_full_registers(&mut self, registers: &FullRegisters) {
+            self.regs = registers.clone();
+        }
+        fn request_resume_full(&mut self, registers: FullRegisters) {
+            self.resumed = Some(registers);
+        }
+        fn resume_pending(&self) -> bool {
+            self.resumed.is_some()
+        }
+        fn callback_levels(&self) -> Vec<u32> {
+            self.levels.clone()
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            self.calls.push((func, args.to_vec()));
+            if func != BASE + 0x1800 || !self.unwinds {
+                return Some(1); // ExceptionContinueSearch
+            }
+            // The nested call: a level at the caller's stack pointer, the
+            // handler's frame under it returning to the sentinel; the
+            // handler calls RtlUnwindEx from BASE+0x1804.
+            let saved = self.regs.clone();
+            let level = saved.gpr[4];
+            self.levels.push(level as u32);
+            let entry = (level - 0x100) & !0xF;
+            self.write_u64(entry as u32, SENTINEL_BASE as u64).unwrap();
+            self.write_u64(entry as u32 - 8, BASE + 0x1804).unwrap();
+            self.regs.gpr[4] = entry - 8;
+            let ctx = self.ctx;
+            call(ctx, self, "RtlUnwindEx", &[args[1], BASE + 0x1080, RECORD as u64, 0x77, 0, 0]).unwrap();
+            self.levels.pop();
+            self.regs = saved;
+            Some(0)
+        }
+    }
+
+    #[test]
+    fn a_fault_at_0_inside_a_callback_reaches_and_unwinds_to_the_frame_above_it_nested() {
+        // Bare metal: the dispatch from the fault's context, at 0, goes
+        // through the leaf to OTW's callback sentinel and on at the API's
+        // caller, whose handler is asked with its frame. Its unwind starts
+        // inside the handler's own nested call, goes past it at the
+        // exception's context (pc 0 again) and through the callback level
+        // to the frame: it used to stop at pc 0 ("unwind did not reach
+        // its target frame", #541).
+        const CONTEXT: u32 = 0x5000;
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+        for unwinds in [false, true] {
+            let mut memory = NestedRun {
+                ctx: &ctx,
+                bytes: Default::default(),
+                regs: FullRegisters::default(),
+                levels: vec![API_CALL as u32],
+                calls: Vec::new(),
+                resumed: None,
+                unwinds,
+            };
+            called_through_0(&mut memory, CONTEXT);
+            // The program's dispatcher calls in under the record and context.
+            memory.regs.gpr[4] = FAULT_SP - 0x800;
+            memory.write_u64((FAULT_SP - 0x800) as u32, 0x7F00_1000).unwrap();
+            let outcome = call(&ctx, &mut memory, "OTW_DispatchException64", &[RECORD as u64, CONTEXT as u64]).unwrap();
+            assert_eq!(memory.calls.len(), 1, "the function's handler: {:x?}", memory.calls);
+            let (handler, args) = &memory.calls[0];
+            assert_eq!((*handler, args[0], args[1], args[2]), (BASE + 0x1800, RECORD as u64, API_CALL + 8, CONTEXT as u64));
+            if unwinds {
+                let end = memory.resumed.expect("on at the target");
+                assert_eq!((end.rip, end.gpr[4], end.gpr[0]), (BASE + 0x1080, API_CALL + 8, 0x77));
+                assert!(ctx.shared.borrow().seh.boundaries.is_empty());
+            } else {
+                // ExceptionContinueSearch, no frame further: the process ends.
+                assert_eq!(outcome.exit_code, Some(0xC000_0005));
+            }
+        }
+    }
+
+    #[test]
+    fn a_fault_at_0_inside_a_callback_reaches_and_unwinds_to_the_frame_above_it_in_guest_code() {
+        // The headless x64 runner: the same, its handlers run in guest code.
+        const CONTEXT: u32 = 0x5000;
+        let mut ctx = guest_ctx();
+        ctx.image_base = BASE as u32;
+        let mut memory = raising();
+        memory.levels = vec![API_CALL as u32];
+        called_through_0(&mut memory, CONTEXT);
+        let outcome = call(&ctx, &mut memory, "OTW_DispatchException64", &[RECORD as u64, CONTEXT as u64]).unwrap();
+        assert_eq!(outcome.exit_code, None);
+        let mut answer = |ctx: &ApiContext, memory: &mut GuestRun, handler: u64, args: [u64; 4]| {
+            assert_eq!(handler, BASE + 0x1800);
+            assert_eq!(args[1], API_CALL + 8, "the function's frame, above the callback");
+            let entry = memory.regs.gpr[4];
+            memory.regs.gpr[4] = entry - 8;
+            memory.write_u64(entry as u32 - 8, BASE + 0x1804).unwrap();
+            call(ctx, memory, "RtlUnwindEx", &[args[1], BASE + 0x1080, RECORD as u64, 0x77, CONTEXT as u64, 0]).unwrap();
+            0
+        };
+        let (called, end) = run_handlers(&ctx, &mut memory, outcome, &mut answer);
+        assert_eq!(called.len(), 1);
+        let end = end.expect("on at the catch");
+        assert_eq!((end.rip, end.gpr[4], end.gpr[0]), (BASE + 0x1080, API_CALL + 8, 0x77));
     }
 }
