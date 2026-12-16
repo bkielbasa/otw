@@ -2806,8 +2806,15 @@ pub fn text_run(
     width
 }
 
-/// Text extent of `text` in the DC's font.
+/// Text extent of `text` in the DC's font: as TrueType when the font
+/// names a TrueType family (`ttfont::names_truetype`), else in its bitmap
+/// face.
 pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
+    if crate::win32::ttfont::is_truetype(ctx, hdc) {
+        if let Some((advances, height)) = crate::win32::ttfont::linked_advances(ctx, hdc, &crate::win32::unicode::ansi_to_wide(text)) {
+            return (advances.iter().sum(), height);
+        }
+    }
     let shared = ctx.shared.borrow();
     let attrs = shared
         .gdi
@@ -2822,12 +2829,94 @@ pub fn text_extent(ctx: &ApiContext, hdc: u32, text: &[u8]) -> (i32, i32) {
     )
 }
 
+/// A line of text drawn at a logical point (the top left of its cell) in
+/// the DC's font, by USER's text functions: as TrueType (an ExtTextOut,
+/// clipped to `clip` when given) or in the bitmap face.
+pub fn text_line(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], clip: Option<Rect>) {
+    if let Some((_, mut attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
+        // From the cell's top left, the current position left alone.
+        attrs.text_align = 0;
+        let options = if clip.is_some() { crate::win32::ttfont::ETO_CLIPPED } else { 0 };
+        crate::win32::ttfont::text_out(ctx, memory, hdc, &attrs, x, y, options, clip, units, None);
+        return;
+    }
+    let bytes = crate::win32::unicode::wide_to_ansi(units);
+    with_dc(ctx, memory, hdc, |target, dctx| {
+        let device_clip = clip.map(|r| target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)));
+        let clip = device_clip.unwrap_or_else(|| target.clip.clone());
+        let mut sub = Target { surface: target.surface, clip: &clip };
+        let (sx, sy) = dctx.pt(x, y);
+        text_run(&mut sub, dctx, sx, sy, &bytes, None, None);
+    });
+}
+
+/// How DrawText measures its lines: the DC's TrueType font, or its
+/// bitmap face.
+enum LineFont {
+    Bitmap(&'static FontFace),
+    TrueType(crate::win32::ttfont::Font, DcAttrs),
+}
+
+impl LineFont {
+    fn of(ctx: &ApiContext, hdc: u32) -> LineFont {
+        if let Some((font, attrs)) = crate::win32::ttfont::truetype_dc(ctx, hdc) {
+            return LineFont::TrueType(font, attrs);
+        }
+        let shared = ctx.shared.borrow();
+        let attrs = shared.gdi.dcs.get(&hdc).map(|dc| dc.attrs.clone()).unwrap_or_default();
+        LineFont::Bitmap(shared.gdi.font(attrs.font).face())
+    }
+
+    /// Each code unit's advance.
+    fn advances(&self, ctx: &ApiContext, units: &[u16]) -> Vec<i32> {
+        match self {
+            LineFont::Bitmap(face) => crate::win32::unicode::wide_to_ansi(units).iter().map(|&b| face.advance(b)).collect(),
+            LineFont::TrueType(font, attrs) => {
+                let linked = crate::win32::ttfont::link_on_dc(ctx, attrs, font, units);
+                crate::win32::ttfont::unit_advances(&linked, attrs, units.len())
+            }
+        }
+    }
+
+    fn width(&self, ctx: &ApiContext, units: &[u16]) -> i32 {
+        match self {
+            LineFont::Bitmap(face) => face.text_width(&crate::win32::unicode::wide_to_ansi(units)),
+            LineFont::TrueType(..) => self.advances(ctx, units).iter().sum(),
+        }
+    }
+
+    /// The line height and the ascent.
+    fn cell(&self) -> (i32, i32) {
+        match self {
+            LineFont::Bitmap(face) => (face.height, face.ascent),
+            LineFont::TrueType(font, _) => {
+                let tm = font.text_metrics();
+                (tm.height, tm.ascent)
+            }
+        }
+    }
+}
+
 /// Win32 `DrawTextA`, shared with USER32. Returns the text height.
 pub fn draw_text_api(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hdc: u32,
     text: &[u8],
+    rect_va: u32,
+    format: u32,
+) -> i32 {
+    draw_text_wide(ctx, memory, hdc, &crate::win32::unicode::ansi_to_wide(text), rect_va, format)
+}
+
+/// Win32 `DrawTextW`: the lines measured and drawn in the DC's font (as
+/// TrueType when it names a TrueType family, else in its bitmap face).
+/// Returns the text height.
+pub fn draw_text_wide(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    text: &[u16],
     rect_va: u32,
     format: u32,
 ) -> i32 {
@@ -2841,37 +2930,33 @@ pub fn draw_text_api(
     const DT_NOCLIP: u32 = 0x100;
     const DT_CALCRECT: u32 = 0x400;
     const DT_NOPREFIX: u32 = 0x800;
+    const NL: u16 = b'\n' as u16;
+    const CR: u16 = b'\r' as u16;
+    const AMP: u16 = b'&' as u16;
+    const TAB: u16 = b'\t' as u16;
+    const SPACE: u16 = b' ' as u16;
     let Some(rect) = read_rect(memory, rect_va) else {
         return 0;
     };
-    let (face, attrs) = {
-        let shared = ctx.shared.borrow();
-        let attrs = shared
-            .gdi
-            .dcs
-            .get(&hdc)
-            .map(|dc| dc.attrs.clone())
-            .unwrap_or_default();
-        (shared.gdi.font(attrs.font).face(), attrs)
-    };
+    let font = LineFont::of(ctx, hdc);
     // Split into lines, honouring prefixes and word breaks.
-    let mut lines: Vec<(Vec<u8>, Option<usize>)> = Vec::new();
-    let raw_lines: Vec<&[u8]> = if format & DT_SINGLELINE != 0 {
+    let mut lines: Vec<(Vec<u16>, Option<usize>)> = Vec::new();
+    let raw_lines: Vec<&[u16]> = if format & DT_SINGLELINE != 0 {
         vec![text]
     } else {
-        text.split(|byte| *byte == b'\n').collect()
+        text.split(|unit| *unit == NL).collect()
     };
     let max_width = rect.width().max(1);
     for raw in raw_lines {
-        let raw: Vec<u8> = raw.iter().copied().filter(|byte| *byte != b'\r').collect();
+        let raw: Vec<u16> = raw.iter().copied().filter(|unit| *unit != CR).collect();
         let mut clean = Vec::new();
         let mut underline = None;
         let mut index = 0;
         while index < raw.len() {
-            let byte = raw[index];
-            if byte == b'&' && format & DT_NOPREFIX == 0 {
-                if raw.get(index + 1) == Some(&b'&') {
-                    clean.push(b'&');
+            let unit = raw[index];
+            if unit == AMP && format & DT_NOPREFIX == 0 {
+                if raw.get(index + 1) == Some(&AMP) {
+                    clean.push(AMP);
                     index += 2;
                     continue;
                 }
@@ -2879,22 +2964,22 @@ pub fn draw_text_api(
                 index += 1;
                 continue;
             }
-            if byte == b'\t' && format & DT_EXPANDTABS != 0 {
-                clean.extend_from_slice(b"        ");
+            if unit == TAB && format & DT_EXPANDTABS != 0 {
+                clean.extend_from_slice(&[SPACE; 8]);
             } else {
-                clean.push(byte);
+                clean.push(unit);
             }
             index += 1;
         }
         if format & DT_WORDBREAK != 0 && format & DT_SINGLELINE == 0 {
-            let mut current = Vec::new();
-            for word in clean.split(|byte| *byte == b' ') {
+            let mut current: Vec<u16> = Vec::new();
+            for word in clean.split(|unit| *unit == SPACE) {
                 let candidate = if current.is_empty() {
                     word.to_vec()
                 } else {
-                    [current.as_slice(), b" ", word].concat()
+                    [current.as_slice(), &[SPACE], word].concat()
                 };
-                if face.text_width(&candidate) > max_width && !current.is_empty() {
+                if font.width(ctx, &candidate) > max_width && !current.is_empty() {
                     lines.push((std::mem::take(&mut current), None));
                     current = word.to_vec();
                 } else {
@@ -2906,12 +2991,12 @@ pub fn draw_text_api(
             lines.push((clean, underline));
         }
     }
-    let line_height = face.height;
+    let (line_height, ascent) = font.cell();
     let total_height = line_height * lines.len().max(1) as i32;
     if format & DT_CALCRECT != 0 {
         let width = lines
             .iter()
-            .map(|(line, _)| face.text_width(line))
+            .map(|(line, _)| font.width(ctx, line))
             .max()
             .unwrap_or(0);
         let mut out = rect;
@@ -2928,8 +3013,6 @@ pub fn draw_text_api(
             y = rect.bottom - line_height;
         }
     }
-    let _ = attrs;
-    let clip_rect = rect;
     let x_of = |width: i32| {
         if format & DT_CENTER != 0 {
             rect.left + (rect.width() - width) / 2
@@ -2939,6 +3022,13 @@ pub fn draw_text_api(
             rect.left
         }
     };
+    // Where a prefixed character's underline goes: its left and width.
+    let underline_at = |line: &[u16], position: usize| -> Option<(i32, i32)> {
+        (position < line.len()).then(|| {
+            let advances = font.advances(ctx, line);
+            (advances[..position].iter().sum(), advances[position])
+        })
+    };
     // On a metafile DC each line is an ExtTextOut, clipped to the
     // rectangle unless DT_NOCLIP, and a prefixed letter's underline a
     // line of a pen, as Wine's DrawTextExW writes them (#301).
@@ -2946,49 +3036,35 @@ pub fn draw_text_api(
         let clip = (format & DT_NOCLIP == 0).then_some([rect.left, rect.top, rect.right, rect.bottom]);
         let mut line_y = y;
         for (line, underline) in &lines {
-            let x = x_of(face.text_width(line));
-            crate::win32::emfdc::record_text_line(ctx, memory, hdc, x, line_y, clip, line);
-            if let Some(position) = underline.filter(|&p| p < line.len()) {
-                let ux = x + face.text_width(&line[..position]);
-                crate::win32::emfdc::record_underline(ctx, memory, hdc, ux, ux + face.advance(line[position]), line_y + face.ascent + 1);
+            let x = x_of(font.width(ctx, line));
+            crate::win32::emfdc::record_text_line(ctx, memory, hdc, x, line_y, clip, &crate::win32::unicode::wide_to_ansi(line));
+            if let Some((left, width)) = underline.and_then(|p| underline_at(line, p)) {
+                crate::win32::emfdc::record_underline(ctx, memory, hdc, x + left, x + left + width, line_y + ascent + 1);
             }
             line_y += line_height;
         }
         return total_height;
     }
-    with_dc(ctx, memory, hdc, |target, dctx| {
-        let device_clip = dctx.rect(
-            clip_rect.left,
-            clip_rect.top,
-            clip_rect.right,
-            clip_rect.bottom,
-        );
-        let clip = if format & DT_NOCLIP != 0 {
-            target.clip.clone()
-        } else {
-            target.clip.intersect_rect(&device_clip)
-        };
-        let mut sub = Target {
-            surface: target.surface,
-            clip: &clip,
-        };
-        let mut line_y = y;
-        for (line, underline) in &lines {
-            let x = x_of(face.text_width(line));
-            let (sx, sy) = dctx.pt(x, line_y);
-            text_run(&mut sub, dctx, sx, sy, line, None, None);
-            if let Some(position) = underline {
-                if *position < line.len() {
-                    let ux = sx + face.text_width(&line[..*position]);
-                    let uw = face.advance(line[*position]);
-                    for px in ux..ux + uw {
-                        sub.plot(px, sy + face.ascent + 1, dctx.text_color(), gfx::R2_COPYPEN);
-                    }
+    let clip = (format & DT_NOCLIP == 0).then_some(rect);
+    let mut line_y = y;
+    for (line, underline) in &lines {
+        let x = x_of(font.width(ctx, line));
+        text_line(ctx, memory, hdc, x, line_y, line, clip);
+        if let Some((left, width)) = underline.and_then(|p| underline_at(line, p)) {
+            with_dc(ctx, memory, hdc, |target, dctx| {
+                let device_clip = match clip {
+                    Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
+                    None => target.clip.clone(),
+                };
+                let mut sub = Target { surface: target.surface, clip: &device_clip };
+                let (sx, sy) = dctx.pt(x + left, line_y + ascent + 1);
+                for px in sx..sx + width {
+                    sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
                 }
-            }
-            line_y += line_height;
+            });
         }
-    });
+        line_y += line_height;
+    }
     total_height
 }
 

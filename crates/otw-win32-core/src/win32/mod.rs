@@ -2874,6 +2874,12 @@ pub fn dispatch_with_memory(
                 return Some(outcome);
             }
         }
+        if dll.eq_ignore_ascii_case("user32.dll") {
+            // DrawTextW in a TrueType font, by character.
+            if let Some(outcome) = ttfont::intercept_user(ctx, memory, text, args) {
+                return Some(outcome);
+            }
+        }
         if dll.eq_ignore_ascii_case("gdi32.dll") && emfdc::arg_count(text).is_some() {
             return emfdc::dispatch(ctx, memory, text, args);
         }

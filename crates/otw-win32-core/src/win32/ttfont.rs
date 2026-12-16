@@ -18,11 +18,20 @@
 //! rounded, and advances come from the `hdmx` table where the font has
 //! one for the size. Outlines are not hinted.
 //!
-//! TextOut, DrawText and the character-based width functions still use
-//! OTW's bitmap face (`gfx`), so that what they measure is what they
-//! draw — but for wide text the bitmap face cannot draw (a character past
-//! U+00FF): ExtTextOutW and TextOutW draw it, and GetTextExtentPoint32W
-//! and GetTextExtentExPointW measure it, with the TrueType font. Text by
+//! Text by character in a font whose LOGFONT names a TrueType family
+//! (`names_truetype`: a family OTW has, or a Windows name one stands
+//! for) is TrueType everywhere in GDI, so that what one function
+//! measures is what another draws: TextOut, ExtTextOut, DrawText and
+//! TabbedTextOut draw it with the face (smoothed, through the world
+//! transform), and GetTextMetrics (otmTextMetrics), the text extents,
+//! GetCharWidth(32) and GetCharABCWidths measure it there. A face without
+//! the bold a LOGFONT asks for is emboldened (a pixel wider, as Windows
+//! simulates it), and a font's VDMX table gives the em and cell of a
+//! size. Raster fonts (System, MS Sans Serif — the stock fonts' and the
+//! system metrics' — and MS Shell Dlg) and names no font has keep OTW's
+//! bitmap face (`gfx`), except for wide text it cannot draw (a character
+//! past U+00FF): ExtTextOutW, TextOutW, GetTextExtentPoint32W and
+//! GetTextExtentExPointW take that to the TrueType font too. Text by
 //! character takes the characters the face lacks from its linked fonts
 //! (`fontlink`, as Windows' SystemLink); text by glyph index and
 //! GetGlyphIndices stay with the face's own glyphs.
@@ -134,6 +143,39 @@ pub struct Font {
     pub underline: bool,
     pub strike: bool,
     pub charset: u8,
+    /// Bold asked of a face without it: drawn emboldened, each glyph a
+    /// pixel wider (as Windows simulates it).
+    pub bold: bool,
+    /// The cell from the font's VDMX table for this size, as Windows
+    /// takes it: ascent and descent in pixels.
+    pub vdmx: Option<(i32, i32)>,
+}
+
+/// Names of fonts GDI draws with OTW's bitmap faces rather than as
+/// TrueType: Windows' raster fonts (System, MS Sans Serif, Courier and
+/// the rest, the stock fonts' and the system metrics' faces) and MS Shell
+/// Dlg, the dialog font. OTW's dialogs, controls and every program's
+/// default text keep the look they have.
+const RASTER_NAMES: &[&str] =
+    &["System", "Fixedsys", "Terminal", "MS Sans Serif", "MS Serif", "Small Fonts", "Courier", "Helv", "Tms Rmn", "Modern", "Roman", "Script", "MS Shell Dlg"];
+
+/// Whether a LOGFONT names a TrueType family: one of `db`'s or the
+/// program's own fonts by its family or full name, or a Windows name one
+/// stands for — and not a raster font (`RASTER_NAMES`). Text in such a
+/// font is measured and drawn with the TrueType face everywhere in GDI;
+/// any other font (no name, a raster name, a name no font has) keeps
+/// OTW's bitmap faces.
+pub fn names_truetype(db: &fonts::FontDb, state: &State, lf: &LogFont) -> bool {
+    let name = unicode::ansi_to_string(&lf.face);
+    let name = name.trim();
+    if name.is_empty() || RASTER_NAMES.iter().any(|r| r.eq_ignore_ascii_case(name)) {
+        return false;
+    }
+    let name = fonts::substitute(name);
+    let named = |text: &str| text.eq_ignore_ascii_case(name);
+    state.private.iter().flat_map(|p| p.faces.iter()).any(|(f, _)| named(&f.win_family) || named(&f.family) || named(&f.full_name))
+        || db.faces.iter().any(|f| named(&f.win_family) || named(&f.full_name))
+        || db.family_index(name).is_some()
 }
 
 /// The face a LOGFONT's name, weight, italic and pitch select among `db`'s
@@ -205,13 +247,22 @@ impl Font {
             underline: lf.underline,
             strike: lf.strike,
             charset: lf.charset,
+            bold: false,
+            vdmx: None,
         };
         font.oblique = lf.italic && font.face.style == 0;
+        font.bold = weight > 550 && font.face.weight <= 550;
         let upem = font.upem();
         let (ascent, descent) = font.win_metrics();
         // As Windows: no height is 16 pixels of cell.
         let height = if lf.height == 0 { 16 } else { lf.height };
         font.ppem = if height > 0 { (upem * height as f32 / (ascent + descent).max(1.0)).round() } else { -(height as f32) }.clamp(1.0, 16384.0);
+        // Where the font has a VDMX record for the size, Windows takes its
+        // em and cell from there.
+        if let Some((ppem, high, low)) = font.vdmx_record(height) {
+            font.ppem = ppem as f32;
+            font.vdmx = Some((high, -low));
+        }
         if lf.width != 0 {
             let average = font.os2(2) as i16 as f32 * font.ppem / upem;
             if average > 0.0 {
@@ -274,14 +325,41 @@ impl Font {
         }
     }
 
-    /// The glyph's advance in whole logical units, as GDI rounds it.
+    /// The glyph's advance in whole logical units, as GDI rounds it (a
+    /// simulated bold one a unit wider).
     pub fn advance(&self, glyph: u16) -> i32 {
+        let bold = i32::from(self.bold);
         if self.x_scale == 1.0 && !self.oblique {
             if let Some(width) = self.hdmx(glyph) {
-                return width;
+                return width + bold;
             }
         }
-        self.sx(self.data.horizontal(glyph).0 as f32)
+        self.sx(self.data.horizontal(glyph).0 as f32) + bold
+    }
+
+    /// The VDMX record (for a 1:1 device) of a LOGFONT height: for a cell
+    /// (positive) the largest em whose yMax - yMin fits it, for an em
+    /// (negative) that em's; as (em, yMax, yMin) in pixels.
+    pub fn vdmx_record(&self, height: i32) -> Option<(i32, i32, i32)> {
+        let table = self.data.table(b"VDMX")?;
+        let ratios = be16(table, 4) as usize;
+        let group = (0..ratios).find_map(|r| {
+            let at = 6 + r * 4;
+            let (x, start, end) = (*table.get(at + 1)?, *table.get(at + 2)?, *table.get(at + 3)?);
+            let fits = (x == 0 && start == 0 && end == 0) || (start <= x && x <= end);
+            fits.then(|| be16(table, 6 + ratios * 4 + r * 2) as usize)
+        })?;
+        let records = (be16(table, group) as usize).min(table.len().saturating_sub(group + 4) / 6);
+        let entries = (0..records).map(|k| {
+            let at = group + 4 + k * 6;
+            (be16(table, at) as i32, be16(table, at + 2) as i16 as i32, be16(table, at + 4) as i16 as i32)
+        });
+        if height > 0 {
+            entries.take_while(|&(_, high, low)| high - low <= height).last()
+        } else {
+            entries.into_iter().find(|&(ppem, _, _)| ppem == -height)
+        }
+        .filter(|&(ppem, high, low)| ppem > 0 && high - low > 0)
     }
 
     /// The device advance of the `hdmx` record for this size.
@@ -307,8 +385,7 @@ impl Font {
     pub fn text_metrics(&self) -> TextMetrics {
         let (ascent_units, descent_units) = self.win_metrics();
         let upem = self.upem();
-        let ascent = self.sy(ascent_units);
-        let descent = self.sy(descent_units);
+        let (ascent, descent) = self.vdmx.unwrap_or((self.sy(ascent_units), self.sy(descent_units)));
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
         let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
         let average = if self.has_os2() { self.sx(self.os2(2) as i16 as f32) } else { 0 };
@@ -335,11 +412,17 @@ impl Font {
             height: ascent + descent,
             ascent,
             descent,
-            internal_leading: self.sy(ascent_units + descent_units - upem),
+            internal_leading: if self.vdmx.is_some() { ascent + descent - self.ppem as i32 } else { self.sy(ascent_units + descent_units - upem) },
             external_leading: self.sy(gap).max(0),
-            average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 },
-            max_width: self.sx(head(40) - head(36)),
-            weight: if self.has_os2() { self.os2(4) as i32 } else { self.face.weight as i32 },
+            average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 } + i32::from(self.bold),
+            max_width: self.sx(head(40) - head(36)) + i32::from(self.bold),
+            weight: if self.bold {
+                700
+            } else if self.has_os2() {
+                self.os2(4) as i32
+            } else {
+                self.face.weight as i32
+            },
             first,
             last,
             default,
@@ -363,7 +446,7 @@ impl Font {
         let full = extra.map_or(base, |e| mul(e, base));
         // In 1/64 units, as rasterisers place points.
         let snap = |v: f32| (v * 64.0).round() / 64.0;
-        let contours: Vec<Vec<(f32, f32, bool)>> = self
+        let mut contours: Vec<Vec<(f32, f32, bool)>> = self
             .data
             .outline(glyph)
             .into_iter()
@@ -376,6 +459,9 @@ impl Font {
                     .collect()
             })
             .collect();
+        if self.bold {
+            contours = embolden(contours, (1.0, 0.0));
+        }
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for &(x, y, _) in contours.iter().flatten() {
             x0 = x0.min(x);
@@ -553,6 +639,14 @@ impl Font {
         }
         out
     }
+}
+
+/// A simulated bold outline: the outline and itself moved by `shift` (a
+/// pixel along the baseline), filled together (non-zero), as Windows
+/// overstrikes a face that has no bold.
+pub fn embolden(contours: Vec<Vec<(f32, f32, bool)>>, shift: (f32, f32)) -> Vec<Vec<(f32, f32, bool)>> {
+    let moved: Vec<Vec<(f32, f32, bool)>> = contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x + shift.0, y + shift.1, on)).collect()).collect();
+    contours.into_iter().chain(moved).collect()
 }
 
 /// `a` after `b`, 2×2 matrices as (xx, yx, xy, yy).
@@ -926,6 +1020,7 @@ fn linked_font(db: &fonts::FontDb, state: &State, lf: &LogFont, base: &Font, nam
     }
     font.ppem = base.ppem;
     font.x_scale = base.x_scale;
+    font.vdmx = None;
     Some(font)
 }
 
@@ -1047,7 +1142,8 @@ pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[
             Some(dx) if pdy => (dx.get(i * 2).copied().unwrap_or(0) as f32, dx.get(i * 2 + 1).copied().unwrap_or(0) as f32),
             Some(dx) => (dx.get(i).copied().unwrap_or(0) as f32, 0.0),
             None if !g.visible => (0.0, 0.0),
-            None => (fonts[g.font].advance(g.glyph) as f32, 0.0),
+            // SetTextCharacterExtra's space after each character.
+            None => ((fonts[g.font].advance(g.glyph) + attrs.char_extra) as f32, 0.0),
         })
         .collect();
     let total: f32 = advances.iter().map(|a| a.0).sum();
@@ -1091,8 +1187,11 @@ pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[
             gx = gx.round();
             gy = gy.round();
         }
-        for contour in fonts[g.font].data.outline(g.glyph) {
-            contours.push(
+        let glyph: Vec<Vec<(f32, f32, bool)>> = fonts[g.font]
+            .data
+            .outline(g.glyph)
+            .into_iter()
+            .map(|contour| {
                 contour
                     .into_iter()
                     .map(|(u, v, on)| {
@@ -1100,8 +1199,14 @@ pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[
                         let (dx, dy) = apply(lin, mx, -my);
                         (gx + dx, gy + dy, on)
                     })
-                    .collect(),
-            );
+                    .collect()
+            })
+            .collect();
+        if fonts[g.font].bold {
+            // A logical unit along the baseline, on the device.
+            contours.extend(embolden(glyph, apply(lin, along.0, along.1)));
+        } else {
+            contours.extend(glyph);
         }
         pen_x += advance.0;
         pen_y += advance.1;
@@ -1121,18 +1226,40 @@ pub fn layout_linked(fonts: &[Font], attrs: &DcAttrs, x: i32, y: i32, glyphs: &[
 /// ExtTextOut's.
 pub fn text_out_glyphs(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0], args[1] as i32, args[2] as i32, args[3], args[4], args[5], args[6].min(8192), args[7]);
-    let Some((_, attrs)) = dc_font(ctx, hdc) else { return 0 };
     let glyphs: Vec<u16> = read_u16s(memory, text_va, length);
+    text_out_read(ctx, memory, hdc, x, y, options, rect_va, &glyphs, dx_va)
+}
+
+/// ExtTextOutA's text by character with the DC's TrueType font: the
+/// code page's characters (one byte each), and their lpDx.
+pub fn text_out_ansi(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
+    let (hdc, x, y, options, rect_va, text_va, length, dx_va) = (args[0], args[1] as i32, args[2] as i32, args[3], args[4], args[5], args[6].min(8192), args[7]);
+    let bytes = memory.read_bytes(text_va, length as usize).unwrap_or_default();
+    text_out_read(ctx, memory, hdc, x, y, options, rect_va, &unicode::ansi_to_wide(&bytes), dx_va)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn text_out_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, options: u32, rect_va: u32, units: &[u16], dx_va: u32) -> u32 {
+    let Some((_, attrs)) = dc_font(ctx, hdc) else { return 0 };
     let pdy = options & ETO_PDY != 0;
     let dx: Option<Vec<i32>> = (dx_va != 0).then(|| {
-        let n = glyphs.len() * if pdy { 2 } else { 1 };
+        let n = units.len() * if pdy { 2 } else { 1 };
         memory.read_bytes(dx_va, n * 4).unwrap_or_default().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
     });
-    let indices = options & ETO_GLYPH_INDEX != 0;
-    let Some(run) = run_contours(ctx, hdc, &attrs, x, y, &glyphs, indices, dx.as_deref(), pdy) else { return 0 };
     let rect = gdi::read_rect(memory, rect_va);
+    text_out(ctx, memory, hdc, &attrs, x, y, options, rect, units, dx.as_deref())
+}
+
+/// Text (characters, or glyph indices with ETO_GLYPH_INDEX) drawn with
+/// the DC's TrueType font as ExtTextOut draws it, `attrs` the DC's (its
+/// alignment, colours, background mode and transform).
+#[allow(clippy::too_many_arguments)]
+pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, attrs: &DcAttrs, x: i32, y: i32, options: u32, rect: Option<crate::win32::gfx::Rect>, glyphs: &[u16], dx: Option<&[i32]>) -> u32 {
+    let pdy = options & ETO_PDY != 0;
+    let indices = options & ETO_GLYPH_INDEX != 0;
+    let Some(run) = run_contours(ctx, hdc, attrs, x, y, glyphs, indices, dx, pdy) else { return 0 };
     if std::env::var_os("OTW_TRACE_GDI").is_some() {
-        let what = if indices { format!("glyphs {glyphs:?}") } else { format!("text {:?}", String::from_utf16_lossy(&glyphs)) };
+        let what = if indices { format!("glyphs {glyphs:?}") } else { format!("text {:?}", String::from_utf16_lossy(glyphs)) };
         eprintln!("[gdi] ExtTextOut {what} hdc={hdc:#x} at ({x},{y}) opts={options:#x} face={:?} ppem={}", run.font.face.full_name, run.font.ppem);
     }
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
@@ -1562,45 +1689,101 @@ pub fn beyond_bitmap(units: &[u16]) -> bool {
     units.iter().any(|&u| u > 0xFF)
 }
 
+/// Whether the DC's font names a TrueType family (`names_truetype`):
+/// GDI measures and draws its text by character as TrueType.
+pub fn is_truetype(ctx: &ApiContext, hdc: u32) -> bool {
+    let shared = ctx.shared.borrow();
+    let Some(dc) = shared.gdi.dcs.get(&hdc) else { return false };
+    names_truetype(fonts::db(), &shared.ttfont, &shared.gdi.font(dc.attrs.font))
+}
+
+/// The DC's TrueType font when its LOGFONT names a TrueType family.
+pub fn truetype_dc(ctx: &ApiContext, hdc: u32) -> Option<(Font, DcAttrs)> {
+    if !is_truetype(ctx, hdc) {
+        return None;
+    }
+    dc_font(ctx, hdc)
+}
+
+/// Text by character as the DC's font and the fonts linked to it lay it
+/// out: each code unit's advance (with SetTextCharacterExtra's space; the
+/// second of a surrogate pair adds nothing, as GetTextExtentExPoint
+/// reports them).
+pub fn unit_advances(linked: &Linked, attrs: &DcAttrs, units: usize) -> Vec<i32> {
+    let mut advances = vec![0; units];
+    for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
+        advances[start] = if g.visible { linked.fonts[g.font].advance(g.glyph) + attrs.char_extra } else { 0 };
+    }
+    advances
+}
+
 /// The advances of text by character in the DC's font and the fonts
 /// linked to it, and the font's height; None without a TrueType font.
 pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {
     let (font, attrs) = dc_font(ctx, hdc)?;
     let linked = link_on_dc(ctx, &attrs, &font, units);
-    // Per code unit, as GetTextExtentExPoint reports them: the second of
-    // a surrogate pair adds nothing.
-    let mut advances = vec![0; units.len()];
-    for (g, &start) in linked.glyphs.iter().zip(&linked.starts) {
-        advances[start] = if g.visible { linked.fonts[g.font].advance(g.glyph) } else { 0 };
-    }
-    Some((advances, font.text_metrics().height))
+    Some((unit_advances(&linked, &attrs, units.len()), font.text_metrics().height))
 }
 
-/// Text GDI's bitmap faces cannot draw (`beyond_bitmap`), and text by
-/// glyph index, go here: ExtTextOut and TextOut with the TrueType font,
-/// and the extents of wide text. The rest stays with the bitmap faces.
+/// A string argument of an A or W text function as UTF-16.
+fn text_units(memory: &mut dyn GuestMemory, va: u32, length: u32, wide: bool) -> Vec<u16> {
+    if wide {
+        read_u16s(memory, va, length.min(8192))
+    } else {
+        unicode::ansi_to_wide(&memory.read_bytes(va, length.min(8192) as usize).unwrap_or_default())
+    }
+}
+
+/// Each character of `first..=last` (of an A or W function) alone: its
+/// glyph in the DC's font or a font linked to it.
+fn char_range(ctx: &ApiContext, font: &Font, attrs: &DcAttrs, first: u32, last: u32, wide: bool) -> (Linked, Vec<usize>) {
+    let mut units = Vec::new();
+    let mut at = Vec::new();
+    for code in first..=last {
+        at.push(units.len());
+        let code = code_point(code, wide);
+        match char::from_u32(code) {
+            Some(c) => units.extend(c.encode_utf16(&mut [0; 2]).iter()),
+            None => units.push(code as u16),
+        }
+    }
+    let linked = link_on_dc(ctx, attrs, font, &units);
+    // The glyph each character starts with.
+    let glyph_of: Vec<usize> = at.iter().map(|&u| linked.starts.iter().position(|&s| s >= u).unwrap_or(0)).collect();
+    (linked, glyph_of)
+}
+
+/// Text in a font naming a TrueType family (`truetype_dc`) — TextOut,
+/// ExtTextOut, the text extents, GetTextMetrics, GetCharWidth(32) and
+/// GetCharABCWidths, A and W — goes here, so that what is measured is
+/// what is drawn; so do text by glyph index, and wide text GDI's bitmap
+/// faces cannot draw (`beyond_bitmap`) in any font. The rest stays with
+/// the bitmap faces.
 pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    let wide = name.ends_with('W');
     match name {
         "ExtTextOutW" | "ExtTextOutA" if args.len() >= 8 => {
             let glyphs = args[3] & ETO_GLYPH_INDEX != 0;
-            if !glyphs && (name == "ExtTextOutA" || !beyond_bitmap(&read_u16s(memory, args[5], args[6].min(8192)))) {
+            if !glyphs && !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&read_u16s(memory, args[5], args[6].min(8192)))) {
                 return None;
             }
             dc_font(ctx, args[0])?;
-            Some(ApiOutcome::new(text_out_glyphs(ctx, memory, args), 8))
+            let value = if wide || glyphs { text_out_glyphs(ctx, memory, args) } else { text_out_ansi(ctx, memory, args) };
+            Some(ApiOutcome::new(value, 8))
         }
-        "TextOutW" if args.len() >= 5 => {
-            if !beyond_bitmap(&read_u16s(memory, args[3], args[4].min(8192))) {
+        "TextOutW" | "TextOutA" if args.len() >= 5 => {
+            if !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&read_u16s(memory, args[3], args[4].min(8192)))) {
                 return None;
             }
             dc_font(ctx, args[0])?;
             let ext = [args[0], args[1], args[2], 0, 0, args[3], args[4], 0];
-            Some(ApiOutcome::new(text_out_glyphs(ctx, memory, &ext), 5))
+            let value = if wide { text_out_glyphs(ctx, memory, &ext) } else { text_out_ansi(ctx, memory, &ext) };
+            Some(ApiOutcome::new(value, 5))
         }
         // (dc, text, length, &size)
-        "GetTextExtentPoint32W" | "GetTextExtentPointW" if args.len() >= 4 => {
-            let units = read_u16s(memory, args[1], args[2].min(8192));
-            if !beyond_bitmap(&units) {
+        "GetTextExtentPoint32W" | "GetTextExtentPointW" | "GetTextExtentPoint32A" | "GetTextExtentPointA" if args.len() >= 4 => {
+            let units = text_units(memory, args[1], args[2], wide);
+            if !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&units)) {
                 return None;
             }
             let (advances, height) = linked_advances(ctx, args[0], &units)?;
@@ -1609,9 +1792,9 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
             Some(ApiOutcome::new(u32::from(ok), 4))
         }
         // (dc, text, length, max width, &fit, extents, &size)
-        "GetTextExtentExPointW" if args.len() >= 7 => {
-            let units = read_u16s(memory, args[1], args[2].min(8192));
-            if !beyond_bitmap(&units) {
+        "GetTextExtentExPointW" | "GetTextExtentExPointA" if args.len() >= 7 => {
+            let units = text_units(memory, args[1], args[2], wide);
+            if !is_truetype(ctx, args[0]) && (!wide || !beyond_bitmap(&units)) {
                 return None;
             }
             let (advances, height) = linked_advances(ctx, args[0], &units)?;
@@ -1634,6 +1817,68 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
                 let _ = memory.write_u32(args[6] + 4, height as u32);
             }
             Some(ApiOutcome::new(1, 7))
+        }
+        // (dc, &textmetric): OUTLINETEXTMETRIC's otmTextMetrics.
+        "GetTextMetricsW" | "GetTextMetricsA" if args.len() >= 2 => {
+            let (font, _) = truetype_dc(ctx, args[0])?;
+            let tm = font.text_metrics();
+            let bytes = if wide { tm.bytes_w() } else { tm.bytes_a() };
+            Some(ApiOutcome::new(u32::from(args[1] != 0 && memory.write_bytes(args[1], &bytes).is_some()), 2))
+        }
+        // (dc, first, last, widths): each character's advance as text by
+        // character draws it.
+        "GetCharWidthW" | "GetCharWidthA" | "GetCharWidth32W" | "GetCharWidth32A" if args.len() >= 4 => {
+            let (font, attrs) = truetype_dc(ctx, args[0])?;
+            let (first, last, va) = (args[1], args[2], args[3]);
+            if last < first || va == 0 || last - first > 0xFFFF {
+                return Some(ApiOutcome::new(0, 4));
+            }
+            let (linked, glyph_of) = char_range(ctx, &font, &attrs, first, last, wide);
+            let out: Vec<u8> = glyph_of
+                .iter()
+                .flat_map(|&k| {
+                    let g = linked.glyphs[k];
+                    (if g.visible { linked.fonts[g.font].advance(g.glyph) } else { 0 }).to_le_bytes()
+                })
+                .collect();
+            Some(ApiOutcome::new(u32::from(memory.write_bytes(va, &out).is_some()), 4))
+        }
+        // (dc, first, last, ABC*)
+        "GetCharABCWidthsW" | "GetCharABCWidthsA" if args.len() >= 4 => {
+            let (font, attrs) = truetype_dc(ctx, args[0])?;
+            let (first, last, va) = (args[1], args[2], args[3]);
+            if last < first || va == 0 || last - first > 0xFFFF {
+                return Some(ApiOutcome::new(0, 4));
+            }
+            let (linked, glyph_of) = char_range(ctx, &font, &attrs, first, last, wide);
+            let mut out = Vec::with_capacity(glyph_of.len() * 12);
+            for &k in &glyph_of {
+                let g = linked.glyphs[k];
+                let (a, b, c) = linked.fonts[g.font].abc(g.glyph);
+                out.extend_from_slice(&a.to_le_bytes());
+                out.extend_from_slice(&b.to_le_bytes());
+                out.extend_from_slice(&c.to_le_bytes());
+            }
+            Some(ApiOutcome::new(u32::from(memory.write_bytes(va, &out).is_some()), 4))
+        }
+        _ => None,
+    }
+}
+
+/// USER's text functions in a font naming a TrueType family: DrawTextW
+/// and DrawTextExW by character (not through the code page, so linked
+/// fonts draw what the face lacks).
+pub fn intercept_user(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    match name {
+        // (dc, text, length, rect, format[, params])
+        "DrawTextW" | "DrawTextExW" if args.len() >= 5 => {
+            if !is_truetype(ctx, args[0]) || crate::win32::emfdc::is_recording(ctx, args[0]) {
+                return None;
+            }
+            let length = args[2] as i32;
+            let units = if length < 0 { unicode::read_wstr(memory, args[1]) } else { read_u16s(memory, args[1], length as u32) };
+            let height = gdi::draw_text_wide(ctx, memory, args[0], &units, args[3], args[4]);
+            Some(ApiOutcome::new(height as u32, if name == "DrawTextExW" { 6 } else { 5 }))
         }
         _ => None,
     }

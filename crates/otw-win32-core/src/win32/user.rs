@@ -7843,12 +7843,9 @@ fn dispatch_call(
                 }
             } else if name == "TabbedTextOutA" {
                 let (ox, oy) = (a(1), a(2));
-                gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-                    for (offset, part) in &segments {
-                        let (sx, sy) = dctx.pt(ox + offset, oy);
-                        gdi::text_run(target, dctx, sx, sy, part, None, None);
-                    }
-                });
+                for (offset, part) in &segments {
+                    gdi::text_line(ctx, memory, hdc, ox + offset, oy, &crate::win32::unicode::ansi_to_wide(part), None);
+                }
             }
             ok(make_long(x, height))
         }

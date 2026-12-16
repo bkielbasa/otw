@@ -761,3 +761,265 @@ fn an_on_curve_point_is_implied_between_two_off_curve_ones() {
         assert!(close(*end, want), "{ends:?}");
     }
 }
+
+// ── Text by character in a TrueType font (#47) ─────────────────────────
+
+fn user(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &ImportName::ByName(name.into()), args, 0)
+        .unwrap_or_else(|| panic!("{name} not handled"))
+        .value
+}
+
+fn wide(memory: &mut Sparse, va: u32, text: &str) -> u32 {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let bytes: Vec<u8> = units.iter().chain([&0]).flat_map(|u| u.to_le_bytes()).collect();
+    let _ = memory.write_bytes(va, &bytes);
+    units.len() as u32
+}
+
+fn i32s(memory: &mut Sparse, va: u32, n: usize) -> Vec<i32> {
+    memory.read_bytes(va, n * 4).unwrap().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+/// The inked pixels' box (left, top, right, bottom, inclusive) and how
+/// many of them are grey, on a white 64 × 48 DC.
+fn inked(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) -> Option<(i32, i32, i32, i32, usize)> {
+    let (mut x0, mut y0, mut x1, mut y1, mut gray) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN, 0);
+    for y in 0..48 {
+        for x in 0..64 {
+            let pixel = gdi(ctx, memory, "GetPixel", &[hdc, x as u32, y as u32]);
+            if pixel != 0xFFFFFF {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+                gray += usize::from(pixel != 0);
+            }
+        }
+    }
+    (x0 <= x1).then_some((x0, y0, x1, y1, gray))
+}
+
+fn white(ctx: &ApiContext, memory: &mut Sparse, hdc: u32) {
+    gdi(ctx, memory, "PatBlt", &[hdc, 0, 0, 64, 48, 0x00FF_0062]);
+    gdi(ctx, memory, "SetBkMode", &[hdc, 1]);
+}
+
+#[test]
+fn a_logfont_naming_a_truetype_family_leaves_the_bitmap_faces_and_raster_names_keep_them() {
+    let db = fonts::db();
+    let state = State::default();
+    let named = |face: &str| names_truetype(db, &state, &logfont(face, 400, false));
+    for face in ["DejaVu Sans", "Arial", "Times New Roman", "Courier New", "Segoe UI", "Tahoma", "MS Shell Dlg 2", "Liberation Mono"] {
+        assert!(named(face), "{face} is TrueType");
+    }
+    for face in ["", "  ", "System", "MS Sans Serif", "ms sans serif", "MS Shell Dlg", "Courier", "Fixedsys", "Terminal", "Small Fonts", "No Such Font"] {
+        assert!(!named(face), "{face:?} keeps the bitmap faces");
+    }
+    // The program's own fonts by name.
+    let mut added = State::default();
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/DejaVuSans.ttf"));
+    if let Ok(bytes) = bytes {
+        let empty = fonts::FontDb::load(&[]);
+        assert!(!names_truetype(&empty, &State::default(), &logfont("DejaVu Sans", 400, false)));
+        added.private.push(Private { handle: 1, name: None, enumerable: false, faces: parse_faces(bytes) });
+        assert!(names_truetype(&empty, &added, &logfont("DejaVu Sans", 400, false)));
+    }
+}
+
+#[test]
+fn get_text_metrics_is_the_outline_metrics_text_metrics_and_the_raster_fonts_keep_theirs() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextMetricsW", &[hdc, 0x800]), 1);
+    let tm_w = memory.read_bytes(0x800, 60).unwrap();
+    let size = gdi(&ctx, &mut memory, "GetOutlineTextMetricsW", &[hdc, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetOutlineTextMetricsW", &[hdc, size, 0x1000]), size);
+    let otm = memory.read_bytes(0x1004, 60).unwrap();
+    assert_eq!(tm_w, otm, "TEXTMETRICW is otmTextMetrics");
+    // 19 high, ascent 15; TMPF_TRUETYPE | TMPF_VECTOR | variable pitch, FF_SWISS.
+    assert_eq!(i32s(&mut memory, 0x800, 2), [19, 15]);
+    assert_eq!(tm_w[55], 0x27);
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextMetricsA", &[hdc, 0x900]), 1);
+    assert_eq!(memory.read_bytes(0x900, 56).unwrap(), dc_font(&ctx, hdc).unwrap().0.text_metrics().bytes_a());
+    // MS Sans Serif is a raster font: OTW's bitmap face's metrics, not TrueType.
+    let raster = dc_with_font(&ctx, &mut memory, -11, "MS Sans Serif");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextMetricsA", &[raster, 0x900]), 1);
+    let tm_a = memory.read_bytes(0x900, 56).unwrap();
+    assert_eq!(tm_a[51] & 4, 0, "no TMPF_TRUETYPE");
+}
+
+#[test]
+fn extents_and_character_widths_are_the_truetype_advances() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let font = dc_font(&ctx, hdc).unwrap().0;
+    let advance = |c: char| font.advance(font.glyph(c as u32));
+    let expected = advance('A') + 2 * advance('g') + advance('.');
+    // 'A' 1401, 'g' 1300, '.' 651 units at 16/2048: 11, 10, 5.
+    assert_eq!((advance('A'), advance('g'), advance('.')), (11, 10, 5));
+    let n = wide(&mut memory, 0x600, "Agg.");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]), 1);
+    assert_eq!(i32s(&mut memory, 0x700, 2), [expected, 19]);
+    let _ = memory.write_bytes(0x680, b"Agg.");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[hdc, 0x680, 4, 0x700]), 1);
+    assert_eq!(i32s(&mut memory, 0x700, 2), [expected, 19]);
+    // GetTextExtentExPoint: the running extents, and what fits in 25.
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentExPointA", &[hdc, 0x680, 4, 25, 0x740, 0x750, 0x770]), 1);
+    assert_eq!(i32s(&mut memory, 0x750, 4), [11, 21, 31, 36]);
+    assert_eq!(i32s(&mut memory, 0x740, 1), [2]);
+    // GetCharWidth(32) A and W, by character.
+    for name in ["GetCharWidth32W", "GetCharWidthW", "GetCharWidth32A", "GetCharWidthA"] {
+        assert_eq!(gdi(&ctx, &mut memory, name, &[hdc, 'f' as u32, 'h' as u32, 0x780]), 1, "{name}");
+        assert_eq!(i32s(&mut memory, 0x780, 3), [advance('f'), advance('g'), advance('h')], "{name}");
+    }
+    // 0xE9 is é in the code page.
+    assert_eq!(gdi(&ctx, &mut memory, "GetCharWidth32A", &[hdc, 0xE9, 0xE9, 0x780]), 1);
+    assert_eq!(i32s(&mut memory, 0x780, 1), [advance('\u{E9}')]);
+    // GetCharABCWidths: the glyph metrics' A, B and C, adding up to the advance.
+    assert_eq!(gdi(&ctx, &mut memory, "GetCharABCWidthsW", &[hdc, 'A' as u32, 'A' as u32, 0x780]), 1);
+    let abc = i32s(&mut memory, 0x780, 3);
+    let (a, b, c) = font.abc(font.glyph('A' as u32));
+    assert_eq!(abc, [a, b as i32, c]);
+    assert_eq!(abc.iter().sum::<i32>(), advance('A'));
+    // SetTextCharacterExtra adds its space after each character.
+    gdi(&ctx, &mut memory, "SetTextCharacterExtra", &[hdc, 2]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]), 1);
+    assert_eq!(i32s(&mut memory, 0x700, 1), [expected + 8]);
+}
+
+#[test]
+fn text_by_character_is_drawn_where_it_is_measured() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let n = wide(&mut memory, 0x600, "AV");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]), 1);
+    let width = i32s(&mut memory, 0x700, 1)[0];
+    white(&ctx, &mut memory, hdc);
+    assert_eq!(gdi(&ctx, &mut memory, "TextOutW", &[hdc, 2, 2, 0x600, n]), 1);
+    let (x0, y0, x1, y1, gray) = inked(&ctx, &mut memory, hdc).expect("drawn");
+    // Inside the cell: 'A' and 'V' are cap height (1493 units, 12 pixels)
+    // under the 15-pixel ascent.
+    assert!(x0 >= 2 && x1 < 2 + width && x1 - x0 >= width - 3, "drawn at {x0}..{x1} for {width}");
+    assert!(y0 >= 2 + 15 - 12 - 1 && y1 < 2 + 15, "rows {y0}..{y1}");
+    assert!(gray > 0, "smoothed");
+    // TextOutA, ExtTextOutA and ExtTextOutW draw the same pixels.
+    let shot = |memory: &mut Sparse| (0..48 * 64).map(|i| gdi(&ctx, memory, "GetPixel", &[hdc, i % 64, i / 64])).collect::<Vec<_>>();
+    let drawn = shot(&mut memory);
+    let _ = memory.write_bytes(0x680, b"AV");
+    for (name, args) in [("TextOutA", vec![hdc, 2, 2, 0x680, 2]), ("ExtTextOutA", vec![hdc, 2, 2, 0, 0, 0x680, 2, 0]), ("ExtTextOutW", vec![hdc, 2, 2, 0, 0, 0x600, 2, 0])] {
+        white(&ctx, &mut memory, hdc);
+        assert_eq!(gdi(&ctx, &mut memory, name, &args), 1);
+        assert!(shot(&mut memory) == drawn, "{name} draws as TextOutW");
+    }
+    // TA_UPDATECP: the current position moves by the measured width,
+    // with SetTextCharacterExtra's space too.
+    gdi(&ctx, &mut memory, "SetTextCharacterExtra", &[hdc, 3]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[hdc, 1]);
+    gdi(&ctx, &mut memory, "MoveToEx", &[hdc, 0, 0, 0]);
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32W", &[hdc, 0x600, n, 0x700]), 1);
+    let width = i32s(&mut memory, 0x700, 1)[0];
+    gdi(&ctx, &mut memory, "TextOutW", &[hdc, 0, 0, 0x600, n]);
+    gdi(&ctx, &mut memory, "GetCurrentPositionEx", &[hdc, 0x720]);
+    assert_eq!(i32s(&mut memory, 0x720, 2), [width, 0]);
+}
+
+#[test]
+fn draw_text_measures_and_draws_lines_in_the_truetype_font() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let rect = |memory: &mut Sparse, r: [i32; 4]| {
+        let bytes: Vec<u8> = r.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = memory.write_bytes(0x900, &bytes);
+    };
+    // DT_CALCRECT: as wide as the extent, a line of tmHeight per line.
+    let n = wide(&mut memory, 0x600, "Agg.\nA");
+    rect(&mut memory, [0, 0, 64, 48]);
+    assert_eq!(user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x600, n, 0x900, 0x400]), 38);
+    assert_eq!(i32s(&mut memory, 0x900, 4), [0, 0, 36, 38]);
+    let _ = memory.write_bytes(0x680, b"Agg.\nA\0");
+    rect(&mut memory, [0, 0, 64, 48]);
+    assert_eq!(user(&ctx, &mut memory, "DrawTextA", &[hdc, 0x680, u32::MAX, 0x900, 0x400]), 38);
+    assert_eq!(i32s(&mut memory, 0x900, 4), [0, 0, 36, 38]);
+    // Drawn: centred in the rectangle, the ink within the measured line.
+    white(&ctx, &mut memory, hdc);
+    let n = wide(&mut memory, 0x600, "Agg.");
+    rect(&mut memory, [0, 4, 64, 40]);
+    assert_eq!(user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x600, n, 0x900, 0x21]), 19); // DT_CENTER | DT_SINGLELINE
+    let (x0, y0, x1, y1, _) = inked(&ctx, &mut memory, hdc).expect("drawn");
+    let left = (64 - 36) / 2;
+    assert!(x0 >= left && x1 < left + 36 && y0 >= 4 && y1 < 4 + 19, "drawn at {x0},{y0} - {x1},{y1}");
+    // Clipped to the rectangle without DT_NOCLIP.
+    white(&ctx, &mut memory, hdc);
+    rect(&mut memory, [0, 4, 15, 40]);
+    user(&ctx, &mut memory, "DrawTextW", &[hdc, 0x600, n, 0x900, 0x20]);
+    let (_, _, x1, _, _) = inked(&ctx, &mut memory, hdc).expect("drawn");
+    assert!(x1 < 15);
+}
+
+#[test]
+fn a_face_without_bold_is_emboldened_a_pixel_wider() {
+    let db = fonts::db();
+    let state = State::default();
+    let regular = Font::realize_in(db, &state, &logfont("Symbol", 400, false)).expect("Symbol");
+    if regular.face.weight > 550 || !regular.face.full_name.contains("Symbol") {
+        eprintln!("skipping: no regular-only Symbol face");
+        return;
+    }
+    let mut lf = logfont("Symbol", 700, false);
+    lf.height = -16;
+    let bold = Font::realize_in(db, &state, &lf).unwrap();
+    lf.weight = 400;
+    let regular = Font::realize_in(db, &state, &lf).unwrap();
+    assert!(bold.bold && !regular.bold);
+    let glyph = regular.glyph('S' as u32);
+    assert_ne!(glyph, 0);
+    assert_eq!(bold.advance(glyph), regular.advance(glyph) + 1);
+    let (tm_bold, tm) = (bold.text_metrics(), regular.text_metrics());
+    assert_eq!((tm_bold.weight, tm_bold.average_width, tm_bold.max_width, tm_bold.height), (700, tm.average_width + 1, tm.max_width + 1, tm.height));
+    let (gb, gr) = (bold.glyph_metrics(glyph, None, false), regular.glyph_metrics(glyph, None, false));
+    assert_eq!((gb.black.0, gb.increment.0, gb.origin), (gr.black.0 + 1, gr.increment.0 + 1, gr.origin));
+    // A face with its own bold is not emboldened.
+    let dejavu = Font::realize_in(db, &state, &logfont("DejaVu Sans", 700, false)).unwrap();
+    assert!(!dejavu.bold && dejavu.face.weight >= 600);
+}
+
+#[test]
+fn tahomas_vdmx_gives_the_em_and_cell_of_a_height() {
+    let db = fonts::db();
+    let state = State::default();
+    let at = |height: i32| {
+        let mut lf = logfont("Tahoma", 400, false);
+        lf.height = height;
+        Font::realize_in(db, &state, &lf).unwrap()
+    };
+    if at(-12).data.table(b"VDMX").is_none() {
+        eprintln!("skipping: no Tahoma with a VDMX table");
+        return;
+    }
+    // VDMX (1:1): ppem 12 → yMax 13, yMin -3; 15 → 16, -4; 16 → 17, -4.
+    // A cell of 20 is the largest em whose cell fits: 15 (16 + 4), not
+    // the 17 that 20 · 2048 / (2049 + 423) rounds to.
+    let font = at(20);
+    assert_eq!(font.ppem, 15.0);
+    let tm = font.text_metrics();
+    assert_eq!((tm.height, tm.ascent, tm.descent, tm.internal_leading), (20, 16, 4, 5));
+    // An em of 12 takes its record's cell: 16, not 12 + 2.
+    let tm = at(-12).text_metrics();
+    assert_eq!((tm.height, tm.ascent, tm.descent, tm.internal_leading), (16, 13, 3, 4));
+    // GetTextMetrics and the outline metrics agree.
+    assert_eq!(at(-12).outline_text_metrics(true, false)[4..64], tm.bytes_w()[..]);
+}

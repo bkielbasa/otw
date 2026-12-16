@@ -136,7 +136,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetTextCharsetInfo" | "TranslateCharsetInfo" => 3,
         "CreateSemaphoreA" | "CreateSemaphoreW" | "FindResourceExA" | "DdeInitializeA"
         | "DdeInitializeW" | "DdeConnect" | "DdeGetData" | "DdeNameService"
-        | "ChildWindowFromPointEx" | "GetCharWidthW" | "GetCharWidth32W" => 4,
+        | "ChildWindowFromPointEx" | "GetCharWidthW" | "GetCharWidth32W" | "GetCharWidth32A" => 4,
         "GetStringTypeExA" | "EnumResourceLanguagesA" | "EnumResourceLanguagesW"
         | "DdeQueryStringA" | "DdeQueryStringW" | "CopyImage" => 5,
         "ThunkConnect32" => 6,
@@ -877,7 +877,7 @@ pub fn dispatch(
             let bits = u16::from_le_bytes([data[18], data[19]]) as u32;
             call(ctx, memory, "GDI32.dll", "CreateBitmap", &[u32_at(4), u32_at(8), planes, bits, u32_at(20)])
         }
-        "GetCharWidthW" | "GetCharWidth32W" => call(ctx, memory, "GDI32.dll", "GetCharWidthA", args),
+        "GetCharWidthW" | "GetCharWidth32W" | "GetCharWidth32A" => call(ctx, memory, "GDI32.dll", "GetCharWidthA", args),
         "GetTextCharsetInfo" => {
             if args[1] != 0 {
                 let _ = memory.write_bytes(args[1], &[0; 24]);
