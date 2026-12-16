@@ -9,6 +9,10 @@ app-center search <query> [--limit N]
 app-center show <id> [--version V] [--arch x64|x86] [--versions]
 app-center download <id> [--version V] [--arch x64|x86] [--dir PATH] [--any-type]
 app-center update
+app-center list
+app-center install <id> [--version V] [--arch x64|x86]
+app-center upgrade [<id> | --all]
+app-center pin <id> | unpin <id> | skip <id> [--version V]
 ```
 
 `<id>` is a package identifier (`7zip.7zip`, any case) or a moniker or name
@@ -24,6 +28,60 @@ Saved /tmp/dl/7z2606-x64.exe (1.6 MiB in 0.7s)
 SHA-256 verified: 9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec
 Silent install switch: /S
 ```
+
+## Keeping programs up to date
+
+`list` shows the installed programs (the uninstall registry: the
+machine's, its 32-bit view under `WOW6432Node`, and the user's) with the
+package each one is and the newer version, if there is one. `upgrade`
+lists the programs that can be updated; `upgrade <id>` or `upgrade --all`
+updates them. `install` installs a package unattended.
+
+```
+$ app-center upgrade
+Name                     Id                   Version  Available
+-------------------------------------------------------------------
+Notepad++ (64-bit x64)   Notepad++.Notepad++  8.9.8    8.9.9.1
+1 can be updated: app-center upgrade --all, or app-center upgrade <id>.
+```
+
+A program is matched to its package as winget matches it (`src/upgrade.rs`):
+
+1. what the App Center installed itself (it notes the package, version and
+   uninstall key in `state.tsv`, in `APP_CENTER_DATA` or
+   `%LOCALAPPDATA%\AppCenter`);
+2. the uninstall key's name, which is a Windows Installer product code or
+   a name the installer chose ("Notepad++"), or an upgrade code, against
+   the index's `productcodes2` and `upgradecodes2`;
+3. its `DisplayName` and `Publisher`, normalized by winget's rules
+   (`src/normalize.rs`: architecture, locale, versions, brackets, paths and
+   legal-entity suffixes go, "Mozilla Firefox 161.0 (x64 en-US)" is
+   `mozillafirefox`), both found for the same package in `norm_names2` and
+   `norm_publishers2`. The normalizer agrees with the index for 17,415 of
+   its 17,416 package names (`APP_CENTER_INDEX_DB=index.db cargo test
+   agrees_with -- --ignored`).
+
+Two packages for one program is no match. The newest version is newer
+when winget's version ordering says so, against the registry versions the
+index gives for the package (`arp_max_version`) where it has them; a
+program without a `DisplayVersion` is not offered an update.
+
+Updating downloads the newest version's installer, of the same kind as
+the installed one (the one whose `ProductCode` is the program's key, else a
+Windows Installer package for a Windows Installer product and an installer
+that runs directly otherwise) and the same architecture (x86 for a
+program in the 32-bit view), checks its SHA-256, runs it silently with
+the manifest's switch or the type's own (NSIS `/S`, Inno Setup `/SP-
+/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, Burn and Windows Installer
+`/quiet /norestart`, the manifest's `Custom` and `Upgrade` switches added),
+through `ShellExecuteEx` (so User Account Control asks where the installer
+wants an administrator) and waits for it. Then it reads the registry
+again and records the program. An `exe` installer without a silent switch
+in its manifest is not run.
+
+`pin` keeps `upgrade --all` away from a package (an `upgrade <id>` still
+updates it); `skip` passes over one version, and a newer one is offered
+again.
 
 ## The graphical App Center
 
@@ -139,6 +197,8 @@ and `src/bin/app-center-gui/` a thin Win32 front end.
 | `select` | installer selection |
 | `download`, `hash` | streaming download with SHA-256 verification, cancellable |
 | `details` | a package's manifest, versions and chosen installer in one owned value |
+| `upgrade`, `normalize` | installed programs matched to packages, updates, silent installs, the App Center's state |
+| `winsys` | (Windows) the uninstall registry and running installers |
 | `cli` | argument parsing |
 | `ui::app` | the GUI's state machine: input and worker events in, effects and view models out |
 | `ui::layout`, `ui::scroll`, `ui::geom` | window layout, list selection and scrolling, hit testing |
