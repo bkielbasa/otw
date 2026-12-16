@@ -2032,12 +2032,12 @@ mod access_tests {
     #[test]
     fn a_32_bit_program_finds_its_system_files_in_either_folder() {
         let drive = drive("wow64-files");
-        for dir in ["WINDOWS/SYSTEM", "WINDOWS/SysWOW64", "WINDOWS/System32"] {
+        for dir in ["WINDOWS/SYSTEM", "WINDOWS/SysWOW64", "WINDOWS/system32"] {
             std::fs::create_dir_all(drive.0.join(dir)).unwrap();
         }
         std::fs::write(drive.0.join("WINDOWS/SysWOW64/new32.dll"), b"MZ").unwrap();
         std::fs::write(drive.0.join("WINDOWS/SYSTEM/old32.dll"), b"MZ").unwrap();
-        std::fs::write(drive.0.join("WINDOWS/System32/real.dll"), b"MZ").unwrap();
+        std::fs::write(drive.0.join("WINDOWS/system32/real.dll"), b"MZ").unwrap();
         // A PE32+ image (PE header at 0x40, optional header magic 0x20B).
         let mut x64 = vec![0u8; 0x60];
         x64[..2].copy_from_slice(b"MZ");
@@ -2047,26 +2047,33 @@ mod access_tests {
         std::fs::write(drive.0.join("WINDOWS/SYSTEM/only64.dll"), &x64).unwrap();
         let ctx = context(Token::legacy());
         ctx.shared.borrow_mut().needs_nt = true;
-        let found = |ctx: &ApiContext, p: &str| resolve(ctx, p.as_bytes(), FileOp::Read).ok().filter(|h| h.exists());
-        assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\new32.dll"), Some(drive.0.join("WINDOWS/SysWOW64/new32.dll")));
-        assert_eq!(found(&ctx, "C:\\WINDOWS\\SysWOW64\\old32.dll"), Some(drive.0.join("WINDOWS/SYSTEM/old32.dll")));
-        assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\old32.dll"), Some(drive.0.join("WINDOWS/SYSTEM/old32.dll")));
+        // The drive's system folder is `system32`, as drive() makes it: a
+        // second `System32` beside it was a different folder on Linux (which
+        // one a lookup took depended on the order the folder listed) and the
+        // same one on the Mac. Paths are compared without case: on a
+        // case-insensitive host file system a path in the guest's case
+        // already names the file, and the lookup keeps that spelling.
+        let fold = |p: std::path::PathBuf| p.to_string_lossy().to_lowercase();
+        let found = |ctx: &ApiContext, p: &str| resolve(ctx, p.as_bytes(), FileOp::Read).ok().filter(|h| h.exists()).map(fold);
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\new32.dll"), Some(fold(drive.0.join("WINDOWS/SysWOW64/new32.dll"))));
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\SysWOW64\\old32.dll"), Some(fold(drive.0.join("WINDOWS/SYSTEM/old32.dll"))));
+        assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\old32.dll"), Some(fold(drive.0.join("WINDOWS/SYSTEM/old32.dll"))));
         assert_eq!(found(&ctx, "C:\\WINDOWS\\SysWOW64\\only64.dll"), None);
         assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\real.dll"), None);
         // Writing is not redirected to the other folder.
-        assert_eq!(resolve(&ctx, b"C:\\WINDOWS\\SysWOW64\\old32.dll", FileOp::Write).unwrap(), drive.0.join("WINDOWS/SysWOW64/old32.dll"));
+        assert_eq!(resolve(&ctx, b"C:\\WINDOWS\\SysWOW64\\old32.dll", FileOp::Write).map(fold).unwrap(), fold(drive.0.join("WINDOWS/SysWOW64/old32.dll")));
         // Past the redirector (Windows Installer's writes): the path itself.
-        assert_eq!(resolve_unredirected(&ctx, b"C:\\WINDOWS\\System32\\real.dll", FileOp::Read).unwrap(), drive.0.join("WINDOWS/System32/real.dll"));
+        assert_eq!(resolve_unredirected(&ctx, b"C:\\WINDOWS\\System32\\real.dll", FileOp::Read).map(fold).unwrap(), fold(drive.0.join("WINDOWS/system32/real.dll")));
         // A Windows 95 program: no System32 redirection; its SYSTEM shows
         // SysWOW64's 32-bit files.
         let old = context(Token::legacy());
-        assert_eq!(found(&old, "C:\\WINDOWS\\System32\\real.dll"), Some(drive.0.join("WINDOWS/System32/real.dll")));
-        assert_eq!(found(&old, "C:\\WINDOWS\\SYSTEM\\new32.dll"), Some(drive.0.join("WINDOWS/SysWOW64/new32.dll")));
+        assert_eq!(found(&old, "C:\\WINDOWS\\System32\\real.dll"), Some(fold(drive.0.join("WINDOWS/system32/real.dll"))));
+        assert_eq!(found(&old, "C:\\WINDOWS\\SYSTEM\\new32.dll"), Some(fold(drive.0.join("WINDOWS/SysWOW64/new32.dll"))));
         // A 64-bit program: neither.
         let x64 = context(Token::legacy());
         x64.shared.borrow_mut().x64 = true;
         assert_eq!(found(&x64, "C:\\WINDOWS\\SYSTEM\\new32.dll"), None);
-        assert_eq!(found(&x64, "C:\\WINDOWS\\System32\\real.dll"), Some(drive.0.join("WINDOWS/System32/real.dll")));
+        assert_eq!(found(&x64, "C:\\WINDOWS\\System32\\real.dll"), Some(fold(drive.0.join("WINDOWS/system32/real.dll"))));
     }
 
     #[test]
