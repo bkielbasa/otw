@@ -386,6 +386,10 @@ impl System for OtwSystem<'_> {
         });
         self.write(link, &bytes)
     }
+    fn free_space(&mut self, path: &str) -> Option<(u64, u32)> {
+        let letter = path.bytes().next().filter(u8::is_ascii_alphabetic)?.to_ascii_uppercase();
+        crate::win32::crt::drive_space(letter).map(|(free, _, cluster)| (free, cluster))
+    }
     fn now(&mut self) -> [u16; 6] {
         let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let days = (seconds / 86_400) as i64;
@@ -508,6 +512,13 @@ pub struct Job {
     deferred: Option<Action>,
     /// The program a custom action started, waited for.
     program: Option<u32>,
+    /// msiexec's progress window, if it shows one.
+    ui: Option<Shown>,
+    /// msiexec's own install, in a process of its own: the desktop may
+    /// look at it now and then while the install runs in its one call
+    /// (#482), and when it last did.
+    own: bool,
+    breathed: Option<std::time::Instant>,
 }
 
 impl std::fmt::Debug for Job {
@@ -556,6 +567,9 @@ impl Job {
             finished: None,
             deferred: None,
             program: None,
+            ui: None,
+            own: false,
+            breathed: None,
         }
     }
 
@@ -615,9 +629,17 @@ impl Job {
                 return Action::Call(external.handler, vec![external.context, kind, argument]);
             }
             if let Some(code) = self.finished {
+                if let Some(ui) = self.ui.take() {
+                    ui.window.close(ctx, memory);
+                }
                 return self.done(ctx, code);
             }
-            let step = self.session.borrow_mut().step(&mut sys);
+            let step = if self.own {
+                let mut shown = Showing { sys: OtwSystem { ctx }, memory: &mut *memory, ui: self.ui.as_mut(), breathed: &mut self.breathed };
+                self.session.borrow_mut().step(&mut shown)
+            } else {
+                self.session.borrow_mut().step(&mut sys)
+            };
             if let Step::Custom { action, kind, source, target } = &step {
                 let ignore = kind & 0x40 != 0;
                 match self.custom_call(ctx, memory, action, *kind, source, target) {
@@ -753,6 +775,146 @@ impl Job {
     }
 }
 
+/// msiexec's progress window over an install (#482): what is being
+/// copied and how much of it, kept up to date while the install runs
+/// inside msiexec's one call.
+pub struct Shown {
+    window: crate::win32::controls::ProgressWindow,
+    /// The package's files' bytes, and those written so far.
+    total: u64,
+    done: u64,
+    /// The file last written.
+    name: String,
+    /// When the window was last brought up to date.
+    last: Option<std::time::Instant>,
+    cancelled: bool,
+}
+
+impl Shown {
+    fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: &Session, doing: &str) -> Option<Self> {
+        let total: u64 = session.db.records("File").iter().map(|r| r.int("FileSize").unwrap_or(0).max(0) as u64).sum();
+        let text = format!("{doing} {}.", session.prop("ProductName"));
+        let window = crate::win32::controls::ProgressWindow::open(ctx, memory, session.prop("ProductName").as_bytes(), text.as_bytes())?;
+        Some(Shown { window, total, done: 0, name: String::new(), last: None, cancelled: false })
+    }
+
+    /// `written` more bytes of the file at `path` (none: still at the
+    /// last one): shown at most ten times a second. Whether the user
+    /// cancelled.
+    fn wrote(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, path: Option<&str>, written: u64) -> bool {
+        self.done += written;
+        if let Some(path) = path {
+            self.name = path.rsplit('\\').next().unwrap_or(path).to_string();
+        }
+        let now = std::time::Instant::now();
+        if self.last.is_some_and(|last| now.duration_since(last) < std::time::Duration::from_millis(100)) {
+            return self.cancelled;
+        }
+        self.last = Some(now);
+        let permille = (self.done.saturating_mul(1000) / self.total.max(1)).min(1000) as u32;
+        let detail = format!("Copying new files: {}", self.name);
+        self.cancelled |= self.window.update(ctx, memory, detail.as_bytes(), permille);
+        self.cancelled
+    }
+}
+
+/// OTW's drive and registry for msiexec's own install: its progress
+/// window kept up to date as files are written, and the desktop let in
+/// now and then. The install runs inside one call, which holds msiexec's
+/// lock, and the desktop takes each program's lock to look at its
+/// windows: LibreOffice's install froze the whole screen, the User
+/// Account Control screen still up, for the minutes it ran (#482).
+struct Showing<'a, 'b> {
+    sys: OtwSystem<'a>,
+    memory: &'b mut dyn GuestMemory,
+    ui: Option<&'b mut Shown>,
+    breathed: &'b mut Option<std::time::Instant>,
+}
+
+/// How often msiexec's install lets the desktop in.
+const BREATH: std::time::Duration = std::time::Duration::from_millis(30);
+
+impl System for Showing<'_, '_> {
+    fn read(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.sys.read(path)
+    }
+    fn write(&mut self, path: &str, data: &[u8]) -> Result<(), u32> {
+        // Cancel: the install stops and is undone (ERROR_INSTALL_USEREXIT).
+        if let Some(ui) = self.ui.as_deref_mut() {
+            if ui.wrote(self.sys.ctx, &mut *self.memory, Some(path), data.len() as u64) {
+                return Err(engine::ERROR_INSTALL_USEREXIT);
+            }
+        }
+        let written = self.sys.write(path, data);
+        self.breathe();
+        written
+    }
+    fn breathe(&mut self) {
+        let now = std::time::Instant::now();
+        if self.breathed.is_some_and(|last| now.duration_since(last) < BREATH) {
+            return;
+        }
+        *self.breathed = Some(now);
+        if let Some(ui) = self.ui.as_deref_mut() {
+            ui.wrote(self.sys.ctx, &mut *self.memory, None, 0);
+        }
+        // The lock given up for a moment: a desktop waiting for it takes
+        // it first.
+        crate::win32::slow::blocking(self.sys.ctx, || ());
+    }
+    fn delete(&mut self, path: &str) -> bool {
+        self.sys.delete(path)
+    }
+    fn create_dir(&mut self, path: &str) -> Result<(), u32> {
+        self.sys.create_dir(path)
+    }
+    fn remove_dir(&mut self, path: &str) -> bool {
+        self.sys.remove_dir(path)
+    }
+    fn exists(&mut self, path: &str) -> bool {
+        self.sys.exists(path)
+    }
+    fn list(&mut self, dir: &str, pattern: &str) -> Vec<String> {
+        self.sys.list(dir, pattern)
+    }
+    fn reg_get(&mut self, key: &str, name: &str) -> Option<(u32, Vec<u8>)> {
+        self.sys.reg_get(key, name)
+    }
+    fn reg_set(&mut self, key: &str, name: &str, kind: u32, data: &[u8]) {
+        self.sys.reg_set(key, name, kind, data)
+    }
+    fn reg_create(&mut self, key: &str) {
+        self.sys.reg_create(key)
+    }
+    fn reg_delete_value(&mut self, key: &str, name: &str) {
+        self.sys.reg_delete_value(key, name)
+    }
+    fn reg_delete_tree(&mut self, key: &str) {
+        self.sys.reg_delete_tree(key)
+    }
+    fn reg_subkeys(&mut self, key: &str) -> Vec<String> {
+        self.sys.reg_subkeys(key)
+    }
+    fn reg_value_names(&mut self, key: &str) -> Vec<String> {
+        self.sys.reg_value_names(key)
+    }
+    fn env(&mut self, name: &str) -> Option<String> {
+        self.sys.env(name)
+    }
+    fn set_env(&mut self, name: &str, value: Option<&str>) {
+        self.sys.set_env(name, value)
+    }
+    fn shortcut(&mut self, link: &str, target: &str, arguments: &str, description: &str, directory: &str) -> Result<(), u32> {
+        self.sys.shortcut(link, target, arguments, description, directory)
+    }
+    fn now(&mut self) -> [u16; 6] {
+        self.sys.now()
+    }
+    fn free_space(&mut self, path: &str) -> Option<(u64, u32)> {
+        self.sys.free_space(path)
+    }
+}
+
 /// Open a package for a session: its database, read as the process may.
 fn open_package(ctx: &ApiContext, path: &str) -> Result<Database, u32> {
     let mut sys = OtwSystem { ctx };
@@ -771,13 +933,19 @@ fn open_package(ctx: &ApiContext, path: &str) -> Result<Database, u32> {
     })
 }
 
-/// Copy a package to `C:\WINDOWS\Installer` (where removal finds it).
-fn cache_package(ctx: &ApiContext, path: &str, code: &str) -> Option<String> {
+/// Copy a package to `C:\WINDOWS\Installer` (where removal finds it):
+/// without its embedded cabinets, as Windows Installer caches it (#482: a
+/// copy of LibreOffice's whole 376 MB package filled the drive). A repair
+/// finds its files at the source it was installed from.
+fn cache_package(ctx: &ApiContext, db: &Database, path: &str, code: &str) -> Option<String> {
     let mut sys = OtwSystem { ctx };
     if let Some(existing) = products::info(&mut sys, code, "LocalPackage").filter(|p| sys.exists(p)) {
         return Some(existing);
     }
-    let bytes = sys.read(path)?;
+    let bytes = match db.without_streams(&db.embedded_cabinets()) {
+        Some(bytes) => bytes,
+        None => sys.read(path)?,
+    };
     let digest = crate::win32::cryptapi::sha1(code.as_bytes());
     let name = format!("C:\\WINDOWS\\Installer\\{:02x}{:02x}{:02x}{:02x}.msi", digest[0], digest[1], digest[2], digest[3]);
     sys.write(&name, &bytes).ok()?;
@@ -798,7 +966,7 @@ fn install(ctx: &ApiContext, path: &str, command: &str) -> Result<Job, u32> {
         properties.push(("ProductState".into(), "-1".into()));
     }
     if !removing {
-        if let Some(cached) = cache_package(ctx, path, &code) {
+        if let Some(cached) = cache_package(ctx, &db, path, &code) {
             properties.push(("OTW_LocalPackage".into(), cached));
         }
     }
@@ -830,10 +998,15 @@ fn configure(ctx: &ApiContext, code: &str, state: u32, command: &str) -> Result<
 }
 
 /// Install a package (or do what its properties ask) to the end, from
-/// inside the call: msiexec's.
-pub fn install_package(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, command: &str) -> u32 {
+/// inside the call: msiexec's (`by_msiexec`: whether it shows its
+/// progress window), or MsiInstallProductA's (None).
+pub fn install_package(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, command: &str, by_msiexec: Option<bool>) -> u32 {
     match install(ctx, path, command) {
         Ok(mut job) => {
+            job.own = by_msiexec.is_some();
+            if by_msiexec == Some(true) {
+                job.ui = Shown::open(ctx, memory, &job.session.borrow(), "Please wait while Windows Installer installs");
+            }
             let first = job.step(ctx, memory, 0);
             jobs::run(ctx, memory, Box::new(job), first)
         }
@@ -842,7 +1015,7 @@ pub fn install_package(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &st
 }
 
 /// Remove an installed product (by its code, or its package's path).
-pub fn remove_product(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: &str, command: &str) -> u32 {
+pub fn remove_product(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: &str, command: &str, by_msiexec: Option<bool>) -> u32 {
     let started = if target.starts_with('{') {
         configure(ctx, target, INSTALLSTATE_ABSENT, command)
     } else {
@@ -850,6 +1023,10 @@ pub fn remove_product(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: &s
     };
     match started {
         Ok(mut job) => {
+            job.own = by_msiexec.is_some();
+            if by_msiexec == Some(true) {
+                job.ui = Shown::open(ctx, memory, &job.session.borrow(), "Please wait while Windows Installer removes");
+            }
             let first = job.step(ctx, memory, 0);
             jobs::run(ctx, memory, Box::new(job), first)
         }
@@ -1045,7 +1222,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "MsiInstallProductW" | "MsiConfigureProductExW" | "MsiConfigureProductW" => jobs::call_directly(ctx, memory, name, args),
         "MsiInstallProductA" => {
             let (path, command) = (read_text(memory, args[0], false), read_text(memory, args[1], false));
-            install_package(ctx, memory, &path, &command)
+            install_package(ctx, memory, &path, &command, None)
         }
         // ── What is installed ──
         "MsiQueryProductStateW" | "MsiQueryProductStateA" => {
@@ -1316,6 +1493,27 @@ mod tests {
         assert_eq!(call(&mut memory, "MsiSetExternalUIW", &[0x2000, 0xFFFF_FFFF, 7]), 0x1000);
         assert_eq!(call(&mut memory, "MsiSetExternalUIRecord", &[0x3000, 0xFFFF_FFFF, 7, 0x10]), 0);
         assert!(ctx.shared.borrow().ext.get::<MsiState>().external.unwrap().record);
+    }
+
+    /// #482: msiexec's install runs inside one call, with msiexec's lock;
+    /// the desktop takes that lock to look at its windows. Now and then
+    /// (every `BREATH`) the install gives it up for a moment, or the whole
+    /// screen froze while LibreOffice installed.
+    #[test]
+    fn msiexecs_install_lets_the_desktop_in_now_and_then() {
+        let ctx = ApiContext::default();
+        let (_hold, _) = crate::win32::slow::testing::enter(&ctx, "msiexec");
+        let mut memory = Sparse::new(4);
+        let mut breathed = None;
+        let mut sys = Showing { sys: OtwSystem { ctx: &ctx }, memory: &mut memory, ui: None, breathed: &mut breathed };
+        sys.breathe();
+        assert_eq!(crate::win32::slow::take_released(), [true], "given up");
+        assert!(crate::kernel::lock::holding(), "and taken back");
+        sys.breathe();
+        assert!(crate::win32::slow::take_released().is_empty(), "not again so soon");
+        std::thread::sleep(BREATH);
+        sys.breathe();
+        assert_eq!(crate::win32::slow::take_released(), [true]);
     }
 
     #[test]

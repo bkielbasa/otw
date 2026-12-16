@@ -404,6 +404,38 @@ impl Database {
         self.tables.get(name).map(|t| t.records().collect()).unwrap_or_default()
     }
 
+    /// The package without the root streams `skip` (by decoded name), as a
+    /// compound file: what Windows Installer caches is the package without
+    /// its embedded cabinets (#482: LibreOffice's 376 MB package is a
+    /// database of a few MB, its language transforms (storages) and its
+    /// cabinet).
+    pub fn without_streams(&self, skip: &[String]) -> Option<Vec<u8>> {
+        fn nodes(file: &Cfb, storage: usize, skip: &[String], depth: u32) -> Option<Vec<cfb::Node>> {
+            // A storage inside itself (a corrupt file): given up.
+            if depth > 16 {
+                return None;
+            }
+            let mut out = Vec::new();
+            for index in file.children(storage) {
+                let entry = &file.entries[index];
+                match entry.kind {
+                    cfb::STREAM if storage == 0 && skip.iter().any(|name| *name == decode_name(&entry.name)) => {}
+                    cfb::STREAM => out.push(cfb::Node::Stream(entry.name.clone(), file.read(index).ok()?)),
+                    cfb::STORAGE => out.push(cfb::Node::Storage(entry.name.clone(), entry.clsid, nodes(file, index, &[], depth + 1)?)),
+                    _ => return None,
+                }
+            }
+            Some(out)
+        }
+        let root = nodes(&self.file, 0, skip, 0)?;
+        Some(cfb::build_tree(&root, self.file.entries.first()?.clsid))
+    }
+
+    /// The embedded cabinets' stream names (`Media` rows' `#name`).
+    pub fn embedded_cabinets(&self) -> Vec<String> {
+        self.records("Media").iter().filter_map(|r| r.str("Cabinet").strip_prefix('#').map(String::from)).collect()
+    }
+
     /// The names of the streams.
     pub fn stream_names(&self) -> impl Iterator<Item = &String> {
         self.streams.keys()

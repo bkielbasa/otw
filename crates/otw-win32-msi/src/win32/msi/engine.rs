@@ -32,7 +32,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     rc::Rc,
 };
 
@@ -82,6 +82,15 @@ pub trait System {
     fn shortcut(&mut self, link: &str, target: &str, arguments: &str, description: &str, directory: &str) -> Result<(), u32>;
     /// Local time: year, month, day, hour, minute, second.
     fn now(&mut self) -> [u16; 6];
+    /// The bytes free on the volume holding `path` and the bytes of its
+    /// clusters (what a file takes at the least), if it says.
+    fn free_space(&mut self, _path: &str) -> Option<(u64, u32)> {
+        None
+    }
+    /// A moment in a long step (a cabinet's block unpacked, a file
+    /// written) where the system may do other work: let the desktop
+    /// look at the program, bring a progress window up to date.
+    fn breathe(&mut self) {}
     /// The registry string of a key's value, if it is one.
     fn reg_string(&mut self, key: &str, name: &str) -> Option<String> {
         let (kind, data) = self.reg_get(key, name)?;
@@ -147,6 +156,99 @@ pub struct FeatureState {
     pub installed: bool,
 }
 
+/// Where a file to install comes from.
+#[derive(Clone, Debug)]
+enum Source {
+    /// A cabinet's folder, at `offset` in its unpacked data.
+    Cabinet { cabinet: String, folder: usize, offset: u32, length: u32 },
+    /// A file beside the package (its source tree).
+    Loose(String),
+}
+
+/// A file InstallFiles copies: to `dir` as `name`.
+#[derive(Clone, Debug)]
+struct FileCopy {
+    dir: String,
+    name: String,
+    size: i32,
+    version: String,
+    source: Source,
+}
+
+/// The files of one cabinet folder, filled from its unpacked data as it
+/// comes: only the files being filled are held.
+struct Feed<'a> {
+    group: &'a [FileCopy],
+    /// The files by where they start in the folder.
+    order: Vec<usize>,
+    /// The next file of `order` not started yet.
+    next: usize,
+    /// The files started: their bytes so far.
+    active: Vec<(usize, Vec<u8>)>,
+    done: usize,
+    failure: Option<u32>,
+    /// Where the next chunk starts in the folder.
+    position: u64,
+}
+
+impl<'a> Feed<'a> {
+    fn new(group: &'a [FileCopy]) -> Self {
+        let mut order: Vec<usize> = (0..group.len()).collect();
+        order.sort_by_key(|&n| Self::range(&group[n]).0);
+        Feed { group, order, next: 0, active: Vec::new(), done: 0, failure: None, position: 0 }
+    }
+
+    fn range(copy: &FileCopy) -> (u64, u64) {
+        match copy.source {
+            Source::Cabinet { offset, length, .. } => (offset as u64, offset as u64 + length as u64),
+            Source::Loose(_) => (0, 0),
+        }
+    }
+
+    /// The folder's next `chunk`: the files it completes are written.
+    /// Whether more is wanted.
+    fn deliver(&mut self, session: &mut Session, sys: &mut dyn System, chunk: &[u8]) -> bool {
+        let end = self.position + chunk.len() as u64;
+        // Files that start by the chunk's end: an empty one is complete.
+        while self.next < self.order.len() && Self::range(&self.group[self.order[self.next]]).0 <= end {
+            let n = self.order[self.next];
+            let (start, stop) = Self::range(&self.group[n]);
+            self.next += 1;
+            if start == stop {
+                if let Err(code) = session.place(sys, &self.group[n], &[]) {
+                    self.failure = Some(code);
+                    return false;
+                }
+                self.done += 1;
+                continue;
+            }
+            // The size is the cabinet's word: grown as the bytes come.
+            self.active.push((n, Vec::with_capacity((stop - start).min(1 << 20) as usize)));
+        }
+        let mut k = 0;
+        while k < self.active.len() {
+            let n = self.active[k].0;
+            let (start, stop) = Self::range(&self.group[n]);
+            let (from, to) = (start.max(self.position), stop.min(end));
+            if from < to {
+                self.active[k].1.extend_from_slice(&chunk[(from - self.position) as usize..(to - self.position) as usize]);
+            }
+            if self.active[k].1.len() as u64 == stop - start {
+                let (_, data) = self.active.swap_remove(k);
+                if let Err(code) = session.place(sys, &self.group[n], &data) {
+                    self.failure = Some(code);
+                    return false;
+                }
+                self.done += 1;
+            } else {
+                k += 1;
+            }
+        }
+        self.position = end;
+        self.done < self.group.len()
+    }
+}
+
 /// A change to undo if the install fails.
 #[derive(Clone, Debug)]
 enum Undo {
@@ -175,6 +277,8 @@ pub struct Session {
     pub messages: Vec<Message>,
     pub log: Vec<String>,
     undo: Vec<Undo>,
+    /// The File table by key: its component and long name.
+    files: core::cell::OnceCell<HashMap<String, (String, String)>>,
     /// The actions left to run, in order.
     queue: Vec<(String, String)>,
     result: u32,
@@ -256,6 +360,7 @@ impl Session {
             messages: Vec::new(),
             log: Vec::new(),
             undo: Vec::new(),
+            files: core::cell::OnceCell::new(),
             queue: Vec::new(),
             result: ERROR_SUCCESS,
             reboot: false,
@@ -334,10 +439,16 @@ impl Session {
 
     /// The installed path of a file (by its `File` key).
     pub fn file_path(&self, key: &str) -> Option<String> {
-        let record = self.db.records("File").into_iter().find(|r| r.str("File") == key)?;
-        let component = self.components.get(record.str("Component_"))?;
+        // The File table by key, made once: LibreOffice's thousands of
+        // registry values name files (`[#file]`), each looked up in its
+        // 6000 rows before (#482).
+        let files = self.files.get_or_init(|| {
+            self.db.records("File").iter().map(|r| (r.str("File").to_string(), (r.str("Component_").to_string(), long_name(r.str("FileName")).to_string()))).collect()
+        });
+        let (component, name) = files.get(key)?;
+        let component = self.components.get(component)?;
         let dir = self.dirs.get(&component.directory)?;
-        Some(format!("{dir}{}", long_name(record.str("FileName"))))
+        Some(format!("{dir}{name}"))
     }
 
     /// The actions of a sequence table whose conditions hold, in order.
@@ -547,6 +658,7 @@ impl Session {
                     .map(|r| r.int("FileSize").unwrap_or(0) as i64)
                     .sum();
                 self.messages.push(Message::Progress([0, total.min(i32::MAX as i64) as i32 + 1000, 0, 0]));
+                self.check_space(sys)?;
             }
             "RemoveExistingProducts" => self.remove_existing(sys)?,
             "CreateFolders" => {
@@ -621,6 +733,49 @@ impl Session {
         }
         self.messages.push(Message::Progress([2, 1000, 0, 0]));
         Ok(Step::Next)
+    }
+
+    /// Whether the files to install fit on their volumes, as costing finds
+    /// before anything is written: Windows Installer stops there ("Out of
+    /// disk space"), not when a drive is full half-way (#482).
+    fn check_space(&mut self, sys: &mut dyn System) -> Result<(), u32> {
+        if self.removing() || !self.prop("REINSTALL").is_empty() || !self.prop("Installed").is_empty() {
+            return Ok(());
+        }
+        // Each volume's need: its files and the folders they go in, each
+        // in whole clusters of the volume (#482: LibreOffice's 1.35 GB of
+        // files took 1.7 GB in a drive C: of clusters of 32 KiB).
+        let mut files: BTreeMap<String, (Vec<u64>, BTreeSet<String>)> = BTreeMap::new();
+        for record in self.db.records("File") {
+            let Some(component) = self.components.get(record.str("Component_")).filter(|c| c.request == Request::Local) else { continue };
+            let Some(dir) = self.dirs.get(&component.directory) else { continue };
+            let volume = match dir.as_bytes() {
+                [letter, b':', ..] if letter.is_ascii_alphabetic() => format!("{}:", letter.to_ascii_uppercase() as char),
+                _ => continue,
+            };
+            let entry = files.entry(volume).or_default();
+            entry.0.push(record.int("FileSize").unwrap_or(0).max(0) as u64);
+            entry.1.insert(dir.to_ascii_lowercase());
+        }
+        for (volume, (sizes, dirs)) in files {
+            let Some((free, cluster)) = sys.free_space(&format!("{volume}\\")) else { continue };
+            let cluster = u64::from(cluster.max(512));
+            let new_dirs = dirs.iter().filter(|dir| !sys.exists(dir.trim_end_matches('\\'))).count() as u64;
+            let need = sizes.iter().map(|size| size.div_ceil(cluster) * cluster).sum::<u64>() + new_dirs * cluster;
+            self.note(format!("InstallValidate: {volume} needs {} KB of {} KB free", need / 1024, free / 1024));
+            if need > free {
+                self.set_prop("OutOfDiskSpace", "1");
+                let text = format!(
+                    "Out of disk space -- Volume: '{volume}'; required space: {} KB; available space: {} KB. Free some disk space and retry.",
+                    need / 1024,
+                    free / 1024
+                );
+                self.messages.push(Message::Error(text.clone()));
+                self.note(text);
+                return Err(ERROR_INSTALL_FAILURE);
+            }
+        }
+        Ok(())
     }
 
     fn custom(&mut self, action: &str, kind: u32, source: &str, target: &str) -> Result<Step, u32> {
@@ -842,14 +997,19 @@ impl Session {
             self.features.insert(name, FeatureState { parent: record.str("Feature_Parent").into(), level, request, installed });
         }
         let db = self.db.clone();
+        // Each component's features (LibreOffice: 6000 components, each
+        // compared with every row before, #482).
+        let mut features_of: HashMap<&str, Vec<&str>> = HashMap::new();
+        for row in db.records("FeatureComponents") {
+            features_of.entry(row.str("Component_")).or_default().push(row.str("Feature_"));
+        }
         for record in db.records("Component") {
             let name = record.str("Component").to_string();
-            let features: Vec<Request> = self
-                .db
-                .records("FeatureComponents")
-                .iter()
-                .filter(|r| r.str("Component_") == name)
-                .filter_map(|r| self.features.get(r.str("Feature_")).map(|f| f.request))
+            let features: Vec<Request> = features_of
+                .get(name.as_str())
+                .into_iter()
+                .flatten()
+                .filter_map(|feature| self.features.get(*feature).map(|f| f.request))
                 .collect();
             let attributes = record.int("Attributes").unwrap_or(0);
             let mut request = if features.contains(&Request::Local) {
@@ -894,13 +1054,17 @@ impl Session {
         }
         let source = self.prop("SourceDir");
         let set = if let Some(stream) = cabinet.strip_prefix('#') {
-            let data = self.db.raw_stream(stream).ok_or(ERROR_INSTALL_SOURCE_ABSENT)?;
-            CabSet::read(&data, |next| self.db.raw_stream(next).ok_or_else(|| CabError(format!("missing {next}"))))
+            // A cached package has none (#482): the one it came from has.
+            let data = match self.db.raw_stream(stream) {
+                Some(data) => data,
+                None => self.original_stream(sys, stream).ok_or(ERROR_INSTALL_SOURCE_ABSENT)?,
+            };
+            CabSet::read_owned(data, |next| self.db.raw_stream(next).ok_or_else(|| CabError(format!("missing {next}"))))
         } else {
             let data = sys.read(&format!("{source}{cabinet}")).ok_or_else(|| {
                 ERROR_INSTALL_SOURCE_ABSENT
             })?;
-            CabSet::read(&data, |next| sys.read(&format!("{source}{next}")).ok_or_else(|| CabError(format!("missing {next}"))))
+            CabSet::read_owned(data, |next| sys.read(&format!("{source}{next}")).ok_or_else(|| CabError(format!("missing {next}"))))
         };
         let set = set.map_err(|error| {
             if std::env::var_os("OTW_TRACE_MSI").is_some() {
@@ -910,6 +1074,17 @@ impl Session {
         })?;
         cache.insert(cabinet.clone(), set);
         Ok(cabinet)
+    }
+
+    /// A stream of the package the product was installed from (its
+    /// source), for a session on the cached package, which has no
+    /// embedded cabinets.
+    fn original_stream(&self, sys: &mut dyn System, stream: &str) -> Option<Vec<u8>> {
+        let code = self.product_code();
+        let source = products::info(sys, &code, "InstallSource").filter(|s| !s.is_empty())?;
+        let name = products::info(sys, &code, "PackageName").filter(|s| !s.is_empty())?;
+        let bytes = sys.read(&format!("{}{name}", with_slash(&source)))?;
+        Database::open(bytes).ok()?.raw_stream(stream)
     }
 
     fn install_files(&mut self, sys: &mut dyn System) -> Result<(), u32> {
@@ -932,47 +1107,105 @@ impl Session {
             .collect();
         files.sort_by_key(|f| f.0);
         let mut cabinets: HashMap<String, CabSet> = HashMap::new();
-        let mut folders: HashMap<(String, usize), Vec<u8>> = HashMap::new();
+        // Each cabinet's files by name.
+        let mut indexes: HashMap<String, HashMap<String, (usize, u32, u32)>> = HashMap::new();
+        let mut plan: Vec<FileCopy> = Vec::new();
         for (sequence, key, component, name, attributes, size, file_version) in files {
-            let Some(state) = self.components.get(&component).cloned() else { continue };
+            let Some(state) = self.components.get(&component) else { continue };
             if state.request != Request::Local {
                 continue;
             }
-            let Some(dir) = self.dirs.get(&state.directory).cloned() else {
+            let directory = state.directory.clone();
+            let Some(dir) = self.dirs.get(&directory).cloned() else {
                 return Err(ERROR_INSTALL_FAILURE);
             };
-            let target = format!("{dir}{name}");
-            self.messages.push(Message::ActionData(format!("File: {name}, Directory: {dir}, Size: {size}")));
             let compressed = if attributes & 0x2000 != 0 { false } else { attributes & 0x4000 != 0 || compressed_package };
-            let data = if compressed {
+            let source = if compressed {
                 let cabinet = self.cabinet(sys, sequence, &mut cabinets)?;
-                let set = &cabinets[&cabinet];
-                let Some(file) = set.files.iter().find(|f| f.name == key).cloned() else {
+                let index = indexes.entry(cabinet.clone()).or_insert_with(|| {
+                    cabinets[&cabinet].files.iter().map(|f| (f.name.clone(), (f.folder, f.offset, f.size))).collect()
+                });
+                let Some(&(folder, offset, length)) = index.get(&key) else {
                     self.note(format!("InstallFiles: {key} is not in {cabinet}"));
                     return Err(ERROR_INSTALL_FAILURE);
                 };
-                let folder = folders
-                    .entry((cabinet.clone(), file.folder))
-                    .or_insert_with(|| set.folder_data(file.folder).unwrap_or_default());
-                folder.get(file.offset as usize..(file.offset + file.size) as usize).ok_or(ERROR_INSTALL_FAILURE)?.to_vec()
+                Source::Cabinet { cabinet, folder, offset, length }
             } else {
-                let source = self.source_dirs.get(&state.directory).cloned().unwrap_or_default();
-                sys.read(&format!("{source}{name}")).ok_or(ERROR_INSTALL_SOURCE_ABSENT)?
+                let source = self.source_dirs.get(&directory).cloned().unwrap_or_default();
+                Source::Loose(format!("{source}{name}"))
             };
-            // A newer copy already there stays.
-            if !file_version.is_empty() && file_version.contains('.') {
-                if let Some(existing) = sys.read(&target).and_then(|bytes| crate::win32::version::file_version_of(&bytes)) {
-                    if existing > version(&file_version) {
-                        self.note(format!("InstallFiles: {target} is newer, kept"));
-                        continue;
-                    }
+            plan.push(FileCopy { dir, name, size, version: file_version, source });
+        }
+        // The files of one cabinet's folder, one after another as their
+        // sequence numbers go, from one pass over the folder.
+        let mut i = 0;
+        while i < plan.len() {
+            let Source::Cabinet { cabinet, folder, .. } = &plan[i].source else {
+                let Source::Loose(path) = &plan[i].source else { unreachable!() };
+                let data = sys.read(path).ok_or(ERROR_INSTALL_SOURCE_ABSENT)?;
+                let copy = plan[i].clone();
+                self.place(sys, &copy, &data)?;
+                i += 1;
+                continue;
+            };
+            let (cabinet, folder) = (cabinet.clone(), *folder);
+            let mut end = i + 1;
+            while end < plan.len() && matches!(&plan[end].source, Source::Cabinet { cabinet: c, folder: f, .. } if *c == cabinet && *f == folder) {
+                end += 1;
+            }
+            let group: Vec<FileCopy> = plan[i..end].to_vec();
+            self.unpack(sys, &cabinets[&cabinet], folder, &group)?;
+            i = end;
+        }
+        Ok(())
+    }
+
+    /// Copy `group`, files of one folder of `set`, from one pass over the
+    /// folder's data: each file is written as soon as its bytes are
+    /// unpacked, and the folder is never held whole (#482).
+    fn unpack(&mut self, sys: &mut dyn System, set: &CabSet, folder: usize, group: &[FileCopy]) -> Result<(), u32> {
+        let mut feed = Feed::new(group);
+        // An empty folder's empty files.
+        let mut result = Ok(());
+        if feed.deliver(self, sys, &[]) {
+            result = set.stream_folder(folder, &mut |chunk| {
+                sys.breathe();
+                Ok(feed.deliver(self, sys, chunk))
+            });
+        }
+        if let Some(code) = feed.failure {
+            return Err(code);
+        }
+        if let Err(error) = result {
+            self.note(format!("InstallFiles: folder {folder}: {error}"));
+            return Err(ERROR_INSTALL_FAILURE);
+        }
+        if feed.done < group.len() {
+            self.note(format!("InstallFiles: {} files are outside their folder", group.len() - feed.done));
+            return Err(ERROR_INSTALL_FAILURE);
+        }
+        Ok(())
+    }
+
+    /// Write a file of the package where it goes, unless a newer copy is
+    /// there.
+    fn place(&mut self, sys: &mut dyn System, copy: &FileCopy, data: &[u8]) -> Result<(), u32> {
+        let (dir, name, size) = (&copy.dir, &copy.name, copy.size);
+        let target = format!("{dir}{name}");
+        self.messages.push(Message::ActionData(format!("File: {name}, Directory: {dir}, Size: {size}")));
+        // A newer copy already there stays.
+        if !copy.version.is_empty() && copy.version.contains('.') {
+            if let Some(existing) = sys.read(&target).and_then(|bytes| crate::win32::version::file_version_of(&bytes)) {
+                if existing > version(&copy.version) {
+                    self.note(format!("InstallFiles: {target} is newer, kept"));
+                    return Ok(());
                 }
             }
-            self.make_dir(sys, &dir);
-            self.write_file(sys, &target, &data)?;
-            self.note(format!("InstallFiles: {target} ({} bytes)", data.len()));
-            self.messages.push(Message::Progress([2, size.max(0), 0, 0]));
         }
+        self.make_dir(sys, dir);
+        self.write_file(sys, &target, data)?;
+        self.note(format!("InstallFiles: {target} ({} bytes)", data.len()));
+        self.messages.push(Message::Progress([2, size.max(0), 0, 0]));
         Ok(())
     }
 
@@ -1304,5 +1537,70 @@ pub fn run(session: &mut Session, sys: &mut dyn System) -> u32 {
             }
             Step::Done(result) => return result,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use super::*;
+    use crate::win32::msi::testing::{self, MemSystem};
+
+    fn copy(name: &str, offset: u32, length: u32) -> FileCopy {
+        let source = Source::Cabinet { cabinet: "#one.cab".into(), folder: 0, offset, length };
+        FileCopy { dir: "C:\\App\\".into(), name: name.into(), size: length as i32, version: String::new(), source }
+    }
+
+    /// #482: LibreOffice's cabinet holds its 6000 files in one folder that
+    /// unpacks to 1.5 GB, more than the kernel's heap gives in one block.
+    /// Each file is written once its last bytes are unpacked, before the
+    /// rest of the folder is, and the folder is never held whole.
+    #[test]
+    fn files_are_written_as_their_folder_is_unpacked() {
+        let db = Database::open(testing::package(testing::PRODUCT, "1.0", true)).unwrap();
+        let mut session = Session::new(db, "C:\\pkg\\test.msi", &testing::system(), &[]);
+        let mut sys = MemSystem::default();
+        // Listed out of the folder's order; b spans the first two chunks,
+        // empty is at the very start, c is in the last chunk.
+        let group = [copy("c.txt", 9, 2), copy("b.txt", 3, 4), copy("empty.txt", 0, 0), copy("a.txt", 0, 3)];
+        let mut feed = Feed::new(&group);
+        assert!(feed.deliver(&mut session, &mut sys, b""));
+        assert_eq!(sys.file("C:\\App\\empty.txt").map(|d| d.len()), Some(0));
+        assert!(feed.deliver(&mut session, &mut sys, b"aaab"));
+        assert_eq!(sys.file("C:\\App\\a.txt").map(|d| d.as_slice()), Some(&b"aaa"[..]));
+        assert!(sys.file("C:\\App\\b.txt").is_none());
+        // Only the file being filled is held: b's first byte.
+        assert_eq!(feed.active.iter().map(|(_, data)| data.len()).sum::<usize>(), 1);
+        assert!(feed.deliver(&mut session, &mut sys, b"bbbxx"));
+        assert_eq!(sys.file("C:\\App\\b.txt").map(|d| d.as_slice()), Some(&b"bbbb"[..]));
+        // c is complete: nothing more is wanted from the folder.
+        assert!(!feed.deliver(&mut session, &mut sys, b"ccdd"));
+        assert_eq!(sys.file("C:\\App\\c.txt").map(|d| d.as_slice()), Some(&b"cc"[..]));
+        assert_eq!((feed.done, feed.failure), (4, None));
+    }
+
+    /// The same through InstallFiles: a package whose cabinet's files
+    /// span its 32 KiB data blocks installs them whole.
+    #[test]
+    fn files_spanning_data_blocks_install_whole() {
+        let big: Vec<u8> = (0..100_000u32).map(|n| (n * 7 % 251) as u8).collect();
+        let group = [copy("big.bin", 0, big.len() as u32), copy("small.txt", big.len() as u32, 5)];
+        let cabinet = testing::cabinet(&[("big.bin", &big), ("small.txt", b"small")]);
+        let set = CabSet::read_owned(cabinet, |_| Err(CabError("no more".into()))).unwrap();
+        let db = Database::open(testing::package(testing::PRODUCT, "1.0", true)).unwrap();
+        let mut session = Session::new(db, "C:\\pkg\\test.msi", &testing::system(), &[]);
+        let mut sys = MemSystem::default();
+        session.unpack(&mut sys, &set, 0, &group).unwrap();
+        assert!(sys.file("C:\\App\\big.bin") == Some(&big));
+        assert_eq!(sys.file("C:\\App\\small.txt").map(|d| d.as_slice()), Some(&b"small"[..]));
+        // The system may do other work after each block (#482): 100 KB
+        // in blocks of at most 32 KiB.
+        assert!(sys.breaths >= 4, "{}", sys.breaths);
+        // A file the folder does not reach fails the install.
+        let beyond = [copy("beyond.txt", big.len() as u32 + 5, 3)];
+        assert_eq!(session.unpack(&mut sys, &set, 0, &beyond), Err(ERROR_INSTALL_FAILURE));
     }
 }

@@ -6,8 +6,9 @@
 //!
 //! A per-machine package needs an administrator: an unelevated user is
 //! asked first (User Account Control), as Windows Installer's service
-//! would. Without `/q`, the result is shown in a message box (OTW shows
-//! none of a package's own dialogs).
+//! would. Without `/q`, a progress window shows the install going and the
+//! result is shown in a message box (OTW shows none of a package's own
+//! dialogs).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -184,10 +185,12 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
         }
     }
     let name = package.rsplit('\\').next().unwrap_or(&package).to_string();
+    // msiexec's own install; without /q, with a progress window (#482).
+    let shown = Some(!command.quiet);
     let code = match command.action {
-        'x' => api::remove_product(ctx, memory, &target, &command.properties),
-        'f' => api::install_package(ctx, memory, &package, &format!("{} REINSTALL=ALL", command.properties)),
-        _ => api::install_package(ctx, memory, &package, &command.properties),
+        'x' => api::remove_product(ctx, memory, &target, &command.properties, shown),
+        'f' => api::install_package(ctx, memory, &package, &format!("{} REINSTALL=ALL", command.properties), shown),
+        _ => api::install_package(ctx, memory, &package, &command.properties, shown),
     };
     if !command.quiet {
         let text = match (code, command.action) {

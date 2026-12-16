@@ -17,6 +17,12 @@ pub struct MemSystem {
     pub dirs: Vec<String>,
     pub keys: BTreeMap<String, BTreeMap<String, (u32, Vec<u8>)>>,
     pub links: Vec<(String, String)>,
+    /// The bytes free on every volume, if it says.
+    pub free: Option<u64>,
+    /// Its clusters' bytes (none: 4 KiB).
+    pub cluster: u32,
+    /// How often the engine let it do other work (`System::breathe`).
+    pub breaths: usize,
 }
 
 fn norm(path: &str) -> String {
@@ -117,6 +123,12 @@ impl System for MemSystem {
         self.links.push((link.into(), target.into()));
         self.files.insert(norm(link), b"LNK".to_vec());
         Ok(())
+    }
+    fn free_space(&mut self, _path: &str) -> Option<(u64, u32)> {
+        self.free.map(|free| (free, if self.cluster == 0 { 4096 } else { self.cluster }))
+    }
+    fn breathe(&mut self) {
+        self.breaths += 1;
     }
     fn now(&mut self) -> [u16; 6] {
         [2026, 11, 29, 12, 0, 0]

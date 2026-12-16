@@ -237,9 +237,24 @@ impl Cfb {
     }
 }
 
+/// An entry of a compound file to build: a stream, or a storage (its
+/// CLSID) and what it holds.
+pub enum Node {
+    Stream(Vec<u16>, Vec<u8>),
+    Storage(Vec<u16>, [u8; 16], Vec<Node>),
+}
+
 /// A compound file with the given root streams (tests, and packages OTW
 /// makes): version 3, small streams in the mini stream.
 pub fn build(streams: &[(Vec<u16>, Vec<u8>)]) -> Vec<u8> {
+    let nodes: Vec<Node> = streams.iter().map(|(name, data)| Node::Stream(name.clone(), data.clone())).collect();
+    build_tree(&nodes, [0; 16])
+}
+
+/// A compound file of `nodes` under a root of CLSID `clsid`: streams and
+/// storages of streams (#482: a package's embedded transforms are
+/// storages).
+pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
     const SECTOR: usize = 512;
     const MINI: usize = 64;
     let mut sectors: Vec<Vec<u8>> = Vec::new();
@@ -259,10 +274,49 @@ pub fn build(streams: &[(Vec<u16>, Vec<u8>)]) -> Vec<u8> {
         }
         first
     }
+    /// A directory entry to write.
+    struct Flat<'a> {
+        name: &'a [u16],
+        kind: u8,
+        clsid: [u8; 16],
+        data: &'a [u8],
+        right: u32,
+        child: u32,
+        start: u32,
+    }
+    // The entries: the root, then each storage's children next to each
+    // other, as a right-leaning list (a valid, if unbalanced, tree; all
+    // black), before their own children.
+    fn flatten<'a>(nodes: &'a [Node], flat: &mut Vec<Flat<'a>>) -> u32 {
+        if nodes.is_empty() {
+            return NO_STREAM;
+        }
+        let first = flat.len();
+        for node in nodes {
+            let (name, kind, clsid, data): (&[u16], u8, [u8; 16], &[u8]) = match node {
+                Node::Stream(name, data) => (name, STREAM, [0; 16], data),
+                Node::Storage(name, clsid, _) => (name, STORAGE, *clsid, &[]),
+            };
+            flat.push(Flat { name, kind, clsid, data, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN });
+        }
+        for (i, node) in nodes.iter().enumerate() {
+            if i + 1 < nodes.len() {
+                flat[first + i].right = (first + i + 1) as u32;
+            }
+            if let Node::Storage(_, _, children) = node {
+                let child = flatten(children, flat);
+                flat[first + i].child = child;
+            }
+        }
+        first as u32
+    }
+    let root_name: Vec<u16> = "Root Entry".encode_utf16().collect();
+    let mut flat = vec![Flat { name: &root_name, kind: ROOT, clsid, data: &[], right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN }];
+    flat[0].child = flatten(nodes, &mut flat);
     let mut mini_stream = Vec::new();
     let mut mini_fat: Vec<u32> = Vec::new();
-    let mut starts = Vec::new();
-    for (_, data) in streams {
+    for entry in flat.iter_mut().filter(|e| e.kind == STREAM) {
+        let data = entry.data;
         if data.len() < 4096 {
             let first = (mini_stream.len() / MINI) as u32;
             let count = data.len().div_ceil(MINI);
@@ -271,48 +325,64 @@ pub fn build(streams: &[(Vec<u16>, Vec<u8>)]) -> Vec<u8> {
             }
             mini_stream.extend_from_slice(data);
             mini_stream.resize(mini_stream.len().div_ceil(MINI) * MINI, 0);
-            starts.push(if data.is_empty() { END_OF_CHAIN } else { first });
+            entry.start = if data.is_empty() { END_OF_CHAIN } else { first };
         } else {
-            starts.push(place(&mut sectors, &mut fat, data));
+            entry.start = place(&mut sectors, &mut fat, data);
         }
     }
     let mini_start = place(&mut sectors, &mut fat, &mini_stream);
     let mini_fat_bytes: Vec<u8> = mini_fat.iter().flat_map(|v| v.to_le_bytes()).collect();
     let mini_fat_start = place(&mut sectors, &mut fat, &mini_fat_bytes);
-    // The directory: the root, then the streams as a right-leaning list
-    // (a valid, if unbalanced, tree; all black).
     let mut directory = Vec::new();
-    let mut record = |name: &[u16], kind: u8, right: u32, child: u32, start: u32, size: u32| {
+    for entry in &flat {
         let mut r = vec![0u8; 128];
-        for (i, unit) in name.iter().take(31).enumerate() {
+        for (i, unit) in entry.name.iter().take(31).enumerate() {
             r[i * 2..i * 2 + 2].copy_from_slice(&unit.to_le_bytes());
         }
-        r[64..66].copy_from_slice(&((name.len().min(31) as u16 + 1) * 2).to_le_bytes());
-        r[66] = kind;
+        r[64..66].copy_from_slice(&((entry.name.len().min(31) as u16 + 1) * 2).to_le_bytes());
+        r[66] = entry.kind;
         r[67] = 1;
         r[68..72].copy_from_slice(&NO_STREAM.to_le_bytes());
-        r[72..76].copy_from_slice(&right.to_le_bytes());
-        r[76..80].copy_from_slice(&child.to_le_bytes());
+        r[72..76].copy_from_slice(&entry.right.to_le_bytes());
+        r[76..80].copy_from_slice(&entry.child.to_le_bytes());
+        r[80..96].copy_from_slice(&entry.clsid);
+        let (start, size) = match entry.kind {
+            ROOT => (mini_start, mini_stream.len() as u32),
+            STREAM => (entry.start, entry.data.len() as u32),
+            _ => (0, 0),
+        };
         r[116..120].copy_from_slice(&start.to_le_bytes());
         r[120..124].copy_from_slice(&size.to_le_bytes());
         directory.extend_from_slice(&r);
-    };
-    let root_name: Vec<u16> = "Root Entry".encode_utf16().collect();
-    record(&root_name, ROOT, NO_STREAM, if streams.is_empty() { NO_STREAM } else { 1 }, mini_start, mini_stream.len() as u32);
-    for (index, (name, data)) in streams.iter().enumerate() {
-        let right = if index + 1 < streams.len() { index as u32 + 2 } else { NO_STREAM };
-        record(name, STREAM, right, NO_STREAM, starts[index], data.len() as u32);
     }
     let directory_start = place(&mut sectors, &mut fat, &directory);
-    // The FAT itself, in sectors marked as FAT sectors (0xFFFFFFFD).
+    // The FAT itself, in sectors marked as FAT sectors (0xFFFFFFFD), and
+    // past the header's 109 of them, the DIFAT sectors that list the rest
+    // (0xFFFFFFFC; 127 each and the next one's number): a package of more
+    // than 7 MB (#482, LibreOffice's database cached without its
+    // cabinet).
+    let per_sector = SECTOR / 4;
+    let difat_for = |fat_count: usize| fat_count.saturating_sub(109).div_ceil(per_sector - 1);
     let mut fat_count = 1;
-    while (fat.len() + fat_count) > fat_count * SECTOR / 4 {
+    while fat.len() + fat_count + difat_for(fat_count) > fat_count * per_sector {
         fat_count += 1;
     }
+    let difat_count = difat_for(fat_count);
     let fat_first = sectors.len() as u32;
     for _ in 0..fat_count {
         fat.push(0xFFFF_FFFD);
         sectors.push(Vec::new());
+    }
+    let difat_first = sectors.len() as u32;
+    for i in 0..difat_count {
+        fat.push(0xFFFF_FFFC);
+        let mut sector = vec![0xFFu8; SECTOR];
+        for (slot, fat_sector) in (109 + i * (per_sector - 1)..fat_count).take(per_sector - 1).enumerate() {
+            sector[slot * 4..slot * 4 + 4].copy_from_slice(&(fat_first + fat_sector as u32).to_le_bytes());
+        }
+        let next = if i + 1 < difat_count { difat_first + i as u32 + 1 } else { END_OF_CHAIN };
+        sector[SECTOR - 4..].copy_from_slice(&next.to_le_bytes());
+        sectors.push(sector);
     }
     let mut fat_bytes: Vec<u8> = fat.iter().flat_map(|v| v.to_le_bytes()).collect();
     fat_bytes.resize(fat_count * SECTOR, 0xFF);
@@ -331,7 +401,9 @@ pub fn build(streams: &[(Vec<u16>, Vec<u8>)]) -> Vec<u8> {
     header[0x38..0x3C].copy_from_slice(&4096u32.to_le_bytes());
     header[0x3C..0x40].copy_from_slice(&mini_fat_start.to_le_bytes());
     header[0x40..0x44].copy_from_slice(&(mini_fat.len().div_ceil(SECTOR / 4) as u32).to_le_bytes());
-    header[0x44..0x48].copy_from_slice(&END_OF_CHAIN.to_le_bytes());
+    let first_difat = if difat_count > 0 { difat_first } else { END_OF_CHAIN };
+    header[0x44..0x48].copy_from_slice(&first_difat.to_le_bytes());
+    header[0x48..0x4C].copy_from_slice(&(difat_count as u32).to_le_bytes());
     for i in 0..109 {
         let value = if i < fat_count { fat_first + i as u32 } else { FREE };
         header[0x4C + i * 4..0x50 + i * 4].copy_from_slice(&value.to_le_bytes());
@@ -367,6 +439,42 @@ mod tests {
         assert!(cfb.stream(&name("missing")).is_none());
         let names: Vec<String> = cfb.children(0).iter().map(|&i| String::from_utf16_lossy(&cfb.entries[i].name)).collect();
         assert_eq!(names, ["small", "large", "empty"]);
+    }
+
+    /// More than 109 FAT sectors (a file over 7 MB) need DIFAT sectors to
+    /// list them (#482: LibreOffice's database, cached).
+    #[test]
+    fn a_file_of_more_than_seven_megabytes_lists_its_fat_in_difat_sectors() {
+        let large: Vec<u8> = (0..20_000_000u32).map(|i| (i % 251) as u8).collect();
+        let file = build(&[(name("small"), b"tiny".to_vec()), (name("large"), large.clone())]);
+        assert!(u32_at(&file, 0x48) >= 2, "DIFAT sectors: {}", u32_at(&file, 0x48));
+        let cfb = Cfb::parse(file).unwrap();
+        assert!(cfb.stream(&name("large")).unwrap() == large);
+        assert_eq!(cfb.stream(&name("small")).unwrap(), b"tiny");
+    }
+
+    /// Storages hold streams of their own (a package's embedded
+    /// transforms, #482), and the root keeps its CLSID.
+    #[test]
+    fn storages_and_their_streams_round_trip() {
+        let large = vec![9u8; 6000];
+        let tree = [
+            Node::Stream(name("top"), b"top".to_vec()),
+            Node::Storage(name("1031"), [7; 16], vec![Node::Stream(name("inner"), large.clone()), Node::Stream(name("tiny"), b"t".to_vec())]),
+            Node::Stream(name("last"), b"last".to_vec()),
+        ];
+        let cfb = Cfb::parse(build_tree(&tree, [3; 16])).unwrap();
+        assert_eq!(cfb.entries[0].clsid, [3; 16]);
+        let root = cfb.children(0);
+        let names: Vec<String> = root.iter().map(|&i| String::from_utf16_lossy(&cfb.entries[i].name)).collect();
+        assert_eq!(names, ["top", "1031", "last"]);
+        let storage = root[1];
+        assert_eq!((cfb.entries[storage].kind, cfb.entries[storage].clsid), (STORAGE, [7; 16]));
+        let inner = cfb.children(storage);
+        assert_eq!(inner.len(), 2);
+        assert_eq!(cfb.read(inner[0]).unwrap(), large);
+        assert_eq!(cfb.read(inner[1]).unwrap(), b"t");
+        assert_eq!(cfb.stream(&name("last")).unwrap(), b"last");
     }
 
     #[test]

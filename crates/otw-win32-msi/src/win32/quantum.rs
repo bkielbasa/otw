@@ -191,14 +191,14 @@ impl Models {
 }
 
 /// Decompress a Quantum folder: its data blocks and what each unpacks to.
-pub fn decompress(window_bits: u32, blocks: &[(Vec<u8>, u16)], out: &mut Vec<u8>) -> Result<(), CabError> {
+pub fn decompress<B: AsRef<[u8]>>(window_bits: u32, blocks: &[(B, u16)], out: &mut Vec<u8>) -> Result<(), CabError> {
     if !(10..=21).contains(&window_bits) {
         return error("bad Quantum window");
     }
     let mut models = Models::new(window_bits);
     let start = out.len();
     for (block, size) in blocks {
-        let mut bits = Bits { data: block, bit: 0 };
+        let mut bits = Bits { data: block.as_ref(), bit: 0 };
         let mut coder = Coder::new(&mut bits);
         let end = out.len() + *size as usize;
         while out.len() < end {
@@ -425,6 +425,6 @@ mod tests {
         // A match before the start of the folder.
         let blocks = encode(21, &[vec![Token::Match(3, 2)]]);
         assert!(decompress(21, &blocks, &mut Vec::new()).is_err());
-        assert!(decompress(25, &[], &mut Vec::new()).is_err());
+        assert!(decompress::<Vec<u8>>(25, &[], &mut Vec::new()).is_err());
     }
 }

@@ -7,7 +7,10 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use crate::archive::inflate::Inflater;
 
@@ -58,12 +61,54 @@ pub struct CabFile {
     pub attributes: u16,
 }
 
+/// A data block's compressed bytes: a range of its cabinet's data, which
+/// the blocks share (#482: LibreOffice's 370 MB cabinet was copied block
+/// by block, then again into one stream for LZX).
+#[derive(Clone)]
+pub(crate) struct Bytes {
+    data: Arc<Vec<u8>>,
+    start: usize,
+    end: usize,
+}
+
+impl Bytes {
+    fn owned(data: Vec<u8>) -> Self {
+        let end = data.len();
+        Bytes { data: Arc::new(data), start: 0, end }
+    }
+}
+
+impl core::ops::Deref for Bytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.data[self.start..self.end]
+    }
+}
+
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
+impl PartialEq<Vec<u8>> for Bytes {
+    fn eq(&self, other: &Vec<u8>) -> bool {
+        **self == **other
+    }
+}
+
+impl std::fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", &**self)
+    }
+}
+
 /// A folder: a compressed stream holding files back to back.
 #[derive(Clone, Debug, Default)]
 struct Folder {
     compression: u16,
     /// Compressed data blocks with their uncompressed sizes.
-    blocks: Vec<(Vec<u8>, u16)>,
+    blocks: Vec<(Bytes, u16)>,
 }
 
 /// One cabinet file, parsed.
@@ -74,7 +119,8 @@ struct Cabinet {
     next: Option<String>,
 }
 
-fn parse(data: &[u8]) -> Result<Cabinet, CabError> {
+fn parse(shared: &Arc<Vec<u8>>) -> Result<Cabinet, CabError> {
+    let data: &[u8] = shared;
     if data.get(0..4) != Some(b"MSCF") {
         return error("not a cabinet");
     }
@@ -125,10 +171,10 @@ fn parse(data: &[u8]) -> Result<Cabinet, CabError> {
                 return Err(CabError("folders overlap".into()));
             }
             let body = block + 8 + data_reserve;
-            let bytes = data
-                .get(body..body + compressed)
-                .ok_or_else(|| CabError("truncated data block".into()))?;
-            blocks.push((bytes.to_vec(), uncompressed));
+            if data.get(body..body + compressed).is_none() {
+                return Err(CabError("truncated data block".into()));
+            }
+            blocks.push((Bytes { data: shared.clone(), start: body, end: body + compressed }, uncompressed));
             block = body + compressed;
         }
         folders.push(Folder { compression, blocks });
@@ -154,7 +200,7 @@ fn parse(data: &[u8]) -> Result<Cabinet, CabError> {
 
 /// The name of the cabinet a cabinet continues into, if it does.
 pub fn next_volume(data: &[u8]) -> Option<String> {
-    parse(data).ok()?.next
+    parse(&Arc::new(data.to_vec())).ok()?.next
 }
 
 /// A cabinet and the ones it continues into, as one set of folders and
@@ -188,10 +234,20 @@ impl CabSet {
     }
 
     /// A cabinet in memory, with the continuations `volume` gives by name.
-    pub fn read(data: &[u8], mut volume: impl FnMut(&str) -> Result<Vec<u8>, CabError>) -> Result<Self, CabError> {
+    pub fn read(data: &[u8], volume: impl FnMut(&str) -> Result<Vec<u8>, CabError>) -> Result<Self, CabError> {
+        Self::read_owned(data.to_vec(), volume)
+    }
+
+    /// A cabinet's data, kept (its blocks are ranges of it, not copies),
+    /// with the continuations `volume` gives by name.
+    pub fn read_owned(data: Vec<u8>, mut volume: impl FnMut(&str) -> Result<Vec<u8>, CabError>) -> Result<Self, CabError> {
         let mut set = CabSet { folders: Vec::new(), files: Vec::new() };
-        let mut cabinet = parse(data)?;
+        let mut cabinet = parse(&Arc::new(data))?;
         let mut volumes = 0;
+        // The files already listed (a file split across cabinets is named
+        // in both), by name and folder: 6000 of LibreOffice's were each
+        // compared with all before them.
+        let mut listed = std::collections::HashSet::new();
         // Whether the previous cabinet's last folder goes on in this one.
         let mut continued = false;
         loop {
@@ -209,7 +265,7 @@ impl CabSet {
                 if matches!(last.blocks.last(), Some((_, 0))) {
                     if let Some((head, size)) = blocks.next() {
                         let (tail, _) = last.blocks.pop().expect("checked");
-                        last.blocks.push(([tail, head].concat(), size));
+                        last.blocks.push((Bytes::owned([&*tail, &*head].concat()), size));
                     }
                 }
                 last.blocks.extend(blocks);
@@ -230,7 +286,7 @@ impl CabSet {
                     }
                     index => global(index as usize),
                 };
-                if !set.files.iter().any(|f| f.name == file.name && f.folder == file.folder) {
+                if listed.insert((file.name.clone(), file.folder)) {
                     set.files.push(file);
                 }
             }
@@ -239,50 +295,69 @@ impl CabSet {
             if volumes > 64 {
                 return error("too many volumes");
             }
-            let data = volume(&next)?;
-            cabinet = parse(&data)?;
+            cabinet = parse(&Arc::new(volume(&next)?))?;
         }
         Ok(set)
     }
 
     /// The uncompressed contents of a folder.
     pub fn folder_data(&self, index: usize) -> Result<Vec<u8>, CabError> {
+        let mut out = Vec::new();
+        self.stream_folder(index, &mut |chunk| {
+            out.extend_from_slice(chunk);
+            Ok(true)
+        })?;
+        Ok(out)
+    }
+
+    /// A folder's uncompressed contents, a data block (32 KiB) at a time,
+    /// to `sink`, which says whether to go on (false: stop there, without
+    /// unpacking the rest). Only the window of its compression is kept,
+    /// not the folder: LibreOffice's one folder unpacks to 1.5 GB (#482).
+    pub fn stream_folder(&self, index: usize, sink: &mut dyn FnMut(&[u8]) -> Result<bool, CabError>) -> Result<(), CabError> {
         let folder = self.folders.get(index).ok_or_else(|| CabError("no such folder".into()))?;
-        let total: usize = folder.blocks.iter().map(|(_, size)| *size as usize).sum();
-        let mut out = Vec::with_capacity(total);
         match folder.compression & 0x0F {
             0 => {
                 for (block, _) in &folder.blocks {
-                    out.extend_from_slice(block);
+                    if !sink(block)? {
+                        return Ok(());
+                    }
                 }
             }
             1 => {
                 let mut inflater = Inflater::new();
+                let mut out = Vec::with_capacity(0x8000);
                 for (block, size) in &folder.blocks {
                     if block.get(0..2) != Some(b"CK") {
                         return error("bad MSZIP block");
                     }
-                    let start = out.len();
+                    out.clear();
                     mszip_block(&mut inflater, &block[2..], &mut out, *size as usize)?;
-                    if out.len() - start != *size as usize {
+                    if out.len() != *size as usize {
                         return error("MSZIP block size mismatch");
+                    }
+                    if !sink(&out)? {
+                        return Ok(());
                     }
                 }
             }
             2 => {
+                // Quantum looks back into all it unpacked: the folder whole.
                 let window_bits = ((folder.compression >> 8) & 0x1F) as u32;
+                let mut out = Vec::new();
                 super::quantum::decompress(window_bits, &folder.blocks, &mut out)?;
+                sink(&out)?;
             }
             3 => {
                 let window_bits = ((folder.compression >> 8) & 0x1F) as u32;
                 let mut lzx = Lzx::new(window_bits)?;
-                let input: Vec<u8> = folder.blocks.iter().flat_map(|(b, _)| b.iter().copied()).collect();
+                let blocks: Vec<&[u8]> = folder.blocks.iter().map(|(b, _)| &**b).collect();
                 let sizes: Vec<usize> = folder.blocks.iter().map(|(_, s)| *s as usize).collect();
-                lzx.decompress(&input, &sizes, &mut out)?;
+                lzx.decompress(&blocks, &sizes, sink)?;
             }
             other => return error(format!("unsupported compression {other}")),
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Extract the files (all, or those `wanted` names, ignoring case) into
@@ -382,19 +457,47 @@ impl Huffman {
 // ── LZX ────────────────────────────────────────────────────────────────────
 
 /// LZX's bit order: 16-bit little-endian words, most significant bit first.
+/// The input is a folder's data blocks, read as one stream (they are not
+/// copied into one, #482); past their end it reads zeros.
 struct MsbBits<'a> {
-    data: &'a [u8],
-    pos: usize,
+    blocks: &'a [&'a [u8]],
+    /// The block being read and the position in it.
+    block: usize,
+    at: usize,
     buffer: u32,
     left: u32,
 }
 
 impl<'a> MsbBits<'a> {
+    fn new(blocks: &'a [&'a [u8]]) -> Self {
+        MsbBits { blocks, block: 0, at: 0, buffer: 0, left: 0 }
+    }
+
+    /// The next byte of the stream, if there is one.
+    fn byte(&mut self) -> Option<u8> {
+        loop {
+            let block = self.blocks.get(self.block)?;
+            if let Some(&byte) = block.get(self.at) {
+                self.at += 1;
+                return Some(byte);
+            }
+            self.block += 1;
+            self.at = 0;
+        }
+    }
+
+    fn u32(&mut self) -> Result<u32, CabError> {
+        let mut bytes = [0u8; 4];
+        for byte in bytes.iter_mut() {
+            *byte = self.byte().ok_or_else(|| CabError("LZX data ends early".into()))?;
+        }
+        Ok(u32::from_le_bytes(bytes))
+    }
+
     fn ensure(&mut self, n: u32) {
         while self.left < n {
-            let lo = *self.data.get(self.pos).unwrap_or(&0) as u32;
-            let hi = *self.data.get(self.pos + 1).unwrap_or(&0) as u32;
-            self.pos += 2;
+            let lo = self.byte().unwrap_or(0) as u32;
+            let hi = self.byte().unwrap_or(0) as u32;
             self.buffer |= ((hi << 8) | lo) << (16 - self.left);
             self.left += 16;
         }
@@ -552,13 +655,14 @@ impl Lzx {
     }
 
     /// Decompress a folder's data: `input` is its blocks' compressed bytes
-    /// back to back and `frames` their uncompressed sizes.
-    fn decompress(&mut self, input: &[u8], frames: &[usize], out: &mut Vec<u8>) -> Result<(), CabError> {
+    /// and `frames` their uncompressed sizes; each frame goes to `sink`,
+    /// which says whether to go on.
+    fn decompress(&mut self, input: &[&[u8]], frames: &[usize], sink: &mut dyn FnMut(&[u8]) -> Result<bool, CabError>) -> Result<(), CabError> {
         let (position_base, extra_bits) = position_tables();
         let window_size = 1usize << self.window_bits;
         let mut window = vec![0u8; window_size];
         let mut window_pos = 0usize;
-        let mut bits = MsbBits { data: input, pos: 0, buffer: 0, left: 0 };
+        let mut bits = MsbBits::new(input);
         let (mut r0, mut r1, mut r2) = (1u32, 1u32, 1u32);
         let mut block_type = 0u32;
         let mut block_remaining = 0usize;
@@ -601,11 +705,9 @@ impl Lzx {
                             }
                             bits.left = 0;
                             bits.buffer = 0;
-                            let at = bits.pos;
-                            r0 = u32_at(input, at)?;
-                            r1 = u32_at(input, at + 4)?;
-                            r2 = u32_at(input, at + 8)?;
-                            bits.pos += 12;
+                            r0 = bits.u32()?;
+                            r1 = bits.u32()?;
+                            r2 = bits.u32()?;
                         }
                         _ => return error("bad LZX block type"),
                     }
@@ -615,15 +717,14 @@ impl Lzx {
                 frame_left -= run;
                 if block_type == 3 {
                     while run > 0 {
-                        let byte = *input.get(bits.pos).ok_or_else(|| CabError("LZX data ends early".into()))?;
-                        bits.pos += 1;
+                        let byte = bits.byte().ok_or_else(|| CabError("LZX data ends early".into()))?;
                         window[window_pos] = byte;
                         window_pos = (window_pos + 1) & (window_size - 1);
                         run -= 1;
                     }
                     if block_remaining == 0 && block_length & 1 == 1 {
                         // An odd-length stored block is padded to a word.
-                        bits.pos += 1;
+                        bits.byte();
                     }
                     continue;
                 }
@@ -708,7 +809,9 @@ impl Lzx {
                 }
             }
             intel_position += frame_size as i64;
-            out.extend_from_slice(&frame);
+            if !sink(&frame)? {
+                return Ok(());
+            }
             // Each frame starts on a 16-bit boundary of the input.
             bits.align16();
         }
@@ -770,13 +873,14 @@ mod tests {
     fn a_corrupt_cabinet_is_refused_before_it_is_copied_or_unpacked() {
         // #348: the header's numbers are the file's, and a program hands
         // OTW the file (FDICopy, an installer's cabinet).
-        let one = parse(&cabinet(1, 2)).unwrap();
-        assert_eq!(one.folders[0].blocks, [(b"hi".to_vec(), 2)]);
+        let one = parse(&Arc::new(cabinet(1, 2))).unwrap();
+        assert_eq!(&*one.folders[0].blocks[0].0, b"hi");
+        assert_eq!(one.folders[0].blocks[0].1, 2);
         // 65535 folders naming the same block: refused, not 65535 copies.
-        assert!(parse(&cabinet(0xFFFF, 2)).is_err());
+        assert!(parse(&Arc::new(cabinet(0xFFFF, 2))).is_err());
         // A block that says it unpacks to more than 32 KiB.
-        assert!(parse(&cabinet(1, 0x8001)).is_err());
-        assert!(parse(&cabinet(1, 0x8000)).is_ok());
+        assert!(parse(&Arc::new(cabinet(1, 0x8001))).is_err());
+        assert!(parse(&Arc::new(cabinet(1, 0x8000))).is_ok());
     }
 
     #[test]
@@ -807,5 +911,57 @@ mod tests {
         let mut out = Vec::new();
         mszip_block(&mut Inflater::new(), &data, &mut out, 0x8000).unwrap();
         assert_eq!(out, [7u8; 0x8000]);
+    }
+
+    /// #482: a folder is handed out a data block at a time, and no more
+    /// of it is unpacked once the reader has what it wants.
+    #[test]
+    fn a_folder_streams_a_block_at_a_time_and_stops_when_asked() {
+        let big = vec![5u8; 0x8000 * 3 + 10];
+        let set = CabSet::read_owned(crate::win32::msi::testing::cabinet(&[("big", &big)]), |_| error("one cabinet")).unwrap();
+        let mut sizes = Vec::new();
+        set.stream_folder(0, &mut |chunk| {
+            sizes.push(chunk.len());
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(sizes, [0x8000, 0x8000, 0x8000, 10]);
+        let mut seen = 0;
+        set.stream_folder(0, &mut |_| {
+            seen += 1;
+            Ok(seen < 2)
+        })
+        .unwrap();
+        assert_eq!(seen, 2);
+        assert_eq!(set.folder_data(0).unwrap(), big);
+    }
+
+    /// LZX reads a folder's data blocks as one bit stream without copying
+    /// them into one (#482): here a stored LZX block whose header, R0-R2
+    /// and bytes are split across two data blocks mid-value.
+    #[test]
+    fn lzx_reads_across_data_blocks() {
+        // Bits, most significant first in 16-bit little-endian words: no
+        // E8 translation (0), block type 3 (011), its size in 24 bits (7),
+        // and 4 bits of padding to the word.
+        let bits: u32 = (0b0011 << 28) | (7 << 4);
+        let mut stream = Vec::new();
+        for word in [(bits >> 16) as u16, bits as u16] {
+            stream.extend_from_slice(&word.to_le_bytes());
+        }
+        for r in [1u32, 1, 1] {
+            stream.extend_from_slice(&r.to_le_bytes());
+        }
+        stream.extend_from_slice(b"abcdefg\0");
+        let (first, second) = stream.split_at(9);
+        let folder = Folder { compression: 3 | (15 << 8), blocks: vec![(Bytes::owned(first.to_vec()), 3), (Bytes::owned(second.to_vec()), 4)] };
+        let set = CabSet { folders: vec![folder], files: Vec::new() };
+        let mut frames = Vec::new();
+        set.stream_folder(0, &mut |chunk| {
+            frames.push(chunk.to_vec());
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(frames, [b"abc".to_vec(), b"defg".to_vec()]);
     }
 }

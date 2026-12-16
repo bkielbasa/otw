@@ -157,3 +157,117 @@ fn versions_compare_and_pack() {
     assert!(wildcard("msvcp140_?.dll", "msvcp140_1.dll"));
     assert!(!wildcard("a?c", "abcd"));
 }
+
+/// #482: the cached package is the database without its embedded
+/// cabinets, as Windows Installer caches it; it still removes the product.
+#[test]
+fn the_cached_package_leaves_its_embedded_cabinets_out() {
+    let package = testing::package(PRODUCT, "1.0", true);
+    let db = Database::open(package.clone()).unwrap();
+    assert_eq!(db.embedded_cabinets(), ["cab1.cab"]);
+    let cached = db.without_streams(&db.embedded_cabinets()).unwrap();
+    let again = Database::open(cached.clone()).unwrap();
+    assert!(again.raw_stream("cab1.cab").is_none());
+    assert!(db.raw_stream("cab1.cab").is_some());
+    assert_eq!(again.records("File").len(), db.records("File").len());
+    assert_eq!(again.summary.revision, db.summary.revision);
+    // Installed from the whole package, removed through the cached one.
+    let mut sys = MemSystem::default();
+    let (result, _) = install(&mut sys, package, &[]);
+    assert_eq!(result, ERROR_SUCCESS);
+    let cache = products::info(&mut sys, PRODUCT, "LocalPackage").unwrap();
+    sys.files.insert(cache.to_ascii_lowercase(), cached);
+    assert_eq!(uninstall(&mut sys, PRODUCT, &testing::system()), ERROR_SUCCESS);
+    assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_none());
+    assert!(!products::is_installed(&mut sys, PRODUCT));
+}
+
+/// Installed again (a repair) through the cached package, the files come
+/// from the package it was installed from (#482).
+#[test]
+fn a_repair_from_the_cached_package_takes_files_from_the_source() {
+    let package = testing::package(PRODUCT, "1.0", true);
+    let db = Database::open(package.clone()).unwrap();
+    let cached = db.without_streams(&db.embedded_cabinets()).unwrap();
+    let mut sys = MemSystem::default();
+    sys.files.insert("c:\\pkg\\test.msi".into(), package.clone());
+    let (result, _) = install(&mut sys, package, &[]);
+    assert_eq!(result, ERROR_SUCCESS);
+    sys.files.remove("c:\\windows\\system\\runtime.dll");
+    let cache = products::info(&mut sys, PRODUCT, "LocalPackage").unwrap();
+    let mut session = Session::new(Database::open(cached).unwrap(), &cache, &testing::system(), &[("REINSTALL".into(), "ALL".into())]);
+    assert_eq!(run(&mut session, &mut sys), ERROR_SUCCESS, "{:#?}", session.log);
+    assert_eq!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").map(|d| d.as_slice()), Some(&b"MZ v1.0"[..]));
+}
+
+/// #482: a package whose files do not fit on the drive stops at
+/// InstallValidate, before anything is written, with Windows Installer's
+/// "Out of disk space" error, and installs when they fit.
+#[test]
+fn an_install_that_does_not_fit_stops_before_writing_anything() {
+    let mut sys = MemSystem { free: Some(2048), ..Default::default() };
+    let (result, session) = install(&mut sys, testing::package(PRODUCT, "1.0", true), &[]);
+    assert_eq!(result, ERROR_INSTALL_FAILURE);
+    assert_eq!(session.prop("OutOfDiskSpace"), "1");
+    assert!(
+        // Its file and the folder it goes in, a cluster each.
+        session.messages.iter().any(|m| matches!(m, Message::Error(text) if text.starts_with("Out of disk space -- Volume: 'C:'; required space: 8 KB; available space: 2 KB"))),
+        "{:#?}",
+        session.messages
+    );
+    assert!(sys.file("C:\\WINDOWS\\SYSTEM\\runtime.dll").is_none());
+    assert!(!products::is_installed(&mut sys, PRODUCT));
+    let mut sys = MemSystem { free: Some(1 << 20), ..Default::default() };
+    let (result, _) = install(&mut sys, testing::package(PRODUCT, "1.0", true), &[]);
+    assert_eq!(result, ERROR_SUCCESS);
+}
+
+/// #482: a file takes whole clusters of its volume. LibreOffice's 1.35 GB
+/// of files did not fit in the 1.6 GB free of a drive C: of clusters of
+/// 32 KiB: the costing counted 4 KiB a cluster, and the drive filled
+/// half way through the install.
+#[test]
+fn the_space_an_install_needs_is_in_the_volumes_clusters() {
+    let space = |cluster: u32, free: u64, dirs: Vec<String>| {
+        let mut sys = MemSystem { free: Some(free), cluster, dirs, ..Default::default() };
+        let (result, session) = install(&mut sys, testing::package(PRODUCT, "1.0", true), &[]);
+        let error = session.messages.iter().find_map(|m| match m {
+            Message::Error(text) if text.starts_with("Out of disk space") => Some(text.clone()),
+            _ => None,
+        });
+        (result, error)
+    };
+    // A file of 7 bytes and a new folder: 64 KiB in clusters of 32 KiB.
+    let (result, error) = space(32768, 60_000, Vec::new());
+    assert_eq!(result, ERROR_INSTALL_FAILURE);
+    assert!(error.unwrap().contains("required space: 64 KB; available space: 58 KB"));
+    assert_eq!(space(4096, 60_000, Vec::new()).0, ERROR_SUCCESS);
+    // A folder that is there already takes nothing more.
+    let system = "c:\\windows\\system".to_string();
+    let (result, error) = space(32768, 40_000, vec!["c:".into(), "c:\\windows".into(), system]);
+    assert_eq!((result, error), (ERROR_SUCCESS, None));
+}
+
+/// A package with storages of its own (LibreOffice's language transforms)
+/// is cached with them, without its cabinet (#482).
+#[test]
+fn the_cached_package_keeps_its_storages() {
+    use super::cfb::{self, Cfb, Node};
+    let package = testing::package(PRODUCT, "1.0", true);
+    let file = Cfb::parse(package).unwrap();
+    let mut nodes: Vec<Node> = file.children(0).into_iter().map(|i| Node::Stream(file.entries[i].name.clone(), file.read(i).unwrap())).collect();
+    let transform: Vec<u16> = "1031".encode_utf16().collect();
+    nodes.push(Node::Storage(transform.clone(), [0; 16], vec![Node::Stream("x".encode_utf16().collect(), b"german".to_vec())]));
+    let db = Database::open(cfb::build_tree(&nodes, [1; 16])).unwrap();
+    let cached = Cfb::parse(db.without_streams(&db.embedded_cabinets()).unwrap()).unwrap();
+    let names: Vec<Vec<u16>> = cached.children(0).iter().map(|&i| cached.entries[i].name.clone()).collect();
+    assert!(names.contains(&transform));
+    let storage = cached.children(0).into_iter().find(|&i| cached.entries[i].name == transform).unwrap();
+    assert_eq!(cached.read(cached.children(storage)[0]).unwrap(), b"german");
+    assert_eq!(cached.entries[0].clsid, [1; 16]);
+    let again = Database::open(cfb::build_tree(&nodes, [1; 16])).unwrap();
+    assert!(again.raw_stream("cab1.cab").is_some());
+    let cached = Database::open(db.without_streams(&db.embedded_cabinets()).unwrap()).unwrap();
+    assert!(cached.raw_stream("cab1.cab").is_none());
+    assert_eq!(cached.records("File").len(), 2);
+}
