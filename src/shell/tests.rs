@@ -745,7 +745,7 @@ fn tray_icons_report_clicks_and_show_tips() {
     let tray = f.shell.tray_rect();
     assert_eq!(
         surface.get(icon.0, tray.top - 20),
-        Some(sys_color(24)),
+        Some(theme::RAISED),
         "tooltip background"
     );
 }

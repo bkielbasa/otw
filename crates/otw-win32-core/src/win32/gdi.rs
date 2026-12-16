@@ -47,8 +47,12 @@ const DEFAULT_PALETTE: u32 = 15;
 pub fn sys_color(index: u32) -> Rgb {
     use crate::win32::theme;
     // OTW's dark theme for what the system draws (captions, frames, menus,
-    // scroll bars, tooltips); window and button faces stay light, as
-    // programs draw on them in black by default.
+    // scroll bars); window and button faces stay light, as programs draw
+    // on them in black by default. The tooltip colours stay Windows' own
+    // (black on pale yellow): programs draw content on them, e.g. ILSpy's
+    // Light theme gives its whole text view WPF's SystemColors.InfoColor
+    // with its syntax colours on top, unreadable on a dark one (#469).
+    // OTW's own tooltips use the theme's colours directly.
     match index {
         0 => theme::SCROLL_TRACK,           // COLOR_SCROLLBAR
         1 => theme::DESKTOP,                // COLOR_BACKGROUND
@@ -73,8 +77,8 @@ pub fn sys_color(index: u32) -> Rgb {
         20 => 0xFFFFFF,                     // COLOR_BTNHIGHLIGHT
         21 => 0x696969,                     // COLOR_3DDKSHADOW
         22 => 0xE3E3E3,                     // COLOR_3DLIGHT
-        23 => theme::TEXT,                  // COLOR_INFOTEXT
-        24 => theme::RAISED,                // COLOR_INFOBK
+        23 => 0x000000,                     // COLOR_INFOTEXT
+        24 => 0xFFFFE1,                     // COLOR_INFOBK
         26 => 0x0066CC,                     // COLOR_HOTLIGHT
         27 => theme::CAPTION_ACTIVE,        // COLOR_GRADIENTACTIVECAPTION
         28 => theme::CAPTION_INACTIVE,      // COLOR_GRADIENTINACTIVECAPTION
@@ -6150,6 +6154,17 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn the_tooltip_colours_are_windows_own_black_on_pale_yellow() {
+        // Issue #469: ILSpy's Light theme fills its text view with WPF's
+        // SystemColors.InfoColor (GetSysColor(COLOR_INFOBK)) and draws its
+        // light-theme syntax colours on it; OTW's dark tooltip colour made
+        // the view dark grey. Windows' defaults: InfoWindow 255 255 225,
+        // InfoText 0 0 0.
+        assert_eq!(sys_color(24), 0xFFFFE1, "COLOR_INFOBK");
+        assert_eq!(sys_color(23), 0x000000, "COLOR_INFOTEXT");
+    }
 
     #[test]
     fn what_is_behind_a_see_through_window_goes_in_before_it() {

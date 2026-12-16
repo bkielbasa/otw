@@ -50,7 +50,6 @@ use std::{
 
 use crate::{
     shell::launch::LaunchRequest,
-    win32::gdi::sys_color,
     win32::firewall::{PolicyStore, RegistryStore},
     win32::lnk,
     win32::prompt,
@@ -4851,8 +4850,8 @@ impl Shell {
             let width = text_width(&text) + 16;
             let left = (x - width / 2).clamp(2, self.screen.0 - width - 2);
             let rect = Rect::sized(left, tray.top - 30, width, 23);
-            theme::rounded_box(p, rect, 4, sys_color(24), theme::BORDER);
-            p.text(rect.left + 8, rect.top + 5, &text, sys_color(23), false);
+            theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
+            p.text(rect.left + 8, rect.top + 5, &text, theme::TEXT, false);
         }
     }
 
