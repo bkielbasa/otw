@@ -137,7 +137,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
         ("f ILSpy 600; t 30", "main"),
         ("m 100 207; d; u; t 40", "active"),
         ("m 30 156; d; u; t 20", "expand"),
-        ("m 100 156; d; u; t 40", "select"),
+        ("m 100 156; d; u; t 80", "select"),
         ("k 40; t 20; k 39; t 20", "keys"),
         ("m 30 41; d; u; t 10", "menu"),
         ("k 27; t 5", "closed"),
@@ -180,13 +180,19 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     let (keys, menu, closed, search) = (read("keys"), read("menu"), read("closed"), read("search"));
 
     // The main window, drawn: its tree's text, and the about page's
-    // (light text on a dark text view).
+    // (dark text on the Light theme's text view).
     let window = area(&main, [10, 10, 750, 550]);
     assert!(count(&window, |p| p != DESKTOP) > window.len() * 99 / 100, "the window covers its place");
     let tree = [60, 115, 260, 130];
     assert!(count(&area(&main, tree), |p| brightness(p) < 300) > 1000, "the assemblies' names");
     let text_view = [330, 115, 400, 415];
-    assert!(count(&area(&main, text_view), |p| brightness(p) > 450) > 3000, "the about page's text");
+    // The Light theme fills the text view with SystemColors.InfoColor,
+    // the system's tooltip colour (COLOR_INFOBK): Windows' pale yellow,
+    // not OTW's dark tooltip grey (#469).
+    const INFO: u32 = 0xFFFFE1;
+    let about = area(&main, text_view);
+    assert!(count(&about, |p| p == INFO) > about.len() * 3 / 4, "the text view's background is the system's tooltip colour");
+    assert!(count(&about, |p| brightness(p) < 300) > 3000, "the about page's text");
 
     // A click in the list: its pane's caption takes the active colour
     // (from the About page's tab).
