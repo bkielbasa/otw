@@ -1,5 +1,8 @@
 //! ILSpy 9.1, a real open-source WPF program for .NET 8, on the runner
-//! (#58).
+//! (#58). Its manifest names comctl32 6, so it is themed (#480): WPF asks
+//! IsThemeActive and GetCurrentThemeName, is told Windows 10's Aero, and
+//! takes its Aero2 styles (the checks below hold for them as for the
+//! classic ones).
 //!
 //! The asset: ILSpy's own self-contained release for win-x64 (it carries
 //! Microsoft's .NET 8 runtime and the Windows Desktop runtime with WPF),
