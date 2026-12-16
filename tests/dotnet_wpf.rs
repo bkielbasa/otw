@@ -6,7 +6,10 @@
 //!
 //! Every piece of WPF text goes through DirectWrite's text analyzer
 //! (#439): with it, the program's text is measured, its layout ends and
-//! its window is shown; Escape closes it. Its render thread draws the
+//! its window is shown; Escape closes it, and the program ends with
+//! Main's 0 (#459: CoreCLR's finalizer thread, once out of the exception
+//! handler it had caught an exception from, comes off the CPU, so the
+//! main thread under it gets its answer). Its render thread draws the
 //! window's content in software and presents it with BitBlt from a DIB
 //! section: the test checks the screenshot for the canvas, the shapes,
 //! the text and the button where the program reports them (#462).
@@ -91,34 +94,28 @@ fn a_wpf_program_measures_its_text_draws_its_window_and_closes_on_escape() {
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
     std::env::set_var("OTW_IDLE_EXIT", "60");
     // The window titled "OTW WPF" at (40, 40): its screenshot; Escape
-    // closes it. (No click on its button yet: the focus change makes
-    // AutomationPeer's type initializer throw, #457, and the program
-    // stops there.)
+    // closes it. (No click on its button yet: the focus change made
+    // AutomationPeer's type initializer throw, #457.)
     let shot = drive.join("shot.ppm");
     std::env::set_var("OTW_INPUT", format!("f OTW 60; t 5; s {}; k 27; t 30", shot.display()));
-    // The program runs on a thread of its own: after its window has
-    // closed, CoreCLR's shutdown does not end yet on OTW (a thread it
-    // suspends is inside a callback, #459). The test reads the report
-    // as it grows and ends when it has what it looks for.
+    // The program runs on a thread of its own, so that a run that never
+    // ends fails the test in time rather than holding it: after its
+    // window has closed, CoreCLR's shutdown used to wait for good (its
+    // finalizer thread, left inside an exception handler's callback level
+    // after a catch, could not come off the CPU, #459).
     let program = format!("C:\\{APP}\\{APP}.exe");
+    let (exited, exit) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let shared = Rc::new(RefCell::new(SharedState::default()));
         NestedLauncher::new().install(&shared);
         let vm = Vm::from_drive(program.as_bytes(), format!("\"{program}\" C:\\TEMP\\report.txt").as_bytes(), shared).unwrap();
-        let exit = vm.run().map(|e| e.exit_code);
-        eprintln!("exit {exit:?}");
+        let _ = exited.send(vm.run().map(|e| e.exit_code).map_err(|e| format!("{e:?}")));
     });
-    let report_path = drive.join("TEMP/report.txt");
-    let started = std::time::Instant::now();
-    let report = loop {
-        let report = fs::read_to_string(&report_path).unwrap_or_default();
-        let done = report.lines().any(|l| l == "closed") || report.contains("NotImplementedException");
-        if done || started.elapsed() > std::time::Duration::from_secs(900) {
-            break report;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
-    };
+    let exit = exit.recv_timeout(std::time::Duration::from_secs(900));
+    let report = fs::read_to_string(drive.join("TEMP/report.txt")).unwrap_or_default();
     eprintln!("report:\n{report}");
+    // It ends on its own once its window has closed, with Main's 0.
+    assert_eq!(exit, Ok(Ok(0)), "the program's end\n{report}");
     // Past DirectWrite's text analyzer (#439): no NotImplementedException
     // out of Itemize, GetGlyphs or GetGlyphPlacements.
     assert!(!report.contains("NotImplementedException"), "{report}");
