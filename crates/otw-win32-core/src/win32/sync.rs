@@ -115,7 +115,7 @@ pub struct SyncState {
     /// The time waits are checked at (VM ticks), for timers.
     now: u64,
     /// Waits of threads that are off the CPU.
-    waits: HashMap<u32, Wait>,
+    pub(crate) waits: HashMap<u32, Wait>,
     /// The waits of threads put back on the CPU, while they run: the call
     /// they make again keeps its deadline. (Only then: a thread that goes on
     /// does not wait any more, whatever it does next.)

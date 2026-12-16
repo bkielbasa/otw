@@ -761,6 +761,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if !wait {
                     return fail(ERROR_IO_INCOMPLETE, 0);
                 }
+                // Off the CPU while it waits, if it can (the call is made
+                // again), as a blocking connect or read: napping here
+                // (Sleep(1), which only marks the thread to come off)
+                // kept the CPU from every other thread of the process.
+                // LibreOffice's pipe thread waits so for a second copy to
+                // connect, and its main thread never ran again (#482).
+                if sync::nap_off_cpu(ctx, memory, 5) {
+                    return ok(0);
+                }
                 if !nap(ctx, memory) {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }
@@ -1872,6 +1881,53 @@ mod tests {
         memory.limit = 1000;
         assert_eq!(wide(call(&server, &mut memory, "GetOverlappedResult", &[overlapped_pipe as u64, 0x300, 0x380, 1])), 0, "the wait gave up");
         assert_eq!(server.shared.borrow().last_error, ERROR_OPERATION_ABORTED);
+    }
+
+    /// Memory of a thread that can come off the CPU (another runs under
+    /// it).
+    struct Switching(crate::win32::nt6::testing::Sparse);
+
+    impl GuestMemory for Switching {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.0.ptr_size()
+        }
+        fn current_thread(&self) -> u32 {
+            7
+        }
+        fn suspend_thread(&mut self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_thread_waiting_for_an_overlapped_connect_comes_off_the_cpu() {
+        // #482: LibreOffice's pipe thread starts an overlapped
+        // ConnectNamedPipe, then waits in GetOverlappedResult(.., TRUE)
+        // for a second copy of LibreOffice to connect. The call napped in
+        // a loop of its own, keeping the CPU, and the main thread never
+        // ran again. It comes off the CPU, to be made again.
+        const SERVER: u32 = 0x7A4C;
+        let (server, sm) = crate::win32::nt6::testing::x64();
+        server.shared.borrow_mut().pid = SERVER;
+        let mut memory = Switching(sm);
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let name: Vec<u8> = "\\\\.\\pipe\\otw-test-482\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        memory.write_bytes(0x100, &name).unwrap();
+        let pipe = wide(call(&server, &mut memory, "CreateNamedPipeW", &[0x100, 3 | 0x4000_0000, 0, 255, 0, 0, 3000, 0])) as u32;
+        assert_ne!(pipe, u32::MAX);
+        assert_eq!(wide(call(&server, &mut memory, "ConnectNamedPipe", &[pipe as u64, 0x300])), 0);
+        assert_eq!(server.shared.borrow().last_error, ERROR_IO_PENDING);
+        assert_eq!(wide(call(&server, &mut memory, "GetOverlappedResult", &[pipe as u64, 0x300, 0x380, 1])), 0);
+        assert!(server.shared.borrow().sync.waits.contains_key(&7), "the thread came off the CPU, to wait a while");
     }
 
     #[test]
