@@ -16,7 +16,7 @@ pub use otw_win32_comctl::win32::{comctl32, commctrl, rebar, tabs, treeview};
 pub use otw_win32_crypto::win32::{cryptapi, cryptkey, trust};
 pub use otw_win32_d3dcompiler::win32::d3dcompiler;
 pub use otw_win32_dwrite::win32::{colr, dwrite};
-pub use otw_win32_gdiplus::win32::gdiplus;
+pub use otw_win32_gdiplus::win32::{gdiplus, wic};
 pub use otw_win32_gfx3d::win32::{d3d11, opengl};
 pub use otw_win32_msi::win32::{advpack, cab, fdi, inf, msi};
 pub use otw_win32_net::win32::{firewall, inet, winsock, ws2};

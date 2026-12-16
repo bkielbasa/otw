@@ -38,6 +38,7 @@ pub mod win32 {
     pub use otw_win32_core::win32::*;
 
     pub mod gdiplus;
+    pub mod wic;
 }
 
 /// The tests run on a heap that, like the bare-metal kernel's, refuses a
@@ -54,5 +55,6 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 otw_win32_core::before_unit_tests! {
     win32::dlls::register(&[
         &win32::gdiplus::DLL,
+        &win32::wic::DLL,
     ]);
 }

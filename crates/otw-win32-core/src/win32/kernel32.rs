@@ -95,6 +95,8 @@ fn system_module(name: &str) -> Option<u32> {
         "wldp" => 0xBEA0_0000,
         "profapi" => 0xBE9C_0000,
         "gdiplus" => 0xBE98_0000,
+        // The Windows Imaging Component (WPF's codecs: `wic.rs`).
+        "windowscodecs" => 0xBE34_0000,
         "windows.storage" => 0xBE94_0000,
         "cfgmgr32" => 0xBE90_0000,
         "devobj" => 0xBE8C_0000,
@@ -207,6 +209,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBEA0_0000 => "wldp.dll",
         0xBE9C_0000 => "profapi.dll",
         0xBE98_0000 => "gdiplus.dll",
+        0xBE34_0000 => "WindowsCodecs.dll",
         0xBE94_0000 => "windows.storage.dll",
         0xBE90_0000 => "CFGMGR32.dll",
         0xBE8C_0000 => "DEVOBJ.dll",

@@ -19,7 +19,7 @@ use crate::win32::{ApiContext, GuestMemory};
 #[test]
 fn the_leaves_are_asked_in_their_order() {
     let names: Vec<&str> = dlls().iter().map(|dll| dll.name()).collect();
-    assert_eq!(names, ["dwrite", "gdiplus", "audio", "opengl", "d3d11", "msi", "net", "crypto", "comctl", "shell", "com"]);
+    assert_eq!(names, ["dwrite", "gdiplus", "wic", "audio", "opengl", "d3d11", "msi", "net", "crypto", "comctl", "shell", "com"]);
     assert!(named("gdiplus").is_some());
     assert!(named("user32").is_none(), "the core is not a leaf");
 }
@@ -36,6 +36,8 @@ fn no_two_leaves_claim_the_same_call() {
     for (dll, name) in [
         ("DWrite.dll", "DWriteCreateFactory"),
         ("gdiplus.dll", "GdipCreatePen1"),
+        ("WindowsCodecs.dll", "WICCreateImagingFactory_Proxy"),
+        ("WindowsCodecs.dll", "IWICBitmapSource_CopyPixels_Proxy"),
         ("opengl32.dll", "glBegin"),
         ("glu32.dll", "gluOrtho2D"),
         ("gdi32.dll", "SwapBuffers"),
