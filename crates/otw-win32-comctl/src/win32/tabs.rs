@@ -86,6 +86,10 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
     let shared = ctx.shared.borrow();
     let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
     let face = shared.gdi.font(font).face();
+    // A label in a TrueType font is as wide as GetTextExtentPoint32
+    // measures it in that font.
+    let truetype = crate::win32::ttfont::handle_font(&shared, font);
+    let label_width = |text: &[u8]| truetype.as_ref().map_or_else(|| face.text_width(text), |font| font.ansi_width(text));
     let height = tab_height(tabs);
     let icon_width = shared.ext.get::<crate::win32::commctrl::ImageLists>().get(&tabs.image_list).map_or(16, |list| list.width);
     let mut x = 2;
@@ -98,7 +102,7 @@ fn rects(ctx: &ApiContext, hwnd: u32, tabs: &Tabs) -> Vec<Rect> {
                 // An image takes its width and one more padding (the
                 // label's padding either side, and between image and label).
                 let image = if tabs.image_list != 0 && tab.image >= 0 { icon_width + tabs.padding.0 } else { 0 };
-                (face.text_width(&tab.text) + 2 * tabs.padding.0 + image).max(tabs.min_width.max(0))
+                (label_width(&tab.text) + 2 * tabs.padding.0 + image).max(tabs.min_width.max(0))
             };
             let rect = Rect::new(x, 2, x + width, 2 + height);
             x += width;
@@ -209,6 +213,15 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         .unwrap_or_default();
     let rects = rects(ctx, hwnd, &tabs);
     let strip = tab_height(&tabs) + 2;
+    let (font, truetype) = {
+        let shared = ctx.shared.borrow();
+        let font = shared.gui.window(hwnd).map(|w| w.font).unwrap_or(0);
+        (font, crate::win32::ttfont::handle_font(&shared, font))
+    };
+    let owner_drawn = style & TCS_OWNERDRAWFIXED != 0;
+    // Where each label goes: after the padding and the image.
+    let label_x = |tab: &Tab, r: &Rect| r.left + tabs.padding.0 + if tabs.image_list != 0 && tab.image >= 0 { 20 } else { 0 };
+    let tab_rect = |index: usize, rect: &Rect| if index as i32 == tabs.current { Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 1) } else { *rect };
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
@@ -216,18 +229,29 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             // The body's raised edge, open under the selected tab.
             p.raised_button(Rect::new(0, strip, width, height.max(strip + 2)));
             for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
-                let selected = index as i32 == tabs.current;
-                let r = if selected { Rect::new(rect.left - 2, rect.top - 2, rect.right + 2, rect.bottom + 1) } else { *rect };
+                let r = tab_rect(index, rect);
                 p.fill(r, sys_color(15));
                 p.hline(r.left + 2, r.right - 2, r.top, sys_color(20));
                 p.vline(r.left, r.top + 2, r.bottom, sys_color(20));
                 p.vline(r.right - 1, r.top + 2, r.bottom, sys_color(16));
-                if style & TCS_OWNERDRAWFIXED == 0 {
-                    let image = if tabs.image_list != 0 && tab.image >= 0 { 20 } else { 0 };
-                    p.text(r.left + tabs.padding.0 + image, r.top + 3, &tab.text, sys_color(18), false);
+                if !owner_drawn && truetype.is_none() {
+                    p.text(label_x(tab, &r), r.top + 3, &tab.text, sys_color(18), false);
                 }
             }
         });
+    }
+    if let (Some(truetype), false) = (&truetype, owner_drawn) {
+        // Labels in a TrueType font: drawn with that face, as GDI draws
+        // it, in the middle of the tab.
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.font = font;
+        }
+        let height = truetype.text_metrics().height;
+        for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
+            let r = tab_rect(index, rect);
+            let y = r.top + (r.height() - height) / 2;
+            crate::win32::ttfont::draw_text_at(ctx, memory, hdc, label_x(tab, &r), y, &unicode::ansi_to_wide(&tab.text), crate::win32::gfx::rgb_to_colorref(sys_color(18)));
+        }
     }
     if style & TCS_OWNERDRAWFIXED != 0 && parent != 0 {
         for (index, (tab, rect)) in tabs.tabs.iter().zip(&rects).enumerate() {
@@ -484,5 +508,38 @@ mod tests {
         assert_eq!(rects[0].width(), label + 16 + 3 * 16);
         assert_eq!(rects[1].width(), label + 2 * 16);
         assert_eq!(rects[1].left, rects[0].right);
+    }
+
+    /// #481: a tab control given a TrueType font with WM_SETFONT makes
+    /// each tab as wide as its label measures in that font
+    /// (GetTextExtentPoint32), and a raster font keeps the bitmap face's
+    /// widths.
+    #[test]
+    fn tab_widths_follow_a_truetype_fonts_advances() {
+        let ctx = ApiContext::default();
+        let hwnd = 0x400;
+        let font = |face: &str| {
+            let lf = gdi::LogFont { height: -16, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+            ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Font(lf))
+        };
+        let (dejavu, raster) = (font("DejaVu Sans"), font("MS Sans Serif"));
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "SysTabControl32".into(), font: dejavu, ..Default::default() });
+        let mut tabs = Tabs::default();
+        for text in [&b"General"[..], b"Mmm", b"il"] {
+            tabs.tabs.push(Tab { text: text.to_vec(), image: -1, ..Tab::default() });
+        }
+        let Some(truetype) = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), dejavu).filter(|f| f.face.win_family == "DejaVu Sans") else {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return;
+        };
+        let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();
+        let expected: Vec<i32> = tabs.tabs.iter().map(|t| truetype.ansi_width(&t.text) + 2 * PADDING).collect();
+        assert_eq!(widths, expected);
+        // DejaVu Sans at 16: M 14, m 16, i 4, l 4.
+        assert_eq!(widths[1..], [14 + 32 + 2 * PADDING, 8 + 2 * PADDING]);
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = raster;
+        let face = ctx.shared.borrow().gdi.font(raster).face();
+        let widths: Vec<i32> = rects(&ctx, hwnd, &tabs).iter().map(|r| r.width()).collect();
+        assert_eq!(widths, tabs.tabs.iter().map(|t| face.text_width(&t.text) + 2 * PADDING).collect::<Vec<_>>());
     }
 }
