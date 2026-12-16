@@ -54,13 +54,27 @@ const TYMED_HGLOBAL: u32 = 1;
 const TYMED_GDI: u32 = 16;
 
 /// A clipboard format that keeps its meaning across processes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum ClipFormat {
     Standard(u32),
     /// Registered formats are identified by name, since atom numbers are
-    /// per process.
+    /// per process. Windows compares the names without case (`HTML Format`
+    /// and `html format` are one format) but keeps the spelling first
+    /// registered (#520).
     Named(String),
 }
+
+impl PartialEq for ClipFormat {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Standard(a), Self::Standard(b)) => a == b,
+            (Self::Named(a), Self::Named(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ClipFormat {}
 
 /// The clipboard every process of a session sees.
 #[derive(Debug, Default)]
@@ -311,7 +325,7 @@ fn id_of(ctx: &ApiContext, format: &ClipFormat) -> u32 {
         ClipFormat::Standard(cf) => *cf,
         ClipFormat::Named(name) => {
             let mut shared = ctx.shared.borrow_mut();
-            let index = match shared.gui.atoms.iter().position(|a| a == name) {
+            let index = match shared.gui.atoms.iter().position(|a| a.eq_ignore_ascii_case(name)) {
                 Some(index) => index,
                 None => {
                     shared.gui.atoms.push(name.clone());
@@ -1964,6 +1978,46 @@ mod tests {
         assert_eq!(memory.read_u32(0x500), Some(4));
         assert_eq!(user32(&ctx, &mut memory, "GetUpdatedClipboardFormats", &[0x400, 8, 0x500]), 1);
         assert_eq!(memory.read_bytes(0x400, 16).unwrap(), [1u32, 7, 13, 16].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_registered_name_keeps_its_first_spelling_and_matches_without_case() {
+        // #520: Windows compares the names without case and gives back the
+        // spelling first registered; Qt reads every name back.
+        let ctx = ApiContext::default();
+        let mut memory = Bytes(Default::default(), 4);
+        let register = |memory: &mut Bytes, name: &str, text: &str| {
+            crate::win32::dispatch_with_memory(
+                &ctx,
+                memory,
+                "USER32.dll",
+                &crate::kernel::pe::ImportName::ByName(name.into()),
+                &[0x100],
+                0,
+            )
+            .map(|o| o.value)
+            .unwrap_or_else(|| panic!("{name} for {text}"))
+        };
+        memory.write_bytes(0x100, b"HTML Format\0").unwrap();
+        let first = register(&mut memory, "RegisterClipboardFormatA", "HTML Format");
+        assert!(first >= 0xC000);
+        memory.write_bytes(0x100, b"html format\0").unwrap();
+        assert_eq!(register(&mut memory, "RegisterClipboardFormatA", "html format"), first);
+        memory.write_bytes(0x100, &wide("Html FORMAT")).unwrap();
+        assert_eq!(register(&mut memory, "RegisterClipboardFormatW", "Html FORMAT"), first);
+        // Read back, A and W: the first spelling.
+        assert_eq!(user32(&ctx, &mut memory, "GetClipboardFormatNameA", &[first, 0x200, 64]), 11);
+        assert_eq!(memory.read_bytes(0x200, 12).unwrap(), b"HTML Format\0");
+        assert_eq!(user32(&ctx, &mut memory, "GetClipboardFormatNameW", &[first, 0x300, 64]), 11);
+        assert_eq!(wide_at(&mut memory, 0x300), "HTML Format");
+        // Another name is another format.
+        memory.write_bytes(0x100, b"HTML Format 2\0").unwrap();
+        assert_ne!(register(&mut memory, "RegisterClipboardFormatA", "HTML Format 2"), first);
+        // A format another process put there under another spelling is
+        // the same one.
+        assert_eq!(id_of(&ctx, &ClipFormat::Named("hTmL fOrMaT".into())), first);
+        assert_eq!(ClipFormat::Named("HTML Format".into()), ClipFormat::Named("html format".into()));
+        assert_ne!(ClipFormat::Named("HTML Format".into()), ClipFormat::Standard(first));
     }
 
     #[test]

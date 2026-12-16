@@ -8106,9 +8106,11 @@ fn dispatch_call(
         "WinHelpA" => ok(u32::from(args[2] == 2)),
         "GetShellWindow" => ok(0),
         "RegisterWindowMessageA" | "RegisterClipboardFormatA" => {
-            let text = String::from_utf8_lossy(&read_cstr(memory, args[0])).to_ascii_lowercase();
+            // One atom per name without case; the first registration's
+            // spelling is the one GetClipboardFormatName gives back (#520).
+            let text = String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned();
             let mut shared = ctx.shared.borrow_mut();
-            let index = match shared.gui.atoms.iter().position(|a| *a == text) {
+            let index = match shared.gui.atoms.iter().position(|a| a.eq_ignore_ascii_case(&text)) {
                 Some(index) => index,
                 None => {
                     shared.gui.atoms.push(text);
