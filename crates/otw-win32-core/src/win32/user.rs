@@ -980,6 +980,21 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         // The program draws its own frame.
         return;
     }
+    // A control's client edge in a themed program (comctl32 6): the
+    // theme's field border, in the accent while the control has the
+    // focus (as a themed Windows draws edit boxes' and lists' borders).
+    let themed_edge = shared.uxtheme.themed.then(|| {
+        use crate::win32::uxtheme::look::{field, Field};
+        let state = if window.disabled {
+            Field::Disabled
+        } else if shared.gui.focus_hwnd == hwnd {
+            Field::Focused
+        } else {
+            Field::Normal
+        };
+        let look = field(state);
+        (look.border.unwrap_or(0x7A7A7A), look.fill.unwrap_or(sys_color(5)))
+    });
     with_painter(shared, hwnd, false, |p| {
         let (w, h) = (window.width, window.height);
         let frame = frame_width(window.style, window.ex_style);
@@ -1093,6 +1108,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let (outer, inner) = if window.style & WS_CHILD == 0 {
                 let fill = crate::win32::theme::caption(active);
                 (fill, fill)
+            } else if let Some(edge) = themed_edge {
+                edge
             } else {
                 (0x7A7A7A, sys_color(5))
             };
@@ -3089,6 +3106,19 @@ fn focus_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u3
         return previous;
     }
     ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
+    {
+        // Themed client edges show the focus: both controls' frames again.
+        let mut shared = ctx.shared.borrow_mut();
+        if shared.uxtheme.themed {
+            for changed in [previous, hwnd] {
+                if let Some(window) = shared.gui.window_mut(changed) {
+                    if window.ex_style & WS_EX_CLIENTEDGE != 0 && window.style & WS_CHILD != 0 {
+                        window.nc_dirty = true;
+                    }
+                }
+            }
+        }
+    }
     if std::env::var_os("OTW_TRACE_INPUT").is_some() {
         let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
         eprintln!("[input] focus {previous:#x} -> {hwnd:#x} {class:?} (thread {})", memory.current_thread());
@@ -11193,6 +11223,62 @@ mod tests {
         // honest about what they claim.
         for line in ["same main Peek(W2dead) -> none err=1400", "input-self main pump -> WM_KEYUP hwnd=G wp=27 alive=1", "input-form   after destroy: focus=0 active=0"] {
             assert!(DEADQUEUE_WINDOWS.lines().any(|l| l == line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_themed_programs_client_edges_are_the_themes_field_border_and_show_the_focus() {
+        // #480: a program using comctl32 6 draws edit boxes' (and lists')
+        // client edges in the theme: a light outline, the accent while the
+        // control has the focus; others keep the classic grey line.
+        use crate::win32::uxtheme::look;
+        for themed in [false, true] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 200, height: 100, ..Default::default() });
+            for (hwnd, y) in [(0x30, 10), (0x31, 40)] {
+                ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                    hwnd,
+                    parent: 0x20,
+                    class: "Edit".into(),
+                    style: WS_CHILD | WS_VISIBLE,
+                    ex_style: WS_EX_CLIENTEDGE,
+                    x: 10,
+                    y,
+                    width: 100,
+                    height: 20,
+                    visible: true,
+                    ..Default::default()
+                });
+            }
+            focus_window(&ctx, &mut memory, 0x30);
+            assert_eq!(ctx.shared.borrow().gui.window(0x30).unwrap().nc_dirty, themed, "drawn again to show the focus");
+            for hwnd in [0x30, 0x31] {
+                paint_nc(&mut ctx.shared.borrow_mut(), hwnd);
+            }
+            let top = |ctx: &ApiContext, x: i32, y: i32| ctx.shared.borrow().gdi.surfaces.get(&0x20).unwrap().get(x, y);
+            if themed {
+                assert_eq!(top(&ctx, 50, 10), Some(crate::win32::theme::ACCENT), "focused");
+                assert_eq!(top(&ctx, 50, 40), Some(look::LINE), "not focused");
+                assert_eq!(top(&ctx, 50, 41), Some(look::FIELD), "the inner line");
+                // The focus moves: both frames are drawn again.
+                ctx.shared.borrow_mut().gui.window_mut(0x30).unwrap().nc_dirty = false;
+                focus_window(&ctx, &mut memory, 0x31);
+                assert!(ctx.shared.borrow().gui.window(0x30).unwrap().nc_dirty);
+                assert!(ctx.shared.borrow().gui.window(0x31).unwrap().nc_dirty);
+                for hwnd in [0x30, 0x31] {
+                    paint_nc(&mut ctx.shared.borrow_mut(), hwnd);
+                }
+                assert_eq!(top(&ctx, 50, 10), Some(look::LINE));
+                assert_eq!(top(&ctx, 50, 40), Some(crate::win32::theme::ACCENT));
+                ctx.shared.borrow_mut().gui.window_mut(0x30).unwrap().disabled = true;
+                paint_nc(&mut ctx.shared.borrow_mut(), 0x30);
+                assert_eq!(top(&ctx, 50, 10), Some(look::LINE_DISABLED));
+            } else {
+                assert_eq!(top(&ctx, 50, 10), Some(0x7A7A7A), "classic, focused or not");
+                assert_eq!(top(&ctx, 50, 40), Some(0x7A7A7A));
+            }
         }
     }
 

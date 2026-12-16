@@ -165,6 +165,30 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
     let text = crate::win32::unicode::string_to_ansi(&window.title);
     select_font(ctx, hwnd, hdc);
     match kind {
+        0 | 1 if ctx.shared.borrow().uxtheme.themed => {
+            // A themed program (comctl32 6): the theme's push button.
+            let pressed = window.control.pressed || window.control.check & 0x4 != 0;
+            let state = themed_push_state(disabled, pressed, kind == 1 || focused);
+            let look = crate::win32::uxtheme::look::look(crate::win32::uxtheme::look::Class::Button, 1, state);
+            let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORBTN, hdc);
+            with_client(ctx, hwnd, |p| {
+                // The corners show the parent's background.
+                if let gfx::Fill::Solid(color) = fill {
+                    p.fill(rect, color);
+                }
+                if let Some(look) = &look {
+                    crate::win32::uxtheme::draw::draw(p, look, rect);
+                }
+            });
+            let color = look.map_or(sys_color(18), |look| look.text);
+            if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+                dc.attrs.text_color = gfx::rgb_to_colorref(color);
+            }
+            control_text(ctx, memory, hdc, rect, &text, 0x1 | 0x4 | 0x20);
+            if focused {
+                with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-3, -3)));
+            }
+        }
         0 | 1 => {
             let pressed = window.control.pressed || window.control.check & 0x4 != 0;
             let default = kind == 1;
@@ -252,12 +276,19 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             let check = window.control.check & 0x3;
             let pressed = window.control.pressed;
             let box_y = (ch - 13) / 2;
+            // A themed program (comctl32 6): the theme's box.
+            let themed_box = ctx.shared.borrow().uxtheme.themed.then(|| {
+                use crate::win32::uxtheme::look::{look, Class};
+                look(Class::Button, if radio { 2 } else { 3 }, themed_check_state(check, pressed, disabled, radio))
+            }).flatten();
             with_client(ctx, hwnd, |p| {
                 if let gfx::Fill::Solid(color) = fill {
                     p.fill(rect, color);
                 }
                 let b = Rect::sized(0, box_y, 13, 13);
-                if radio {
+                if let Some(look) = &themed_box {
+                    crate::win32::uxtheme::draw::draw(p, look, b);
+                } else if radio {
                     let face = if pressed || disabled {
                         sys_color(15)
                     } else {
@@ -358,6 +389,37 @@ fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: 
             send_draw_item(ctx, memory, window.parent, [4, window.id, 0, 1, state, hwnd, hdc], (cw, ch));
         }
         _ => {}
+    }
+}
+
+/// The theme's push button state (BP_PUSHBUTTON): disabled, pressed,
+/// defaulted (the default button, or the focused one), normal.
+pub fn themed_push_state(disabled: bool, pressed: bool, default: bool) -> i32 {
+    if disabled {
+        4
+    } else if pressed {
+        3
+    } else if default {
+        5
+    } else {
+        1
+    }
+}
+
+/// The theme's check box or radio button state: unchecked, checked, mixed
+/// (check boxes only) x normal, hot, pressed, disabled.
+pub fn themed_check_state(check: u32, pressed: bool, disabled: bool, radio: bool) -> i32 {
+    let base = match check & 3 {
+        0 => 0,
+        2 if !radio => 8,
+        _ => 4,
+    };
+    base + if disabled {
+        4
+    } else if pressed {
+        3
+    } else {
+        1
     }
 }
 
@@ -5686,6 +5748,61 @@ mod tests {
         assert_eq!(s.get(0, 20), Some(0x0000FF));
         assert_eq!(s.get(31, 31), Some(0x0000FF));
         assert_eq!(s.get(35, 35), Some(background));
+    }
+
+    #[test]
+    fn a_themed_program_draws_its_buttons_and_check_boxes_through_the_theme() {
+        // A program using comctl32 6 (#480): push buttons, check boxes and
+        // radio buttons take the built-in visual style; others stay classic.
+        use crate::win32::uxtheme::look;
+        for themed in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().uxtheme.themed = themed;
+            let mut memory = Sparse::default();
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, visible: true, width: 200, height: 100, ..Default::default() });
+            for (hwnd, style, y) in [(0x30, 0, 10), (0x31, 3, 50), (0x32, 9, 70)] {
+                ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow {
+                    hwnd,
+                    parent: 0x20,
+                    class: "Button".into(),
+                    style: WS_CHILD | WS_VISIBLE | style,
+                    x: 10,
+                    y,
+                    width: 75,
+                    height: if style == 0 { 23 } else { 15 },
+                    visible: true,
+                    ..Default::default()
+                });
+            }
+            for (hwnd, check) in [(0x31, 1), (0x32, 1)] {
+                ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().control.check = check;
+            }
+            let hdc = crate::win32::user::dispatch(&ctx, &mut memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[0x30], 0).unwrap().value;
+            for hwnd in [0x30, 0x31, 0x32] {
+                paint_button(&ctx, &mut memory, hwnd, hdc);
+            }
+            let shared = ctx.shared.borrow();
+            let s = shared.gdi.surfaces.get(&0x20).unwrap();
+            if themed {
+                assert_eq!(s.get(10 + 37, 10 + 11), Some(look::FACE), "the button's face");
+                assert_eq!(s.get(10 + 37, 10), Some(look::LINE), "its outline");
+                assert_eq!(s.get(10, 10), Some(sys_color(15)), "its rounded corner shows the background");
+                // The check box's and radio button's boxes, checked.
+                assert_eq!(s.get(10 + 1, 50 + 2), Some(crate::win32::theme::ACCENT_STRONG));
+                assert_eq!(s.get(10 + 6, 70 + 1), Some(crate::win32::theme::ACCENT_STRONG), "the ring");
+            } else {
+                assert_eq!(s.get(10 + 37, 10 + 11), Some(sys_color(15)), "classic");
+                assert_eq!(s.get(10, 50 + 2), Some(0x7A7A7A), "a classic box's outline");
+            }
+        }
+        assert_eq!(themed_push_state(true, true, true), 4);
+        assert_eq!(themed_push_state(false, true, true), 3);
+        assert_eq!(themed_push_state(false, false, true), 5);
+        assert_eq!(themed_push_state(false, false, false), 1);
+        assert_eq!(themed_check_state(0, false, false, false), 1);
+        assert_eq!(themed_check_state(1, true, false, false), 7);
+        assert_eq!(themed_check_state(2, false, true, false), 12, "mixed, disabled");
+        assert_eq!(themed_check_state(2, false, false, true), 5, "a radio button has no mixed state");
     }
 
     #[test]
