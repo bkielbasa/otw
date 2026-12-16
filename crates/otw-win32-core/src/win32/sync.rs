@@ -154,6 +154,9 @@ pub struct SyncState {
     /// Threads whose exception is put off for a section held under them
     /// (`put_off_dispatch`), and since when.
     put_off_since: HashMap<u32, std::time::Instant>,
+    /// Threads that came off the CPU in Sleep(0) (`yield_cpu`): the call
+    /// made again when they next run returns at once.
+    yielded: HashSet<u32>,
     /// A thread that kept the CPU inside a callback the subsystem made
     /// (it cannot come off the CPU there): the thread, the callback's
     /// outermost level, and since when.
@@ -1586,7 +1589,10 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// the CPU instead, to raise it when it next runs. It does, where it can
 /// come off, while a thread under it on the host stack may hold a lock it
 /// will want: one that was preempted (`preempt`: stopped anywhere, holding
-/// any lock), or one that holds a critical section.
+/// any lock), one that holds a critical section, or one other than the
+/// first thread (at the bottom): that one is inside a callback (a thread
+/// that can come off the CPU does not run others over itself), in the
+/// middle of handling an exception of its own, say.
 ///
 /// The dispatch calls the program's handlers from the subsystem: inside
 /// them the thread cannot come off the CPU, and what it waits for there
@@ -1599,17 +1605,21 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// first of them, run from the first thread's wait, took a section in its
 /// handler and waited there for another, and the others it ran meanwhile
 /// waited in their handlers for the one it held. All waited for good, and
-/// the window stayed empty (#475).
+/// the window stayed empty (#475). On a slower host (the Mac) a thread
+/// run from the first thread's wait waited, in its handler, for the end of
+/// a background GC; the GC ended, but a thread run over it meanwhile had
+/// raised its own exception and spun in its handler for the GC's
+/// allocation lock, so the one under it never went on.
 ///
-/// Put off for a section, it is for `PUT_OFF_LIMIT` at most: a thread
-/// may hold a section and wait for the one raising, which then runs only
-/// over it; that wait would never end. (A preempted thread goes on by
-/// itself: the one raising runs elsewhere afterwards.)
+/// Put off for any of the last two, it is for `PUT_OFF_LIMIT` at most: a
+/// thread may wait for the one raising, which then runs only over it; that
+/// wait would never end. (A preempted thread goes on by itself: the one
+/// raising runs elsewhere afterwards.)
 pub fn put_off_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let thread = memory.current_thread();
     let preempted = ctx.shared.borrow().sync.preempting;
     if !preempted {
-        if !held_beneath(ctx, memory) {
+        if memory.threads_beneath().len() < 2 && !held_beneath(ctx, memory) {
             ctx.shared.borrow_mut().sync.put_off_since.remove(&thread);
             return false;
         }
@@ -1618,7 +1628,7 @@ pub fn put_off_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool 
         if now.duration_since(since) >= PUT_OFF_LIMIT {
             ctx.shared.borrow_mut().sync.put_off_since.remove(&thread);
             if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-                eprintln!("[thread] {} raises its exception after all: the section under it is still held (#475)", thread_label(thread));
+                eprintln!("[thread] {} raises its exception after all: the thread under it has not gone on (#475)", thread_label(thread));
             }
             return false;
         }
@@ -1627,10 +1637,33 @@ pub fn put_off_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool 
     if !put_off {
         ctx.shared.borrow_mut().sync.put_off_since.remove(&thread);
     } else if std::env::var_os("OTW_TRACE_THREADS").is_some() {
-        let why = if preempted { "a thread under it was preempted" } else { "a thread under it holds a critical section" };
+        let why = if preempted { "a thread under it was preempted" } else { "a thread under it may hold a lock" };
         eprintln!("[thread] {} puts its exception off: {why} (#475)", thread_label(thread));
     }
     put_off
+}
+
+/// Sleep(0) (and SwitchToThread) by a thread run in another thread's
+/// preemption: it comes off the CPU, where it can, rather than run the
+/// others over itself; the call made again when it next runs returns at
+/// once (true either way: the call is done).
+///
+/// Run over itself, every thread that yields stays on the host stack over
+/// the preempted one, and each runs the next: ILSpy's thread-pool threads
+/// spun for the GC's allocation lock (SwitchToThread, Sleep(1)) that its
+/// first thread held, preempted in a HeapAlloc under them; the slice ran
+/// out at each one's turn on top, never at the yields under it, so the
+/// first thread never went on (#475).
+fn yield_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    let thread = memory.current_thread();
+    if ctx.shared.borrow_mut().sync.yielded.remove(&thread) {
+        return true;
+    }
+    if !ctx.shared.borrow().sync.preempting || !memory.suspend_thread() {
+        return false;
+    }
+    ctx.shared.borrow_mut().sync.yielded.insert(thread);
+    true
 }
 
 /// How long an exception is put off for a critical section held under
@@ -3123,6 +3156,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "Sleep" | "SleepEx" => {
             if args[0] == 0 {
+                if yield_cpu(ctx, memory) {
+                    return ok(0);
+                }
                 run_ready_threads(ctx, memory);
                 crate::kernel::lock::unlocked(std::thread::yield_now);
                 return ok(0);
@@ -4188,6 +4224,46 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_yielding_in_another_threads_preemption_comes_off_the_cpu() {
+        // #475: thread-pool threads run in ILSpy's first thread's
+        // preemption spun for a lock it held (SwitchToThread, Sleep(0)).
+        // Each yield ran the others over itself, so none of them left the
+        // host stack and the first thread never went on. Yielding there,
+        // the thread comes off the CPU, and the others are not run over it.
+        let ctx = ApiContext::default();
+        let mut threads = Threads {
+            memory: Flat(vec![0; 0x100], 1, 0),
+            ctx: &ctx,
+            waiting: vec![2, 3],
+            run: |ctx, threads| {
+                if threads.memory.1 == 2 {
+                    assert_eq!(dispatch(ctx, threads, "Sleep", &[0]).unwrap().value, 0);
+                    assert_eq!(threads.read_bytes(0x44, 1), Some(vec![0]), "thread 3 was not run over thread 2");
+                    // Made again when it next runs: returns.
+                    assert_eq!(dispatch(ctx, threads, "Sleep", &[0]).unwrap().value, 0);
+                    assert!(ctx.shared.borrow().sync.yielded.is_empty());
+                    threads.write_u32(0x40, 1).unwrap();
+                } else {
+                    threads.write_bytes(0x44, &[1]).unwrap();
+                }
+                ThreadRun::Waiting
+            },
+        };
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+        assert!(!preempt(&ctx, &mut threads));
+        assert_eq!(threads.read_bytes(0x40, 1), Some(vec![1]));
+        // Outside a preemption, or by the first thread: the others run.
+        let ctx = ApiContext::default();
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![3], run: |_, threads| {
+            threads.write_bytes(0x44, &[1]).unwrap();
+            ThreadRun::Waiting
+        } };
+        assert_eq!(dispatch(&ctx, &mut threads, "Sleep", &[0]).unwrap().value, 0);
+        assert_eq!(threads.read_bytes(0x44, 1), Some(vec![1]));
+        assert!(ctx.shared.borrow().sync.yielded.is_empty());
+    }
+
+    #[test]
     fn an_exception_is_dispatched_at_once_outside_a_preemption_or_where_the_thread_cannot_come_off() {
         // Run from another thread's wait, the thread under it is where it
         // chose to wait: the exception is dispatched there. So it is by a
@@ -4248,20 +4324,19 @@ mod tests {
             dispatch(&ctx, over, name, &[SECTION]).unwrap();
             over.memory.1 = running;
         };
-        call(&mut over, 4168, "InitializeCriticalSection");
-        call(&mut over, 4168, "EnterCriticalSection");
-        // Thread 4164, run nested in 4168's wait.
+        call(&mut over, 4100, "InitializeCriticalSection");
+        call(&mut over, 4100, "EnterCriticalSection");
+        // Thread 4164, run nested in the first thread's wait.
         over.memory.1 = 4164;
-        over.beneath = vec![4100, 4168];
         assert!(held_beneath(&ctx, &mut over));
         assert!(put_off_dispatch(&ctx, &mut over));
-        // Still held a while later (4168 waits for 4164, say): raised
+        // Still held a while later (4100 waits for 4164, say): raised
         // after all.
         ctx.shared.borrow_mut().sync.put_off_since.insert(4164, std::time::Instant::now() - PUT_OFF_LIMIT);
         assert!(!put_off_dispatch(&ctx, &mut over));
         assert!(put_off_dispatch(&ctx, &mut over), "the next exception is put off again");
         // Given back, the exception is dispatched at once.
-        call(&mut over, 4168, "LeaveCriticalSection");
+        call(&mut over, 4100, "LeaveCriticalSection");
         assert!(!held_beneath(&ctx, &mut over));
         assert!(!put_off_dispatch(&ctx, &mut over));
         // Held by the raising thread itself: dispatched too.
@@ -4274,9 +4349,18 @@ mod tests {
         ctx.shared.borrow_mut().sync.sections.insert(0x1000);
         assert!(!held_beneath(&ctx, &mut over));
         assert!(ctx.shared.borrow().sync.sections.is_empty());
+        // Over the first thread alone, holding no section: dispatched.
+        over.beneath = vec![4100];
+        assert!(!put_off_dispatch(&ctx, &mut over));
+        // Over another thread too (which, still under it, is inside a
+        // callback: in its own exception's handler, waiting): put off.
+        over.beneath = vec![4100, 4148];
+        assert!(put_off_dispatch(&ctx, &mut over));
+        ctx.shared.borrow_mut().sync.put_off_since.clear();
+        over.beneath = vec![4100];
         // A section the program set up itself is known once a thread waits
         // for it (or, in a 32-bit program, takes it).
-        call(&mut over, 4168, "EnterCriticalSection");
+        call(&mut over, 4100, "EnterCriticalSection");
         assert!(ctx.shared.borrow().sync.sections.contains(&SECTION));
         assert!(held_beneath(&ctx, &mut over));
     }
