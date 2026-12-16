@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [A click eaten by a focus handler: why the first click into ILSpy's assembly tree selects nothing, and how a startup hook showed it](2026-12-16-a-click-eaten-by-focus.md) (#467)
 - [A debug print that crashed .NET: why an emulated API must raise its exceptions from inside itself](2026-12-16-where-an-exception-is-raised.md) (#58)
 - [A setter that did not set: how a constant GetThreadDpiAwarenessContext kept WPF from drawing anything](2026-12-16-a-setter-that-did-not-set.md) (#462)
 - [An add that ran twice: leaving a JIT-compiled block after a store, not before it](2026-12-15-an-add-that-ran-twice.md) (#455)
