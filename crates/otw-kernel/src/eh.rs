@@ -288,6 +288,10 @@ pub const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
 /// What one returns to leave the exception to the next.
 pub const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 
+/// What the top-level filter returns when it took the crash (ran its own
+/// report): the process ends with no other.
+pub const EXCEPTION_EXECUTE_HANDLER: i32 = 1;
+
 /// NTDLL's `RtlpCallVectoredHandlers`: each of `handlers` in turn with
 /// `&EXCEPTION_POINTERS` (stdcall in a 32-bit process) until one returns
 /// EXCEPTION_CONTINUE_EXECUTION. `Some(true)` if one did, `Some(false)` if
@@ -335,6 +339,20 @@ pub fn dispatcher_with(
     context: u32,
     handlers: &Vectored,
 ) -> ApiOutcome {
+    dispatcher_reporting(memory, record, context, handlers, &mut |_| {})
+}
+
+/// [`dispatcher_with`], calling `crashed` with the memory when nobody
+/// handled the exception and it ends the process with no filter having
+/// taken it (EXCEPTION_EXECUTE_HANDLER: the program's own report): the
+/// subsystem reports the crash then (#28).
+pub fn dispatcher_reporting(
+    memory: &mut dyn GuestMemory,
+    record: u32,
+    context: u32,
+    handlers: &Vectored,
+    crashed: &mut dyn FnMut(&mut dyn GuestMemory),
+) -> ApiOutcome {
     let code = rd(memory, record);
     let flags = rd(memory, record + 4);
     // EXCEPTION_POINTERS for the vectored handlers and the filter: below
@@ -371,6 +389,7 @@ pub fn dispatcher_with(
         outcome = Dispatch::Unhandled;
     }
     // No frame took it: the top-level filter has its say.
+    let mut filter_took = false;
     if let (Dispatch::Unhandled, Some(pointers)) = (&outcome, pointers.filter(|_| handlers.filter != 0)) {
         if trace() {
             eprintln!("[eh] top-level filter {:#010x}", handlers.filter);
@@ -380,6 +399,8 @@ pub fn dispatcher_with(
             outcome = Dispatch::Handled;
         } else if verdict.map(|r| r as u32 as i32) == Some(EXCEPTION_CONTINUE_EXECUTION) {
             outcome = Dispatch::ContinueExecution;
+        } else if verdict.map(|r| r as u32 as i32) == Some(EXCEPTION_EXECUTE_HANDLER) {
+            filter_took = true;
         }
     }
     match outcome {
@@ -402,6 +423,9 @@ pub fn dispatcher_with(
                 "[eh] unhandled exception {code:#010x} at {:#010x}; this program has performed an illegal operation and will be shut down",
                 rd(memory, record + 12)
             );
+            if !filter_took {
+                crashed(memory);
+            }
             terminate(code)
         }
     }

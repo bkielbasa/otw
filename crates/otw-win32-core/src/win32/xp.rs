@@ -105,9 +105,12 @@ pub fn unhandled_exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory
             bytes.map(|b| b.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte))).unwrap_or(0)
         };
         let record = read(memory, pointers);
+        let context = read(memory, pointers + if wide { 8 } else { 4 });
         let code = read(memory, record) as u32;
         let at = read(memory, record + if wide { 0x10 } else { 0x0C });
         eprintln!("[eh] unhandled exception {code:#010x} at {at:#x}; this program has performed an illegal operation and will be shut down");
+        // "<program> has stopped working" (#28).
+        super::werfault::report(ctx, memory, record, context);
     }
     EXCEPTION_EXECUTE_HANDLER
 }

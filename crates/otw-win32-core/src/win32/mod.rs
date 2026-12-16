@@ -92,6 +92,7 @@ pub mod unicode;
 pub mod version;
 pub mod user;
 pub mod wallpaper;
+pub mod werfault;
 pub mod nt6;
 pub mod endsession;
 pub mod power;
@@ -1963,6 +1964,10 @@ impl SystemCalls for ApiContext {
 
     fn exception_handlers(&self) -> crate::kernel::eh::Vectored {
         nt::exception_handlers(self)
+    }
+
+    fn unhandled_exception(&self, memory: &mut dyn GuestMemory, record: u64, context: u64) {
+        werfault::report(self, memory, record, context);
     }
 
     fn service_thunk(&self, service: u32) -> Option<u64> {

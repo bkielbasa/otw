@@ -49,6 +49,12 @@ pub trait SystemCalls {
         super::eh::Vectored::default()
     }
 
+    /// An exception nobody handled ends the process (a 32-bit process's
+    /// dispatcher found no handler, and no top-level filter took it):
+    /// report the crash (#28). Its record and context are at `record` and
+    /// `context`.
+    fn unhandled_exception(&self, _memory: &mut dyn GuestMemory, _record: u64, _context: u64) {}
+
     /// How to name an import in diagnostics.
     fn describe(&self, dll: &str, name: &ImportName) -> String {
         format!("{dll}!{}", name.display())

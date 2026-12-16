@@ -29,6 +29,7 @@ const VERSION: u32 = 0xA793;
 /// MINIDUMP_STREAM_TYPE.
 const THREAD_LIST: u32 = 3;
 const MODULE_LIST: u32 = 4;
+const MEMORY_LIST: u32 = 5;
 const EXCEPTION: u32 = 6;
 const SYSTEM_INFO: u32 = 7;
 const MISC_INFO: u32 = 15;
@@ -62,6 +63,11 @@ pub struct Dump {
     pub exception: Option<(u32, [u8; 152], Vec<u8>)>,
     /// The caller's streams: type and contents.
     pub user: Vec<(u32, Vec<u8>)>,
+    /// An ARM64 process (the system's processor then is ARM64).
+    pub arm64: bool,
+    /// A thread's stack memory: the thread, where it starts, its bytes
+    /// (the faulting thread's, in a crash dump: a debugger walks it).
+    pub stack: Option<(u32, u64, Vec<u8>)>,
 }
 
 /// The dump's bytes.
@@ -87,7 +93,7 @@ pub fn bytes(dump: &Dump) -> Vec<u8> {
 
     // MINIDUMP_SYSTEM_INFO.
     let mut system = Vec::new();
-    system.extend_from_slice(&(if dump.x64 { 9u16 } else { 0 }).to_le_bytes()); // AMD64 / INTEL
+    system.extend_from_slice(&(if dump.arm64 { 12u16 } else if dump.x64 { 9 } else { 0 }).to_le_bytes()); // ARM64 / AMD64 / INTEL
     system.extend_from_slice(&6u16.to_le_bytes()); // level
     system.extend_from_slice(&0u16.to_le_bytes()); // revision
     system.push(dump.processors.max(1));
@@ -121,12 +127,29 @@ pub fn bytes(dump: &Dump) -> Vec<u8> {
         tail.extend_from_slice(context);
         (*thread, at, context.len())
     });
+    let stack = dump.stack.as_ref().map(|(thread, start, data)| {
+        while tail.len() % 16 != 0 {
+            tail.push(0);
+        }
+        let at = tail.len();
+        tail.extend_from_slice(data);
+        (*thread, *start, at, data.len())
+    });
     for &(id, teb) in &dump.threads {
         threads.extend_from_slice(&id.to_le_bytes());
         threads.extend_from_slice(&[0; 8]); // suspend count, priority class
         threads.extend_from_slice(&0u32.to_le_bytes()); // priority
         threads.extend_from_slice(&teb.to_le_bytes());
-        threads.extend_from_slice(&[0; 16]); // stack: none
+        // Its stack (MINIDUMP_MEMORY_DESCRIPTOR), if the dump has it.
+        match stack {
+            Some((thread, start, at, size)) if thread == id => {
+                threads.extend_from_slice(&start.to_le_bytes());
+                threads.extend_from_slice(&(size as u32).to_le_bytes());
+                fixups.push((streams.len(), threads.len(), at));
+                threads.extend_from_slice(&0u32.to_le_bytes());
+            }
+            _ => threads.extend_from_slice(&[0; 16]),
+        }
         match context {
             Some((thread, at, size)) if thread == id => {
                 threads.extend_from_slice(&(size as u32).to_le_bytes());
@@ -137,6 +160,16 @@ pub fn bytes(dump: &Dump) -> Vec<u8> {
         }
     }
     streams.push((THREAD_LIST, threads));
+
+    // MINIDUMP_MEMORY_LIST: the stack again, where debuggers read memory.
+    if let Some((_, start, at, size)) = stack {
+        let mut memory = 1u32.to_le_bytes().to_vec();
+        memory.extend_from_slice(&start.to_le_bytes());
+        memory.extend_from_slice(&(size as u32).to_le_bytes());
+        fixups.push((streams.len(), memory.len(), at));
+        memory.extend_from_slice(&0u32.to_le_bytes());
+        streams.push((MEMORY_LIST, memory));
+    }
 
     // MINIDUMP_MODULE_LIST.
     let mut modules = (dump.modules.len() as u32).to_le_bytes().to_vec();
@@ -248,15 +281,7 @@ pub fn write_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
     };
     if pid == me {
         // Time stamps and checksums from the images' headers.
-        for module in &mut dump.modules {
-            let base = module.0 as u32;
-            if module.0 >> 32 != 0 || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
-                continue;
-            }
-            let pe = base + memory.read_u32(base + 0x3C).unwrap_or(0);
-            module.2 = memory.read_u32(pe + 8).unwrap_or(0);
-            module.3 = memory.read_u32(pe + 0x58).unwrap_or(0);
-        }
+        stamp_modules(memory, &mut dump.modules);
     }
     // MINIDUMP_EXCEPTION_INFORMATION (packed to 4): thread, pointers,
     // whether they are the target's. Another process's pointers are not
@@ -304,19 +329,105 @@ pub fn write_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
     1
 }
 
+/// A dump of this process when an exception nobody handled ends it
+/// (#28: what Windows Error Reporting keeps in `%LOCALAPPDATA%\CrashDumps`):
+/// the system, the process, its threads and modules, the exception with
+/// its context, and the faulting thread's stack (up to 64 KiB from its
+/// stack pointer), so that a debugger can walk it.
+pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, context: u32) -> Vec<u8> {
+    let me = ctx.shared.borrow().pid;
+    let x64 = memory.ptr_size() == 8;
+    let arm64 = memory.is_arm64();
+    let info = crate::win32::procs::find(me);
+    let version = crate::win32::unicode::os_version(ctx);
+    let current = memory.current_thread();
+    let mut dump = Dump {
+        pid: me,
+        x64,
+        arm64,
+        created: info.as_ref().map_or(0, |i| (i.created / 1_000_000).max(0) as u32),
+        time: crate::win32::clock::now_secs().max(0) as u32,
+        processors: crate::platform::load::cpu_count().min(255) as u8,
+        version: (version.major, version.minor, version.build),
+        ..Dump::default()
+    };
+    dump.threads = match &info {
+        Some(info) if !info.threads.is_empty() => info.threads.iter().map(|&t| (t, 0)).collect(),
+        _ => vec![(current, 0)],
+    };
+    if !dump.threads.iter().any(|t| t.0 == current) {
+        dump.threads.push((current, 0));
+    }
+    let teb = memory.current_tib() as u64;
+    for thread in &mut dump.threads {
+        if thread.0 == current {
+            thread.1 = teb;
+        }
+    }
+    dump.modules = ctx.modules.borrow().iter().map(|m| (m.image_base as u64, m.size, 0, 0, m.name.clone())).collect();
+    stamp_modules(memory, &mut dump.modules);
+    let Some((record_bytes, context_bytes)) = exception_from(memory, record, context, x64, arm64) else {
+        return bytes(&dump);
+    };
+    // The stack pointer in the context: CONTEXT.Rsp, Sp (ARM64), Esp.
+    let sp_at = if arm64 { 0x100 } else if x64 { 0x98 } else { 0xC4 };
+    let sp = context_bytes.get(sp_at..sp_at + if x64 { 8 } else { 4 }).map_or(0, |b| b.iter().rev().fold(0u64, |v, &byte| v << 8 | byte as u64));
+    dump.exception = Some((current, record_bytes, context_bytes));
+    let stack = read_stack(memory, sp, 64 * 1024);
+    if !stack.is_empty() {
+        dump.stack = Some((current, sp, stack));
+    }
+    bytes(&dump)
+}
+
+/// The memory from `sp` up, page by page while it can be read, at most
+/// `limit` bytes.
+fn read_stack(memory: &mut dyn GuestMemory, sp: u64, limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut at = sp;
+    while out.len() < limit && at != 0 {
+        let page_end = (at | 0xFFF) + 1;
+        let length = ((page_end - at) as usize).min(limit - out.len());
+        let Some(bytes) = u32::try_from(at).ok().and_then(|a| memory.read_bytes(a, length)) else { break };
+        out.extend_from_slice(&bytes);
+        at = page_end;
+    }
+    out
+}
+
+/// Time stamps and checksums from the modules' headers.
+fn stamp_modules(memory: &mut dyn GuestMemory, modules: &mut [(u64, u32, u32, u32, String)]) {
+    for module in modules {
+        let base = module.0 as u32;
+        if module.0 >> 32 != 0 || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
+            continue;
+        }
+        let pe = base + memory.read_u32(base + 0x3C).unwrap_or(0);
+        module.2 = memory.read_u32(pe + 8).unwrap_or(0);
+        module.3 = memory.read_u32(pe + 0x58).unwrap_or(0);
+    }
+}
+
 /// EXCEPTION_POINTERS at `at`: the record as MINIDUMP_EXCEPTION and the
 /// context's bytes.
 fn exception_of(memory: &mut dyn GuestMemory, at: u32, x64: bool) -> Option<([u8; 152], Vec<u8>)> {
+    let (record, context) = if x64 {
+        (memory.read_u64(at)? as u32, memory.read_u64(at + 8)? as u32)
+    } else {
+        (memory.read_u32(at)?, memory.read_u32(at + 4)?)
+    };
+    let arm64 = memory.is_arm64();
+    exception_from(memory, record, context, x64, arm64)
+}
+
+/// An exception's record (as MINIDUMP_EXCEPTION) and context's bytes.
+fn exception_from(memory: &mut dyn GuestMemory, record: u32, context: u32, x64: bool, arm64: bool) -> Option<([u8; 152], Vec<u8>)> {
     let mut out = [0u8; 152];
     if x64 {
-        let record = memory.read_u64(at)? as u32;
-        let context = memory.read_u64(at + 8)? as u32;
         // EXCEPTION_RECORD64 is MINIDUMP_EXCEPTION.
         out.copy_from_slice(&memory.read_bytes(record, 152)?);
-        Some((out, memory.read_bytes(context, 0x4D0)?))
+        Some((out, memory.read_bytes(context, if arm64 { 0x390 } else { 0x4D0 })?))
     } else {
-        let record = memory.read_u32(at)?;
-        let context = memory.read_u32(at + 4)?;
         let r = memory.read_bytes(record, 80)?;
         let word = |i: usize| u32::from_le_bytes([r[4 * i], r[4 * i + 1], r[4 * i + 2], r[4 * i + 3]]) as u64;
         out[0..4].copy_from_slice(&r[0..4]);
@@ -414,6 +525,57 @@ mod tests {
         assert_eq!((u32_at(exception, 0), u32_at(exception, 8)), (1, 0xC000_0005));
         assert_eq!(u32_at(exception, 164) as usize, context);
         assert_eq!(stream(&bytes, 0x4B6B_0001), b"annotations");
+    }
+
+    #[test]
+    fn a_thread_s_stack_is_in_its_entry_and_the_memory_list() {
+        let dump = Dump { x64: true, threads: vec![(1, 0), (7, 0x7FFD_0000)], stack: Some((7, 0x7FF0_0100, vec![0xCD; 0x300])), ..Dump::default() };
+        let bytes = bytes(&dump);
+        let threads = stream(&bytes, THREAD_LIST);
+        // Thread 1: no stack; thread 7: start, size and where.
+        assert_eq!(&threads[4 + 24..4 + 40], &[0; 16]);
+        let entry = &threads[4 + 48..];
+        assert_eq!(u64::from_le_bytes(entry[24..32].try_into().unwrap()), 0x7FF0_0100);
+        assert_eq!(u32_at(entry, 32), 0x300);
+        let at = u32_at(entry, 36) as usize;
+        assert_eq!(&bytes[at..at + 0x300], &[0xCD; 0x300][..]);
+        let list = stream(&bytes, MEMORY_LIST);
+        assert_eq!(list.len(), 4 + 16);
+        assert_eq!(u32_at(list, 0), 1);
+        assert_eq!(&list[4..16], &entry[24..36]);
+        assert_eq!(u32_at(list, 16) as usize, at);
+        // No stack, no memory list.
+        let plain = super::bytes(&Dump::default());
+        assert!(directory(&plain).iter().all(|d| d.0 != MEMORY_LIST));
+        // An ARM64 process's dump says so.
+        let arm = super::bytes(&Dump { x64: true, arm64: true, ..Dump::default() });
+        assert_eq!(u16::from_le_bytes([stream(&arm, SYSTEM_INFO)[0], stream(&arm, SYSTEM_INFO)[1]]), 12);
+    }
+
+    #[test]
+    fn a_crash_dump_has_the_exception_its_context_and_the_stack_from_its_pointer() {
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        ctx.shared.borrow_mut().pid = 0x1234;
+        // EXCEPTION_RECORD64: an access violation at 0x40_1234.
+        let _ = memory.write_u32(0x2000, 0xC000_0005);
+        let _ = memory.write_bytes(0x2010, &0x40_1234u64.to_le_bytes());
+        // CONTEXT: Rsp at 0x98, the stack there.
+        let _ = memory.write_bytes(0x3000 + 0x98, &0x8_0F00u64.to_le_bytes());
+        let _ = memory.write_bytes(0x8_0F00, b"return addresses");
+        let bytes = crash_dump(&ctx, &mut memory, 0x2000, 0x3000);
+        let exception = stream(&bytes, EXCEPTION);
+        assert_eq!(u32_at(exception, 8), 0xC000_0005);
+        assert_eq!(u64::from_le_bytes(exception[8 + 16..8 + 24].try_into().unwrap()), 0x40_1234);
+        let context = u32_at(exception, 164) as usize;
+        assert_eq!(u64::from_le_bytes(bytes[context + 0x98..context + 0xA0].try_into().unwrap()), 0x8_0F00);
+        let misc = stream(&bytes, MISC_INFO);
+        assert_eq!(u32_at(misc, 8), 0x1234);
+        let list = stream(&bytes, MEMORY_LIST);
+        assert_eq!(u64::from_le_bytes(list[4..12].try_into().unwrap()), 0x8_0F00);
+        // Up to 64 KiB, page by page from the pointer.
+        assert_eq!(u32_at(list, 12), 64 * 1024);
+        let at = u32_at(list, 16) as usize;
+        assert_eq!(&bytes[at..at + 16], b"return addresses");
     }
 
     #[test]

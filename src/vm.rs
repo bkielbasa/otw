@@ -422,6 +422,9 @@ impl Launcher for NestedLauncher {
                 if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                     eprintln!("[process] {name} (process {pid:#x}) exited with {code:#x}");
                 }
+                // An exception nobody handled ended it (#28): the report
+                // was logged as it was made ("[werfault]").
+                let _ = win32::werfault::take(pid);
                 win32::registry::flush();
                 win32::spawn::ended(&shared, code);
             })

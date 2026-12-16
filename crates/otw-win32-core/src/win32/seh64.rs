@@ -1071,12 +1071,15 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
         }
         outcome = Outcome::Unhandled;
     }
+    // Whether the top-level filter took the crash (its own report).
+    let mut filter_took = false;
     if let Outcome::Unhandled = outcome {
         // The top-level filter (SetUnhandledExceptionFilter) has its
         // say, as UnhandledExceptionFilter gives it on Windows: the
         // .NET runtime reports the exception there.
         if handlers.filter != 0 {
             let verdict = memory.call_guest_at(handlers.filter, &[pointers as u64]).map(|r| r as u32 as i32);
+            filter_took = verdict == Some(super::xp::EXCEPTION_EXECUTE_HANDLER);
             if taken_over(memory) {
                 release(ctx, pointers);
                 return ApiOutcome::new(0, count);
@@ -1105,6 +1108,11 @@ fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u
         }
         _ => {
             release(ctx, pointers);
+            // "<program> has stopped working" (#28), unless the filter
+            // reported it itself.
+            if !filter_took {
+                super::werfault::report(ctx, memory, record as u64, context as u64);
+            }
             let at = memory.read_u64(record + 0x10).unwrap_or(0);
             eprintln!(
                 "[eh] unhandled exception {code:#010x} at {at:#x}{}; this program has performed an illegal operation and will be shut down",
