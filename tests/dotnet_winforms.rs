@@ -285,6 +285,18 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let second = (cx..cx + 170).filter(|&x| (top + 1 + combo_height..top + 1 + 2 * combo_height).any(|y| ink(x, y))).count();
         assert!(second >= 10, "the second item is drawn in its row ({second} inked columns)");
     }
+    // #557: the combo (not CBS_SORT) keeps its items in the order they
+    // were added, and has chosen the first, which its list highlights.
+    // #558: its WS_VSCROLL is its list's: no scroll bar beside its field,
+    // whose client area is its whole width (no strip right of it).
+    if let Some(&[wil, second, third, chosen]) = places.get("citems") {
+        assert_eq!([wil, second, third, chosen], [0, 1, 2, 0], "the combo's list: {report}");
+        let [width, client_width, ..] = places["cwidth"];
+        assert!(width - client_width < 10, "no scroll bar beside the combo's field: {report}");
+        let [cx, cy, cw, _] = places["combo"];
+        let strip = (cx + cw..cx + cw + 8).filter(|&x| (cy + 2..cy + 18).any(|y| at(x, y) >> 16 & 0xFF < 0x90)).count();
+        assert_eq!(strip, 0, "nothing dark right of the combo's field");
+    }
     let _ = fs::remove_dir_all(&drive);
 }
 

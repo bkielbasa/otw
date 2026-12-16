@@ -125,7 +125,7 @@ class MainForm : Form
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, string lparam);
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
-    const int LVM_GETSTRINGWIDTHW = 0x1057, LVM_GETCOLUMNWIDTH = 0x101D;
+    const int LVM_GETSTRINGWIDTHW = 0x1057, LVM_GETCOLUMNWIDTH = 0x101D, CB_FINDSTRINGEXACT = 0x158, CB_GETCURSEL = 0x147;
 
     /// A column's width as the list has it (ColumnHeader.Width asks the
     /// header control, which may be missing).
@@ -283,6 +283,12 @@ class MainForm : Form
             // what a hit test in the middle of the third finds.
             var cell = TextRenderer.MeasureText("Wil", tree.Font, Size.Empty, TextFormatFlags.NoPadding).Height;
             Program.Log($"heights {tree.ItemHeight} {combo.ItemHeight} {cell} 0");
+            // Where the combo's own list keeps its items (CB_FINDSTRINGEXACT)
+            // and which it has chosen (CB_GETCURSEL): in the order added,
+            // the first (#557); and its window's width beside its client
+            // area's: no scroll bar of its own (#558).
+            Program.Log($"citems {(int)SendMessage(combo.Handle, CB_FINDSTRINGEXACT, (IntPtr)(-1), "Wil mm")} {(int)SendMessage(combo.Handle, CB_FINDSTRINGEXACT, (IntPtr)(-1), "Second item")} {(int)SendMessage(combo.Handle, CB_FINDSTRINGEXACT, (IntPtr)(-1), "Third")} {(int)SendMessage(combo.Handle, CB_GETCURSEL, IntPtr.Zero, IntPtr.Zero)}");
+            Program.Log($"cwidth {combo.Width} {combo.ClientSize.Width} {combo.Height} {combo.ClientSize.Height}");
             var nodes = new[] { tree.Nodes[0], tree.Nodes[0].Nodes[0], tree.Nodes[0].Nodes[1], tree.Nodes[1] };
             for (int i = 0; i < nodes.Length; i++)
             {
