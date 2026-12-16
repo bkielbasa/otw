@@ -167,9 +167,17 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // Background-priority operation too, once the search pane is active:
     // keys typed as soon as the pane showed went to the tree once (its
     // type-ahead selected "UserString Heap" for U), so the script clicks
-    // into the box before it types, as a person would. The deadlines are
-    // generous; a step out of time lets the script go on and the check
-    // fails.
+    // into the box before it types, as a person would. Then it waits for
+    // the last key's letter in the box (the `i` of "Uri", black text
+    // right of "Ur"), not for any dark pixels there: the empty box shows
+    // a grey watermark (#808080: red + green + blue 384) that a wait for
+    // pixels darker than 450 took for the text before a key was read
+    // (#492): in every traced run it passed before ILSpy had read the
+    // "U". The search for "U" starts as that key is read, so the only
+    // real wait left was the one for results, and "U"'s results met it:
+    // under load the screenshot showed "U" and its results, "r" and "i"
+    // not yet read. The deadlines are generous; a step out of time lets
+    // the script go on and the check fails.
     let steps: [(&str, &str); 10] = [
         ("f ILSpy 900; p 330 115 400 415 FFFFE1 124500 900; p 330 115 400 415 <300 3000 300; p 60 115 260 130 <300 1000 300; p 330 95 30 15 007ACC 200 300", "main"),
         ("m 100 207; d; u; p 25 95 55 15 007ACC 400 300", "active"),
@@ -180,7 +188,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
         ("m 100 139; d; u; p 25 95 55 15 007ACC 400 300; p 60 133 210 13 3399FF 1000 300; p 330 115 400 415 000080 20 600", "reselect"),
         ("m 30 41; d; u; c 15 52 275 220 10000 300", "menu"),
         ("k 27; c 15 52 275 220 10000 300", "closed"),
-        ("m 630 70; d; u; c 328 92 420 220 20000 300; m 450 124; d; u; k 85 U; k 82 r; k 73 i; p 332 117 220 16 <450 20 300; p 330 162 400 150 <300 800 600", "search"),
+        ("m 630 70; d; u; c 328 92 420 220 20000 300; m 450 124; d; u; k 85 U; k 82 r; k 73 i; p 346 117 4 16 <300 3 300; p 330 162 400 150 <300 800 600", "search"),
     ];
     for (_, name) in steps {
         let _ = fs::remove_file(shot(name));
@@ -291,6 +299,9 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     assert!(changed(&area(&closed, pane), &area(&search, pane)) > 20000, "the search pane");
     let box_text = [332, 117, 220, 16];
     assert!(count(&area(&search, box_text), |p| brightness(p) < 450) > 20, "\"Uri\" in the search box");
+    // Its last letter, black: not the watermark's grey, not "U" alone.
+    let last_letter = [346, 117, 4, 16];
+    assert!(count(&area(&search, last_letter), |p| brightness(p) < 300) >= 3, "the \"i\" of \"Uri\" in the search box");
     let results = [330, 162, 400, 150];
     assert!(count(&area(&search, results), |p| brightness(p) < 300) > 800, "the search's results");
     let _ = fs::remove_dir_all(&drive);
