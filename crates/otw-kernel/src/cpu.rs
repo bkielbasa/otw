@@ -2537,6 +2537,9 @@ impl Drop for ParallelCpus {
 /// guest code.
 struct HookEntry<'a> {
     run: Rc<RefCell<RunState<'a>>>,
+    /// The CPU's address space and its place in it, held here so that
+    /// leaving always catches up, whatever has the run state borrowed.
+    space: Option<(Arc<super::space::AddressSpace>, super::space::Cursor)>,
     _hold: super::lock::Hold,
     flags: Arc<super::space::CpuFlags>,
     /// The CPU's engine, stopped on the way out if a stop came meanwhile.
@@ -2553,7 +2556,11 @@ impl<'a> HookEntry<'a> {
         sync_space(uc, state);
         let hold = super::lock::Hold::new(lock);
         sync_space(uc, state);
-        Self { run: state.clone(), _hold: hold, flags, engine: uc.get_handle() as usize }
+        let space = {
+            let state = state.borrow();
+            state.cursor.map(|cursor| (state.process.space.clone(), cursor))
+        };
+        Self { run: state.clone(), space, _hold: hold, flags, engine: uc.get_handle() as usize }
     }
 }
 
@@ -2566,12 +2573,19 @@ impl Drop for HookEntry<'_> {
         // write memory the program has freed, or what was there before
         // the address was given out again (#416: 32-bit Firefox's main
         // thread read a pointer to nowhere). Still under the lock, which
-        // every unmap is made under.
-        if behind(&self.run) {
+        // every unmap is made under. Always, and without the run state:
+        // a hook leaving with the state borrowed (`behind` cannot look
+        // then) must not run guest code on old mappings (#522); with
+        // nothing new, `sync` only compares two positions.
+        if let Some((space, mut cursor)) = self.space.take() {
             // SAFETY: the hook's own engine, open while its hook runs; the
             // wrapper made here does not close it (`from_handle`).
             if let Ok(mut uc) = unsafe { Unicorn::from_handle(self.engine as *mut _) } {
-                sync_space(&mut uc, &self.run);
+                let seen = space.changes();
+                space.sync(&mut uc, &mut cursor);
+                if let Ok(state) = self.run.try_borrow() {
+                    state.space_seen.set(seen);
+                }
             }
         }
         self.flags.back_to_guest(self.engine);
@@ -4233,6 +4247,50 @@ mod tests {
         main.emu_start(CODE, CODE + code.len() as u64, 0, 0).unwrap();
         assert_eq!(main.reg_read(Reg::EAX).unwrap(), 0x2222_2222, "the program reads the memory there now, not the freed memory");
         assert_eq!(main.reg_read(Reg::EBX).unwrap(), 0x2222_2222);
+    }
+
+    /// #522: leaving a call catches up even when the hook's code still
+    /// has the CPU's run state borrowed (`behind` cannot look then, and
+    /// used to answer "not behind"): the program reads the memory there
+    /// now, not what the address held before another thread freed it.
+    #[test]
+    fn a_cpu_leaving_a_call_with_its_state_borrowed_still_catches_up() {
+        const CODE: u64 = 0x0040_0000;
+        const BUFFER: u64 = 0x4840_0000;
+        let process = ProcessShared::new(true);
+        let lock = process.lock.clone();
+        let mut main = thread_cpu(false).unwrap();
+        let mut other = thread_cpu(false).unwrap();
+        let main_state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        let other_state = RefCell::new(RunState::new(process.clone()));
+        let cursor = process.space.attach(&mut main);
+        main_state.borrow_mut().cursor = Some(cursor);
+        other_state.borrow_mut().cursor = Some(process.space.attach(&mut other));
+        let flags = main_state.borrow().flags.clone();
+        process.space.register(cursor, main.get_handle() as usize, flags);
+        map_in(&mut main, &main_state, CODE, 0x1000).unwrap();
+        map_in(&mut main, &main_state, BUFFER, 0x1000).unwrap();
+        // nop (the call); mov eax, [BUFFER]
+        let code = [0x90, 0xA1, 0x00, 0x00, 0x40, 0x48];
+        main.mem_write(CODE, &code).unwrap();
+        main.mem_write(BUFFER, &[0x11; 4]).unwrap();
+        let hook_state = main_state.clone();
+        main.add_code_hook(CODE, CODE, move |uc, _, _| {
+            let entry = HookEntry::new(uc, &hook_state, &lock);
+            let depth = lock.release_all();
+            sync_space(&mut other, &other_state);
+            assert!(unmap_in(&mut other, &other_state, BUFFER, 0x1000));
+            map_in(&mut other, &other_state, BUFFER, 0x1000).unwrap();
+            other.mem_write(BUFFER, &[0x22; 4]).unwrap();
+            lock.reacquire(depth);
+            let busy = hook_state.borrow_mut();
+            assert!(!behind(&hook_state), "behind cannot tell while the state is borrowed");
+            drop(entry);
+            drop(busy);
+        })
+        .unwrap();
+        main.emu_start(CODE, CODE + code.len() as u64, 0, 0).unwrap();
+        assert_eq!(main.reg_read(Reg::EAX).unwrap(), 0x2222_2222, "the program reads the memory there now");
     }
 
     /// A CPU whose outer level runs an "API call" (a nop, hooked) that
