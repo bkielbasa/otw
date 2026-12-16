@@ -11,11 +11,23 @@
 //!   may read; only an elevated process may create, change, rename or
 //!   delete. Likewise the top-level folders themselves (and `C:\Users`).
 //! - `C:\Users\<other>`: only elevated processes may even read.
-//! - `C:\Users\Public` and `C:\ProgramData`: everyone may do anything.
+//! - `C:\Users\Public`: everyone may do anything.
+//! - `C:\ProgramData`, as Windows' own access list on it
+//!   (`(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;GA;;;CO)
+//!   (A;OICI;0x1200a9;;;BU)(A;CI;WDAD;;;BU)`, #537): everyone may read
+//!   and make new files and folders anywhere in it, and owns what they
+//!   make; only its owner (or an elevated process) may change, rename or
+//!   delete it. OTW records the owner of what is made there; what it knows
+//!   no owner of (made before it kept them, or before a restart, #536) is
+//!   everyone's, as before.
 //! - `C:\ProgramData\OTW`, OTW's own machine-wide settings (the root
-//!   certificates every program trusts, #531): anyone may read; only an
-//!   elevated process may change anything there, as only an administrator
-//!   may add a root to Windows' machine store (`HKLM\…\SystemCertificates`).
+//!   certificates every program trusts, #531), and the all-users Start
+//!   Menu `C:\ProgramData\Microsoft\Windows\Start Menu` with its
+//!   Startup folder, whose programs run at every user's logon (#537):
+//!   anyone may read; only an elevated process may change anything there,
+//!   as only an administrator may add a root to Windows' machine store
+//!   (`HKLM\…\SystemCertificates`) or a shortcut to its all-users Start
+//!   Menu.
 //! - The root of drive C: itself, as on Windows: anyone may make a folder
 //!   there and change what is there, but only an elevated process may put
 //!   a new file there.
@@ -106,10 +118,14 @@ enum Area {
     OwnProfile,
     /// `C:\Users\Public` itself.
     PublicRoot,
-    /// Inside `C:\Users\Public`, or inside `C:\ProgramData`.
+    /// Inside `C:\Users\Public`.
     Shared,
+    /// Inside `C:\ProgramData` (but `Machine`): anyone may make new files
+    /// and folders; what is there is its creator's to change (#537).
+    Data,
     /// `C:\ProgramData\OTW` and what is in it: OTW's machine-wide
-    /// settings, the trusted root certificates among them (#531).
+    /// settings, the trusted root certificates among them (#531); the
+    /// all-users Start Menu and its Startup folder (#537).
     Machine,
     /// Another profile (or anything else under `C:\Users`).
     OtherProfile,
@@ -173,7 +189,8 @@ fn classify(token: &Token, parts: &[String]) -> Area {
     }
     match top.as_str() {
         "PROGRAMDATA" if parts[1] == "OTW" => Area::Machine,
-        "PROGRAMDATA" => Area::Shared,
+        "PROGRAMDATA" if parts.len() >= 4 && parts[1] == "MICROSOFT" && parts[2] == "WINDOWS" && parts[3] == "START MENU" => Area::Machine,
+        "PROGRAMDATA" => Area::Data,
         "USERS" => {
             let name = &parts[1];
             if name == "PUBLIC" {
@@ -336,6 +353,11 @@ pub fn may_change_security(token: &Token, object: &super::object_acl::Object) ->
             if file_unlimited(token, FileOp::Write, &path, &there) != Decision::Allow {
                 return false;
             }
+            // Another's in C:\ProgramData: only a DACL that grants it
+            // WRITE_DAC lets it (#537).
+            if !token.elevated && components(&path).is_some_and(|p| classify(token, &p) == Area::Data) && !may_change_data(token, WRITE_DAC, &path, &there) {
+                return false;
+            }
             if unlimited {
                 object_acl::dacl_verdict(token, object, WRITE_DAC, object_acl::FILE_MAPPING) != Some(false)
             } else {
@@ -377,7 +399,7 @@ fn file_grants(token: &Token, parts: Option<&[String]>, op: FileOp) -> Vec<Sid> 
         // too (Windows grants them all application packages).
         Area::System | Area::TopLevel => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::ALL_APP_PACKAGES, sid::ALL_RESTRICTED_APP_PACKAGES]),
         Area::PublicRoot | Area::Machine => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
-        Area::Shared => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::Shared | Area::Data => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
         Area::OwnProfile => {
             let mut list = sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]);
             list.push(token.user.sid.clone());
@@ -464,6 +486,8 @@ fn file_unlimited(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn
     match area {
         Area::KernelOnly => Decision::Deny,
         Area::Other | Area::OwnProfile | Area::Shared => Decision::Allow,
+        Area::Data if !op.writes() || may_change_data(token, op.rights(), path, virtual_exists) => Decision::Allow,
+        Area::Data => Decision::Deny,
         // A new file in the root (not a folder, not one already there).
         Area::Root if op == FileOp::Write && !virtual_exists(path) => Decision::Deny,
         Area::Root => Decision::Allow,
@@ -489,6 +513,43 @@ fn file_unlimited(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn
             }
         }
     }
+}
+
+/// Whether `token` may make or change `path` inside `C:\ProgramData`,
+/// as Windows' access list on it lets users (#537):
+/// - a new file or folder, anywhere: `(A;CI;WDAD;;;BU)`, handed down to
+///   every folder in it;
+/// - one that is there: its owner may (`(A;OICIIO;GA;;;CO)`), and so may
+///   anyone where OTW knows no owner of it (made before OTW kept owners,
+///   or before a restart, #536: as before);
+/// - another's: only what a DACL a program kept on it, or on a folder
+///   above it, grants (an application's folder made for Users to change,
+///   say). Such a grant counts only for a token in no sandbox, and not a
+///   NULL DACL on the object itself (OTW hands programs one, #452).
+fn may_change_data(token: &Token, rights: u32, path: &str, exists: &dyn Fn(&str) -> bool) -> bool {
+    use super::object_acl;
+    if !exists(path) {
+        return true;
+    }
+    let Some(object) = object_acl::file(path) else {
+        return true;
+    };
+    if object_acl::owner(&object).is_none() || owns(token, &object) {
+        return true;
+    }
+    let granted = !token.is_limited() && object_acl::dacl(&object) != Some(None) && object_acl::dacl_verdict(token, &object, rights, object_acl::FILE_MAPPING) == Some(true);
+    if !granted {
+        trace_kept(token, "another's file in C:\\ProgramData", path);
+    }
+    granted
+}
+
+/// Whether what `token` makes at `path` is recorded as its own: inside
+/// `C:\ProgramData`, where what is there is its creator's to change
+/// (#537). The file layer records it ([`object_acl::set_owner`]) when it
+/// makes a file or folder there.
+pub fn records_creator(path: &str) -> bool {
+    components(path).is_some_and(|parts| parts.len() >= 2 && parts[0] == "PROGRAMDATA" && classify(&Token::legacy(), &parts) == Area::Data)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1364,5 +1425,144 @@ mod tests {
                 assert_eq!(check(&token, Write, path), Decision::Allow, "{path}");
             }
         }
+    }
+
+    // ── C:\ProgramData's own rules (#537) ──
+
+    /// Whether a file is there, for [`file`]: the ones named.
+    fn these(paths: &'static [&'static str]) -> impl Fn(&str) -> bool {
+        move |p: &str| paths.iter().any(|q| q.eq_ignore_ascii_case(p))
+    }
+
+    #[test]
+    fn what_another_user_made_in_programdata_is_theirs_to_change() {
+        // As Windows' (A;OICIIO;GA;;;CO)(A;OICI;0x1200a9;;;BU)(A;CI;WDAD;;;BU)
+        // on C:\ProgramData: Bob's settings there are his; Carol may read
+        // them and put her own beside them (and in his folder), but not
+        // change, replace, rename or delete his.
+        use super::super::object_acl;
+        let (bob, carol, elevated) = (standard("Bob", 1001), standard("Carol", 1002), user("Alice", 1000, true, true));
+        let folder = r"C:\ProgramData\Otw537Bob";
+        let settings = r"C:\ProgramData\Otw537Bob\settings.ini";
+        let there = these(&[r"C:\ProgramData\Otw537Bob", r"C:\ProgramData\Otw537Bob\settings.ini"]);
+        for path in [folder, settings] {
+            object_acl::set_owner(object_acl::file(path).unwrap(), object_acl::default_owner(&bob));
+        }
+        for op in [Write, Delete] {
+            assert_eq!(file(&bob, op, settings, &there), Decision::Allow, "his own: {op:?}");
+            assert_eq!(file(&carol, op, settings, &there), Decision::Deny, "not hers: {op:?}");
+            assert_eq!(file(&virtualized(standard("Carol", 1002)), op, settings, &there), Decision::Deny, "nor in a virtual store: {op:?}");
+            assert_eq!(file(&elevated, op, settings, &there), Decision::Allow, "an administrator's: {op:?}");
+        }
+        assert_eq!(file(&carol, Read, settings, &there), Decision::Allow, "users read it");
+        assert_eq!(file(&carol, List, folder, &there), Decision::Allow);
+        assert_eq!(file(&carol, Delete, folder, &there), Decision::Deny, "nor rename his folder");
+        assert_eq!(file(&carol, Write, r"C:\ProgramData\Otw537Bob\carol.ini", &there), Decision::Allow, "a new file in his folder");
+        assert_eq!(file(&carol, CreateFolder, r"C:\ProgramData\Otw537Bob\Carol", &there), Decision::Allow, "and a new folder");
+        assert!(!may_change_security(&carol, &object_acl::file(settings).unwrap()), "nor its DACL");
+        assert!(may_change_security(&bob, &object_acl::file(settings).unwrap()));
+        // An unelevated administrator is not the Administrators group that
+        // owns what she made elevated.
+        let admins = r"C:\ProgramData\Otw537Admins\machine.dat";
+        object_acl::set_owner(object_acl::file(admins).unwrap(), object_acl::default_owner(&elevated));
+        let there_admins = these(&[r"C:\ProgramData\Otw537Admins\machine.dat"]);
+        assert_eq!(file(&alice(), Write, admins, &there_admins), Decision::Deny);
+        assert_eq!(file(&elevated, Write, admins, &there_admins), Decision::Allow);
+        // What OTW knows no owner of is everyone's, as before (#536).
+        let old = these(&[r"C:\ProgramData\Otw537Old\a.txt"]);
+        assert_eq!(file(&carol, Write, r"C:\ProgramData\Otw537Old\a.txt", &old), Decision::Allow);
+        assert_eq!(file(&carol, Delete, r"C:\ProgramData\Otw537Old\a.txt", &old), Decision::Allow);
+        // C:\Users\Public is as it was.
+        assert_eq!(file(&carol, Write, r"C:\Users\Public\Documents\x.txt", &|_| true), Decision::Allow);
+        object_acl::forget_tree(&object_acl::file(folder).unwrap());
+        object_acl::forget_tree(&object_acl::file(r"C:\ProgramData\Otw537Admins").unwrap());
+    }
+
+    #[test]
+    fn a_dacl_that_grants_users_opens_another_users_file_in_programdata() {
+        // An elevated installer makes C:\ProgramData\Vendor, grants Users
+        // full control on it (SetEntriesInAcl + SetNamedSecurityInfo, not
+        // protected) and puts its files there: as on Windows, every user's
+        // programs may change them. A NULL DACL on a file opens nothing
+        // more (OTW hands programs one, #452); a sandbox is not opened.
+        use super::super::acl::{build, Ace, ACCESS_ALLOWED};
+        use super::super::object_acl;
+        let (carol, elevated) = (standard("Carol", 1002), user("Alice", 1000, true, true));
+        let vendor = r"C:\ProgramData\Otw537Vendor";
+        let data = r"C:\ProgramData\Otw537Vendor\shared.db";
+        let there = these(&[r"C:\ProgramData\Otw537Vendor", r"C:\ProgramData\Otw537Vendor\shared.db", r"C:\ProgramData\Otw537Vendor\null.db"]);
+        for path in [vendor, data, r"C:\ProgramData\Otw537Vendor\null.db"] {
+            object_acl::set_owner(object_acl::file(path).unwrap(), object_acl::default_owner(&elevated));
+        }
+        assert_eq!(file(&carol, Write, data, &there), Decision::Deny, "the administrators' until they grant it");
+        object_acl::set(object_acl::file(vendor).unwrap(), Some(&build(&[Ace::new(ACCESS_ALLOWED, 3, 0x1F_01FF, sid_of(sid::USERS))])), false).unwrap();
+        assert_eq!(file(&carol, Write, data, &there), Decision::Allow);
+        assert_eq!(file(&carol, Delete, data, &there), Decision::Allow);
+        assert!(may_change_security(&carol, &object_acl::file(data).unwrap()), "full control: WRITE_DAC too");
+        let low = {
+            let mut low = standard("Carol", 1002);
+            assert!(low.set_integrity(token::LOW));
+            low
+        };
+        assert_eq!(file(&low, Write, data, &there), Decision::Deny, "a sandbox is not opened");
+        // Modify, not full control: no WRITE_DAC.
+        object_acl::set(object_acl::file(vendor).unwrap(), Some(&build(&[Ace::new(ACCESS_ALLOWED, 3, 0x1_01BF, sid_of(sid::USERS))])), false).unwrap();
+        assert_eq!(file(&carol, Write, data, &there), Decision::Allow);
+        assert!(!may_change_security(&carol, &object_acl::file(data).unwrap()));
+        // A NULL DACL on the file itself does not open it.
+        object_acl::forget(&object_acl::file(vendor).unwrap());
+        let null = object_acl::file(r"C:\ProgramData\Otw537Vendor\null.db").unwrap();
+        object_acl::set(null.clone(), None, false).unwrap();
+        assert_eq!(file(&carol, Write, r"C:\ProgramData\Otw537Vendor\null.db", &there), Decision::Deny);
+        object_acl::forget_tree(&object_acl::file(vendor).unwrap());
+    }
+
+    #[test]
+    fn what_is_made_in_programdata_records_its_creator() {
+        // The file layer records the owner of what is made in
+        // C:\ProgramData (records_creator), and only there.
+        for path in [r"C:\ProgramData\App\x.ini", r"c:\programdata\app", r"C:\ProgramData\Microsoft\Windows\Templates\a.dot"] {
+            assert!(records_creator(path), "{path}");
+        }
+        for path in [r"C:\ProgramData", r"C:\ProgramData\OTW\x", r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\a.lnk", r"C:\Users\Public\a", r"C:\Users\Bob\a", r"D:\ProgramData\a"] {
+            assert!(!records_creator(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_all_users_start_menu_and_startup_are_for_administrators() {
+        // What is in the all-users Startup folder runs at every user's
+        // logon, administrators' included: as on Windows (users read
+        // `ProgramData\Microsoft\Windows\Start Menu`), only an elevated
+        // process may put, change, rename or delete anything there.
+        let startup = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup";
+        let paths = [format!(r"{startup}\evil.lnk"), format!(r"{startup}\evil.exe"), r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\App\App.lnk".into(), r"c:\programdata\microsoft\windows\start menu.\x.lnk".into()];
+        for token in [alice(), standard("Bob", 1001), virtualized(standard("Bob", 1001))] {
+            for path in &paths {
+                assert_eq!(check(&token, Read, path), Decision::Allow, "{path}");
+                for op in [Write, Delete, CreateFolder] {
+                    assert_eq!(check(&token, op, path), Decision::Deny, "{} {op:?} {path}", token.user.name);
+                    assert_eq!(file(&token, op, path, &|_| true), Decision::Deny, "{} {op:?} {path} (there)", token.user.name);
+                }
+            }
+            assert_eq!(check(&token, List, startup), Decision::Allow);
+            for op in [Delete, Write] {
+                assert_eq!(check(&token, op, startup), Decision::Deny, "{op:?} the folder");
+                assert_eq!(check(&token, op, r"C:\ProgramData\Microsoft\Windows\Start Menu"), Decision::Deny);
+            }
+            // Their own Startup folder is theirs.
+            let own = format!(r"{}\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\mine.lnk", token.user.profile.clone().unwrap());
+            assert_eq!(check(&token, Write, &own), Decision::Allow);
+            // Beside it, ProgramData's own rules.
+            assert_eq!(check(&token, Write, r"C:\ProgramData\Microsoft\Windows\Otw537\a.dat"), Decision::Allow);
+        }
+        for token in [user("Alice", 1000, true, true), Token::legacy()] {
+            for path in &paths {
+                assert_eq!(check(&token, Write, path), Decision::Allow, "{path}");
+                assert_eq!(check(&token, Delete, path), Decision::Allow, "{path}");
+            }
+        }
+        assert!(!may_change_security(&standard("Bob", 1001), &super::super::object_acl::file(startup).unwrap()));
+        assert!(may_change_security(&user("Alice", 1000, true, true), &super::super::object_acl::file(startup).unwrap()));
     }
 }

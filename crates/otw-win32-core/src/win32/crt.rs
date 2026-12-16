@@ -583,17 +583,27 @@ pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Optio
 }
 
 fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
+    use crate::win32::security::object_acl;
     let (host, stored) = translate(guest).ok_or(3u32)?;
+    let making = matches!(op, FileOp::Write | FileOp::CreateFolder) && !existing && !host.exists();
     // Making one that is not there: what was kept for an old one of that
     // name (a DACL, a label, an owner) is gone with it (#530).
-    if matches!(op, FileOp::Write | FileOp::CreateFolder) && crate::win32::security::object_acl::any_file_security() && !host.exists() {
-        if let Some(object) = crate::win32::security::object_acl::file(&stored) {
-            crate::win32::security::object_acl::forget_tree(&object);
+    if matches!(op, FileOp::Write | FileOp::CreateFolder) && object_acl::any_file_security() && !host.exists() {
+        if let Some(object) = object_acl::file(&stored) {
+            object_acl::forget_tree(&object);
         }
     }
     let exists = |path: &str| host_path(path.as_bytes()).is_some_and(|p| p.exists());
     match access::file(token, op, &stored, &exists) {
-        Decision::Allow => Ok(host),
+        Decision::Allow => {
+            // Made in C:\ProgramData: its creator's to change (#537).
+            if making && access::records_creator(&stored) {
+                if let Some(object) = object_acl::file(&stored) {
+                    object_acl::set_owner(object, object_acl::default_owner(token));
+                }
+            }
+            Ok(host)
+        }
         Decision::Deny => {
             if let Some(code) = lookup_error(&host, op, existing) {
                 return Err(code);

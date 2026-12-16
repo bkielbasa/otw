@@ -2307,6 +2307,57 @@ mod tests {
     }
 
     #[test]
+    fn what_a_user_makes_in_programdata_is_theirs_and_the_all_users_startup_is_shut() {
+        // #537: Bob's program makes a folder and a file in C:\ProgramData;
+        // Carol's may read them and add her own beside them, but not
+        // replace or delete his; his may. Neither may put a program in the
+        // all-users Startup folder; an elevated one may.
+        let root = crate::win32::crt::TestDir::drive("kernel32-programdata").kept();
+        std::fs::create_dir_all(root.join("ProgramData/Microsoft/Windows/Start Menu/Programs/Startup")).unwrap();
+        std::fs::create_dir_all(root.join("Users/Bob")).unwrap();
+        std::fs::create_dir_all(root.join("Users/Carol")).unwrap();
+        let ctx = ApiContext::default();
+        let bob = Token::user("Bob", Sid::new(5, &[21, 1, 2, 3, 1537]), false, "C:\\Users\\Bob", false);
+        let carol = Token::user("Carol", Sid::new(5, &[21, 1, 2, 3, 1538]), false, "C:\\Users\\Carol", false);
+        let elevated = Token::user("A", Sid::new(5, &[21, 1, 2, 3, 1539]), true, "C:\\Users\\A", true);
+        let mut memory = Small(Default::default());
+        let mut run = |token: &Token, name: &str, path: &str, rest: &[u32]| {
+            ctx.shared.borrow_mut().token = token.clone();
+            let _ = memory.write_bytes(0x100, &[path.as_bytes(), &[0]].concat());
+            let mut args = vec![0x100];
+            args.extend_from_slice(rest);
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = dispatch(&ctx, &mut memory, name, &args).unwrap().value;
+            if name == "CreateFileA" && value != u32::MAX {
+                let _ = dispatch(&ctx, &mut memory, "CloseHandle", &[value]);
+            }
+            (value, ctx.shared.borrow().last_error)
+        };
+        // CREATE_ALWAYS, GENERIC_WRITE; OPEN_EXISTING, GENERIC_READ.
+        let (write, read) = ([0x4000_0000, 0, 0, 2, 0x80, 0], [0x8000_0000, 1, 0, 3, 0x80, 0]);
+        assert_eq!(run(&bob, "CreateDirectoryA", "C:\\ProgramData\\Otw537Bob", &[0]).0, 1);
+        let settings = "C:\\ProgramData\\Otw537Bob\\settings.ini";
+        assert_ne!(run(&bob, "CreateFileA", settings, &write).0, u32::MAX);
+        assert_eq!(run(&carol, "CreateFileA", settings, &write), (u32::MAX, 5), "not hers to replace");
+        assert_eq!(run(&carol, "DeleteFileA", settings, &[]), (0, 5));
+        assert_ne!(run(&carol, "CreateFileA", settings, &read).0, u32::MAX, "but to read");
+        assert_ne!(run(&carol, "CreateFileA", "C:\\ProgramData\\Otw537Bob\\carol.ini", &write).0, u32::MAX, "and to add her own");
+        assert_eq!(run(&bob, "CreateFileA", "C:\\ProgramData\\Otw537Bob\\carol.ini", &write), (u32::MAX, 5), "which Bob may not replace");
+        assert_ne!(run(&bob, "CreateFileA", settings, &write).0, u32::MAX, "his own");
+        assert_ne!(run(&elevated, "CreateFileA", settings, &write).0, u32::MAX, "an administrator's");
+        assert_eq!(run(&bob, "DeleteFileA", settings, &[]).0, 1);
+        // The all-users Startup folder.
+        let startup = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.lnk";
+        assert_eq!(run(&bob, "CreateFileA", startup, &write), (u32::MAX, 5));
+        assert_ne!(run(&elevated, "CreateFileA", startup, &write).0, u32::MAX);
+        assert_ne!(run(&bob, "CreateFileA", startup, &read).0, u32::MAX, "read at logon");
+        assert_eq!(run(&bob, "DeleteFileA", startup, &[]), (0, 5));
+        crate::win32::security::object_acl::forget_tree(&crate::win32::security::object_acl::file("C:\\ProgramData\\Otw537Bob").unwrap());
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn a_file_that_is_not_there_is_not_found_before_access_is_denied() {
         // #162: a standard user deleting, opening, renaming or changing a
         // file that is not there in Program Files gets ERROR_FILE_NOT_FOUND,
