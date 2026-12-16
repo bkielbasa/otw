@@ -10635,9 +10635,19 @@ mod tests {
     /// the foreground nothing after it is fed, and it looks again in a
     /// tenth of a second, as a timed wait (`t`) that every way of waiting
     /// for messages already honours.
+    /// A process of its own for a test that feeds a script. The script
+    /// goes through the kernel objects every test shares: one fed as
+    /// process 1 (`ApiContext::default`'s) took up what another test's
+    /// child had left there for its parent, process 1 too (#490).
+    fn own_process() -> ApiContext {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx
+    }
+
     #[test]
     fn a_foreground_step_holds_back_the_keys_after_it() {
-        let ctx = ApiContext::default();
+        let ctx = own_process();
         ctx.shared.borrow_mut().gui.script = Some(["f NoSuchWindowClass408 5", "k 13"].map(String::from).into());
         let before = std::time::Instant::now();
         assert!(feed_script(&ctx));
@@ -10718,7 +10728,7 @@ mod tests {
     /// the teal desktop.
     #[test]
     fn screen_steps_hold_back_the_input_after_them() {
-        let ctx = ApiContext::default();
+        let ctx = own_process();
         ctx.shared.borrow_mut().gui.screen = (4, 3);
         ctx.shared.borrow_mut().gui.script = Some(["p 0 0 4 3 FF0000 1 5", "k 13"].map(String::from).into());
         let before = std::time::Instant::now();
@@ -10731,7 +10741,7 @@ mod tests {
             assert!(until >= before + std::time::Duration::from_millis(SCREEN_POLL_MS));
         }
         // The desktop's colour passes at once; the key comes next.
-        let ctx = ApiContext::default();
+        let ctx = own_process();
         ctx.shared.borrow_mut().gui.screen = (4, 3);
         ctx.shared.borrow_mut().gui.script = Some(["s", "c 0 0 4 3 1 5", "p 0 0 4 3 008080 12 5", "k 13"].map(String::from).into());
         assert!(feed_script(&ctx));
@@ -10758,7 +10768,7 @@ mod tests {
     /// lock while the step lasts.
     #[test]
     fn a_timed_script_step_waits_without_the_process_lock() {
-        let ctx = ApiContext::default();
+        let ctx = own_process();
         ctx.shared.borrow_mut().gui.script = Some(["k 13"].map(String::from).into());
         ctx.shared.borrow_mut().gui.script_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
         let (lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "GetMessageW");
