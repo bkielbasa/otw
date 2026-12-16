@@ -84,6 +84,11 @@ pub struct Product {
     pub size_kb: u32,
     pub help_link: String,
     pub about_link: String,
+    /// The 32-bit program files folders it was installed with
+    /// (`ProgramFilesFolder`, `CommonFilesFolder`): its removal and repair
+    /// find its files there ([`installed_folders`]).
+    pub program_files: String,
+    pub common_files: String,
     /// Component GUIDs and their key paths.
     pub components: Vec<(String, String)>,
     pub features: Vec<String>,
@@ -132,6 +137,8 @@ pub fn register(sys: &mut dyn System, product: &Product, per_machine: bool, user
         }
     }
     string(sys, &properties, "LocalPackage", &product.local_package);
+    string(sys, &properties, PROGRAM_FILES_VALUE, &product.program_files);
+    string(sys, &properties, COMMON_FILES_VALUE, &product.common_files);
     for (component, path) in &product.components {
         if let Some(packed_component) = pack(component) {
             string(sys, &format!("{USER_DATA}\\{sid}\\Components\\{packed_component}"), &packed, path);
@@ -208,6 +215,25 @@ fn classes_key(sys: &mut dyn System, code: &str) -> Option<String> {
 
 pub fn is_installed(sys: &mut dyn System, code: &str) -> bool {
     properties_key(sys, code).is_some()
+}
+
+/// Where OTW keeps the folders a product was installed with (its own
+/// values of the product's `InstallProperties`).
+const PROGRAM_FILES_VALUE: &str = "OtwProgramFilesFolder";
+const COMMON_FILES_VALUE: &str = "OtwCommonFilesFolder";
+
+/// The 32-bit program files folders (`ProgramFilesFolder`,
+/// `CommonFilesFolder`) an installed product was installed with, for its
+/// removal and repair: those it recorded, or for one installed before OTW
+/// gave 32-bit packages the (x86) folders (#483) the 64-bit ones
+/// (`ProgramFiles64Folder`, `CommonFiles64Folder` of `system`). None for
+/// a product that is not installed.
+pub fn installed_folders(sys: &mut dyn System, code: &str, system: &dyn Fn(&str) -> String) -> Option<[(&'static str, String); 2]> {
+    let properties = properties_key(sys, code)?;
+    let recorded = |sys: &mut dyn System, name: &str| sys.reg_string(&properties, name).filter(|v| !v.is_empty());
+    let program_files = recorded(sys, PROGRAM_FILES_VALUE).unwrap_or_else(|| system("ProgramFiles64Folder"));
+    let common_files = recorded(sys, COMMON_FILES_VALUE).unwrap_or_else(|| system("CommonFiles64Folder"));
+    Some([("ProgramFilesFolder", program_files), ("CommonFilesFolder", common_files)])
 }
 
 /// Whether it was installed per-machine.

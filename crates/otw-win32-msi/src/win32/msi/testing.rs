@@ -256,11 +256,21 @@ pub fn package_for(code: &str, version: &str, embedded: bool, x64: bool) -> Vec<
         (
             "Directory",
             vec![db::string_column("Directory", true, false), db::string_column("Directory_Parent", false, true), db::string_column("DefaultDir", false, false)],
-            vec![
-                vec![s("TARGETDIR"), s(""), s("SourceDir")],
-                vec![s(system_folder), s("TARGETDIR"), s("System")],
-                vec![s("APPDIR"), s("TARGETDIR"), s("APP|Test App")],
-            ],
+            if x64 {
+                vec![
+                    vec![s("TARGETDIR"), s(""), s("SourceDir")],
+                    vec![s(system_folder), s("TARGETDIR"), s("System")],
+                    vec![s("APPDIR"), s("TARGETDIR"), s("APP|Test App")],
+                ]
+            } else {
+                // The 32-bit one's in its program files folder.
+                vec![
+                    vec![s("TARGETDIR"), s(""), s("SourceDir")],
+                    vec![s(system_folder), s("TARGETDIR"), s("System")],
+                    vec![s("ProgramFilesFolder"), s("TARGETDIR"), s("PFiles")],
+                    vec![s("APPDIR"), s("ProgramFilesFolder"), s("APP|Test App")],
+                ]
+            },
         ),
         (
             "Component",
@@ -324,6 +334,9 @@ pub fn package_for(code: &str, version: &str, embedded: bool, x64: bool) -> Vec<
                 vec![s("regVersion"), i(2), s("SOFTWARE\\Test\\Runtimes\\x64"), s("Version"), s("v[ProductVersion]"), s("Keys")],
                 vec![s("regPerMachine"), i(-1), s("Software\\Classes\\Installer\\Dependencies\\Test"), s(""), s("[ProductCode]"), s("Keys")],
                 vec![s("regList"), i(2), s("SOFTWARE\\Test"), s("List"), s("a[~]b"), s("Keys")],
+                // A COM class (in the 32-bit view of the classes for a
+                // 32-bit component, #483).
+                vec![s("regServer"), i(0), s("CLSID\\{0E5C4C4A-1B2B-4C3D-8E9F-A0B1C2D3E4F5}\\InprocServer32"), s(""), s("[#runtime.dll]"), s("Runtime")],
             ],
         ),
         (
@@ -358,7 +371,10 @@ pub fn system() -> Vec<(String, String)> {
         ("WindowsFolder", "C:\\WINDOWS\\"),
         ("System64Folder", "C:\\WINDOWS\\SYSTEM\\"),
         ("SystemFolder", "C:\\WINDOWS\\SysWOW64\\"),
-        ("ProgramFilesFolder", "C:\\Program Files\\"),
+        ("ProgramFilesFolder", "C:\\Program Files (x86)\\"),
+        ("ProgramFiles64Folder", "C:\\Program Files\\"),
+        ("CommonFilesFolder", "C:\\Program Files (x86)\\Common Files\\"),
+        ("CommonFiles64Folder", "C:\\Program Files\\Common Files\\"),
         ("Privileged", "1"),
         ("UserSID", "S-1-5-21-1-2-3-1000"),
     ]

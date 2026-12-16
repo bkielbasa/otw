@@ -148,6 +148,59 @@ fn a_32_bit_package_installs_into_the_32_bit_places() {
     assert!(products::is_installed(&mut sys, PRODUCT) && !products::is_installed(&mut sys, X86));
 }
 
+/// #483: a 32-bit package's ProgramFilesFolder is the (x86) folder and
+/// its COM classes are in the 32-bit view of the classes; the x64 one's
+/// stay where they are.
+#[test]
+fn a_32_bit_package_installs_into_program_files_x86() {
+    const X86: &str = "{8E7B3C0E-8D2B-4A1C-9F5E-0123456789AB}";
+    const CLASS: &str = "CLSID\\{0E5C4C4A-1B2B-4C3D-8E9F-A0B1C2D3E4F5}\\InprocServer32";
+    let mut sys = MemSystem::default();
+    assert_eq!(install(&mut sys, testing::package(PRODUCT, "1.0", true), &[]).0, ERROR_SUCCESS);
+    let (result, session) = install(&mut sys, testing::package_for(X86, "1.0", true, false), &[("CHOOSE", "1")]);
+    assert_eq!(result, ERROR_SUCCESS, "{:#?}", session.log);
+    assert_eq!(session.prop("APPDIR"), "C:\\Program Files (x86)\\Test App\\");
+    assert!(sys.file("C:\\Program Files (x86)\\Test App\\chosen.txt").is_some());
+    let server = |sys: &mut MemSystem, root: &str| sys.reg_string(&format!("{root}\\{CLASS}"), "");
+    assert_eq!(server(&mut sys, "HKEY_CLASSES_ROOT\\WOW6432Node").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\runtime.dll"));
+    assert_eq!(server(&mut sys, "HKEY_CLASSES_ROOT").as_deref(), Some("C:\\WINDOWS\\SYSTEM\\runtime.dll"), "the x64 one's stays");
+    // Its removal takes what it installed there.
+    assert_eq!(uninstall(&mut sys, X86, &testing::system()), ERROR_SUCCESS);
+    assert!(sys.file("C:\\Program Files (x86)\\Test App\\chosen.txt").is_none());
+    assert!(server(&mut sys, "HKEY_CLASSES_ROOT\\WOW6432Node").is_none());
+    assert!(server(&mut sys, "HKEY_CLASSES_ROOT").is_some());
+}
+
+/// #483: a 32-bit product installed before OTW gave 32-bit packages the
+/// (x86) folders (no folders recorded) is removed from where it is,
+/// `C:\Program Files`; one installed since from the folder it recorded.
+#[test]
+fn a_32_bit_product_from_before_is_removed_from_program_files() {
+    const X86: &str = "{8E7B3C0E-8D2B-4A1C-9F5E-0123456789AB}";
+    let mut sys = MemSystem::default();
+    let then: Vec<(String, String)> = testing::system()
+        .into_iter()
+        .map(|(name, value)| match name.as_str() {
+            "ProgramFilesFolder" => (name, "C:\\Program Files\\".to_string()),
+            _ => (name, value),
+        })
+        .collect();
+    let package = testing::package_for(X86, "1.0", true, false);
+    sys.files.insert(CACHE.to_ascii_lowercase(), package.clone());
+    let command = [("OTW_LocalPackage".to_string(), CACHE.to_string()), ("CHOOSE".to_string(), "1".to_string())];
+    let mut session = Session::new(Database::open(package).unwrap(), "C:\\pkg\\test.msi", &then, &command);
+    assert_eq!(run(&mut session, &mut sys), ERROR_SUCCESS, "{:#?}", session.log);
+    assert!(sys.file("C:\\Program Files\\Test App\\chosen.txt").is_some());
+    // As a product from before the folders were recorded.
+    let properties = format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer\\UserData\\S-1-5-18\\Products\\{}\\InstallProperties", products::pack(X86).unwrap());
+    assert_eq!(sys.reg_string(&properties, "OtwProgramFilesFolder").as_deref(), Some("C:\\Program Files\\"));
+    sys.reg_delete_value(&properties, "OtwProgramFilesFolder");
+    sys.reg_delete_value(&properties, "OtwCommonFilesFolder");
+    assert_eq!(uninstall(&mut sys, X86, &testing::system()), ERROR_SUCCESS);
+    assert!(sys.file("C:\\Program Files\\Test App\\chosen.txt").is_none());
+    assert!(!products::is_installed(&mut sys, X86));
+}
+
 #[test]
 fn versions_compare_and_pack() {
     assert!(version("14.44.35211") > version("14.0.0"));

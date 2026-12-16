@@ -924,6 +924,18 @@ impl Session {
 
     /// Resolve the directories and decide features and components.
     fn cost_finalize(&mut self, sys: &mut dyn System) -> Result<(), u32> {
+        // An installed product's removal or repair: its files are in the
+        // folders it was installed with (#483).
+        let code = self.product_code();
+        let props = self.props.clone();
+        let system = |name: &str| props.get(name).cloned().unwrap_or_default();
+        if let Some(folders) = products::installed_folders(sys, &code, &system).filter(|_| !code.is_empty()) {
+            for (name, folder) in folders {
+                if !folder.is_empty() {
+                    self.props.insert(name.into(), folder);
+                }
+            }
+        }
         let rows: Vec<(String, String, String)> = self
             .db
             .records("Directory")
@@ -1465,6 +1477,8 @@ impl Session {
             size_kb: (self.db.records("File").iter().map(|r| r.int("FileSize").unwrap_or(0) as i64).sum::<i64>() / 1024) as u32,
             help_link: self.prop("ARPHELPLINK"),
             about_link: self.prop("ARPURLINFOABOUT"),
+            program_files: self.prop("ProgramFilesFolder"),
+            common_files: self.prop("CommonFilesFolder"),
             components,
             features,
         };

@@ -427,10 +427,18 @@ pub fn system_properties(ctx: &ApiContext) -> Vec<(String, String)> {
             .unwrap_or_else(|| fallback.into());
         if value.ends_with('\\') { value } else { format!("{value}\\") }
     };
-    let program_files = crate::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion", "ProgramFilesDir")
-        .map(|(_, d)| String::from_utf8_lossy(&d).into_owned())
-        .unwrap_or_else(|| "C:\\Program Files".into());
-    let program_files = if program_files.ends_with('\\') { program_files } else { format!("{program_files}\\") };
+    // The 64-bit view's program files folder, and the 32-bit one's (the
+    // (x86) folder, as 64-bit Windows' installer has it, #483).
+    let program_files_of = |key: &str, fallback: &str| {
+        let folder = crate::win32::registry::query(key, "ProgramFilesDir")
+            .map(|(_, d)| String::from_utf8_lossy(&d).into_owned())
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| fallback.into());
+        if folder.ends_with('\\') { folder } else { format!("{folder}\\") }
+    };
+    let current = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion";
+    let program_files = program_files_of(current, crate::win32::PROGRAM_FILES);
+    let program_files_x86 = program_files_of(&crate::win32::registry::wow64_key(current), crate::win32::PROGRAM_FILES_X86);
     let temp = env("TEMP").map(|t| if t.ends_with('\\') { t } else { format!("{t}\\") }).unwrap_or_else(|| "C:\\WINDOWS\\TEMP\\".into());
     let profile = token.user.profile.clone().unwrap_or_else(|| "C:\\WINDOWS".into());
     let hkcu = "HKEY_CURRENT_USER";
@@ -454,9 +462,9 @@ pub fn system_properties(ctx: &ApiContext) -> Vec<(String, String)> {
         ("System64Folder", "C:\\WINDOWS\\SYSTEM\\".into()),
         ("System16Folder", "C:\\WINDOWS\\SYSTEM\\".into()),
         ("FontsFolder", "C:\\WINDOWS\\FONTS\\".into()),
-        ("ProgramFilesFolder", program_files.clone()),
+        ("ProgramFilesFolder", program_files_x86.clone()),
         ("ProgramFiles64Folder", program_files.clone()),
-        ("CommonFilesFolder", format!("{program_files}Common Files\\")),
+        ("CommonFilesFolder", format!("{program_files_x86}Common Files\\")),
         ("CommonFiles64Folder", format!("{program_files}Common Files\\")),
         ("TempFolder", temp),
         ("CommonAppDataFolder", "C:\\ProgramData\\".into()),
