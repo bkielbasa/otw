@@ -119,26 +119,42 @@ uses. A template's point size is an em of MulDiv(points, 96, 72) pixels;
 |---|---|---|---|
 | DS_SHELLFONT, "MS Shell Dlg" 8 | MS Shell Dlg 2 = Tahoma | Wine's Tahoma | 6 x 13, as Windows' Tahoma 8 |
 | "Tahoma" 8 | Tahoma | Wine's Tahoma | 6 x 13 |
-| DS_SETFONT, "MS Shell Dlg" 8 | Microsoft Sans Serif | OTW's bitmap face | 7 x 13 |
-| "MS Sans Serif" 8 | MS Sans Serif | OTW's bitmap face | 7 x 13 |
+| DS_SETFONT, "MS Shell Dlg" 8 | Microsoft Sans Serif | Wine's MS Sans Serif 8 | 6 x 13 |
+| "MS Sans Serif" 8 | MS Sans Serif | Wine's MS Sans Serif 8 | 6 x 13 |
 | "Segoe UI" 9 | Segoe UI | Selawik | 7 x 16 |
-| no DS_SETFONT | MS Sans Serif 8 | OTW's bitmap face | 7 x 13 |
+| no DS_SETFONT | System | (controls: DEFAULT_GUI_FONT) | 8 x 16, as GetDialogBaseUnits |
 
 DS_SHELLFONT (DS_SETFONT | DS_FIXEDSYS) with "MS Shell Dlg" means "MS
 Shell Dlg 2" since Windows 2000, which FontSubstitutes makes Tahoma (even
 on Windows 10; Microsoft: "Using MS Shell Dlg and MS Shell Dlg 2"). Wine's
 Tahoma has Tahoma's vertical metrics and an average letter width that
-rounds to Tahoma's, so such a dialog is the size it is on Windows. OTW's
-bitmap face, which stands for the raster MS Sans Serif, is a pixel wider
-on average than Windows' (7 against 6): dialogs in it are laid out by its
-own width, so their text still fits. A dialog whose template names no font
-keeps OTW's former default (Windows would use the System font), and so does
-one whose font no dialog could take (no face name, or more than 72 points:
-IrfanView's setup builds its templates with 21,152 points and no face). A
-property sheet's frame takes its first page's font, so that frame and pages
-share their dialog units: on Windows MS Sans Serif 8 and Tahoma 8 both give
-6 x 13 and a page fits either frame, but in OTW a frame in Tahoma would cut
-off a page in the wider bitmap face (IE5's setup wizard).
+rounds to Tahoma's, so such a dialog is the size it is on Windows.
+
+The raster MS Sans Serif 8 (and "MS Shell Dlg", DEFAULT_GUI_FONT and
+every other raster name at a 13-pixel cell) is drawn with OTW's bitmap
+face (`binaries/fonts/OTWSANS.FNT`), whose 13-pixel faces are Wine's MS
+Sans Serif 8 (`sserife.fon`, LGPL-2.1-or-later, `binaries/fonts/LICENSE.Wine`):
+Wine's own glyphs with the advance widths of Windows' (13 pixels, ascent
+11, tmAveCharWidth 5, "A-Za-z" 323 pixels), so a dialog in it has 6 x 13
+base units as on Windows (#544). Before, the face was rendered from
+DejaVu Sans, a pixel wider on average (7 x 13): dialogs were a seventh
+wider than on Windows and a window mixing them with Tahoma ones disagreed
+about sizes. Its bold is that face emboldened as GDI does a raster font
+(each glyph again a pixel to the right, a pixel wider). The other sizes
+of the bitmap face are still DejaVu Sans.
+
+A dialog whose template names no font (no DS_SETFONT) is in the System
+font, as on Windows (#545): it is laid out in the system font's base
+units, 8 x 16 at 96 dpi (`GetDialogBaseUnits` gives them too; Wine's
+`vgasys.fon`, OTW's face for the name "System" and the stock SYSTEM_FONT,
+has the widths of Windows' System: "A-Za-z" 429 pixels), and neither it
+nor its controls are sent WM_SETFONT. Windows' controls then draw in the
+System font; OTW's controls with no font keep DEFAULT_GUI_FONT. A
+template whose font no dialog could take (no face name, or more than 72
+points: IrfanView's setup builds its templates with 21,152 points and no
+face) gets MS Sans Serif 8 instead. A property sheet's frame takes its
+first page's font (none when the page has none), so that frame and pages
+share their dialog units.
 
 Push buttons, static text and edit controls already drew a TrueType
 WM_SETFONT font with its face; check boxes, radio buttons, group boxes,
