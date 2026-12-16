@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build CRASH.EXE (scripts/guests/crash.c), a 64-bit program that crashes
+# Build CRASH.EXE (scripts/guests/crash.c), a 64-bit program that crashes,
+# and CRASH32.EXE, the same 32-bit,
 # with an access violation nobody handles (#28: the crash dialog and the
 # minidump), into ${1:-$ROOT/binaries/guests}: llvm-mingw's clang, no C
 # library.
@@ -18,7 +19,9 @@ if [[ ! -x "$CC" ]]; then
   exit 2
 fi
 mkdir -p "$OUT"
-"$CC" -O1 -fno-builtin -fno-stack-protector -Wall -nostdlib -Wl,-e,start \
-  -Wl,--subsystem,console -Wl,--image-base,0x400000 \
-  -o "$OUT/CRASH.EXE" "$ROOT/scripts/guests/crash.c" -lkernel32
-ls -l "$OUT/CRASH.EXE"
+flags=(-O1 -fno-omit-frame-pointer -fno-builtin -fno-stack-protector -Wall -nostdlib -Wl,-e,start
+  -Wl,--subsystem,console -Wl,--image-base,0x400000 -Wl,--build-id)
+"$CC" "${flags[@]}" -o "$OUT/CRASH.EXE" "$ROOT/scripts/guests/crash.c" -lkernel32
+# The same, 32-bit (#487: an x86 dump).
+"$MINGW/bin/i686-w64-mingw32-clang" "${flags[@]}" -o "$OUT/CRASH32.EXE" "$ROOT/scripts/guests/crash.c" -lkernel32
+ls -l "$OUT/CRASH.EXE" "$OUT/CRASH32.EXE"

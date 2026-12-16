@@ -47,7 +47,36 @@ with the faulting thread's context and stack) goes to
 program set SEM_NOGPFAULTERRORBOX (SetErrorMode) or its top-level filter
 answered EXCEPTION_EXECUTE_HANDLER (it reported the crash itself).
 `OTW_CRASH_REPORTS=0` turns reports off, `OTW_CRASH_DUMPS=0` the dumps.
-`binaries/guests/CRASH.EXE` (`scripts/guests/crash.c`) crashes on purpose.
+`binaries/guests/CRASH.EXE` and `CRASH32.EXE` (`scripts/guests/crash.c`)
+crash on purpose.
+
+The dump has SystemInfo, MiscInfo, ThreadList (the faulting thread's
+context, a CONTEXT whose flags name its processor, and up to 64 KiB of its
+stack), ModuleList (full paths, time stamps, checksums and each image's
+CodeView record, which debuggers match PDBs by), MemoryList (the stack,
+256 bytes of code round the faulting instruction, and the blocks the
+program registered with `WerRegisterMemoryBlock`) and the Exception
+stream. rust-minidump's `minidump-stackwalk` reads CRASH.EXE's and
+CRASH32.EXE's dumps and walks the stack from the faulting function out
+(#487). Other threads have no context or stack in the dump (OTW cannot
+read another thread's context yet).
+
+WER's settings (#487), from `HKLM` and `HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting`:
+
+| Value | Effect |
+|---|---|
+| `DontShowUI` = 1 | the dump, no dialog |
+| `Disabled` = 1 | no dialog; a dump only where a LocalDumps key asks for one |
+| `ExcludedApplications\<program.exe>` | no report and no dump (`WerAddExcludedApplication` writes it) |
+| `LocalDumps\DumpFolder` | where dumps go (environment variables expanded) |
+| `LocalDumps\DumpCount` | how many dumps the folder keeps, the oldest deleted first (10) |
+| `LocalDumps\DumpType` | read; every dump is a mini dump |
+
+`LocalDumps\<program.exe>` (under HKLM) overrides LocalDumps for one
+program. Unlike Windows, OTW keeps dumps without a LocalDumps key.
+A program's `WerSetFlags(WER_FAULT_REPORTING_NO_UI)` takes the dialog
+away. `WerReportCreate`/`AddDump`/`Submit` answer as Windows does with
+reporting off (S_OK, WerDisabled); nothing is sent.
 
 ## Drive C: after an unclean shutdown
 

@@ -56,8 +56,7 @@ pub struct Dump {
     pub version: (u32, u32, u32),
     /// Thread ids, and the TEB of the one known.
     pub threads: Vec<(u32, u64)>,
-    /// Base, size, time stamp, checksum, path.
-    pub modules: Vec<(u64, u32, u32, u32, String)>,
+    pub modules: Vec<Module>,
     /// The exception: its thread, its record (as MINIDUMP_EXCEPTION) and
     /// its context.
     pub exception: Option<(u32, [u8; 152], Vec<u8>)>,
@@ -68,6 +67,29 @@ pub struct Dump {
     /// A thread's stack memory: the thread, where it starts, its bytes
     /// (the faulting thread's, in a crash dump: a debugger walks it).
     pub stack: Option<(u32, u64, Vec<u8>)>,
+    /// More memory: where each range starts, its bytes (the code round
+    /// the faulting instruction, WerRegisterMemoryBlock's blocks). Ranges
+    /// that overlap the stack or one before are left out.
+    pub memory: Vec<(u64, Vec<u8>)>,
+}
+
+/// A module in a dump.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Module {
+    pub base: u64,
+    pub size: u32,
+    pub stamp: u32,
+    pub checksum: u32,
+    pub path: String,
+    /// Its CodeView record (`RSDS`, GUID, age, PDB path) from the image's
+    /// debug directory: what debuggers match symbols by.
+    pub codeview: Vec<u8>,
+}
+
+impl Module {
+    pub fn new(base: u64, size: u32, path: String) -> Self {
+        Self { base, size, path, ..Self::default() }
+    }
 }
 
 /// The dump's bytes.
@@ -161,28 +183,57 @@ pub fn bytes(dump: &Dump) -> Vec<u8> {
     }
     streams.push((THREAD_LIST, threads));
 
-    // MINIDUMP_MEMORY_LIST: the stack again, where debuggers read memory.
-    if let Some((_, start, at, size)) = stack {
-        let mut memory = 1u32.to_le_bytes().to_vec();
-        memory.extend_from_slice(&start.to_le_bytes());
-        memory.extend_from_slice(&(size as u32).to_le_bytes());
-        fixups.push((streams.len(), memory.len(), at));
-        memory.extend_from_slice(&0u32.to_le_bytes());
+    // MINIDUMP_MEMORY_LIST: the stack again, where debuggers read memory,
+    // and the other ranges, none overlapping another.
+    let mut ranges: Vec<(u64, usize, usize)> = stack.iter().map(|&(_, start, at, size)| (start, at, size)).collect();
+    for (start, data) in &dump.memory {
+        let end = start.saturating_add(data.len() as u64);
+        if data.is_empty() || ranges.iter().any(|&(s, _, size)| *start < s + size as u64 && s < end) {
+            continue;
+        }
+        while tail.len() % 16 != 0 {
+            tail.push(0);
+        }
+        ranges.push((*start, tail.len(), data.len()));
+        tail.extend_from_slice(data);
+    }
+    if !ranges.is_empty() {
+        let mut memory = (ranges.len() as u32).to_le_bytes().to_vec();
+        for (start, at, size) in ranges {
+            memory.extend_from_slice(&start.to_le_bytes());
+            memory.extend_from_slice(&(size as u32).to_le_bytes());
+            fixups.push((streams.len(), memory.len(), at));
+            memory.extend_from_slice(&0u32.to_le_bytes());
+        }
         streams.push((MEMORY_LIST, memory));
     }
 
     // MINIDUMP_MODULE_LIST.
     let mut modules = (dump.modules.len() as u32).to_le_bytes().to_vec();
-    for (base, size, stamp, checksum, path) in &dump.modules {
-        modules.extend_from_slice(&base.to_le_bytes());
-        for value in [*size, *checksum, *stamp] {
+    for module in &dump.modules {
+        modules.extend_from_slice(&module.base.to_le_bytes());
+        for value in [module.size, module.checksum, module.stamp] {
             modules.extend_from_slice(&value.to_le_bytes());
         }
-        let name = string(&mut tail, path);
+        let name = string(&mut tail, &module.path);
         fixups.push((streams.len(), modules.len(), name));
         modules.extend_from_slice(&0u32.to_le_bytes());
-        modules.extend_from_slice(&[0; 52]); // VS_FIXEDFILEINFO
-        modules.extend_from_slice(&[0; 16]); // CodeView and misc records
+        // VS_FIXEDFILEINFO: none (readers then show no version, not 0.0.0.0).
+        modules.extend_from_slice(&[0; 52]);
+        // CvRecord (MINIDUMP_LOCATION_DESCRIPTOR), then no misc record.
+        if module.codeview.is_empty() {
+            modules.extend_from_slice(&[0; 8]);
+        } else {
+            while tail.len() % 4 != 0 {
+                tail.push(0);
+            }
+            let at = tail.len();
+            tail.extend_from_slice(&module.codeview);
+            modules.extend_from_slice(&(module.codeview.len() as u32).to_le_bytes());
+            fixups.push((streams.len(), modules.len(), at));
+            modules.extend_from_slice(&0u32.to_le_bytes());
+        }
+        modules.extend_from_slice(&[0; 8]); // MiscRecord
         modules.extend_from_slice(&[0; 16]); // reserved
     }
     streams.push((MODULE_LIST, modules));
@@ -275,8 +326,8 @@ pub fn write_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> 
         }
     }
     dump.modules = match &info {
-        Some(info) if !info.modules.is_empty() => info.modules.iter().map(|m| (m.base, m.size, 0, 0, m.path.clone())).collect(),
-        _ if pid == me => ctx.modules.borrow().iter().map(|m| (m.image_base as u64, m.size, 0, 0, m.name.clone())).collect(),
+        Some(info) if !info.modules.is_empty() => info.modules.iter().map(|m| Module::new(m.base, m.size, m.path.clone())).collect(),
+        _ if pid == me => own_modules(ctx),
         _ => Vec::new(),
     };
     if pid == me {
@@ -364,11 +415,25 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
             thread.1 = teb;
         }
     }
-    dump.modules = ctx.modules.borrow().iter().map(|m| (m.image_base as u64, m.size, 0, 0, m.name.clone())).collect();
+    dump.modules = own_modules(ctx);
     stamp_modules(memory, &mut dump.modules);
-    let Some((record_bytes, context_bytes)) = exception_from(memory, record, context, x64, arm64) else {
+    // WerRegisterMemoryBlock's blocks.
+    let blocks = ctx.shared.borrow().nt6.wer.blocks.clone();
+    for (start, size) in blocks {
+        if let Some(bytes) = u32::try_from(start).ok().and_then(|at| memory.read_bytes(at, size.min(super::wer::MAX_BLOCK) as usize)) {
+            dump.memory.push((start, bytes));
+        }
+    }
+    let Some((record_bytes, mut context_bytes)) = exception_from(memory, record, context, x64, arm64) else {
         return bytes(&dump);
     };
+    mark_context(&mut context_bytes, x64, arm64);
+    // The code round the faulting instruction, for a debugger to show it
+    // with no copy of the image at hand.
+    let address = u64::from_le_bytes(record_bytes[16..24].try_into().unwrap_or([0; 8]));
+    if let Some((start, bytes)) = around(memory, address) {
+        dump.memory.insert(0, (start, bytes));
+    }
     // The stack pointer in the context: CONTEXT.Rsp, Sp (ARM64), Esp.
     let sp_at = if arm64 { 0x100 } else if x64 { 0x98 } else { 0xC4 };
     let sp = context_bytes.get(sp_at..sp_at + if x64 { 8 } else { 4 }).map_or(0, |b| b.iter().rev().fold(0u64, |v, &byte| v << 8 | byte as u64));
@@ -378,6 +443,53 @@ pub fn crash_dump(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, c
         dump.stack = Some((current, sp, stack));
     }
     bytes(&dump)
+}
+
+/// The process's own modules, with their paths.
+fn own_modules(ctx: &ApiContext) -> Vec<Module> {
+    let program = String::from_utf8_lossy(&ctx.shared.borrow().program_path).into_owned();
+    ctx.modules
+        .borrow()
+        .iter()
+        .map(|m| {
+            let path = if !m.path.is_empty() {
+                String::from_utf8_lossy(&m.path).into_owned()
+            } else if !program.is_empty() && program.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(&m.name)) {
+                program.clone()
+            } else if m.name.contains('\\') {
+                m.name.clone()
+            } else {
+                format!("C:\\Windows\\System32\\{}", m.name)
+            };
+            Module::new(m.image_base as u64, m.size, path)
+        })
+        .collect()
+}
+
+/// 256 bytes round `address` (fewer where they cannot be read).
+fn around(memory: &mut dyn GuestMemory, address: u64) -> Option<(u64, Vec<u8>)> {
+    let start = u32::try_from(address.checked_sub(128)?).ok()?;
+    if let Some(bytes) = memory.read_bytes(start, 256) {
+        return Some((start as u64, bytes));
+    }
+    // The instruction at the start of a page after one not there.
+    let at = u32::try_from(address).ok()?;
+    let end = (at | 0xFFF).checked_add(1)?;
+    let length = (end - at).min(128) as usize;
+    memory.read_bytes(at, length).map(|bytes| (address, bytes))
+}
+
+/// A context with no flags says what it holds as the processor's
+/// CONTEXT_ALL less the debug registers would: readers (WinDbg) take a
+/// context whose flags name no processor as no context.
+fn mark_context(context: &mut [u8], x64: bool, arm64: bool) {
+    // ContextFlags: ARM64's and x86's at 0, AMD64's at 0x30.
+    let (at, kind, all) = if arm64 { (0, 0x40_0000, 0x40_0007u32) } else if x64 { (0x30, 0x10_0000, 0x10_000F) } else { (0, 0x1_0000, 0x1_000F) };
+    let Some(field) = context.get_mut(at..at + 4) else { return };
+    let flags = u32::from_le_bytes([field[0], field[1], field[2], field[3]]);
+    if flags & kind == 0 {
+        field.copy_from_slice(&(flags | all).to_le_bytes());
+    }
 }
 
 /// The memory from `sp` up, page by page while it can be read, at most
@@ -395,17 +507,53 @@ fn read_stack(memory: &mut dyn GuestMemory, sp: u64, limit: usize) -> Vec<u8> {
     out
 }
 
-/// Time stamps and checksums from the modules' headers.
-fn stamp_modules(memory: &mut dyn GuestMemory, modules: &mut [(u64, u32, u32, u32, String)]) {
+/// Time stamps, checksums and CodeView records from the modules' headers.
+fn stamp_modules(memory: &mut dyn GuestMemory, modules: &mut [Module]) {
     for module in modules {
-        let base = module.0 as u32;
-        if module.0 >> 32 != 0 || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
+        let base = module.base as u32;
+        if module.base >> 32 != 0 || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
             continue;
         }
-        let pe = base + memory.read_u32(base + 0x3C).unwrap_or(0);
-        module.2 = memory.read_u32(pe + 8).unwrap_or(0);
-        module.3 = memory.read_u32(pe + 0x58).unwrap_or(0);
+        let pe = base.wrapping_add(memory.read_u32(base + 0x3C).unwrap_or(0));
+        module.stamp = memory.read_u32(pe.wrapping_add(8)).unwrap_or(0);
+        module.checksum = memory.read_u32(pe.wrapping_add(0x58)).unwrap_or(0);
+        module.codeview = codeview(memory, base, pe, module.size);
     }
+}
+
+/// IMAGE_DEBUG_TYPE_CODEVIEW.
+const DEBUG_CODEVIEW: u32 = 2;
+
+/// The CodeView record an image's debug directory points at (in the
+/// mapped image), if it has one: `RSDS` (PDB 7.0) or `NB10` (PDB 2.0).
+fn codeview(memory: &mut dyn GuestMemory, base: u32, pe: u32, size: u32) -> Vec<u8> {
+    let optional = pe.wrapping_add(24);
+    // The data directories: after PE32's optional header fields or PE32+'s.
+    let (count_at, directories) = match memory.read_bytes(optional, 2).as_deref() {
+        Some([0x0B, 0x01]) => (optional + 92, optional + 96),
+        Some([0x0B, 0x02]) => (optional + 108, optional + 112),
+        _ => return Vec::new(),
+    };
+    if memory.read_u32(count_at).unwrap_or(0) <= 6 {
+        return Vec::new();
+    }
+    let (rva, length) = (memory.read_u32(directories + 6 * 8).unwrap_or(0), memory.read_u32(directories + 6 * 8 + 4).unwrap_or(0));
+    if rva == 0 || rva >= size {
+        return Vec::new();
+    }
+    for index in 0..(length / 28).min(16) {
+        let entry = base.wrapping_add(rva) + index * 28;
+        let kind = memory.read_u32(entry + 12).unwrap_or(0);
+        let (data_size, data_rva) = (memory.read_u32(entry + 16).unwrap_or(0), memory.read_u32(entry + 20).unwrap_or(0));
+        if kind != DEBUG_CODEVIEW || data_rva == 0 || data_size < 24 || data_size > 4096 || data_rva >= size {
+            continue;
+        }
+        let Some(record) = memory.read_bytes(base.wrapping_add(data_rva), data_size as usize) else { continue };
+        if record.starts_with(b"RSDS") || record.starts_with(b"NB10") {
+            return record;
+        }
+    }
+    Vec::new()
 }
 
 /// EXCEPTION_POINTERS at `at`: the record as MINIDUMP_EXCEPTION and the
@@ -419,6 +567,9 @@ fn exception_of(memory: &mut dyn GuestMemory, at: u32, x64: bool) -> Option<([u8
     let arm64 = memory.is_arm64();
     exception_from(memory, record, context, x64, arm64)
 }
+
+/// The registers of an x86 CONTEXT, without ExtendedRegisters.
+const X86_CONTEXT_REGISTERS: usize = 0xCC;
 
 /// An exception's record (as MINIDUMP_EXCEPTION) and context's bytes.
 fn exception_from(memory: &mut dyn GuestMemory, record: u32, context: u32, x64: bool, arm64: bool) -> Option<([u8; 152], Vec<u8>)> {
@@ -438,7 +589,14 @@ fn exception_from(memory: &mut dyn GuestMemory, record: u32, context: u32, x64: 
         for index in 0..15 {
             out[32 + 8 * index..40 + 8 * index].copy_from_slice(&word(5 + index).to_le_bytes());
         }
-        Some((out, memory.read_bytes(context, 0x2CC)?))
+        // OTW's x86 CONTEXT ends before ExtendedRegisters (0xCC bytes, on
+        // the stack just under its top: reading the whole 0x2CC there
+        // fails, #487). The dump's has the size readers expect, with no
+        // extended registers.
+        let mut context = memory.read_bytes(context, X86_CONTEXT_REGISTERS)?;
+        context.resize(0x2CC, 0);
+        context[0] &= !0x20; // CONTEXT_EXTENDED_REGISTERS' own bit
+        Some((out, context))
     }
 }
 
@@ -483,7 +641,7 @@ mod tests {
             processors: 4,
             version: (10, 0, 19045),
             threads: vec![(1, 0x7FFD_0000), (2, 0)],
-            modules: vec![(0x40_0000, 0x10_0000, 0x6000_0000, 0x1234, "C:\\Program Files\\Mozilla Firefox\\firefox.exe".into())],
+            modules: vec![Module { stamp: 0x6000_0000, checksum: 0x1234, ..Module::new(0x40_0000, 0x10_0000, "C:\\Program Files\\Mozilla Firefox\\firefox.exe".into()) }],
             exception: Some((1, record, vec![0xAB; 0x4D0])),
             user: vec![(0x4B6B_0001, b"annotations".to_vec())],
             ..Dump::default()
@@ -578,6 +736,134 @@ mod tests {
         assert_eq!(&bytes[at..at + 16], b"return addresses");
     }
 
+    /// A PE32+ image at `base` whose debug directory points at a CodeView
+    /// record `record`.
+    fn image_with_codeview(memory: &mut dyn GuestMemory, base: u32, record: &[u8]) {
+        let _ = memory.write_bytes(base, b"MZ");
+        let _ = memory.write_u32(base + 0x3C, 0x80);
+        let pe = base + 0x80;
+        let _ = memory.write_bytes(pe, b"PE\0\0");
+        let _ = memory.write_u32(pe + 8, 0x6512_3456); // TimeDateStamp
+        let optional = pe + 24;
+        let _ = memory.write_bytes(optional, &[0x0B, 0x02]);
+        let _ = memory.write_u32(optional + 64, 0xBEEF); // CheckSum
+        let _ = memory.write_u32(optional + 108, 16);
+        // The debug directory (entry 6): one IMAGE_DEBUG_DIRECTORY at 0x400,
+        // first a type it is not (POGO), then CodeView at 0x500.
+        let _ = memory.write_u32(optional + 112 + 6 * 8, 0x400);
+        let _ = memory.write_u32(optional + 112 + 6 * 8 + 4, 2 * 28);
+        let _ = memory.write_u32(base + 0x400 + 12, 13);
+        let _ = memory.write_u32(base + 0x400 + 16, 0x20);
+        let _ = memory.write_u32(base + 0x400 + 20, 0x600);
+        let _ = memory.write_u32(base + 0x41C + 12, DEBUG_CODEVIEW);
+        let _ = memory.write_u32(base + 0x41C + 16, record.len() as u32);
+        let _ = memory.write_u32(base + 0x41C + 20, 0x500);
+        let _ = memory.write_bytes(base + 0x500, record);
+    }
+
+    fn rsds() -> Vec<u8> {
+        let mut record = b"RSDS".to_vec();
+        record.extend((1..=16).collect::<Vec<u8>>());
+        record.extend_from_slice(&3u32.to_le_bytes());
+        record.extend_from_slice(b"crash.pdb\0");
+        record
+    }
+
+    #[test]
+    fn a_module_s_codeview_record_comes_from_its_debug_directory() {
+        let (_, mut memory) = crate::win32::nt6::testing::x64();
+        image_with_codeview(&mut memory, 0x40_0000, &rsds());
+        let mut modules = vec![Module::new(0x40_0000, 0x6000, "C:\\OTW\\CRASH.EXE".into())];
+        stamp_modules(&mut memory, &mut modules);
+        assert_eq!((modules[0].stamp, modules[0].checksum), (0x6512_3456, 0xBEEF));
+        assert_eq!(modules[0].codeview, rsds());
+        // In the dump: CvRecord points at it.
+        let bytes = bytes(&Dump { x64: true, modules, ..Dump::default() });
+        let list = stream(&bytes, MODULE_LIST);
+        let (size, rva) = (u32_at(list, 4 + 76) as usize, u32_at(list, 4 + 80) as usize);
+        assert_eq!(&bytes[rva..rva + size], &rsds()[..]);
+        assert_eq!(rva % 4, 0);
+        assert_eq!(&list[4 + 84..4 + 92], &[0; 8], "no misc record");
+        // An image with no CodeView entry, or none at all: no record.
+        let (_, mut memory) = crate::win32::nt6::testing::x64();
+        image_with_codeview(&mut memory, 0x40_0000, b"XXXX0123456789abcdefghijklmn");
+        let mut modules = vec![Module::new(0x40_0000, 0x6000, String::new()), Module::new(0x50_0000, 0x1000, String::new())];
+        stamp_modules(&mut memory, &mut modules);
+        assert!(modules.iter().all(|m| m.codeview.is_empty()));
+        let list = super::bytes(&Dump { modules, ..Dump::default() });
+        assert_eq!(u32_at(stream(&list, MODULE_LIST), 4 + 76), 0);
+    }
+
+    #[test]
+    fn more_memory_goes_in_the_memory_list_without_overlaps() {
+        let dump = Dump {
+            x64: true,
+            threads: vec![(7, 0)],
+            stack: Some((7, 0x1000, vec![1; 0x100])),
+            memory: vec![(0x40_1000, vec![2; 0x100]), (0x1080, vec![3; 0x10]), (0x40_1080, vec![4; 0x100]), (0x9000, vec![5; 8]), (0xA000, vec![])],
+            ..Dump::default()
+        };
+        let bytes = bytes(&dump);
+        let list = stream(&bytes, MEMORY_LIST);
+        let ranges: Vec<(u64, u32, u8)> = (0..u32_at(list, 0) as usize)
+            .map(|i| {
+                let entry = &list[4 + 16 * i..];
+                let rva = u32_at(entry, 12) as usize;
+                (u64::from_le_bytes(entry[0..8].try_into().unwrap()), u32_at(entry, 8), bytes[rva])
+            })
+            .collect();
+        // The stack first, then each range that overlaps none before it.
+        assert_eq!(ranges, [(0x1000, 0x100, 1), (0x40_1000, 0x100, 2), (0x9000, 8, 5)]);
+    }
+
+    #[test]
+    fn a_crash_dump_has_the_code_round_the_fault_and_registered_blocks() {
+        let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+        image_with_codeview(&mut memory, 0x40_0000, &rsds());
+        ctx.modules.borrow_mut().push(crate::win32::LoadedModule { name: "CRASH.EXE".into(), image_base: 0x40_0000, size: 0x6000, ..Default::default() });
+        ctx.modules.borrow_mut().push(crate::win32::LoadedModule { name: "KERNEL32.dll".into(), image_base: 0x7000_0000, size: 0x1000, ..Default::default() });
+        ctx.shared.borrow_mut().program_path = b"C:\\OTW\\CRASH.EXE".to_vec();
+        let _ = memory.write_bytes(0x40_10A1, &[0x89, 0x08]); // mov [rax], ecx
+        let _ = memory.write_bytes(0xA_0000, b"registered");
+        ctx.shared.borrow_mut().nt6.wer.blocks.push((0xA_0000, 0x10));
+        let _ = memory.write_u32(0x2000, 0xC000_0005);
+        let _ = memory.write_bytes(0x2010, &0x40_10A1u64.to_le_bytes());
+        let _ = memory.write_bytes(0x3000 + 0x98, &0x8_0F00u64.to_le_bytes());
+        let bytes = crash_dump(&ctx, &mut memory, 0x2000, 0x3000);
+        let list = stream(&bytes, MEMORY_LIST);
+        let starts: Vec<u64> = (0..u32_at(list, 0) as usize).map(|i| u64::from_le_bytes(list[4 + 16 * i..12 + 16 * i].try_into().unwrap())).collect();
+        assert_eq!(starts, [0x8_0F00, 0x40_10A1 - 128, 0xA_0000]);
+        let code = u32_at(list, 4 + 16 + 12) as usize;
+        assert_eq!(&bytes[code + 128..code + 130], &[0x89, 0x08]);
+        // The modules' paths: the program's own, the system's.
+        let modules = stream(&bytes, MODULE_LIST);
+        assert_eq!(string_at(&bytes, u32_at(modules, 4 + 20)), "C:\\OTW\\CRASH.EXE");
+        assert_eq!(string_at(&bytes, u32_at(modules, 4 + 108 + 20)), "C:\\Windows\\System32\\KERNEL32.dll");
+        assert_ne!(u32_at(modules, 4 + 76), 0, "CRASH.EXE's CodeView record");
+        // A context with no flags says what it holds.
+        let exception = stream(&bytes, EXCEPTION);
+        let context = u32_at(exception, 164) as usize;
+        assert_eq!(u32_at(&bytes, context + 0x30), 0x10_000F);
+    }
+
+    #[test]
+    fn a_context_s_flags_name_its_processor() {
+        let mut amd64 = vec![0u8; 0x4D0];
+        mark_context(&mut amd64, true, false);
+        assert_eq!(u32_at(&amd64, 0x30), 0x10_000F);
+        let mut x86 = vec![0u8; 0x2CC];
+        mark_context(&mut x86, false, false);
+        assert_eq!(u32_at(&x86, 0), 0x1_000F);
+        let mut arm64 = vec![0u8; 0x390];
+        mark_context(&mut arm64, true, true);
+        assert_eq!(u32_at(&arm64, 0), 0x40_0007);
+        // Flags already there stay.
+        let mut given = vec![0u8; 0x4D0];
+        given[0x30..0x34].copy_from_slice(&0x10_0003u32.to_le_bytes());
+        mark_context(&mut given, true, false);
+        assert_eq!(u32_at(&given, 0x30), 0x10_0003);
+    }
+
     #[test]
     fn a_32_bit_exception_record_is_widened() {
         let (_, mut memory) = crate::win32::nt6::testing::x64();
@@ -586,8 +872,16 @@ mod tests {
         for (index, value) in [0x8000_0003u32, 1, 0, 0x40_1234, 2, 7, 8].iter().enumerate() {
             let _ = memory.write_u32(0x2000 + 4 * index as u32, *value);
         }
+        // CONTEXT: flags with CONTEXT_EXTENDED_REGISTERS, Esp; nothing
+        // readable past its registers (the top of the stack).
+        let _ = memory.write_u32(0x3000, 0x1_003F);
+        let _ = memory.write_u32(0x3000 + 0xC4, 0x1F_FE00);
+        let _ = memory.write_bytes(0x3000 + 0xCC, &[0xEE; 16]); // not the context's
         let (record, context) = exception_of(&mut memory, 0x1000, false).unwrap();
         assert_eq!(context.len(), 0x2CC);
+        assert_eq!(u32_at(&context, 0), 0x1_001F, "no extended registers");
+        assert_eq!(u32_at(&context, 0xC4), 0x1F_FE00);
+        assert_eq!(&context[0xCC..], &[0; 0x200][..]);
         assert_eq!(u32_at(&record, 0), 0x8000_0003);
         assert_eq!(u64::from_le_bytes(record[16..24].try_into().unwrap()), 0x40_1234);
         assert_eq!(u32_at(&record, 24), 2);
