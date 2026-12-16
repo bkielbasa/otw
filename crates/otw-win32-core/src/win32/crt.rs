@@ -161,6 +161,8 @@ pub fn prepare_drive() {
         ("WINDOWS/SYSTEM/CMD.EXE", "the command prompt"),
         ("WINDOWS/SYSTEM/CONHOST.EXE", "the console host"),
         ("WINDOWS/SYSTEM/regsvr32.exe", "regsvr32"),
+        // Where Windows NT has it (System32), as Windows 95 in WINDOWS.
+        ("WINDOWS/SYSTEM/rundll32.exe", "rundll32"),
         ("WINDOWS/SYSTEM/sc.exe", "the service control manager's sc"),
         ("WINDOWS/SYSTEM/services.exe", "the service control manager"),
     ] {
@@ -173,7 +175,21 @@ pub fn prepare_drive() {
     if !msiexec.exists() {
         let _ = std::fs::write(msiexec, b"MZ OTW: msiexec runs built in\r\n");
     }
+    // Their 32-bit kinds, which a 32-bit program under WOW64 starts by
+    // their System32 path through its file system redirector, as on
+    // 64-bit Windows (#511: `spawn::builtin_program_for`).
+    let wow64 = root.join("WINDOWS/SysWOW64");
+    for file in WOW64_BUILTINS {
+        let path = wow64.join(file);
+        if !path.exists() {
+            let _ = std::fs::create_dir_all(&wow64);
+            let _ = std::fs::write(path, b"MZ OTW: the 32-bit kind runs built in\r\n");
+        }
+    }
 }
+
+/// The built-in programs that have a 32-bit kind in SysWOW64 (#511).
+pub const WOW64_BUILTINS: [&str; 4] = ["cmd.exe", "msiexec.exe", "regsvr32.exe", "rundll32.exe"];
 
 pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
     let host = host.canonicalize().ok()?;

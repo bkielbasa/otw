@@ -109,6 +109,63 @@ fn choice_pause_and_timeout_take_a_key_without_enter() {
     let _ = fs::remove_dir_all(&drive);
 }
 
+/// What a command prompt sees of the system folder: SysWOW64's file
+/// (through a 32-bit program's file system redirector) or System32's.
+const WHICH_BATCH: &str = "@echo off\r\n\
+if exist C:\\WINDOWS\\System32\\only32.txt echo %1 sees SysWOW64\r\n\
+if exist C:\\WINDOWS\\System32\\only64.txt echo %1 sees System32\r\n";
+
+const WOW64_BATCH: &str = "@echo off\r\n\
+call C:\\OTW\\WHICH.BAT self\r\n\
+C:\\WINDOWS\\System32\\cmd.exe /c C:\\OTW\\WHICH.BAT system32\r\n\
+C:\\WINDOWS\\Sysnative\\cmd.exe /c C:\\OTW\\WHICH.BAT sysnative\r\n\
+cmd /c C:\\OTW\\WHICH.BAT bare\r\n\
+exit /b 0\r\n";
+
+#[test]
+fn a_32_bit_command_prompt_starts_the_kind_its_redirector_shows() {
+    // #511: SysWOW64's command prompt is a 32-bit program under WOW64.
+    // The command prompt it starts by its System32 path, or by name, is
+    // SysWOW64's again (it sees SysWOW64 as System32); the one it starts
+    // through Sysnative sees the 64-bit System32.
+    let _one = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let drive = std::env::temp_dir().join(format!("otw-console-wow64-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&drive);
+    for dir in ["OTW", "WINDOWS/SysWOW64", "WINDOWS/system32"] {
+        fs::create_dir_all(drive.join(dir)).unwrap();
+    }
+    fs::write(drive.join("WINDOWS/SysWOW64/only32.txt"), "32").unwrap();
+    fs::write(drive.join("WINDOWS/system32/only64.txt"), "64").unwrap();
+    fs::write(drive.join("OTW/WHICH.BAT"), WHICH_BATCH).unwrap();
+    fs::write(drive.join("OTW/TEST.BAT"), WOW64_BATCH).unwrap();
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    otw_vm::win32::crt::prepare_drive();
+
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    let pid = otw_vm::win32::kobj::with(|k| k.new_pid(0, false));
+    shared.borrow_mut().pid = pid;
+    NestedLauncher::new().install(&shared);
+    let id = console::with(|s| {
+        let id = s.create("test");
+        s.attach(pid, id);
+        id
+    });
+    let vm = Vm::from_drive(b"C:\\WINDOWS\\SysWOW64\\cmd.exe", b"cmd.exe /c C:\\OTW\\TEST.BAT", shared).expect("loads");
+    assert_eq!(vm.run().expect("runs").exit_code, 0);
+
+    let lines: Vec<String> = console::with(|s| {
+        let screen = s.consoles[&id].screen();
+        (0..screen.cursor.1 + 1).map(|y| screen.line_text(y)).collect()
+    });
+    let text = lines.join("\n");
+    for (who, sees) in [("self", "SysWOW64"), ("system32", "SysWOW64"), ("sysnative", "System32"), ("bare", "SysWOW64")] {
+        assert!(text.contains(&format!("{who} sees {sees}")), "{who}: {text}");
+    }
+    assert_eq!(text.matches(" sees ").count(), 4, "each sees one: {text}");
+    let _ = fs::remove_dir_all(&drive);
+}
+
 /// The bare-metal kernel's heap refuses a block too large to give, where
 /// Linux would promise it: the runner here does too (#348).
 #[global_allocator]

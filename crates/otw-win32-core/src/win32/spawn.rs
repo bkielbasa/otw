@@ -691,16 +691,49 @@ pub fn builtin_program(file: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// [`builtin_program`] for the command line it is started with: REGSVR32.EXE
-/// is as wide as the DLL it registers (Windows' 32-bit regsvr32 hands a
-/// 64-bit DLL to the 64-bit one), found from `directory` when its path is
-/// relative.
-pub fn builtin_program_for(file: &str, command_line: &[u8], directory: &[u8]) -> Option<Vec<u8>> {
-    let program = builtin_program(file)?;
-    if builtin_is64(file, command_line, directory) {
+/// [`builtin_program`] at `path` for the command line it is started with:
+/// REGSVR32.EXE is as wide as the DLL it registers (Windows' 32-bit
+/// regsvr32 hands a 64-bit DLL to the 64-bit one), found from `directory`
+/// when its path is relative. One in SysWOW64 is the 32-bit kind a 32-bit
+/// program under WOW64 starts through its file system redirector (#511):
+/// a WOW64 process itself, with the redirector and the 32-bit registry
+/// view ([`as_wow64_program`]). Elsewhere (`SYSTEM`, OTW's 64-bit system
+/// folder, which `System32` is with the redirector off and `Sysnative`
+/// always) it is the kind that sees the 64-bit file system and registry,
+/// as a 64-bit program does.
+pub fn builtin_program_for(path: &[u8], command_line: &[u8], directory: &[u8]) -> Option<Vec<u8>> {
+    let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\').next().unwrap_or(path)).into_owned();
+    let program = builtin_program(&file)?;
+    if builtin_is64(&file, command_line, directory) {
         return Some(stub_program_x64_for("OTW_RegSvr32", 2));
     }
+    if in_syswow64(path) {
+        return Some(as_wow64_program(program));
+    }
     Some(program)
+}
+
+/// Whether `path` names a file in SysWOW64 itself (not further down).
+pub fn in_syswow64(path: &[u8]) -> bool {
+    let folder = crate::win32::crt::SYSWOW64.as_bytes();
+    path.len() > folder.len() + 1
+        && path[..folder.len()].eq_ignore_ascii_case(folder)
+        && path[folder.len()] == b'\\'
+        && !path[folder.len() + 1..].iter().any(|&b| b == b'\\' || b == b'/')
+}
+
+/// A 32-bit built-in program as a program for Windows NT (subsystem
+/// version 6.0, `unicode::needs_nt`): under WOW64, so its `System32` is
+/// SysWOW64 and it reads the 32-bit registry view, as the programs in
+/// 64-bit Windows' SysWOW64 do. Other images (ARM64, x86-64) as they are.
+pub fn as_wow64_program(mut file: Vec<u8>) -> Vec<u8> {
+    if file.get(0x44..0x46) == Some(0x14Cu16.to_le_bytes().as_slice()) && file.len() >= 0x58 + 50 {
+        // The optional header's operating system and subsystem versions.
+        let o = 0x58;
+        file[o + 40..o + 42].copy_from_slice(&6u16.to_le_bytes());
+        file[o + 48..o + 50].copy_from_slice(&6u16.to_le_bytes());
+    }
+    file
 }
 
 /// Whether the built-in program `file` started with `command_line` runs
@@ -2194,6 +2227,32 @@ mod tests {
         assert!(packets.contains(&(port, kobj::JOB_MSG_ACTIVE_PROCESS_ZERO, 0x55, 0)));
     }
 
+    /// #511: the built-in programs in SysWOW64 are WOW64 ones (subsystem
+    /// version 6.0: told 64-bit Windows 10, with the file system
+    /// redirector); the same programs elsewhere stay as they were.
+    #[test]
+    fn syswow64s_built_in_programs_are_wow64_ones() {
+        assert!(in_syswow64(b"C:\\WINDOWS\\SysWOW64\\cmd.exe"));
+        assert!(in_syswow64(b"c:\\windows\\syswow64\\CMD.EXE"));
+        assert!(!in_syswow64(b"C:\\WINDOWS\\SysWOW64\\sub\\cmd.exe"));
+        assert!(!in_syswow64(b"C:\\WINDOWS\\SysWOW64x\\cmd.exe"));
+        assert!(!in_syswow64(b"C:\\WINDOWS\\SYSTEM\\cmd.exe"));
+        for file in crate::win32::crt::WOW64_BUILTINS {
+            let wow64 = builtin_program_for(format!("C:\\WINDOWS\\SysWOW64\\{file}").as_bytes(), file.as_bytes(), b"C:\\").unwrap();
+            let native = builtin_program_for(format!("C:\\WINDOWS\\SYSTEM\\{file}").as_bytes(), file.as_bytes(), b"C:\\").unwrap();
+            assert_eq!(native, builtin_program(file).unwrap(), "{file}");
+            let (wow64, native) = (crate::kernel::pe::PeImage::parse(wow64).unwrap(), crate::kernel::pe::PeImage::parse(native).unwrap());
+            assert!(!wow64.is64 && !native.is64, "{file}");
+            assert!(crate::win32::unicode::needs_nt(&wow64), "{file}");
+            assert!(!crate::win32::unicode::needs_nt(&native), "{file}");
+            // The same program: subsystem and entry.
+            assert_eq!(wow64.subsystem(), native.subsystem(), "{file}");
+        }
+        // An image that is not an i386 one stays as it is.
+        let x64 = stub_program_x64_for("OTW_RegSvr32", 2);
+        assert_eq!(as_wow64_program(x64.clone()), x64);
+    }
+
     /// regsvr32 is as wide as the DLL it is given: a 64-bit DLL, by a
     /// relative or full path, gets the x86-64 stub; a 32-bit one (or none
     /// found) the 32-bit stub; other built-in programs stay 32-bit.
@@ -2206,12 +2265,18 @@ mod tests {
         let x64 = stub_program_x64_for("OTW_RegSvr32", 2);
         assert_eq!(headers_are_64bit(&x64), Some(true));
         assert_eq!(&x64[0x44..0x46], &0x8664u16.to_le_bytes());
-        let wide = builtin_program_for("REGSVR32.EXE", br#"regsvr32.exe /s "C:\App\WIDE.DLL""#, b"C:\\").unwrap();
+        let wide = builtin_program_for(b"REGSVR32.EXE", br#"regsvr32.exe /s "C:\App\WIDE.DLL""#, b"C:\\").unwrap();
         assert_eq!(wide, x64);
         assert!(builtin_is64("regsvr32.exe", b"regsvr32 /s WIDE.DLL", b"C:\\App"));
         assert!(!builtin_is64("REGSVR32.EXE", b"regsvr32 /s NARROW.DLL", b"C:\\App"));
         assert!(!builtin_is64("REGSVR32.EXE", b"regsvr32 /s MISSING.DLL", b"C:\\App"));
-        assert_eq!(builtin_program_for("REGSVR32.EXE", b"regsvr32 NARROW.DLL", b"C:\\App"), builtin_program("REGSVR32.EXE"));
+        assert_eq!(builtin_program_for(b"REGSVR32.EXE", b"regsvr32 NARROW.DLL", b"C:\\App"), builtin_program("REGSVR32.EXE"));
+        // SysWOW64's (#511): the 32-bit kind a 32-bit program under WOW64
+        // starts, for a 32-bit DLL; still the 64-bit one for a 64-bit DLL.
+        let wow64 = b"C:\\WINDOWS\\SysWOW64\\regsvr32.exe";
+        assert_eq!(builtin_program_for(wow64, b"regsvr32 WIDE.DLL", b"C:\\App").unwrap(), x64);
+        let narrow = builtin_program_for(wow64, b"regsvr32 NARROW.DLL", b"C:\\App").unwrap();
+        assert_eq!(narrow, as_wow64_program(builtin_program("REGSVR32.EXE").unwrap()));
         assert!(!builtin_is64("SC.EXE", b"sc query WIDE.DLL", b"C:\\App"));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);

@@ -5111,6 +5111,49 @@ mod tests {
         ctx
     }
 
+    /// #511: a 32-bit program under WOW64 that starts a built-in System32
+    /// program (cmd, regsvr32, rundll32, msiexec) gets its 32-bit kind from
+    /// SysWOW64 through its file system redirector (by path or bare name);
+    /// with the redirector off, or through Sysnative, the kind that sees
+    /// the 64-bit file system and registry, as a 64-bit caller and a
+    /// Windows 95 program do.
+    #[test]
+    fn a_wow64_callers_system32_programs_follow_its_redirector() {
+        let _drive = crate::win32::crt::TestDir::drive("wow64-builtins");
+        crate::win32::crt::prepare_drive();
+        // The program CreateProcess finds, and whether it is a WOW64 one.
+        let started = |ctx: &ApiContext, line: &str| -> (String, bool) {
+            let path = program_path(ctx, b"", line.as_bytes()).expect("found");
+            let bytes = crate::win32::spawn::builtin_program_for(&path, line.as_bytes(), b"C:\\").expect("built in");
+            let image = crate::kernel::pe::PeImage::parse(bytes).unwrap();
+            assert!(!image.is64);
+            (String::from_utf8_lossy(&path).to_ascii_uppercase(), crate::win32::unicode::needs_nt(&image))
+        };
+        let wow64 = |file: &str| (format!("C:\\WINDOWS\\SYSWOW64\\{file}"), true);
+        let native = |file: &str| (format!("C:\\WINDOWS\\SYSTEM\\{file}"), false);
+        let ctx = context(false, true);
+        for file in ["CMD.EXE", "REGSVR32.EXE", "RUNDLL32.EXE", "MSIEXEC.EXE"] {
+            assert_eq!(started(&ctx, &format!("C:\\Windows\\System32\\{file} /?")), wow64(file));
+            assert_eq!(started(&ctx, &format!("\"C:\\WINDOWS\\system32\\{file}\" /?")), wow64(file));
+            assert_eq!(started(&ctx, &format!("C:\\Windows\\Sysnative\\{file} /?")), native(file));
+        }
+        assert_eq!(started(&ctx, "cmd /c exit"), wow64("CMD.EXE"));
+        assert_eq!(started(&ctx, "C:\\WINDOWS\\SysWOW64\\cmd.exe /c exit"), wow64("CMD.EXE"));
+        // Wow64DisableWow64FsRedirection: the thread's redirector is off.
+        let thread = ctx.shared.borrow().current_thread;
+        ctx.shared.borrow_mut().fs_redirection_off.insert(thread);
+        assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), native("CMD.EXE"));
+        assert_eq!(started(&ctx, "C:\\Windows\\System32\\msiexec.exe /i x.msi"), native("MSIEXEC.EXE"));
+        ctx.shared.borrow_mut().fs_redirection_off.remove(&thread);
+        assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), wow64("CMD.EXE"));
+        // A 64-bit caller, and a Windows 95 program (no WOW64).
+        for ctx in [context(true, false), context(false, false)] {
+            assert_eq!(started(&ctx, "C:\\Windows\\System32\\cmd.exe /c exit"), native("CMD.EXE"));
+            assert_eq!(started(&ctx, "cmd /c exit"), native("CMD.EXE"));
+            assert_eq!(started(&ctx, "rundll32 shell32.dll,Control_RunDLL"), native("RUNDLL32.EXE"));
+        }
+    }
+
     #[test]
     fn x64_threads_start_in_base_thread_init_thunk() {
         // #115: BaseThreadInitThunk(FALSE, start, parameter) in RCX, RDX,
