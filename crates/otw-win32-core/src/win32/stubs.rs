@@ -237,6 +237,11 @@ pub fn fallback(dll: &str, name: &str) -> Fallback {
     if name.starts_with("CM_") {
         return Fallback::ConfigRet;
     }
+    // Direct2D's factory, which import libraries bind by ordinal 1: an
+    // HRESULT, else S_OK with no factory (LibreOffice's text, #482).
+    if dll.starts_with("d2d1") && (name == "#1" || name == "D2D1CreateFactory") {
+        return Fallback::HResult;
+    }
     Fallback::Zero
 }
 
@@ -334,10 +339,21 @@ pub fn ended(ctx: &ApiContext) {
 pub fn allowlist(allowed: &str) -> Vec<String> {
     allowed
         .lines()
-        .map(|line| line.split('#').next().unwrap_or("").trim())
+        .map(|line| uncommented(line).trim())
         .filter(|line| !line.is_empty())
         .map(normal)
         .collect()
+}
+
+/// A line of the list without its comment: one starts with a `#` at the
+/// start of the line or after a space; `dll!#1` is a function imported
+/// by ordinal (LibreOffice's Direct2D factory, #482).
+fn uncommented(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    match (0..bytes.len()).find(|&i| bytes[i] == b'#' && (i == 0 || bytes[i - 1].is_ascii_whitespace())) {
+        Some(at) => &line[..at],
+        None => line,
+    }
 }
 
 /// `dll!Function` with the DLL in lower case.
@@ -389,6 +405,9 @@ mod tests {
         assert_eq!(fallback("cfgmgr32.dll", "CM_Get_Device_ID_ListW"), Fallback::ConfigRet);
         assert_eq!(fallback("netapi32.dll", "NetUserGetInfo"), Fallback::Win32Error);
         assert_eq!(fallback("kernel32.dll", "NetUserGetInfo"), Fallback::Zero, "Net* outside netapi32: unknown");
+        assert_eq!(fallback("d2d1.dll", "#1"), Fallback::HResult, "D2D1CreateFactory, by ordinal (#482)");
+        assert_eq!(fallback("d2d1.dll", "D2D1CreateFactory"), Fallback::HResult);
+        assert_eq!(fallback("d2d1.dll", "#2"), Fallback::Zero, "D2D1MakeRotateMatrix: void");
     }
 
     #[test]
@@ -457,6 +476,15 @@ mod tests {
         let seen = ["kernel32.dll!OpenThread", "KTMW32.DLL!CreateTransaction", "user32.dll!NewOne", "user32.dll!NewOne"];
         assert_eq!(unexpected(seen, allowed), vec!["user32.dll!NewOne"]);
         assert!(unexpected(["kernel32.dll!OpenThread"], allowed).is_empty());
+    }
+
+    #[test]
+    fn a_function_imported_by_ordinal_is_no_comment() {
+        // #482: LibreOffice imports Direct2D's factory as d2d1.dll!#1.
+        let allowed = "d2d1.dll!#1  # D2D1CreateFactory\n#d2d1.dll!#2\n";
+        assert_eq!(allowlist(allowed), vec!["d2d1.dll!#1"]);
+        assert!(unexpected(["D2D1.dll!#1"], allowed).is_empty());
+        assert_eq!(unexpected(["d2d1.dll!#2"], allowed), vec!["d2d1.dll!#2"]);
     }
 
     #[test]
