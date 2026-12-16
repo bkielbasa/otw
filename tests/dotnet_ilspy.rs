@@ -146,27 +146,38 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // last screenshot), not a fixed time: on a loaded host ILSpy drew the
     // search's results and Metadata's selection after a fixed wait was
     // over (#476). A decompiled node first fades the text view out under
-    // a "Decompiling..." overlay; that change is what "System.Linq
-    // decompiled" and "System.Private.Uri decompiled" have always seen
-    // (with the overlay gone, on a loaded host the view was at times the
-    // node's before again, About or Metadata). Before the File menu the
-    // script waits on until the view's own background (the tooltip
-    // colour) fills half of it again, the overlay gone: once, with the
-    // search typed while System.Private.Uri was still being decompiled,
-    // the search found nothing in ten minutes. The deadlines are
+    // a "Decompiling..." overlay, and that change is not the code: ILSpy
+    // takes the overlay away in one dispatcher operation and shows the
+    // new text in a later one, a task continuation posted at the
+    // Background priority the decompilation was started from, below
+    // WPF's Render. So there is always a frame with the overlay gone and
+    // the node's page before (About, Metadata) still in the view; on a
+    // loaded host it stays long enough for a screenshot (#477; on Windows
+    // too, for a frame). The script therefore waits for the decompiled
+    // code itself: the Light theme's navy `assembly` keyword (#000080) of
+    // an assembly's `[assembly: ...]` attributes, which neither the About
+    // page nor Metadata's page has, nor any text under the overlay's pale
+    // wash. After Down and Right it waits for Metadata's own page (its
+    // first line, "// Metadata"; System.Linq's page starts with an empty
+    // line), so the next decompilation does not start over System.Linq's
+    // page still showing. The search box takes the focus in a
+    // Background-priority operation too, once the search pane is active:
+    // keys typed as soon as the pane showed went to the tree once (its
+    // type-ahead selected "UserString Heap" for U), so the script clicks
+    // into the box before it types, as a person would. The deadlines are
     // generous; a step out of time lets the script go on and the check
     // fails.
     let steps: [(&str, &str); 10] = [
         ("f ILSpy 900; p 330 115 400 415 FFFFE1 124500 900; p 330 115 400 415 <300 3000 300; p 60 115 260 130 <300 1000 300; p 330 95 30 15 007ACC 200 300", "main"),
         ("m 100 207; d; u; p 25 95 55 15 007ACC 400 300", "active"),
         ("m 30 156; d; u; c 40 165 280 135 1500 300", "expand"),
-        ("m 100 156; d; u; p 60 150 210 13 3399FF 1000 300; c 330 115 400 415 5000 600", "select"),
-        ("k 40; p 80 166 55 14 3399FF 300 300; k 39; c 60 180 250 170 1500 300", "keys"),
+        ("m 100 156; d; u; p 60 150 210 13 3399FF 1000 300; p 330 115 400 415 000080 20 600", "select"),
+        ("k 40; p 80 166 55 14 3399FF 300 300; k 39; c 60 180 250 170 1500 300; p 328 115 120 14 <450 100 600", "keys"),
         ("m 500 400; d; u; p 330 95 150 15 007ACC 200 300", "editor"),
-        ("m 100 139; d; u; p 25 95 55 15 007ACC 400 300; p 60 133 210 13 3399FF 1000 300; c 330 115 400 415 5000 600", "reselect"),
-        ("p 330 115 400 415 FFFFE1 83000 600; m 30 41; d; u; c 15 52 275 220 10000 300", "menu"),
+        ("m 100 139; d; u; p 25 95 55 15 007ACC 400 300; p 60 133 210 13 3399FF 1000 300; p 330 115 400 415 000080 20 600", "reselect"),
+        ("m 30 41; d; u; c 15 52 275 220 10000 300", "menu"),
         ("k 27; c 15 52 275 220 10000 300", "closed"),
-        ("m 630 70; d; u; c 328 92 420 220 20000 300; k 85 U; k 82 r; k 73 i; p 332 117 220 16 <450 20 300; p 330 162 400 150 <300 800 600", "search"),
+        ("m 630 70; d; u; c 328 92 420 220 20000 300; m 450 124; d; u; k 85 U; k 82 r; k 73 i; p 332 117 220 16 <450 20 300; p 330 162 400 150 <300 800 600", "search"),
     ];
     for (_, name) in steps {
         let _ = fs::remove_file(shot(name));
@@ -175,6 +186,15 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // OTW_ILSPY_INPUT: another script (to look into something), the
     // checks skipped.
     let custom = std::env::var("OTW_ILSPY_INPUT").ok();
+    // OTW_ILSPY_HOOK: a .NET startup hook (a DLL with a class
+    // `StartupHook` and its `public static void Initialize()`), run in
+    // ILSpy before its Main, to log what the program does from inside
+    // (#467, #477); what it writes to C:\hook.log is kept as
+    // ilspy-hook.log beside the screenshots.
+    if let Some(hook) = std::env::var_os("OTW_ILSPY_HOOK") {
+        fs::copy(hook, drive.join("StartupHook.dll")).unwrap();
+        std::env::set_var("OTW_ENV_DOTNET_STARTUP_HOOKS", "C:\\StartupHook.dll");
+    }
     std::env::set_var("OTW_INPUT", custom.clone().unwrap_or(script.join("; ")));
     let program = "C:\\ILSpy\\ILSpy.exe".to_string();
     let (exited, exit) = std::sync::mpsc::channel();
@@ -200,6 +220,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
     std::thread::sleep(std::time::Duration::from_secs(2));
+    let _ = fs::copy(drive.join("hook.log"), shots.join("ilspy-hook.log"));
     let read = |name: &str| read_ppm(&shot(name));
     let (main, active, expand, select) = (read("main"), read("active"), read("expand"), read("select"));
     let (keys, editor, reselect) = (read("keys"), read("editor"), read("reselect"));
@@ -234,12 +255,19 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     assert!(count(&area(&expand, linq_row), |p| p == SELECTED) < 50, "nothing selected yet");
     assert!(count(&area(&select, linq_row), |p| p == SELECTED) > 1000, "System.Linq selected");
     assert!(changed(&area(&expand, text_view), &area(&select, text_view)) > 5000, "System.Linq decompiled");
+    // Its code, not the overlay or the About page again (#477): the navy
+    // `assembly` keyword of its attributes.
+    const KEYWORD: u32 = 0x000080;
+    assert!(count(&area(&select, text_view), |p| p == KEYWORD) >= 20, "System.Linq's decompiled code shown");
     // Down: its first child (Metadata) selected; Right: expanded.
     let metadata_row = [80, 166, 55, 14];
     assert!(count(&area(&keys, linq_row), |p| p == SELECTED) < 50, "System.Linq no longer selected");
     assert!(count(&area(&keys, metadata_row), |p| p == SELECTED) > 300, "Metadata selected");
     let below = [60, 180, 250, 170];
     assert!(changed(&area(&select, below), &area(&keys, below)) > 1500, "Metadata's children");
+    let first_line = [328, 115, 120, 14];
+    assert!(count(&area(&keys, first_line), |p| brightness(p) < 450) > 100, "Metadata's page shown");
+    assert!(count(&area(&keys, text_view), |p| p == KEYWORD) < 5, "System.Linq's code gone");
     // A click into the text view: its tab active, the Assemblies pane not.
     let decompiled_tab = [330, 95, 150, 15];
     assert!(count(&area(&editor, caption), |p| p == ACTIVE) < 50 && count(&area(&editor, decompiled_tab), |p| p == ACTIVE) > 200, "the text view's tab active");
@@ -250,6 +278,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     assert!(count(&area(&reselect, caption), |p| p == ACTIVE) > 400, "the Assemblies pane active again");
     assert!(count(&area(&reselect, uri_row), |p| p == SELECTED) > 1000, "System.Private.Uri selected with one click");
     assert!(changed(&area(&editor, text_view), &area(&reselect, text_view)) > 5000, "System.Private.Uri decompiled");
+    assert!(count(&area(&reselect, text_view), |p| p == KEYWORD) >= 20, "System.Private.Uri's decompiled code shown, not Metadata's page");
     // The File menu, open and closed.
     let file_menu = [15, 52, 275, 220];
     assert!(changed(&area(&reselect, file_menu), &area(&menu, file_menu)) > 10000, "the File menu open");
