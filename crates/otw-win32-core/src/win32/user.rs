@@ -782,6 +782,15 @@ impl Painter<'_> {
         gfx::draw_text(&mut target, face, x + ox, y + oy, text, color, false)
     }
 
+    /// Text in the face nearest `height` pixels (a heading, or text at a
+    /// larger scale). Returns the advance.
+    pub fn text_sized(&mut self, x: i32, y: i32, text: &[u8], color: Rgb, bold: bool, height: i32) -> i32 {
+        let face = gfx::pick_face(height, bold);
+        let (ox, oy) = (self.ox, self.oy);
+        let mut target = self.target();
+        gfx::draw_text(&mut target, face, x + ox, y + oy, text, color, false)
+    }
+
     /// Text with `&` mnemonics underlined.
     pub fn mnemonic_text(&mut self, x: i32, y: i32, text: &[u8], color: Rgb) -> i32 {
         let face = gfx::pick_face(13, false);
@@ -810,6 +819,16 @@ impl Painter<'_> {
     pub fn disabled_text(&mut self, x: i32, y: i32, text: &[u8]) {
         self.mnemonic_text(x, y, text, sys_color(17));
     }
+}
+
+/// The width of `text` in the face nearest `height` pixels.
+pub fn text_width_sized(text: &[u8], bold: bool, height: i32) -> i32 {
+    gfx::pick_face(height, bold).text_width(text)
+}
+
+/// The height of the face nearest `height` pixels (what `text_sized` draws).
+pub fn face_height(height: i32, bold: bool) -> i32 {
+    gfx::pick_face(height, bold).height
 }
 
 pub fn text_width(text: &[u8]) -> i32 {
