@@ -27,8 +27,8 @@
 //! GetCharWidth(32) and GetCharABCWidths measure it there. A face without
 //! the bold a LOGFONT asks for is emboldened (a pixel wider, as Windows
 //! simulates it), and a font's VDMX table gives the em and cell of a
-//! size. Raster fonts (System, MS Sans Serif — the stock fonts' and the
-//! system metrics' — and MS Shell Dlg) and names no font has keep OTW's
+//! size. Raster fonts (System, MS Sans Serif — the stock fonts' — and MS
+//! Shell Dlg, DEFAULT_GUI_FONT's) and names no font has keep OTW's
 //! bitmap face (`gfx`), except for wide text it cannot draw (a character
 //! past U+00FF): ExtTextOutW, TextOutW, GetTextExtentPoint32W and
 //! GetTextExtentExPointW take that to the TrueType font too. Text by

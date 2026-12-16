@@ -91,6 +91,22 @@ A font that asks for its typographic metrics (OS/2 `USE_TYPO_METRICS`, as
 Inconsolata, Gelasio and Caladea do) gets them in DirectWrite, as on
 Windows; GDI keeps the Windows ascent and descent.
 
+## The system's fonts
+
+What a program asks the system for is what Windows 10 gives at 96 dpi
+(#493): `SystemParametersInfo(SPI_GETNONCLIENTMETRICS)` names Segoe UI 9
+(an em of 12 pixels, regular) for the caption, small caption, menu,
+status and message fonts, and `SPI_GETICONTITLELOGFONT` and a theme's
+`GetThemeSysFont` the same; Selawik draws it. `GetStockObject(DEFAULT_GUI_FONT)`
+is still "MS Shell Dlg" 8, which FontSubstitutes makes Microsoft Sans
+Serif (GDI+ gives that family for it, so the .NET Framework's WinForms
+default font is Microsoft Sans Serif 8.25 as on Windows); GDI draws it, as
+the other raster names, with OTW's bitmap face. Dialogs keep MS Sans Serif
+and OTW's dialog units whatever their template names, so programs laid out
+for Windows 95's dialogs fit as they did. Since Vista a .NET 8 WinForms
+program's controls (`SystemFonts.MessageBoxFont`) and a Qt program's
+widgets take the message font: Segoe UI.
+
 ## Characters a face lacks: linked fonts
 
 Several stand-ins cover less than the font they stand for: Selawik (Segoe

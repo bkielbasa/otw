@@ -1908,12 +1908,16 @@ pub fn is_descendant(gui: &GuiState, hwnd: u32, ancestor: u32) -> bool {
 // ── Window lifecycle ─────────────────────────────────────────────────────
 
 /// Register the built-in control classes once per process.
-/// LOGFONTA of the system's MS Sans Serif 8 at `weight`.
-fn system_logfont(weight: u32) -> Vec<u8> {
+/// LOGFONTA of the system's fonts as Windows has had them since Vista:
+/// Segoe UI 9 (an em of 12 pixels at 96 dpi), regular — the caption,
+/// small caption, menu, status, message and icon title fonts alike
+/// (Selawik stands in for Segoe UI). Dialogs keep their own font (MS Sans
+/// Serif, `controls::create_dialog_from`), as Windows' DS_SETFONT ones do.
+fn system_logfont() -> Vec<u8> {
     let mut font = vec![0u8; 60];
-    font[0..4].copy_from_slice(&(-11i32).to_le_bytes());
-    font[16..20].copy_from_slice(&weight.to_le_bytes());
-    font[28..41].copy_from_slice(b"MS Sans Serif");
+    font[0..4].copy_from_slice(&(-12i32).to_le_bytes());
+    font[16..20].copy_from_slice(&400u32.to_le_bytes());
+    font[28..36].copy_from_slice(b"Segoe UI");
     font
 }
 
@@ -8021,26 +8025,26 @@ fn dispatch_call(
                 }
                 // SPI_GETICONTITLELOGFONT
                 0x1F => {
-                    let _ = memory.write_bytes(args[2], &system_logfont(400));
+                    let _ = memory.write_bytes(args[2], &system_logfont());
                 }
-                // SPI_GETNONCLIENTMETRICS: Windows 95's standard sizes, with
-                // MS Sans Serif 8 (bold for captions).
+                // SPI_GETNONCLIENTMETRICS: Windows 95's standard sizes (the
+                // frame OTW draws), with Windows 10's fonts: Segoe UI 9.
                 0x29 => {
                     let mut metrics = Vec::with_capacity(340);
                     metrics.extend_from_slice(&340u32.to_le_bytes());
                     for value in [1u32, 16, 16, 18, 18] {
                         metrics.extend_from_slice(&value.to_le_bytes());
                     }
-                    metrics.extend(system_logfont(700));
+                    metrics.extend(system_logfont());
                     for value in [12u32, 14] {
                         metrics.extend_from_slice(&value.to_le_bytes());
                     }
-                    metrics.extend(system_logfont(700));
+                    metrics.extend(system_logfont());
                     for value in [18u32, 18] {
                         metrics.extend_from_slice(&value.to_le_bytes());
                     }
                     for _ in 0..3 {
-                        metrics.extend(system_logfont(400));
+                        metrics.extend(system_logfont());
                     }
                     if args[2] != 0 {
                         let _ = memory.write_bytes(args[2], &metrics);
@@ -10180,6 +10184,59 @@ mod tests {
         assert_eq!(wheel_to(), Some(0x30));
         ctx.shared.borrow_mut().gui.windows[1].visible = false;
         assert_eq!(wheel_to(), Some(0x10));
+    }
+
+    /// The system's fonts (#493): what Windows 10 gives at 96 dpi.
+    /// NONCLIENTMETRICS' caption, small caption, menu, status and message
+    /// fonts and the icon title font are Segoe UI 9 (an em of 12 pixels),
+    /// regular, in the ANSI and the wide structures alike;
+    /// DEFAULT_GUI_FONT is still "MS Shell Dlg" 8, and a theme's system
+    /// fonts are NONCLIENTMETRICS'.
+    #[test]
+    fn the_system_fonts_are_segoe_ui_9_and_the_gui_font_ms_shell_dlg() {
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let api = |memory: &mut crate::win32::nt6::testing::Sparse, dll: &str, name: &str, args: &[u32]| {
+            crate::win32::dispatch_with_memory(&ctx, memory, dll, &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}")).value
+        };
+        let ansi = |memory: &mut crate::win32::nt6::testing::Sparse, at: u32| {
+            let lf = memory.read_bytes(at, 60).unwrap();
+            let face: Vec<u8> = lf[28..60].iter().copied().take_while(|&b| b != 0).collect();
+            (i32::from_le_bytes(lf[0..4].try_into().unwrap()), u32::from_le_bytes(lf[16..20].try_into().unwrap()), String::from_utf8(face).unwrap())
+        };
+        let wide = |memory: &mut crate::win32::nt6::testing::Sparse, at: u32| {
+            let lf = memory.read_bytes(at, 92).unwrap();
+            let units: Vec<u16> = lf[28..92].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            (i32::from_le_bytes(lf[0..4].try_into().unwrap()), u32::from_le_bytes(lf[16..20].try_into().unwrap()), String::from_utf16(&units).unwrap())
+        };
+        let segoe = (-12, 400, "Segoe UI".to_string());
+        // SPI_GETNONCLIENTMETRICS, NONCLIENTMETRICSA: the five LOGFONTAs.
+        memory.write_bytes(0x2000, &[0xAA; 344]);
+        memory.write_u32(0x2000, 340);
+        assert_eq!(api(&mut memory, "USER32.dll", "SystemParametersInfoA", &[0x29, 340, 0x2000, 0]), 1);
+        for at in [24, 92, 160, 220, 280] {
+            assert_eq!(ansi(&mut memory, 0x2000 + at), segoe, "the LOGFONTA at {at}");
+        }
+        // NONCLIENTMETRICSW (with iPaddedBorderWidth, as Vista's has it),
+        // as .NET's SystemFonts.MessageBoxFont asks: lfMessageFont at 408.
+        memory.write_bytes(0x3000, &[0xAA; 504]);
+        memory.write_u32(0x3000, 504);
+        assert_eq!(api(&mut memory, "USER32.dll", "SystemParametersInfoW", &[0x29, 504, 0x3000, 0]), 1);
+        for at in [24, 124, 224, 316, 408] {
+            assert_eq!(wide(&mut memory, 0x3000 + at), segoe, "the LOGFONTW at {at}");
+        }
+        // SPI_GETICONTITLELOGFONT.
+        assert_eq!(api(&mut memory, "USER32.dll", "SystemParametersInfoA", &[0x1F, 60, 0x4000, 0]), 1);
+        assert_eq!(ansi(&mut memory, 0x4000), segoe);
+        assert_eq!(api(&mut memory, "USER32.dll", "SystemParametersInfoW", &[0x1F, 92, 0x4100, 0]), 1);
+        assert_eq!(wide(&mut memory, 0x4100), segoe);
+        // GetThemeSysFont(TMT_MSGBOXFONT): the message font.
+        assert_eq!(api(&mut memory, "UxTheme.dll", "GetThemeSysFont", &[0, 805, 0x4200]), 0);
+        assert_eq!(wide(&mut memory, 0x4200), segoe);
+        // DEFAULT_GUI_FONT: MS Shell Dlg, an em of 11 pixels (8 points).
+        let font = api(&mut memory, "GDI32.dll", "GetStockObject", &[17]);
+        assert_eq!(api(&mut memory, "GDI32.dll", "GetObjectA", &[font, 60, 0x5000]), 60);
+        assert_eq!(ansi(&mut memory, 0x5000), (-11, 400, "MS Shell Dlg".to_string()));
     }
 
     #[test]

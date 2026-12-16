@@ -898,9 +898,12 @@ impl Default for GdiState {
             (14, GdiObject::Font(LogFont::named(b"System", 16, 700))),
             (15, GdiObject::Palette(default_palette())),
             (16, GdiObject::Font(LogFont::named(b"Fixedsys", 15, 400))),
+            // DEFAULT_GUI_FONT: "MS Shell Dlg" 8, as on Windows XP and
+            // later (FontSubstitutes makes it Microsoft Sans Serif; GDI here
+            // draws it with OTW's bitmap face, `ttfont::RASTER_NAMES`).
             (
                 17,
-                GdiObject::Font(LogFont::named(b"MS Sans Serif", -11, 400)),
+                GdiObject::Font(LogFont::named(b"MS Shell Dlg", -11, 400)),
             ),
             // DC_BRUSH and DC_PEN: drawn in the DC's colours.
             (18, GdiObject::Brush(Brush::Solid(0xFFFFFF))),
