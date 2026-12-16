@@ -168,6 +168,29 @@ fn enable_visual_styles_activation_context_themes_the_program() {
 }
 
 #[test]
+fn an_activation_context_of_a_manifest_file_themes_the_program() {
+    // CreateActCtxA(lpSource = a .manifest file on drive C:, no resource):
+    // the file's text is the manifest. (WinForms on the .NET Framework
+    // names System.Windows.Forms.dll and resource 101: the same, read
+    // from the PE file's RT_MANIFEST.)
+    let root = crate::win32::crt::TestDir::drive("uxtheme-actctx");
+    std::fs::write(root.join("app.manifest"), "<assembly><dependency><dependentAssembly><assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.0.0\"/></dependentAssembly></dependency></assembly>").unwrap();
+    std::fs::write(root.join("other.manifest"), "<assembly><trustInfo/></assembly>").unwrap();
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    for (file, themed) in [("C:\\other.manifest", false), ("C:\\missing.manifest", false), ("C:\\app.manifest", true)] {
+        memory.write_bytes(0x200, file.as_bytes()).unwrap();
+        memory.write_bytes(0x200 + file.len() as u32, &[0]).unwrap();
+        memory.write_u32(0x100, 32).unwrap();
+        memory.write_u32(0x104, 0).unwrap();
+        memory.write_u32(0x108, 0x200).unwrap();
+        let handle = api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxA", &[0x100]);
+        assert_eq!(handle, if themed { ACTIVATION_CONTEXT } else { u32::MAX }, "{file}");
+        assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), u32::from(themed), "{file}");
+    }
+}
+
+#[test]
 fn parts_states_and_properties_answer_from_the_style() {
     let ctx = themed_ctx();
     let mut memory = Sparse::new(4);
