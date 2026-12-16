@@ -3,8 +3,9 @@
 //! scripts/build-pac-guest.sh) ask WinHTTP which proxy a script served
 //! over HTTP picks for a page (WinHttpGetProxyForUrl, as Qt's system
 //! proxy does), then fetch the page with WinINet and the user's settings,
-//! whose AutoConfigURL is the same script: the request must reach the
-//! proxy the script named, as a proxy request for the whole URL.
+//! whose AutoConfigURL is the same script (the first program sets it, the
+//! second finds it): the request must reach the proxy the script named,
+//! as a proxy request for the whole URL.
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -70,20 +71,16 @@ fn programs_get_the_proxy_a_script_picks_and_go_through_it() {
     let etc = drive.join("WINDOWS/System32/drivers/etc");
     std::fs::create_dir_all(&etc).unwrap();
     std::fs::write(etc.join("hosts"), "127.0.0.1 localhost\n192.0.2.10 www.pac-test.example\n").unwrap();
-    // The user's settings: the script, no proxy named. (The runner's
-    // user is the legacy one, `.DEFAULT`.)
-    std::env::set_var("OTW_DRIVE_C", &drive);
-    let settings = otw_vm::win32::netcfg::proxy::ProxySettings { enabled: false, server: None, bypass: None, autoconfig: Some(script_url.clone()) };
-    settings.save_user("HKEY_USERS\\.DEFAULT");
-
     let page = "http://www.pac-test.example/page";
-    for exe in ["PAC.EXE", "PAC32.EXE"] {
+    // PAC.EXE makes the script the user's AutoConfigURL first ("set"),
+    // as a logon script would; PAC32.EXE, run next, finds it there.
+    for (exe, set) in [("PAC.EXE", " set"), ("PAC32.EXE", "")] {
         proxied.lock().unwrap().clear();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
             .arg("--run")
             .arg(drive.join("OTW").join(exe))
             .arg("--args")
-            .arg(format!("{script_url} {page}"))
+            .arg(format!("{script_url} {page}{set}"))
             .env("OTW_DRIVE_C", &drive)
             .env("OTW_HOST_CLIPBOARD", "0")
             .env("OTW_TRACE_NET", "1")

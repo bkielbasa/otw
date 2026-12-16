@@ -3,7 +3,11 @@
  * system proxy and other WinHTTP clients do, then fetches a page with
  * WinINet and the user's settings, which run the same script.
  *
- *   PAC.EXE SCRIPT-URL PAGE-URL
+ *   PAC.EXE SCRIPT-URL PAGE-URL [set]
+ *
+ * With "set" it first makes SCRIPT-URL the user's AutoConfigURL
+ * (HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings), as
+ * an administrator's logon script would.
  *
  * It prints:
  *   ie: autoconfig=<the user's AutoConfigURL>   (WinHttpGetIEProxyConfigForCurrentUser)
@@ -116,13 +120,28 @@ static int words(WCHAR *line, WCHAR **out, int most) {
 }
 
 void start(void) {
-    WCHAR *args[3] = {0};
-    if (words(GetCommandLineW(), args, 3) < 3) {
-        print("usage: PAC.EXE SCRIPT-URL PAGE-URL\n");
+    WCHAR *args[4] = {0};
+    int count = words(GetCommandLineW(), args, 4);
+    if (count < 3) {
+        print("usage: PAC.EXE SCRIPT-URL PAGE-URL [set]\n");
         ExitProcess(2);
     }
     WCHAR *script = args[1], *page = args[2];
     int failed = 0;
+
+    if (count > 3 && args[3][0] == L's') {
+        HKEY key;
+        DWORD length = 0;
+        while (script[length]) length++;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", 0, NULL, 0,
+                            KEY_SET_VALUE, NULL, &key, NULL) == ERROR_SUCCESS) {
+            RegSetValueExW(key, L"AutoConfigURL", 0, REG_SZ, (const BYTE *)script, (length + 1) * sizeof(WCHAR));
+            RegCloseKey(key);
+            print("set: autoconfig\n");
+        } else {
+            error("set");
+        }
+    }
 
     IE_PROXY_CONFIG ie = {0};
     if (WinHttpGetIEProxyConfigForCurrentUser(&ie)) {

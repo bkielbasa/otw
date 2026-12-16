@@ -16,7 +16,7 @@ ensure_llvm_mingw
 mkdir -p "$OUT"
 flags=(-O1 -fno-builtin -fno-stack-protector -Wall -nostdlib -Wl,-e,start
   -Wl,--subsystem,console -Wl,--image-base,0x400000)
-libs=(-lkernel32 -lwinhttp -lwininet)
+libs=(-lkernel32 -ladvapi32 -lwinhttp -lwininet)
 "$MINGW/bin/x86_64-w64-mingw32-clang" "${flags[@]}" -o "$OUT/PAC.EXE" "$ROOT/scripts/guests/pac.c" "${libs[@]}"
 "$MINGW/bin/i686-w64-mingw32-clang" "${flags[@]}" -o "$OUT/PAC32.EXE" "$ROOT/scripts/guests/pac.c" "${libs[@]}"
 ls -l "$OUT/PAC.EXE" "$OUT/PAC32.EXE"
