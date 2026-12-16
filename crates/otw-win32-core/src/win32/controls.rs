@@ -4430,6 +4430,120 @@ pub fn message_box(
     result
 }
 
+// ── A progress window ────────────────────────────────────────────────────
+
+/// A modeless window that shows how a long piece of work done inside one
+/// call goes: a line of text, a detail line under it, a progress bar and a
+/// Cancel button (Windows Installer's progress dialog: #482, where
+/// LibreOffice's install took minutes after the user agreed to it with
+/// nothing on the screen, and looked hung).
+#[derive(Debug)]
+pub struct ProgressWindow {
+    pub dialog: u32,
+    pub detail: u32,
+    pub bar: u32,
+}
+
+/// The detail line's and the bar's control ids.
+const PROGRESS_DETAIL: u32 = 0x101;
+const PROGRESS_BAR: u32 = 0x102;
+
+impl ProgressWindow {
+    /// Put the window up, centred; None without a screen (headless).
+    pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, caption: &[u8], text: &[u8]) -> Option<Self> {
+        if !user::interactive(ctx, memory) {
+            return None;
+        }
+        let style = user::WS_POPUP | user::WS_CAPTION | user::WS_DLGFRAME | WS_VISIBLE;
+        let (l, t, r, b) = user::nc_insets_for(style, user::WS_EX_DLGMODALFRAME, false);
+        let (client_w, client_h) = (400, 130);
+        let (w, h) = (client_w + l + r, client_h + t + b);
+        let (sw, sh) = ctx.shared.borrow().gui.screen;
+        let dialog = user::create_window(
+            ctx,
+            memory,
+            CreateParams {
+                ex_style: user::WS_EX_DLGMODALFRAME,
+                class: "#32770".into(),
+                title: caption.to_vec(),
+                style,
+                x: ((sw - w) / 2).max(0),
+                y: ((sh - h) / 2).max(0),
+                width: w,
+                height: h,
+                ..CreateParams::default()
+            },
+        );
+        if dialog == 0 {
+            return None;
+        }
+        // Its buttons end it as a message box's do (Cancel: IDCANCEL).
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
+            window.props.push(("otw_msgbox".into(), 1));
+        }
+        let child = |memory: &mut dyn GuestMemory, class: &str, title: &[u8], style: u32, (x, y, width, height): (i32, i32, i32, i32), id: u32| {
+            user::create_window(
+                ctx,
+                memory,
+                CreateParams { class: class.into(), title: title.to_vec(), style: WS_CHILD | WS_VISIBLE | style, x, y, width, height, parent: dialog, menu: id, ..CreateParams::default() },
+            )
+        };
+        child(memory, "Static", text, 0, (16, 14, client_w - 32, 16), 0xFFFF);
+        let detail = child(memory, "Static", b"", 0x80, (16, 36, client_w - 32, 16), PROGRESS_DETAIL);
+        let bar = child(memory, "msctls_progress32", b"", 0, (16, 60, client_w - 32, 18), PROGRESS_BAR);
+        child(memory, "Button", b"Cancel", WS_TABSTOP, (client_w - 16 - 75, client_h - 23 - 12, 75, 23), 2);
+        progress_proc(ctx, memory, bar, 0x0406, 0, 1000); // PBM_SETRANGE32: per mille
+        show_window(ctx, memory, dialog, 5);
+        let window = ProgressWindow { dialog, detail, bar };
+        window.pump(ctx, memory);
+        Some(window)
+    }
+
+    /// Show `detail` and `permille` done; the window's messages are
+    /// handled (it is drawn, it can be moved). Whether the user cancelled.
+    pub fn update(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, detail: &[u8], permille: u32) -> bool {
+        let changed = ctx.shared.borrow_mut().gui.window_mut(self.detail).map(|w| {
+            let text = crate::win32::unicode::ansi_to_string(detail);
+            let changed = w.title != text;
+            w.title = text;
+            changed
+        });
+        if changed == Some(true) {
+            redraw(ctx, self.detail);
+        }
+        progress_proc(ctx, memory, self.bar, 0x0402, permille.min(1000), 0); // PBM_SETPOS
+        redraw(ctx, self.bar);
+        self.pump(ctx, memory);
+        self.cancelled(ctx)
+    }
+
+    /// Whether Cancel was pressed (or the window closed).
+    pub fn cancelled(&self, ctx: &ApiContext) -> bool {
+        ctx.shared.borrow().gui.window(self.dialog).is_none_or(|w| w.dlg_result.is_some())
+    }
+
+    /// The messages waiting, handled; none waited for.
+    fn pump(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        for _ in 0..64 {
+            let Some(message) = user::fetch_message(ctx, memory, 0, 0, 0, true, false) else { break };
+            if message.message == user::WM_QUIT {
+                user::post(ctx, 0, user::WM_QUIT, message.wparam, 0);
+                break;
+            }
+            if !is_dialog_message(ctx, memory, self.dialog, message) {
+                translate_and_dispatch(ctx, memory, message);
+            }
+        }
+    }
+
+    /// Take the window down.
+    pub fn close(self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        if is_window(ctx, self.dialog) {
+            user::destroy_window(ctx, memory, self.dialog);
+        }
+    }
+}
+
 // ── Common file dialogs ──────────────────────────────────────────────────
 
 const FILE_EDIT_ID: u32 = 1152;
@@ -5278,6 +5392,53 @@ mod tests {
         assert_eq!(length(&ctx), 10452);
         edit_proc(&ctx, &mut memory, hwnd, 0x00C2, 0, 0x0080_2010); // EM_REPLACESEL
         assert!(length(&ctx) >= 10452);
+    }
+
+    /// #482: msiexec's progress window: put up with its text, a detail
+    /// line and a bar it keeps up to date, and Cancel ends it.
+    #[test]
+    fn a_progress_window_shows_how_far_it_is_and_can_be_cancelled() {
+        struct Screen(Sparse);
+        impl GuestMemory for Screen {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn has_host(&self) -> bool {
+                true
+            }
+        }
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        assert!(ProgressWindow::open(&ctx, &mut Sparse::default(), b"App", b"Installing").is_none(), "no window without a screen");
+        // The window as `open` makes it (its controls' procedures are the
+        // process's, which a unit test has not got).
+        let (dialog, detail, bar) = (0x500, 0x501, 0x502);
+        {
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            let window = |hwnd: u32, parent: u32, class: &str| crate::win32::GuestWindow { hwnd, parent, class: class.into(), visible: true, width: 360, height: 18, extra: vec![0; 16], ..Default::default() };
+            gui.windows.push(crate::win32::GuestWindow { props: vec![("otw_msgbox".into(), 1)], ..window(dialog, 0, "#32770") });
+            gui.windows.push(window(detail, dialog, "Static"));
+            gui.windows.push(window(bar, dialog, "msctls_progress32"));
+        }
+        let mut memory = Screen(Sparse::default());
+        progress_proc(&ctx, &mut memory, bar, 0x0406, 0, 1000);
+        let window = ProgressWindow { dialog, detail, bar };
+        let title = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| w.title.clone()).unwrap_or_default();
+        assert!(!window.update(&ctx, &mut memory, b"Copying new files: soffice.exe", 250));
+        assert_eq!(title(detail), "Copying new files: soffice.exe");
+        assert_eq!(progress_proc(&ctx, &mut memory, bar, 0x0408, 0, 0), 250); // PBM_GETPOS
+        assert!(!window.update(&ctx, &mut memory, b"Copying new files: mergedlo.dll", 5000));
+        assert_eq!(progress_proc(&ctx, &mut memory, bar, 0x0408, 0, 0), 1000, "no further than done");
+        // Cancel: its button ends it with IDCANCEL, as a message box's do.
+        end_dialog(&ctx, dialog, 2);
+        assert!(window.cancelled(&ctx));
+        assert!(window.update(&ctx, &mut memory, b"", 1000));
     }
 
     #[test]
