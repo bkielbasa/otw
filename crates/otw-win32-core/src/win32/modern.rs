@@ -298,7 +298,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // Locale-name forms of the locale functions: the user's locale.
         "CompareStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "CompareStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
         "LCMapStringEx" => ok(call(ctx, memory, "KERNEL32.dll", "LCMapStringW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
-        "GetLocaleInfoEx" | "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[1], args[2], args[3], true)),
+        "GetLocaleInfoW" => ok(get_locale_info(ctx, memory, args[1], args[2], args[3], true)),
+        // (name, type, buffer, capacity): NULL and the system default are
+        // the user's locale.
+        "GetLocaleInfoEx" => {
+            let asked = (args[0] != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr(memory, args[0])));
+            match asked.as_deref().and_then(|name| other_locale_value(name, args[1] & 0x0FFF_FFFF)) {
+                Some(text) => ok(give_locale_text(ctx, memory, text, args[1], args[2], args[3], true)),
+                None => ok(get_locale_info(ctx, memory, args[1], args[2], args[3], true)),
+            }
+        }
         "GetDateFormatEx" => ok(call(ctx, memory, "KERNEL32.dll", "GetDateFormatW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
         "GetTimeFormatEx" => ok(call(ctx, memory, "KERNEL32.dll", "GetTimeFormatW", &[lcid, args[1], args[2], args[3], args[4], args[5]])),
         "CompareStringOrdinal" => {
@@ -994,16 +1003,49 @@ pub fn locale_value(lctype: u32) -> Option<String> {
     Some(text.into())
 }
 
+/// What GetLocaleInfoEx answers for a locale other than the user's
+/// (en-US) where the locale's name decides: its name, its parent (the name
+/// without its last part, "" for a neutral one: the invariant culture),
+/// whether it is neutral and its language. The rest is en-US's (OTW has
+/// no other locale's data). None: the user's locale, the system default,
+/// the invariant locale or a name Windows does not know, answered as the
+/// user's.
+///
+/// .NET's ResourceManager looks for satellite assemblies from the UI
+/// culture up through its parents until the invariant culture: told
+/// "en" for every locale's name and parent, "en"'s parent was "en"
+/// again and ILSpy looked for AvalonDock's en-US resources forever (#58).
+fn other_locale_value(name: &str, lctype: u32) -> Option<String> {
+    let name = crate::win32::nt6::known_locale_name(name)?;
+    if name.eq_ignore_ascii_case("en-US") {
+        return None;
+    }
+    let language = name.split('-').next().unwrap_or(name);
+    Some(match lctype {
+        0x5C => name.into(),                                             // LOCALE_SNAME
+        0x6D => name.rsplit_once('-').map_or("", |(parent, _)| parent).into(), // LOCALE_SPARENT
+        0x71 => if name.contains('-') { "0" } else { "1" }.into(),     // LOCALE_INEUTRAL
+        0x59 => language.into(),                                         // LOCALE_SISO639LANGNAME
+        _ => return locale_value(lctype),
+    })
+}
+
 /// GetLocaleInfoA/W/Ex(type, buffer, capacity): characters written (or
 /// needed, with no buffer); LOCALE_RETURN_NUMBER gives a DWORD.
 pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
-    const RETURN_NUMBER: u32 = 0x2000_0000;
     // What the user changed in their region settings first.
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let Some(text) = crate::win32::clock::format::user_locale_value(&hkcu, lctype & 0x0FFF_FFFF).or_else(|| locale_value(lctype & 0x0FFF_FFFF)) else {
         set_error(ctx, 1004); // ERROR_INVALID_FLAGS
         return 0;
     };
+    give_locale_text(ctx, memory, text, lctype, buffer, capacity, wide)
+}
+
+/// A locale value as GetLocaleInfo gives it: the text, or the number
+/// with LOCALE_RETURN_NUMBER.
+fn give_locale_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: String, lctype: u32, buffer: u32, capacity: u32, wide: bool) -> u32 {
+    const RETURN_NUMBER: u32 = 0x2000_0000;
     if lctype & RETURN_NUMBER != 0 {
         let number: u32 = text.parse().unwrap_or(0);
         let needed = if wide { 2 } else { 4 };
@@ -1145,6 +1187,50 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::kernel::resources::SupportedOs;
+
+    #[test]
+    fn get_locale_info_ex_names_each_locale_and_its_parent_up_to_the_invariant_one() {
+        // .NET's ResourceManager goes from the UI culture through its
+        // parents to the invariant culture (""): "en"'s name and parent
+        // were "en-US" and "en" as for every locale, and ILSpy looked for
+        // AvalonDock's en-US resources forever (#58).
+        use crate::win32::nt6::testing::{call32, read_wide, wide, x86};
+        let (ctx, mut m) = x86();
+        let mut ask = |locale: Option<&str>, lctype: u32| -> String {
+            let name = match locale {
+                Some(locale) => {
+                    m.write_bytes(0x1000, &wide(locale)).unwrap();
+                    0x1000
+                }
+                None => 0,
+            };
+            let length = call32(&ctx, &mut m, "KERNEL32.dll", "GetLocaleInfoEx", &[name, lctype, 0x2000, 85]);
+            assert_ne!(length, 0, "{locale:?} {lctype:#x}");
+            read_wide(&mut m, 0x2000)
+        };
+        const SNAME: u32 = 0x5C;
+        const SPARENT: u32 = 0x6D;
+        const INEUTRAL: u32 = 0x71;
+        // The user's locale.
+        for locale in [None, Some("en-US"), Some("EN-us")] {
+            assert_eq!((ask(locale, SNAME), ask(locale, SPARENT), ask(locale, INEUTRAL)), ("en-US".into(), "en".into(), "0".into()));
+        }
+        // Its parent, neutral, whose parent is the invariant locale.
+        assert_eq!((ask(Some("en"), SNAME), ask(Some("en"), SPARENT), ask(Some("en"), INEUTRAL)), ("en".into(), "".into(), "1".into()));
+        // Others by their own names, spelled as Windows spells them.
+        assert_eq!((ask(Some("de-de"), SNAME), ask(Some("de-DE"), SPARENT), ask(Some("de-DE"), 0x59)), ("de-DE".into(), "de".into(), "de".into()));
+        assert_eq!((ask(Some("zh-hans-cn"), SNAME), ask(Some("zh-Hans-CN"), SPARENT), ask(Some("zh-Hans"), SPARENT)), ("zh-Hans-CN".into(), "zh-Hans".into(), "zh".into()));
+        // Whatever the name does not decide is en-US's.
+        assert_eq!(ask(Some("de-DE"), 0x0E), ".");
+        // The chain from any known locale ends at the invariant one.
+        let mut culture = "zh-Hans-CN".to_string();
+        let mut chain = Vec::new();
+        while !culture.is_empty() && chain.len() < 8 {
+            chain.push(culture.clone());
+            culture = ask(Some(&culture), SPARENT);
+        }
+        assert_eq!(chain, ["zh-Hans-CN", "zh-Hans", "zh"]);
+    }
 
     #[test]
     fn is_os_answers_for_windows_10_x64() {

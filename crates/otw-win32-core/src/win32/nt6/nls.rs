@@ -134,6 +134,19 @@ pub fn is_valid_locale_name(name: &str) -> bool {
             .is_ok()
 }
 
+/// A locale's name as Windows spells it (`zh-hans` is `zh-Hans`), if
+/// Windows knows it; not the invariant locale's "".
+pub fn known_locale_name(name: &str) -> Option<&'static str> {
+    let names = super::locale_names::LOCALE_NAMES;
+    names
+        .binary_search_by(|known| {
+            let known = known.bytes().map(|b| b.to_ascii_lowercase());
+            known.cmp(name.bytes().map(|b| b.to_ascii_lowercase()))
+        })
+        .ok()
+        .map(|at| names[at])
+}
+
 /// Copy `text` out as a W function does: the length with the terminator,
 /// the length needed when there is no room, 0 when it does not fit.
 fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer: u32, capacity: u32) -> u64 {

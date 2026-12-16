@@ -43,6 +43,7 @@ pub mod win10;
 
 pub use display::{message_taken, set_graphics_mode};
 pub use process::Counters;
+pub use nls::known_locale_name;
 
 #[derive(Debug, Default)]
 pub struct State {
