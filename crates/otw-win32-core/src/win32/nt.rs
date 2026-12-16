@@ -168,7 +168,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "RtlAddFunctionTable" | "RoGetActivationFactory" => 3,
         "RtlCaptureStackBackTrace" | "RtlRunOnceBeginInitialize" | "RtlRunOnceExecuteOnce" | "RtlReAllocateHeap"
         | "HeapSetInformation" | "EnumSystemLocalesEx" | "WaitOnAddress"
-        | "SetThreadInformation" | "CreateEventExW" | "CreateEventExA" | "CreateWaitableTimerExW"
+        | "SetThreadInformation" | "CreateEventExW" | "CreateEventExA" | "CreateMutexExW" | "CreateMutexExA" | "CreateWaitableTimerExW"
         | "CreateWaitableTimerExA" | "RtlSleepConditionVariableSRW" | "CreateIoCompletionPort"
         | "InitializeProcThreadAttributeList" | "SetFileInformationByHandle"
         | "PostQueuedCompletionStatus" | "VirtualFreeEx"
@@ -1301,6 +1301,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (security, name, flags: 1 manual reset, 2 initially set, access)
             let function = if name.ends_with('W') { "CreateEventW" } else { "CreateEventA" };
             ok(win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(2) & 1, (p(2) >> 1) & 1, p(1)]) as u64)
+        }
+        // (security, name, flags: 1 CREATE_MUTEX_INITIAL_OWNER, access):
+        // .NET's Mutex (ILSpy's settings lock, #58).
+        "CreateMutexExW" | "CreateMutexExA" => {
+            let function = if name.ends_with('W') { "CreateMutexW" } else { "CreateMutexA" };
+            ok(win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(2) & 1, p(1)]) as u64)
         }
         "CreateSemaphoreExW" => {
             ok(win32(ctx, memory, "KERNEL32.dll", "CreateSemaphoreW", &[p(0), p(1), p(2), p(3)]) as u64)
@@ -2853,6 +2859,33 @@ mod tests {
             at += size;
         }
         count
+    }
+
+    #[test]
+    fn create_mutex_ex_makes_a_named_mutex_owned_as_its_flags_say() {
+        // .NET's Mutex calls CreateMutexExW (ILSpy's settings lock, #58):
+        // (security, name, flags, access); CREATE_MUTEX_INITIAL_OWNER (1)
+        // gives it to the caller, so it can release it.
+        let (ctx, mut memory) = x64();
+        for (at, text) in [(0x2000u32, "otw-nt-mutex-ex-owned"), (0x2100, "otw-nt-mutex-ex-free")] {
+            let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            memory.write_bytes(at, &units).unwrap();
+        }
+        let create = |memory: &mut crate::win32::nt6::testing::Sparse, name: u64, flags: u64| {
+            super::call(&ctx, memory, "CreateMutexExW", &[0, name, flags, 0x1F_0001]).unwrap().wide.unwrap()
+        };
+        assert!(super::arg_count("CreateMutexExW").is_some() && super::arg_count("CreateMutexExA").is_some());
+        let owned = create(&mut memory, 0x2000, 1);
+        let free = create(&mut memory, 0x2100, 0);
+        assert!(owned != 0 && free != 0 && owned != free);
+        let release = |memory: &mut crate::win32::nt6::testing::Sparse, handle: u64| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", crate::win32::ImportName::named("ReleaseMutex"), &[handle as u32], 0).unwrap().value
+        };
+        assert_eq!(release(&mut memory, owned), 1, "owned by its creator");
+        assert_eq!(release(&mut memory, free), 0, "not owned");
+        // The same name again opens the same mutex.
+        assert_ne!(create(&mut memory, 0x2000, 0), 0);
+        assert_eq!(ctx.shared.borrow().last_error, 183, "ERROR_ALREADY_EXISTS");
     }
 
     #[test]
