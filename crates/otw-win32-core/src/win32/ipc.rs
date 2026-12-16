@@ -31,6 +31,8 @@ const ERROR_PIPE_BUSY: u32 = 231;
 const ERROR_PIPE_CONNECTED: u32 = 535;
 const ERROR_OPERATION_ABORTED: u32 = 995;
 const ERROR_IO_INCOMPLETE: u32 = 996;
+const ERROR_HANDLE_EOF: u32 = 38;
+const ERROR_GEN_FAILURE: u32 = 31;
 const ERROR_IO_PENDING: u32 = 997;
 const ERROR_ALREADY_EXISTS: u32 = 183;
 
@@ -38,6 +40,7 @@ const STATUS_SUCCESS: u64 = 0;
 const STATUS_PENDING: u64 = 0x103;
 const STATUS_PIPE_BROKEN: u64 = 0xC000_014B;
 const STATUS_CANCELLED: u64 = 0xC000_0120;
+const STATUS_END_OF_FILE: u64 = 0xC000_0011;
 
 #[derive(Clone, Debug)]
 enum Op {
@@ -738,14 +741,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "GetOverlappedResult" | "GetOverlappedResultEx" => {
-            // (handle, overlapped, &bytes, wait | timeout[, alertable])
-            if pipe_end(ctx, p(0)).is_none() {
-                return None;
-            }
+            // (handle, overlapped, &bytes, wait | timeout[, alertable]).
+            // What the OVERLAPPED says, for any handle: OTW's file I/O
+            // completes in the call, and a pipe closed while its I/O was
+            // under way (LibreOffice's, as it ends its pipe thread: #482)
+            // completes nothing more, as Windows cancels it.
+            let pipe = pipe_end(ctx, p(0)).is_some();
             let (internal, high, _) = overlapped_fields(memory, p(1));
             let wait = if name == "GetOverlappedResult" { p(3) != 0 } else { p(3) != 0 };
             loop {
-                poll(ctx, memory);
+                if pipe {
+                    poll(ctx, memory);
+                }
                 let status = memory.read_ptr(internal).unwrap_or(0);
                 if status != STATUS_PENDING {
                     let bytes = memory.read_ptr(high).unwrap_or(0) as u32;
@@ -755,11 +762,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return match status {
                         STATUS_SUCCESS => ok(1),
                         STATUS_CANCELLED => fail(ERROR_OPERATION_ABORTED, 0),
-                        _ => fail(ERROR_BROKEN_PIPE, 0),
+                        STATUS_END_OF_FILE => fail(ERROR_HANDLE_EOF, 0),
+                        _ if pipe => fail(ERROR_BROKEN_PIPE, 0),
+                        _ => fail(ERROR_GEN_FAILURE, 0),
                     };
                 }
                 if !wait {
                     return fail(ERROR_IO_INCOMPLETE, 0);
+                }
+                if !pipe {
+                    return fail(ERROR_OPERATION_ABORTED, 0);
                 }
                 // Off the CPU while it waits, if it can (the call is made
                 // again), as a blocking connect or read: napping here
@@ -1928,6 +1940,30 @@ mod tests {
         assert_eq!(server.shared.borrow().last_error, ERROR_IO_PENDING);
         assert_eq!(wide(call(&server, &mut memory, "GetOverlappedResult", &[pipe as u64, 0x300, 0x380, 1])), 0);
         assert!(server.shared.borrow().sync.waits.contains_key(&7), "the thread came off the CPU, to wait a while");
+    }
+
+    #[test]
+    fn get_overlapped_result_reads_the_overlapped_of_any_handle() {
+        // #482: LibreOffice's pipe thread was waiting in
+        // GetOverlappedResult when its pipe was closed; the call, made
+        // again, found no pipe and the process failed ("API dispatch
+        // failed"). A handle that is no pipe end has what its OVERLAPPED
+        // says; I/O under way on it will not complete.
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let wide = |outcome: Option<ApiOutcome>| outcome.map(|o| o.wide.unwrap_or(o.value as u64)).unwrap();
+        let (internal, high, _) = overlapped_fields(&m, 0x300);
+        m.write_ptr(internal, STATUS_SUCCESS).unwrap();
+        m.write_ptr(high, 12).unwrap();
+        assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 1])), 1);
+        assert_eq!(m.read_u32(0x380), Some(12));
+        m.write_ptr(internal, STATUS_END_OF_FILE).unwrap();
+        assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 1])), 0);
+        assert_eq!(ctx.shared.borrow().last_error, ERROR_HANDLE_EOF);
+        m.write_ptr(internal, STATUS_PENDING).unwrap();
+        assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 0])), 0);
+        assert_eq!(ctx.shared.borrow().last_error, ERROR_IO_INCOMPLETE);
+        assert_eq!(wide(call(&ctx, &mut m, "GetOverlappedResult", &[0x1234, 0x300, 0x380, 1])), 0, "no waiting for good");
+        assert_eq!(ctx.shared.borrow().last_error, ERROR_OPERATION_ABORTED);
     }
 
     #[test]
