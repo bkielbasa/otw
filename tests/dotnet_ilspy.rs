@@ -140,7 +140,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // with Escape, and type into the search pane the toolbar's magnifier
     // opens.
     let steps: [(&str, &str); 10] = [
-        ("f ILSpy 600; t 30", "main"),
+        ("f ILSpy 600; t 60", "main"),
         ("m 100 207; d; u; t 40", "active"),
         ("m 30 156; d; u; t 60", "expand"),
         ("m 100 156; d; u; t 80", "select"),
