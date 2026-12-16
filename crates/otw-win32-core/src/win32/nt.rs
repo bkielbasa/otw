@@ -229,7 +229,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SetupDiEnumDeviceInfo" => 3,
         "SetupDiGetDeviceRegistryPropertyW" => 7,
         "SetWinEventHook" => 7,
-        "UnhookWinEvent" | "UnregisterDeviceNotification" => 1,
+        "UnhookWinEvent" | "UnregisterDeviceNotification" | "IsWinEventHookInstalled" => 1,
         "RegisterDeviceNotificationW" => 3,
         "EnumDisplayDevicesW" => 4,
         "SHGetPropertyStoreForWindow" => 3,
@@ -1878,6 +1878,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "SetWinEventHook" => ok(0x3E70),
+        // No hook is ever called (SetWinEventHook's are not), so none
+        // listens for any event: WPF asks before it makes a popup's
+        // accessibility bridge (opening a menu, #58).
+        "IsWinEventHookInstalled" => ok(0),
         "UnhookWinEvent" | "UnregisterDeviceNotification" => ok(1),
         "RegisterDeviceNotificationW" => ok(0xDE70),
         "EnumDisplayDevicesW" => {
@@ -2859,6 +2863,18 @@ mod tests {
             at += size;
         }
         count
+    }
+
+    #[test]
+    fn no_win_event_hook_is_installed_for_any_event() {
+        // WPF's Popup.CreateWindow asks for EVENT_SYSTEM_MENUPOPUPSTART
+        // (6) and more; ILSpy's File menu ended the program with
+        // EntryPointNotFoundException without it (#58).
+        let (ctx, mut memory) = x64();
+        assert_eq!(super::arg_count("IsWinEventHookInstalled"), Some(1));
+        for event in [3u64, 6, 0x8005] {
+            assert_eq!(super::call(&ctx, &mut memory, "IsWinEventHookInstalled", &[event]).unwrap().wide.unwrap_or(0) as u32, 0);
+        }
     }
 
     #[test]
