@@ -99,7 +99,8 @@ fn the_kernels_build_on_the_stable_toolchain() {
     let settings: Vec<&str> = CONFIG.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
     assert!(!settings.iter().any(|l| l.contains("-Z")), "{settings:?}");
     assert!(!settings.iter().any(|l| l.contains("RUSTC_BOOTSTRAP")), "{settings:?}");
-    assert!(!settings.iter().any(|l| l.starts_with("[target.aarch64-unknown-uefi]")), "{settings:?}");
+    // (The ARM64 kernel may have flags of its own, stable ones: its
+    // frame pointers and linker map for the crash screen, #28.)
     assert_eq!(IMAGE_SCRIPT.matches("RUSTC_BOOTSTRAP=1 cargo build").count(), 2);
 }
 
