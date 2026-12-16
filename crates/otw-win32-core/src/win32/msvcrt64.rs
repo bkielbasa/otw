@@ -276,7 +276,7 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
 /// creation, access and write times (64-bit Unix times at 8, 16 and 24),
 /// the size (u32 at 32) and the name at 36. Failure: -1, errno from the
 /// search's Win32 error (ENOENT for a name not found).
-fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a0: u32, a1: u32) -> u64 {
+pub(crate) fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a0: u32, a1: u32) -> u64 {
     const FAILED: u64 = u64::MAX;
     let kernel32 = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
         let import = crate::kernel::pe::ImportName::ByName(function.into());

@@ -59,7 +59,7 @@ struct Stream {
 }
 
 /// A file descriptor: a host file handle, or one of the standard three.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fd {
     Std(u32),
     File(u32),
@@ -202,7 +202,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_splitpath_s" | "_wsplitpath_s" => 9,
         "_seh_filter_exe" | "_seh_filter_dll" => 2,
         "getenv_s" | "_wgetenv_s" | "memcpy_s" | "wmemcpy_s" | "strncpy_s" | "wcsncpy_s" => 4,
-        "_makepath_s" | "_wsopen_dispatch" => 6,
+        "_makepath_s" | "_wsopen_dispatch" | "_sopen_dispatch" => 6,
+        // MSVCRT's (`msvcrt64::find`); LibreOffice 26.8 calls them as it
+        // starts. Stubbed, each "found" garbage for good (#482).
+        "_findfirst64i32" | "_wfindfirst64i32" | "_findnext64i32" | "_wfindnext64i32" => 2,
+        "_findclose" => 1,
         _ => return io::arg_count(name).or_else(|| runtime::arg_count(name)).or_else(|| process::arg_count(name)),
     })
 }
@@ -1668,9 +1672,18 @@ fn stream_tell(ctx: &ApiContext, file: u64) -> Option<u64> {
 
 fn close_fd(ctx: &ApiContext, fd: i32) -> bool {
     forget_log_stream(ctx);
-    match state(ctx, |s| s.fds.remove(&fd)) {
-        Some(Fd::File(handle)) => crt::close_file(ctx, handle),
-        Some(Fd::Std(_)) => true,
+    // (The handle, and whether another descriptor still has it.)
+    let removed = state(ctx, |s| s.fds.remove(&fd).map(|gone| (gone, s.fds.values().any(|other| *other == gone))));
+    match removed {
+        // A descriptor `_dup` made shares the file with the one it was
+        // made from (and its position, as the duplicated handle does on
+        // Windows): the file stays open until the last is closed.
+        // libxml2 opens a file, dups the descriptor and closes the first;
+        // the file was closed under the second and every read of
+        // LibreOffice's help files failed with EBADF (#482).
+        Some((Fd::File(_), true)) => true,
+        Some((Fd::File(handle), false)) => crt::close_file(ctx, handle),
+        Some((Fd::Std(_), _)) => true,
         None => (0..=2).contains(&fd),
     }
 }
@@ -3354,10 +3367,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_getdrives" => ok(crt::drive_letters() as u64),
         // ── Files and descriptors ──
         "__acrt_iob_func" => ok(standard_stream(ctx, memory, p(0).min(2)) as u64),
-        "_open" | "_wopen" | "_sopen_s" | "_wsopen_s" | "_wsopen_dispatch" => {
+        "_findfirst64i32" | "_wfindfirst64i32" | "_findnext64i32" | "_wfindnext64i32" | "_findclose" => {
+            let value = crate::win32::msvcrt64::find(ctx, memory, name, p(0), p(1));
+            // A handle of a 32-bit process, or -1, as an intptr_t.
+            ok(if value == u64::MAX && size == 4 { u64::from(u32::MAX) } else { value })
+        }
+        // (_sopen_dispatch is what an inlined _sopen_s calls: LibreOffice
+        // 26.8's, #482.)
+        "_open" | "_wopen" | "_sopen_s" | "_wsopen_s" | "_wsopen_dispatch" | "_sopen_dispatch" => {
             let (path, flags, out) = match name {
                 "_open" | "_wopen" => (arg(0), p(1), 0),
-                "_wsopen_dispatch" => (arg(0), p(1), p(4)),
+                "_wsopen_dispatch" | "_sopen_dispatch" => (arg(0), p(1), p(4)),
                 _ => (arg(1), p(2), p(0)),
             };
             let path = path_arg(memory, path, name.contains('w'));
@@ -4890,6 +4910,59 @@ mod tests {
         std::fs::create_dir_all(root.join("DIR")).unwrap();
         std::fs::write(root.join("EXISTS.TXT"), b"x").unwrap();
         (ApiContext::default(), Sparse::default())
+    }
+
+    #[test]
+    fn the_find_functions_are_the_ucrts_too() {
+        // #482: LibreOffice imports them from api-ms-win-crt-filesystem.
+        let (ctx, mut m) = on_drive("find");
+        for name in ["_findfirst64i32", "_wfindfirst64i32", "_findnext64i32", "_wfindnext64i32", "_findclose"] {
+            assert!(arg_count(name).is_some(), "{name}");
+        }
+        m.write_bytes(0x200, b"C:\\EXISTS.TXT\0").unwrap();
+        let handle = call(&ctx, &mut m, "_findfirst64i32", &[0x200, 0x1000]).unwrap().wide.unwrap();
+        assert_ne!(handle, u64::MAX);
+        assert_eq!(m.read_bytes(0x1000 + 36, 11).unwrap(), b"EXISTS.TXT\0");
+        assert_eq!(call(&ctx, &mut m, "_findnext64i32", &[handle, 0x1000]).unwrap().wide, Some(u64::MAX), "nothing more");
+        assert_eq!(call(&ctx, &mut m, "_findclose", &[handle]).unwrap().wide, Some(0));
+        m.write_bytes(0x200, b"C:\\MISSING.TXT\0").unwrap();
+        assert_eq!(call(&ctx, &mut m, "_findfirst64i32", &[0x200, 0x1000]).unwrap().wide, Some(u64::MAX));
+    }
+
+    #[test]
+    fn sopen_dispatch_opens_as_sopen_s() {
+        // #482: LibreOffice 26.8's inlined _sopen_s calls the narrow one;
+        // stubbed, it ended the process in terminate().
+        let (ctx, mut m) = on_drive("sopen");
+        m.write_bytes(0x200, b"C:\\EXISTS.TXT\0").unwrap();
+        let wide: Vec<u8> = "C:\\EXISTS.TXT\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x300, &wide).unwrap();
+        for (name, path) in [("_sopen_dispatch", 0x200u64), ("_wsopen_dispatch", 0x300)] {
+            assert_eq!(arg_count(name), Some(6));
+            // (path, _O_RDONLY | _O_BINARY, _SH_DENYNO, 0, &fd, secure)
+            assert_eq!(call(&ctx, &mut m, name, &[path, 0x8000, 0x40, 0, 0x400, 1]).unwrap().wide, Some(0), "{name}");
+            let fd = m.read_u32(0x400).unwrap();
+            assert_eq!(call(&ctx, &mut m, "_read", &[fd as u64, 0x500, 4]).unwrap().wide, Some(1));
+            assert_eq!(call(&ctx, &mut m, "_close", &[fd as u64]).unwrap().wide, Some(0));
+        }
+    }
+
+    #[test]
+    fn a_duplicated_descriptor_keeps_the_file_open() {
+        // #482: libxml2 opens a file, dups the descriptor, closes the first
+        // and reads the second: LibreOffice's help files read as EBADF.
+        let (ctx, mut m) = on_drive("dup");
+        let wide: Vec<u8> = "C:\\EXISTS.TXT\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.write_bytes(0x200, &wide).unwrap();
+        let first = call(&ctx, &mut m, "_wopen", &[0x200, 0x8000, 0x1B6]).unwrap().wide.unwrap();
+        assert_ne!(first, u64::MAX);
+        let second = call(&ctx, &mut m, "_dup", &[first]).unwrap().wide.unwrap();
+        assert_ne!(second, first);
+        assert_eq!(call(&ctx, &mut m, "_close", &[first]).unwrap().wide, Some(0));
+        assert_eq!(call(&ctx, &mut m, "_read", &[second, 0x400, 16]).unwrap().wide, Some(1));
+        assert_eq!(m.read_bytes(0x400, 1).unwrap(), b"x");
+        assert_eq!(call(&ctx, &mut m, "_close", &[second]).unwrap().wide, Some(0));
+        assert_eq!(call(&ctx, &mut m, "_read", &[second, 0x400, 16]).unwrap().wide, Some(u64::MAX), "closed");
     }
 
     #[test]
