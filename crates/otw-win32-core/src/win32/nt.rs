@@ -562,10 +562,10 @@ fn raise_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: Opt
     let (ansi_at, ansi_length) = (copy.map_or(pointer, u64::from), ansi.len() as u64 + 1);
     let continued = units.is_some_and(|units| {
         let params = [units.len() as u64 + 1, pointer, ansi_length, ansi_at];
-        crate::win32::seh64::raise_to_vectored(ctx, memory, DBG_PRINTEXCEPTION_WIDE_C, &params)
+        crate::win32::seh64::raise_to_vectored(ctx, memory, "OutputDebugStringW", DBG_PRINTEXCEPTION_WIDE_C, &params)
     });
     if !continued {
-        crate::win32::seh64::raise_to_vectored(ctx, memory, DBG_PRINTEXCEPTION_C, &[ansi_length, ansi_at]);
+        crate::win32::seh64::raise_to_vectored(ctx, memory, if units.is_some() { "OutputDebugStringW" } else { "OutputDebugStringA" }, DBG_PRINTEXCEPTION_C, &[ansi_length, ansi_at]);
     }
     if memory.resume_pending() || memory.stopping() {
         return;
@@ -3969,6 +3969,8 @@ mod tests {
         seen: Vec<(u32, u32, Vec<u64>, Vec<String>)>,
         /// What the handlers return, in turn (then 0, CONTINUE_SEARCH).
         verdicts: Vec<u64>,
+        /// (ExceptionAddress, the context's instruction pointer) each saw.
+        places: Vec<(u64, u64)>,
     }
 
     impl GuestMemory for Handlers {
@@ -3998,6 +4000,14 @@ mod tests {
             };
             let code = self.read_u32(record).unwrap();
             let count = self.read_u32(record + count_at).unwrap();
+            let place = if self.wide {
+                let context = self.read_u64(pointers + 8).unwrap() as u32;
+                (self.read_u64(record + 0x10).unwrap(), self.read_u64(context + 0xF8).unwrap())
+            } else {
+                let context = self.read_u32(pointers + 4).unwrap();
+                (self.read_u32(record + 12).unwrap() as u64, self.read_u32(context + crate::kernel::eh::CTX_EIP).unwrap() as u64)
+            };
+            self.places.push(place);
             let info: Vec<u64> = (0..count)
                 .map(|i| {
                     let at = record + info_at + i * size;
@@ -4053,6 +4063,29 @@ mod tests {
             memory.seen.clear();
             nt(&ctx, &mut memory, "OutputDebugStringA", &[0]);
             assert_eq!((memory.seen[0].2[0], memory.seen[0].3[0].as_str()), (1, ""));
+        }
+    }
+
+    #[test]
+    fn output_debug_string_raises_inside_its_own_function_not_at_the_caller() {
+        // CoreCLR's vectored handler takes an exception whose context is at
+        // managed code for managed code's own and throws it there: ILSpy's
+        // first Trace.WriteLine (OutputDebugStringW from a P/Invoke) ended
+        // it with an SEHException (#58). On Windows the exception is raised
+        // inside KERNELBASE; here inside the function's own thunk.
+        for wide in [true, false] {
+            let (mut ctx, mut memory) = handlers(wide);
+            ctx.builtin = std::rc::Rc::new([("__dynamic_base".to_owned(), 0x7000_0000)].into_iter().collect());
+            let thunk = |ctx: &crate::win32::ApiContext, name: &str| crate::win32::kernel32::import_thunk(ctx, "KERNEL32.dll", name).unwrap() as u64;
+            nt(&ctx, &mut memory, "AddVectoredExceptionHandler", &[1, 0x5000]);
+            nt(&ctx, &mut memory, "OutputDebugStringW", &[HELLO_W as u64]);
+            let w = thunk(&ctx, "OutputDebugStringW");
+            assert_eq!(memory.places, [(w, w), (w, w)], "{wide}");
+            memory.places.clear();
+            nt(&ctx, &mut memory, "OutputDebugStringA", &[HELLO as u64]);
+            let a = thunk(&ctx, "OutputDebugStringA");
+            assert_eq!(memory.places, [(a, a)], "{wide}");
+            assert!((0x7000_0000..0x7100_0000).contains(&a) && a != w);
         }
     }
 

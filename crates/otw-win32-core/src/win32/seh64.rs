@@ -868,20 +868,40 @@ fn settle(
 /// process's vectored handlers see it, before the function's own frame
 /// takes it; the program's frame handlers never do. Whether one of the
 /// handlers returned EXCEPTION_CONTINUE_EXECUTION (-1). Called from inside
-/// an API call: the record's address and context are the caller's.
-/// OutputDebugString raises its DBG_PRINTEXCEPTION_C this way (#263).
+/// an API call, `inside` (a KERNEL32 function): the record's address and
+/// the context's instruction pointer are that function's own (its thunk),
+/// its stack pointer at the return address, as a leaf function that has
+/// just been entered. On Windows they are inside KERNELBASE, never in the
+/// caller's code: CoreCLR's vectored handler takes an exception whose
+/// context is at managed code for one of managed code's own and throws it
+/// there (ILSpy's Trace.WriteLine at start-up, OutputDebugStringW from a
+/// P/Invoke, ended the program with an SEHException, #58). Where there
+/// is no thunk to give, the caller's address. OutputDebugString raises
+/// its DBG_PRINTEXCEPTION_C this way (#263).
 ///
 /// For a 32-bit process too: its EXCEPTION_RECORD and i386 CONTEXT, its
 /// handlers called as stdcall.
-pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, params: &[u64]) -> bool {
+pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside: &str, code: u32, params: &[u64]) -> bool {
     let handlers = super::nt::exception_handlers(ctx);
     if handlers.exception.is_empty() {
         return false;
     }
     let wide = memory.ptr_size() == 8;
+    let thunk = super::kernel32::import_thunk(ctx, "KERNEL32.dll", inside);
     let (record, context, pointers) = if wide {
         let arm64 = memory.is_arm64();
-        let regs = caller(memory);
+        let regs = match thunk {
+            Some(thunk) => {
+                let mut regs = memory.full_registers().unwrap_or_default();
+                if arm64 {
+                    regs.arm64_pc = thunk as u64;
+                } else {
+                    regs.rip = thunk as u64;
+                }
+                regs
+            }
+            None => caller(memory),
+        };
         let bytes = context64::record(code, 0, reg_pc(arm64, &regs), params);
         let (record, context, pointers) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(arm64)), alloc(ctx, 16));
         let _ = memory.write_bytes(record, &bytes);
@@ -891,11 +911,16 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
         (record, context, pointers)
     } else {
         let registers = memory.registers().unwrap_or_default();
-        let return_address = memory.read_u32(registers.esp).unwrap_or(0);
+        // (eip, esp): in the function, the return address on top; else
+        // back in the caller.
+        let (eip, esp) = match thunk {
+            Some(thunk) => (thunk, registers.esp),
+            None => (memory.read_u32(registers.esp).unwrap_or(0), registers.esp.wrapping_add(4)),
+        };
         let (record, context, pointers) = (alloc(ctx, eh::RECORD_SIZE), alloc(ctx, eh::CONTEXT_SIZE), alloc(ctx, 8));
         let mut bytes = vec![0u8; eh::RECORD_SIZE as usize];
         let count = params.len().min(15);
-        for (at, value) in [(0, code), (12, return_address), (16, count as u32)] {
+        for (at, value) in [(0, code), (12, eip), (16, count as u32)] {
             bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
         }
         for (index, value) in params.iter().take(count).enumerate() {
@@ -913,8 +938,8 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
             (eh::CTX_ECX, registers.ecx),
             (eh::CTX_EAX, registers.eax),
             (eh::CTX_EBP, registers.ebp),
-            (eh::CTX_EIP, return_address),
-            (eh::CTX_ESP, registers.esp.wrapping_add(4)),
+            (eh::CTX_EIP, eip),
+            (eh::CTX_ESP, esp),
         ] {
             put(&mut bytes, at, value);
         }
