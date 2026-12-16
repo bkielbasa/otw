@@ -1,0 +1,20 @@
+The 13-pixel faces of binaries/fonts/OTWSANS.FNT (regular, and bold made
+from it by drawing each glyph again one pixel to the right) and its System
+face are Wine's raster fonts "MS Sans Serif" 8 (fonts/sserife.sfd, built
+into sserife.fon) and "System" (fonts/vgasys.sfd, built into vgasys.fon)
+of Wine 10.0, converted by scripts/build-font.py. They are Wine's own
+designs, made to have the metrics of Windows' fonts of those names; no
+Microsoft font is used.
+
+Copyright (C) 2004 Huw D M Davies, Dmitry Timoshkov
+
+These fonts are free software; you can redistribute them and/or modify them
+under the terms of the GNU Lesser General Public License as published by the
+Free Software Foundation; either version 2.1 of the License, or (at your
+option) any later version. They are distributed in the hope that they will
+be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+General Public License for more details: fonts/LICENSES/Wine-LGPL-2.1.txt.
+
+Their source: https://gitlab.winehq.org/wine/wine/-/tree/wine-10.0/fonts
+(sserife.sfd, vgasys.sfd).

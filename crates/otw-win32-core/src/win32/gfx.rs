@@ -1607,6 +1607,9 @@ pub fn rop_uses_pattern(rop: u8) -> bool {
 /// One rasterised face of the built-in proportional font.
 pub struct FontFace {
     pub bold: bool,
+    /// The System font's face (Wine's, `system_face`), which only the
+    /// name "System" takes; every other face stands for any name.
+    pub system: bool,
     pub height: i32,
     pub ascent: i32,
     pub glyphs: Vec<Glyph>,
@@ -1778,6 +1781,7 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
         let bold = blob[offset] != 0;
         let height = blob[offset + 1] as i32;
         let ascent = blob[offset + 2] as i32;
+        let system = blob[offset + 3] == 1;
         offset += 4;
         let mut glyphs = Vec::with_capacity(224);
         for _ in 32..=255 {
@@ -1795,6 +1799,7 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
         }
         faces.push(FontFace {
             bold,
+            system,
             height,
             ascent,
             glyphs,
@@ -1803,15 +1808,26 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
     faces
 }
 
-/// Choose the face closest to a requested cell height and weight.
+/// Choose the face closest to a requested cell height and weight. The
+/// 13-pixel faces are Wine's MS Sans Serif 8 (regular, and emboldened as
+/// GDI does a raster font), with the advance widths of Windows' (#544);
+/// the others are rendered from DejaVu Sans (scripts/build-font.py).
 pub fn pick_face(height: i32, bold: bool) -> &'static FontFace {
     let faces = font_faces();
     let height = height.max(1);
     faces
         .iter()
-        .filter(|face| face.bold == bold)
+        .filter(|face| face.bold == bold && !face.system)
         .min_by_key(|face| (face.height - height).abs() * 4 + i32::from(face.height > height))
         .unwrap_or(&faces[0])
+}
+
+/// The System font's face: Wine's System (vgasys.fon), 16 pixels and
+/// bold, with the widths of Windows' System font at 96 dpi (dialog base
+/// units 8 x 16, what GetDialogBaseUnits gives, #545).
+pub fn system_face() -> &'static FontFace {
+    let faces = font_faces();
+    faces.iter().find(|face| face.system).unwrap_or_else(|| pick_face(16, true))
 }
 
 /// Draw text with its top-left cell corner at `(x, y)`. Returns the advance.
@@ -2197,16 +2213,57 @@ mod tests {
     }
 
     #[test]
-    fn the_ui_font_draws_the_underscore_on_the_underline_row_across_its_advance() {
-        for bold in [false, true] {
-            let face = pick_face(13, bold);
+    fn the_ui_font_draws_the_underscore_below_the_baseline_across_its_advance() {
+        for face in font_faces() {
             let advance = face.advance(b'_');
             assert!(advance > 0);
-            let row = face.ascent + 1;
-            for x in 0..advance {
-                assert!(face.pixel(b'_', x, row), "x={x}, bold={bold}");
+            let full = (face.ascent..face.height).any(|row| (0..advance).all(|x| face.pixel(b'_', x, row)));
+            assert!(full, "{}px bold={} system={}", face.height, face.bold, face.system);
+        }
+    }
+
+    /// #544: OTW's face for MS Sans Serif 8 (Wine's) has the widths of
+    /// Windows' MS Sans Serif 8 at 96 dpi: a cell of 13 pixels with an
+    /// ascent of 11, an average width (tmAveCharWidth, "x") of 5, and
+    /// "A-Za-z" 323 pixels wide, so dialog base units of 6 x 13. Its bold
+    /// is emboldened as GDI does a raster font: a pixel wider a glyph.
+    #[test]
+    fn the_ms_sans_serif_face_has_windows_widths() {
+        let regular = pick_face(13, false);
+        let letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        assert_eq!((regular.height, regular.ascent, regular.average_width()), (13, 11, 5));
+        assert_eq!(regular.text_width(letters), 323);
+        assert_eq!((regular.text_width(letters) + 26) / 52, 6);
+        let widths: Vec<i32> = b"AMWimlx 0.".iter().map(|&b| regular.advance(b)).collect();
+        assert_eq!(widths, [7, 9, 11, 2, 8, 2, 5, 3, 6, 3]);
+        assert_eq!(regular.text_width(b"Cancel"), 33);
+        let bold = pick_face(13, true);
+        assert_eq!((bold.height, bold.ascent), (13, 11));
+        for byte in 0x20..=0xFFu8 {
+            if !(0x80..=0x8B).contains(&byte) && byte != 0x8D {
+                assert_eq!(bold.advance(byte), regular.advance(byte) + 1, "{byte:#x}");
             }
         }
+        // Bold covers each regular pixel and the one to its right.
+        for y in 0..13 {
+            for x in 0..regular.advance(b'A') {
+                if regular.pixel(b'A', x, y) {
+                    assert!(bold.pixel(b'A', x, y) && bold.pixel(b'A', x + 1, y));
+                }
+            }
+        }
+    }
+
+    /// #545: the System font's face (Wine's) has Windows' System font's
+    /// metrics at 96 dpi: 16 pixels, ascent 13, bold, "A-Za-z" 429 pixels
+    /// (base units 8 x 16); only the name System takes it.
+    #[test]
+    fn the_system_face_has_the_system_fonts_widths() {
+        let system = system_face();
+        assert!(system.system && system.bold);
+        assert_eq!((system.height, system.ascent), (16, 13));
+        assert_eq!(system.text_width(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"), 429);
+        assert!(!pick_face(16, true).system && !pick_face(16, false).system);
     }
 
     #[test]

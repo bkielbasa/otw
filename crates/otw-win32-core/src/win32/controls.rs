@@ -6903,11 +6903,11 @@ mod tests {
         assert_eq!((message.face.as_slice(), message.height, message.weight), (&b"Segoe UI"[..], -12, 400));
     }
 
-    /// #510: a font's dialog base units, as GdiGetCharDimensions measures
-    /// them: Tahoma 8 (Wine's, with Tahoma's metrics) is 6 x 13, as
-    /// Windows' MS Shell Dlg 2 8 is; MS Sans Serif 8 and plain MS Shell
-    /// Dlg 8 keep OTW's bitmap face and the base units every dialog had
-    /// before (7 x 13); Segoe UI 9 (Selawik) is 7 x 16.
+    /// #510, #544: a font's dialog base units, as GdiGetCharDimensions
+    /// measures them: Tahoma 8 (Wine's, with Tahoma's metrics) is 6 x 13,
+    /// as Windows' MS Shell Dlg 2 8 is; MS Sans Serif 8 and plain MS Shell
+    /// Dlg 8 (Wine's MS Sans Serif, with the widths of Windows') are 6 x
+    /// 13 as on Windows; Segoe UI 9 (Selawik) is 7 x 16.
     #[test]
     fn a_dialog_font_gives_the_base_units_windows_measures() {
         let ctx = ApiContext::default();
@@ -6917,12 +6917,9 @@ mod tests {
         };
         assert_eq!(units("MS Shell Dlg 2", -11), (6, 13));
         assert_eq!(units("Tahoma", -11), (6, 13));
-        assert_eq!(units("MS Shell Dlg", -11), base_units());
-        assert_eq!(units("MS Sans Serif", -11), base_units());
-        // OTW's bitmap face is wider than Windows' MS Sans Serif (6 x
-        // 13); dialogs in it are laid out by its own width, so its text
-        // fits them.
-        assert_eq!(base_units(), (7, 13), "OTW's bitmap face at 8 points");
+        assert_eq!(units("MS Shell Dlg", -11), (6, 13));
+        assert_eq!(units("MS Sans Serif", -11), (6, 13));
+        assert_eq!(base_units(), (6, 13), "OTW's default dialog font, MS Sans Serif 8");
         assert_eq!(units("Segoe UI", -12), (7, 16));
         // The rounding of MapDialogRect (MulDiv): half away from zero.
         assert_eq!(map_dialog_units(7, 7, (6, 13)), (11, 11));
@@ -7135,11 +7132,12 @@ mod tests {
         }
     }
 
-    /// #510: a template naming MS Sans Serif 8, or plain MS Shell Dlg 8,
-    /// or no font at all, or one no dialog can take (no face, thousands of
-    /// points), keeps the bitmap face and the layout dialogs had.
+    /// #510, #544: a template naming MS Sans Serif 8, or plain MS Shell
+    /// Dlg 8, or no font at all, or one no dialog can take (no face,
+    /// thousands of points), gets the bitmap face for MS Sans Serif and
+    /// its 6 x 13 base units, as Windows' MS Sans Serif 8 has.
     #[test]
-    fn a_dialog_in_ms_sans_serif_keeps_its_layout() {
+    fn a_dialog_in_ms_sans_serif_is_laid_out_as_on_windows() {
         for (extended, font) in [
             (false, Some((8, 0, 0, 0, "MS Sans Serif"))),
             (false, Some((8, 0, 0, 0, "MS Shell Dlg"))),
@@ -7151,11 +7149,11 @@ mod tests {
             let mut program = Program::default();
             let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80, extended, font));
             let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
-            // 7 x 13 base units.
-            assert_eq!((w.x, w.y, w.width, w.height), (12, 11, 88, 23), "{font:?}");
+            // 6 x 13 base units: 7, 7, 50, 14 dialog units.
+            assert_eq!((w.x, w.y, w.width, w.height), (11, 11, 75, 23), "{font:?}");
             assert!(crate::win32::ttfont::handle_font(&ctx.shared.borrow(), w.font).is_none(), "{font:?}: the bitmap face");
             let client = user::client_size(ctx.shared.borrow().gui.window(dialog).unwrap());
-            assert_eq!(client, (175, 98), "{font:?}: 100 x 60 dialog units");
+            assert_eq!(client, (150, 98), "{font:?}: 100 x 60 dialog units");
         }
     }
 

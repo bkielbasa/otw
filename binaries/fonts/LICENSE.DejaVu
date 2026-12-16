@@ -1,4 +1,5 @@
-binaries/fonts/OTWSANS.FNT is a bitmap rendering of the DejaVu Sans and
+binaries/fonts/OTWSANS.FNT is, but for its 13-pixel and System faces
+(Wine's, see LICENSE.Wine), a bitmap rendering of the DejaVu Sans and
 DejaVu Sans Bold fonts, made by scripts/build-font.py. DejaVu fonts are based
 on the Bitstream Vera fonts; DejaVu changes are in the public domain. The
 Bitstream Vera notice follows.
