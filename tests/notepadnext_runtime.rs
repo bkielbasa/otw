@@ -105,8 +105,8 @@ fn notepadnext_runs_on_the_runtime_vc_redist_installed() {
     // and take the input).
     std::env::set_var("OTW_IDLE_EXIT", "3");
     const BUTTON: &str = "m 643 516; d; u";
-    const DESKTOP_SHORTCUT: &str = "m 437 341; d; u";
-    const RUN_BOX: &str = "m 438 332; d; u";
+    const DESKTOP_SHORTCUT: &str = "m 449 340; d; u";
+    const RUN_BOX: &str = "m 449 332; d; u";
     let script = format!(
         "t 6; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 10; {DESKTOP_SHORTCUT}; t 1; {BUTTON}; t 4; {BUTTON}; t 120; {RUN_BOX}; t 1; {BUTTON}"
     );

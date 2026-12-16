@@ -76,7 +76,7 @@ pub fn installed(name: &str) -> Option<(PathBuf, bool)> {
         // As tests/notepadnext_runtime.rs clicks through the wizard.
         std::env::set_var("OTW_IDLE_EXIT", "3");
         const BUTTON: &str = "m 643 516; d; u";
-        const RUN_BOX: &str = "m 438 332; d; u";
+        const RUN_BOX: &str = "m 449 332; d; u";
         let script = format!("t 6; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 10; {BUTTON}; t 4; {BUTTON}; t 120; {RUN_BOX}; t 1; {BUTTON}");
         assert_eq!(run(&format!("C:\\{SETUP}"), SETUP, &script), 0);
         assert!(drive.join("Program Files/Notepad Next/NotepadNext.exe").is_file());

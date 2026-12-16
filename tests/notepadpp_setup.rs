@@ -52,7 +52,7 @@ fn notepadpp_installs_and_finish_closes_setup() {
     // Finish and ends the installer. Clicks before that hit a disabled
     // Next. "Run Notepad++" is unticked first, so as not to start it.
     const BUTTON: &str = "m 643 516; d; u";
-    const RUN_BOX: &str = "m 438 332; d; u";
+    const RUN_BOX: &str = "m 449 332; d; u";
     let mut script = format!("t 6; k 13; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}");
     for _ in 0..120 {
         script.push_str(&format!("; t 4; {RUN_BOX}; t 1; {BUTTON}"));

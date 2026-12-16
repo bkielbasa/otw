@@ -113,8 +113,8 @@ fn notepadnext_saves_on_ctrl_s_and_closes_on_alt_f4() {
         fs::copy(&setup, drive.join(SETUP)).unwrap();
         std::env::set_var("OTW_IDLE_EXIT", "3");
         const BUTTON: &str = "m 643 516; d; u";
-        const DESKTOP_SHORTCUT: &str = "m 437 341; d; u";
-        const RUN_BOX: &str = "m 438 332; d; u";
+        const DESKTOP_SHORTCUT: &str = "m 449 340; d; u";
+        const RUN_BOX: &str = "m 449 332; d; u";
         let script = format!(
             "t 6; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 10; {DESKTOP_SHORTCUT}; t 1; {BUTTON}; t 4; {BUTTON}; t 120; {RUN_BOX}; t 1; {BUTTON}"
         );

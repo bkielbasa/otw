@@ -62,7 +62,7 @@ fn install_notepadpp(setup: &PathBuf, drive: &std::path::Path) {
     }
     std::env::set_var("OTW_IDLE_EXIT", "3");
     const BUTTON: &str = "m 643 516; d; u";
-    const RUN_BOX: &str = "m 438 332; d; u";
+    const RUN_BOX: &str = "m 449 332; d; u";
     let mut script = format!("t 6; k 13; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}; t 3; {BUTTON}");
     for _ in 0..120 {
         script.push_str(&format!("; t 4; {RUN_BOX}; t 1; k 13 #13"));

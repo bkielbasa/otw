@@ -73,8 +73,8 @@ fn notepadnext_installs_for_the_user_alone_and_uninstalls_from_apps() {
     // "Choose Components"; Next, Install; untick "Run Notepad Next" and
     // Finish.
     const BUTTON: &str = "m 643 516; d; u";
-    const FOR_ME: &str = "m 306 360; d; u";
-    const RUN_BOX: &str = "m 438 332; d; u";
+    const FOR_ME: &str = "m 337 360; d; u";
+    const RUN_BOX: &str = "m 449 332; d; u";
     let mut script = format!("t 6; {BUTTON}; t 3; {BUTTON}; t 3; {FOR_ME}; t 1; {BUTTON}; t 3; {BUTTON}; t 4; {BUTTON}; t 4; {BUTTON}");
     for _ in 0..60 {
         script.push_str(&format!("; t 5; {RUN_BOX}; t 1; {BUTTON}"));
