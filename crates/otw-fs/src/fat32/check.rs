@@ -34,6 +34,43 @@ impl CheckReport {
     pub fn clean(&self) -> bool {
         self.problems.is_empty() && self.lost_clusters == 0
     }
+
+    /// One line for the log.
+    pub fn summary(&self, drive: &str) -> String {
+        format!(
+            "{drive} {} files, {} folders; {} clusters used, {} free, {} lost; {} problems",
+            self.files,
+            self.directories,
+            self.used_clusters,
+            self.free_clusters,
+            self.lost_clusters,
+            self.problems.len()
+        )
+    }
+
+    /// What to tell the user after the check at a start that followed an
+    /// unclean shutdown (#28): nothing when nothing is wrong (lost
+    /// clusters, a write cut off, are only space), else the problems, the
+    /// first few of them.
+    pub fn notice(&self, drive: &str) -> Option<String> {
+        if self.problems.is_empty() {
+            return None;
+        }
+        const SHOWN: usize = 5;
+        let mut text = format!(
+            "{drive} was not shut down properly, and a check of it found {} problem{}:\n",
+            self.problems.len(),
+            if self.problems.len() == 1 { "" } else { "s" }
+        );
+        for problem in self.problems.iter().take(SHOWN) {
+            text.push_str(&format!("\n- {problem}"));
+        }
+        if self.problems.len() > SHOWN {
+            text.push_str(&format!("\n- and {} more (in the log)", self.problems.len() - SHOWN));
+        }
+        text.push_str("\n\nCopy the files you need from it, and run a disk repair tool on it.");
+        Some(text)
+    }
 }
 
 impl Fat32FileSystem {
@@ -184,5 +221,29 @@ impl Fat32FileSystem {
         }
         report.lost_clusters = (2..end).filter(|&c| fat[c as usize] != 0 && !owner[c as usize]).count() as u32;
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+
+    use super::CheckReport;
+
+    #[test]
+    fn the_user_is_told_only_of_real_problems_after_an_unclean_shutdown() {
+        let fine = CheckReport { files: 3, lost_clusters: 2, ..CheckReport::default() };
+        assert_eq!(fine.notice("C:"), None, "lost clusters are only space");
+        assert_eq!(fine.summary("C:"), "C: 3 files, 0 folders; 0 clusters used, 0 free, 2 lost; 0 problems");
+        let one = CheckReport { problems: vec![String::from("/A.TXT: cluster 9 is in another chain too")], ..CheckReport::default() };
+        let text = one.notice("C:").unwrap();
+        assert!(text.starts_with("C: was not shut down properly, and a check of it found 1 problem:\n\n- /A.TXT: cluster 9"), "{text}");
+        let many = CheckReport { problems: (0..8).map(|i| format!("problem {i}")).collect(), ..CheckReport::default() };
+        let text = many.notice("C:").unwrap();
+        assert!(text.contains("found 8 problems") && text.contains("- problem 4") && !text.contains("- problem 5"), "{text}");
+        assert!(text.contains("- and 3 more (in the log)"), "{text}");
     }
 }

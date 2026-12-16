@@ -485,6 +485,35 @@ impl Fat32FileSystem {
         Ok(contents)
     }
 
+    /// Where a file's bytes are on the volume: its clusters as (byte
+    /// offset, bytes), consecutive ones joined, as many as its size needs
+    /// (the last one whole). For writing it later without the file system
+    /// (the kernel's crash report, #28).
+    pub fn file_extents(&self, path: &str) -> Result<Vec<(u64, u64)>, Fat32Error> {
+        let entry = self.entry(path)?;
+        if entry.is_directory() {
+            return Err(Fat32Error::IsADirectory(path.to_string()));
+        }
+        if entry.size == 0 {
+            return Ok(Vec::new());
+        }
+        let cluster_bytes = self.sectors_per_cluster as u64 * self.bytes_per_sector as u64;
+        let needed = (entry.size as u64).div_ceil(cluster_bytes) as usize;
+        let chain = self.cluster_chain(entry.cluster)?;
+        if chain.len() < needed {
+            return Err(Fat32Error::BrokenChain(entry.cluster));
+        }
+        let mut extents: Vec<(u64, u64)> = Vec::new();
+        for &cluster in &chain[..needed] {
+            let offset = self.cluster_offset(cluster)?;
+            match extents.last_mut() {
+                Some((start, length)) if *start + *length == offset => *length += cluster_bytes,
+                _ => extents.push((offset, cluster_bytes)),
+            }
+        }
+        Ok(extents)
+    }
+
     /// The entry at `path` (by its name in any case, or its 8.3 alias),
     /// without listing its directory: asking about one file in a directory
     /// of thousands (GetFileAttributes, CreateFile) copied all of them.

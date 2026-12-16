@@ -907,6 +907,26 @@ mod tests {
     }
 
     #[test]
+    fn a_file_s_extents_hold_its_bytes_in_order() {
+        let (volume, fs) = writable(test_image());
+        let data: Vec<u8> = (0..1500u32).map(|i| i as u8).collect();
+        fs.write_file("/CRASH.BIN", &data).unwrap();
+        let extents = fs.file_extents("/CRASH.BIN").unwrap();
+        assert_eq!(extents.iter().map(|&(_, length)| length).sum::<u64>(), 1536, "three whole clusters");
+        let mut read = Vec::new();
+        for &(offset, length) in &extents {
+            let mut piece = vec![0u8; length as usize];
+            volume.read_at(offset, &mut piece).unwrap();
+            read.extend_from_slice(&piece);
+        }
+        assert_eq!(&read[..1500], &data[..]);
+        fs.write_file("/EMPTY.BIN", b"").unwrap();
+        assert_eq!(fs.file_extents("/EMPTY.BIN").unwrap(), Vec::new());
+        assert!(matches!(fs.file_extents("/Documents"), Err(Fat32Error::IsADirectory(_))));
+        assert!(fs.file_extents("/MISSING.BIN").is_err());
+    }
+
+    #[test]
     fn fat_times_round_trip() {
         // 2026-11-27 13:45:58 UTC.
         let unix = 1_795_787_158;
