@@ -1267,7 +1267,7 @@ mod tests {
         assert_eq!(chain, ["zh-Hans-CN", "zh-Hans", "zh"]);
     }
 
-    /// A 32-bit program under WOW64 has SysWOW64 as its system folder;
+    /// A 32-bit program under WOW64 sees SysWOW64 as its system folder;
     /// Wow64DisableWow64FsRedirection turns its thread's redirector off
     /// and Wow64RevertWow64FsRedirection puts back what was (#37).
     #[test]
@@ -1299,8 +1299,11 @@ mod tests {
         // Its system folders.
         assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetSystemWow64DirectoryW", &[0x200, 64]), 19);
         assert_eq!(read_wide(&mut m, 0x200), "C:\\WINDOWS\\SysWOW64");
+        // GetSystemDirectory: System32, which is SysWOW64 through the
+        // redirector, and the 64-bit folder with it off (Firefox's
+        // installer runs `$SYSDIR\regsvr32.exe` so).
         assert_eq!(call32(&ctx, &mut m, "KERNEL32.dll", "GetSystemDirectoryA", &[0x300, 64]), 19);
-        assert_eq!(crate::win32::read_cstr(&mut m, 0x300), b"C:\\WINDOWS\\SysWOW64");
+        assert_eq!(crate::win32::read_cstr(&mut m, 0x300), b"C:\\WINDOWS\\SYSTEM32");
         // A Windows 95 program: SYSTEM, and no redirector.
         let (old, mut m) = x86();
         assert_eq!(call32(&old, &mut m, "KERNEL32.dll", "GetSystemDirectoryA", &[0x300, 64]), 17);

@@ -1604,8 +1604,8 @@ fn native(
 
 /// Paths of the special folders (`CSIDL_*`).
 pub(crate) fn special_folder(ctx: &ApiContext, csidl: u32) -> Option<String> {
-    // CSIDL_SYSTEM: the system folder the process is told (SysWOW64 for
-    // a 32-bit program under WOW64).
+    // CSIDL_SYSTEM: the system folder the process is told (System32,
+    // which is SysWOW64 for it, for a 32-bit program under WOW64).
     if csidl & 0xFF == 0x25 {
         return Some(crate::win32::system_directory(ctx).to_string());
     }

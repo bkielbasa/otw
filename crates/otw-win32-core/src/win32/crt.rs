@@ -486,6 +486,20 @@ pub fn other_system_folder(path: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+/// A file in the 64-bit `System32` as it may be in `SYSTEM`, OTW's
+/// 64-bit system folder, where its built-in programs' files are.
+pub fn system32_in_system(path: &[u8]) -> Option<Vec<u8>> {
+    const SYSTEM32: &[u8] = b"C:\\WINDOWS\\SYSTEM32\\";
+    if !path.get(..SYSTEM32.len()).is_some_and(|head| head.eq_ignore_ascii_case(SYSTEM32)) {
+        return None;
+    }
+    let name = &path[SYSTEM32.len()..];
+    if name.is_empty() || name.iter().any(|&b| b == b'\\' || b == b'/') {
+        return None;
+    }
+    Some([b"C:\\WINDOWS\\SYSTEM\\".as_slice(), name].concat())
+}
+
 /// Whether a file is a 64-bit (PE32+) image: not one a 32-bit program
 /// finds in place of its own.
 fn is_64_bit_image(host: &std::path::Path) -> bool {

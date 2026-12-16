@@ -2142,8 +2142,8 @@ fn program_candidates(ctx: &ApiContext, application: &[u8], command_line: &[u8])
         let qualified = name.contains(&b':') || name.first() == Some(&b'\\');
         let mut candidates = vec![crate::win32::crt::absolute(ctx, &name)];
         if !qualified {
-            // The caller's system folder (SysWOW64 for a 32-bit program
-            // under WOW64), then SYSTEM.
+            // The caller's system folder (System32, its SysWOW64, for a
+            // 32-bit program under WOW64), then SYSTEM.
             let mut dirs = vec![current_dir.clone(), program_dir.clone()];
             let system = crate::win32::system_directory(ctx);
             if system != "C:\\WINDOWS\\SYSTEM" {
@@ -2156,7 +2156,23 @@ fn program_candidates(ctx: &ApiContext, application: &[u8], command_line: &[u8])
         }
         all.extend(candidates);
     }
-    all
+    // As the caller's file system redirector shows them (a 32-bit
+    // program's System32 is SysWOW64, #37); then the same program in the
+    // other system folder: OTW's built-in programs' files are in SYSTEM,
+    // where a 32-bit program looking in SysWOW64 finds them, and a
+    // program in the 64-bit System32 may be in SYSTEM, OTW's 64-bit
+    // system folder (Firefox's 32-bit installer turns its redirector off
+    // to run `$SYSDIR\\regsvr32.exe`).
+    let paths = crate::win32::crt::Paths::of(ctx);
+    let x86 = !ctx.shared.borrow().x64;
+    all.into_iter()
+        .flat_map(|candidate| {
+            let candidate = paths.absolute(&candidate);
+            let other = if x86 { crate::win32::crt::other_system_folder(&candidate) } else { None };
+            let system = crate::win32::crt::system32_in_system(&candidate);
+            std::iter::once(candidate).chain(other).chain(system)
+        })
+        .collect()
 }
 
 /// `rundll32 dll,entry arguments`: load the DLL and call
@@ -3688,6 +3704,38 @@ mod tests {
         assert_eq!(start_error_code("Access is denied."), 5);
         assert_eq!(start_error_code("memory allocation of 180000000 bytes failed"), 8);
         assert_eq!(start_error_code("invalid PE image: no PE signature"), 193);
+    }
+
+    /// Firefox's 32-bit installer turns its file system redirector off and
+    /// runs `$SYSDIR\regsvr32.exe` to reach the 64-bit regsvr32 (#37):
+    /// a 32-bit program under WOW64 finds the program by its System32
+    /// path with the redirector on or off, and by its SysWOW64 path; OTW's
+    /// built-in programs' files are in SYSTEM.
+    #[test]
+    fn a_wow64_program_finds_system_programs_by_its_system_folders() {
+        let root = crate::win32::crt::TestDir::drive("wow64-programs").kept();
+        for dir in ["WINDOWS/SYSTEM", "WINDOWS/SysWOW64", "WINDOWS/SYSTEM32"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("WINDOWS/SYSTEM/regsvr32.exe"), b"MZ OTW").unwrap();
+        std::fs::write(root.join("WINDOWS/SysWOW64/tool32.exe"), b"MZ").unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let found = |ctx: &ApiContext, line: &str| program_path(ctx, b"", line.as_bytes()).map(|p| String::from_utf8(p).unwrap());
+        assert_eq!(crate::win32::system_directory(&ctx), "C:\\WINDOWS\\SYSTEM32");
+        let regsvr32 = Some("C:\\WINDOWS\\SYSTEM\\regsvr32.exe");
+        assert_eq!(found(&ctx, r#""C:\WINDOWS\SYSTEM32\regsvr32.exe" /s "C:\Firefox\x.dll""#).as_deref(), regsvr32);
+        assert_eq!(found(&ctx, r#""C:\WINDOWS\SysWOW64\regsvr32.exe" /s x.dll"#).as_deref(), regsvr32);
+        assert_eq!(found(&ctx, "tool32.exe /x").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\tool32.exe"));
+        assert_eq!(found(&ctx, r"C:\WINDOWS\System32\tool32.exe").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\tool32.exe"));
+        // The redirector off: the 64-bit System32, which is SYSTEM for
+        // OTW's own programs.
+        let thread = ctx.shared.borrow().current_thread;
+        ctx.shared.borrow_mut().fs_redirection_off.insert(thread);
+        assert_eq!(found(&ctx, r#""C:\WINDOWS\SYSTEM32\regsvr32.exe" /s x.dll"#).as_deref(), regsvr32);
+        assert_eq!(found(&ctx, r"C:\WINDOWS\System32\tool32.exe"), None);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
