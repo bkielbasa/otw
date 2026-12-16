@@ -4864,6 +4864,9 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         eprintln!("[script] {command}");
     }
     let parts: Vec<&str> = command.split_whitespace().collect();
+    if matches!(parts.first().copied(), Some("d" | "rd" | "k" | "kd")) {
+        step_shot(&shared);
+    }
     let num = |i: usize| -> i32 {
         parts
             .get(i)
@@ -4957,6 +4960,26 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
         shared.gui.cursor = (x, y);
     }
     true
+}
+
+/// With `OTW_SHOT_STEPS` naming a directory, the screen as each scripted
+/// button or key press is about to go in (what the script clicks or
+/// types into), written there as `PID-NNNN.ppm` when it differs from the
+/// last one written: a record of every dialog a real-program test goes
+/// through, to compare before and after a change to their layout.
+fn step_shot(shared: &SharedState) {
+    static LAST: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    static COUNT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+    let Some(dir) = std::env::var_os("OTW_SHOT_STEPS") else {
+        return;
+    };
+    let screen = screen_of(shared);
+    let hash = screen.pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &p| (h ^ u64::from(p)).wrapping_mul(0x100_0000_01b3));
+    if LAST.swap(hash, core::sync::atomic::Ordering::Relaxed) == hash {
+        return;
+    }
+    let n = COUNT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    write_ppm(&screen, &format!("{}/{}-{n:04}.ppm", dir.to_string_lossy(), shared.pid));
 }
 
 /// Write a PPM of all top-level windows composited on a teal desktop when
