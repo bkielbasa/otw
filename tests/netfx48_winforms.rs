@@ -5,9 +5,12 @@
 //! native frames), asks BCrypt whether FIPS mode is on and catches the
 //! C++ exceptions clr.dll throws through its cold code blocks, gets GDI's
 //! halftone palette through GDI+, and runs the message loop.
-//! Its `Application.EnableVisualStyles()` finds comctl32 6 (WinForms looks
-//! up `ImageList_WriteEx`, #458), but draws the classic look while OTW's
-//! uxtheme has no theme (`IsAppThemed` is false; #480).
+//! Its `Application.EnableVisualStyles()` makes an activation context of
+//! System.Windows.Forms.dll's comctl32 6 manifest (`CreateActCtxA`), which
+//! turns OTW's built-in visual style on: WinForms finds comctl32 6 (it
+//! looks up `ImageList_WriteEx`, #458), `IsAppThemed` is true, and the
+//! button draws itself through the theme (`DrawThemeBackground`), the text
+//! box gets the theme's field border (#480).
 //!
 //! The .NET Framework is not distributed with OTW: the test drive is the
 //! one of `tests/netfx48_hello.rs` (`OTW_NETFX48_C`, `binaries/apps/
@@ -136,6 +139,25 @@ fn a_net_framework_winforms_form_shows_takes_enter_and_closes() {
     let changed: Vec<usize> = rows.iter().copied().filter(|&y| (0..width).any(|x| shown[y * width + x] != greeted[y * width + x])).collect();
     assert!(!changed.is_empty(), "Enter changed the form");
     assert!(changed.iter().any(|&y| dark(&shown, y) > 0 && dark(&greeted, y) > 0), "the label's text was redrawn");
+
+    // Themed (#480): the Greet button (75 x 23, the AcceptButton, so
+    // "defaulted") is the theme's light face in an accent outline; the
+    // focused text box (320 wide) the theme's field, outlined in the
+    // accent, its top and bottom lines as wide as the box.
+    use otw_vm::win32::{theme, uxtheme::look};
+    let count = |colour: u32| shown.iter().filter(|&&p| p == colour).count();
+    assert!(count(look::FACE) > 900, "the button's themed face: {} pixels", count(look::FACE));
+    assert!(count(theme::ACCENT_STRONG) > 150, "the default button's outline: {} pixels", count(theme::ACCENT_STRONG));
+    let longest_run = |y: usize, colour: u32| {
+        let (mut best, mut run) = (0, 0);
+        for x in 0..width {
+            run = if shown[y * width + x] == colour { run + 1 } else { 0 };
+            best = best.max(run);
+        }
+        best
+    };
+    let box_edges = rows.iter().filter(|&&y| (300..=330).contains(&longest_run(y, theme::ACCENT))).count();
+    assert!(box_edges >= 2, "the focused text box's accent outline ({box_edges} rows)");
     let _ = fs::remove_dir_all(&shots);
 }
 

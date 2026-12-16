@@ -4,7 +4,9 @@
 //! picture read back from PNG in a PictureBox, an ImageList's squares in
 //! a ListView (small icons), an owner-drawn ListBox, a panel painted in
 //! OnPaint (a gradient, a path, text) and a button counting its clicks;
-//! Escape closes it. The program writes where its controls are and what
+//! Escape closes it. `ApplicationConfiguration.Initialize` turns visual
+//! styles on (an activation context of the comctl32 6 manifest), so the
+//! button draws itself through OTW's built-in theme (#480). The program writes where its controls are and what
 //! happened to a report file; the test checks the screen there.
 //!
 //! The program is self-contained (it carries Microsoft's .NET runtime),
@@ -168,6 +170,15 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     near("star", nx + nh / 2 + 4, ny + nh * 3 / 4, 0x00FF00, 0);
     let ink = (ny + nh / 2..ny + nh).flat_map(|y| (nx + nh..nx + nh + 80).map(move |x| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x60)).count();
     assert!(ink > 100, "{ink} dark pixels of \"OTW\"");
+    // The button, themed (#480): the theme's light face (normal, under
+    // the pointer or pressed) inside a one-pixel outline (grey, or the
+    // accent), not the classic button face.
+    use otw_vm::win32::{theme, uxtheme::look};
+    let [bx, by, bw, bh] = places["button"];
+    let face = at(bx + 4, by + bh / 2);
+    assert!([look::FACE, look::FACE_HOT, look::FACE_PRESSED].contains(&face), "the button's face is {face:06x}");
+    let outline = at(bx + bw / 2, by);
+    assert!([look::LINE, theme::ACCENT, theme::ACCENT_STRONG].contains(&outline), "the button's outline is {outline:06x}");
     let _ = fs::remove_dir_all(&drive);
 }
 
