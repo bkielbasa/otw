@@ -163,7 +163,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"
         | "ferror" | "rewind" | "_fileno" | "_lock_file" | "_unlock_file" | "perror" | "remove" | "_wremove"
         | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "fesetround" | "_wcslwr" | "nan" | "nanf"
-        | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" => 1,
+        | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" | "_msize" | "_ctime64" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
         | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp" | "strcoll" | "wcscoll"
         | "_wcsicmp" | "strnlen" | "wcsnlen" | "__strncnt" | "strcpy" | "wcscpy" | "strcat" | "strcspn" | "strspn"
@@ -1274,6 +1274,20 @@ fn broken_down(secs: i64) -> [i32; 9] {
         yday as i32,
         0,
     ]
+}
+
+/// `tm` as asctime and ctime write it: "Thu Jan  1 00:00:00 1970\n".
+fn asctime_text(tm: &[i32; 9]) -> String {
+    format!(
+        "{} {} {:2} {:02}:{:02}:{:02} {}\n",
+        &DAYS[tm[6].rem_euclid(7) as usize][..3],
+        &MONTHS[tm[4].rem_euclid(12) as usize][..3],
+        tm[3],
+        tm[2],
+        tm[1],
+        tm[0],
+        tm[5] + 1900
+    )
 }
 
 fn read_tm(memory: &mut dyn GuestMemory, va: u32) -> [i32; 9] {
@@ -3267,21 +3281,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "asctime" => {
-            let tm = read_tm(memory, p(0));
-            let text = format!(
-                "{} {} {:2} {:02}:{:02}:{:02} {}\n",
-                &DAYS[tm[6].rem_euclid(7) as usize][..3],
-                &MONTHS[tm[4].rem_euclid(12) as usize][..3],
-                tm[3],
-                tm[2],
-                tm[1],
-                tm[0],
-                tm[5] + 1900
-            );
+            let text = asctime_text(&read_tm(memory, p(0)));
             let block = static_block(ctx, memory, "asctime", 32);
             put_c(memory, block, text.as_bytes());
             ok(block as u64)
         }
+        // (&time): the local time as asctime writes it, in the same
+        // buffer. LibreOffice 26.8 calls it as it starts; stubbed, it got
+        // a null pointer (#482).
+        "_ctime64" => {
+            let Some(secs) = memory.read_u64(p(0)).map(|t| t as i64).filter(|t| *t >= 0) else {
+                return ok(0);
+            };
+            let text = asctime_text(&local_broken_down(secs));
+            let block = static_block(ctx, memory, "asctime", 32);
+            put_c(memory, block, text.as_bytes());
+            ok(block as u64)
+        }
+        // A heap block's size; -1 for what is not one.
+        "_msize" => ok(ctx.shared.borrow().heap.size_of(p(0)).map_or(u64::MAX >> (64 - 8 * size), u64::from)),
         "strftime" | "_Strftime" | "wcsftime" | "_Wcsftime" => {
             let wide = name.contains("cs");
             let fmt = units_at(memory, arg(2), wide);
@@ -4020,6 +4038,28 @@ mod tests {
         fn ptr_size(&self) -> u32 {
             8
         }
+    }
+
+    #[test]
+    fn msize_and_ctime64_as_libreoffice_calls_them() {
+        // #482: LibreOffice 26.8 calls both as it starts.
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let block = ctx.shared.borrow_mut().heap.alloc(100).unwrap();
+        let size = call(&ctx, &mut m, "_msize", &[block as u64]).unwrap().wide.unwrap();
+        assert!(size >= 100, "{size}");
+        assert_eq!(call(&ctx, &mut m, "_msize", &[0x1234]).unwrap().wide, Some(u64::MAX), "not a block");
+        assert_eq!(asctime_text(&broken_down(0)), "Thu Jan  1 00:00:00 1970\n");
+        assert_eq!(asctime_text(&broken_down(1_781_000_000)), "Tue Jun  9 10:13:20 2026\n");
+        m.write_bytes(0x100, &(-1i64).to_le_bytes()).unwrap();
+        assert_eq!(call(&ctx, &mut m, "_ctime64", &[0x100]).unwrap().wide, Some(0), "before 1970");
+        m.write_bytes(0x100, &86_400i64.to_le_bytes()).unwrap();
+        let text = call(&ctx, &mut m, "_ctime64", &[0x100]).unwrap().wide.unwrap() as u32;
+        assert_ne!(text, 0);
+        let bytes = m.read_bytes(text, 26).unwrap();
+        assert_eq!(bytes[25], 0);
+        assert!(bytes.starts_with(b"Fri Jan  2 ") || bytes.starts_with(b"Thu Jan  1 ") || bytes.starts_with(b"Sat Jan  3 "), "{:?}", String::from_utf8_lossy(&bytes));
+        assert!(bytes[..25].ends_with(b" 1970\n"));
     }
 
     #[test]
