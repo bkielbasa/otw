@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A .NET 8 console program for OTW (#468): threads that allocate and
+       call into the system (P/Invoke: preemptive and back to cooperative
+       mode) while the GC runs, checking that no object has changed under
+       them. Built by scripts/build-dotnet-guests.sh, self-contained for
+       win-x64; run on the bare-metal kernel, where threads run on several
+       processors at once. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Nullable>disable</Nullable>
+    <AssemblyName>OtwGcStress</AssemblyName>
+    <RootNamespace>OtwGcStress</RootNamespace>
+  </PropertyGroup>
+</Project>

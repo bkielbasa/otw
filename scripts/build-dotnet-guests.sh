@@ -7,6 +7,9 @@
 #   target/dotnet/OtwWpf/OtwWpf.exe      WPF: text, shapes, a button (#58)
 #   target/dotnet/OtwEh/OtwEh.exe        console: exceptions thrown in finally
 #                                        blocks while another unwinds (#437)
+#   target/dotnet/OtwGcStress/OtwGcStress.exe console: threads allocating and
+#                                        checking their objects while the GC
+#                                        runs (#468)
 # The published folders hold Microsoft's runtime: they are build output,
 # never committed. The tests (tests/dotnet_winforms.rs, tests/dotnet_eh.rs)
 # look for them there or in OTW_DOTNET_GUESTS.
@@ -24,7 +27,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 # descriptor) held.
 export MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0
 out="$PWD/target/dotnet"
-for app in winforms:OtwForms wpf:OtwWpf eh:OtwEh; do
+for app in winforms:OtwForms wpf:OtwWpf eh:OtwEh gcstress:OtwGcStress; do
   dir=${app%%:*} name=${app##*:}
   "$DOTNET" publish "scripts/guests/dotnet/$dir/$name.csproj" -c Release -r win-x64 --self-contained \
     -o "$out/$name" -p:BaseIntermediateOutputPath="$out/obj/$name/" -p:BaseOutputPath="$out/bin/$name/" --nologo -v quiet \
