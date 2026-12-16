@@ -1643,23 +1643,28 @@ pub fn put_off_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool 
     put_off
 }
 
-/// Sleep(0) (and SwitchToThread) by a thread run in another thread's
-/// preemption: it comes off the CPU, where it can, rather than run the
-/// others over itself; the call made again when it next runs returns at
-/// once (true either way: the call is done).
+/// Sleep(0) (and SwitchToThread) by a thread run nested over another
+/// (in its preemption or from its wait): it comes off the CPU, where it
+/// can, rather than run the others over itself; the call made again when
+/// it next runs returns at once (true either way: the call is done). The
+/// thread beneath, whose wait or preemption runs the ready threads one
+/// after another, runs it again later.
 ///
 /// Run over itself, every thread that yields stays on the host stack over
-/// the preempted one, and each runs the next: ILSpy's thread-pool threads
+/// the one beneath, and each runs the next: ILSpy's thread-pool threads
 /// spun for the GC's allocation lock (SwitchToThread, Sleep(1)) that its
 /// first thread held, preempted in a HeapAlloc under them; the slice ran
 /// out at each one's turn on top, never at the yields under it, so the
-/// first thread never went on (#475).
+/// first thread never went on (#475). The same with the first thread in
+/// an ordinary wait: during a search, waiting for a GC to end, it had
+/// five pool threads spinning in Sleep(0) stacked over it, the GC's end
+/// long signalled, and only the one on top ever came off (#478).
 fn yield_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     let thread = memory.current_thread();
     if ctx.shared.borrow_mut().sync.yielded.remove(&thread) {
         return true;
     }
-    if !ctx.shared.borrow().sync.preempting || !memory.suspend_thread() {
+    if !memory.suspend_thread() {
         return false;
     }
     ctx.shared.borrow_mut().sync.yielded.insert(thread);
@@ -4306,12 +4311,20 @@ mod tests {
         ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
         assert!(!preempt(&ctx, &mut threads));
         assert_eq!(threads.read_bytes(0x40, 1), Some(vec![1]));
-        // Outside a preemption, or by the first thread: the others run.
+        // #478: run from the first thread's wait (no preemption), the
+        // same: it comes off the CPU, the others not run over it.
         let ctx = ApiContext::default();
         let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![3], run: |_, threads| {
             threads.write_bytes(0x44, &[1]).unwrap();
             ThreadRun::Waiting
         } };
+        assert_eq!(dispatch(&ctx, &mut threads, "Sleep", &[0]).unwrap().value, 0);
+        assert_eq!(threads.read_bytes(0x44, 1), Some(vec![0]), "thread 3 was not run over thread 2");
+        assert_eq!(ctx.shared.borrow().sync.yielded.iter().copied().collect::<Vec<_>>(), [2]);
+        assert_eq!(dispatch(&ctx, &mut threads, "Sleep", &[0]).unwrap().value, 0, "made again: returns");
+        assert!(ctx.shared.borrow().sync.yielded.is_empty());
+        // The first thread (it cannot come off): the others run.
+        threads.memory.1 = 1;
         assert_eq!(dispatch(&ctx, &mut threads, "Sleep", &[0]).unwrap().value, 0);
         assert_eq!(threads.read_bytes(0x44, 1), Some(vec![1]));
         assert!(ctx.shared.borrow().sync.yielded.is_empty());
