@@ -8,6 +8,9 @@
 //! 1.5 GB: it is unpacked a block at a time, each file written as it is
 //! complete, and the package is cached without its cabinet.
 //!
+//! Then LibreOffice starts from the installed drive (soffice.exe starts
+//! soffice.bin) and shows its Start Center.
+//!
 //! The installer is not distributed with OTW. Put
 //! `LibreOffice_26.8.3_Win_x86-64.msi` (from
 //! https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/)
@@ -16,7 +19,14 @@
 #[path = "common/stubs.rs"]
 mod stubs;
 
-use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
 
@@ -31,6 +41,75 @@ fn installer() -> Option<PathBuf> {
     found
 }
 
+/// A screenshot: its width and pixels (0xRRGGBB).
+fn read_ppm(path: &Path) -> (usize, Vec<u32>) {
+    let bytes = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        fields.push(String::from_utf8_lossy(&bytes[start..at]).into_owned());
+    }
+    let width: usize = fields[1].parse().unwrap();
+    let pixels = bytes[at + 1..].chunks_exact(3).map(|c| (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32).collect();
+    (width, pixels)
+}
+
+/// The pixels of a screenshot in a rectangle `[x, y, w, h]`.
+fn area((width, pixels): &(usize, Vec<u32>), [x, y, w, h]: [usize; 4]) -> Vec<u32> {
+    (y..y + h).flat_map(|row| (x..x + w).map(move |column| row * width + column)).map(|i| pixels[i]).collect()
+}
+
+/// Start LibreOffice from the installed `drive` in the headless runner
+/// (`otw-vm --run`) and wait for its Start Center: its screenshot, the
+/// runner's log and the functions it had stubbed.
+fn start_center(drive: &Path) -> ((usize, Vec<u32>), String, String) {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let (shot, log, report) = (out.join("libreoffice_start.ppm"), out.join("libreoffice_start.log"), out.join("libreoffice_stubs.txt"));
+    let _ = fs::remove_file(&shot);
+    let _ = fs::remove_file(&report);
+    // The Start Center: a sidebar of buttons and, right of it, a grey
+    // (#666666) area with the welcome picture, maximized. Waited for until
+    // most of that area is grey, then the screen is taken and OTW ends.
+    let script = format!("t 20; p 210 80 790 570 666666 300000 600; s {}; q", shot.display());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(drive.join("Program Files/LibreOffice/program/soffice.exe"))
+        .env("OTW_DRIVE_C", drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env("OTW_USER", "admin")
+        .env("OTW_STUB_MISSING", "1")
+        .env("OTW_STUB_REPORT", &report)
+        .env("OTW_INPUT", script)
+        .env_remove("OTW_IDLE_EXIT")
+        .env_remove("OTW_UNELEVATED")
+        .env_remove("OTW_ELEVATE")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .expect("otw-vm starts");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(900) && child.try_wait().unwrap().is_none() {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let trace = fs::read_to_string(&log).unwrap_or_default();
+    assert!(shot.is_file(), "no Start Center in 15 minutes; the runner's log ends:\n{}", tail(&trace));
+    (read_ppm(&shot), trace, fs::read_to_string(&report).unwrap_or_default())
+}
+
+fn tail(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(40)..].join("\n")
+}
+
 fn accounts(drive: &std::path::Path) {
     use otw_vm::win32::security::accounts::{AccountType, Accounts};
     let mut accounts = Accounts::new([1, 2, 3]);
@@ -42,15 +121,15 @@ fn accounts(drive: &std::path::Path) {
 }
 
 #[test]
-#[ignore = "runs a real installer; `make test-real`"]
-fn libreoffice_installs_through_msiexec_after_the_user_agrees_to_elevate() {
+#[ignore = "runs a real installer and LibreOffice; `make test-real`"]
+fn libreoffice_installs_through_msiexec_and_shows_its_start_center() {
     let Some(setup) = installer() else {
         return;
     };
     let _stubs = stubs::Watch::start();
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(1200));
-        eprintln!("the installer did not finish in 20 minutes");
+        eprintln!("the installer and LibreOffice did not finish in 20 minutes");
         std::process::exit(1);
     });
     // OTW_LIBREOFFICE_DRIVE keeps the installed drive there (to start
@@ -105,6 +184,22 @@ fn libreoffice_installs_through_msiexec_after_the_user_agrees_to_elevate() {
     assert!(cached.len() == 1 && cached[0] < 50 << 20, "the cached package: {cached:?}");
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     assert!(apps.iter().any(|a| a.name.starts_with("LibreOffice")), "not listed in Apps: {apps:?}");
+
+    // LibreOffice starts and shows its Start Center (#482). On the way:
+    // mergedlo.dll imports from 81 DLLs; soffice.bin's pipe thread waits
+    // in GetOverlappedResult off the CPU; FindFirstFile finds "." in an
+    // empty folder (the extension manager's cache); libxml2's _dup'd
+    // descriptors keep their files (the help's stylesheets).
+    let (screen, trace, stubbed) = start_center(&drive);
+    let grey = area(&screen, [210, 80, 790, 570]).into_iter().filter(|&p| p == 0x666666).count();
+    assert!(grey > 790 * 570 * 8 / 10, "the Start Center's grey area: {grey} pixels\n{}", tail(&trace));
+    let sidebar = area(&screen, [0, 45, 195, 520]);
+    let white = sidebar.iter().filter(|&&p| p == 0xFFFFFF).count();
+    let drawn = sidebar.iter().filter(|&&p| (p >> 16) + (p >> 8 & 0xFF) + (p & 0xFF) < 3 * 0x80).count();
+    assert!(white > sidebar.len() / 2, "the sidebar is white: {white} of {}", sidebar.len());
+    assert!(drawn > 1000, "the sidebar's buttons (icons and labels): {drawn} dark pixels");
+    assert!(!trace.contains("guest execution error"), "{}", tail(&trace));
+    stubs::check(stubbed.lines().filter_map(|line| line.rsplit(' ').next()));
     if keep.is_none() {
         let _ = fs::remove_dir_all(&drive);
     }
