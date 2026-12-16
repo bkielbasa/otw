@@ -5,6 +5,9 @@
 //! native frames), asks BCrypt whether FIPS mode is on and catches the
 //! C++ exceptions clr.dll throws through its cold code blocks, gets GDI's
 //! halftone palette through GDI+, and runs the message loop.
+//! Its `Application.EnableVisualStyles()` finds comctl32 6 (WinForms looks
+//! up `ImageList_WriteEx`, #458), but draws the classic look while OTW's
+//! uxtheme has no theme (`IsAppThemed` is false; #480).
 //!
 //! The .NET Framework is not distributed with OTW: the test drive is the
 //! one of `tests/netfx48_hello.rs` (`OTW_NETFX48_C`, `binaries/apps/
