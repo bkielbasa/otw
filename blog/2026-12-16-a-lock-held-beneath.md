@@ -3,7 +3,7 @@ title: "A lock held beneath: how running threads nested on one stack deadlocked 
 date: 2026-12-16
 issue: [475]
 tags: [concurrency, scheduling, locking, seh, dotnet, emulation, debugging]
-description: "A scheduler that runs other threads inside a blocked thread's call, on the same host stack, has the interrupt handler's problem: what runs on top cannot wait for a lock held by what it interrupted. ILSpy hung under load when thread-pool threads, inside exception handlers, waited for a CoreCLR lock held by the thread beneath them."
+description: "A scheduler that runs other threads inside a blocked thread's call, on the same host stack, has the interrupt handler's problem: what runs on top cannot wait for a lock held by what it interrupted. ILSpy hung under load when thread-pool threads, in exception handlers or in yield loops, waited for a CoreCLR lock held by the thread beneath them."
 ---
 
 There is an old rule for interrupt handlers: never take a spinlock in a
@@ -127,17 +127,50 @@ sequenceDiagram
     Note over UI,B: L is released only when UI goes on,<br/>and UI goes on only when A and B return
 ```
 
-The deadlock showed up in three forms:
+The deadlock showed up in four forms:
 
 1. The UI thread was preempted while holding a critical section, and the
    nested threads waited for that section.
 2. The UI thread was preempted inside the GC's allocator, holding its
    allocation spin lock (a plain interlocked word, not a critical
-   section). The nested threads spun in `SwitchToThread` loops inside
-   their handlers.
+   section). The nested threads spun for it with `SwitchToThread` and
+   `Sleep(0)`. No exception was involved here at all. OTW implemented a
+   yield as "run the other ready threads, nested, right here", so every
+   spinner ran the next spinner on top of itself, and the stack never
+   unwound back to the UI thread:
+
+   ```
+   running [4100, 4164, 4152, 4144, 4128, 4148, 4136, 4160] levels []
+   thread 4100:  HeapAlloc([500001, 0, 160f0]) under way      (preempted)
+   thread 4164:  SwitchToThread([]) from 0x4035fe4b under way
+   thread 4152:  SwitchToThread([]) from 0x4035fe4b under way
+   ...
+   thread 4160:  SleepEx([1, 0]) off the CPU (made again), SwitchToThread ...
+   ```
+
+   The time slice ran out for whichever spinner was on top. That spinner
+   came off the CPU, the one below it carried on spinning with a fresh
+   slice, and yielded again.
 3. A pool thread run from the UI thread's ordinary wait took a section in
    its own handler and then waited there for another one. The threads it
    ran in the meantime waited, in their handlers, for the section it held.
+4. On a slower host (an Apple Silicon Mac, emulating x86-64 with Unicorn),
+   a pool thread run from the UI thread's wait raised a CLR exception. In
+   the handler it waited for a background GC to finish. The GC thread
+   finished and set the event, but in the meantime another pool thread had
+   run on top of it, raised its own exception, and spun in its handler for
+   the GC's allocation lock:
+
+   ```
+   running [4100, 4148, 4140] levels [48c7e8f0] callback_depth 1
+   thread 4148:  RaiseException([e0434352, ...]) under way
+                 WaitForSingleObject([278, ffffffff]) under way
+   thread 4152:  SetEvent([278])            (the background GC, done)
+   thread 4140:  SwitchToThread / SleepEx(1) from 0x4035fe4b, forever
+   ```
+
+   4148's wait had ended, but 4148 could not return while 4140 sat on top
+   of it.
 
 Load matters because slices are measured in wall-clock time. On a busy
 host each 15 ms slice does less guest work, so it is more likely to end
@@ -164,18 +197,31 @@ ability to come off the CPU: the exception dispatch. When a thread raises
 an exception (`RaiseException`, `RtlRaiseException` or a CPU fault) while
 a thread beneath it might hold a lock it will need, it does not dispatch.
 It comes off the CPU first and raises the exception again when it next
-runs, at the bottom of a fresh run. "Might hold" means either of these:
+runs, at the bottom of a fresh run. "Might hold" means any of these:
 
 - a thread beneath it was preempted (stopped at an arbitrary point, so it
-  may hold anything), or
+  may hold anything);
 - a thread beneath it owns a critical section. OTW records the address of
   every section the program creates or waits for, and reads the owner
-  field there.
+  field there;
+- a thread other than the first one is beneath it. A thread that can come
+  off the CPU never runs others on top of itself, so such a thread is
+  inside a callback, for example in the middle of handling its own
+  exception (form 4).
 
-A thread run from an ordinary wait still dispatches at once. That
+A thread run directly from the first thread's ordinary wait still
+dispatches at once.
+
+Form 2 needed a separate change, to the yield itself. A thread that calls
+`Sleep(0)` or `SwitchToThread` while the first thread is preempted now
+comes off the CPU, if it can, instead of running the others on top of
+itself. The call is made again when the thread next runs, and then it
+returns at once. The spinners leave the host stack one by one, the
+preemption ends, and the UI thread goes on and releases its lock. That
 preserves the existing behaviour wherever it was not a problem.
 
-Putting an exception off for a held section needs a limit. A thread may
+Putting an exception off for a held section, or for a thread beneath
+that is inside a callback, needs a limit. A thread may
 legitimately hold a section while it waits for the very thread that is
 raising, and that thread then only ever runs on top of it. Without a limit
 it would be put off forever: a livelock instead of a deadlock. After one
@@ -184,7 +230,9 @@ limit, because it goes on by itself once the preemption ends.
 
 Under the same load as before (6 parallel instances, 14 busy loops,
 load average about 21), 18 of 18 instances kept their UI thread running.
-Before the fix, 2 to 5 of every 6 hung.
+Before the fix, 2 to 5 of every 6 hung. Form 4 needed the third rule; the
+first version of the fix, which did not have it, still hung on the Mac in
+2 of 3 runs.
 
 ## What it teaches
 
@@ -198,6 +246,9 @@ Before the fix, 2 to 5 of every 6 hung.
   words. Asking "does the thread beneath hold a lock?" only works for
   locks you track. Asking "was the thread beneath stopped somewhere
   arbitrary?" covers the rest.
+- A yield has to give the CPU away. If yielding means "run the others on
+  top of me", a spin loop never unwinds, and the thread it is waiting for
+  stays buried underneath it.
 - Move the blocking point, not the lock. Raising the exception again at
   the next run, at the bottom of the stack, made the nested case behave
   like the ordinary one.
