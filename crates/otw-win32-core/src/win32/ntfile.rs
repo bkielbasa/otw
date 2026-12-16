@@ -48,6 +48,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "UnmapViewOfFile2" => 3,
         "NtDuplicateObject" => 7,
         "NtSignalAndWaitForSingleObject" | "SignalObjectAndWait" => 4,
+        "NtQueryDirectoryFile" => 11,
         _ => return None,
     })
 }
@@ -256,12 +257,173 @@ pub fn unmap_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, view: u32) -> 
     kernel(ctx, memory, "UnmapViewOfFile", &[view]) != 0
 }
 
+const STATUS_NO_MORE_FILES: u32 = 0x8000_0006;
+const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
+const STATUS_NO_SUCH_FILE: u32 = 0xC000_000F;
+const STATUS_INVALID_INFO_CLASS: u32 = 0xC000_0003;
+
+/// Where a FILE_*_DIRECTORY_INFORMATION class has its fields: the
+/// FileName's offset, and whether it has the times, sizes and attributes
+/// (all but FileNamesInformation), the short name and FileId (EaSize
+/// stays 0).
+struct DirectoryClass {
+    name_at: usize,
+    full: bool,
+    short: bool,
+    id_at: Option<usize>,
+}
+
+fn directory_class(class: u32) -> Option<DirectoryClass> {
+    let c = |name_at, full, short, id_at| Some(DirectoryClass { name_at, full, short, id_at });
+    match class {
+        1 => c(64, true, false, None),      // FileDirectoryInformation
+        2 => c(68, true, false, None),      // FileFullDirectoryInformation
+        3 => c(94, true, true, None),       // FileBothDirectoryInformation
+        12 => c(12, false, false, None),    // FileNamesInformation
+        37 => c(104, true, true, Some(96)), // FileIdBothDirectoryInformation
+        38 => c(80, true, false, Some(72)), // FileIdFullDirectoryInformation
+        _ => None,
+    }
+}
+
+/// One entry of a directory listing in `class`'s layout, NextEntryOffset
+/// 0, its length a multiple of 8 when another follows.
+fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &std::fs::Metadata) -> Vec<u8> {
+    let units: Vec<u16> = String::from_utf8_lossy(name).encode_utf16().collect();
+    let mut bytes = vec![0u8; class.name_at + units.len() * 2];
+    bytes[4..8].copy_from_slice(&index.to_le_bytes());
+    let put32 = |bytes: &mut Vec<u8>, at: usize, value: u32| bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let put64 = |bytes: &mut Vec<u8>, at: usize, value: u64| bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    if class.full {
+        let (created, accessed, written) = crate::win32::kernel32::metadata_times(metadata);
+        for (at, time) in [(8, created), (16, accessed), (24, written), (32, written)] {
+            put64(&mut bytes, at, time);
+        }
+        let size = if metadata.is_dir() { 0 } else { metadata.len() };
+        put64(&mut bytes, 40, size);
+        put64(&mut bytes, 48, (size + 4095) & !4095);
+        put32(&mut bytes, 56, if metadata.is_dir() { 0x10 } else { 0x20 });
+        put32(&mut bytes, 60, units.len() as u32 * 2);
+    } else {
+        put32(&mut bytes, 8, units.len() as u32 * 2);
+    }
+    if class.short {
+        // No 8.3 name (ShortNameLength 0), as on a volume that makes none.
+        bytes[68] = 0;
+    }
+    if let Some(at) = class.id_at {
+        put64(&mut bytes, at, u64::from(index) + 1);
+    }
+    for (i, unit) in units.iter().enumerate() {
+        bytes[class.name_at + 2 * i..class.name_at + 2 * i + 2].copy_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+/// NtQueryDirectoryFile(folder, event, APC, APC context, &IO status,
+/// buffer, length, class, single entry, &file name, restart): the folder
+/// a handle has open (CreateFile with FILE_FLAG_BACKUP_SEMANTICS), a
+/// buffer of entries at a time, "." and ".." first (not in a drive's
+/// root), the rest in name order. The file name (wildcards as
+/// FindFirstFile's) is taken on the first call and on a restart; each
+/// call goes on where the last one stopped. .NET's Directory.GetFiles
+/// and EnumerateFiles list folders this way (FileFullDirectoryInformation;
+/// ILSpy looks for its plugins with it, #58).
+fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
+    let (handle, status_at, buffer, length, class) = (p(0), p(4), p(5), p(6) as usize, p(7));
+    let (single, file_name, restart) = (p(8) & 0xFF != 0, p(9), p(10) & 0xFF != 0);
+    let Some(layout) = directory_class(class) else {
+        return STATUS_INVALID_INFO_CLASS;
+    };
+    let Some(path) = ctx.shared.borrow().file_paths.get(&handle).cloned() else {
+        return STATUS_INVALID_HANDLE;
+    };
+    let fresh = restart || !ctx.shared.borrow().finds.contains_key(&handle);
+    if fresh {
+        let pattern = if file_name == 0 {
+            b"*".to_vec()
+        } else {
+            let ptr = memory.ptr_size();
+            let count = memory.read_bytes(file_name, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize);
+            let at = memory.read_ptr(file_name + ptr).unwrap_or(0) as u32;
+            let bytes = memory.read_bytes(at, count).unwrap_or_default();
+            let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let text = String::from_utf16_lossy(&units);
+            if text.is_empty() { b"*".to_vec() } else { text.into_bytes() }
+        };
+        let host = match crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::List) {
+            Ok(host) if host.is_dir() => host,
+            Ok(_) => return STATUS_INVALID_PARAMETER,
+            Err(code) => return status_of(code),
+        };
+        let root = path.len() <= 3;
+        let mut entries = crate::win32::slow::io(ctx, || {
+            let mut entries: Vec<(Vec<u8>, std::fs::Metadata)> = std::fs::read_dir(&host)
+                .map(|it| it.filter_map(Result::ok).filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), e.metadata().ok()?))).collect())
+                .unwrap_or_default();
+            entries.sort_by_key(|(name, _)| name.to_ascii_uppercase());
+            if !root {
+                let parent = host.parent().and_then(|parent| std::fs::metadata(parent).ok());
+                if let Ok(own) = std::fs::metadata(&host) {
+                    let mut dots = vec![(b".".to_vec(), own.clone())];
+                    dots.push((b"..".to_vec(), parent.unwrap_or(own)));
+                    dots.extend(entries);
+                    entries = dots;
+                }
+            }
+            entries
+        });
+        entries.retain(|(name, _)| crate::win32::kernel32::wildcard_match(&pattern, name));
+        if entries.is_empty() {
+            write_io_status(memory, status_at, STATUS_NO_SUCH_FILE, 0);
+            return STATUS_NO_SUCH_FILE;
+        }
+        ctx.shared.borrow_mut().finds.insert(handle, crate::win32::FindSearch { entries, next: 0 });
+    }
+    // As many entries as fit (one with `single`), each 8-aligned, linked
+    // by NextEntryOffset.
+    let mut out: Vec<u8> = Vec::new();
+    let mut last = None;
+    let mut shared = ctx.shared.borrow_mut();
+    let search = shared.finds.get_mut(&handle).expect("made above");
+    while let Some((name, metadata)) = search.entries.get(search.next) {
+        let entry = directory_entry(&layout, search.next as u32, name, metadata);
+        let start = (out.len() + 7) & !7;
+        if start + entry.len() > length {
+            break;
+        }
+        if let Some(previous) = last {
+            out.resize(start, 0);
+            let offset = (start - previous) as u32;
+            out[previous..previous + 4].copy_from_slice(&offset.to_le_bytes());
+        }
+        last = Some(start);
+        out.extend_from_slice(&entry);
+        search.next += 1;
+        if single {
+            break;
+        }
+    }
+    let done = search.next >= search.entries.len();
+    drop(shared);
+    if out.is_empty() {
+        let status = if done { STATUS_NO_MORE_FILES } else { STATUS_BUFFER_OVERFLOW };
+        write_io_status(memory, status_at, status, 0);
+        return status;
+    }
+    let _ = memory.write_bytes(buffer, &out);
+    write_io_status(memory, status_at, 0, out.len() as u64);
+    0
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let done = |status: u32| Some(ApiOutcome::wide(u64::from(status), count));
     match name {
+        "NtQueryDirectoryFile" => done(query_directory(ctx, memory, a)),
         // (&handle, access, attributes, &io status, allocation size, file
         // attributes, share, disposition, options, EA, EA length) and
         // NtOpenFile (&handle, access, attributes, &io status, share,
@@ -879,6 +1041,86 @@ mod tests {
         fn suspend_thread(&mut self) -> bool {
             true
         }
+    }
+
+    /// The names in a buffer of FileFullDirectoryInformation entries,
+    /// following NextEntryOffset, and each entry's (attributes, size).
+    fn listed(memory: &mut Worker, at: u32) -> Vec<(String, u32, u64)> {
+        let mut names = Vec::new();
+        let mut entry = at;
+        loop {
+            let next = memory.read_u32(entry).unwrap();
+            let length = memory.read_u32(entry + 60).unwrap() as usize;
+            let units: Vec<u16> = memory.read_bytes(entry + 68, length).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let size = u64::from_le_bytes(memory.read_bytes(entry + 40, 8).unwrap().try_into().unwrap());
+            names.push((String::from_utf16_lossy(&units), memory.read_u32(entry + 56).unwrap(), size));
+            assert_eq!(next % 8, 0, "8-aligned");
+            if next == 0 {
+                return names;
+            }
+            entry += next;
+        }
+    }
+
+    #[test]
+    fn nt_query_directory_file_lists_a_folder_a_buffer_at_a_time() {
+        // .NET's Directory.GetFiles (ILSpy's plugins, #58): a folder opened
+        // with FILE_FLAG_BACKUP_SEMANTICS, FileFullDirectoryInformation (2)
+        // into a buffer until STATUS_NO_MORE_FILES; "." and ".." first.
+        let drive = crate::win32::crt::TestDir::drive("nt-query-directory");
+        std::fs::create_dir_all(drive.join("App/Sub")).unwrap();
+        std::fs::write(drive.join("App/beta.txt"), b"12345").unwrap();
+        std::fs::write(drive.join("App/Alpha.Plugin.dll"), b"MZ").unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Worker(vec![0; 0x4000]);
+        let folder = crate::win32::crt::register_file(&ctx, std::fs::File::open(drive.join("App")).unwrap());
+        ctx.shared.borrow_mut().file_paths.insert(folder, b"C:\\App".to_vec());
+        let query = |memory: &mut Worker, length: u64, single: u64, name: u64, restart: u64| {
+            super::call(&ctx, memory, "NtQueryDirectoryFile", &[folder as u64, 0, 0, 0, 0x100, 0x1000, length, 2, single, name, restart]).unwrap().wide.unwrap() as u32
+        };
+        assert_eq!(query(&mut memory, 0x2000, 0, 0, 0), 0);
+        let written = memory.read_u64(0x108).unwrap();
+        assert!(written > 0 && written <= 0x2000);
+        let names = listed(&mut memory, 0x1000);
+        let names: Vec<(&str, u32, u64)> = names.iter().map(|(n, a, s)| (n.as_str(), *a, *s)).collect();
+        assert_eq!(names, [(".", 0x10, 0), ("..", 0x10, 0), ("Alpha.Plugin.dll", 0x20, 2), ("beta.txt", 0x20, 5), ("Sub", 0x10, 0)]);
+        // All of it was given: no more.
+        assert_eq!(query(&mut memory, 0x2000, 0, 0, 0), STATUS_NO_MORE_FILES);
+        assert_eq!(memory.read_u32(0x100), Some(STATUS_NO_MORE_FILES));
+        // Again from the start, one at a time; a buffer too small for the
+        // next entry keeps it for the next call.
+        assert_eq!(query(&mut memory, 0x2000, 1, 0, 1), 0);
+        assert_eq!(listed(&mut memory, 0x1000)[0].0, ".");
+        assert_eq!(query(&mut memory, 0x2000, 1, 0, 0), 0);
+        assert_eq!(listed(&mut memory, 0x1000)[0].0, "..");
+        assert_eq!(query(&mut memory, 40, 0, 0, 0), STATUS_BUFFER_OVERFLOW);
+        assert_eq!(query(&mut memory, 0x2000, 1, 0, 0), 0);
+        assert_eq!(listed(&mut memory, 0x1000)[0].0, "Alpha.Plugin.dll");
+        // A file name with wildcards, taken on a restart.
+        let pattern: Vec<u8> = "*.plugin.dll".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        memory.write_bytes(0x300, &pattern).unwrap();
+        memory.write_bytes(0x200, &(pattern.len() as u16).to_le_bytes()).unwrap();
+        memory.write_bytes(0x202, &(pattern.len() as u16).to_le_bytes()).unwrap();
+        memory.write_bytes(0x208, &0x300u64.to_le_bytes()).unwrap();
+        assert_eq!(query(&mut memory, 0x2000, 0, 0x200, 1), 0);
+        assert_eq!(listed(&mut memory, 0x1000).len(), 1);
+        assert_eq!(query(&mut memory, 0x2000, 0, 0, 0), STATUS_NO_MORE_FILES);
+        // Nothing that matches: STATUS_NO_SUCH_FILE.
+        let none: Vec<u8> = "*.exe".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        memory.write_bytes(0x300, &none).unwrap();
+        memory.write_bytes(0x200, &(none.len() as u16).to_le_bytes()).unwrap();
+        assert_eq!(query(&mut memory, 0x2000, 0, 0x200, 1), STATUS_NO_SUCH_FILE);
+        // Other classes: FileNamesInformation's name at 12; an unknown class.
+        let names = super::call(&ctx, &mut memory, "NtQueryDirectoryFile", &[folder as u64, 0, 0, 0, 0x100, 0x1000, 0x2000, 12, 1, 0, 1]).unwrap().wide.unwrap();
+        assert_eq!((names, memory.read_u32(0x1008), memory.read_bytes(0x100C, 2)), (0, Some(2), Some(vec![b'.', 0])));
+        assert_eq!(super::call(&ctx, &mut memory, "NtQueryDirectoryFile", &[folder as u64, 0, 0, 0, 0x100, 0x1000, 0x2000, 99, 0, 0, 1]).unwrap().wide, Some(u64::from(STATUS_INVALID_INFO_CLASS)));
+        // Not an open handle.
+        assert_eq!(super::call(&ctx, &mut memory, "NtQueryDirectoryFile", &[0x1234, 0, 0, 0, 0x100, 0x1000, 0x2000, 2, 0, 0, 1]).unwrap().wide, Some(u64::from(STATUS_INVALID_HANDLE)));
+        // Closed, the folder's place in its listing goes with it: a handle
+        // given the same number later starts afresh.
+        assert!(ctx.shared.borrow().finds.contains_key(&folder));
+        win32(&ctx, &mut memory, "CloseHandle", &[folder]);
+        assert!(!ctx.shared.borrow().finds.contains_key(&folder));
     }
 
     #[test]

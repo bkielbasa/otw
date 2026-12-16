@@ -388,7 +388,7 @@ pub(crate) fn metadata_times(metadata: &std::fs::Metadata) -> (u64, u64, u64) {
     )
 }
 
-fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
+pub(crate) fn wildcard_match(pattern: &[u8], name: &[u8]) -> bool {
     let pattern = pattern.to_ascii_lowercase();
     let name = name.to_ascii_lowercase();
     // "*.*" matches names without a dot too, as on FAT.
@@ -1079,6 +1079,8 @@ pub fn dispatch(
                 let mut shared = ctx.shared.borrow_mut();
                 shared.file_paths.remove(&args[0]);
                 shared.own_inheritable.remove(&args[0]);
+                // A folder's listing NtQueryDirectoryFile was going through.
+                shared.finds.remove(&args[0]);
             }
             let closed = crt::close_file(ctx, args[0]);
             if !closed && name == "CloseHandle" && crate::win32::sync::was_closed(ctx, args[0]) {
