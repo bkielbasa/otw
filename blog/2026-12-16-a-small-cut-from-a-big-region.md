@@ -1,8 +1,8 @@
 ---
 title: "A 64 KiB cut from a 3 GiB region: how one small unmap in Unicorn cost 40 ms on every CPU"
 date: 2026-12-16
-issue: [491]
-tags: [emulation, unicorn, qemu, performance, concurrency, locking, debugging, dotnet]
+issue: [491, 522]
+tags: [emulation, unicorn, qemu, performance, concurrency, locking, debugging, dotnet, firefox]
 description: "Unicorn unmaps part of a region by unmapping all of it and mapping the rest back, flushing page by page. With a CPU per guest thread and a lock held while catching up, .NET's code views stalled ILSpy for good."
 ---
 
@@ -155,6 +155,113 @@ Three changes, each pinned by a unit test:
 With them, ILSpy's test passes with a CPU per thread (2 of 2, 11 and 12
 minutes on a loaded 20-core host, against never finishing before).
 
+## The catch: a flush that assumes one region
+
+Splitting the pool broke something else, and only a measurement showed
+it. With a CPU per thread, Firefox's start-up test failed 9 times in 12 on
+the branch against 1 in 12 on the base, alternating runs on the same host:
+access violations inside the JavaScript JIT's code, at pointers such as
+`0xfffe00007b77cfc8` and `0xfff9000000000118`. Those are SpiderMonkey's
+boxed values (the top bits are the type tag), dereferenced as if they were
+addresses: code was running that no longer matched the data it was given.
+
+Each emulated CPU keeps its own translations of guest code, so when one
+thread rewrites code, every other CPU must drop its translations of those
+bytes. OTW does that with `uc_ctl_remove_cache(start, end)`. Inside
+Unicorn that call turns only `start` into its RAM offset (the `ram_addr_t`
+QEMU indexes translations by) and then drops the translations of
+`[offset, offset + (end - start))`:
+
+```c
+start = get_page_addr_code(env, start_addr);   /* the first address only */
+end = start + len;
+tb_invalidate_phys_range(uc, start, end);
+```
+
+That is right only if the guest range is one contiguous block of
+Unicorn's RAM, which it is inside one region. Two regions next to each
+other in the guest are two RAM blocks, and Unicorn places blocks wherever
+a gap fits, more so once holes have been cut and remainders mapped back:
+
+```mermaid
+flowchart LR
+    subgraph guest["guest addresses"]
+        A["region A<br/>0x4000_0000 .. +64 MiB"] --- B["region B<br/>next 64 MiB"]
+    end
+    subgraph ram["Unicorn RAM offsets"]
+        RA["A's block"] --- RX["some other block"] --- RB["B's block"]
+    end
+    A --> RA
+    B --> RB
+    F["flush A's last page .. B's first page"] -. "computed from A's offset + length" .-> RX
+```
+
+A flush crossing from A into B dropped translations in some unrelated
+block and kept B's stale ones. The same function also runs when a region
+is unmapped, and it has a second blind spot: it finds the first page
+through the CPU's TLB, as if fetching code there. Where the TLB will not
+let that page be fetched (OTW keeps data from running with a TLB fill
+hook, and a JIT's pages are not executable while it writes them), the
+lookup faults, the fault is swallowed, and nothing at all is dropped.
+
+With one 3 GiB region the first problem almost never came up; with 48
+regions of 64 MiB, flushes crossed a boundary often enough to matter.
+
+The fix went into the vendored Unicorn: `uc_invalidate_tb` now looks the
+range up in the sorted list of mapped regions, and drops each region's
+part at that region's own RAM offsets, without the TLB. Two unit tests pin
+it, each failing on the old function: code in the second of two adjacent
+regions (with a third block placed between them in RAM) runs anew after a
+flush that starts in the first; and code rewritten while its page is not
+executable, flushed with the CPU stopped on that page, runs anew once the
+page is executable again.
+
+That halved the failures but did not bring them down to the base's rate.
+The rest came from something the big region had been hiding. An x86 JIT
+does not have to call `FlushInstructionCache`: the hardware keeps the
+instruction cache coherent. SpiderMonkey makes its code writable, writes
+it, and makes it executable again. Each emulated CPU notices its own
+writes to translated code, but not another CPU's; OTW's protection change
+flushed every CPU's TLB, which leaves the translations, and the blocks
+chained straight to them, in place.
+
+So why did the base mostly work? Because with the pool in one 3 GiB
+region, every view cut (every `MapViewOfFile` there) unmapped the whole
+region on every CPU, and the unmap dropped every translation in the pool.
+Stale JIT code was wiped clean several times a second, by accident. Cut
+the region into 64 MiB pieces and each cut drops one piece's
+translations; the stale code elsewhere lives on.
+
+```mermaid
+sequenceDiagram
+    participant J as JIT thread (CPU 1)
+    participant O as other thread (CPU 2)
+    J->>J: VirtualProtect(code, RW)
+    J->>J: write new code
+    J->>J: VirtualProtect(code, RX)
+    Note over O: TLB flushed, old translation kept
+    O->>O: jumps into the code: runs the OLD translation
+    Note over J,O: before: a view cut nearby dropped all pool translations on every CPU, hiding this
+```
+
+The fix is to treat a change to code's protection as what it is in a
+W^X JIT, the edge of a rewrite: every CPU drops its translations of the
+range, through the same change log that carries unmaps.
+
+With both fixes, the last measurement ran the branch and the base side
+by side on the same host, 12 runs each: the branch failed 0 times, the
+base 2 (a handled access violation still shows up in the log of some
+passing runs on both sides; Firefox's own exception handlers deal with
+it).
+
+| Firefox start-up, a CPU per thread, 12 runs | failed |
+|---|---|
+| base (one 3 GiB pool region) | 1 and 2 (two sessions) |
+| 64 MiB regions, nothing else | 4 (of 12) |
+| 64 MiB regions + catch-up changes | 9 |
+| + `uc_invalidate_tb` by region | 4-5 |
+| + protection change drops translations on every CPU | 0 |
+
 ## What it teaches
 
 - **In Unicorn (and QEMU's memory API under it), cost follows regions, not
@@ -162,6 +269,19 @@ minutes on a loaded 20-core host, against never finishing before).
   the whole region, and every map or unmap re-renders the flat view of all
   regions. If you map one huge region and then punch holes in it, map it as
   moderate chunks instead.
+- **Check what an API assumes about the regions it is given.** Unicorn's
+  `uc_ctl_remove_cache` takes a guest range but treats it as one block of
+  its own RAM, found through the TLB. It is right for one executable
+  region and quietly wrong across two, or when the first page may not be
+  fetched.
+- **A coarse flush can hide a missing fine one.** Dropping all of a huge
+  region's translations on every unmap made a missing cross-CPU
+  invalidation invisible; making the unmap precise exposed it. When an
+  optimisation makes a cache flush narrower, look for whoever relied on
+  the wide one.
+- **Measure a "pure performance" change for correctness too.** The
+  64 MiB regions passed every unit test; alternating runs of a real
+  program on the base and the branch are what showed the stale code.
 - **Replicated state multiplies every change by the number of replicas.**
   One emulated CPU per thread means one copy of the memory map per thread;
   a change that was cheap once is paid N times.
