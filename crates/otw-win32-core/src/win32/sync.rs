@@ -14,7 +14,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory, ThreadRun};
 
@@ -147,6 +147,13 @@ pub struct SyncState {
     slice_start: Option<std::time::Instant>,
     /// The main thread is letting others run.
     preempting: bool,
+    /// The critical sections the program made (InitializeCriticalSection)
+    /// or waited for, by address: where `held_beneath` looks for one a
+    /// thread under the running one on the host stack holds (#475).
+    sections: BTreeSet<u32>,
+    /// Threads whose exception is put off for a section held under them
+    /// (`put_off_dispatch`), and since when.
+    put_off_since: HashMap<u32, std::time::Instant>,
     /// A thread that kept the CPU inside a callback the subsystem made
     /// (it cannot come off the CPU there): the thread, the callback's
     /// outermost level, and since when.
@@ -1575,6 +1582,95 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     false
 }
 
+/// Whether the running thread, about to dispatch an exception, comes off
+/// the CPU instead, to raise it when it next runs. It does, where it can
+/// come off, while a thread under it on the host stack may hold a lock it
+/// will want: one that was preempted (`preempt`: stopped anywhere, holding
+/// any lock), or one that holds a critical section.
+///
+/// The dispatch calls the program's handlers from the subsystem: inside
+/// them the thread cannot come off the CPU, and what it waits for there
+/// it waits for with every thread under it stopped until it returns.
+/// ILSpy's first thread, its slice up at a HeapAlloc, VirtualAlloc or
+/// MultiByteToWideChar inside one of CoreCLR's locks (a critical section,
+/// the GC's allocation spin lock), let thread-pool threads run nested in
+/// that call; each loaded an assembly, caught the BadImageFormatException
+/// a native DLL gave and, in its handler, waited for that lock. Or the
+/// first of them, run from the first thread's wait, took a section in its
+/// handler and waited there for another, and the others it ran meanwhile
+/// waited in their handlers for the one it held. All waited for good, and
+/// the window stayed empty (#475).
+///
+/// Put off for a section, it is for `PUT_OFF_LIMIT` at most: a thread
+/// may hold a section and wait for the one raising, which then runs only
+/// over it; that wait would never end. (A preempted thread goes on by
+/// itself: the one raising runs elsewhere afterwards.)
+pub fn put_off_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    let thread = memory.current_thread();
+    let preempted = ctx.shared.borrow().sync.preempting;
+    if !preempted {
+        if !held_beneath(ctx, memory) {
+            ctx.shared.borrow_mut().sync.put_off_since.remove(&thread);
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let since = *ctx.shared.borrow_mut().sync.put_off_since.entry(thread).or_insert(now);
+        if now.duration_since(since) >= PUT_OFF_LIMIT {
+            ctx.shared.borrow_mut().sync.put_off_since.remove(&thread);
+            if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+                eprintln!("[thread] {} raises its exception after all: the section under it is still held (#475)", thread_label(thread));
+            }
+            return false;
+        }
+    }
+    let put_off = memory.suspend_thread();
+    if !put_off {
+        ctx.shared.borrow_mut().sync.put_off_since.remove(&thread);
+    } else if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+        let why = if preempted { "a thread under it was preempted" } else { "a thread under it holds a critical section" };
+        eprintln!("[thread] {} puts its exception off: {why} (#475)", thread_label(thread));
+    }
+    put_off
+}
+
+/// How long an exception is put off for a critical section held under
+/// the thread raising it (`put_off_dispatch`).
+const PUT_OFF_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether a thread under the running one on the host stack holds one of
+/// the critical sections the process knows of (`SyncState::sections`):
+/// its owner field names the thread. A section whose memory is gone is
+/// forgotten.
+pub fn held_beneath(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    use crate::win32::native::{CS_OWNER, CS_RECURSION};
+    let beneath = memory.threads_beneath();
+    if beneath.is_empty() {
+        return false;
+    }
+    let sections: Vec<u32> = ctx.shared.borrow().sync.sections.iter().copied().collect();
+    let mut gone = Vec::new();
+    let mut held = false;
+    for section in sections {
+        match memory.read_u32(section + CS_OWNER) {
+            Some(owner) if owner != 0 && beneath.contains(&owner) => {
+                if memory.read_u32(section + CS_RECURSION).unwrap_or(0) > 0 {
+                    held = true;
+                    break;
+                }
+            }
+            Some(_) => {}
+            None => gone.push(section),
+        }
+    }
+    if !gone.is_empty() {
+        let mut shared = ctx.shared.borrow_mut();
+        for section in gone {
+            shared.sync.sections.remove(&section);
+        }
+    }
+    held
+}
+
 /// How long a thread of a 64-bit process keeps the CPU before it gives it
 /// up at its next API call: 15 ms, or OTW_SLICE_MS (to shake out bugs
 /// that depend on where threads change places, #124).
@@ -2472,8 +2568,10 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     };
     let began = std::time::Instant::now();
     let mut reported = false;
-    // Whether it said it cannot end (#274).
+    // Whether it said it cannot end (#274), or that the section it waits
+    // for is held under it (#475).
     let mut stuck_told = false;
+    let mut owner_told = false;
     // What wakes this wait (registered before each look at the state).
     // (On the stack for a wait on a few handles: a list on the heap for
     // each wait was a turn at the bare-metal heap's lock, #394.)
@@ -2611,6 +2709,22 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if memory.suspend_thread() {
             ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
             return Outcome::Suspended;
+        }
+        if !owner_told && wait.section != 0 {
+            // A section held by a thread under this one on the host stack
+            // (which goes on only once this one returns), waited for where
+            // this one cannot come off the CPU: it never comes (#475).
+            let owner = memory.read_u32(wait.section + crate::win32::native::CS_OWNER).unwrap_or(0);
+            if owner != 0 && memory.threads_beneath().contains(&owner) {
+                owner_told = true;
+                eprintln!(
+                    "[thread] {} waits for section {:#x} for good: its owner, thread {owner}, is under it on the host stack {:?} and goes on only once it returns, and it cannot come off the CPU (levels {:?}) (#475)",
+                    thread_label(thread),
+                    wait.section,
+                    memory.threads_beneath(),
+                    memory.callback_levels()
+                );
+            }
         }
         let doing = std::doing("wait: other threads");
         if run_ready_threads(ctx, memory) {
@@ -3397,9 +3511,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let mut section = vec![0u8; if memory.ptr_size() == 8 { 40 } else { 24 }];
             section[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
             let _ = memory.write_bytes(args[0], &section);
+            ctx.shared.borrow_mut().sync.sections.insert(args[0]);
             ok(1)
         }
-        "DeleteCriticalSection" => ok(0),
+        "DeleteCriticalSection" => {
+            ctx.shared.borrow_mut().sync.sections.remove(&args[0]);
+            ok(0)
+        }
         // The owner is taken and given back at once (compare-exchange):
         // 64-bit programs do both in their own code (native.rs), coming
         // here only to wait, or to wake the threads waiting here (counted
@@ -3408,6 +3526,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             use crate::win32::native::{cs_waiters, CS_OWNER, CS_RECURSION};
             let section = args[0];
             let waiters = section + cs_waiters(memory.ptr_size());
+            // (One the program set up itself, without the call: known now.)
+            ctx.shared.borrow_mut().sync.sections.insert(section);
             loop {
                 match memory.compare_exchange_u32(section + CS_OWNER, 0, thread) {
                     Some(Ok(_)) => {
@@ -4033,6 +4153,132 @@ mod tests {
         ctx.shared.borrow_mut().sync.preempting = true;
         ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
         assert!(!preempt(&ctx, &mut spinning));
+    }
+
+    #[test]
+    fn an_exception_raised_in_another_threads_preemption_is_put_off() {
+        // #475: ILSpy's first thread, its slice up at a call it made inside
+        // one of CoreCLR's locks, let thread-pool threads run nested in
+        // that call. Each raised a BadImageFormatException, and in the
+        // handlers the dispatch called (where it cannot come off the CPU)
+        // waited for that lock for good. Raised there, the exception is
+        // put off: the thread comes off the CPU before anything is
+        // dispatched, and raises it again when it next runs.
+        let ctx = ApiContext::default();
+        let mut threads = Threads {
+            memory: Flat(vec![0; 0x100], 1, 0),
+            ctx: &ctx,
+            waiting: vec![2],
+            run: |ctx, threads| {
+                assert!(ctx.shared.borrow().sync.preempting);
+                for name in ["RaiseException", "RtlRaiseException", "OTW_DispatchException64"] {
+                    let before = threads.memory.0.clone();
+                    let outcome = crate::win32::seh64::call(ctx, threads, name, &[0xE043_4352, 0, 0, 0]).unwrap();
+                    assert_eq!(outcome.exit_code, None, "{name}");
+                    assert_eq!(threads.memory.0, before, "{name}: nothing was dispatched");
+                }
+                threads.write_u32(0x40, 1).unwrap();
+                ThreadRun::Waiting
+            },
+        };
+        ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+        assert!(!preempt(&ctx, &mut threads), "the first thread stays on the CPU");
+        assert_eq!(threads.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "thread 2 ran, and its exceptions were put off");
+        assert!(!ctx.shared.borrow().sync.preempting);
+    }
+
+    #[test]
+    fn an_exception_is_dispatched_at_once_outside_a_preemption_or_where_the_thread_cannot_come_off() {
+        // Run from another thread's wait, the thread under it is where it
+        // chose to wait: the exception is dispatched there. So it is by a
+        // thread that cannot come off the CPU (the first thread, or one
+        // inside a callback).
+        let ctx = ApiContext::default();
+        let mut threads = Threads { memory: Flat(vec![0; 0x100], 2, 0), ctx: &ctx, waiting: vec![], run: |_, _| ThreadRun::Waiting };
+        assert!(!put_off_dispatch(&ctx, &mut threads));
+        ctx.shared.borrow_mut().sync.preempting = true;
+        threads.memory.1 = 1;
+        assert!(!put_off_dispatch(&ctx, &mut threads));
+        threads.memory.1 = 2;
+        let mut in_callback = InCallback { threads, levels: vec![0x5440_f9d8] };
+        assert!(!put_off_dispatch(&ctx, &mut in_callback));
+        assert!(put_off_dispatch(&ctx, &mut in_callback.threads));
+    }
+
+    #[test]
+    fn an_exception_raised_over_a_thread_holding_a_critical_section_is_put_off() {
+        // #475, the other way: a thread-pool thread run from the first
+        // thread's wait took a section in the handler of its exception and
+        // waited there for another; the threads it ran meanwhile raised
+        // theirs and, in their handlers, waited for the one it held, for
+        // good. While a thread under it holds a section, the exception is
+        // put off.
+        struct Over {
+            memory: Flat,
+            beneath: Vec<u32>,
+        }
+        impl GuestMemory for Over {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.memory.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.memory.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.memory.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn current_thread(&self) -> u32 {
+                self.memory.1
+            }
+            fn threads_beneath(&self) -> Vec<u32> {
+                self.beneath.clone()
+            }
+            fn suspend_thread(&mut self) -> bool {
+                true
+            }
+        }
+        const SECTION: u32 = 0x80;
+        let ctx = ApiContext::default();
+        let mut over = Over { memory: Flat(vec![0; 0x100], 4168, 0), beneath: vec![4100] };
+        let call = |over: &mut Over, thread: u32, name: &str| {
+            let running = std::mem::replace(&mut over.memory.1, thread);
+            dispatch(&ctx, over, name, &[SECTION]).unwrap();
+            over.memory.1 = running;
+        };
+        call(&mut over, 4168, "InitializeCriticalSection");
+        call(&mut over, 4168, "EnterCriticalSection");
+        // Thread 4164, run nested in 4168's wait.
+        over.memory.1 = 4164;
+        over.beneath = vec![4100, 4168];
+        assert!(held_beneath(&ctx, &mut over));
+        assert!(put_off_dispatch(&ctx, &mut over));
+        // Still held a while later (4168 waits for 4164, say): raised
+        // after all.
+        ctx.shared.borrow_mut().sync.put_off_since.insert(4164, std::time::Instant::now() - PUT_OFF_LIMIT);
+        assert!(!put_off_dispatch(&ctx, &mut over));
+        assert!(put_off_dispatch(&ctx, &mut over), "the next exception is put off again");
+        // Given back, the exception is dispatched at once.
+        call(&mut over, 4168, "LeaveCriticalSection");
+        assert!(!held_beneath(&ctx, &mut over));
+        assert!(!put_off_dispatch(&ctx, &mut over));
+        // Held by the raising thread itself: dispatched too.
+        call(&mut over, 4164, "EnterCriticalSection");
+        assert!(!held_beneath(&ctx, &mut over));
+        // A deleted section, or one whose memory is gone, is forgotten.
+        call(&mut over, 4164, "LeaveCriticalSection");
+        call(&mut over, 4164, "DeleteCriticalSection");
+        assert!(ctx.shared.borrow().sync.sections.is_empty());
+        ctx.shared.borrow_mut().sync.sections.insert(0x1000);
+        assert!(!held_beneath(&ctx, &mut over));
+        assert!(ctx.shared.borrow().sync.sections.is_empty());
+        // A section the program set up itself is known once a thread waits
+        // for it (or, in a 32-bit program, takes it).
+        call(&mut over, 4168, "EnterCriticalSection");
+        assert!(ctx.shared.borrow().sync.sections.contains(&SECTION));
+        assert!(held_beneath(&ctx, &mut over));
     }
 
     #[test]

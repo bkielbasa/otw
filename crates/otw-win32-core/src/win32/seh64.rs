@@ -1390,6 +1390,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
+    // Raised in another thread's preemption: the thread comes off the CPU
+    // and raises it when it next runs (#475).
+    if matches!(name, "OTW_DispatchException64" | "RaiseException" | "RtlRaiseException") && super::sync::put_off_dispatch(ctx, memory) {
+        return Some(ApiOutcome::new(0, count));
+    }
     match name {
         "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0) as u32, arg(1) as u32, count)),
         // The whole address: a filter above 4 GiB is called there (#271).
