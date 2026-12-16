@@ -4,8 +4,9 @@
 //! registry ask it, in the kernel, so programs cannot go around it.
 //!
 //! Files on drive C::
-//! - `C:\WINDOWS\system32\config` (the account store) and the registry's
-//!   own file are the kernel's: nobody may open them, elevated or not.
+//! - `C:\WINDOWS\system32\config` (the account store, the Bluetooth link
+//!   keys) and the registry's own file are the kernel's: nobody may open
+//!   them, elevated or not.
 //! - `C:\WINDOWS`, `C:\Program Files` and `C:\Program Files (x86)`: anyone
 //!   may read; only an elevated process may create, change, rename or
 //!   delete. Likewise the top-level folders themselves (and `C:\Users`).
@@ -836,6 +837,21 @@ mod tests {
         }
         // The folder above is the system's like the rest.
         assert_eq!(check(&alice(), List, "C:\\WINDOWS\\system32"), Decision::Allow);
+    }
+
+    #[test]
+    fn the_bluetooth_link_keys_are_nobodys() {
+        // The kernel's Bluetooth host keeps the paired devices' keys here
+        // (baremetal/src/bluetooth/keys.rs, `PATH`); on Windows they are
+        // under HKLM\SYSTEM\…\BTHPORT\Parameters\Keys, SYSTEM's alone (#539).
+        let keys = r"C:\WINDOWS\system32\config\BTHPORT";
+        let elevated = user("Root", 1, true, true);
+        assert!(elevated.elevated);
+        for token in [alice(), elevated] {
+            for op in [Read, List, Write, Delete] {
+                assert_eq!(check(&token, op, keys), Decision::Deny, "{op:?}");
+            }
+        }
     }
 
     #[test]

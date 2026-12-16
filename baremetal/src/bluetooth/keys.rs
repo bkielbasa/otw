@@ -1,7 +1,15 @@
 //! The paired devices and their keys, kept on drive C: so that they
-//! reconnect after a restart (`C:\ProgramData\OTW\Bluetooth\devices.txt`).
+//! reconnect after a restart (`C:\WINDOWS\system32\config\BTHPORT`).
 //! A line per device, its fields separated by tabs; lines not understood
 //! are skipped. Pure: what is read and written is tested.
+//!
+//! The keys let whoever has them pose as a paired keyboard or read its
+//! traffic. Windows keeps them under
+//! `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Keys`,
+//! which only SYSTEM may read; here they are in the kernel's own folder,
+//! which no program may open, elevated or not (`access`, #539). Before
+//! that they were in `C:\ProgramData\OTW\Bluetooth\devices.txt`, which
+//! every user could read: [`load`] moves such a store over.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -11,7 +19,51 @@ use super::smp::Bond;
 use super::{Address, DeviceKind};
 
 /// Where the store is kept (as the kernel's file system names it).
-pub const PATH: &str = "/C/ProgramData/OTW/Bluetooth/devices.txt";
+pub const PATH: &str = "/C/WINDOWS/system32/config/BTHPORT";
+
+/// Where it was kept before #539, readable by every user.
+pub const OLD_PATH: &str = "/C/ProgramData/OTW/Bluetooth/devices.txt";
+
+/// The folders [`PATH`] is in, outermost first.
+const FOLDERS: [&str; 3] = ["/C/WINDOWS", "/C/WINDOWS/system32", "/C/WINDOWS/system32/config"];
+
+/// What the store needs of the kernel's file system.
+pub trait Files {
+    fn read(&self, path: &str) -> Option<Vec<u8>>;
+    fn write(&self, path: &str, data: &[u8]) -> bool;
+    fn exists(&self, path: &str) -> bool;
+    fn create_dir(&self, path: &str) -> bool;
+    fn remove(&self, path: &str) -> bool;
+}
+
+/// Keep the store's text at [`PATH`].
+pub fn save(files: &dyn Files, text: &str) -> bool {
+    for dir in FOLDERS {
+        if !files.exists(dir) {
+            files.create_dir(dir);
+        }
+    }
+    files.write(PATH, text.as_bytes())
+}
+
+/// The store's text at start, if there is one. A store still at
+/// [`OLD_PATH`] is moved to [`PATH`] first (and removed from the old place
+/// only once it is kept in the new one), so the devices paired before stay
+/// paired; a copy left at the old place beside a new store is removed.
+pub fn load(files: &dyn Files) -> Option<String> {
+    let text = |bytes: Vec<u8>| String::from_utf8(bytes).ok();
+    if let Some(store) = files.read(PATH) {
+        if files.exists(OLD_PATH) {
+            files.remove(OLD_PATH);
+        }
+        return text(store);
+    }
+    let old = text(files.read(OLD_PATH)?)?;
+    if save(files, &old) {
+        files.remove(OLD_PATH);
+    }
+    Some(old)
+}
 
 /// A paired device.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,7 +208,87 @@ fn parse_line(line: &str) -> Option<Paired> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::collections::BTreeMap;
     use alloc::vec;
+    use core::cell::RefCell;
+
+    /// Files and folders in memory; `read_only` fails every write.
+    #[derive(Default)]
+    struct Disk {
+        files: RefCell<BTreeMap<String, Vec<u8>>>,
+        dirs: RefCell<Vec<String>>,
+        read_only: bool,
+    }
+
+    impl Files for Disk {
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            self.files.borrow().get(path).cloned()
+        }
+        fn write(&self, path: &str, data: &[u8]) -> bool {
+            let parent = &path[..path.rfind('/').unwrap()];
+            if self.read_only || !self.dirs.borrow().iter().any(|d| d == parent) {
+                return false;
+            }
+            self.files.borrow_mut().insert(path.into(), data.into());
+            true
+        }
+        fn exists(&self, path: &str) -> bool {
+            self.files.borrow().contains_key(path) || self.dirs.borrow().iter().any(|d| d == path)
+        }
+        fn create_dir(&self, path: &str) -> bool {
+            self.dirs.borrow_mut().push(path.into());
+            true
+        }
+        fn remove(&self, path: &str) -> bool {
+            self.files.borrow_mut().remove(path).is_some()
+        }
+    }
+
+    const STORE: &str = "classic\t01:02:03:04:05:06\t000102030405060708090a0b0c0d0e0f\t4\t0\tKeys\n";
+
+    #[test]
+    fn the_keys_are_kept_in_the_kernels_own_folder() {
+        // The folder `access` refuses every program, elevated or not
+        // (`access::tests::the_bluetooth_link_keys_are_nobodys`).
+        assert_eq!(PATH, "/C/WINDOWS/system32/config/BTHPORT");
+        let disk = Disk::default();
+        assert!(save(&disk, STORE), "the folders are made");
+        assert_eq!(disk.read(PATH).as_deref(), Some(STORE.as_bytes()));
+        assert_eq!(load(&disk).as_deref(), Some(STORE));
+        assert!(!disk.exists(OLD_PATH));
+    }
+
+    #[test]
+    fn a_store_in_the_old_place_is_moved() {
+        let disk = Disk::default();
+        disk.files.borrow_mut().insert(OLD_PATH.into(), STORE.into());
+        assert_eq!(load(&disk).as_deref(), Some(STORE), "the devices paired before stay paired");
+        assert_eq!(disk.read(PATH).as_deref(), Some(STORE.as_bytes()));
+        assert!(!disk.exists(OLD_PATH), "no copy is left where every user may read it");
+        assert_eq!(read(&load(&disk).unwrap()).len(), 1);
+    }
+
+    #[test]
+    fn the_old_store_stays_until_the_new_one_is_kept() {
+        let disk = Disk { read_only: true, ..Disk::default() };
+        disk.files.borrow_mut().insert(OLD_PATH.into(), STORE.into());
+        assert_eq!(load(&disk).as_deref(), Some(STORE));
+        assert!(disk.exists(OLD_PATH), "not lost when it could not be moved");
+    }
+
+    #[test]
+    fn a_new_store_wins_over_an_old_copy() {
+        let disk = Disk::default();
+        save(&disk, STORE);
+        disk.files.borrow_mut().insert(OLD_PATH.into(), b"stale".to_vec());
+        assert_eq!(load(&disk).as_deref(), Some(STORE));
+        assert!(!disk.exists(OLD_PATH));
+    }
+
+    #[test]
+    fn no_store_is_none() {
+        assert_eq!(load(&Disk::default()), None);
+    }
 
     #[test]
     fn devices_survive_being_written_and_read_back() {

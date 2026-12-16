@@ -159,15 +159,30 @@ impl Adapter {
     }
 }
 
+/// The kernel's file system, for the store of paired devices.
+struct Disk;
+
+impl keys::Files for Disk {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        otw_vm::platform::system().read_file(path)
+    }
+    fn write(&self, path: &str, data: &[u8]) -> bool {
+        otw_vm::platform::system().write_file(path, data)
+    }
+    fn exists(&self, path: &str) -> bool {
+        otw_vm::platform::system().info(path).is_some()
+    }
+    fn create_dir(&self, path: &str) -> bool {
+        otw_vm::platform::system().create_dir(path)
+    }
+    fn remove(&self, path: &str) -> bool {
+        otw_vm::platform::system().remove(path)
+    }
+}
+
 /// Keep the store of paired devices.
 fn save(text: &str) {
-    let system = otw_vm::platform::system();
-    for dir in ["/C/ProgramData", "/C/ProgramData/OTW", "/C/ProgramData/OTW/Bluetooth"] {
-        if system.info(dir).is_none() {
-            system.create_dir(dir);
-        }
-    }
-    if !system.write_file(keys::PATH, text.as_bytes()) {
+    if !keys::save(&Disk, text) {
         log!("OTW kernel: Bluetooth: the paired devices could not be kept in {}", keys::PATH);
     }
 }
@@ -182,7 +197,7 @@ impl Function for Adapter {
     }
 
     fn start(&mut self, _control: &mut dyn Control) -> Result<(), UsbError> {
-        let store = otw_vm::platform::system().read_file(keys::PATH).and_then(|b| alloc::string::String::from_utf8(b).ok());
+        let store = keys::load(&Disk);
         self.host = Some(Host::new(self.vendor, store.as_deref(), Box::new(random)));
         REQUESTS.lock().clear();
         self.event_parts.clear();
