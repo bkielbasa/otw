@@ -290,11 +290,11 @@ fn vlc_plays_a_1080p_clip() {
     fs::create_dir_all(&users).unwrap();
     fs::copy(&clip, users.join("clip1080.mp4")).unwrap();
     let shot = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vlc_1080.ppm");
-    let seconds: u64 = std::env::var("OTW_VLC_1080_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    let seconds: u64 = std::env::var("OTW_VLC_1080_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(90);
     let (ended, trace, first_frame) = play_with(
         &drive,
         &install,
-        "",
+        KEEP_EVERY_PICTURE,
         "C:\\Users\\admin\\clip1080.mp4",
         "vlc_1080",
         &format!("t {seconds}; s {}; q", shot.display()),
@@ -345,8 +345,12 @@ fn vlc_plays_a_1080p_clip() {
         assert!(threads.is_some_and(|n| n > 1), "VLC decoded on {threads:?} threads with {cpus} CPUs; see {log}");
     }
     assert!(frames.len() >= 3, "{} frames shown; see {log}", frames.len());
-    let least = if cpus > 1 { 10 } else { 1 };
-    assert!(pictures >= least, "{pictures} new pictures shown (at least {least}); see {log}");
+    // Of the clip's 180, with the decoder on several threads (#529): on
+    // a quiet h13 180, with 8 of its CPUs shared with 16 busy loops 148.
+    let least = if cpus > 1 { 60 } else { 1 };
+    let dropped = late_drops(&trace);
+    eprintln!("vlc_1080: VLC dropped {dropped} late frames");
+    assert!(pictures >= least, "{pictures} new pictures shown (at least {least}; VLC dropped {dropped} as late); see {log}");
     // The call: since #168 the thread comes off the CPU while its frame
     // is shaded (in bands on all the host's CPUs since #164: about 12 ms
     // a frame, 0.1 s on one CPU before), so a draw call
@@ -372,10 +376,31 @@ fn vlc_plays_a_1080p_clip() {
     // position on another origin than QueryPerformanceCounter's, that
     // delay was seconds below zero, the sleep 49 days, and the input
     // waited for its decoders to the end of every run (10 times a second:
-    // 499 times in a minute). Now the playlist ends in about 6 seconds.
+    // 499 times in a minute). Now the playlist ends with the clip (24
+    // seconds at the quarter speed it is played at, #529).
     let drain_waits = trace.matches("waiting decoder fifos to empty").count();
     assert!(drain_waits < 100, "the input waited for its decoders {drain_waits} times; see {log}");
     assert!(trace.contains("main playlist debug: nothing to play"), "the playlist never ended; see {log}");
+}
+
+/// VLC's options for the 1080p clip (#529): played at a quarter of its
+/// speed, and no picture dropped for being late but those VLC always
+/// drops (5 seconds late). The emulated decoder needs about 4 of the
+/// host's cores to keep up with 30 frames a second; with fewer free (a
+/// full check: load 16 to 44 on 20 CPUs), every picture came late and
+/// VLC dropped all but 1 to 3 of them, the measure then being the host's
+/// load and not OTW's decoding. Slowed down 4 times it decodes them all
+/// on a quiet host and 148 of 180 with 8 CPUs shared with 16 busy loops.
+const KEEP_EVERY_PICTURE: &str = "--rate=0.25 --no-drop-late-frames --no-avcodec-hurry-up";
+
+/// How many frames VLC said it dropped for being late: its avcodec
+/// decoder skipping them (hurry-up, or 5 seconds late) and its video
+/// output not showing them.
+fn late_drops(trace: &str) -> usize {
+    ["More than 11 late frames, dropping frame", "more than 5 seconds of late video", "picture is too late to be displayed"]
+        .iter()
+        .map(|said| trace.matches(said).count())
+        .sum()
 }
 
 /// How many of the `[gl frames]` swap lines (OTW_TRACE_GL_FRAMES) show a
@@ -448,6 +473,19 @@ fn a_test_keeps_its_drive_while_another_sets_up_its_own() {
     for test in tests {
         test.join().expect("each test's C: stays its own");
     }
+}
+
+/// What VLC says when it drops a late frame is counted, each way it says
+/// it (#529); its other warnings are not.
+#[test]
+fn vlc_s_late_frame_drops_are_counted() {
+    let trace = "[0000000000a2dd20] avcodec decoder warning: More than 11 late frames, dropping frame\n\
+        [0000000000a2dd20] avcodec decoder error: more than 5 seconds of late video -> dropping frame (computer too slow ?)\n\
+        [0000000000a64e50] main video output warning: picture is too late to be displayed (missing 36 ms)\n\
+        [00000000008e3a30] main audio output warning: buffer too late (-79122 us): dropped\n\
+        [0000000000a64e50] main video output warning: picture is too late to be displayed (missing 52 ms)\n";
+    assert_eq!(late_drops(trace), 4);
+    assert_eq!(late_drops("main decoder debug: Received first picture"), 0);
 }
 
 /// A drive VLC is only half installed on is told apart before VLC runs on
