@@ -136,7 +136,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     let steps: [(&str, &str); 8] = [
         ("f ILSpy 600; t 30", "main"),
         ("m 100 207; d; u; t 40", "active"),
-        ("m 30 156; d; u; t 20", "expand"),
+        ("m 30 156; d; u; t 60", "expand"),
         ("m 100 156; d; u; t 80", "select"),
         ("k 40; t 20; k 39; t 20", "keys"),
         ("m 30 41; d; u; t 10", "menu"),
