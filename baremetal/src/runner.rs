@@ -2062,6 +2062,8 @@ pub fn run(path: &str, command_line: &str, token: Option<otw_vm::win32::security
     if let Some(token) = token {
         shared.borrow_mut().token = token;
     }
+    // Every program the desktop starts shares the session's clipboard.
+    shared.borrow_mut().clipboard.system = otw_vm::win32::clipboard::session();
     let pid = kobj::with(|k| k.new_pid(0, false));
     shared.borrow_mut().pid = pid;
     KernelLauncher::install(&shared);

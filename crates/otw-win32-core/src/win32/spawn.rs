@@ -116,6 +116,8 @@ pub struct Child {
     objects: Vec<(u32, crate::win32::sync::Object)>,
     /// Its own handles that stay inheritable (to its children in turn).
     own_inheritable: Vec<u32>,
+    /// The clipboard of its parent's session, which it shares.
+    clipboard: crate::win32::clipboard::SystemClipboard,
 }
 
 /// Whether the program at `path` (on drive C:) is a 64-bit one; an error
@@ -357,6 +359,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         kobj::with(|k| k.script_holders.insert(pid));
     }
     Child {
+        clipboard: state.clipboard.system.clone(),
         pid,
         helper,
         path: path.to_vec(),
@@ -426,6 +429,7 @@ impl Child {
                 state.gui.script_lent = true;
             }
             state.std_handles = self.std_handles;
+            state.clipboard.system = self.clipboard.clone();
             for (handle, file, path) in self.files.drain(..) {
                 state.files.insert(handle, file);
                 state.file_paths.insert(handle, path);

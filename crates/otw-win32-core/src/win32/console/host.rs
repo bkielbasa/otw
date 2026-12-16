@@ -950,8 +950,8 @@ mod tests {
 
     #[test]
     fn a_console_copy_keeps_the_text_as_unicode() {
-        let (ctx, memory) = copied("Zażółć");
-        let copied = crate::win32::clipboard::get_unicode_text(&ctx, &memory).expect("copied");
+        let (ctx, mut memory) = copied("Zażółć");
+        let copied = crate::win32::clipboard::get_unicode_text(&ctx, &mut memory).expect("copied");
         assert_eq!(String::from_utf16_lossy(&copied), "Zażółć");
     }
 

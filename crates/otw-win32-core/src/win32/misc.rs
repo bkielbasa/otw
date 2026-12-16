@@ -125,7 +125,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CallMsgFilterW" | "CharToOemW"
         | "OemToCharW" | "SetMenuContextHelpId" | "CryptReleaseContext" => 2,
         "ExpandEnvironmentStringsA" | "ExpandEnvironmentStringsW"
-        | "FileTimeToDosDateTime" | "GetClipboardFormatNameW" | "GetMenuDefaultItem"
+        | "FileTimeToDosDateTime" | "GetMenuDefaultItem"
         | "GetTextFaceW" => 3,
         "EnumFontFamiliesW" | "CryptSetProvParam" | "CreateIconFromResource" => 4,
         "GetStringTypeExW" | "WaitForMultipleObjectsEx" | "BroadcastSystemMessage"
@@ -137,9 +137,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "InitializeSecurityDescriptor" | "GetKeyboardLayoutList" => 2,
         "SetSecurityDescriptorDacl" => 4,
         "ReleaseMutex" | "GetSystemInfo" | "GetNativeSystemInfo" | "IsBadCodePtr" | "ReinitializeCriticalSection"
-        | "SetClipboardViewer" | "DdeDisconnect" | "DdeUninitialize" | "SetKeyboardState"
+        | "DdeDisconnect" | "DdeUninitialize" | "SetKeyboardState"
         | "CreateBitmapIndirect" => 1,
-        "ChangeClipboardChain" | "DdeFreeStringHandle" | "ShowWindowAsync"
+        "DdeFreeStringHandle" | "ShowWindowAsync"
         | "SetObjectOwner" => 2,
         "CreateMutexA" | "CreateMutexW" | "OpenMutexA" | "OpenMutexW" | "OpenSemaphoreA"
         | "OpenSemaphoreW" | "ReleaseSemaphore" | "DdeCreateStringHandleA"
@@ -691,7 +691,6 @@ pub fn dispatch(
         "EnumResourceLanguagesA" | "EnumResourceLanguagesW" => 0,
 
         // ── USER32 ──
-        "SetClipboardViewer" => 0,
         "CharNextExA" => {
             let byte = memory.read_bytes(args[1], 1).unwrap_or_default();
             if byte.first().copied().unwrap_or(0) == 0 { args[1] } else { args[1] + 1 }
@@ -804,7 +803,6 @@ pub fn dispatch(
             ctx.shared.borrow_mut().heap.free(temp);
             format
         }
-        "GetClipboardFormatNameW" => 0,
         "IsWindowUnicode" => 0,
         "GetMenuDefaultItem" => u32::MAX,
         "SetMenuContextHelpId" => 1,
@@ -857,7 +855,6 @@ pub fn dispatch(
             let _ = memory.write_u32(args[2], 0);
             0x8000_4001 // E_NOTIMPL: nothing is marshalled
         }
-        "ChangeClipboardChain" => 0,
         "DdeInitializeA" | "DdeInitializeW" => {
             let _ = memory.write_u32(args[0], 1);
             0 // DMLERR_NO_ERROR

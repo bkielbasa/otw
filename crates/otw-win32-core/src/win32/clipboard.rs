@@ -1,11 +1,25 @@
 //! The system clipboard behind USER32's clipboard API and OLE's
 //! `OleSetClipboard`/`OleGetClipboard`.
 //!
-//! Data is kept as host bytes, so it outlives the process that put it there
-//! (programs launched one after another on the desktop share it). Images are
-//! stored as packed DIBs (`CF_DIB`); `CF_BITMAP` is synthesised on demand, as
-//! Windows does. While a host display is attached, `CF_TEXT` is mirrored to
-//! the host's X11 clipboard through `xclip`.
+//! Data is kept as host bytes, so it outlives the process that put it there.
+//! Every process of a session shares one [`System`] clipboard (a child
+//! process gets its parent's, the desktop gives each program the session's):
+//! a process keeps a copy of its contents and takes the system's again when
+//! another process changed them (`sync`), and gives the system its own when
+//! it changes them (`publish`), which tells the windows listening
+//! (`AddClipboardFormatListener`: WM_CLIPBOARDUPDATE; `SetClipboardViewer`:
+//! WM_DRAWCLIPBOARD).
+//!
+//! Formats Windows synthesises are made on demand: `CF_UNICODETEXT`,
+//! `CF_OEMTEXT` and `CF_LOCALE` from `CF_TEXT` (and the other way round),
+//! `CF_BITMAP` and `CF_DIBV5` from `CF_DIB`, and `CF_DIB` from `CF_DIBV5`.
+//! Delayed rendering (`SetClipboardData(format, NULL)`) asks the owner for
+//! the data with WM_RENDERFORMAT when its own process wants it, and for
+//! every format still promised when it closes the clipboard: a program
+//! another process runs can't be asked while that one waits (yet), so what
+//! it promised is there by the time anyone else can look.
+//! While a host display is attached, `CF_TEXT` is mirrored to the host's
+//! X11 clipboard through `xclip`.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -26,6 +40,15 @@ pub const CF_OEMTEXT: u32 = 7;
 pub const CF_DIB: u32 = 8;
 pub const CF_UNICODETEXT: u32 = 13;
 pub const CF_ENHMETAFILE: u32 = 14;
+pub const CF_HDROP: u32 = 15;
+pub const CF_LOCALE: u32 = 16;
+pub const CF_DIBV5: u32 = 17;
+
+pub const WM_RENDERFORMAT: u32 = 0x0305;
+pub const WM_DESTROYCLIPBOARD: u32 = 0x0307;
+pub const WM_DRAWCLIPBOARD: u32 = 0x0308;
+pub const WM_CHANGECBCHAIN: u32 = 0x030D;
+pub const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 
 const TYMED_HGLOBAL: u32 = 1;
 const TYMED_GDI: u32 = 16;
@@ -39,9 +62,63 @@ pub enum ClipFormat {
     Named(String),
 }
 
+/// The clipboard every process of a session sees.
+#[derive(Debug, Default)]
+pub struct System {
+    pub entries: Vec<(ClipFormat, Vec<u8>)>,
+    /// Formats promised with `SetClipboardData(format, NULL)`, not yet
+    /// rendered.
+    pub delayed: Vec<ClipFormat>,
+    /// GetClipboardSequenceNumber: one more on every change.
+    pub sequence: u32,
+    /// The window that owns the contents (its process's), 0 for none.
+    pub owner: u32,
+    /// AddClipboardFormatListener's windows.
+    pub listeners: Vec<u32>,
+    /// The first window of the clipboard viewer chain (SetClipboardViewer).
+    pub viewer: u32,
+}
+
+/// A session's clipboard, shared by its processes.
+#[derive(Clone, Debug, Default)]
+pub struct SystemClipboard(pub std::sync::Arc<std::sync::Mutex<System>>);
+
+impl SystemClipboard {
+    pub fn with<R>(&self, f: impl FnOnce(&mut System) -> R) -> R {
+        let mut system = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut system)
+    }
+
+    /// Whether two processes share this clipboard.
+    pub fn same(&self, other: &SystemClipboard) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The clipboard of the desktop's session (bare metal: every program the
+/// desktop starts shares it).
+pub fn session() -> SystemClipboard {
+    static SESSION: std::sync::OnceLock<SystemClipboard> = std::sync::OnceLock::new();
+    SESSION.get_or_init(SystemClipboard::default).clone()
+}
+
 #[derive(Debug, Default)]
 pub struct Clipboard {
+    /// This process's copy of the system's contents.
     pub entries: Vec<(ClipFormat, Vec<u8>)>,
+    /// Formats the owner promised (delayed rendering), as `entries`.
+    pub delayed: Vec<ClipFormat>,
+    /// The clipboard shared with the other processes, and the sequence
+    /// number of its contents `entries` holds.
+    pub system: SystemClipboard,
+    pub synced: u32,
+    /// Changed since OpenClipboard: the listeners hear of it on
+    /// CloseClipboard.
+    pub dirty: bool,
+    /// The format the owner is rendering (WM_RENDERFORMAT), if any.
+    pub rendering: Option<u32>,
+    /// RegisterDragDrop's drop targets (IDropTarget), by window.
+    pub drop_targets: std::collections::BTreeMap<u32, u32>,
     /// Per-process state: the window that opened the clipboard, handles
     /// handed out by GetClipboardData, and the OLE data object that owns
     /// the current contents.
@@ -64,7 +141,158 @@ impl Clipboard {
         self.owner = 0;
         self.handles.clear();
         self.ole_source = 0;
+        self.dirty = false;
+        self.rendering = None;
+        self.drop_targets.clear();
     }
+}
+
+// ── Sharing with the other processes ────────────────────────────────────
+
+/// Take the system's contents if another process changed them since this
+/// one last looked. What this process had (the handles GetClipboardData
+/// gave, its OLE data object) is let go.
+pub fn sync(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let (handles, source) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let local = &mut shared.clipboard;
+        let system = local.system.clone();
+        let changed = system.with(|s| {
+            if s.sequence == local.synced {
+                return false;
+            }
+            local.entries = s.entries.clone();
+            local.delayed = s.delayed.clone();
+            local.owner = s.owner;
+            local.synced = s.sequence;
+            true
+        });
+        if !changed {
+            return;
+        }
+        local.generation += 1;
+        let handles: Vec<(u32, u32)> = local.handles.drain().collect();
+        (handles, std::mem::take(&mut local.ole_source))
+    };
+    for (cf, handle) in handles {
+        free_handle(ctx, cf, handle);
+    }
+    if source != 0 {
+        com_call(memory, source, 2, &[]);
+    }
+}
+
+/// This process changed the clipboard: give the system its contents, and
+/// tell the listeners at once, or when it closes the clipboard if it has
+/// it open.
+pub fn publish(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let open = {
+        let mut shared = ctx.shared.borrow_mut();
+        let local = &mut shared.clipboard;
+        local.generation += 1;
+        let system = local.system.clone();
+        let sequence = system.with(|s| {
+            s.entries = local.entries.clone();
+            s.delayed = local.delayed.clone();
+            s.owner = local.owner;
+            s.sequence = s.sequence.wrapping_add(1);
+            s.sequence
+        });
+        local.synced = sequence;
+        local.open != 0
+    };
+    if open {
+        ctx.shared.borrow_mut().clipboard.dirty = true;
+    } else {
+        notify(ctx, memory);
+    }
+}
+
+/// A message to `hwnd`, wherever it is: sent to this process's windows
+/// (posted when `post`), handed to another process's otherwise. False
+/// when there is no such window any more.
+fn tell(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, message: u32, wparam: u32, lparam: u32, post: bool) -> bool {
+    use crate::win32::xmsg::{self, Kind};
+    if let Some(pid) = xmsg::other_process(ctx, hwnd) {
+        let kind = if post { Kind::Posted } else { Kind::Notify };
+        return xmsg::post(ctx, memory, Some(pid), kind, true, [hwnd, message, wparam, lparam]).is_ok();
+    }
+    if !crate::win32::user::is_window(ctx, hwnd) {
+        return false;
+    }
+    if post {
+        crate::win32::user::post(ctx, hwnd, message, wparam, lparam);
+    } else {
+        crate::win32::user::send(ctx, memory, hwnd, message, wparam, lparam);
+    }
+    true
+}
+
+/// Tell the clipboard's listeners (WM_CLIPBOARDUPDATE, posted) and the
+/// first window of the viewer chain (WM_DRAWCLIPBOARD, sent: each viewer
+/// passes it on to the next) that the contents changed.
+pub fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let system = ctx.shared.borrow().clipboard.system.clone();
+    let (listeners, viewer) = system.with(|s| (s.listeners.clone(), s.viewer));
+    if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+        eprintln!("[clipboard] changed: listeners {listeners:x?}, viewer {viewer:#x}");
+    }
+    let mut gone = Vec::new();
+    for hwnd in listeners {
+        if !tell(ctx, memory, hwnd, WM_CLIPBOARDUPDATE, 0, 0, true) {
+            gone.push(hwnd);
+        }
+    }
+    if viewer != 0 && !tell(ctx, memory, viewer, WM_DRAWCLIPBOARD, 0, 0, false) {
+        system.with(|s| {
+            if s.viewer == viewer {
+                s.viewer = 0;
+            }
+        });
+    }
+    if !gone.is_empty() {
+        system.with(|s| s.listeners.retain(|h| !gone.contains(h)));
+    }
+}
+
+/// Ask the owner to render a promised format (WM_RENDERFORMAT): it puts
+/// the data there with SetClipboardData. Only a window of this process
+/// can be asked while the caller waits.
+fn render_delayed(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) {
+    let format = format_of(ctx, cf);
+    let (owner, promised) = {
+        let shared = ctx.shared.borrow();
+        (shared.clipboard.owner, shared.clipboard.delayed.contains(&format))
+    };
+    if !promised || owner == 0 || ctx.shared.borrow().clipboard.rendering.is_some() {
+        return;
+    }
+    if crate::win32::xmsg::other_process(ctx, owner).is_some() || !crate::win32::user::is_window(ctx, owner) {
+        return;
+    }
+    ctx.shared.borrow_mut().clipboard.rendering = Some(cf);
+    crate::win32::user::send(ctx, memory, owner, WM_RENDERFORMAT, cf, 0);
+    ctx.shared.borrow_mut().clipboard.rendering = None;
+    // Rendered or not, it is not promised any more.
+    let still = ctx.shared.borrow().clipboard.delayed.contains(&format);
+    if still {
+        ctx.shared.borrow_mut().clipboard.delayed.retain(|f| *f != format);
+        publish_quietly(ctx);
+    }
+}
+
+/// Give the system what a render added, without telling the listeners
+/// again (the contents did not change, they arrived).
+fn publish_quietly(ctx: &ApiContext) {
+    let mut shared = ctx.shared.borrow_mut();
+    let local = &mut shared.clipboard;
+    let system = local.system.clone();
+    system.with(|s| {
+        if s.sequence == local.synced {
+            s.entries = local.entries.clone();
+            s.delayed = local.delayed.clone();
+        }
+    });
 }
 
 // ── Format names ─────────────────────────────────────────────────────────
@@ -105,35 +333,44 @@ fn stored(ctx: &ApiContext, format: &ClipFormat) -> Option<Vec<u8>> {
         .map(|(_, b)| b.clone())
 }
 
-/// Formats currently available, including synthesised ones, in the order
-/// a program should prefer them.
-pub fn available_formats(ctx: &ApiContext, memory: &dyn GuestMemory) -> Vec<u32> {
+/// Formats currently available, including synthesised ones and the ones
+/// promised for delayed rendering, in the order a program should prefer
+/// them.
+pub fn available_formats(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u32> {
+    sync(ctx, memory);
     poll_host(ctx, memory);
-    let entries: Vec<ClipFormat> = ctx
-        .shared
-        .borrow()
-        .clipboard
-        .entries
-        .iter()
-        .map(|(f, _)| f.clone())
-        .collect();
-    let mut formats = Vec::new();
-    for format in &entries {
-        let id = id_of(ctx, format);
-        if !formats.contains(&id) {
-            formats.push(id);
+    let entries: Vec<ClipFormat> = {
+        let shared = ctx.shared.borrow();
+        let clipboard = &shared.clipboard;
+        clipboard.entries.iter().map(|(f, _)| f.clone()).chain(clipboard.delayed.iter().cloned()).collect()
+    };
+    let ids: Vec<u32> = entries.iter().map(|format| id_of(ctx, format)).collect();
+    synthesized(&ids)
+}
+
+/// The formats a clipboard holding `ids` offers: those, then the ones
+/// Windows makes from them (text in its three forms and its locale, a
+/// DIB as a bitmap and the other DIB header).
+pub fn synthesized(ids: &[u32]) -> Vec<u32> {
+    let mut formats: Vec<u32> = Vec::new();
+    let add = |formats: &mut Vec<u32>, cf: u32| {
+        if !formats.contains(&cf) {
+            formats.push(cf);
         }
-        match format {
-            ClipFormat::Standard(CF_DIB) => {
-                if !formats.contains(&CF_BITMAP) {
-                    formats.push(CF_BITMAP);
+    };
+    for &id in ids {
+        add(&mut formats, id);
+    }
+    for &id in ids {
+        match id {
+            CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT => {
+                for cf in [CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE] {
+                    add(&mut formats, cf);
                 }
             }
-            ClipFormat::Standard(CF_TEXT) => {
-                for synthesized in [CF_OEMTEXT, CF_UNICODETEXT] {
-                    if !formats.contains(&synthesized) {
-                        formats.push(synthesized);
-                    }
+            CF_DIB | CF_DIBV5 => {
+                for cf in [CF_DIB, CF_BITMAP, CF_DIBV5] {
+                    add(&mut formats, cf);
                 }
             }
             _ => {}
@@ -142,7 +379,7 @@ pub fn available_formats(ctx: &ApiContext, memory: &dyn GuestMemory) -> Vec<u32>
     formats
 }
 
-pub fn is_available(ctx: &ApiContext, memory: &dyn GuestMemory, cf: u32) -> bool {
+pub fn is_available(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> bool {
     available_formats(ctx, memory).contains(&cf)
 }
 
@@ -203,7 +440,7 @@ fn push_host(ctx: &ApiContext, text: &[u8]) {
 }
 
 /// Adopt host clipboard text that changed since we last looked.
-fn poll_host(ctx: &ApiContext, memory: &dyn GuestMemory) {
+fn poll_host(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if !host_enabled(memory) {
         return;
     }
@@ -236,10 +473,12 @@ fn poll_host(ctx: &ApiContext, memory: &dyn GuestMemory) {
     let text = from_host_text(&String::from_utf8_lossy(&output.stdout));
     shared.clipboard.host_text = Some(output.stdout);
     shared.clipboard.entries = vec![(ClipFormat::Standard(CF_TEXT), text)];
-    shared.clipboard.generation += 1;
+    shared.clipboard.delayed.clear();
     shared.clipboard.handles.clear();
     shared.clipboard.owner = 0;
     shared.clipboard.ole_source = 0;
+    drop(shared);
+    publish(ctx, memory);
 }
 
 // ── Storing data ─────────────────────────────────────────────────────────
@@ -392,22 +631,35 @@ fn snapshot_host(ctx: &ApiContext, memory: &dyn GuestMemory) {
 
 /// Remove all data (EmptyClipboard).
 pub fn empty(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    empty_as(ctx, memory, 0);
+}
+
+/// Remove all data, `owner` owning the clipboard from now.
+fn empty_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) {
+    sync(ctx, memory);
     snapshot_host(ctx, memory);
     let (handles, source) = {
         let mut shared = ctx.shared.borrow_mut();
         let clipboard = &mut shared.clipboard;
         clipboard.entries.clear();
-        clipboard.generation += 1;
+        clipboard.delayed.clear();
         let handles: Vec<(u32, u32)> = clipboard.handles.drain().collect();
         let source = std::mem::take(&mut clipboard.ole_source);
         (handles, source)
     };
+    // The owner (of any process) hears that its contents went.
+    let previous = ctx.shared.borrow().clipboard.system.with(|s| s.owner);
+    if previous != 0 {
+        tell(ctx, memory, previous, WM_DESTROYCLIPBOARD, 0, 0, false);
+    }
     for (cf, handle) in handles {
         free_handle(ctx, cf, handle);
     }
     if source != 0 {
         com_call(memory, source, 2, &[]);
     }
+    ctx.shared.borrow_mut().clipboard.owner = owner;
+    publish(ctx, memory);
 }
 
 fn free_handle(ctx: &ApiContext, cf: u32, handle: u32) {
@@ -427,7 +679,27 @@ pub fn set_data(
     handle: u32,
 ) -> bool {
     if handle == 0 {
-        return false;
+        // Delayed rendering: the owner promises the format, and renders it
+        // when asked (WM_RENDERFORMAT). Only while it has the clipboard
+        // open.
+        if ctx.shared.borrow().clipboard.open == 0 {
+            return false;
+        }
+        let format = match cf {
+            CF_OEMTEXT => ClipFormat::Standard(CF_TEXT),
+            CF_BITMAP => ClipFormat::Standard(CF_DIB),
+            _ => format_of(ctx, cf),
+        };
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let clipboard = &mut shared.clipboard;
+            clipboard.entries.retain(|(f, _)| *f != format);
+            if !clipboard.delayed.contains(&format) {
+                clipboard.delayed.push(format);
+            }
+        }
+        publish(ctx, memory);
+        return true;
     }
     let (format, bytes) = match cf {
         CF_BITMAP => match bitmap_surface(ctx, handle) {
@@ -461,14 +733,26 @@ pub fn set_data(
         },
     };
     let is_text = format == ClipFormat::Standard(CF_TEXT);
-    {
+    let rendering = {
         let mut shared = ctx.shared.borrow_mut();
         let clipboard = &mut shared.clipboard;
         clipboard.entries.retain(|(f, _)| *f != format);
+        clipboard.delayed.retain(|f| *f != format);
+        if format == ClipFormat::Standard(CF_TEXT) {
+            // The text's Unicode form is what was promised, if it was.
+            clipboard.delayed.retain(|f| *f != ClipFormat::Standard(CF_UNICODETEXT));
+        }
         clipboard.entries.push((format, bytes.clone()));
-        clipboard.generation += 1;
         // The caller's handle now belongs to the clipboard.
         clipboard.handles.insert(cf, handle);
+        clipboard.rendering.is_some()
+    };
+    if rendering {
+        // Data the owner was asked for (WM_RENDERFORMAT): the contents
+        // did not change, they arrived.
+        publish_quietly(ctx);
+    } else {
+        publish(ctx, memory);
     }
     if is_text && host_enabled(memory) {
         push_host(ctx, &bytes);
@@ -483,25 +767,47 @@ pub fn set_text(
     owner: u32,
     text: &[u8],
 ) {
+    set_texts(ctx, memory, owner, text, None);
+}
+
+/// Empty the clipboard and put text there, its Unicode form too if given;
+/// the listeners hear of it once.
+fn set_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &[u8], wide: Option<&[u16]>) {
+    // (As one change: not as an empty clipboard first.)
+    let open = std::mem::replace(&mut ctx.shared.borrow_mut().clipboard.open, owner.max(1));
     empty(ctx, memory);
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared
-            .clipboard
-            .entries
-            .push((ClipFormat::Standard(CF_TEXT), text.to_vec()));
-        shared.clipboard.generation += 1;
-        shared.clipboard.owner = owner;
+        let clipboard = &mut shared.clipboard;
+        // (The Unicode form first: what a reader should prefer.)
+        if let Some(units) = wide {
+            let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+            clipboard.entries.push((ClipFormat::Standard(CF_UNICODETEXT), bytes));
+        }
+        clipboard.entries.push((ClipFormat::Standard(CF_TEXT), text.to_vec()));
+        clipboard.owner = owner;
+        clipboard.open = open;
+        clipboard.dirty = false;
     }
+    publish(ctx, memory);
     if host_enabled(memory) {
         push_host(ctx, text);
     }
 }
 
-/// Clipboard text, if any (used by the EDIT control).
-pub fn get_text(ctx: &ApiContext, memory: &dyn GuestMemory) -> Option<Vec<u8>> {
-    poll_host(ctx, memory);
-    stored(ctx, &ClipFormat::Standard(CF_TEXT))
+/// Clipboard text, if any (used by the EDIT control): the ANSI form.
+pub fn get_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<Vec<u8>> {
+    available_formats(ctx, memory);
+    render_delayed(ctx, memory, CF_TEXT);
+    if let Some(text) = stored(ctx, &ClipFormat::Standard(CF_TEXT)) {
+        return Some(text);
+    }
+    stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)).map(|wide| crate::win32::unicode::wide_to_ansi(&units_of(&wide)))
+}
+
+/// UTF-16 code units of stored bytes, up to the first NUL.
+fn units_of(bytes: &[u8]) -> Vec<u16> {
+    bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect()
 }
 
 /// Put Unicode text on the clipboard (the console's copy): its UTF-16 form
@@ -512,27 +818,145 @@ pub fn set_unicode_text(
     owner: u32,
     units: &[u16],
 ) {
-    set_text(ctx, memory, owner, &crate::win32::unicode::wide_to_ansi(units));
-    let wide: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
-    ctx.shared.borrow_mut().clipboard.entries.push((ClipFormat::Standard(CF_UNICODETEXT), wide));
+    set_texts(ctx, memory, owner, &crate::win32::unicode::wide_to_ansi(units), Some(units));
 }
 
 /// Clipboard text as UTF-16 (the console's paste): the Unicode form when
 /// there is one, else the ANSI text.
-pub fn get_unicode_text(ctx: &ApiContext, memory: &dyn GuestMemory) -> Option<Vec<u16>> {
-    poll_host(ctx, memory);
+pub fn get_unicode_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<Vec<u16>> {
+    available_formats(ctx, memory);
+    render_delayed(ctx, memory, CF_UNICODETEXT);
+    render_delayed(ctx, memory, CF_TEXT);
     if let Some(wide) = stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)) {
-        return Some(wide.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect());
+        return Some(units_of(&wide));
     }
     stored(ctx, &ClipFormat::Standard(CF_TEXT)).map(|text| crate::win32::unicode::ansi_to_wide(&text))
+}
+
+/// The bytes of memory format `cf` given what the clipboard stores
+/// (`stored`), made from another format when Windows would synthesise
+/// it: text with its terminating NUL in the code page or UTF-16 asked
+/// for, the locale of text, either DIB from the other.
+pub fn convert(cf: u32, stored: &dyn Fn(u32) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    use crate::win32::unicode::{ansi_to_wide, wide_to_ansi};
+    Some(match cf {
+        CF_UNICODETEXT => {
+            let units = match stored(CF_UNICODETEXT) {
+                Some(wide) => units_of(&wide),
+                None => ansi_to_wide(&text_of(&stored(CF_TEXT)?)),
+            };
+            units.iter().chain(&[0]).flat_map(|u| u.to_le_bytes()).collect()
+        }
+        CF_TEXT | CF_OEMTEXT => {
+            let text = match stored(CF_TEXT) {
+                Some(text) => text_of(&text),
+                None => wide_to_ansi(&units_of(&stored(CF_UNICODETEXT)?)),
+            };
+            text.into_iter().chain([0]).collect()
+        }
+        CF_LOCALE => match stored(CF_LOCALE) {
+            Some(locale) => locale,
+            None if stored(CF_TEXT).is_some() || stored(CF_UNICODETEXT).is_some() => 0x0409u32.to_le_bytes().to_vec(),
+            None => return None,
+        },
+        CF_DIB => match stored(CF_DIB) {
+            Some(dib) => dib,
+            None => dibv5_to_dib(&stored(CF_DIBV5)?)?,
+        },
+        CF_DIBV5 => match stored(CF_DIBV5) {
+            Some(dib) => dib,
+            None => dib_to_dibv5(&stored(CF_DIB)?)?,
+        },
+        _ => stored(cf)?,
+    })
+}
+
+/// Where a packed DIB's colour table (or a BITMAPINFOHEADER's bit-field
+/// masks) and its pixels start, and its header's fields: header size,
+/// bits per pixel, compression, colours used.
+fn dib_layout(bytes: &[u8]) -> Option<(usize, usize, u32, u16, u32, u32)> {
+    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let header = u32_at(0)?;
+    if header < 40 {
+        return None;
+    }
+    let bpp = bytes.get(14..16).map(|b| u16::from_le_bytes([b[0], b[1]]))?;
+    let compression = u32_at(16)?;
+    let used = u32_at(32)?;
+    let colors = if bpp <= 8 { if used == 0 { 1usize << bpp } else { used as usize } } else { used as usize };
+    // A BITMAPINFOHEADER's masks follow it; a V4/V5 header holds them.
+    let masks = if header == 40 && compression == 3 { 12 } else { 0 };
+    let table = header as usize;
+    let bits = table + masks + colors * 4;
+    (bits <= bytes.len()).then_some((table, bits, header, bpp, compression, used))
+}
+
+/// A CF_DIBV5 (BITMAPV5HEADER) as a CF_DIB (BITMAPINFOHEADER): the same
+/// pixels, bit-field masks after the header.
+pub fn dibv5_to_dib(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (table, _, header, _, compression, _) = dib_layout(bytes)?;
+    if header == 40 {
+        return Some(bytes.to_vec());
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&bytes[4..40]);
+    if compression == 3 {
+        out.extend_from_slice(&bytes[40..52]);
+    }
+    out.extend_from_slice(&bytes[table..]);
+    Some(out)
+}
+
+/// A CF_DIB as a CF_DIBV5: a BITMAPV5HEADER (sRGB, its masks inside it),
+/// the same colour table and pixels.
+pub fn dib_to_dibv5(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (table, bits, header, bpp, compression, _) = dib_layout(bytes)?;
+    if header >= 124 {
+        return Some(bytes.to_vec());
+    }
+    let mut out = Vec::with_capacity(bytes.len() + 124);
+    out.extend_from_slice(&124u32.to_le_bytes());
+    out.extend_from_slice(&bytes[4..40]);
+    let masks: [u32; 4] = if compression == 3 && header == 40 {
+        let m = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+        [m(40), m(44), m(48), 0]
+    } else if compression == 3 {
+        let m = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+        [m(40), m(44), m(48), if header >= 56 { m(52) } else { 0 }]
+    } else if bpp == 32 {
+        [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0]
+    } else {
+        [0; 4]
+    };
+    for mask in masks {
+        out.extend_from_slice(&mask.to_le_bytes());
+    }
+    out.extend_from_slice(&0x7352_4742u32.to_le_bytes()); // LCS_sRGB
+    out.extend_from_slice(&[0u8; 36]); // endpoints
+    out.extend_from_slice(&[0u8; 12]); // gamma
+    out.extend_from_slice(&4u32.to_le_bytes()); // LCS_GM_IMAGES
+    out.extend_from_slice(&[0u8; 12]); // profile data, size, reserved
+    let colors = bits - table - if header == 40 && compression == 3 { 12 } else { 0 };
+    out.extend_from_slice(&bytes[bits - colors..]);
+    Some(out)
 }
 
 /// Allocate a fresh guest handle holding the data for `cf`.
 pub fn render(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> Option<u32> {
     poll_host(ctx, memory);
+    render_delayed(ctx, memory, cf);
+    // A promised text or DIB may come in the other form.
+    match cf {
+        CF_TEXT | CF_OEMTEXT => render_delayed(ctx, memory, CF_UNICODETEXT),
+        CF_UNICODETEXT => render_delayed(ctx, memory, CF_TEXT),
+        CF_DIB | CF_BITMAP => render_delayed(ctx, memory, CF_DIBV5),
+        CF_DIBV5 => render_delayed(ctx, memory, CF_DIB),
+        _ => {}
+    }
     match cf {
         CF_BITMAP => {
-            let bytes = stored(ctx, &ClipFormat::Standard(CF_DIB))?;
+            let bytes = convert(CF_DIB, &|id| stored(ctx, &ClipFormat::Standard(id)))?;
             let surface = dib_to_surface(&bytes)?;
             Some(
                 ctx.shared
@@ -545,21 +969,12 @@ pub fn render(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> Option
             let bytes = stored(ctx, &ClipFormat::Standard(CF_ENHMETAFILE))?;
             crate::win32::emfdc::clipboard_handle(ctx, &bytes)
         }
-        CF_TEXT | CF_OEMTEXT | CF_UNICODETEXT => {
-            let bytes: Vec<u8> = if cf == CF_UNICODETEXT {
-                match stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)) {
-                    Some(wide) => wide.into_iter().chain([0, 0]).collect(),
-                    None => stored(ctx, &ClipFormat::Standard(CF_TEXT))?.iter().flat_map(|b| [*b, 0]).chain([0, 0]).collect(),
-                }
-            } else {
-                stored(ctx, &ClipFormat::Standard(CF_TEXT))?.iter().copied().chain([0]).collect()
-            };
-            let handle = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32)?;
-            memory.write_bytes(handle, &bytes)?;
-            Some(handle)
-        }
         _ => {
-            let bytes = stored(ctx, &format_of(ctx, cf))?;
+            let bytes = if cf >= 0xC000 {
+                stored(ctx, &format_of(ctx, cf))?
+            } else {
+                convert(cf, &|id| stored(ctx, &ClipFormat::Standard(id)))?
+            };
             let handle = ctx
                 .shared
                 .borrow_mut()
@@ -576,6 +991,8 @@ pub fn get_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> u32 
     if !is_available(ctx, memory, cf) {
         return 0;
     }
+    // A promised format: the owner's handle, once it rendered it.
+    render_delayed(ctx, memory, cf);
     if let Some(handle) = ctx.shared.borrow().clipboard.handles.get(&cf).copied() {
         return handle;
     }
@@ -590,13 +1007,20 @@ pub fn get_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> u32 
 
 // ── OLE data objects ─────────────────────────────────────────────────────
 
-/// Call method `index` of a COM interface (stdcall, `this` first).
+/// Call method `index` of a COM interface (stdcall, `this` first; in a
+/// 64-bit process its vtable holds 64-bit pointers).
 pub fn com_call(
     memory: &mut dyn GuestMemory,
     object: u32,
     index: u32,
     args: &[u32],
 ) -> Option<u32> {
+    if memory.ptr_size() == 8 {
+        let vtable = memory.read_ptr(object)?;
+        let method = memory.read_ptr(u32::try_from(vtable).ok()? + index * 8)?;
+        let call_args: Vec<u64> = core::iter::once(object).chain(args.iter().copied()).map(u64::from).collect();
+        return memory.call_guest_at(method, &call_args).map(|value| value as u32);
+    }
     let vtable = memory.read_u32(object)?;
     let method = memory.read_u32(vtable + index * 4)?;
     let mut call_args = Vec::with_capacity(args.len() + 1);
@@ -605,11 +1029,65 @@ pub fn com_call(
     memory.call_guest(method, &call_args)
 }
 
+/// FORMATETC { cfFormat, ptd, dwAspect, lindex, tymed } and STGMEDIUM
+/// { tymed, handle, pUnkForRelease } as a 32- or 64-bit process lays
+/// them out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OleLayout {
+    pub x64: bool,
+}
+
+impl OleLayout {
+    pub fn of(memory: &dyn GuestMemory) -> Self {
+        OleLayout { x64: memory.ptr_size() == 8 }
+    }
+    pub fn formatetc_size(self) -> u32 {
+        if self.x64 { 32 } else { 20 }
+    }
+    pub fn medium_size(self) -> u32 {
+        if self.x64 { 24 } else { 12 }
+    }
+    /// A FORMATETC asking for `cf` in `tymed` (any device, the content).
+    pub fn formatetc(self, cf: u32, tymed: u32) -> Vec<u8> {
+        let mut out = Vec::with_capacity(32);
+        out.extend_from_slice(&(cf as u16).to_le_bytes());
+        out.extend_from_slice(if self.x64 { &[0u8; 14] } else { &[0u8; 6] });
+        for value in [1u32, u32::MAX, tymed] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        if self.x64 {
+            out.extend_from_slice(&[0; 4]);
+        }
+        out
+    }
+    /// (cfFormat, tymed) of a FORMATETC.
+    pub fn read_formatetc(self, memory: &mut dyn GuestMemory, at: u32) -> (u32, u32) {
+        let cf = memory.read_bytes(at, 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32).unwrap_or(0);
+        let tymed = memory.read_u32(at + if self.x64 { 24 } else { 16 }).unwrap_or(0);
+        (cf, tymed)
+    }
+    /// (tymed, handle, pUnkForRelease) of a STGMEDIUM.
+    pub fn read_medium(self, memory: &mut dyn GuestMemory, at: u32) -> (u32, u32, u32) {
+        let tymed = memory.read_u32(at).unwrap_or(0);
+        if self.x64 {
+            (tymed, memory.read_ptr(at + 8).unwrap_or(0) as u32, memory.read_ptr(at + 16).unwrap_or(0) as u32)
+        } else {
+            (tymed, memory.read_u32(at + 4).unwrap_or(0), memory.read_u32(at + 8).unwrap_or(0))
+        }
+    }
+    pub fn write_medium(self, memory: &mut dyn GuestMemory, at: u32, tymed: u32, handle: u32) {
+        let mut out = vec![0u8; self.medium_size() as usize];
+        out[..4].copy_from_slice(&tymed.to_le_bytes());
+        let at_handle = if self.x64 { 8 } else { 4 };
+        out[at_handle..at_handle + 4].copy_from_slice(&handle.to_le_bytes());
+        let _ = memory.write_bytes(at, &out);
+    }
+}
+
 /// Release a STGMEDIUM (ReleaseStgMedium).
 pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u32) {
-    let tymed = memory.read_u32(medium).unwrap_or(0);
-    let handle = memory.read_u32(medium + 4).unwrap_or(0);
-    let release = memory.read_u32(medium + 8).unwrap_or(0);
+    let layout = OleLayout::of(memory);
+    let (tymed, handle, release) = layout.read_medium(memory, medium);
     if release != 0 {
         com_call(memory, release, 2, &[]);
     } else if handle != 0 {
@@ -623,22 +1101,23 @@ pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u3
             _ => {}
         }
     }
-    let _ = memory.write_bytes(medium, &[0u8; 12]);
+    let _ = memory.write_bytes(medium, &vec![0u8; layout.medium_size() as usize]);
 }
 
 /// Copy everything a guest IDataObject offers into the clipboard
 /// (OleSetClipboard). Only memory and GDI media can be stored.
 pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
-    let scratch = ctx.shared.borrow_mut().heap.alloc(64).unwrap_or(0);
+    let layout = OleLayout::of(memory);
+    let scratch = ctx.shared.borrow_mut().heap.alloc(96).unwrap_or(0);
     if scratch == 0 {
         return;
     }
-    let (fmt, medium, enum_out, fetched) = (scratch, scratch + 20, scratch + 32, scratch + 36);
+    let (fmt, medium, enum_out, fetched) = (scratch, scratch + 32, scratch + 64, scratch + 72);
     // Ask the object which formats it offers; fall back to the usual ones.
     let mut offered: Vec<(u32, u32)> = Vec::new();
-    let _ = memory.write_u32(enum_out, 0);
+    let _ = memory.write_ptr(enum_out, 0);
     if com_call(memory, object, 8, &[1, enum_out]) == Some(0) {
-        let enumerator = memory.read_u32(enum_out).unwrap_or(0);
+        let enumerator = memory.read_ptr(enum_out).unwrap_or(0) as u32;
         if enumerator != 0 {
             for _ in 0..32 {
                 let _ = memory.write_u32(fetched, 0);
@@ -646,12 +1125,7 @@ pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
                 if result != Some(0) || memory.read_u32(fetched) != Some(1) {
                     break;
                 }
-                let cf = memory
-                    .read_bytes(fmt, 2)
-                    .map(|b| u16::from_le_bytes([b[0], b[1]]) as u32)
-                    .unwrap_or(0);
-                let tymed = memory.read_u32(fmt + 16).unwrap_or(0);
-                offered.push((cf, tymed));
+                offered.push(layout.read_formatetc(memory, fmt));
             }
             com_call(memory, enumerator, 2, &[]);
         }
@@ -673,25 +1147,16 @@ pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
         if tymed & want == 0 {
             continue;
         }
-        let mut request = Vec::with_capacity(20);
-        request.extend_from_slice(&(cf as u16).to_le_bytes());
-        request.extend_from_slice(&[0, 0]);
-        for value in [0u32, 1, u32::MAX, want] {
-            request.extend_from_slice(&value.to_le_bytes());
-        }
-        let _ = memory.write_bytes(fmt, &request);
-        let _ = memory.write_bytes(medium, &[0u8; 12]);
+        let _ = memory.write_bytes(fmt, &layout.formatetc(cf, want));
+        layout.write_medium(memory, medium, 0, 0);
         if com_call(memory, object, 3, &[fmt, medium]) != Some(0) {
             continue;
         }
-        let handle = memory.read_u32(medium + 4).unwrap_or(0);
+        let (got, handle, _) = layout.read_medium(memory, medium);
         if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
-            eprintln!(
-                "[clipboard] GetData cf={cf} tymed={} handle={handle:#x}",
-                memory.read_u32(medium).unwrap_or(0)
-            );
+            eprintln!("[clipboard] GetData cf={cf} tymed={got} handle={handle:#x}");
         }
-        let entry = match (cf, memory.read_u32(medium).unwrap_or(0)) {
+        let entry = match (cf, got) {
             (CF_BITMAP, TYMED_GDI) => bitmap_surface(ctx, handle)
                 .map(|s| (ClipFormat::Standard(CF_DIB), surface_to_dib(&s))),
             (CF_TEXT | CF_OEMTEXT, TYMED_HGLOBAL) => global_bytes(ctx, memory, handle)
@@ -725,14 +1190,162 @@ pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.clipboard.entries = captured;
-        shared.clipboard.generation += 1;
+        shared.clipboard.delayed.clear();
         shared.clipboard.ole_source = object;
     }
+    publish(ctx, memory);
     if let Some(text) = text {
         if host_enabled(memory) {
             push_host(ctx, &text);
         }
     }
+}
+
+/// OleSetClipboard(object): the clipboard emptied and given what the
+/// data object offers (NULL: only emptied), the listeners told once.
+pub fn ole_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
+    sync(ctx, memory);
+    // OLE's clipboard window opens the clipboard for it.
+    let open = std::mem::replace(&mut ctx.shared.borrow_mut().clipboard.open, u32::MAX);
+    empty(ctx, memory);
+    if object != 0 {
+        com_call(memory, object, 1, &[]);
+        capture_ole(ctx, memory, object);
+    }
+    let dirty = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.clipboard.open = open;
+        std::mem::take(&mut shared.clipboard.dirty)
+    };
+    if dirty {
+        notify(ctx, memory);
+    }
+}
+
+// ── Dropped files (WM_DROPFILES, CF_HDROP) ───────────────────────────────
+
+pub const WM_DROPFILES: u32 = 0x0233;
+pub const WS_EX_ACCEPTFILES: u32 = 0x0000_0010;
+
+/// A DROPFILES block (CF_HDROP's data, WM_DROPFILES's handle): the
+/// header { pFiles, pt, fNC, fWide }, then each name NUL-terminated and
+/// one more NUL; UTF-16 names when `wide`.
+pub fn dropfiles(paths: &[&str], point: (i32, i32), wide: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for value in [20u32, point.0 as u32, point.1 as u32, 0, wide as u32] {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    for path in paths {
+        if wide {
+            out.extend(path.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()));
+        } else {
+            let units: Vec<u16> = path.encode_utf16().collect();
+            out.extend(crate::win32::unicode::wide_to_ansi(&units).into_iter().chain([0]));
+        }
+    }
+    out.extend_from_slice(if wide { &[0, 0] } else { &[0] });
+    out
+}
+
+/// The file names in a DROPFILES block, as UTF-16, and where it was
+/// dropped.
+pub fn dropped_files(bytes: &[u8]) -> (Vec<Vec<u16>>, (i32, i32)) {
+    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
+    let (offset, x, y, wide) = (u32_at(0) as usize, u32_at(4) as i32, u32_at(8) as i32, u32_at(16) != 0);
+    let mut names = Vec::new();
+    let mut at = offset;
+    while at < bytes.len() {
+        let name: Vec<u16> = if wide {
+            bytes[at..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect()
+        } else {
+            crate::win32::unicode::ansi_to_wide(&text_of(&bytes[at..]))
+        };
+        if name.is_empty() {
+            break;
+        }
+        at += if wide { 2 * (name.len() + 1) } else { text_of(&bytes[at..]).len() + 1 };
+        names.push(name);
+    }
+    (names, (x, y))
+}
+
+/// DragQueryFile(drop, index, buffer, size): with index 0xFFFFFFFF the
+/// number of files; with no buffer the length of name `index`; else that
+/// name copied (cut to fit), and its length.
+pub fn drag_query_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, index: u32, buffer: u32, size: u32, wide: bool) -> u32 {
+    let Some(bytes) = global_bytes(ctx, memory, drop) else { return 0 };
+    let (names, _) = dropped_files(&bytes);
+    if index == u32::MAX {
+        return names.len() as u32;
+    }
+    let Some(name) = names.get(index as usize) else { return 0 };
+    let text: Vec<u8> = if wide { Vec::new() } else { crate::win32::unicode::wide_to_ansi(name) };
+    let length = if wide { name.len() } else { text.len() };
+    if buffer == 0 {
+        return length as u32;
+    }
+    if size == 0 {
+        return 0;
+    }
+    let copied = length.min(size as usize - 1);
+    if wide {
+        crate::win32::unicode::write_wide(memory, buffer, &name[..copied], true);
+    } else {
+        let _ = write_cstr(memory, buffer, &text[..copied]);
+    }
+    copied as u32
+}
+
+/// DragQueryPoint(drop, &point): where the files were dropped, in the
+/// window's client area; whether that was in it.
+pub fn drag_query_point(ctx: &ApiContext, memory: &mut dyn GuestMemory, drop: u32, point: u32) -> u32 {
+    let Some(bytes) = global_bytes(ctx, memory, drop) else { return 0 };
+    let (_, (x, y)) = dropped_files(&bytes);
+    let _ = memory.write_u32(point, x as u32);
+    let _ = memory.write_u32(point + 4, y as u32);
+    (bytes.get(12..16) == Some(&[0, 0, 0, 0])) as u32
+}
+
+/// DragAcceptFiles(window, accept): its WS_EX_ACCEPTFILES.
+pub fn drag_accept_files(ctx: &ApiContext, hwnd: u32, accept: bool) {
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        if accept {
+            window.ex_style |= WS_EX_ACCEPTFILES;
+        } else {
+            window.ex_style &= !WS_EX_ACCEPTFILES;
+        }
+    }
+}
+
+/// The window of this process that takes files dropped on `hwnd`: it,
+/// or the nearest window it is inside that accepts files
+/// (DragAcceptFiles).
+pub fn drop_target(ctx: &ApiContext, hwnd: u32) -> Option<u32> {
+    let shared = ctx.shared.borrow();
+    let mut at = hwnd;
+    for _ in 0..64 {
+        let window = shared.gui.window(at)?;
+        if window.ex_style & WS_EX_ACCEPTFILES != 0 {
+            return Some(at);
+        }
+        at = window.parent;
+    }
+    None
+}
+
+/// Files dropped on `hwnd` at `point` (its client coordinates), as the
+/// shell does for a program that takes them the old way: WM_DROPFILES
+/// posted to the window that accepts them, with a DROPFILES block it
+/// gives back with DragFinish. False when no window there takes files.
+pub fn drop_files(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, paths: &[&str], point: (i32, i32)) -> bool {
+    let Some(target) = drop_target(ctx, hwnd) else { return false };
+    let bytes = dropfiles(paths, point, true);
+    let Some(handle) = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32) else { return false };
+    if memory.write_bytes(handle, &bytes).is_none() {
+        return false;
+    }
+    crate::win32::user::post(ctx, target, WM_DROPFILES, handle, 0);
+    true
 }
 
 // ── USER32 API ───────────────────────────────────────────────────────────
@@ -749,9 +1362,39 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "IsClipboardFormatAvailable"
         | "EnumClipboardFormats" => 1,
         "SetClipboardData" | "GetPriorityClipboardFormat" => 2,
-        "GetClipboardFormatNameA" => 3,
+        "GetClipboardFormatNameA" | "GetClipboardFormatNameW" | "GetUpdatedClipboardFormats" => 3,
+        "GetClipboardSequenceNumber" | "GetClipboardViewer" => 0,
+        "AddClipboardFormatListener" | "RemoveClipboardFormatListener" | "SetClipboardViewer" => 1,
+        "ChangeClipboardChain" => 2,
         _ => return None,
     })
+}
+
+/// CloseClipboard: what the owner promised is rendered now, while it can
+/// be asked (another process can't ask it), and the listeners hear of
+/// what changed while it was open.
+pub fn close(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let promised: Vec<ClipFormat> = {
+        let shared = ctx.shared.borrow();
+        let owner = shared.clipboard.owner;
+        if owner != 0 && shared.gui.window(owner).is_some() {
+            shared.clipboard.delayed.clone()
+        } else {
+            Vec::new()
+        }
+    };
+    for format in promised {
+        let cf = id_of(ctx, &format);
+        render_delayed(ctx, memory, cf);
+    }
+    let dirty = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.clipboard.open = 0;
+        std::mem::take(&mut shared.clipboard.dirty)
+    };
+    if dirty {
+        notify(ctx, memory);
+    }
 }
 
 pub fn dispatch(
@@ -772,7 +1415,11 @@ pub fn dispatch(
             ok(1)
         }
         "CloseClipboard" => {
-            ctx.shared.borrow_mut().clipboard.open = 0;
+            if ctx.shared.borrow().clipboard.open == 0 {
+                ctx.shared.borrow_mut().last_error = 1418; // ERROR_CLIPBOARD_NOT_OPEN
+                return ok(0);
+            }
+            close(ctx, memory);
             ok(1)
         }
         "GetOpenClipboardWindow" => ok(ctx.shared.borrow().clipboard.open),
@@ -781,8 +1428,8 @@ pub fn dispatch(
             if opener == 0 {
                 return ok(0);
             }
-            empty(ctx, memory);
-            ctx.shared.borrow_mut().clipboard.owner = opener;
+            // (OpenClipboard(NULL) leaves it without an owner.)
+            empty_as(ctx, memory, if opener == u32::MAX || opener == 1 { 0 } else { opener });
             ok(1)
         }
         "SetClipboardData" => ok(if set_data(ctx, memory, args[0], args[1]) {
@@ -806,7 +1453,80 @@ pub fn dispatch(
             };
             ok(next.unwrap_or(0))
         }
-        "GetClipboardOwner" => ok(ctx.shared.borrow().clipboard.owner),
+        "GetClipboardOwner" => {
+            sync(ctx, memory);
+            ok(ctx.shared.borrow().clipboard.owner)
+        }
+        "GetClipboardSequenceNumber" => {
+            let system = ctx.shared.borrow().clipboard.system.clone();
+            ok(system.with(|s| s.sequence))
+        }
+        "AddClipboardFormatListener" => {
+            let system = ctx.shared.borrow().clipboard.system.clone();
+            system.with(|s| {
+                if !s.listeners.contains(&args[0]) {
+                    s.listeners.push(args[0]);
+                }
+            });
+            ok(1)
+        }
+        "RemoveClipboardFormatListener" => {
+            let system = ctx.shared.borrow().clipboard.system.clone();
+            let found = system.with(|s| {
+                let before = s.listeners.len();
+                s.listeners.retain(|h| *h != args[0]);
+                s.listeners.len() != before
+            });
+            ok(found as u32)
+        }
+        // SetClipboardViewer(window): it heads the chain, and is told of
+        // the contents at once; the one it displaced is the next.
+        "SetClipboardViewer" => {
+            let system = ctx.shared.borrow().clipboard.system.clone();
+            let next = system.with(|s| std::mem::replace(&mut s.viewer, args[0]));
+            if args[0] != 0 {
+                tell(ctx, memory, args[0], WM_DRAWCLIPBOARD, 0, 0, false);
+            }
+            ok(next)
+        }
+        "GetClipboardViewer" => {
+            let system = ctx.shared.borrow().clipboard.system.clone();
+            ok(system.with(|s| s.viewer))
+        }
+        // ChangeClipboardChain(remove, next): the head is replaced at once;
+        // otherwise the chain hears of it from its head and each passes it
+        // on.
+        "ChangeClipboardChain" => {
+            let system = ctx.shared.borrow().clipboard.system.clone();
+            let viewer = system.with(|s| {
+                if s.viewer == args[0] {
+                    s.viewer = args[1];
+                    0
+                } else {
+                    s.viewer
+                }
+            });
+            if viewer != 0 {
+                tell(ctx, memory, viewer, WM_CHANGECBCHAIN, args[0], args[1], false);
+            }
+            ok(0)
+        }
+        // (array, its size, &count): every format there is, as
+        // EnumClipboardFormats lists them.
+        "GetUpdatedClipboardFormats" => {
+            let formats = available_formats(ctx, memory);
+            if args[2] != 0 {
+                let _ = memory.write_u32(args[2], formats.len() as u32);
+            }
+            if formats.len() > args[1] as usize {
+                ctx.shared.borrow_mut().last_error = 122; // ERROR_INSUFFICIENT_BUFFER
+                return ok(0);
+            }
+            for (i, cf) in formats.iter().enumerate() {
+                let _ = memory.write_u32(args[0] + 4 * i as u32, *cf);
+            }
+            ok(1)
+        }
         "GetPriorityClipboardFormat" => {
             let formats = available_formats(ctx, memory);
             if formats.is_empty() {
@@ -826,6 +1546,18 @@ pub fn dispatch(
                 bytes.truncate((args[2] as usize).saturating_sub(1));
                 let _ = write_cstr(memory, args[1], &bytes);
                 ok(bytes.len() as u32)
+            }
+            ClipFormat::Standard(_) => ok(0),
+        },
+        "GetClipboardFormatNameW" => match format_of(ctx, args[0]) {
+            ClipFormat::Named(name) => {
+                let mut units: Vec<u16> = name.encode_utf16().collect();
+                if args[2] == 0 {
+                    return ok(0);
+                }
+                units.truncate(args[2] as usize - 1);
+                crate::win32::unicode::write_wide(memory, args[1], &units, true);
+                ok(units.len() as u32)
             }
             ClipFormat::Standard(_) => ok(0),
         },
@@ -862,18 +1594,509 @@ mod tests {
         let units: Vec<u16> = "Zażółć".encode_utf16().collect();
         set_unicode_text(&ctx, &mut memory, 0, &units);
         // Unicode readers get every character back.
-        assert_eq!(get_unicode_text(&ctx, &memory), Some(units.clone()));
+        assert_eq!(get_unicode_text(&ctx, &mut memory), Some(units.clone()));
         let handle = render(&ctx, &mut memory, CF_UNICODETEXT).unwrap();
         let bytes = memory.read_bytes(handle, units.len() * 2 + 2).unwrap();
         let back: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
         assert_eq!(back, units);
         // ANSI readers get the code page's form: ó is in Latin-1, ż ł ć are not.
-        assert_eq!(get_text(&ctx, &memory), Some(b"Za?\xF3??".to_vec()));
+        assert_eq!(get_text(&ctx, &mut memory), Some(b"Za?\xF3??".to_vec()));
     }
 
     #[test]
     fn host_text_conversion_uses_crlf() {
         assert_eq!(from_host_text("a\nb"), b"a\r\nb");
         assert_eq!(to_host_text(b"a\r\nb"), "a\nb");
+    }
+    // ── Several processes, windows and guest code ───────────────────────
+
+    /// A process's memory, as bytes.
+    #[derive(Default)]
+    struct Bytes(std::collections::BTreeMap<u32, u8>, u32);
+
+    impl GuestMemory for Bytes {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.0.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.0.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn ptr_size(&self) -> u32 {
+            self.1
+        }
+    }
+
+    type Code = Box<dyn FnMut(&mut Bytes, u64, &[u64]) -> u64>;
+
+    /// A process's memory whose guest code is `code`: called with the
+    /// function's address and arguments (a window procedure, a COM
+    /// method).
+    struct Guest {
+        bytes: Bytes,
+        code: Code,
+    }
+
+    impl Guest {
+        fn new(ptr_size: u32, code: impl FnMut(&mut Bytes, u64, &[u64]) -> u64 + 'static) -> Self {
+            Guest { bytes: Bytes(Default::default(), ptr_size), code: Box::new(code) }
+        }
+    }
+
+    impl GuestMemory for Guest {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.bytes.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.bytes.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.bytes.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.bytes.1
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            Some((self.code)(&mut self.bytes, u64::from(func), &wide) as u32)
+        }
+        fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+            Some((self.code)(&mut self.bytes, func, args))
+        }
+    }
+
+    /// A window procedure's address in these tests.
+    const PROC: u32 = 0x7000;
+
+    /// A 32-bit process with a window `hwnd` whose procedure is `PROC`.
+    fn process_with(hwnd: u32) -> ApiContext {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, wndproc: PROC, ..Default::default() });
+        ctx
+    }
+
+    fn user32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+        let count = arg_count(name).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(count, args.len(), "{name}'s arguments");
+        dispatch(ctx, memory, name, args, count).unwrap_or_else(|| panic!("{name} not handled")).value
+    }
+
+    /// A global memory block holding `bytes`.
+    fn global(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
+        let handle = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap();
+        memory.write_bytes(handle, bytes).unwrap();
+        handle
+    }
+
+    fn wide(text: &str) -> Vec<u8> {
+        text.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
+    }
+
+    fn wide_at(memory: &mut dyn GuestMemory, handle: u32) -> String {
+        let mut units = Vec::new();
+        while let Some(unit) = memory.read_bytes(handle + 2 * units.len() as u32, 2).map(|b| u16::from_le_bytes([b[0], b[1]])) {
+            if unit == 0 || units.len() > 4096 {
+                break;
+            }
+            units.push(unit);
+        }
+        String::from_utf16_lossy(&units)
+    }
+
+    /// What window `hwnd` of `ctx` was posted, by message number.
+    fn posted(ctx: &ApiContext, hwnd: u32, message: u32) -> usize {
+        ctx.shared.borrow().gui.posted.iter().filter(|m| m.hwnd == hwnd && m.message == message).count()
+    }
+
+    #[test]
+    fn windows_synthesises_text_and_dib_formats() {
+        assert_eq!(synthesized(&[CF_UNICODETEXT]), vec![CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT, CF_LOCALE]);
+        assert_eq!(synthesized(&[CF_TEXT]), vec![CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE]);
+        assert_eq!(synthesized(&[CF_DIBV5]), vec![CF_DIBV5, CF_DIB, CF_BITMAP]);
+        assert_eq!(synthesized(&[CF_DIB, CF_HDROP]), vec![CF_DIB, CF_HDROP, CF_BITMAP, CF_DIBV5]);
+        assert_eq!(synthesized(&[0xC001]), vec![0xC001]);
+    }
+
+    #[test]
+    fn text_converts_between_the_code_page_and_unicode() {
+        let unicode = |id: u32| (id == CF_UNICODETEXT).then(|| wide("Zażółć 😀"));
+        let wide_back = convert(CF_UNICODETEXT, &unicode).unwrap();
+        assert_eq!(wide_back, wide("Zażółć 😀"), "kept whole, emoji and all");
+        let ansi = convert(CF_TEXT, &unicode).unwrap();
+        assert!(ansi.starts_with(b"Za?\xF3?? ") && ansi.ends_with(b"\0"), "{ansi:?}");
+        assert_eq!(convert(CF_OEMTEXT, &unicode), Some(ansi));
+        assert_eq!(convert(CF_LOCALE, &unicode), Some(0x0409u32.to_le_bytes().to_vec()));
+        let text = |id: u32| (id == CF_TEXT).then(|| b"caf\xE9".to_vec());
+        assert_eq!(convert(CF_UNICODETEXT, &text), Some(wide("café")));
+        assert_eq!(convert(CF_TEXT, &text), Some(b"caf\xE9\0".to_vec()));
+        let nothing = |_: u32| None;
+        assert_eq!(convert(CF_LOCALE, &nothing), None);
+        assert_eq!(convert(CF_UNICODETEXT, &nothing), None);
+    }
+
+    #[test]
+    fn a_dib_and_a_dibv5_convert_both_ways() {
+        // 24-bit: the same pixels behind either header.
+        let mut surface = Surface::new(3, 2, 24);
+        surface.put(0, 0, 0xFF0000);
+        surface.put(2, 1, 0x0000FF);
+        let dib = surface_to_dib(&surface);
+        let v5 = dib_to_dibv5(&dib).unwrap();
+        assert_eq!(u32::from_le_bytes(v5[..4].try_into().unwrap()), 124);
+        assert_eq!(&v5[56..60], &0x7352_4742u32.to_le_bytes(), "sRGB");
+        assert_eq!(v5.len(), dib.len() - 40 + 124);
+        let back = dib_to_surface(&v5).unwrap();
+        assert_eq!((back.get(0, 0), back.get(2, 1)), (Some(0xFF0000), Some(0x0000FF)));
+        assert_eq!(dibv5_to_dib(&v5), Some(dib.clone()));
+        // 32-bit with bit fields: the masks after a BITMAPINFOHEADER, in a
+        // BITMAPV5HEADER.
+        let mut fields = Vec::new();
+        for value in [40u32, 1, 1] {
+            fields.extend_from_slice(&value.to_le_bytes());
+        }
+        fields.extend_from_slice(&1u16.to_le_bytes());
+        fields.extend_from_slice(&32u16.to_le_bytes());
+        for value in [3u32, 4, 0, 0, 0, 0, 0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0x8040_2010] {
+            fields.extend_from_slice(&value.to_le_bytes());
+        }
+        let v5 = dib_to_dibv5(&fields).unwrap();
+        assert_eq!(&v5[40..52], &fields[40..52], "the masks, inside the header");
+        assert_eq!(&v5[124..], &0x8040_2010u32.to_le_bytes(), "the pixel");
+        assert_eq!(dibv5_to_dib(&v5), Some(fields.clone()));
+        // Through the clipboard: a DIB put there is there as a DIBV5.
+        let stored = |id: u32| (id == CF_DIB).then(|| fields.clone());
+        assert_eq!(convert(CF_DIBV5, &stored), Some(v5));
+    }
+
+    #[test]
+    fn processes_that_share_a_clipboard_see_each_others_text() {
+        let (one, two) = (process_with(0x10), process_with(0x20));
+        two.shared.borrow_mut().clipboard.system = one.shared.borrow().clipboard.system.clone();
+        let (mut m1, mut m2) = (Bytes(Default::default(), 4), Bytes(Default::default(), 4));
+        let before = user32(&two, &mut m2, "GetClipboardSequenceNumber", &[]);
+        assert_eq!(user32(&one, &mut m1, "OpenClipboard", &[0x10]), 1);
+        assert_eq!(user32(&one, &mut m1, "EmptyClipboard", &[]), 1);
+        let handle = global(&one, &mut m1, &wide("Zażółć 😀"));
+        assert_eq!(user32(&one, &mut m1, "SetClipboardData", &[CF_UNICODETEXT, handle]), handle);
+        assert_eq!(user32(&one, &mut m1, "CloseClipboard", &[]), 1);
+        assert!(user32(&two, &mut m2, "GetClipboardSequenceNumber", &[]) > before);
+        assert_eq!(user32(&two, &mut m2, "GetClipboardOwner", &[]), 0x10);
+        assert_eq!(user32(&two, &mut m2, "IsClipboardFormatAvailable", &[CF_TEXT]), 1);
+        assert_eq!(user32(&two, &mut m2, "OpenClipboard", &[0x20]), 1);
+        let got = user32(&two, &mut m2, "GetClipboardData", &[CF_UNICODETEXT]);
+        assert_ne!(got, 0);
+        assert_eq!(wide_at(&mut m2, got), "Zażółć 😀");
+        user32(&two, &mut m2, "CloseClipboard", &[]);
+        // And back: the second's copy replaces the first's.
+        set_unicode_text(&two, &mut m2, 0x20, &"ąę".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(get_unicode_text(&one, &mut m1), Some("ąę".encode_utf16().collect()));
+        assert_eq!(user32(&one, &mut m1, "GetClipboardOwner", &[]), 0x20);
+        // A process of its own session sees none of it.
+        let other = process_with(0x30);
+        assert_eq!(user32(&other, &mut Bytes(Default::default(), 4), "CountClipboardFormats", &[]), 0);
+    }
+
+    #[test]
+    fn listeners_hear_of_a_change_once_the_clipboard_is_closed() {
+        let ctx = process_with(0x10);
+        let mut memory = Bytes(Default::default(), 4);
+        assert_eq!(user32(&ctx, &mut memory, "AddClipboardFormatListener", &[0x10]), 1);
+        user32(&ctx, &mut memory, "OpenClipboard", &[0x10]);
+        user32(&ctx, &mut memory, "EmptyClipboard", &[]);
+        let handle = global(&ctx, &mut memory, b"one\0");
+        user32(&ctx, &mut memory, "SetClipboardData", &[CF_TEXT, handle]);
+        let handle = global(&ctx, &mut memory, &wide("one"));
+        user32(&ctx, &mut memory, "SetClipboardData", &[CF_UNICODETEXT, handle]);
+        assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 0, "not while it is open");
+        user32(&ctx, &mut memory, "CloseClipboard", &[]);
+        assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 1, "once, on CloseClipboard");
+        // An EDIT control's copy, OLE's: once each.
+        set_text(&ctx, &mut memory, 0x10, b"two");
+        assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 2);
+        ole_set(&ctx, &mut memory, 0);
+        assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 3);
+        // Reading it changes nothing.
+        get_text(&ctx, &mut memory);
+        assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 3);
+        assert_eq!(user32(&ctx, &mut memory, "RemoveClipboardFormatListener", &[0x10]), 1);
+        assert_eq!(user32(&ctx, &mut memory, "RemoveClipboardFormatListener", &[0x10]), 0);
+        set_text(&ctx, &mut memory, 0x10, b"three");
+        assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 3);
+    }
+
+    #[test]
+    fn a_listener_in_another_process_hears_of_a_change() {
+        use crate::win32::kobj;
+        let (owner, other) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let hwnd = kobj::window_slot(owner) << kobj::HWND_SLOT_SHIFT | 0x1000;
+        let listener = process_with(hwnd);
+        listener.shared.borrow_mut().pid = owner;
+        kobj::with(|k| k.add_window(hwnd, owner));
+        let changer = ApiContext::default();
+        changer.shared.borrow_mut().pid = other;
+        changer.shared.borrow_mut().clipboard.system = listener.shared.borrow().clipboard.system.clone();
+        let mut memory = Bytes(Default::default(), 4);
+        user32(&listener, &mut memory, "AddClipboardFormatListener", &[hwnd]);
+        set_text(&changer, &mut Bytes(Default::default(), 4), 0, b"from the other process");
+        assert!(crate::win32::xmsg::take(&listener), "a message came");
+        assert_eq!(posted(&listener, hwnd, WM_CLIPBOARDUPDATE), 1);
+        assert_eq!(get_text(&listener, &mut memory), Some(b"from the other process".to_vec()));
+        kobj::with(|k| {
+            k.end(owner, 0);
+            k.end(other, 0);
+        });
+        // Its window gone, it is told nothing more, and dropped.
+        listener.shared.borrow_mut().gui.windows.clear();
+        set_text(&changer, &mut Bytes(Default::default(), 4), 0, b"again");
+        assert!(listener.shared.borrow().clipboard.system.with(|s| s.listeners.is_empty()));
+    }
+
+    #[test]
+    fn the_viewer_chain_hears_of_changes_from_its_head() {
+        use std::{cell::RefCell, rc::Rc};
+        let ctx = process_with(0x10);
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, wndproc: PROC, ..Default::default() });
+        let seen: Rc<RefCell<Vec<(u64, u64, u64, u64)>>> = Rc::default();
+        let log = seen.clone();
+        let mut memory = Guest::new(4, move |_, func, args| {
+            assert_eq!(func, u64::from(PROC));
+            log.borrow_mut().push((args[0], args[1], args[2], args[3]));
+            0
+        });
+        let draw = |hwnd: u32| (u64::from(hwnd), u64::from(WM_DRAWCLIPBOARD), 0, 0);
+        assert_eq!(user32(&ctx, &mut memory, "SetClipboardViewer", &[0x10]), 0);
+        assert_eq!(seen.borrow().as_slice(), &[draw(0x10)], "told at once");
+        assert_eq!(user32(&ctx, &mut memory, "SetClipboardViewer", &[0x20]), 0x10, "the next in the chain");
+        assert_eq!(user32(&ctx, &mut memory, "GetClipboardViewer", &[]), 0x20);
+        seen.borrow_mut().clear();
+        set_text(&ctx, &mut memory, 0x10, b"x");
+        assert_eq!(seen.borrow().as_slice(), &[draw(0x20)], "the head only: it passes it on");
+        // The second leaves: the head hears of it... it is the head, so
+        // the next one heads the chain.
+        seen.borrow_mut().clear();
+        user32(&ctx, &mut memory, "ChangeClipboardChain", &[0x20, 0x10]);
+        assert_eq!(user32(&ctx, &mut memory, "GetClipboardViewer", &[]), 0x10);
+        assert!(seen.borrow().is_empty());
+        // One further down leaving: the head is told.
+        user32(&ctx, &mut memory, "ChangeClipboardChain", &[0x30, 0]);
+        assert_eq!(seen.borrow().as_slice(), &[(0x10, u64::from(WM_CHANGECBCHAIN), 0x30, 0)]);
+    }
+
+    #[test]
+    fn a_promised_format_is_rendered_by_its_owner_when_asked_for() {
+        use std::{cell::RefCell, rc::Rc};
+        let ctx = process_with(0x10);
+        let asked: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let (log, owner) = (asked.clone(), ctx.clone());
+        // The owner's window procedure: WM_RENDERFORMAT puts the format
+        // there (SetClipboardData without opening the clipboard).
+        let mut memory = Guest::new(4, move |bytes, _, args| {
+            if args[1] == u64::from(WM_RENDERFORMAT) {
+                log.borrow_mut().push(args[2]);
+                let data = if args[2] == u64::from(CF_UNICODETEXT) { wide("rendered ż") } else { b"custom".to_vec() };
+                let handle = global(&owner, bytes, &data);
+                user32(&owner, bytes, "SetClipboardData", &[args[2] as u32, handle]);
+            }
+            0
+        });
+        let custom = id_of(&ctx, &ClipFormat::Named("otw custom".into()));
+        user32(&ctx, &mut memory, "OpenClipboard", &[0x10]);
+        user32(&ctx, &mut memory, "EmptyClipboard", &[]);
+        assert_eq!(user32(&ctx, &mut memory, "SetClipboardData", &[CF_UNICODETEXT, 0]), 0);
+        user32(&ctx, &mut memory, "SetClipboardData", &[custom, 0]);
+        assert_eq!(user32(&ctx, &mut memory, "IsClipboardFormatAvailable", &[CF_UNICODETEXT]), 1);
+        assert_eq!(user32(&ctx, &mut memory, "IsClipboardFormatAvailable", &[CF_TEXT]), 1, "synthesised from the promise");
+        assert_eq!(user32(&ctx, &mut memory, "IsClipboardFormatAvailable", &[custom]), 1);
+        assert!(asked.borrow().is_empty(), "nothing rendered yet");
+        // Asked for its ANSI form: the owner renders the Unicode text.
+        let text = user32(&ctx, &mut memory, "GetClipboardData", &[CF_TEXT]);
+        assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_UNICODETEXT)]);
+        assert_eq!(memory.read_bytes(text, 11), Some(b"rendered ?\0".to_vec()));
+        // What is still promised is rendered as it closes the clipboard,
+        // for the other processes.
+        user32(&ctx, &mut memory, "CloseClipboard", &[]);
+        assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_UNICODETEXT), u64::from(custom)]);
+        let system = ctx.shared.borrow().clipboard.system.clone();
+        system.with(|s| {
+            assert!(s.delayed.is_empty());
+            // (The block as the heap gave it: rounded up.)
+            assert!(s.entries.iter().any(|(f, b)| *f == ClipFormat::Named("otw custom".into()) && b.starts_with(b"custom")));
+        });
+        // Promising without the clipboard open fails.
+        assert_eq!(user32(&ctx, &mut memory, "SetClipboardData", &[CF_TEXT, 0]), 0);
+        assert!(ctx.shared.borrow().clipboard.delayed.is_empty());
+    }
+
+    #[test]
+    fn the_owner_hears_that_its_contents_went() {
+        use std::{cell::RefCell, rc::Rc};
+        let ctx = process_with(0x10);
+        let seen: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let log = seen.clone();
+        let mut memory = Guest::new(4, move |_, _, args| {
+            log.borrow_mut().push(args[1]);
+            0
+        });
+        set_text(&ctx, &mut memory, 0x10, b"mine");
+        assert!(seen.borrow().is_empty());
+        set_text(&ctx, &mut memory, 0, b"someone else's");
+        assert_eq!(seen.borrow().as_slice(), &[u64::from(WM_DESTROYCLIPBOARD)]);
+    }
+
+    #[test]
+    fn format_names_come_back_in_either_character_set() {
+        let ctx = ApiContext::default();
+        let mut memory = Bytes(Default::default(), 4);
+        let id = id_of(&ctx, &ClipFormat::Named("html format".into()));
+        assert_eq!(user32(&ctx, &mut memory, "GetClipboardFormatNameW", &[id, 0x100, 64]), 11);
+        assert_eq!(wide_at(&mut memory, 0x100), "html format");
+        assert_eq!(user32(&ctx, &mut memory, "GetClipboardFormatNameW", &[id, 0x200, 5]), 4, "cut to fit");
+        assert_eq!(wide_at(&mut memory, 0x200), "html");
+        assert_eq!(user32(&ctx, &mut memory, "GetClipboardFormatNameW", &[CF_TEXT, 0x300, 64]), 0, "a standard format has none");
+        // GetUpdatedClipboardFormats: all of them, or how many there are.
+        set_text(&ctx, &mut memory, 0, b"x");
+        assert_eq!(user32(&ctx, &mut memory, "GetUpdatedClipboardFormats", &[0x400, 2, 0x500]), 0);
+        assert_eq!(memory.read_u32(0x500), Some(4));
+        assert_eq!(user32(&ctx, &mut memory, "GetUpdatedClipboardFormats", &[0x400, 8, 0x500]), 1);
+        assert_eq!(memory.read_bytes(0x400, 16).unwrap(), [1u32, 7, 13, 16].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_64_bit_program_gets_and_gives_the_clipboard_through_ole() {
+        use crate::kernel::pe::ImportName;
+        // OleGetClipboard's data object, as a 64-bit program sees it:
+        // 64-bit vtable entries, FORMATETC and STGMEDIUM laid out with
+        // 64-bit pointers (Qt read 32-bit entries as one pointer and
+        // crashed, #21).
+        let ctx = ApiContext::default();
+        let mut memory = Bytes(Default::default(), 8);
+        set_unicode_text(&ctx, &mut memory, 0, &"Zażółć 😀".encode_utf16().collect::<Vec<_>>());
+        let ole = |memory: &mut Bytes, name: &str, args: &[u32]| {
+            crate::win32::ole::dispatch(&ctx, memory, "ole32.dll", &ImportName::ByName(name.into()), args).unwrap().value
+        };
+        assert_eq!(ole(&mut memory, "OleGetClipboard", &[0x100]), 0);
+        let object = memory.read_ptr(0x100).unwrap() as u32;
+        let vtable = memory.read_ptr(object).unwrap() as u32;
+        assert_eq!(vtable, object + 8, "the vtable after its 64-bit pointer");
+        let layout = OleLayout { x64: true };
+        memory.write_bytes(0x200, &layout.formatetc(CF_UNICODETEXT, 1)).unwrap();
+        assert_eq!(memory.read_u32(0x200 + 24), Some(1), "tymed at 24");
+        assert_eq!(ole(&mut memory, "DataObj_GetData", &[object, 0x200, 0x300]), 0);
+        assert_eq!(memory.read_u32(0x300), Some(1), "TYMED_HGLOBAL");
+        let handle = memory.read_ptr(0x308).unwrap() as u32;
+        assert_eq!(wide_at(&mut memory, handle), "Zażółć 😀");
+        // Its formats, 32-byte FORMATETCs.
+        assert_eq!(ole(&mut memory, "DataObj_EnumFormatEtc", &[object, 1, 0x400]), 0);
+        let enumerator = memory.read_ptr(0x400).unwrap() as u32;
+        assert_eq!(ole(&mut memory, "EnumFmt_Next", &[enumerator, 2, 0x500, 0x600]), 0);
+        assert_eq!(memory.read_u32(0x600), Some(2));
+        assert_eq!(layout.read_formatetc(&mut memory, 0x500), (CF_UNICODETEXT, 1));
+        assert_eq!(layout.read_formatetc(&mut memory, 0x520), (CF_TEXT, 1));
+    }
+
+    #[test]
+    fn a_64_bit_programs_data_object_is_read_with_64_bit_layouts() {
+        // OleSetClipboard of a 64-bit program's IDataObject: its methods
+        // through 64-bit vtable entries, its formats and media as 64-bit
+        // FORMATETC and STGMEDIUM.
+        const OBJECT: u32 = 0x1000;
+        const ENUMERATOR: u32 = 0x1100;
+        let ctx = ApiContext::default();
+        let text = wide("Zażółć 😀");
+        // The program's HGLOBAL with its text.
+        let handle = ctx.shared.borrow_mut().heap.alloc(text.len() as u32).unwrap();
+        let layout = OleLayout { x64: true };
+        let mut memory = Guest::new(8, move |bytes, func, args| match func {
+            // IUnknown.
+            0x9000..=0x9002 | 0x9100..=0x9102 => 1,
+            // IDataObject::GetData(format, medium).
+            0x9003 => {
+                let (cf, tymed) = layout.read_formatetc(bytes, args[1] as u32);
+                if cf != CF_UNICODETEXT || tymed & 1 == 0 {
+                    return 0x8004_0064;
+                }
+                layout.write_medium(bytes, args[2] as u32, 1, handle);
+                0
+            }
+            // IDataObject::EnumFormatEtc(direction, &enumerator).
+            0x9008 => {
+                bytes.write_ptr(args[2] as u32, u64::from(ENUMERATOR));
+                0
+            }
+            // IEnumFORMATETC::Next(count, formats, &fetched): one, then none.
+            0x9103 => {
+                let done = bytes.read_u32(0x3000).unwrap() != 0;
+                bytes.write_u32(0x3000, 1);
+                if done {
+                    bytes.write_u32(args[3] as u32, 0);
+                    return 1;
+                }
+                bytes.write_bytes(args[2] as u32, &layout.formatetc(CF_UNICODETEXT, 1));
+                bytes.write_u32(args[3] as u32, 1);
+                0
+            }
+            _ => 0x8000_4001,
+        });
+        memory.write_bytes(handle, &text).unwrap();
+        for (object, base) in [(OBJECT, 0x9000u64), (ENUMERATOR, 0x9100)] {
+            memory.write_ptr(object, u64::from(object + 0x80)).unwrap();
+            for index in 0..18 {
+                memory.write_ptr(object + 0x80 + 8 * index, base + u64::from(index)).unwrap();
+            }
+        }
+        ole_set(&ctx, &mut memory, OBJECT);
+        assert_eq!(get_unicode_text(&ctx, &mut memory), Some("Zażółć 😀".encode_utf16().collect()));
+        assert_eq!(get_text(&ctx, &mut memory).map(|t| t.starts_with(b"Za?\xF3??")), Some(true));
+        assert_eq!(ctx.shared.borrow().clipboard.ole_source, OBJECT);
+    }
+
+    #[test]
+    fn dropped_files_are_read_back_as_windows_gives_them() {
+        let paths = ["C:\\Users\\admin\\Zażółć.txt", "C:\\b.txt"];
+        let block = dropfiles(&paths, (5, 7), true);
+        assert_eq!(&block[..20], &[20, 0, 0, 0, 5, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+        let (names, point) = dropped_files(&block);
+        assert_eq!(names.iter().map(|n| String::from_utf16_lossy(n)).collect::<Vec<_>>(), paths);
+        assert_eq!(point, (5, 7));
+        // An ANSI block, as older programs make for CF_HDROP.
+        let (names, _) = dropped_files(&dropfiles(&["C:\\a.txt", "C:\\b"], (0, 0), false));
+        assert_eq!(names, vec!["C:\\a.txt".encode_utf16().collect::<Vec<_>>(), "C:\\b".encode_utf16().collect()]);
+
+        let ctx = ApiContext::default();
+        let mut memory = Bytes(Default::default(), 4);
+        let drop = global(&ctx, &mut memory, &block);
+        assert_eq!(drag_query_file(&ctx, &mut memory, drop, u32::MAX, 0, 0, true), 2);
+        assert_eq!(drag_query_file(&ctx, &mut memory, drop, 0, 0, 0, true), 25, "its length");
+        assert_eq!(drag_query_file(&ctx, &mut memory, drop, 0, 0x100, 64, true), 25);
+        assert_eq!(wide_at(&mut memory, 0x100), paths[0]);
+        assert_eq!(drag_query_file(&ctx, &mut memory, drop, 1, 0x200, 5, true), 4, "cut to fit");
+        assert_eq!(wide_at(&mut memory, 0x200), "C:\\b");
+        assert_eq!(drag_query_file(&ctx, &mut memory, drop, 0, 0x300, 64, false), 25);
+        assert_eq!(memory.read_bytes(0x300, 26).unwrap(), b"C:\\Users\\admin\\Za?\xF3??.txt\0");
+        assert_eq!(drag_query_file(&ctx, &mut memory, drop, 2, 0x300, 64, true), 0, "no third file");
+        assert_eq!(drag_query_point(&ctx, &mut memory, drop, 0x400), 1, "in the client area");
+        assert_eq!(memory.read_bytes(0x400, 8).unwrap(), [5, 0, 0, 0, 7, 0, 0, 0]);
+    }
+
+    #[test]
+    fn files_dropped_go_to_the_window_that_accepts_them() {
+        let ctx = process_with(0x10);
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, parent: 0x10, ..Default::default() });
+        let mut memory = Bytes(Default::default(), 4);
+        assert!(!drop_files(&ctx, &mut memory, 0x20, &["C:\\a.txt"], (1, 2)), "nobody takes files");
+        drag_accept_files(&ctx, 0x10, true);
+        assert!(drop_files(&ctx, &mut memory, 0x20, &["C:\\a.txt"], (1, 2)));
+        let message = ctx.shared.borrow().gui.posted.back().map(|m| (m.hwnd, m.message, m.wparam));
+        let (hwnd, msg, drop) = message.unwrap();
+        assert_eq!((hwnd, msg), (0x10, WM_DROPFILES), "its parent, which accepts them");
+        assert_eq!(drag_query_file(&ctx, &mut memory, drop, 0, 0x100, 64, true), 8);
+        assert_eq!(wide_at(&mut memory, 0x100), "C:\\a.txt");
+        drag_accept_files(&ctx, 0x10, false);
+        assert!(!drop_files(&ctx, &mut memory, 0x20, &["C:\\a.txt"], (1, 2)));
     }
 }

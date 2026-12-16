@@ -4089,7 +4089,18 @@ mod shell32 {
         }
         let value = match name {
             "Shell_NotifyIcon" | "Shell_NotifyIconA" => notify_icon(ctx, memory, args[0], args[1]),
-            "DragQueryFileA" | "DragAcceptFiles" | "DragFinish" | "ShellAboutA" => 0,
+            "DragQueryFileA" => crate::win32::clipboard::drag_query_file(ctx, memory, args[0], args[1], args[2], args[3], false),
+            "DragAcceptFiles" => {
+                crate::win32::clipboard::drag_accept_files(ctx, args[0], args[1] != 0);
+                0
+            }
+            "DragFinish" => {
+                if args[0] != 0 {
+                    ctx.shared.borrow_mut().heap.free(args[0]);
+                }
+                0
+            }
+            "ShellAboutA" => 0,
             "ShellExecuteA" => {
                 // (hwnd, verb, file, parameters, directory, show): programs
                 // start (asking to elevate them when they need it, or the

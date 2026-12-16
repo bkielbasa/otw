@@ -1137,7 +1137,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(0)
         }
-        "DragQueryFileW" | "DragQueryFileA" => ok(0),
+        "DragQueryFileW" | "DragQueryFileA" => ok(crate::win32::clipboard::drag_query_file(ctx, memory, args[0], args[1], args[2], args[3], name.ends_with('W'))),
         "ExtractIconW" | "ExtractIconA" => ok(0),
         "ExtractIconExW" | "ExtractIconExA" => {
             // (file, index, large*, small*, count): icons of the program or

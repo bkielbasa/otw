@@ -253,7 +253,8 @@ fn malloc_object(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
 }
 
 /// Build a COM object whose vtable is every BUILTIN_COM method with the
-/// given prefix, followed by `extra` bytes of instance data.
+/// given prefix, followed by `extra` bytes of instance data (at
+/// [`instance`]; vtable entries are pointers, 64-bit in a 64-bit process).
 fn com_object(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -265,21 +266,28 @@ fn com_object(
         .copied()
         .filter(|name| name.starts_with(prefix))
         .collect();
+    let size = memory.ptr_size();
     let block = ctx
         .shared
         .borrow_mut()
         .heap
-        .alloc(4 + extra + 4 * methods.len() as u32)
+        .alloc(size + extra + size * methods.len() as u32)
         .unwrap_or(0);
     if block == 0 {
         return 0;
     }
-    let vtable = block + 4 + extra;
-    let _ = memory.write_u32(block, vtable);
+    let vtable = block + size + extra;
+    let _ = memory.write_ptr(block, u64::from(vtable));
     for (index, name) in methods.iter().enumerate() {
-        let _ = memory.write_u32(vtable + index as u32 * 4, ctx.builtin_proc(name));
+        let _ = memory.write_ptr(vtable + index as u32 * size, u64::from(ctx.builtin_proc(name)));
     }
     block
+}
+
+/// Where a [`com_object`]'s instance data starts: after its vtable
+/// pointer.
+fn instance(memory: &dyn GuestMemory, object: u32) -> u32 {
+    object + memory.ptr_size()
 }
 
 /// The IDataObject handed out by OleGetClipboard (one per process).
@@ -306,10 +314,11 @@ fn format_enumerator(
     if object == 0 {
         return 0;
     }
-    let _ = memory.write_u32(object + 4, index);
-    let _ = memory.write_u32(object + 8, formats.len() as u32);
+    let data = instance(memory, object);
+    let _ = memory.write_u32(data, index);
+    let _ = memory.write_u32(data + 4, formats.len() as u32);
     for (i, cf) in formats.iter().enumerate() {
-        let _ = memory.write_u32(object + 12 + i as u32 * 4, *cf);
+        let _ = memory.write_u32(data + 8 + i as u32 * 4, *cf);
     }
     object
 }
@@ -541,7 +550,8 @@ pub fn dispatch(
                     ok(S_OK)
                 }
                 "Moniker_GetDisplayName" => {
-                    let path = memory.read_u32(args[0] + 4).unwrap_or(0);
+                    let data = instance(memory, args[0]);
+                    let path = memory.read_u32(data).unwrap_or(0);
                     let mut length = 0u32;
                     while memory
                         .read_bytes(path + length * 2, 2)
@@ -614,7 +624,8 @@ pub fn dispatch(
                     if let Some(bytes) = memory.read_bytes(args[0], length as usize * 2 + 2) {
                         let _ = memory.write_bytes(path, &bytes);
                     }
-                    let _ = memory.write_u32(object + 4, path);
+                    let data = instance(memory, object);
+                    let _ = memory.write_u32(data, path);
                     out(memory, args[1], object);
                     ok(S_OK)
                 }
@@ -630,11 +641,7 @@ pub fn dispatch(
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "OleSetClipboard" => {
-                    crate::win32::clipboard::empty(ctx, memory);
-                    if args[0] != 0 {
-                        crate::win32::clipboard::com_call(memory, args[0], 1, &[]);
-                        crate::win32::clipboard::capture_ole(ctx, memory, args[0]);
-                    }
+                    crate::win32::clipboard::ole_set(ctx, memory, args[0]);
                     ok(S_OK)
                 }
                 "OleGetClipboard" => {
@@ -643,6 +650,8 @@ pub fn dispatch(
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "OleIsCurrentClipboard" => {
+                    // (Not if another process changed it since.)
+                    crate::win32::clipboard::sync(ctx, memory);
                     let source = ctx.shared.borrow().clipboard.ole_source;
                     ok(if args[0] != 0 && args[0] == source {
                         S_OK
@@ -670,11 +679,8 @@ pub fn dispatch(
                     ok(1)
                 }
                 "DataObj_GetData" | "DataObj_QueryGetData" => {
-                    let cf = memory
-                        .read_bytes(args[1], 2)
-                        .map(|b| u16::from_le_bytes([b[0], b[1]]) as u32)
-                        .unwrap_or(0);
-                    let tymed = memory.read_u32(args[1] + 16).unwrap_or(0);
+                    let layout = crate::win32::clipboard::OleLayout::of(memory);
+                    let (cf, tymed) = layout.read_formatetc(memory, args[1]);
                     let want = if cf == crate::win32::clipboard::CF_BITMAP {
                         16
                     } else {
@@ -691,9 +697,7 @@ pub fn dispatch(
                     }
                     match crate::win32::clipboard::render(ctx, memory, cf) {
                         Some(handle) => {
-                            let _ = memory.write_u32(args[2], want);
-                            let _ = memory.write_u32(args[2] + 4, handle);
-                            let _ = memory.write_u32(args[2] + 8, 0);
+                            layout.write_medium(memory, args[2], want, handle);
                             ok(S_OK)
                         }
                         None => ok(0x8004_0064),
@@ -701,9 +705,12 @@ pub fn dispatch(
                 }
                 "DataObj_GetCanonicalFormatEtc" => {
                     if args[2] != 0 {
-                        if let Some(bytes) = memory.read_bytes(args[1], 20) {
+                        let size = crate::win32::clipboard::OleLayout::of(memory).formatetc_size();
+                        if let Some(bytes) = memory.read_bytes(args[1], size as usize) {
                             let _ = memory.write_bytes(args[2], &bytes);
-                            let _ = memory.write_u32(args[2] + 4, 0);
+                            // No target device.
+                            let device = args[2] + memory.ptr_size();
+                            let _ = memory.write_ptr(device, 0);
                         }
                     }
                     ok(0x0004_0130) // DATA_S_SAMEFORMATETC
@@ -721,42 +728,40 @@ pub fn dispatch(
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
                 "EnumFmt_Next" => {
+                    let layout = crate::win32::clipboard::OleLayout::of(memory);
+                    let data = instance(memory, args[0]);
                     let (index, count) = (
-                        memory.read_u32(args[0] + 4).unwrap_or(0),
-                        memory.read_u32(args[0] + 8).unwrap_or(0),
+                        memory.read_u32(data).unwrap_or(0),
+                        memory.read_u32(data + 4).unwrap_or(0),
                     );
                     let mut fetched = 0;
                     while fetched < args[1] && index + fetched < count {
                         let cf = memory
-                            .read_u32(args[0] + 12 + (index + fetched) * 4)
+                            .read_u32(data + 8 + (index + fetched) * 4)
                             .unwrap_or(0);
                         let tymed = if cf == crate::win32::clipboard::CF_BITMAP {
                             16u32
                         } else {
                             1
                         };
-                        let mut entry = Vec::with_capacity(20);
-                        entry.extend_from_slice(&(cf as u16).to_le_bytes());
-                        entry.extend_from_slice(&[0, 0]);
-                        for value in [0u32, 1, u32::MAX, tymed] {
-                            entry.extend_from_slice(&value.to_le_bytes());
-                        }
-                        let _ = memory.write_bytes(args[2] + fetched * 20, &entry);
+                        let entry = layout.formatetc(cf, tymed);
+                        let _ = memory.write_bytes(args[2] + fetched * layout.formatetc_size(), &entry);
                         fetched += 1;
                     }
-                    let _ = memory.write_u32(args[0] + 4, index + fetched);
+                    let _ = memory.write_u32(data, index + fetched);
                     if args[3] != 0 {
                         let _ = memory.write_u32(args[3], fetched);
                     }
                     ok(if fetched == args[1] { S_OK } else { S_FALSE })
                 }
                 "EnumFmt_Skip" => {
+                    let data = instance(memory, args[0]);
                     let (index, count) = (
-                        memory.read_u32(args[0] + 4).unwrap_or(0),
-                        memory.read_u32(args[0] + 8).unwrap_or(0),
+                        memory.read_u32(data).unwrap_or(0),
+                        memory.read_u32(data + 4).unwrap_or(0),
                     );
                     let next = (index + args[1]).min(count);
-                    let _ = memory.write_u32(args[0] + 4, next);
+                    let _ = memory.write_u32(data, next);
                     ok(if index + args[1] <= count {
                         S_OK
                     } else {
@@ -764,16 +769,18 @@ pub fn dispatch(
                     })
                 }
                 "EnumFmt_Reset" => {
-                    let _ = memory.write_u32(args[0] + 4, 0);
+                    let data = instance(memory, args[0]);
+                    let _ = memory.write_u32(data, 0);
                     ok(S_OK)
                 }
                 "EnumFmt_Clone" => {
+                    let data = instance(memory, args[0]);
                     let (index, count) = (
-                        memory.read_u32(args[0] + 4).unwrap_or(0),
-                        memory.read_u32(args[0] + 8).unwrap_or(0),
+                        memory.read_u32(data).unwrap_or(0),
+                        memory.read_u32(data + 4).unwrap_or(0),
                     );
                     let formats: Vec<u32> = (0..count)
-                        .map(|i| memory.read_u32(args[0] + 12 + i * 4).unwrap_or(0))
+                        .map(|i| memory.read_u32(data + 8 + i * 4).unwrap_or(0))
                         .collect();
                     let object = format_enumerator(ctx, memory, &formats, index);
                     out(memory, args[1], object);
@@ -807,12 +814,43 @@ pub fn dispatch(
                 "CoRevokeClassObject"
                 | "CoDisconnectObject"
                 | "CoLockObjectExternal"
-                | "RegisterDragDrop"
-                | "RevokeDragDrop"
                 | "OleSetMenuDescriptor"
                 | "OleNoteObjectVisible"
                 | "OleSetContainedObject"
                 | "OleLockRunning" => ok(S_OK),
+                // RegisterDragDrop(window, drop target): kept (and held)
+                // for the drops on the window; once per window.
+                "RegisterDragDrop" => {
+                    if args[1] == 0 {
+                        return ok(0x8007_0057); // E_INVALIDARG
+                    }
+                    if !crate::win32::user::is_window(ctx, args[0]) {
+                        return ok(0x8004_0102); // DRAGDROP_E_INVALIDHWND
+                    }
+                    if ctx.shared.borrow().clipboard.drop_targets.contains_key(&args[0]) {
+                        return ok(0x8004_0101); // DRAGDROP_E_ALREADYREGISTERED
+                    }
+                    crate::win32::clipboard::com_call(memory, args[1], 1, &[]);
+                    ctx.shared.borrow_mut().clipboard.drop_targets.insert(args[0], args[1]);
+                    ok(S_OK)
+                }
+                "RevokeDragDrop" => {
+                    let target = ctx.shared.borrow_mut().clipboard.drop_targets.remove(&args[0]);
+                    match target {
+                        Some(target) => {
+                            crate::win32::clipboard::com_call(memory, target, 2, &[]);
+                            ok(S_OK)
+                        }
+                        None => ok(0x8004_0100), // DRAGDROP_E_NOTREGISTERED
+                    }
+                }
+                // DoDragDrop(data, source, allowed effects, &effect): no drag
+                // loop yet, so the drag ends at once as one the user
+                // cancelled (nothing dropped), not as an error.
+                "DoDragDrop" => {
+                    out32(memory, args[3], 0); // DROPEFFECT_NONE
+                    ok(0x0004_0101) // DRAGDROP_S_CANCEL
+                }
                 "OleIsRunning" => ok(S_FALSE),
                 "OleQueryCreateFromData" | "OleQueryLinkFromData" => ok(S_FALSE),
                 "IsAccelerator" => ok(0),
@@ -943,5 +981,23 @@ mod tests {
         let _ = m.write_bytes(0x80, &[b'a', 0, b'b', 0, 0, 0]);
         assert_eq!(wide_length(&mut m, 0x80), 2);
         assert_eq!(wide_length(&mut m, 0), 0);
+    }
+    #[test]
+    fn a_window_takes_one_drop_target_and_a_drag_ends_cancelled() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x10, ..Default::default() });
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, "ole32.dll", &ImportName::ByName(name.into()), args).unwrap().value;
+        assert_eq!(call(&mut m, "RegisterDragDrop", &[0x10, 0x5000]), S_OK);
+        assert_eq!(call(&mut m, "RegisterDragDrop", &[0x10, 0x5000]), 0x8004_0101, "DRAGDROP_E_ALREADYREGISTERED");
+        assert_eq!(call(&mut m, "RegisterDragDrop", &[0x20, 0x5000]), 0x8004_0102, "no such window");
+        assert_eq!(call(&mut m, "RegisterDragDrop", &[0x10, 0]), 0x8007_0057);
+        assert_eq!(ctx.shared.borrow().clipboard.drop_targets.get(&0x10), Some(&0x5000));
+        assert_eq!(call(&mut m, "RevokeDragDrop", &[0x10]), S_OK);
+        assert_eq!(call(&mut m, "RevokeDragDrop", &[0x10]), 0x8004_0100, "DRAGDROP_E_NOTREGISTERED");
+        // No drag loop: the drag ends as one the user cancelled.
+        m.write_u32(0x100, 7);
+        assert_eq!(call(&mut m, "DoDragDrop", &[0x6000, 0x7000, 3, 0x100]), 0x0004_0101);
+        assert_eq!(m.read_u32(0x100), Some(0), "DROPEFFECT_NONE");
     }
 }
