@@ -44,8 +44,11 @@ fn defaults(x64: bool, token: &crate::win32::security::Token, processors: u32) -
             ("PROCESSOR_ARCHITECTURE", "AMD64"),
             ("ProgramData", "C:\\WINDOWS\\All Users"),
             ("ProgramFiles", "C:\\Program Files"),
+            ("ProgramFiles(x86)", "C:\\Program Files (x86)"),
             ("ProgramW6432", "C:\\Program Files"),
             ("CommonProgramFiles", "C:\\Program Files\\Common Files"),
+            ("CommonProgramFiles(x86)", "C:\\Program Files (x86)\\Common Files"),
+            ("CommonProgramW6432", "C:\\Program Files\\Common Files"),
             ("SystemDrive", "C:"),
             ("SystemRoot", "C:\\WINDOWS"),
             ("USERNAME", "User"),
@@ -91,15 +94,42 @@ fn app_container_folders(vars: &mut Vec<(String, String)>, token: &crate::win32:
     }
 }
 
+/// The program files variables 64-bit Windows gives a process: a 32-bit
+/// one under WOW64 (`wow64`) has the (x86) folders as `ProgramFiles` and
+/// `CommonProgramFiles`, a 64-bit one the 64-bit folders, whatever its
+/// parent had (#483).
+fn program_files(vars: &mut Vec<(String, String)>, wow64: bool) {
+    let x86 = crate::win32::PROGRAM_FILES_X86;
+    let x64 = crate::win32::PROGRAM_FILES;
+    let common = |folder: &str| format!("{folder}\\Common Files");
+    let (files, common_files) = if wow64 { (x86.to_string(), common(x86)) } else { (x64.to_string(), common(x64)) };
+    for (name, value) in [
+        ("ProgramFiles", files),
+        ("ProgramFiles(x86)", x86.to_string()),
+        ("ProgramW6432", x64.to_string()),
+        ("CommonProgramFiles", common_files),
+        ("CommonProgramFiles(x86)", common(x86)),
+        ("CommonProgramW6432", common(x64)),
+    ] {
+        vars.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+        vars.push((name.to_string(), value));
+    }
+}
+
 fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) -> R {
-    let (x64, token, processors) = {
+    let (x64, token, processors, wow64) = {
         let shared = ctx.shared.borrow();
-        (shared.x64, shared.token.clone(), shared.processors)
+        (shared.x64, shared.token.clone(), shared.processors, !shared.x64 && shared.needs_nt)
     };
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.env;
     let given = state.vars.is_some();
     let vars = state.vars.get_or_insert_with(|| defaults(x64, &token, processors));
+    if !state.completed && (wow64 || (x64 && given && vars.iter().any(|(k, _)| k.eq_ignore_ascii_case("ProgramFiles")))) {
+        // As 64-bit Windows sets them up for a 32-bit process, and back
+        // for a 64-bit one a 32-bit process starts.
+        program_files(vars, wow64);
+    }
     if x64 && given && !state.completed {
         // A 64-bit program started from a 32-bit one (OTW's command
         // prompt keeps Windows 95's variables) has the NT ones all the
@@ -244,6 +274,47 @@ mod tests {
         // A 32-bit program keeps what it was given.
         let ctx = ApiContext::default();
         set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string()]);
+        assert_eq!(get(&ctx, "ProgramFiles"), None);
+    }
+
+    /// #483: a 32-bit program under WOW64 is told the (x86) program files
+    /// folders, whatever its parent gave it; a 64-bit program the 64-bit
+    /// ones, also when a 32-bit one starts it; a Windows 95 program none.
+    #[test]
+    fn a_wow64_program_has_the_x86_program_files_folders() {
+        let x86 = |ctx: &ApiContext| {
+            ctx.shared.borrow_mut().needs_nt = true;
+        };
+        let ctx = ApiContext::default();
+        x86(&ctx);
+        assert_eq!(get(&ctx, "ProgramFiles").as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(get(&ctx, "CommonProgramFiles").as_deref(), Some("C:\\Program Files (x86)\\Common Files"));
+        assert_eq!(get(&ctx, "ProgramFiles(x86)").as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(get(&ctx, "ProgramW6432").as_deref(), Some("C:\\Program Files"));
+        assert_eq!(get(&ctx, "CommonProgramW6432").as_deref(), Some("C:\\Program Files\\Common Files"));
+        assert_eq!(expand(&ctx, "%ProgramFiles%\\App"), "C:\\Program Files (x86)\\App");
+        // Started by a 64-bit program, with its variables.
+        let ctx = ApiContext::default();
+        x86(&ctx);
+        set_all(&mut ctx.shared.borrow_mut().env, &["ProgramFiles=C:\\Program Files".to_string(), "PATH=C:\\TOOLS".to_string()]);
+        assert_eq!(get(&ctx, "ProgramFiles").as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(get(&ctx, "PATH").as_deref(), Some("C:\\TOOLS"));
+        // What it sets later stays.
+        set(&ctx, "ProgramFiles", Some("D:\\Apps"));
+        assert_eq!(get(&ctx, "ProgramFiles").as_deref(), Some("D:\\Apps"));
+        // A 64-bit program started by a 32-bit one.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        set_all(&mut ctx.shared.borrow_mut().env, &["ProgramFiles=C:\\Program Files (x86)".to_string(), "CommonProgramFiles=C:\\Program Files (x86)\\Common Files".to_string()]);
+        assert_eq!(get(&ctx, "ProgramFiles").as_deref(), Some("C:\\Program Files"));
+        assert_eq!(get(&ctx, "CommonProgramFiles").as_deref(), Some("C:\\Program Files\\Common Files"));
+        // A 64-bit program on its own.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        assert_eq!(get(&ctx, "ProgramFiles").as_deref(), Some("C:\\Program Files"));
+        assert_eq!(get(&ctx, "ProgramFiles(x86)").as_deref(), Some("C:\\Program Files (x86)"));
+        // A Windows 95 program: Windows 95's variables.
+        let ctx = ApiContext::default();
         assert_eq!(get(&ctx, "ProgramFiles"), None);
     }
 

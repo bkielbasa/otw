@@ -92,12 +92,15 @@ pub fn read_proxy_files(memory: &mut dyn GuestMemory, list: u32, clsid: u32) -> 
 
 /// Write a proxy DLL's registration: `Interface\{IID}` (its name,
 /// `ProxyStubClsid32` and `NumMethods`) and `CLSID\{class}`
-/// (`PSFactoryBuffer`, its `InprocServer32` the DLL, `Both` threads).
-pub fn register_proxy(proxy: &ProxyRegistration, dll: &str) {
+/// (`PSFactoryBuffer`, its `InprocServer32` the DLL, `Both` threads); a
+/// 32-bit DLL's under WOW64 (`x86`) in the 32-bit view of the classes
+/// (#483).
+pub fn register_proxy(proxy: &ProxyRegistration, dll: &str, x86: bool) {
     use crate::win32::registry::set_string;
     let ansi = crate::win32::unicode::string_to_ansi;
+    let view = |key: String| if x86 { crate::win32::registry::wow64_key(&key) } else { key };
     for (iid, name, methods) in &proxy.interfaces {
-        let key = format!("HKEY_CLASSES_ROOT\\Interface\\{iid}");
+        let key = view(format!("HKEY_CLASSES_ROOT\\Interface\\{iid}"));
         if !name.is_empty() {
             set_string(&key, "", name.as_bytes());
         }
@@ -107,19 +110,29 @@ pub fn register_proxy(proxy: &ProxyRegistration, dll: &str) {
     if proxy.clsid.is_empty() {
         return;
     }
-    let class = format!("HKEY_CLASSES_ROOT\\CLSID\\{}", proxy.clsid);
+    let class = view(format!("HKEY_CLASSES_ROOT\\CLSID\\{}", proxy.clsid));
     set_string(&class, "", b"PSFactoryBuffer");
     set_string(&format!("{class}\\InprocServer32"), "", &ansi(dll));
     set_string(&format!("{class}\\InprocServer32"), "ThreadingModel", b"Both");
 }
 
-/// Take a proxy DLL's registration away again.
-pub fn unregister_proxy(proxy: &ProxyRegistration) {
+/// Take a proxy DLL's registration away again (a 32-bit DLL's from the
+/// 32-bit view, or the shared one where it was made before the views
+/// were apart).
+pub fn unregister_proxy(proxy: &ProxyRegistration, x86: bool) {
+    let delete = |key: String| {
+        let view = if x86 { crate::win32::registry::wow64_key(&key) } else { key.clone() };
+        if crate::win32::registry::key_exists(&view) {
+            crate::win32::registry::delete_key(&view);
+        } else {
+            crate::win32::registry::delete_key(&key);
+        }
+    };
     for (iid, _, _) in &proxy.interfaces {
-        crate::win32::registry::delete_key(&format!("HKEY_CLASSES_ROOT\\Interface\\{iid}"));
+        delete(format!("HKEY_CLASSES_ROOT\\Interface\\{iid}"));
     }
     if !proxy.clsid.is_empty() {
-        crate::win32::registry::delete_key(&format!("HKEY_CLASSES_ROOT\\CLSID\\{}", proxy.clsid));
+        delete(format!("HKEY_CLASSES_ROOT\\CLSID\\{}", proxy.clsid));
     }
 }
 
@@ -138,10 +151,11 @@ pub fn dispatch(
             let path = crate::win32::module::module_path(ctx, args[0]).unwrap_or_default();
             let proxy = read_proxy_files(memory, args[1], args[2]);
             let path = crate::win32::unicode::ansi_to_string(&path);
+            let x86 = crate::win32::wow64(ctx);
             if name == "NdrDllRegisterProxy" {
-                register_proxy(&proxy, &path);
+                register_proxy(&proxy, &path, x86);
             } else {
-                unregister_proxy(&proxy);
+                unregister_proxy(&proxy, x86);
             }
             S_OK
         }
@@ -278,7 +292,7 @@ mod tests {
         let mut m = Sparse::new(8);
         let list = proxy_files(&mut m);
         let proxy = read_proxy_files(&mut m, list, 0);
-        register_proxy(&proxy, "C:\\Firefox\\AccessibleMarshal.dll");
+        register_proxy(&proxy, "C:\\Firefox\\AccessibleMarshal.dll", false);
         let value = |path: &str, name: &str| crate::win32::registry::query(path, name).map(|(_, d)| String::from_utf8_lossy(&d).into_owned());
         let iface = "HKEY_CLASSES_ROOT\\Interface\\{12345678-1234-5678-90AB-CDEF01234567}";
         assert_eq!(value(iface, "").as_deref(), Some("IAccessibleA"));
@@ -290,9 +304,24 @@ mod tests {
         assert_eq!(value(&format!("{class}\\InprocServer32"), "ThreadingModel").as_deref(), Some("Both"));
         // (The machine's classes, where HKEY_CLASSES_ROOT writes go.)
         assert!(crate::win32::registry::key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\Interface\\{00000001-0000-0000-C000-000000000046}"));
-        unregister_proxy(&proxy);
+        unregister_proxy(&proxy, false);
         assert!(!crate::win32::registry::key_exists(iface));
         assert!(!crate::win32::registry::key_exists(class));
+        // A 32-bit proxy DLL under WOW64 registers in the 32-bit view of
+        // the classes, next to a 64-bit one's registration (#483).
+        register_proxy(&proxy, "C:\\Firefox\\AccessibleMarshal.dll", false);
+        register_proxy(&proxy, "C:\\Firefox32\\AccessibleMarshal.dll", true);
+        let class32 = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{12345678-1234-5678-90AB-CDEF01234567}";
+        assert_eq!(value(&format!("{class}\\InprocServer32"), "").as_deref(), Some("C:\\Firefox\\AccessibleMarshal.dll"));
+        assert_eq!(value(&format!("{class32}\\InprocServer32"), "").as_deref(), Some("C:\\Firefox32\\AccessibleMarshal.dll"));
+        assert_eq!(value("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\Interface\\{12345678-1234-5678-90AB-CDEF01234567}\\NumMethods", "").as_deref(), Some("7"));
+        unregister_proxy(&proxy, true);
+        assert!(!crate::win32::registry::key_exists(class32));
+        assert!(crate::win32::registry::key_exists(class), "the 64-bit one's stays");
+        // One registered before the views were apart goes too.
+        unregister_proxy(&proxy, true);
+        assert!(!crate::win32::registry::key_exists(class));
+        assert!(!crate::win32::registry::key_exists(iface));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&root);
     }

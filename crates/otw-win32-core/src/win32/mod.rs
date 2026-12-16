@@ -2853,8 +2853,30 @@ pub fn dispatch(ctx: &ApiContext, dll: &str, name: &ImportName, args: &[u32]) ->
 /// system folder through the same path (#37). `C:\WINDOWS\SYSTEM` for
 /// 64-bit programs and Windows 95 ones.
 pub fn system_directory(ctx: &ApiContext) -> &'static str {
+    if wow64(ctx) { "C:\\WINDOWS\\SYSTEM32" } else { "C:\\WINDOWS\\SYSTEM" }
+}
+
+/// Whether the process is a 32-bit program under WOW64 as OTW runs one:
+/// it needs Windows NT and is told it runs on 64-bit Windows 10 (a
+/// Windows 95 program is told it runs on Windows 95, with no WOW64).
+pub fn wow64(ctx: &ApiContext) -> bool {
     let shared = ctx.shared.borrow();
-    if !shared.x64 && shared.needs_nt { "C:\\WINDOWS\\SYSTEM32" } else { "C:\\WINDOWS\\SYSTEM" }
+    !shared.x64 && shared.needs_nt
+}
+
+/// 64-bit Windows' program files folder for 32-bit programs.
+pub const PROGRAM_FILES_X86: &str = "C:\\Program Files (x86)";
+/// The program files folder of 64-bit programs (and of every program
+/// on Windows 95).
+pub const PROGRAM_FILES: &str = "C:\\Program Files";
+
+/// The program files folder a process is told (`%ProgramFiles%`,
+/// `CSIDL_PROGRAM_FILES`, its registry view's `ProgramFilesDir`):
+/// `C:\Program Files (x86)` for a 32-bit program under WOW64, as 64-bit
+/// Windows tells it, so a 32-bit and a 64-bit install of one product
+/// keep their folders apart (#483); `C:\Program Files` for the others.
+pub fn program_files(ctx: &ApiContext) -> &'static str {
+    if wow64(ctx) { PROGRAM_FILES_X86 } else { PROGRAM_FILES }
 }
 
 /// Dispatch one import call. `args` are the raw stack arguments in order and

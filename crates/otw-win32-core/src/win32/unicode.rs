@@ -1609,6 +1609,15 @@ pub(crate) fn special_folder(ctx: &ApiContext, csidl: u32) -> Option<String> {
     if csidl & 0xFF == 0x25 {
         return Some(crate::win32::system_directory(ctx).to_string());
     }
+    // CSIDL_PROGRAM_FILES, CSIDL_PROGRAM_FILES_COMMON: the (x86) folders
+    // for a 32-bit program under WOW64 (#483).
+    if crate::win32::wow64(ctx) {
+        match csidl & 0xFF {
+            0x26 => return Some(crate::win32::PROGRAM_FILES_X86.to_string()),
+            0x2B => return Some(format!("{}\\Common Files", crate::win32::PROGRAM_FILES_X86)),
+            _ => {}
+        }
+    }
     let token = ctx.shared.borrow().token.clone();
     crate::win32::security::profile::special_folder(&token, csidl)
 }
@@ -1630,6 +1639,30 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    /// #483: a 32-bit program under WOW64 is told the (x86) program files
+    /// folders (CSIDL_PROGRAM_FILES, CSIDL_PROGRAM_FILES_COMMON); a 64-bit
+    /// program and a Windows 95 one the plain ones; the X86 ones are the
+    /// same for all.
+    #[test]
+    fn a_wow64_programs_program_files_folder_is_the_x86_one() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        assert_eq!(special_folder(&ctx, 0x26).as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(special_folder(&ctx, 0x8026).as_deref(), Some("C:\\Program Files (x86)"), "CSIDL_FLAG_CREATE");
+        assert_eq!(special_folder(&ctx, 0x2B).as_deref(), Some("C:\\Program Files (x86)\\Common Files"));
+        assert_eq!(special_folder(&ctx, 0x2A).as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(crate::win32::program_files(&ctx), "C:\\Program Files (x86)");
+        let x64 = ApiContext::default();
+        x64.shared.borrow_mut().x64 = true;
+        x64.shared.borrow_mut().needs_nt = true;
+        assert_eq!(special_folder(&x64, 0x26).as_deref(), Some("C:\\Program Files"));
+        assert_eq!(special_folder(&x64, 0x2B).as_deref(), Some("C:\\Program Files\\Common Files"));
+        assert_eq!(special_folder(&x64, 0x2A).as_deref(), Some("C:\\Program Files (x86)"));
+        let windows_95 = ApiContext::default();
+        assert_eq!(special_folder(&windows_95, 0x26).as_deref(), Some("C:\\Program Files"));
+        assert_eq!(crate::win32::program_files(&windows_95), "C:\\Program Files");
+    }
 
     fn hello() -> crate::kernel::pe::PeImage {
         let bytes = std::fs::read(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/binaries/guests/HELLO.EXE")).unwrap();

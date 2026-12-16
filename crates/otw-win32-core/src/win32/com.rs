@@ -142,10 +142,13 @@ fn free(ctx: &ApiContext, va: u32) {
     }
 }
 
-/// The DLL registered for a class.
-pub fn server_of(clsid: &[u8; 16]) -> Option<String> {
+/// The DLL registered for a class, as a process of the kind `x86` (a
+/// 32-bit program under WOW64) finds it: in the 32-bit view of the
+/// classes (`Classes\WOW6432Node\CLSID`), then (a class registered
+/// before the views were apart) the shared one (#483).
+pub fn server_of(clsid: &[u8; 16], x86: bool) -> Option<String> {
     let key = format!("HKEY_CLASSES_ROOT\\CLSID\\{}\\InprocServer32", shell::guid_text(clsid));
-    let (_, path) = registry::query(&key, "")?;
+    let (_, path) = registry::query_view(&key, "", x86)?;
     let path = String::from_utf8_lossy(&path).trim().trim_matches('"').to_owned();
     (!path.is_empty()).then_some(path)
 }
@@ -170,7 +173,7 @@ pub fn get_class_object(
     if let Some(object) = registered {
         return method(memory, object, 0, &[iid, out]).unwrap_or(E_NOINTERFACE);
     }
-    let Some(server) = server_of(clsid) else {
+    let Some(server) = server_of(clsid, crate::win32::wow64(ctx)) else {
         if tracing() {
             eprintln!("[com] {} is not registered", shell::guid_text(clsid));
         }
@@ -429,7 +432,7 @@ pub fn dispatch(
         "ProgIDFromCLSID" => {
             let clsid = read_guid(memory, args[0]);
             let key = format!("HKEY_CLASSES_ROOT\\CLSID\\{}\\ProgID", shell::guid_text(&clsid));
-            match registry::query(&key, "") {
+            match registry::query_view(&key, "", crate::win32::wow64(ctx)) {
                 Some((_, text)) => {
                     let wide: Vec<u8> = text.iter().flat_map(|&b| [b, 0]).chain([0, 0]).collect();
                     let block = ctx.shared.borrow_mut().heap.alloc(wide.len() as u32).unwrap_or(0);

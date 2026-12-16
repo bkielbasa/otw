@@ -480,6 +480,10 @@ thread_local! {
     static READ_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What `HKEY_CURRENT_USER` is on this thread (its process's user's key).
     static CURRENT_USER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The process calling on this thread is a Windows 95 program: told
+    /// it runs on Windows 95, it has one view of the registry (no WOW64,
+    /// as it has no file system redirector), whatever its pointer size.
+    static WINDOWS_95: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Make `HKEY_CURRENT_USER` the key `hkcu` (`HKEY_USERS\<SID>`) for what
@@ -584,6 +588,42 @@ impl Registry {
         }
         for (name, value) in [("CurrentMajorVersionNumber", 10u32), ("CurrentMinorVersionNumber", 0), ("UBR", 0)] {
             key.set_value(name, REG_DWORD, value.to_le_bytes().to_vec());
+        }
+        // 64-bit Windows' program files folders (#483): its own, and a
+        // 32-bit program's (in the 32-bit view, `wow64_view`); what a
+        // drive has stays.
+        for (path, values) in [
+            (
+                "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion",
+                &[
+                    ("ProgramFilesDir", "C:\\Program Files"),
+                    ("CommonFilesDir", "C:\\Program Files\\Common Files"),
+                    ("ProgramFilesDir (x86)", "C:\\Program Files (x86)"),
+                    ("CommonFilesDir (x86)", "C:\\Program Files (x86)\\Common Files"),
+                    ("ProgramW6432Dir", "C:\\Program Files"),
+                    ("CommonW6432Dir", "C:\\Program Files\\Common Files"),
+                ][..],
+            ),
+            (
+                "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion",
+                &[
+                    ("ProgramFilesDir", "C:\\Program Files (x86)"),
+                    ("CommonFilesDir", "C:\\Program Files (x86)\\Common Files"),
+                    ("ProgramFilesDir (x86)", "C:\\Program Files (x86)"),
+                    ("CommonFilesDir (x86)", "C:\\Program Files (x86)\\Common Files"),
+                    ("ProgramW6432Dir", "C:\\Program Files"),
+                    ("CommonW6432Dir", "C:\\Program Files\\Common Files"),
+                ][..],
+            ),
+        ] {
+            let path = split(path);
+            self.root.create(&path);
+            let key = self.root.find_mut(&path).expect("created");
+            for (name, value) in values {
+                if key.value(name).is_none() {
+                    key.set_value(name, REG_SZ, sz(value.as_bytes()));
+                }
+            }
         }
         // The names OTW's fonts stand in for (Calibri: Carlito), as OTW
         // resolves them (`fonts`); what a user changed stays.
@@ -1437,6 +1477,7 @@ pub fn dispatch(
     set_current_user(&token.hkcu());
     // Windows NT's own keys are not there for Windows 95 programs.
     let windows_95 = { let shared = ctx.shared.borrow(); !shared.x64 && !shared.needs_nt };
+    WINDOWS_95.with(|w| w.set(windows_95));
     if windows_95 && matches!(base, "RegOpenKey" | "RegOpenKeyEx") {
         if let Some(mut path) = with(|r| r.path(args[0])) {
             path.extend(split(&read_name(memory, args[1], wide)));
@@ -1733,9 +1774,7 @@ const WOW64_SPLIT: [&str; 2] = ["Microsoft\\.NETFramework", "Microsoft\\NET Fram
 /// The keys under `HKLM\SOFTWARE` that 64-bit Windows (7 and later)
 /// shares between the 64-bit and the 32-bit view: the registry
 /// redirector leaves them as they are ("Registry Keys Affected by
-/// WOW64"). OTW shares all of `Classes` (Windows redirects a few of its
-/// keys, `CLSID` among them: OTW's COM finds a 32-bit server's
-/// registration where a 64-bit one's is).
+/// WOW64"). `Classes` is shared but for the keys of [`WOW64_CLASSES`].
 const WOW64_SHARED: [&str; 44] = [
     "Classes",
     "Clients",
@@ -1783,6 +1822,13 @@ const WOW64_SHARED: [&str; 44] = [
     "Microsoft\\Windows NT\\CurrentVersion\\Print",
 ];
 
+/// The keys of `Classes` (the machine's `HKLM\SOFTWARE\Classes`, a
+/// user's `Software\Classes`, so `HKEY_CLASSES_ROOT`) that 64-bit Windows
+/// keeps a 32-bit view of, in `Classes\WOW6432Node` (#483): a 32-bit and
+/// a 64-bit COM server registered under one class ID keep their own
+/// `InprocServer32`.
+const WOW64_CLASSES: [&str; 5] = ["CLSID", "Interface", "DirectShow", "Media Type", "MediaFoundation"];
+
 /// `KEY_WOW64_64KEY`, `KEY_WOW64_32KEY`: the view of the registry asked
 /// for, whatever the process's own.
 pub const KEY_WOW64_64KEY: u32 = 0x100;
@@ -1804,12 +1850,56 @@ fn under_software(path: &[String]) -> bool {
     path.len() > 2 && path[0].eq_ignore_ascii_case("HKEY_LOCAL_MACHINE") && path[1].eq_ignore_ascii_case("SOFTWARE")
 }
 
+/// How many parts of `path` name a `Classes` key: `HKEY_CLASSES_ROOT`
+/// (1), `HKLM\SOFTWARE\Classes` (3), `HKEY_USERS\<user>\Software\Classes`
+/// (4); None for a key that is not under one.
+fn classes_root_len(path: &[String]) -> Option<usize> {
+    let is = |i: usize, name: &str| path.get(i).is_some_and(|p| p.eq_ignore_ascii_case(name));
+    if is(0, CLASSES_ROOT) {
+        Some(1)
+    } else if is(0, "HKEY_LOCAL_MACHINE") && is(1, "SOFTWARE") && is(2, "Classes") {
+        Some(3)
+    } else if is(0, "HKEY_USERS") && path.len() > 1 && is(2, "Software") && is(3, "Classes") {
+        Some(4)
+    } else {
+        None
+    }
+}
+
+/// `HKLM\SOFTWARE\WOW6432Node\Classes\X` is a link to the 32-bit view
+/// of the machine's classes (`HKLM\SOFTWARE\Classes\WOW6432Node\X` for
+/// the keys of [`WOW64_CLASSES`], the shared `HKLM\SOFTWARE\Classes\X`
+/// for the others), whatever the view: the key it names.
+fn wow64_link(path: &[String]) -> Vec<String> {
+    if !(under_software(path) && path[2].eq_ignore_ascii_case(WOW64_NODE) && path.len() > 3 && path[3].eq_ignore_ascii_case("Classes")) {
+        return path.to_vec();
+    }
+    let mut target = path[..2].to_vec();
+    target.push(path[3].clone());
+    if starts_with_any(path, 4, &WOW64_CLASSES) {
+        target.push(WOW64_NODE.into());
+    }
+    target.extend(path[4..].iter().cloned());
+    target
+}
+
 /// The 32-bit view of a key, as 64-bit Windows' registry redirector shows
 /// it to a 32-bit program (#465): `HKLM\SOFTWARE\X` is
 /// `HKLM\SOFTWARE\WOW6432Node\X`, but for the keys both views share
 /// ([`WOW64_SHARED`]); any other key (and one in `WOW6432Node` already)
 /// as it is.
 pub fn wow64_view(path: &[String]) -> Vec<String> {
+    let path = &wow64_link(path)[..];
+    // The redirected keys of the machine's and the users' classes (#483).
+    if let Some(at) = classes_root_len(path) {
+        if !starts_with_any(path, at, &WOW64_CLASSES) {
+            return path.to_vec();
+        }
+        let mut view = path[..at].to_vec();
+        view.push(WOW64_NODE.into());
+        view.extend(path[at..].iter().cloned());
+        return view;
+    }
     if !under_software(path) || path[2].eq_ignore_ascii_case(WOW64_NODE) || starts_with_any(path, 2, &WOW64_SHARED) {
         return path.to_vec();
     }
@@ -1823,12 +1913,39 @@ pub fn wow64_view(path: &[String]) -> Vec<String> {
 /// a key under another root as it is.
 pub fn wow64_key(path: &str) -> String {
     let mut parts = split(path);
-    if !parts.first().is_some_and(|root| root.eq_ignore_ascii_case("HKEY_LOCAL_MACHINE") || root.eq_ignore_ascii_case("HKLM")) {
+    let Some(root) = parts.first_mut() else {
         return path.to_string();
+    };
+    match root.to_ascii_uppercase().as_str() {
+        "HKEY_LOCAL_MACHINE" | "HKLM" => *root = "HKEY_LOCAL_MACHINE".into(),
+        "HKEY_CLASSES_ROOT" | "HKCR" => *root = CLASSES_ROOT.into(),
+        "HKEY_USERS" | "HKU" => *root = "HKEY_USERS".into(),
+        "HKEY_CURRENT_USER" | "HKCU" => {
+            // Only its classes have a 32-bit view.
+            parts.splice(0..1, current_user());
+            let view = wow64_view(&parts);
+            return if view.len() == parts.len() { path.to_string() } else { view.join("\\") };
+        }
+        _ => return path.to_string(),
     }
-    parts[0] = "HKEY_LOCAL_MACHINE".into();
     let view = wow64_view(&parts);
-    if view.len() == parts.len() { path.to_string() } else { view.join("\\") }
+    if view == parts { path.to_string() } else { view.join("\\") }
+}
+
+/// A value for the subsystem's own lookups ([`query`]) as a process of
+/// the kind `x86` (a 32-bit program under WOW64) reads it: in its view
+/// ([`wow64_key`]), then (a key from before the views were apart) the
+/// 64-bit one.
+pub fn query_view(path: &str, value: &str, x86: bool) -> Option<(u32, Vec<u8>)> {
+    if x86 {
+        let view = wow64_key(path);
+        if view != path {
+            if let Some(found) = query(&view, value) {
+                return Some(found);
+            }
+        }
+    }
+    query(path, value)
 }
 
 /// Where a 32-bit program's read of a key in the 32-bit view goes when
@@ -1838,6 +1955,15 @@ pub fn wow64_key(path: &str) -> String {
 /// 64-bit one; a key or value of the 32-bit view's own comes first. The
 /// .NET Framework's keys ([`WOW64_SPLIT`]) have none.
 fn wow64_fallback(path: &[String]) -> Option<Vec<String>> {
+    // The 32-bit view of a class key (#483): the shared one.
+    if let Some(at) = classes_root_len(path) {
+        if path.len() > at + 1 && path[at].eq_ignore_ascii_case(WOW64_NODE) && starts_with_any(path, at + 1, &WOW64_CLASSES) {
+            let mut native = path[..at].to_vec();
+            native.extend(path[at + 1..].iter().cloned());
+            return Some(native);
+        }
+        return None;
+    }
     if !under_software(path) || path.len() < 4 || !path[2].eq_ignore_ascii_case(WOW64_NODE) || starts_with_any(path, 3, &WOW64_SPLIT) {
         return None;
     }
@@ -1852,7 +1978,7 @@ fn wow64_fallback(path: &[String]) -> Option<Vec<String>> {
 /// (`KEY_WOW64_64KEY`).
 fn in_view(path: Vec<String>, access: u32, x86: bool) -> Vec<String> {
     let thirty_two = access & KEY_WOW64_32KEY != 0 || (x86 && access & KEY_WOW64_64KEY == 0);
-    if thirty_two { wow64_view(&path) } else { path }
+    if thirty_two { wow64_view(&path) } else { wow64_link(&path) }
 }
 
 /// [`read_paths`] of a key as a process sees it: a 32-bit process's
@@ -1959,8 +2085,9 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
     let Some(base) = with(|r| r.path(args[0])) else {
         return BAD_HANDLE;
     };
-    // A 32-bit process sees the 32-bit view (`wow64_view`).
-    let x86 = memory.ptr_size() == 4;
+    // A 32-bit process sees the 32-bit view (`wow64_view`); a Windows 95
+    // program the one view Windows 95 has.
+    let x86 = memory.ptr_size() == 4 && !WINDOWS_95.with(|w| w.get());
     let sub_path = |memory: &mut dyn GuestMemory, va: u32| {
         let mut path = base.clone();
         path.extend(split(&read_name(memory, va, wide).replace('/', "\\")));
@@ -2958,12 +3085,18 @@ mod tests {
     }
 
     /// The keys 64-bit Windows shares between the views stay where they
-    /// are for a 32-bit process: the machine's classes (COM servers, file
-    /// types), App Paths, the font substitutes.
+    /// are for a 32-bit process: the machine's classes (file types, type
+    /// libraries; not the COM classes, #483), App Paths, the font
+    /// substitutes.
     #[test]
     fn shared_keys_have_one_view() {
         for path in [
-            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\{1}\\InprocServer32",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.txt",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\TypeLib\\{1}",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{1}",
+            "HKEY_CLASSES_ROOT\\AppID\\{1}",
+            "HKEY_CLASSES_ROOT\\CLSIDS",
+            "HKEY_USERS\\S-1-5-21-1\\Software\\Classes\\.txt",
             "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\app.exe",
             "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes",
             "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
@@ -2978,12 +3111,119 @@ mod tests {
             ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X", "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X"),
             ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86", "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86"),
             ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion"),
+            // The COM keys of the classes (#483).
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\{1}\\InprocServer32", "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{1}\\InprocServer32"),
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\Interface\\{2}", "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\Interface\\{2}"),
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\clsid", "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\clsid"),
+            ("HKEY_CLASSES_ROOT\\CLSID\\{1}", "HKEY_CLASSES_ROOT\\WOW6432Node\\CLSID\\{1}"),
+            ("HKEY_CLASSES_ROOT\\Media Type\\X", "HKEY_CLASSES_ROOT\\WOW6432Node\\Media Type\\X"),
+            ("HKEY_USERS\\S-1-5-21-1\\Software\\Classes\\CLSID\\{1}", "HKEY_USERS\\S-1-5-21-1\\Software\\Classes\\WOW6432Node\\CLSID\\{1}"),
+            // WOW6432Node\Classes links to the 32-bit view of the classes.
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Classes\\CLSID\\{1}", "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{1}"),
+            ("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Classes\\.txt", "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.txt"),
         ] {
             assert_eq!(wow64_view(&split(path)), split(view), "{path}");
         }
         assert_eq!(wow64_key("HKLM\\SOFTWARE\\Vendor"), "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Vendor");
         assert_eq!(wow64_key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\X"), "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\X");
         assert_eq!(wow64_key("HKEY_CLASSES_ROOT\\X"), "HKEY_CLASSES_ROOT\\X");
+        assert_eq!(wow64_key("HKCR\\CLSID\\{1}"), "HKEY_CLASSES_ROOT\\WOW6432Node\\CLSID\\{1}");
+        assert_eq!(wow64_key("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\{1}"), "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{1}");
+        // A 64-bit process's KEY_WOW64_64KEY-less open of WOW6432Node\Classes.
+        assert_eq!(in_view(split("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Classes\\CLSID\\{1}"), 0, false), split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\CLSID\\{1}"));
+        assert_eq!(in_view(split("HKEY_CLASSES_ROOT\\CLSID\\{1}"), 0, false), split("HKEY_CLASSES_ROOT\\CLSID\\{1}"));
+        // A 32-bit class key falls back on the shared one.
+        assert_eq!(wow64_fallback(&split("HKEY_CLASSES_ROOT\\WOW6432Node\\CLSID\\{1}")), Some(split("HKEY_CLASSES_ROOT\\CLSID\\{1}")));
+        assert_eq!(wow64_fallback(&split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\Interface\\{2}")), Some(split("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\Interface\\{2}")));
+        assert_eq!(wow64_fallback(&split("HKEY_CLASSES_ROOT\\.txt")), None);
+    }
+
+    /// #483: a 32-bit and a 64-bit COM server registered under one class
+    /// ID keep their own `InprocServer32` (the 32-bit one's in the 32-bit
+    /// view of the classes); each kind of process, and OTW's COM for it,
+    /// finds its own; a class registered before the views were apart is
+    /// still found by a 32-bit process.
+    #[test]
+    fn a_32_bit_and_a_64_bit_com_server_keep_their_own_registrations() {
+        const HKCR: u32 = 0x8000_0000;
+        const CLASS: &str = "{0E5C4C4A-1B2B-4C3D-8E9F-A0B1C2D3E4F5}";
+        let root = drive("wow64-classes");
+        let token = user(1000, true);
+        let mut x86 = Calls::new(token.clone());
+        let mut x64 = Calls64::new(token.clone());
+        let server = format!("CLSID\\{CLASS}\\InprocServer32");
+        let key = x64.create(HKCR, &server, 0).unwrap();
+        assert_eq!(x64.set(key, "", "C:\\Program Files\\App\\server.dll"), SUCCESS);
+        let key = x86.create(HKCR, &server).unwrap();
+        assert_eq!(x86.set(key, "", "C:\\Program Files (x86)\\App\\server.dll"), SUCCESS);
+        assert_eq!(query(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{server}"), "").map(|(_, d)| d), Some(b"C:\\Program Files\\App\\server.dll".to_vec()));
+        assert_eq!(
+            query(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\WOW6432Node\\{server}"), "").map(|(_, d)| d),
+            Some(b"C:\\Program Files (x86)\\App\\server.dll".to_vec())
+        );
+        let key = x86.open(HKCR, &server, 1).unwrap();
+        assert_eq!(x86.get(key, "").as_deref(), Some("C:\\Program Files (x86)\\App\\server.dll"));
+        let key = x64.open(HKCR, &server, 1).unwrap();
+        assert_eq!(x64.get(key, "").as_deref(), Some("C:\\Program Files\\App\\server.dll"));
+        // The machine's classes opened by their full name, and through
+        // WOW6432Node\Classes.
+        let key = x86.open(HKLM, &format!("SOFTWARE\\Classes\\{server}"), 1).unwrap();
+        assert_eq!(x86.get(key, "").as_deref(), Some("C:\\Program Files (x86)\\App\\server.dll"));
+        let key = x64.open(HKLM, &format!("SOFTWARE\\WOW6432Node\\Classes\\{server}"), 1).unwrap();
+        assert_eq!(x64.get(key, "").as_deref(), Some("C:\\Program Files (x86)\\App\\server.dll"));
+        let key = x86.open(HKCR, &server, 1 | KEY_WOW64_64KEY).unwrap();
+        assert_eq!(x86.get(key, "").as_deref(), Some("C:\\Program Files\\App\\server.dll"));
+        // OTW's COM, for each kind of process.
+        let clsid = crate::win32::com::guid(CLASS);
+        assert_eq!(crate::win32::com::server_of(&clsid, true).as_deref(), Some("C:\\Program Files (x86)\\App\\server.dll"));
+        assert_eq!(crate::win32::com::server_of(&clsid, false).as_deref(), Some("C:\\Program Files\\App\\server.dll"));
+        // A class registered before the views were apart.
+        const OLD: &str = "{11111111-2222-3333-4444-555555555555}";
+        set_string(&format!("HKEY_CLASSES_ROOT\\CLSID\\{OLD}\\InprocServer32"), "", b"C:\\WINDOWS\\SYSTEM\\old.dll");
+        let key = x86.open(HKCR, &format!("CLSID\\{OLD}\\InprocServer32"), 1).unwrap();
+        assert_eq!(x86.get(key, "").as_deref(), Some("C:\\WINDOWS\\SYSTEM\\old.dll"));
+        assert_eq!(crate::win32::com::server_of(&crate::win32::com::guid(OLD), true).as_deref(), Some("C:\\WINDOWS\\SYSTEM\\old.dll"));
+        // A 64-bit process does not see a 32-bit server's registration.
+        const ONLY32: &str = "{22222222-2222-3333-4444-555555555555}";
+        x86.create(HKCR, &format!("CLSID\\{ONLY32}\\InprocServer32")).unwrap();
+        assert_eq!(x64.open(HKCR, &format!("CLSID\\{ONLY32}"), 1), Err(NOT_FOUND));
+        assert!(x86.open(HKCR, &format!("CLSID\\{ONLY32}"), 1).is_ok());
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// #483: `ProgramFilesDir` is `C:\Program Files (x86)` in the 32-bit
+    /// view, `C:\Program Files` in the 64-bit one; a Windows 95 program
+    /// has one view, Windows 95's.
+    #[test]
+    fn each_view_has_its_program_files_folder() {
+        const CURRENT: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion";
+        let root = drive("wow64-program-files");
+        let token = user(1000, true);
+        let mut x86 = Calls::new(token.clone());
+        let mut x64 = Calls64::new(token);
+        let key = x86.open(HKLM, CURRENT, 1).unwrap();
+        assert_eq!(x86.get(key, "ProgramFilesDir").as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(x86.get(key, "CommonFilesDir").as_deref(), Some("C:\\Program Files (x86)\\Common Files"));
+        assert_eq!(x86.get(key, "ProgramW6432Dir").as_deref(), Some("C:\\Program Files"));
+        // What the 32-bit view does not have comes from the 64-bit one.
+        assert_eq!(x86.get(key, "SystemRoot").as_deref(), Some("C:\\WINDOWS"));
+        let key = x86.open(HKLM, CURRENT, 1 | KEY_WOW64_64KEY).unwrap();
+        assert_eq!(x86.get(key, "ProgramFilesDir").as_deref(), Some("C:\\Program Files"));
+        let key = x64.open(HKLM, CURRENT, 1).unwrap();
+        assert_eq!(x64.get(key, "ProgramFilesDir").as_deref(), Some("C:\\Program Files"));
+        assert_eq!(x64.get(key, "ProgramFilesDir (x86)").as_deref(), Some("C:\\Program Files (x86)"));
+        // A Windows 95 program.
+        WINDOWS_95.with(|w| w.set(true));
+        let key = x86.open(HKLM, CURRENT, 1).unwrap();
+        assert_eq!(x86.get(key, "ProgramFilesDir").as_deref(), Some("C:\\Program Files"));
+        let key = x86.create(HKLM, "SOFTWARE\\Old95").unwrap();
+        assert_eq!(x86.set(key, "X", "1"), SUCCESS);
+        WINDOWS_95.with(|w| w.set(false));
+        assert!(key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\Old95"));
+        assert!(!key_exists("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Old95"));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// What OTW kept in its one view before #465 stays a 32-bit program's:

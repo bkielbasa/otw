@@ -17,7 +17,17 @@ use crate::{
 
 /// The path of a known folder (`FOLDERID_*`, as its 16 bytes) for the
 /// process's user: those that have a CSIDL, and Downloads.
-fn known_folder(token: &crate::win32::security::Token, id: &[u8]) -> Option<String> {
+/// A known folder's path. `wow64`: the caller is a 32-bit program under
+/// WOW64, whose `FOLDERID_ProgramFiles` and `FOLDERID_ProgramFilesCommon`
+/// are the (x86) folders (#483); the X64 ones stay the 64-bit folders.
+fn known_folder(token: &crate::win32::security::Token, id: &[u8], wow64: bool) -> Option<String> {
+    let is = |text: &str| crate::win32::shell::parse_guid(text).is_some_and(|g| g.as_slice() == id);
+    if wow64 && is("905E63B6-C1BF-494E-B29C-65B732D3D21A") {
+        return crate::win32::security::profile::special_folder(token, 0x2A);
+    }
+    if wow64 && is("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066") {
+        return crate::win32::security::profile::special_folder(token, 0x2C);
+    }
     let known = [
         ("B4BFCC3A-DB2C-424C-B029-7FE99A87C641", 0x10), // Desktop
         ("FDD39AD0-238F-46AF-ADB4-6C85480369C7", 0x05), // Documents
@@ -38,6 +48,7 @@ fn known_folder(token: &crate::win32::security::Token, id: &[u8]) -> Option<Stri
         ("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E", 0x2A), // ProgramFilesX86
         ("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066", 0x2B), // ProgramFilesCommon
         ("DE974D24-D9C6-4D3E-BF91-F4455120B917", 0x2C), // ProgramFilesCommonX86
+        ("6365D5A7-0F0D-45E5-87F6-0DA56B6A4F7D", 0x2B), // ProgramFilesCommonX64
         ("F38BF404-1D43-42F2-9305-67DE0B28FC23", 0x24), // Windows
         ("1AC14E77-02E7-4E5D-B744-2EB1AE5198B7", 0x25), // System
         ("D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27", 0x29), // SystemX86
@@ -46,7 +57,6 @@ fn known_folder(token: &crate::win32::security::Token, id: &[u8]) -> Option<Stri
         ("B97D20BB-F46A-4C97-BA10-5E3608430854", 0x07), // Startup
         ("FD228CB7-AE11-4AE3-864C-16F3910AB8FE", 0x14), // Fonts
     ];
-    let is = |text: &str| crate::win32::shell::parse_guid(text).is_some_and(|g| g.as_slice() == id);
     if is("374DE290-123F-4565-9164-39C4925E467B") {
         return Some(crate::win32::security::profile::Folders::of(token).downloads);
     }
@@ -319,7 +329,7 @@ pub fn dispatch(
         "SHGetKnownFolderPath" => {
             let id = memory.read_bytes(args[0], 16).unwrap_or_default();
             let token = ctx.shared.borrow().token.clone();
-            let folder = known_folder(&token, &id);
+            let folder = known_folder(&token, &id, crate::win32::wow64(ctx));
             match folder {
                 Some(path) => {
                     let units: Vec<u16> = path.encode_utf16().chain([0]).collect();
@@ -1539,14 +1549,14 @@ mod tests {
     #[test]
     fn known_folders() {
         let legacy = crate::win32::security::Token::legacy();
-        let known = |id: &[u8]| known_folder(&legacy, id);
+        let known = |id: &[u8]| known_folder(&legacy, id, false);
         assert_eq!(known(&id("374DE290-123F-4565-9164-39C4925E467B")).as_deref(), Some("C:\\My Documents\\Downloads"));
         assert_eq!(known(&id("FDD39AD0-238F-46AF-ADB4-6C85480369C7")).as_deref(), Some("C:\\My Documents"));
         assert_eq!(known(&id("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")).as_deref(), Some("C:\\WINDOWS\\Desktop"));
         assert_eq!(known(&id("00000000-0000-0000-0000-000000000001")), None);
         assert_eq!(known(&[]), None);
         let alice = crate::win32::security::Token::user("Alice", crate::win32::security::Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Alice", false);
-        let known = |id: &[u8]| known_folder(&alice, id);
+        let known = |id: &[u8]| known_folder(&alice, id, false);
         assert_eq!(known(&id("374DE290-123F-4565-9164-39C4925E467B")).as_deref(), Some("C:\\Users\\Alice\\Downloads"));
         assert_eq!(known(&id("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D")).as_deref(), Some("C:\\Users\\Alice\\AppData\\Roaming"));
         assert_eq!(known(&id("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97")).as_deref(), Some("C:\\ProgramData"));
@@ -1554,5 +1564,14 @@ mod tests {
         assert_eq!(known(&id("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E")).as_deref(), Some("C:\\Program Files (x86)"));
         assert_eq!(known(&id("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066")).as_deref(), Some("C:\\Program Files\\Common Files"));
         assert_eq!(known(&id("DE974D24-D9C6-4D3E-BF91-F4455120B917")).as_deref(), Some("C:\\Program Files (x86)\\Common Files"));
+        assert_eq!(known(&id("905E63B6-C1BF-494E-B29C-65B732D3D21A")).as_deref(), Some("C:\\Program Files"));
+        // A 32-bit program under WOW64: ProgramFiles and ProgramFilesCommon
+        // are the (x86) folders, the X64 ones the 64-bit folders (#483).
+        let wow64 = |id: &[u8]| known_folder(&alice, id, true);
+        assert_eq!(wow64(&id("905E63B6-C1BF-494E-B29C-65B732D3D21A")).as_deref(), Some("C:\\Program Files (x86)"));
+        assert_eq!(wow64(&id("F7F1ED05-9F6D-47A2-AAAE-29D317C6F066")).as_deref(), Some("C:\\Program Files (x86)\\Common Files"));
+        assert_eq!(wow64(&id("6D809377-6AF0-444B-8957-A3773F02200E")).as_deref(), Some("C:\\Program Files"));
+        assert_eq!(wow64(&id("6365D5A7-0F0D-45E5-87F6-0DA56B6A4F7D")).as_deref(), Some("C:\\Program Files\\Common Files"));
+        assert_eq!(wow64(&id("7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E")).as_deref(), Some("C:\\Program Files (x86)"));
     }
 }
