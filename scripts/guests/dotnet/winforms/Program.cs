@@ -6,8 +6,9 @@
 //   - a panel painted in OnPaint: a linear gradient, a filled path and
 //     text;
 //   - a button that counts its clicks in a label;
-//   - a TextBox and a TabControl given a TrueType font (Segoe UI 9 pt),
-//     which measure and draw their text in it (#481).
+//   - a TextBox and a TabControl in WinForms' default font, the system's
+//     message font (Segoe UI 9 pt, #493), which measure and draw their
+//     text in it (#481).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -160,13 +161,10 @@ class MainForm : Form
         label.Size = new Size(200, 20);
         label.Text = "Clicks: 0";
 
-        var segoe = new Font("Segoe UI", 9f);
-        box.Font = segoe;
         box.Location = new Point(340, 244);
         box.Width = 130;
         box.Text = "Wil mm";
 
-        tabs.Font = segoe;
         tabs.Location = new Point(10, 290);
         tabs.Size = new Size(460, 80);
         foreach (var name in new[] { "General", "Wide tab", "i" })
@@ -201,7 +199,7 @@ class MainForm : Form
                 var width = TextRenderer.MeasureText(tabs.TabPages[i].Text, tabs.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
                 Program.Log($"tab{i} {r.X} {r.Width} {width} 0");
             }
-            Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name);
+            Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
     }
 

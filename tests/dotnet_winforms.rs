@@ -179,7 +179,13 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     assert!([look::FACE, look::FACE_HOT, look::FACE_PRESSED].contains(&face), "the button's face is {face:06x}");
     let outline = at(bx + bw / 2, by);
     assert!([look::LINE, theme::ACCENT, theme::ACCENT_STRONG].contains(&outline), "the button's outline is {outline:06x}");
-    // #481: the TextBox and the TabControl, given Segoe UI (TrueType,
+    // #493: WinForms' default font is the system's message font
+    // (SystemFonts.MessageBoxFont), Segoe UI 9 as on Windows 10, so every
+    // control has it. (A program built before this line was added has none.)
+    if let Some(font) = lines.iter().find_map(|line| line.strip_prefix("font ")) {
+        assert_eq!(font, "Segoe UI, Segoe UI, Segoe UI 9", "{report}");
+    }
+    // #481: the TextBox and the TabControl, in Segoe UI (TrueType,
     // Selawik standing in): the text box puts each character (EM_POSFROMCHAR)
     // where GDI measures the text before it (GetTextExtentPoint32, through
     // TextRenderer), and draws it there; each tab is its label's measured
