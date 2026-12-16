@@ -86,6 +86,30 @@ struct Pool {
     memory: Arc<SharedMemory>,
 }
 
+/// The pool is mapped into each CPU as regions of at most this many
+/// bytes, cut at multiples of it (#491). Unicorn unmaps part of a region
+/// by unmapping the whole region and mapping the rest again, flushing its
+/// translations and TLB page by page: a view cut out of one 3 GiB region
+/// cost about 40 ms on each CPU, so with a CPU per thread CoreCLR's views
+/// of its code (mapped and unmapped to write what it compiles) held the
+/// process up for minutes. Cut from a 64 MiB region it cost 0.5 ms.
+const POOL_REGION: u64 = 64 << 20;
+
+/// The pieces `[start, end)` is mapped as: cut at multiples of
+/// [`POOL_REGION`].
+fn pool_regions(start: u64, end: u64) -> impl Iterator<Item = (u64, u64)> {
+    let mut at = start;
+    std::iter::from_fn(move || {
+        if at >= end {
+            return None;
+        }
+        let next = ((at / POOL_REGION) + 1).saturating_mul(POOL_REGION).min(end);
+        let piece = (at, next - at);
+        at = next;
+        Some(piece)
+    })
+}
+
 impl Pool {
     fn covers(&self, start: u64, size: u64) -> bool {
         start >= self.start && start + size <= self.end
@@ -93,6 +117,15 @@ impl Pool {
 
     fn mapping(&self, start: u64, size: u64) -> Mapping {
         Mapping { size, memory: self.memory.clone(), offset: (start - self.start) as usize }
+    }
+
+    /// Map `[start, end)` of the pool into `uc`, in [`pool_regions`].
+    fn map_into(&self, uc: &mut Unicorn<'_, ()>, start: u64, end: u64, prot: Prot) -> bool {
+        pool_regions(start, end).all(|(at, size)| {
+            let pointer = self.memory.pointer((at - self.start) as usize) as *mut std::ffi::c_void;
+            // SAFETY: the record keeps the pool alive while it is mapped.
+            unsafe { uc.mem_map_ptr(at, size, prot, pointer) }.is_ok()
+        })
     }
 }
 
@@ -320,6 +353,9 @@ pub struct AddressSpace {
     /// record is let go: a CPU that has applied as many is up to date
     /// without taking the lock ([`AddressSpace::changes`]).
     changes: std::sync::atomic::AtomicUsize,
+    /// Tests: run in `sync` after the first change is applied.
+    #[cfg(test)]
+    applying: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// A number for the calling host thread (never 0).
@@ -407,13 +443,13 @@ impl AddressSpace {
         let Some(memory) = SharedMemory::new((end - start) as usize) else {
             return false;
         };
-        let pointer = memory.pointer(0) as *mut std::ffi::c_void;
-        // SAFETY: the record keeps the pool alive.
+        let pool = Pool { start, end, memory };
         let prot = self.lock().prot();
-        if unsafe { uc.mem_map_ptr(start, end - start, prot, pointer) }.is_err() {
+        if !pool.map_into(uc, start, end, prot) {
+            let _ = uc.mem_unmap(start, end - start);
             return false;
         }
-        self.lock().pool = Some(Pool { start, end, memory });
+        self.lock().pool = Some(pool);
         true
     }
 
@@ -535,11 +571,16 @@ impl AddressSpace {
         let filled: Vec<(u64, u64)> = inner.holes.range(start..end).map(|(&s, &n)| (s, n)).collect();
         for (s, n) in filled {
             inner.holes.remove(&s);
-            if let Some(mapping) = inner.pool.as_ref().map(|pool| pool.mapping(s, n)) {
-                let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
-                // SAFETY: the pool lives as long as the record.
-                let _ = unsafe { uc.mem_map_ptr(s, n, inner.prot(), pointer) };
-                inner.push(cursor.0, Change::Map { start: s, mapping });
+            let prot = inner.prot();
+            let pieces: Vec<(u64, Mapping)> = match inner.pool.as_ref() {
+                Some(pool) => {
+                    let _ = pool.map_into(uc, s, s + n, prot);
+                    pool_regions(s, s + n).map(|(at, size)| (at, pool.mapping(at, size))).collect()
+                }
+                None => Vec::new(),
+            };
+            for (at, mapping) in pieces {
+                inner.push(cursor.0, Change::Map { start: at, mapping });
             }
         }
         drop(inner);
@@ -557,16 +598,34 @@ impl AddressSpace {
     }
 
     /// Apply to this CPU the changes made since it last did.
+    ///
+    /// The changes are applied without the record locked (#491): each
+    /// costs Unicorn time in proportion to the regions it maps, and a CPU
+    /// catching up on many (a thread that waited while another mapped and
+    /// unmapped views of its code) held up every other CPU's changes, and
+    /// with them the threads making them, for seconds. The changes taken
+    /// stay alive meanwhile (the CPU's position, which keeps them in the
+    /// log, moves only once they are applied; and they are copies).
     pub fn sync(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor) {
-        let mut inner = self.lock();
-        let position = inner.cpus.get(&cursor.0).copied().unwrap_or(inner.end());
-        if position >= inner.end() {
-            return;
-        }
-        let first = position - inner.base;
-        let prot = inner.prot();
+        let (changes, end, prot) = {
+            let inner = self.lock();
+            let position = inner.cpus.get(&cursor.0).copied().unwrap_or(inner.end());
+            if position >= inner.end() {
+                return;
+            }
+            let first = position - inner.base;
+            (inner.log.iter().skip(first).cloned().collect::<Vec<Change>>(), inner.end(), inner.prot())
+        };
         let mut flush = false;
-        for change in inner.log.iter().skip(first) {
+        for (index, change) in changes.iter().enumerate() {
+            #[cfg(test)]
+            if index == 1 {
+                if let Some(f) = self.applying.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                    f();
+                }
+            }
+            #[cfg(not(test))]
+            let _ = index;
             match change {
                 Change::Map { start, mapping } => {
                     let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
@@ -582,9 +641,13 @@ impl AddressSpace {
                 }
             }
         }
-        let end = inner.end();
-        inner.cpus.insert(cursor.0, end);
+        let mut inner = self.lock();
+        if inner.cpus.contains_key(&cursor.0) {
+            inner.cpus.insert(cursor.0, end);
+        }
         inner.trim();
+        drop(inner);
+        drop(changes);
         if flush {
             // Translations cached with the old rights go.
             let _ = uc.ctl_flush_tlb();
@@ -671,9 +734,7 @@ impl AddressSpace {
             let mut cursor = pool.start;
             for (&s, &n) in inner.holes.iter().chain(std::iter::once((&pool.end, &0))) {
                 if s > cursor {
-                    let pointer = pool.memory.pointer((cursor - pool.start) as usize) as *mut std::ffi::c_void;
-                    // SAFETY: as in `sync`.
-                    let _ = unsafe { uc.mem_map_ptr(cursor, s - cursor, prot, pointer) };
+                    let _ = pool.map_into(uc, cursor, s, prot);
                 }
                 cursor = s + n;
             }
@@ -1141,5 +1202,93 @@ mod tests {
         assert_eq!(space.compare_exchange_u32(0x40_1006, 0, 1), None, "not aligned");
         assert_eq!(space.compare_exchange_u32(0x40_2000, 0, 1), None, "not mapped");
         assert_eq!(space.compare_exchange_u32(0x40_1ffc, 0, 1), Some(Ok(0)), "the last word of the mapping");
+    }
+
+    /// Regions of `uc` inside `[start, end)`: their sizes, and the bytes
+    /// they cover.
+    fn regions_in(uc: &Unicorn<'_, ()>, start: u64, end: u64) -> (u64, u64) {
+        let regions = uc.mem_regions().unwrap();
+        let inside: Vec<_> = regions.iter().filter(|r| r.begin >= start && r.end < end).collect();
+        (inside.iter().map(|r| r.end + 1 - r.begin).max().unwrap_or(0), inside.iter().map(|r| r.end + 1 - r.begin).sum())
+    }
+
+    /// #491: a 64-bit process's pool (3 GiB) is mapped into every CPU as
+    /// 64 MiB regions. Unicorn cuts a view out of a region by unmapping
+    /// all of it and flushing it page by page: one 3 GiB region made each
+    /// cut cost about 40 ms on every CPU, and with a CPU per thread
+    /// (OTW_PARALLEL_THREADS=1) ILSpy's start, CoreCLR mapping views of
+    /// its code, held the process's lock for minutes.
+    #[test]
+    fn the_pool_is_mapped_in_small_regions_so_a_view_cut_from_it_is_cheap() {
+        use unicorn_engine::{Arch, Mode};
+        assert_eq!(pool_regions(0x4000_0000, 0x4000_0000).count(), 0);
+        assert_eq!(
+            pool_regions(0x43FF_0000, 0x4800_8000).collect::<Vec<_>>(),
+            [(0x43FF_0000, 0x1_0000), (0x4400_0000, POOL_REGION), (0x4800_0000, 0x8000)]
+        );
+        const START: u64 = 0x4000_0000;
+        const END: u64 = 0xFFF0_0000;
+        let space = AddressSpace::new();
+        let mut first = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut second = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut cursor = space.attach(&mut first);
+        assert!(space.set_pool(&mut first, START, END));
+        let mut other = space.attach(&mut second);
+        for uc in [&first, &second] {
+            assert_eq!(regions_in(uc, START, END), (POOL_REGION, END - START), "the whole pool, in pieces");
+        }
+        // A view across a piece's end, cut out of the pool in both CPUs.
+        const VIEW: u64 = 0x53FF_8000;
+        let memory = SharedMemory::new(0x1_0000).unwrap();
+        assert!(space.map_memory(&mut first, &mut cursor, VIEW, 0x1_0000, memory, 0));
+        first.mem_write(VIEW + 0x7FFC, b"view").unwrap();
+        space.sync(&mut second, &mut other);
+        let mut seen = [0u8; 4];
+        second.mem_read(VIEW + 0x7FFC, &mut seen).unwrap();
+        assert_eq!(&seen, b"view", "the other CPU sees the view");
+        for uc in [&first, &second] {
+            assert!(regions_in(uc, START, END).0 <= POOL_REGION);
+        }
+        // Unmapped again: the pool fills the hole, in pieces as well.
+        assert!(space.unmap(&mut first, &mut cursor, VIEW, 0x1_0000));
+        space.sync(&mut second, &mut other);
+        for uc in [&first, &second] {
+            assert_eq!(regions_in(uc, START, END), (POOL_REGION, END - START));
+            uc.mem_read(VIEW + 0x7FFC, &mut seen).unwrap();
+            assert_eq!(seen, [0; 4], "the pool's own memory");
+        }
+    }
+
+    /// #491: a CPU catching up on changes applies them without the record
+    /// locked. Thirteen threads of ILSpy, waking from their waits, each
+    /// applied a backlog of views under it while the thread mapping the
+    /// next view waited for it.
+    #[test]
+    fn a_cpu_catching_up_leaves_the_record_to_the_others() {
+        use unicorn_engine::{Arch, Mode};
+        let space = AddressSpace::new();
+        let mut first = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut second = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+        let mut cursor = space.attach(&mut first);
+        let mut other = space.attach(&mut second);
+        for i in 0..3u64 {
+            assert!(space.map(&mut first, &mut cursor, 0x40_0000 + i * 0x1_0000, 0x1000));
+        }
+        let (told, heard) = std::sync::mpsc::channel();
+        let looker = space.clone();
+        *space.applying.lock().unwrap() = Some(Box::new(move || {
+            // Another thread looks at the record in the middle of it, and
+            // this one waits for the answer.
+            let (answer, got) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = answer.send(looker.overlaps(0x40_0000, 0x1000));
+            });
+            let _ = told.send(got.recv_timeout(std::time::Duration::from_secs(5)).ok());
+        }));
+        space.sync(&mut second, &mut other);
+        assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(10)), Ok(Some(true)), "the record was free while the CPU caught up");
+        let mut seen = [0u8; 1];
+        second.mem_read(0x42_0000, &mut seen).unwrap();
+        assert!(!space.overlaps(0x50_0000, 0x1000));
     }
 }

@@ -2892,12 +2892,19 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             let _ = generation;
             let doing = std::doing("wait: park");
             crate::kernel::lock::unlocked(|| {
-                // Keep up with other threads' memory changes meanwhile.
+                // Keep up with other threads' memory changes meanwhile,
+                // without the lock. Not again once it is taken back: the
+                // changes made while this thread waited for it are applied
+                // when it next reads or writes the program's memory, or
+                // goes back to its code (`keep_up`). Applied at once, they
+                // were applied under the lock: with a CPU per thread,
+                // ILSpy's dozen waiting threads, each catching up on the
+                // views CoreCLR mapped meanwhile, held its UI thread off
+                // the lock for minutes (#491).
                 memory.sync_memory();
                 crate::win32::kobj::park(std::time::Duration::from_millis(remaining.max(1)))
             });
             drop(doing);
-            memory.sync_memory();
         }
     }
 }
@@ -5764,6 +5771,54 @@ mod tests {
         assert!(matches!(outcome, Outcome::Signaled(0)));
         assert!(start.elapsed() >= std::time::Duration::from_millis(50), "not before it was set");
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// A thread on a CPU of its own that notes whether the process's lock
+    /// is held each time it applies other CPUs' memory changes.
+    struct Catching(Worker, Vec<bool>);
+    impl GuestMemory for Catching {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+        fn current_thread(&self) -> u32 {
+            self.0.current_thread()
+        }
+        fn is_worker(&self) -> bool {
+            true
+        }
+        fn others_running(&self) -> bool {
+            true
+        }
+        fn sync_memory(&mut self) {
+            self.1.push(crate::kernel::lock::holding());
+        }
+    }
+
+    #[test]
+    fn a_waiting_thread_catches_up_on_memory_changes_without_the_lock() {
+        // #491: with a CPU per thread (OTW_PARALLEL_THREADS=1) each
+        // waiting thread applied the views mapped while it waited right
+        // after it took the lock back, under it; ILSpy's UI thread waited
+        // minutes for the lock. It catches up while it parks.
+        let ctx = own_process();
+        let event = create(&ctx, None, Object::Event { manual: false, signaled: false });
+        let mut memory = Catching(Worker(Flat(vec![0; 0x100], 5, 0)), Vec::new());
+        let (_lock, hold, _scope) = crate::win32::slow::testing::enter_with_lock(&ctx, "WaitForSingleObject");
+        let outcome = wait(&ctx, &mut memory, Wait { handles: vec![event], ..Wait::default() }, 30);
+        assert!(matches!(outcome, Outcome::Timeout));
+        assert!(crate::kernel::lock::holding(), "the wait returns with the lock");
+        drop(hold);
+        assert!(!memory.1.is_empty(), "it caught up while it waited");
+        assert!(memory.1.iter().all(|&held| !held), "never under the lock: {:?}", memory.1);
     }
 
     #[test]
