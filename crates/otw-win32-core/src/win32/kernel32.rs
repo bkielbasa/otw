@@ -981,6 +981,7 @@ pub fn dispatch(
                 // Opening one that is there: not there is "not found"
                 // whatever the caller's rights (#162).
                 let host = if create { paths.resolve(&path, op) } else { paths.resolve_existing(&path, op) }.map_err(Failed::Resolve)?;
+                let made = create && !host.exists();
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] CreateFile {:?} access {access:#x} disposition {disposition} -> {:?}", String::from_utf8_lossy(&path), host);
                 }
@@ -999,10 +1000,17 @@ pub fn dispatch(
                 } else {
                     Some(crt::open_host(&host, read, write || create || truncate, create, truncate, must_not_exist).map_err(Failed::Open)?)
                 };
-                Ok((share_key, file))
+                Ok((share_key, file, made))
             });
             let opened = match opened {
-                Ok((share_key, file)) => Ok((share_key, file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file)))),
+                Ok((share_key, file, made)) => {
+                    // A new file: its creator owns it, and it has the DACL
+                    // its SECURITY_ATTRIBUTES give, if any (#530).
+                    if made && !null_device {
+                        crate::win32::security::api::secure_new_file(ctx, memory, &path, args[3]);
+                    }
+                    Ok((share_key, file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file))))
+                }
                 Err(Failed::Resolve(code)) => {
                     // A sandboxed process: its broker may open it for it
                     // (through its interception of NtCreateFile).
@@ -1515,7 +1523,14 @@ pub fn dispatch(
                 eprintln!("[file] {name} {:?} -> {result:?}", String::from_utf8_lossy(&path));
             }
             match result {
-                Ok(()) => ok(1),
+                Ok(()) => {
+                    // A new folder: its creator owns it, and it has the
+                    // DACL its SECURITY_ATTRIBUTES give, if any (#530).
+                    if creating {
+                        crate::win32::security::api::secure_new_file(ctx, memory, &path, args[1]);
+                    }
+                    ok(1)
+                }
                 Err(error) => {
                     set_error(
                         ctx,
@@ -2225,6 +2240,68 @@ mod tests {
         assert_eq!(mkdir("C:\\Users\\U\\AppData\\Local\\Temp\\nsa1.tmp").0, 1);
         assert!(root.join("Users/U/AppData/Local/Temp/nsa1.tmp").is_dir());
         assert_eq!(mkdir("C:\\Program Files"), (0, 5), "not there, and not the user's to make");
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_folder_made_with_a_dacl_keeps_it_for_every_token() {
+        // #530: an elevated program makes a folder under C:\ProgramData
+        // with SECURITY_ATTRIBUTES whose descriptor is
+        // D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA) (as the App Center's elevated
+        // helper does, #512). Its standard user's programs may not put a
+        // file or folder in it, nor replace one there; it may. Once it is
+        // gone, a folder a user makes by that name is the user's again.
+        use crate::win32::security::acl::{build, Ace, ACCESS_ALLOWED};
+        use crate::win32::security::{descriptor, object_acl, sid};
+        let root = crate::win32::crt::TestDir::drive("kernel32-dacl").kept();
+        std::fs::create_dir_all(root.join("ProgramData")).unwrap();
+        std::fs::create_dir_all(root.join("Users/U")).unwrap();
+        let ctx = ApiContext::default();
+        let standard = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let elevated = Token::user("A", Sid::new(5, &[21, 1, 2, 3, 1001]), true, "C:\\Users\\A", true);
+        let mut memory = Small(Default::default());
+        let all = |text: &str| Ace::new(ACCESS_ALLOWED, 3, 0x1F_01FF, Sid::parse(text).unwrap());
+        let mut sd = descriptor::self_relative(None, None, Some(&build(&[all(sid::LOCAL_SYSTEM), all(sid::ADMINISTRATORS)])));
+        sd[3] |= 0x10; // SE_DACL_PROTECTED (0x1000)
+        let _ = memory.write_bytes(0x500, &sd);
+        // SECURITY_ATTRIBUTES: length, descriptor, inherit.
+        let _ = memory.write_u32(0x400, 12);
+        let _ = memory.write_u32(0x404, 0x500);
+        let _ = memory.write_u32(0x408, 0);
+        let mut run = |token: &Token, name: &str, path: &str, rest: &[u32]| {
+            ctx.shared.borrow_mut().token = token.clone();
+            let _ = memory.write_bytes(0x100, &[path.as_bytes(), &[0]].concat());
+            let mut args = vec![0x100];
+            args.extend_from_slice(rest);
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = dispatch(&ctx, &mut memory, name, &args).unwrap().value;
+            if name == "CreateFileA" && value != u32::MAX {
+                let _ = dispatch(&ctx, &mut memory, "CloseHandle", &[value]);
+            }
+            (value, ctx.shared.borrow().last_error)
+        };
+        let folder = "C:\\ProgramData\\Otw530Updater";
+        assert_eq!(run(&elevated, "CreateDirectoryA", folder, &[0x400]).0, 1);
+        let object = object_acl::file(folder).unwrap();
+        assert!(object_acl::dacl(&object).is_some(), "kept");
+        assert_eq!(object_acl::owner(&object).map(|o| o.to_string()).as_deref(), Some(sid::ADMINISTRATORS), "the administrators' folder");
+        // CREATE_ALWAYS, GENERIC_WRITE.
+        let file = format!("{folder}\\setup.exe");
+        assert_eq!(run(&standard, "CreateFileA", &file, &[0x4000_0000, 0, 0, 2, 0x80, 0]), (u32::MAX, 5), "a standard user may not put one there");
+        assert_eq!(run(&standard, "CreateDirectoryA", &format!("{folder}\\sub"), &[0]), (0, 5));
+        assert_ne!(run(&elevated, "CreateFileA", &file, &[0x4000_0000, 0, 0, 2, 0x80, 0]).0, u32::MAX, "an administrator may");
+        assert_eq!(object_acl::owner(&object_acl::file(&file).unwrap()).map(|o| o.to_string()).as_deref(), Some(sid::ADMINISTRATORS));
+        assert_eq!(run(&standard, "CreateFileA", &file, &[0x4000_0000, 0, 0, 2, 0x80, 0]), (u32::MAX, 5), "nor replace it");
+        assert_eq!(run(&standard, "CreateFileA", &file, &[0x8000_0000, 1, 0, 3, 0x80, 0]), (u32::MAX, 5), "nor read it");
+        assert_eq!(run(&standard, "DeleteFileA", &file, &[]).0, 0);
+        assert!(root.join("ProgramData/Otw530Updater/setup.exe").is_file());
+        // Gone (removed behind OTW's back here), and made again by the user.
+        std::fs::remove_dir_all(root.join("ProgramData/Otw530Updater")).unwrap();
+        assert_eq!(run(&standard, "CreateDirectoryA", folder, &[0]).0, 1);
+        assert_eq!(object_acl::dacl(&object), None, "the old folder's DACL went with it");
+        assert_ne!(run(&standard, "CreateFileA", &file, &[0x4000_0000, 0, 0, 2, 0x80, 0]).0, u32::MAX);
+        object_acl::forget_tree(&object);
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

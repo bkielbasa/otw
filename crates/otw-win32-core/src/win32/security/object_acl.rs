@@ -24,12 +24,20 @@
 //!   cover what was asked grant; denying ones take nothing in this pass
 //!   (#447, #449). A NULL DACL set on the object grants an AppContainer
 //!   nothing.
-//! - The first pass stays OTW's own (`access`): the access lists Windows
-//!   puts on its folders and keys, by place. The ACEs a program sets for
-//!   users and groups are not used: OTW gives programs a NULL DACL when
-//!   they ask for an object's (it keeps none of the default ones), so a
-//!   DACL they build from it and set back lacks the defaults and, taken
-//!   whole, would lock out the user.
+//! - The first pass starts from OTW's own rules (`access`): the access
+//!   lists Windows puts on its folders and keys, by place, stand for what
+//!   a file or key inherits from above. OTW gives programs a NULL DACL
+//!   when they ask for an object's (it keeps none of the default ones),
+//!   so a DACL they build from it and set back lacks the defaults: taken
+//!   whole, it would lock out the user. So the entries a program sets for
+//!   users and groups count where they deny, or where they are the whole
+//!   story (a protected DACL, or one a file was made with): files and
+//!   folders hold every token to them so (`dacl_verdict`, #530), keys a
+//!   sandbox's.
+//! - Owners of files and folders (#530): what a process made below a
+//!   folder with a DACL kept, or made with a descriptor, or whose DACL it
+//!   set first. The owner may always change the DACL; an inherited
+//!   CREATOR OWNER entry is its.
 //! - Named kernel objects and named pipes are the exception (#438,
 //!   #441, #442): each gets the DACL Windows gives it when it is made
 //!   (`named_object_dacl`, `named_pipe_dacl`, or the one its
@@ -63,9 +71,11 @@
 //!   and audio work in the process, so there is nothing to gate yet.
 //!
 //! What OTW does not keep: the DACLs on the drive or in the registry's
-//! file. They are in memory, for as long as OTW runs (Windows keeps them
-//! with the file and the key); a broker sets them each time it starts its
-//! AppContainer (Firefox's, Chromium's), so that is what programs meet.
+//! file (#536). They are in memory, for as long as OTW runs (Windows
+//! keeps them with the file and the key); a broker sets them each time
+//! it starts its AppContainer (Firefox's, Chromium's), so that is what
+//! programs meet; a folder made for administrators only is open again
+//! after a restart until then.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -176,6 +186,88 @@ fn stored() -> MutexGuard<'static, HashMap<Object, Stored>> {
     STORED.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Whether a DACL, label or owner was ever kept for a file or folder:
+/// until one is, the file layer's checks need not look (most runs set
+/// none).
+static ANY_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn note(object: &Object) {
+    if matches!(object, Object::File(_)) {
+        ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether anything is kept for files and folders (see [`ANY_FILE`]).
+pub fn any_file_security() -> bool {
+    ANY_FILE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The owners of files and folders OTW knows (#530): what a process made
+/// where a DACL was kept on the way, or made with a descriptor. The owner
+/// is granted READ_CONTROL and WRITE_DAC whatever the DACL says, and an
+/// inherited CREATOR OWNER entry is for it.
+fn owners() -> MutexGuard<'static, HashMap<Object, Sid>> {
+    static OWNERS: OnceLock<Mutex<HashMap<Object, Sid>>> = OnceLock::new();
+    OWNERS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `object`'s owner, if OTW knows it.
+pub fn owner(object: &Object) -> Option<Sid> {
+    owners().get(object).cloned()
+}
+
+/// Make `owner` `object`'s owner.
+pub fn set_owner(object: Object, owner: Sid) {
+    note(&object);
+    owners().insert(object, owner);
+}
+
+/// A file or folder `owner` just made: its owner is kept when a DACL is
+/// kept on it or above it (so an inherited CREATOR OWNER entry, and the
+/// owner's right to change the DACL, are its creator's); elsewhere
+/// nothing needs it.
+pub fn created(object: Object, owner: Sid) {
+    if !any_file_security() {
+        return;
+    }
+    let kept = {
+        let store = stored();
+        object.chain().iter().any(|link| store.contains_key(link))
+    };
+    if kept {
+        set_owner(object, owner);
+    }
+}
+
+/// Forget what was kept for a file or folder that is not there (any
+/// more) and for everything below it: a new one made in its place starts
+/// with what it inherits, not with what an old one of that name had.
+pub fn forget_tree(object: &Object) {
+    if !any_file_security() {
+        return;
+    }
+    let Object::File(parts) = object else {
+        forget(object);
+        return;
+    };
+    let under = |other: &Object| matches!(other, Object::File(o) if o.len() >= parts.len() && o[..parts.len()] == parts[..]);
+    stored().retain(|o, _| !under(o));
+    labels().retain(|o, _| !under(o));
+    owners().retain(|o, _| !under(o));
+}
+
+/// The files and folders below `object` (not itself) that have a DACL
+/// kept on them.
+pub fn kept_below(object: &Object) -> Vec<Object> {
+    if !any_file_security() {
+        return Vec::new();
+    }
+    let Object::File(parts) = object else {
+        return Vec::new();
+    };
+    stored().keys().filter(|o| matches!(o, Object::File(p) if p.len() > parts.len() && p[..parts.len()] == parts[..])).cloned().collect()
+}
+
 /// ERROR_INVALID_ACL.
 const INVALID_ACL: u32 = 1336;
 
@@ -193,6 +285,7 @@ pub fn set(object: Object, dacl: Option<&[u8]>, protected: bool) -> Result<(), u
             .collect();
         eprintln!("[access] DACL set on {object:?}{}: {}", if protected { " (protected)" } else { "" }, if dacl.is_none() { "NULL".to_string() } else { entries.join(", ") });
     }
+    note(&object);
     stored().insert(object, Stored { dacl: dacl.map(<[u8]>::to_vec), protected });
     Ok(())
 }
@@ -206,6 +299,7 @@ pub fn dacl(object: &Object) -> Option<Option<Vec<u8>>> {
 pub fn forget(object: &Object) {
     stored().remove(object);
     labels().remove(object);
+    owners().remove(object);
 }
 
 fn trace() -> bool {
@@ -274,6 +368,9 @@ impl Mapping {
     }
 }
 
+/// CREATOR OWNER: in an inheritable entry, whoever owns what inherits it.
+const CREATOR_OWNER: &str = "S-1-3-0";
+
 /// ACE flags.
 const OBJECT_INHERIT: u8 = 0x01;
 const CONTAINER_INHERIT: u8 = 0x02;
@@ -302,6 +399,10 @@ fn package_sids(token: &Token) -> Option<Vec<Sid>> {
 /// NULL one on the object itself (Some(None) entries: that NULL DACL), so
 /// nothing the places' own lists grant is inherited into it.
 fn chain_entries(object: &Object) -> Option<(Option<Vec<Ace>>, bool)> {
+    // An inherited entry for CREATOR OWNER is, on what inherits it, an
+    // entry for that object's owner (when OTW knows it; else nobody's).
+    let creator_owner = Sid::parse(CREATOR_OWNER).expect("well-known SIDs parse");
+    let own = owner(object);
     let store = stored();
     let mut aces = Vec::new();
     let mut any = false;
@@ -329,6 +430,12 @@ fn chain_entries(object: &Object) -> Option<(Option<Vec<Ace>>, bool)> {
             if applies {
                 // Inherited: it applies to the object (inherit-only no more).
                 ace.flags &= !INHERIT_ONLY;
+                if distance > 0 && ace.sid.as_ref() == Some(&creator_owner) {
+                    match &own {
+                        Some(owner) => ace.sid = Some(owner.clone()),
+                        None => continue,
+                    }
+                }
                 aces.push(ace);
             }
         }
@@ -380,6 +487,25 @@ pub fn package_verdict(token: &Token, object: &Object, desired: u32, mapping: Ma
 /// denies.
 pub fn user_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
     package_sids(token)?;
+    first_pass(token, object, desired, mapping)
+}
+
+/// What the access lists set on `object` (and inherited from above it)
+/// say to any token, as its user and groups, for `desired` (#530): the
+/// same answer as [`user_verdict`] gives an AppContainer's first pass.
+/// Some(false): an entry denies a right asked for before one grants it,
+/// or the chain ends at a protected DACL (or one a program made the
+/// object with) that does not grant it; Some(true): the entries grant it
+/// all (a NULL DACL grants everything); None: they say nothing either
+/// way, and what the place grants, inherited into it, decides.
+pub fn dacl_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
+    if matches!(object, Object::File(_)) && !any_file_security() {
+        return None;
+    }
+    first_pass(token, object, desired, mapping)
+}
+
+fn first_pass(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
     let (aces, complete) = chain_entries(object)?;
     let Some(aces) = aces else {
         return Some(true);
@@ -637,6 +763,7 @@ fn labels() -> MutexGuard<'static, HashMap<Object, Label>> {
 /// above makes without one: an elevated process's objects are not High
 /// (#438).
 pub fn set_label(object: Object, label: Label) {
+    note(&object);
     labels().insert(object, label);
 }
 

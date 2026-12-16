@@ -584,6 +584,13 @@ pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Optio
 
 fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
     let (host, stored) = translate(guest).ok_or(3u32)?;
+    // Making one that is not there: what was kept for an old one of that
+    // name (a DACL, a label, an owner) is gone with it (#530).
+    if matches!(op, FileOp::Write | FileOp::CreateFolder) && crate::win32::security::object_acl::any_file_security() && !host.exists() {
+        if let Some(object) = crate::win32::security::object_acl::file(&stored) {
+            crate::win32::security::object_acl::forget_tree(&object);
+        }
+    }
     let exists = |path: &str| host_path(path.as_bytes()).is_some_and(|p| p.exists());
     match access::file(token, op, &stored, &exists) {
         Decision::Allow => Ok(host),

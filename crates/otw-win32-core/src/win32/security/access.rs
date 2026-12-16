@@ -16,6 +16,14 @@
 //!   a new file there.
 //! - Anywhere else: allowed.
 //!
+//! On top of that, the access lists programs set on files and folders
+//! (SetFileSecurity, SetNamedSecurityInfo, SetSecurityInfo, the
+//! SECURITY_ATTRIBUTES a folder or file is made with), and what folders
+//! hand down to what is inside them, hold every token (#530), elevated
+//! ones too, as Windows' access check does: see [`file`]. Only an owner,
+//! an elevated administrator, or a token the object grants WRITE_DAC may
+//! change them ([`may_change_security`]).
+//!
 //! The registry: `HKEY_LOCAL_MACHINE` is read-only unless elevated (the
 //! firewall policy under it with it); a process may read and write its
 //! own `HKEY_USERS\<SID>` and not another user's.
@@ -202,11 +210,12 @@ pub fn virtual_store_path(token: &Token, path: &str) -> Option<String> {
 /// path)? `virtual_exists` says whether a path exists (one in the virtual
 /// store: reads prefer it; one in the root of C:: it may be changed).
 /// A sandbox's token (restricted, deny-only SIDs, a low integrity level)
-/// must also pass [`sandbox_allows`].
+/// must also pass [`sandbox_allows`]; any other token, the access lists
+/// kept on the file and above it ([`held_to_kept`], #530).
 pub fn file(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str) -> bool) -> Decision {
     let decision = file_unlimited(token, op, path, virtual_exists);
     if !token.is_limited() {
-        return decision;
+        return held_to_kept(token, op, op.rights(), path, decision);
     }
     let target = match &decision {
         Decision::Deny => return Decision::Deny,
@@ -217,6 +226,120 @@ pub fn file(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str)
         decision
     } else {
         Decision::Deny
+    }
+}
+
+/// DELETE, WRITE_DAC: standard rights.
+const DELETE: u32 = 0x1_0000;
+const WRITE_DAC: u32 = 0x4_0000;
+
+/// What the access lists kept on a file or folder, and handed down to it
+/// by the folders above it, add to the place's own rules for a token in
+/// no sandbox (#530). Windows checks every token against an object's
+/// DACL, so a folder an elevated program made for administrators only
+/// (`D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`, say under `C:\ProgramData`)
+/// is shut to a standard user's Medium token, elevated or not.
+///
+/// The DACL's entries come first, in order, as in Windows' canonical
+/// order: a right an entry denies before one grants it is denied; the
+/// rights a protected DACL (or one a file was made with) does not grant
+/// are denied, since nothing is inherited into it. Where the entries say
+/// nothing, what the place grants decides: the place's own rules stand
+/// for its inherited entries, as they have for files nothing was set on.
+///
+/// Entries only take away from what the place gives a token in no
+/// sandbox; they do not add to it. OTW hands programs a NULL DACL when
+/// they ask for a file's (#452), so a DACL a program builds from it and
+/// sets back can grant everyone what Windows would never have granted.
+/// An elevated token is held to them as on Windows (its backup and
+/// restore privileges, which skip the check, are not used by ordinary
+/// opens); it may always change them ([`may_change_security`]).
+///
+/// Deleting or renaming a folder: what is kept for its contents is kept
+/// by their paths (until #536), so a folder may not be renamed away from
+/// under a file or folder whose DACL denies the token deleting it (an
+/// elevated administrator may).
+fn held_to_kept(token: &Token, op: FileOp, rights: u32, path: &str, decision: Decision) -> Decision {
+    use super::object_acl;
+    if !object_acl::any_file_security() {
+        return decision;
+    }
+    let target = match &decision {
+        Decision::Deny => return Decision::Deny,
+        Decision::Redirect(store) => store.as_str(),
+        Decision::Allow => path,
+    };
+    let Some(object) = object_acl::file(target) else {
+        return decision;
+    };
+    if object_acl::dacl_verdict(token, &object, rights, object_acl::FILE_MAPPING) == Some(false) {
+        trace_kept(token, "its access list", target);
+        return Decision::Deny;
+    }
+    if op == FileOp::Delete && !token.is_admin() {
+        for below in object_acl::kept_below(&object) {
+            if object_acl::dacl_verdict(token, &below, DELETE, object_acl::FILE_MAPPING) == Some(false) {
+                trace_kept(token, "an access list below it", target);
+                return Decision::Deny;
+            }
+        }
+    }
+    decision
+}
+
+fn trace_kept(token: &Token, why: &str, what: &str) {
+    if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+        eprintln!("[access] {why} denies {} (integrity {:#x}) {what}", token.user.name, token.integrity_rid());
+    }
+}
+
+/// Whether `token` owns `object`: OTW knows its owner and it is the
+/// token's user or one of its enabled groups.
+fn owns(token: &Token, object: &super::object_acl::Object) -> bool {
+    super::object_acl::owner(object).is_some_and(|owner| token.granting_sids().contains(&owner))
+}
+
+/// Whether `token` may change `object`'s access list (WRITE_DAC), as
+/// SetFileSecurity, SetNamedSecurityInfo, SetSecurityInfo and
+/// RegSetKeySecurity need (#530):
+/// - its owner may, whatever its DACL says (Windows grants the owner
+///   READ_CONTROL and WRITE_DAC implicitly);
+/// - an elevated administrator may (SeTakeOwnershipPrivilege and
+///   SeRestorePrivilege let it make itself the owner first);
+/// - anyone else needs the place to let it write there (not into the
+///   virtual store) and the access lists kept on it, and above it, not to
+///   deny it WRITE_DAC; a sandbox's token, also its own checks for it.
+/// Nobody may change the kernel's own files'. Kernel objects are not
+/// checked here.
+pub fn may_change_security(token: &Token, object: &super::object_acl::Object) -> bool {
+    use super::object_acl::{self, Object};
+    let unlimited = !token.is_limited();
+    match object {
+        Object::File(parts) => {
+            let path = format!("{}\\{}", parts[0], parts[1..].join("\\"));
+            if components(&path).is_some_and(|p| classify(token, &p) == Area::KernelOnly) {
+                return false;
+            }
+            if unlimited && (owns(token, object) || token.is_admin()) {
+                return true;
+            }
+            let there = |_: &str| true;
+            if file_unlimited(token, FileOp::Write, &path, &there) != Decision::Allow {
+                return false;
+            }
+            if unlimited {
+                object_acl::dacl_verdict(token, object, WRITE_DAC, object_acl::FILE_MAPPING) != Some(false)
+            } else {
+                sandbox_allows_rights(token, FileOp::Write, WRITE_DAC, &path)
+            }
+        }
+        Object::Key(path) => {
+            if unlimited && (owns(token, object) || token.is_admin()) {
+                return true;
+            }
+            registry(token, RegOp::Write, path) == Decision::Allow && object_acl::dacl_verdict(token, object, WRITE_DAC, object_acl::KEY_MAPPING) != Some(false)
+        }
+        Object::Kernel(_) => true,
     }
 }
 
@@ -279,13 +402,19 @@ pub fn file_label(path: &str) -> u32 {
 /// to one of its restricting SIDs, and a write must not go up in
 /// integrity (no write up: a low process does not write a medium file).
 pub fn sandbox_allows(token: &Token, op: FileOp, path: &str) -> bool {
+    sandbox_allows_rights(token, op, op.rights(), path)
+}
+
+/// [`sandbox_allows`], with the rights the access lists set on the file
+/// must grant (WRITE_DAC, to change them).
+fn sandbox_allows_rights(token: &Token, op: FileOp, rights: u32, path: &str) -> bool {
     let parts = components(path);
     let grants = file_grants(token, parts.as_deref(), op);
     // What a program set on the file or above it, for an AppContainer
     // (#421, #449); else the place's own lists.
     let object = super::object_acl::file(path);
     let set = |verdict: fn(&Token, &super::object_acl::Object, u32, super::object_acl::Mapping) -> Option<bool>| {
-        object.as_ref().and_then(|object| verdict(token, object, op.rights(), super::object_acl::FILE_MAPPING))
+        object.as_ref().and_then(|object| verdict(token, object, rights, super::object_acl::FILE_MAPPING))
     };
     let user = || set(super::object_acl::user_verdict).unwrap_or_else(|| token.user_granted_by(&grants));
     let package = || set(super::object_acl::package_verdict).unwrap_or_else(|| token.package_granted(&grants));
@@ -621,8 +750,8 @@ mod tests {
         assert_eq!(check(&cdm, Read, &format!("{program}\\xul.dll")), Decision::Allow);
         set(program, &[Ace::new(ACCESS_DENIED, 3, 0x1, Sid::parse(sid::EVERYONE).unwrap())]);
         assert_eq!(check(&cdm, Read, &format!("{program}\\xul.dll")), Decision::Deny);
-        // The user's own token is not held to any of it.
-        assert_eq!(check(&alice(), Read, &format!("{program}\\xul.dll")), Decision::Allow);
+        // The user's own token is held to it too (#530): Everyone is denied.
+        assert_eq!(check(&alice(), Read, &format!("{program}\\xul.dll")), Decision::Deny);
         object_acl::forget(&object_acl::file(&format!("{data}\\x.bin")).unwrap());
         for path in [data, codecs, documents, bobs, program] {
             object_acl::forget(&object_acl::file(path).unwrap());
@@ -984,5 +1113,203 @@ mod tests {
         assert_eq!(registry(&low, RegOp::Read, &key(&own)), Decision::Allow);
         assert_eq!(registry(&low, RegOp::Write, &key(&own)), Decision::Deny);
         assert_eq!(registry(&alice, RegOp::Write, &key(&own)), Decision::Allow);
+    }
+
+    // ── Access lists kept on files and folders, for every token (#530) ──
+
+    fn sid_of(text: &str) -> Sid {
+        Sid::parse(text).unwrap()
+    }
+
+    /// `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`, and more entries after.
+    fn admins_only(more: &[super::super::acl::Ace]) -> Vec<u8> {
+        use super::super::acl::{build, Ace, ACCESS_ALLOWED};
+        let mut aces = vec![Ace::new(ACCESS_ALLOWED, 3, 0x1F_01FF, sid_of(sid::LOCAL_SYSTEM)), Ace::new(ACCESS_ALLOWED, 3, 0x1F_01FF, sid_of(sid::ADMINISTRATORS))];
+        aces.extend(more.iter().cloned());
+        build(&aces)
+    }
+
+    fn standard(name: &str, rid: u32) -> Token {
+        user(name, rid, false, false)
+    }
+
+    #[test]
+    fn an_administrators_only_folder_under_programdata_is_shut_to_a_medium_token() {
+        // #530's test: an elevated program makes a folder under
+        // C:\ProgramData with a protected DACL for SYSTEM and
+        // Administrators. A standard user's token, and an administrator's
+        // unelevated one, may neither make nor overwrite a file in it, nor
+        // read, list, delete or rename what is there; elevated, they may.
+        use super::super::object_acl;
+        let folder = r"C:\ProgramData\Otw530Helper";
+        let file_in = format!(r"{folder}\checked.exe");
+        let object = object_acl::file(folder).unwrap();
+        object_acl::set(object.clone(), Some(&admins_only(&[])), true).unwrap();
+        let elevated = user("Alice", 1000, true, true);
+        let there = |p: &str| p.eq_ignore_ascii_case(&file_in);
+        for token in [alice(), standard("Bob", 1001), virtualized(standard("Carol", 1002))] {
+            for op in [Write, Read, Delete] {
+                assert_eq!(file(&token, op, &file_in, &none), Decision::Deny, "{} {op:?} a new file", token.user.name);
+                assert_eq!(file(&token, op, &file_in, &there), Decision::Deny, "{} {op:?} the file there", token.user.name);
+            }
+            assert_eq!(check(&token, CreateFolder, &format!(r"{folder}\sub")), Decision::Deny);
+            assert_eq!(check(&token, List, folder), Decision::Deny);
+            assert_eq!(check(&token, Delete, folder), Decision::Deny, "nor delete or rename the folder");
+            assert!(!may_change_security(&token, &object), "nor change its DACL");
+            assert!(!may_change_security(&token, &object_acl::file(&file_in).unwrap()));
+            // Its parent is the place's as before.
+            assert_eq!(check(&token, Write, r"C:\ProgramData\Otw530Other\settings.ini"), Decision::Allow);
+        }
+        for token in [elevated.clone(), Token::legacy()] {
+            for op in [Write, Read, Delete] {
+                assert_eq!(file(&token, op, &file_in, &there), Decision::Allow, "{} {op:?}", token.user.name);
+            }
+            assert_eq!(check(&token, CreateFolder, &format!(r"{folder}\sub")), Decision::Allow);
+            assert!(may_change_security(&token, &object));
+        }
+        // A folder above it may not be renamed away from under it but by an
+        // administrator (what is kept, is kept by path).
+        let parent = r"C:\ProgramData\Otw530Vendor";
+        let inner = object_acl::file(&format!(r"{parent}\Secure")).unwrap();
+        object_acl::set(inner.clone(), Some(&admins_only(&[])), true).unwrap();
+        assert_eq!(check(&standard("Bob", 1001), Delete, parent), Decision::Deny);
+        assert_eq!(check(&standard("Bob", 1001), Write, &format!(r"{parent}\readme.txt")), Decision::Allow, "beside it: the place's");
+        assert_eq!(check(&elevated, Delete, parent), Decision::Allow);
+        object_acl::forget(&inner);
+        object_acl::forget(&object);
+        assert_eq!(check(&standard("Bob", 1001), Write, &file_in), Decision::Allow, "nothing kept: the place's rules");
+    }
+
+    #[test]
+    fn what_a_folder_hands_down_and_what_it_does_not() {
+        // Inheritance: entries for objects (OI) and folders (CI) apply
+        // below; one without either, only to the folder; inherit-only, only
+        // below; no-propagate, one level down. A protected DACL further
+        // down stops what comes from above.
+        use super::super::acl::{build, Ace, ACCESS_DENIED};
+        use super::super::object_acl;
+        let bob = standard("Bob", 1001);
+        let users = sid_of(sid::USERS);
+        let root = r"C:\Otw530Data\Tree";
+        let deep = format!(r"{root}\a\b\c.txt");
+        let set = |path: &str, aces: &[Ace], protected: bool| object_acl::set(object_acl::file(path).unwrap(), Some(&build(aces)), protected).unwrap();
+        // Users denied writing, inherited by everything below.
+        set(root, &[Ace::new(ACCESS_DENIED, 3, 0x2, users.clone())], false);
+        assert_eq!(check(&bob, Write, &deep), Decision::Deny);
+        assert_eq!(check(&bob, Read, &deep), Decision::Allow, "only writing is denied; the place grants reading");
+        assert_eq!(check(&bob, Write, root), Decision::Deny);
+        // Not inheritable: the folder only.
+        set(root, &[Ace::new(ACCESS_DENIED, 0, 0x2, users.clone())], false);
+        assert_eq!(check(&bob, Write, root), Decision::Deny);
+        assert_eq!(check(&bob, Write, &deep), Decision::Allow);
+        // Inherit-only: below, not the folder.
+        set(root, &[Ace::new(ACCESS_DENIED, 0x0B, 0x2, users.clone())], false);
+        assert_eq!(check(&bob, Write, root), Decision::Allow);
+        assert_eq!(check(&bob, Write, &deep), Decision::Deny);
+        // No-propagate: one level down only.
+        set(root, &[Ace::new(ACCESS_DENIED, 0x07, 0x2, users.clone())], false);
+        assert_eq!(check(&bob, Write, &format!(r"{root}\one.txt")), Decision::Deny);
+        assert_eq!(check(&bob, Write, &deep), Decision::Allow);
+        // A protected DACL below that grants Users stops the denial above.
+        set(root, &[Ace::new(ACCESS_DENIED, 3, 0x2, users.clone())], false);
+        set(&format!(r"{root}\a"), &[Ace::new(super::super::acl::ACCESS_ALLOWED, 3, 0x1F_01FF, users.clone())], true);
+        assert_eq!(check(&bob, Write, &deep), Decision::Allow);
+        // A grant does not add to the place's rules: the system's folders
+        // stay shut to Bob whatever a DACL on them says.
+        set(r"C:\Program Files\Otw530Game", &[Ace::new(super::super::acl::ACCESS_ALLOWED, 3, 0x1F_01FF, users.clone())], true);
+        assert_eq!(check(&bob, Write, r"C:\Program Files\Otw530Game\scores.dat"), Decision::Deny);
+        // A grant for a package only (a broker's, not protected) leaves the
+        // user's own access as it was.
+        let package = crate::win32::security::sid::app_container("otw530.broker");
+        set(r"C:\Users\Bob\Otw530Profile", &[Ace::new(super::super::acl::ACCESS_ALLOWED, 3, 0xA000_0000, package)], false);
+        assert_eq!(check(&bob, Write, r"C:\Users\Bob\Otw530Profile\prefs.js"), Decision::Allow);
+        for path in [root.to_string(), format!(r"{root}\a"), r"C:\Program Files\Otw530Game".into(), r"C:\Users\Bob\Otw530Profile".into()] {
+            object_acl::forget(&object_acl::file(&path).unwrap());
+        }
+    }
+
+    #[test]
+    fn an_owner_may_change_the_dacl_and_creator_owner_is_the_creators() {
+        // The owner is granted WRITE_DAC whatever the DACL says; an
+        // inherited CREATOR OWNER entry is the owner's of what inherits it.
+        use super::super::acl::{build, Ace, ACCESS_ALLOWED};
+        use super::super::object_acl;
+        let (bob, carol) = (standard("Bob", 1001), standard("Carol", 1002));
+        // Bob's folder, made with a descriptor for SYSTEM only.
+        let mine = object_acl::file(r"C:\ProgramData\Otw530Bobs").unwrap();
+        object_acl::set(mine.clone(), Some(&build(&[Ace::new(ACCESS_ALLOWED, 3, 0x1F_01FF, sid_of(sid::LOCAL_SYSTEM))])), true).unwrap();
+        object_acl::set_owner(mine.clone(), bob.user.sid.clone());
+        assert_eq!(check(&bob, Write, r"C:\ProgramData\Otw530Bobs\x"), Decision::Deny);
+        assert!(may_change_security(&bob, &mine), "his own");
+        assert!(!may_change_security(&carol, &mine));
+        // SYSTEM and Administrators all; Users may make files and folders;
+        // their creator all of them.
+        let shared = r"C:\ProgramData\Otw530Drop";
+        let folder = object_acl::file(shared).unwrap();
+        let co = sid_of("S-1-3-0");
+        object_acl::set(folder.clone(), Some(&admins_only(&[Ace::new(ACCESS_ALLOWED, 2, 0x6, sid_of(sid::USERS)), Ace::new(ACCESS_ALLOWED, 0x0B, 0x1000_0000, co)])), true).unwrap();
+        let bobs = format!(r"{shared}\bob.txt");
+        assert_eq!(check(&bob, Write, &bobs), Decision::Allow, "a new file");
+        object_acl::created(object_acl::file(&bobs).unwrap(), object_acl::default_owner(&bob));
+        assert_eq!(object_acl::owner(&object_acl::file(&bobs).unwrap()), Some(bob.user.sid.clone()));
+        assert_eq!(check(&bob, Read, &bobs), Decision::Allow, "CREATOR OWNER: his");
+        assert_eq!(check(&carol, Read, &bobs), Decision::Deny, "not hers");
+        assert_eq!(check(&carol, Delete, &bobs), Decision::Deny);
+        assert!(may_change_security(&bob, &object_acl::file(&bobs).unwrap()));
+        assert!(!may_change_security(&carol, &object_acl::file(&bobs).unwrap()));
+        // An elevated administrator owns what it makes as the group.
+        assert_eq!(object_acl::default_owner(&user("Alice", 1000, true, true)).to_string(), sid::ADMINISTRATORS);
+        // Gone and made again: what was kept for the old one is forgotten.
+        object_acl::forget_tree(&folder);
+        assert_eq!(object_acl::owner(&object_acl::file(&bobs).unwrap()), None);
+        assert_eq!(object_acl::dacl(&folder), None);
+        object_acl::forget(&mine);
+    }
+
+    #[test]
+    fn sandboxed_tokens_keep_their_own_checks() {
+        // A sandbox's token is decided as before (#421, #449): a package's
+        // grant on a folder of the user's still opens it to the
+        // AppContainer; the user's own token is not opened anything more.
+        use super::super::acl::{build, Ace, ACCESS_ALLOWED};
+        use super::super::object_acl;
+        use crate::win32::security::token::AppContainer;
+        let package = crate::win32::security::sid::app_container("otw530.sandbox");
+        let cdm = alice().lowbox(AppContainer { package: package.clone(), capabilities: Vec::new(), lpac: true });
+        let data = r"C:\Users\Alice\Otw530Cdm";
+        assert_eq!(check(&cdm, Read, &format!(r"{data}\a")), Decision::Deny);
+        object_acl::set(object_acl::file(data).unwrap(), Some(&build(&[Ace::new(ACCESS_ALLOWED, 3, 0x8000_0000, package.clone())])), false).unwrap();
+        assert_eq!(check(&cdm, Read, &format!(r"{data}\a")), Decision::Allow);
+        assert_eq!(check(&cdm, Write, &format!(r"{data}\a")), Decision::Deny);
+        assert_eq!(check(&alice(), Write, &format!(r"{data}\a")), Decision::Allow);
+        // It may not change the DACL of its user's files (to grant itself
+        // more), nor of what it was granted only reading.
+        assert!(!may_change_security(&cdm, &object_acl::file(r"C:\Users\Alice\Documents").unwrap()));
+        assert!(!may_change_security(&cdm, &object_acl::file(data).unwrap()));
+        assert!(may_change_security(&alice(), &object_acl::file(data).unwrap()));
+        object_acl::forget(&object_acl::file(data).unwrap());
+    }
+
+    #[test]
+    fn who_may_change_a_dacl_where_nothing_is_kept() {
+        // Nothing kept: where the place lets a token write (and not into
+        // its virtual store), it may; the system's folders and other
+        // profiles are an administrator's; the kernel's files nobody's.
+        use super::super::object_acl::{file as object, key};
+        let (bob, elevated) = (standard("Bob", 1001), user("Alice", 1000, true, true));
+        for path in [r"C:\Users\Bob\Documents\a.txt", r"C:\ProgramData\Otw530App", r"C:\Otw530Data"] {
+            assert!(may_change_security(&bob, &object(path).unwrap()), "{path}");
+        }
+        for path in [r"C:\WINDOWS\system32\x.dll", r"C:\Program Files\App", r"C:\Users\Alice\a.txt"] {
+            assert!(!may_change_security(&bob, &object(path).unwrap()), "{path}");
+            assert!(!may_change_security(&virtualized(standard("Bob", 1001)), &object(path).unwrap()), "{path}");
+            assert!(may_change_security(&elevated, &object(path).unwrap()), "{path}");
+        }
+        assert!(!may_change_security(&elevated, &object(r"C:\WINDOWS\system32\config\SAM").unwrap()));
+        let path = |p: &str| p.split('\\').map(String::from).collect::<Vec<_>>();
+        assert!(may_change_security(&bob, &key(&path("HKEY_USERS\\S-1-5-21-1-2-3-1001\\Software\\App"))));
+        assert!(!may_change_security(&bob, &key(&path("HKEY_LOCAL_MACHINE\\SOFTWARE\\App"))));
+        assert!(!may_change_security(&bob, &key(&path("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software"))));
+        assert!(may_change_security(&elevated, &key(&path("HKEY_LOCAL_MACHINE\\SOFTWARE\\App"))));
     }
 }

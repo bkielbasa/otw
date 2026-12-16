@@ -1222,11 +1222,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" => {
             let text = read_text(memory, args[0], wide);
             let object = named_object(ctx, &text, args[1]);
-            set_object_dacl(memory, object, args[2], args[5])
+            set_object_dacl(ctx, memory, object, args[2], args[5])
         }
         "SetSecurityInfo" => {
             let object = handle_object(ctx, args[0], args[1]);
-            set_object_dacl(memory, object, args[2], args[5])
+            set_object_dacl(ctx, memory, object, args[2], args[5])
         }
         // (name, information, descriptor): TRUE, or FALSE and the error.
         "SetFileSecurityW" | "SetFileSecurityA" => {
@@ -1388,14 +1388,34 @@ fn read_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
 /// DACL_SECURITY_INFORMATION in `information`, `object`'s DACL becomes
 /// the ACL at `dacl` (0: a NULL DACL), protected from inheritance with
 /// PROTECTED_DACL_SECURITY_INFORMATION. Objects OTW keeps no list for
-/// (None) take it as before, without a word. The error is the value.
-pub fn set_object_dacl(memory: &mut dyn GuestMemory, object: Option<super::object_acl::Object>, information: u32, dacl: u32) -> u32 {
+/// (None) take it as before, without a word. ERROR_ACCESS_DENIED when
+/// the process may not change it (`access::may_change_security`, #530:
+/// its owner, an elevated administrator, or one granted WRITE_DAC). The
+/// error is the value.
+pub fn set_object_dacl(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::object_acl::Object>, information: u32, dacl: u32) -> u32 {
     if information & descriptor::DACL_SECURITY_INFORMATION == 0 {
         return 0;
     }
     let Some(object) = object else {
         return 0;
     };
+    if !super::access::may_change_security(&token(ctx), &object) {
+        if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
+            eprintln!("[access] {} may not change the DACL of {object:?}", token(ctx).user.name);
+        }
+        return super::access::ACCESS_DENIED;
+    }
+    // A file or folder whose owner OTW does not know yet: whoever first
+    // sets its DACL (it may, so it can write there) is taken for it, so
+    // that an elevated program's folder is the administrators' (#530).
+    if matches!(object, super::object_acl::Object::File(_)) && super::object_acl::owner(&object).is_none() {
+        super::object_acl::set_owner(object.clone(), super::object_acl::default_owner(&token(ctx)));
+    }
+    store_dacl(memory, object, information, dacl)
+}
+
+/// [`set_object_dacl`] without the check: an object just made.
+fn store_dacl(memory: &mut dyn GuestMemory, object: super::object_acl::Object, information: u32, dacl: u32) -> u32 {
     let bytes = if dacl == 0 {
         None
     } else {
@@ -1419,7 +1439,7 @@ pub fn set_from_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, objec
     };
     let present = parts.control & descriptor::SE_DACL_PRESENT != 0;
     let protected = if parts.control & SE_DACL_PROTECTED != 0 { PROTECTED_DACL } else { 0 };
-    set_object_dacl(memory, object, information | protected, if present { parts.dacl as u32 } else { 0 })
+    set_object_dacl(ctx, memory, object, information | protected, if present { parts.dacl as u32 } else { 0 })
 }
 
 /// A named kernel object made with SECURITY_ATTRIBUTES at `attributes`
@@ -1437,13 +1457,53 @@ pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object:
     };
     if parts.control & descriptor::SE_DACL_PRESENT != 0 {
         let protected = if parts.control & SE_DACL_PROTECTED != 0 { PROTECTED_DACL } else { 0 };
-        let _ = set_object_dacl(memory, Some(object.clone()), descriptor::DACL_SECURITY_INFORMATION | protected, parts.dacl as u32);
+        let _ = store_dacl(memory, object.clone(), descriptor::DACL_SECURITY_INFORMATION | protected, parts.dacl as u32);
     }
     if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
         if let Some(label) = read_acl(memory, parts.sacl as u32).as_deref().and_then(super::object_acl::label_of) {
             super::object_acl::set_label(object, label);
         }
     }
+}
+
+/// A file or folder `guest` that the process just made (CreateDirectory,
+/// CreateFile making a new one), with the SECURITY_ATTRIBUTES at
+/// `attributes` (0: none) (#530, #452). Its owner is its descriptor's
+/// if the token may make it so (its user; anyone, for an elevated
+/// administrator, who holds SeRestorePrivilege), else the token's
+/// default owner. A descriptor with a DACL gives it that
+/// DACL and nothing inherited (the windows-latest runner, #452:
+/// CreateFile and CreateDirectory with a descriptor inherit nothing); a
+/// mandatory label in its SACL, if no higher than the process's own
+/// level, is its label. Without one it inherits what the folders above
+/// it hand down.
+pub fn secure_new_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8], attributes: u32) {
+    use super::object_acl;
+    let Some(object) = object_acl::file(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest))) else {
+        return;
+    };
+    let token = token(ctx);
+    let ptr = crate::win32::ptr_size(ctx);
+    let descriptor = if attributes == 0 { 0 } else { memory.read_ptr(attributes + ptr).unwrap_or(0) as u32 };
+    let parts = descriptor_parts(ctx, memory, descriptor);
+    let owner = parts
+        .as_ref()
+        .and_then(|parts| read_sid(memory, parts.owner as u32))
+        .filter(|owner| token.is_admin() || (*owner == token.user.sid && !token.user_deny_only()))
+        .unwrap_or_else(|| object_acl::default_owner(&token));
+    if let Some(parts) = parts {
+        if parts.control & descriptor::SE_DACL_PRESENT != 0 {
+            let _ = store_dacl(memory, object.clone(), descriptor::DACL_SECURITY_INFORMATION | PROTECTED_DACL, parts.dacl as u32);
+            object_acl::set_owner(object.clone(), owner.clone());
+        }
+        if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
+            let label = read_acl(memory, parts.sacl as u32).as_deref().and_then(object_acl::label_of);
+            if let Some(label) = label.filter(|label| label.rid <= token.integrity_rid()) {
+                object_acl::set_label(object.clone(), label);
+            }
+        }
+    }
+    object_acl::created(object, owner);
 }
 
 /// SetEntriesInAcl's work: the trustees read, the entries applied to the
@@ -1686,6 +1746,11 @@ mod tests {
         );
         m.write_bytes(0x7000, &descriptor).unwrap();
         wide_at(&mut m, 0x3400, &file);
+        // Under a protected, empty DACL only the file's owner may change
+        // its DACL (#530): Alice made it.
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3400, 4, 0x7000]), 0, "not known to be hers");
+        assert_eq!(ctx.shared.borrow().last_error, 5);
+        super::super::object_acl::set_owner(super::super::object_acl::file(&file).unwrap(), alice(false).user.sid.clone());
         assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3400, 4, 0x7000]), 1);
         assert_eq!(access::file(&cdm, FileOp::Read, &file, &|_| false), Decision::Allow);
         // Information without the DACL, or a bad ACL.
