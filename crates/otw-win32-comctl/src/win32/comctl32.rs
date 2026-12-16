@@ -254,6 +254,19 @@ fn frame_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: &Dialog
     block
 }
 
+/// A property sheet frame's font and the DS_SETFONT (and DS_FIXEDSYS)
+/// style bits naming it: its first page's, so that the frame's dialog
+/// units are its pages', else MS Sans Serif 8. On Windows MS Sans Serif 8
+/// and Tahoma 8 have the same base units (6 x 13) and a page fits a frame
+/// in either; OTW's bitmap face for MS Sans Serif is wider (7 x 13), so a
+/// frame in Tahoma would cut off a page in MS Sans Serif (#510).
+fn frame_font(first_page: Option<&DialogTemplate>) -> (u32, TemplateFont) {
+    match first_page.and_then(|t| t.font.clone().map(|f| (t.style & controls::DS_SHELLFONT, f))) {
+        Some((style, font)) => (style, font),
+        None => (controls::DS_SETFONT, TemplateFont { point_size: 8, weight: 0, italic: false, charset: 1, face: b"MS Sans Serif".to_vec() }),
+    }
+}
+
 /// `PropertySheet(PROPSHEETHEADER*)`: run a modal sheet, returning 1 when
 /// it was finished (or OK'd) and 0 when cancelled; a modeless sheet returns
 /// its window.
@@ -371,11 +384,11 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
     if flags & PSH_HASHELP != 0 {
         items.push(button(IDHELP, 7, b"&Help", true));
     }
+    let (font_style, font) = frame_font(controls::parse_template(memory, pages[0].template).as_ref());
     let mut frame = DialogTemplate {
-        // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK | DS_CENTER | DS_SHELLFONT:
-        // comctl32's own template, "MS Shell Dlg" 8 (Tahoma, as on
-        // Windows 2000 and later).
-        style: 0x80C8_0000 | 0x80 | 0x4 | 0x800 | controls::DS_SHELLFONT,
+        // WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_3DLOOK | DS_CENTER, DS_SETFONT
+        // (and the page's DS_FIXEDSYS).
+        style: 0x80C8_0000 | 0x80 | 0x4 | 0x800 | font_style,
         ex_style: 0x0001_0000, // WS_EX_CONTROLPARENT
         x: 0,
         y: 0,
@@ -383,7 +396,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         cy: height,
         class: None,
         title: caption,
-        font: Some(TemplateFont { point_size: 8, weight: 0, italic: false, charset: 1, face: b"MS Shell Dlg".to_vec() }),
+        font: Some(font),
         items,
     };
     if callback != 0 {
@@ -2506,6 +2519,32 @@ mod tests {
         assert_eq!(call32(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[list]), 0);
         assert!(crate::win32::dlls::registry::window_proc(&ctx, &mut AsDyn(&mut m), "OTW_NoSuchProc", 0, 0, 0, 0).is_none());
         assert!(ctx.shared.borrow().gui.ext.find::<Controls>().is_none(), "no control yet");
+    }
+
+    /// #510: a sheet's frame takes its first page's font (and DS_SHELLFONT
+    /// with it), so that the frame is measured in the pages' dialog units;
+    /// a first page naming no font leaves the frame in MS Sans Serif 8.
+    #[test]
+    fn a_property_sheet_frame_takes_its_first_pages_font() {
+        let page = |style: u32, font: Option<(u16, &str)>| DialogTemplate {
+            style,
+            ex_style: 0,
+            x: 0,
+            y: 0,
+            cx: 100,
+            cy: 50,
+            class: None,
+            title: Vec::new(),
+            font: font.map(|(points, face)| TemplateFont { point_size: points, weight: 0, italic: false, charset: 1, face: face.as_bytes().to_vec() }),
+            items: Vec::new(),
+        };
+        let (style, font) = frame_font(Some(&page(0x4000_0000 | controls::DS_SHELLFONT, Some((8, "MS Shell Dlg")))));
+        assert_eq!((style, font.point_size, font.face.as_slice()), (controls::DS_SHELLFONT, 8, &b"MS Shell Dlg"[..]));
+        let (style, font) = frame_font(Some(&page(controls::DS_SETFONT, Some((8, "MS Sans Serif")))));
+        assert_eq!((style, font.face.as_slice()), (controls::DS_SETFONT, &b"MS Sans Serif"[..]));
+        let (style, font) = frame_font(Some(&page(0, None)));
+        assert_eq!((style, font.point_size, font.face.as_slice()), (controls::DS_SETFONT, 8, &b"MS Sans Serif"[..]));
+        assert_eq!(frame_font(None).1.face, b"MS Sans Serif");
     }
 
     #[derive(Default)]
