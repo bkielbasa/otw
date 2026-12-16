@@ -256,14 +256,16 @@ fn frame_template(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: &Dialog
 
 /// A property sheet frame's font and the DS_SETFONT (and DS_FIXEDSYS)
 /// style bits naming it: its first page's, so that the frame's dialog
-/// units are its pages', else MS Sans Serif 8. On Windows MS Sans Serif 8
-/// and Tahoma 8 have the same base units (6 x 13) and a page fits a frame
-/// in either; OTW's bitmap face for MS Sans Serif is wider (7 x 13), so a
-/// frame in Tahoma would cut off a page in MS Sans Serif (#510).
-fn frame_font(first_page: Option<&DialogTemplate>) -> (u32, TemplateFont) {
-    match first_page.and_then(|t| t.font.clone().map(|f| (t.style & controls::DS_SHELLFONT, f))) {
-        Some((style, font)) => (style, font),
-        None => (controls::DS_SETFONT, TemplateFont { point_size: 8, weight: 0, italic: false, charset: 1, face: b"MS Sans Serif".to_vec() }),
+/// units are its pages' (#510): a page with no font (no DS_SETFONT) is
+/// laid out in the system font's base units (8 x 16, #545) and so is its
+/// frame then. With no page template to read, MS Sans Serif 8.
+fn frame_font(first_page: Option<&DialogTemplate>) -> (u32, Option<TemplateFont>) {
+    match first_page {
+        Some(page) => match &page.font {
+            Some(font) => (page.style & controls::DS_SHELLFONT, Some(font.clone())),
+            None => (0, None),
+        },
+        None => (controls::DS_SETFONT, Some(TemplateFont { point_size: 8, weight: 0, italic: false, charset: 1, face: b"MS Sans Serif".to_vec() })),
     }
 }
 
@@ -396,7 +398,7 @@ fn property_sheet(ctx: &ApiContext, memory: &mut dyn GuestMemory, header: u32, w
         cy: height,
         class: None,
         title: caption,
-        font: Some(font),
+        font,
         items,
     };
     if callback != 0 {
@@ -2556,12 +2558,15 @@ mod tests {
             items: Vec::new(),
         };
         let (style, font) = frame_font(Some(&page(0x4000_0000 | controls::DS_SHELLFONT, Some((8, "MS Shell Dlg")))));
+        let font = font.unwrap();
         assert_eq!((style, font.point_size, font.face.as_slice()), (controls::DS_SHELLFONT, 8, &b"MS Shell Dlg"[..]));
         let (style, font) = frame_font(Some(&page(controls::DS_SETFONT, Some((8, "MS Sans Serif")))));
-        assert_eq!((style, font.face.as_slice()), (controls::DS_SETFONT, &b"MS Sans Serif"[..]));
+        assert_eq!((style, font.unwrap().face.as_slice()), (controls::DS_SETFONT, &b"MS Sans Serif"[..]));
+        // #545: a page in the system font (no DS_SETFONT) has its frame in
+        // it too, so both take the system font's base units.
         let (style, font) = frame_font(Some(&page(0, None)));
-        assert_eq!((style, font.point_size, font.face.as_slice()), (controls::DS_SETFONT, 8, &b"MS Sans Serif"[..]));
-        assert_eq!(frame_font(None).1.face, b"MS Sans Serif");
+        assert_eq!((style, font.is_none()), (0, true));
+        assert_eq!(frame_font(None).1.unwrap().face, b"MS Sans Serif");
     }
 
     #[derive(Default)]

@@ -237,7 +237,14 @@ impl LogFont {
         }
     }
 
+    /// The bitmap face GDI draws this font with: the System font's own
+    /// face for "System" (it has one size, 16 pixels at 96 dpi, which
+    /// Windows' font mapper picks for any height up to it), else the face
+    /// nearest its cell height and weight.
     pub fn face(&self) -> &'static FontFace {
+        if self.face.eq_ignore_ascii_case(b"System") && self.cell_height() <= 16 {
+            return gfx::system_face();
+        }
         gfx::pick_face(self.cell_height(), self.weight >= 600)
     }
 }

@@ -3938,14 +3938,21 @@ fn end_dialog(ctx: &ApiContext, dialog: u32, result: u32) {
     }
 }
 
-/// Dialog base units (horizontal, vertical) for the default dialog font:
-/// a dialog whose template names no font (no DS_SETFONT), and
-/// GetDialogBaseUnits.
+/// The system font's dialog base units (horizontal, vertical), what
+/// GetDialogBaseUnits gives and a dialog whose template names no font (no
+/// DS_SETFONT) is laid out by: the System font's average width of
+/// "A-Za-z" (their advances' sum / 52, rounded) and its height, 8 x 16 at
+/// 96 dpi as on Windows (#545).
 fn base_units() -> (i32, i32) {
-    let face = gfx::pick_face(13, false);
+    face_base_units(gfx::system_face())
+}
+
+/// A bitmap face's dialog base units, as GdiGetCharDimensions measures
+/// them.
+fn face_base_units(face: &gfx::FontFace) -> (i32, i32) {
     let sample = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let average = (face.text_width(sample) + 26) / 52;
-    (average.max(5), face.height)
+    (average.max(1), face.height)
 }
 
 /// The dialog base units of a GDI font, as Windows' dialog manager takes
@@ -4185,7 +4192,8 @@ pub fn parse_template(memory: &mut dyn GuestMemory, template: u32) -> Option<Dia
     Some(DialogTemplate { style, ex_style, x, y, cx, cy, class, title, font, items })
 }
 
-/// Size in pixels of dialog units of the default dialog font.
+/// Size in pixels of dialog units of the system font (a dialog with no
+/// DS_SETFONT).
 pub fn dialog_units_to_pixels(x: i32, y: i32) -> (i32, i32) {
     map_dialog_units(x, y, base_units())
 }
@@ -4242,12 +4250,15 @@ pub fn create_dialog_from(
     let DialogTemplate { style, ex_style, x, y, cx, cy, .. } = *template;
     let title = template.title.clone();
     // The template's font (DS_SETFONT), which its controls are given and
-    // whose base units scale its dialog units; with none, OTW's default
-    // dialog font (MS Sans Serif 8) and its base units.
+    // whose base units scale its dialog units. A template that names a
+    // font no dialog could take gets MS Sans Serif 8 in its place; one
+    // that names none (no DS_SETFONT) is in the System font, as on
+    // Windows: the system font's base units (GetDialogBaseUnits) and no
+    // WM_SETFONT to it or its controls (#545).
     let template_font = template.font.as_ref().filter(|font| usable_template_font(font));
-    let font = ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(match template_font {
-        Some(font) => template_logfont(style, font),
-        None => LogFont {
+    let font = match (template_font, &template.font) {
+        (Some(font), _) => ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(template_logfont(style, font))),
+        (None, Some(_)) => ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(LogFont {
             height: -11,
             width: 0,
             escapement: 0,
@@ -4259,9 +4270,10 @@ pub fn create_dialog_from(
             pitch: 0x22,
             quality: 0,
             face: b"MS Sans Serif".to_vec(),
-        },
-    }));
-    let units = if template_font.is_some() { font_base_units(&ctx.shared.borrow(), font) } else { base_units() };
+        })),
+        (None, None) => 0,
+    };
+    let units = if font != 0 { font_base_units(&ctx.shared.borrow(), font) } else { base_units() };
     let to_px = |x: i32, y: i32| map_dialog_units(x, y, units);
     let (width, height) = to_px(cx, cy);
     let (window_style, ex) = dialog_styles(style, ex_style);
@@ -4363,7 +4375,7 @@ pub fn create_dialog_from(
                 ..CreateParams::default()
             },
         );
-        if child != 0 {
+        if child != 0 && font != 0 {
             send(ctx, memory, child, WM_SETFONT, font, 0);
         }
     }
@@ -6919,7 +6931,9 @@ mod tests {
         assert_eq!(units("Tahoma", -11), (6, 13));
         assert_eq!(units("MS Shell Dlg", -11), (6, 13));
         assert_eq!(units("MS Sans Serif", -11), (6, 13));
-        assert_eq!(base_units(), (6, 13), "OTW's default dialog font, MS Sans Serif 8");
+        // The system font: 8 x 16 at 96 dpi.
+        assert_eq!(units("System", 16), (8, 16));
+        assert_eq!(base_units(), (8, 16));
         assert_eq!(units("Segoe UI", -12), (7, 16));
         // The rounding of MapDialogRect (MulDiv): half away from zero.
         assert_eq!(map_dialog_units(7, 7, (6, 13)), (11, 11));
@@ -7133,22 +7147,22 @@ mod tests {
     }
 
     /// #510, #544: a template naming MS Sans Serif 8, or plain MS Shell
-    /// Dlg 8, or no font at all, or one no dialog can take (no face,
-    /// thousands of points), gets the bitmap face for MS Sans Serif and
-    /// its 6 x 13 base units, as Windows' MS Sans Serif 8 has.
+    /// Dlg 8, or one no dialog can take (no face, thousands of points),
+    /// gets the bitmap face for MS Sans Serif and its 6 x 13 base units,
+    /// as Windows' MS Sans Serif 8 has.
     #[test]
     fn a_dialog_in_ms_sans_serif_is_laid_out_as_on_windows() {
         for (extended, font) in [
             (false, Some((8, 0, 0, 0, "MS Sans Serif"))),
             (false, Some((8, 0, 0, 0, "MS Shell Dlg"))),
-            (false, None),
             // IrfanView's setup: DS_SETFONT, 0x52A0 points, no face.
             (true, Some((0x52A0, 400, 0, 0, ""))),
         ] {
             let ctx = with_dialog_procs();
             let mut program = Program::default();
-            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80, extended, font));
+            let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80 | DS_SETFONT, extended, font));
             let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
+            assert_ne!(w.font, 0, "{font:?}: the button was given a font");
             // 6 x 13 base units: 7, 7, 50, 14 dialog units.
             assert_eq!((w.x, w.y, w.width, w.height), (11, 11, 75, 23), "{font:?}");
             assert!(crate::win32::ttfont::handle_font(&ctx.shared.borrow(), w.font).is_none(), "{font:?}: the bitmap face");
@@ -7157,6 +7171,26 @@ mod tests {
         }
     }
 
+    /// #545: a dialog whose template names no font (no DS_SETFONT) is in
+    /// the system font, as on Windows: laid out by its base units (8 x 16,
+    /// what GetDialogBaseUnits gives), and neither it nor its controls
+    /// are sent WM_SETFONT (WM_GETFONT on it gives 0).
+    #[test]
+    fn a_dialog_without_a_font_is_laid_out_in_the_system_fonts_units() {
+        let ctx = with_dialog_procs();
+        let mut program = Program::default();
+        let (dialog, button) = make_dialog(&ctx, &mut program, &dialog_template(0x80, false, None));
+        let w = ctx.shared.borrow().gui.window(button).cloned().unwrap();
+        // 7, 7, 50, 14 dialog units at 8 x 16.
+        assert_eq!((w.x, w.y, w.width, w.height), (14, 14, 100, 28));
+        assert_eq!(w.font, 0, "no WM_SETFONT to the button");
+        assert!(!program.sent.iter().any(|m| m.1 == WM_SETFONT), "{:?}", program.sent);
+        let d = ctx.shared.borrow().gui.window(dialog).cloned().unwrap();
+        assert_eq!((d.font, d.dlg_base_units), (0, Some((8, 16))));
+        assert_eq!(user::client_size(&d), (200, 120), "100 x 60 dialog units");
+        let units = dispatch(&ctx, &mut program, "GetDialogBaseUnits", &[], 0, 0).unwrap().value;
+        assert_eq!((units & 0xFFFF, units >> 16), (8, 16));
+    }
 }
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
