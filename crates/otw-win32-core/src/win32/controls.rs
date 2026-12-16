@@ -1004,32 +1004,168 @@ fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(u8) -> i32) -> V
     lines
 }
 
-/// The face an edit control draws its text with.
-fn edit_face(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> &'static gfx::FontFace {
-    let font = if w.font == 0 { gdi::STOCK_BASE + 17 * 4 } else { w.font };
-    shared.gdi.font(font).face()
+/// How an edit control measures its text: in the TrueType face its
+/// WM_SETFONT font names (`ttfont::names_truetype`), with the advances
+/// GDI's GetTextExtentPoint32 gives that font, or else (no font, a
+/// raster name such as MS Sans Serif) with OTW's bitmap face.
+pub(crate) struct EditFont {
+    /// Each byte's advance (the process's code page).
+    advances: [i32; 256],
+    /// A line's height: the font's cell.
+    pub(crate) height: i32,
+    /// The average width of a-z and A-Z, rounded (GdiGetCharDimensions):
+    /// what EC_USEFONTINFO's margins come from.
+    pub(crate) average: i32,
+    pub(crate) truetype: bool,
+    face: &'static gfx::FontFace,
 }
 
-/// Where a tab stops after a character in an edit control.
-fn edit_advance(face: &gfx::FontFace, byte: u8) -> i32 {
-    if byte == b'\t' {
-        face.advance(b' ') * 8
-    } else {
-        face.advance(byte)
+impl EditFont {
+    /// The font of a GDI font handle (0: DEFAULT_GUI_FONT).
+    pub(crate) fn of(shared: &crate::win32::SharedState, handle: u32) -> Self {
+        let handle = if handle == 0 { gdi::STOCK_BASE + 17 * 4 } else { handle };
+        let face = shared.gdi.font(handle).face();
+        let truetype = crate::win32::ttfont::handle_font(shared, handle);
+        let mut advances = [0; 256];
+        let height = match &truetype {
+            Some(font) => {
+                let units = crate::win32::unicode::ansi_to_wide(&(0..=255u8).collect::<Vec<u8>>());
+                for (byte, advance) in advances.iter_mut().enumerate() {
+                    *advance = font.char_advance(units.get(byte).copied().unwrap_or(byte as u16) as u32);
+                }
+                font.text_metrics().height
+            }
+            None => {
+                for (byte, advance) in advances.iter_mut().enumerate() {
+                    *advance = face.advance(byte as u8);
+                }
+                face.height
+            }
+        };
+        let letters: i32 = (b'a'..=b'z').chain(b'A'..=b'Z').map(|b| advances[b as usize]).sum();
+        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: truetype.is_some(), face }
     }
+
+    /// Where the pen goes after a byte: a tab to eight spaces.
+    pub(crate) fn advance(&self, byte: u8) -> i32 {
+        if byte == b'\t' {
+            self.advances[b' ' as usize] * 8
+        } else {
+            self.advances[byte as usize]
+        }
+    }
+
+    pub(crate) fn width(&self, bytes: &[u8]) -> i32 {
+        bytes.iter().map(|&b| self.advance(b)).sum()
+    }
+}
+
+/// The font an edit control draws its text with.
+fn edit_font(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> EditFont {
+    EditFont::of(shared, w.font)
+}
+
+/// An edit control's left and right margins: EM_SETMARGINS's, else a
+/// pixel either side.
+fn edit_margins(w: &crate::win32::GuestWindow) -> (i32, i32) {
+    w.control.margins.unwrap_or((1, 1))
+}
+
+/// The margins EC_USEFONTINFO gives an edit control in this font, as
+/// Windows does: half the average character width either side for a
+/// TrueType font (none for a raster one), unless the control is too
+/// narrow for them and two characters.
+fn font_margins(font: &EditFont, client_width: i32) -> Option<(i32, i32)> {
+    if !font.truetype {
+        return None;
+    }
+    let side = font.average / 2;
+    let width = if client_width > 0 { client_width } else { 80 };
+    (width >= 2 * side + 2 * font.average).then_some((side, side))
 }
 
 /// The lines an edit control shows: one for a single-line control; a
-/// multiline one's lines wrapped to its width unless it scrolls sideways
-/// (ES_AUTOHSCROLL or WS_HSCROLL).
+/// multiline one's lines wrapped to its width between the margins unless
+/// it scrolls sideways (ES_AUTOHSCROLL or WS_HSCROLL).
 fn window_edit_lines(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> Vec<(usize, usize)> {
+    edit_lines_in(&edit_font(shared, w), w)
+}
+
+fn edit_lines_in(font: &EditFont, w: &crate::win32::GuestWindow) -> Vec<(usize, usize)> {
     if w.style & 0x4 == 0 {
         return vec![(0, w.text.len())];
     }
-    let face = edit_face(shared, w);
+    let (left, right) = edit_margins(w);
     let wraps = w.style & 0x80 == 0 && w.style & 0x0010_0000 == 0;
-    let width = wraps.then(|| client_size(w).0 - 2);
-    wrap_lines(&w.text, width, |b| edit_advance(face, b))
+    let width = wraps.then(|| client_size(w).0 - left - right);
+    wrap_lines(&w.text, width, |b| font.advance(b))
+}
+
+/// Where an edit control's text lies: its lines, the font, the shown
+/// text (asterisks in a password field), and where the first shown
+/// line starts in the client area.
+struct EditLayout {
+    font: EditFont,
+    lines: Vec<(usize, usize)>,
+    display: Vec<u8>,
+    multiline: bool,
+    /// The first line shown.
+    scroll_line: usize,
+    /// The text's left edge (the left margin less a single-line field's
+    /// sideways scroll) and the first shown line's top.
+    x: i32,
+    y: i32,
+}
+
+impl EditLayout {
+    fn of(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> Self {
+        let font = edit_font(shared, w);
+        let lines = edit_lines_in(&font, w);
+        let multiline = w.style & 0x4 != 0;
+        let display = if w.style & 0x20 != 0 { vec![b'*'; w.text.len()] } else { w.text.clone() };
+        let (cw, ch) = client_size(w);
+        let (left, right) = edit_margins(w);
+        let mut x = left;
+        if !multiline {
+            // A single-line field scrolls sideways to keep the caret in
+            // view.
+            let caret_x = font.width(&display[..w.control.caret.min(display.len())]);
+            let room = cw - left - right - 2;
+            if caret_x > room {
+                x -= caret_x - room;
+            }
+        }
+        let y = if multiline { 1 } else { ((ch - font.height) / 2).max(0) };
+        Self { font, lines, display, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y }
+    }
+
+    /// The top-left of the character at `index` in client coordinates.
+    fn position(&self, index: usize) -> (i32, i32) {
+        let index = index.min(self.display.len());
+        let row = line_of(&self.lines, index);
+        let start = self.lines[row].0.min(index);
+        (self.x + self.font.width(&self.display[start..index]), self.y + (row as i32 - self.scroll_line as i32) * self.font.height)
+    }
+
+    /// The character nearest a client point (the one whose left half or
+    /// the one before whose right half it is in), and its line.
+    fn hit(&self, x: i32, y: i32) -> (usize, usize) {
+        let row = if self.multiline {
+            (((y - self.y).div_euclid(self.font.height)) + self.scroll_line as i32).clamp(0, self.lines.len() as i32 - 1) as usize
+        } else {
+            0
+        };
+        let (start, end) = self.lines[row];
+        let mut pen = self.x;
+        for index in start..end {
+            let advance = self.font.advance(self.display[index]);
+            if x < pen + advance / 2 {
+                return (index, row);
+            }
+            pen += advance;
+        }
+        (end, row)
+    }
 }
 
 /// The row of `lines` holding byte `index`.
@@ -1051,7 +1187,7 @@ fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
         return;
     }
     let count = window_edit_lines(&shared, w).len() as i32;
-    let visible = (client_size(w).1 / edit_face(&shared, w).height).max(1);
+    let visible = (client_size(w).1 / edit_font(&shared, w).height).max(1);
     let Some(w) = shared.gui.window_mut(hwnd) else {
         return;
     };
@@ -1070,7 +1206,6 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
         return;
     };
     let (cw, ch) = client_size(&window);
-    let multiline = window.style & 0x4 != 0;
     let readonly = window.style & 0x800 != 0;
     let message = if readonly || window.disabled {
         WM_CTLCOLORSTATIC
@@ -1078,131 +1213,89 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
         WM_CTLCOLOREDIT
     };
     select_font(ctx, hwnd, hdc);
-    let (text_color, bk_color, mut fill) = control_colors(ctx, memory, hwnd, message, hdc);
+    let (text_color, _, mut fill) = control_colors(ctx, memory, hwnd, message, hdc);
     if let Some(color) = rich_background(&window) {
         fill = gfx::Fill::Solid(color);
     }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
-    let font = {
-        let shared = ctx.shared.borrow();
-        let attrs = shared
-            .gdi
-            .dcs
-            .get(&hdc)
-            .map(|dc| dc.attrs.clone())
-            .unwrap_or_default();
-        shared.gdi.font(attrs.font)
-    };
-    let face = font.face();
-    let lines = window_edit_lines(&ctx.shared.borrow(), &window);
-    let password = window.style & 0x20 != 0;
-    let display: Vec<u8> = if password {
-        vec![b'*'; window.text.len()]
-    } else {
-        window.text.clone()
-    };
+    let layout = EditLayout::of(&ctx.shared.borrow(), &window);
+    let font = &layout.font;
+    let display = &layout.display;
     let (selection_start, selection_end) = {
-        let (a, b) = (
-            window.control.anchor.min(display.len()),
-            window.control.caret.min(display.len()),
-        );
+        let (a, b) = (window.control.anchor.min(display.len()), window.control.caret.min(display.len()));
         (a.min(b), a.max(b))
     };
-    let margin = 1;
-    let scroll_line = window.control.scroll_line.max(0) as usize;
-    let caret = window.control.caret.min(display.len());
-    let mut caret_pos = (margin, margin);
-    let mut h_offset = 0;
-    if !multiline {
-        let caret_x = face.text_width(&display[..caret]);
-        if caret_x > cw - 4 {
-            h_offset = caret_x - (cw - 4);
+    let text_rgb = if window.disabled { sys_color(17) } else { gfx::colorref_to_rgb(text_color) };
+    // The shown lines as runs of one colour: (x, y, bytes, rgb, selected).
+    let mut runs: Vec<(i32, i32, Vec<u8>, gfx::Rgb, bool)> = Vec::new();
+    for (row, &(start, end)) in layout.lines.iter().enumerate().skip(layout.scroll_line) {
+        let y = layout.y + (row - layout.scroll_line) as i32 * font.height;
+        if y > ch {
+            break;
+        }
+        let mut x = layout.x;
+        let mut index = start;
+        while index < end {
+            let selected = focused && index >= selection_start && index < selection_end;
+            let mut stop = index;
+            while stop < end && (focused && stop >= selection_start && stop < selection_end) == selected {
+                stop += 1;
+            }
+            let bytes = display[index..stop].to_vec();
+            let width = font.width(&bytes);
+            runs.push((x, y, bytes, if selected { sys_color(14) } else { text_rgb }, selected));
+            x += width;
+            index = stop;
         }
     }
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
-        target.fill_rect(
-            device,
-            &fill,
-            gfx::R2_COPYPEN,
-            dctx.brush_origin(),
-            dctx.mono,
-        );
-        let text_rgb = if window.disabled {
-            sys_color(17)
-        } else {
-            gfx::colorref_to_rgb(text_color)
-        };
-        let _ = bk_color;
-        let line_height = face.height;
-        let total_height = if multiline {
-            line_height * lines.len() as i32
-        } else {
-            line_height
-        };
-        let base_y = if multiline {
-            margin
-        } else {
-            ((ch - total_height) / 2).max(0)
-        };
-        for (row, (start, end)) in lines.iter().enumerate().skip(scroll_line) {
-            let y = base_y + (row - scroll_line) as i32 * line_height;
-            if y > ch {
-                break;
+        target.fill_rect(device, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+        for (x, y, bytes, rgb, selected) in &runs {
+            let (sx, sy) = dctx.pt(*x, *y);
+            if *selected {
+                let width = font.width(bytes);
+                target.fill_rect(Rect::new(sx, sy, sx + width, sy + font.height), &gfx::Fill::Solid(sys_color(13)), gfx::R2_COPYPEN, (0, 0), dctx.mono);
             }
-            let mut x = margin - h_offset;
-            for index in *start..*end {
-                let byte = display[index];
-                let advance = if byte == b'\t' {
-                    face.advance(b' ') * 8
-                } else {
-                    face.advance(byte)
-                };
-                let selected = index >= selection_start && index < selection_end && focused;
-                let (sx, sy) = dctx.pt(x, y);
-                if selected {
-                    target.fill_rect(
-                        Rect::new(sx, sy, sx + advance, sy + line_height),
-                        &gfx::Fill::Solid(sys_color(13)),
-                        gfx::R2_COPYPEN,
-                        (0, 0),
-                        dctx.mono,
-                    );
+            if !font.truetype {
+                // The bitmap face, a character at a time (tabs to their stops).
+                let mut pen = sx;
+                for &byte in bytes {
+                    if byte != b'\t' {
+                        gfx::draw_text(target, font.face, pen, sy, &[byte], *rgb, false);
+                    }
+                    pen += font.advance(byte);
                 }
-                if byte != b'\t' {
-                    gfx::draw_text(
-                        target,
-                        face,
-                        sx,
-                        sy,
-                        &[byte],
-                        if selected { sys_color(14) } else { text_rgb },
-                        false,
-                    );
-                }
-                x += advance;
-            }
-            if caret >= *start && caret <= *end {
-                let width: i32 = display[*start..caret]
-                    .iter()
-                    .map(|b| {
-                        if *b == b'\t' {
-                            face.advance(b' ') * 8
-                        } else {
-                            face.advance(*b)
-                        }
-                    })
-                    .sum();
-                caret_pos = (margin - h_offset + width, y);
-            }
-        }
-        if focused && !readonly {
-            let (sx, sy) = dctx.pt(caret_pos.0, caret_pos.1);
-            for dy in 0..line_height {
-                target.plot(sx, sy + dy, 0, gfx::R2_COPYPEN);
             }
         }
     });
+    if font.truetype {
+        // The TrueType face as ExtTextOut draws it, each piece of text
+        // between tabs where it was measured.
+        for (x, y, bytes, rgb, _) in &runs {
+            let mut pen = *x;
+            for piece in bytes.split(|&b| b == b'\t') {
+                if !piece.is_empty() {
+                    let units = crate::win32::unicode::ansi_to_wide(piece);
+                    crate::win32::ttfont::draw_text_at(ctx, memory, hdc, pen, *y, &units, gfx::rgb_to_colorref(*rgb));
+                }
+                pen += font.width(piece) + font.advance(b'\t');
+            }
+        }
+    }
+    if focused && !readonly {
+        // The caret, where its line shows.
+        let (x, y) = layout.position(window.control.caret);
+        let height = font.height;
+        if y + height > 0 && y < ch {
+            gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+                let (sx, sy) = dctx.pt(x, y);
+                for dy in 0..height {
+                    target.plot(sx, sy + dy, 0, gfx::R2_COPYPEN);
+                }
+            });
+        }
+    }
 }
 
 fn edit_set_text(ctx: &ApiContext, hwnd: u32, text: Vec<u8>) {
@@ -1275,11 +1368,11 @@ fn edit_scroll_to_caret(ctx: &ApiContext, hwnd: u32) {
     if w.style & 0x4 == 0 {
         return;
     }
-    let face = edit_face(&shared, w);
+    let font = edit_font(&shared, w);
     let (_, ch) = client_size(w);
-    let visible = (ch / face.height).max(1);
+    let visible = (ch / font.height).max(1);
     let caret = w.control.caret.min(w.text.len());
-    let line = line_of(&window_edit_lines(&shared, w), caret) as i32;
+    let line = line_of(&edit_lines_in(&font, w), caret) as i32;
     let Some(w) = shared.gui.window_mut(hwnd) else {
         return;
     };
@@ -1297,24 +1390,7 @@ fn edit_hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> usize {
     let Some(w) = shared.gui.window(hwnd) else {
         return 0;
     };
-    let face = edit_face(&shared, w);
-    let multiline = w.style & 0x4 != 0;
-    let lines = window_edit_lines(&shared, w);
-    let row = if multiline {
-        ((y - 1) / face.height + w.control.scroll_line).clamp(0, lines.len() as i32 - 1) as usize
-    } else {
-        0
-    };
-    let (start, end) = lines[row];
-    let mut pen = 1;
-    for index in start..end {
-        let advance = edit_advance(face, w.text[index]);
-        if x < pen + advance / 2 {
-            return index;
-        }
-        pen += advance;
-    }
-    end
+    EditLayout::of(&shared, w).hit(x, y).0
 }
 
 fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
@@ -1808,7 +1884,78 @@ fn edit_proc(
             };
             line_of(&window_edit_lines(&shared, w), index.min(w.text.len())) as u32
         }
-        0x00CB | 0x00CC | 0x00D3 => 1,
+        0x00CB | 0x00CC => 1,
+        // EM_SETMARGINS: EC_LEFTMARGIN, EC_RIGHTMARGIN, the widths in
+        // lParam; EC_USEFONTINFO (as a width, or as wParam) the font's.
+        0x00D3 => {
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window(hwnd) else {
+                    return 0;
+                };
+                let current = edit_margins(w);
+                let default = font_margins(&edit_font(&shared, w), client_size(w).0).unwrap_or((1, 1));
+                let (flags, left, right) = if wparam & 0xFFFF == 0xFFFF { (3, 0xFFFF, 0xFFFF) } else { (wparam, lparam & 0xFFFF, lparam >> 16) };
+                let side = |flag: u32, value: u32, current: i32, default: i32| match (flags & flag != 0, value) {
+                    (false, _) => current,
+                    (true, 0xFFFF) => default,
+                    (true, value) => value as i32,
+                };
+                let margins = (side(1, left, current.0, default.0), side(2, right, current.1, default.1));
+                if let Some(w) = shared.gui.window_mut(hwnd) {
+                    w.control.margins = Some(margins);
+                }
+            }
+            edit_sync_scroll(ctx, hwnd);
+            redraw(ctx, hwnd);
+            0
+        }
+        // EM_GETMARGINS: MAKELONG(left, right).
+        0x00D4 => ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| {
+            let (left, right) = edit_margins(w);
+            make_long(left, right)
+        }),
+        // EM_POSFROMCHAR: the character's top-left in the client area,
+        // or -1 past the last character.
+        0x00D6 => {
+            let shared = ctx.shared.borrow();
+            let Some(w) = shared.gui.window(hwnd) else {
+                return u32::MAX;
+            };
+            if wparam as usize >= w.text.len() {
+                return u32::MAX;
+            }
+            let (x, y) = EditLayout::of(&shared, w).position(wparam as usize);
+            make_long(x, y)
+        }
+        // EM_CHARFROMPOS: the character nearest a client point and its
+        // line, MAKELONG(character, line).
+        0x00D7 => {
+            let shared = ctx.shared.borrow();
+            let Some(w) = shared.gui.window(hwnd) else {
+                return 0;
+            };
+            let (index, line) = EditLayout::of(&shared, w).hit(lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32);
+            make_long(index as i32, line as i32)
+        }
+        // EM_GETRECT: the formatting rectangle, inside the margins.
+        0x00B2 => {
+            let rect = {
+                let shared = ctx.shared.borrow();
+                let Some(w) = shared.gui.window(hwnd) else {
+                    return 0;
+                };
+                let layout = EditLayout::of(&shared, w);
+                let (cw, ch) = client_size(w);
+                let (left, right) = edit_margins(w);
+                let bottom = if layout.multiline { ch } else { layout.y + layout.font.height };
+                Rect::new(left, layout.y, cw - right, bottom)
+            };
+            if lparam != 0 {
+                let _ = gdi::write_rect(memory, lparam, rect);
+            }
+            0
+        }
         0x00CE => ctx
             .shared
             .borrow()
@@ -1855,7 +2002,7 @@ fn edit_proc(
                 let Some(w) = shared.gui.window(hwnd) else {
                     return 0;
                 };
-                let visible = (client_size(w).1 / edit_face(&shared, w).height).max(1);
+                let visible = (client_size(w).1 / edit_font(&shared, w).height).max(1);
                 (w.control.scroll_line, visible)
             };
             let target = if msg == 0x020A {
@@ -1918,10 +2065,18 @@ fn edit_proc(
             edit_replace(ctx, memory, hwnd, b"", true);
             0
         }
+        // WM_SETFONT: the font's margins (EC_USEFONTINFO), as Windows
+        // sets them with a new font.
         WM_SETFONT => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.font = wparam;
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                let margins = shared.gui.window(hwnd).and_then(|w| font_margins(&EditFont::of(&shared, wparam), client_size(w).0));
+                if let Some(w) = shared.gui.window_mut(hwnd) {
+                    w.font = wparam;
+                    w.control.margins = margins;
+                }
             }
+            edit_sync_scroll(ctx, hwnd);
             redraw(ctx, hwnd);
             0
         }
@@ -3194,6 +3349,25 @@ pub(crate) fn rich_edit_proc(
         EM_EXGETSEL => {
             let _ = memory.write_bytes(lparam, &[0; 8]);
             0
+        }
+        // A rich edit's EM_POSFROMCHAR (POINTL* in wParam, the index in
+        // lParam; the end of the text has a place too) and EM_CHARFROMPOS
+        // (POINTL* in lParam, the index returned).
+        0x00D6 => {
+            let at = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).map(|w| EditLayout::of(&shared, w).position(lparam as usize))
+            };
+            if let (Some((x, y)), true) = (at, wparam != 0) {
+                let _ = memory.write_bytes(wparam, &[x.to_le_bytes(), y.to_le_bytes()].concat());
+            }
+            0
+        }
+        0x00D7 => {
+            let point = memory.read_bytes(lparam, 8).unwrap_or_default();
+            let coordinate = |at: usize| point.get(at..at + 4).map_or(0, |b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+            let shared = ctx.shared.borrow();
+            shared.gui.window(hwnd).map_or(0, |w| EditLayout::of(&shared, w).hit(coordinate(0), coordinate(4)).0 as u32)
         }
         EM_SETBKGNDCOLOR => {
             // wparam != 0: back to the system window colour.
@@ -5428,6 +5602,181 @@ mod tests {
         fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
             self.write_bytes(va, &value.to_le_bytes())
         }
+    }
+
+    /// A GDI font of this face and height (a LOGFONT's lfHeight).
+    fn font_handle(ctx: &ApiContext, face: &str, height: i32) -> u32 {
+        let lf = LogFont { height, width: 0, escapement: 0, weight: 400, italic: false, underline: false, strike: false, charset: 0, pitch: 0, quality: 0, face: face.as_bytes().to_vec() };
+        ctx.shared.borrow_mut().gdi.insert(GdiObject::Font(lf))
+    }
+
+    /// An edit control of this style and size, given `font` with WM_SETFONT.
+    fn edit_with_font(ctx: &ApiContext, memory: &mut Sparse, style: u32, width: i32, height: i32, font: u32, text: &[u8]) -> u32 {
+        let hwnd = 0x240 + 4 * ctx.shared.borrow().gui.windows.len() as u32;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Edit".into(), style, width, height, ..Default::default() });
+        if font != 0 {
+            edit_proc(ctx, memory, hwnd, WM_SETFONT, font, 0);
+        }
+        let _ = memory.write_bytes(0x3000, &[text, b"\0"].concat());
+        edit_proc(ctx, memory, hwnd, WM_SETTEXT, 0, 0x3000);
+        hwnd
+    }
+
+    fn dejavu(ctx: &ApiContext) -> Option<(u32, crate::win32::ttfont::Font)> {
+        let handle = font_handle(ctx, "DejaVu Sans", -16);
+        let font = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), handle)?;
+        if font.face.win_family != "DejaVu Sans" {
+            eprintln!("skipping: DejaVu Sans is not in the fonts folder");
+            return None;
+        }
+        Some((handle, font))
+    }
+
+    /// #481: an edit control given a TrueType font with WM_SETFONT places
+    /// its characters (EM_POSFROMCHAR), finds them (EM_CHARFROMPOS) and
+    /// spaces its lines by that font's advances and cell, as
+    /// GetTextExtentPoint32 measures them, inside the margins the font
+    /// gives it (half its average character width either side).
+    #[test]
+    fn an_edit_in_a_truetype_font_places_characters_by_its_advances() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 300, 200, handle, b"Wil\r\nmm");
+        let send = |memory: &mut Sparse, msg: u32, wparam: u32, lparam: u32| edit_proc(&ctx, memory, hwnd, msg, wparam, lparam);
+        // DejaVu Sans at 16 pixels: W 16, i 4, l 4, m 16; a-z A-Z average 9.
+        let advance = |c: char| font.char_advance(c as u32);
+        assert_eq!((advance('W'), advance('i'), advance('l'), advance('m')), (16, 4, 4, 16));
+        let average = ((b'a'..=b'z').chain(b'A'..=b'Z').map(|b| advance(b as char)).sum::<i32>() + 26) / 52;
+        let margin = average / 2;
+        assert_eq!(send(&mut memory, 0x00D4, 0, 0), make_long(margin, margin), "EM_GETMARGINS");
+        let pos = |memory: &mut Sparse, index: u32| {
+            let at = send(memory, 0x00D6, index, 0);
+            (at as u16 as i16 as i32, (at >> 16) as u16 as i16 as i32)
+        };
+        let height = font.text_metrics().height;
+        assert_eq!(height, 19);
+        assert_eq!(pos(&mut memory, 0), (margin, 1));
+        assert_eq!(pos(&mut memory, 1), (margin + 16, 1));
+        assert_eq!(pos(&mut memory, 2), (margin + 20, 1));
+        // The second line, a cell lower; past the text: -1.
+        assert_eq!(pos(&mut memory, 5), (margin, 1 + height));
+        assert_eq!(pos(&mut memory, 6), (margin + 16, 1 + height));
+        assert_eq!(send(&mut memory, 0x00D6, 7, 0), u32::MAX);
+        // EM_CHARFROMPOS: the nearest character's boundary and its line.
+        let hit = |memory: &mut Sparse, x: i32, y: i32| send(memory, 0x00D7, 0, make_long(x, y));
+        assert_eq!(hit(&mut memory, margin + 7, 5), make_long(0, 0), "the left half of W");
+        assert_eq!(hit(&mut memory, margin + 9, 5), make_long(1, 0), "its right half");
+        assert_eq!(hit(&mut memory, margin + 17, 5), make_long(1, 0));
+        assert_eq!(hit(&mut memory, margin + 19, 5), make_long(2, 0));
+        assert_eq!(hit(&mut memory, margin + 23, 1 + height + 2), make_long(6, 1));
+        assert_eq!(hit(&mut memory, margin + 25, 1 + height + 2), make_long(7, 1));
+        assert_eq!(hit(&mut memory, 290, 1 + height + 2), make_long(7, 1), "past the end of the line");
+        // The caret after a click goes where EM_CHARFROMPOS says.
+        assert_eq!(edit_hit(&ctx, hwnd, margin + 19, 5), 2);
+    }
+
+    /// #481: a multiline edit wraps its lines where the TrueType font's
+    /// words stop fitting between its margins, not where the bitmap
+    /// face's would.
+    #[test]
+    fn an_edit_in_a_truetype_font_wraps_by_its_advances() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let text = b"mmm mmm mmm mmm";
+        let word = font.ansi_width(b"mmm");
+        let margin = edit_font(&ctx.shared.borrow(), &crate::win32::GuestWindow { font: handle, ..Default::default() }).average / 2;
+        // Room for two words and a space, not three.
+        let width = 2 * margin + 2 * word + font.char_advance(' ' as u32) + 4;
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x4, width, 200, handle, text);
+        let lines = |ctx: &ApiContext| window_edit_lines(&ctx.shared.borrow(), ctx.shared.borrow().gui.window(hwnd).unwrap());
+        assert_eq!(lines(&ctx), [(0, 7), (8, 15)]);
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00BA, 0, 0), 2, "EM_GETLINECOUNT");
+        // Scrolling: the lines a page shows are as many cells as fit.
+        let tall = edit_with_font(&ctx, &mut memory, 0x4, 300, 3 * font.text_metrics().height + 5, handle, b"1\r\n2\r\n3\r\n4\r\n5\r\n6");
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(tall) {
+            w.control.caret = 12;
+        }
+        edit_scroll_to_caret(&ctx, tall);
+        assert_eq!(ctx.shared.borrow().gui.window(tall).unwrap().control.scroll_line, 2, "line 5 at the bottom of three");
+    }
+
+    /// #481: EM_SETMARGINS sets either margin or both (EC_USEFONTINFO:
+    /// the font's); a raster font (MS Sans Serif) or none keeps OTW's
+    /// bitmap face and its pixel either side.
+    #[test]
+    fn edit_margins_and_raster_fonts_keep_the_bitmap_face() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let raster = font_handle(&ctx, "MS Sans Serif", -11);
+        let hwnd = edit_with_font(&ctx, &mut memory, 0, 200, 21, raster, b"Wil");
+        let face = ctx.shared.borrow().gdi.font(raster).face();
+        let font = EditFont::of(&ctx.shared.borrow(), raster);
+        assert!(!font.truetype);
+        assert_eq!((font.width(b"Wil"), font.height), (face.text_width(b"Wil"), face.height));
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(1, 1));
+        let x = |memory: &mut Sparse| edit_proc(&ctx, memory, hwnd, 0x00D6, 2, 0) as u16 as i32;
+        assert_eq!(x(&mut memory), 1 + face.text_width(b"Wi"));
+        // EC_LEFTMARGIN alone.
+        edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 1, make_long(6, 9));
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(6, 1));
+        assert_eq!(x(&mut memory), 6 + face.text_width(b"Wi"));
+        edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(4, 9));
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(4, 9));
+        // EM_GETRECT: inside the margins.
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B2, 0, 0x5000);
+        let rect = memory.read_bytes(0x5000, 16).unwrap();
+        let rect: Vec<i32> = rect.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        assert_eq!((rect[0], rect[2]), (4, 200 - 9));
+        if let Some((handle, font)) = dejavu(&ctx) {
+            // EC_USEFONTINFO for both: half the average width.
+            edit_proc(&ctx, &mut memory, hwnd, WM_SETFONT, handle, 0);
+            edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 3, make_long(0, 0));
+            edit_proc(&ctx, &mut memory, hwnd, 0x00D3, 0xFFFF, 0);
+            let side = EditFont::of(&ctx.shared.borrow(), handle).average / 2;
+            assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00D4, 0, 0), make_long(side, side));
+            assert_eq!(x(&mut memory), side + font.ansi_width(b"Wi"));
+            // A control too narrow for them and two characters has none.
+            assert_eq!(font_margins(&EditFont::of(&ctx.shared.borrow(), handle), 20), None);
+        }
+        // No font: DEFAULT_GUI_FONT, a bitmap face too.
+        assert!(!EditFont::of(&ctx.shared.borrow(), 0).truetype);
+    }
+
+    /// #481: an edit control in a TrueType font draws its text with that
+    /// face where it measures it: the ink of "W" spans its advance after
+    /// the margin, and the caret stands at the end of the text.
+    #[test]
+    fn an_edit_in_a_truetype_font_draws_where_it_measures() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 80, 30, handle, b"W");
+        ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.control.caret = 1;
+            w.control.anchor = 1;
+        }
+        let target = ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(80, 30, 24), dib: None }));
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
+        let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
+        call(&mut memory, "SelectObject", &[hdc, target]);
+        edit_paint(&ctx, &mut memory, hwnd, hdc);
+        let shared = ctx.shared.borrow();
+        let s = shared.gdi.bitmap_surface(target).unwrap();
+        let background = s.get(79, 29).unwrap();
+        let margin = EditFont::of(&shared, handle).average / 2;
+        let advance = font.char_advance('W' as u32);
+        let inked: Vec<i32> = (0..80).filter(|&x| (0..30).any(|y| s.get(x, y) != Some(background))).collect();
+        let caret = margin + advance;
+        let ink: Vec<i32> = inked.iter().copied().filter(|&x| x != caret).collect();
+        assert!(ink.first().is_some_and(|&x| x >= margin - 1), "{ink:?} starts at the margin {margin}");
+        assert!(ink.last().is_some_and(|&x| x < margin + advance), "{ink:?} ends within W's advance {advance}");
+        assert!(ink.last().unwrap() - ink.first().unwrap() >= advance - 3, "W is TrueType wide: {ink:?}");
+        // The caret, a line of the font's cell after the W.
+        let column = (0..30).filter(|&y| s.get(caret, y) == Some(0)).count() as i32;
+        assert_eq!(column, font.text_metrics().height);
     }
 
     /// Win95 Notepad hands a whole loaded file to its edit control

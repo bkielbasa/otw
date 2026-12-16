@@ -1717,6 +1717,53 @@ pub fn unit_advances(linked: &Linked, attrs: &DcAttrs, units: usize) -> Vec<i32>
     advances
 }
 
+/// The TrueType font a GDI font handle's LOGFONT names
+/// (`names_truetype`), for a control drawing in it; None when the font
+/// keeps OTW's bitmap faces.
+pub fn handle_font(shared: &crate::win32::SharedState, handle: u32) -> Option<Font> {
+    let lf = shared.gdi.font(handle);
+    if !names_truetype(fonts::db(), &shared.ttfont, &lf) {
+        return None;
+    }
+    Font::realize(&shared.ttfont, &lf)
+}
+
+impl Font {
+    /// A character's advance, as GetTextExtentPoint32 adds it up.
+    pub fn char_advance(&self, code: u32) -> i32 {
+        self.advance(self.glyph(code))
+    }
+
+    /// The width of text in the process's code page, as
+    /// GetTextExtentPoint32A measures it in this font.
+    pub fn ansi_width(&self, bytes: &[u8]) -> i32 {
+        unicode::ansi_to_wide(bytes).iter().map(|&u| self.char_advance(u as u32)).sum()
+    }
+}
+
+/// Text drawn in the TrueType font selected into a DC, its top-left at
+/// (x, y), in a colour (COLORREF) on a transparent background: a control
+/// drawing its text as ExtTextOut would. The DC's colour, background mode
+/// and alignment are as they were afterwards.
+pub fn draw_text_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, units: &[u16], color: u32) {
+    let saved = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(dc) = shared.gdi.dcs.get_mut(&hdc) else { return };
+        let saved = (dc.attrs.text_color, dc.attrs.bk_mode, dc.attrs.text_align);
+        dc.attrs.text_color = color;
+        dc.attrs.bk_mode = 1;
+        dc.attrs.text_align = 0;
+        (saved, dc.attrs.clone())
+    };
+    let ((color, mode, align), attrs) = saved;
+    text_out(ctx, memory, hdc, &attrs, x, y, 0, None, units, None);
+    if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+        dc.attrs.text_color = color;
+        dc.attrs.bk_mode = mode;
+        dc.attrs.text_align = align;
+    }
+}
+
 /// The advances of text by character in the DC's font and the fonts
 /// linked to it, and the font's height; None without a TrueType font.
 pub fn linked_advances(ctx: &ApiContext, hdc: u32, units: &[u16]) -> Option<(Vec<i32>, i32)> {

@@ -1023,3 +1023,34 @@ fn tahomas_vdmx_gives_the_em_and_cell_of_a_height() {
     // GetTextMetrics and the outline metrics agree.
     assert_eq!(at(-12).outline_text_metrics(true, false)[4..64], tm.bytes_w()[..]);
 }
+
+/// #481: a control's text in a TrueType font (`draw_text_at`) is drawn
+/// as TextOut draws it, within the width `ansi_width` gives it, in the
+/// colour asked; the DC's own colour, background mode and alignment are
+/// left as they were.
+#[test]
+fn a_controls_text_is_drawn_as_textout_draws_it_and_measured_so() {
+    if !dejavu_present() {
+        return;
+    }
+    let ctx = ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let hdc = dc_with_font(&ctx, &mut memory, -16, "DejaVu Sans");
+    let font = handle_font(&ctx.shared.borrow(), ctx.shared.borrow().gdi.dcs[&hdc].attrs.font).expect("TrueType");
+    let _ = memory.write_bytes(0x680, b"AV");
+    assert_eq!(gdi(&ctx, &mut memory, "GetTextExtentPoint32A", &[hdc, 0x680, 2, 0x700]), 1);
+    assert_eq!(font.ansi_width(b"AV"), i32s(&mut memory, 0x700, 1)[0]);
+    white(&ctx, &mut memory, hdc);
+    gdi(&ctx, &mut memory, "TextOutA", &[hdc, 2, 2, 0x680, 2]);
+    let shot = |memory: &mut Sparse| (0..48 * 64).map(|i| gdi(&ctx, memory, "GetPixel", &[hdc, i % 64, i / 64])).collect::<Vec<_>>();
+    let drawn = shot(&mut memory);
+    white(&ctx, &mut memory, hdc);
+    gdi(&ctx, &mut memory, "SetTextColor", &[hdc, 0x0000FF]);
+    gdi(&ctx, &mut memory, "SetBkMode", &[hdc, 2]);
+    gdi(&ctx, &mut memory, "SetTextAlign", &[hdc, 0x18]); // TA_BASELINE
+    let before = ctx.shared.borrow().gdi.dcs[&hdc].attrs.clone();
+    draw_text_at(&ctx, &mut memory, hdc, 2, 2, &unicode::ansi_to_wide(b"AV"), 0);
+    assert!(shot(&mut memory) == drawn, "drawn as TextOutA in black at the top-left");
+    let after = ctx.shared.borrow().gdi.dcs[&hdc].attrs.clone();
+    assert_eq!((after.text_color, after.bk_mode, after.text_align), (before.text_color, before.bk_mode, before.text_align));
+}

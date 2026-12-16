@@ -527,6 +527,9 @@ pub struct ControlState {
     pub caret: usize,
     pub anchor: usize,
     pub scroll_line: i32,
+    /// EDIT: its left and right margins (EM_SETMARGINS, or a TrueType
+    /// WM_SETFONT font's); None: OTW's pixel either side.
+    pub margins: Option<(i32, i32)>,
     /// LISTBOX / COMBOBOX items with their item data.
     pub items: Vec<(Vec<u8>, u32)>,
     pub selected: i32,
