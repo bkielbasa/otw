@@ -56,6 +56,7 @@ impl Keyboard {
             (0x2A | 0x36, false) => self.mods.shift = !released,
             (0x1D, _) => self.mods.ctrl = !released,
             (0x38, _) => self.mods.alt = !released,
+            (0x5B | 0x5C, true) => self.mods.logo = !released,
             (CAPS_LOCK | NUM_LOCK | SCROLL_LOCK, false) => {
                 let index = match scan {
                     CAPS_LOCK => 0,
@@ -241,6 +242,63 @@ impl Keyboard {
     }
 }
 
+/// What the logo key, or a key pressed while it is held, comes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Logo {
+    /// Not the logo key's: as any other key.
+    Pass,
+    /// Taken, and nothing to do (the logo key going down, a shortcut's key
+    /// going up): programs see neither.
+    Swallow,
+    /// The logo key let go without another key: the Start menu.
+    Start,
+    /// A key pressed with the logo key held (Win+A): the shell's shortcut.
+    Shortcut(Key),
+}
+
+/// The logo key, as Windows has it: alone, it opens the Start menu when
+/// it is let go; with another key (Win+A, Win+B, Win+Alt+D) it is a
+/// shortcut, and the menu does not open. Programs see neither.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LogoKey {
+    held: bool,
+    /// Another key was pressed while it was held.
+    used: bool,
+}
+
+impl LogoKey {
+    /// A key went down or up (after `Keyboard::key` saw it).
+    pub fn key(&mut self, keyboard: &Keyboard, scan: u8, extended: bool, released: bool) -> Logo {
+        if extended && matches!(scan, 0x5B | 0x5C) {
+            if !released {
+                // A held key repeats its make code: one press.
+                if !self.held {
+                    self.held = true;
+                    self.used = false;
+                }
+                return Logo::Swallow;
+            }
+            self.held = false;
+            return if core::mem::take(&mut self.used) { Logo::Swallow } else { Logo::Start };
+        }
+        if !self.held {
+            return Logo::Pass;
+        }
+        // The modifiers go on being tracked (Win+Alt+D).
+        if matches!(scan, 0x2A | 0x36 | 0x1D | 0x38) {
+            return Logo::Pass;
+        }
+        self.used = true;
+        if released {
+            return Logo::Swallow;
+        }
+        match keyboard.shell_key(scan, extended) {
+            Some(key) => Logo::Shortcut(key),
+            None => Logo::Swallow,
+        }
+    }
+}
+
 /// The keypad's 7 8 9 / 4 5 6 / 1 2 3 / 0 . keys (not extended), in that
 /// order.
 fn keypad_index(scan: u8) -> Option<usize> {
@@ -255,6 +313,36 @@ mod tests {
         let changed = keyboard.key(scan, false, false);
         keyboard.key(scan, false, true);
         changed
+    }
+
+    #[test]
+    fn the_logo_key_alone_opens_start_when_let_go_and_with_a_key_is_a_shortcut() {
+        let mut k = Keyboard::default();
+        let mut logo = LogoKey::default();
+        let mut step = |k: &mut Keyboard, scan: u8, extended: bool, released: bool| {
+            k.key(scan, extended, released);
+            logo.key(k, scan, extended, released)
+        };
+        // Alone: nothing on the way down (and its repeats), Start on the way up.
+        assert_eq!(step(&mut k, 0x5B, true, false), Logo::Swallow);
+        assert!(k.mods.logo);
+        assert_eq!(step(&mut k, 0x5B, true, false), Logo::Swallow);
+        assert_eq!(step(&mut k, 0x5B, true, true), Logo::Start);
+        assert!(!k.mods.logo);
+        // Win+A: the shortcut, its key's release taken too, no Start.
+        assert_eq!(step(&mut k, 0x5C, true, false), Logo::Swallow);
+        assert_eq!(step(&mut k, 0x1E, false, false), Logo::Shortcut(Key::Char('a')));
+        assert_eq!(step(&mut k, 0x1E, false, true), Logo::Swallow);
+        assert_eq!(step(&mut k, 0x5C, true, true), Logo::Swallow);
+        // Win+Alt+D: Alt is tracked, D is the shortcut, with both held.
+        step(&mut k, 0x5B, true, false);
+        assert_eq!(step(&mut k, 0x38, false, false), Logo::Pass);
+        assert!(k.mods.alt && k.mods.logo);
+        assert_eq!(step(&mut k, 0x20, false, false), Logo::Shortcut(Key::Char('d')));
+        assert_eq!(step(&mut k, 0x38, false, true), Logo::Pass);
+        assert_eq!(step(&mut k, 0x5B, true, true), Logo::Swallow);
+        // The logo key up: keys are anyone's again.
+        assert_eq!(step(&mut k, 0x30, false, false), Logo::Pass);
     }
 
     #[test]

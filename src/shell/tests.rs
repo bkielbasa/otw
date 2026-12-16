@@ -1297,7 +1297,7 @@ fn run_as_administrator_from_explorer_and_the_menu_search() {
     // Ctrl+Shift+Enter on a search result.
     press(&mut f.shell, Key::Logo);
     type_text(&mut f.shell, "notepad");
-    f.shell.key(Key::Enter, Mods { ctrl: true, shift: true, alt: false });
+    f.shell.key(Key::Enter, Mods { ctrl: true, shift: true, ..Mods::default() });
     assert!(!f.shell.menu_open());
     assert!(f.shell.elevation_shown().is_some());
     press(&mut f.shell, Key::Char('y'));
@@ -1329,10 +1329,13 @@ fn the_network_page_sets_a_static_address_after_asking_and_the_tray_shows_the_ne
     network::forget_tray();
     with_accounts(&mut f);
     create_first(&mut f, "Alice", "secret");
-    // The taskbar's icon: connected; it opens the page.
+    // The taskbar's icon: connected; it opens its panel, which leads to
+    // the page.
     let icon = f.shell.network_icon_rect().expect("a card: the icon shows");
     assert_eq!(f.shell.network_icon(), Some(true));
     click(&mut f.shell, center(icon));
+    let link = center(quick_item(&f.shell, quick::Id::Link(settings::Section::Network)));
+    click(&mut f.shell, link);
     let page = f.shell.settings().unwrap().network.as_ref().expect("the Network page");
     assert!(!page.unlocked);
     let tab = page.tab_rect(network::Tab::Addresses);
@@ -2668,6 +2671,8 @@ fn the_bluetooth_icon_shows_with_an_adapter_and_opens_its_page() {
     f.shell.paint(&mut surface, Layer::Top, &[]);
     assert_eq!(bluetooth::tray_tip(), "Bluetooth: on");
     click(&mut f.shell, center(icon));
+    let link = center(quick_item(&f.shell, quick::Id::Link(settings::Section::Bluetooth)));
+    click(&mut f.shell, link);
     let window = f.shell.settings().expect("Settings opened");
     assert_eq!(window.section, settings::Section::Bluetooth);
     let pair = window.bluetooth.as_ref().unwrap().action_rect(0).expect("a Pair button");
@@ -2849,11 +2854,14 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
     // The wheel over it: three notches down.
     assert!(f.shell.wheel(x, y, -3));
     assert_eq!(master(), (0.94, false));
-    // A click opens the panel above it; its slider sets the volume.
+    // A click opens the quick settings above it; their slider sets the
+    // volume.
     click(&mut f.shell, (x, y));
-    let flyout = f.shell.volume_flyout.clone().expect("the panel is open");
-    assert!(flyout.rect.bottom < f.shell.screen.1 - TASKBAR_HEIGHT);
-    let slider = flyout.slider_rect();
+    let quick = f.shell.quick.clone().expect("the panel is open");
+    assert_eq!(quick.view, quick::View::Main);
+    assert!(quick.rect.bottom < f.shell.screen.1 - TASKBAR_HEIGHT);
+    let item = |f: &Fixture, id: quick::Id| f.shell.quick.as_ref().unwrap().items().into_iter().find(|i| i.id == id).expect("shown").rect;
+    let slider = item(&f, quick::Id::Volume);
     click(&mut f.shell, (slider.left + (slider.width() - 1) / 2, slider.top + 4));
     assert!((master().0 - 0.5).abs() < 0.01, "{:?}", master());
     // The knob dragged to the left.
@@ -2863,29 +2871,35 @@ fn the_speaker_in_the_tray_changes_the_volume_and_a_restart_keeps_it() {
     assert!((master().0 - 0.2).abs() < 0.01, "{:?}", master());
     f.shell.pointer_move(slider.right, slider.top + 4);
     assert!((master().0 - 0.2).abs() < 0.01, "let go: the knob stays");
-    // The speaker button mutes; the wheel over the panel unmutes.
-    click(&mut f.shell, center(flyout.mute_rect()));
+    // The speaker button mutes; the wheel over the slider unmutes.
+    let at = center(item(&f, quick::Id::Mute));
+    click(&mut f.shell, at);
     assert!(master().1);
     assert_eq!(sound::tray_icon(master().0, master().1), icons::Builtin::SpeakerMuted);
-    assert!(f.shell.wheel(flyout.rect.left + 4, flyout.rect.top + 4, 1));
+    assert!(f.shell.wheel(slider.left + 4, slider.top + 4, 1));
     assert!(!master().1);
     let volume = master().0;
     assert!((volume - 0.22).abs() < 0.011, "{volume}");
     // A click elsewhere closes the panel; so does the speaker again.
     click(&mut f.shell, (300, 200));
-    assert!(f.shell.volume_flyout.is_none());
+    assert!(f.shell.quick.is_none());
     click(&mut f.shell, (x, y));
-    assert!(f.shell.volume_flyout.is_some());
+    assert!(f.shell.quick.is_some());
     click(&mut f.shell, (x, y));
-    assert!(f.shell.volume_flyout.is_none());
+    assert!(f.shell.quick.is_none());
     // Escape closes it too.
     click(&mut f.shell, (x, y));
     press(&mut f.shell, Key::Escape);
-    assert!(f.shell.volume_flyout.is_none());
-    // Its link leads to the Sound page.
+    assert!(f.shell.quick.is_none());
+    // The arrow by the volume: the sound page, and its link the Sound page
+    // of Settings.
     click(&mut f.shell, (x, y));
-    click(&mut f.shell, center(flyout.settings_rect()));
-    assert!(f.shell.volume_flyout.is_none());
+    let at = center(item(&f, quick::Id::SoundMore));
+    click(&mut f.shell, at);
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Sound);
+    let at = center(item(&f, quick::Id::Link(settings::Section::Sound)));
+    click(&mut f.shell, at);
+    assert!(f.shell.quick.is_none());
     assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Sound));
     // Kept once it has stayed still a moment, in the registry.
     let now = Instant::now();
@@ -2953,4 +2967,209 @@ fn a_program_that_stopped_working_is_told_with_one_answer_to_close_it() {
     f.shell.show_stopped(&title, &text);
     press(&mut f.shell, Key::Enter);
     assert_eq!(f.shell.dialog_title(), None);
+}
+
+/// An adapter with a mouse connected, and a cable with an address.
+fn radios_and_cable() -> crate::platform::bluetooth::Status {
+    use crate::platform::bluetooth::{self as bt, Address, DeviceKind, DeviceStatus, Status};
+    use crate::platform::netcard::CardStatus;
+    let mouse = DeviceStatus { address: Address([1, 2, 3, 4, 5, 6]), name: "Mouse".into(), kind: DeviceKind::Mouse, paired: true, connected: true, ..DeviceStatus::default() };
+    let status = Status { present: true, adapter: "Intel 8087:0026".into(), powered: true, devices: vec![mouse], ..Status::default() };
+    bt::set_test_status(Some(status.clone()));
+    let card = CardStatus { driver: "virtio-net".into(), link: true, address: Some((std::net::Ipv4Addr::new(10, 0, 2, 15), 24)), ..CardStatus::default() };
+    crate::win32::netcfg::set_test_cards(Some(vec![card]));
+    bluetooth::forget_tray();
+    network::forget_tray();
+    status
+}
+
+fn no_radios() {
+    crate::platform::bluetooth::set_test_status(None);
+    crate::win32::netcfg::set_test_cards(None);
+    bluetooth::forget_tray();
+    network::forget_tray();
+}
+
+fn logo(shell: &mut Shell, ch: char, alt: bool) -> bool {
+    shell.key(Key::Char(ch), Mods { logo: true, alt, ..Mods::default() })
+}
+
+fn quick_item(shell: &Shell, id: quick::Id) -> Rect {
+    shell.quick.as_ref().expect("a panel is open").items().into_iter().find(|i| i.id == id).unwrap_or_else(|| panic!("{id:?} shown")).rect
+}
+
+#[test]
+fn each_tray_icon_opens_its_panel_one_at_a_time_right_aligned_and_closing_as_windows_does() {
+    let mut f = fixture("tray-panels");
+    radios_and_cable();
+    let network = f.shell.tray_icon_rect_of(tray::TrayIcon::Network).expect("a card: the network icon");
+    let bluetooth = f.shell.tray_icon_rect_of(tray::TrayIcon::Bluetooth).expect("an adapter: its icon");
+    let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
+    let clock = f.shell.tray_icon_rect_of(tray::TrayIcon::Clock).expect("the clock");
+    // The network icon: the quick settings' network list, right-aligned
+    // to the icon, above the taskbar.
+    click(&mut f.shell, center(network));
+    let quick = f.shell.quick.as_ref().expect("open");
+    assert_eq!(quick.view, quick::View::Network);
+    assert_eq!(quick.rect.right, network.right + panel::MARGIN);
+    assert_eq!(quick.rect.bottom, 700 - TASKBAR_HEIGHT - panel::MARGIN);
+    assert!(quick.items().iter().any(|i| i.state == "Connected, 10.0.2.15"));
+    // The Bluetooth icon: that panel instead, the other gone.
+    click(&mut f.shell, center(bluetooth));
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Bluetooth);
+    // Its second click closes it.
+    click(&mut f.shell, center(bluetooth));
+    assert!(f.shell.quick.is_none());
+    // The clock: its own panel; a click on the desktop closes it.
+    click(&mut f.shell, center(clock));
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Clock);
+    assert!(f.shell.quick.as_ref().unwrap().rect.right <= 1024 - panel::MARGIN);
+    click(&mut f.shell, (300, 200));
+    assert!(f.shell.quick.is_none());
+    // The speaker: the quick settings, with the tiles the computer has.
+    click(&mut f.shell, center(speaker));
+    let ids: Vec<_> = f.shell.quick.as_ref().unwrap().items().iter().map(|i| i.id).collect();
+    for id in [quick::Id::Tile(quick::Tile::Network), quick::Id::Tile(quick::Tile::Bluetooth), quick::Id::Tile(quick::Tile::Airplane), quick::Id::Volume, quick::Id::AllSettings] {
+        assert!(ids.contains(&id), "{id:?} in {ids:?}");
+    }
+    // Opening the Menu button's menu closes it.
+    let start = center(f.shell.start_rect());
+    click(&mut f.shell, start);
+    assert!(f.shell.quick.is_none() && f.shell.menu_open());
+    press(&mut f.shell, Key::Escape);
+    // The right button: the icon's Settings page.
+    right_click(&mut f.shell, center(bluetooth));
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Bluetooth));
+    // The gear: Settings at its start.
+    f.shell.close_settings();
+    click(&mut f.shell, center(speaker));
+    let gear = center(quick_item(&f.shell, quick::Id::AllSettings));
+    click(&mut f.shell, gear);
+    assert!(f.shell.quick.is_none() && f.shell.settings().is_some());
+    // Painted over everything, with each page.
+    let mut surface = Surface::new(1024, 700, 24);
+    for icon in [network, bluetooth, speaker, clock] {
+        click(&mut f.shell, center(icon));
+        f.shell.paint(&mut surface, Layer::Top, &[]);
+        let r = f.shell.quick.as_ref().unwrap().rect;
+        assert_eq!(surface.get(r.left + r.width() / 2, r.top), Some(theme::BORDER), "the panel's outline is drawn");
+    }
+    no_radios();
+}
+
+#[test]
+fn the_keyboard_alone_opens_every_panel_moves_in_it_and_gives_the_focus_back() {
+    let mut f = fixture("tray-keys");
+    radios_and_cable();
+    // Win+A: the quick settings, the first tile focused and spoken.
+    assert!(logo(&mut f.shell, 'a', false));
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Main);
+    assert!(f.shell.wants_keyboard());
+    assert_eq!(f.shell.spoken().as_deref(), Some("Network, button, Connected"));
+    press(&mut f.shell, Key::Right);
+    assert_eq!(f.shell.spoken().as_deref(), Some("Bluetooth, toggle button, On, 1 connected"));
+    // Space turns the radio off: asked, and "Turning off…" until it is.
+    press(&mut f.shell, Key::Char(' '));
+    assert_eq!(crate::platform::bluetooth::take_test_requests(), [crate::platform::bluetooth::Request::Power(false)]);
+    assert_eq!(f.shell.spoken().as_deref(), Some("Bluetooth, toggle button, Turning off…, unavailable"));
+    // Win+A again closes it, and the keyboard is the program's again.
+    assert!(logo(&mut f.shell, 'A', false));
+    assert!(f.shell.quick.is_none());
+    f.shell.focus_program();
+    assert!(!f.shell.wants_keyboard());
+    // Win+Alt+D: the clock's panel, and again to close.
+    assert!(logo(&mut f.shell, 'd', true));
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Clock);
+    assert!(logo(&mut f.shell, 'd', true));
+    assert!(f.shell.quick.is_none());
+    // Win+B: the first icon, its tip spoken; the arrows move along.
+    assert!(logo(&mut f.shell, 'b', false));
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Network));
+    assert!(f.shell.wants_keyboard());
+    assert_eq!(f.shell.spoken().as_deref(), Some("Network: connected (10.0.2.15), notification area icon"));
+    press(&mut f.shell, Key::Right);
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Bluetooth));
+    // Enter opens its panel with the focus in it; Esc closes it and the
+    // focus is back on the icon; Esc again leaves the notification area.
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.quick.as_ref().unwrap().view, quick::View::Bluetooth);
+    assert_eq!(f.shell.spoken().as_deref(), Some("Back to quick settings, back button"));
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.quick.is_none());
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Bluetooth));
+    press(&mut f.shell, Key::End);
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Clock));
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(f.shell.tray_focus, None);
+    assert!(!f.shell.wants_keyboard());
+    // The focused icon is painted with its ring.
+    logo(&mut f.shell, 'b', false);
+    let icon = f.shell.tray_icon_rect_of(tray::TrayIcon::Network).unwrap();
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    assert_eq!(surface.get(icon.left - 3, icon.top + 8), Some(panel::RING));
+    // The logo key alone closes it all and opens the Menu button's menu.
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.quick.is_some());
+    press(&mut f.shell, Key::Logo);
+    assert!(f.shell.quick.is_none() && f.shell.tray_focus.is_none() && f.shell.menu_open());
+    // A click anywhere ends Win+B.
+    press(&mut f.shell, Key::Escape);
+    logo(&mut f.shell, 'b', false);
+    click(&mut f.shell, (300, 200));
+    assert_eq!(f.shell.tray_focus, None);
+    no_radios();
+}
+
+#[test]
+fn airplane_mode_turns_bluetooth_off_and_back_and_is_kept_in_the_users_profile() {
+    use crate::platform::bluetooth::{self as bt, Request, Status};
+    let mut f = fixture("airplane");
+    let status = radios_and_cable();
+    logo(&mut f.shell, 'a', false);
+    let tile = quick_item(&f.shell, quick::Id::Tile(quick::Tile::Airplane));
+    click(&mut f.shell, center(tile));
+    assert_eq!(bt::take_test_requests(), [Request::Power(false)]);
+    assert_eq!(f.shell.airplane_saved(), (true, true));
+    let spoken: Vec<_> = f.shell.quick.as_ref().unwrap().items().iter().map(panel::describe).collect();
+    assert!(spoken.contains(&"Airplane mode, toggle button, On".to_owned()), "{spoken:?}");
+    // The adapter follows.
+    bt::set_test_status(Some(Status { powered: false, ..status.clone() }));
+    // A restart: still on, from the registry.
+    let mut again = Shell::new(f.shell.volume().cloned(), Vec::new());
+    again.set_screen(1024, 700);
+    assert_eq!(again.airplane_saved(), (true, true));
+    logo(&mut again, 'a', false);
+    let tile = quick_item(&again, quick::Id::Tile(quick::Tile::Airplane));
+    click(&mut again, center(tile));
+    assert_eq!(bt::take_test_requests(), [Request::Power(true)], "back as it was");
+    assert_eq!(again.airplane_saved(), (false, false));
+    no_radios();
+}
+
+#[test]
+fn panels_follow_the_users_scale_and_stay_on_small_screens() {
+    let mut f = fixture("panel-scale");
+    radios_and_cable();
+    logo(&mut f.shell, 'a', false);
+    let normal = f.shell.quick.as_ref().unwrap().rect;
+    press(&mut f.shell, Key::Escape);
+    let desktop = format!("{}\\Control Panel\\Desktop", Token::legacy().hkcu().join("\\"));
+    crate::win32::registry::set(&desktop, "LogPixels", 4, &144u32.to_le_bytes());
+    logo(&mut f.shell, 'a', false);
+    let large = f.shell.quick.as_ref().unwrap().rect;
+    assert_eq!(large.width(), normal.width() * 3 / 2);
+    assert_eq!(large.bottom, 700 - TASKBAR_HEIGHT - panel::Scale(150).px(panel::MARGIN));
+    // A small screen at 200 %: still all on it.
+    crate::win32::registry::set(&desktop, "LogPixels", 4, &192u32.to_le_bytes());
+    f.shell.set_screen(640, 480);
+    assert!(f.shell.quick.is_none(), "a new screen closes the panel");
+    for (ch, alt) in [('a', false), ('d', true)] {
+        logo(&mut f.shell, ch, alt);
+        let r = f.shell.quick.as_ref().unwrap().rect;
+        assert!(r.left >= 0 && r.right <= 640 && r.top >= 0 && r.bottom <= 480 - TASKBAR_HEIGHT, "{r:?}");
+        press(&mut f.shell, Key::Escape);
+    }
+    crate::win32::registry::delete_value(&desktop, "LogPixels");
+    no_radios();
 }

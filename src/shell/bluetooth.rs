@@ -356,8 +356,7 @@ pub fn tray_tip() -> String {
     }
     match status.devices.iter().filter(|d| d.connected).count() {
         0 => "Bluetooth: on".into(),
-        1 => "Bluetooth: 1 device connected".into(),
-        n => format!("Bluetooth: {n} devices connected"),
+        n => format!("Bluetooth: on, {n} connected"),
     }
 }
 

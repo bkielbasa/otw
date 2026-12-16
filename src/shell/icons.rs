@@ -51,6 +51,8 @@ pub enum Builtin {
     SpeakerLow,
     /// The loudspeaker crossed out (muted).
     SpeakerMuted,
+    /// An aeroplane (airplane mode).
+    Airplane,
 }
 
 const FOLDER: &str = "\
@@ -405,6 +407,25 @@ const BLUETOOTH: &str = "\
 ....aaaaaaaa....\
 ................";
 
+/// An aeroplane seen from above, nose up.
+const AIRPLANE: &str = "\
+.......LL.......\
+......LLLL......\
+......LLLL......\
+......LLLL......\
+.....LLLLLL.....\
+...LLLLLLLLLL...\
+.LLLLLLLLLLLLLL.\
+LLLLLLLLLLLLLLLL\
+LLL...LLLL...LLL\
+......LLLL......\
+......LLLL......\
+.....LLLLLL.....\
+....LLLLLLLL....\
+....LLL..LLL....\
+................\
+................";
+
 /// A window showing a graph of the processor's load.
 const TASKS: &str = "\
 ................\
@@ -549,6 +570,7 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Speaker => SPEAKER,
         Builtin::SpeakerLow => SPEAKER_LOW,
         Builtin::SpeakerMuted => SPEAKER_MUTED,
+        Builtin::Airplane => AIRPLANE,
     })
 }
 

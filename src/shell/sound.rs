@@ -10,8 +10,8 @@
 //!
 //! Also the speaker in the taskbar's notification area: its picture
 //! follows the master volume (muted, low, loud), the mouse wheel over it
-//! changes the volume, a click opens a small panel with a slider (and the
-//! way to this page). The master volume and mute are kept in the registry
+//! changes the volume, a click opens the quick settings (`quick`), with
+//! the volume's slider and the way to this page. The master volume and mute are kept in the registry
 //! (`SAVED`) whenever they change and set again when the desktop starts,
 //! so a restart keeps them.
 
@@ -344,93 +344,6 @@ pub fn wheel_in(mixer: &mut Mixer, lines: i32) {
     mixer.set_master((volume * 100.0).round() / 100.0, false);
 }
 
-/// What a press in the volume panel asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FlyoutOutcome {
-    Nothing,
-    Redraw,
-    /// The Sound page.
-    OpenSettings,
-}
-
-/// The small panel over the speaker: mute, a slider for the master
-/// volume, and a link to the Sound page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Flyout {
-    pub rect: Rect,
-    /// The slider's knob is held.
-    pub dragging: bool,
-}
-
-const FLYOUT_W: i32 = 300;
-const FLYOUT_H: i32 = 84;
-
-impl Flyout {
-    /// Over the speaker's icon `icon`, inside the screen, above the
-    /// taskbar.
-    pub fn over(icon: Rect, screen: (i32, i32)) -> Self {
-        let left = (icon.left + icon.width() / 2 - FLYOUT_W / 2).clamp(4, (screen.0 - FLYOUT_W - 4).max(4));
-        let top = screen.1 - super::TASKBAR_HEIGHT - FLYOUT_H - 6;
-        Self { rect: Rect::sized(left, top, FLYOUT_W, FLYOUT_H), dragging: false }
-    }
-
-    /// The speaker button that mutes.
-    pub fn mute_rect(&self) -> Rect {
-        Rect::sized(self.rect.left + 12, self.rect.top + 12, 28, 28)
-    }
-
-    pub fn slider_rect(&self) -> Rect {
-        Rect::sized(self.rect.left + 52, self.rect.top + 18, self.rect.width() - 52 - 64, SLIDER_H)
-    }
-
-    /// "Sound settings".
-    pub fn settings_rect(&self) -> Rect {
-        Rect::sized(self.rect.left + 12, self.rect.bottom - 30, text_width(b"Sound settings") + 8, 20)
-    }
-
-    /// A press of the left button at (x, y), with `mixer` as it is.
-    pub fn press_in(&mut self, mixer: &mut Mixer, x: i32, y: i32) -> FlyoutOutcome {
-        let slider = self.slider_rect();
-        let grab = Rect::new(slider.left - 6, slider.top - 6, slider.right + 6, slider.bottom + 6);
-        if grab.contains(x, y) {
-            self.dragging = true;
-            mixer.set_master(level_at(slider, x), mixer.muted);
-            return FlyoutOutcome::Redraw;
-        }
-        if self.mute_rect().contains(x, y) {
-            mixer.set_master(mixer.volume, !mixer.muted);
-            return FlyoutOutcome::Redraw;
-        }
-        if self.settings_rect().contains(x, y) {
-            return FlyoutOutcome::OpenSettings;
-        }
-        FlyoutOutcome::Nothing
-    }
-
-    /// The pointer moved to `x` with the knob held: whether it was.
-    pub fn drag_in(&mut self, mixer: &mut Mixer, x: i32) -> bool {
-        if !self.dragging {
-            return false;
-        }
-        mixer.set_master(level_at(self.slider_rect(), x), mixer.muted);
-        true
-    }
-
-    pub fn paint(&self, p: &mut Painter<'_>, volume: f32, muted: bool) {
-        let r = self.rect;
-        theme::rounded_box(p, r, 6, theme::RAISED, theme::BORDER);
-        let mute = self.mute_rect();
-        theme::rounded(p, mute, 4, if muted { theme::ACCENT_STRONG } else { theme::SURFACE });
-        icons::draw(p, &icons::builtin(tray_icon(volume, muted)), mute.left + 6, mute.top + 6, 16, false);
-        let slider = self.slider_rect();
-        paint_slider(p, slider, volume, muted, self.dragging);
-        let label = if muted { "Muted".to_owned() } else { percent(volume) };
-        p.text(slider.right + 12, slider.top + (slider.height() - 13) / 2, &bytes(&label), theme::TEXT, true);
-        let link = self.settings_rect();
-        p.text(link.left + 4, link.top + 3, b"Sound settings", theme::ACCENT, false);
-    }
-}
-
 impl Shell {
     /// Whether the speaker shows (on the desktop, not at the log-on screen).
     pub(super) fn speaker_icon(&self) -> bool {
@@ -454,67 +367,15 @@ impl Shell {
         }
     }
 
-    /// The volume panel, over everything else on the screen.
-    pub(super) fn paint_volume_flyout(&self, p: &mut Painter<'_>) {
-        if let Some(flyout) = &self.volume_flyout {
-            let (volume, muted) = mixer::with(|m| (m.volume, m.muted));
-            flyout.paint(p, volume, muted);
-        }
-    }
-
-    /// A click on the speaker: the left button opens (or closes) the
-    /// volume panel, the right one the Sound page.
-    pub(super) fn speaker_click(&mut self, left: bool) {
-        if !left {
-            self.volume_flyout = None;
-            self.open_settings(super::settings::Section::Sound);
-            return;
-        }
-        if self.volume_flyout.take().is_none() {
-            let Some(icon) = self.speaker_icon_rect() else { return };
-            self.volume_flyout = Some(Flyout::over(icon, self.screen));
-        }
-    }
-
-    /// A press while the volume panel is open: whether it was in the panel
-    /// (a press elsewhere closes it, and goes on to what is there).
-    pub(super) fn volume_flyout_down(&mut self, x: i32, y: i32, left: bool) -> bool {
-        let Some(flyout) = self.volume_flyout.as_mut() else { return false };
-        if !flyout.rect.contains(x, y) {
-            // On the speaker itself, its click closes the panel.
-            if !self.speaker_icon_rect().is_some_and(|r| r.contains(x, y)) {
-                self.volume_flyout = None;
-            }
-            return false;
-        }
-        if left && mixer::with(|m| flyout.press_in(m, x, y)) == FlyoutOutcome::OpenSettings {
-            self.volume_flyout = None;
-            self.open_settings(super::settings::Section::Sound);
-        }
-        true
-    }
-
-    /// The pointer moved with the panel's knob held: whether it was.
-    pub(super) fn volume_flyout_drag(&mut self, x: i32) -> bool {
-        match self.volume_flyout.as_mut() {
-            Some(flyout) => mixer::with(|m| flyout.drag_in(m, x)),
-            None => false,
-        }
-    }
-
-    /// The button let go: the knob too.
-    pub(super) fn volume_flyout_up(&mut self) -> bool {
-        self.volume_flyout.as_mut().is_some_and(|f| std::mem::take(&mut f.dragging))
-    }
-
     /// The wheel over the speaker or its panel: the master volume.
     pub(super) fn speaker_wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
         let over_icon = self.speaker_icon_rect().is_some_and(|r| r.contains(x, y));
-        let over_flyout = self.volume_flyout.as_ref().is_some_and(|f| f.rect.contains(x, y));
-        if !over_icon && !over_flyout {
+        let over_panel = self.quick.as_ref().is_some_and(|q| q.over_volume(x, y));
+        if !over_icon && !over_panel {
             return false;
         }
         mixer::with(|m| wheel_in(m, lines));
+        self.refresh_panel();
         true
     }
 
@@ -645,32 +506,6 @@ mod tests {
         let generation = mixer.generation;
         wheel_in(&mut mixer, 1);
         assert_ne!(mixer.generation, generation, "a change the saver sees");
-    }
-
-    #[test]
-    fn the_panel_sets_mutes_and_leads_to_the_sound_page() {
-        let mut mixer = Mixer::new();
-        let icon = Rect::sized(900, 680, 16, 16);
-        let mut flyout = Flyout::over(icon, (1024, 720));
-        // Above the taskbar, inside the screen.
-        assert!(flyout.rect.bottom <= 720 - super::super::TASKBAR_HEIGHT && flyout.rect.right <= 1024);
-        let slider = flyout.slider_rect();
-        assert_eq!(flyout.press_in(&mut mixer, slider.left + (slider.width() - 1) / 4, slider.top + 4), FlyoutOutcome::Redraw);
-        assert!((mixer.volume - 0.25).abs() < 0.01, "{}", mixer.volume);
-        // Dragged to the right end, and let go.
-        assert!(flyout.drag_in(&mut mixer, slider.right + 40));
-        assert_eq!(mixer.volume, 1.0);
-        flyout.dragging = false;
-        assert!(!flyout.drag_in(&mut mixer, slider.left));
-        assert_eq!(mixer.volume, 1.0);
-        let mute = flyout.mute_rect();
-        flyout.press_in(&mut mixer, mute.left + 2, mute.top + 2);
-        assert!(mixer.muted);
-        flyout.press_in(&mut mixer, mute.left + 2, mute.top + 2);
-        assert!(!mixer.muted);
-        let link = flyout.settings_rect();
-        assert_eq!(flyout.press_in(&mut mixer, link.left + 2, link.top + 2), FlyoutOutcome::OpenSettings);
-        assert_eq!(flyout.press_in(&mut mixer, flyout.rect.right - 2, flyout.rect.bottom - 2), FlyoutOutcome::Nothing);
     }
 
     #[test]

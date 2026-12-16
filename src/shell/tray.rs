@@ -1,0 +1,416 @@
+//! The notification area as one thing: its icons in order, the keyboard
+//! in it (Win+B, then the arrows and Enter), and the panel each icon opens
+//! (`quick`, drawn and driven by `panel`), with the rules every panel
+//! keeps:
+//!
+//! - a click on an icon opens its panel; a second click on it, Esc, a
+//!   click anywhere else or opening another panel closes it, and only one
+//!   is ever open;
+//! - Win+A opens the quick settings and Win+Alt+D the clock's panel (and
+//!   close them again);
+//! - opened by a key, the focus is in the panel at once; Esc closes it and
+//!   gives the focus back where it was (the icon, after Win+B; else the
+//!   window that had it, which never lost it);
+//! - the panel shows at once what was last known and reads the system
+//!   again while it is open.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::panel::Scale;
+use super::quick::{self, ClockText, Outcome, Quick, Snapshot, View};
+use super::{bluetooth, network, settings::Section, sound, Button, Key, Mods, PointerOutcome, Shell, TASKBAR_HEIGHT};
+use crate::win32::gfx::Rect;
+use crate::win32::registry;
+use crate::win32::security::Token;
+use crate::win32::user::Painter;
+
+/// A notification-area icon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayIcon {
+    Update,
+    Network,
+    Bluetooth,
+    Speaker,
+    /// A program's icon (`Shell::set_tray`'s order).
+    Program(usize),
+    Clock,
+}
+
+/// The panel page an icon opens, for those that open one.
+pub fn view_of(icon: TrayIcon) -> Option<View> {
+    match icon {
+        TrayIcon::Network => Some(View::Network),
+        TrayIcon::Bluetooth => Some(View::Bluetooth),
+        TrayIcon::Speaker => Some(View::Main),
+        TrayIcon::Clock => Some(View::Clock),
+        TrayIcon::Update | TrayIcon::Program(_) => None,
+    }
+}
+
+/// The Settings page an icon's right button opens.
+fn settings_of(icon: TrayIcon) -> Option<Section> {
+    match icon {
+        TrayIcon::Network => Some(Section::Network),
+        TrayIcon::Bluetooth => Some(Section::Bluetooth),
+        TrayIcon::Speaker => Some(Section::Sound),
+        TrayIcon::Clock => Some(Section::DateTime),
+        TrayIcon::Update => Some(Section::Updates),
+        TrayIcon::Program(_) => None,
+    }
+}
+
+const REG_DWORD: u32 = 4;
+
+impl Shell {
+    // ── The icons ────────────────────────────────────────────────────────
+
+    /// The icons shown, left to right, with where each is.
+    pub(super) fn tray_icons(&self) -> Vec<(TrayIcon, Rect)> {
+        let mut icons = Vec::new();
+        if let Some(rect) = self.update_icon_rect() {
+            icons.push((TrayIcon::Update, rect));
+        }
+        if let Some(rect) = self.network_icon_rect() {
+            icons.push((TrayIcon::Network, rect));
+        }
+        if let Some(rect) = self.bluetooth_icon_rect() {
+            icons.push((TrayIcon::Bluetooth, rect));
+        }
+        if let Some(rect) = self.speaker_icon_rect() {
+            icons.push((TrayIcon::Speaker, rect));
+        }
+        icons.extend((0..self.tray.len()).map(|i| (TrayIcon::Program(i), self.tray_icon_rect(i))));
+        if self.login.is_none() {
+            icons.push((TrayIcon::Clock, self.clock_rect()));
+        }
+        icons
+    }
+
+    pub(super) fn tray_icon_rect_of(&self, icon: TrayIcon) -> Option<Rect> {
+        self.tray_icons().into_iter().find(|(i, _)| *i == icon).map(|(_, r)| r)
+    }
+
+    pub(super) fn tray_icon_at(&self, x: i32, y: i32) -> Option<TrayIcon> {
+        self.tray_icons().into_iter().find(|(_, r)| r.contains(x, y)).map(|(i, _)| i)
+    }
+
+    /// An icon's tip: its state in a few words (what a screen reader
+    /// says for it too).
+    pub(super) fn tray_tip(&self, icon: TrayIcon) -> String {
+        match icon {
+            TrayIcon::Update => self.updates.attention().unwrap_or_default(),
+            TrayIcon::Network => network::tray_tip(),
+            TrayIcon::Bluetooth => bluetooth::tray_tip(),
+            TrayIcon::Speaker => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
+            TrayIcon::Program(index) => self.tray.get(index).map(|item| item.tip.clone()).unwrap_or_default(),
+            TrayIcon::Clock => {
+                let t = crate::win32::clock::local_now();
+                self.clock_format().long_date(t.weekday as usize, t.day as i32, (t.month as usize).saturating_sub(1), t.year as i32)
+            }
+        }
+    }
+
+    /// What a screen reader says for what has the keyboard in the
+    /// notification area or its panel, if anything there has it.
+    pub fn spoken(&self) -> Option<String> {
+        if let Some(quick) = &self.quick {
+            return quick.spoken();
+        }
+        let icon = self.tray_focus?;
+        let tip = self.tray_tip(icon);
+        Some(if tip.is_empty() { "Notification area icon".to_owned() } else { format!("{tip}, notification area icon") })
+    }
+
+    // ── The user's choices ───────────────────────────────────────────────
+
+    fn user_key(&self) -> String {
+        self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\")
+    }
+
+    fn quick_key(&self) -> String {
+        format!("{}\\{}", self.user_key(), quick::SAVED)
+    }
+
+    fn dword(path: &str, value: &str) -> Option<u32> {
+        let (_, data) = registry::query(path, value)?;
+        Some(u32::from_le_bytes(data.get(..4)?.try_into().ok()?))
+    }
+
+    /// The user's scale for panels: `LogPixels` under the user's
+    /// `Control Panel\Desktop`, as Windows keeps it (#23 makes the rest of
+    /// the shell follow it).
+    pub(super) fn panel_scale(&self) -> Scale {
+        Scale::from_dpi(Self::dword(&format!("{}\\Control Panel\\Desktop", self.user_key()), "LogPixels"))
+    }
+
+    /// The tiles the user chose, in their order.
+    fn quick_tiles(&self) -> Vec<quick::Tile> {
+        let saved = registry::query(&self.quick_key(), "Tiles").map(|(_, data)| String::from_utf8_lossy(&data).into_owned());
+        quick::tile_order(saved.as_deref())
+    }
+
+    /// Airplane mode (on?), and whether it turned the Bluetooth radio off.
+    pub(super) fn airplane_saved(&self) -> (bool, bool) {
+        let key = self.quick_key();
+        (Self::dword(&key, "AirplaneMode").unwrap_or(0) != 0, Self::dword(&key, "AirplaneBluetooth").unwrap_or(0) != 0)
+    }
+
+    fn save_airplane(&self, on: bool, bluetooth_was_on: bool) {
+        let key = self.quick_key();
+        registry::set(&key, "AirplaneMode", REG_DWORD, &u32::from(on).to_le_bytes());
+        registry::set(&key, "AirplaneBluetooth", REG_DWORD, &u32::from(bluetooth_was_on).to_le_bytes());
+        registry::flush();
+    }
+
+    // ── The panel ────────────────────────────────────────────────────────
+
+    /// The system as the panel shows it, now.
+    fn quick_snapshot(&self) -> Snapshot {
+        let (volume, muted, output) = crate::audio::mixer::with(|m| (m.volume, m.muted, m.hardware().map(str::to_owned)));
+        let t = crate::win32::clock::local_now();
+        let format = self.clock_format();
+        let clock = ClockText {
+            time: format.time_seconds(t.hour as i32, t.minute as i32, t.second as i32),
+            date: format.long_date(t.weekday as usize, t.day as i32, (t.month as usize).saturating_sub(1), t.year as i32),
+        };
+        Snapshot {
+            bluetooth: crate::platform::bluetooth::status(),
+            cards: crate::win32::netcfg::cards(),
+            volume,
+            muted,
+            output,
+            airplane: self.airplane_saved().0,
+            clock,
+        }
+    }
+
+    /// Open the panel on `view`, for `icon` (none: the shortcut's, right
+    /// at the speaker's or the clock's place). `keyboard`: the focus goes
+    /// into it.
+    pub(super) fn open_panel(&mut self, view: View, icon: Option<TrayIcon>, keyboard: bool) {
+        let fallback = if view == View::Clock { TrayIcon::Clock } else { TrayIcon::Speaker };
+        let anchor = icon.or(Some(fallback)).and_then(|i| self.tray_icon_rect_of(i)).unwrap_or_else(|| self.clock_rect());
+        self.menu = None;
+        self.tray_focus = None;
+        let mut quick = Quick::open(view, anchor, self.screen, TASKBAR_HEIGHT, self.panel_scale(), self.quick_snapshot(), self.quick_tiles(), keyboard);
+        quick.read_at = Some(std::time::Instant::now());
+        self.quick = Some(quick);
+        self.quick_root = view;
+    }
+
+    /// Close the panel: `back` gives the keyboard back to the icon it
+    /// came from (Esc after Win+B).
+    pub(super) fn close_panel(&mut self, back: bool) {
+        if self.quick.take().is_some() && back {
+            self.tray_focus = self.quick_return;
+        }
+        self.quick_return = None;
+    }
+
+    /// Open `view`, or close the panel when it is the one open.
+    fn toggle_panel(&mut self, view: View, icon: Option<TrayIcon>, keyboard: bool) {
+        if self.quick.is_some() && self.quick_root == view {
+            self.close_panel(false);
+        } else {
+            self.open_panel(view, icon, keyboard);
+        }
+    }
+
+    /// A click on an icon that opens a panel.
+    pub(super) fn tray_click(&mut self, icon: TrayIcon, button: Button) {
+        if button == Button::Right {
+            self.close_panel(false);
+            if let Some(section) = settings_of(icon) {
+                self.open_settings(section);
+            }
+            return;
+        }
+        if let Some(view) = view_of(icon) {
+            self.quick_return = None;
+            self.toggle_panel(view, Some(icon), false);
+        }
+    }
+
+    /// Read the system again into the open panel.
+    pub(super) fn refresh_panel(&mut self) -> bool {
+        if self.quick.is_none() {
+            return false;
+        }
+        let snap = self.quick_snapshot();
+        self.quick.as_mut().is_some_and(|q| q.show(snap, std::time::Instant::now()))
+    }
+
+    /// Time passed: the open panel reads the system again now and then,
+    /// and says when a radio did not follow. Returns whether it changed.
+    pub(super) fn tick_panel(&mut self, now: std::time::Instant) -> bool {
+        let Some(quick) = &mut self.quick else {
+            return false;
+        };
+        if quick.read_at.is_some_and(|at| now.duration_since(at) < quick::REFRESH) {
+            return quick.tick(now);
+        }
+        let snap = self.quick_snapshot();
+        self.quick.as_mut().is_some_and(|q| q.show(snap, now))
+    }
+
+    /// Do what the panel asked.
+    fn panel_outcome(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Nothing | Outcome::Redraw => {}
+            Outcome::Close => self.close_panel(true),
+            Outcome::Bluetooth(request) => {
+                crate::platform::bluetooth::request(request);
+                bluetooth::forget_tray();
+                self.refresh_panel();
+            }
+            Outcome::Volume { volume, muted } => {
+                crate::audio::mixer::with(|m| m.set_master(volume.clamp(0.0, 1.0), muted));
+                self.refresh_panel();
+            }
+            Outcome::Airplane(on) => {
+                let status = crate::platform::bluetooth::status();
+                let (_, remembered) = self.airplane_saved();
+                let (requests, remember) = quick::airplane(on, &status, remembered);
+                for request in requests {
+                    crate::platform::bluetooth::request(request);
+                }
+                bluetooth::forget_tray();
+                self.save_airplane(on, remember);
+                self.refresh_panel();
+            }
+            Outcome::Settings(section) => {
+                self.close_panel(false);
+                self.open_settings(section);
+                self.focus_settings();
+            }
+            Outcome::AllSettings => {
+                self.close_panel(false);
+                self.open_settings_home();
+                self.focus_settings();
+            }
+        }
+    }
+
+    /// A button press with the panel open: Some when the panel took it (in
+    /// the panel). A press elsewhere closes it and goes on to what is
+    /// there, but on an icon that opens a panel the icon's click decides.
+    pub(super) fn panel_down(&mut self, x: i32, y: i32, button: Button) -> Option<PointerOutcome> {
+        let quick = self.quick.as_mut()?;
+        if quick.rect.contains(x, y) {
+            if button == Button::Left {
+                let outcome = quick.press(x, y, std::time::Instant::now());
+                self.panel_outcome(outcome);
+            }
+            return Some(PointerOutcome::Handled);
+        }
+        if !self.tray_icon_at(x, y).is_some_and(|icon| view_of(icon).is_some()) {
+            self.close_panel(false);
+        }
+        None
+    }
+
+    /// The pointer moved: the volume's knob, if held, and what is under
+    /// the pointer. Whether the panel changed.
+    pub(super) fn panel_move(&mut self, x: i32, y: i32) -> bool {
+        let Some(quick) = self.quick.as_mut() else {
+            return false;
+        };
+        if let Some(outcome) = quick.drag(x) {
+            self.panel_outcome(outcome);
+            return true;
+        }
+        quick.hover(x, y)
+    }
+
+    /// The button let go: the knob too.
+    pub(super) fn panel_up(&mut self) -> bool {
+        self.quick.as_mut().is_some_and(|q| std::mem::take(&mut q.dragging))
+    }
+
+    /// A key with the panel open (it has the keyboard).
+    pub(super) fn panel_key(&mut self, key: Key, mods: Mods) -> bool {
+        let Some(quick) = self.quick.as_mut() else {
+            return false;
+        };
+        let outcome = quick.key(key, mods, std::time::Instant::now());
+        self.panel_outcome(outcome);
+        true
+    }
+
+    pub(super) fn paint_panel(&self, p: &mut Painter<'_>) {
+        if let Some(quick) = &self.quick {
+            quick.paint(p);
+        }
+    }
+
+    // ── The keyboard ─────────────────────────────────────────────────────
+
+    /// A key with the logo key held: the notification area's shortcuts.
+    pub(super) fn logo_shortcut(&mut self, key: Key, mods: Mods) -> bool {
+        if self.login.is_some() || self.dialog.is_some() {
+            return false;
+        }
+        match key {
+            Key::Char('a' | 'A') if !mods.alt => {
+                self.quick_return = None;
+                if self.quick.is_some() && self.quick_root != View::Clock {
+                    self.close_panel(false);
+                } else {
+                    self.open_panel(View::Main, None, true);
+                }
+                true
+            }
+            Key::Char('d' | 'D') if mods.alt => {
+                self.quick_return = None;
+                self.toggle_panel(View::Clock, Some(TrayIcon::Clock), true);
+                true
+            }
+            Key::Char('b' | 'B') if !mods.alt => {
+                self.close_panel(false);
+                self.menu = None;
+                self.tray_focus = self.tray_icons().first().map(|(icon, _)| *icon);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A key with an icon of the notification area focused (Win+B).
+    pub(super) fn tray_key(&mut self, key: Key, _mods: Mods) -> bool {
+        let icons: Vec<TrayIcon> = self.tray_icons().into_iter().map(|(icon, _)| icon).collect();
+        let Some(at) = self.tray_focus.and_then(|focus| icons.iter().position(|i| *i == focus)) else {
+            self.tray_focus = None;
+            return false;
+        };
+        match key {
+            Key::Left | Key::Up => self.tray_focus = Some(icons[at.saturating_sub(1)]),
+            Key::Right | Key::Down => self.tray_focus = Some(icons[(at + 1).min(icons.len() - 1)]),
+            Key::Home => self.tray_focus = icons.first().copied(),
+            Key::End => self.tray_focus = icons.last().copied(),
+            Key::Escape | Key::Tab => self.tray_focus = None,
+            Key::Enter | Key::Char(' ') => {
+                let icon = icons[at];
+                match (icon, view_of(icon)) {
+                    (_, Some(view)) => {
+                        self.open_panel(view, Some(icon), true);
+                        self.quick_return = Some(icon);
+                    }
+                    (TrayIcon::Update, None) => {
+                        self.tray_focus = None;
+                        self.toast = None;
+                        self.open_settings(Section::Updates);
+                        self.focus_settings();
+                    }
+                    // A program's icon: its program answers clicks (#500
+                    // gives it the keyboard's NIN_KEYSELECT).
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+}

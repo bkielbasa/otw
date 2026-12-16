@@ -29,15 +29,18 @@ pub mod icons;
 pub mod launch;
 pub mod login;
 pub mod network;
+pub mod panel;
 pub mod personalise;
 pub mod popup;
 pub mod power;
+pub mod quick;
 pub mod search;
 pub mod settings;
 pub mod setup;
 pub mod sound;
 pub mod taskmgr;
 mod tasks;
+mod tray;
 pub mod updates;
 pub mod users;
 pub mod volume;
@@ -120,6 +123,8 @@ pub struct Mods {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
+    /// The Windows logo key (its shortcuts: Win+A, Win+B, Win+Alt+D).
+    pub logo: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -597,8 +602,15 @@ pub struct Shell {
     waited: Vec<u32>,
     /// The registry's changes the Apps page has shown.
     apps_generation: u64,
-    /// The volume panel over the speaker in the notification area.
-    volume_flyout: Option<sound::Flyout>,
+    /// The panel a notification-area icon opened (`quick`).
+    quick: Option<quick::Quick>,
+    /// The page it was opened on (its icon, or shortcut, closes it again).
+    quick_root: quick::View,
+    /// The icon the keyboard was on when it opened the panel (Esc goes
+    /// back there).
+    quick_return: Option<tray::TrayIcon>,
+    /// The notification-area icon with the keyboard (Win+B).
+    tray_focus: Option<tray::TrayIcon>,
     /// Keeping the master volume across restarts.
     volume_saver: sound::Saver,
 }
@@ -884,7 +896,10 @@ impl Shell {
             closing: Vec::new(),
             waited: Vec::new(),
             apps_generation: 0,
-            volume_flyout: None,
+            quick: None,
+            quick_root: quick::View::Main,
+            quick_return: None,
+            tray_focus: None,
             volume_saver: sound::Saver::default(),
         };
         shell.refresh();
@@ -920,6 +935,8 @@ impl Shell {
         self.menu = None;
         self.dialog = None;
         self.rename = None;
+        self.quick = None;
+        self.tray_focus = None;
     }
 
     /// The first-account, log-on or locked screen is up (the desktop and
@@ -1197,6 +1214,7 @@ impl Shell {
     pub fn set_screen(&mut self, width: i32, height: i32) {
         if self.screen != (width, height) {
             self.screen = (width, height);
+            self.quick = None;
             if let Some(window) = &mut self.settings {
                 window.fit_screen((width, height));
             }
@@ -1327,7 +1345,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus
+        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some()
     }
 
     pub fn explorer_path(&self) -> Option<String> {
@@ -2941,6 +2959,8 @@ impl Shell {
 
     fn open_menu(&mut self, owner: MenuOwner, at: Option<(i32, i32)>, highlight_first: bool) {
         self.commit_rename();
+        self.quick = None;
+        self.tray_focus = None;
         if owner == MenuOwner::Start {
             self.open_start(String::new());
             if highlight_first {
@@ -3359,6 +3379,7 @@ impl Shell {
         let mut changed = self.refresh_firewall();
         changed |= self.poll_wallpaper();
         changed |= self.tick_settings();
+        changed |= self.tick_panel(Instant::now());
         changed |= self.tick_updates();
         changed |= self.tick_tasks();
         // Folders and pages programs asked for (not over the log-on
@@ -3565,8 +3586,9 @@ impl Shell {
             self.job_down(x, y, button);
             return PointerOutcome::Handled;
         }
-        if self.volume_flyout_down(x, y, button == Button::Left) {
-            return PointerOutcome::Handled;
+        self.tray_focus = None;
+        if let Some(outcome) = self.panel_down(x, y, button) {
+            return outcome;
         }
         if let Some(open) = &mut self.menu {
             if open.menu.contains(x, y) {
@@ -3652,16 +3674,8 @@ impl Shell {
             self.open_settings(settings::Section::Updates);
             return PointerOutcome::Handled;
         }
-        if self.network_icon_rect().is_some_and(|r| r.contains(x, y)) {
-            self.open_settings(settings::Section::Network);
-            return PointerOutcome::Handled;
-        }
-        if self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)) {
-            self.open_settings(settings::Section::Bluetooth);
-            return PointerOutcome::Handled;
-        }
-        if self.speaker_icon_rect().is_some_and(|r| r.contains(x, y)) {
-            self.speaker_click(button == Button::Left);
+        if let Some(icon) = self.tray_icon_at(x, y).filter(|icon| tray::view_of(*icon).is_some()) {
+            self.tray_click(icon, button);
             return PointerOutcome::Handled;
         }
         if let Some(index) = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y)) {
@@ -3810,7 +3824,7 @@ impl Shell {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
-        if self.volume_flyout_up() {
+        if self.panel_up() {
             return PointerOutcome::Handled;
         }
         // Files dragged out of a ZIP file, dropped on the desktop.
@@ -3954,7 +3968,7 @@ impl Shell {
         if self.secure_shown() {
             return false;
         }
-        if self.volume_flyout_drag(x) {
+        if self.panel_move(x, y) {
             return true;
         }
         // Tooltips over the notification area.
@@ -4119,8 +4133,20 @@ impl Shell {
             let request = login.key(key, mods);
             return self.login_request(request);
         }
-        if key == Key::Escape && self.volume_flyout.take().is_some() {
-            return true;
+        // The logo key's shortcuts, whoever has the keyboard.
+        if mods.logo && key != Key::Logo {
+            return self.logo_shortcut(key, mods);
+        }
+        if self.dialog.is_some() || self.menu.is_some() {
+            self.quick = None;
+            self.tray_focus = None;
+        }
+        let system_key = key == Key::Logo || (key == Key::Escape && mods.ctrl);
+        if self.quick.is_some() && !system_key {
+            return self.panel_key(key, mods);
+        }
+        if self.tray_focus.is_some() && !system_key {
+            return self.tray_key(key, mods);
         }
         // Ctrl+Shift+Esc: Task Manager, whoever has the keyboard.
         if key == Key::Escape && mods.ctrl && mods.shift {
@@ -4128,6 +4154,8 @@ impl Shell {
             return true;
         }
         if key == Key::Logo || (key == Key::Escape && mods.ctrl) {
+            self.quick = None;
+            self.tray_focus = None;
             if self
                 .menu
                 .as_ref()
@@ -4427,7 +4455,7 @@ impl Shell {
                 }
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
-                self.paint_volume_flyout(&mut p);
+                self.paint_panel(&mut p);
                 if let Some(toast) = &self.toast {
                     updates::paint_toast(&mut p, toast, self.screen);
                 }
@@ -4868,7 +4896,18 @@ impl Shell {
                 .unwrap_or_default(),
             None => String::new(),
         };
-        if let (false, Some((x, _))) = (tip.is_empty(), self.hover) {
+        // The icon with the keyboard (Win+B): a ring, and its tip.
+        let focused = self.tray_focus.and_then(|icon| Some((self.tray_tip(icon), self.tray_icon_rect_of(icon)?)));
+        if let Some((_, rect)) = &focused {
+            panel::ring(p, *rect, panel::Scale::NORMAL);
+        }
+        let (tip, at) = match focused {
+            Some((tip, rect)) => (tip, Some((rect.left + rect.width() / 2, rect.top))),
+            // No tip over an open panel.
+            None if self.quick.is_some() => (String::new(), None),
+            None => (tip, self.hover),
+        };
+        if let (false, Some((x, _))) = (tip.is_empty(), at) {
             let text = bytes(&tip);
             let width = text_width(&text) + 16;
             let left = (x - width / 2).clamp(2, self.screen.0 - width - 2);

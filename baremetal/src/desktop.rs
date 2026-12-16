@@ -30,6 +30,8 @@ struct Input8042 {
     mouse: crate::ps2mouse::Packets,
     /// Modifiers and lock keys held (`keymap`).
     keyboard: crate::keymap::Keyboard,
+    /// The logo key: Start alone, the shell's shortcuts with a key.
+    logo: crate::keymap::LogoKey,
     extended: bool,
 }
 
@@ -224,6 +226,7 @@ pub fn run(system: &System) -> ! {
             buttons: 0,
             mouse: crate::ps2mouse::Packets::new(io::ps2_mouse_id()),
             keyboard: crate::keymap::Keyboard::default(),
+            logo: crate::keymap::LogoKey::default(),
             extended: false,
         },
         frame: Surface::new(width as i32, height as i32, 24),
@@ -1090,10 +1093,14 @@ impl Desktop {
             }
             return !released;
         }
-        // The logo key opens (or closes) the Menu button's menu
-        // whoever has the keyboard; programs see neither edge.
-        if extended && matches!(scan, 0x5B | 0x5C) {
-            return !released && self.shell.key(Key::Logo, mods);
+        // The logo key opens (or closes) the Menu button's menu when let
+        // go alone, and with a key is the shell's shortcut (Win+A, Win+B,
+        // Win+Alt+D), whoever has the keyboard; programs see neither.
+        match self.input.logo.key(&self.input.keyboard, scan, extended, released) {
+            crate::keymap::Logo::Pass => {}
+            crate::keymap::Logo::Swallow => return false,
+            crate::keymap::Logo::Start => return self.shell.key(Key::Logo, mods),
+            crate::keymap::Logo::Shortcut(key) => return self.shell.key(key, mods),
         }
         // Ctrl+Shift+Esc opens Task Manager, whoever has the keyboard.
         if scan == 0x01 && mods.ctrl && mods.shift {
