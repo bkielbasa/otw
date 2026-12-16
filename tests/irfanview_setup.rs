@@ -1,6 +1,6 @@
 //! The IrfanView 4.76 32-bit installer (a Unicode MFC wizard) installs: the
 //! wizard pages are clicked through, the payload zip is unpacked into
-//! `C:\Program Files\IrfanView` (the registry's program files folder), the INI file is written and the Start Menu shortcuts are
+//! `C:\Program Files (x86)\IrfanView` (the 32-bit registry view's program files folder, as on 64-bit Windows, #483), the INI file is written and the Start Menu shortcuts are
 //! saved through IShellLinkW / IPersistFile.
 //!
 //! Then the installed IrfanView starts with a picture on its command line
@@ -80,7 +80,7 @@ fn irfanview_installs_and_shows_a_picture() {
     .unwrap();
     assert_eq!(vm.run().expect("setup exits cleanly").exit_code, 0);
 
-    let install = drive.join("Program Files/IrfanView");
+    let install = drive.join("Program Files (x86)/IrfanView");
     for file in ["i_view32.exe", "iv_uninstall.exe", "i_view32.chm", "Plugins/Effects.dll", "Languages/Deutsch.dll"] {
         assert!(install.join(file).is_file(), "{file} was not installed");
     }
@@ -102,7 +102,7 @@ fn irfanview_installs_and_shows_a_picture() {
 
     let menu = drive.join("WINDOWS/Start Menu/Programs/IrfanView");
     let link = otw_vm::win32::lnk::read(&fs::read(menu.join("IrfanView - Thumbnails.lnk")).unwrap()).unwrap();
-    assert_eq!(link.target, "C:\\Program Files\\IrfanView\\i_view32.exe");
+    assert_eq!(link.target, "C:\\Program Files (x86)\\IrfanView\\i_view32.exe");
     assert_eq!(link.arguments, "/thumbs");
     let links = fs::read_dir(&menu).unwrap().count();
     assert_eq!(links, 9);
@@ -116,10 +116,10 @@ fn irfanview_installs_and_shows_a_picture() {
     let vm = Vm::with_modules_shared(
         vec![("i_view32.exe".into(), image)],
         shared.clone(),
-        "\"C:\\Program Files\\IrfanView\\i_view32.exe\" C:\\PICTURE.BMP".into(),
+        "\"C:\\Program Files (x86)\\IrfanView\\i_view32.exe\" C:\\PICTURE.BMP".into(),
     )
     .unwrap();
-    vm.set_program_path(b"C:\\Program Files\\IrfanView\\i_view32.exe");
+    vm.set_program_path(b"C:\\Program Files (x86)\\IrfanView\\i_view32.exe");
     assert_eq!(vm.run().expect("IrfanView exits cleanly").exit_code, 0);
     let state = shared.borrow();
     let main = state

@@ -127,6 +127,7 @@ fn firefox_installs_silently_and_uninstalls() {
     assert_eq!(code, 0);
     assert_installed(&drive);
     assert!(!drive.join("Program Files/Mozilla Maintenance Service").exists());
+    assert!(!drive.join("Program Files (x86)/Mozilla Maintenance Service").exists());
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     assert!(!apps.iter().any(|a| a.name.contains("Maintenance Service")), "{apps:?}");
 

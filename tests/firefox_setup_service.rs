@@ -30,7 +30,9 @@ use otw_vm::{vm::{NestedLauncher, Vm}, win32::SharedState};
 
 const NAME: &str = "Firefox Setup.exe";
 const SERVICE_KEY: &str = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\MozillaMaintenance";
-const SERVICE_DIR: &str = "Program Files/Mozilla Maintenance Service";
+/// The 32-bit installer puts the service in its program files folder,
+/// Program Files (x86), as on 64-bit Windows (#483).
+const SERVICE_DIR: &str = "Program Files (x86)/Mozilla Maintenance Service";
 
 fn installer() -> Option<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

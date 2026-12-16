@@ -68,7 +68,9 @@ fn notepadpp_installs_and_finish_closes_setup() {
     assert_eq!(vm.run().expect("setup exits cleanly").exit_code, 0);
     assert_eq!(shared.borrow().gui.idle_exits, 0, "Finish ended the installer, not the end of the script");
 
-    let install = drive.join("Program Files/Notepad++");
+    // The 32-bit Notepad++: in Program Files (x86), as on 64-bit Windows
+    // (#483).
+    let install = drive.join("Program Files (x86)/Notepad++");
     for file in ["notepad++.exe", "change.log", "langs.model.xml", "stylers.model.xml"] {
         assert!(install.join(file).is_file(), "{file} was not installed");
     }

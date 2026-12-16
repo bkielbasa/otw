@@ -23,7 +23,8 @@ use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 use otw_vm::{kernel::pe::PeImage, vm::{NestedLauncher, Vm}, win32::SharedState};
 
 const NPP_SETUP: &str = "npp.8.9.9.1.Installer.exe";
-const NPP: &str = "C:\\Program Files\\Notepad++\\notepad++.exe";
+/// The 32-bit Notepad++ installs into Program Files (x86) (#483).
+const NPP: &str = "C:\\Program Files (x86)\\Notepad++\\notepad++.exe";
 
 fn find(name: &str) -> Option<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -56,7 +57,7 @@ fn drive(name: &str) -> (PathBuf, bool) {
 /// focus, and Enter presses the default button, Finish (#36): NSIS's
 /// wizard is a dialog whose pages are dialogs inside it.
 fn install_notepadpp(setup: &PathBuf, drive: &std::path::Path) {
-    if drive.join("Program Files/Notepad++/notepad++.exe").is_file() {
+    if drive.join("Program Files (x86)/Notepad++/notepad++.exe").is_file() {
         return;
     }
     std::env::set_var("OTW_IDLE_EXIT", "3");
@@ -74,7 +75,7 @@ fn install_notepadpp(setup: &PathBuf, drive: &std::path::Path) {
     vm.set_program_path(format!("C:\\{NPP_SETUP}").as_bytes());
     assert_eq!(vm.run().expect("setup exits cleanly").exit_code, 0);
     assert_eq!(shared.borrow().gui.idle_exits, 0, "Enter pressed Finish, not the end of the script");
-    assert!(drive.join("Program Files/Notepad++/notepad++.exe").is_file());
+    assert!(drive.join("Program Files (x86)/Notepad++/notepad++.exe").is_file());
 }
 
 /// Run `path` with the scripted input `input`: its exit code and whether
