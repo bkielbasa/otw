@@ -2734,8 +2734,8 @@ fn is_combo(ctx: &ApiContext, hwnd: u32) -> bool {
         .unwrap_or(false)
 }
 
-fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
-    is_combo_class(&w.class)
+pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
+    w.combo || is_combo_class(&w.class)
 }
 
 fn listbox_proc(
@@ -3205,6 +3205,13 @@ fn combo_proc(
     wparam: u32,
     lparam: u32,
 ) -> u32 {
+    // A window the combo's procedure runs for is a combo box, whatever
+    // its class: WinForms' `WindowsForms10.COMBOBOX.app...` has a managed
+    // procedure that passes on to this one through CallWindowProc (#557,
+    // #558).
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.combo = true;
+    }
     let has_strings =
         window_style(ctx, hwnd) & 0x30 != 0x10 || window_style(ctx, hwnd) & 0x200 != 0;
     // Map CB_* to LB_* equivalents.
@@ -5750,7 +5757,7 @@ pub fn dispatch(
                 .window(item)
                 .map(|w| {
                     if w.class.eq_ignore_ascii_case("Edit")
-                        || is_combo_class(&w.class)
+                        || is_combo_window(w)
                     {
                         w.text.clone()
                     } else {
@@ -6980,6 +6987,41 @@ mod tests {
                 assert!((left + width - 4..=left + width).contains(&end), "{face}: {name}'s text ends at {end}, {width} pixels from {left}");
             }
         }
+    }
+
+    /// #557, #558: WinForms' ComboBox is a window of its own class
+    /// (`WindowsForms10.COMBOBOX.app...`, a managed procedure passing on
+    /// to the combo's through CallWindowProc) in CBS_DROPDOWNLIST (3),
+    /// whose bit 2 is LBS_SORT's: taken for a list box, its CB_ADDSTRINGs
+    /// were sorted, and its WS_VSCROLL drew a bar beside its field. The
+    /// combo's procedure makes it a combo: it keeps the order items come
+    /// in unless CBS_SORT (0x100), CB_SETCURSEL shows the item its list
+    /// highlights, and it has no scroll bar of its own.
+    #[test]
+    fn a_superclassed_drop_down_list_combo_keeps_its_items_in_order() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        for (hwnd, sort) in [(0x31, 0), (0x32, 0x100)] {
+            // WS_VSCROLL | CBS_HASSTRINGS | CBS_AUTOHSCROLL | CBS_DROPDOWNLIST.
+            let style = WS_CHILD | user::WS_VSCROLL | 0x200 | 0x40 | 3 | sort;
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "WindowsForms10.COMBOBOX.app.0.141b42a_r8_ad1".into(), style, width: 220, height: 21, visible: true, ..Default::default() });
+            assert_eq!(combo_proc(&ctx, &mut memory, hwnd, 0x0146, 0, 0), 0); // CB_GETCOUNT: its first message
+            for (at, text) in [(0x1000, "Wil mm\0"), (0x1100, "Second item\0"), (0x1200, "Third\0")] {
+                memory.write_bytes(at, text.as_bytes()).unwrap();
+                combo_proc(&ctx, &mut memory, hwnd, 0x0143, 0, at); // CB_ADDSTRING
+            }
+            assert_eq!(combo_proc(&ctx, &mut memory, hwnd, 0x014E, 0, 0), 0); // CB_SETCURSEL
+        }
+        let state = |hwnd: u32| {
+            let shared = ctx.shared.borrow();
+            let w = shared.gui.window(hwnd).unwrap();
+            let items: Vec<String> = w.control.items.iter().map(|(t, _)| String::from_utf8_lossy(t).into_owned()).collect();
+            (items, w.control.selected, String::from_utf8_lossy(&w.text).into_owned())
+        };
+        assert_eq!(state(0x31), (vec!["Wil mm".into(), "Second item".into(), "Third".into()], 0, "Wil mm".into()), "in the order added");
+        assert_eq!(state(0x32), (vec!["Second item".into(), "Third".into(), "Wil mm".into()], 0, "Second item".into()), "CBS_SORT");
+        let window = ctx.shared.borrow().gui.window(0x31).cloned().unwrap();
+        assert_eq!(user::nc_insets(&window).2, 0, "no scroll bar beside the field");
     }
 
     /// #546: a combo box's drop-down list draws its items in the combo's

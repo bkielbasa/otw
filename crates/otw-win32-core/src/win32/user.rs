@@ -285,7 +285,7 @@ pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// A window's style as far as its own scroll bars go: a combo box passes
 /// WS_VSCROLL/WS_HSCROLL on to its drop-down list and shows none itself.
 fn scroll_style(window: &GuestWindow) -> u32 {
-    if crate::win32::controls::is_combo_class(&window.class) {
+    if crate::win32::controls::is_combo_window(window) {
         window.style & !(WS_VSCROLL | WS_HSCROLL)
     } else {
         window.style
@@ -2255,7 +2255,8 @@ pub fn create_window(
         return 0;
     }
     let (mut x, mut y, mut width, mut height) = (params.x, params.y, params.width, params.height);
-    if let Some(closed) = closed_combo_height(&class_record.name, style) {
+    let combo = combo_class(ctx, &class_record.name, class_record.wndproc);
+    if let Some(closed) = closed_combo_height(combo, style) {
         height = closed;
     }
     if !child {
@@ -2324,6 +2325,7 @@ pub fn create_window(
             hwnd,
             thread: memory.current_thread(),
             class: class_record.name.clone(),
+            combo,
             title: crate::win32::unicode::ansi_to_string(&params.title),
             parent: parent_hwnd,
             x,
@@ -3165,9 +3167,16 @@ fn focus_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u3
 #[allow(clippy::too_many_arguments)]
 /// A drop-down combo box's window is its edit field only: the height it is
 /// given sets how far its list drops down.
-fn closed_combo_height(class: &str, style: u32) -> Option<i32> {
+fn closed_combo_height(combo: bool, style: u32) -> Option<i32> {
     const CBS_DROPDOWN: u32 = 2;
-    (crate::win32::controls::is_combo_class(class) && style & 3 >= CBS_DROPDOWN).then_some(21)
+    (combo && style & 3 >= CBS_DROPDOWN).then_some(21)
+}
+
+/// A window of class `class`, whose procedure is `class_proc`, is a combo
+/// box: a ComboBox, or a class a program made from it with the combo's
+/// procedure (WinForms' superclass `WindowsForms10.COMBOBOX.app...`, #557).
+fn combo_class(ctx: &ApiContext, class: &str, class_proc: u32) -> bool {
+    crate::win32::controls::is_combo_class(class) || ctx.procs.get(&class_proc).is_some_and(|name| name == "OTW_ComboBoxProc")
 }
 
 /// The widest and tallest a window is: SetWindowPos and CreateWindowEx
@@ -3214,8 +3223,8 @@ pub fn set_window_pos(
         new = Rect::sized(x, y, new.width(), new.height());
     }
     if flags & SWP_NOSIZE == 0 {
-        let class = ctx.shared.borrow().gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
-        let cy = closed_combo_height(&class, style).unwrap_or(cy);
+        let combo = ctx.shared.borrow().gui.window(hwnd).is_some_and(crate::win32::controls::is_combo_window);
+        let cy = closed_combo_height(combo, style).unwrap_or(cy);
         new = Rect::sized(new.left, new.top, cx.clamp(0, WINDOW_SIZE_LARGEST), cy.clamp(0, WINDOW_SIZE_LARGEST));
     }
     // WM_WINDOWPOSCHANGING lets the window adjust the new placement.
@@ -9060,6 +9069,38 @@ mod tests {
         crate::win32::kobj::with(|k| k.add_window(unnoted, b));
         assert_eq!(window_owner(&asker, unnoted), (b, first));
         crate::win32::kobj::with(|k| k.end(b, 0));
+    }
+
+    /// #557, #558: WinForms makes its ComboBox of a superclass of
+    /// COMBOBOX (`WindowsForms10.COMBOBOX.app...`, the combo's procedure)
+    /// with WS_VSCROLL for its drop-down list. The window is a combo box
+    /// all the same: closed to its field's height, and no scroll bar of
+    /// its own (the field keeps its whole width and the point right of it
+    /// is no HTVSCROLL).
+    #[test]
+    fn a_superclassed_combo_box_is_a_combo_box_and_shows_no_scroll_bar() {
+        const COMBO_PROC: u32 = 0x7F00_0100;
+        let ctx = ApiContext {
+            procs: std::rc::Rc::new([(COMBO_PROC, "OTW_ComboBoxProc".to_string())].into_iter().collect()),
+            builtin: std::rc::Rc::new([("OTW_ComboBoxProc".to_string(), COMBO_PROC)].into_iter().collect()),
+            ..ApiContext::default()
+        };
+        let class = "WindowsForms10.COMBOBOX.app.0.141b42a_r8_ad1";
+        ctx.shared.borrow_mut().gui.classes.push(crate::win32::GuestClass { name: class.into(), wndproc: COMBO_PROC, atom: 0xC124, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x20, class: "Form".into(), width: 500, height: 400, visible: true, ..Default::default() });
+        let mut memory = Sparse::default();
+        // WS_VSCROLL | CBS_HASSTRINGS | CBS_AUTOHSCROLL | CBS_DROPDOWNLIST.
+        let style = WS_CHILD | WS_VSCROLL | 0x200 | 0x40 | 3;
+        let hwnd = create_window(&ctx, &mut memory, CreateParams { class: class.into(), style, parent: 0x20, width: 220, height: 106, ..CreateParams::default() });
+        assert_ne!(hwnd, 0);
+        let window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+        assert!(window.combo, "a combo box");
+        assert_eq!(window.height, 21, "closed to its field");
+        assert_eq!(nc_insets(&window).2, 0, "no scroll bar right of the field");
+        assert_ne!(nc_hit_test(&window, window.width - 2, 10), HTVSCROLL);
+        // A plain window of a class of its own with WS_VSCROLL keeps its bar.
+        let plain = GuestWindow { class: "Mine".into(), style: WS_CHILD | WS_VSCROLL, width: 220, height: 106, ..Default::default() };
+        assert_eq!(nc_insets(&plain).2, SCROLL_SIZE);
     }
 
     /// A process that registered `class` (its procedure the progress

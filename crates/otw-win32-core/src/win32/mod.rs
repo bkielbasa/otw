@@ -455,6 +455,10 @@ pub struct GuestWindow {
     /// (0: any thread).
     pub thread: u32,
     pub class: String,
+    /// A combo box: of the ComboBox class, or of one a program made from
+    /// it (WinForms' `WindowsForms10.COMBOBOX.app...` superclass, whose
+    /// window procedure is the built-in combo's, #557, #558).
+    pub combo: bool,
     pub title: String,
     pub parent: u32,
     pub x: i32,
