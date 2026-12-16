@@ -287,6 +287,12 @@ const SAFE_FOLDER_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 /// the installers: in the Windows folder's Temp, made with
 /// [`SAFE_FOLDER_SDDL`] from the start. A folder of that name that is
 /// there already (someone made it first) is never used.
+///
+/// The DACL is what protects it, on Windows and on OTW alike: OTW holds
+/// every token to it (#530) and keeps it on the drive across restarts and
+/// renames (#536), so a folder made this way under `C:\ProgramData` would
+/// be as safe. The Windows folder's Temp stays: only administrators may
+/// make anything there in the first place, by place as well as by DACL.
 fn safe_folder() -> Result<PathBuf> {
     let mut buf = [0u16; 260];
     // SAFETY: buf has the room its length says.
