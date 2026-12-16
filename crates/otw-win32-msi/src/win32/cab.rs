@@ -672,6 +672,7 @@ impl Lzx {
         let mut aligned = Huffman::new(&[0]);
         let intel_filesize = if bits.bits(1) == 1 { bits.bits(32) as i64 } else { 0 };
         let mut intel_position = 0i64;
+        let mut frame_index = 0usize;
         let main_count = 256 + self.position_slots * 8;
         for &frame_size in frames {
             let mut frame_left = frame_size;
@@ -792,22 +793,8 @@ impl Lzx {
             }
             // The frame's output, with CALL targets translated back.
             let mut frame: Vec<u8> = (0..frame_size).map(|i| window[(frame_start + i) & (window_size - 1)]).collect();
-            if intel_filesize != 0 && frame_size > 10 {
-                let mut i = 0usize;
-                while i < frame_size - 10 {
-                    if frame[i] != 0xE8 {
-                        i += 1;
-                        continue;
-                    }
-                    let current = intel_position + i as i64;
-                    let absolute = i32::from_le_bytes([frame[i + 1], frame[i + 2], frame[i + 3], frame[i + 4]]) as i64;
-                    if absolute >= -current && absolute < intel_filesize {
-                        let relative = if absolute >= 0 { absolute - current } else { absolute + intel_filesize };
-                        frame[i + 1..i + 5].copy_from_slice(&(relative as i32).to_le_bytes());
-                    }
-                    i += 5;
-                }
-            }
+            undo_e8(&mut frame, frame_index, intel_position, intel_filesize);
+            frame_index += 1;
             intel_position += frame_size as i64;
             if !sink(&frame)? {
                 return Ok(());
@@ -816,6 +803,36 @@ impl Lzx {
             bits.align16();
         }
         Ok(())
+    }
+}
+
+/// The frames after which LZX translates no more CALL targets: the first
+/// 1 GB of a stream (32768 frames of 32 KB), as Microsoft's compressor
+/// does. LibreOffice's one cabinet folder unpacks to 1.5 GB: every CALL
+/// in the last third of it (the Visual C++ runtime among them) was
+/// "translated back" from a target never translated, and msvcp140.dll's
+/// export table came out broken (#482).
+const LZX_E8_FRAMES: usize = 32768;
+
+/// Undo LZX's E8 (x86 CALL) preprocessing in one frame of output, frame
+/// number `frame_index`, whose first byte is at `position` of the stream.
+fn undo_e8(frame: &mut [u8], frame_index: usize, position: i64, filesize: i64) {
+    if filesize == 0 || frame.len() <= 10 || frame_index >= LZX_E8_FRAMES {
+        return;
+    }
+    let mut i = 0usize;
+    while i < frame.len() - 10 {
+        if frame[i] != 0xE8 {
+            i += 1;
+            continue;
+        }
+        let current = position + i as i64;
+        let absolute = i32::from_le_bytes([frame[i + 1], frame[i + 2], frame[i + 3], frame[i + 4]]) as i64;
+        if absolute >= -current && absolute < filesize {
+            let relative = if absolute >= 0 { absolute - current } else { absolute + filesize };
+            frame[i + 1..i + 5].copy_from_slice(&(relative as i32).to_le_bytes());
+        }
+        i += 5;
     }
 }
 
@@ -963,5 +980,40 @@ mod tests {
         })
         .unwrap();
         assert_eq!(frames, [b"abc".to_vec(), b"defg".to_vec()]);
+    }
+
+    /// #482: CALL targets are translated back in the first 32768 frames
+    /// (1 GB) of a stream only; a CALL after that was stored as it is.
+    #[test]
+    fn lzx_translates_calls_in_the_first_gigabyte_only() {
+        let call = |target: i32| {
+            let mut frame = vec![0x90u8; 32];
+            frame[4] = 0xE8;
+            frame[5..9].copy_from_slice(&target.to_le_bytes());
+            frame
+        };
+        let filesize = 12_000_000;
+        // In the first frame: absolute 0x1000 at position 4 is relative 0xFFC.
+        let mut first = call(0x1000);
+        undo_e8(&mut first, 0, 0, filesize);
+        assert_eq!(first, call(0x1000 - 4));
+        // The last frame of the first gigabyte still translates.
+        let position = (LZX_E8_FRAMES as i64 - 1) * 0x8000;
+        let mut last = call(0x1000);
+        undo_e8(&mut last, LZX_E8_FRAMES - 1, position, filesize);
+        assert_eq!(last, call((0x1000 - (position + 4)) as i32));
+        // After it, the bytes are left as they are.
+        for index in [LZX_E8_FRAMES, LZX_E8_FRAMES + 16000] {
+            let mut late = call(0x1000);
+            undo_e8(&mut late, index, index as i64 * 0x8000, filesize);
+            assert_eq!(late, call(0x1000), "frame {index}");
+        }
+        // No translation without a file size, or in a frame of 10 bytes.
+        let mut off = call(0x1000);
+        undo_e8(&mut off, 0, 0, 0);
+        assert_eq!(off, call(0x1000));
+        let mut short = call(0x1000)[..10].to_vec();
+        undo_e8(&mut short, 0, 0, filesize);
+        assert_eq!(short, call(0x1000)[..10]);
     }
 }

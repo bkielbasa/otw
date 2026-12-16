@@ -53,7 +53,10 @@ fn libreoffice_installs_through_msiexec_after_the_user_agrees_to_elevate() {
         eprintln!("the installer did not finish in 20 minutes");
         std::process::exit(1);
     });
-    let drive = std::env::temp_dir().join(format!("otw-libreoffice-{}", std::process::id()));
+    // OTW_LIBREOFFICE_DRIVE keeps the installed drive there (to start
+    // LibreOffice from it afterwards).
+    let keep = std::env::var_os("OTW_LIBREOFFICE_DRIVE").map(PathBuf::from);
+    let drive = keep.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("otw-libreoffice-{}", std::process::id())));
     let _ = fs::remove_dir_all(&drive);
     fs::create_dir_all(&drive).unwrap();
     accounts(&drive);
@@ -87,12 +90,24 @@ fn libreoffice_installs_through_msiexec_after_the_user_agrees_to_elevate() {
     // The whole of mergedlo.dll, from the one cabinet folder the package's
     // files are in.
     assert!(fs::metadata(program.join("mergedlo.dll")).unwrap().len() > 50 << 20);
+    // The Visual C++ runtime, both of them, from the last third of the
+    // 1.5 GB cabinet folder, where LZX translates no CALLs (#482): their
+    // export tables are whole.
+    for dir in ["WINDOWS/SYSTEM", "WINDOWS/SysWOW64"] {
+        let path = drive.join(dir).join("msvcp140.dll");
+        let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        if let Err(e) = otw_vm::kernel::pe::PeImage::parse(bytes) {
+            panic!("{}: {e}", path.display());
+        }
+    }
     // Cached without its cabinet, as Windows Installer caches it.
     let cached: Vec<u64> = fs::read_dir(drive.join("WINDOWS/Installer")).unwrap().flatten().map(|e| e.metadata().unwrap().len()).collect();
     assert!(cached.len() == 1 && cached[0] < 50 << 20, "the cached package: {cached:?}");
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     assert!(apps.iter().any(|a| a.name.starts_with("LibreOffice")), "not listed in Apps: {apps:?}");
-    let _ = fs::remove_dir_all(&drive);
+    if keep.is_none() {
+        let _ = fs::remove_dir_all(&drive);
+    }
 }
 
 /// The bare-metal kernel's heap refuses a block too large to give, where
