@@ -34,7 +34,9 @@ pub mod pkcs7;
 pub const ROOTS: &str = include_str!("roots.pem");
 
 /// More roots for code signing, on drive C: (PEM): a company's own, or a
-/// test authority's.
+/// test authority's. Only an elevated process may change it
+/// (`C:\ProgramData\OTW` is an administrators' folder, #531): User
+/// Account Control names the publisher it vouches for.
 pub const EXTRA_ROOTS: &str = "C:\\ProgramData\\OTW\\code-signing-roots.crt";
 
 /// The roots trusted for code signing: OTW's list and the extra file's.
@@ -80,6 +82,19 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn only_an_administrator_may_add_a_code_signing_root() {
+        // #531: a root here makes User Account Control name a verified
+        // publisher, for every user: a standard user may not add one.
+        use crate::win32::security::{access, Decision, FileOp, Sid, Token};
+        let none = |_: &str| false;
+        let standard = Token::user("Bob", Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\Bob", false);
+        assert_eq!(access::file(&standard, FileOp::Write, EXTRA_ROOTS, &none), Decision::Deny);
+        assert_eq!(access::file(&standard, FileOp::Read, EXTRA_ROOTS, &none), Decision::Allow);
+        let elevated = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", true);
+        assert_eq!(access::file(&elevated, FileOp::Write, EXTRA_ROOTS, &none), Decision::Allow);
+    }
 
     #[test]
     fn the_verified_publisher_is_who_signed_the_file() {

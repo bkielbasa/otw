@@ -5,7 +5,11 @@
 //! makes them use their portable code) and Mozilla's root certificates
 //! compiled in (`webpki-roots`, as the App Center has). Certificates in
 //! `C:\ProgramData\OTW\ca-certificates.crt` (PEM) are trusted too: a
-//! company's own authority, or a test server's.
+//! company's own authority, or a test server's. Every program of every
+//! user trusts them, so only an elevated process may change that file,
+//! as only an administrator may add a root to Windows' machine store
+//! (`C:\ProgramData\OTW` is an administrators' folder, `access`, #531).
+//! There are no per-user roots.
 //!
 //! The certificate checks a program turns off (`SECURITY_FLAG_IGNORE_*`,
 //! `INTERNET_FLAG_IGNORE_CERT_*`) are turned off one by one: an unknown
@@ -358,6 +362,27 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn only_an_administrator_may_add_a_trusted_root() {
+        // #531: a standard user's programs, and an administrator's
+        // unelevated ones, may read the extra roots but not write, replace
+        // or delete them, so no root every program trusts comes from a
+        // place a user may write.
+        use crate::win32::security::{access, Decision, FileOp, Sid, Token};
+        let none = |_: &str| false;
+        let standard = Token::user("Bob", Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\Bob", false);
+        let unelevated = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", false);
+        for token in [&standard, &unelevated] {
+            assert_eq!(access::file(token, FileOp::Read, EXTRA_ROOTS, &none), Decision::Allow);
+            for op in [FileOp::Write, FileOp::Delete] {
+                assert_eq!(access::file(token, op, EXTRA_ROOTS, &none), Decision::Deny, "{op:?}");
+            }
+            assert!(!access::may_change_security(token, &crate::win32::security::object_acl::file(EXTRA_ROOTS).unwrap()));
+        }
+        let elevated = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), true, "C:\\Users\\Alice", true);
+        assert_eq!(access::file(&elevated, FileOp::Write, EXTRA_ROOTS, &none), Decision::Allow);
+    }
 
     #[test]
     fn pem_certificates_are_read() {

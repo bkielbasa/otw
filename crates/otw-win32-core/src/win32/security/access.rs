@@ -11,6 +11,10 @@
 //!   delete. Likewise the top-level folders themselves (and `C:\Users`).
 //! - `C:\Users\<other>`: only elevated processes may even read.
 //! - `C:\Users\Public` and `C:\ProgramData`: everyone may do anything.
+//! - `C:\ProgramData\OTW`, OTW's own machine-wide settings (the root
+//!   certificates every program trusts, #531): anyone may read; only an
+//!   elevated process may change anything there, as only an administrator
+//!   may add a root to Windows' machine store (`HKLM\…\SystemCertificates`).
 //! - The root of drive C: itself, as on Windows: anyone may make a folder
 //!   there and change what is there, but only an elevated process may put
 //!   a new file there.
@@ -103,6 +107,9 @@ enum Area {
     PublicRoot,
     /// Inside `C:\Users\Public`, or inside `C:\ProgramData`.
     Shared,
+    /// `C:\ProgramData\OTW` and what is in it: OTW's machine-wide
+    /// settings, the trusted root certificates among them (#531).
+    Machine,
     /// Another profile (or anything else under `C:\Users`).
     OtherProfile,
     /// A file or folder in the root of drive C: (not one of `TOPS`).
@@ -164,6 +171,7 @@ fn classify(token: &Token, parts: &[String]) -> Area {
         return Area::System;
     }
     match top.as_str() {
+        "PROGRAMDATA" if parts[1] == "OTW" => Area::Machine,
         "PROGRAMDATA" => Area::Shared,
         "USERS" => {
             let name = &parts[1];
@@ -363,11 +371,11 @@ fn file_grants(token: &Token, parts: Option<&[String]>, op: FileOp) -> Vec<Sid> 
     }
     match classify(token, parts) {
         Area::KernelOnly => Vec::new(),
-        Area::System | Area::TopLevel | Area::PublicRoot if writes => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::System | Area::TopLevel | Area::PublicRoot | Area::Machine if writes => sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
         // Reading the system's and the programs' folders: AppContainers
         // too (Windows grants them all application packages).
         Area::System | Area::TopLevel => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM, sid::ALL_APP_PACKAGES, sid::ALL_RESTRICTED_APP_PACKAGES]),
-        Area::PublicRoot => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
+        Area::PublicRoot | Area::Machine => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
         Area::Shared => sids(&[sid::USERS, sid::AUTHENTICATED_USERS, sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]),
         Area::OwnProfile => {
             let mut list = sids(&[sid::ADMINISTRATORS, sid::LOCAL_SYSTEM]);
@@ -459,7 +467,7 @@ fn file_unlimited(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn
         Area::Root if op == FileOp::Write && !virtual_exists(path) => Decision::Deny,
         Area::Root => Decision::Allow,
         Area::OtherProfile => Decision::Deny,
-        Area::TopLevel | Area::PublicRoot => {
+        Area::TopLevel | Area::PublicRoot | Area::Machine => {
             if op.writes() {
                 Decision::Deny
             } else {
@@ -1300,7 +1308,7 @@ mod tests {
         for path in [r"C:\Users\Bob\Documents\a.txt", r"C:\ProgramData\Otw530App", r"C:\Otw530Data"] {
             assert!(may_change_security(&bob, &object(path).unwrap()), "{path}");
         }
-        for path in [r"C:\WINDOWS\system32\x.dll", r"C:\Program Files\App", r"C:\Users\Alice\a.txt"] {
+        for path in [r"C:\WINDOWS\system32\x.dll", r"C:\Program Files\App", r"C:\Users\Alice\a.txt", r"C:\ProgramData\OTW\ca-certificates.crt"] {
             assert!(!may_change_security(&bob, &object(path).unwrap()), "{path}");
             assert!(!may_change_security(&virtualized(standard("Bob", 1001)), &object(path).unwrap()), "{path}");
             assert!(may_change_security(&elevated, &object(path).unwrap()), "{path}");
@@ -1311,5 +1319,34 @@ mod tests {
         assert!(!may_change_security(&bob, &key(&path("HKEY_LOCAL_MACHINE\\SOFTWARE\\App"))));
         assert!(!may_change_security(&bob, &key(&path("HKEY_USERS\\S-1-5-21-1-2-3-1000\\Software"))));
         assert!(may_change_security(&elevated, &key(&path("HKEY_LOCAL_MACHINE\\SOFTWARE\\App"))));
+    }
+
+    #[test]
+    fn the_trusted_roots_are_for_administrators_to_change() {
+        // #531: C:\ProgramData\OTW holds the root certificates WinINet and
+        // code signing trust for every program and user. Anyone may read
+        // them; only an elevated process may add one, replace the file, or
+        // make, rename or delete the folder.
+        let elevated = user("Alice", 1000, true, true);
+        let files = [r"C:\ProgramData\OTW\ca-certificates.crt", r"C:\ProgramData\OTW\code-signing-roots.crt", r"c:\programdata\otw\Updates\manifest", r"C:\ProgramData\Otw.\x.crt"];
+        for token in [alice(), standard("Bob", 1001), virtualized(standard("Bob", 1001))] {
+            for path in files {
+                assert_eq!(check(&token, Read, path), Decision::Allow, "{path}");
+                for op in [Write, Delete, CreateFolder] {
+                    assert_eq!(check(&token, op, path), Decision::Deny, "{} {op:?} {path}", token.user.name);
+                }
+            }
+            for op in [CreateFolder, Delete, Write] {
+                assert_eq!(check(&token, op, r"C:\ProgramData\OTW"), Decision::Deny, "{op:?} the folder");
+            }
+            assert_eq!(check(&token, List, r"C:\ProgramData\OTW"), Decision::Allow);
+            // The rest of C:\ProgramData is as it was.
+            assert_eq!(check(&token, Write, r"C:\ProgramData\OTWX\a.crt"), Decision::Allow);
+        }
+        for token in [elevated, Token::legacy()] {
+            for path in files {
+                assert_eq!(check(&token, Write, path), Decision::Allow, "{path}");
+            }
+        }
     }
 }
