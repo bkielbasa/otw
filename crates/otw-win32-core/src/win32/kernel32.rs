@@ -1409,6 +1409,9 @@ pub fn dispatch(
                 // Not while a handle that does not share delete has it.
                 crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).map_err(|code| (code, true))?;
                 let result = std::fs::remove_file(&host);
+                if result.is_ok() {
+                    crt::note_deleted(&host);
+                }
                 if std::env::var_os("OTW_TRACE_FILES").is_some() {
                     eprintln!("[file] DeleteFile {:?} ({host:?}) -> {result:?}", String::from_utf8_lossy(&path));
                 }
@@ -1459,11 +1462,19 @@ pub fn dispatch(
                         return Err(crt::move_error(&from, &to));
                     }
                     crate::win32::shares::with(|s| s.rename(&from_key, &to_key));
+                    crt::note_moved(&from, &to);
                     Ok(true)
                 } else if fail_if_exists && to.exists() {
                     Ok(false)
                 } else {
-                    Ok(std::fs::copy(from, to).is_ok())
+                    // A copy is a new file: it inherits what its folder
+                    // hands down, not the source's DACL (#536).
+                    let new = !to.exists();
+                    let copied = std::fs::copy(from, &to).is_ok();
+                    if copied && new {
+                        crt::note_made(paths.token(), &to);
+                    }
+                    Ok(copied)
                 }
             });
             let done = match done {
@@ -1510,7 +1521,17 @@ pub fn dispatch(
             let op = if name == "CreateDirectoryA" { FileOp::CreateFolder } else { FileOp::Delete };
             let creating = name == "CreateDirectoryA";
             let result = crate::win32::slow::io(ctx, || {
-                paths.resolve(&path, op).map(|p| if creating { std::fs::create_dir(p) } else { std::fs::remove_dir(p) })
+                paths.resolve(&path, op).map(|p| {
+                    if creating {
+                        std::fs::create_dir(p)
+                    } else {
+                        let removed = std::fs::remove_dir(&p);
+                        if removed.is_ok() {
+                            crt::note_deleted(&p);
+                        }
+                        removed
+                    }
+                })
             });
             let result = match result {
                 Ok(result) => result,
@@ -1956,7 +1977,11 @@ pub fn brokered_delete(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u
         return false;
     };
     crate::win32::slow::io(ctx, || {
-        crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).is_ok() && std::fs::remove_file(&host).is_ok()
+        let deleted = crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).is_ok() && std::fs::remove_file(&host).is_ok();
+        if deleted {
+            crt::note_deleted(&host);
+        }
+        deleted
     })
 }
 
@@ -2311,6 +2336,91 @@ mod tests {
         assert_eq!(object_acl::dacl(&object), None, "the old folder's DACL went with it");
         assert_ne!(run(&standard, "CreateFileA", &file, &[0x4000_0000, 0, 0, 2, 0x80, 0]).0, u32::MAX);
         object_acl::forget_tree(&object);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_folder_made_for_administrators_stays_theirs_after_a_restart_a_rename_and_a_copy() {
+        // #536: an elevated program makes C:\ProgramData\Otw536Updater with
+        // D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA) and puts a file in it. After
+        // a restart a standard user may still not write there; renamed, the
+        // folder keeps its DACL, and the old name is free; a copy out of it
+        // gets its new folder's, one into it the folder's; deleting
+        // forgets what was kept.
+        use crate::win32::security::acl::{build, Ace, ACCESS_ALLOWED};
+        use crate::win32::security::{descriptor, object_acl, sid};
+        let root = crate::win32::crt::TestDir::drive("kernel32-dacl-restart").kept();
+        std::fs::create_dir_all(root.join("ProgramData")).unwrap();
+        std::fs::create_dir_all(root.join("Users/U")).unwrap();
+        std::fs::write(root.join("Users/U/notes.txt"), b"notes").unwrap();
+        let ctx = ApiContext::default();
+        let standard = Token::user("U", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\U", false);
+        let elevated = Token::user("A", Sid::new(5, &[21, 1, 2, 3, 1001]), true, "C:\\Users\\A", true);
+        let mut memory = Small(Default::default());
+        let all = |text: &str| Ace::new(ACCESS_ALLOWED, 3, 0x1F_01FF, Sid::parse(text).unwrap());
+        let mut sd = descriptor::self_relative(None, None, Some(&build(&[all(sid::LOCAL_SYSTEM), all(sid::ADMINISTRATORS)])));
+        sd[3] |= 0x10; // SE_DACL_PROTECTED (0x1000)
+        let _ = memory.write_bytes(0x500, &sd);
+        let _ = memory.write_u32(0x400, 12);
+        let _ = memory.write_u32(0x404, 0x500);
+        let _ = memory.write_u32(0x408, 0);
+        let mut run = |token: &Token, name: &str, paths: &[&str], rest: &[u32]| {
+            ctx.shared.borrow_mut().token = token.clone();
+            let mut args = Vec::new();
+            for (i, path) in paths.iter().enumerate() {
+                let at = 0x100 + 0x100 * i as u32;
+                let _ = memory.write_bytes(at, &[path.as_bytes(), &[0]].concat());
+                args.push(at);
+            }
+            args.extend_from_slice(rest);
+            ctx.shared.borrow_mut().last_error = 0;
+            let value = dispatch(&ctx, &mut memory, name, &args).unwrap().value;
+            if name == "CreateFileA" && value != u32::MAX {
+                let _ = dispatch(&ctx, &mut memory, "CloseHandle", &[value]);
+            }
+            (value, ctx.shared.borrow().last_error)
+        };
+        // CREATE_ALWAYS, GENERIC_WRITE; OPEN_EXISTING, GENERIC_READ.
+        let (write, read) = ([0x4000_0000, 0, 0, 2, 0x80, 0], [0x8000_0000, 1, 0, 3, 0x80, 0]);
+        let folder = "C:\\ProgramData\\Otw536Updater";
+        let setup = format!("{folder}\\setup.exe");
+        assert_eq!(run(&elevated, "CreateDirectoryA", &[folder], &[0x400]).0, 1);
+        assert_ne!(run(&elevated, "CreateFileA", &[&setup], &write).0, u32::MAX);
+        object_acl::restart();
+        assert_eq!(run(&standard, "CreateFileA", &[&format!("{folder}\\new.exe")], &write), (u32::MAX, 5), "after a restart: still shut");
+        assert_eq!(run(&standard, "CreateFileA", &[&setup], &read), (u32::MAX, 5));
+        assert_eq!(run(&standard, "CreateDirectoryA", &[folder], &[0]), (0, 183), "and there, so not made again");
+        assert_ne!(run(&elevated, "CreateFileA", &[&setup], &read).0, u32::MAX);
+        // Renamed: the DACL goes with it; the old name is anyone's.
+        let renamed = "C:\\ProgramData\\Otw536Checked";
+        assert_eq!(run(&elevated, "MoveFileA", &[folder, renamed], &[]).0, 1);
+        assert_eq!(run(&standard, "CreateFileA", &[&format!("{renamed}\\new.exe")], &write), (u32::MAX, 5));
+        assert_eq!(run(&standard, "CreateFileA", &[&format!("{renamed}\\setup.exe")], &read), (u32::MAX, 5));
+        assert_eq!(run(&standard, "CreateDirectoryA", &[folder], &[0]).0, 1);
+        assert_ne!(run(&standard, "CreateFileA", &[&format!("{folder}\\mine.txt")], &write).0, u32::MAX);
+        object_acl::restart();
+        assert_eq!(run(&standard, "CreateFileA", &[&format!("{renamed}\\setup.exe")], &read), (u32::MAX, 5), "renamed, and restarted");
+        // Copied out to the user's folder: the copy is the folder's, not
+        // the source's. Copied in: the folder's.
+        let copy = "C:\\Users\\U\\setup-copy.exe";
+        assert_eq!(run(&elevated, "CopyFileA", &[&format!("{renamed}\\setup.exe"), copy], &[0]).0, 1);
+        assert_ne!(run(&standard, "CreateFileA", &[copy], &read).0, u32::MAX);
+        let into = format!("{renamed}\\notes.txt");
+        assert_eq!(run(&elevated, "CopyFileA", &[r"C:\Users\U\notes.txt", &into], &[0]).0, 1);
+        assert_eq!(run(&standard, "CreateFileA", &[&into], &read), (u32::MAX, 5));
+        // A file moved out keeps what it inherited there (as on NTFS).
+        let out = "C:\\Users\\U\\moved.txt";
+        assert_eq!(run(&elevated, "MoveFileA", &[&into, out], &[]).0, 1);
+        assert_eq!(run(&standard, "CreateFileA", &[out], &read), (u32::MAX, 5));
+        assert_eq!(object_acl::dacl(&object_acl::file(&into).unwrap()), None);
+        // Deleted: forgotten.
+        assert_eq!(run(&elevated, "DeleteFileA", &[&format!("{renamed}\\setup.exe")], &[]).0, 1);
+        assert_eq!(object_acl::owner(&object_acl::file(&format!("{renamed}\\setup.exe")).unwrap()), None);
+        assert_eq!(run(&elevated, "RemoveDirectoryA", &[renamed], &[]).0, 1);
+        assert_eq!(object_acl::dacl(&object_acl::file(renamed).unwrap()), None);
+        object_acl::forget_tree(&object_acl::file(out).unwrap());
+        object_acl::forget_tree(&object_acl::file(folder).unwrap());
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

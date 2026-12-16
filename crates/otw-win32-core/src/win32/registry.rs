@@ -2290,6 +2290,12 @@ fn call(memory: &mut dyn GuestMemory, token: &Token, name: &str, wide: bool, arg
                 }
                 let mut new_path = target.clone();
                 *new_path.last_mut().expect("a key") = new_name;
+                // What is kept for the key and its subkeys goes with it
+                // (#536, #538).
+                use crate::win32::security::object_acl;
+                if object_acl::any_key_security() {
+                    object_acl::moved(&object_acl::key(&target), &object_acl::key(&new_path), true);
+                }
                 r.changed(&new_path);
                 SUCCESS
             })
@@ -3865,6 +3871,40 @@ mod tests {
         wide(&mut app.memory, NAME, "http");
         assert_eq!(call(&mut app.memory, &app.token, "RegRenameKey", true, &[key, 0, NAME]), ACCESS_DENIED);
         assert_eq!(arg_count("RegRenameKey"), Some(3));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_renamed_key_keeps_its_dacl_and_a_restart_keeps_it_too() {
+        // #536 (#538's follow-up): a key's DACL moves with RegRenameKey,
+        // and is there after a restart, with its subkeys'.
+        use crate::win32::security::{acl, object_acl, sid};
+        let root = drive("rename-dacl");
+        let mut app = Calls::new(user(1000, false));
+        let hkcu = app.token.hkcu().join("\\");
+        app.create(HKCU, "Software\\Otw536\\Vault\\Inner").unwrap();
+        let path = |p: &str| object_acl::key(&split(&format!("{hkcu}\\{p}")));
+        let all = |text: &str| acl::Ace::new(acl::ACCESS_ALLOWED, 2, 0xF_003F, crate::win32::security::Sid::parse(text).unwrap());
+        let shut = acl::build(&[all(sid::LOCAL_SYSTEM), all(sid::ADMINISTRATORS)]);
+        object_acl::set(path("Software\\Otw536\\Vault"), Some(&shut), true).unwrap();
+        assert!(app.open(HKCU, "Software\\Otw536\\Vault\\Inner", 1).is_err(), "shut to its user's Medium token");
+        // Its elevated program renames it.
+        let mut admin = Calls::new(user(1000, true));
+        let key = admin.open(HKCU, "Software\\Otw536", 0x2_0019 | 0x2_0006).unwrap();
+        let bytes: Vec<u8> = "Moved".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let _ = admin.memory.write_bytes(NAME, &bytes);
+        let vault: Vec<u8> = "Vault".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        let _ = admin.memory.write_bytes(NAME + 0x80, &vault);
+        assert_eq!(call(&mut admin.memory, &admin.token, "RegRenameKey", true, &[key, NAME + 0x80, NAME]), SUCCESS);
+        assert!(admin.open(HKCU, "Software\\Otw536\\Moved\\Inner", 1).is_ok());
+        assert_eq!(object_acl::dacl(&path("Software\\Otw536\\Vault")), None);
+        assert_eq!(object_acl::dacl(&path("Software\\Otw536\\Moved")), Some(Some(shut.clone())));
+        assert!(app.open(HKCU, "Software\\Otw536\\Moved\\Inner", 1).is_err(), "still shut under its new name");
+        object_acl::restart();
+        assert_eq!(object_acl::dacl(&path("Software\\Otw536\\Moved")), Some(Some(shut)), "after a restart");
+        assert!(app.open(HKCU, "Software\\Otw536\\Moved\\Inner", 1).is_err());
+        object_acl::forget_tree(&path("Software\\Otw536"));
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

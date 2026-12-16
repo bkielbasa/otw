@@ -278,7 +278,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let wide = name == "_wmkdir";
             let path = path_arg(memory, arg(0), wide);
             let op = if wide { FileOp::CreateFolder } else { FileOp::Delete };
-            let result = crt::resolve(ctx, &path, op).map(|host| if wide { std::fs::create_dir(host) } else { std::fs::remove_dir(host) });
+            let result = crt::resolve(ctx, &path, op).map(|host| {
+                if wide {
+                    std::fs::create_dir(host)
+                } else {
+                    std::fs::remove_dir(&host).inspect(|()| crt::note_deleted(&host))
+                }
+            });
             match result {
                 Ok(Ok(())) => ok(0),
                 Ok(Err(error)) => {

@@ -17,9 +17,9 @@
 //!   (A;OICI;0x1200a9;;;BU)(A;CI;WDAD;;;BU)`, #537): everyone may read
 //!   and make new files and folders anywhere in it, and owns what they
 //!   make; only its owner (or an elevated process) may change, rename or
-//!   delete it. OTW records the owner of what is made there; what it knows
-//!   no owner of (made before it kept them, or before a restart, #536) is
-//!   everyone's, as before.
+//!   delete it. OTW records the owner of what is made there, and keeps it
+//!   across restarts (#536); what it knows no owner of (made before it
+//!   kept them) is everyone's, as before.
 //! - `C:\ProgramData\OTW`, OTW's own machine-wide settings (the root
 //!   certificates every program trusts, #531), and the all-users Start
 //!   Menu `C:\ProgramData\Microsoft\Windows\Start Menu` with its
@@ -244,7 +244,7 @@ pub fn virtual_store_path(token: &Token, path: &str) -> Option<String> {
 pub fn file(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn(&str) -> bool) -> Decision {
     let decision = file_unlimited(token, op, path, virtual_exists);
     if !token.is_limited() {
-        return held_to_kept(token, op, op.rights(), path, decision);
+        return held_to_kept(token, op, op.rights(), path, virtual_exists, decision);
     }
     let target = match &decision {
         Decision::Deny => return Decision::Deny,
@@ -284,12 +284,17 @@ const WRITE_DAC: u32 = 0x4_0000;
 /// restore privileges, which skip the check, are not used by ordinary
 /// opens); it may always change them ([`may_change_security`]).
 ///
-/// Deleting or renaming a folder: what is kept for its contents is kept
-/// by their paths (until #536), so a folder may not be renamed away from
-/// under a file or folder whose DACL denies the token deleting it (an
-/// elevated administrator may).
-fn held_to_kept(token: &Token, op: FileOp, rights: u32, path: &str, decision: Decision) -> Decision {
-    use super::object_acl;
+/// Making a new file or folder asks its folder, as Windows does: the
+/// folder's DACL (and what is handed down to it, as a folder's) must not
+/// deny FILE_ADD_FILE or FILE_ADD_SUBDIRECTORY. Anything else asks the
+/// file or folder itself, which inherits by its kind (#536: OBJECT_INHERIT
+/// entries to files, CONTAINER_INHERIT ones to folders).
+///
+/// Deleting a folder: a folder may not be deleted from over a file or
+/// folder whose DACL denies the token deleting it (an elevated
+/// administrator may). (A rename moves what is kept with it, #536.)
+fn held_to_kept(token: &Token, op: FileOp, rights: u32, path: &str, exists: &dyn Fn(&str) -> bool, decision: Decision) -> Decision {
+    use super::object_acl::{self, Kind, Object};
     if !object_acl::any_file_security() {
         return decision;
     }
@@ -301,7 +306,12 @@ fn held_to_kept(token: &Token, op: FileOp, rights: u32, path: &str, decision: De
     let Some(object) = object_acl::file(target) else {
         return decision;
     };
-    if object_acl::dacl_verdict(token, &object, rights, object_acl::FILE_MAPPING) == Some(false) {
+    let making = matches!(op, FileOp::Write | FileOp::CreateFolder) && !exists(target);
+    let verdict = match &object {
+        Object::File(parts) if making && parts.len() > 1 => object_acl::dacl_verdict_as(token, &Object::File(parts[..parts.len() - 1].to_vec()), Kind::Folder, rights, object_acl::FILE_MAPPING),
+        _ => object_acl::dacl_verdict(token, &object, rights, object_acl::FILE_MAPPING),
+    };
+    if verdict == Some(false) {
         trace_kept(token, "its access list", target);
         return Decision::Deny;
     }
@@ -523,8 +533,8 @@ fn file_unlimited(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn
 /// - a new file or folder, anywhere: `(A;CI;WDAD;;;BU)`, handed down to
 ///   every folder in it;
 /// - one that is there: its owner may (`(A;OICIIO;GA;;;CO)`), and so may
-///   anyone where OTW knows no owner of it (made before OTW kept owners,
-///   or before a restart, #536: as before);
+///   anyone where OTW knows no owner of it (made before OTW kept owners:
+///   as before; they are kept across restarts, #536);
 /// - another's: only what a DACL a program kept on it, or on a folder
 ///   above it, grants (an application's folder made for Users to change,
 ///   say). Such a grant counts only for a token in no sandbox, and not a
@@ -1310,19 +1320,22 @@ mod tests {
         let users = sid_of(sid::USERS);
         let root = r"C:\Otw530Data\Tree";
         let deep = format!(r"{root}\a\b\c.txt");
+        // The folder itself is there: writing to it asks its own DACL (a
+        // new file or folder asks its folder's).
+        let there = |p: &str| p.eq_ignore_ascii_case(root);
         let set = |path: &str, aces: &[Ace], protected: bool| object_acl::set(object_acl::file(path).unwrap(), Some(&build(aces)), protected).unwrap();
         // Users denied writing, inherited by everything below.
         set(root, &[Ace::new(ACCESS_DENIED, 3, 0x2, users.clone())], false);
         assert_eq!(check(&bob, Write, &deep), Decision::Deny);
         assert_eq!(check(&bob, Read, &deep), Decision::Allow, "only writing is denied; the place grants reading");
-        assert_eq!(check(&bob, Write, root), Decision::Deny);
+        assert_eq!(file(&bob, Write, root, &there), Decision::Deny);
         // Not inheritable: the folder only.
         set(root, &[Ace::new(ACCESS_DENIED, 0, 0x2, users.clone())], false);
-        assert_eq!(check(&bob, Write, root), Decision::Deny);
+        assert_eq!(file(&bob, Write, root, &there), Decision::Deny);
         assert_eq!(check(&bob, Write, &deep), Decision::Allow);
         // Inherit-only: below, not the folder.
         set(root, &[Ace::new(ACCESS_DENIED, 0x0B, 0x2, users.clone())], false);
-        assert_eq!(check(&bob, Write, root), Decision::Allow);
+        assert_eq!(file(&bob, Write, root, &there), Decision::Allow);
         assert_eq!(check(&bob, Write, &deep), Decision::Deny);
         // No-propagate: one level down only.
         set(root, &[Ace::new(ACCESS_DENIED, 0x07, 0x2, users.clone())], false);
@@ -1501,7 +1514,7 @@ mod tests {
         let there_admins = these(&[r"C:\ProgramData\Otw537Admins\machine.dat"]);
         assert_eq!(file(&alice(), Write, admins, &there_admins), Decision::Deny);
         assert_eq!(file(&elevated, Write, admins, &there_admins), Decision::Allow);
-        // What OTW knows no owner of is everyone's, as before (#536).
+        // What OTW knows no owner of is everyone's, as before.
         let old = these(&[r"C:\ProgramData\Otw537Old\a.txt"]);
         assert_eq!(file(&carol, Write, r"C:\ProgramData\Otw537Old\a.txt", &old), Decision::Allow);
         assert_eq!(file(&carol, Delete, r"C:\ProgramData\Otw537Old\a.txt", &old), Decision::Allow);

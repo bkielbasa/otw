@@ -474,11 +474,11 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
         };
         let result = match function {
             3 => {
-                if source_host.is_dir() {
-                    std::fs::remove_dir_all(&source_host)
-                } else {
-                    std::fs::remove_file(&source_host)
+                let removed = if source_host.is_dir() { std::fs::remove_dir_all(&source_host) } else { std::fs::remove_file(&source_host) };
+                if removed.is_ok() {
+                    crt::note_deleted(&source_host);
                 }
+                removed
             }
             1 | 2 | 4 => {
                 let target = to.get(index).or(to.first()).cloned().unwrap_or_default();
@@ -496,8 +496,15 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
                     Err(_) => return 2,
                 };
                 match function {
-                    2 => copy_tree(&source_host, &target_host),
-                    _ => std::fs::rename(&source_host, &target_host),
+                    2 => {
+                        let new = !target_host.exists();
+                        let copied = copy_tree(&source_host, &target_host);
+                        if copied.is_ok() && new {
+                            crt::note_made(&crate::win32::security::handles::effective(ctx), &target_host);
+                        }
+                        copied
+                    }
+                    _ => std::fs::rename(&source_host, &target_host).inspect(|()| crt::note_moved(&source_host, &target_host)),
                 }
             }
             _ => return 0x78, // DE_INVALIDFILES

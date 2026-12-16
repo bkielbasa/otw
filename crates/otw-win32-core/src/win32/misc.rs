@@ -449,7 +449,9 @@ pub fn dispatch(
                 // without the process's lock (`slow`).
                 let paths = crate::win32::crt::Paths::of(ctx);
                 let result = crate::win32::slow::io(ctx, || match (paths.resolve(&from, FileOp::Delete), to.is_empty()) {
-                    (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None)).and_then(|()| std::fs::remove_file(from).map_err(|_| 5)),
+                    (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None))
+                        .and_then(|()| std::fs::remove_file(&from).map_err(|_| 5))
+                        .map(|()| crate::win32::crt::note_deleted(&from)),
                     (Ok(from), false) => match paths.resolve(&to, FileOp::Write) {
                         Ok(to) if to.exists() && !replace => Err(183), // ERROR_ALREADY_EXISTS
                         Ok(to) => {
@@ -457,6 +459,7 @@ pub fn dispatch(
                             shares::with(|s| s.may_move(&from_key, to.exists().then_some(to_key.as_str())))
                                 .and_then(|()| std::fs::rename(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to)))
                                 .map(|()| shares::with(|s| s.rename(&from_key, &to_key)))
+                                .map(|()| crate::win32::crt::note_moved(&from, &to))
                         }
                         Err(code) => Err(code),
                     },
@@ -1266,11 +1269,16 @@ fn apply_wininit(ctx: &ApiContext) {
             continue;
         };
         if target.trim().eq_ignore_ascii_case("NUL") {
-            let _ = if source_host.is_dir() { std::fs::remove_dir_all(&source_host) } else { std::fs::remove_file(&source_host) };
+            if if source_host.is_dir() { std::fs::remove_dir_all(&source_host) } else { std::fs::remove_file(&source_host) }.is_ok() {
+                crate::win32::crt::note_deleted(&source_host);
+            }
             eprintln!("[process] WININIT: delete {}", source.trim());
         } else if let Some(target_host) = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, target.trim().as_bytes())) {
             let _ = std::fs::remove_file(&target_host);
             let moved = std::fs::rename(&source_host, &target_host).is_ok();
+            if moved {
+                crate::win32::crt::note_moved(&source_host, &target_host);
+            }
             eprintln!("[process] WININIT: {} -> {}: {}", source.trim(), target.trim(), if moved { "ok" } else { "failed" });
         }
     }

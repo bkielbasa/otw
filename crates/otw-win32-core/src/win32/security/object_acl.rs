@@ -70,12 +70,18 @@
 //!   media path, PlayReady or Media Foundation service process; its media
 //!   and audio work in the process, so there is nothing to gate yet.
 //!
-//! What OTW does not keep: the DACLs on the drive or in the registry's
-//! file (#536). They are in memory, for as long as OTW runs (Windows
-//! keeps them with the file and the key); a broker sets them each time
-//! it starts its AppContainer (Firefox's, Chromium's), so that is what
-//! programs meet; a folder made for administrators only is open again
-//! after a restart until then.
+//! Where they are kept (#536): a file's, a folder's or a key's DACL,
+//! label and owner on drive C: (`kept`, `C:\WINDOWS\system32\config\
+//! DESCRIPTORS`, read when the drive is first asked about and written as
+//! they change), so a folder an elevated program made for administrators
+//! only stays shut after a restart, as Windows keeps them with the file
+//! and the key. They are named by path: a move or rename carries them
+//! (`moved`, and a file moved within its drive keeps what it inherited
+//! where it was, as on Windows), a delete forgets them (`forget_tree`),
+//! a copy is a new file that inherits from its folder. What a file or
+//! folder inherits follows its kind: entries marked OBJECT_INHERIT reach
+//! files, CONTAINER_INHERIT ones folders ([`Kind`]). Named kernel objects'
+//! are kept for as long as OTW runs, as on Windows.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -173,44 +179,232 @@ pub fn named_key(token: &Token, name: &str) -> Option<Object> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Stored {
+pub struct Stored {
     /// The DACL as set (None: a NULL DACL, open to everyone).
-    dacl: Option<Vec<u8>>,
+    pub(crate) dacl: Option<Vec<u8>>,
     /// Set with PROTECTED_DACL_SECURITY_INFORMATION: nothing inherited
     /// from above.
-    protected: bool,
+    pub(crate) protected: bool,
 }
 
-fn stored() -> MutexGuard<'static, HashMap<Object, Stored>> {
-    static STORED: OnceLock<Mutex<HashMap<Object, Stored>>> = OnceLock::new();
-    STORED.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+/// What is kept for the objects of one place (a drive C: and the registry
+/// on it, or the kernel's named objects): their DACLs, mandatory labels
+/// and owners (#530). The owners of files and folders OTW knows: what a
+/// process made where a DACL was kept on the way, or made with a
+/// descriptor, or made in `C:\ProgramData` (#537). The owner is granted
+/// READ_CONTROL and WRITE_DAC whatever the DACL says, and an inherited
+/// CREATOR OWNER entry is for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Table {
+    pub(crate) stored: HashMap<Object, Stored>,
+    pub(crate) labels: HashMap<Object, Label>,
+    pub(crate) owners: HashMap<Object, Sid>,
 }
 
-/// Whether a DACL, label or owner was ever kept for a file or folder:
-/// until one is, the file layer's checks need not look (most runs set
-/// none).
-static ANY_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether a DACL, label or owner was ever kept for a registry key: until
-/// one is, the registry's checks of a token in no sandbox need not look.
-static ANY_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn note(object: &Object) {
-    match object {
-        Object::File(_) => ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed),
-        Object::Key(_) => ANY_KEY.store(true, std::sync::atomic::Ordering::Relaxed),
-        Object::Kernel(_) => {}
+/// Whether `other` is `object` or below it (a file or folder in a folder,
+/// a subkey).
+fn under(object: &Object, other: &Object) -> bool {
+    match (object, other) {
+        (Object::File(parts), Object::File(o)) | (Object::Key(parts), Object::Key(o)) => o.len() >= parts.len() && o[..parts.len()] == parts[..],
+        _ => other == object,
     }
 }
 
+/// `other` (`from` or below it) as it is named once `from` is `to`.
+fn renamed(from: &Object, to: &Object, other: &Object) -> Object {
+    match (from, to, other) {
+        (Object::File(f), Object::File(t), Object::File(o)) => Object::File([&t[..], &o[f.len()..]].concat()),
+        (Object::Key(f), Object::Key(t), Object::Key(o)) => Object::Key([&t[..], &o[f.len()..]].concat()),
+        _ => to.clone(),
+    }
+}
+
+impl Table {
+    /// Whether a file's or a key's DACL, label or owner is kept here.
+    fn has(&self, files: bool) -> bool {
+        let of_kind = |o: &Object| matches!((o, files), (Object::File(_), true) | (Object::Key(_), false));
+        self.stored.keys().any(of_kind) || self.labels.keys().any(of_kind) || self.owners.keys().any(of_kind)
+    }
+
+    /// Forget `object` and everything below it. Whether a DACL or a label
+    /// went (not only owners).
+    fn forget_tree(&mut self, object: &Object) -> bool {
+        let (dacls, labels) = (self.stored.len(), self.labels.len());
+        self.stored.retain(|o, _| !under(object, o));
+        self.labels.retain(|o, _| !under(object, o));
+        self.owners.retain(|o, _| !under(object, o));
+        dacls != self.stored.len() || labels != self.labels.len()
+    }
+
+    /// What is kept for `from` and below it is `to`'s and below it now.
+    /// Whether a DACL or a label moved.
+    fn move_tree(&mut self, from: &Object, to: &Object) -> bool {
+        fn take<V>(map: &mut HashMap<Object, V>, from: &Object, to: &Object) -> usize {
+            let keys: Vec<Object> = map.keys().filter(|o| under(from, o)).cloned().collect();
+            for key in &keys {
+                if let Some(value) = map.remove(key) {
+                    map.insert(renamed(from, to, key), value);
+                }
+            }
+            keys.len()
+        }
+        let moved = take(&mut self.stored, from, to) + take(&mut self.labels, from, to);
+        take(&mut self.owners, from, to);
+        moved > 0
+    }
+}
+
+/// A drive C:'s table, and how it stands with its file on the drive
+/// (`kept`).
+struct Drive {
+    /// The host folder that is the drive.
+    root: std::path::PathBuf,
+    table: Table,
+    /// The generation of the file last read or written (each write the
+    /// next).
+    generation: u64,
+    /// Changed since it was last written.
+    dirty: bool,
+    saved: Option<std::time::Instant>,
+}
+
+/// Everything kept: the kernel's named objects (for as long as OTW runs),
+/// and per drive C: its files, folders and registry keys, kept on the
+/// drive (`kept`, #536). The unit tests give each test thread a drive of
+/// its own; OTW itself has one.
+#[derive(Default)]
+struct State {
+    kernel: Table,
+    drives: Vec<Drive>,
+}
+
+fn state() -> MutexGuard<'static, State> {
+    static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+    STATE.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl State {
+    /// The drive C: the running thread uses, read from the drive when it
+    /// is new here.
+    fn drive(&mut self) -> &mut Drive {
+        let root = crate::win32::crt::drive_root();
+        if let Some(index) = self.drives.iter().position(|d| d.root == root) {
+            return &mut self.drives[index];
+        }
+        let (table, generation) = super::kept::load(&root);
+        if table.has(true) {
+            ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if table.has(false) {
+            ANY_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.drives.push(Drive { root, table, generation, dirty: false, saved: None });
+        self.drives.last_mut().expect("just pushed")
+    }
+
+    /// The table `object` is kept in.
+    fn table(&mut self, object: &Object) -> &mut Table {
+        match object {
+            Object::Kernel(_) => &mut self.kernel,
+            _ => &mut self.drive().table,
+        }
+    }
+}
+
+/// Look at what is kept for `object`'s kind and place.
+fn with<R>(object: &Object, f: impl FnOnce(&Table) -> R) -> R {
+    f(state().table(object))
+}
+
+/// How soon a change must be on the drive.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Urgency {
+    /// A DACL or a label: now, before the call that made it returns.
+    Now,
+    /// Only owners: within a couple of seconds, or when the process exits
+    /// (`flush`); one lost to a crash leaves its file as files OTW knows
+    /// no owner of are (`access::may_change_data`).
+    Soon,
+}
+
+/// Change what is kept for `object`'s kind and place (`f` says whether a
+/// DACL or label changed), and write the drive's file as soon as the
+/// change needs.
+fn change<R>(object: &Object, f: impl FnOnce(&mut Table) -> (R, bool)) -> R {
+    let mut state = state();
+    if matches!(object, Object::Kernel(_)) {
+        return f(&mut state.kernel).0;
+    }
+    let drive = state.drive();
+    let (result, security) = f(&mut drive.table);
+    drive.dirty = true;
+    if drive.table.has(true) {
+        ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    if drive.table.has(false) {
+        ANY_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    let urgency = if security { Urgency::Now } else { Urgency::Soon };
+    if urgency == Urgency::Now || drive.saved.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(2)) {
+        save(drive);
+    }
+    result
+}
+
+fn save(drive: &mut Drive) {
+    if !drive.dirty {
+        return;
+    }
+    let generation = drive.generation + 1;
+    if super::kept::save(&drive.root, &drive.table, generation).is_ok() {
+        drive.generation = generation;
+        drive.dirty = false;
+    }
+    drive.saved = Some(std::time::Instant::now());
+}
+
+/// Write what is kept for the running thread's drive C: to it, if a
+/// change is not there yet (a process exits).
+pub fn flush() {
+    let mut state = state();
+    if state.drives.is_empty() && !any_kept() {
+        return;
+    }
+    save(state.drive());
+}
+
+fn any_kept() -> bool {
+    ANY_FILE.load(std::sync::atomic::Ordering::Relaxed) || ANY_KEY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether a DACL, label or owner is kept for a file or folder on some
+/// drive: until one is, the file layer's checks need not look (most runs
+/// set none). What the drive keeps is read the first time it is asked.
+static ANY_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a DACL, label or owner is kept for a registry key: until one
+/// is, the registry's checks of a token in no sandbox need not look.
+static ANY_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Whether anything is kept for files and folders (see [`ANY_FILE`]).
 pub fn any_file_security() -> bool {
-    ANY_FILE.load(std::sync::atomic::Ordering::Relaxed)
+    ANY_FILE.load(std::sync::atomic::Ordering::Relaxed) || {
+        loaded();
+        ANY_FILE.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// Whether anything is kept for registry keys (see [`ANY_KEY`]).
 pub fn any_key_security() -> bool {
-    ANY_KEY.load(std::sync::atomic::Ordering::Relaxed)
+    ANY_KEY.load(std::sync::atomic::Ordering::Relaxed) || {
+        loaded();
+        ANY_KEY.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// Read what the running thread's drive keeps, if that is not done yet.
+fn loaded() {
+    state().drive();
 }
 
 /// Whether anything is kept for `object`'s kind (files, keys); kernel
@@ -223,24 +417,29 @@ fn any_for(object: &Object) -> bool {
     }
 }
 
-/// The owners of files and folders OTW knows (#530): what a process made
-/// where a DACL was kept on the way, or made with a descriptor. The owner
-/// is granted READ_CONTROL and WRITE_DAC whatever the DACL says, and an
-/// inherited CREATOR OWNER entry is for it.
-fn owners() -> MutexGuard<'static, HashMap<Object, Sid>> {
-    static OWNERS: OnceLock<Mutex<HashMap<Object, Sid>>> = OnceLock::new();
-    OWNERS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// `object`'s owner, if OTW knows it.
 pub fn owner(object: &Object) -> Option<Sid> {
-    owners().get(object).cloned()
+    if !any_for(object) {
+        return None;
+    }
+    with(object, |t| t.owners.get(object).cloned())
 }
 
 /// Make `owner` `object`'s owner.
 pub fn set_owner(object: Object, owner: Sid) {
-    note(&object);
-    owners().insert(object, owner);
+    if owner_is(&object, &owner) {
+        return;
+    }
+    let key = object.clone();
+    change(&key, |t| {
+        t.owners.insert(object, owner);
+        ((), false)
+    });
+}
+
+/// Whether OTW knows `owner` as `object`'s owner already.
+fn owner_is(object: &Object, owner: &Sid) -> bool {
+    any_for(object) && with(object, |t| t.owners.get(object) == Some(owner))
 }
 
 /// A file, folder or registry key `owner` just made: its owner is kept
@@ -251,10 +450,7 @@ pub fn created(object: Object, owner: Sid) {
     if !any_for(&object) {
         return;
     }
-    let kept = {
-        let store = stored();
-        object.chain().iter().any(|link| store.contains_key(link))
-    };
+    let kept = with(&object, |t| object.chain().iter().any(|link| t.stored.contains_key(link)));
     if kept {
         set_owner(object, owner);
     }
@@ -263,18 +459,126 @@ pub fn created(object: Object, owner: Sid) {
 /// Forget what was kept for a file, folder or registry key that is not
 /// there (any more) and for everything below it: a new one made in its
 /// place starts with what it inherits, not with what an old one of that
-/// name had (#530, #538).
+/// name had (#530, #538); a deleted one's goes with it (#536).
 pub fn forget_tree(object: &Object) {
     if !any_for(object) {
         return;
     }
-    let under = |other: &Object| match (object, other) {
-        (Object::File(parts), Object::File(o)) | (Object::Key(parts), Object::Key(o)) => o.len() >= parts.len() && o[..parts.len()] == parts[..],
-        _ => other == object,
+    let found = with(object, |t| t.stored.keys().chain(t.labels.keys()).chain(t.owners.keys()).any(|o| under(object, o)));
+    if found {
+        change(object, |t| ((), t.forget_tree(object)));
+    }
+}
+
+/// A file or folder (`folder`), or a registry key, was moved or renamed
+/// from `from` to `to` (#536): what was kept for it and below it goes
+/// with it, as Windows keeps a descriptor with its file (NTFS) or key
+/// (the hive), and what was at `to` before (a file it replaced) is
+/// forgotten. As on Windows, a file or folder moved within its drive
+/// keeps what it inherited where it was: the entries the folders above
+/// its old place handed down to it are written into its own DACL (marked
+/// inherited), protected when they were all it had; one moved to another
+/// drive is a new file there and inherits from its new folder.
+pub fn moved(from: &Object, to: &Object, folder: bool) {
+    if from == to || !any_for(from) {
+        return;
+    }
+    let same_drive = match (from, to) {
+        (Object::File(f), Object::File(t)) => f.first() == t.first(),
+        (Object::Key(_), Object::Key(_)) => true,
+        _ => false,
     };
-    stored().retain(|o, _| !under(o));
-    labels().retain(|o, _| !under(o));
-    owners().retain(|o, _| !under(o));
+    change(from, |t| {
+        let stamp = if same_drive && matches!(from, Object::File(_)) { carried(t, from, folder) } else { None };
+        let mut security = t.forget_tree(to);
+        if same_drive {
+            security |= t.move_tree(from, to);
+        } else {
+            security |= t.forget_tree(from);
+        }
+        if let Some(stamp) = stamp {
+            t.stored.insert(to.clone(), stamp);
+            security = true;
+        }
+        ((), security)
+    });
+}
+
+/// The DACL a file or folder at `object` keeps when it is moved within its
+/// drive: its own entries, then what the folders above it hand down to it
+/// (its kind's), marked inherited; protected when the folders' entries
+/// ended at a protected DACL (nothing of the place's own came in). None
+/// when nothing is handed down to it (it keeps its own, if any, as it is)
+/// or its own DACL is protected or NULL.
+fn carried(table: &Table, object: &Object, folder: bool) -> Option<Stored> {
+    let own = table.stored.get(object);
+    if own.is_some_and(|s| s.protected || s.dacl.is_none()) {
+        return None;
+    }
+    let owner = table.owners.get(object).cloned();
+    let (inherited, complete) = handed_down(table, object, folder, owner.as_ref())?;
+    let mut aces: Vec<Ace> = own.and_then(|s| s.dacl.as_deref()).map(|d| acl::parse(d).unwrap_or_default()).unwrap_or_default();
+    aces.extend(inherited);
+    Some(Stored { dacl: Some(acl::build(&aces)), protected: complete })
+}
+
+/// What the folders above `object` (a file, or a folder: `folder`) hand
+/// down to it, as Windows writes inherited entries into a new object's
+/// DACL: nearest first, up to a protected DACL (then `complete`). None
+/// when none of them has a DACL kept.
+fn handed_down(table: &Table, object: &Object, folder: bool, owner: Option<&Sid>) -> Option<(Vec<Ace>, bool)> {
+    let mut aces = Vec::new();
+    let mut any = false;
+    for (distance, link) in object.chain().iter().enumerate().skip(1) {
+        let Some(entry) = table.stored.get(link) else {
+            continue;
+        };
+        any = true;
+        if let Some(dacl) = &entry.dacl {
+            for ace in acl::parse(dacl).unwrap_or_default() {
+                aces.extend(inherit(&ace, distance, folder, owner));
+            }
+        }
+        if entry.protected {
+            return Some((aces, true));
+        }
+    }
+    any.then_some((aces, false))
+}
+
+/// The entries `ace`, on a folder `distance` levels above an object (a
+/// folder, or a file), gives that object, as Windows' inheritance writes
+/// them (marked INHERITED): none unless it is inheritable by the object's
+/// kind (OBJECT_INHERIT for files, CONTAINER_INHERIT for folders; a
+/// no-propagate one only one level down); a folder keeps an entry's
+/// inheritance flags so it hands it on (inherit-only when only files
+/// inherit it); a CREATOR OWNER entry is the owner's (and, on a folder
+/// that hands it on, stays CREATOR OWNER's, inherit-only, beside it).
+fn inherit(ace: &Ace, distance: usize, folder: bool, owner: Option<&Sid>) -> Vec<Ace> {
+    let flags = ace.flags;
+    if flags & (OBJECT_INHERIT | CONTAINER_INHERIT) == 0 || (flags & NO_PROPAGATE_INHERIT != 0 && distance > 1) {
+        return Vec::new();
+    }
+    let creator_owner = Sid::parse(CREATOR_OWNER).expect("well-known SIDs parse");
+    let is_creator_owner = ace.sid.as_ref() == Some(&creator_owner);
+    let effective = if folder { flags & CONTAINER_INHERIT != 0 } else { flags & OBJECT_INHERIT != 0 };
+    // What it hands on: a folder's, unless no-propagate.
+    let hands_on = folder && flags & NO_PROPAGATE_INHERIT == 0;
+    let mut out = Vec::new();
+    if effective && (!is_creator_owner || owner.is_some()) {
+        let mut own = ace.clone();
+        own.flags = acl::INHERITED | if hands_on && !is_creator_owner { flags & (OBJECT_INHERIT | CONTAINER_INHERIT) } else { 0 };
+        if is_creator_owner {
+            own.sid = owner.cloned();
+        }
+        out.push(own);
+    }
+    if hands_on && (!effective || is_creator_owner) {
+        let mut on = ace.clone();
+        on.flags = acl::INHERITED | INHERIT_ONLY | (flags & (OBJECT_INHERIT | CONTAINER_INHERIT));
+        out.push(on);
+    }
+    out
 }
 
 /// The files and folders below `object` (not itself) that have a DACL
@@ -286,7 +590,20 @@ pub fn kept_below(object: &Object) -> Vec<Object> {
     let Object::File(parts) = object else {
         return Vec::new();
     };
-    stored().keys().filter(|o| matches!(o, Object::File(p) if p.len() > parts.len() && p[..parts.len()] == parts[..])).cloned().collect()
+    with(object, |t| t.stored.keys().filter(|o| matches!(o, Object::File(p) if p.len() > parts.len() && p[..parts.len()] == parts[..])).cloned().collect())
+}
+
+/// Let go of what is kept for the running thread's drive C: (written to
+/// it first), as a restart does: the next question reads it from the
+/// drive.
+#[cfg(any(test, feature = "testing"))]
+pub fn restart() {
+    let mut state = state();
+    let root = crate::win32::crt::drive_root();
+    if let Some(index) = state.drives.iter().position(|d| d.root == root) {
+        let mut drive = state.drives.remove(index);
+        save(&mut drive);
+    }
 }
 
 /// ERROR_INVALID_ACL.
@@ -306,21 +623,37 @@ pub fn set(object: Object, dacl: Option<&[u8]>, protected: bool) -> Result<(), u
             .collect();
         eprintln!("[access] DACL set on {object:?}{}: {}", if protected { " (protected)" } else { "" }, if dacl.is_none() { "NULL".to_string() } else { entries.join(", ") });
     }
-    note(&object);
-    stored().insert(object, Stored { dacl: dacl.map(<[u8]>::to_vec), protected });
+    let key = object.clone();
+    change(&key, |t| {
+        t.stored.insert(object, Stored { dacl: dacl.map(<[u8]>::to_vec), protected });
+        ((), true)
+    });
     Ok(())
 }
 
 /// The DACL set on `object`: None if none was, Some(None) for a NULL one.
 pub fn dacl(object: &Object) -> Option<Option<Vec<u8>>> {
-    stored().get(object).map(|s| s.dacl.clone())
+    if !any_for(object) {
+        return None;
+    }
+    with(object, |t| t.stored.get(object).map(|s| s.dacl.clone()))
 }
 
-/// Forget `object`'s DACL and label (it is gone).
+/// Whether `object`'s DACL was set protected.
+pub fn protected(object: &Object) -> bool {
+    any_for(object) && with(object, |t| t.stored.get(object).is_some_and(|s| s.protected))
+}
+
+/// Forget `object`'s DACL, label and owner (it is gone).
 pub fn forget(object: &Object) {
-    stored().remove(object);
-    labels().remove(object);
-    owners().remove(object);
+    if !any_for(object) {
+        return;
+    }
+    change(object, |t| {
+        let security = t.stored.remove(object).is_some() | t.labels.remove(object).is_some();
+        t.owners.remove(object);
+        ((), security)
+    });
 }
 
 fn trace() -> bool {
@@ -412,23 +745,53 @@ fn package_sids(token: &Token) -> Option<Vec<Sid>> {
     Some(sids)
 }
 
+/// What a file's object is, for what it inherits from the folders above
+/// it (#536): files take the entries marked OBJECT_INHERIT, folders those
+/// marked CONTAINER_INHERIT. Registry keys are all containers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    File,
+    Folder,
+    /// Look on the drive. One that is not there takes both, as OTW did
+    /// before it knew.
+    Find,
+}
+
+/// Whether the file or folder `object` is a folder: None when it is not
+/// on the drive. Keys are containers.
+fn is_folder(object: &Object) -> Option<bool> {
+    let Object::File(parts) = object else {
+        return Some(true);
+    };
+    let path = format!("{}\\{}", parts[0], parts[1..].join("\\"));
+    let host = crate::win32::crt::host_path(path.as_bytes())?;
+    std::fs::metadata(&host).ok().map(|m| m.is_dir())
+}
+
 /// The entries of the access lists set on `object` and the folders or
 /// keys above it that apply to it, nearest first (its own, then the
-/// inheritable ones above), up to and including the first DACL set
-/// protected. None when nothing is set on the chain; Some((entries,
-/// complete)), `complete` when the chain ended at a protected DACL or a
-/// NULL one on the object itself (Some(None) entries: that NULL DACL), so
-/// nothing the places' own lists grant is inherited into it.
-fn chain_entries(object: &Object) -> Option<(Option<Vec<Ace>>, bool)> {
+/// inheritable ones above, by its kind: [`Kind`]), up to and including
+/// the first DACL set protected. None when nothing is set on the chain;
+/// Some((entries, complete)), `complete` when the chain ended at a
+/// protected DACL or a NULL one on the object itself (Some(None) entries:
+/// that NULL DACL), so nothing the places' own lists grant is inherited
+/// into it.
+fn chain_entries(object: &Object, kind: Kind) -> Option<(Option<Vec<Ace>>, bool)> {
     // An inherited entry for CREATOR OWNER is, on what inherits it, an
     // entry for that object's owner (when OTW knows it; else nobody's).
     let creator_owner = Sid::parse(CREATOR_OWNER).expect("well-known SIDs parse");
-    let own = owner(object);
-    let store = stored();
+    let mut folder: Option<Option<bool>> = match (object, kind) {
+        (Object::Key(_), _) | (_, Kind::Folder) => Some(Some(true)),
+        (_, Kind::File) => Some(Some(false)),
+        _ => None,
+    };
+    let mut state = state();
+    let store = state.table(object);
+    let own = store.owners.get(object).cloned();
     let mut aces = Vec::new();
     let mut any = false;
     for (distance, link) in object.chain().iter().enumerate() {
-        let Some(entry) = store.get(link) else {
+        let Some(entry) = store.stored.get(link) else {
             continue;
         };
         any = true;
@@ -443,10 +806,19 @@ fn chain_entries(object: &Object) -> Option<(Option<Vec<Ace>>, bool)> {
             continue;
         };
         for mut ace in acl::parse(dacl).unwrap_or_default() {
+            let flags = ace.flags;
             let applies = if distance == 0 {
-                ace.flags & INHERIT_ONLY == 0
+                flags & INHERIT_ONLY == 0
+            } else if flags & (OBJECT_INHERIT | CONTAINER_INHERIT) == 0 || (flags & NO_PROPAGATE_INHERIT != 0 && distance > 1) {
+                false
+            } else if flags & OBJECT_INHERIT != 0 && flags & CONTAINER_INHERIT != 0 {
+                true
             } else {
-                ace.flags & (OBJECT_INHERIT | CONTAINER_INHERIT) != 0 && (ace.flags & NO_PROPAGATE_INHERIT == 0 || distance == 1)
+                match *folder.get_or_insert_with(|| is_folder(object)) {
+                    Some(true) => flags & CONTAINER_INHERIT != 0,
+                    Some(false) => flags & OBJECT_INHERIT != 0,
+                    None => true,
+                }
             };
             if applies {
                 // Inherited: it applies to the object (inherit-only no more).
@@ -481,7 +853,7 @@ fn chain_entries(object: &Object) -> Option<(Option<Vec<Ace>>, bool)> {
 /// not grant it denies (nothing above, or of the place, is inherited).
 pub fn package_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
     let ours = package_sids(token)?;
-    let (aces, complete) = chain_entries(object)?;
+    let (aces, complete) = chain_entries(object, Kind::Find)?;
     let Some(aces) = aces else {
         return Some(false);
     };
@@ -508,7 +880,7 @@ pub fn package_verdict(token: &Token, object: &Object, desired: u32, mapping: Ma
 /// denies.
 pub fn user_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
     package_sids(token)?;
-    first_pass(token, object, desired, mapping)
+    first_pass(token, object, desired, mapping, Kind::Find)
 }
 
 /// What the access lists set on `object` (and inherited from above it)
@@ -520,14 +892,20 @@ pub fn user_verdict(token: &Token, object: &Object, desired: u32, mapping: Mappi
 /// all (a NULL DACL grants everything); None: they say nothing either
 /// way, and what the place grants, inherited into it, decides.
 pub fn dacl_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
+    dacl_verdict_as(token, object, Kind::Find, desired, mapping)
+}
+
+/// [`dacl_verdict`] for a file or folder whose kind the caller knows (one
+/// being made: a new file, a new folder).
+pub fn dacl_verdict_as(token: &Token, object: &Object, kind: Kind, desired: u32, mapping: Mapping) -> Option<bool> {
     if !any_for(object) {
         return None;
     }
-    first_pass(token, object, desired, mapping)
+    first_pass(token, object, desired, mapping, kind)
 }
 
-fn first_pass(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
-    let (aces, complete) = chain_entries(object)?;
+fn first_pass(token: &Token, object: &Object, desired: u32, mapping: Mapping, kind: Kind) -> Option<bool> {
+    let (aces, complete) = chain_entries(object, kind)?;
     let Some(aces) = aces else {
         return Some(true);
     };
@@ -773,24 +1151,25 @@ pub fn label_of(sacl: &[u8]) -> Option<Label> {
     })
 }
 
-fn labels() -> MutexGuard<'static, HashMap<Object, Label>> {
-    static LABELS: OnceLock<Mutex<HashMap<Object, Label>>> = OnceLock::new();
-    LABELS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// Give `object` a mandatory label (from its creator's descriptor, or
 /// its creator's level below Medium: `creator_label`). An object with
 /// none is Medium, and Windows gives none to what a process at Medium or
 /// above makes without one: an elevated process's objects are not High
 /// (#438).
 pub fn set_label(object: Object, label: Label) {
-    note(&object);
-    labels().insert(object, label);
+    let key = object.clone();
+    change(&key, |t| {
+        t.labels.insert(object, label);
+        ((), true)
+    });
 }
 
 /// `object`'s mandatory label, if it was given one.
 pub fn label(object: &Object) -> Option<Label> {
-    labels().get(object).copied()
+    if !any_for(object) {
+        return None;
+    }
+    with(object, |t| t.labels.get(object).copied())
 }
 
 /// MAXIMUM_ALLOWED.
@@ -840,7 +1219,7 @@ const UNLABELLED: u32 = 0x0012_0000;
 pub fn kernel_access(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> bool {
     let maximum = desired & MAXIMUM_ALLOWED != 0;
     let wanted = mapping.map(desired & !MAXIMUM_ALLOWED);
-    let Some(dacl) = stored().get(object).map(|s| s.dacl.clone()) else {
+    let Some(dacl) = with(object, |t| t.stored.get(object).map(|s| s.dacl.clone())) else {
         return true;
     };
     let package = package_sids(token);
@@ -968,6 +1347,10 @@ mod tests {
 
     fn alice() -> Token {
         Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Alice", false)
+    }
+
+    fn forget_label(object: &Object) {
+        change(object, |t| ((), t.labels.remove(object).is_some()));
     }
 
     fn lowbox(moniker: &str, capabilities: &[&str], lpac: bool) -> Token {
@@ -1186,7 +1569,7 @@ mod tests {
         assert!(!kernel_access(&medium, &object, 0x4_0000, EVENT_MAPPING), "WRITE_DAC");
         assert!(kernel_access(&medium, &object, 0x12_0001, EVENT_MAPPING), "query, wait, read control");
         assert!(kernel_access(&high, &object, 0x1F_0003, EVENT_MAPPING));
-        labels().remove(&object);
+        forget_label(&object);
         forget(&object);
     }
 
@@ -1362,7 +1745,7 @@ mod tests {
                     let ok = answer.contains(": ok");
                     assert_eq!(kernel_access(&token, &object, desired, mapping), ok, "{tag}: {name}: {answer}");
                 }
-                labels().remove(&object);
+                forget_label(&object);
                 forget(&object);
                 checked += 1;
             }
@@ -1409,7 +1792,7 @@ mod tests {
                 assert_eq!(kernel_access(&token, &object, rights[0], mapping), itself.contains(": ok"), "{tag}: {itself}");
                 let from_elevated = by_elevated.lines().skip_while(|l| l.trim().trim_end_matches(':') != name).nth(1).unwrap();
                 assert_eq!(kernel_access(&high, &object, rights[0], mapping), from_elevated.contains(": ok"), "{tag}: {name}: {from_elevated}");
-                labels().remove(&object);
+                forget_label(&object);
                 forget(&object);
                 checked += 1;
             }
@@ -1455,7 +1838,7 @@ mod tests {
                     assert_eq!(kernel_access(&token, &object, desired, FILE_MAPPING), answer.contains(": ok"), "{tag}: {variant}: {answer}");
                     checked += 1;
                 }
-                labels().remove(&object);
+                forget_label(&object);
                 forget(&object);
             }
             let own = lines.next().unwrap();
@@ -1475,7 +1858,7 @@ mod tests {
             let from_elevated = oracle_block(windows, tag, "its pipe, from the elevated side:", "==");
             let answer = from_elevated.lines().nth(1).unwrap();
             assert_eq!(kernel_access(&high, &object, 0xC000_0000, FILE_MAPPING), answer.contains(": ok"), "{tag}: {answer}");
-            labels().remove(&object);
+            forget_label(&object);
             forget(&object);
         }
         assert_eq!(checked, 9 * 3 * 5);
@@ -1583,11 +1966,11 @@ mod tests {
                     checked += 1;
                 }
             }
-            labels().remove(&object);
+            forget_label(&object);
             forget(&object);
         }
         for (_, object) in &pipes {
-            labels().remove(object);
+            forget_label(object);
             forget(object);
         }
         assert_eq!(checked, 4 * 13 * 5 + 4 * 2 * 6);
@@ -1845,16 +2228,16 @@ mod tests {
             }
         }
         for (_, object) in &objects {
-            labels().remove(object);
+            forget_label(object);
             forget(object);
         }
         for path in &files {
-            labels().remove(&file(path).unwrap());
+            forget_label(&file(path).unwrap());
             forget(&file(path).unwrap());
         }
         for path in &keys {
             let object = key(&hkcu(&filtered, path));
-            labels().remove(&object);
+            forget_label(&object);
             forget(&object);
         }
         assert_eq!(checked, 4 * (84 * 3 + 20 + 29 * 4 + 29 * 4 + 16 + 2 * 28));
@@ -1903,7 +2286,7 @@ mod tests {
         assert_eq!(creator_label(&user), None);
         assert_eq!(creator_label(&low), Some(Label { rid: LOW, policy: NO_WRITE_UP }));
         // Nothing stored: open to all, Low too.
-        labels().remove(&object);
+        forget_label(&object);
         forget(&object);
         assert!(kernel_access(&low, &object, 0x1F_0003, EVENT_MAPPING));
         let _ = MEDIUM;
@@ -1949,5 +2332,206 @@ mod tests {
         assert!(has_capability(&lowbox("x", &["lpacCom"], true), "lpacCom"));
         assert!(!has_capability(&lowbox("x", &["lpacCom"], true), "lpacMedia"));
         assert!(!has_capability(&alice(), "lpacCom"));
+    }
+
+    // ── Kept on the drive, moved, forgotten, inherited by kind (#536) ──
+
+    fn admins_only() -> Vec<u8> {
+        let all = |text: &str| grant(ACCESS_ALLOWED, 3, 0x1F_01FF, Sid::parse(text).unwrap());
+        acl::build(&[all(sid::LOCAL_SYSTEM), all(sid::ADMINISTRATORS)])
+    }
+
+    #[test]
+    fn what_is_kept_for_files_and_keys_is_there_after_a_restart() {
+        let drive = crate::win32::crt::TestDir::drive("object-acl-restart");
+        let folder = file(r"C:\ProgramData\Otw536Kept").unwrap();
+        let inside = file(r"C:\ProgramData\Otw536Kept\data.bin").unwrap();
+        let low = file(r"C:\Users\Alice\AppData\LocalLow\Otw536").unwrap();
+        let key_of = |p: &str| key(&p.split('\\').map(String::from).collect::<Vec<_>>());
+        let machine = key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536");
+        let admins = Sid::parse(sid::ADMINISTRATORS).unwrap();
+        set(folder.clone(), Some(&admins_only()), true).unwrap();
+        set_owner(folder.clone(), admins.clone());
+        set_owner(inside.clone(), admins.clone());
+        set_label(low.clone(), Label { rid: super::super::token::LOW, policy: NO_WRITE_UP });
+        set(machine.clone(), None, false).unwrap();
+        // A DACL is on the drive as soon as it is set.
+        assert!(drive.join("WINDOWS/system32/config/DESCRIPTORS").is_file());
+        restart();
+        assert_eq!(dacl(&folder), Some(Some(admins_only())));
+        assert!(protected(&folder));
+        assert_eq!(owner(&folder), Some(admins.clone()));
+        assert_eq!(owner(&inside), Some(admins.clone()), "owners too (written as the drive is let go)");
+        assert_eq!(label(&low), Some(Label { rid: super::super::token::LOW, policy: NO_WRITE_UP }));
+        assert_eq!(dacl(&machine), Some(None), "a key's NULL DACL");
+        // A medium token is still shut out of the folder.
+        let bob = Token::user("Bob", Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\Bob", false);
+        assert_eq!(dacl_verdict(&bob, &inside, 0x2, FILE_MAPPING), Some(false));
+        // Forgotten, and forgotten after the next restart too.
+        forget_tree(&folder);
+        restart();
+        assert_eq!(dacl(&folder), None);
+        assert_eq!(owner(&inside), None);
+        assert_eq!(dacl(&machine), Some(None));
+    }
+
+    #[test]
+    fn a_kernel_object_is_kept_only_while_otw_runs() {
+        let _drive = crate::win32::crt::TestDir::drive("object-acl-kernel");
+        let event = Object::Kernel(0x536_0001);
+        set(event.clone(), Some(&admins_only()), false).unwrap();
+        restart();
+        assert_eq!(dacl(&event), Some(Some(admins_only())), "in memory, not on the drive");
+        let text = std::fs::read_to_string(_drive.join("WINDOWS/system32/config/DESCRIPTORS")).unwrap_or_default();
+        assert!(!text.contains("dacl\t"), "{text}");
+        forget(&event);
+    }
+
+    #[test]
+    fn a_move_carries_what_is_kept_and_a_delete_forgets_it() {
+        let _drive = crate::win32::crt::TestDir::drive("object-acl-move");
+        let path = |p: &str| file(p).unwrap();
+        let admins = Sid::parse(sid::ADMINISTRATORS).unwrap();
+        // A protected folder, a file in it with an owner, a folder deeper
+        // with a DACL of its own.
+        set(path(r"C:\Data536\Vendor"), Some(&admins_only()), true).unwrap();
+        set_owner(path(r"C:\Data536\Vendor\a.txt"), admins.clone());
+        set(path(r"C:\Data536\Vendor\Deep"), None, false).unwrap();
+        moved(&path(r"C:\Data536\Vendor"), &path(r"C:\Data536\Renamed"), true);
+        assert_eq!(dacl(&path(r"C:\Data536\Vendor")), None);
+        assert_eq!(dacl(&path(r"C:\Data536\Renamed")), Some(Some(admins_only())));
+        assert!(protected(&path(r"C:\Data536\Renamed")));
+        assert_eq!(owner(&path(r"C:\Data536\Renamed\a.txt")), Some(admins.clone()));
+        assert_eq!(dacl(&path(r"C:\Data536\Renamed\Deep")), Some(None));
+        assert_eq!(owner(&path(r"C:\Data536\Vendor\a.txt")), None);
+        // Kept across a restart under the new name.
+        restart();
+        assert_eq!(dacl(&path(r"C:\Data536\Renamed")), Some(Some(admins_only())));
+        // Moved over another: what that one had is gone.
+        set(path(r"C:\Data536\Target"), Some(&acl::build(&[])), true).unwrap();
+        set_owner(path(r"C:\Data536\Target\old.txt"), admins.clone());
+        moved(&path(r"C:\Data536\Renamed"), &path(r"C:\Data536\Target"), true);
+        assert_eq!(dacl(&path(r"C:\Data536\Target")), Some(Some(admins_only())));
+        assert_eq!(owner(&path(r"C:\Data536\Target\old.txt")), None);
+        // Deleted: everything below goes.
+        forget_tree(&path(r"C:\Data536\Target"));
+        for p in [r"C:\Data536\Target", r"C:\Data536\Target\Deep"] {
+            assert_eq!(dacl(&path(p)), None, "{p}");
+        }
+        assert_eq!(owner(&path(r"C:\Data536\Target\a.txt")), None);
+        // A key renamed takes its own and its subkeys'.
+        let key_of = |p: &str| key(&p.split('\\').map(String::from).collect::<Vec<_>>());
+        set(key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536\Old\Sub"), Some(&admins_only()), true).unwrap();
+        moved(&key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536\Old"), &key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536\New"), true);
+        assert_eq!(dacl(&key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536\New\Sub")), Some(Some(admins_only())));
+        assert_eq!(dacl(&key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536\Old\Sub")), None);
+        forget_tree(&key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536"));
+    }
+
+    #[test]
+    fn a_file_moved_out_of_its_folder_keeps_what_it_inherited_there() {
+        // As NTFS: a move within a volume keeps the descriptor, inherited
+        // entries and all; the new folder's are not added.
+        let _drive = crate::win32::crt::TestDir::drive("object-acl-carry");
+        let path = |p: &str| file(p).unwrap();
+        let admins = Sid::parse(sid::ADMINISTRATORS).unwrap();
+        let co = Sid::parse(CREATOR_OWNER).unwrap();
+        let users = Sid::parse(sid::USERS).unwrap();
+        // SY and BA all (OICI), CREATOR OWNER all (OICIIO), Users may add
+        // folders (CI only).
+        let mut aces = acl::parse(&admins_only()).unwrap();
+        aces.push(grant(ACCESS_ALLOWED, 0x0B, 0x1000_0000, co.clone()));
+        aces.push(grant(ACCESS_ALLOWED, 2, 0x4, users.clone()));
+        set(path(r"C:\Safe536"), Some(&acl::build(&aces)), true).unwrap();
+        set_owner(path(r"C:\Safe536\setup.exe"), admins.clone());
+        moved(&path(r"C:\Safe536\setup.exe"), &path(r"C:\Public536\setup.exe"), false);
+        let carried = acl::parse(&dacl(&path(r"C:\Public536\setup.exe")).unwrap().unwrap()).unwrap();
+        let triples: Vec<(u8, u32, String)> = carried.iter().map(|a| (a.flags, a.mask, a.sid.as_ref().unwrap().to_string())).collect();
+        assert_eq!(
+            triples,
+            [(0x10, 0x1F_01FF, sid::LOCAL_SYSTEM.to_string()), (0x10, 0x1F_01FF, sid::ADMINISTRATORS.to_string()), (0x10, 0x1000_0000, sid::ADMINISTRATORS.to_string())],
+            "a file: OI entries, inherited, CREATOR OWNER its owner's, not the folders-only one"
+        );
+        assert!(protected(&path(r"C:\Public536\setup.exe")), "what was handed down was all it had");
+        let bob = Token::user("Bob", Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\Bob", false);
+        assert_eq!(dacl_verdict(&bob, &path(r"C:\Public536\setup.exe"), 0x1, FILE_MAPPING), Some(false), "still shut to Bob");
+        // A folder keeps the inheritance flags, to hand them on; CREATOR
+        // OWNER both its owner's and, inherit-only, handed on.
+        set_owner(path(r"C:\Safe536\Sub"), admins.clone());
+        moved(&path(r"C:\Safe536\Sub"), &path(r"C:\Public536\Sub"), true);
+        let carried = acl::parse(&dacl(&path(r"C:\Public536\Sub")).unwrap().unwrap()).unwrap();
+        let triples: Vec<(u8, u32, String)> = carried.iter().map(|a| (a.flags, a.mask, a.sid.as_ref().unwrap().to_string())).collect();
+        assert_eq!(
+            triples,
+            [
+                (0x13, 0x1F_01FF, sid::LOCAL_SYSTEM.to_string()),
+                (0x13, 0x1F_01FF, sid::ADMINISTRATORS.to_string()),
+                (0x10, 0x1000_0000, sid::ADMINISTRATORS.to_string()),
+                (0x1B, 0x1000_0000, "S-1-3-0".to_string()),
+                (0x12, 0x4, sid::USERS.to_string()),
+            ]
+        );
+        // A file in the moved folder now inherits from it.
+        assert_eq!(dacl_verdict(&bob, &path(r"C:\Public536\Sub\x.txt"), 0x1, FILE_MAPPING), Some(false));
+        // Its own entries come first, then the inherited.
+        let own = acl::build(&[grant(ACCESS_ALLOWED, 0, 0x1, users.clone())]);
+        set(path(r"C:\Safe536\readme.txt"), Some(&own), false).unwrap();
+        moved(&path(r"C:\Safe536\readme.txt"), &path(r"C:\Public536\readme.txt"), false);
+        let carried = acl::parse(&dacl(&path(r"C:\Public536\readme.txt")).unwrap().unwrap()).unwrap();
+        assert_eq!(carried.len(), 3, "its own, SY, BA (CREATOR OWNER: no owner known)");
+        assert_eq!(carried[0], grant(ACCESS_ALLOWED, 0, 0x1, users.clone()));
+        assert_eq!(dacl_verdict(&bob, &path(r"C:\Public536\readme.txt"), 0x1, FILE_MAPPING), Some(true));
+        // To another drive: a new file there, nothing carried.
+        set_owner(path(r"C:\Safe536\b.txt"), admins.clone());
+        moved(&path(r"C:\Safe536\b.txt"), &path(r"D:\b.txt"), false);
+        assert_eq!(dacl(&path(r"D:\b.txt")), None);
+        assert_eq!(owner(&path(r"C:\Safe536\b.txt")), None);
+        // Nothing kept above it: its own DACL moves as it is.
+        set(path(r"C:\Plain536\c.txt"), Some(&own), false).unwrap();
+        moved(&path(r"C:\Plain536\c.txt"), &path(r"C:\Plain536\d.txt"), false);
+        assert_eq!(dacl(&path(r"C:\Plain536\d.txt")), Some(Some(own.clone())));
+        assert!(!protected(&path(r"C:\Plain536\d.txt")));
+        for p in [r"C:\Safe536", r"C:\Public536", r"C:\Plain536"] {
+            forget_tree(&path(p));
+        }
+    }
+
+    #[test]
+    fn files_take_object_inherit_entries_and_folders_container_inherit_ones() {
+        let drive = crate::win32::crt::TestDir::drive("object-acl-kind");
+        std::fs::create_dir_all(drive.join("Tree536/Sub/Deeper")).unwrap();
+        std::fs::write(drive.join("Tree536/a.txt"), b"a").unwrap();
+        std::fs::write(drive.join("Tree536/Sub/b.txt"), b"b").unwrap();
+        let path = |p: &str| file(p).unwrap();
+        let bob = Token::user("Bob", Sid::new(5, &[21, 1, 2, 3, 1001]), false, "C:\\Users\\Bob", false);
+        let users = Sid::parse(sid::USERS).unwrap();
+        let verdict = |p: &str| dacl_verdict(&bob, &path(p), 0x2, FILE_MAPPING);
+        // Users may not write: files only (OI).
+        set(path(r"C:\Tree536"), Some(&acl::build(&[grant(ACCESS_DENIED, 1, 0x2, users.clone())])), false).unwrap();
+        assert_eq!(verdict(r"C:\Tree536\a.txt"), Some(false));
+        assert_eq!(verdict(r"C:\Tree536\Sub\b.txt"), Some(false), "through a folder, as inherit-only");
+        assert_eq!(verdict(r"C:\Tree536\Sub"), None, "not the folders");
+        assert_eq!(verdict(r"C:\Tree536\Sub\Deeper"), None);
+        assert_eq!(verdict(r"C:\Tree536"), Some(false), "the folder itself: its own entry");
+        // Folders only (CI).
+        set(path(r"C:\Tree536"), Some(&acl::build(&[grant(ACCESS_DENIED, 2, 0x2, users.clone())])), false).unwrap();
+        assert_eq!(verdict(r"C:\Tree536\a.txt"), None);
+        assert_eq!(verdict(r"C:\Tree536\Sub\b.txt"), None);
+        assert_eq!(verdict(r"C:\Tree536\Sub"), Some(false));
+        assert_eq!(verdict(r"C:\Tree536\Sub\Deeper"), Some(false));
+        // One being made: the caller says what it is; one that is not
+        // there and not said takes both, as before.
+        assert_eq!(dacl_verdict_as(&bob, &path(r"C:\Tree536\new.txt"), Kind::File, 0x2, FILE_MAPPING), None);
+        assert_eq!(dacl_verdict_as(&bob, &path(r"C:\Tree536\New"), Kind::Folder, 0x2, FILE_MAPPING), Some(false));
+        assert_eq!(verdict(r"C:\Tree536\unknown"), Some(false));
+        // Keys are containers: CI reaches subkeys, OI alone does not.
+        let key_of = |p: &str| key(&p.split('\\').map(String::from).collect::<Vec<_>>());
+        let below = key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536Kind\Sub");
+        set(key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536Kind"), Some(&acl::build(&[grant(ACCESS_DENIED, 1, 0x2, users.clone())])), false).unwrap();
+        assert_eq!(dacl_verdict(&bob, &below, 0x2, KEY_MAPPING), None);
+        set(key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536Kind"), Some(&acl::build(&[grant(ACCESS_DENIED, 2, 0x2, users.clone())])), false).unwrap();
+        assert_eq!(dacl_verdict(&bob, &below, 0x2, KEY_MAPPING), Some(false));
+        forget_tree(&path(r"C:\Tree536"));
+        forget_tree(&key_of(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw536Kind"));
     }
 }

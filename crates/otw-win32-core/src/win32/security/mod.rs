@@ -13,6 +13,7 @@ pub mod object_acl;
 pub mod acl;
 pub mod elevation;
 pub mod handles;
+pub mod kept;
 pub mod accounts;
 pub mod api;
 pub mod descriptor;

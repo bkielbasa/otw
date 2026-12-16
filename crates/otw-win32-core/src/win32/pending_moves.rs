@@ -213,13 +213,17 @@ fn perform(op: &Operation, report: &mut Report) {
         let from = crate::win32::crt::host_path(&op.from).ok_or("no such drive")?;
         match &op.to {
             None => {
-                if from.is_dir() {
+                let removed = if from.is_dir() {
                     std::fs::remove_dir(&from).map_err(|_| "the folder is not empty")
                 } else if from.exists() {
                     std::fs::remove_file(&from).map_err(|_| "it could not be deleted")
                 } else {
                     Err("it is not there")
+                };
+                if removed.is_ok() {
+                    crate::win32::crt::note_deleted(&from);
                 }
+                removed
             }
             Some(to) => {
                 let to = crate::win32::crt::host_path(to).ok_or("no such drive")?;
@@ -232,7 +236,9 @@ fn perform(op: &Operation, report: &mut Report) {
                     }
                     std::fs::remove_file(&to).map_err(|_| "the target could not be replaced")?;
                 }
-                std::fs::rename(&from, &to).map_err(|_| "it could not be moved")
+                std::fs::rename(&from, &to).map_err(|_| "it could not be moved")?;
+                crate::win32::crt::note_moved(&from, &to);
+                Ok(())
             }
         }
     })();

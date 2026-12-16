@@ -411,6 +411,11 @@ impl Paths {
         Self { token, current_dir: shared.current_dir.clone(), x86, redirect }
     }
 
+    /// The token the paths are checked for.
+    pub fn token(&self) -> &Token {
+        &self.token
+    }
+
     /// The paths as they are, with no file system redirector (Windows
     /// Installer's, which is a 64-bit service on Windows).
     pub fn unredirected(mut self) -> Self {
@@ -743,6 +748,61 @@ pub fn move_error(from: &std::path::Path, to: &std::path::Path) -> u32 {
         3
     } else {
         5
+    }
+}
+
+/// What a host file or folder on one of the drives is to what OTW keeps
+/// for files (`object_acl`): its guest path's object. None off the drives.
+pub fn object_of_host(host: &std::path::Path) -> Option<crate::win32::security::object_acl::Object> {
+    let (letter, rest) = (b'C'..=b'Z').find_map(|letter| {
+        let root = root_of(letter)?;
+        host.strip_prefix(&root).ok().map(|rest| (letter, rest.to_path_buf()))
+    })?;
+    let mut path = format!("{}:", letter as char);
+    for component in rest.components() {
+        path.push('\\');
+        path.push_str(&component.as_os_str().to_string_lossy());
+    }
+    crate::win32::security::object_acl::file(&path)
+}
+
+/// A file or folder was moved or renamed from `from` to `to` (host
+/// files, `to` there now): what is kept for it goes with it (#536).
+/// Every move a program asks for comes here when it is done: MoveFile,
+/// MoveFileEx (and NtSetInformationFile's rename through it),
+/// SHFileOperation, the CRT's rename, the moves pending until a restart.
+pub fn note_moved(from: &std::path::Path, to: &std::path::Path) {
+    use crate::win32::security::object_acl;
+    if !object_acl::any_file_security() {
+        return;
+    }
+    if let (Some(from), Some(target)) = (object_of_host(from), object_of_host(to)) {
+        object_acl::moved(&from, &target, to.is_dir());
+    }
+}
+
+/// A file or folder (and what was in it) was deleted: what is kept for it
+/// is forgotten (#536).
+pub fn note_deleted(host: &std::path::Path) {
+    use crate::win32::security::object_acl;
+    if !object_acl::any_file_security() {
+        return;
+    }
+    if let Some(object) = object_of_host(host) {
+        object_acl::forget_tree(&object);
+    }
+}
+
+/// A file or folder `token`'s process made at `host` without a descriptor
+/// of its own (a copy): it inherits what its folder hands down, and is
+/// its creator's where that matters (`object_acl::created`).
+pub fn note_made(token: &Token, host: &std::path::Path) {
+    use crate::win32::security::object_acl;
+    if !object_acl::any_file_security() {
+        return;
+    }
+    if let Some(object) = object_of_host(host) {
+        object_acl::created(object, object_acl::default_owner(token));
     }
 }
 
