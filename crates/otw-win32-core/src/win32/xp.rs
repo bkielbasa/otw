@@ -417,9 +417,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(1)
         }
+        // (process, &process mask, &system mask): the processors its
+        // threads run on (#468), DWORD_PTRs.
         "GetProcessAffinityMask" => {
-            let _ = memory.write_u32(args[1], 1);
-            let _ = memory.write_u32(args[2], 1);
+            let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8));
+            let _ = memory.write_ptr(args[1], mask);
+            let _ = memory.write_ptr(args[2], mask);
             ok(1)
         }
         "GetUserDefaultLCID" | "GetSystemDefaultLCID" => ok(0x0409),

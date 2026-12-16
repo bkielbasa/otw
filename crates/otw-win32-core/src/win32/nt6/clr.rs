@@ -45,7 +45,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
-        // ── Processor groups: one group with one processor ──
+        // ── Processor groups: one group, with the processors the program's
+        // threads run on ──
         "GetProcessGroupAffinity" => {
             // (process, &count in/out, groups)
             let room = memory.read_bytes(p(1), 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
@@ -58,13 +59,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetThreadGroupAffinity" => {
             // GROUP_AFFINITY: mask, group, reserved.
-            write_group_affinity(memory, p(1));
+            write_group_affinity(ctx, memory, p(1));
             1
         }
         "SetThreadGroupAffinity" => {
             // (thread, new, &previous)
             if p(2) != 0 {
-                write_group_affinity(memory, p(2));
+                write_group_affinity(ctx, memory, p(2));
             }
             1
         }
@@ -208,9 +209,16 @@ pub fn fail_fast(memory: &mut dyn GuestMemory, record: u32) -> crate::win32::Api
     crate::win32::ApiOutcome { value: code, wide: Some(code as u64), arg_count: 3, exit_code: Some(code) }
 }
 
-fn write_group_affinity(memory: &mut dyn GuestMemory, va: u32) {
+/// GROUP_AFFINITY: every processor of group 0 the program's threads run
+/// on (#468), the group (0), reserved words.
+fn write_group_affinity(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32) {
     let mut bytes = vec![0u8; 16];
-    bytes[0] = 1;
+    let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8));
+    if memory.ptr_size() == 8 {
+        bytes[..8].copy_from_slice(&mask.to_le_bytes());
+    } else {
+        bytes[..4].copy_from_slice(&(mask as u32).to_le_bytes());
+    }
     let _ = memory.write_bytes(va, &bytes);
 }
 

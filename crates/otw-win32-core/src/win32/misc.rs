@@ -656,8 +656,15 @@ pub fn dispatch(
             // lpMaximumApplicationAddress: 4 GiB for a large-address-aware
             // 32-bit process, as under WOW64 (#250).
             let top = if memory.ptr_size() == 4 && ctx.shared.borrow().large_address_aware { 0xFFFE_FFFF } else { 0x7FFE_FFFF };
-            let values = [architecture, 0, 0x1000, 0x1_0000, top, 1, 1, kind, 0x1_0000, level, 0];
+            // The processors the program's threads run on (#468).
+            let processors = crate::win32::processor_count(ctx, memory.ptr_size() == 8);
+            let mask = crate::win32::processor_mask(processors);
+            let values = [architecture, 0, 0x1000, 0x1_0000, top, mask as u32, processors, kind, 0x1_0000, level, 0];
             crate::win32::x64::write_struct(memory, &crate::win32::x64::SYSTEM_INFO, args[0], &values);
+            if memory.ptr_size() == 8 && args[0] != 0 {
+                // dwActiveProcessorMask is a DWORD_PTR: all 64 bits.
+                let _ = memory.write_bytes(args[0] + 24, &mask.to_le_bytes());
+            }
             0
         }
         "GetStringTypeExA" => call(ctx, memory, "KERNEL32.dll", "GetStringTypeA", args),

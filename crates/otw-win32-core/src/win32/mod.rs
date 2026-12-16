@@ -1109,6 +1109,11 @@ pub struct SharedState {
     /// A 32-bit program that needs Windows NT: told Windows 10
     /// (`unicode::needs_nt`).
     pub needs_nt: bool,
+    /// How many processors run the process's threads at the same time
+    /// (see [`processor_count`]): 1 where they take turns (the runner),
+    /// the machine's on the bare-metal kernel, which gives each thread a
+    /// task of its own (#468).
+    pub processors: u32,
     /// The newest Windows the program's manifest says it supports
     /// (`<supportedOS>`): what GetVersionEx and VerifyVersionInfo tell it
     /// (`unicode::compat_version`).
@@ -1282,6 +1287,7 @@ impl Default for SharedState {
             arm64: false,
             large_address_aware: false,
             needs_nt: false,
+            processors: 1,
             supported_os: None,
             heap_next: HEAP_BASE,
             next_handle: 0x200,
@@ -2087,6 +2093,30 @@ impl SystemCalls for ApiContext {
 }
 
 /// The size of a pointer in the process: 8 in a 64-bit one.
+/// The processors a program is told it has (GetSystemInfo, its affinity
+/// masks, GetActiveProcessorCount, GetLogicalProcessorInformation...):
+/// those its threads really run on at once, in one processor group (at
+/// most 64; 32 for a 32-bit process, whose masks are 32 bits).
+///
+/// Never more than there are: software decides by it whether it may skip
+/// what only several processors need. .NET's CoreCLR, told of one, gives
+/// all threads one allocation context guarded by `inc [lock]` without a
+/// `lock` prefix (its single-processor allocation helpers); run on eight
+/// processors two threads took the same memory for two objects, and the
+/// GC heap was corrupt (#468). Never fewer either, for the same reason.
+pub fn processor_count(ctx: &ApiContext, wide: bool) -> u32 {
+    ctx.shared.borrow().processors.clamp(1, if wide { 64 } else { 32 })
+}
+
+/// A mask of the first `count` processors (an affinity mask).
+pub fn processor_mask(count: u32) -> u64 {
+    if count >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << count) - 1
+    }
+}
+
 pub fn ptr_size(ctx: &ApiContext) -> u32 {
     if ctx.shared.borrow().x64 { 8 } else { 4 }
 }

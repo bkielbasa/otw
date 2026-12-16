@@ -2336,6 +2336,11 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
     let started = apic::now_us();
     // The task's time is the process's from here.
     crate::sched::current().pid = shared.borrow().pid;
+    // Its threads get tasks of their own (and so other CPUs), or take
+    // turns; the program is told of as many processors (#468).
+    // (32-bit processes' too, #373.)
+    let parallel = crate::thread_tasks::own_tasks(true, apic::cpu_count(), otw_vm::platform::env::var("OTW_PARALLEL_THREADS").ok().as_deref());
+    shared.borrow_mut().processors = crate::thread_tasks::processors(parallel, apic::cpu_count());
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
         Err(otw_vm::vm::StartError::Missing(missing)) => return (Ended::Missing(missing), shared),
@@ -2391,8 +2396,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         first_thread: Cell::new(1),
         signal: PerTask::new(),
         lock: otw_vm::kernel::lock::BigLock::new(),
-        // (32-bit processes' too, #373.)
-        parallel: crate::thread_tasks::own_tasks(x64, apic::cpu_count(), otw_vm::platform::env::var("OTW_PARALLEL_THREADS").ok().as_deref()),
+        parallel,
         workers: RefCell::new(alloc::collections::BTreeMap::new()),
         tls: RefCell::new(Vec::new()),
         recent: RefCell::new(alloc::collections::VecDeque::new()),

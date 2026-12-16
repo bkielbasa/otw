@@ -382,19 +382,22 @@ pub fn fill_random(bytes: &mut [u8], salt: u32) {
 
 /// GetLogicalProcessorInformationEx's records for `relationship` (0 core,
 /// 1 NUMA node, 2 cache, 3 package, 4 group, 0xFFFF all), in the layout of
-/// a 64-bit process (`wide`) or a 32-bit one: the one processor that
-/// GetSystemInfo reports. The C++ runtime's
+/// a 64-bit process (`wide`) or a 32-bit one, for the `processors` that
+/// GetSystemInfo reports (`processor_count`, #468): a core each, in one
+/// package, NUMA node and group, sharing the cache. The C++ runtime's
 /// std::thread::hardware_concurrency counts the package's processors;
 /// with none, ANGLE's worker pool started no thread and waited on its
 /// first shader compile for ever (#64).
-pub fn processor_information(relationship: u32, wide: bool) -> Vec<u8> {
+pub fn processor_information(relationship: u32, wide: bool, processors: u32) -> Vec<u8> {
+    let processors = processors.clamp(1, if wide { 64 } else { 32 });
+    let all = crate::win32::processor_mask(processors);
     let mask_size = if wide { 8 } else { 4 };
     // GROUP_AFFINITY: the mask, the group, three reserved words.
-    let group_affinity = |out: &mut Vec<u8>| {
-        out.extend_from_slice(&1u64.to_le_bytes()[..mask_size]);
+    let group_affinity = |out: &mut Vec<u8>, mask: u64| {
+        out.extend_from_slice(&mask.to_le_bytes()[..mask_size]);
         out.extend_from_slice(&[0; 8]);
     };
-    let record = |kind: u32| -> Vec<u8> {
+    let record = |kind: u32, mask: u64| -> Vec<u8> {
         let mut body = Vec::new();
         match kind {
             // PROCESSOR_RELATIONSHIP: flags, efficiency class, 20
@@ -402,14 +405,14 @@ pub fn processor_information(relationship: u32, wide: bool) -> Vec<u8> {
             0 | 3 => {
                 body.extend_from_slice(&[0; 22]);
                 body.extend_from_slice(&1u16.to_le_bytes());
-                group_affinity(&mut body);
+                group_affinity(&mut body, mask);
             }
             // NUMA_NODE_RELATIONSHIP: the node, 18 reserved bytes, the
             // group count, the group.
             1 => {
                 body.extend_from_slice(&[0; 22]);
                 body.extend_from_slice(&1u16.to_le_bytes());
-                group_affinity(&mut body);
+                group_affinity(&mut body, mask);
             }
             // CACHE_RELATIONSHIP: a unified 256 KiB level 2 cache.
             2 => {
@@ -419,16 +422,16 @@ pub fn processor_information(relationship: u32, wide: bool) -> Vec<u8> {
                 body.extend_from_slice(&0u32.to_le_bytes());
                 body.extend_from_slice(&[0; 18]);
                 body.extend_from_slice(&1u16.to_le_bytes());
-                group_affinity(&mut body);
+                group_affinity(&mut body, mask);
             }
-            // GROUP_RELATIONSHIP: one group of one processor.
+            // GROUP_RELATIONSHIP: one group of them all.
             _ => {
                 body.extend_from_slice(&1u16.to_le_bytes());
                 body.extend_from_slice(&1u16.to_le_bytes());
                 body.extend_from_slice(&[0; 20]);
-                body.extend_from_slice(&[1, 1]);
+                body.extend_from_slice(&[processors as u8, processors as u8]);
                 body.extend_from_slice(&[0; 38]);
-                body.extend_from_slice(&1u64.to_le_bytes()[..mask_size]);
+                body.extend_from_slice(&mask.to_le_bytes()[..mask_size]);
             }
         }
         let mut out = kind.to_le_bytes().to_vec();
@@ -436,9 +439,18 @@ pub fn processor_information(relationship: u32, wide: bool) -> Vec<u8> {
         out.extend_from_slice(&body);
         out
     };
+    // A core per processor.
+    let cores = || (0..processors).flat_map(|i| record(0, 1 << i)).collect::<Vec<u8>>();
     match relationship {
-        0xFFFF => [0, 1, 2, 3, 4].iter().flat_map(|&k| record(k)).collect(),
-        0..=4 => record(relationship),
+        0xFFFF => {
+            let mut out = cores();
+            for kind in 1..=4 {
+                out.extend(record(kind, all));
+            }
+            out
+        }
+        0 => cores(),
+        1..=4 => record(relationship, all),
         _ => Vec::new(),
     }
 }
@@ -816,7 +828,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "GetLogicalProcessorInformationEx" => {
             // (relationship, buffer, &length)
-            let records = processor_information(p(0), size == 8);
+            let records = processor_information(p(0), size == 8, crate::win32::processor_count(ctx, size == 8));
             let length = memory.read_u32(p(2)).unwrap_or(0);
             let _ = memory.write_u32(p(2), records.len() as u32);
             if p(1) == 0 || (length as usize) < records.len() {
@@ -2038,24 +2050,31 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "IsValidSecurityDescriptor" => ok(1),
         "GetDisplayConfigBufferSizes" => ok(50), // ERROR_NOT_SUPPORTED
         "GetSystemCpuSetInformation" => {
-            // (buffer, length, &returned, process, flags): one CPU set, the
-            // one processor OTW reports (SYSTEM_CPU_SET_INFORMATION, 32
-            // bytes). Callers ask for the size first: they get it, with
-            // ERROR_INSUFFICIENT_BUFFER, and allocate that much.
+            // (buffer, length, &returned, process, flags): a CPU set for
+            // each processor OTW reports (#468; SYSTEM_CPU_SET_INFORMATION,
+            // 32 bytes each). Callers ask for the size first: they get it,
+            // with ERROR_INSUFFICIENT_BUFFER, and allocate that much.
             const SIZE: u32 = 32;
+            let processors = crate::win32::processor_count(ctx, size == 8);
+            let total = SIZE * processors;
             if p(2) != 0 {
-                let _ = memory.write_u32(p(2), SIZE);
+                let _ = memory.write_u32(p(2), total);
             }
-            if p(0) == 0 || (p(1) as u32) < SIZE {
+            if p(0) == 0 || (p(1) as u32) < total {
                 set_error(ctx, 122);
                 return ok(0);
             }
-            let mut entry = vec![0u8; SIZE as usize];
-            entry[0..4].copy_from_slice(&SIZE.to_le_bytes()); // Size
-            // Type 0 (CpuSetInformation); Id 0x100; group 0; logical
-            // processor, core, cache, NUMA node, efficiency class all 0.
-            entry[8..12].copy_from_slice(&0x100u32.to_le_bytes());
-            let _ = memory.write_bytes(p(0), &entry);
+            let mut sets = vec![0u8; total as usize];
+            for (index, entry) in sets.chunks_exact_mut(SIZE as usize).enumerate() {
+                entry[0..4].copy_from_slice(&SIZE.to_le_bytes()); // Size
+                // Type 0 (CpuSetInformation); Id 0x100 + index; group 0;
+                // the logical processor and its core; cache, NUMA node,
+                // efficiency class 0.
+                entry[8..12].copy_from_slice(&(0x100 + index as u32).to_le_bytes());
+                entry[14] = index as u8;
+                entry[15] = index as u8;
+            }
+            let _ = memory.write_bytes(p(0), &sets);
             ok(1)
         }
         "GetUserPreferredUILanguages" | "GetThreadPreferredUILanguages" | "GetUserDefaultPreferredUILanguages" => {
@@ -2908,11 +2927,11 @@ mod tests {
     fn logical_processors_are_the_one_get_system_info_reports() {
         // The sizes of the SDK's structures, for both layouts.
         for (wide, package, group) in [(true, 48, 80), (false, 44, 76)] {
-            let records = super::processor_information(3, wide);
+            let records = super::processor_information(3, wide, 1);
             assert_eq!(records.len(), package);
             assert_eq!(hardware_concurrency(&records, wide), 1);
-            assert_eq!(super::processor_information(4, wide).len(), group);
-            let all = super::processor_information(0xFFFF, wide);
+            assert_eq!(super::processor_information(4, wide, 1).len(), group);
+            let all = super::processor_information(0xFFFF, wide, 1);
             assert_eq!(hardware_concurrency(&all, wide), 1);
             // Each record's size leads to the next, and they fill the buffer.
             let mut at = 0;

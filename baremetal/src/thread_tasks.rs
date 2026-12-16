@@ -22,9 +22,37 @@ pub fn own_tasks(_x64: bool, cpus: usize, setting: Option<&str>) -> bool {
     cpus > 1 && setting.is_none_or(|v| v != "0")
 }
 
+/// How many processors the program is told it has (GetSystemInfo and
+/// the rest, `SharedState::processors`): with tasks of their own
+/// (`own_tasks`), its threads run on all `cpus` at once; taking turns, on
+/// one. Telling it one while they ran on several broke .NET's GC: CoreCLR
+/// on one processor allocates for every thread from one context, guarded
+/// without a locked instruction (#468).
+pub fn processors(own_tasks: bool, cpus: usize) -> u32 {
+    if own_tasks {
+        cpus.clamp(1, 64) as u32
+    } else {
+        1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_is_told_of_the_processors_its_threads_run_on() {
+        // Threads with tasks of their own run on every CPU at once: a
+        // program must not take itself for alone on one (CoreCLR then
+        // allocates without locked instructions, #468).
+        assert_eq!(processors(own_tasks(true, 8, None), 8), 8);
+        assert_eq!(processors(own_tasks(false, 2, None), 2), 2);
+        // Taking turns on one task: one, as before.
+        assert_eq!(processors(own_tasks(true, 8, Some("0")), 8), 1);
+        assert_eq!(processors(own_tasks(true, 1, None), 1), 1);
+        // One processor group at most.
+        assert_eq!(processors(true, 256), 64);
+    }
 
     #[test]
     fn a_32_bit_process_s_threads_get_tasks_of_their_own_as_64_bit_ones_do() {

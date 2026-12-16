@@ -108,7 +108,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (buffer, &length): one entry per relationship.
         "GetLogicalProcessorInformation" => {
-            let entries = processor_information(memory.ptr_size());
+            let entries = processor_information(memory.ptr_size(), crate::win32::processor_count(ctx, memory.ptr_size() == 8));
             let needed = entries.len() as u32;
             let room = memory.read_u32(p(1)).unwrap_or(0);
             let _ = memory.write_u32(p(1), needed);
@@ -287,16 +287,19 @@ fn caches() -> Vec<(u8, u8, u16, u32, u32)> {
     }
 }
 
-/// SYSTEM_LOGICAL_PROCESSOR_INFORMATION entries for the one processor
-/// OTW runs programs on (GetSystemInfo's): its core, package, NUMA node
-/// and caches. `size`: the process's pointer size.
-pub fn processor_information(size: u32) -> Vec<u8> {
-    processor_entries(size, &caches())
+/// SYSTEM_LOGICAL_PROCESSOR_INFORMATION entries for the `processors` OTW
+/// runs the program's threads on (GetSystemInfo's, #468): a core each,
+/// their package, NUMA node and caches. `size`: the process's pointer
+/// size.
+pub fn processor_information(size: u32, processors: u32) -> Vec<u8> {
+    processor_entries(size, &caches(), processors)
 }
 
-pub fn processor_entries(size: u32, caches: &[(u8, u8, u16, u32, u32)]) -> Vec<u8> {
-    let entry = |relationship: u32, data: [u8; 16]| {
-        let mut bytes = 1u64.to_le_bytes()[..size as usize].to_vec(); // ProcessorMask
+pub fn processor_entries(size: u32, caches: &[(u8, u8, u16, u32, u32)], processors: u32) -> Vec<u8> {
+    let processors = processors.clamp(1, if size == 8 { 64 } else { 32 });
+    let all = crate::win32::processor_mask(processors);
+    let entry = |mask: u64, relationship: u32, data: [u8; 16]| {
+        let mut bytes = mask.to_le_bytes()[..size as usize].to_vec(); // ProcessorMask
         bytes.extend_from_slice(&relationship.to_le_bytes());
         if size == 8 {
             bytes.extend_from_slice(&[0; 4]);
@@ -304,10 +307,10 @@ pub fn processor_entries(size: u32, caches: &[(u8, u8, u16, u32, u32)]) -> Vec<u
         bytes.extend_from_slice(&data);
         bytes
     };
-    // RelationProcessorCore (Flags 0: one thread per core), the NUMA node
-    // (0), the package.
-    let mut out = entry(0, [0; 16]);
-    out.extend(entry(1, [0; 16]));
+    // RelationProcessorCore (Flags 0: one thread per core) for each, the
+    // NUMA node (0), the caches, the package.
+    let mut out: Vec<u8> = (0..processors).flat_map(|i| entry(1 << i, 0, [0; 16])).collect();
+    out.extend(entry(all, 1, [0; 16]));
     for &(level, associativity, line, cache_size, kind) in caches {
         // CACHE_DESCRIPTOR: Level, Associativity, LineSize, Size, Type.
         let mut data = [0u8; 16];
@@ -316,9 +319,9 @@ pub fn processor_entries(size: u32, caches: &[(u8, u8, u16, u32, u32)]) -> Vec<u
         data[2..4].copy_from_slice(&line.to_le_bytes());
         data[4..8].copy_from_slice(&cache_size.to_le_bytes());
         data[8..12].copy_from_slice(&kind.to_le_bytes());
-        out.extend(entry(2, data));
+        out.extend(entry(all, 2, data));
     }
-    out.extend(entry(3, [0; 16]));
+    out.extend(entry(all, 3, [0; 16]));
     out
 }
 
@@ -444,13 +447,13 @@ mod tests {
     #[test]
     fn processor_information_entries() {
         let caches = [(1, 8, 64, 32768, 2), (2, 4, 64, 262144, 0)];
-        let bytes = processor_entries(8, &caches);
+        let bytes = processor_entries(8, &caches, 1);
         assert_eq!(bytes.len(), 32 * 5);
         let relationships: Vec<u32> = bytes.chunks(32).map(|e| u32::from_le_bytes(e[8..12].try_into().unwrap())).collect();
         assert_eq!(relationships, [0, 1, 2, 2, 3]);
         assert_eq!(u64::from_le_bytes(bytes[0..8].try_into().unwrap()), 1);
         assert_eq!(&bytes[64 + 16..64 + 20], &[1, 8, 64, 0]);
-        assert_eq!(processor_entries(4, &caches).len(), 24 * 5);
+        assert_eq!(processor_entries(4, &caches, 1).len(), 24 * 5);
         // Asking for the size first.
         let (ctx, mut memory) = x64();
         let _ = memory.write_u32(0x100, 0);
