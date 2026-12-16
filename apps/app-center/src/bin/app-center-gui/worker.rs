@@ -3,11 +3,15 @@
 
 use app_center::details;
 use app_center::download;
-use app_center::index::Package;
+use app_center::error::Error;
+use app_center::index::{Index, Package};
 use app_center::manifest::Installer;
 use app_center::select::Preferences;
-use app_center::source::{Http, IndexProgress, Source};
+use app_center::source::{Fetch, Http, IndexProgress, Source};
 use app_center::ui::app::Event;
+use app_center::ui::updates::Checked;
+use app_center::updater::{self, Job, Progress};
+use app_center::upgrade::{self, State};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -61,6 +65,7 @@ pub struct Workers {
     mailbox: Mailbox,
     source: Arc<Source<Http>>,
     cancel: Arc<AtomicBool>,
+    cancel_updates: Arc<AtomicBool>,
 }
 
 impl Workers {
@@ -69,7 +74,77 @@ impl Workers {
             mailbox: Mailbox { hwnd, tx },
             source: Arc::new(source),
             cancel: Arc::new(AtomicBool::new(false)),
+            cancel_updates: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Reads what is installed and the state file, and matches them
+    /// against the index.
+    pub fn check_updates(&self, index: Option<Arc<Index>>) {
+        let mailbox = self.mailbox.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let index = index.ok_or_else(|| Error::NotFound("no list of apps yet".into()))?;
+                let state = State::load(&upgrade::default_state_file())?;
+                let apps = app_center::winsys::installed_apps();
+                let updates = upgrade::available_updates(&index, &apps, &state);
+                Ok(Checked { updates, state })
+            })();
+            mailbox.send(Event::UpdatesChecked(result));
+        });
+    }
+
+    /// Looks up each update's installer: its size (a HEAD request), or
+    /// why it cannot run unattended.
+    pub fn resolve_updates(&self, jobs: Vec<Job>, prefs: Preferences) {
+        let (mailbox, source) = (self.mailbox.clone(), self.source.clone());
+        std::thread::spawn(move || {
+            for job in jobs {
+                let result =
+                    upgrade::plan(&source, &job.package, None, Some(&job.previous), &prefs)
+                        .and_then(|p| source.fetch.length(&p.installer.url));
+                mailbox.send(Event::UpdateResolved {
+                    key: job.key,
+                    result,
+                });
+            }
+        });
+    }
+
+    /// Updates them one batch at a time ([`updater::update_all`]).
+    pub fn run_updates(&self, jobs: Vec<Job>, prefs: Preferences) {
+        let (mailbox, source, cancel) = (
+            self.mailbox.clone(),
+            self.source.clone(),
+            self.cancel_updates.clone(),
+        );
+        cancel.store(false, Ordering::Relaxed);
+        std::thread::spawn(move || {
+            let mut throttle = Throttle { last: None };
+            let dir = source.cache_dir.join("installers");
+            let mut system = app_center::winsys::Windows;
+            updater::update_all(
+                &source,
+                &mut system,
+                &jobs,
+                &prefs,
+                &dir,
+                Some(&cancel),
+                &mut |p| {
+                    if let Progress::Downloading { done, total, .. } = &p {
+                        if !throttle.due(Some(*done) == *total) {
+                            return;
+                        }
+                    }
+                    mailbox.send(Event::Update(p));
+                },
+            );
+            mailbox.send(Event::UpdatesDone);
+        });
+    }
+
+    pub fn cancel_updates(&self) {
+        self.cancel_updates.store(true, Ordering::Relaxed);
     }
 
     pub fn load_index(&self, refresh: bool) {

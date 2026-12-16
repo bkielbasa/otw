@@ -190,6 +190,36 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// A rectangle's outline, `width` pixels thick, drawn inside `r`: the
+    /// keyboard focus ring.
+    pub fn outline(&self, r: Rect, width: i32, color: u32) {
+        self.fill(Rect::new(r.left, r.top, r.right, r.top + width), color);
+        self.fill(
+            Rect::new(r.left, r.bottom - width, r.right, r.bottom),
+            color,
+        );
+        self.fill(Rect::new(r.left, r.top, r.left + width, r.bottom), color);
+        self.fill(Rect::new(r.right - width, r.top, r.right, r.bottom), color);
+    }
+
+    /// Draws an icon `size` pixels square at (`x`, `y`).
+    pub fn icon(&self, x: i32, y: i32, size: i32, icon: isize) {
+        // SAFETY: a valid icon handle drawn into our DC.
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::DrawIconEx(
+                self.dc,
+                x,
+                y,
+                icon,
+                size,
+                size,
+                0,
+                0,
+                windows_sys::Win32::UI::WindowsAndMessaging::DI_NORMAL,
+            );
+        }
+    }
+
     /// An unfilled ellipse outline `width` pixels thick.
     pub fn ring(&self, r: Rect, width: i32, color: u32) {
         // SAFETY: as in round_rect.

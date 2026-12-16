@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! ┌──────────────────────────────────────────────────────────────┐
-//! │ ▪▪ App Center    [ 🔍 Search apps…                ] [Refresh] │ header
+//! │ ▪▪ App Center [Discover|Updates] [ 🔍 Search apps… ] [Refresh] │ header
 //! ├────────────────────┬─────────────────────────────────────────┤
 //! │ Popular apps       │  Firefox                                │
 //! │ ▌Firefox     139.0 │  Mozilla · 139.0                        │
@@ -13,6 +13,9 @@
 //! │ 10 422 packages · index from cache                            │ status
 //! └──────────────────────────────────────────────────────────────┘
 //! ```
+//!
+//! The Updates page uses the whole area between the header and the status
+//! bar (`page`) instead of the two columns.
 
 use super::geom::Rect;
 
@@ -21,7 +24,11 @@ pub const STATUS_HEIGHT: i32 = 32;
 pub const PADDING: i32 = 24;
 pub const SEARCH_HEIGHT: i32 = 40;
 pub const SEARCH_MAX_WIDTH: i32 = 680;
-pub const BRAND_WIDTH: i32 = 210;
+pub const BRAND_WIDTH: i32 = 190;
+/// The Discover / Updates switch.
+pub const TABS_WIDTH: i32 = 236;
+/// The widest the Updates page's content gets.
+pub const PAGE_MAX_WIDTH: i32 = 1000;
 pub const REFRESH_WIDTH: i32 = 104;
 pub const BUTTON_HEIGHT: i32 = 40;
 pub const BUTTON_PADDING: i32 = 22;
@@ -31,7 +38,7 @@ pub const LIST_CAPTION_HEIGHT: i32 = 44;
 pub const SCROLLBAR_WIDTH: i32 = 6;
 pub const DETAILS_PADDING: i32 = 36;
 /// The smallest window client area that still lays out sensibly.
-pub const MIN_WIDTH: i32 = 760;
+pub const MIN_WIDTH: i32 = 860;
 pub const MIN_HEIGHT: i32 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,6 +47,8 @@ pub struct Layout {
     pub header: Rect,
     /// The logo and "App Center".
     pub brand: Rect,
+    /// The page switch: Discover, Updates.
+    pub tabs: Rect,
     pub search: Rect,
     pub refresh: Rect,
     /// The whole results column, caption included.
@@ -54,6 +63,11 @@ pub struct Layout {
     pub details: Rect,
     pub details_scrollbar: Rect,
     pub status: Rect,
+    /// The Updates page: everything between the header and the status bar.
+    pub page: Rect,
+    /// Its scrolled content, centred and at most PAGE_MAX_WIDTH wide.
+    pub page_content: Rect,
+    pub page_scrollbar: Rect,
 }
 
 /// The width of the results column for a window `width` wide.
@@ -74,7 +88,13 @@ pub fn compute(width: i32, height: i32) -> Layout {
         width - PADDING,
         mid + SEARCH_HEIGHT,
     );
-    let search_left = brand.right;
+    let tabs = Rect::new(
+        brand.right,
+        mid,
+        (brand.right + TABS_WIDTH).min(width.max(brand.right)),
+        mid + SEARCH_HEIGHT,
+    );
+    let search_left = tabs.right + BUTTON_GAP;
     let search_right = (refresh.left - BUTTON_GAP).min(search_left + SEARCH_MAX_WIDTH);
     let search = Rect::new(
         search_left,
@@ -113,10 +133,21 @@ pub fn compute(width: i32, height: i32) -> Layout {
         width - 4,
         (details_panel.bottom - 4).max(details_panel.top + 4),
     );
+    let page = Rect::new(0, header.bottom, width, status_top);
+    let content_w = (width - 2 * PADDING).clamp(0, PAGE_MAX_WIDTH);
+    let content_left = (width - content_w) / 2;
+    let page_content = Rect::new(
+        content_left,
+        page.top,
+        content_left + content_w,
+        page.bottom,
+    );
+    let page_scrollbar = details_scrollbar;
     Layout {
         client,
         header,
         brand,
+        tabs,
         search,
         refresh,
         list_panel,
@@ -127,6 +158,9 @@ pub fn compute(width: i32, height: i32) -> Layout {
         details,
         details_scrollbar,
         status,
+        page,
+        page_content,
+        page_scrollbar,
     }
 }
 
@@ -170,13 +204,30 @@ mod tests {
     fn header_controls_do_not_overlap() {
         for w in [MIN_WIDTH, 900, 1280, 2560] {
             let l = compute(w, 700);
-            assert!(l.brand.right <= l.search.left, "{w}");
+            assert!(l.brand.right <= l.tabs.left, "{w}");
+            assert!(l.tabs.right + BUTTON_GAP <= l.search.left, "{w}");
+            assert_eq!(l.tabs.width(), TABS_WIDTH);
             assert!(l.search.right + BUTTON_GAP <= l.refresh.left, "{w}");
             assert!(l.search.width() <= SEARCH_MAX_WIDTH);
             assert!(l.search.width() > 200, "{w}: {:?}", l.search);
             assert_eq!(l.refresh.right, w - PADDING);
             assert_eq!(l.search.height(), SEARCH_HEIGHT);
         }
+    }
+
+    #[test]
+    fn the_updates_page_fills_the_middle_and_centres_its_content() {
+        let l = compute(1100, 720);
+        assert_eq!(
+            l.page,
+            Rect::new(0, HEADER_HEIGHT, 1100, 720 - STATUS_HEIGHT)
+        );
+        assert_eq!(l.page_content.width(), PAGE_MAX_WIDTH);
+        assert_eq!(l.page_content.left, 50);
+        let narrow = compute(MIN_WIDTH, 600);
+        assert_eq!(narrow.page_content.left, PADDING);
+        assert_eq!(narrow.page_content.right, MIN_WIDTH - PADDING);
+        assert!(narrow.page_scrollbar.left >= narrow.page_content.right);
     }
 
     #[test]

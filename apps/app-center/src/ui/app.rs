@@ -10,6 +10,7 @@
 use super::format::{self, Message};
 use super::scroll::{ListState, Scroll};
 use super::text_input::TextInput;
+use super::updates::{Checked, Updates, UpdatesView};
 use crate::details::Details;
 use crate::download::Downloaded;
 use crate::error::{Error, Result};
@@ -18,8 +19,11 @@ use crate::manifest::Installer;
 use crate::search;
 use crate::select::Preferences;
 use crate::source::{IndexOrigin, IndexProgress};
+use crate::updater::{Job, Progress};
+use crate::upgrade::State;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// How long typing must pause before the search runs.
 pub const SEARCH_DEBOUNCE_MS: u32 = 220;
@@ -76,6 +80,18 @@ pub enum Event {
         id: String,
         result: Result<Downloaded>,
     },
+    /// What is installed and has a newer version.
+    UpdatesChecked(Result<Checked>),
+    /// An update's installer size, or why it cannot be installed
+    /// unattended.
+    UpdateResolved {
+        key: String,
+        result: Result<Option<u64>>,
+    },
+    /// How a running update is getting on.
+    Update(Progress),
+    /// The batch of updates has ended.
+    UpdatesDone,
 }
 
 /// What the window has to do.
@@ -106,6 +122,28 @@ pub enum Effect {
     ShowInFolder(PathBuf),
     /// Open a web page.
     OpenUrl(String),
+    /// Read the installed programs and the state file on a worker thread
+    /// and match them against [`App::shared_index`]; report
+    /// [`Event::UpdatesChecked`].
+    CheckUpdates,
+    /// Look up each one's installer (its size, whether it can run
+    /// unattended); report [`Event::UpdateResolved`] for each.
+    ResolveUpdates { jobs: Vec<Job> },
+    /// Update them on a worker thread ([`crate::updater::update_all`]);
+    /// report [`Event::Update`]s and then [`Event::UpdatesDone`].
+    RunUpdates { jobs: Vec<Job> },
+    /// Stop the updates that have not started installing.
+    CancelUpdates,
+    /// Write the App Center's state file (pins, skips, records).
+    SaveState(State),
+}
+
+/// The window's pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Page {
+    /// Search and download.
+    Discover,
+    Updates,
 }
 
 /// What a button or link does.
@@ -118,6 +156,16 @@ pub enum Action {
     OpenUrl(String),
     RetryDetails,
     RefreshIndex,
+    ShowPage(Page),
+    CheckUpdates,
+    UpdateAll,
+    CancelUpdates,
+    /// Update (or retry) one program, by its key ([`super::updates::item_key`]).
+    Update(String),
+    Skip(String),
+    Unskip(String),
+    Pin(String),
+    Unpin(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,7 +290,9 @@ pub enum DetailsView {
 }
 
 pub struct App {
-    index: Option<Index>,
+    index: Option<Arc<Index>>,
+    page: Page,
+    pub updates: Updates,
     index_state: IndexState,
     /// A refresh is running while an older index stays usable.
     refreshing: bool,
@@ -273,6 +323,8 @@ impl App {
     pub fn new(download_dir: PathBuf, prefs: Preferences) -> (App, Vec<Effect>) {
         let app = App {
             index: None,
+            page: Page::Discover,
+            updates: Updates::new(),
             index_state: IndexState::Loading(None),
             refreshing: false,
             search: TextInput::new(),
@@ -300,6 +352,15 @@ impl App {
         &self.index_state
     }
 
+    /// The index, for a worker thread to match installed programs against.
+    pub fn shared_index(&self) -> Option<Arc<Index>> {
+        self.index.clone()
+    }
+
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
     /// A refresh of the index is running.
     pub fn refreshing(&self) -> bool {
         self.refreshing
@@ -323,6 +384,7 @@ impl App {
         matches!(self.index_state, IndexState::Loading(_))
             || self.refreshing
             || self.download.is_some()
+            || self.updates.busy()
             || self
                 .selected_package()
                 .is_some_and(|p| matches!(self.details.get(&p.id), Some(DetailState::Loading)))
@@ -497,7 +559,7 @@ impl App {
                     origin,
                 };
                 let selected = self.selected_package().map(|p| p.id.clone());
-                self.index = Some(index);
+                self.index = Some(Arc::new(index));
                 // Old positions mean nothing in the new index.
                 self.results.clear();
                 self.status = refreshed.then(|| StatusLine {
@@ -508,15 +570,18 @@ impl App {
                     self.details
                         .retain(|_, d| matches!(d, DetailState::Ready(_)));
                 }
-                let effects = self.run_search(true);
+                let mut effects = self.run_search(true);
                 if let Some(id) = selected {
                     if let Some(row) = (0..self.results.len())
                         .find(|&r| self.package(r).is_some_and(|p| p.id == id))
                     {
                         self.list.select(row);
-                        return self.selection_changed();
+                        effects = self.selection_changed();
                     }
                 }
+                // What is installed is matched against the new index:
+                // the Updates tab shows how many can be updated.
+                effects.extend(self.updates.start_check());
                 effects
             }
             Event::IndexLoaded(Err(e)) => {
@@ -591,6 +656,46 @@ impl App {
                 }
                 Vec::new()
             }
+            Event::UpdatesChecked(result) => {
+                let index = self.index.clone();
+                self.updates.checked(result, index.as_deref())
+            }
+            Event::UpdateResolved { key, result } => {
+                self.updates.resolved(&key, result);
+                Vec::new()
+            }
+            Event::Update(p) => self.updates.progress(p),
+            Event::UpdatesDone => {
+                let failed = self
+                    .updates
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.phase, super::updates::Phase::Failed(_)))
+                    .count();
+                let updated = self
+                    .updates
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.phase, super::updates::Phase::Updated { .. }))
+                    .count();
+                self.status = Some(match failed {
+                    0 => StatusLine {
+                        kind: Kind::Success,
+                        text: match updated {
+                            1 => "1 app updated.".into(),
+                            n => format!("{n} apps updated."),
+                        },
+                    },
+                    n => StatusLine {
+                        kind: Kind::Error,
+                        text: format!(
+                            "{n} {} couldn't be updated. Select Retry to try again.",
+                            if n == 1 { "app" } else { "apps" }
+                        ),
+                    },
+                });
+                self.updates.batch_done()
+            }
         }
     }
 
@@ -631,6 +736,21 @@ impl App {
                 self.details.insert(p.id.clone(), DetailState::Loading);
                 vec![Effect::FetchDetails { package: p }]
             }
+            Action::ShowPage(page) => self.show_page(*page),
+            Action::CheckUpdates => self.updates.start_check(),
+            Action::UpdateAll => {
+                let index = self.index.clone();
+                self.updates.update_all(index.as_deref())
+            }
+            Action::Update(key) => {
+                let index = self.index.clone();
+                self.updates
+                    .start(std::slice::from_ref(key), index.as_deref())
+            }
+            Action::CancelUpdates => self.updates.cancel(),
+            Action::Skip(_) | Action::Unskip(_) | Action::Pin(_) | Action::Unpin(_) => {
+                self.updates.hold(action)
+            }
             Action::RefreshIndex => {
                 if self.refreshing || matches!(self.index_state, IndexState::Loading(_)) {
                     return Vec::new();
@@ -647,6 +767,56 @@ impl App {
                 vec![Effect::LoadIndex { refresh: true }]
             }
         }
+    }
+
+    // ── Pages and the keyboard on the Updates page ─────────────────────
+
+    /// Switches to `page`; the Updates page checks when it has not yet.
+    pub fn show_page(&mut self, page: Page) -> Vec<Effect> {
+        self.page = page;
+        if page == Page::Updates
+            && matches!(
+                self.updates.check_state(),
+                super::updates::CheckState::NotChecked | super::updates::CheckState::Failed(_)
+            )
+            && self.index.is_some()
+        {
+            return self.updates.start_check();
+        }
+        Vec::new()
+    }
+
+    /// Ctrl+Tab: the other page.
+    pub fn next_page(&mut self) -> Vec<Effect> {
+        self.show_page(match self.page {
+            Page::Discover => Page::Updates,
+            Page::Updates => Page::Discover,
+        })
+    }
+
+    /// Enter or Space on the Updates page: the focused control (or, with
+    /// none, the first).
+    pub fn activate_focus(&mut self) -> Vec<Effect> {
+        if self.updates.focus.is_none() {
+            self.updates.focus_next(true);
+            return Vec::new();
+        }
+        match self.updates.focus.clone() {
+            Some(a) => self.action(&a),
+            None => Vec::new(),
+        }
+    }
+
+    /// The label of the Updates page's tab: "Updates", "Updates (2)".
+    pub fn updates_tab_label(&self) -> String {
+        match self.updates.count() {
+            0 => "Updates".into(),
+            n => format!("Updates ({n})"),
+        }
+    }
+
+    pub fn updates_view(&self) -> UpdatesView {
+        self.updates.view()
     }
 
     fn saved_for_selected(&self) -> Option<&Downloaded> {
@@ -781,6 +951,20 @@ impl App {
     }
 
     pub fn status_line(&self) -> StatusLine {
+        if let Some((kind, text)) = self.updates.status_text() {
+            return StatusLine { kind, text };
+        }
+        if self.page == Page::Updates {
+            if let Some(f) = &self.updates.focus {
+                let text = self.updates.describe(f);
+                if !text.is_empty() {
+                    return StatusLine {
+                        kind: Kind::Info,
+                        text,
+                    };
+                }
+            }
+        }
         if let Some(d) = &self.download {
             let pct = format::fraction(d.done, d.total)
                 .map(|f| format!(" {}%", (f * 100.0) as u32))
@@ -807,10 +991,7 @@ impl App {
             },
             IndexState::Ready { packages, .. } => StatusLine {
                 kind: Kind::Info,
-                text: format!(
-                    "{} apps available",
-                    group_thousands(*packages),
-                ),
+                text: format!("{} apps available", group_thousands(*packages),),
             },
         }
     }
@@ -1280,10 +1461,27 @@ mod tests {
         // Only what a user needs: no package id, installer type, switches,
         // tags, version lists or folders.
         let shown: Vec<&str> = v.facts.iter().map(|f| f.label.as_str()).collect();
-        for hidden in ["Id", "Installer", "Why this one", "Silent install", "Tags", "Saves to"] {
+        for hidden in [
+            "Id",
+            "Installer",
+            "Why this one",
+            "Silent install",
+            "Tags",
+            "Saves to",
+        ] {
             assert!(!shown.contains(&hidden), "{hidden} is shown: {shown:?}");
         }
-        assert!(shown.iter().all(|l| ["Version", "Publisher", "License", "Homepage", "Release notes"].contains(l)), "{shown:?}");
+        assert!(
+            shown.iter().all(|l| [
+                "Version",
+                "Publisher",
+                "License",
+                "Homepage",
+                "Release notes"
+            ]
+            .contains(l)),
+            "{shown:?}"
+        );
         let home = v.facts.iter().find(|f| f.label == "Homepage").unwrap();
         assert_eq!(home.link, Some(Action::OpenUrl(home.value.clone())));
         assert_eq!(
@@ -1328,7 +1526,9 @@ mod tests {
         };
         assert_eq!(id, "7zip.7zip");
         assert!(
-            installer.url.ends_with(&format!("{}.exe", crate::select::native_arch())),
+            installer
+                .url
+                .ends_with(&format!("{}.exe", crate::select::native_arch())),
             "{}",
             installer.url
         );
@@ -1376,7 +1576,11 @@ mod tests {
         );
         let n = v.notice.unwrap();
         assert_eq!(n.kind, Kind::Success);
-        assert!(n.detail.starts_with("Saved to ") && !n.detail.contains("SHA"), "{}", n.detail);
+        assert!(
+            n.detail.starts_with("Saved to ") && !n.detail.contains("SHA"),
+            "{}",
+            n.detail
+        );
         assert_eq!(app.status_line().kind, Kind::Success);
         assert!(app.row(0).unwrap().downloaded);
         assert_eq!(app.action(&Action::Open), vec![Effect::Open(path.clone())]);

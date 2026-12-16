@@ -8,13 +8,15 @@ use crate::worker::{Workers, WM_APP_EVENT};
 use app_center::select::Preferences;
 use app_center::source::{default_cache_dir, Http, Source, DEFAULT_SOURCE};
 use app_center::ui::app::{
-    Action, App, ButtonStyle, ButtonView, DetailsView, Effect, Event, Kind, PackageView,
-    ProgressView, Timer,
+    Action, App, ButtonStyle, ButtonView, DetailsView, Effect, Event, Kind, Notice, PackageView,
+    Page, ProgressView, Timer,
 };
 use app_center::ui::format;
 use app_center::ui::geom::{HitMap, Rect};
 use app_center::ui::layout::{self, Layout};
 use app_center::ui::theme::{self as t, Font};
+use app_center::ui::updates::UpdateRowView;
+use app_center::upgrade::default_state_file;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
@@ -30,7 +32,8 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN,
-    VK_END, VK_ESCAPE, VK_F5, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_UP,
+    VK_END, VK_ESCAPE, VK_F5, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT,
+    VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect,
@@ -62,6 +65,8 @@ enum Target {
     ListTrack,
     DetailsThumb,
     DetailsTrack,
+    PageThumb,
+    PageTrack,
 }
 
 /// A scroll bar thumb being dragged; `grab` is where in the thumb it was
@@ -70,6 +75,7 @@ enum Target {
 enum Drag {
     List { grab: i32 },
     Details { grab: i32 },
+    Page { grab: i32 },
 }
 
 struct Cursors {
@@ -99,6 +105,41 @@ struct Gui {
     search_start: usize,
     high_surrogate: Option<u16>,
     wraps: WrapCache,
+    icons: Icons,
+    /// Scroll the keyboard's control into view after the next paint.
+    reveal_focus: bool,
+    /// Where the keyboard's control was painted.
+    focus_rect: Option<Rect>,
+}
+
+/// Programs' icons (from their uninstall entries' DisplayIcon), loaded
+/// once each; None when a file has none.
+#[derive(Default)]
+struct Icons {
+    map: HashMap<(String, i32), Option<isize>>,
+}
+
+impl Icons {
+    fn get(&mut self, file: &str, index: i32) -> Option<isize> {
+        *self
+            .map
+            .entry((file.to_string(), index))
+            .or_insert_with(|| {
+                let path = wide(file);
+                let mut large: isize = 0;
+                // SAFETY: path is NUL-terminated; one icon handle is written.
+                let n = unsafe {
+                    windows_sys::Win32::UI::Shell::ExtractIconExW(
+                        path.as_ptr(),
+                        index,
+                        &mut large,
+                        std::ptr::null_mut(),
+                        1,
+                    )
+                };
+                (n > 0 && n != u32::MAX && large != 0).then_some(large)
+            })
+    }
 }
 
 thread_local! {
@@ -122,6 +163,11 @@ fn lparam_point(lparam: LPARAM) -> (i32, i32) {
 fn ctrl_down() -> bool {
     // SAFETY: reads keyboard state only.
     unsafe { GetKeyState(VK_CONTROL as i32) < 0 }
+}
+
+fn shift_down() -> bool {
+    // SAFETY: reads keyboard state only.
+    unsafe { GetKeyState(VK_SHIFT as i32) < 0 }
 }
 
 fn clipboard_text(hwnd: HWND) -> Option<String> {
@@ -194,6 +240,10 @@ impl Gui {
         self.app
             .details_scroll
             .set_viewport(self.layout.details_panel.height());
+        self.app
+            .updates
+            .scroll
+            .set_viewport(self.layout.page.height());
         self.invalidate();
     }
 
@@ -240,6 +290,22 @@ impl Gui {
                         self.app.report(Kind::Error, e);
                     }
                 }
+                Effect::CheckUpdates => self.workers.check_updates(self.app.shared_index()),
+                Effect::ResolveUpdates { jobs } => {
+                    self.workers.resolve_updates(jobs, self.app.prefs().clone())
+                }
+                Effect::RunUpdates { jobs } => {
+                    self.workers.run_updates(jobs, self.app.prefs().clone())
+                }
+                Effect::CancelUpdates => self.workers.cancel_updates(),
+                Effect::SaveState(state) => {
+                    if let Err(e) = state.save(&default_state_file()) {
+                        self.app.report(
+                            Kind::Error,
+                            format!("Couldn't save your update choices: {e}"),
+                        );
+                    }
+                }
             }
         }
         self.update_animation();
@@ -266,8 +332,67 @@ impl Gui {
         self.run(fx);
     }
 
+    /// Keys on the Updates page; None for keys it leaves to the search box.
+    fn updates_key(&mut self, vk: u16, ctrl: bool) -> Option<Vec<Effect>> {
+        let app = &mut self.app;
+        let fx = match vk {
+            VK_TAB => {
+                app.updates.focus_next(!shift_down());
+                self.reveal_focus = true;
+                Vec::new()
+            }
+            VK_UP | VK_DOWN => {
+                app.updates.focus_row(vk == VK_DOWN);
+                self.reveal_focus = true;
+                Vec::new()
+            }
+            VK_RETURN | VK_SPACE => {
+                self.reveal_focus = true;
+                app.activate_focus()
+            }
+            VK_PRIOR | VK_NEXT => {
+                let page = app.updates.scroll.viewport.max(1);
+                app.updates
+                    .scroll
+                    .scroll_by(if vk == VK_PRIOR { -page } else { page });
+                Vec::new()
+            }
+            VK_HOME if ctrl => {
+                app.updates.scroll.scroll_to(0);
+                Vec::new()
+            }
+            VK_END if ctrl => {
+                app.updates.scroll.scroll_to(i32::MAX);
+                Vec::new()
+            }
+            VK_F5 => app.action(&Action::CheckUpdates),
+            VK_ESCAPE => app.show_page(Page::Discover),
+            // Ctrl+U: update all.
+            0x55 if ctrl => app.action(&Action::UpdateAll),
+            _ => return None,
+        };
+        Some(fx)
+    }
+
     fn key_down(&mut self, vk: u16) -> bool {
         let ctrl = ctrl_down();
+        // Ctrl+Tab, Ctrl+1, Ctrl+2: the pages.
+        let page_fx = match vk {
+            VK_TAB if ctrl => Some(self.app.next_page()),
+            0x31 if ctrl => Some(self.app.show_page(Page::Discover)),
+            0x32 if ctrl => Some(self.app.show_page(Page::Updates)),
+            _ => None,
+        };
+        if let Some(fx) = page_fx {
+            self.run(fx);
+            return true;
+        }
+        if self.app.page() == Page::Updates {
+            if let Some(fx) = self.updates_key(vk, ctrl) {
+                self.run(fx);
+                return true;
+            }
+        }
         let app = &mut self.app;
         let fx = match vk {
             VK_UP => app.move_selection(-1),
@@ -351,6 +476,15 @@ impl Gui {
             u if u < 0x20 || u == 0x7F => return,
             u => String::from_utf16_lossy(&[u]),
         };
+        if self.app.page() == Page::Updates {
+            // Space presses the focused button there; other typing goes
+            // to the search box on the Discover page.
+            if c == " " {
+                return;
+            }
+            let fx = self.app.show_page(Page::Discover);
+            self.run(fx);
+        }
         if self.app.search.insert(&c) {
             self.edited();
         }
@@ -381,6 +515,11 @@ impl Gui {
                 Drag::Details { grab } => {
                     let s = &mut self.app.details_scroll;
                     let off = s.offset_for_thumb(l.details_scrollbar, y - grab);
+                    s.scroll_to(off)
+                }
+                Drag::Page { grab } => {
+                    let s = &mut self.app.updates.scroll;
+                    let off = s.offset_for_thumb(l.page_scrollbar, y - grab);
                     s.scroll_to(off)
                 }
             };
@@ -430,7 +569,23 @@ impl Gui {
                     s.scroll_by(if y < th.top { -page } else { page });
                 }
             }
+            Some(Target::PageThumb) => {
+                if let Some(th) = self.app.updates.scroll.thumb(l.page_scrollbar) {
+                    self.drag = Some(Drag::Page { grab: y - th.top });
+                }
+            }
+            Some(Target::PageTrack) => {
+                let s = &mut self.app.updates.scroll;
+                if let Some(th) = s.thumb(l.page_scrollbar) {
+                    let page = s.viewport.max(1);
+                    s.scroll_by(if y < th.top { -page } else { page });
+                }
+            }
             Some(Target::Button(_)) | Some(Target::Link(_)) | None => {}
+        }
+        // The mouse took over: no keyboard focus ring.
+        if self.app.page() == Page::Updates {
+            self.app.updates.focus = None;
         }
         self.pressed = target;
         self.invalidate();
@@ -456,7 +611,9 @@ impl Gui {
 
     fn wheel(&mut self, delta: i32, x: i32, y: i32) {
         let l = self.layout;
-        let changed = if l.list_panel.contains(x, y) {
+        let changed = if self.app.page() == Page::Updates {
+            l.page.contains(x, y) && self.app.updates.scroll.wheel(delta)
+        } else if l.list_panel.contains(x, y) {
             self.app.list.scroll.wheel(delta)
         } else if l.details_panel.contains(x, y) {
             self.app.details_scroll.wheel(delta)
@@ -653,6 +810,7 @@ impl Gui {
             }
             EndPaint(self.hwnd, &ps);
         }
+        self.reveal();
     }
 
     fn paint(&mut self, dc: isize) {
@@ -668,10 +826,13 @@ impl Gui {
             phase,
             search_start,
             wraps,
+            icons,
+            focus_rect,
             ..
         } = self;
         let p = Painter::new(dc, fonts);
         hits.clear();
+        let updates = app.page() == Page::Updates;
         let mut c = Canvas {
             p: &p,
             l: *layout,
@@ -681,14 +842,44 @@ impl Gui {
             phase: *phase,
             wraps,
             clip: layout.client,
+            focus: if updates {
+                app.updates.focus.clone()
+            } else {
+                None
+            },
+            focus_rect: None,
+            icons,
         };
         c.p.fill(c.l.client, t::BACKGROUND);
-        c.list(app);
-        c.details(app);
-        // Drawn last, over anything scrolled under them.
-        c.list_caption(app);
-        c.header(app, *focused, *caret_on, search_start);
+        if updates {
+            c.updates_page(app);
+        } else {
+            c.list(app);
+            c.details(app);
+            // Drawn last, over anything scrolled under them.
+            c.list_caption(app);
+        }
+        c.header(app, *focused && !updates, *caret_on, search_start);
         c.status(app);
+        *focus_rect = c.focus_rect;
+    }
+
+    /// After a paint: scrolls the keyboard's control into view when it
+    /// moved, and paints again if that scrolled.
+    fn reveal(&mut self) {
+        if !std::mem::take(&mut self.reveal_focus) || self.app.page() != Page::Updates {
+            return;
+        }
+        let Some(r) = self.focus_rect else { return };
+        let page = self.layout.page;
+        let s = &mut self.app.updates.scroll;
+        let (top, bottom) = (
+            r.top - page.top + s.offset - 16,
+            r.bottom - page.top + s.offset + 16,
+        );
+        if s.ensure_visible(top, bottom) {
+            self.invalidate();
+        }
     }
 }
 
@@ -714,6 +905,10 @@ struct Canvas<'a, 'p> {
     /// Clickable areas are cut to this, so that what is scrolled out of a
     /// panel cannot be clicked through whatever covers it.
     clip: Rect,
+    /// The keyboard's control (on the Updates page), drawn with a ring.
+    focus: Option<Action>,
+    focus_rect: Option<Rect>,
+    icons: &'a mut Icons,
 }
 
 fn kind_color(k: Kind) -> u32 {
@@ -800,6 +995,9 @@ impl Canvas<'_, '_> {
             );
         }
         self.hits.add(r, Target::Search);
+
+        // The page switch.
+        self.tabs(app);
 
         // Refresh.
         let busy = app.refreshing()
@@ -1010,6 +1208,11 @@ impl Canvas<'_, '_> {
         p.text_in(r, &b.label, Font::Button, text, Align::Center);
         if b.enabled {
             self.hits.add(r.intersect(&self.clip), target);
+        }
+        if self.focus.as_ref() == Some(&b.action) {
+            let ring = r.inset(-4, -4);
+            p.outline(ring.intersect(&self.clip), 2, t::ACCENT);
+            self.focus_rect = Some(ring);
         }
     }
 
@@ -1265,6 +1468,312 @@ impl Canvas<'_, '_> {
         y
     }
 
+    /// Discover | Updates, with how many updates there are.
+    fn tabs(&mut self, app: &App) {
+        let (p, l) = (self.p, self.l);
+        let r = l.tabs;
+        p.round_rect(r, 10, t::RAISED, Some(t::BORDER));
+        let half = r.width() / 2;
+        let count = app.updates.count();
+        for (i, page) in [Page::Discover, Page::Updates].into_iter().enumerate() {
+            let cell = Rect::new(
+                r.left + i as i32 * half,
+                r.top,
+                if i == 0 { r.left + half } else { r.right },
+                r.bottom,
+            )
+            .inset(4, 4);
+            let action = Action::ShowPage(page);
+            let target = Target::Button(action.clone());
+            let active = app.page() == page;
+            if active {
+                p.round_rect(cell, 7, t::SELECTED, None);
+            } else if self.hover.as_ref() == Some(&target) {
+                p.round_rect(cell, 7, t::HOVER, None);
+            }
+            let label = match page {
+                Page::Discover => "Discover",
+                Page::Updates => "Updates",
+            };
+            let font = if active { Font::Strong } else { Font::Button };
+            let color = if active { t::TEXT } else { t::TEXT_MUTED };
+            if page == Page::Updates && count > 0 {
+                // "Updates" and a badge with the number.
+                let n = count.to_string();
+                let lw = p.text_width(label, font);
+                let bw = (p.text_width(&n, Font::Small) + 12).max(20);
+                let total = lw + 8 + bw;
+                let x = cell.left + (cell.width() - total) / 2;
+                p.text_in(
+                    Rect::new(x, cell.top, x + lw, cell.bottom),
+                    label,
+                    font,
+                    color,
+                    Align::Left,
+                );
+                let badge = Rect::xywh(x + lw + 8, cell.top + (cell.height() - 20) / 2, bw, 20);
+                p.round_rect(badge, 10, t::ACCENT, None);
+                p.text_in(badge, &n, Font::Small, t::ACCENT_TEXT, Align::Center);
+            } else {
+                p.text_in(cell, label, font, color, Align::Center);
+            }
+            self.hits.add(cell, target);
+        }
+    }
+
+    /// A tinted card with a title and wrapped detail; returns its bottom.
+    fn notice_card(&mut self, x: i32, y: i32, w: i32, n: &Notice) -> i32 {
+        let p = self.p;
+        let inner_w = w - 40;
+        let detail = self.wrap(&n.detail, inner_w, Font::Small, 8);
+        let th = p.line_height(Font::Strong);
+        let dh = p.line_height(Font::Small) * detail.len() as i32;
+        let h = 16 + th + if detail.is_empty() { 0 } else { 4 + dh } + 16;
+        let card = Rect::xywh(x, y, w, h);
+        p.round_rect(card, 10, t::mix(t::RAISED, kind_color(n.kind), 22), None);
+        p.round_rect(
+            Rect::new(card.left, card.top, card.left + 4, card.bottom),
+            2,
+            kind_color(n.kind),
+            None,
+        );
+        let title = self.wrap(&n.title, inner_w, Font::Strong, 1);
+        p.text(
+            x + 20,
+            y + 16,
+            title.first().map(String::as_str).unwrap_or(""),
+            Font::Strong,
+            t::TEXT,
+        );
+        p.lines(x + 20, y + 20 + th, &detail, Font::Small, t::TEXT_MUTED);
+        card.bottom
+    }
+
+    /// The Updates page.
+    fn updates_page(&mut self, app: &mut App) {
+        let l = self.l;
+        let p = self.p;
+        self.clip = l.page;
+        let v = app.updates_view();
+        let c = l.page_content;
+        let (x, w) = (c.left, c.width());
+        let top = l.page.top + 28 - app.updates.scroll.offset;
+        let mut y = top;
+
+        p.text(x, y, &v.title, Font::Title, t::TEXT);
+        y += p.line_height(Font::Title) + 4;
+        if !v.summary.is_empty() {
+            for line in self.wrap(&v.summary, w, Font::Body, 2) {
+                p.text(x, y, &line, Font::Body, t::TEXT_MUTED);
+                y += p.line_height(Font::Body);
+            }
+        }
+        y += 16;
+        if !v.buttons.is_empty() {
+            let widths: Vec<i32> = v
+                .buttons
+                .iter()
+                .map(|b| p.text_width(&b.label, Font::Button))
+                .collect();
+            let rects = layout::button_row(x, y, x + w, &widths);
+            for (r, b) in rects.iter().zip(&v.buttons) {
+                self.button(*r, b);
+            }
+            y = rects.last().map_or(y, |r| r.bottom) + 18;
+        }
+        if let Some(pv) = &v.progress {
+            y += self.progress_bar(x, y, w.min(560), pv, true) + 18;
+        }
+        if let Some(n) = &v.notice {
+            y = self.notice_card(x, y, w, n) + 18;
+        }
+        if let Some((title, detail)) = &v.empty {
+            let card = Rect::xywh(x, y, w, 120);
+            p.round_rect(card, 12, t::SURFACE, Some(t::BORDER));
+            let mut ty = y + 28;
+            p.text_in(
+                Rect::new(x, ty, x + w, ty + p.line_height(Font::Strong)),
+                title,
+                Font::Strong,
+                t::TEXT,
+                Align::Center,
+            );
+            ty += p.line_height(Font::Strong) + 8;
+            for line in self.wrap(detail, w - 80, Font::Body, 2) {
+                p.text_in(
+                    Rect::new(x, ty, x + w, ty + p.line_height(Font::Body)),
+                    &line,
+                    Font::Body,
+                    t::TEXT_MUTED,
+                    Align::Center,
+                );
+                ty += p.line_height(Font::Body);
+            }
+            y = card.bottom + 18;
+        }
+        for r in &v.rows {
+            y = self.update_row(x, y, w, r) + 12;
+        }
+        let height = y - top + 28;
+        self.clip = l.client;
+        let s = &mut app.updates.scroll;
+        s.set_viewport(l.page.height());
+        s.set_content(height);
+        let s = *s;
+        self.scrollbar(&s, l.page_scrollbar, Target::PageTrack, Target::PageThumb);
+    }
+
+    /// One program on the Updates page; returns the card's bottom.
+    fn update_row(&mut self, x: i32, y: i32, w: i32, r: &UpdateRowView) -> i32 {
+        let p = self.p;
+        const PAD: i32 = 18;
+        const ICON: i32 = 40;
+        let tx = x + PAD + ICON + 16;
+        let right = x + w - PAD;
+        let (strong_h, small_h, body_h) = (
+            p.line_height(Font::Strong),
+            p.line_height(Font::Small),
+            p.line_height(Font::Body),
+        );
+        // The versions, on the right: the new one, and "from" the old.
+        let new_w = p.text_width(&r.available, Font::Strong);
+        let from = format!("from {}", r.installed);
+        let ver_w = new_w.max(p.text_width(&from, Font::Small)).min(w / 3);
+        let text_w = (right - ver_w - 16 - tx).max(60);
+        let sub = match (r.publisher.is_empty(), r.size.is_empty()) {
+            (false, false) => format!("{} · {} download", r.publisher, r.size),
+            (false, true) => r.publisher.clone(),
+            (true, false) => format!("{} download", r.size),
+            (true, true) => String::new(),
+        };
+        let full_w = right - tx;
+        let note = r
+            .note
+            .as_ref()
+            .map(|n| self.wrap(n, full_w, Font::Small, 3))
+            .unwrap_or_default();
+        let error = r
+            .error
+            .as_ref()
+            .map(|e| self.wrap(&e.detail, full_w, Font::Small, 4))
+            .unwrap_or_default();
+        let widths: Vec<i32> = r
+            .buttons
+            .iter()
+            .map(|b| p.text_width(&b.label, Font::Button))
+            .collect();
+        let rel_buttons = layout::button_row(tx, 0, right, &widths);
+
+        // Height first, for the card behind it all.
+        let mut h = PAD + strong_h + 2 + small_h;
+        if !note.is_empty() {
+            h += 8 + small_h * note.len() as i32;
+        }
+        if r.status.is_some() {
+            h += 10 + body_h;
+        }
+        if let Some(pv) = &r.progress {
+            h += 6 + 6 + if pv.label.is_empty() { 0 } else { 8 + small_h };
+        }
+        if !error.is_empty() {
+            h += 4 + small_h * error.len() as i32;
+        }
+        if let Some(last) = rel_buttons.last() {
+            h += 14 + last.bottom;
+        }
+        h += PAD;
+        let card = Rect::xywh(x, y, w, h);
+        p.round_rect(card, 12, t::SURFACE, Some(t::BORDER));
+
+        // Icon: the program's own, else a letter tile.
+        let icon = Rect::xywh(x + PAD, y + PAD, ICON, ICON);
+        let drawn = r
+            .icon
+            .as_ref()
+            .and_then(|(file, index)| self.icons.get(file, *index))
+            .map(|h| p.icon(icon.left, icon.top, ICON, h))
+            .is_some();
+        if !drawn {
+            p.round_rect(icon, 9, t::avatar_color(&r.tile_id), None);
+            p.text_in(
+                icon,
+                &t::avatar_letter(&r.name),
+                Font::Strong,
+                WHITE,
+                Align::Center,
+            );
+        }
+
+        let mut cy = y + PAD;
+        p.text_in(
+            Rect::new(tx, cy, tx + text_w, cy + strong_h),
+            &r.name,
+            Font::Strong,
+            t::TEXT,
+            Align::Left,
+        );
+        p.text_in(
+            Rect::new(right - ver_w, cy, right, cy + strong_h),
+            &r.available,
+            Font::Strong,
+            t::ACCENT,
+            Align::Right,
+        );
+        cy += strong_h + 2;
+        p.text_in(
+            Rect::new(tx, cy, tx + text_w, cy + small_h),
+            &sub,
+            Font::Small,
+            t::TEXT_MUTED,
+            Align::Left,
+        );
+        p.text_in(
+            Rect::new(right - ver_w, cy, right, cy + small_h),
+            &from,
+            Font::Small,
+            t::TEXT_MUTED,
+            Align::Right,
+        );
+        cy += small_h;
+        if !note.is_empty() {
+            cy += 8;
+            cy += p.lines(
+                tx,
+                cy,
+                &note,
+                Font::Small,
+                t::mix(t::TEXT_MUTED, t::WARNING, 90),
+            );
+        }
+        if let Some((kind, text)) = &r.status {
+            cy += 10;
+            p.ellipse(Rect::xywh(tx, cy + body_h / 2 - 4, 8, 8), kind_color(*kind));
+            p.text_in(
+                Rect::new(tx + 16, cy, right, cy + body_h),
+                text,
+                Font::Body,
+                t::TEXT,
+                Align::Left,
+            );
+            cy += body_h;
+        }
+        if let Some(pv) = &r.progress {
+            cy += 6;
+            cy += self.progress_bar(tx, cy, full_w.min(480), pv, false);
+        }
+        if !error.is_empty() {
+            cy += 4;
+            cy += p.lines(tx, cy, &error, Font::Small, t::TEXT_MUTED);
+        }
+        if !rel_buttons.is_empty() {
+            cy += 14;
+            for (b_rect, b) in rel_buttons.iter().zip(&r.buttons) {
+                self.button(b_rect.offset(0, cy), b);
+            }
+        }
+        card.bottom
+    }
+
     fn status(&mut self, app: &App) {
         let (p, l) = (self.p, self.l);
         p.fill(l.status, t::SURFACE);
@@ -1278,7 +1787,10 @@ impl Canvas<'_, '_> {
             Rect::xywh(layout::PADDING, cy - 4, 8, 8),
             kind_color(s.kind),
         );
-        let hint = "Enter: search   F5: refresh   Esc: clear";
+        let hint = match app.page() {
+            Page::Discover => "Enter: search   F5: refresh   Ctrl+Tab: updates",
+            Page::Updates => "Tab: move   Enter: press   Ctrl+U: update all   Ctrl+Tab: discover",
+        };
         let hw = p.text_width(hint, Font::Small);
         let show_hint = l.status.width() > hw + 400;
         let right = if show_hint {
@@ -1407,6 +1919,9 @@ pub fn run() {
             search_start: 0,
             high_surrogate: None,
             wraps: WrapCache::default(),
+            icons: Icons::default(),
+            reveal_focus: false,
+            focus_rect: None,
         };
         GUI.with(|g| *g.borrow_mut() = Some(gui));
         GUI.with(|g| {

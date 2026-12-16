@@ -10,3 +10,4 @@ pub mod layout;
 pub mod scroll;
 pub mod text_input;
 pub mod theme;
+pub mod updates;

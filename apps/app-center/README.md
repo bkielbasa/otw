@@ -83,6 +83,18 @@ in its manifest is not run.
 updates it); `skip` passes over one version, and a newer one is offered
 again.
 
+Several updates go together (`src/updater.rs`): every installer is chosen
+and downloaded (and checked) first; then the ones installed for the user
+alone run as they are, and the ones that need an administrator (a program
+for every user, or a manifest that says so) run together after **one**
+request for those rights. For more than one, the App Center starts itself
+elevated as a helper (`app-center-gui.exe --run-batch PLAN RESULTS`,
+`src/batch.rs`) that runs the installers one after the other (they inherit
+its rights, so nobody is asked again) and appends a line to the results
+file as each starts and ends, which the window reads to show which one is
+installing. Declining the request changes nothing and fails only those
+updates.
+
 ## The graphical App Center
 
 `app-center-gui.exe` is the same thing as a window: a search box, a list
@@ -97,6 +109,29 @@ OTW's shell: dark, flat, one blue accent.
 Keys: typing searches (after a short pause; Enter searches at once), Up,
 Down, Page Up/Down and Ctrl+Home/End move through the list, Esc clears the
 search, F5 updates the index, Ctrl+V pastes.
+
+The **Updates** page (the switch next to the search box, or Ctrl+Tab;
+Ctrl+1 and Ctrl+2 pick a page) lists the installed programs that have a
+newer version: each with its icon (its uninstall entry's `DisplayIcon`, else
+a letter tile), name, publisher, installed and new version and download
+size, and **Update**, **Skip this version** / **Don't skip** and **Pin** /
+**Unpin**. **Update all** updates every one that is not skipped or pinned.
+It checks when the App Center starts (the tab shows how many) and after
+every batch. While updating, each program shows where it is (waiting,
+getting ready, downloading with a progress bar, checking the download,
+waiting for permission, installing, updated) and the page shows "Updating
+1 of 3"; **Cancel** stops what has not started installing. A failure says
+in plain words what happened and what to do, with **Retry**. Everything
+runs on worker threads, so the window never stops answering. A program
+whose installer cannot run unattended says so up front, and Update all
+leaves it alone.
+
+On the Updates page Tab and Shift+Tab move through the buttons (with a
+focus ring), Up and Down move to the same button of the program above or
+below, Enter or Space presses it, Ctrl+U updates all, F5 checks again and
+Esc goes back. The status bar reads out the focused control in full ("Update,
+button. Notepad++, by Notepad++ Team. Installed version 8.9.8, new version
+8.9.9.1, download 6.1 MiB."), the text a screen reader would be given.
 
 It is raw Win32 through `windows-sys`, using only classic USER32/GDI32
 calls that OTW implements: one custom-painted, double-buffered window
@@ -198,9 +233,11 @@ and `src/bin/app-center-gui/` a thin Win32 front end.
 | `download`, `hash` | streaming download with SHA-256 verification, cancellable |
 | `details` | a package's manifest, versions and chosen installer in one owned value |
 | `upgrade`, `normalize` | installed programs matched to packages, updates, silent installs, the App Center's state |
-| `winsys` | (Windows) the uninstall registry and running installers |
+| `updater`, `batch` | updating several programs: download all, then one elevation request for those that need it; the elevated helper's plan and results files |
+| `winsys` | (Windows) the uninstall registry, running installers, the elevated batch helper |
 | `cli` | argument parsing |
 | `ui::app` | the GUI's state machine: input and worker events in, effects and view models out |
+| `ui::updates` | the Updates page: each program's phase, Update / Update all, skip and pin, keyboard focus and what a screen reader would be told |
 | `ui::layout`, `ui::scroll`, `ui::geom` | window layout, list selection and scrolling, hit testing |
 | `ui::text_input`, `ui::format`, `ui::theme` | the search box, user-facing text (progress, errors, wrapping), colours and fonts |
 
