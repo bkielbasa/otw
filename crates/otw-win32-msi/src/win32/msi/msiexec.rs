@@ -198,7 +198,12 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
             (0 | 3010, _) => format!("{name} was installed."),
             (ERROR_INSTALL_USEREXIT, _) => format!("{name}: cancelled."),
             (1619, _) => format!("This installation package could not be opened: {name}."),
-            (other, _) => format!("{name} could not be installed (error {other})."),
+            // What stopped it, as Windows Installer says it (#482: "Out of
+            // disk space -- Volume: 'C:'; ...").
+            (other, _) => match api::take_error(ctx) {
+                Some(error) => format!("{name} could not be installed.\n\n{error}"),
+                None => format!("{name} could not be installed (error {other})."),
+            },
         };
         let icon = if matches!(code, 0 | 3010) { 0x40 } else { 0x10 };
         crate::win32::controls::message_box(ctx, memory, 0, text.as_bytes(), b"Windows Installer", icon);

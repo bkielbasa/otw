@@ -186,6 +186,14 @@ pub struct MsiState {
     external: Option<External>,
     /// MsiEnableLog: where an install's log goes.
     log: Option<String>,
+    /// The last install's last error message, for msiexec's box.
+    error: Option<String>,
+}
+
+/// The error message the last install ended with ("Out of disk space --
+/// Volume: 'C:'; ..."), once.
+pub fn take_error(ctx: &ApiContext) -> Option<String> {
+    ctx.shared.borrow_mut().ext.get_mut::<MsiState>().error.take()
 }
 
 fn new_handle(ctx: &ApiContext, handle: Handle) -> u32 {
@@ -519,6 +527,8 @@ pub struct Job {
     /// (#482), and when it last did.
     own: bool,
     breathed: Option<std::time::Instant>,
+    /// The session's last error message.
+    error: Option<String>,
 }
 
 impl std::fmt::Debug for Job {
@@ -570,12 +580,16 @@ impl Job {
             ui: None,
             own: false,
             breathed: None,
+            error: None,
         }
     }
 
     /// Queue the session's messages for the handler.
     fn collect(&mut self) {
         let messages: Vec<Message> = std::mem::take(&mut self.session.borrow_mut().messages);
+        if let Some(text) = messages.iter().rev().find_map(|m| if let Message::Error(text) = m { Some(text) } else { None }) {
+            self.error = Some(text.clone());
+        }
         let Some(external) = self.external else { return };
         for message in messages {
             let kind = message_parts(&message, [0; 6]).0;
@@ -756,6 +770,7 @@ impl Job {
             let _ = sys.write(path, text.as_bytes());
         }
         crate::win32::registry::flush();
+        ctx.shared.borrow_mut().ext.get_mut::<MsiState>().error = if code == 0 { None } else { self.error.clone() };
         Action::Finish(code)
     }
 
@@ -1514,6 +1529,24 @@ mod tests {
         std::thread::sleep(BREATH);
         sys.breathe();
         assert_eq!(crate::win32::slow::take_released(), [true]);
+    }
+
+    /// #482: msiexec's box after a failed install says what stopped it
+    /// (Windows Installer's own error: "Out of disk space -- ..."), not
+    /// only its number.
+    #[test]
+    fn an_install_that_stops_leaves_its_error_for_msiexec() {
+        let drive = crate::win32::crt::TestDir::drive("msi-error");
+        std::fs::write(drive.join("app.msi"), super::super::testing::package(super::super::testing::PRODUCT, "1.0", true)).unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        // Its launch condition fails: VersionNT >= 501.
+        assert_eq!(install_package(&ctx, &mut memory, "C:\\app.msi", "VersionNT=400", None), engine::ERROR_INSTALL_FAILURE);
+        let error = take_error(&ctx).expect("an error");
+        assert!(error.ends_with("needs Windows XP."), "{error}");
+        assert_eq!(take_error(&ctx), None, "once");
+        assert_eq!(install_package(&ctx, &mut memory, "C:\\app.msi", "", None), ERROR_SUCCESS);
+        assert_eq!(take_error(&ctx), None);
     }
 
     #[test]
