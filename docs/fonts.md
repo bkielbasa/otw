@@ -101,11 +101,49 @@ status and message fonts, and `SPI_GETICONTITLELOGFONT` and a theme's
 is still "MS Shell Dlg" 8, which FontSubstitutes makes Microsoft Sans
 Serif (GDI+ gives that family for it, so the .NET Framework's WinForms
 default font is Microsoft Sans Serif 8.25 as on Windows); GDI draws it, as
-the other raster names, with OTW's bitmap face. Dialogs keep MS Sans Serif
-and OTW's dialog units whatever their template names, so programs laid out
-for Windows 95's dialogs fit as they did. Since Vista a .NET 8 WinForms
+the other raster names, with OTW's bitmap face. Since Vista a .NET 8 WinForms
 program's controls (`SystemFonts.MessageBoxFont`) and a Qt program's
 widgets take the message font: Segoe UI.
+
+## Dialogs
+
+A dialog takes the font its template names (DS_SETFONT), as on Windows
+(#510): the dialog and each of its controls are sent it with WM_SETFONT,
+and the template's dialog units are scaled by that font's base units, the
+average width of "A-Z" and "a-z" (their advances' sum / 52, rounded) and
+its cell height: what `GdiGetCharDimensions` measures and `MapDialogRect`
+uses. A template's point size is an em of MulDiv(points, 96, 72) pixels;
+0x7FFF points ask for the message font.
+
+| Template | Font | Drawn with | Base units |
+|---|---|---|---|
+| DS_SHELLFONT, "MS Shell Dlg" 8 | MS Shell Dlg 2 = Tahoma | Wine's Tahoma | 6 x 13, as Windows' Tahoma 8 |
+| "Tahoma" 8 | Tahoma | Wine's Tahoma | 6 x 13 |
+| DS_SETFONT, "MS Shell Dlg" 8 | Microsoft Sans Serif | OTW's bitmap face | 7 x 13 |
+| "MS Sans Serif" 8 | MS Sans Serif | OTW's bitmap face | 7 x 13 |
+| "Segoe UI" 9 | Segoe UI | Selawik | 7 x 16 |
+| no DS_SETFONT | MS Sans Serif 8 | OTW's bitmap face | 7 x 13 |
+
+DS_SHELLFONT (DS_SETFONT | DS_FIXEDSYS) with "MS Shell Dlg" means "MS
+Shell Dlg 2" since Windows 2000, which FontSubstitutes makes Tahoma (even
+on Windows 10; Microsoft: "Using MS Shell Dlg and MS Shell Dlg 2"). Wine's
+Tahoma has Tahoma's vertical metrics and an average letter width that
+rounds to Tahoma's, so such a dialog is the size it is on Windows. OTW's
+bitmap face, which stands for the raster MS Sans Serif, is a pixel wider
+on average than Windows' (7 against 6): dialogs in it are laid out by its
+own width, so their text still fits. A dialog whose template names no font
+keeps OTW's former default (Windows would use the System font), and so does
+one whose font no dialog could take (no face name, or more than 72 points:
+IrfanView's setup builds its templates with 21,152 points and no face). A
+property sheet's frame takes its first page's font, so that frame and pages
+share their dialog units: on Windows MS Sans Serif 8 and Tahoma 8 both give
+6 x 13 and a page fits either frame, but in OTW a frame in Tahoma would cut
+off a page in the wider bitmap face (IE5's setup wizard).
+
+Push buttons, static text and edit controls already drew a TrueType
+WM_SETFONT font with its face; check boxes, radio buttons, group boxes,
+list boxes and a combo box's field do too now, so a dialog in Tahoma is
+Tahoma throughout (tree and list views: #525, #533).
 
 ## Characters a face lacks: linked fonts
 
