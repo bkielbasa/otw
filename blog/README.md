@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [The first gigabyte only: an LZX decoder that corrupted every DLL past 1 GB of a cabinet](2026-12-16-lzx-stops-translating-calls-at-one-gigabyte.md) (#482)
 - [Asked too late: a Qt 6 program says yes to WM_QUERYENDSESSION and asks "Save file?" inside WM_ENDSESSION](2026-12-16-qt6-asks-to-save-too-late.md) (#51)
 - [1.5 GB of files that need 2 GB: how LibreOffice's installer looked hung](2026-12-16-an-installer-that-froze-the-screen.md) (#482)
 - [A lock held beneath: how running threads nested on one stack deadlocked ILSpy under load](2026-12-16-a-lock-held-beneath.md) (#475, #478)
