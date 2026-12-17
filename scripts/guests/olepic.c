@@ -18,6 +18,22 @@
  * picture's type and size, then Render into a 32-bit DIB section whose
  * pixels are checked. IPictureDisp::GetTypeInfo: stdole's Picture.
  *
+ * #650: a metafile DC records into a file (CreateMetaFile), the file read
+ * back (GetMetaFile) and played, record by record too (EnumMetaFile,
+ * PlayMetaFileRecord); a memory one's bytes compared with what Windows
+ * writes (Wine's MF_GRAPHICS_BITS); an enhanced metafile to a Windows one
+ * and back (GetWinMetaFileBits, SetWinMetaFileBits).
+ *
+ * #648: pictures saved: SaveAsFile of a loaded picture gives its bytes
+ * back, of a changed one or one made from a handle the picture as Windows
+ * writes it; IPersistStream::Save's "lt" header, GetSizeMax, GetClassID;
+ * a sink of this program's own on the picture's connection point told of
+ * PictureChanged.
+ *
+ * #649: a GIF with a transparent colour rendered over a coloured
+ * background (PICTURE_TRANSPARENT), and OleLoadPictureEx's size and
+ * colours for an icon file of three images.
+ *
  * Exit code: the number of failed checks (0: all as on Windows). */
 #define COBJMACROS
 #include <windows.h>
@@ -427,11 +443,383 @@ static void pictures(void) {
     IStream_Release(stream);
 }
 
+
+/* ── #650: metafiles ─────────────────────────────────────────────────── */
+
+/* What Windows writes for MoveTo(1,1), LineTo(2,2), MoveTo(1,1),
+ * Ellipse(0,0,2,2) (Wine's tests' MF_GRAPHICS_BITS). */
+static const unsigned char mf_graphics_bits[68] = {
+    0x01, 0x00, 0x09, 0x00, 0x00, 0x03, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x14,
+    0x02, 0x01, 0x00, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x13, 0x02, 0x02, 0x00, 0x02, 0x00, 0x05, 0x00, 0x00, 0x00, 0x14, 0x02, 0x01, 0x00,
+    0x01, 0x00, 0x07, 0x00, 0x00, 0x00, 0x18, 0x04, 0x02, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+static int records_seen;
+static int CALLBACK each_record(HDC dc, HANDLETABLE *table, METARECORD *record, int objects, LPARAM data) {
+    (void)data;
+    records_seen++;
+    return PlayMetaFileRecord(dc, table, record, objects);
+}
+
+/* Four pixels of the canvas: the quarters' middles. */
+static void quarters(const char *what, HDC dc, COLORREF tl, COLORREF tr, COLORREF bl, COLORREF br) {
+    COLORREF got[4] = {GetPixel(dc, 12, 12), GetPixel(dc, 36, 12), GetPixel(dc, 12, 36), GetPixel(dc, 36, 36)};
+    printf("%s: %06lx %06lx / %06lx %06lx\n", what, got[0], got[1], got[2], got[3]);
+    CHECK(got[0] == tl && got[1] == tr && got[2] == bl && got[3] == br, "%s: pixels", what);
+}
+
+static void metafiles(void) {
+    const COLORREF red = RGB(255, 0, 0), green = RGB(0, 255, 0), blue = RGB(0, 0, 255), white = RGB(255, 255, 255);
+    /* A memory metafile's bytes, as Windows writes them; nothing kept. */
+    HDC mdc = CreateMetaFileA(NULL);
+    POINT old = {-1, -1};
+    MoveToEx(mdc, 1, 1, NULL);
+    LineTo(mdc, 2, 2);
+    MoveToEx(mdc, 1, 1, &old);
+    Ellipse(mdc, 0, 0, 2, 2);
+    printf("metafile DC: object type %lu, technology %d, ArcTo %d, GetPixel %06lx, old point %ld,%ld\n", GetObjectType(mdc), GetDeviceCaps(mdc, TECHNOLOGY), ArcTo(mdc, 1, 2, 30, 40, 11, 12, 23, 24), GetPixel(mdc, 1, 1), old.x, old.y);
+    CHECK(GetObjectType(mdc) == OBJ_METADC && GetDeviceCaps(mdc, TECHNOLOGY) == DT_METAFILE, "a metafile DC");
+    HMETAFILE graphics = CloseMetaFile(mdc);
+    unsigned char bits[256];
+    UINT size = GetMetaFileBitsEx(graphics, sizeof bits, bits);
+    printf("MF_GRAPHICS_BITS: %u bytes, %s\n", size, size == sizeof mf_graphics_bits && !memcmp(bits, mf_graphics_bits, size) ? "the same" : "different");
+    CHECK(size == sizeof mf_graphics_bits && !memcmp(bits, mf_graphics_bits, size), "MF_GRAPHICS_BITS");
+    DeleteMetaFile(graphics);
+
+    /* Recorded into a file: red, green (FillRect) / white, blue (a
+     * region), with the pen of nothing. */
+    DeleteFileA("REC.WMF");
+    HDC dc = CreateMetaFileA("REC.WMF");
+    HBRUSH red_brush = CreateSolidBrush(red), green_brush = CreateSolidBrush(green), blue_brush = CreateSolidBrush(blue);
+    SelectObject(dc, red_brush);
+    SelectObject(dc, GetStockObject(NULL_PEN));
+    Rectangle(dc, 0, 0, 25, 25);
+    RECT right = {24, 0, 48, 24};
+    FillRect(dc, &right, green_brush);
+    HRGN region = CreateRectRgn(24, 24, 48, 48);
+    FillRgn(dc, region, blue_brush);
+    DeleteObject(region);
+    HMETAFILE recorded = CloseMetaFile(dc);
+    printf("CloseMetaFile: %s, the DC's type after %lu\n", recorded ? "a metafile" : "none", GetObjectType(dc));
+    CHECK(recorded != NULL && GetObjectType(dc) == 0, "CloseMetaFile");
+    DeleteMetaFile(recorded);
+    HMETAFILE loaded = GetMetaFileA("REC.WMF");
+    CHECK(loaded != NULL, "GetMetaFile");
+    if (loaded) {
+        HDC target = canvas();
+        PlayMetaFile(target, loaded);
+        quarters("REC.WMF played", target, red, green, white, blue);
+        DeleteDC(target);
+        target = canvas();
+        records_seen = 0;
+        EnumMetaFile(target, loaded, each_record, 0);
+        printf("EnumMetaFile: %d records\n", records_seen);
+        quarters("REC.WMF enumerated", target, red, green, white, blue);
+        DeleteDC(target);
+        DeleteMetaFile(loaded);
+    }
+    DeleteObject(red_brush);
+    DeleteObject(green_brush);
+    DeleteObject(blue_brush);
+
+    /* An enhanced metafile to a Windows one and back. */
+    HDC edc = CreateEnhMetaFileA(NULL, NULL, NULL, NULL);
+    HBRUSH brush = CreateSolidBrush(red);
+    SelectObject(edc, brush);
+    Rectangle(edc, 0, 0, 20, 20);
+    HENHMETAFILE emf = CloseEnhMetaFile(edc);
+    DeleteObject(brush);
+    UINT wmf_size = GetWinMetaFileBits(emf, 0, NULL, MM_ANISOTROPIC, NULL);
+    BYTE *wmf = (BYTE *)HeapAlloc(GetProcessHeap(), 0, wmf_size ? wmf_size : 1);
+    GetWinMetaFileBits(emf, wmf_size, wmf, MM_ANISOTROPIC, NULL);
+    HENHMETAFILE back = SetWinMetaFileBits(wmf_size, wmf, NULL, NULL);
+    UINT a = GetEnhMetaFileBits(emf, 0, NULL), b = back ? GetEnhMetaFileBits(back, 0, NULL) : 0;
+    BYTE *first = (BYTE *)HeapAlloc(GetProcessHeap(), 0, a + 1), *second = (BYTE *)HeapAlloc(GetProcessHeap(), 0, b + 1);
+    GetEnhMetaFileBits(emf, a, first);
+    if (back)
+        GetEnhMetaFileBits(back, b, second);
+    printf("GetWinMetaFileBits: %s; SetWinMetaFileBits of it: %s\n", wmf_size > a ? "the EMF and more" : "too small", a == b && !memcmp(first, second, a) ? "the same EMF" : "another EMF");
+    CHECK(wmf_size > a && a == b && !memcmp(first, second, a), "EMF to WMF and back");
+    /* The Windows metafile draws the rectangle (its window the EMF's
+     * frame, mapped onto the canvas's viewport). */
+    HMETAFILE as_wmf = SetMetaFileBitsEx(wmf_size, wmf);
+    HDC target = canvas();
+    SetMapMode(target, MM_ANISOTROPIC);
+    SetWindowExtEx(target, 48, 48, NULL);
+    SetViewportExtEx(target, 48, 48, NULL);
+    PlayMetaFile(target, as_wmf);
+    SetMapMode(target, MM_TEXT);
+    printf("GetWinMetaFileBits played: %06lx\n", GetPixel(target, 5, 5));
+    CHECK(GetPixel(target, 5, 5) == red, "GetWinMetaFileBits played");
+    DeleteDC(target);
+    DeleteMetaFile(as_wmf);
+    HeapFree(GetProcessHeap(), 0, first);
+    HeapFree(GetProcessHeap(), 0, second);
+    HeapFree(GetProcessHeap(), 0, wmf);
+    DeleteEnhMetaFile(emf);
+    if (back)
+        DeleteEnhMetaFile(back);
+}
+
+/* ── #648: saving pictures ───────────────────────────────────────────── */
+
+/* The bytes in a stream, from its start, and how many. */
+static ULONG stream_bytes(IStream *stream, unsigned char *out, ULONG max) {
+    LARGE_INTEGER zero = {{0, 0}};
+    ULONG n = 0;
+    IStream_Seek(stream, zero, STREAM_SEEK_SET, NULL);
+    IStream_Read(stream, out, max, &n);
+    return n;
+}
+
+/* A stream holding exactly `bytes` (written, then at its start). */
+static IStream *written_stream(const void *bytes, ULONG size) {
+    IStream *stream = NULL;
+    LARGE_INTEGER zero = {{0, 0}};
+    CreateStreamOnHGlobal(NULL, TRUE, &stream);
+    IStream_Write(stream, bytes, size, NULL);
+    IStream_Seek(stream, zero, STREAM_SEEK_SET, NULL);
+    return stream;
+}
+
+/* SaveAsFile into a new stream: its HRESULT, size and bytes. */
+static HRESULT save_as_file(IPicture *picture, BOOL mem_copy, LONG *size, unsigned char *out, ULONG *n) {
+    IStream *stream = NULL;
+    CreateStreamOnHGlobal(NULL, TRUE, &stream);
+    *size = -1;
+    HRESULT hr = IPicture_SaveAsFile(picture, stream, mem_copy, size);
+    *n = stream_bytes(stream, out, 4096);
+    IStream_Release(stream);
+    return hr;
+}
+
+/* An IPropertyNotifySink of this program's own: the DISPIDs it hears. */
+typedef struct Sink {
+    IPropertyNotifySink iface;
+    LONG refs;
+    DISPID heard[8];
+    int count;
+} Sink;
+static HRESULT STDMETHODCALLTYPE sink_qi(IPropertyNotifySink *self, REFIID iid, void **out) {
+    if (IsEqualIID(iid, &IID_IUnknown) || IsEqualIID(iid, &IID_IPropertyNotifySink)) {
+        *out = self;
+        ((Sink *)self)->refs++;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE sink_addref(IPropertyNotifySink *self) { return ++((Sink *)self)->refs; }
+static ULONG STDMETHODCALLTYPE sink_release(IPropertyNotifySink *self) { return --((Sink *)self)->refs; }
+static HRESULT STDMETHODCALLTYPE sink_changed(IPropertyNotifySink *self, DISPID id) {
+    Sink *sink = (Sink *)self;
+    if (sink->count < 8)
+        sink->heard[sink->count++] = id;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE sink_request(IPropertyNotifySink *self, DISPID id) { (void)self; (void)id; return S_OK; }
+static IPropertyNotifySinkVtbl sink_vtbl = {sink_qi, sink_addref, sink_release, sink_changed, sink_request};
+
+static void saving(void) {
+    unsigned char out[4096];
+    ULONG n = 0;
+    LONG size = 0;
+    /* A loaded GIF, KeepOriginalFormat (fRunmode FALSE): its own bytes. */
+    IStream *stream = written_stream(gif2x2, sizeof gif2x2);
+    IPicture *gif = NULL;
+    OleLoadPicture(stream, 0, FALSE, &IID_IPicture, (void **)&gif);
+    IStream_Release(stream);
+    if (!gif) {
+        CHECK(0, "the GIF to save");
+        return;
+    }
+    HRESULT hr = save_as_file(gif, TRUE, &size, out, &n);
+    printf("SaveAsFile(loaded gif): %#lx, %ld bytes, %s\n", (unsigned long)hr, size, n == sizeof gif2x2 && !memcmp(out, gif2x2, n) ? "the GIF" : "not the GIF");
+    CHECK(hr == S_OK && size == sizeof gif2x2 && n == sizeof gif2x2 && !memcmp(out, gif2x2, n), "SaveAsFile of a loaded GIF");
+    /* IPersistStream: "lt\0\0", the length, the GIF. */
+    IPersistStream *persist = NULL;
+    IPicture_QueryInterface(gif, &IID_IPersistStream, (void **)&persist);
+    CLSID clsid;
+    IPersistStream_GetClassID(persist, &clsid);
+    ULARGE_INTEGER max = {{0, 0}};
+    IPersistStream_GetSizeMax(persist, &max);
+    IStream *saved = NULL;
+    CreateStreamOnHGlobal(NULL, TRUE, &saved);
+    hr = IPersistStream_Save(persist, saved, TRUE);
+    n = stream_bytes(saved, out, sizeof out);
+    printf("IPersistStream::Save: %#lx, %lu bytes, lt header %s, GetSizeMax %lu, CLSID_StdPicture %s\n", (unsigned long)hr, n, !memcmp(out, "lt\0\0", 4) && *(DWORD *)(out + 4) == sizeof gif2x2 ? "yes" : "no", max.LowPart, IsEqualCLSID(&clsid, &CLSID_StdPicture) ? "yes" : "no");
+    CHECK(hr == S_OK && n == 8 + sizeof gif2x2 && max.LowPart == n && !memcmp(out + 8, gif2x2, sizeof gif2x2), "IPersistStream::Save");
+    /* Loaded again from what Save wrote. */
+    LARGE_INTEGER zero = {{0, 0}};
+    IStream_Seek(saved, zero, STREAM_SEEK_SET, NULL);
+    IPicture *again = NULL;
+    OleLoadPicture(saved, 0, TRUE, &IID_IPicture, (void **)&again);
+    if (again) {
+        render("saved gif loaded again", again, 40, RGB(0xFF, 0x1A, 0xE5), 0, RGB(255, 255, 255), RGB(0x39, 0x62, 0xFC));
+        IPicture_Release(again);
+    }
+    IStream_Release(saved);
+
+    /* A sink on the connection point hears PictureChanged. */
+    IConnectionPointContainer *container = NULL;
+    IConnectionPoint *point = NULL;
+    Sink sink = {{&sink_vtbl}, 1, {0}, 0};
+    DWORD cookie = 0;
+    IPicture_QueryInterface(gif, &IID_IConnectionPointContainer, (void **)&container);
+    if (container)
+        IConnectionPointContainer_FindConnectionPoint(container, &IID_IPropertyNotifySink, &point);
+    if (point)
+        IConnectionPoint_Advise(point, (IUnknown *)&sink.iface, &cookie);
+    IPicture_PictureChanged(gif);
+    printf("PictureChanged: the sink heard %d, DISPID %ld\n", sink.count, sink.count ? (long)sink.heard[0] : -1L);
+    CHECK(cookie != 0 && sink.count == 1 && sink.heard[0] == DISPID_PICT_HANDLE, "IPropertyNotifySink::OnChanged");
+    if (point) {
+        IConnectionPoint_Unadvise(point, cookie);
+        IConnectionPoint_Release(point);
+    }
+    if (container)
+        IConnectionPointContainer_Release(container);
+    /* Changed: the bitmap as a BMP; no memory copy, nothing. */
+    hr = save_as_file(gif, TRUE, &size, out, &n);
+    printf("SaveAsFile(changed gif): %#lx, %ld bytes, %c%c\n", (unsigned long)hr, size, out[0], out[1]);
+    CHECK(hr == S_OK && size == 70 && out[0] == 'B' && out[1] == 'M', "SaveAsFile of a changed picture");
+    hr = save_as_file(gif, FALSE, &size, out, &n);
+    printf("SaveAsFile(changed gif, no memory copy): %#lx\n", (unsigned long)hr);
+    CHECK(hr == E_FAIL, "SaveAsFile without fSaveMemCopy");
+    IPersistStream_Release(persist);
+    IPicture_Release(gif);
+
+    /* Made from a handle: a 1 x 1 monochrome bitmap, 66 bytes (Wine's
+     * test_load_save_bmp). */
+    PICTDESC desc = {sizeof desc, PICTYPE_BITMAP};
+    desc.bmp.hbitmap = CreateBitmap(1, 1, 1, 1, NULL);
+    IPicture *made = NULL;
+    OleCreatePictureIndirect(&desc, &IID_IPicture, TRUE, (void **)&made);
+    if (made) {
+        hr = save_as_file(made, TRUE, &size, out, &n);
+        HRESULT without = save_as_file(made, FALSE, &size, out + 100, &n);
+        printf("SaveAsFile(1x1 bitmap): %#lx, %c%c; without a memory copy %#lx\n", (unsigned long)hr, out[0], out[1], (unsigned long)without);
+        CHECK(hr == S_OK && out[0] == 'B' && without == E_FAIL, "SaveAsFile of a bitmap made from a handle");
+        IPicture_Release(made);
+    }
+}
+
+/* ── #649: transparency and OleLoadPictureEx ─────────────────────────── */
+
+/* The 2 x 2 GIF as a GIF89a with black (index 0) transparent. */
+static unsigned char gif_clear[sizeof gif2x2 + 8];
+static void make_gif_clear(void) {
+    static const unsigned char control[8] = {0x21, 0xF9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00};
+    memcpy(gif_clear, gif2x2, 25);
+    gif_clear[4] = '9';
+    memcpy(gif_clear + 25, control, 8);
+    memcpy(gif_clear + 33, gif2x2 + 25, sizeof gif2x2 - 25);
+}
+
+/* An icon file of three images: 2 x 2 red and 4 x 4 green, 32 bits; 4 x 4
+ * blue, 16 colours. */
+static unsigned char icons3[6 + 3 * 16 + (40 + 16 + 8) + (40 + 64 + 16) + (40 + 64 + 16 + 16)];
+static void make_icons3(void) {
+    unsigned char *p = icons3;
+    memset(icons3, 0, sizeof icons3);
+    p[2] = 1;
+    p[4] = 3;
+    DWORD sizes[3] = {40 + 16 + 8, 40 + 64 + 16, 40 + 64 + 16 + 16}, at = 6 + 3 * 16;
+    BYTE dims[3] = {2, 4, 4};
+    WORD bits[3] = {32, 32, 4};
+    COLORREF colours[3] = {RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255)};
+    for (int i = 0; i < 3; i++) {
+        unsigned char *e = p + 6 + 16 * i;
+        e[0] = e[1] = dims[i];
+        e[2] = bits[i] == 4 ? 16 : 0;
+        e[4] = 1;
+        memcpy(e + 6, &bits[i], 2);
+        memcpy(e + 8, &sizes[i], 4);
+        memcpy(e + 12, &at, 4);
+        BITMAPINFOHEADER header = {sizeof header, dims[i], 2 * dims[i], 1, bits[i], BI_RGB, 0, 0, 0, 0, 0};
+        memcpy(p + at, &header, 40);
+        unsigned char *q = p + at + 40;
+        BYTE bgr[4] = {GetBValue(colours[i]), GetGValue(colours[i]), GetRValue(colours[i]), 0xFF};
+        if (bits[i] == 32) {
+            for (int k = 0; k < dims[i] * dims[i]; k++)
+                memcpy(q + 4 * k, bgr, 4);
+        } else {
+            bgr[3] = 0;
+            memcpy(q + 4, bgr, 4); /* colour 1 */
+            for (int row = 0; row < 4; row++)
+                q[64 + 4 * row] = q[64 + 4 * row + 1] = 0x11;
+        }
+        at += sizes[i];
+    }
+}
+
+static void transparency(void) {
+    /* Over a yellow background: the transparent pixel (top right) shows
+     * it. */
+    make_gif_clear();
+    IStream *stream = hglobal_stream(gif_clear, sizeof gif_clear);
+    IPicture *picture = NULL;
+    OleLoadPicture(stream, 0, TRUE, &IID_IPicture, (void **)&picture);
+    IStream_Release(stream);
+    if (picture) {
+        DWORD attributes = 0;
+        IPicture_get_Attributes(picture, &attributes);
+        HDC dc = canvas();
+        HBRUSH yellow = CreateSolidBrush(RGB(255, 255, 0));
+        RECT all = {0, 0, 48, 48};
+        FillRect(dc, &all, yellow);
+        DeleteObject(yellow);
+        OLE_XSIZE_HIMETRIC w = 0;
+        OLE_YSIZE_HIMETRIC h = 0;
+        IPicture_get_Width(picture, &w);
+        IPicture_get_Height(picture, &h);
+        HRESULT hr = IPicture_Render(picture, dc, 4, 4, 40, 40, 0, h, w, -h, NULL);
+        printf("transparent gif: attributes %lu, rendered %#lx: %06lx %06lx / %06lx %06lx\n", attributes, (unsigned long)hr, GetPixel(dc, 14, 14), GetPixel(dc, 34, 14), GetPixel(dc, 14, 34), GetPixel(dc, 34, 34));
+        CHECK(attributes == PICTURE_TRANSPARENT && hr == S_OK && GetPixel(dc, 34, 14) == RGB(255, 255, 0) && GetPixel(dc, 14, 14) == RGB(0xFF, 0x1A, 0xE5), "a transparent GIF");
+        DeleteDC(dc);
+        IPicture_Release(picture);
+    }
+
+    /* OleLoadPictureEx: the image nearest the size, of the colours the
+     * flags take, made that size. */
+    make_icons3();
+    struct { int cx, cy; DWORD flags; LONG himetric; COLORREF colour; } cases[] = {
+        {4, 4, LP_DEFAULT, 106, RGB(0, 255, 0)},
+        {4, 4, LP_VGACOLOR, 106, RGB(0, 0, 255)},
+        {2, 2, LP_COLOR, 53, RGB(255, 0, 0)},
+        {16, 16, LP_DEFAULT, 423, RGB(0, 255, 0)},
+        {2, 2, LP_MONOCHROME, 53, RGB(0, 0, 0)},
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        stream = hglobal_stream(icons3, sizeof icons3);
+        picture = NULL;
+        HRESULT hr = OleLoadPictureEx(stream, 0, TRUE, &IID_IPicture, cases[i].cx, cases[i].cy, cases[i].flags, (void **)&picture);
+        IStream_Release(stream);
+        OLE_XSIZE_HIMETRIC w = 0;
+        COLORREF pixel = CLR_INVALID;
+        if (picture) {
+            IPicture_get_Width(picture, &w);
+            HDC dc = canvas();
+            OLE_YSIZE_HIMETRIC h = 0;
+            IPicture_get_Height(picture, &h);
+            IPicture_Render(picture, dc, 4, 4, 16, 16, 0, h, w, -h, NULL);
+            pixel = GetPixel(dc, 12, 12);
+            DeleteDC(dc);
+            IPicture_Release(picture);
+        }
+        printf("OleLoadPictureEx(%dx%d, flags %lu): %#lx, width %ld HIMETRIC, colour %06lx\n", cases[i].cx, cases[i].cy, cases[i].flags, (unsigned long)hr, (long)w, pixel);
+        CHECK(hr == S_OK && w == cases[i].himetric && pixel == cases[i].colour, "OleLoadPictureEx case %u", i);
+    }
+}
+
 int main(void) {
     OleInitialize(NULL);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
     automation();
     pictures();
+    metafiles();
+    saving();
+    transparency();
     printf("result: %d failed\n", failures);
     OleUninitialize();
     return failures;

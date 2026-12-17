@@ -1,5 +1,7 @@
 //! An automation object's float and double results through
-//! IDispatch::Invoke (#623) and OLE pictures loaded from streams (#625),
+//! IDispatch::Invoke (#623), OLE pictures loaded from streams (#625),
+//! saved (#648) and transparent (#649), and Windows metafiles recorded
+//! (#650),
 //! in the headless runner: `OLEPIC.EXE` and `OLEPIC32.EXE`
 //! (scripts/guests/olepic.c, built by scripts/build-olepic-guest.sh).
 //!
@@ -11,7 +13,14 @@
 //! own without Stat), a GIF, an icon file, a placeable Windows metafile
 //! and an enhanced one with OleLoadPicture(Ex), renders them into a DIB
 //! section and checks the pixels, and asks IPictureDisp for its type
-//! (stdole's Picture). Exit code: the number of failed checks.
+//! (stdole's Picture). Then (#650) it records a metafile into a file,
+//! reads it back and plays it, whole and record by record, compares a
+//! memory one's bytes with Windows' and takes an EMF to a Windows
+//! metafile and back; (#648) saves pictures with SaveAsFile and
+//! IPersistStream and hears PictureChanged on a sink of its own; (#649)
+//! renders a GIF with a transparent colour over yellow and loads an icon
+//! file with OleLoadPictureEx's sizes and colour flags. Exit code: the
+//! number of failed checks.
 
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
 const OLEPIC32_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC32.EXE");
@@ -53,6 +62,30 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             "wmf rendered: 0; 0000ff ffffff / ffffff ffffff, outside ffffff; map mode 1".to_string(),
             "emf: type 4, 2540x1270 HIMETRIC, a handle".to_string(),
             "OleLoadPictureEx(plain wmf): 0x80004005".to_string(),
+            // #650
+            "metafile DC: object type 4, technology 5, ArcTo 0, GetPixel ffffffff, old point -1,-1".to_string(),
+            "MF_GRAPHICS_BITS: 68 bytes, the same".to_string(),
+            "CloseMetaFile: a metafile, the DC's type after 0".to_string(),
+            "REC.WMF played: 0000ff 00ff00 / ffffff ff0000".to_string(),
+            "EnumMetaFile: 12 records".to_string(),
+            "REC.WMF enumerated: 0000ff 00ff00 / ffffff ff0000".to_string(),
+            "GetWinMetaFileBits: the EMF and more; SetWinMetaFileBits of it: the same EMF".to_string(),
+            "GetWinMetaFileBits played: 0000ff".to_string(),
+            // #648
+            "SaveAsFile(loaded gif): 0, 42 bytes, the GIF".to_string(),
+            "IPersistStream::Save: 0, 50 bytes, lt header yes, GetSizeMax 50, CLSID_StdPicture yes".to_string(),
+            "saved gif loaded again rendered: 0; e51aff 000000 / ffffff fc6239, outside ffffff; map mode 1".to_string(),
+            "PictureChanged: the sink heard 1, DISPID 0".to_string(),
+            "SaveAsFile(changed gif): 0, 70 bytes, BM".to_string(),
+            "SaveAsFile(changed gif, no memory copy): 0x80004005".to_string(),
+            "SaveAsFile(1x1 bitmap): 0, BM; without a memory copy 0x80004005".to_string(),
+            // #649
+            "transparent gif: attributes 2, rendered 0: e51aff 00ffff / ffffff fc6239".to_string(),
+            "OleLoadPictureEx(4x4, flags 0): 0, width 106 HIMETRIC, colour 00ff00".to_string(),
+            "OleLoadPictureEx(4x4, flags 2): 0, width 106 HIMETRIC, colour ff0000".to_string(),
+            "OleLoadPictureEx(2x2, flags 4): 0, width 53 HIMETRIC, colour 0000ff".to_string(),
+            "OleLoadPictureEx(16x16, flags 0): 0, width 423 HIMETRIC, colour 00ff00".to_string(),
+            "OleLoadPictureEx(2x2, flags 1): 0, width 53 HIMETRIC, colour 000000".to_string(),
             "result: 0 failed".to_string(),
         ] {
             assert!(stdout.contains(&line), "{exe}: {line:?} not in\n{stdout}");
