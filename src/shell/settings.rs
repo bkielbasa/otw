@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::icons::{self, Builtin};
-use super::{about, account, apps, bluetooth, bytes, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, apps, bluetooth, bytes, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Edit, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -287,6 +287,38 @@ impl Window {
 
     /// Whether the section shown needs an administrator and has not got
     /// one yet.
+    /// The text box of the page shown that has the keyboard, and where it
+    /// is (#628, #629).
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        if self.locked() {
+            return None;
+        }
+        match self.section {
+            Section::Users => self.users.as_ref()?.text_box(),
+            Section::Firewall => self.firewall.as_ref()?.text_box(),
+            Section::Account => self.account.as_ref()?.text_box(),
+            Section::DateTime => self.datetime.as_ref()?.text_box(),
+            Section::Network => self.network.as_ref()?.text_box(),
+            Section::Apps => self.apps.as_ref()?.text_box(),
+            _ => None,
+        }
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        if self.locked() {
+            return None;
+        }
+        match self.section {
+            Section::Users => self.users.as_mut()?.text_box_mut(),
+            Section::Firewall => self.firewall.as_mut()?.text_box_mut(),
+            Section::Account => self.account.as_mut()?.text_box_mut(),
+            Section::DateTime => self.datetime.as_mut()?.text_box_mut(),
+            Section::Network => self.network.as_mut()?.text_box_mut(),
+            Section::Apps => self.apps.as_mut()?.text_box_mut(),
+            _ => None,
+        }
+    }
+
     pub fn locked(&self) -> bool {
         match self.section {
             Section::Users => self.users.is_none(),

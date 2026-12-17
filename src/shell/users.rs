@@ -408,6 +408,25 @@ impl Panel {
         true
     }
 
+    /// The text box of the open form that has the keyboard, and where it
+    /// is.
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        let (fields, focus): (&[Edit], usize) = match self.form.as_ref()? {
+            Form::Add { fields, focus, .. } => (fields, *focus),
+            Form::Password { fields, focus, .. } => (fields, *focus),
+            Form::ConfirmDelete { .. } => return None,
+        };
+        fields.get(focus).map(|edit| (edit, self.field_rect(focus)))
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        match self.form.as_mut()? {
+            Form::Add { fields, focus, .. } => fields.get_mut(*focus),
+            Form::Password { fields, focus, .. } => fields.get_mut(*focus),
+            Form::ConfirmDelete { .. } => None,
+        }
+    }
+
     pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
         if let Some(form) = &mut self.form {
             match (key, form) {
@@ -515,7 +534,7 @@ impl Panel {
                 for (index, label) in ["User name", "Password", "Confirm password"].iter().enumerate() {
                     let rect = self.field_rect(index);
                     p.text(left, rect.top + 5, label.as_bytes(), theme::TEXT_DIM, false);
-                    paint_field(p, rect, &fields[index], index > 0, *focus == index);
+                    paint_field(p, rect, &fields[index], *focus == index);
                 }
                 let check = self.admin_box_rect();
                 theme::rounded_box(p, check, 3, if *admin { theme::ACCENT_STRONG } else { theme::WELL }, if *focus == 3 { theme::ACCENT } else { theme::BORDER });
@@ -529,7 +548,7 @@ impl Panel {
                 for (index, label) in ["Password", "Confirm password"].iter().enumerate() {
                     let rect = self.field_rect(index);
                     p.text(left, rect.top + 5, label.as_bytes(), theme::TEXT_DIM, false);
-                    paint_field(p, rect, &fields[index], true, *focus == index);
+                    paint_field(p, rect, &fields[index], *focus == index);
                 }
             }
             Some(Form::ConfirmDelete { name }) => {
@@ -548,21 +567,12 @@ impl Panel {
     }
 }
 
-fn paint_field(p: &mut Painter<'_>, rect: Rect, edit: &Edit, secret: bool, focused: bool) {
-    let shown = if secret {
-        let mut masked = edit.clone();
-        masked.text = "\u{2022}".repeat(edit.text.chars().count());
-        masked.caret = masked.text.len();
-        masked.all = false;
-        masked
-    } else {
-        edit.clone()
-    };
+fn paint_field(p: &mut Painter<'_>, rect: Rect, edit: &Edit, focused: bool) {
     if focused {
-        paint_edit_box(p, rect, &shown, false);
+        paint_edit_box(p, rect, edit, false);
     } else {
         theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
-        p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&shown.text), theme::TEXT, false);
+        p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&edit.shown()), theme::TEXT, false);
     }
 }
 

@@ -32,11 +32,11 @@ use crate::platform::prelude::*;
 use std::time::{Duration, Instant};
 
 use super::icons;
-use super::panel::{self, Focus, Item, Role, TEXT};
+use super::panel::{self, Focus, Item, Role, Scale, TEXT};
 use super::quick::{Change, Id, Outcome, Quick, View};
 use super::settings::Section;
 use super::wlan::{self, Entry, Known};
-use super::{Edit, Key, Mods};
+use super::{Edit, Key, Look, Mods};
 use crate::platform::netcard::CardStatus;
 use crate::platform::wifi::{self, Credential, Failure, Request, Security, State};
 use crate::win32::gfx::{Rect, Rgb};
@@ -293,7 +293,7 @@ impl Quick {
                     self.net.joining = None;
                     self.net.open = None;
                     self.net.failed = None;
-                    self.net.password = Edit::default();
+                    self.net.password = Edit::secret();
                     if on_row {
                         self.focus.id = Some(net(Part::Disconnect));
                     }
@@ -303,7 +303,7 @@ impl Quick {
                     self.net.failed = Some(failure_words(failure, &joining.ssid));
                     // What was typed stays, all of it chosen, to be fixed.
                     if *failure == Failure::WrongPassword {
-                        self.net.password.all = true;
+                        self.net.password.select_all();
                         self.focus.id = Some(net(Part::Password));
                     }
                 }
@@ -704,7 +704,7 @@ impl Quick {
                 self.net.open = Some(key);
                 self.net.failed = None;
                 self.net.reveal = false;
-                self.net.password = Edit::default();
+                self.net.password = Edit::secret();
                 self.net.user = Edit::default();
                 self.net.name = Edit::default();
                 self.net.security = Security::Wpa2Personal;
@@ -729,6 +729,7 @@ impl Quick {
             }
             Part::Reveal => {
                 self.net.reveal = !self.net.reveal;
+                self.net.password.set_revealed(self.net.reveal);
                 Outcome::Redraw
             }
             Part::SecurityChoice => {
@@ -845,6 +846,31 @@ impl Quick {
         self.net.joining = Some(Joining { key, ssid: ssid.clone(), attempt, since: now });
         self.place();
         Outcome::Net(Ask::Join { attempt, ssid, security, credential, hidden, auto: self.net.auto })
+    }
+
+    /// The field that has the keyboard (if it can be typed in now), where
+    /// it is and where its text is.
+    pub(super) fn net_text_box(&self) -> Option<(&Edit, Rect, Look)> {
+        let Some(Id::Net(part @ (Part::Password | Part::User | Part::Name))) = self.focus.id else { return None };
+        let item = self.items().into_iter().find(|i| i.id == net(part) && i.enabled)?;
+        let edit = match part {
+            Part::Password => &self.net.password,
+            Part::User => &self.net.user,
+            _ => &self.net.name,
+        };
+        Some((edit, item.rect, field_look(item.rect, self.scale)))
+    }
+
+    pub(super) fn net_text_box_mut(&mut self) -> Option<&mut Edit> {
+        let Some(Id::Net(part @ (Part::Password | Part::User | Part::Name))) = self.focus.id else { return None };
+        if !self.items().iter().any(|i| i.id == net(part) && i.enabled) {
+            return None;
+        }
+        Some(match part {
+            Part::Password => &mut self.net.password,
+            Part::User => &mut self.net.user,
+            _ => &mut self.net.name,
+        })
     }
 
     /// A key on the page, before the panel's own keys: typing in a field,
@@ -1003,7 +1029,7 @@ impl Quick {
                     Part::User => &self.net.user,
                     _ => &self.net.name,
                 };
-                self.paint_field(p, r, edit, part == Part::Password && !self.net.reveal, focused, &item.name);
+                self.paint_field(p, r, edit, focused, &item.name);
             }
             Part::SecurityChoice => {
                 panel::face(p, r, false, hot, s);
@@ -1050,29 +1076,24 @@ impl Quick {
 
     /// A text field: its words (a password as dots), the caret when it has
     /// the keyboard, its name inside while it is empty.
-    fn paint_field(&self, p: &mut Painter<'_>, r: Rect, edit: &Edit, secret: bool, focused: bool, name: &str) {
+    fn paint_field(&self, p: &mut Painter<'_>, r: Rect, edit: &Edit, focused: bool, name: &str) {
         let s = self.scale;
         theme::rounded_box(p, r, s.px(4), theme::WELL, if focused { theme::ACCENT } else { theme::BORDER });
-        let shown: String = if secret { "*".repeat(edit.text.chars().count()) } else { edit.text.clone() };
-        let x = r.left + s.px(8);
-        let height = crate::win32::user::face_height(s.text(TEXT), false);
-        let y = r.top + (r.height() - height) / 2;
-        if shown.is_empty() && !focused {
-            panel::text(p, x, y, name, panel::DIM, false, TEXT, s);
+        let look = field_look(r, s);
+        if edit.text.is_empty() && !focused {
+            panel::text(p, look.x, look.y, name, panel::DIM, false, TEXT, s);
             return;
         }
-        let fitted = panel::fit(&shown, r.width() - s.px(16), false, TEXT, s);
-        if edit.all && !shown.is_empty() && focused {
-            p.fill(Rect::sized(x - 1, y, panel::width(&fitted, false, TEXT, s) + 2, height), theme::SELECTION);
-        }
-        panel::text(p, x, y, &fitted, theme::TEXT, false, TEXT, s);
-        if focused && !edit.all {
-            let before = edit.text[..edit.caret].chars().count();
-            let upto: String = shown.chars().take(before).collect();
-            let cx = x + panel::width(&upto, false, TEXT, s).min(r.width() - s.px(16));
-            p.vline(cx, y - 1, y + height + 1, theme::TEXT);
-        }
+        edit.paint(p, &look, theme::TEXT, focused);
     }
+}
+
+/// Where a field's text is, in the field `r` (for drawing it and for
+/// presses in it).
+pub fn field_look(r: Rect, s: Scale) -> Look {
+    let size = s.text(TEXT);
+    let height = crate::win32::user::face_height(size, false);
+    Look { x: r.left + s.px(8), y: r.top + (r.height() - height) / 2, width: r.width() - s.px(16), size }
 }
 
 /// A warning, in words too: amber, 4.5:1 on the panel.

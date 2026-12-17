@@ -10,11 +10,12 @@ use crate::platform::prelude::*;
 use crate::{
     win32::gfx::Rect,
     win32::theme,
-    win32::user::{text_width, Painter},
+    win32::user::{text_width, text_width_in, Painter},
 };
 
 use super::{
     icons::{self, Bitmap},
+    panel::Scale,
     volume::VolPath,
 };
 
@@ -197,6 +198,9 @@ struct Level {
     rows: Vec<Rect>,
     accel_x: i32,
     hot: Option<usize>,
+    /// The user's scale (a text box's menu over a panel drawn at it);
+    /// 100 % for the shell's other menus.
+    scale: Scale,
 }
 
 fn row_height(style: Style) -> i32 {
@@ -215,43 +219,57 @@ fn label_x(style: Style) -> i32 {
     }
 }
 
+/// A label's width (its `&`s not drawn) in the menu's face.
+fn width_of(text: &str, scale: Scale) -> i32 {
+    if scale == Scale::NORMAL {
+        return text_width(text.as_bytes());
+    }
+    text_width_in(crate::win32::gfx::pick_face(scale.text(13), false), text.as_bytes())
+}
+
 impl Level {
     fn new(items: Vec<Item>, style: Style) -> Self {
+        Self::scaled(items, style, Scale::NORMAL)
+    }
+
+    fn scaled(items: Vec<Item>, style: Style, scale: Scale) -> Self {
+        let s = scale;
         let label_width = items
             .iter()
-            .map(|item| text_width(item.label.as_bytes()))
+            .map(|item| width_of(&item.label, s))
             .max()
             .unwrap_or(0);
         let accel_width = items
             .iter()
-            .map(|item| text_width(item.accel.as_bytes()))
+            .map(|item| width_of(&item.accel, s))
             .max()
             .unwrap_or(0);
-        let gap = if accel_width > 0 { 24 } else { 0 };
-        let mut width = label_x(style) + label_width + gap + accel_width + 24 + PAD;
-        let mut y = PAD;
+        let gap = if accel_width > 0 { s.px(24) } else { 0 };
+        let mut width = s.px(label_x(style)) + label_width + gap + accel_width + s.px(24 + PAD);
+        let mut y = s.px(PAD);
         if style == Style::Start {
             width = width.max(START_WIDTH);
             y += SEARCH_HEADER;
         }
         let mut rows = Vec::with_capacity(items.len());
-        let left = PAD;
+        let left = s.px(PAD);
         for item in &items {
             let height = if matches!(item.kind, Kind::Separator) {
-                SEPARATOR_HEIGHT
+                s.px(SEPARATOR_HEIGHT)
             } else {
-                row_height(style)
+                s.px(row_height(style))
             };
-            rows.push(Rect::new(left, y, width - PAD, y + height));
+            rows.push(Rect::new(left, y, width - s.px(PAD), y + height));
             y += height;
         }
         Self {
-            accel_x: label_x(style) + label_width + gap,
+            accel_x: s.px(label_x(style)) + label_width + gap,
             items,
             style,
-            rect: Rect::sized(0, 0, width.max(80), y + PAD),
+            rect: Rect::sized(0, 0, width.max(s.px(80)), y + s.px(PAD)),
             rows,
             hot: None,
+            scale,
         }
     }
 
@@ -305,7 +323,12 @@ pub struct Menu {
 
 impl Menu {
     pub fn open(items: Vec<Item>, style: Style, anchor: Anchor, screen: (i32, i32)) -> Self {
-        let mut level = Level::new(items, style);
+        Self::open_scaled(items, style, anchor, screen, Scale::NORMAL)
+    }
+
+    /// A menu drawn at the user's scale (over a panel drawn at it).
+    pub fn open_scaled(items: Vec<Item>, style: Style, anchor: Anchor, screen: (i32, i32), scale: Scale) -> Self {
+        let mut level = Level::scaled(items, style, scale);
         let (w, h) = (level.rect.width(), level.rect.height());
         let (x, y) = match anchor {
             Anchor::Point(x, y) => (
@@ -667,6 +690,10 @@ fn paint_search(p: &mut Painter<'_>, rect: Rect, query: &str) {
 
 fn paint_level(p: &mut Painter<'_>, level: &Level) {
     let full = level.rect;
+    let s = level.scale;
+    if s != Scale::NORMAL {
+        return paint_scaled_level(p, level);
+    }
     let radius = if level.style == Style::Start { 6 } else { 4 };
     theme::rounded_box(p, full, radius, theme::SURFACE, theme::BORDER);
     for (index, item) in level.items.iter().enumerate() {
@@ -731,6 +758,31 @@ fn paint_level(p: &mut Painter<'_>, level: &Level) {
         }
         if matches!(item.kind, Kind::Submenu(_)) {
             theme::chevron(p, row.right - 10, row.top + row.height() / 2, 3, color);
+        }
+    }
+}
+
+/// A plain level at the user's scale: its rows, labels (mnemonics
+/// underlined), shortcuts, greyed items.
+fn paint_scaled_level(p: &mut Painter<'_>, level: &Level) {
+    let s = level.scale;
+    let full = level.rect;
+    let face = crate::win32::gfx::pick_face(s.text(13), false);
+    theme::rounded_box(p, full, s.px(4), theme::SURFACE, theme::BORDER);
+    for (index, item) in level.items.iter().enumerate() {
+        let row = level.screen_row(index);
+        if matches!(item.kind, Kind::Separator) {
+            p.hline(row.left + s.px(6), row.right - s.px(6), row.top + row.height() / 2, theme::BORDER);
+            continue;
+        }
+        if level.hot == Some(index) {
+            theme::rounded(p, row, s.px(3), theme::MENU_HOT);
+        }
+        let color = if item.enabled { theme::TEXT } else { theme::TEXT_DISABLED };
+        let text_y = row.top + (row.height() - face.height) / 2;
+        p.mnemonic_text_in(face, full.left + s.px(label_x(level.style)), text_y, &super::bytes(&item.label), color);
+        if !item.accel.is_empty() {
+            p.text_in(face, full.left + level.accel_x, text_y, item.accel.as_bytes(), if item.enabled { theme::TEXT_DIM } else { theme::TEXT_DISABLED });
         }
     }
 }

@@ -199,6 +199,16 @@ impl Panel {
         self.button(1, 120)
     }
 
+    /// The text box that has the keyboard, and where it is: a program
+    /// being added.
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        self.adding.as_ref().map(|a| (&a.edit, self.edit_rect()))
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        self.adding.as_mut().map(|a| &mut a.edit)
+    }
+
     pub fn edit_rect(&self) -> Rect {
         let top = self.bottom_bar_top();
         Rect::new(self.left() + 118, top + 1, self.right() - 2 * 80 - 8, top + BUTTON_H - 1)

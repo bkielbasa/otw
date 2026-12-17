@@ -278,21 +278,11 @@ impl Login {
         }
         for (index, ((label, rect), edit)) in self.labels().iter().zip(&layout.fields).zip(&self.fields).enumerate() {
             p.text(rect.left, rect.top - 16, &bytes(label), theme::TEXT_DIM, false);
-            let secret = self.mode != Mode::Setup || index > 0;
-            let shown = if secret {
-                let mut masked = edit.clone();
-                masked.text = "\u{2022}".repeat(edit.text.chars().count());
-                masked.caret = masked.text.len();
-                masked.all = false;
-                masked
-            } else {
-                edit.clone()
-            };
             if index == self.focus {
-                paint_edit_box(p, *rect, &shown, false);
+                paint_edit_box(p, *rect, edit, false);
             } else {
                 theme::rounded_box(p, *rect, 3, theme::WELL, theme::BORDER);
-                p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&shown.text), theme::TEXT, false);
+                p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&edit.shown()), theme::TEXT, false);
             }
         }
         if let Some(error) = &self.error {

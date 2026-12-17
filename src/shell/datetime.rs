@@ -473,6 +473,34 @@ impl Page {
         }
     }
 
+    /// The text box that has the keyboard, and where it is: a clock's
+    /// name, the place being found, the date or the time.
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        if self.tab == Tab::Calendar {
+            if let Some((index, edit)) = &self.naming {
+                return Some((edit, self.clock_name_rect(*index)));
+            }
+            return self.adding.as_ref().map(|a| (&a.find, self.find_rect()));
+        }
+        match self.focus? {
+            Field::Date => Some((&self.date, self.date_rect())),
+            Field::Time => Some((&self.time, self.time_rect())),
+        }
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        if self.tab == Tab::Calendar {
+            if let Some((_, edit)) = &mut self.naming {
+                return Some(edit);
+            }
+            return self.adding.as_mut().map(|a| &mut a.find);
+        }
+        match self.focus? {
+            Field::Date => Some(&mut self.date),
+            Field::Time => Some(&mut self.time),
+        }
+    }
+
     pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
         if self.tab == Tab::Calendar {
             return self.calendar_key(key, mods);

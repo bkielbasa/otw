@@ -26,7 +26,7 @@ use crate::platform::prelude::*;
 
 use super::super::icons::{self, Bitmap};
 use super::super::panel::{self, Scale};
-use super::super::{Edit, Key, Mods};
+use super::super::{Edit, Key, Look, Mods};
 use super::model::{Action, Do, Entry, Icon, Kind};
 use super::rank::{Listing, Row};
 use crate::win32::gfx::Rect;
@@ -329,16 +329,7 @@ impl Launcher {
             }
             Key::Tab => return self.open_panel(),
             Key::Char('k' | 'K') if mods.ctrl => return self.open_panel(),
-            Key::Right if self.edit.caret == self.edit.text.len() && !self.edit.all => return self.open_panel(),
-            Key::Backspace if mods.ctrl => {
-                // The word before the caret.
-                let before = self.edit.text[..self.edit.caret].trim_end();
-                let start = before.rfind(' ').map_or(0, |i| i + 1);
-                self.edit.text.replace_range(start..self.edit.caret, "");
-                self.edit.caret = start;
-                self.edit.all = false;
-                return Outcome::Query;
-            }
+            Key::Right if !mods.shift && !mods.ctrl && self.edit.caret() == self.edit.text.len() && !self.edit.has_selection() => return self.open_panel(),
             key => {
                 let before = self.edit.text.clone();
                 if !self.edit.key(key, mods) {
@@ -470,13 +461,18 @@ impl Launcher {
             p.vline(x, y, y + h, theme::TEXT);
             return;
         }
-        if self.edit.all {
-            let w = panel::width(text, false, SEARCH_TEXT, s);
-            p.fill(Rect::new(x - 1, y, x + w + 1, y + h), theme::SELECTION);
-        }
-        panel::text(p, x, y, text, theme::TEXT, false, SEARCH_TEXT, s);
-        let caret = x + panel::width(&text[..self.edit.caret.min(text.len())], false, SEARCH_TEXT, s);
-        p.vline(caret, y, y + h, theme::TEXT);
+        self.edit.paint(p, &self.search_look(), theme::TEXT, true);
+    }
+
+    /// Where the search box's text is (for drawing it and for presses in
+    /// it).
+    pub fn search_look(&self) -> Look {
+        let s = self.scale;
+        let r = self.search_rect();
+        let x = r.left + s.px(PAD + 36);
+        let size = s.text(SEARCH_TEXT);
+        let h = crate::win32::user::face_height(size, false);
+        Look { x, y: r.top + (r.height() - h) / 2, width: r.right - s.px(PAD) - x, size }
     }
 
     fn paint_list(&self, p: &mut Painter<'_>, icon: &dyn Fn(&Icon) -> (Bitmap, bool)) {

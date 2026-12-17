@@ -85,7 +85,7 @@ pub fn field(p: &mut Painter<'_>, rect: Rect, edit: &Edit, focused: bool, enable
     }
     theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
     let colour = if enabled { theme::TEXT } else { theme::TEXT_DISABLED };
-    p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &super::fit(&edit.text, rect.width() - 10), colour, false);
+    p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &super::fit(&edit.shown(), rect.width() - 10), colour, false);
 }
 
 /// A line saying what happened: red for a failure.

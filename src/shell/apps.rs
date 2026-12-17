@@ -473,6 +473,15 @@ impl Page {
         }
     }
 
+    /// The text box that has the keyboard, and where it is: the search.
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        (self.tab == Tab::Installed && self.search_focus).then(|| (&self.search, self.search_rect()))
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        (self.tab == Tab::Installed && self.search_focus).then_some(&mut self.search)
+    }
+
     pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
         if self.tab == Tab::Installed && self.search_focus {
             if key == Key::Escape {

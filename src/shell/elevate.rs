@@ -90,7 +90,7 @@ impl Screen {
             publisher,
             admins,
             selected: 0,
-            password: Edit::default(),
+            password: Edit::secret(),
             focus: Button::No,
             error: None,
         }
@@ -103,7 +103,7 @@ impl Screen {
     /// The password was wrong: say so, and start it again.
     pub fn fail(&mut self, message: &str) {
         self.error = Some(message.into());
-        self.password = Edit::default();
+        self.password = Edit::secret();
     }
 
     fn lines(&self) -> Vec<(String, u32, bool)> {
@@ -195,7 +195,7 @@ impl Screen {
     fn choose(&mut self, index: usize) {
         if index != self.selected {
             self.selected = index;
-            self.password = Edit::default();
+            self.password = Edit::secret();
             self.error = None;
         }
     }
@@ -246,11 +246,7 @@ impl Screen {
         }
         if let Some(field) = layout.field {
             p.text(field.left, field.top - 16, b"Password", theme::TEXT_DIM, false);
-            let mut masked = self.password.clone();
-            masked.text = "\u{2022}".repeat(self.password.text.chars().count());
-            masked.caret = masked.text.len();
-            masked.all = false;
-            paint_edit_box(p, field, &masked, false);
+            paint_edit_box(p, field, &self.password, false);
             if let Some(error) = &self.error {
                 for (i, line) in wrap(error, width).iter().take(2).enumerate() {
                     p.text(inner, field.bottom + 6 + 14 * i as i32, &bytes(line), 0xFF7B72, false);

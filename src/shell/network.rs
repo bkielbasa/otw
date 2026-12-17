@@ -477,6 +477,17 @@ impl Page {
         }
     }
 
+    /// The text box that has the keyboard, and where it is.
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        let focus = self.focus?;
+        Some((self.field(focus), self.field_rect(focus)?))
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        let focus = self.focus?;
+        Some(&mut self.fields[field_index(focus)])
+    }
+
     pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
         let Some(focus) = self.focus else {
             return Outcome::Nothing;

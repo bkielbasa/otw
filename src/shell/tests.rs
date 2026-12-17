@@ -5825,7 +5825,7 @@ fn a_right_click_in_runs_box_offers_cut_copy_and_paste() {
     assert!(f.shell.menu_open());
     click_item(&mut f.shell, "Select All");
     right_click(&mut f.shell, center(rect));
-    assert_eq!(enabled(&f.shell), vec!["Cu&t".to_string(), "&Copy".into(), "&Paste".into(), "&Delete".into()]);
+    assert_eq!(enabled(&f.shell), vec!["&Undo".to_string(), "Cu&t".into(), "&Copy".into(), "&Paste".into(), "&Delete".into()]);
     launcher::copy_text("other");
     click_item(&mut f.shell, "Cut");
     assert_eq!(run_text(&f.shell), "");
@@ -5855,4 +5855,209 @@ fn renaming_keeps_its_name_box_through_its_menu() {
     click_item(&mut f.shell, "Paste");
     press(&mut f.shell, Key::Enter);
     assert!(disk(&f, "My Documents/Letter.txt").exists());
+}
+
+// ── Selecting in the shell's own text boxes (#629); their menu everywhere (#628)
+
+fn win(shell: &mut Shell, ch: char) {
+    shell.key(Key::Char(ch), Mods { logo: true, ..Mods::default() });
+}
+
+fn run_edit(shell: &Shell) -> &Edit {
+    match &shell.dialog.as_ref().expect("a dialog").kind {
+        DialogKind::Run(run) => &run.edit,
+        _ => panic!("not Run"),
+    }
+}
+
+/// Where the boundary before byte `n` of `text` is in a box drawn with
+/// `look`.
+fn x_at(look: &Look, text: &str, n: usize) -> i32 {
+    look.x + crate::win32::user::text_width_sized(&bytes(&text[..n]), false, look.size)
+}
+
+fn drag(shell: &mut Shell, from: (i32, i32), to: (i32, i32)) {
+    shell.pointer_move(from.0, from.1);
+    shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    shell.pointer_move(to.0, to.1);
+    shell.pointer_up(to.0, to.1, Button::Left, false);
+}
+
+#[test]
+fn runs_box_selects_by_dragging_double_clicking_shift_clicking_and_the_keys() {
+    let mut f = fixture("run-select");
+    win(&mut f.shell, 'r');
+    ctrl(&mut f.shell, 'a');
+    let text = "notepad C:\\README.TXT";
+    type_text(&mut f.shell, text);
+    let rect = Shell::dialog_edit_rect(f.shell.dialog.as_ref().unwrap());
+    let look = Look::boxed(rect);
+    let y = rect.top + rect.height() / 2;
+    // A drag from before "C" to after "README".
+    drag(&mut f.shell, (x_at(&look, text, 8) + 1, y), (x_at(&look, text, 17) - 1, y));
+    assert_eq!(run_edit(&f.shell).selected(), "C:\\README");
+    assert_eq!(f.shell.dialog_title(), Some("Run"), "the dialog stays");
+    assert_eq!(f.shell.text_box_spoken().as_deref(), Some("Edit, notepad C:\\README.TXT, \"C:\\README\" selected"));
+    // The button let go: moving no longer selects.
+    f.shell.pointer_move(x_at(&look, text, 2), y);
+    assert_eq!(run_edit(&f.shell).selected(), "C:\\README");
+    // Ctrl+C copies just that; typing replaces it.
+    launcher::copy_text("before");
+    ctrl(&mut f.shell, 'c');
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("C:\\README"));
+    // Shift+click: from the anchor (before "C") to there.
+    f.shell.set_modifiers(Mods { shift: true, ..Mods::default() });
+    click(&mut f.shell, (x_at(&look, text, 21), y));
+    f.shell.set_modifiers(Mods::default());
+    assert_eq!(run_edit(&f.shell).selected(), "C:\\README.TXT");
+    // A double click on "notepad": the word and the space after it.
+    let word = (x_at(&look, text, 3), y);
+    click(&mut f.shell, (word.0 + 30, y));
+    double_click(&mut f.shell, word);
+    assert_eq!(run_edit(&f.shell).selected(), "notepad ");
+    type_text(&mut f.shell, "write ");
+    assert_eq!(run_edit(&f.shell).text, "write C:\\README.TXT");
+    // Keys: Shift+Home from the end selects it all; Ctrl+Shift+Left a word.
+    press(&mut f.shell, Key::End);
+    f.shell.key(Key::Left, Mods { ctrl: true, shift: true, ..Mods::default() });
+    assert_eq!(run_edit(&f.shell).selected(), "TXT");
+    f.shell.key(Key::Home, Mods { shift: true, ..Mods::default() });
+    assert!(run_edit(&f.shell).all_selected());
+    // Two presses far apart are no double click.
+    click(&mut f.shell, (x_at(&look, text, 1), y));
+    click(&mut f.shell, (x_at(&look, text, 12), y));
+    assert!(!run_edit(&f.shell).has_selection());
+}
+
+#[test]
+fn the_launchers_box_has_its_menu_and_selection_and_stays_open() {
+    let mut f = fixture("launcher-menu");
+    f.shell.key(Key::Char(' '), Mods { alt: true, ..Mods::default() });
+    type_text(&mut f.shell, "note pad");
+    let launcher = f.shell.launcher().unwrap();
+    let (rect, look) = (launcher.search_rect(), launcher.search_look());
+    let y = look.y + 4;
+    // Shift+Left twice: "ad".
+    f.shell.key(Key::Left, Mods { shift: true, ..Mods::default() });
+    f.shell.key(Key::Left, Mods { shift: true, ..Mods::default() });
+    assert_eq!(f.shell.launcher().unwrap().edit.selected(), "ad");
+    // A right-click in it: the menu, over the launcher, which stays.
+    right_click(&mut f.shell, (x_at(&look, "note pad", 2), y));
+    assert!(f.shell.menu_open() && f.shell.launcher().is_some());
+    assert_eq!(f.shell.launcher().unwrap().edit.selected(), "ad", "a right-click keeps the selection");
+    let menu = f.shell.menu.as_ref().unwrap().menu.rect();
+    assert!(menu.top >= rect.top, "at the pointer: {menu:?}");
+    launcher::copy_text("before");
+    click_item(&mut f.shell, "Cut");
+    assert!(!f.shell.menu_open() && f.shell.launcher().is_some());
+    assert_eq!(f.shell.launcher().unwrap().query(), "note p");
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("ad"));
+    // The menu key: under the caret, the first item that can be done lit;
+    // Paste from it searches again.
+    press(&mut f.shell, Key::Apps);
+    assert!(f.shell.menu_open());
+    assert_eq!(f.shell.spoken().as_deref(), Some("Undo, Ctrl+Z, menu item"));
+    press(&mut f.shell, Key::Char('p'));
+    assert_eq!(f.shell.launcher().unwrap().query(), "note pad");
+    // A drag in the box selects; a click outside the menu but in the
+    // launcher only closes the menu.
+    drag(&mut f.shell, (x_at(&look, "note pad", 0) + 1, y), (x_at(&look, "note pad", 4), y));
+    assert_eq!(f.shell.launcher().unwrap().edit.selected(), "note");
+    right_click(&mut f.shell, (x_at(&look, "note pad", 1), y));
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.menu_open() && f.shell.launcher().is_some(), "Esc closes the menu, not the launcher");
+}
+
+#[test]
+fn the_text_box_menu_follows_the_users_scale_over_its_panel() {
+    let mut f = fixture("launcher-menu-scale");
+    let key = format!("{}\\Control Panel\\Desktop", f.shell.user_key());
+    crate::win32::registry::set(&key, "LogPixels", 4, &144u32.to_le_bytes());
+    f.shell.key(Key::Char(' '), Mods { alt: true, ..Mods::default() });
+    type_text(&mut f.shell, "x");
+    press(&mut f.shell, Key::Apps);
+    let big = f.shell.menu_item_rect("Cut").unwrap();
+    press(&mut f.shell, Key::Escape);
+    press(&mut f.shell, Key::Escape);
+    win(&mut f.shell, 'r');
+    press(&mut f.shell, Key::Apps);
+    let normal = f.shell.menu_item_rect("Cut").unwrap();
+    assert_eq!((normal.height(), big.height()), (20, 30), "150 %: rows half as tall again");
+}
+
+#[test]
+fn clipboard_historys_search_box_has_the_menu_and_keeps_its_panel() {
+    let mut f = fixture("clip-menu");
+    f.shell.set_clip_history(true);
+    win(&mut f.shell, 'v');
+    type_text(&mut f.shell, "abc");
+    let panel = f.shell.clip_panel().unwrap();
+    let look = panel.search_look();
+    right_click(&mut f.shell, (x_at(&look, "abc", 1), look.y + 4));
+    assert!(f.shell.menu_open() && f.shell.clip_open());
+    click_item(&mut f.shell, "Select All");
+    assert!(f.shell.clip_panel().unwrap().edit.all_selected());
+    right_click(&mut f.shell, (x_at(&look, "abc", 1), look.y + 4));
+    click_item(&mut f.shell, "Delete");
+    assert!(f.shell.clip_open());
+    assert_eq!(f.shell.clip_panel().unwrap().query(), "");
+}
+
+#[test]
+fn a_settings_field_takes_the_caret_where_clicked_and_has_the_menu() {
+    let mut f = fixture("settings-field");
+    f.shell.open_settings(settings::Section::Apps);
+    let search = f.shell.settings.as_ref().unwrap().apps.as_ref().unwrap().search_rect();
+    click(&mut f.shell, center(search));
+    type_text(&mut f.shell, "paint brush");
+    let look = Look::boxed(search);
+    let y = center(search).1;
+    // Clicked elsewhere first, then into the field: the caret where it was
+    // pressed, not at the end.
+    let page = |shell: &Shell| shell.settings.as_ref().unwrap().apps.as_ref().unwrap().search.clone();
+    double_click(&mut f.shell, (x_at(&look, "paint brush", 8), y));
+    assert_eq!(page(&f.shell).selected(), "brush");
+    right_click(&mut f.shell, (x_at(&look, "paint brush", 8), y));
+    assert!(f.shell.menu_open());
+    launcher::copy_text("before");
+    click_item(&mut f.shell, "Copy");
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("brush"));
+    right_click(&mut f.shell, (x_at(&look, "paint brush", 8), y));
+    click_item(&mut f.shell, "Delete");
+    assert_eq!(page(&f.shell).text, "paint ");
+    // A field not yet focused: a click focuses it and places the caret.
+    press(&mut f.shell, Key::Escape);
+    f.shell.settings.as_mut().unwrap().apps.as_mut().unwrap().search_focus = false;
+    click(&mut f.shell, (x_at(&look, "paint ", 2), y));
+    let edit = page(&f.shell);
+    assert!(f.shell.settings.as_ref().unwrap().apps.as_ref().unwrap().search_focus);
+    assert_eq!((edit.caret(), edit.has_selection()), (2, false));
+}
+
+#[test]
+fn the_log_on_forms_boxes_have_the_menu_and_passwords_never_copy() {
+    let mut f = fixture("login-menu");
+    f.shell.login = Some(login::Login::setup());
+    type_text(&mut f.shell, "Alice");
+    let layout = f.shell.login.as_ref().unwrap().layout(f.shell.screen);
+    // The name box: all of it can be copied.
+    right_click(&mut f.shell, center(layout.fields[0]));
+    assert!(f.shell.menu_open());
+    click_item(&mut f.shell, "Select All");
+    right_click(&mut f.shell, center(layout.fields[0]));
+    let enabled = |shell: &Shell| shell.field_items().into_iter().filter(|i| i.enabled).map(|i| i.label.replace('&', "")).collect::<Vec<_>>();
+    assert!(enabled(&f.shell).contains(&"Copy".to_string()));
+    press(&mut f.shell, Key::Escape);
+    // The password box: clicked, typed, all selected; Cut and Copy greyed.
+    click(&mut f.shell, center(layout.fields[1]));
+    assert_eq!(f.shell.login.as_ref().unwrap().focus, 1);
+    type_text(&mut f.shell, "hunter2");
+    ctrl(&mut f.shell, 'a');
+    right_click(&mut f.shell, center(layout.fields[1]));
+    let items = enabled(&f.shell);
+    assert!(items.contains(&"Delete".to_string()) && !items.contains(&"Cut".to_string()) && !items.contains(&"Copy".to_string()), "{items:?}");
+    hover_item(&mut f.shell, "Copy");
+    assert_eq!(f.shell.spoken().as_deref(), Some("Copy, unavailable, Ctrl+C, menu item"));
+    click_item(&mut f.shell, "Delete");
+    assert_eq!(f.shell.login.as_ref().unwrap().fields[1].text, "");
 }

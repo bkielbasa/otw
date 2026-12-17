@@ -27,6 +27,7 @@ pub mod clock;
 mod compressed;
 pub mod datetime;
 pub mod display;
+pub mod edit;
 pub mod elevate;
 pub mod firewall;
 mod form;
@@ -58,6 +59,7 @@ pub mod startup;
 pub mod taskbar;
 pub mod taskmgr;
 mod tasks;
+mod text_box;
 mod tray;
 pub mod tray_bridge;
 pub mod updates;
@@ -86,9 +88,11 @@ use crate::win32::cursor::{self, Shape};
 use compressed::zip_entries;
 use icons::{Bitmap, Builtin};
 use popup::{Anchor, Command, Item, Menu, Outcome, Style};
+use text_box::TextAt;
 use volume::{extension, join, parse_path, path_text, Entry, VolPath, Volume};
 
 pub use crate::win32::user::TASKBAR_HEIGHT;
+pub use edit::{Edit, EditCommand, Look};
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 const CELL_WIDTH: i32 = 75;
 const CELL_HEIGHT: i32 = 70;
@@ -341,198 +345,6 @@ struct ExtractRequest {
     after: After,
 }
 
-/// A one-line text box (rename, Run).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Edit {
-    pub text: String,
-    caret: usize,
-    all: bool,
-    /// A password box: its text is never copied out of it (Ctrl+C and
-    /// Ctrl+X do nothing, as in Windows' ES_PASSWORD fields).
-    secret: bool,
-}
-
-/// What a text box's clipboard keys and its right-click menu do (#618).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EditCommand {
-    Cut,
-    Copy,
-    Paste,
-    Delete,
-    SelectAll,
-}
-
-impl Edit {
-    pub(super) fn new(text: &str, select_all: bool) -> Self {
-        Self {
-            text: text.to_string(),
-            caret: text.len(),
-            all: select_all,
-            secret: false,
-        }
-    }
-
-    /// An empty password box.
-    pub(super) fn secret() -> Self {
-        Self { secret: true, ..Self::default() }
-    }
-
-    /// Whether something is selected (Cut, Copy and Delete have something
-    /// to work on).
-    pub fn has_selection(&self) -> bool {
-        self.all && !self.text.is_empty()
-    }
-
-    /// Which of its menu's commands a box can do now: Cut and Copy need a
-    /// selection (and no password box), Paste text on the clipboard,
-    /// Select all some text.
-    pub fn can(&self, command: EditCommand) -> bool {
-        match command {
-            EditCommand::Cut | EditCommand::Copy => self.has_selection() && !self.secret,
-            EditCommand::Delete => self.has_selection(),
-            EditCommand::Paste => paste_text().is_some_and(|t| !t.is_empty()),
-            EditCommand::SelectAll => !self.text.is_empty() && !self.all,
-        }
-    }
-
-    /// Cut, Copy, Paste, Delete or Select all, from a key or the menu.
-    /// Returns whether the text changed.
-    pub fn command(&mut self, command: EditCommand) -> bool {
-        match command {
-            EditCommand::Copy | EditCommand::Cut => {
-                if !self.has_selection() || self.secret {
-                    return false;
-                }
-                launcher::copy_text(&self.text);
-                if command == EditCommand::Cut {
-                    self.take_selection();
-                    return true;
-                }
-                false
-            }
-            EditCommand::Paste => {
-                // The clipboard's text, its first line (these are one-line
-                // fields), in what the field can show.
-                let Some(text) = paste_text() else { return false };
-                let line: String = text.lines().next().unwrap_or("").chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| (*c as u32) >= 32 && (*c as u32) < 256).collect();
-                if line.is_empty() {
-                    return false;
-                }
-                self.take_selection();
-                self.text.insert_str(self.caret, &line);
-                self.caret += line.len();
-                true
-            }
-            EditCommand::Delete => {
-                let had = self.has_selection();
-                self.take_selection();
-                had
-            }
-            EditCommand::SelectAll => {
-                self.all = true;
-                false
-            }
-        }
-    }
-
-    fn take_selection(&mut self) {
-        if self.all {
-            self.text.clear();
-            self.caret = 0;
-            self.all = false;
-        }
-    }
-
-    fn prev(&self) -> usize {
-        self.text[..self.caret]
-            .char_indices()
-            .last()
-            .map(|(i, _)| i)
-            .unwrap_or(0)
-    }
-
-    fn next(&self) -> usize {
-        self.text[self.caret..]
-            .chars()
-            .next()
-            .map(|c| self.caret + c.len_utf8())
-            .unwrap_or(self.caret)
-    }
-
-    /// Editing keys; returns whether the key was an editing key.
-    fn key(&mut self, key: Key, mods: Mods) -> bool {
-        match key {
-            Key::Char('a' | 'A') if mods.ctrl && !mods.alt => self.all = true,
-            // The clipboard: Ctrl+X, Ctrl+C and Ctrl+V, and the older
-            // Shift+Delete, Ctrl+Insert and Shift+Insert.
-            Key::Char('x' | 'X') if mods.ctrl && !mods.alt && !mods.shift => {
-                self.command(EditCommand::Cut);
-            }
-            Key::Char('c' | 'C') if mods.ctrl && !mods.alt && !mods.shift => {
-                self.command(EditCommand::Copy);
-            }
-            Key::Char('v' | 'V') if mods.ctrl && !mods.alt => {
-                self.command(EditCommand::Paste);
-            }
-            Key::Delete if mods.shift && !mods.ctrl && !mods.alt => {
-                self.command(EditCommand::Cut);
-            }
-            Key::Insert if mods.ctrl && !mods.shift && !mods.alt => {
-                self.command(EditCommand::Copy);
-            }
-            Key::Insert if mods.shift && !mods.ctrl && !mods.alt => {
-                self.command(EditCommand::Paste);
-            }
-            // (Win+letter is a shortcut, never typing: Win+V on the logon
-            // screen typed a "v".)
-            Key::Char(ch) if !mods.ctrl && !mods.alt && !mods.logo && (ch as u32) >= 32 && (ch as u32) < 256 => {
-                self.take_selection();
-                self.text.insert(self.caret, ch);
-                self.caret += ch.len_utf8();
-            }
-            Key::Backspace => {
-                if self.all {
-                    self.take_selection();
-                } else if self.caret > 0 {
-                    let start = self.prev();
-                    self.text.replace_range(start..self.caret, "");
-                    self.caret = start;
-                }
-            }
-            Key::Delete => {
-                if self.all {
-                    self.take_selection();
-                } else {
-                    let end = self.next();
-                    self.text.replace_range(self.caret..end, "");
-                }
-            }
-            Key::Left => {
-                self.caret = if self.all { 0 } else { self.prev() };
-                self.all = false;
-            }
-            Key::Right => {
-                self.caret = if self.all {
-                    self.text.len()
-                } else {
-                    self.next()
-                };
-                self.all = false;
-            }
-            Key::Home => {
-                self.caret = 0;
-                self.all = false;
-            }
-            Key::End => {
-                self.caret = self.text.len();
-                self.all = false;
-            }
-            _ => return false,
-        }
-        true
-    }
-}
-
 struct Rename {
     place: Place,
     index: usize,
@@ -651,6 +463,11 @@ pub struct Shell {
     /// One of the shell's windows being resized by a border.
     resize: Option<Resize>,
     captured: bool,
+    /// The left button is held after a press in a text box: moves select.
+    text_drag: bool,
+    /// The last press in a text box: where and when (the next one near it
+    /// soon after is a double click).
+    text_press: Option<(i32, i32, Instant)>,
     /// Icons in the notification area, kept up to date by the window system.
     tray: Vec<TrayItem>,
     /// A notification-area icon being pressed.
@@ -1049,6 +866,8 @@ impl Shell {
             drag: None,
             resize: None,
             captured: false,
+            text_drag: false,
+            text_press: None,
             tray: Vec::new(),
             tray_press: None,
             tray_events: Vec::new(),
@@ -3314,10 +3133,11 @@ impl Shell {
     }
 
     fn open_menu(&mut self, owner: MenuOwner, at: Option<(i32, i32)>, highlight_first: bool) {
-        // (A name being edited stays so for its own box's menu.)
-        if owner != MenuOwner::Field {
-            self.commit_rename();
+        // (A text box's own menu leaves everything else as it is.)
+        if owner == MenuOwner::Field {
+            return self.open_field_menu(at);
         }
+        self.commit_rename();
         self.quick = None;
         self.close_overflow();
         self.tray_focus = None;
@@ -3340,10 +3160,7 @@ impl Shell {
                 let (x, y) = at.unwrap_or(self.context_anchor(place));
                 (self.context_items(place), Style::Icons, Anchor::Point(x, y))
             }
-            MenuOwner::Field => {
-                let (x, y) = at.or_else(|| self.field_rect().map(|r| (r.left + 8, r.bottom))).unwrap_or((self.screen.0 / 2, self.screen.1 / 2));
-                (self.field_items(), Style::Plain, Anchor::Point(x, y))
-            }
+            MenuOwner::Field => unreachable!(),
             MenuOwner::Window => {
                 let (x, y) = at.unwrap_or_else(|| {
                     let e = self.explorer.as_ref().map(|e| e.rect).unwrap_or_default();
@@ -3357,63 +3174,6 @@ impl Shell {
             menu.key(Key::Down);
         }
         self.menu = Some(OpenMenu { menu, owner });
-    }
-
-    /// The shell's own text box that has the keyboard and takes the
-    /// clipboard's commands: a dialog's (Run, Extract all), else a
-    /// name being edited (Rename).
-    fn field_mut(&mut self) -> Option<&mut Edit> {
-        match self.dialog.as_mut().map(|d| &mut d.kind) {
-            Some(DialogKind::Run(run)) => Some(&mut run.edit),
-            Some(DialogKind::Extract { edit, .. }) => Some(edit),
-            Some(_) => None,
-            None => self.rename.as_mut().map(|r| &mut r.edit),
-        }
-    }
-
-    fn field(&self) -> Option<&Edit> {
-        match self.dialog.as_ref().map(|d| &d.kind) {
-            Some(DialogKind::Run(run)) => Some(&run.edit),
-            Some(DialogKind::Extract { edit, .. }) => Some(edit),
-            Some(_) => None,
-            None => self.rename.as_ref().map(|r| &r.edit),
-        }
-    }
-
-    /// Where that text box is on the screen.
-    fn field_rect(&self) -> Option<Rect> {
-        match &self.dialog {
-            Some(dialog) if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Extract { .. }) => Some(Self::dialog_edit_rect(dialog)),
-            Some(_) => None,
-            None => self.rename.as_ref().and_then(|r| self.rename_rect(r)),
-        }
-    }
-
-    /// A text box's right-click menu, as Windows' edit controls have it:
-    /// what can't be done now is greyed.
-    fn field_items(&self) -> Vec<Item> {
-        let Some(edit) = self.field() else { return Vec::new() };
-        let item = |label: &str, accel: &str, command: EditCommand| Item::command(label, Command::Field(command)).accel(accel).enabled(edit.can(command));
-        vec![
-            item("Cu&t", "Ctrl+X", EditCommand::Cut),
-            item("&Copy", "Ctrl+C", EditCommand::Copy),
-            item("&Paste", "Ctrl+V", EditCommand::Paste),
-            item("&Delete", "Del", EditCommand::Delete),
-            Item::separator(),
-            item("Select &All", "Ctrl+A", EditCommand::SelectAll),
-        ]
-    }
-
-    /// A command of a text box's menu, done.
-    fn field_command(&mut self, command: EditCommand) {
-        let Some(edit) = self.field_mut() else { return };
-        if !edit.command(command) {
-            return;
-        }
-        // The Run dialog's suggestions follow its text, as when typing.
-        if let Some(Dialog { kind: DialogKind::Run(run), .. }) = &mut self.dialog {
-            run.edited();
-        }
     }
 
     /// Where a keyboard-opened context menu appears: at the selection.
@@ -4022,6 +3782,28 @@ impl Shell {
         tasks: &[Task],
     ) -> PointerOutcome {
         self.captured = false;
+        // A text box's menu, over everything else.
+        if self.field_menu_press(x, y, button) {
+            self.captured = true;
+            return PointerOutcome::Handled;
+        }
+        let before = self.text_box_place();
+        let outcome = self.pointer_down_outer(x, y, button, program_hit, tasks);
+        // A press that gave a text box the keyboard put the caret there.
+        if button == Button::Left && !self.text_drag {
+            self.text_box_follow(x, y, before);
+        }
+        outcome
+    }
+
+    fn pointer_down_outer(
+        &mut self,
+        x: i32,
+        y: i32,
+        button: Button,
+        program_hit: bool,
+        tasks: &[Task],
+    ) -> PointerOutcome {
         if let Some(screen) = &self.power {
             if button == Button::Left {
                 let choice = screen.click(x, y, self.screen);
@@ -4031,6 +3813,10 @@ impl Shell {
             return PointerOutcome::Handled;
         }
         if self.elevation.is_some() {
+            if self.text_box_press(x, y, button, TextAt::Elevation) {
+                self.captured = true;
+                return PointerOutcome::Handled;
+            }
             if button == Button::Left {
                 let screen = self.screen;
                 let request = self.elevation.as_mut().expect("shown").click(x, y, screen);
@@ -4040,6 +3826,10 @@ impl Shell {
             return PointerOutcome::Handled;
         }
         if self.login.is_some() {
+            if self.text_box_press(x, y, button, TextAt::Login) {
+                self.captured = true;
+                return PointerOutcome::Handled;
+            }
             if button == Button::Left {
                 let screen = self.screen;
                 let request = self.login.as_mut().expect("shown").click(x, y, screen);
@@ -4053,6 +3843,10 @@ impl Shell {
         if let Some(outcome) = self.capture_down(x, y, button == Button::Left) {
             self.captured = true;
             return outcome;
+        }
+        if self.text_box_press(x, y, button, TextAt::Launcher) || self.text_box_press(x, y, button, TextAt::Clip) {
+            self.captured = true;
+            return PointerOutcome::Handled;
         }
         if let Some(outcome) = self.launcher_down(x, y, button) {
             self.captured = true;
@@ -4075,16 +3869,9 @@ impl Shell {
         program_hit: bool,
         tasks: &[Task],
     ) -> PointerOutcome {
-        // A text box's menu, over its dialog.
-        if let Some(open) = self.menu.as_mut().filter(|m| m.owner == MenuOwner::Field) {
-            if open.menu.contains(x, y) {
-                if button == Button::Left {
-                    let outcome = open.menu.click(x, y);
-                    self.menu_outcome(outcome);
-                }
-                return PointerOutcome::Handled;
-            }
-            self.menu = None;
+        // In a dialog's text box: the caret, a selection, its menu.
+        if self.text_box_press(x, y, button, TextAt::Dialog) {
+            return PointerOutcome::Handled;
         }
         if let (Some(dialog), Button::Left) = (&mut self.dialog, button) {
             // A program of the URL chooser's, or its check box (a double
@@ -4149,6 +3936,9 @@ impl Shell {
         if let Some(outcome) = self.centre_down(x, y, button) {
             return outcome;
         }
+        if self.text_box_press(x, y, button, TextAt::Panel) {
+            return PointerOutcome::Handled;
+        }
         if let Some(outcome) = self.panel_down(x, y, button) {
             return outcome;
         }
@@ -4176,6 +3966,9 @@ impl Shell {
                 }
             }
         }
+        if self.text_box_press(x, y, button, TextAt::Rename) {
+            return PointerOutcome::Handled;
+        }
         if let Some(rename) = &self.rename {
             if self.rename_rect(rename).is_some_and(|r| r.contains(x, y)) {
                 return PointerOutcome::Handled;
@@ -4202,6 +3995,9 @@ impl Shell {
         }
         match self.shell_window_at(x, y, program_hit) {
             Some(ShellWindow::Settings) => {
+                if self.text_box_press(x, y, button, TextAt::Settings) {
+                    return PointerOutcome::Handled;
+                }
                 self.focus_settings();
                 if button == Button::Left && self.begin_resize(Resizable::Settings, x, y) {
                     return PointerOutcome::Handled;
@@ -4384,6 +4180,10 @@ impl Shell {
         button: Button,
         program_hit: bool,
     ) -> PointerOutcome {
+        if button == Button::Left && self.text_box_release() {
+            self.captured = false;
+            return PointerOutcome::Handled;
+        }
         if let Some(outcome) = self.capture_up(x, y) {
             self.captured = false;
             return outcome;
@@ -4430,11 +4230,6 @@ impl Shell {
             if pressed == button {
                 return PointerOutcome::Tray(index, TrayEvent::Up(button));
             }
-        }
-        // Right-clicking a text box of the shell's own: Cut, Copy, Paste.
-        if button == Button::Right && self.menu.is_none() && self.field_rect().is_some_and(|r| r.contains(x, y)) {
-            self.open_menu(MenuOwner::Field, Some((x, y)), false);
-            return PointerOutcome::Handled;
         }
         if button == Button::Right
             && self.dialog.is_none()
@@ -4550,6 +4345,12 @@ impl Shell {
 
     /// Pointer motion; returns whether the shell consumed it.
     pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
+        if self.text_box_drag(x) {
+            return true;
+        }
+        if let Some(changed) = self.field_menu_hover(x, y) {
+            return changed;
+        }
         if self.secure_shown() {
             return false;
         }
@@ -4750,6 +4551,11 @@ impl Shell {
             let choice = screen.key(key, mods);
             return self.power_chosen(choice);
         }
+        // A text box's menu takes the keys while open; the menu key or
+        // Shift+F10 in a text box opens it.
+        if self.field_menu_key(key, mods) {
+            return true;
+        }
         if let Some(screen) = &mut self.elevation {
             let request = screen.key(key, mods);
             self.elevation_request(request);
@@ -4822,17 +4628,6 @@ impl Shell {
             } else if self.dialog.is_none() {
                 self.open_menu(MenuOwner::Start, None, false);
             }
-            return true;
-        }
-        // A text box's menu takes the keys while open; the menu key or
-        // Shift+F10 in a text box opens it.
-        if let Some(open) = self.menu.as_mut().filter(|m| m.owner == MenuOwner::Field) {
-            let outcome = if key == Key::Apps || key == Key::F10 { Outcome::Dismiss } else { open.menu.key(key) };
-            self.menu_outcome(outcome);
-            return true;
-        }
-        if (key == Key::Apps || (key == Key::F10 && mods.shift)) && self.menu.is_none() && self.field_rect().is_some() {
-            self.open_menu(MenuOwner::Field, None, true);
             return true;
         }
         // Ctrl+Shift+Enter in Run: as administrator.
@@ -5098,6 +4893,7 @@ impl Shell {
             // Over everything, programs' windows too.
             if layer == Layer::Top {
                 screen.paint(&mut p, self.screen);
+                self.paint_field_menu(&mut p);
             }
             return;
         }
@@ -5105,6 +4901,7 @@ impl Shell {
             // Over everything, programs' windows too.
             if layer == Layer::Top {
                 login.paint(&mut p, self.screen);
+                self.paint_field_menu(&mut p);
             }
             return;
         }
@@ -5154,17 +4951,21 @@ impl Shell {
                 if let Some(dialog) = &self.dialog {
                     self.paint_dialog(&mut p, dialog);
                 }
-                // A text box's menu, over its dialog.
-                if let Some(open) = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Field) {
-                    popup::paint(&mut p, &open.menu);
-                }
                 // The launcher, over everything.
                 self.paint_launcher(&mut p);
                 // Clipboard history (Win+V).
                 self.paint_clip_history(&mut p);
+                // A text box's menu, over its box's owner.
+                self.paint_field_menu(&mut p);
                 // The screenshot overlay (or its countdown), over that.
                 self.paint_capture(&mut p);
             }
+        }
+    }
+
+    fn paint_field_menu(&self, p: &mut Painter<'_>) {
+        if let Some(open) = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Field) {
+            popup::paint(p, &open.menu);
         }
     }
 
@@ -5847,26 +5648,12 @@ impl Shell {
     }
 }
 
-/// A dark text box with a caret; selected text is highlighted.
+/// A dark text box that has the keyboard: its text (a password's as
+/// dots), the selection highlighted, the caret.
 fn paint_edit_box(p: &mut Painter<'_>, rect: Rect, edit: &Edit, border: bool) {
     let radius = if border { 2 } else { 3 };
     theme::rounded_box(p, rect, radius, theme::WELL, theme::ACCENT);
-    let text = bytes(&edit.text);
-    let x = rect.left + 5;
-    let y = rect.top + (rect.height() - 13) / 2;
-    with_clip(p, rect.inflate(-2, -1), |p| {
-        if edit.all && !text.is_empty() {
-            p.fill(
-                Rect::new(x - 1, y, x + text_width(&text) + 1, y + 13),
-                theme::SELECTION,
-            );
-            p.text(x, y, &text, theme::TEXT, false);
-        } else {
-            p.text(x, y, &text, theme::TEXT, false);
-            let caret = x + text_width(&bytes(&edit.text[..edit.caret]));
-            p.vline(caret, y - 1, y + 14, theme::TEXT);
-        }
-    });
+    with_clip(p, rect.inflate(-2, -1), |p| edit.paint(p, &Look::boxed(rect), theme::TEXT, true));
 }
 
 #[cfg(test)]

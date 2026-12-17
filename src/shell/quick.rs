@@ -300,7 +300,7 @@ impl Quick {
             read_at: None,
             calendar: Calendar::new(snap_today),
             bt: bt_panel::State::default(),
-            net: NetUi::default(),
+            net: NetUi { password: super::Edit::secret(), ..NetUi::default() },
         };
         quick.net_follow(std::time::Instant::now());
         quick.place();

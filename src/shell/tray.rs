@@ -132,6 +132,9 @@ impl Shell {
     /// What a screen reader says for what has the keyboard in the
     /// notification area or its panel, if anything there has it.
     pub fn spoken(&self) -> Option<String> {
+        if let Some(words) = self.field_menu_spoken() {
+            return Some(words);
+        }
         if let Some(launcher) = self.launcher() {
             return Some(launcher.spoken());
         }

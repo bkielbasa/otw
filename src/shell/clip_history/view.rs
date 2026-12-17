@@ -29,7 +29,7 @@ use crate::platform::prelude::*;
 
 use super::super::icons::{self, Bitmap};
 use super::super::panel::{self, Scale};
-use super::super::{Edit, Key, Mods};
+use super::super::{Edit, Key, Look, Mods};
 use super::model::{self, Content, Filter, History, Item};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -249,6 +249,18 @@ impl Panel {
     pub fn search_rect(&self) -> Rect {
         let r = self.rect();
         Rect::new(r.left, r.top, r.right, r.top + self.px(SEARCH_H))
+    }
+
+    /// Where the search box's text is (for drawing it and for presses in
+    /// it): up to the "Win+V" at its right.
+    pub fn search_look(&self) -> Look {
+        let s = self.scale;
+        let r = self.search_rect();
+        let x = r.left + s.px(PAD + 32);
+        let size = s.text(16);
+        let h = crate::win32::user::face_height(size, false);
+        let hint = panel::width("Win+V", false, 12, s);
+        Look { x, y: r.top + (r.height() - h) / 2, width: r.right - s.px(PAD + 4) - hint - s.px(8) - x, size }
     }
 
     fn chips_top(&self) -> i32 {
@@ -504,17 +516,9 @@ impl Panel {
             Key::Apps => return self.open_menu(history),
             Key::F10 if mods.shift => return self.open_menu(history),
             Key::Delete if mods.ctrl && mods.shift => return self.ask_clear(history),
-            Key::Delete if self.edit.caret >= self.edit.text.len() && !self.edit.all => return self.act(Act::Delete, history),
+            Key::Delete if !mods.shift && !mods.ctrl && self.edit.caret() >= self.edit.text.len() && !self.edit.has_selection() => return self.act(Act::Delete, history),
             Key::Tab => {
                 self.filter = self.filter.step(mods.shift);
-                self.list(history);
-            }
-            Key::Backspace if mods.ctrl => {
-                let before = self.edit.text[..self.edit.caret].trim_end();
-                let start = before.rfind(' ').map_or(0, |i| i + 1);
-                self.edit.text.replace_range(start..self.edit.caret, "");
-                self.edit.caret = start;
-                self.edit.all = false;
                 self.list(history);
             }
             key => {
@@ -731,13 +735,7 @@ impl Panel {
             panel::text(p, x, y, PLACEHOLDER, theme::TEXT_DIM, false, 16, s);
             p.vline(x, y, y + h, theme::TEXT);
         } else {
-            if self.edit.all {
-                let w = panel::width(text, false, 16, s);
-                p.fill(Rect::new(x - 1, y, x + w + 1, y + h), theme::SELECTION);
-            }
-            panel::text(p, x, y, text, theme::TEXT, false, 16, s);
-            let caret = x + panel::width(&text[..self.edit.caret.min(text.len())], false, 16, s);
-            p.vline(caret, y, y + h, theme::TEXT);
+            self.edit.paint(p, &self.search_look(), theme::TEXT, true);
         }
         // Win+V, at the right: how it was opened, how it closes.
         let hint = "Win+V";

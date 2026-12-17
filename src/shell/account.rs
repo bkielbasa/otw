@@ -139,6 +139,15 @@ impl Page {
         }
     }
 
+    /// The text box that has the keyboard, and where it is.
+    pub fn text_box(&self) -> Option<(&Edit, Rect)> {
+        self.fields.get(self.focus).map(|edit| (edit, self.field_rect(self.focus)))
+    }
+
+    pub fn text_box_mut(&mut self) -> Option<&mut Edit> {
+        self.fields.get_mut(self.focus)
+    }
+
     pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
         match key {
             Key::Tab => {
@@ -179,15 +188,11 @@ impl Page {
         for (index, label) in ["Current password", "New password", "Confirm new password"].iter().enumerate() {
             let rect = self.field_rect(index);
             p.text(left, rect.top + 5, label.as_bytes(), theme::TEXT_DIM, false);
-            let mut masked = self.fields[index].clone();
-            masked.text = "\u{2022}".repeat(self.fields[index].text.chars().count());
-            masked.caret = masked.text.len();
-            masked.all = false;
             if self.focus == index {
-                paint_edit_box(p, rect, &masked, false);
+                paint_edit_box(p, rect, &self.fields[index], false);
             } else {
                 theme::rounded_box(p, rect, 3, theme::WELL, theme::BORDER);
-                p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&masked.text), theme::TEXT, false);
+                p.text(rect.left + 5, rect.top + (rect.height() - 13) / 2, &bytes(&self.fields[index].shown()), theme::TEXT, false);
             }
         }
         let button = self.change_rect();
