@@ -71,15 +71,15 @@ pub struct Layout {
 
 impl Login {
     pub fn setup() -> Self {
-        Self { mode: Mode::Setup, users: Vec::new(), selected: 0, fields: vec![Edit::default(), Edit::default(), Edit::default()], focus: 0, error: None, empty_warned: false }
+        Self { mode: Mode::Setup, users: Vec::new(), selected: 0, fields: vec![Edit::default(), Edit::secret(), Edit::secret()], focus: 0, error: None, empty_warned: false }
     }
 
     pub fn log_on(users: Vec<Tile>) -> Self {
-        Self { mode: Mode::LogOn, users, selected: 0, fields: vec![Edit::default()], focus: 0, error: None, empty_warned: false }
+        Self { mode: Mode::LogOn, users, selected: 0, fields: vec![Edit::secret()], focus: 0, error: None, empty_warned: false }
     }
 
     pub fn locked(user: Tile) -> Self {
-        Self { mode: Mode::Locked, users: vec![user], selected: 0, fields: vec![Edit::default()], focus: 0, error: None, empty_warned: false }
+        Self { mode: Mode::Locked, users: vec![user], selected: 0, fields: vec![Edit::secret()], focus: 0, error: None, empty_warned: false }
     }
 
     pub fn selected_user(&self) -> Option<&Tile> {
@@ -90,7 +90,7 @@ impl Login {
     pub fn fail(&mut self, message: &str) {
         self.error = Some(message.to_string());
         if self.mode != Mode::Setup {
-            self.fields[0] = Edit::default();
+            self.fields[0] = Edit::secret();
             self.focus = 0;
         }
     }
@@ -169,8 +169,8 @@ impl Login {
                 let (password, confirm) = (self.fields[1].text.clone(), self.fields[2].text.clone());
                 if password != confirm {
                     self.error = Some("The passwords do not match. Type them again.".into());
-                    self.fields[1] = Edit::default();
-                    self.fields[2] = Edit::default();
+                    self.fields[1] = Edit::secret();
+                    self.fields[2] = Edit::secret();
                     self.focus = 1;
                     return Request::Redraw;
                 }
@@ -221,7 +221,7 @@ impl Login {
     fn choose(&mut self, index: usize) {
         if index != self.selected {
             self.selected = index;
-            self.fields[0] = Edit::default();
+            self.fields[0] = Edit::secret();
             self.error = None;
         }
         self.focus = 0;

@@ -182,6 +182,7 @@ impl Keyboard {
                 0x4F => Key::End,
                 0x49 => Key::PageUp,
                 0x51 => Key::PageDown,
+                0x52 => Key::Insert,
                 0x53 => Key::Delete,
                 0x1C => Key::Enter,
                 0x35 => Key::Char('/'),
@@ -472,6 +473,7 @@ mod tests {
         assert_eq!(k.virtual_key(0x48, true), Some(0x26));
         assert_eq!(k.shell_key(0x5B, true), Some(Key::Logo));
         assert_eq!(k.shell_key(0x3C, false), Some(Key::F2));
+        assert_eq!(k.shell_key(0x52, true), Some(Key::Insert), "Shift+Insert, Ctrl+Insert (#618)");
         assert_eq!(k.character(0x1C, false), Some(0x0D));
         assert_eq!(k.character(0x0E, false), Some(0x08));
         assert_eq!(k.character(0x2B, false), Some('\\' as u32));

@@ -134,6 +134,7 @@ pub enum Key {
     F4,
     F5,
     F10,
+    Insert,
     /// The context-menu key.
     Apps,
     /// The Windows logo key.
@@ -346,6 +347,19 @@ pub struct Edit {
     pub text: String,
     caret: usize,
     all: bool,
+    /// A password box: its text is never copied out of it (Ctrl+C and
+    /// Ctrl+X do nothing, as in Windows' ES_PASSWORD fields).
+    secret: bool,
+}
+
+/// What a text box's clipboard keys and its right-click menu do (#618).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditCommand {
+    Cut,
+    Copy,
+    Paste,
+    Delete,
+    SelectAll,
 }
 
 impl Edit {
@@ -354,6 +368,70 @@ impl Edit {
             text: text.to_string(),
             caret: text.len(),
             all: select_all,
+            secret: false,
+        }
+    }
+
+    /// An empty password box.
+    pub(super) fn secret() -> Self {
+        Self { secret: true, ..Self::default() }
+    }
+
+    /// Whether something is selected (Cut, Copy and Delete have something
+    /// to work on).
+    pub fn has_selection(&self) -> bool {
+        self.all && !self.text.is_empty()
+    }
+
+    /// Which of its menu's commands a box can do now: Cut and Copy need a
+    /// selection (and no password box), Paste text on the clipboard,
+    /// Select all some text.
+    pub fn can(&self, command: EditCommand) -> bool {
+        match command {
+            EditCommand::Cut | EditCommand::Copy => self.has_selection() && !self.secret,
+            EditCommand::Delete => self.has_selection(),
+            EditCommand::Paste => paste_text().is_some_and(|t| !t.is_empty()),
+            EditCommand::SelectAll => !self.text.is_empty() && !self.all,
+        }
+    }
+
+    /// Cut, Copy, Paste, Delete or Select all, from a key or the menu.
+    /// Returns whether the text changed.
+    pub fn command(&mut self, command: EditCommand) -> bool {
+        match command {
+            EditCommand::Copy | EditCommand::Cut => {
+                if !self.has_selection() || self.secret {
+                    return false;
+                }
+                launcher::copy_text(&self.text);
+                if command == EditCommand::Cut {
+                    self.take_selection();
+                    return true;
+                }
+                false
+            }
+            EditCommand::Paste => {
+                // The clipboard's text, its first line (these are one-line
+                // fields), in what the field can show.
+                let Some(text) = paste_text() else { return false };
+                let line: String = text.lines().next().unwrap_or("").chars().map(|c| if c == '\t' { ' ' } else { c }).filter(|c| (*c as u32) >= 32 && (*c as u32) < 256).collect();
+                if line.is_empty() {
+                    return false;
+                }
+                self.take_selection();
+                self.text.insert_str(self.caret, &line);
+                self.caret += line.len();
+                true
+            }
+            EditCommand::Delete => {
+                let had = self.has_selection();
+                self.take_selection();
+                had
+            }
+            EditCommand::SelectAll => {
+                self.all = true;
+                false
+            }
         }
     }
 
@@ -384,15 +462,26 @@ impl Edit {
     /// Editing keys; returns whether the key was an editing key.
     fn key(&mut self, key: Key, mods: Mods) -> bool {
         match key {
-            Key::Char('a') if mods.ctrl => self.all = true,
-            // Ctrl+V: the clipboard's text, its first line (these are
-            // one-line fields), as far as the field can show it.
+            Key::Char('a' | 'A') if mods.ctrl && !mods.alt => self.all = true,
+            // The clipboard: Ctrl+X, Ctrl+C and Ctrl+V, and the older
+            // Shift+Delete, Ctrl+Insert and Shift+Insert.
+            Key::Char('x' | 'X') if mods.ctrl && !mods.alt && !mods.shift => {
+                self.command(EditCommand::Cut);
+            }
+            Key::Char('c' | 'C') if mods.ctrl && !mods.alt && !mods.shift => {
+                self.command(EditCommand::Copy);
+            }
             Key::Char('v' | 'V') if mods.ctrl && !mods.alt => {
-                let Some(text) = paste_text() else { return true };
-                let line: String = text.lines().next().unwrap_or("").chars().filter(|c| (*c as u32) >= 32 && (*c as u32) < 256).collect();
-                self.take_selection();
-                self.text.insert_str(self.caret, &line);
-                self.caret += line.len();
+                self.command(EditCommand::Paste);
+            }
+            Key::Delete if mods.shift && !mods.ctrl && !mods.alt => {
+                self.command(EditCommand::Cut);
+            }
+            Key::Insert if mods.ctrl && !mods.shift && !mods.alt => {
+                self.command(EditCommand::Copy);
+            }
+            Key::Insert if mods.shift && !mods.ctrl && !mods.alt => {
+                self.command(EditCommand::Paste);
             }
             // (Win+letter is a shortcut, never typing: Win+V on the logon
             // screen typed a "v".)
@@ -517,6 +606,8 @@ enum MenuOwner {
     Context(Place),
     /// The folder window's window menu.
     Window,
+    /// A text box's Cut/Copy/Paste menu (the dialogs' boxes, Rename).
+    Field,
 }
 
 struct OpenMenu {
@@ -2741,6 +2832,7 @@ impl Shell {
             return;
         }
         match command {
+            Command::Field(command) => self.field_command(command),
             Command::Open(path) => self.open_path(path, 0),
             Command::Explore(path) => self.explore(path),
             Command::OpenSelection if in_zip => self.open_in_zip(),
@@ -3222,7 +3314,10 @@ impl Shell {
     }
 
     fn open_menu(&mut self, owner: MenuOwner, at: Option<(i32, i32)>, highlight_first: bool) {
-        self.commit_rename();
+        // (A name being edited stays so for its own box's menu.)
+        if owner != MenuOwner::Field {
+            self.commit_rename();
+        }
         self.quick = None;
         self.close_overflow();
         self.tray_focus = None;
@@ -3245,6 +3340,10 @@ impl Shell {
                 let (x, y) = at.unwrap_or(self.context_anchor(place));
                 (self.context_items(place), Style::Icons, Anchor::Point(x, y))
             }
+            MenuOwner::Field => {
+                let (x, y) = at.or_else(|| self.field_rect().map(|r| (r.left + 8, r.bottom))).unwrap_or((self.screen.0 / 2, self.screen.1 / 2));
+                (self.field_items(), Style::Plain, Anchor::Point(x, y))
+            }
             MenuOwner::Window => {
                 let (x, y) = at.unwrap_or_else(|| {
                     let e = self.explorer.as_ref().map(|e| e.rect).unwrap_or_default();
@@ -3258,6 +3357,63 @@ impl Shell {
             menu.key(Key::Down);
         }
         self.menu = Some(OpenMenu { menu, owner });
+    }
+
+    /// The shell's own text box that has the keyboard and takes the
+    /// clipboard's commands: a dialog's (Run, Extract all), else a
+    /// name being edited (Rename).
+    fn field_mut(&mut self) -> Option<&mut Edit> {
+        match self.dialog.as_mut().map(|d| &mut d.kind) {
+            Some(DialogKind::Run(run)) => Some(&mut run.edit),
+            Some(DialogKind::Extract { edit, .. }) => Some(edit),
+            Some(_) => None,
+            None => self.rename.as_mut().map(|r| &mut r.edit),
+        }
+    }
+
+    fn field(&self) -> Option<&Edit> {
+        match self.dialog.as_ref().map(|d| &d.kind) {
+            Some(DialogKind::Run(run)) => Some(&run.edit),
+            Some(DialogKind::Extract { edit, .. }) => Some(edit),
+            Some(_) => None,
+            None => self.rename.as_ref().map(|r| &r.edit),
+        }
+    }
+
+    /// Where that text box is on the screen.
+    fn field_rect(&self) -> Option<Rect> {
+        match &self.dialog {
+            Some(dialog) if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Extract { .. }) => Some(Self::dialog_edit_rect(dialog)),
+            Some(_) => None,
+            None => self.rename.as_ref().and_then(|r| self.rename_rect(r)),
+        }
+    }
+
+    /// A text box's right-click menu, as Windows' edit controls have it:
+    /// what can't be done now is greyed.
+    fn field_items(&self) -> Vec<Item> {
+        let Some(edit) = self.field() else { return Vec::new() };
+        let item = |label: &str, accel: &str, command: EditCommand| Item::command(label, Command::Field(command)).accel(accel).enabled(edit.can(command));
+        vec![
+            item("Cu&t", "Ctrl+X", EditCommand::Cut),
+            item("&Copy", "Ctrl+C", EditCommand::Copy),
+            item("&Paste", "Ctrl+V", EditCommand::Paste),
+            item("&Delete", "Del", EditCommand::Delete),
+            Item::separator(),
+            item("Select &All", "Ctrl+A", EditCommand::SelectAll),
+        ]
+    }
+
+    /// A command of a text box's menu, done.
+    fn field_command(&mut self, command: EditCommand) {
+        let Some(edit) = self.field_mut() else { return };
+        if !edit.command(command) {
+            return;
+        }
+        // The Run dialog's suggestions follow its text, as when typing.
+        if let Some(Dialog { kind: DialogKind::Run(run), .. }) = &mut self.dialog {
+            run.edited();
+        }
     }
 
     /// Where a keyboard-opened context menu appears: at the selection.
@@ -3281,10 +3437,14 @@ impl Shell {
             return;
         };
         match outcome {
+            Outcome::Chosen(Command::Field(command)) => {
+                self.menu = None;
+                self.field_command(command);
+            }
             Outcome::Chosen(command) => {
                 self.menu = None;
                 let place = match owner {
-                    MenuOwner::Bar(_) | MenuOwner::Window => Place::Explorer,
+                    MenuOwner::Bar(_) | MenuOwner::Window | MenuOwner::Field => Place::Explorer,
                     MenuOwner::Context(place) => place,
                     MenuOwner::Start => Place::Desktop,
                 };
@@ -3915,6 +4075,17 @@ impl Shell {
         program_hit: bool,
         tasks: &[Task],
     ) -> PointerOutcome {
+        // A text box's menu, over its dialog.
+        if let Some(open) = self.menu.as_mut().filter(|m| m.owner == MenuOwner::Field) {
+            if open.menu.contains(x, y) {
+                if button == Button::Left {
+                    let outcome = open.menu.click(x, y);
+                    self.menu_outcome(outcome);
+                }
+                return PointerOutcome::Handled;
+            }
+            self.menu = None;
+        }
         if let (Some(dialog), Button::Left) = (&mut self.dialog, button) {
             // A program of the URL chooser's, or its check box (a double
             // click on a program: OK).
@@ -4259,6 +4430,11 @@ impl Shell {
             if pressed == button {
                 return PointerOutcome::Tray(index, TrayEvent::Up(button));
             }
+        }
+        // Right-clicking a text box of the shell's own: Cut, Copy, Paste.
+        if button == Button::Right && self.menu.is_none() && self.field_rect().is_some_and(|r| r.contains(x, y)) {
+            self.open_menu(MenuOwner::Field, Some((x, y)), false);
+            return PointerOutcome::Handled;
         }
         if button == Button::Right
             && self.dialog.is_none()
@@ -4648,6 +4824,17 @@ impl Shell {
             }
             return true;
         }
+        // A text box's menu takes the keys while open; the menu key or
+        // Shift+F10 in a text box opens it.
+        if let Some(open) = self.menu.as_mut().filter(|m| m.owner == MenuOwner::Field) {
+            let outcome = if key == Key::Apps || key == Key::F10 { Outcome::Dismiss } else { open.menu.key(key) };
+            self.menu_outcome(outcome);
+            return true;
+        }
+        if (key == Key::Apps || (key == Key::F10 && mods.shift)) && self.menu.is_none() && self.field_rect().is_some() {
+            self.open_menu(MenuOwner::Field, None, true);
+            return true;
+        }
         // Ctrl+Shift+Enter in Run: as administrator.
         if key == Key::Enter && mods.ctrl && mods.shift {
             if let Some(Dialog { kind: DialogKind::Run(run), .. }) = &self.dialog {
@@ -4960,12 +5147,16 @@ impl Shell {
                 self.paint_panel(&mut p);
                 self.paint_centre(&mut p);
                 self.paint_notice(&mut p);
-                if let Some(open) = &self.menu {
+                if let Some(open) = self.menu.as_ref().filter(|m| m.owner != MenuOwner::Field) {
                     popup::paint(&mut p, &open.menu);
                 }
                 self.paint_job(&mut p);
                 if let Some(dialog) = &self.dialog {
                     self.paint_dialog(&mut p, dialog);
+                }
+                // A text box's menu, over its dialog.
+                if let Some(open) = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Field) {
+                    popup::paint(&mut p, &open.menu);
                 }
                 // The launcher, over everything.
                 self.paint_launcher(&mut p);

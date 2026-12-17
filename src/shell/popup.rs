@@ -70,6 +70,9 @@ pub enum Command {
     Restart,
     ShutDown,
     About,
+    /// Cut, Copy, Paste, Delete or Select all in the shell's own text box
+    /// that has the keyboard (its right-click menu, #618).
+    Field(super::EditCommand),
 }
 
 #[derive(Clone, Debug)]

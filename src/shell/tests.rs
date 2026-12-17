@@ -5694,3 +5694,165 @@ fn a_screenshots_notice_keeps_its_buttons_and_gets_its_thumbnail_back_after_a_re
     assert!(third.notices().list[0].picture.is_none());
     assert_eq!(third.notices().list[0].choices.len(), 4);
 }
+
+// ── The clipboard in the shell's own text boxes (#618) ───────────────────
+
+fn keyed(edit: &mut Edit, key: Key, ctrl: bool, shift: bool) {
+    edit.key(key, Mods { ctrl, shift, ..Mods::default() });
+}
+
+#[test]
+fn a_text_box_cuts_copies_and_pastes_with_the_keys_windows_has() {
+    launcher::copy_text("before");
+    let mut edit = Edit::new("C:\\Shots\\one.png", false);
+    // Nothing selected: Ctrl+C and Ctrl+X leave the clipboard and the text.
+    keyed(&mut edit, Key::Char('c'), true, false);
+    keyed(&mut edit, Key::Char('x'), true, false);
+    assert_eq!((edit.text.as_str(), launcher::clipboard_text().as_deref()), ("C:\\Shots\\one.png", Some("before")));
+    // Ctrl+A, Ctrl+C: all of it.
+    keyed(&mut edit, Key::Char('a'), true, false);
+    keyed(&mut edit, Key::Char('c'), true, false);
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("C:\\Shots\\one.png"));
+    assert_eq!(edit.text, "C:\\Shots\\one.png", "copying keeps the text");
+    // Ctrl+X: cut.
+    keyed(&mut edit, Key::Char('x'), true, false);
+    assert_eq!(edit.text, "");
+    // Ctrl+V twice: at the caret.
+    keyed(&mut edit, Key::Char('v'), true, false);
+    keyed(&mut edit, Key::Char('v'), true, false);
+    assert_eq!(edit.text, "C:\\Shots\\one.pngC:\\Shots\\one.png");
+    // Over a selection; only the first line, tabs as spaces.
+    launcher::copy_text("notepad\tC:\\a.txt\r\nsecond line");
+    keyed(&mut edit, Key::Char('a'), true, false);
+    keyed(&mut edit, Key::Char('V'), true, false);
+    assert_eq!(edit.text, "notepad C:\\a.txt");
+    // The older keys: Ctrl+Insert copies, Shift+Delete cuts, Shift+Insert
+    // pastes; Delete alone still deletes a character.
+    edit = Edit::new("abc", true);
+    keyed(&mut edit, Key::Insert, true, false);
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("abc"));
+    keyed(&mut edit, Key::Delete, false, true);
+    assert_eq!((edit.text.as_str(), launcher::clipboard_text().as_deref()), ("", Some("abc")));
+    keyed(&mut edit, Key::Insert, false, true);
+    keyed(&mut edit, Key::Insert, false, true);
+    assert_eq!(edit.text, "abcabc");
+    keyed(&mut edit, Key::Home, false, false);
+    keyed(&mut edit, Key::Delete, false, false);
+    assert_eq!(edit.text, "bcabc");
+}
+
+#[test]
+fn a_password_box_lets_nothing_be_copied_out_of_it() {
+    launcher::copy_text("on the clipboard");
+    let mut edit = Edit::secret();
+    for ch in "hunter2".chars() {
+        keyed(&mut edit, Key::Char(ch), false, false);
+    }
+    keyed(&mut edit, Key::Char('a'), true, false);
+    keyed(&mut edit, Key::Char('c'), true, false);
+    keyed(&mut edit, Key::Insert, true, false);
+    keyed(&mut edit, Key::Char('x'), true, false);
+    keyed(&mut edit, Key::Delete, false, true);
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("on the clipboard"));
+    assert_eq!(edit.text, "hunter2", "nor cut out of it");
+    assert!(!edit.can(EditCommand::Copy) && !edit.can(EditCommand::Cut) && edit.can(EditCommand::Delete));
+    // Pasting into it works.
+    keyed(&mut edit, Key::Char('v'), true, false);
+    assert_eq!(edit.text, "on the clipboard");
+    // The log-on screen's password boxes are such boxes.
+    let login = login::Login::log_on(Vec::new());
+    assert!(!login.fields[0].can(EditCommand::Copy));
+}
+
+#[test]
+fn text_on_the_clipboard_as_ansi_only_pastes_too() {
+    use crate::win32::clipboard::ClipFormat;
+    clipboard().replace_from_shell(vec![(ClipFormat::Standard(1), b"caf\xE9\0".to_vec())]);
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("caf\u{e9}"));
+}
+
+#[test]
+fn a_path_copied_pastes_into_run_and_the_launcher() {
+    // In the VM a screenshot's "Copy path" put the path there, and neither
+    // Run nor the launcher took it.
+    let mut f = fixture("run-paste");
+    launcher::copy_text("notepad C:\\README.TXT");
+    f.shell.key(Key::Char('r'), Mods { logo: true, ..Mods::default() });
+    ctrl(&mut f.shell, 'a');
+    ctrl(&mut f.shell, 'v');
+    press(&mut f.shell, Key::Enter);
+    let launch = f.shell.take_launch().unwrap();
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\WINDOWS\\NOTEPAD.EXE", "C:\\README.TXT"));
+    // Shift+Insert in the launcher's box.
+    f.shell.key(Key::Char(' '), Mods { alt: true, ..Mods::default() });
+    assert!(f.shell.launcher().is_some(), "Alt+Space opened the launcher");
+    f.shell.key(Key::Insert, Mods { shift: true, ..Mods::default() });
+    assert_eq!(f.shell.launcher().unwrap().query(), "notepad C:\\README.TXT");
+    // Ctrl+A, Ctrl+X there: cut out of the box, onto the clipboard.
+    launcher::copy_text("x");
+    ctrl(&mut f.shell, 'a');
+    ctrl(&mut f.shell, 'x');
+    assert_eq!(f.shell.launcher().unwrap().query(), "");
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("notepad C:\\README.TXT"));
+}
+
+fn run_text(shell: &Shell) -> String {
+    match &shell.dialog.as_ref().expect("a dialog").kind {
+        DialogKind::Run(run) => run.edit.text.clone(),
+        _ => panic!("not Run"),
+    }
+}
+
+#[test]
+fn a_right_click_in_runs_box_offers_cut_copy_and_paste() {
+    let mut f = fixture("run-menu");
+    launcher::copy_text("C:\\Shots\\one.png");
+    f.shell.key(Key::Char('r'), Mods { logo: true, ..Mods::default() });
+    ctrl(&mut f.shell, 'a');
+    press(&mut f.shell, Key::Backspace);
+    let rect = Shell::dialog_edit_rect(f.shell.dialog.as_ref().unwrap());
+    right_click(&mut f.shell, center(rect));
+    assert!(f.shell.menu_open(), "the box's menu");
+    // Nothing selected and the box empty: only Paste can be done.
+    let enabled = |shell: &Shell| shell.field_items().into_iter().filter(|i| i.enabled && !i.label.is_empty()).map(|i| i.label).collect::<Vec<_>>();
+    assert_eq!(enabled(&f.shell), vec!["&Paste".to_string()]);
+    click_item(&mut f.shell, "Paste");
+    assert!(!f.shell.menu_open());
+    assert_eq!(run_text(&f.shell), "C:\\Shots\\one.png");
+    assert_eq!(f.shell.dialog_title(), Some("Run"), "the dialog stays");
+    // The menu key opens it too; Select All, then Cut.
+    press(&mut f.shell, Key::Apps);
+    assert!(f.shell.menu_open());
+    click_item(&mut f.shell, "Select All");
+    right_click(&mut f.shell, center(rect));
+    assert_eq!(enabled(&f.shell), vec!["Cu&t".to_string(), "&Copy".into(), "&Paste".into(), "&Delete".into()]);
+    launcher::copy_text("other");
+    click_item(&mut f.shell, "Cut");
+    assert_eq!(run_text(&f.shell), "");
+    assert_eq!(launcher::clipboard_text().as_deref(), Some("C:\\Shots\\one.png"));
+    // A click outside closes the menu, not the dialog.
+    right_click(&mut f.shell, center(rect));
+    click(&mut f.shell, (2, 2));
+    assert!(!f.shell.menu_open());
+    assert_eq!(f.shell.dialog_title(), Some("Run"));
+    // Escape closes the menu first, then the dialog.
+    press(&mut f.shell, Key::Apps);
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.menu_open());
+    assert_eq!(f.shell.dialog_title(), Some("Run"));
+}
+
+#[test]
+fn renaming_keeps_its_name_box_through_its_menu() {
+    let mut f = fixture("rename-menu");
+    std::fs::write(disk(&f, "My Documents/a.txt"), b"").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    press(&mut f.shell, Key::Home);
+    press(&mut f.shell, Key::F2);
+    launcher::copy_text("Letter.txt");
+    press(&mut f.shell, Key::Apps);
+    assert!(f.shell.menu_open());
+    click_item(&mut f.shell, "Paste");
+    press(&mut f.shell, Key::Enter);
+    assert!(disk(&f, "My Documents/Letter.txt").exists());
+}

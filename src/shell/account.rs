@@ -60,7 +60,7 @@ pub fn change_own_password(accounts: &mut Accounts, name: &str, old: &str, new: 
 
 impl Page {
     pub fn new(rect: Rect, name: &str, admin: bool) -> Self {
-        Self { rect, name: name.into(), admin, fields: Default::default(), focus: 0, error: None, done: None }
+        Self { rect, name: name.into(), admin, fields: [Edit::secret(), Edit::secret(), Edit::secret()], focus: 0, error: None, done: None }
     }
 
     // ── Layout ───────────────────────────────────────────────────────────
@@ -116,7 +116,7 @@ impl Page {
     pub fn finish(&mut self, result: Result<(), String>) {
         match result {
             Ok(()) => {
-                self.fields = Default::default();
+                self.fields = [Edit::secret(), Edit::secret(), Edit::secret()];
                 self.focus = 0;
                 self.error = None;
                 self.done = Some("Your password was changed.".into());

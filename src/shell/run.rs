@@ -140,12 +140,17 @@ impl RunBox {
             Key::Escape => false,
             key => {
                 if self.edit.key(key, mods) {
-                    self.list = suggestions(&self.edit.text, &self.history, &self.app_names);
-                    self.picked = None;
+                    self.edited();
                 }
                 true
             }
         }
+    }
+
+    /// Its text changed (typed, pasted, cut): the suggestions follow it.
+    pub fn edited(&mut self) {
+        self.list = suggestions(&self.edit.text, &self.history, &self.app_names);
+        self.picked = None;
     }
 
     /// Take suggestion `index` (clicked).

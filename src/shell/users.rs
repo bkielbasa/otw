@@ -288,13 +288,13 @@ impl Panel {
     // ── Behaviour ────────────────────────────────────────────────────────
 
     pub fn begin_add(&mut self) {
-        self.form = Some(Form::Add { fields: Default::default(), admin: false, focus: 0 });
+        self.form = Some(Form::Add { fields: [Edit::default(), Edit::secret(), Edit::secret()], admin: false, focus: 0 });
         self.error = None;
     }
 
     pub fn begin_password(&mut self) {
         if let Some(row) = self.selected_row() {
-            self.form = Some(Form::Password { name: row.name.clone(), fields: Default::default(), focus: 0 });
+            self.form = Some(Form::Password { name: row.name.clone(), fields: [Edit::secret(), Edit::secret()], focus: 0 });
             self.error = None;
         }
     }
