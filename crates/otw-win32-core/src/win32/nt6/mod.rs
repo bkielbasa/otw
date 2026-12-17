@@ -39,6 +39,7 @@ mod netfx;
 pub mod objctx;
 mod url;
 pub mod roiid;
+pub mod typecomp;
 pub mod typeinfo;
 pub mod typelib;
 mod ui10;

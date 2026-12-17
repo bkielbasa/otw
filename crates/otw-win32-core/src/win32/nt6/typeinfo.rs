@@ -40,6 +40,7 @@ const E_NOTIMPL: u64 = 0x8000_4001;
 const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const E_OUTOFMEMORY: u64 = 0x8007_000E;
+const CLASS_E_NOAGGREGATION: u64 = 0x8004_0110;
 pub const DISP_E_UNKNOWNNAME: u64 = 0x8002_0006;
 pub const DISP_E_MEMBERNOTFOUND: u64 = 0x8002_0003;
 pub const DISP_E_PARAMNOTFOUND: u64 = 0x8002_0004;
@@ -80,6 +81,8 @@ pub struct Libraries {
     libs: Vec<Rc<TypeLib>>,
     stdole: Option<u32>,
     objects: std::collections::HashSet<u64>,
+    /// The libraries loaded for others' imports: (libid, major, minor).
+    imported: std::collections::HashMap<([u8; 16], u16, u16), u32>,
 }
 
 /// Keep `lib`: its number.
@@ -194,6 +197,7 @@ pub fn stdole_library() -> TypeLib {
         help_context: 0,
         types: vec![interface("IUnknown", IID_IUNKNOWN, Vec::new(), unknown), interface("IDispatch", IID_IDISPATCH, vec![(0, 0)], dispatch)],
         imports: Vec::new(),
+        import_libs: Vec::new(),
     }
 }
 
@@ -216,7 +220,7 @@ pub struct Desc {
 /// A function as a view lists it: where it is kept, and whether it is
 /// shown as a dispatch one.
 #[derive(Clone, Copy, Debug)]
-struct Member {
+pub(super) struct Member {
     lib: u32,
     index: u32,
     func: usize,
@@ -254,9 +258,43 @@ pub fn resolve(ctx: &ApiContext, lib: u32, href: u32) -> Option<Desc> {
         let index = href / 0x64;
         return ((index as usize) < library.types.len()).then_some(Desc { lib, index, view: View::Stored });
     }
-    let guid = library.imports.iter().find(|(offset, _)| *offset == href & !2).and_then(|(_, guid)| *guid)?;
-    let index = [IID_IUNKNOWN, IID_IDISPATCH].iter().position(|g| *g == guid)?;
-    Some(Desc { lib: stdole(ctx), index: index as u32, view: View::Stored })
+    let guid = library.imports.iter().find(|(offset, _)| *offset == href & !2).and_then(|(_, guid)| *guid);
+    if let Some(index) = guid.and_then(|guid| [IID_IUNKNOWN, IID_IDISPATCH].iter().position(|g| *g == guid)) {
+        return Some(Desc { lib: stdole(ctx), index: index as u32, view: View::Stored });
+    }
+    // A type of another library: that library as LoadRegTypeLib finds
+    // it (loaded once), the type by its GUID or index there.
+    let from = library.import_libs.iter().find(|(offset, _)| *offset == href & !2).map(|(_, lib)| lib.clone())?;
+    let other = imported_library(ctx, &from)?;
+    let found = library_of(ctx, other)?;
+    let index = match (guid, from.index) {
+        (Some(guid), _) => found.types.iter().position(|t| t.guid == Some(guid))? as u32,
+        (None, Some(index)) => index.min(found.types.len() as u32),
+        (None, None) => return None,
+    };
+    ((index as usize) < found.types.len()).then_some(Desc { lib: other, index, view: View::Stored })
+}
+
+fn library_of(ctx: &ApiContext, index: u32) -> Option<Rc<TypeLib>> {
+    library(ctx, index)
+}
+
+/// The library an import names, as the registry has it: its number,
+/// loaded the first time.
+fn imported_library(ctx: &ApiContext, from: &typelib::ImportLib) -> Option<u32> {
+    let key = (from.libid, from.major, from.minor);
+    if let Some(&index) = ctx.shared.borrow().ext.find::<Libraries>().and_then(|l| l.imported.get(&key)) {
+        return Some(index);
+    }
+    let (token, x64) = {
+        let shared = ctx.shared.borrow();
+        (shared.token.clone(), shared.x64)
+    };
+    let path = typelib::registered_path(&token, &from.libid, from.major, from.minor, from.lcid, x64)?;
+    let lib = typelib::load_file(ctx, &path).ok()?;
+    let index = add_library(ctx, lib);
+    ctx.shared.borrow_mut().ext.get_mut::<Libraries>().imported.insert(key, index);
+    Some(index)
 }
 
 /// The base of an interface (or a dual interface's dispatch view):
@@ -298,9 +336,16 @@ fn all_funcs(ctx: &ApiContext, desc: Option<Desc>, depth: u32) -> Vec<Member> {
 
 /// The functions a name or DISPID is looked for in: a view's, then its
 /// bases'.
-fn searched(ctx: &ApiContext, desc: Desc) -> Vec<Member> {
+pub(super) fn searched(ctx: &ApiContext, desc: Desc) -> Vec<Member> {
     let Some((lib, index)) = desc.get(ctx) else { return Vec::new() };
     let info = &lib.types[index];
+    // A coclass: its default interface's (as Windows' and Wine's Invoke
+    // and GetIDsOfNames look there; CreateDispTypeInfo's description is
+    // one).
+    if info.kind == typelib::TKIND_COCLASS {
+        let default = info.impls.iter().find(|&&(_, flags)| flags & 1 != 0 && flags & 2 == 0).or(info.impls.first());
+        return all_funcs(ctx, default.and_then(|&(href, _)| resolve(ctx, desc.lib, href)), 0);
+    }
     let mut list = funcs(ctx, desc);
     if !(desc.dispatch(info) && info.flags & TYPEFLAG_FDUAL != 0) {
         let mut inherited = all_funcs(ctx, base(ctx, desc, info), 0);
@@ -310,7 +355,7 @@ fn searched(ctx: &ApiContext, desc: Desc) -> Vec<Member> {
     list
 }
 
-fn func_of(ctx: &ApiContext, member: Member) -> Option<(Rc<TypeLib>, Func)> {
+pub(super) fn func_of(ctx: &ApiContext, member: Member) -> Option<(Rc<TypeLib>, Func)> {
     let lib = library(ctx, member.lib)?;
     let func = lib.types.get(member.index as usize)?.funcs.get(member.func)?.clone();
     Some((lib, func))
@@ -341,7 +386,7 @@ pub fn as_dispatch(func: &Func) -> Func {
 
 /// The function `member` as `desc` shows it, with its vtable offset in
 /// bytes of the process's pointers.
-fn shown(ctx: &ApiContext, desc: Desc, member: Member, ptr: u32) -> Option<(Func, u32)> {
+pub(super) fn shown(ctx: &ApiContext, desc: Desc, member: Member, ptr: u32) -> Option<(Func, u32)> {
     let (lib, func) = func_of(ctx, member)?;
     let (view_lib, index) = desc.get(ctx)?;
     let offset = u32::from(func.vtable) * ptr / lib.ptr_size();
@@ -546,7 +591,7 @@ pub fn var_desc(ctx: &ApiContext, memory: &mut dyn GuestMemory, var: &Var) -> u3
     block.place(ctx, memory)
 }
 
-fn alloc_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+pub(super) fn alloc_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let block = super::alloc(ctx, units.len() as u32 + 6);
     if block == 0 {
@@ -663,13 +708,13 @@ pub fn ours(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) -> Opti
     Some(Desc { lib: read(memory, lib), index: read(memory, index), view: if read(memory, view) == 1 { View::Interface } else { View::Stored } })
 }
 
-fn write_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
+pub(super) fn write_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
     let bytes = value.to_le_bytes();
     let size = memory.ptr_size() as usize;
     let _ = memory.write_bytes_at(at, &bytes[..size]);
 }
 
-fn read_ptr(memory: &mut dyn GuestMemory, at: u64) -> u64 {
+pub(super) fn read_ptr(memory: &mut dyn GuestMemory, at: u64) -> u64 {
     let size = memory.ptr_size() as usize;
     let bytes = memory.read_bytes_at(at, size).unwrap_or_default();
     let mut wide = [0u8; 8];
@@ -681,7 +726,7 @@ fn read_u32_at(memory: &mut dyn GuestMemory, at: u64) -> u32 {
     memory.read_bytes_at(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-fn wide_at(memory: &mut dyn GuestMemory, va: u64) -> String {
+pub(super) fn wide_at(memory: &mut dyn GuestMemory, va: u64) -> String {
     let mut units = Vec::new();
     while units.len() < 4096 {
         let Some(b) = memory.read_bytes_at(va + 2 * units.len() as u64, 2) else { break };
@@ -909,10 +954,34 @@ fn method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64
             }
             S_OK
         }
-        "GetTypeComp" | "GetDllEntry" | "AddressOfMember" | "CreateInstance" | "GetMops" => {
+        // (&comp): its members bound by name (`typecomp`).
+        "GetTypeComp" => {
+            if a[1] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            let comp = super::typecomp::new_object(ctx, memory, Some(desc), desc.lib);
+            out(memory, a[1], comp)
+        }
+        // (outer, riid, &object): a coclass's object, as CoCreateInstance
+        // makes it (in-process or local; no aggregation), as Windows and
+        // Wine do.
+        "CreateInstance" => {
+            if a[3] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            write_ptr(memory, a[3], 0);
+            if a[1] != 0 {
+                return Some(CLASS_E_NOAGGREGATION);
+            }
+            if desc.kind(info) != typelib::TKIND_COCLASS {
+                return Some(E_INVALIDARG);
+            }
+            let Some(guid) = info.guid else { return Some(E_INVALIDARG) };
+            create_instance(ctx, memory, &guid, a[2], a[3])
+        }
+        "GetDllEntry" | "AddressOfMember" | "GetMops" => {
             let at = match method {
-                "GetTypeComp" => a[1],
-                "AddressOfMember" | "CreateInstance" => a[3],
+                "AddressOfMember" => a[3],
                 "GetMops" => a[2],
                 _ => 0,
             };
@@ -923,6 +992,53 @@ fn method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, a: &[u64
         }
         _ => E_NOTIMPL,
     })
+}
+
+/// CoCreateInstance(clsid, NULL, CLSCTX_INPROC_SERVER |
+/// CLSCTX_LOCAL_SERVER, riid, out), called as a program calls it (the
+/// class, the IID and the result in blocks of OTW's own).
+fn create_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8; 16], riid: u64, out: u64) -> u64 {
+    let iid = memory.read_bytes_at(riid, 16).unwrap_or_else(|| vec![0; 16]);
+    let block = super::alloc(ctx, 48);
+    if block == 0 {
+        return E_OUTOFMEMORY;
+    }
+    let _ = memory.write_bytes(block, clsid);
+    let _ = memory.write_bytes(block + 16, &iid);
+    let _ = memory.write_bytes(block + 32, &[0; 8]);
+    let name = crate::kernel::pe::ImportName::ByName("CoCreateInstance".into());
+    let result = crate::win32::dispatch_with_memory(ctx, memory, "ole32.dll", &name, &[block, 0, 5, block + 16, block + 32], 0).map_or(E_NOTIMPL, |o| u64::from(o.value));
+    let object = read_ptr(memory, u64::from(block + 32));
+    write_ptr(memory, out, object);
+    ctx.shared.borrow_mut().heap.free(block);
+    result
+}
+
+/// A pure dispinterface's member invoked: the object's IDispatch asked
+/// for, its Invoke called, released again; E_NOINTERFACE (QueryInterface's
+/// answer) for an object with none.
+#[allow(clippy::too_many_arguments)]
+fn dispatch_invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u64, memid: i32, flags: u32, params: u64, result: u64, excepinfo: u64, argerr: u64) -> u64 {
+    let block = super::alloc(ctx, 40);
+    if block == 0 {
+        return E_OUTOFMEMORY;
+    }
+    let block = u64::from(block);
+    let _ = memory.write_bytes_at(block, &IID_IDISPATCH);
+    let _ = memory.write_bytes_at(block + 16, &[0; 24]);
+    let hr = call_method(memory, instance, 0, &[block, block + 32]).unwrap_or(E_NOINTERFACE) & 0xFFFF_FFFF;
+    let disp = read_ptr(memory, block + 32);
+    let answer = if hr != S_OK || disp == 0 {
+        if hr == S_OK { E_NOINTERFACE } else { hr }
+    } else {
+        const LOCALE_USER_DEFAULT: u64 = 0x400;
+        let args = [memid as u32 as u64, block + 16, LOCALE_USER_DEFAULT, u64::from(flags), params, result, excepinfo, argerr];
+        let answer = call_method(memory, disp, 6, &args).unwrap_or(E_NOTIMPL) & 0xFFFF_FFFF;
+        release(ctx, memory, disp);
+        answer
+    };
+    ctx.shared.borrow_mut().heap.free(block as u32);
+    answer
 }
 
 /// A new block's address written out: S_OK, or E_OUTOFMEMORY.
@@ -1125,9 +1241,10 @@ pub fn coerce(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u16, data: &
 struct Args {
     x64: bool,
     slots: Vec<u64>,
-    /// A floating-point argument (64-bit: in an XMM register, which OTW
-    /// cannot set for a call it makes).
-    floats: bool,
+    /// Which slots are `float`s or `double`s (64-bit: they go in vector
+    /// registers, XMM0-XMM3 by position; 32-bit: on the stack as any
+    /// value, so none is marked).
+    floats: Vec<bool>,
 }
 
 impl Args {
@@ -1137,6 +1254,17 @@ impl Args {
         } else {
             self.slots.push(value & 0xFFFF_FFFF);
             self.slots.push(value >> 32);
+        }
+        self.floats.resize(self.slots.len(), false);
+    }
+
+    /// A `float` or `double` by value: 64-bit, marked for its register.
+    fn push_float(&mut self, bits: u64, size: usize) {
+        self.push(bits, size);
+        if self.x64 {
+            if let Some(last) = self.floats.last_mut() {
+                *last = true;
+            }
         }
     }
 }
@@ -1163,8 +1291,11 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
         return DISP_E_MEMBERNOTFOUND;
     };
     if func.kind == typelib::FUNC_DISPATCH {
-        // A pure dispinterface's member: no vtable to call.
-        return DISP_E_MEMBERNOTFOUND;
+        // A pure dispinterface's member has no vtable slot: as Windows
+        // does, the call goes to the object's own IDispatch::Invoke
+        // (IID_NULL, the user's default locale) and its answer is
+        // Invoke's.
+        return dispatch_invoke(ctx, memory, instance, memid, flags, params, result, excepinfo, argerr);
     }
     // DISPPARAMS: the VARIANTs (named ones first, then the positional
     // ones last to first), the named ones' DISPIDs, how many of each.
@@ -1194,7 +1325,7 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
         let Some(place) = place else { return DISP_E_PARAMNOTFOUND };
         source[place] = Some(rgvarg + k as u64 * size);
     }
-    let mut args = Args { x64: ptr == 8, slots: vec![instance], floats: false };
+    let mut args = Args { x64: ptr == 8, slots: vec![instance], floats: vec![false] };
     let mut temps: Vec<u32> = Vec::new();
     let mut made: Vec<u64> = Vec::new();
     let finish = |ctx: &ApiContext, temps: &[u32], made: &[u64]| {
@@ -1308,7 +1439,7 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
                     return DISP_E_TYPEMISMATCH;
                 };
                 let n = value_size(*target, ptr);
-                args.floats |= matches!(*target, vt::R4 | vt::R8 | vt::DATE);
+                let float = matches!(*target, vt::R4 | vt::R8 | vt::DATE);
                 let mut wide = [0u8; 8];
                 wide[..n].copy_from_slice(&value[..n]);
                 // Narrow integers go sign-extended to a whole slot.
@@ -1319,7 +1450,11 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
                     vt::I4 | vt::INT | vt::ERROR | vt::HRESULT if args.x64 => raw as u32 as i32 as i64 as u64,
                     _ => raw,
                 };
-                args.push(raw, n);
+                if float {
+                    args.push_float(raw, n);
+                } else {
+                    args.push(raw, n);
+                }
             }
             _ => {
                 arg_error(memory, j);
@@ -1328,8 +1463,12 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
             }
         }
     }
-    if args.floats && args.x64 {
-        // OTW's calls into 64-bit code pass integer registers only.
+    // A function that returns a `float` or `double` itself (not through
+    // an HRESULT's [retval]): 64-bit, in XMM0. (32-bit code returns one
+    // on the x87 stack, which OTW does not read back: refused.)
+    let ret = plain(ctx, member.lib, &func.ret, 0);
+    let float_ret = matches!(ret.vt(), vt::R4 | vt::R8 | vt::DATE);
+    if float_ret && !args.x64 {
         finish(ctx, &temps, &made);
         return DISP_E_TYPEMISMATCH;
     }
@@ -1349,12 +1488,16 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
     if trace {
         eprintln!("[com] ITypeInfo::Invoke {} ({memid:#x}, flags {flags:#x}) -> vtable+{offset:#x} = {function:#x} ({} args)", func.name, args.slots.len());
     }
-    let returned = memory.call_guest_at(function, &args.slots);
-    let Some(returned) = returned else {
+    let returned = if float_ret || args.floats.contains(&true) {
+        memory.call_guest_float(function, &args.slots, &args.floats)
+    } else {
+        memory.call_guest_at(function, &args.slots).map(|value| (value, 0))
+    };
+    let Some((returned, vector)) = returned else {
         finish(ctx, &temps, &made);
         return E_NOTIMPL;
     };
-    let ret = plain(ctx, member.lib, &func.ret, 0);
+    let returned = if float_ret { vector } else { returned };
     let mut code = S_OK;
     if ret.vt() == vt::HRESULT {
         let hr = returned as u32;
@@ -1554,6 +1697,9 @@ pub(crate) mod tests {
             F("Scale", 0x6002_0006, 1, 1, 13 * ptr, hresult, vec![(vt(5), Some("by"), fin), (variant_ptr, Some("result"), fout_retval)], None),
             F("Child", 0x6002_0007, 1, 2, 14 * ptr, hresult, vec![(thing_ptr, Some("child"), fout_retval)], None),
             F("Parent", 0x6002_0008, 1, 2, 15 * ptr, hresult, vec![(thing_ptr_ptr, Some("parent"), fout_retval)], None),
+            // double Ratio(float f, long n, double d): no HRESULT, the
+            // double returned itself.
+            F("Ratio", 0x6002_0009, 1, 1, 16 * ptr, vt(5), vec![(vt(4), Some("f"), fin), (vt(3), Some("n"), fin), (vt(5), Some("d"), fin)], None),
         ];
         let events = vec![F("Changed", 1, 4, 1, 0, vt(24), vec![(vt(3), Some("what"), fin)], None)];
         let mut names: Vec<u8> = Vec::new();
@@ -1589,6 +1735,9 @@ pub(crate) mod tests {
         }
         let idispatch_guid = guids.len() as i32;
         guids.extend(IID_IDISPATCH);
+        guids.extend([0xFF; 8]);
+        let stdole_guid = guids.len() as i32;
+        guids.extend(ole_guid(0x2_0430));
         guids.extend([0xFF; 8]);
         // Custom data: a VT_I4 too large to pack.
         let mut custom = Vec::new();
@@ -1677,6 +1826,13 @@ pub(crate) mod tests {
         for v in [0x0301_0000i32, 0, idispatch_guid] {
             imports.extend(v.to_le_bytes());
         }
+        // Its file: stdole 2.0, any language, "stdole2.tlb".
+        let mut import_files = Vec::new();
+        for v in [stdole_guid, 0, 2] {
+            import_files.extend(v.to_le_bytes());
+        }
+        import_files.extend(((11u16) << 2).to_le_bytes());
+        import_files.extend(b"stdole2.tlb\x57");
         let mut typedesc_bytes = Vec::new();
         for entry in typedescs {
             for word in entry {
@@ -1753,6 +1909,7 @@ pub(crate) mod tests {
         file[directory..directory + 4].copy_from_slice(&(infos_at as i32).to_le_bytes());
         file[directory + 4..directory + 8].copy_from_slice(&(infos_len as i32).to_le_bytes());
         place(&mut file, 1, &imports);
+        place(&mut file, 2, &import_files);
         place(&mut file, 3, &refs);
         place(&mut file, 5, &guids);
         place(&mut file, 7, &names);
@@ -1767,12 +1924,14 @@ pub(crate) mod tests {
         let lib = typelib::parse(&library(3)).expect("a library");
         assert_eq!(lib.name, "THINGLIB");
         assert_eq!(lib.imports, [(1, Some(IID_IDISPATCH))]);
+        let stdole = typelib::ImportLib { libid: ole_guid(0x2_0430), lcid: 0, major: 2, minor: 0, index: None };
+        assert_eq!(lib.import_libs, [(1, stdole)], "IDispatch is in stdole 2.0");
         let thing = &lib.types[0];
-        assert_eq!((thing.kind, thing.flags, thing.vft, thing.alignment, thing.size), (typelib::TKIND_DISPATCH, 0x1140, 16 * 8, 3, 8));
+        assert_eq!((thing.kind, thing.flags, thing.vft, thing.alignment, thing.size), (typelib::TKIND_DISPATCH, 0x1140, 17 * 8, 3, 8));
         assert_eq!(thing.impls, [(1, 0)], "IDispatch, imported");
         assert_eq!(thing.doc.as_deref(), Some("A thing."));
         let names: Vec<&str> = thing.funcs.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["Name", "Name", "Count", "Add", "Mode", "Put", "Scale", "Child", "Parent"], "the put shares its get's name");
+        assert_eq!(names, ["Name", "Name", "Count", "Add", "Mode", "Put", "Scale", "Child", "Parent", "Ratio"], "the put shares its get's name");
         let add = &thing.funcs[3];
         assert_eq!((add.memid, add.kind, add.invoke, add.callconv, add.vtable), (0x6002_0003, typelib::FUNC_PUREVIRTUAL, typelib::INVOKE_FUNC, 4, 80));
         assert_eq!(add.ret, TypeDesc::Base(vt::HRESULT));
@@ -1800,6 +1959,10 @@ pub(crate) mod tests {
         pub calls: Vec<(u64, Vec<u64>)>,
         pub reply: Option<Vec<u8>>,
         pub result: u64,
+        /// The last call's arguments marked floating-point, and what it
+        /// leaves in XMM0 (`call_guest_float`).
+        pub floats: Vec<bool>,
+        pub vector: u64,
     }
 
     impl GuestMemory for Object {
@@ -1826,18 +1989,23 @@ pub(crate) mod tests {
         fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
             self.call_guest_at(func.into(), args)
         }
+        fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
+            let value = self.call_guest_at(func, args)?;
+            self.floats = floats.to_vec();
+            Some((value, self.vector))
+        }
     }
 
-    const INSTANCE: u64 = 0x9000;
-    const VTABLE: u64 = 0x9100;
+    pub(crate) const INSTANCE: u64 = 0x9000;
+    pub(crate) const VTABLE: u64 = 0x9100;
 
     /// A process (`ptr` 4 or 8) with the library loaded, IThing's
     /// description as the library gives it, and an object at INSTANCE
     /// whose vtable's slot n holds 0xF000 + n.
-    fn setup(ptr: u32) -> (ApiContext, Object, u64) {
+    pub(crate) fn setup(ptr: u32) -> (ApiContext, Object, u64) {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = ptr == 8;
-        let mut memory = Object { memory: Sparse::new(ptr), calls: Vec::new(), reply: None, result: 0 };
+        let mut memory = Object { memory: Sparse::new(ptr), calls: Vec::new(), reply: None, result: 0, floats: Vec::new(), vector: 0 };
         let lib = typelib::parse(&library(if ptr == 8 { 3 } else { 1 })).unwrap();
         let index = add_library(&ctx, lib);
         let object = typelib::new_object(&ctx, &mut memory, index);
@@ -1846,13 +2014,13 @@ pub(crate) mod tests {
         assert_eq!(call(&mut memory, "TypeLib_GetTypeInfoOfGuid", &[u64::from(object), 0x3000, 0x3100]), S_OK);
         let info = read_ptr(&mut memory, 0x3100);
         write_ptr(&mut memory, INSTANCE, VTABLE);
-        for n in 0..16u64 {
+        for n in 0..24u64 {
             write_ptr(&mut memory, VTABLE + n * u64::from(ptr), 0xF000 + n);
         }
         (ctx, memory, info)
     }
 
-    fn call(ctx: &ApiContext, memory: &mut Object, name: &str, args: &[u64]) -> u64 {
+    pub(crate) fn call(ctx: &ApiContext, memory: &mut Object, name: &str, args: &[u64]) -> u64 {
         super::super::call(ctx, memory, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap()
     }
 
@@ -1869,7 +2037,7 @@ pub(crate) mod tests {
         assert_eq!((m.read_u32(attr + 16), m.read_u32(attr + 24), m.read_u32(attr + 28)), (Some(0x409), Some(u32::MAX), Some(u32::MAX)));
         assert_eq!((m.read_u32(attr + 40), m.read_u32(attr + 44)), (Some(8), Some(typelib::TKIND_DISPATCH)), "cbSizeInstance, typekind");
         let words: Vec<u16> = (0..8).map(|n| u16::from_le_bytes(m.read_bytes(attr + 48 + 2 * n, 2).unwrap().try_into().unwrap())).collect();
-        assert_eq!(words, [16, 0, 1, 56, 3, 0x1040, 1, 0], "cFuncs, cVars, cImplTypes, cbSizeVft, cbAlignment, wTypeFlags, version");
+        assert_eq!(words, [17, 0, 1, 56, 3, 0x1040, 1, 0], "cFuncs, cVars, cImplTypes, cbSizeVft, cbAlignment, wTypeFlags, version");
         call(&ctx, &mut memory, "TypeInfo_ReleaseTypeAttr", &[info, u64::from(attr)]);
         // FUNCDESC 0: IUnknown's QueryInterface, restricted.
         let func = |memory: &mut Object, info: u64, index: u64| {
@@ -1897,7 +2065,7 @@ pub(crate) mod tests {
         assert_eq!(m.read_bytes(params + 32 + 24, 2).unwrap(), [0x31, 0], "ELEMDESC 1's PARAMFLAGs");
         let ex = m.read_u64(params + 32 + 16).unwrap() as u32;
         assert_eq!((m.read_u32(ex), m.read_bytes(ex + 8, 2).unwrap(), m.read_u32(ex + 16)), (Some(32), (vt::I4).to_le_bytes().to_vec(), Some(10)));
-        assert_eq!(call(&ctx, &mut memory, "TypeInfo_GetFuncDesc", &[info, 16, 0x3300]), TYPE_E_ELEMENTNOTFOUND);
+        assert_eq!(call(&ctx, &mut memory, "TypeInfo_GetFuncDesc", &[info, 17, 0x3300]), TYPE_E_ELEMENTNOTFOUND);
         // The vtable interface: GetRefTypeInfo(-2).
         assert_eq!(call(&ctx, &mut memory, "TypeInfo_GetRefTypeOfImplType", &[info, u64::from(u32::MAX), 0x3400]), S_OK);
         assert_eq!(memory.memory.read_u32(0x3400), Some(0xFFFF_FFFE));
@@ -1907,7 +2075,7 @@ pub(crate) mod tests {
         let attr = read_ptr(&mut memory, 0x3200) as u32;
         let m = &mut memory.memory;
         assert_eq!(m.read_u32(attr + 44), Some(typelib::TKIND_INTERFACE));
-        assert_eq!((m.read_bytes(attr + 48, 2).unwrap(), m.read_bytes(attr + 54, 2).unwrap()), (vec![9, 0], vec![128, 0]), "its own functions; the whole vtable");
+        assert_eq!((m.read_bytes(attr + 48, 2).unwrap(), m.read_bytes(attr + 54, 2).unwrap()), (vec![10, 0], vec![136, 0]), "its own functions; the whole vtable");
         // Name's get as it is: pure virtual at 56, a BSTR* [out, retval].
         let desc = func(&mut memory, interface, 0);
         let m = &mut memory.memory;
@@ -1986,7 +2154,7 @@ pub(crate) mod tests {
     /// DISPPARAMS at 0x6000 with these VARIANTs (vt, 8 data bytes), the
     /// positional ones last to first as a caller writes them, and named
     /// DISPIDs.
-    fn params(memory: &mut Object, args: &[(u16, u64)], named: &[i32]) -> u64 {
+    pub(crate) fn params(memory: &mut Object, args: &[(u16, u64)], named: &[i32]) -> u64 {
         let ptr = u64::from(memory.ptr_size());
         let size = u64::from(variant_size(ptr as u32));
         for (n, &(kind, data)) in args.iter().enumerate() {
@@ -2005,9 +2173,52 @@ pub(crate) mod tests {
         0x6000
     }
 
-    fn result(memory: &mut Object) -> (u16, u64) {
+    pub(crate) fn result(memory: &mut Object) -> (u16, u64) {
         let bytes = memory.memory.read_bytes(0x6800, 16).unwrap();
         (u16::from_le_bytes([bytes[0], bytes[1]]), u64::from_le_bytes(bytes[8..16].try_into().unwrap()))
+    }
+
+    /// #611: a pure dispinterface's member (DThingEvents::Changed, an
+    /// event sink's) has no vtable slot. Windows' Invoke asks the object
+    /// for its IDispatch and calls IDispatch::Invoke (slot 6) with
+    /// IID_NULL and LOCALE_USER_DEFAULT; the parameters go as they came.
+    #[test]
+    fn invoke_of_a_pure_dispinterface_goes_to_the_objects_idispatch() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut memory, thing) = setup(ptr);
+            memory.memory.write_bytes(0x3000, &[0xA2; 16]).unwrap();
+            let info = {
+                assert_eq!(call(&ctx, &mut memory, "TypeInfo_GetContainingTypeLib", &[thing, 0x3100, 0]), S_OK);
+                let lib = read_ptr(&mut memory, 0x3100);
+                assert_eq!(call(&ctx, &mut memory, "TypeLib_GetTypeInfoOfGuid", &[lib, 0x3000, 0x3100]), S_OK);
+                read_ptr(&mut memory, 0x3100)
+            };
+            // QueryInterface hands back the object itself.
+            memory.reply = Some(INSTANCE.to_le_bytes()[..ptr as usize].to_vec());
+            memory.calls.clear();
+            let p = params(&mut memory, &[(vt::I4, 7)], &[]);
+            assert_eq!(call(&ctx, &mut memory, "TypeInfo_Invoke", &[info, INSTANCE, 1, 1, p, 0x6800, 0x6900, 0x6A00]), S_OK);
+            let slots: Vec<u64> = memory.calls.iter().map(|c| c.0).collect();
+            assert_eq!(slots, [0xF000, 0xF006, 0xF002], "QueryInterface, Invoke, Release");
+            let qi = &memory.calls[0].1;
+            assert_eq!(memory.memory.read_bytes(qi[1] as u32, 16).unwrap(), IID_IDISPATCH);
+            let invoke = memory.calls[1].1.clone();
+            assert_eq!(invoke.len(), 9);
+            assert_eq!((invoke[0], invoke[1], invoke[3], invoke[4], invoke[5]), (INSTANCE, 1, 0x400, 1, p));
+            assert_eq!(&invoke[6..], &[0x6800, 0x6900, 0x6A00]);
+            assert_eq!(memory.memory.read_bytes(invoke[2] as u32, 16).unwrap(), [0; 16], "IID_NULL");
+            // Its answer is Invoke's.
+            memory.reply = Some(INSTANCE.to_le_bytes()[..ptr as usize].to_vec());
+            memory.result = DISP_E_MEMBERNOTFOUND;
+            memory.calls.clear();
+            assert_eq!(call(&ctx, &mut memory, "TypeInfo_Invoke", &[info, INSTANCE, 1, 1, p, 0x6800, 0x6900, 0x6A00]), DISP_E_MEMBERNOTFOUND);
+            // No IDispatch: QueryInterface's answer, nothing invoked.
+            memory.reply = None;
+            memory.result = E_NOINTERFACE;
+            memory.calls.clear();
+            assert_eq!(call(&ctx, &mut memory, "TypeInfo_Invoke", &[info, INSTANCE, 1, 1, p, 0x6800, 0x6900, 0x6A00]), E_NOINTERFACE);
+            assert_eq!(memory.calls.len(), 1);
+        }
     }
 
     #[test]
@@ -2081,11 +2292,31 @@ pub(crate) mod tests {
         assert_eq!((memory.calls[0].0, result(&mut memory)), (0xF00E, (vt::DISPATCH, 0x7777)));
         assert_eq!(invoke(&mut memory, 0x6002_0008, 2, p), S_OK);
         assert_eq!((memory.calls[0].0, result(&mut memory)), (0xF00F, (vt::DISPATCH, 0x7777)));
-        // A double on 64-bit goes in an XMM register, which OTW cannot
-        // set for the call: refused, nothing called.
+        // A double on 64-bit goes in an XMM register by its position
+        // (IVLCInput::put_rate(double), #610): XMM1 here, the integer
+        // register holding the same bits.
+        memory.reply = Some({
+            let mut v = vec![0u8; 24];
+            v[..2].copy_from_slice(&(vt::I4).to_le_bytes());
+            v[8..12].copy_from_slice(&6u32.to_le_bytes());
+            v
+        });
+        memory.floats.clear();
         let p = params(&mut memory, &[(vt::R8, 2.0f64.to_bits())], &[]);
-        assert_eq!(invoke(&mut memory, 0x6002_0006, 1, p), DISP_E_TYPEMISMATCH);
-        assert!(memory.calls.is_empty());
+        assert_eq!(invoke(&mut memory, 0x6002_0006, 1, p), S_OK);
+        assert_eq!((memory.calls[0].0, &memory.calls[0].1[..2]), (0xF00D, &[INSTANCE, 2.0f64.to_bits()][..]));
+        assert_eq!(memory.floats, [false, true, false], "this, by, &result");
+        assert_eq!(result(&mut memory), (vt::I4, 6));
+        // A float, a long and a double; the double returned itself, in
+        // XMM0: a VT_R8. (A VT_R8 given for the float is narrowed; a
+        // VT_I4 given for the double widened.)
+        memory.reply = None;
+        memory.vector = 0.5f64.to_bits();
+        let p = params(&mut memory, &[(vt::I4, 4), (vt::I4, 3), (vt::R8, 1.5f64.to_bits())], &[]);
+        assert_eq!(invoke(&mut memory, 0x6002_0009, 1, p), S_OK);
+        assert_eq!(memory.calls[0], (0xF010, vec![INSTANCE, u64::from(1.5f32.to_bits()), 3, 4.0f64.to_bits()]));
+        assert_eq!(memory.floats, [false, true, false, true]);
+        assert_eq!(result(&mut memory), (vt::R8, 0.5f64.to_bits()));
     }
 
     #[test]
@@ -2117,6 +2348,12 @@ pub(crate) mod tests {
         let bits = 2.0f64.to_bits();
         assert_eq!(&memory.calls[0].1[1..3], &[bits & 0xFFFF_FFFF, bits >> 32]);
         assert_eq!(result(&mut memory), (vt::R8, 5.0f64.to_bits()), "a VARIANT [retval] as it is");
+        // 32-bit: the float and the double on the stack (a double's two
+        // halves), nothing marked for a register; but a double returned
+        // itself is on the x87 stack, which OTW does not read: refused.
+        let p = params(&mut memory, &[(vt::I4, 4), (vt::I4, 3), (vt::R8, 1.5f64.to_bits())], &[]);
+        assert_eq!(invoke(&mut memory, 0x6002_0009, 1, p), DISP_E_TYPEMISMATCH);
+        assert!(memory.calls.is_empty());
     }
 
     #[test]
@@ -2165,7 +2402,7 @@ pub(crate) mod tests {
         let attr = read_ptr(&mut memory, 0x3200) as u32;
         let m = &mut memory.memory;
         assert_eq!((m.read_u32(attr + 36), m.read_u32(attr + 40)), (Some(4), Some(typelib::TKIND_DISPATCH)));
-        assert_eq!(m.read_bytes(attr + 44, 8).unwrap(), [16, 0, 0, 0, 1, 0, 28, 0]);
+        assert_eq!(m.read_bytes(attr + 44, 8).unwrap(), [17, 0, 0, 0, 1, 0, 28, 0]);
         // FUNCDESC 52 bytes: funckind 12, invkind 16, callconv 20,
         // cParams 24, oVft 28, elemdescFunc 32 (vt at 36), flags 48.
         assert_eq!(call(&ctx, &mut memory, "TypeInfo_GetRefTypeInfo", &[info, 0xFFFF_FFFE, 0x3408]), S_OK);

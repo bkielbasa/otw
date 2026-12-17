@@ -1771,7 +1771,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     dlls::registry::entry_points(&mut entries);
     entries.extend(nt6::objctx::methods().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(nt6::typelib::METHODS.iter().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
-    entries.extend(nt6::typeinfo::METHODS.iter().chain(nt6::typeinfo::STD_DISPATCH_METHODS).map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
+    entries.extend(nt6::typeinfo::METHODS.iter().chain(nt6::typeinfo::STD_DISPATCH_METHODS).chain(nt6::typecomp::METHODS).map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(xp_user::UIA_RESERVED_METHODS.iter().map(|name| ("UIAutomationCore.dll".to_owned(), (*name).to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));

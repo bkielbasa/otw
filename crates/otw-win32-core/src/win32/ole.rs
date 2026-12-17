@@ -595,10 +595,11 @@ pub fn dispatch(
             201 => ok(0),
             // DispGetIDsOfNames, DispInvoke, CreateStdDispatch: through the
             // type description (`nt6::typeinfo`, #603).
-            29 | 30 | 32 => {
+            29..=32 => {
                 let named = match ordinal {
                     29 => "DispGetIDsOfNames",
                     30 => "DispInvoke",
+                    31 => "CreateDispTypeInfo",
                     _ => "CreateStdDispatch",
                 };
                 let wide: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();

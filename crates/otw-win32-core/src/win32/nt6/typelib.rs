@@ -252,6 +252,20 @@ pub struct TypeLib {
     /// Types of other libraries it names: an HREFTYPE (its import
     /// record's offset, low bit set) and the type's GUID.
     pub imports: Vec<(u32, Option<[u8; 16]>)>,
+    /// Where each imported type is (by its HREFTYPE): the library it is
+    /// in, and its index there when it is named by index, not GUID.
+    pub import_libs: Vec<(u32, ImportLib)>,
+}
+
+/// A library another one imports types from (its import file record):
+/// as LoadRegTypeLib finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportLib {
+    pub libid: [u8; 16],
+    pub lcid: u32,
+    pub major: u16,
+    pub minor: u16,
+    pub index: Option<u32>,
 }
 
 impl TypeLib {
@@ -481,6 +495,27 @@ pub fn parse(bytes: &[u8]) -> Option<TypeLib> {
                 .collect()
         })
         .unwrap_or_default();
+    // The libraries they are in: each import's file record (segment 2:
+    // the library's GUID, LCID, version, then its file name).
+    let import_libs = match (segment(1), segment(2)) {
+        (Some(at), Some(files)) => (0..length(1) / 12)
+            .filter_map(|n| {
+                let entry = at + n * 12;
+                let flags = i32_at(bytes, entry)?;
+                let file = files + usize::try_from(i32_at(bytes, entry + 4)?).ok()?;
+                let version = i32_at(bytes, file + 8)? as u32;
+                let lib = ImportLib {
+                    libid: reader.guid(i32_at(bytes, file)?)?,
+                    lcid: i32_at(bytes, file + 4)? as u32,
+                    major: version as u16,
+                    minor: (version >> 16) as u16,
+                    index: (flags & 0x1_0000 == 0).then(|| i32_at(bytes, entry + 8).map(|i| i as u32)).flatten(),
+                };
+                Some(((n * 12) as u32 | 1, lib))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     let references = segment(3);
     let mut types = Vec::new();
     // Each type description's base: 0x64 bytes, one after another.
@@ -545,6 +580,7 @@ pub fn parse(bytes: &[u8]) -> Option<TypeLib> {
         help_context: help_context as u32,
         types,
         imports,
+        import_libs,
     })
 }
 
@@ -676,7 +712,7 @@ pub const METHODS: &[&str] = &[
 ];
 
 pub fn arg_count(name: &str) -> Option<usize> {
-    if let Some(count) = super::typeinfo::arg_count(name) {
+    if let Some(count) = super::typeinfo::arg_count(name).or_else(|| super::typecomp::arg_count(name)) {
         return Some(count);
     }
     Some(match name {
@@ -831,7 +867,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Err(code) => code,
             }
         }
-        _ => return method(ctx, memory, name, a).or_else(|| super::typeinfo::call(ctx, memory, name, a)),
+        _ => return method(ctx, memory, name, a).or_else(|| super::typeinfo::call(ctx, memory, name, a)).or_else(|| super::typecomp::call(ctx, memory, name, a)),
     })
 }
 
@@ -989,11 +1025,14 @@ fn method(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             let _ = memory.write_bytes_at(a[5], &found.to_le_bytes());
             S_OK
         }
+        // (&comp): the library's type names bound (`typecomp`).
         "GetTypeComp" => {
-            if a[1] != 0 {
-                write_ptr(memory, a[1], 0);
+            if a[1] == 0 {
+                return Some(E_INVALIDARG);
             }
-            E_NOTIMPL
+            let comp = super::typecomp::new_object(ctx, memory, None, index);
+            write_ptr(memory, a[1], u64::from(comp));
+            if comp == 0 { E_OUTOFMEMORY } else { S_OK }
         }
         _ => E_NOTIMPL,
     })
