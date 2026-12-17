@@ -155,7 +155,7 @@ impl Shell {
 
     /// The clipboard the history watches: the session's (a test's own).
     pub(super) fn clip_system(&self) -> SystemClipboard {
-        self.cliphist.clipboard.clone().unwrap_or_else(crate::win32::clipboard::session)
+        self.cliphist.clipboard.clone().unwrap_or_else(super::clipboard)
     }
 
     /// The history belongs to whoever is logged on: another user, another
@@ -420,7 +420,7 @@ impl Shell {
             },
             false => item.formats(),
         };
-        let sequence = self.clip_system().with(|s| s.replace(formats));
+        let sequence = self.clip_system().replace_from_shell(formats);
         self.cliphist.own = Some((sequence, id));
         self.cliphist.history.raise(id);
         true
@@ -544,7 +544,7 @@ impl Shell {
             page::Outcome::Clear => {
                 // Windows' "Clear clipboard data": the clipboard and every
                 // unpinned item.
-                self.clip_system().with(|s| s.replace(Vec::new()));
+                self.clip_system().replace_from_shell(Vec::new());
                 self.cliphist.history.clear();
                 self.clip_relist();
                 self.show_clip_page();

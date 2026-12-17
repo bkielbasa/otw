@@ -130,6 +130,59 @@ impl SystemClipboard {
     pub fn same(&self, other: &SystemClipboard) -> bool {
         std::sync::Arc::ptr_eq(&self.0, &other.0)
     }
+
+    /// The shell's own change (clipboard history's paste, the launcher's
+    /// Copy, a screenshot): `entries` there as one whole change no program
+    /// owns, and every program told as another program's EmptyClipboard
+    /// and CloseClipboard would tell it (#614): the window that owned the
+    /// contents gets WM_DESTROYCLIPBOARD, the first window of the viewer
+    /// chain WM_DRAWCLIPBOARD (both sent, not waited for: the shell is no
+    /// program to wait in), and AddClipboardFormatListener's windows
+    /// WM_CLIPBOARDUPDATE (posted). Windows gone meanwhile are dropped.
+    /// Returns the change's sequence number (GetClipboardSequenceNumber).
+    pub fn replace_from_shell(&self, entries: Vec<(ClipFormat, Vec<u8>)>) -> u32 {
+        let (sequence, previous, listeners, viewer) = self.with(|s| {
+            let previous = s.owner;
+            let sequence = s.replace(entries);
+            (sequence, previous, s.listeners.clone(), s.viewer)
+        });
+        let messages = shell_messages(previous, &listeners, viewer, crate::win32::kobj::window_process);
+        for &(pid, hwnd, message, kind) in &messages {
+            use crate::win32::xmsg::{deliver_to, Message};
+            deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd, message, wparam: 0, lparam: 0, wide: true, kind, data: None });
+        }
+        let told = |hwnd: u32| messages.iter().any(|m| m.1 == hwnd);
+        self.with(|s| {
+            s.listeners.retain(|&hwnd| !listeners.contains(&hwnd) || told(hwnd));
+            if s.viewer == viewer && viewer != 0 && !told(viewer) {
+                s.viewer = 0;
+            }
+        });
+        if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+            eprintln!("[clipboard] the shell changed it: told {messages:x?}");
+        }
+        sequence
+    }
+}
+
+/// What the shell's change of the clipboard tells which process, as
+/// `(process, window, message, kind)`: the old owner first (its contents
+/// went), then the viewer chain's head and the listeners (new contents).
+/// `process_of` names a window's process (None: no such window).
+pub fn shell_messages(previous: u32, listeners: &[u32], viewer: u32, process_of: impl Fn(u32) -> Option<u32>) -> Vec<(u32, u32, u32, crate::win32::xmsg::Kind)> {
+    use crate::win32::xmsg::Kind;
+    let mut out = Vec::new();
+    let mut tell = |hwnd: u32, message: u32, kind: Kind| {
+        if let Some(pid) = (hwnd != 0).then(|| process_of(hwnd)).flatten() {
+            out.push((pid, hwnd, message, kind));
+        }
+    };
+    tell(previous, WM_DESTROYCLIPBOARD, Kind::Notify);
+    tell(viewer, WM_DRAWCLIPBOARD, Kind::Notify);
+    for &hwnd in listeners {
+        tell(hwnd, WM_CLIPBOARDUPDATE, Kind::Posted);
+    }
+    out
 }
 
 /// The clipboard of the desktop's session (bare metal: every program the
@@ -1934,6 +1987,81 @@ mod tests {
         listener.shared.borrow_mut().gui.windows.clear();
         set_text(&changer, &mut Bytes(Default::default(), 4), 0, b"again");
         assert!(listener.shared.borrow().clipboard.system.with(|s| s.listeners.is_empty()));
+    }
+
+    #[test]
+    fn the_shells_change_tells_the_old_owner_the_viewer_chain_and_the_listeners() {
+        use crate::win32::xmsg::Kind;
+        // 0x10 owned it (process 1), 0x20 heads the viewer chain
+        // (process 2), 0x30 and 0x40 listen (processes 2 and 3); 0x50's
+        // window is gone.
+        let process_of = |hwnd: u32| match hwnd {
+            0x10 => Some(1),
+            0x20 | 0x30 => Some(2),
+            0x40 => Some(3),
+            _ => None,
+        };
+        let told = shell_messages(0x10, &[0x30, 0x40, 0x50], 0x20, process_of);
+        assert_eq!(
+            told,
+            vec![
+                (1, 0x10, WM_DESTROYCLIPBOARD, Kind::Notify),
+                (2, 0x20, WM_DRAWCLIPBOARD, Kind::Notify),
+                (2, 0x30, WM_CLIPBOARDUPDATE, Kind::Posted),
+                (3, 0x40, WM_CLIPBOARDUPDATE, Kind::Posted),
+            ]
+        );
+        // Nobody owning it, no chain: the listeners only.
+        assert_eq!(shell_messages(0, &[0x40], 0, process_of), vec![(3, 0x40, WM_CLIPBOARDUPDATE, Kind::Posted)]);
+    }
+
+    #[test]
+    fn a_program_hears_of_the_shells_own_copy() {
+        // #614: a screenshot, a clipboard history paste or the launcher's
+        // Copy reach a program as another program's copy would.
+        use crate::win32::kobj;
+        let (pid, gone) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let slot = kobj::window_slot(pid) << kobj::HWND_SLOT_SHIFT;
+        let (listener, viewer, owner) = (slot | 0x1000, slot | 0x1004, slot | 0x1008);
+        let stale = kobj::window_slot(gone) << kobj::HWND_SLOT_SHIFT | 0x1000;
+        let program = process_with(listener);
+        program.shared.borrow_mut().pid = pid;
+        for hwnd in [viewer, owner] {
+            program.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, wndproc: PROC, ..Default::default() });
+        }
+        kobj::with(|k| {
+            for hwnd in [listener, viewer, owner] {
+                k.add_window(hwnd, pid);
+            }
+        });
+        let mut memory = Bytes(Default::default(), 4);
+        user32(&program, &mut memory, "AddClipboardFormatListener", &[listener]);
+        set_text(&program, &mut memory, owner, b"the program's");
+        program.shared.borrow_mut().gui.posted.clear();
+        program.shared.borrow_mut().gui.sent.clear();
+        let system = program.shared.borrow().clipboard.system.clone();
+        system.with(|s| {
+            s.viewer = viewer;
+            s.listeners.push(stale);
+        });
+        let before = user32(&program, &mut memory, "GetClipboardSequenceNumber", &[]);
+
+        let sequence = system.replace_from_shell(vec![(ClipFormat::Standard(CF_TEXT), b"C:\\shot.png\0".to_vec())]);
+
+        assert_eq!(user32(&program, &mut memory, "GetClipboardSequenceNumber", &[]), sequence);
+        assert_ne!(sequence, before);
+        assert!(crate::win32::xmsg::take(&program), "messages came");
+        assert_eq!(posted(&program, listener, WM_CLIPBOARDUPDATE), 1);
+        let sent: Vec<(u32, u32)> = program.shared.borrow().gui.sent.iter().map(|m| (m.hwnd, m.message)).collect();
+        assert_eq!(sent, vec![(owner, WM_DESTROYCLIPBOARD), (viewer, WM_DRAWCLIPBOARD)]);
+        assert_eq!(get_text(&program, &mut memory).as_deref(), Some(&b"C:\\shot.png\0"[..]));
+        assert_eq!(user32(&program, &mut memory, "GetClipboardOwner", &[]), 0, "nobody owns the shell's copy");
+        // The window that is gone is no longer a listener.
+        assert_eq!(system.with(|s| s.listeners.clone()), vec![listener]);
+        kobj::with(|k| {
+            k.end(pid, 0);
+            k.end(gone, 0);
+        });
     }
 
     #[test]

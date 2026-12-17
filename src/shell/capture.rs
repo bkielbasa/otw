@@ -282,13 +282,14 @@ pub fn from_png(data: &[u8]) -> Option<Surface> {
 /// Put `image` on `clipboard` (the session's), as a program would: CF_DIB
 /// (programs get CF_BITMAP and CF_DIBV5 made from it) and "PNG", the
 /// registered format Office, browsers and chat programs paste. One whole
-/// change by the shell, so clipboard history keeps it as an image (#503).
+/// change by the shell, so clipboard history keeps it as an image (#503),
+/// and the programs watching the clipboard hear of it (#614).
 /// Its sequence number then (the markup window keeps the clipboard up to
 /// date while it is still this picture, #615).
 pub fn copy_picture(clipboard: &crate::win32::clipboard::SystemClipboard, image: &Surface, png: &[u8]) -> u32 {
     use crate::win32::clipboard::{ClipFormat, CF_DIB};
     let dib = crate::win32::clipboard::surface_to_dib(image);
-    clipboard.with(|clip| clip.replace(vec![(ClipFormat::Standard(CF_DIB), dib), (ClipFormat::Named("PNG".into()), png.to_vec())]))
+    clipboard.replace_from_shell(vec![(ClipFormat::Standard(CF_DIB), dib), (ClipFormat::Named("PNG".into()), png.to_vec())])
 }
 
 /// The clipboard's sequence number now.
@@ -1304,6 +1305,32 @@ mod tests {
         assert_eq!(s.spoken(), "Screen capture, window. Behind, window 2 of 2. Enter captures it, the arrow keys pick another. Captured 3 seconds later. Tab for the toolbar, Escape cancels.");
         s.key(Key::Tab, Mods::default());
         assert_eq!(s.spoken(), "Region, toggle button, Off");
+    }
+
+    #[test]
+    fn a_screenshot_on_the_clipboard_is_announced_to_the_programs_watching_it() {
+        // #614: a program's clipboard listener hears of a screenshot as of
+        // another program's copy; a window gone stops listening.
+        use crate::win32::clipboard::{SystemClipboard, WM_CLIPBOARDUPDATE};
+        use crate::win32::kobj;
+        let (pid, gone) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let listener = kobj::window_slot(pid) << kobj::HWND_SLOT_SHIFT | 0x1000;
+        let stale = kobj::window_slot(gone) << kobj::HWND_SLOT_SHIFT | 0x1000;
+        kobj::with(|k| k.add_window(listener, pid));
+        let clipboard = SystemClipboard::default();
+        clipboard.with(|s| s.listeners = vec![listener, stale]);
+        let mut image = Surface::new(4, 3, 32);
+        image.pixels.fill(0x00FF00);
+        let sequence = copy_picture(&clipboard, &image, &png_file(&image));
+        assert_eq!(clipboard.with(|s| (s.sequence, s.notified, s.changed_by, s.owner, s.entries.len())), (sequence, sequence, 0, 0, 2));
+        let heard: Vec<(u32, u32)> = kobj::with(|k| k.inbox.get(&pid).map(|q| q.iter().map(|m| (m.hwnd, m.message)).collect()).unwrap_or_default());
+        assert_eq!(heard, vec![(listener, WM_CLIPBOARDUPDATE)]);
+        assert_eq!(clipboard.with(|s| s.listeners.clone()), vec![listener]);
+        kobj::with(|k| {
+            k.inbox.remove(&pid);
+            k.end(pid, 0);
+            k.end(gone, 0);
+        });
     }
 
     #[test]

@@ -5190,7 +5190,7 @@ fn print_screen_freezes_the_screen_a_drag_takes_a_region_and_it_is_copied_saved_
     assert_eq!((picture.width, picture.height), (200, 100));
     assert_eq!(picture.pixels, expected(&frozen, rect));
     // On the clipboard: CF_DIB (programs get CF_BITMAP from it) and PNG.
-    let (dib, png) = crate::win32::clipboard::session().with(|c| {
+    let (dib, png) = super::clipboard().with(|c| {
         let find = |f: crate::win32::clipboard::ClipFormat| c.entries.iter().find(|(k, _)| *k == f).map(|(_, d)| d.clone());
         (find(crate::win32::clipboard::ClipFormat::Standard(crate::win32::clipboard::CF_DIB)), find(crate::win32::clipboard::ClipFormat::Named("PNG".into())))
     });
@@ -5475,8 +5475,8 @@ fn no_screenshot_over_the_log_on_or_locked_screen() {
 
 /// The clipboard's "PNG", as a picture, when it has one.
 fn clipboard_png() -> Option<Surface> {
-    use crate::win32::clipboard::{session, ClipFormat};
-    session().with(|c| c.entries.iter().find(|(k, _)| *k == ClipFormat::Named("PNG".into())).map(|(_, d)| d.clone())).and_then(|png| capture::from_png(&png))
+    use crate::win32::clipboard::ClipFormat;
+    super::clipboard().with(|c| c.entries.iter().find(|(k, _)| *k == ClipFormat::Named("PNG".into())).map(|(_, d)| d.clone())).and_then(|png| capture::from_png(&png))
 }
 
 /// Whether the clipboard still holds the markup's picture as it put it
@@ -5484,9 +5484,9 @@ fn clipboard_png() -> Option<Surface> {
 fn clipboard_follows(f: &Fixture, guest: &str, picture: &Surface) {
     let Some((path, sequence)) = f.shell.screenshots.copied.clone() else { panic!("copied") };
     assert_eq!(path, guest);
-    if sequence == capture::clipboard_sequence(&crate::win32::clipboard::session()) {
+    if sequence == capture::clipboard_sequence(&super::clipboard()) {
         if let Some(png) = clipboard_png() {
-            if sequence == capture::clipboard_sequence(&crate::win32::clipboard::session()) {
+            if sequence == capture::clipboard_sequence(&super::clipboard()) {
                 assert_eq!(png.pixels, picture.pixels);
             }
         }

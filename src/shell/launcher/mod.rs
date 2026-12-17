@@ -81,24 +81,31 @@ pub struct State {
 }
 
 /// Put `text` on the session's clipboard, as a program's SetClipboardData
-/// of CF_UNICODETEXT and CF_TEXT would.
+/// of CF_UNICODETEXT and CF_TEXT would, and tell the programs watching
+/// it (#614).
 pub fn copy_text(text: &str) {
-    use crate::win32::clipboard::{session, ClipFormat};
+    use crate::win32::clipboard::ClipFormat;
     let mut unicode: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     unicode.extend([0, 0]);
     let mut ansi = crate::win32::unicode::string_to_ansi(text);
     ansi.push(0);
     // One whole change (clipboard history keeps it).
-    session().with(|clip| clip.replace(vec![(ClipFormat::Standard(13), unicode), (ClipFormat::Standard(1), ansi)]));
+    super::clipboard().replace_from_shell(vec![(ClipFormat::Standard(13), unicode), (ClipFormat::Standard(1), ansi)]);
 }
 
-/// What is on the session's clipboard as text, if anything.
+/// What is on the session's clipboard as text, if anything: its
+/// CF_UNICODETEXT, else its CF_TEXT.
 pub fn clipboard_text() -> Option<String> {
-    use crate::win32::clipboard::{session, ClipFormat};
-    session().with(|clip| {
-        let (_, data) = clip.entries.iter().find(|(f, _)| *f == ClipFormat::Standard(13))?;
-        let units: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
-        Some(String::from_utf16_lossy(&units))
+    use crate::win32::clipboard::ClipFormat;
+    super::clipboard().with(|clip| {
+        let format = |cf: u32| clip.entries.iter().find(|(f, _)| *f == ClipFormat::Standard(cf)).map(|(_, data)| data);
+        if let Some(data) = format(13) {
+            let units: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            return Some(String::from_utf16_lossy(&units));
+        }
+        let data = format(1)?;
+        let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
+        Some(crate::win32::unicode::ansi_to_string(&data[..end]))
     })
 }
 

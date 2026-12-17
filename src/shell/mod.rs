@@ -832,20 +832,28 @@ impl AccountStore for DriveAccounts {
 }
 
 /// Text in the font's code page (Windows-1252: dashes, quotes, the euro).
-/// The clipboard's text, for the shell's own fields' Ctrl+V.
-fn paste_text() -> Option<String> {
+/// The clipboard the shell's own copies and pastes use: the session's
+/// (in tests, each test thread's own, so tests running side by side do
+/// not see each other's copies).
+pub(crate) fn clipboard() -> crate::win32::clipboard::SystemClipboard {
     #[cfg(test)]
-    if let Some(text) = TEST_PASTE.with(|t| t.borrow().clone()) {
-        return Some(text);
+    {
+        TEST_CLIPBOARD.with(|c| c.clone())
     }
-    launcher::clipboard_text()
+    #[cfg(not(test))]
+    {
+        crate::win32::clipboard::session()
+    }
 }
 
 #[cfg(test)]
 ::std::thread_local! {
-    /// What Ctrl+V pastes in this test thread's fields (the session's
-    /// clipboard is every test's).
-    pub(crate) static TEST_PASTE: core::cell::RefCell<Option<String>> = const { core::cell::RefCell::new(None) };
+    static TEST_CLIPBOARD: crate::win32::clipboard::SystemClipboard = crate::win32::clipboard::SystemClipboard::default();
+}
+
+/// The clipboard's text, for the shell's own fields' Ctrl+V.
+fn paste_text() -> Option<String> {
+    launcher::clipboard_text()
 }
 
 fn bytes(text: &str) -> Vec<u8> {

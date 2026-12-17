@@ -384,11 +384,10 @@ fn the_launchers_own_search_shows_a_few_matching_clippings() {
 #[test]
 fn ctrl_v_pastes_into_the_shells_own_fields() {
     let mut f = fixture("field");
-    crate::shell::TEST_PASTE.with(|t| *t.borrow_mut() = Some(String::from("pasted\nsecond line")));
+    crate::shell::launcher::copy_text("pasted\nsecond line");
     search(&mut f.shell, "x ");
     ctrl(&mut f.shell, Key::Char('v'));
     assert_eq!(f.shell.launcher().unwrap().query(), "x pasted");
-    crate::shell::TEST_PASTE.with(|t| *t.borrow_mut() = None);
 }
 
 #[test]
