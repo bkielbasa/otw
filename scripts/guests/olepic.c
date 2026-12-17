@@ -572,16 +572,6 @@ static ULONG stream_bytes(IStream *stream, unsigned char *out, ULONG max) {
     return n;
 }
 
-/* A stream holding exactly `bytes` (written, then at its start). */
-static IStream *written_stream(const void *bytes, ULONG size) {
-    IStream *stream = NULL;
-    LARGE_INTEGER zero = {{0, 0}};
-    CreateStreamOnHGlobal(NULL, TRUE, &stream);
-    IStream_Write(stream, bytes, size, NULL);
-    IStream_Seek(stream, zero, STREAM_SEEK_SET, NULL);
-    return stream;
-}
-
 /* SaveAsFile into a new stream: its HRESULT, size and bytes. */
 static HRESULT save_as_file(IPicture *picture, BOOL mem_copy, LONG *size, unsigned char *out, ULONG *n) {
     IStream *stream = NULL;
@@ -624,8 +614,10 @@ static void saving(void) {
     unsigned char out[4096];
     ULONG n = 0;
     LONG size = 0;
-    /* A loaded GIF, KeepOriginalFormat (fRunmode FALSE): its own bytes. */
-    IStream *stream = written_stream(gif2x2, sizeof gif2x2);
+    /* A loaded GIF, KeepOriginalFormat (fRunmode FALSE): its own bytes.
+     * (Its 42 bytes in a GlobalAlloc block: the stream is as long as
+     * GlobalSize says, the size asked for, #656.) */
+    IStream *stream = hglobal_stream(gif2x2, sizeof gif2x2);
     IPicture *gif = NULL;
     OleLoadPicture(stream, 0, FALSE, &IID_IPicture, (void **)&gif);
     IStream_Release(stream);
