@@ -169,6 +169,58 @@ impl SystemClipboard {
     }
 }
 
+/// A WM_RENDERFORMAT the shell sent the clipboard's owner for a promised
+/// format (clipboard history keeps what was copied, #670): sent as
+/// another process's GetClipboardData sends it, but not waited for (the
+/// shell is no program to wait in): the shell looks again later.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShellAsk {
+    pub pid: u32,
+    pub id: u64,
+    pub format: ClipFormat,
+    /// The owner answered (its answer taken).
+    pub answered: bool,
+}
+
+impl ShellAsk {
+    /// Send `owner` (a window of a running process) WM_RENDERFORMAT for
+    /// `format`; None when it has no process that runs. A registered
+    /// format goes by name (`xmsg::take` finds the owner's number).
+    pub fn send(owner: u32, format: &ClipFormat) -> Option<ShellAsk> {
+        use crate::win32::xmsg::{deliver_to, Kind, Message};
+        let pid = crate::win32::kobj::window_process(owner)?;
+        if !crate::win32::kobj::with(|k| k.answers(pid)) {
+            return None;
+        }
+        let (wparam, data) = match format {
+            ClipFormat::Standard(cf) => (*cf, None),
+            ClipFormat::Named(name) => (0xC000, Some(name.as_bytes().to_vec())),
+        };
+        let id = deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd: owner, message: WM_RENDERFORMAT, wparam, lparam: 0, wide: true, kind: Kind::Sent, data });
+        if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+            eprintln!("[clipboard] the shell asks {owner:#x} of process {pid:#x} to render {format:?}");
+        }
+        Some(ShellAsk { pid, id, format: format.clone(), answered: false })
+    }
+
+    /// Whether the owner is done with it: it answered, or its process
+    /// ended.
+    pub fn done(&mut self) -> bool {
+        if !self.answered && crate::win32::xmsg::take_answer(self.id).is_some() {
+            self.answered = true;
+        }
+        self.answered || !crate::win32::kobj::with(|k| k.answers(self.pid))
+    }
+
+    /// The shell stops waiting: the message is not delivered if it still
+    /// waits, and a late answer is dropped.
+    pub fn give_up(&self) {
+        if !self.answered {
+            crate::win32::xmsg::abandon(self.pid, self.id);
+        }
+    }
+}
+
 /// What the shell's change of the clipboard tells which process, as
 /// `(process, window, message, kind)`: the old owner first (its contents
 /// went), then the viewer chain's head and the listeners (new contents).

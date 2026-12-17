@@ -67,6 +67,9 @@ fn named(name: &str, data: &[u8]) -> (ClipFormat, Vec<u8>) {
 fn copies(f: &mut Fixture, entries: Vec<(ClipFormat, Vec<u8>)>) {
     f.clipboard.with(|s| {
         s.entries = entries;
+        // (Its EmptyClipboard took any earlier promises away.)
+        s.delayed.clear();
+        s.owner = 0;
         s.sequence += 1;
         s.notified = s.sequence;
         s.changed_by = 0;
@@ -477,4 +480,107 @@ fn a_marked_up_screenshot_is_one_item_replaced_as_it_changes() {
     // ... which the edit after it replaces again.
     stroke(&mut f, Key::Up);
     assert_eq!(images(&f.shell).len(), 2);
+}
+
+/// A program that runs, and its window that owns what it copies, as the
+/// history's asks find them: (process, window).
+fn owner_process() -> (u32, u32) {
+    use crate::win32::kobj;
+    let pid = kobj::with(|k| k.new_pid(1, false));
+    let hwnd = kobj::window_slot(pid) << kobj::HWND_SLOT_SHIFT | 0x10;
+    kobj::with(|k| k.add_window(hwnd, pid));
+    (pid, hwnd)
+}
+
+fn ended(pid: u32) {
+    crate::win32::kobj::with(|k| k.end(pid, 0));
+}
+
+/// What was sent to process `pid` and waits there.
+fn sent_to(pid: u32) -> Vec<crate::win32::xmsg::Message> {
+    crate::win32::kobj::with(|k| k.inbox.get(&pid).map(|q| q.iter().cloned().collect()).unwrap_or_default())
+}
+
+/// A program copies only promises (`SetClipboardData(format, NULL)`) and
+/// closes the clipboard.
+fn promises(f: &mut Fixture, owner: u32, pid: u32, delayed: Vec<ClipFormat>) {
+    f.clipboard.with(|s| {
+        s.entries.clear();
+        s.delayed = delayed;
+        s.owner = owner;
+        s.sequence += 1;
+        s.notified = s.sequence;
+        s.changed_by = pid;
+    });
+    f.shell.tick();
+}
+
+#[test]
+fn a_copy_of_promised_text_is_asked_of_its_owner_once_and_kept() {
+    let mut f = turned_on("promised");
+    let (pid, owner) = owner_process();
+    promises(&mut f, owner, pid, vec![ClipFormat::Standard(CF_UNICODETEXT), ClipFormat::Standard(CF_TEXT)]);
+    // Asked for the Unicode text (once, not waited for), nothing kept yet.
+    let asked = sent_to(pid);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!((asked[0].hwnd, asked[0].message, asked[0].wparam), (owner, 0x0305, CF_UNICODETEXT));
+    assert_eq!(asked[0].kind, crate::win32::xmsg::Kind::Sent);
+    assert!(f.shell.cliphist.asking());
+    assert!(texts(&f.shell).is_empty());
+    f.shell.tick();
+    assert_eq!(sent_to(pid).len(), 1, "asked again");
+    // The owner renders it (WM_RENDERFORMAT's SetClipboardData): no new
+    // change, the same one whole.
+    f.clipboard.with(|s| {
+        s.entries = text("Zażółć gęślą jaźń 😀");
+        s.delayed.clear();
+    });
+    f.shell.tick();
+    assert_eq!(texts(&f.shell), vec!["Zażółć gęślą jaźń 😀".to_string()]);
+    assert!(!f.shell.cliphist.asking());
+    // The message the owner never took is dropped.
+    assert!(sent_to(pid).is_empty());
+    f.shell.tick();
+    assert_eq!(texts(&f.shell).len(), 1);
+    ended(pid);
+}
+
+#[test]
+fn an_owner_that_does_not_answer_holds_nothing_up() {
+    let mut f = turned_on("hung-owner");
+    f.shell.cliphist = std::mem::take(&mut f.shell.cliphist).with_render_wait(std::time::Duration::ZERO);
+    let (pid, owner) = owner_process();
+    promises(&mut f, owner, pid, vec![ClipFormat::Standard(CF_DIB)]);
+    assert_eq!(sent_to(pid).len(), 1);
+    // Time is up at the next look: the shell goes on, nothing kept.
+    f.shell.tick();
+    assert!(!f.shell.cliphist.asking());
+    assert!(texts(&f.shell).is_empty());
+    assert!(sent_to(pid).is_empty());
+    // The next copy is kept as usual.
+    copies(&mut f, text("after"));
+    assert_eq!(texts(&f.shell), vec!["after".to_string()]);
+    ended(pid);
+}
+
+#[test]
+fn a_promised_private_marker_keeps_the_copy_out_without_asking() {
+    let mut f = turned_on("promised-private");
+    let (pid, owner) = owner_process();
+    promises(&mut f, owner, pid, vec![ClipFormat::Standard(CF_UNICODETEXT), ClipFormat::Named(EXCLUDE.into())]);
+    assert!(sent_to(pid).is_empty());
+    assert!(!f.shell.cliphist.asking());
+    assert!(texts(&f.shell).is_empty());
+    // CanIncludeInClipboardHistory promised: asked for, its 0 keeps it out.
+    promises(&mut f, owner, pid, vec![ClipFormat::Standard(CF_UNICODETEXT), ClipFormat::Named(super::model::CAN_INCLUDE.into())]);
+    let asked: Vec<(u32, Option<Vec<u8>>)> = sent_to(pid).into_iter().map(|m| (m.wparam, m.data)).collect();
+    assert_eq!(asked, vec![(CF_UNICODETEXT, None), (0xC000, Some(super::model::CAN_INCLUDE.as_bytes().to_vec()))]);
+    f.clipboard.with(|s| {
+        s.entries = text("secret");
+        s.entries.push(named(super::model::CAN_INCLUDE, &0u32.to_le_bytes()));
+        s.delayed.clear();
+    });
+    f.shell.tick();
+    assert!(texts(&f.shell).is_empty());
+    ended(pid);
 }

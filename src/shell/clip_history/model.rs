@@ -199,6 +199,47 @@ pub fn private(entries: &[(ClipFormat, Vec<u8>)]) -> bool {
     })
 }
 
+/// A whole change as the history judges it: what is there, and the
+/// private markers still only promised (`SetClipboardData(format, NULL)`)
+/// with no data (a marker's presence is what counts; a promised
+/// CanIncludeInClipboardHistory the owner never rendered keeps it out).
+pub fn with_promised_markers(entries: &[(ClipFormat, Vec<u8>)], delayed: &[ClipFormat]) -> Vec<(ClipFormat, Vec<u8>)> {
+    let mut out = entries.to_vec();
+    for format in delayed {
+        if named(format, &[EXCLUDE, VIEWER_IGNORE, CAN_INCLUDE]) && !out.iter().any(|(f, _)| f == format) {
+            out.push((format.clone(), Vec::new()));
+        }
+    }
+    out
+}
+
+/// The promised formats the history asks the owner to render, as
+/// Windows' history asks for what it keeps when the copy happens: the
+/// text (its Unicode form first) unless some form of it is there, the
+/// picture likewise, dropped files, and CanIncludeInClipboardHistory
+/// (its value decides). Nothing for a copy marked private, or none
+/// promised.
+pub fn promised_wanted(entries: &[(ClipFormat, Vec<u8>)], delayed: &[ClipFormat]) -> Vec<ClipFormat> {
+    if delayed.is_empty() || delayed.iter().chain(entries.iter().map(|(f, _)| f)).any(|f| named(f, &[EXCLUDE, VIEWER_IGNORE])) {
+        return Vec::new();
+    }
+    let there = |cf: u32| entries.iter().any(|(f, _)| *f == ClipFormat::Standard(cf));
+    let promised = |cf: u32| delayed.contains(&ClipFormat::Standard(cf));
+    let mut wanted = Vec::new();
+    for family in [&[CF_UNICODETEXT, CF_TEXT, clip::CF_OEMTEXT][..], &[CF_DIB, CF_DIBV5, clip::CF_BITMAP][..], &[CF_HDROP][..]] {
+        if family.iter().any(|&cf| there(cf)) {
+            continue;
+        }
+        if let Some(&cf) = family.iter().find(|&&cf| promised(cf)) {
+            wanted.push(ClipFormat::Standard(cf));
+        }
+    }
+    if let Some(marker) = delayed.iter().find(|f| named(f, &[CAN_INCLUDE])) {
+        wanted.push(marker.clone());
+    }
+    wanted
+}
+
 fn named(format: &ClipFormat, names: &[&str]) -> bool {
     matches!(format, ClipFormat::Named(name) if names.iter().any(|n| name.eq_ignore_ascii_case(n)))
 }

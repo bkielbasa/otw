@@ -28,7 +28,7 @@ use super::icons::{self, Bitmap, Builtin};
 use super::settings::Section;
 use super::volume::{parse_path, VolPath};
 use super::{Button, Focus, Key, Mods, PointerOutcome, Shell};
-use crate::win32::clipboard::{ClipFormat, SystemClipboard};
+use crate::win32::clipboard::{ClipFormat, ShellAsk, SystemClipboard};
 use crate::win32::gfx::Rect;
 use crate::win32::registry;
 use crate::win32::user::Painter;
@@ -72,12 +72,87 @@ pub struct State {
     clipboard: Option<SystemClipboard>,
     /// Programs' names, by their path, once read.
     names: Vec<(String, String)>,
+    /// The owner asked to render what a change only promised (#670).
+    asking: Option<Asking>,
+    /// How long the owner has to answer (tests: their own).
+    render_wait: Option<std::time::Duration>,
 }
+
+/// The formats a whole change only promised, asked of their owner: the
+/// history keeps the change once the owner rendered them (or would not,
+/// or its time is up), never waiting in the shell's own thread.
+struct Asking {
+    /// The change (`System::notified`).
+    notified: u32,
+    asks: Vec<ShellAsk>,
+    since: std::time::Instant,
+}
+
+/// How long an owner has to render what the history asked for: a hung
+/// program's copy is kept with what it rendered, or skipped.
+const RENDER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl State {
     /// A history watching `clipboard` instead of the session's (tests).
     pub fn watching(clipboard: SystemClipboard) -> Self {
         Self { clipboard: Some(clipboard), ..Self::default() }
+    }
+
+    /// The owner has `wait` to render what the history asks for (tests).
+    pub fn with_render_wait(mut self, wait: std::time::Duration) -> Self {
+        self.render_wait = Some(wait);
+        self
+    }
+
+    /// Whether the history waits for an owner to render a change (tests).
+    pub fn asking(&self) -> bool {
+        self.asking.is_some()
+    }
+
+    /// Stop waiting for an owner.
+    fn stop_asking(&mut self) {
+        if let Some(asking) = self.asking.take() {
+            for ask in &asking.asks {
+                ask.give_up();
+            }
+        }
+    }
+
+    /// Change `notified` holds `entries` and promises `delayed` of
+    /// `owner`: whether to wait for the owner before keeping it. The
+    /// formats the history keeps are asked for once (WM_RENDERFORMAT,
+    /// not waited for); the change is ready when each was rendered, the
+    /// owner answered (rendering or not) or its process ended, or the
+    /// time is up.
+    fn wait_for_owner(&mut self, notified: u32, entries: &[(ClipFormat, Vec<u8>)], delayed: &[ClipFormat], owner: u32) -> bool {
+        if let Some(asking) = self.asking.as_mut() {
+            if asking.notified == notified {
+                let mut waiting = false;
+                for ask in asking.asks.iter_mut() {
+                    if delayed.contains(&ask.format) && !ask.done() {
+                        waiting = true;
+                    }
+                }
+                if waiting && asking.since.elapsed() < self.render_wait.unwrap_or(RENDER_WAIT) {
+                    return true;
+                }
+                // Done (or given up): kept with what is there.
+                self.stop_asking();
+                return false;
+            }
+            // A change since: that one is not kept.
+            self.stop_asking();
+        }
+        let wanted = model::promised_wanted(entries, delayed);
+        if wanted.is_empty() || owner == 0 {
+            return false;
+        }
+        let asks: Vec<ShellAsk> = wanted.iter().filter_map(|format| ShellAsk::send(owner, format)).collect();
+        if asks.is_empty() {
+            return false;
+        }
+        self.asking = Some(Asking { notified, asks, since: std::time::Instant::now() });
+        true
     }
 }
 
@@ -221,13 +296,35 @@ impl Shell {
         }
         self.clip_follow_user();
         let seen = self.cliphist.seen;
-        let Some((notified, entries, by)) = self.clip_system().with(|s| (s.notified != seen).then(|| (s.notified, s.entries.clone(), s.changed_by))) else {
+        let system = self.clip_system();
+        let Some((notified, mut entries, delayed, owner, by)) =
+            system.with(|s| (s.notified != seen).then(|| (s.notified, s.entries.clone(), s.delayed.clone(), s.owner, s.changed_by)))
+        else {
             return false;
         };
-        self.cliphist.seen = notified;
         if !self.cliphist.on {
+            self.cliphist.seen = notified;
+            self.cliphist.stop_asking();
             return false;
         }
+        // Formats only promised: asked of their owner first, as Windows'
+        // history does (#670); the shell looks again on a later tick.
+        let own = matches!(self.cliphist.own, Some((sequence, _)) if sequence == notified);
+        if !own && self.cliphist.wait_for_owner(notified, &entries, &delayed, owner) {
+            return false;
+        }
+        self.cliphist.seen = notified;
+        // What the owner rendered meanwhile (the same change: a render is
+        // no new one), and the private markers still promised.
+        let delayed = system.with(|s| {
+            if s.notified == notified {
+                entries = s.entries.clone();
+                s.delayed.clone()
+            } else {
+                delayed
+            }
+        });
+        let entries = model::with_promised_markers(&entries, &delayed);
         match self.cliphist.own {
             // Our own paste: that item is on top already.
             Some((sequence, id)) if sequence == notified => {
