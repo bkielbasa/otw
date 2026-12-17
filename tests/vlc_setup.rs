@@ -1,7 +1,8 @@
 //! VLC media player 3.0.24 (64-bit; `VideoLAN.VLC` in the App Center)
 //! installs silently with its NSIS installer (`/S`, for all users, run
 //! elevated as its manifest asks), and vlc.exe, started from
-//! where it was installed, shows its main window.
+//! where it was installed, shows its main window. A script host drives
+//! its ActiveX control through IDispatch, and reads vlc.exe's icons.
 //!
 //! The installer is not distributed with OTW. Put `vlc-3.0.24-win64.exe`
 //! (from download.videolan.org, SHA-256 D711E1E1...2FF3 as in the winget
@@ -172,6 +173,29 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     let _ = child.wait();
     let parallel_trace = fs::read_to_string(&parallel_log).unwrap_or_default();
 
+    // A script host's calls into VLC's ActiveX control, and a program's
+    // icons (binaries/guests/AXHOST.EXE, scripts/guests/axhost.c): it
+    // creates VLCPlugin2 and asks its IDispatch for VersionInfo, audio and
+    // audio.volume, which axvlc.dll answers through its type library
+    // (LoadRegTypeLib with LOCALE_USER_DEFAULT, GetTypeInfoOfGuid,
+    // DispGetIDsOfNames, DispInvoke: #603), releases it (its advise
+    // holders told it closed), then ExtractIconExW's vlc.exe, a file it has
+    // not loaded (#523).
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/guests/AXHOST.EXE"), drive.join("OTW/AXHOST.EXE")).unwrap();
+    let host = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(drive.join("OTW/AXHOST.EXE"))
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env("OTW_USER", "admin")
+        // (axvlc.dll imports OleCreatePictureIndirect, which it does not call here.)
+        .env("OTW_STUB_MISSING", "1")
+        .env_remove("OTW_IDLE_EXIT")
+        .output()
+        .expect("otw-vm starts");
+    let host_output = String::from_utf8_lossy(&host.stdout).into_owned();
+
     if std::env::var_os("OTW_TEST_DRIVE").is_none() {
         // (A drive asked for is kept, with VLC installed.)
         let _ = fs::remove_dir_all(&drive);
@@ -193,6 +217,19 @@ fn vlc_installs_silently_and_shows_its_main_window() {
         parallel_log.display()
     );
     assert!(shown_in(&parallel_trace, "VLC media player"), "with threads in parallel, VLC's main window is shown; see {}", parallel_log.display());
+    for line in [
+        "CoCreateInstance(VLCPlugin2, IDispatch): 0",
+        "VersionInfo: 3.0.24 Vetinari",
+        "audio.volume: 100",
+        "GetIDsOfNames(NoSuchName): 0x80020006",
+        "released: 0 left",
+        "ExtractIconExW(C:\\Program Files\\VideoLAN\\VLC\\vlc.exe): 1 icons, 1 extracted",
+        "large icon: 32x32",
+        "small icon: 16x16",
+        "result: 0",
+    ] {
+        assert!(host_output.contains(line), "AXHOST.EXE: {line:?} not in\n{host_output}");
+    }
     stubs::check(stubbed.lines().filter_map(|line| line.rsplit(' ').next()));
 }
 

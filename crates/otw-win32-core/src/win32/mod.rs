@@ -1771,6 +1771,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     dlls::registry::entry_points(&mut entries);
     entries.extend(nt6::objctx::methods().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(nt6::typelib::METHODS.iter().map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
+    entries.extend(nt6::typeinfo::METHODS.iter().chain(nt6::typeinfo::STD_DISPATCH_METHODS).map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
     entries.extend(xp_user::UIA_RESERVED_METHODS.iter().map(|name| ("UIAutomationCore.dll".to_owned(), (*name).to_owned())));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ThreadStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));
@@ -2340,6 +2341,24 @@ pub const BUILTIN_COM: &[&str] = &[
     "EnumFmt_Skip",
     "EnumFmt_Reset",
     "EnumFmt_Clone",
+    // IOleAdviseHolder (CreateOleAdviseHolder).
+    "OleAdv_QueryInterface",
+    "OleAdv_AddRef",
+    "OleAdv_Release",
+    "OleAdv_Advise",
+    "OleAdv_Unadvise",
+    "OleAdv_EnumAdvise",
+    "OleAdv_SendOnRename",
+    "OleAdv_SendOnSave",
+    "OleAdv_SendOnClose",
+    // IDataAdviseHolder (CreateDataAdviseHolder).
+    "DataAdv_QueryInterface",
+    "DataAdv_AddRef",
+    "DataAdv_Release",
+    "DataAdv_Advise",
+    "DataAdv_Unadvise",
+    "DataAdv_EnumAdvise",
+    "DataAdv_SendOnDataChange",
 ];
 
 /// Number of stack arguments an API reads. For `wsprintfA` this is a fixed

@@ -191,13 +191,18 @@ pub fn get_class_object(
         }
         return 0x8004_0111; // CLASS_E_CLASSNOTAVAILABLE
     }
-    let module = match module::load_library(ctx, memory, &server, 0) {
+    // As Windows' COM does, with LOAD_WITH_ALTERED_SEARCH_PATH: the
+    // DLLs the server needs are found in its own folder (VLC's axvlc.dll
+    // needs libvlc.dll next to it, wherever the program is).
+    let module = match module::load_library(ctx, memory, &server, module::WITH_ALTERED_SEARCH_PATH) {
         Ok(handle) => handle,
         Err(error) => {
             if tracing() {
                 eprintln!("[com] {}: {server} did not load ({error})", shell::guid_text(clsid));
             }
-            return CO_E_DLLNOTFOUND;
+            // Not there (or what it needs is not): CO_E_DLLNOTFOUND; there
+            // but refused: CO_E_ERRORINDLL.
+            return if matches!(error, 2 | 3 | 126) { CO_E_DLLNOTFOUND } else { CO_E_ERRORINDLL };
         }
     };
     let entry = module::proc_address(ctx, memory, module, &ImportName::ByName("DllGetClassObject".into()), 0);
@@ -457,6 +462,54 @@ pub fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Memory with room for nothing: a DLL load fails at mapping, after
+    /// every file was found.
+    struct Unmapped;
+    impl GuestMemory for Unmapped {
+        fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+            None
+        }
+        fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+            None
+        }
+        fn ptr_size(&self) -> u32 {
+            8
+        }
+    }
+
+    #[test]
+    fn an_in_process_server_finds_the_dlls_it_needs_in_its_own_folder() {
+        // VLC's ActiveX control: axvlc.dll imports libvlc.dll, which is in
+        // VLC's folder, not the hosting program's (#603). Windows' COM
+        // loads the server with LOAD_WITH_ALTERED_SEARCH_PATH.
+        use crate::kernel::pe::testing::pe;
+        let root = crate::win32::crt::TestDir::drive("com-server-folder").kept();
+        std::fs::create_dir_all(root.join("VLC")).unwrap();
+        std::fs::create_dir_all(root.join("Host")).unwrap();
+        std::fs::write(root.join("VLC/axthing.dll"), pe(true, true, &[("libthing.dll", &["thing_new"])], &["DllGetClassObject"])).unwrap();
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = true;
+            shared.pid = 0x7FE3;
+            shared.program_path = b"C:\\Host\\host.exe".to_vec();
+            shared.current_dir = b"C:\\Host".to_vec();
+        }
+        let clsid = [0x5C; 16];
+        let key = format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID\\{}\\InprocServer32", shell::guid_text(&clsid));
+        registry::set_string(&key, "", b"C:\\VLC\\axthing.dll");
+        assert_eq!(get_class_object(&ctx, &mut Unmapped, &clsid, 0, 0), CO_E_DLLNOTFOUND, "libthing.dll is not there yet");
+        std::fs::write(root.join("VLC/libthing.dll"), pe(true, true, &[], &["thing_new"])).unwrap();
+        // Found next to the server: the load goes on to map it (and fails
+        // there, in memory with no room: the server is there but refused).
+        assert_eq!(get_class_object(&ctx, &mut Unmapped, &clsid, 0, 0), CO_E_ERRORINDLL);
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn com_picks_an_out_of_process_server_as_windows_does() {

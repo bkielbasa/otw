@@ -20,10 +20,9 @@
 //!   universal marshaler, `PSOAInterface`, or `PSDispatch` for a pure
 //!   dispinterface), `TypeLib` with its `Version`.
 //!
-//! The library object handed back is an `ITypeLib` that answers what the
-//! library is (its attributes, how many type descriptions it has and of
-//! what kind); describing the types themselves (`GetTypeInfo`) is not
-//! there yet (E_NOTIMPL).
+//! The library object handed back is an `ITypeLib`: what the library is
+//! (its attributes, documentation, names), and each type description as
+//! an `ITypeInfo` (`GetTypeInfo`, `GetTypeInfoOfGuid`: `typeinfo`, #603).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -50,7 +49,7 @@ pub const TYPE_E_CANTLOADLIBRARY: u64 = 0x8002_9C4A;
 const REGKIND_DEFAULT: u64 = 0;
 const REGKIND_REGISTER: u64 = 1;
 
-/// TYPEKINDs.
+/// TYPEKINDs (the rest below).
 pub const TKIND_INTERFACE: u32 = 3;
 pub const TKIND_DISPATCH: u32 = 4;
 /// TYPEFLAGs.
@@ -72,6 +71,135 @@ const fn ole_guid(first: u32) -> [u8; 16] {
 const IID_IUNKNOWN: [u8; 16] = ole_guid(0);
 const IID_ITYPELIB: [u8; 16] = ole_guid(0x2_0402);
 
+/// VARTYPEs a type description names.
+pub mod vt {
+    pub const EMPTY: u16 = 0;
+    pub const I2: u16 = 2;
+    pub const I4: u16 = 3;
+    pub const R4: u16 = 4;
+    pub const R8: u16 = 5;
+    pub const CY: u16 = 6;
+    pub const DATE: u16 = 7;
+    pub const BSTR: u16 = 8;
+    pub const DISPATCH: u16 = 9;
+    pub const ERROR: u16 = 10;
+    pub const BOOL: u16 = 11;
+    pub const VARIANT: u16 = 12;
+    pub const UNKNOWN: u16 = 13;
+    pub const I1: u16 = 16;
+    pub const UI1: u16 = 17;
+    pub const UI2: u16 = 18;
+    pub const UI4: u16 = 19;
+    pub const I8: u16 = 20;
+    pub const UI8: u16 = 21;
+    pub const INT: u16 = 22;
+    pub const UINT: u16 = 23;
+    pub const VOID: u16 = 24;
+    pub const HRESULT: u16 = 25;
+    pub const PTR: u16 = 26;
+    pub const SAFEARRAY: u16 = 27;
+    pub const CARRAY: u16 = 28;
+    pub const USERDEFINED: u16 = 29;
+    pub const LPSTR: u16 = 30;
+    pub const LPWSTR: u16 = 31;
+    pub const BYREF: u16 = 0x4000;
+}
+
+/// A TYPEDESC: a VARTYPE, what a pointer or safe array holds, or another
+/// type of the library (its HREFTYPE).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypeDesc {
+    Base(u16),
+    Ptr(Box<TypeDesc>),
+    SafeArray(Box<TypeDesc>),
+    /// A C array; its bounds are not kept.
+    CArray,
+    UserDefined(u32),
+}
+
+impl TypeDesc {
+    pub fn vt(&self) -> u16 {
+        match self {
+            TypeDesc::Base(vt) => *vt,
+            TypeDesc::Ptr(_) => vt::PTR,
+            TypeDesc::SafeArray(_) => vt::SAFEARRAY,
+            TypeDesc::CArray => vt::CARRAY,
+            TypeDesc::UserDefined(_) => vt::USERDEFINED,
+        }
+    }
+}
+
+/// A constant (an enum's value, a parameter's default): its VARTYPE and
+/// value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Int(u16, i64),
+    Text(String),
+}
+
+/// A parameter: its name, type, PARAMFLAGs and default value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Param {
+    pub name: Option<String>,
+    pub desc: TypeDesc,
+    pub flags: u16,
+    pub default: Option<Value>,
+}
+
+/// PARAMFLAGs.
+pub const PARAMFLAG_FIN: u16 = 1;
+pub const PARAMFLAG_FOUT: u16 = 2;
+pub const PARAMFLAG_FOPT: u16 = 0x10;
+pub const PARAMFLAG_FRETVAL: u16 = 8;
+pub const PARAMFLAG_FHASDEFAULT: u16 = 0x20;
+
+/// FUNCKINDs, INVOKEKINDs.
+pub const FUNC_VIRTUAL: u32 = 0;
+pub const FUNC_PUREVIRTUAL: u32 = 1;
+pub const FUNC_DISPATCH: u32 = 4;
+pub const INVOKE_FUNC: u32 = 1;
+pub const INVOKE_PROPERTYGET: u32 = 2;
+pub const INVOKE_PROPERTYPUT: u32 = 4;
+pub const INVOKE_PROPERTYPUTREF: u32 = 8;
+
+/// A function (a method, a property's get or put) of a type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Func {
+    pub memid: i32,
+    pub name: String,
+    /// FUNCKIND, INVOKEKIND, CALLCONV.
+    pub kind: u32,
+    pub invoke: u32,
+    pub callconv: u32,
+    /// Its place in the vtable, in bytes of the library's pointer size.
+    pub vtable: u16,
+    /// FUNCFLAGs.
+    pub flags: u16,
+    pub ret: TypeDesc,
+    pub params: Vec<Param>,
+    pub optional: i16,
+    pub doc: Option<String>,
+    pub help_context: u32,
+}
+
+/// VARKINDs.
+pub const VAR_PERINSTANCE: u32 = 0;
+pub const VAR_CONST: u32 = 2;
+
+/// A variable: a structure's field or an enum's constant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Var {
+    pub memid: i32,
+    pub name: String,
+    pub kind: u32,
+    pub flags: u16,
+    pub desc: TypeDesc,
+    /// Its offset in the structure (oInst), or the constant.
+    pub offset: u32,
+    pub value: Option<Value>,
+    pub doc: Option<String>,
+}
+
 /// One type description of a library.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeInfo {
@@ -81,7 +209,29 @@ pub struct TypeInfo {
     pub flags: u32,
     pub name: String,
     pub guid: Option<[u8; 16]>,
+    pub major: u16,
+    pub minor: u16,
+    /// cbAlignment, cbSizeInstance, cbSizeVft (bytes of the library's
+    /// pointer size).
+    pub alignment: u16,
+    pub size: u32,
+    pub vft: u16,
+    /// The types it implements or inherits (HREFTYPE, IMPLTYPEFLAGs).
+    pub impls: Vec<(u32, u32)>,
+    /// What an alias (TKIND_ALIAS) stands for.
+    pub alias: Option<TypeDesc>,
+    pub funcs: Vec<Func>,
+    pub vars: Vec<Var>,
+    pub doc: Option<String>,
+    pub help_context: u32,
 }
+
+/// TYPEKINDs.
+pub const TKIND_ENUM: u32 = 0;
+pub const TKIND_RECORD: u32 = 1;
+pub const TKIND_MODULE: u32 = 2;
+pub const TKIND_COCLASS: u32 = 5;
+pub const TKIND_ALIAS: u32 = 6;
 
 /// A type library, as its file says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,22 +247,209 @@ pub struct TypeLib {
     pub name: String,
     pub doc: Option<String>,
     pub help_file: Option<String>,
+    pub help_context: u32,
     pub types: Vec<TypeInfo>,
+    /// Types of other libraries it names: an HREFTYPE (its import
+    /// record's offset, low bit set) and the type's GUID.
+    pub imports: Vec<(u32, Option<[u8; 16]>)>,
+}
+
+impl TypeLib {
+    /// The size of a pointer where the library was made for (SYS_WIN64: 8).
+    pub fn ptr_size(&self) -> u32 {
+        if self.syskind == 3 { 8 } else { 4 }
+    }
 }
 
 fn i32_at(bytes: &[u8], at: usize) -> Option<i32> {
     Some(i32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
-/// Parse a type library in the "MSFT" format (what MIDL writes). None
-/// for anything else (the old "SLTG" format included).
+fn i16_at(bytes: &[u8], at: usize) -> Option<i16> {
+    Some(i16::from_le_bytes(bytes.get(at..at.checked_add(2)?)?.try_into().ok()?))
+}
+
+/// What reading a library needs: its bytes and segments.
+struct Reader<'a> {
+    bytes: &'a [u8],
+    guids: usize,
+    names: usize,
+    strings: Option<usize>,
+    typedescs: Option<(usize, usize)>,
+    custom: Option<usize>,
+}
+
+impl Reader<'_> {
+    fn guid(&self, offset: i32) -> Option<[u8; 16]> {
+        let at = self.guids + usize::try_from(offset).ok()?;
+        self.bytes.get(at..at + 16)?.try_into().ok()
+    }
+
+    /// A name: hreftype, next hash, length in its low byte, the bytes.
+    fn name(&self, offset: i32) -> Option<String> {
+        let at = self.names + usize::try_from(offset).ok()?;
+        let length = (i32_at(self.bytes, at + 8)? & 0xFF) as usize;
+        Some(String::from_utf8_lossy(self.bytes.get(at + 12..at + 12 + length)?).into_owned())
+    }
+
+    /// A string: a 16-bit length, the bytes.
+    fn string(&self, offset: i32) -> Option<String> {
+        let at = self.strings? + usize::try_from(offset).ok()?;
+        let length = u16::from_le_bytes(self.bytes.get(at..at + 2)?.try_into().ok()?) as usize;
+        Some(String::from_utf8_lossy(self.bytes.get(at + 2..at + 2 + length)?).into_owned()).filter(|s| !s.is_empty())
+    }
+
+    /// A type: negative, a VARTYPE in its low bits; else the offset of
+    /// an entry of the type descriptions (8 bytes: VARTYPE, flags, then
+    /// what it points to or names).
+    fn desc(&self, value: i32, depth: u32) -> TypeDesc {
+        if value < 0 {
+            return TypeDesc::Base((value & 0xFFF) as u16);
+        }
+        let Some((table, length)) = self.typedescs.filter(|_| depth < 16) else { return TypeDesc::Base(vt::EMPTY) };
+        let at = table + value as usize;
+        if value as usize + 8 > length {
+            return TypeDesc::Base(vt::EMPTY);
+        }
+        let word = |n: usize| i16_at(self.bytes, at + n * 2).unwrap_or(0);
+        let inner = || {
+            if word(3) < 0 {
+                TypeDesc::Base((word(2) as u16) & 0xFFF)
+            } else {
+                self.desc(i32_at(self.bytes, at + 4).unwrap_or(-1) & 0x7FFF_FFFF, depth + 1)
+            }
+        };
+        match word(0) as u16 & 0xFFF {
+            vt::PTR => TypeDesc::Ptr(Box::new(inner())),
+            vt::SAFEARRAY => TypeDesc::SafeArray(Box::new(inner())),
+            vt::CARRAY => TypeDesc::CArray,
+            vt::USERDEFINED => TypeDesc::UserDefined(i32_at(self.bytes, at + 4).unwrap_or(-1) as u32),
+            other => TypeDesc::Base(other),
+        }
+    }
+
+    /// A constant: packed into the value itself (negative: its VARTYPE in
+    /// bits 26-30, the value in the 26 below), else in the custom data
+    /// segment (a VARTYPE, then the value; a string with its length).
+    fn value(&self, value: i32) -> Option<Value> {
+        if value < 0 {
+            let kind = ((value as u32 & 0x7C00_0000) >> 26) as u16;
+            return Some(Value::Int(kind, i64::from(value & 0x03FF_FFFF)));
+        }
+        let at = self.custom? + value as usize;
+        let kind = i16_at(self.bytes, at)? as u16;
+        let int = |n: usize| -> Option<i64> {
+            let raw = self.bytes.get(at + 2..at + 2 + n)?;
+            let mut wide = [0u8; 8];
+            wide[..n].copy_from_slice(raw);
+            Some(i64::from_le_bytes(wide))
+        };
+        Some(match kind {
+            vt::BSTR | vt::LPSTR | vt::LPWSTR => {
+                let length = i32_at(self.bytes, at + 2)?;
+                if length < 0 {
+                    return Some(Value::Text(String::new()));
+                }
+                Value::Text(String::from_utf8_lossy(self.bytes.get(at + 6..at + 6 + length as usize)?).into_owned())
+            }
+            vt::I1 => Value::Int(kind, int(1)? as i8 as i64),
+            vt::UI1 => Value::Int(kind, int(1)?),
+            vt::I2 | vt::BOOL => Value::Int(kind, int(2)? as i16 as i64),
+            vt::UI2 => Value::Int(kind, int(2)?),
+            vt::I8 | vt::UI8 | vt::R8 | vt::CY | vt::DATE => Value::Int(kind, int(8)?),
+            vt::I4 | vt::INT | vt::ERROR | vt::HRESULT => Value::Int(kind, int(4)? as i32 as i64),
+            _ => Value::Int(kind, int(4)?),
+        })
+    }
+}
+
+/// The functions and variables of a type: at `offset` the size of the
+/// records, the records (functions first), then the member ids, the
+/// names and the records' offsets, one each.
+fn members(reader: &Reader, offset: usize, funcs: usize, vars: usize) -> Option<(Vec<Func>, Vec<Var>)> {
+    let bytes = reader.bytes;
+    let length = usize::try_from(i32_at(bytes, offset)?).ok()?;
+    let records = offset + 4;
+    let tail = records + length;
+    let count = funcs + vars;
+    let memid = |index: usize| i32_at(bytes, tail + index * 4);
+    let name = |index: usize| i32_at(bytes, tail + (count + index) * 4);
+    let record = |index: usize| i32_at(bytes, tail + (2 * count + index) * 4).and_then(|r| usize::try_from(r).ok()).map(|r| records + r);
+    let mut out = Vec::new();
+    let mut at = records;
+    for index in 0..funcs {
+        // Info (the record's size in its low word), the return type,
+        // FUNCFLAGs, the vtable offset, FUNCDESC's size, FKCCIC (kind,
+        // invoke kind, defaults, calling convention), the parameters
+        // (all, optional), then optional fields as the size allows, the
+        // defaults (with FKCCIC 0x1000) and the parameters' records
+        // (type, name, PARAMFLAGs) at the end.
+        let size = (i32_at(bytes, at)? & 0xFFFF) as usize;
+        let (ret, flags, vtable, fkccic) = (i32_at(bytes, at + 4)?, i32_at(bytes, at + 8)?, i16_at(bytes, at + 12)?, i32_at(bytes, at + 16)?);
+        let (nargs, optional) = (i16_at(bytes, at + 20)?.max(0) as usize, i16_at(bytes, at + 22)?);
+        let has_defaults = fkccic & 0x1000 != 0;
+        let fixed = size.checked_sub(nargs * 12 + if has_defaults { nargs * 4 } else { 0 })?;
+        let field = |offset: usize| (fixed > offset).then(|| i32_at(bytes, at + offset)).flatten();
+        let params_at = at + size - nargs * 12;
+        let defaults_at = params_at - nargs * 4;
+        let mut params = Vec::new();
+        for n in 0..nargs {
+            let entry = params_at + n * 12;
+            let (desc, name_offset, pflags) = (i32_at(bytes, entry)?, i32_at(bytes, entry + 4)?, i32_at(bytes, entry + 8)? as u16);
+            let default = (has_defaults && pflags & PARAMFLAG_FHASDEFAULT != 0).then(|| i32_at(bytes, defaults_at + n * 4).and_then(|v| reader.value(v))).flatten();
+            params.push(Param { name: reader.name(name_offset), desc: reader.desc(desc, 0), flags: pflags, default });
+        }
+        let invoke = (fkccic >> 3 & 0xF) as u32;
+        // A property's put shares its get's name, which the file may
+        // give once.
+        let name = reader.name(name(index)?).or_else(|| out.last().filter(|_| invoke != INVOKE_FUNC).map(|f: &Func| f.name.clone())).unwrap_or_default();
+        out.push(Func {
+            memid: memid(index)?,
+            name,
+            kind: (fkccic & 7) as u32,
+            invoke,
+            callconv: (fkccic >> 8 & 0xF) as u32,
+            vtable: (vtable as u16) & !1,
+            flags: flags as u16,
+            ret: reader.desc(ret, 0),
+            params,
+            optional,
+            help_context: field(24).unwrap_or(0) as u32,
+            doc: field(28).and_then(|o| reader.string(o)),
+        });
+        at += size;
+    }
+    let mut vars_out = Vec::new();
+    for index in funcs..count {
+        // Info (size in its low byte), type, VARFLAGs, VARKIND, VARDESC's
+        // size, the offset or constant, then optional fields.
+        let at = record(index)?;
+        let size = (i32_at(bytes, at)? & 0xFF) as usize;
+        let (desc, flags, kind, value) = (i32_at(bytes, at + 4)?, i32_at(bytes, at + 8)?, i16_at(bytes, at + 12)?, i32_at(bytes, at + 16)?);
+        let kind = kind as u32;
+        vars_out.push(Var {
+            memid: memid(index)?,
+            name: reader.name(name(index)?).unwrap_or_default(),
+            kind,
+            flags: flags as u16,
+            desc: reader.desc(desc, 0),
+            offset: if kind == VAR_CONST { 0 } else { value as u32 },
+            value: if kind == VAR_CONST { reader.value(value) } else { None },
+            doc: (size > 24).then(|| i32_at(bytes, at + 24)).flatten().and_then(|o| reader.string(o)),
+        });
+    }
+    Some((out, vars_out))
+}
+
+/// Parse a type library in the "MSFT" format (what MIDL and WIDL write).
+/// None for anything else (the old "SLTG" format included).
 pub fn parse(bytes: &[u8]) -> Option<TypeLib> {
     if bytes.get(..8)? != b"MSFT\x02\x00\x01\x00" {
         return None;
     }
     let header = |index: usize| i32_at(bytes, index * 4);
     let (posguid, lcid, varflags, version, flags, count) = (header(2)?, header(3)?, header(5)?, header(6)?, header(7)?, header(8)?);
-    let (helpstring, name_offset, helpfile) = (header(9)?, header(14)?, header(15)?);
+    let (helpstring, help_context, name_offset, helpfile) = (header(9)?, header(11)?, header(14)?, header(15)?);
     if !(0..=0x1_0000).contains(&count) {
         return None;
     }
@@ -121,46 +458,93 @@ pub fn parse(bytes: &[u8]) -> Option<TypeLib> {
     // (15 segments: offset, length, two reserved).
     let segments = 0x54 + if varflags & 0x100 != 0 { 4 } else { 0 } + 4 * count as usize;
     let segment = |index: usize| i32_at(bytes, segments + index * 16).filter(|&offset| offset >= 0).map(|offset| offset as usize);
-    let (type_table, guid_table, name_table, string_table) = (segment(0)?, segment(5)?, segment(7)?, segment(8));
-    let guid = |offset: i32| -> Option<[u8; 16]> {
-        let at = guid_table + usize::try_from(offset).ok()?;
-        bytes.get(at..at + 16)?.try_into().ok()
+    let length = |index: usize| i32_at(bytes, segments + index * 16 + 4).map_or(0, |n| n.max(0) as usize);
+    let reader = Reader {
+        bytes,
+        guids: segment(5)?,
+        names: segment(7)?,
+        strings: segment(8),
+        typedescs: segment(9).map(|at| (at, length(9))),
+        custom: segment(11),
     };
-    // A name: hreftype, next hash, length in its low byte, the bytes.
-    let name = |offset: i32| -> Option<String> {
-        let at = name_table + usize::try_from(offset).ok()?;
-        let length = (i32_at(bytes, at + 8)? & 0xFF) as usize;
-        Some(String::from_utf8_lossy(bytes.get(at + 12..at + 12 + length)?).into_owned())
-    };
-    // A string: a 16-bit length, the bytes.
-    let string = |offset: i32| -> Option<String> {
-        let at = string_table? + usize::try_from(offset).ok()?;
-        let length = u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as usize;
-        Some(String::from_utf8_lossy(bytes.get(at + 2..at + 2 + length)?).into_owned())
-    };
+    let type_table = segment(0)?;
+    // Import records (12 bytes): flags (bit 16: the type is named by
+    // its GUID), the library's record, the GUID's offset.
+    let imports = segment(1)
+        .map(|at| {
+            (0..length(1) / 12)
+                .map(|n| {
+                    let entry = at + n * 12;
+                    let by_guid = i32_at(bytes, entry).is_some_and(|f| f & 0x1_0000 != 0);
+                    ((n * 12) as u32 | 1, by_guid.then(|| i32_at(bytes, entry + 8).and_then(|g| reader.guid(g))).flatten())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let references = segment(3);
     let mut types = Vec::new();
     // Each type description's base: 0x64 bytes, one after another.
     for index in 0..count as usize {
         let base = type_table + index * 0x64;
         let field = |n: usize| i32_at(bytes, base + n * 4);
+        let kind = (field(0)? & 0xF) as u32;
+        let elements = field(6)? as u32;
+        let (funcs, vars) = ((elements & 0xFFFF) as usize, (elements >> 16) as usize);
+        let (funcs, vars) = if funcs + vars > 0 {
+            usize::try_from(field(1)?).ok().and_then(|offset| members(&reader, offset, funcs, vars)).unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let implemented = field(21)?;
+        let impl_count = i16_at(bytes, base + 0x4C)?.max(0) as usize;
+        // A coclass's interfaces: a chain of records (HREFTYPE, flags,
+        // custom data, next); another type's base: one HREFTYPE.
+        let impls = match kind {
+            TKIND_COCLASS => {
+                let mut list = Vec::new();
+                let mut next = implemented;
+                while next >= 0 && list.len() < impl_count.max(1).min(256) {
+                    let Some(at) = references.map(|r| r + next as usize) else { break };
+                    list.push((i32_at(bytes, at)? as u32, i32_at(bytes, at + 4)? as u32));
+                    next = i32_at(bytes, at + 12)?;
+                }
+                list
+            }
+            TKIND_INTERFACE | TKIND_DISPATCH if implemented != -1 => vec![(implemented as u32, 0)],
+            _ => Vec::new(),
+        };
+        let version = field(14)? as u32;
         types.push(TypeInfo {
-            kind: (field(0)? & 0xF) as u32,
+            kind,
             flags: field(12)? as u32,
-            name: name(field(13)?).unwrap_or_default(),
-            guid: guid(field(11)?),
+            name: reader.name(field(13)?).unwrap_or_default(),
+            guid: reader.guid(field(11)?),
+            major: version as u16,
+            minor: (version >> 16) as u16,
+            alignment: ((field(0)? >> 11) & 0x1F) as u16,
+            size: field(20)? as u32,
+            vft: i16_at(bytes, base + 0x4E)? as u16,
+            impls,
+            alias: (kind == TKIND_ALIAS).then(|| reader.desc(implemented, 0)),
+            funcs,
+            vars,
+            doc: reader.string(field(15)?),
+            help_context: field(17)? as u32,
         });
     }
     Some(TypeLib {
-        libid: guid(posguid)?,
+        libid: reader.guid(posguid)?,
         lcid: lcid as u32,
         syskind: (varflags & 0xF) as u32,
         major: version as u16,
         minor: (version >> 16) as u16,
         flags: flags as u32,
-        name: name(name_offset).unwrap_or_default(),
-        doc: string(helpstring).filter(|s| !s.is_empty()),
-        help_file: string(helpfile).filter(|s| !s.is_empty()),
+        name: reader.name(name_offset).unwrap_or_default(),
+        doc: reader.string(helpstring),
+        help_file: reader.string(helpfile),
+        help_context: help_context as u32,
         types,
+        imports,
     })
 }
 
@@ -255,6 +639,11 @@ pub fn registered_path(token: &crate::win32::security::Token, libid: &[u8; 16], 
     let key = format!("TypeLib\\{}\\{major}.{minor}", crate::win32::shell::guid_text(libid));
     let platforms: &[&str] = if x64 { &["win64", "win32"] } else { &["win32"] };
     for root in &classes {
+        // LOCALE_USER_DEFAULT (0x400) and LOCALE_SYSTEM_DEFAULT (0x800)
+        // are the user's language, as ConvertDefaultLocale gives it (English,
+        // 0x409): VLC's ActiveX control asks with LOCALE_USER_DEFAULT for
+        // the library it registered as 409.
+        let lcid = if matches!(lcid, 0x400 | 0x800) { 0x409 } else { lcid };
         for language in [lcid, lcid & 0x3FF, 0] {
             for platform in platforms {
                 if let Some((1 | 2, data)) = registry::query(&format!("{root}\\{key}\\{language:x}\\{platform}"), "") {
@@ -287,6 +676,9 @@ pub const METHODS: &[&str] = &[
 ];
 
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = super::typeinfo::arg_count(name) {
+        return Some(count);
+    }
     Some(match name {
         "LoadTypeLib" => 2,
         "LoadTypeLibEx" | "RegisterTypeLib" | "RegisterTypeLibForUser" => 3,
@@ -301,11 +693,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// The object: its vtable, its reference count, how many type
-/// descriptions, its TLIBATTR (32 bytes), then each description's kind.
-fn layout(memory: &dyn GuestMemory) -> (u32, u32, u32, u32) {
+/// The object: its vtable, its reference count, the library's number
+/// (`typeinfo::library`), how many type descriptions, its TLIBATTR (32
+/// bytes), then each description's kind.
+fn layout(memory: &dyn GuestMemory) -> (u32, u32, u32, u32, u32) {
     let size = memory.ptr_size();
-    (size, size + 4, size + 8, size + 40)
+    (size, size + 4, size + 8, size + 12, size + 44)
 }
 
 fn write_ptr(memory: &mut dyn GuestMemory, at: u64, value: u64) {
@@ -330,19 +723,22 @@ fn lib_attr(lib: &TypeLib) -> [u8; 32] {
     attr
 }
 
-/// A new `ITypeLib` for `lib`, counted once. 0: out of memory.
-pub fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, lib: &TypeLib) -> u32 {
-    let (refs, count, attr, kinds) = layout(memory);
+/// A new `ITypeLib` for library `index` (`typeinfo::add_library`),
+/// counted once. 0: out of memory.
+pub fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) -> u32 {
+    let Some(lib) = super::typeinfo::library(ctx, index) else { return 0 };
+    let (refs, number, count, attr, kinds) = layout(memory);
     let object = super::alloc(ctx, kinds + 4 * lib.types.len() as u32);
     if object == 0 {
         return 0;
     }
     crate::win32::set_vtable(ctx, memory, object, METHODS);
     let _ = memory.write_u32(object + refs, 1);
+    let _ = memory.write_u32(object + number, index);
     let _ = memory.write_u32(object + count, lib.types.len() as u32);
-    let _ = memory.write_bytes(object + attr, &lib_attr(lib));
-    for (index, info) in lib.types.iter().enumerate() {
-        let _ = memory.write_u32(object + kinds + 4 * index as u32, info.kind);
+    let _ = memory.write_bytes(object + attr, &lib_attr(&lib));
+    for (n, info) in lib.types.iter().enumerate() {
+        let _ = memory.write_u32(object + kinds + 4 * n as u32, info.kind);
     }
     object
 }
@@ -374,7 +770,8 @@ fn load(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, regkind: u64
             return code;
         }
     }
-    let object = new_object(ctx, memory, &lib);
+    let index = super::typeinfo::add_library(ctx, lib);
+    let object = new_object(ctx, memory, index);
     if object == 0 {
         return E_OUTOFMEMORY;
     }
@@ -434,14 +831,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Err(code) => code,
             }
         }
-        _ => return method(ctx, memory, name, a),
+        _ => return method(ctx, memory, name, a).or_else(|| super::typeinfo::call(ctx, memory, name, a)),
     })
 }
 
 fn method(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let method = name.strip_prefix("TypeLib_")?;
     let this = a[0] as u32;
-    let (refs, count, attr, kinds) = layout(memory);
+    let (refs, number, count, attr, kinds) = layout(memory);
+    let index = read_u32(memory, this + number);
+    let library = super::typeinfo::library(ctx, index);
     Some(match method {
         "QueryInterface" => {
             if a[2] == 0 {
@@ -505,16 +904,116 @@ fn method(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
             }
             0
         }
-        "GetTypeInfo" | "GetTypeInfoOfGuid" | "GetTypeComp" => {
-            // (..., &out): made null, as a failing call leaves it.
-            let out = if method == "GetTypeComp" { a[1] } else { a[2] };
-            if out != 0 {
-                write_ptr(memory, out, 0);
+        // (index, &typeinfo), (&guid, &typeinfo)
+        "GetTypeInfo" | "GetTypeInfoOfGuid" => {
+            if a[2] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            write_ptr(memory, a[2], 0);
+            let Some(library) = library else { return Some(TYPE_E_ELEMENTNOTFOUND) };
+            let wanted = if method == "GetTypeInfo" {
+                Some(a[1] as u32).filter(|&n| (n as usize) < library.types.len())
+            } else {
+                let guid = memory.read_bytes_at(a[1], 16).unwrap_or_default();
+                library.types.iter().position(|t| t.guid.is_some_and(|g| g[..] == guid[..])).map(|n| n as u32)
+            };
+            let Some(type_index) = wanted else { return Some(TYPE_E_ELEMENTNOTFOUND) };
+            let object = super::typeinfo::new_object(ctx, memory, super::typeinfo::Desc { lib: index, index: type_index, view: super::typeinfo::View::Stored });
+            if object == 0 {
+                return Some(E_OUTOFMEMORY);
+            }
+            write_ptr(memory, a[2], u64::from(object));
+            S_OK
+        }
+        // (index or -1 for the library, &name, &doc, &help context,
+        // &help file)
+        "GetDocumentation" => {
+            let Some(library) = library else { return Some(TYPE_E_ELEMENTNOTFOUND) };
+            let which = a[1] as i32;
+            let (name, doc, help) = if which == -1 {
+                (library.name.clone(), library.doc.clone(), library.help_context)
+            } else if let Some(info) = usize::try_from(which).ok().and_then(|n| library.types.get(n)) {
+                (info.name.clone(), info.doc.clone(), info.help_context)
+            } else {
+                return Some(TYPE_E_ELEMENTNOTFOUND);
+            };
+            for (at, text) in [(a[2], Some(name)), (a[3], doc), (a[5], library.help_file.clone())] {
+                if at != 0 {
+                    let bstr = text.map_or(0, |t| bstr_of(ctx, memory, &t));
+                    write_ptr(memory, at, u64::from(bstr));
+                }
+            }
+            if a[4] != 0 {
+                let _ = memory.write_bytes_at(a[4], &help.to_le_bytes());
+            }
+            S_OK
+        }
+        // (name buffer, hash, &found): a type's or member's name, case
+        // ignored; the buffer is given the library's case.
+        "IsName" => {
+            let Some(library) = library else { return Some(E_INVALIDARG) };
+            let wanted = wide_arg(memory, a[1]);
+            let found = names(&library).find(|n| n.eq_ignore_ascii_case(&wanted));
+            if let Some(name) = &found {
+                let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+                let _ = memory.write_bytes_at(a[1], &units);
+            }
+            if a[3] != 0 {
+                let _ = memory.write_bytes_at(a[3], &u32::from(found.is_some()).to_le_bytes());
+            }
+            S_OK
+        }
+        // (name, hash, typeinfos, memids, &count): the types that have a
+        // member (or are) of that name, up to the count asked for.
+        "FindName" => {
+            let Some(library) = library else { return Some(E_INVALIDARG) };
+            let wanted = wide_arg(memory, a[1]);
+            let max = memory.read_bytes_at(a[5], 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+            let mut found = 0u16;
+            for (n, info) in library.types.iter().enumerate() {
+                if found >= max {
+                    break;
+                }
+                let memid = if info.name.eq_ignore_ascii_case(&wanted) {
+                    Some(-1)
+                } else {
+                    info.funcs.iter().map(|f| (&f.name, f.memid)).chain(info.vars.iter().map(|v| (&v.name, v.memid))).find(|(name, _)| name.eq_ignore_ascii_case(&wanted)).map(|(_, m)| m)
+                };
+                let Some(memid) = memid else { continue };
+                let object = super::typeinfo::new_object(ctx, memory, super::typeinfo::Desc { lib: index, index: n as u32, view: super::typeinfo::View::Stored });
+                let size = u64::from(memory.ptr_size());
+                write_ptr(memory, a[3] + u64::from(found) * size, u64::from(object));
+                let _ = memory.write_bytes_at(a[4] + 4 * u64::from(found), &memid.to_le_bytes());
+                found += 1;
+            }
+            let _ = memory.write_bytes_at(a[5], &found.to_le_bytes());
+            S_OK
+        }
+        "GetTypeComp" => {
+            if a[1] != 0 {
+                write_ptr(memory, a[1], 0);
             }
             E_NOTIMPL
         }
         _ => E_NOTIMPL,
     })
+}
+
+/// Every name a library has: its types' and their members'.
+fn names(lib: &TypeLib) -> impl Iterator<Item = &String> {
+    lib.types.iter().flat_map(|t| core::iter::once(&t.name).chain(t.funcs.iter().map(|f| &f.name)).chain(t.vars.iter().map(|v| &v.name)))
+}
+
+fn bstr_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
+    let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let block = super::alloc(ctx, units.len() as u32 + 6);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_u32(block, units.len() as u32);
+    let _ = memory.write_bytes(block + 4, &units);
+    let _ = memory.write_bytes(block + 4 + units.len() as u32, &[0, 0]);
+    block + 4
 }
 
 #[cfg(test)]
@@ -713,7 +1212,9 @@ mod tests {
         assert_eq!(memory.read_u64(OUT as u32 + 24), Some(object));
         memory.write_bytes(0x3000, &ole_guid(0x2_0400)).unwrap();
         assert_eq!(call(&mut memory, "TypeLib_QueryInterface", &[object, 0x3000, OUT + 24]), E_NOINTERFACE);
-        assert_eq!(call(&mut memory, "TypeLib_GetTypeInfo", &[object, 0, OUT + 24]), E_NOTIMPL);
+        assert_eq!(call(&mut memory, "TypeLib_GetTypeInfo", &[object, 0, OUT + 24]), S_OK);
+        assert!(memory.read_u64(OUT as u32 + 24).unwrap() != 0, "IThing's description");
+        assert_eq!(call(&mut memory, "TypeLib_GetTypeInfo", &[object, 5, OUT + 24]), TYPE_E_ELEMENTNOTFOUND);
         assert_eq!(memory.read_u64(OUT as u32 + 24), Some(0));
         assert_eq!(call(&mut memory, "TypeLib_Release", &[object]), 1);
         assert_eq!(call(&mut memory, "TypeLib_Release", &[object]), 0);
@@ -721,6 +1222,12 @@ mod tests {
         memory.write_bytes(0x3000, &guid(0xA0)).unwrap();
         assert_eq!(call(&mut memory, "LoadRegTypeLib", &[0x3000, 1, 2, 0x409, OUT]), S_OK);
         assert!(memory.read_u64(OUT as u32).unwrap() != 0);
+        // As VLC's ActiveX control asks for its own (#603): LOCALE_USER_DEFAULT
+        // and LOCALE_SYSTEM_DEFAULT are the user's English.
+        for lcid in [0x400, 0x800] {
+            assert_eq!(call(&mut memory, "LoadRegTypeLib", &[0x3000, 1, 2, lcid, OUT]), S_OK, "{lcid:#x}");
+        }
+        assert_eq!(call(&mut memory, "LoadRegTypeLib", &[0x3000, 1, 2, 0x407, OUT]), TYPE_E_LIBNOTREGISTERED, "German");
         assert_eq!(call(&mut memory, "LoadRegTypeLib", &[0x3000, 9, 0, 0x409, OUT]), TYPE_E_LIBNOTREGISTERED);
         assert_eq!(memory.read_u64(OUT as u32), Some(0));
         let _ = std::fs::remove_dir_all(root);

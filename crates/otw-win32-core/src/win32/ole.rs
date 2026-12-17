@@ -19,6 +19,8 @@ const S_OK: u32 = 0;
 const S_FALSE: u32 = 1;
 const E_NOTIMPL: u32 = 0x8000_4001;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
+const E_NOINTERFACE: u32 = 0x8000_4002;
+const E_INVALIDARG: u32 = 0x8007_0057;
 
 fn ole32_args(name: &str) -> Option<usize> {
     Some(match name {
@@ -68,6 +70,11 @@ fn ole32_args(name: &str) -> Option<usize> {
         | "EnumFmt_QueryInterface" => 3,
         "DataObj_SetData" | "EnumFmt_Next" => 4,
         "DataObj_DAdvise" => 5,
+        "OleAdv_AddRef" | "OleAdv_Release" | "OleAdv_SendOnSave" | "OleAdv_SendOnClose" | "DataAdv_AddRef" | "DataAdv_Release" => 1,
+        "OleAdv_Unadvise" | "OleAdv_EnumAdvise" | "OleAdv_SendOnRename" | "DataAdv_Unadvise" | "DataAdv_EnumAdvise" => 2,
+        "OleAdv_QueryInterface" | "OleAdv_Advise" | "DataAdv_QueryInterface" => 3,
+        "DataAdv_SendOnDataChange" => 4,
+        "DataAdv_Advise" => 6,
         "CoFreeUnusedLibraries" | "OleFlushClipboard" | "OleUninitialize" | "CoUninitialize" => 0,
         "CoInitializeEx" => 2,
         "CoRevokeClassObject"
@@ -211,6 +218,8 @@ fn oleaut32_ordinal(name: &str) -> Option<u16> {
         "SysStringLen" => 7,
         "SysStringByteLen" => 149,
         "SysAllocStringByteLen" => 150,
+        "VariantInit" => 8,
+        "VariantClear" => 9,
         "GetErrorInfo" => 200,
         "SetErrorInfo" => 201,
         _ => return None,
@@ -288,6 +297,200 @@ fn com_object(
 /// pointer.
 fn instance(memory: &dyn GuestMemory, object: u32) -> u32 {
     object + memory.ptr_size()
+}
+
+/// IOleAdviseHolder and IDataAdviseHolder (CreateOleAdviseHolder,
+/// CreateDataAdviseHolder): the sinks an OLE object or a data object
+/// tells of a change. VLC's ActiveX control makes one of each and calls
+/// them as it goes away (`_p_advise_holder->SendOnClose()`): without them
+/// it read a null pointer when released (#603).
+#[derive(Default)]
+struct AdviseHolders {
+    /// The last cookie handed out.
+    last: u32,
+    /// By holder: its connections.
+    holders: std::collections::HashMap<u32, Vec<Connection>>,
+}
+
+/// One sink: its cookie, and for a data holder the FORMATETC asked for
+/// (its bytes, the target device left out) and the ADVF flags.
+struct Connection {
+    cookie: u32,
+    sink: u32,
+    format: Vec<u8>,
+    advf: u32,
+}
+
+const IID_IUNKNOWN: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+const OLE_E_NOCONNECTION: u32 = 0x8004_0004;
+const OLE_E_ADVISENOTSUPPORTED: u32 = 0x8004_0003;
+const ADVF_NODATA: u32 = 1;
+const ADVF_ONLYONCE: u32 = 4;
+const ADVF_PRIMEFIRST: u32 = 2;
+// IAdviseSink: OnDataChange, OnViewChange, OnRename, OnSave, OnClose.
+const SINK_ON_DATA_CHANGE: u32 = 3;
+const SINK_ON_RENAME: u32 = 5;
+const SINK_ON_SAVE: u32 = 6;
+const SINK_ON_CLOSE: u32 = 7;
+
+/// A method of an advise holder: `method` without its prefix, `args[0]`
+/// the holder.
+fn advise_holder(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &[u32]) -> u32 {
+    let this = args[0];
+    let count = instance(memory, this);
+    let sinks = |ctx: &ApiContext| -> Vec<u32> {
+        ctx.shared.borrow_mut().ext.get_mut::<AdviseHolders>().holders.get(&this).map_or_else(Vec::new, |c| c.iter().map(|c| c.sink).collect())
+    };
+    match method {
+        "QueryInterface" => {
+            // IUnknown, or the holder's own interface: IOleAdviseHolder
+            // {00000111-...}, IDataAdviseHolder {00000110-...}.
+            let iid = memory.read_bytes(args[1], 16).unwrap_or_default();
+            let own = memory.read_u32(count + 4).unwrap_or(0x111) as u16;
+            let mut wanted = IID_IUNKNOWN;
+            wanted[0..2].copy_from_slice(&own.to_le_bytes());
+            let found = iid == IID_IUNKNOWN || iid == wanted;
+            if args[2] != 0 {
+                let _ = memory.write_ptr(args[2], if found { u64::from(this) } else { 0 });
+            }
+            if found {
+                let refs = memory.read_u32(count).unwrap_or(0) + 1;
+                let _ = memory.write_u32(count, refs);
+                S_OK
+            } else {
+                E_NOINTERFACE
+            }
+        }
+        "AddRef" => {
+            let refs = memory.read_u32(count).unwrap_or(0) + 1;
+            let _ = memory.write_u32(count, refs);
+            refs
+        }
+        "Release" => {
+            let refs = memory.read_u32(count).unwrap_or(1).saturating_sub(1);
+            let _ = memory.write_u32(count, refs);
+            if refs == 0 {
+                // Gone: the sinks it held let go of.
+                let connections = ctx.shared.borrow_mut().ext.get_mut::<AdviseHolders>().holders.remove(&this).unwrap_or_default();
+                for connection in connections {
+                    crate::win32::clipboard::com_call(memory, connection.sink, 2, &[]);
+                }
+                ctx.shared.borrow_mut().heap.free(this);
+            }
+            refs
+        }
+        "Advise" => {
+            // IOleAdviseHolder::Advise(sink, cookie);
+            // IDataAdviseHolder::Advise(data object, FORMATETC, advf, sink, cookie).
+            let data = args.len() == 6;
+            let (sink, cookie_out) = if data { (args[4], args[5]) } else { (args[1], args[2]) };
+            if cookie_out != 0 {
+                let _ = memory.write_u32(cookie_out, 0);
+            }
+            if sink == 0 || (data && args[2] == 0) {
+                return E_INVALIDARG;
+            }
+            let layout = crate::win32::clipboard::OleLayout::of(memory);
+            let mut format = if data { memory.read_bytes(args[2], layout.formatetc_size() as usize).unwrap_or_default() } else { Vec::new() };
+            if data {
+                // Its target device is the caller's: not kept.
+                let at = if layout.x64 { 8 } else { 4 };
+                format[at..at + memory.ptr_size() as usize].fill(0);
+            }
+            let advf = if data { args[3] } else { 0 };
+            crate::win32::clipboard::com_call(memory, sink, 1, &[]);
+            let cookie = {
+                let mut shared = ctx.shared.borrow_mut();
+                let holders = shared.ext.get_mut::<AdviseHolders>();
+                holders.last += 1;
+                let cookie = holders.last;
+                holders.holders.entry(this).or_default().push(Connection { cookie, sink, format, advf });
+                cookie
+            };
+            if cookie_out != 0 {
+                let _ = memory.write_u32(cookie_out, cookie);
+            }
+            // ADVF_PRIMEFIRST: told at once.
+            if data && advf & ADVF_PRIMEFIRST != 0 {
+                send_data_change(ctx, memory, this, args[1], Some(cookie));
+            }
+            S_OK
+        }
+        "Unadvise" => {
+            let removed = {
+                let mut shared = ctx.shared.borrow_mut();
+                let connections = shared.ext.get_mut::<AdviseHolders>().holders.entry(this).or_default();
+                connections.iter().position(|c| c.cookie == args[1]).map(|at| connections.remove(at))
+            };
+            match removed {
+                Some(connection) => {
+                    crate::win32::clipboard::com_call(memory, connection.sink, 2, &[]);
+                    S_OK
+                }
+                None => OLE_E_NOCONNECTION,
+            }
+        }
+        "EnumAdvise" => {
+            if args[1] != 0 {
+                let _ = memory.write_ptr(args[1], 0);
+            }
+            E_NOTIMPL
+        }
+        "SendOnRename" | "SendOnSave" | "SendOnClose" => {
+            let (index, extra) = match method {
+                "SendOnRename" => (SINK_ON_RENAME, vec![args[1]]),
+                "SendOnSave" => (SINK_ON_SAVE, vec![]),
+                _ => (SINK_ON_CLOSE, vec![]),
+            };
+            for sink in sinks(ctx) {
+                crate::win32::clipboard::com_call(memory, sink, index, &extra);
+            }
+            S_OK
+        }
+        "SendOnDataChange" => {
+            if args[1] == 0 {
+                return E_INVALIDARG;
+            }
+            send_data_change(ctx, memory, this, args[1], None);
+            S_OK
+        }
+        _ => OLE_E_ADVISENOTSUPPORTED,
+    }
+}
+
+/// IDataAdviseHolder: each sink (or the one `only`) told of the data
+/// object's change: OnDataChange(FORMATETC, STGMEDIUM), the medium the
+/// data object's GetData gives unless the sink asked for none
+/// (ADVF_NODATA). ADVF_ONLYONCE: told once, then let go of.
+fn send_data_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, data_object: u32, only: Option<u32>) {
+    let connections: Vec<(u32, u32, Vec<u8>, u32)> = ctx
+        .shared
+        .borrow_mut()
+        .ext
+        .get_mut::<AdviseHolders>()
+        .holders
+        .get(&this)
+        .map_or_else(Vec::new, |c| c.iter().filter(|c| only.map_or(true, |cookie| cookie == c.cookie)).map(|c| (c.cookie, c.sink, c.format.clone(), c.advf)).collect());
+    let medium_size = 3 * memory.ptr_size();
+    for (cookie, sink, format, advf) in connections {
+        let block = ctx.shared.borrow_mut().heap.alloc(format.len() as u32 + medium_size).unwrap_or(0);
+        if block == 0 {
+            return;
+        }
+        let medium = block + format.len() as u32;
+        let _ = memory.write_bytes(block, &format);
+        let _ = memory.write_bytes(medium, &vec![0; medium_size as usize]);
+        let got = advf & ADVF_NODATA == 0
+            && crate::win32::clipboard::com_call(memory, data_object, 3, &[block, medium]).is_some_and(|hr| hr == S_OK);
+        crate::win32::clipboard::com_call(memory, sink, SINK_ON_DATA_CHANGE, &[block, medium]);
+        if got {
+            crate::win32::clipboard::release_medium(ctx, memory, medium);
+        }
+        ctx.shared.borrow_mut().heap.free(block);
+        if advf & ADVF_ONLYONCE != 0 {
+            advise_holder(ctx, memory, "Unadvise", &[this, cookie]);
+        }
+    }
 }
 
 /// The IDataObject handed out by OleGetClipboard (one per process).
@@ -390,6 +593,17 @@ pub fn dispatch(
                 ok(1)
             }
             201 => ok(0),
+            // DispGetIDsOfNames, DispInvoke, CreateStdDispatch: through the
+            // type description (`nt6::typeinfo`, #603).
+            29 | 30 | 32 => {
+                let named = match ordinal {
+                    29 => "DispGetIDsOfNames",
+                    30 => "DispInvoke",
+                    _ => "CreateStdDispatch",
+                };
+                let wide: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();
+                crate::win32::nt6::call(ctx, memory, named, &wide).map(|outcome| ApiOutcome::new(outcome.value, count))
+            }
             // BSTR_UserSize, BSTR_UserMarshal, BSTR_UserUnmarshal (flags,
             // size or buffer, &BSTR), BSTR_UserFree: what proxy/stub DLLs
             // import to marshal strings; nothing is marshalled (`rpcrt4`).
@@ -461,7 +675,24 @@ pub fn dispatch(
                 let _ = memory.write_bytes(args[0], &[0u8; 16]);
                 ok(0)
             }
+            // VariantClear: what the VARIANT holds let go of (a BSTR freed,
+            // an interface released), then VT_EMPTY.
             9 => {
+                let kind = memory.read_bytes(args[0], 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+                let value = memory.read_ptr(args[0] + 8).unwrap_or(0);
+                match kind {
+                    8 if value >= 4 && value < 1 << 32 => {
+                        ctx.shared.borrow_mut().heap.free(value as u32 - 4);
+                    }
+                    9 | 13 if value != 0 => {
+                        let vtable = memory.read_ptr(value as u32).unwrap_or(0);
+                        let release = memory.read_ptr(vtable as u32 + 2 * memory.ptr_size()).unwrap_or(0);
+                        if release != 0 {
+                            let _ = memory.call_guest_at(release, &[value]);
+                        }
+                    }
+                    _ => {}
+                }
                 let _ = memory.write_bytes(args[0], &[0u8; 2]);
                 ok(S_OK)
             }
@@ -782,6 +1013,22 @@ pub fn dispatch(
                     out(memory, args[1], object);
                     ok(if object == 0 { E_OUTOFMEMORY } else { S_OK })
                 }
+                "CreateOleAdviseHolder" | "CreateDataAdviseHolder" => {
+                    let prefix = if name == "CreateOleAdviseHolder" { "OleAdv_" } else { "DataAdv_" };
+                    // Instance data: its references, and which interface
+                    // it is (IOleAdviseHolder 0x111, IDataAdviseHolder 0x110).
+                    let object = if args[0] == 0 { 0 } else { com_object(ctx, memory, prefix, 8) };
+                    if object != 0 {
+                        let _ = memory.write_u32(instance(memory, object), 1);
+                        let _ = memory.write_u32(instance(memory, object) + 4, if prefix == "OleAdv_" { 0x111 } else { 0x110 });
+                        ctx.shared.borrow_mut().ext.get_mut::<AdviseHolders>().holders.insert(object, Vec::new());
+                    }
+                    out(memory, args[0], object);
+                    ok(if args[0] == 0 { E_INVALIDARG } else if object == 0 { E_OUTOFMEMORY } else { S_OK })
+                }
+                _ if name.starts_with("OleAdv_") || name.starts_with("DataAdv_") => {
+                    ok(advise_holder(ctx, memory, name.split_once('_').map_or("", |(_, method)| method), args))
+                }
                 "CoGetMalloc" => {
                     let object = malloc_object(ctx, memory);
                     out(memory, args[1], object);
@@ -868,17 +1115,12 @@ pub fn dispatch(
                 | "CreateAntiMoniker"
                 | "CreatePointerMoniker"
                 | "CreateGenericComposite"
-                | "CreateOleAdviseHolder"
-                | "CreateDataAdviseHolder"
                 | "CreateStreamOnHGlobal"
                 | "CreateILockBytesOnHGlobal"
                 | "CoGetClassObject"
                 | "CoCreateInstance" => {
                     let out_index = match name.as_str() {
-                        "OleGetClipboard"
-                        | "CreateAntiMoniker"
-                        | "CreateOleAdviseHolder"
-                        | "CreateDataAdviseHolder" => 0,
+                        "OleGetClipboard" | "CreateAntiMoniker" => 0,
                         "CoGetMalloc"
                         | "CreateBindCtx"
                         | "GetRunningObjectTable"
@@ -941,7 +1183,7 @@ mod tests {
         assert_eq!(by_name("SysAllocStringLen"), Some(2));
         assert_eq!(by_name("SysFreeString"), Some(1));
         assert_eq!(by_name("SysStringLen"), Some(1));
-        assert_eq!(by_name("VariantInit"), None);
+        assert_eq!(by_name("VariantChangeType"), None);
         assert_eq!(arg_count("OLE32.dll", &ImportName::ByName("SysAllocString".into())), None);
     }
 
@@ -961,6 +1203,115 @@ mod tests {
         fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
             self.write_bytes(va, &value.to_le_bytes())
         }
+    }
+
+    /// VLC's ActiveX control's OLE object makes an advise holder and, as
+    /// it goes away, tells its sinks it closed (`SendOnClose`): with no
+    /// holder it read a null pointer (#603).
+    #[test]
+    fn advise_holders_keep_their_sinks_and_tell_them() {
+        use crate::win32::nt6::testing::{Calls, Sparse as Memory};
+        let ctx = ApiContext::default();
+        let mut m = Calls::new(Memory::new(8));
+        let call = |m: &mut Calls, name: &str, args: &[u32]| {
+            dispatch(&ctx, m, "ole32.dll", &ImportName::ByName(name.into()), args).unwrap().value
+        };
+        // An IAdviseSink at 0x2000 (methods at 0x9000, 0x9010, ...) and an
+        // IDataObject at 0x3000 (methods at 0xA000, ...).
+        for (object, table, code) in [(0x2000u32, 0x2100u32, 0x9000u64), (0x3000, 0x3100, 0xA000)] {
+            m.write_ptr(object, u64::from(table)).unwrap();
+            for i in 0..12 {
+                m.write_ptr(table + 8 * i, code + 0x10 * u64::from(i)).unwrap();
+            }
+        }
+        assert_eq!(call(&mut m, "CreateOleAdviseHolder", &[0]), E_INVALIDARG);
+        assert_eq!(call(&mut m, "CreateOleAdviseHolder", &[0x100]), S_OK);
+        let holder = m.read_ptr(0x100).unwrap() as u32;
+        assert_ne!(holder, 0);
+        assert_eq!(call(&mut m, "OleAdv_Advise", &[holder, 0x2000, 0x110]), S_OK);
+        assert_eq!(m.read_u32(0x110), Some(1), "its cookie");
+        assert_eq!(m.calls, [(0x9010, vec![0x2000])], "the sink AddRef'd");
+        m.calls.clear();
+        assert_eq!(call(&mut m, "OleAdv_SendOnClose", &[holder]), S_OK);
+        assert_eq!(call(&mut m, "OleAdv_SendOnSave", &[holder]), S_OK);
+        assert_eq!(call(&mut m, "OleAdv_SendOnRename", &[holder, 0x4444]), S_OK);
+        assert_eq!(m.calls, [(0x9070, vec![0x2000]), (0x9060, vec![0x2000]), (0x9050, vec![0x2000, 0x4444])], "OnClose, OnSave, OnRename");
+        m.calls.clear();
+        // Its interfaces: IUnknown and IOleAdviseHolder, not IDataAdviseHolder.
+        let mut iid = [0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+        for (first, found) in [(0x000, true), (0x111, true), (0x110, false)] {
+            iid[0..2].copy_from_slice(&(first as u16).to_le_bytes());
+            m.write_bytes(0x200, &iid).unwrap();
+            assert_eq!(call(&mut m, "OleAdv_QueryInterface", &[holder, 0x200, 0x210]) == S_OK, found, "{first:#x}");
+            assert_eq!(m.read_ptr(0x210), Some(if found { u64::from(holder) } else { 0 }));
+        }
+        assert_eq!(call(&mut m, "OleAdv_Release", &[holder]), 2);
+        assert_eq!(call(&mut m, "OleAdv_Unadvise", &[holder, 7]), OLE_E_NOCONNECTION);
+        assert_eq!(call(&mut m, "OleAdv_Unadvise", &[holder, 1]), S_OK);
+        assert_eq!(m.calls, [(0x9020, vec![0x2000])], "the sink released");
+        assert_eq!(call(&mut m, "OleAdv_SendOnClose", &[holder]), S_OK);
+        assert_eq!(m.calls.len(), 1, "no sink left to tell");
+        // Released with a sink still there: the sink let go of.
+        call(&mut m, "OleAdv_Advise", &[holder, 0x2000, 0x110]);
+        m.calls.clear();
+        assert_eq!(call(&mut m, "OleAdv_Release", &[holder]), 1);
+        assert!(m.calls.is_empty(), "still held");
+        assert_eq!(call(&mut m, "OleAdv_Release", &[holder]), 0);
+        assert_eq!(m.calls, [(0x9020, vec![0x2000])]);
+        assert!(!ctx.shared.borrow_mut().ext.get_mut::<AdviseHolders>().holders.contains_key(&holder));
+
+        // A data advise holder: a FORMATETC (CF_TEXT, a target device,
+        // DVASPECT_CONTENT, -1, TYMED_HGLOBAL) per sink.
+        assert_eq!(call(&mut m, "CreateDataAdviseHolder", &[0x100]), S_OK);
+        let holder = m.read_ptr(0x100).unwrap() as u32;
+        let mut format = vec![1u8, 0, 0, 0, 0, 0, 0, 0];
+        format.extend_from_slice(&0x5555u64.to_le_bytes());
+        format.extend_from_slice(&[1, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 1, 0, 0, 0, 0, 0, 0, 0]);
+        m.write_bytes(0x400, &format).unwrap();
+        m.calls.clear();
+        assert_eq!(call(&mut m, "DataAdv_Advise", &[holder, 0x3000, 0, 0, 0x2000, 0x110]), E_INVALIDARG, "no FORMATETC");
+        assert_eq!(call(&mut m, "DataAdv_Advise", &[holder, 0x3000, 0x400, 0, 0x2000, 0x110]), S_OK);
+        assert_eq!(call(&mut m, "DataAdv_Advise", &[holder, 0x3000, 0x400, ADVF_NODATA | ADVF_ONLYONCE, 0x2000, 0x110]), S_OK);
+        m.calls.clear();
+        assert_eq!(call(&mut m, "DataAdv_SendOnDataChange", &[holder, 0x3000, 0, 0]), S_OK);
+        let calls: Vec<u64> = m.calls.iter().map(|(at, _)| *at).collect();
+        // The first: GetData, then OnDataChange with what it gave; the
+        // second (ADVF_NODATA, ADVF_ONLYONCE): told with no data, then
+        // let go of.
+        assert_eq!(calls, [0xA030, 0x9030, 0x9030, 0x9020]);
+        let (sent, medium) = (m.calls[1].1[1] as u32, m.calls[1].1[2]);
+        assert_eq!((m.calls[0].1.clone(), m.calls[1].1[0]), (vec![0x3000, u64::from(sent), medium], 0x2000));
+        let mut kept = format.clone();
+        kept[8..16].fill(0);
+        assert_eq!(m.read_bytes(sent, 32).unwrap(), kept, "the format asked for, without the caller's target device");
+        m.calls.clear();
+        assert_eq!(call(&mut m, "DataAdv_SendOnDataChange", &[holder, 0x3000, 0, 0]), S_OK);
+        assert_eq!(m.calls.len(), 2, "only the first sink is left");
+        // ADVF_PRIMEFIRST: told when it connects.
+        m.calls.clear();
+        assert_eq!(call(&mut m, "DataAdv_Advise", &[holder, 0x3000, 0x400, ADVF_PRIMEFIRST | ADVF_NODATA, 0x2000, 0x110]), S_OK);
+        assert_eq!(m.calls.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [0x9010, 0x9030]);
+    }
+
+    #[test]
+    fn variant_init_and_clear_by_name() {
+        // A 64-bit program imports them by name (AXHOST.EXE, mingw's
+        // oleaut32: "missing implementations: OLEAUT32.dll!VariantClear,
+        // VariantInit"); VariantClear frees the BSTR it holds.
+        let by_name = |name: &str| arg_count("OLEAUT32.dll", &ImportName::ByName(name.into()));
+        assert_eq!((by_name("VariantInit"), by_name("VariantClear")), (Some(1), Some(1)));
+        let ctx = ApiContext::default();
+        let mut m = Sparse::default();
+        let _ = m.write_bytes(0x20, b"h\0i\0\0\0");
+        let bstr = dispatch(&ctx, &mut m, "OLEAUT32.dll", &ImportName::ByName("SysAllocString".into()), &[0x20]).unwrap().value;
+        let _ = m.write_bytes(0x100, &[0xAA; 16]);
+        assert_eq!(dispatch(&ctx, &mut m, "OLEAUT32.dll", &ImportName::ByName("VariantInit".into()), &[0x100]).unwrap().value, 0);
+        assert_eq!(m.read_bytes(0x100, 2).unwrap(), [0, 0]);
+        let _ = m.write_bytes(0x100, &8u16.to_le_bytes());
+        let _ = m.write_u32(0x108, bstr);
+        assert_eq!(dispatch(&ctx, &mut m, "OLEAUT32.dll", &ImportName::ByName("VariantClear".into()), &[0x100]).unwrap().value, 0);
+        assert_eq!(m.read_bytes(0x100, 2).unwrap(), [0, 0], "VT_EMPTY");
+        assert!(!ctx.shared.borrow().heap.blocks().iter().any(|&(at, _)| at == bstr - 4), "the string freed");
     }
 
     #[test]
