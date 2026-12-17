@@ -116,6 +116,67 @@ pub fn wide_to_ansi(units: &[u16]) -> Vec<u8> {
         .collect()
 }
 
+/// UTF-16 text as ANSI with one byte for each unit (a character the code
+/// page lacks, each half of a surrogate pair, a byte-order mark: '?'): an
+/// EDIT control's ANSI text, whose offsets are its UTF-16 text's (#668).
+pub fn ansi_per_unit(units: &[u16]) -> Vec<u8> {
+    units
+        .iter()
+        .map(|&unit| match unit {
+            0..=0xFF => unit as u8,
+            _ => extra().find(|(c, _)| *c == unit).map(|(_, b)| *b).unwrap_or(b'?'),
+        })
+        .collect()
+}
+
+/// Whether `units` say more than their ANSI form `ansi` does (characters
+/// the code page lacks).
+fn says_more(ansi: &[u8], units: &[u16]) -> bool {
+    ansi_to_wide(ansi) != units
+}
+
+/// The UTF-16 text a W function or message passes on as `ansi` to an
+/// ANSI one, while that call lasts (`ApiContext`'s `wide_arg`): what an
+/// EDIT control given `ansi` by WM_SETTEXT or EM_REPLACESEL keeps
+/// (#668). None: `ansi` is all there is.
+pub fn wide_arg(ctx: &ApiContext, ansi: &[u8]) -> Option<Vec<u16>> {
+    let shared = ctx.shared.borrow();
+    shared.gui.wide_arg.as_ref().filter(|(a, _)| a == ansi).map(|(_, units)| units.clone())
+}
+
+/// Offer `units` (passed on as `ansi`) as `wide_arg` for a call; what to
+/// put back after it (`restore_wide_arg`). An offer of the same ANSI text
+/// made further out stays: it is the original, this perhaps a copy that
+/// went through the code page already.
+fn offer_wide_arg(ctx: &ApiContext, ansi: &[u8], units: &[u16]) -> Option<Option<(Vec<u8>, Vec<u16>)>> {
+    let mut shared = ctx.shared.borrow_mut();
+    if !says_more(ansi, units) || shared.gui.wide_arg.as_ref().is_some_and(|(a, _)| a == ansi) {
+        return None;
+    }
+    Some(shared.gui.wide_arg.replace((ansi.to_vec(), units.to_vec())))
+}
+
+fn restore_wide_arg(ctx: &ApiContext, previous: Option<Option<(Vec<u8>, Vec<u16>)>>) {
+    if let Some(previous) = previous {
+        ctx.shared.borrow_mut().gui.wide_arg = previous;
+    }
+}
+
+/// A window answered WM_GETTEXT or EM_GETLINE with `ansi`, which is
+/// `units` in UTF-16: a W caller it goes back to gets `units` (#668).
+pub fn wide_reply(ctx: &ApiContext, ansi: &[u8], units: &[u16]) {
+    ctx.shared.borrow_mut().gui.wide_reply = says_more(ansi, units).then(|| (ansi.to_vec(), units.to_vec()));
+}
+
+/// The UTF-16 form of `ansi`, an answer just read back: the one the
+/// window gave (`wide_reply`) when it is that text, else the code page's.
+fn reply_units(ctx: &ApiContext, ansi: &[u8]) -> Vec<u16> {
+    match ctx.shared.borrow_mut().gui.wide_reply.take() {
+        Some((a, units)) if a == ansi => units,
+        _ => ansi_to_wide(ansi),
+    }
+}
+
 /// ANSI text (Windows-1252, with OTW's symbols) as a Rust string.
 pub fn ansi_to_string(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&ansi_to_wide(bytes))
@@ -457,6 +518,12 @@ fn wrap(
         &mut spilled
     };
     let mut outputs = Vec::new();
+    // Functions with a window's text: its UTF-16 form passes (#668).
+    let keeps_wide = matches!(a_name, "SetWindowTextA" | "SetDlgItemTextA" | "GetWindowTextA" | "GetDlgItemTextA" | "CreateWindowExA");
+    let mut offered = None;
+    if keeps_wide {
+        ctx.shared.borrow_mut().gui.wide_reply = None;
+    }
     for param in params {
         // Parameters past the arguments the A function reads are absent.
         let highest = match *param {
@@ -467,6 +534,13 @@ fn wrap(
             continue;
         }
         match *param {
+            P::In(index) if keeps_wide && args[index] >= 0x10000 && (a_name != "CreateWindowExA" || index == 2) => {
+                // (A window's text: an EDIT keeps what the code page lacks.)
+                let units = read_wstr(memory, args[index]);
+                let ansi = wide_to_ansi(&units);
+                a_args[index] = temps.bytes(ctx, memory, &ansi);
+                offered = offer_wide_arg(ctx, &ansi, &units);
+            }
             P::In(index) => a_args[index] = ansi_arg(ctx, memory, &mut temps, args[index]),
             P::Counted(index, length) => {
                 let va = args[index];
@@ -498,9 +572,17 @@ fn wrap(
             }
         }
     }
-    let mut outcome = dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller)?;
+    let outcome = dispatch_with_memory(ctx, memory, dll, ImportName::named(a_name), a_args, caller);
+    restore_wide_arg(ctx, offered);
+    let mut outcome = outcome?;
     for (original, temp, capacity) in outputs {
         let ansi = read_cstr(memory, temp);
+        if keeps_wide && original != 0 && capacity != 0 {
+            let mut units = reply_units(ctx, &ansi);
+            units.truncate(capacity as usize - 1);
+            write_wide(memory, original, &units, true);
+            continue;
+        }
         store_wide(memory, original, &ansi, capacity);
     }
     temps.free(ctx);
@@ -590,9 +672,21 @@ pub fn convert_message(
         && (matches!(msg, WM_SETTEXT | WM_SETTINGCHANGE | EM_REPLACESEL)
             || (list_string_message(msg) && holds_strings(ctx, hwnd, msg)))
     {
-        let text = read(memory, lparam);
-        let converted = if to_wide { temps.wide(ctx, memory, &text) } else { temps.bytes(ctx, memory, &wide_to_ansi(&text)) };
-        call(memory, wparam, converted)
+        let mut offered = None;
+        let converted = if to_wide {
+            // (The text's UTF-16 form, if a W caller further out gave it.)
+            let ansi = read_cstr(memory, lparam);
+            let units = wide_arg(ctx, &ansi).unwrap_or_else(|| ansi_to_wide(&ansi));
+            temps.wide(ctx, memory, &units)
+        } else {
+            let units = read_wstr(memory, lparam);
+            let ansi = wide_to_ansi(&units);
+            offered = offer_wide_arg(ctx, &ansi, &units);
+            temps.bytes(ctx, memory, &ansi)
+        };
+        let result = call(memory, wparam, converted);
+        restore_wide_arg(ctx, offered);
+        result
     } else if lparam != 0 && matches!(msg, WM_GETTEXT | EM_GETLINE | LB_GETTEXT | CB_GETLBTEXT) {
         let capacity = match msg {
             // (As many characters as a text may have here, #348.)
@@ -606,6 +700,7 @@ pub fn convert_message(
             let _ = memory.write_bytes(temp, &(capacity as u16).to_le_bytes());
         }
         // (WM_GETTEXT: the count the copy has room for.)
+        ctx.shared.borrow_mut().gui.wide_reply = None;
         let copied = call(memory, if msg == WM_GETTEXT { capacity } else { wparam }, temp);
         if to_wide {
             let units = read_wide_n(memory, temp, copied.min(capacity.max(1)) as usize);
@@ -615,9 +710,14 @@ pub fn convert_message(
                 out.push(0);
             }
             let _ = memory.write_bytes(lparam, &out);
+            // (A W caller further out gets the UTF-16 text whole.)
+            if matches!(msg, WM_GETTEXT | EM_GETLINE) {
+                wide_reply(ctx, &bytes, &units);
+            }
         } else {
             let bytes = memory.read_bytes(temp, copied.min(capacity.max(1)) as usize).unwrap_or_default();
-            write_wide(memory, lparam, &ansi_to_wide(&bytes), msg != EM_GETLINE);
+            let units = if matches!(msg, WM_GETTEXT | EM_GETLINE) { reply_units(ctx, &bytes) } else { ansi_to_wide(&bytes) };
+            write_wide(memory, lparam, &units, msg != EM_GETLINE);
         }
         copied
     } else if lparam != 0 && matches!(msg, WM_CREATE | WM_NCCREATE) {

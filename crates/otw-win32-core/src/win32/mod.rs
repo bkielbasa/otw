@@ -688,6 +688,11 @@ pub struct ControlState {
     /// COMBOBOX: its field's height (CB_SETITEMHEIGHT -1; 0: its font's,
     /// #569).
     pub field_height: i32,
+    /// EDIT: its text as UTF-16, one unit for each byte of the window's
+    /// ANSI `text` (which holds '?' where the code page lacks the
+    /// character), #668. Stale (and not used) once `text` was changed
+    /// without it: `controls::edit_units`.
+    pub wide: Vec<u16>,
 }
 
 /// A classic Win32 `MSG` structure as the guest sees it.
@@ -955,6 +960,15 @@ pub struct GuiState {
     pub tray_requests: notifyicon::Requests,
     /// Window and dialog procedures that expect UTF-16 messages.
     pub unicode_procs: std::collections::HashSet<u32>,
+    /// The UTF-16 text behind an ANSI string a W function or message is
+    /// passing on to an ANSI one (its ANSI form, the text), while the call
+    /// lasts: an EDIT control keeps the characters the code page lacks
+    /// (#668). `unicode::wide_arg`.
+    pub wide_arg: Option<(Vec<u8>, Vec<u16>)>,
+    /// The UTF-16 text behind the ANSI text a window just answered
+    /// WM_GETTEXT or EM_GETLINE with, for the W caller it goes back to
+    /// (#668). `unicode::wide_reply`.
+    pub wide_reply: Option<(Vec<u8>, Vec<u16>)>,
     /// HPROPSHEETPAGEs made by CreatePropertySheetPageW.
     pub unicode_pages: std::collections::HashSet<u32>,
     /// The leaves' state that goes with the windows (the common
@@ -1051,6 +1065,8 @@ impl Default for GuiState {
             tray: Vec::new(),
             tray_requests: Default::default(),
             unicode_procs: std::collections::HashSet::new(),
+            wide_arg: None,
+            wide_reply: None,
             unicode_pages: std::collections::HashSet::new(),
             ext: dlls::Ext::default(),
             deferred: std::collections::HashMap::new(),

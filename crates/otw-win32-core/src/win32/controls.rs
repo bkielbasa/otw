@@ -1093,7 +1093,7 @@ fn edit_lines(text: &[u8]) -> Vec<(usize, usize)> {
 /// `edit_lines` broken further to fit `width` pixels, when given: after
 /// the last space that fits, or inside a word longer than the line. A
 /// line ends before the space it breaks at.
-fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(u8) -> i32) -> Vec<(usize, usize)> {
+fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(usize) -> i32) -> Vec<(usize, usize)> {
     let hard = edit_lines(text);
     let Some(width) = width.filter(|w| *w > 0) else {
         return hard;
@@ -1104,7 +1104,7 @@ fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(u8) -> i32) -> V
         loop {
             let (mut x, mut space, mut over) = (0, None, None);
             for (i, &byte) in text.iter().enumerate().take(end).skip(pos) {
-                x += advance(byte);
+                x += advance(i);
                 if byte == b' ' {
                     // Spaces may hang past the edge.
                     space = Some(i);
@@ -1142,6 +1142,8 @@ pub(crate) struct EditFont {
     pub(crate) average: i32,
     pub(crate) truetype: bool,
     face: &'static gfx::FontFace,
+    /// The TrueType font, for the characters the code page lacks (#668).
+    font: Option<crate::win32::ttfont::Font>,
 }
 
 impl EditFont {
@@ -1167,7 +1169,7 @@ impl EditFont {
             }
         };
         let letters: i32 = (b'a'..=b'z').chain(b'A'..=b'Z').map(|b| advances[b as usize]).sum();
-        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: truetype.is_some(), face }
+        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: truetype.is_some(), face, font: truetype }
     }
 
     /// Where the pen goes after a byte: a tab to eight spaces.
@@ -1181,6 +1183,72 @@ impl EditFont {
 
     pub(crate) fn width(&self, bytes: &[u8]) -> i32 {
         bytes.iter().map(|&b| self.advance(b)).sum()
+    }
+
+    /// Where the pen goes after UTF-16 unit `index` of `units`: a
+    /// character of the code page as `advance` has it; one it lacks by the
+    /// TrueType font (a surrogate pair's whole advance on its first half),
+    /// a '?' in the bitmap face, which draws it so.
+    pub(crate) fn unit_advance(&self, units: &[u16], index: usize) -> i32 {
+        let unit = units[index];
+        let byte = crate::win32::unicode::ansi_per_unit(&[unit])[0];
+        if byte != b'?' || unit == u16::from(b'?') {
+            return self.advance(byte);
+        }
+        let Some(font) = &self.font else {
+            return self.advance(b'?');
+        };
+        let high = |u: u16| (0xD800..0xDC00).contains(&u);
+        let low = |u: u16| (0xDC00..0xE000).contains(&u);
+        if low(unit) && index > 0 && high(units[index - 1]) {
+            return 0;
+        }
+        let code = match units.get(index + 1) {
+            Some(&next) if high(unit) && low(next) => 0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(next) - 0xDC00),
+            _ => u32::from(unit),
+        };
+        font.char_advance(code)
+    }
+
+    /// The width of units `from..to` of `units`.
+    pub(crate) fn units_width(&self, units: &[u16], from: usize, to: usize) -> i32 {
+        (from..to.min(units.len())).map(|index| self.unit_advance(units, index)).sum()
+    }
+}
+
+/// An edit control's text as UTF-16, one unit for each byte of its ANSI
+/// `text` (#668): the UTF-16 text it keeps, unless something changed its
+/// ANSI text without it since (then that, through the code page).
+pub(crate) fn edit_units(w: &crate::win32::GuestWindow) -> Vec<u16> {
+    if w.control.wide.len() == w.text.len() && crate::win32::unicode::ansi_per_unit(&w.control.wide) == w.text {
+        w.control.wide.clone()
+    } else {
+        crate::win32::unicode::ansi_to_wide(&w.text)
+    }
+}
+
+/// Give an edit control `units` as its text (and their ANSI form).
+fn set_edit_units(w: &mut crate::win32::GuestWindow, units: Vec<u16>) {
+    w.text = crate::win32::unicode::ansi_per_unit(&units);
+    w.control.wide = units;
+}
+
+/// Whether units `index` and `index + 1` are one character (a surrogate
+/// pair): the caret, Backspace and Delete take both.
+fn pair_at(units: &[u16], index: usize) -> bool {
+    matches!((units.get(index), units.get(index + 1)), (Some(&a), Some(&b)) if (0xD800..0xDC00).contains(&a) && (0xDC00..0xE000).contains(&b))
+}
+
+/// The UTF-16 unit a WM_CHAR gives an edit control: its wParam, a UTF-16
+/// unit (a Unicode window's, and what OTW's keyboard gives), but 0x80 to
+/// 0x9F, which are no characters in Unicode, as the code page's bytes (an
+/// ANSI program's euro sign, its curly quotes).
+fn char_unit(wparam: u32) -> u16 {
+    let unit = wparam as u16;
+    if (0x80..=0x9F).contains(&unit) {
+        crate::win32::unicode::ansi_to_wide(&[unit as u8])[0]
+    } else {
+        unit
     }
 }
 
@@ -1222,7 +1290,8 @@ fn edit_lines_in(font: &EditFont, w: &crate::win32::GuestWindow) -> Vec<(usize, 
     let (left, right) = edit_margins(w);
     let wraps = w.style & 0x80 == 0 && w.style & 0x0010_0000 == 0;
     let width = wraps.then(|| client_size(w).0 - left - right);
-    wrap_lines(&w.text, width, |b| font.advance(b))
+    let units = edit_units(w);
+    wrap_lines(&w.text, width, |index| font.unit_advance(&units, index))
 }
 
 /// Where an edit control's text lies: its lines, the font, the shown
@@ -1232,6 +1301,8 @@ struct EditLayout {
     font: EditFont,
     lines: Vec<(usize, usize)>,
     display: Vec<u8>,
+    /// The shown text as UTF-16, a unit for each byte of `display`.
+    units: Vec<u16>,
     multiline: bool,
     /// The first line shown.
     scroll_line: usize,
@@ -1247,20 +1318,21 @@ impl EditLayout {
         let lines = edit_lines_in(&font, w);
         let multiline = w.style & 0x4 != 0;
         let display = if w.style & 0x20 != 0 { vec![b'*'; w.text.len()] } else { w.text.clone() };
+        let units = if w.style & 0x20 != 0 { vec![u16::from(b'*'); w.text.len()] } else { edit_units(w) };
         let (cw, ch) = client_size(w);
         let (left, right) = edit_margins(w);
         let mut x = left;
         if !multiline {
             // A single-line field scrolls sideways to keep the caret in
             // view.
-            let caret_x = font.width(&display[..w.control.caret.min(display.len())]);
+            let caret_x = font.units_width(&units, 0, w.control.caret.min(display.len()));
             let room = cw - left - right - 2;
             if caret_x > room {
                 x -= caret_x - room;
             }
         }
         let y = if multiline { 1 } else { ((ch - font.height) / 2).max(0) };
-        Self { font, lines, display, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y }
+        Self { font, lines, display, units, multiline, scroll_line: if multiline { w.control.scroll_line.max(0) as usize } else { 0 }, x, y }
     }
 
     /// The top-left of the character at `index` in client coordinates.
@@ -1268,7 +1340,7 @@ impl EditLayout {
         let index = index.min(self.display.len());
         let row = line_of(&self.lines, index);
         let start = self.lines[row].0.min(index);
-        (self.x + self.font.width(&self.display[start..index]), self.y + (row as i32 - self.scroll_line as i32) * self.font.height)
+        (self.x + self.font.units_width(&self.units, start, index), self.y + (row as i32 - self.scroll_line as i32) * self.font.height)
     }
 
     /// The character nearest a client point (the one whose left half or
@@ -1282,7 +1354,7 @@ impl EditLayout {
         let (start, end) = self.lines[row];
         let mut pen = self.x;
         for index in start..end {
-            let advance = self.font.advance(self.display[index]);
+            let advance = self.font.unit_advance(&self.units, index);
             if x < pen + advance / 2 {
                 return (index, row);
             }
@@ -1350,8 +1422,10 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
         (a.min(b), a.max(b))
     };
     let text_rgb = if window.disabled { sys_color(17) } else { gfx::colorref_to_rgb(text_color) };
-    // The shown lines as runs of one colour: (x, y, bytes, rgb, selected).
-    let mut runs: Vec<(i32, i32, Vec<u8>, gfx::Rgb, bool)> = Vec::new();
+    // The shown lines as runs of one colour: (x, y, UTF-16 units, rgb,
+    // selected).
+    let units = &layout.units;
+    let mut runs: Vec<(i32, i32, Vec<u16>, gfx::Rgb, bool)> = Vec::new();
     for (row, &(start, end)) in layout.lines.iter().enumerate().skip(layout.scroll_line) {
         let y = layout.y + (row - layout.scroll_line) as i32 * font.height;
         if y > ch {
@@ -1365,9 +1439,8 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
             while stop < end && (focused && stop >= selection_start && stop < selection_end) == selected {
                 stop += 1;
             }
-            let bytes = display[index..stop].to_vec();
-            let width = font.width(&bytes);
-            runs.push((x, y, bytes, if selected { sys_color(14) } else { text_rgb }, selected));
+            let width = font.units_width(units, index, stop);
+            runs.push((x, y, units[index..stop].to_vec(), if selected { sys_color(14) } else { text_rgb }, selected));
             x += width;
             index = stop;
         }
@@ -1375,20 +1448,21 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(device, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
-        for (x, y, bytes, rgb, selected) in &runs {
+        for (x, y, run, rgb, selected) in &runs {
             let (sx, sy) = dctx.pt(*x, *y);
             if *selected {
-                let width = font.width(bytes);
+                let width = font.units_width(run, 0, run.len());
                 target.fill_rect(Rect::new(sx, sy, sx + width, sy + font.height), &gfx::Fill::Solid(sys_color(13)), gfx::R2_COPYPEN, (0, 0), dctx.mono);
             }
             if !font.truetype {
-                // The bitmap face, a character at a time (tabs to their stops).
+                // The bitmap face, a character at a time (tabs to their
+                // stops; what the code page lacks as '?').
                 let mut pen = sx;
-                for &byte in bytes {
+                for (index, byte) in crate::win32::unicode::ansi_per_unit(run).into_iter().enumerate() {
                     if byte != b'\t' {
                         gfx::draw_text(target, font.face, pen, sy, &[byte], *rgb, false);
                     }
-                    pen += font.advance(byte);
+                    pen += font.unit_advance(run, index);
                 }
             }
         }
@@ -1396,14 +1470,13 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     if font.truetype {
         // The TrueType face as ExtTextOut draws it, each piece of text
         // between tabs where it was measured.
-        for (x, y, bytes, rgb, _) in &runs {
+        for (x, y, run, rgb, _) in &runs {
             let mut pen = *x;
-            for piece in bytes.split(|&b| b == b'\t') {
+            for piece in run.split(|&u| u == u16::from(b'\t')) {
                 if !piece.is_empty() {
-                    let units = crate::win32::unicode::ansi_to_wide(piece);
-                    crate::win32::ttfont::draw_text_at(ctx, memory, hdc, pen, *y, &units, gfx::rgb_to_colorref(*rgb));
+                    crate::win32::ttfont::draw_text_at(ctx, memory, hdc, pen, *y, piece, gfx::rgb_to_colorref(*rgb));
                 }
-                pen += font.width(piece) + font.advance(b'\t');
+                pen += font.units_width(piece, 0, piece.len()) + font.advance(b'\t');
             }
         }
     }
@@ -1411,13 +1484,13 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
     // blinks over it, #630: `edit_place_caret`.)
 }
 
-fn edit_set_text(ctx: &ApiContext, hwnd: u32, text: Vec<u8>) {
+fn edit_set_text(ctx: &ApiContext, hwnd: u32, units: Vec<u16>) {
     let mut shared = ctx.shared.borrow_mut();
     if let Some(w) = shared.gui.window_mut(hwnd) {
         w.control.caret = 0;
         w.control.anchor = 0;
         w.control.scroll_line = 0;
-        w.text = text;
+        set_edit_units(w, units);
     }
     drop(shared);
     edit_sync_scroll(ctx, hwnd);
@@ -1427,7 +1500,7 @@ fn edit_replace(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hwnd: u32,
-    insert: &[u8],
+    insert: &[u16],
     notify: bool,
 ) {
     let changed = {
@@ -1435,7 +1508,8 @@ fn edit_replace(
         let Some(w) = shared.gui.window_mut(hwnd) else {
             return;
         };
-        let len = w.text.len();
+        let mut units = edit_units(w);
+        let len = units.len();
         let (a, b) = (w.control.anchor.min(len), w.control.caret.min(len));
         let (start, end) = (a.min(b), a.max(b));
         let limit = if w.control.limit == 0 {
@@ -1444,21 +1518,26 @@ fn edit_replace(
             w.control.limit as usize
         };
         let mut insert = insert.to_vec();
-        if w.style & 0x8 != 0 {
-            insert.make_ascii_uppercase();
-        }
-        if w.style & 0x10 != 0 {
-            insert.make_ascii_lowercase();
+        // ES_UPPERCASE, ES_LOWERCASE, ES_NUMBER.
+        if w.style & 0x18 != 0 {
+            for unit in insert.iter_mut() {
+                *unit = crate::win32::unicode::case_map(*unit, w.style & 0x8 != 0);
+            }
         }
         if w.style & 0x2000 != 0 {
-            insert.retain(|b| b.is_ascii_digit());
+            insert.retain(|&u| u < 0x80 && (u as u8).is_ascii_digit());
         }
         let room = limit.saturating_sub(len - (end - start));
         insert.truncate(room);
+        // (Not half a surrogate pair.)
+        if insert.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) && insert.len() == room {
+            insert.pop();
+        }
         if start == end && insert.is_empty() {
             false
         } else {
-            w.text.splice(start..end, insert.iter().copied());
+            units.splice(start..end, insert.iter().copied());
+            set_edit_units(w, units);
             w.control.caret = start + insert.len();
             w.control.anchor = w.control.caret;
             w.control.modified = true;
@@ -1512,6 +1591,7 @@ fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
         return;
     };
     let text = w.text.clone();
+    let units = edit_units(w);
     let caret = w.control.caret.min(text.len());
     let lines = window_edit_lines(&shared, w);
     let Some(w) = shared.gui.window_mut(hwnd) else {
@@ -1535,6 +1615,8 @@ fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
                 && text[caret - 2] == b'\r'
             {
                 caret - 2
+            } else if caret >= 2 && pair_at(&units, caret - 2) {
+                caret - 2
             } else {
                 caret.saturating_sub(1)
             }
@@ -1549,7 +1631,7 @@ fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
                     i += 1;
                 }
                 i
-            } else if caret < text.len() && text[caret] == b'\r' {
+            } else if (caret < text.len() && text[caret] == b'\r') || pair_at(&units, caret) {
                 (caret + 2).min(text.len())
             } else {
                 (caret + 1).min(text.len())
@@ -1706,26 +1788,31 @@ fn edit_window_proc(
         }
         WM_ERASEBKGND => 1,
         WM_SETTEXT => {
+            // (A W caller's text whole, #668.)
             let text = crate::kernel::memory::read_long_cstr(memory, lparam);
-            edit_set_text(ctx, hwnd, text);
+            let units = crate::win32::unicode::wide_arg(ctx, &text).unwrap_or_else(|| crate::win32::unicode::ansi_to_wide(&text));
+            edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
             notify_parent(ctx, memory, hwnd, EN_CHANGE);
             1
         }
         WM_GETTEXT => {
-            let text = ctx
+            let (text, units) = ctx
                 .shared
                 .borrow()
                 .gui
                 .window(hwnd)
-                .map(|w| w.text.clone())
+                .map(|w| (w.text.clone(), edit_units(w)))
                 .unwrap_or_default();
             if wparam == 0 {
                 return 0;
             }
-            let mut text = text;
+            let (mut text, mut units) = (text, units);
             text.truncate(wparam as usize - 1);
+            units.truncate(text.len());
             let _ = write_cstr(memory, lparam, &text);
+            // (The UTF-16 text for a W caller, #668.)
+            crate::win32::unicode::wide_reply(ctx, &text, &units);
             text.len() as u32
         }
         WM_GETTEXTLENGTH => ctx
@@ -1785,7 +1872,7 @@ fn edit_window_proc(
             if readonly && wparam != 0x03 && wparam != 0x01 {
                 return 0;
             }
-            let ch = wparam as u8;
+            let ch = char_unit(wparam);
             match ch {
                 0x08 => {
                     let empty_selection = ctx
@@ -1798,7 +1885,7 @@ fn edit_window_proc(
                     if empty_selection {
                         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                             let caret = w.control.caret.min(w.text.len());
-                            let back = if caret >= 2 && &w.text[caret - 2..caret] == b"\r\n" {
+                            let back = if caret >= 2 && (&w.text[caret - 2..caret] == b"\r\n" || pair_at(&edit_units(w), caret - 2)) {
                                 2
                             } else {
                                 1
@@ -1806,7 +1893,7 @@ fn edit_window_proc(
                             w.control.anchor = caret.saturating_sub(back);
                         }
                     }
-                    edit_replace(ctx, memory, hwnd, b"", true);
+                    edit_replace(ctx, memory, hwnd, &[], true);
                 }
                 0x0D => {
                     if multiline
@@ -1820,12 +1907,12 @@ fn edit_window_proc(
                                 .map(|p| !is_dialog(ctx, p))
                                 .unwrap_or(true))
                     {
-                        edit_replace(ctx, memory, hwnd, b"\r\n", true);
+                        edit_replace(ctx, memory, hwnd, &[0x0D, 0x0A], true);
                     }
                 }
                 0x09 => {
                     if multiline {
-                        edit_replace(ctx, memory, hwnd, b"\t", true);
+                        edit_replace(ctx, memory, hwnd, &[0x09], true);
                     }
                 }
                 0x03 => {
@@ -1871,7 +1958,7 @@ fn edit_window_proc(
                         if empty {
                             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                                 let caret = w.control.caret.min(w.text.len());
-                                let forward = if w.text[caret..].starts_with(b"\r\n") {
+                                let forward = if w.text[caret..].starts_with(b"\r\n") || pair_at(&edit_units(w), caret) {
                                     2
                                 } else {
                                     1
@@ -1879,7 +1966,7 @@ fn edit_window_proc(
                                 w.control.anchor = (caret + forward).min(w.text.len());
                             }
                         }
-                        edit_replace(ctx, memory, hwnd, b"", true);
+                        edit_replace(ctx, memory, hwnd, &[], true);
                     }
                 }
                 _ => {}
@@ -1981,7 +2068,7 @@ fn edit_window_proc(
             // where the handle says, #661.)
             let buffer = ctx.shared.borrow().heap.global_data(wparam).map_or(wparam, |(data, _)| data);
             let text = crate::kernel::memory::read_long_cstr(memory, buffer);
-            edit_set_text(ctx, hwnd, text);
+            edit_set_text(ctx, hwnd, crate::win32::unicode::ansi_to_wide(&text));
             redraw(ctx, hwnd);
             0
         }
@@ -2004,7 +2091,8 @@ fn edit_window_proc(
         }
         0x00C2 => {
             let text = crate::kernel::memory::read_long_cstr(memory, lparam);
-            edit_replace(ctx, memory, hwnd, &text, true);
+            let units = crate::win32::unicode::wide_arg(ctx, &text).unwrap_or_else(|| crate::win32::unicode::ansi_to_wide(&text));
+            edit_replace(ctx, memory, hwnd, &units, true);
             0
         }
         0x00C4 => {
@@ -2022,15 +2110,16 @@ fn edit_window_proc(
                 .read_bytes(lparam, 2)
                 .map(|b| u16::from_le_bytes([b[0], b[1]]))
                 .unwrap_or(0) as usize;
-            let text = ctx
+            let (text, units) = ctx
                 .shared
                 .borrow()
                 .gui
                 .window(hwnd)
-                .map(|w| w.text[start..end].to_vec())
+                .map(|w| (w.text[start..end].to_vec(), edit_units(w)[start..end].to_vec()))
                 .unwrap_or_default();
             let length = text.len().min(max);
             let _ = memory.write_bytes(lparam, &text[..length]);
+            crate::win32::unicode::wide_reply(ctx, &text[..length], &units[..length]);
             length as u32
         }
         0x00C5 => {
@@ -2202,14 +2291,15 @@ fn edit_window_proc(
                 shared.gui.window(hwnd).map(|w| {
                     let len = w.text.len();
                     let (a, b) = (w.control.anchor.min(len), w.control.caret.min(len));
-                    w.text[a.min(b)..a.max(b)].to_vec()
+                    edit_units(w)[a.min(b)..a.max(b)].to_vec()
                 })
             };
             if let Some(selected) = selected.filter(|s| !s.is_empty()) {
                 if style & 0x20 == 0 {
-                    crate::win32::clipboard::set_text(ctx, memory, hwnd, &selected);
+                    // CF_UNICODETEXT and its ANSI form (#668).
+                    crate::win32::clipboard::set_unicode_text(ctx, memory, hwnd, &selected);
                     if msg == 0x0300 && !readonly {
-                        edit_replace(ctx, memory, hwnd, b"", true);
+                        edit_replace(ctx, memory, hwnd, &[], true);
                     }
                 }
             }
@@ -2220,14 +2310,15 @@ fn edit_window_proc(
             if readonly {
                 return 0;
             }
-            if let Some(mut text) = crate::win32::clipboard::get_text(ctx, memory) {
+            // CF_UNICODETEXT: what the code page lacks too (#668).
+            if let Some(mut text) = crate::win32::clipboard::get_unicode_text(ctx, memory) {
                 // The text up to its terminating zero (the block holds it,
                 // and whatever the heap rounded it up with).
-                if let Some(end) = text.iter().position(|&b| b == 0) {
+                if let Some(end) = text.iter().position(|&u| u == 0) {
                     text.truncate(end);
                 }
                 if !multiline {
-                    if let Some(end) = text.iter().position(|b| *b == b'\r' || *b == b'\n') {
+                    if let Some(end) = text.iter().position(|&u| u == 0x0D || u == 0x0A) {
                         text.truncate(end);
                     }
                 }
@@ -2236,7 +2327,7 @@ fn edit_window_proc(
             0
         }
         0x0303 => {
-            edit_replace(ctx, memory, hwnd, b"", true);
+            edit_replace(ctx, memory, hwnd, &[], true);
             0
         }
         // WM_SETFONT: the font's margins (EC_USEFONTINFO), as Windows
@@ -5278,7 +5369,7 @@ fn file_dialog_command(
                     .map(|(t, _)| t.clone())
             });
             if let Some(name) = name {
-                edit_set_text(ctx, edit, name);
+                edit_set_text(ctx, edit, crate::win32::unicode::ansi_to_wide(&name));
                 redraw(ctx, edit);
             }
             if code == LBN_DBLCLK {
@@ -6156,6 +6247,238 @@ mod tests {
         edit_proc(&ctx, &mut memory, hwnd, 0x00B1, 1, 1);
         edit_proc(&ctx, &mut memory, hwnd, 0x0302, 0, 0);
         assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"aC:\\OTW\\CLIPWATCH.EXE");
+    }
+
+    // ── #668: the EDIT control keeps Unicode text ──────────────────────
+
+    const POLISH: &str = "Zażółć 😀";
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    /// An edit control whose messages reach the built-in procedure through
+    /// USER32 (SendMessageA/W, SetWindowTextW...).
+    fn sent_edit(ctx: &ApiContext, style: u32) -> u32 {
+        let hwnd = 0x240 + 4 * ctx.shared.borrow().gui.windows.len() as u32;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd, class: "Edit".into(), style, width: 200, height: 60, wndproc: EDIT_PROC, ..Default::default() });
+        hwnd
+    }
+
+    fn call_w(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+        crate::win32::unicode::dispatch(ctx, memory, "USER32.dll", name, args, 0).map_or(0, |o| o.value)
+    }
+
+    fn write_wide(memory: &mut Sparse, va: u32, text: &str) {
+        crate::win32::unicode::write_wide(memory, va, &units(text), true);
+    }
+
+    fn read_wide(memory: &mut Sparse, va: u32) -> String {
+        String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, va))
+    }
+
+    fn kept(ctx: &ApiContext, hwnd: u32) -> String {
+        String::from_utf16_lossy(&edit_units(ctx.shared.borrow().gui.window(hwnd).unwrap()))
+    }
+
+    /// WM_SETTEXT and WM_GETTEXT from a W caller (SendMessageW,
+    /// SetWindowTextW, GetWindowTextW): the characters the code page lacks
+    /// come back whole; the ANSI text and its length have one byte a
+    /// UTF-16 unit ('?' for what the code page lacks), as an ANSI caller
+    /// sees it.
+    #[test]
+    fn an_edit_keeps_what_a_w_caller_gives_it_whole() {
+        let ctx = with_controls();
+        let mut memory = Sparse::default();
+        let hwnd = sent_edit(&ctx, 0);
+        write_wide(&mut memory, 0x2_3000, POLISH);
+        call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, WM_SETTEXT, 0, 0x2_3000]);
+        assert_eq!(kept(&ctx, hwnd), POLISH);
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"Za?\xf3?? ??", "one ANSI byte a unit");
+        assert_eq!(call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, WM_GETTEXT, 64, 0x2_4000]), 9);
+        assert_eq!(read_wide(&mut memory, 0x2_4000), POLISH);
+        assert_eq!(call_w(&ctx, &mut memory, "GetWindowTextLengthW", &[hwnd]), 9);
+        // (No stale text for the next W caller.)
+        assert!(ctx.shared.borrow().gui.wide_arg.is_none());
+
+        write_wide(&mut memory, 0x2_3000, "Gęślą jaźń");
+        call_w(&ctx, &mut memory, "SetWindowTextW", &[hwnd, 0x2_3000]);
+        assert_eq!(kept(&ctx, hwnd), "Gęślą jaźń");
+        assert_eq!(call_w(&ctx, &mut memory, "GetWindowTextW", &[hwnd, 0x2_5000, 64]), 10);
+        assert_eq!(read_wide(&mut memory, 0x2_5000), "Gęślą jaźń");
+        // GetWindowTextW cut to the buffer.
+        call_w(&ctx, &mut memory, "GetWindowTextW", &[hwnd, 0x2_5100, 4]);
+        assert_eq!(read_wide(&mut memory, 0x2_5100), "Gęś");
+
+        // An ANSI caller gets the code page's form.
+        let _ = memory.write_bytes(0x2_6000, &[0; 64]);
+        user::send(&ctx, &mut memory, hwnd, WM_GETTEXT, 64, 0x2_6000);
+        assert_eq!(read_cstr(&mut memory, 0x2_6000), b"G??l? ja??");
+        // An ANSI caller's text through the code page (a W caller reads
+        // its quotation mark as such).
+        let _ = memory.write_bytes(0x2_6000, b"5 \x92\0");
+        user::send(&ctx, &mut memory, hwnd, WM_SETTEXT, 0, 0x2_6000);
+        assert_eq!(kept(&ctx, hwnd), "5 \u{2019}");
+        call_w(&ctx, &mut memory, "GetWindowTextW", &[hwnd, 0x2_5000, 64]);
+        assert_eq!(read_wide(&mut memory, 0x2_5000), "5 \u{2019}");
+    }
+
+    /// A Unicode program's own window procedure in between (WinForms'
+    /// TextBox: SendMessageW to its window, its procedure given the text
+    /// as UTF-16, CallWindowProcW on to the built-in EDIT): OTW's USER32
+    /// passes the text on as ANSI at each step, and the edit still gets
+    /// the UTF-16 text the outermost W caller gave, and gives its UTF-16
+    /// text back out through each step.
+    #[test]
+    fn text_passes_whole_through_a_unicode_procedure_to_the_edit_and_back() {
+        use crate::win32::unicode::convert_message;
+        let ctx = with_controls();
+        let mut memory = Sparse::default();
+        let hwnd = sent_edit(&ctx, 0);
+        write_wide(&mut memory, 0x2_3000, POLISH);
+        // SendMessageW -> (ANSI) -> the program's W procedure -> CallWindowProcW -> (ANSI) -> EDIT.
+        let mut seen = String::new();
+        convert_message(&ctx, &mut memory, false, hwnd, WM_SETTEXT, 0, 0x2_3000, |memory, wparam, ansi| {
+            convert_message(&ctx, memory, true, hwnd, WM_SETTEXT, wparam, ansi, |memory, wparam, wide| {
+                seen = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(memory, wide));
+                convert_message(&ctx, memory, false, hwnd, WM_SETTEXT, wparam, wide, |memory, wparam, ansi| edit_proc(&ctx, memory, hwnd, WM_SETTEXT, wparam, ansi))
+            })
+        });
+        assert_eq!(seen, POLISH, "the program's procedure sees the text whole");
+        assert_eq!(kept(&ctx, hwnd), POLISH);
+        assert!(ctx.shared.borrow().gui.wide_arg.is_none());
+
+        // GetWindowTextW -> (ANSI) -> W procedure -> CallWindowProcW -> (ANSI) -> EDIT, and back.
+        let got = convert_message(&ctx, &mut memory, false, hwnd, WM_GETTEXT, 64, 0x2_4000, |memory, wparam, ansi| {
+            convert_message(&ctx, memory, true, hwnd, WM_GETTEXT, wparam, ansi, |memory, wparam, wide| {
+                convert_message(&ctx, memory, false, hwnd, WM_GETTEXT, wparam, wide, |memory, wparam, ansi| edit_proc(&ctx, memory, hwnd, WM_GETTEXT, wparam, ansi))
+            })
+        });
+        assert_eq!(got, 9);
+        assert_eq!(read_wide(&mut memory, 0x2_4000), POLISH);
+    }
+
+    /// Typing: WM_CHAR's UTF-16 units (the keyboard's, a Unicode
+    /// window's), a surrogate pair as its two halves; Backspace, Delete
+    /// and the arrows take a pair as one character. 0x80-0x9F are an
+    /// ANSI program's code page bytes (its curly quotation marks).
+    #[test]
+    fn an_edit_takes_typed_unicode_characters_and_pairs_as_one() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = edit_with_font(&ctx, &mut memory, 0, 200, 20, 0, b"");
+        for unit in units("Zażółć 😀") {
+            edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, u32::from(unit), 1);
+        }
+        assert_eq!(kept(&ctx, hwnd), POLISH);
+        // 'ă' (U+0103) is a letter, not Ctrl+C.
+        edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x0103, 1);
+        edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x92, 1);
+        assert_eq!(kept(&ctx, hwnd), "Zażółć 😀ă\u{2019}");
+        edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x08, 1);
+        edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x08, 1);
+        edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, 0x08, 1);
+        assert_eq!(kept(&ctx, hwnd), "Zażółć ", "Backspace takes the emoji's two halves");
+        for unit in units("😀x") {
+            edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, u32::from(unit), 1);
+        }
+        // Home, then Right over "Zażółć " and the emoji in one step.
+        edit_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x24, 0);
+        for _ in 0..8 {
+            edit_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x27, 0);
+        }
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().control.caret, 9);
+        edit_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x25, 0);
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().control.caret, 7);
+        edit_proc(&ctx, &mut memory, hwnd, WM_KEYDOWN, 0x2E, 0);
+        assert_eq!(kept(&ctx, hwnd), "Zażółć x", "Delete takes the pair");
+    }
+
+    /// The clipboard: WM_PASTE takes CF_UNICODETEXT whole; WM_COPY and
+    /// WM_CUT put CF_UNICODETEXT there (and its ANSI form for CF_TEXT
+    /// readers).
+    #[test]
+    fn an_edit_pastes_and_copies_unicode_text_whole() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = edit_with_font(&ctx, &mut memory, 0, 200, 20, 0, b"[]");
+        crate::win32::clipboard::set_unicode_text(&ctx, &mut memory, 0, &units("Zażółć gęślą jaźń 😀\r\nsecond line"));
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B1, 1, 1);
+        edit_proc(&ctx, &mut memory, hwnd, 0x0302, 0, 0);
+        assert_eq!(kept(&ctx, hwnd), "[Zażółć gęślą jaźń 😀]", "a single-line field takes the first line");
+
+        crate::win32::clipboard::set_text(&ctx, &mut memory, 0, b"other");
+        // Select "gęślą jaźń 😀" and copy it.
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B1, 8, 21);
+        edit_proc(&ctx, &mut memory, hwnd, 0x0301, 0, 0);
+        assert_eq!(crate::win32::clipboard::get_unicode_text(&ctx, &mut memory), Some(units("gęślą jaźń 😀")));
+        assert_eq!(crate::win32::clipboard::get_text(&ctx, &mut memory).map(|t| t[..5].to_vec()), Some(b"g??l?".to_vec()));
+        // Cut, then paste back.
+        edit_proc(&ctx, &mut memory, hwnd, 0x0300, 0, 0);
+        assert_eq!(kept(&ctx, hwnd), "[Zażółć ]");
+        edit_proc(&ctx, &mut memory, hwnd, 0x0302, 0, 0);
+        assert_eq!(kept(&ctx, hwnd), "[Zażółć gęślą jaźń 😀]");
+    }
+
+    /// An ANSI program's edit keeps its bytes as they were: text set and
+    /// read back through WM_SETTEXT/WM_GETTEXT, EM_REPLACESEL and EM_GETLINE
+    /// unchanged, every code page byte included.
+    #[test]
+    fn an_ansi_edit_keeps_its_bytes() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let bytes: Vec<u8> = (0x20..=0xFFu8).collect();
+        // (Multiline, scrolling sideways: one line.)
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x4 | 0x80, 400, 60, 0, &bytes);
+        let end = bytes.len() as u32;
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B1, end, end);
+        let _ = memory.write_bytes(0x2_5000, b"\x80\x9c!\0");
+        edit_proc(&ctx, &mut memory, hwnd, 0x00C2, 0, 0x2_5000);
+        let mut expected = bytes.clone();
+        expected.extend_from_slice(b"\x80\x9c!");
+        assert_eq!(edit_proc(&ctx, &mut memory, hwnd, WM_GETTEXT, 1000, 0x2_6000) as usize, expected.len());
+        assert_eq!(read_cstr(&mut memory, 0x2_6000), expected);
+        let _ = memory.write_bytes(0x2_7000, &500u16.to_le_bytes());
+        let length = edit_proc(&ctx, &mut memory, hwnd, 0x00C4, 0, 0x2_7000) as usize;
+        assert_eq!(memory.read_bytes(0x2_7000, length).unwrap(), expected);
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, expected);
+    }
+
+    /// EM_GETLINE and EM_REPLACESEL from a W caller: UTF-16 whole.
+    #[test]
+    fn em_getline_and_em_replacesel_pass_unicode_text_whole() {
+        let ctx = with_controls();
+        let mut memory = Sparse::default();
+        let hwnd = sent_edit(&ctx, 0x4);
+        write_wide(&mut memory, 0x2_3000, "Zażółć\r\njaźń 😀");
+        call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, WM_SETTEXT, 0, 0x2_3000]);
+        let _ = memory.write_bytes(0x2_4000, &64u16.to_le_bytes());
+        let length = call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, 0x00C4, 1, 0x2_4000]);
+        assert_eq!(length, 7);
+        let line: Vec<u16> = memory.read_bytes(0x2_4000, 14).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16_lossy(&line), "jaźń 😀");
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B1, 0, 0);
+        write_wide(&mut memory, 0x2_3000, "Żółw ");
+        call_w(&ctx, &mut memory, "SendMessageW", &[hwnd, 0x00C2, 0, 0x2_3000]);
+        assert_eq!(kept(&ctx, hwnd), "Żółw Zażółć\r\njaźń 😀");
+    }
+
+    /// The edit draws and measures the characters the code page lacks in
+    /// its TrueType font: a character wider than '?' moves the caret
+    /// further.
+    #[test]
+    fn an_edit_measures_unicode_characters_in_its_truetype_font() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let Some((handle, font)) = dejavu(&ctx) else { return };
+        let hwnd = edit_with_font(&ctx, &mut memory, 0, 300, 30, handle, b"");
+        for unit in units("Ж?") {
+            edit_proc(&ctx, &mut memory, hwnd, WM_CHAR, u32::from(unit), 1);
+        }
+        let x = |memory: &mut Sparse, index: u32| edit_proc(&ctx, memory, hwnd, 0x00D6, index, 0) as u16 as i32;
+        let (zhe, question) = (x(&mut memory, 1) - x(&mut memory, 0), font.char_advance(u32::from('?')));
+        assert_eq!(zhe, font.char_advance(0x416), "Ж measured as itself");
+        assert_ne!(zhe, question);
     }
 
     fn dejavu(ctx: &ApiContext) -> Option<(u32, crate::win32::ttfont::Font)> {

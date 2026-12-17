@@ -2457,6 +2457,14 @@ pub fn create_window(
             } else {
                 Vec::new()
             },
+            // (CreateWindowExW's text whole, #668.)
+            control: crate::win32::ControlState {
+                wide: match &shared.gui.wide_arg {
+                    Some((ansi, units)) if is_edit && *ansi == params.title => units.clone(),
+                    _ => Vec::new(),
+                },
+                ..Default::default()
+            },
             ..GuestWindow::default()
         };
         if child {
