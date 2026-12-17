@@ -355,6 +355,17 @@ impl ArchProcess for Arch {
         regs.fx[at + 8..at + 16].fill(0);
     }
 
+    /// x64: XMM0. 32-bit: ST0, which FXSAVE stores at byte 32 (the
+    /// registers in stack order), rounded to a double.
+    fn float_result(regs: &UserRegs, x64: bool) -> u64 {
+        if x64 {
+            return Self::xmm(regs, 0);
+        }
+        let mut st0 = [0u8; 10];
+        st0.copy_from_slice(&regs.fx[32..42]);
+        otw_vm::kernel::memory::f80_to_f64(st0).to_bits()
+    }
+
     fn to_registers(r: &UserRegs) -> Registers {
         Registers {
             eax: r.rax as u32,

@@ -113,6 +113,11 @@ pub(crate) trait ArchProcess {
     fn float_args(args: &[u64], floats: &[bool], x64: bool) -> (Vec<u64>, Vec<(usize, u64)>);
     /// Vector register `index`'s low 64 bits set to `bits` (the rest 0).
     fn set_vector(regs: &mut UserRegs, index: usize, bits: u64);
+    /// Where a call's floating-point result is, as a double's bits (or a
+    /// float's in the low 32): XMM0 (D0); a 32-bit x86 call's, ST0
+    /// rounded to a double (the callee pushed it on the x87 stack; the
+    /// caller's registers, its x87 stack among them, are put back after).
+    fn float_result(regs: &UserRegs, x64: bool) -> u64;
     fn to_registers(regs: &UserRegs) -> Registers;
     fn to_full_registers(regs: &UserRegs) -> FullRegisters;
     fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb: u64, with_pc: bool);
@@ -1550,8 +1555,8 @@ impl Runner {
     }
 
     /// A call with floating-point arguments besides (vector register,
-    /// bits): what it returned, and the low 64 bits of its first vector
-    /// register (XMM0, V0: a floating-point result).
+    /// bits): what it returned, and its floating-point result
+    /// (`ArchProcess::float_result`: XMM0, V0, or a 32-bit call's ST0).
     fn call_vector(&self, caller: &UserRegs, function: u64, args: &[u64], vectors: &[(usize, u64)], ebp: Option<u64>, ecx: Option<u64>) -> Option<(u64, u64)> {
         if self.levels.borrow().len() >= MAX_DEPTH {
             return None;
@@ -1585,7 +1590,7 @@ impl Runner {
                 }
                 None
             }
-            Stop::Returned(value) => Some((value, Arch::xmm(&regs, 0))),
+            Stop::Returned(value) => Some((value, Arch::float_result(&regs, self.x64))),
             _ => None,
         }
     }

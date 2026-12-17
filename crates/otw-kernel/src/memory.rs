@@ -758,7 +758,51 @@ impl GuestMemory for TestWindow {
 /// The piece `GuestMemory::fill_bytes_at` writes at a time: 64 KiB.
 pub const FILL_PIECE: usize = 64 << 10;
 
-/// Minimal guest-memory view available to API handlers.
+/// An x87 80-bit extended value (ST0 as `FSTP TBYTE` stores it: the 64-bit
+/// significand with its integer bit, then the sign and 15-bit exponent)
+/// as the nearest double, rounded as `FSTP QWORD` rounds it by default (to
+/// nearest, ties to even): what a 32-bit function returning `float` or
+/// `double` left on the x87 stack ([`GuestMemory::call_guest_float`]).
+pub fn f80_to_f64(bytes: [u8; 10]) -> f64 {
+    let mantissa = u64::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);
+    let top = u16::from_le_bytes([bytes[8], bytes[9]]);
+    let sign = u64::from(top >> 15) << 63;
+    let exponent = i32::from(top & 0x7FFF);
+    if exponent == 0x7FFF {
+        // Infinity (no fraction under the integer bit), or a NaN (quiet,
+        // its payload's top bits kept).
+        let fraction = mantissa << 1;
+        return f64::from_bits(sign | 0x7FF0_0000_0000_0000 | if fraction == 0 { 0 } else { 0x0008_0000_0000_0000 | fraction >> 12 });
+    }
+    if mantissa == 0 {
+        return f64::from_bits(sign);
+    }
+    // value = mantissa * 2^(exponent - 16383 - 63) (a denormal's exponent
+    // counts as 1), normalized so that bit 63 is set.
+    let shifted = mantissa.leading_zeros() as i32;
+    let m = mantissa << shifted;
+    let e = exponent.max(1) - 16383 - 63 - shifted;
+    // The significand bits a double keeps: 53, fewer as a subnormal.
+    let lead = e + 63;
+    let keep = if lead >= -1022 { 53 } else { 53 - (-1022 - lead) };
+    let drop = (64 - keep) as u32;
+    let wide = u128::from(m);
+    let mut q = if drop >= 128 { 0 } else { wide >> drop };
+    if drop < 128 {
+        let rest = wide & ((1u128 << drop) - 1);
+        let half = 1u128 << (drop - 1);
+        if rest > half || rest == half && q & 1 == 1 {
+            q += 1;
+        }
+    }
+    // q * 2^(e + drop): exact (2^1024 rounds to infinity), or infinity
+    // past the largest double's exponent.
+    let scale = e + drop as i32;
+    let pow2 = |k: i32| if k >= -1022 { f64::from_bits(((k + 1023) as u64) << 52) } else { f64::from_bits(1u64 << (k + 1074)) };
+    let magnitude = if lead > 1023 { f64::INFINITY } else { q as f64 * pow2(scale) };
+    f64::from_bits(sign | magnitude.to_bits())
+}
+
 /// A call's arguments as AAPCS64 places them
 /// ([`GuestMemory::call_guest_float`]): the integer ones (X0-X7, then the
 /// stack) and the floating-point ones (V0-V7), each in its order.
@@ -775,6 +819,7 @@ pub fn split_arm64_args(args: &[u64], floats: &[bool]) -> (Vec<u64>, Vec<u64>) {
     (integers, vectors)
 }
 
+/// Minimal guest-memory view available to API handlers.
 pub trait GuestMemory {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>>;
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()>;
@@ -1040,8 +1085,10 @@ pub trait GuestMemory {
     /// stack like any value); ARM64, V0-V7 in their order, apart from the
     /// integer ones. A 32-bit call has them on the stack as any value.
     /// Returns RAX (X0, EAX) and the low 64 bits of XMM0 (V0), where a
-    /// floating-point result is. Views that cannot set those registers
-    /// call nothing when a float is marked.
+    /// floating-point result is; for a 32-bit call, ST0 (where its
+    /// `float` or `double` result is) rounded to a double's bits
+    /// ([`f80_to_f64`]), the x87 stack left as it was before. Views that
+    /// cannot set those registers call nothing when a float is marked.
     fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
         if floats.iter().any(|&float| float) {
             return None;
@@ -1676,6 +1723,55 @@ mod tests {
         assert_eq!(integers, vec![0x1000, 7]);
         assert_eq!(vectors, vec![2.5f64.to_bits(), u64::from(1.5f32.to_bits())]);
         assert_eq!(split_arm64_args(&[1, 2], &[]), (vec![1, 2], Vec::new()));
+    }
+
+    /// The 80-bit form of `value` (exact for any double).
+    fn f80(value: f64) -> [u8; 10] {
+        let bits = value.to_bits();
+        let sign = (bits >> 63) as u16;
+        let exponent = ((bits >> 52) & 0x7FF) as i32;
+        let fraction = bits & 0x000F_FFFF_FFFF_FFFF;
+        let (top, mantissa) = match exponent {
+            0 if fraction == 0 => (0, 0),
+            0 => {
+                let shift = fraction.leading_zeros() - 11;
+                ((-1022 - shift as i32 + 16383) as u16, (fraction << shift) << 11)
+            }
+            0x7FF => (0x7FFF, 1 << 63 | fraction << 11),
+            _ => ((exponent - 1023 + 16383) as u16, 1 << 63 | fraction << 11),
+        };
+        let mut bytes = [0u8; 10];
+        bytes[..8].copy_from_slice(&mantissa.to_le_bytes());
+        bytes[8..].copy_from_slice(&(sign << 15 | top).to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn st0_reads_back_as_the_nearest_double() {
+        // #623: a 32-bit method's float or double result, on the x87
+        // stack. Doubles and floats come back exactly, signs and zeros,
+        // infinities and NaNs as they are, subnormals too.
+        for value in [2.5, -2.5, 8.0, 0.1, 1.0 / 3.0, f64::from(0.1f32), f64::MAX, f64::MIN_POSITIVE, 5e-324, 1.5e-310, 0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(f80_to_f64(f80(value)).to_bits(), value.to_bits(), "{value:e}");
+        }
+        assert!(f80_to_f64(f80(f64::NAN)).is_nan());
+        // 1/3 in full 64-bit precision (0xAAAA...AB): rounded to the
+        // nearest double, as FSTP QWORD gives it.
+        let third = [0xAB, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xFD, 0x3F];
+        assert_eq!(f80_to_f64(third), 1.0 / 3.0);
+        // Halfway between two doubles: to the even one. 1 + 2^-53 -> 1;
+        // 1 + 3 * 2^-53 -> 1 + 2^-51.
+        let one = |low: u64| {
+            let mut b = [0u8; 10];
+            b[..8].copy_from_slice(&(1u64 << 63 | low).to_le_bytes());
+            b[8..].copy_from_slice(&0x3FFFu16.to_le_bytes());
+            b
+        };
+        assert_eq!(f80_to_f64(one(1 << 10)), 1.0);
+        assert_eq!(f80_to_f64(one(3 << 10)), 1.0 + f64::EPSILON * 2.0);
+        // Beyond a double's range: infinity; below it: zero.
+        assert_eq!(f80_to_f64([0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x43]), f64::INFINITY);
+        assert_eq!(f80_to_f64([0, 0, 0, 0, 0, 0, 0, 0x80, 0x00, 0x80]).to_bits(), (-0.0f64).to_bits());
     }
 
     #[test]

@@ -1660,7 +1660,10 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     /// as well as its integer register (the callee reads the one its
     /// prototype names); the result's floating-point half from XMM0. (The
     /// vector registers are volatile across a call: not restored.) A
-    /// 32-bit call has them on the stack like any other value.
+    /// 32-bit call has them on the stack like any other value, and its
+    /// floating-point result is ST0, which the callee pushed on the x87
+    /// stack: read, then popped by putting the stack's top and tags back
+    /// as they were, as the caller's FSTP would.
     fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
         let x64 = self.run.is_some_and(|run| run.borrow().x64);
         if x64 {
@@ -1672,9 +1675,16 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
                     self.uc.reg_write_long(*register, &value).ok()?;
                 }
             }
+            let value = self.call_guest_full(func, args, None, None)?;
+            return Some((value, self.xmm(0)));
         }
-        let value = self.call_guest_full(func, args, None, None)?;
-        Some((value, if x64 { self.xmm(0) } else { 0 }))
+        let status = self.uc.reg_read(Reg::FPSW).ok()?;
+        let tags = self.uc.reg_read(Reg::FPTAG).ok()?;
+        let value = self.call_guest_full(func, args, None, None);
+        let st0 = self.uc.reg_read_long(Reg::ST0).ok().and_then(|bytes| <[u8; 10]>::try_from(&bytes[..]).ok()).map_or(0, |bytes| memory::f80_to_f64(bytes).to_bits());
+        let _ = self.uc.reg_write(Reg::FPSW, status);
+        let _ = self.uc.reg_write(Reg::FPTAG, tags);
+        Some((value?, st0))
     }
 
 
@@ -4654,6 +4664,48 @@ mod tests {
         assert_eq!(memory.call_guest_float(CODE, &args, &[false, true, false, true]), Some((0x1234, 8.0f64.to_bits())));
         // The caller's registers as they were.
         assert_eq!((uc.reg_read(Reg::RSP).unwrap(), uc.reg_read(Reg::RBX).unwrap()), (STACK + 0x8000, 0x5555));
+        process.space.detach(cursor);
+    }
+
+    /// #623: a call OTW makes into 32-bit code that returns a `double`
+    /// (ITypeInfo::Invoke of an automation method without an HRESULT):
+    /// the arguments on the stack, the result on the x87 stack, read from
+    /// ST0 and popped, so that nine calls in a row (past the stack's eight
+    /// registers) each give it back.
+    #[test]
+    fn a_32_bit_call_gives_back_st0_and_leaves_the_x87_stack_as_it_was() {
+        const CODE: u64 = 0x0040_0000;
+        const STACK: u64 = 0x0050_0000;
+        let process = ProcessShared::new(false);
+        let mut uc = thread_cpu(false).unwrap();
+        let state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        let cursor = process.space.attach(&mut uc);
+        state.borrow_mut().cursor = Some(cursor);
+        let flags = state.borrow().flags.clone();
+        process.space.register(cursor, uc.get_handle() as usize, flags);
+        map_in(&mut uc, &state, CODE, 0x1000).unwrap();
+        map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
+        // double __stdcall f(void *this, double by, long n, float plus):
+        // by * n + plus, EAX = this. fld qword [esp+8]; fild dword
+        // [esp+16]; fmulp; fadd dword [esp+20]; mov eax, [esp+4]; ret 20
+        let code = [0xDD, 0x44, 0x24, 0x08, 0xDB, 0x44, 0x24, 0x10, 0xDE, 0xC9, 0xD8, 0x44, 0x24, 0x14, 0x8B, 0x44, 0x24, 0x04, 0xC2, 0x14, 0x00];
+        uc.mem_write(CODE, &code).unwrap();
+        uc.reg_write(Reg::ESP, STACK + 0x8000).unwrap();
+        uc.reg_write(Reg::EBX, 0x5555).unwrap();
+        // The x87 stack empty, as FNINIT leaves it (a program's start).
+        uc.reg_write(Reg::FPTAG, 0xFFFF).unwrap();
+        let before = (uc.reg_read(Reg::FPSW).unwrap(), uc.reg_read(Reg::FPTAG).unwrap());
+        let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
+        let by = 2.5f64.to_bits();
+        for n in 1..=9u64 {
+            let args = [0x1234, by & 0xFFFF_FFFF, by >> 32, n, u64::from(0.5f32.to_bits())];
+            let expected = 2.5 * n as f64 + 0.5;
+            assert_eq!(memory.call_guest_float(CODE, &args, &[]), Some((0x1234, expected.to_bits())), "call {n}");
+        }
+        // The caller's registers and x87 stack as they were: its top
+        // where it was, every register empty again.
+        assert_eq!((uc.reg_read(Reg::ESP).unwrap(), uc.reg_read(Reg::EBX).unwrap()), (STACK + 0x8000, 0x5555));
+        assert_eq!((uc.reg_read(Reg::FPSW).unwrap() & 0x3800, uc.reg_read(Reg::FPTAG).unwrap()), (before.0 & 0x3800, before.1));
         process.space.detach(cursor);
     }
 

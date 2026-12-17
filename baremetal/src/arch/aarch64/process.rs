@@ -318,6 +318,11 @@ impl ArchProcess for Arch {
         register[8..].fill(0);
     }
 
+    /// AAPCS64: D0, the low 64 bits of V0.
+    fn float_result(regs: &UserRegs, _x64: bool) -> u64 {
+        Self::xmm(regs, 0)
+    }
+
     fn to_registers(r: &UserRegs) -> Registers {
         Registers {
             eax: r.x[0] as u32,
