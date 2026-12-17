@@ -14,6 +14,12 @@ command line:
 - `r` starts `C:\\OTW\\SPAWN.EXE w` and exits at once (0; 1 when it could not
   start it): the program it started runs on.
 - `w` sleeps 3 seconds and exits with 0.
+- `s` spins for good, calling GetTickCount again and again (with the
+  bare-metal kernel's OTW_TEST_SPIN=GetTickCount, the first call itself
+  loops for good inside OTW's code: #572).
+- `t` starts `C:\\OTW\\SPAWN.EXE s`, lets it spin half a second, ends it
+  with TerminateProcess(child, 42), waits for it and exits with its exit
+  code (42; 1 when it could not start it).
 """
 
 from pathlib import Path
@@ -34,6 +40,7 @@ CODE = 0x000
 CHILD_LINE = 0x400
 WAITER_LINE = 0x420
 MESSAGE = 0x440
+SPINNER_LINE = 0x460
 SECURITY = 0x480    # SECURITY_ATTRIBUTES: inheritable
 STARTUP = 0x490     # STARTUPINFO with standard handles
 PLAIN = 0x4E0       # STARTUPINFO without
@@ -49,6 +56,7 @@ IMPORTS = 0x800
 FUNCTIONS = [
     "GetCommandLineA", "GetStdHandle", "WriteFile", "ExitProcess", "CreatePipe", "SetHandleInformation",
     "CreateProcessA", "CloseHandle", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess", "Sleep",
+    "TerminateProcess", "GetTickCount",
 ]
 TEXT = b"hello from the child\r\n"
 
@@ -122,6 +130,10 @@ def build_code() -> bytes:
     c.jump(b"\x0f\x84", "runner")
     c.emit(b"\x3c" + b"w")
     c.jump(b"\x0f\x84", "waiter")
+    c.emit(b"\x3c" + b"s")
+    c.jump(b"\x0f\x84", "spinner")
+    c.emit(b"\x3c" + b"t")
+    c.jump(b"\x0f\x84", "terminator")
 
     # The parent: the child's output through a pipe.
     c.call("CreatePipe", va(READ_END), va(WRITE_END), va(SECURITY), 0)
@@ -176,6 +188,24 @@ def build_code() -> bytes:
     c.emit(b"\x4b")                                 # dec ebx
     c.jump(b"\x0f\x85", "sleep")                    # jne sleep
     c.call("ExitProcess", 0)
+
+    # A program that never ends of itself (#572).
+    c.label("spinner")
+    c.call("GetTickCount")
+    c.jump(b"\xe9", "spinner")
+
+    # End a spinning program from outside (#572).
+    c.label("terminator")
+    c.call("CreateProcessA", 0, va(SPINNER_LINE), 0, 0, 0, 0, 0, 0, va(PLAIN), va(INFO))
+    c.emit(b"\x85\xc0")                             # test eax, eax
+    c.jump(b"\x0f\x84", "no_child")
+    c.call("Sleep", 500)
+    c.call("TerminateProcess", va(INFO), 42, at=(0,))
+    c.call("WaitForSingleObject", va(INFO), 0xFFFFFFFF, at=(0,))
+    c.call("GetExitCodeProcess", va(INFO), va(EXIT), at=(0,))
+    c.call("ExitProcess", va(EXIT), at=(0,))
+    c.label("no_child")
+    c.call("ExitProcess", 1)
     return c.finish()
 
 
@@ -184,7 +214,7 @@ def build_section() -> bytes:
     code = build_code()
     assert len(code) <= CHILD_LINE, len(code)
     s[CODE:CODE + len(code)] = code
-    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT)]:
+    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0")]:
         s[offset:offset + len(text)] = text
     s[SECURITY:SECURITY + 12] = struct.pack("<III", 12, 0, 1)
     s[STARTUP:STARTUP + 4] = u32(68)

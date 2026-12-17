@@ -210,6 +210,30 @@ void start(void) {
         }
         ExitProcess(0);
     }
+    if (last == 's') {
+        /* Never ends of itself (#572). */
+        for (;;) {
+            GetTickCount();
+        }
+    }
+    if (last == 't') {
+        /* Ends a spinning program from outside (#572). */
+        char spinner_cmd[] = "C:\\OTW\\SPAWN.EXE s";
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        memset(&si, 0, sizeof(si));
+        memset(&pi, 0, sizeof(pi));
+        si.cb = sizeof(si);
+        if (!CreateProcessA(NULL, spinner_cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            ExitProcess(1);
+        }
+        Sleep(500);
+        TerminateProcess(pi.hProcess, 42);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        ExitProcess(code);
+    }
 
     SECURITY_ATTRIBUTES sa;
     sa.nLength = sizeof(sa);

@@ -162,6 +162,37 @@ fn a_panic_in_a_childs_call_ends_the_child_not_the_run() {
     assert!(stdout.contains(&format!("guest exited with status {status:#010x}")), "{stdout}\n{stderr}");
 }
 
+#[test]
+fn a_program_ends_a_child_that_never_ends_of_itself() {
+    // #572: SPAWN.EXE `t` starts `SPAWN.EXE s`, which calls GetTickCount
+    // in a loop for good, lets it run half a second and ends it with
+    // TerminateProcess(child, 42); its wait for the child returns and the
+    // child's exit code is 42. (On bare metal OTW_TEST_SPIN=GetTickCount
+    // makes the call itself loop inside OTW's code: the kernel then gives
+    // the child up and stops its thread where the timer finds it.)
+    let drive = drive::own("spawn-vm").join("terminate");
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
+    let started = Instant::now();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(drive.join("OTW/SPAWN.EXE"))
+        .args(["--args", "t"])
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .env_remove("OTW_INPUT")
+        .env_remove("OTW_IDLE_EXIT")
+        .output()
+        .expect("otw-vm runs");
+    let elapsed = started.elapsed();
+    let _ = fs::remove_dir_all(&drive);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "otw-vm failed ({:?}): {stderr}", output.status);
+    assert!(stdout.contains("guest exited with status 0x0000002a"), "{stdout}\n{stderr}");
+    assert!(elapsed.as_secs_f32() < 20.0, "the run took {elapsed:?}: the child was not ended");
+}
+
 /// The bare-metal kernel's heap refuses a block too large to give, where
 /// Linux would promise it: the runner here does too (#348).
 #[global_allocator]
