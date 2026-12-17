@@ -33,8 +33,21 @@ pub struct Entry {
     right: u32,
     child: u32,
     pub clsid: [u8; 16],
+    /// A storage's user-defined flags (IStorage::SetStateBits).
+    pub state_bits: u32,
+    /// A storage's creation and modification times (FILETIMEs; 0 for
+    /// none, and always for a stream).
+    pub ctime: u64,
+    pub mtime: u64,
     start: u32,
     pub size: u64,
+}
+
+impl Entry {
+    /// What a storage keeps beside its name and children.
+    pub fn meta(&self) -> Meta {
+        Meta { clsid: self.clsid, state_bits: self.state_bits, ctime: self.ctime, mtime: self.mtime }
+    }
 }
 
 /// A compound file in memory.
@@ -127,6 +140,9 @@ impl Cfb {
                 right: u32_at(record, 72),
                 child: u32_at(record, 76),
                 clsid,
+                state_bits: u32_at(record, 96),
+                ctime: u32_at(record, 100) as u64 | (u32_at(record, 104) as u64) << 32,
+                mtime: u32_at(record, 108) as u64 | (u32_at(record, 112) as u64) << 32,
                 start: u32_at(record, 116),
                 size,
             });
@@ -243,11 +259,28 @@ impl Cfb {
     }
 }
 
+/// What a storage keeps beside its name and what it holds: its CLSID,
+/// state bits and creation and modification times (FILETIMEs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Meta {
+    pub clsid: [u8; 16],
+    pub state_bits: u32,
+    pub ctime: u64,
+    pub mtime: u64,
+}
+
+impl Meta {
+    /// A storage of CLSID `clsid`, no state bits or times.
+    pub fn class(clsid: [u8; 16]) -> Self {
+        Meta { clsid, ..Meta::default() }
+    }
+}
+
 /// An entry of a compound file to build: a stream, or a storage (its
-/// CLSID) and what it holds.
+/// CLSID, state bits and times) and what it holds.
 pub enum Node {
     Stream(Vec<u16>, Vec<u8>),
-    Storage(Vec<u16>, [u8; 16], Vec<Node>),
+    Storage(Vec<u16>, Meta, Vec<Node>),
 }
 
 impl Node {
@@ -284,6 +317,13 @@ pub fn build(streams: &[(Vec<u16>, Vec<u8>)]) -> Vec<u8> {
 /// storages of streams (#482: a package's embedded transforms are
 /// storages).
 pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
+    build_tree_with(nodes, Meta::class(clsid))
+}
+
+/// A compound file of `nodes` under a root of `root`'s CLSID, state bits
+/// and modification time (a root's creation time is always 0, [MS-CFB]
+/// 2.6.3: Windows keeps it on the file).
+pub fn build_tree_with(nodes: &[Node], root: Meta) -> Vec<u8> {
     const SECTOR: usize = 512;
     const MINI: usize = 64;
     let mut sectors: Vec<Vec<u8>> = Vec::new();
@@ -307,7 +347,7 @@ pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
     struct Flat<'a> {
         name: &'a [u16],
         kind: u8,
-        clsid: [u8; 16],
+        meta: Meta,
         data: &'a [u8],
         left: u32,
         right: u32,
@@ -344,11 +384,11 @@ pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
         sorted.sort_by(|a, b| compare_names(a.name(), b.name()));
         let first = flat.len();
         for node in &sorted {
-            let (name, kind, clsid, data): (&[u16], u8, [u8; 16], &[u8]) = match node {
-                Node::Stream(name, data) => (name, STREAM, [0; 16], data),
-                Node::Storage(name, clsid, _) => (name, STORAGE, *clsid, &[]),
+            let (name, kind, meta, data): (&[u16], u8, Meta, &[u8]) = match node {
+                Node::Stream(name, data) => (name, STREAM, Meta::default(), data),
+                Node::Storage(name, meta, _) => (name, STORAGE, *meta, &[]),
             };
-            flat.push(Flat { name, kind, clsid, data, left: NO_STREAM, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN, red: false });
+            flat.push(Flat { name, kind, meta, data, left: NO_STREAM, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN, red: false });
         }
         let full = (sorted.len() + 1).ilog2();
         let root = balance(flat, first, 0, sorted.len(), 0, full);
@@ -361,7 +401,8 @@ pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
         root
     }
     let root_name: Vec<u16> = "Root Entry".encode_utf16().collect();
-    let mut flat = vec![Flat { name: &root_name, kind: ROOT, clsid, data: &[], left: NO_STREAM, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN, red: false }];
+    let root = Meta { ctime: 0, ..root };
+    let mut flat = vec![Flat { name: &root_name, kind: ROOT, meta: root, data: &[], left: NO_STREAM, right: NO_STREAM, child: NO_STREAM, start: END_OF_CHAIN, red: false }];
     flat[0].child = flatten(nodes, &mut flat);
     let mut mini_stream = Vec::new();
     let mut mini_fat: Vec<u32> = Vec::new();
@@ -395,7 +436,10 @@ pub fn build_tree(nodes: &[Node], clsid: [u8; 16]) -> Vec<u8> {
         r[68..72].copy_from_slice(&entry.left.to_le_bytes());
         r[72..76].copy_from_slice(&entry.right.to_le_bytes());
         r[76..80].copy_from_slice(&entry.child.to_le_bytes());
-        r[80..96].copy_from_slice(&entry.clsid);
+        r[80..96].copy_from_slice(&entry.meta.clsid);
+        r[96..100].copy_from_slice(&entry.meta.state_bits.to_le_bytes());
+        r[100..108].copy_from_slice(&entry.meta.ctime.to_le_bytes());
+        r[108..116].copy_from_slice(&entry.meta.mtime.to_le_bytes());
         let (start, size) = match entry.kind {
             ROOT => (mini_start, mini_stream.len() as u32),
             STREAM => (entry.start, entry.data.len() as u32),
@@ -511,7 +555,7 @@ mod tests {
         let large = vec![9u8; 6000];
         let tree = [
             Node::Stream(name("top"), b"top".to_vec()),
-            Node::Storage(name("1031"), [7; 16], vec![Node::Stream(name("inner"), large.clone()), Node::Stream(name("tiny"), b"t".to_vec())]),
+            Node::Storage(name("1031"), Meta::class([7; 16]), vec![Node::Stream(name("inner"), large.clone()), Node::Stream(name("tiny"), b"t".to_vec())]),
             Node::Stream(name("last"), b"last".to_vec()),
         ];
         let cfb = Cfb::parse(build_tree(&tree, [3; 16])).unwrap();
@@ -527,6 +571,39 @@ mod tests {
         assert_eq!(cfb.read(inner[0]).unwrap(), b"t");
         assert!(cfb.read(inner[1]).unwrap() == large);
         assert_eq!(cfb.stream(&name("last")).unwrap(), b"last");
+    }
+
+    /// A storage's state bits and creation and modification times are
+    /// kept in its directory entry ([MS-CFB] 2.6.3), the root's
+    /// modification time too; a root's creation time and a stream's times
+    /// are 0 (#684).
+    #[test]
+    fn state_bits_and_times_are_kept_in_directory_entries() {
+        let inner = Meta { clsid: [7; 16], state_bits: 0x8000_0001, ctime: 0x01D0_0000_1234_5678, mtime: 0x01D0_0000_9ABC_DEF0 };
+        let root = Meta { clsid: [3; 16], state_bits: 5, ctime: 11, mtime: 0x01DB_0000_0000_0001 };
+        let tree = [Node::Storage(name("Inner"), inner, vec![Node::Stream(name("s"), b"x".to_vec())]), Node::Stream(name("top"), b"t".to_vec())];
+        let file = build_tree_with(&tree, root);
+        // Where Windows and other readers (olefile) look: state bits at
+        // 96, times at 100 and 108 of the 128-byte entry.
+        let units: Vec<u8> = name("Inner").iter().flat_map(|u| u.to_le_bytes()).collect();
+        let at = file.windows(units.len()).position(|w| w == units.as_slice()).unwrap();
+        assert_eq!(at % 128, 0, "a directory entry starts with its name");
+        assert_eq!(u32_at(&file, at + 96), 0x8000_0001);
+        assert_eq!(u32_at(&file, at + 100) as u64 | (u32_at(&file, at + 104) as u64) << 32, inner.ctime);
+        assert_eq!(u32_at(&file, at + 108) as u64 | (u32_at(&file, at + 112) as u64) << 32, inner.mtime);
+        let cfb = Cfb::parse(file).unwrap();
+        assert_eq!(cfb.entries[0].meta(), Meta { ctime: 0, ..root }, "the root's creation time is 0");
+        let children = cfb.children(0);
+        let storage = children.iter().copied().find(|&i| cfb.entries[i].kind == STORAGE).unwrap();
+        assert_eq!(cfb.entries[storage].meta(), inner);
+        for &i in children.iter().chain(cfb.children(storage).iter()) {
+            if cfb.entries[i].kind == STREAM {
+                assert_eq!(cfb.entries[i].meta(), Meta::default(), "a stream has none");
+            }
+        }
+        // build_tree: the CLSID only.
+        let cfb = Cfb::parse(build_tree(&[], [9; 16])).unwrap();
+        assert_eq!(cfb.entries[0].meta(), Meta::class([9; 16]));
     }
 
     #[test]

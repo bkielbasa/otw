@@ -421,14 +421,14 @@ impl Database {
                 match entry.kind {
                     cfb::STREAM if storage == 0 && skip.iter().any(|name| *name == decode_name(&entry.name)) => {}
                     cfb::STREAM => out.push(cfb::Node::Stream(entry.name.clone(), file.read(index).ok()?)),
-                    cfb::STORAGE => out.push(cfb::Node::Storage(entry.name.clone(), entry.clsid, nodes(file, index, &[], depth + 1)?)),
+                    cfb::STORAGE => out.push(cfb::Node::Storage(entry.name.clone(), entry.meta(), nodes(file, index, &[], depth + 1)?)),
                     _ => return None,
                 }
             }
             Some(out)
         }
         let root = nodes(&self.file, 0, skip, 0)?;
-        Some(cfb::build_tree(&root, self.file.entries.first()?.clsid))
+        Some(cfb::build_tree_with(&root, self.file.entries.first()?.meta()))
     }
 
     /// The embedded cabinets' stream names (`Media` rows' `#name`).

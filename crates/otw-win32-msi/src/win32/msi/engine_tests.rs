@@ -310,7 +310,7 @@ fn the_cached_package_keeps_its_storages() {
     let file = Cfb::parse(package).unwrap();
     let mut nodes: Vec<Node> = file.children(0).into_iter().map(|i| Node::Stream(file.entries[i].name.clone(), file.read(i).unwrap())).collect();
     let transform: Vec<u16> = "1031".encode_utf16().collect();
-    nodes.push(Node::Storage(transform.clone(), [0; 16], vec![Node::Stream("x".encode_utf16().collect(), b"german".to_vec())]));
+    nodes.push(Node::Storage(transform.clone(), cfb::Meta::default(), vec![Node::Stream("x".encode_utf16().collect(), b"german".to_vec())]));
     let db = Database::open(cfb::build_tree(&nodes, [1; 16])).unwrap();
     let cached = Cfb::parse(db.without_streams(&db.embedded_cabinets()).unwrap()).unwrap();
     let names: Vec<Vec<u16>> = cached.children(0).iter().map(|&i| cached.entries[i].name.clone()).collect();
