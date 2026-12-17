@@ -425,3 +425,56 @@ fn a_screenshot_is_kept_as_an_image() {
     win_v(&mut f.shell);
     assert!(f.shell.spoken().unwrap().starts_with("Image, 200 x 100"), "{:?}", f.shell.spoken());
 }
+
+/// #632: the markup window's picture follows its edits onto the
+/// clipboard; clipboard history keeps one item for it, the picture as it
+/// is now, not one per pause in the editing. A pinned one stays as it was.
+#[test]
+fn a_marked_up_screenshot_is_one_item_replaced_as_it_changes() {
+    let mut f = turned_on("a_marked_up_screenshot_is_one_item");
+    f.shell.focus_program();
+    let (w, h) = (1024, 700);
+    let mut image = crate::win32::gfx::Surface::new(w, h, 32);
+    for (i, px) in image.pixels.iter_mut().enumerate() {
+        *px = (i as u32).wrapping_mul(2654435761) & 0xFF_FFFF;
+    }
+    let rect = super::super::Rect::sized(0, 0, w, h);
+    let frozen = super::super::capture::Frozen { image, pointer: (500, 400), shape: super::super::cursor::Shape::Arrow, windows: Vec::new(), active: None, monitors: vec![rect] };
+    assert!(f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() }));
+    f.shell.screen_taken(frozen);
+    f.shell.tick();
+    let images = |shell: &Shell| shell.clip_history().items.iter().filter(|i| i.content == Content::Image).map(|i| i.id).collect::<Vec<_>>();
+    assert_eq!(images(&f.shell).len(), 1, "the screenshot");
+    let guest = f.shell.screenshots.saved.clone().expect("saved");
+    f.shell.open_markup(&guest);
+    assert!(f.shell.markup().is_some());
+    let mut at = std::time::Instant::now();
+    // A pen stroke from where the last one ended: each picture differs.
+    let mut stroke = |f: &mut Fixture, arrow: Key| {
+        press(&mut f.shell, Key::Char('p'));
+        press(&mut f.shell, Key::Enter);
+        for _ in 0..3 {
+            ctrl(&mut f.shell, arrow);
+        }
+        press(&mut f.shell, Key::Enter);
+        at += std::time::Duration::from_secs(2);
+        f.shell.capture_tick(at);
+        f.shell.tick();
+    };
+    stroke(&mut f, Key::Right);
+    stroke(&mut f, Key::Down);
+    let kept = images(&f.shell);
+    assert_eq!(kept.len(), 1, "one item for the session: {:?}", f.shell.clip_history().items.iter().map(|i| i.title()).collect::<Vec<_>>());
+    let png = f.clipboard.with(|s| s.entries.iter().find(|(k, _)| *k == ClipFormat::Named("PNG".into())).map(|(_, d)| d.clone())).unwrap();
+    let top = f.shell.clip_history().items[0].formats();
+    assert!(top.iter().any(|(k, d)| *k == ClipFormat::Named("PNG".into()) && *d == png), "the item is the picture as it is now");
+    // Pinned, it stays as it was; the next edit is an item of its own.
+    f.shell.clip_pin(kept[0], true);
+    stroke(&mut f, Key::Left);
+    let now = images(&f.shell);
+    assert_eq!(now.len(), 2);
+    assert!(now.contains(&kept[0]));
+    // ... which the edit after it replaces again.
+    stroke(&mut f, Key::Up);
+    assert_eq!(images(&f.shell).len(), 2);
+}

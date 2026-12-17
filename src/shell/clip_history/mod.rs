@@ -57,6 +57,12 @@ pub struct State {
     /// The shell's own last change (a paste from the history): its
     /// sequence number and the item it put there.
     own: Option<(u32, u64)>,
+    /// The last change kept: its sequence number and its item.
+    last: Option<(u32, u64)>,
+    /// A change of the shell's that replaces the item of an earlier one
+    /// (its sequence number, the earlier one's): the markup window's
+    /// picture following its edits is one item, not one per edit (#632).
+    replaces: Option<(u32, u32)>,
     /// A paste for the desktop to type (Ctrl+V into the program that has
     /// the keyboard).
     paste: bool,
@@ -224,10 +230,27 @@ impl Shell {
         }
         match self.cliphist.own {
             // Our own paste: that item is on top already.
-            Some((sequence, id)) if sequence == notified => self.cliphist.history.raise(id),
+            Some((sequence, id)) if sequence == notified => {
+                self.cliphist.history.raise(id);
+                self.cliphist.last = Some((notified, id));
+            }
             _ => {
                 let started = std::time::Instant::now();
+                // The markup's newer picture: in place of the item of the
+                // one it follows, while that is still the last change kept.
+                let replaced = match (self.cliphist.replaces.take(), self.cliphist.last) {
+                    (Some((sequence, earlier)), Some((last, id))) if sequence == notified && earlier == last => Some(id),
+                    _ => None,
+                };
+                let replaced = replaced.filter(|&id| self.cliphist.history.get(id).is_some_and(|i| !i.pinned));
+                if let Some(id) = replaced {
+                    self.cliphist.history.delete(id);
+                }
                 let observed = self.cliphist.history.observe(&entries, &program_name(by, &mut self.cliphist.names), crate::win32::clock::now_secs());
+                self.cliphist.last = match observed {
+                    Observed::New(id) | Observed::Again(id) => Some((notified, id)),
+                    Observed::Skipped(_) => None,
+                };
                 if let Observed::Again(id) = observed {
                     if self.cliphist.history.get(id).is_some_and(|i| i.pinned) {
                         self.clip_save_pinned();
@@ -235,11 +258,24 @@ impl Shell {
                 }
                 // (What happened, never what was copied.)
                 let (bytes, kept) = (entries.iter().map(|(_, d)| d.len()).sum::<usize>(), self.cliphist.history.items.first().map_or(0, |i| i.size));
-                eprintln!("[clipboard history] change {notified} by pid {by}: {observed:?} ({bytes} bytes, {kept} kept, {} ms)", started.elapsed().as_millis());
+                let instead = replaced.map(|id| format!(" in place of {id}")).unwrap_or_default();
+                eprintln!("[clipboard history] change {notified} by pid {by}: {observed:?}{instead} ({bytes} bytes, {kept} kept, {} ms)", started.elapsed().as_millis());
             }
         }
         self.refresh_clip_page();
         self.clip_relist()
+    }
+
+    /// The shell's change `sequence` of the clipboard replaces `earlier`
+    /// (one of its own): the item `earlier` was kept as gives way to it
+    /// (unless pinned) rather than both being kept.
+    pub(super) fn clip_replaces(&mut self, earlier: u32, sequence: u32) {
+        // (Two before the history looked: the first was never kept.)
+        let earlier = match self.cliphist.replaces {
+            Some((between, first)) if between == earlier => first,
+            _ => earlier,
+        };
+        self.cliphist.replaces = Some((sequence, earlier));
     }
 
     fn clip_relist(&mut self) -> bool {

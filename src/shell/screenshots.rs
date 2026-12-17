@@ -628,11 +628,14 @@ impl Shell {
         }
         self.screenshots.changed_at = None;
         self.screenshots.copied_version = version;
-        let ours = self.screenshots.copied.as_ref().is_some_and(|(path, sequence)| path.eq_ignore_ascii_case(&editor.path) && *sequence == capture::clipboard_sequence(&clipboard));
-        if ours {
+        let ours = self.screenshots.copied.as_ref().filter(|(path, sequence)| path.eq_ignore_ascii_case(&editor.path) && *sequence == capture::clipboard_sequence(&clipboard)).map(|c| c.1);
+        if let Some(earlier) = ours {
             let image = editor.doc.picture().clone();
             let sequence = capture::copy_picture(&clipboard, &image, &capture::png_file(&image));
             self.screenshots.copied = Some((editor.path.clone(), sequence));
+            // One item in clipboard history for the picture, as it is now
+            // (#632), not one per pause in the editing.
+            self.clip_replaces(earlier, sequence);
         }
     }
 
