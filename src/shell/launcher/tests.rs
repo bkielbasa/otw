@@ -147,6 +147,16 @@ fn a_settings_page_by_its_words() {
 }
 
 #[test]
+fn default_apps_opens_on_its_tab() {
+    // #592: it opened Apps on Installed apps.
+    let mut f = fixture("default-apps");
+    search(&mut f.shell, "default apps");
+    assert_eq!(first(&f.shell), (Kind::Setting, "Default apps".to_string()));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.apps_page().map(|p| p.tab), Some(super::super::apps::Tab::Defaults));
+}
+
+#[test]
 fn shut_down_asks_first_and_esc_keeps_it_running() {
     let mut f = fixture("shutdown");
     search(&mut f.shell, "shut down");

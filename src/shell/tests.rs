@@ -1238,6 +1238,16 @@ fn the_shells_own_commands_can_be_searched() {
     assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some("Firewall"));
     press(&mut f.shell, Key::Enter);
     assert!(f.shell.firewall_panel().is_some());
+    // #592: "Default apps" opens Settings' Apps on its Default apps tab,
+    // "Apps" on Installed apps.
+    for (typed, label, tab) in [("default apps", "Default apps", apps::Tab::Defaults), ("apps", "Apps", apps::Tab::Installed)] {
+        f.shell.close_settings();
+        press(&mut f.shell, Key::Logo);
+        type_text(&mut f.shell, typed);
+        assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some(label));
+        press(&mut f.shell, Key::Enter);
+        assert_eq!(f.shell.apps_page().map(|p| p.tab), Some(tab), "{typed}");
+    }
     with_accounts(&mut f);
     create_first(&mut f, "Alice", "secret");
     press(&mut f.shell, Key::Logo);

@@ -2764,10 +2764,10 @@ impl Shell {
             Command::Users => self.open_users(),
             Command::Settings(None) => self.open_settings_home(),
             Command::Settings(Some(section)) => self.open_settings(section),
-            Command::StartupApps => {
+            Command::AppsTab(tab) => {
                 self.open_settings(settings::Section::Apps);
                 if let Some(page) = self.apps_page() {
-                    page.tab = apps::Tab::Startup;
+                    page.tab = tab;
                 }
             }
             Command::SetWallpaper(path) => self.set_wallpaper_picture(&path),

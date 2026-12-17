@@ -243,7 +243,8 @@ pub fn settings(sections: &[Section]) -> Vec<Entry> {
             Entry::new(format!("settings:{}", p.title.to_ascii_lowercase()), Kind::Setting, p.title, Icon::Builtin(p.section.icon()))
                 .subtitle(format!("Settings - {}", p.section.summary()))
                 .keywords(p.keywords)
-                .action(Action::new("Open in Settings", Do::Settings(p.section)).keys("Enter"))
+                // Default apps is a tab of Apps' page (#592).
+                .action(Action::new("Open in Settings", if p.title == "Default apps" { Do::System(System::DefaultApps) } else { Do::Settings(p.section) }).keys("Enter"))
         })
         .collect();
     out.push(

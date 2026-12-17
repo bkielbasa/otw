@@ -82,6 +82,8 @@ pub enum System {
     Users,
     Firewall,
     StartupApps,
+    /// Settings' Apps on its Default apps tab (#592).
+    DefaultApps,
 }
 
 /// What an action does; the shell carries it out.

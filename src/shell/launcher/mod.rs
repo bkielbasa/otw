@@ -575,7 +575,8 @@ impl Shell {
             }
             System::Users => self.open_users(),
             System::Firewall => self.open_firewall(),
-            System::StartupApps => self.execute(Command::StartupApps, Place::Desktop),
+            System::StartupApps => self.execute(Command::AppsTab(crate::shell::apps::Tab::Startup), Place::Desktop),
+            System::DefaultApps => self.execute(Command::AppsTab(crate::shell::apps::Tab::Defaults), Place::Desktop),
         }
     }
 
