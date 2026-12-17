@@ -2730,7 +2730,8 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     } else if dll.eq_ignore_ascii_case("user32.dll") {
         crate::win32::user::arg_count(name)
     } else if dll.eq_ignore_ascii_case("gdi32.dll") {
-        crate::win32::gdi::arg_count(name)
+        // (Metafiles' functions are their modules' own.)
+        crate::win32::gdi::arg_count(name).or_else(|| wmf::arg_count(name)).or_else(|| emfdc::arg_count(name))
     } else if dll.eq_ignore_ascii_case("shell32.dll") {
         shell32::arg_count(name)
     } else if dll.eq_ignore_ascii_case("shlwapi.dll") {
@@ -3057,6 +3058,9 @@ pub fn dispatch_with_memory(
         if dll.eq_ignore_ascii_case("gdi32.dll") || dll.eq_ignore_ascii_case("user32.dll") {
             // Drawing on a metafile DC is recorded.
             if let Some(outcome) = emfdc::intercept(ctx, memory, dll, text, args) {
+                return Some(outcome);
+            }
+            if let Some(outcome) = wmf::intercept(ctx, memory, dll, text, args) {
                 return Some(outcome);
             }
         }

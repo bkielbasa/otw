@@ -65,7 +65,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "wsprintfW" => 8,
         "wvsprintfW" => 3,
         "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow"
-        | "GetMetaFileW" | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"
+        | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"
         | "ShellExecuteExA" | "SHFileOperationW" | "SHFileOperationA" => 1,
         "UnregisterHotKey" | "SetWindowContextHelpId" | "GetComboBoxInfo" | "CreateAcceleratorTableW"
         | "CreateAcceleratorTableA" | "CharLowerBuffW" | "CharUpperBuffW" | "GetTextMetricsW" | "ResetDCW"
@@ -74,7 +74,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "SetClassLongW" | "SetClassLongA" | "ExtractIconW" | "ExtractIconA" | "IsTextUnicode" | "SHGetStockIconInfo" => 3,
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo"
         | "DrawFrameControl" | "AppendMenuW" | "GetSystemPaletteEntries"
-        | "SetWinMetaFileBits" | "GetMenuItemInfoW" | "GetMenuItemInfoA" | "DragQueryFileW" | "DragQueryFileA"
+        | "GetMenuItemInfoW" | "GetMenuItemInfoA" | "DragQueryFileW" | "DragQueryFileA"
         | "InsertMenuItemA" | "InsertMenuItemW" | "SetMenuItemInfoA" => 4,
         "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
         "InsertMenuW" | "ModifyMenuW" | "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
@@ -1014,7 +1014,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // Metafile files and conversions to EMF are not supported (the bits
         // of one in memory: `wmf`).
-        "GetMetaFileW" | "SetWinMetaFileBits" => ok(0),
         // ── SHELL32 ──
         "SHGetMalloc" => ok(call(ctx, memory, "OLE32.dll", "CoGetMalloc", &[1, args[0]])),
         "SHGetDesktopFolder" => {

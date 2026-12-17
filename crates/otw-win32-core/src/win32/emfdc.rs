@@ -347,7 +347,7 @@ fn logfont_w(lf: &LogFont) -> Vec<u8> {
 
 /// A surface as a DIB: 1 bit a pixel (no colour table, as a monochrome
 /// pattern brush is written) or 24.
-fn surface_dib(surface: &Surface, mono: bool) -> Dib {
+pub(crate) fn surface_dib(surface: &Surface, mono: bool) -> Dib {
     let (w, h) = (surface.width.max(0) as usize, surface.height.max(0) as usize);
     let bpp: usize = if mono { 1 } else { 24 };
     let stride = (w * bpp).div_ceil(32) * 4;
@@ -497,7 +497,7 @@ fn rgn_data(ctx: &ApiContext, rgn: u32) -> Option<emf::RgnData> {
 /// section's own (16 and 32 bits a pixel with their masks), a bitmap's
 /// as 32 bits a pixel. With the source DC's world transform and
 /// background colour.
-fn source_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, src: u32) -> Option<(Dib, Xform, u32)> {
+pub(crate) fn source_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, src: u32) -> Option<(Dib, Xform, u32)> {
     let (bitmap, attrs) = {
         let shared = ctx.shared.borrow();
         let dc = shared.gdi.dcs.get(&src)?;
@@ -553,7 +553,7 @@ fn source_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, src: u32) -> Optio
 /// A program's BITMAPINFO and bits as a record keeps them: a core header
 /// made a BITMAPINFOHEADER, the colour table as long as it says, the bits
 /// `lines` rows (all of them when None).
-fn user_dib(memory: &mut dyn GuestMemory, bmi_va: u32, bits_va: u32, usage: u32, lines: Option<u32>) -> Option<Dib> {
+pub(crate) fn user_dib(memory: &mut dyn GuestMemory, bmi_va: u32, bits_va: u32, usage: u32, lines: Option<u32>) -> Option<Dib> {
     let size = memory.read_u32(bmi_va)?;
     let raw = memory.read_bytes(bmi_va, if size == 12 { 12 } else { 40 })?;
     let mut h = vec![0u8; 40];
@@ -1757,7 +1757,9 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, file: &[u
     }
     // The table's first entry is the metafile.
     let _ = memory.write_ptr(table, 0);
-    let playing = hdc != 0;
+    // (A Windows metafile DC gets the records in the metafile's own
+    // units: no state saved, set or mapped, as Windows does.)
+    let playing = hdc != 0 && !crate::win32::wmf::is_recording(ctx, hdc);
     let saved = playing && call(ctx, memory, "SaveDC", &[hdc]) != 0;
     let mut player = Playback::new(ctx, memory, hdc, Some(&header), rect, table, n);
     if playing {

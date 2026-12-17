@@ -517,6 +517,8 @@ pub struct GdiState {
     pub emf_play: HashMap<u32, crate::win32::emfdc::Playback>,
     /// The printer's DCs and the page each was made for (#644).
     pub printers: HashMap<u32, printer::Page>,
+    /// Windows metafile DCs' recordings, by HDC (`wmf`).
+    pub wmf: HashMap<u32, crate::win32::wmf::Recorder>,
 }
 
 /// A window's last OpenGL frame, kept beside its top-level window's
@@ -991,6 +993,7 @@ impl Default for GdiState {
             emf: HashMap::new(),
             emf_play: HashMap::new(),
             printers: HashMap::new(),
+            wmf: HashMap::new(),
         }
     }
 }
@@ -3126,10 +3129,6 @@ pub fn draw_text_wide(
     total_height
 }
 
-/// A metafile with nothing in it: the METAHEADER (memory, 9 words,
-/// version 3, 12 words in all, no objects, records of 3 words at most)
-/// and the end record.
-const EMPTY_METAFILE: [u8; 24] = [1, 0, 9, 0, 0, 3, 12, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0];
 
 // ── API surface ────────────────────────────────────────────────────────────
 
@@ -3204,6 +3203,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateDIBPatternBrushPt"
         | "SetDCBrushColor"
         | "SetDCPenColor"
+        | "PaintRgn"
+        | "InvertRgn"
         | "GetMiterLimit" => 2,
         "GetDCBrushColor" | "GetDCPenColor" => 1,
         "SetMiterLimit" => 3,
@@ -3452,6 +3453,10 @@ fn object_type(shared: &SharedState, handle: u32) -> u32 {
     // OBJ_ENHMETADC.
     if shared.gdi.emf.contains_key(&handle) {
         return 12;
+    }
+    // OBJ_METADC.
+    if shared.gdi.wmf.contains_key(&handle) {
+        return 4;
     }
     if let Some(dc) = shared.gdi.dcs.get(&handle) {
         return if matches!(dc.target, DcTarget::Memory) {
@@ -4219,20 +4224,6 @@ pub fn dispatch(
         }
         "RealizePalette" => ok(0),
         "UnrealizeObject" => ok(1),
-        "CreateMetaFileA" => {
-            // Metafile recording is accepted as an information DC; OLE uses it
-            // only to build presentation caches.
-            let handle = ctx.shared.borrow_mut().gdi.new_dc(DcTarget::Info);
-            ok(handle)
-        }
-        "CloseMetaFile" => {
-            let mut shared = ctx.shared.borrow_mut();
-            shared.gdi.dcs.remove(&args[0]);
-            // (Nothing recorded: a metafile of its header alone.)
-            let handle = shared.gdi.insert(GdiObject::MetaFile(EMPTY_METAFILE.to_vec()));
-            ok(handle)
-        }
-        "EnumMetaFile" | "PlayMetaFileRecord" => ok(1),
         "DeleteObject" => {
             let handle = args[0];
             if GdiState::is_stock(handle) {
@@ -5089,14 +5080,22 @@ pub fn dispatch(
             ok(1)
         }
         // FillRgn(dc, region, brush); FrameRgn(dc, region, brush, w, h)
-        // fills the region's frame, w by h wide (Region::frame).
-        "FillRgn" | "FrameRgn" => {
+        // fills the region's frame, w by h wide (Region::frame);
+        // PaintRgn(dc, region) fills it with the DC's brush, and
+        // InvertRgn(dc, region) inverts it (as R2_NOT does).
+        "FillRgn" | "FrameRgn" | "PaintRgn" | "InvertRgn" => {
             let region = match ctx.shared.borrow().gdi.objects.get(&args[1]) {
                 Some(GdiObject::Region(region)) => region.clone(),
                 _ => return ok(0),
             };
             let region = if name == "FrameRgn" { region.frame(a(3), a(4)) } else { region };
-            let brush = args[2];
+            let rop2 = if name == "InvertRgn" { 6 } else { gfx::R2_COPYPEN };
+            let brush = match name {
+                "PaintRgn" => ctx.shared.borrow().gdi.dcs.get(&args[0]).map_or(0, |dc| dc.attrs.brush),
+                // (Any solid brush: R2_NOT takes no colour from it.)
+                "InvertRgn" => STOCK_BASE,
+                _ => args[2],
+            };
             let fill = {
                 let shared = ctx.shared.borrow();
                 let attrs = shared
@@ -5113,7 +5112,7 @@ pub fn dispatch(
                     target.fill_rect(
                         device,
                         &fill,
-                        gfx::R2_COPYPEN,
+                        rop2,
                         dctx.brush_origin(),
                         dctx.mono,
                     );

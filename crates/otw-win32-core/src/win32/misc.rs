@@ -121,7 +121,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ToUnicodeEx" => 7,
         "CoGetMarshalSizeMax" => 6,
         "ScrollDC" => 7,
-        "CreateMetaFileW" | "RegisterClipboardFormatW" | "IsWindowUnicode"
+        "RegisterClipboardFormatW" | "IsWindowUnicode"
         | "VkKeyScanA" | "VkKeyScanW" | "MessageBoxIndirectA" | "MessageBoxIndirectW" => 1,
         "SleepEx" | "FlushViewOfFile" | "GetComputerNameA" | "CallMsgFilterW" | "CharToOemW"
         | "OemToCharW" | "SetMenuContextHelpId" | "CryptReleaseContext" => 2,
@@ -947,7 +947,6 @@ pub fn dispatch(
             ctx.shared.borrow_mut().heap.free(widths);
             1
         }
-        "CreateMetaFileW" => 0,
         "CreateFontW" => {
             let face = unicode::wide_to_ansi(&unicode::read_wstr(memory, args[13]));
             let temp = ctx.shared.borrow_mut().heap.alloc(face.len() as u32 + 1).unwrap_or(0);

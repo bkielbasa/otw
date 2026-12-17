@@ -1,6 +1,10 @@
 //! Windows metafiles ([MS-WMF]): `SetMetaFileBitsEx` keeps a metafile's
-//! bytes, `GetMetaFileBitsEx` gives them back, and `PlayMetaFile` makes
-//! each record's GDI call again on a DC.
+//! bytes, `GetMetaFileBitsEx` gives them back, `GetMetaFile` reads a .wmf
+//! file, `PlayMetaFile` makes each record's GDI call again on a DC (and
+//! `EnumMetaFile` hands each record to the program, which plays it with
+//! `PlayMetaFileRecord`), a metafile DC records them (`record`, #650),
+//! and `SetWinMetaFileBits` / `GetWinMetaFileBits` turn one into an
+//! enhanced metafile and back.
 //!
 //! OLE pictures load placeable metafiles (an "Aldus" header, then the
 //! metafile) and render them by setting the DC's mapping to the picture's
@@ -9,7 +13,7 @@
 //! here), playing writes the records straight into the DC: its window and
 //! viewport, its colours and modes stay as the metafile left them, only
 //! the objects the metafile made are deleted at the end and the DC's own
-//! pen, brush, font and palette selected back.
+//! pen, brush, font, palette and clip put back.
 //!
 //! A record is {size in 16-bit words (u32), function (u16), parameters}.
 //! Points are 16-bit, given y first; rectangles bottom, right, top, left.
@@ -20,28 +24,39 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::kernel::pe::ImportName;
-use crate::win32::{gdi::GdiObject, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{gdi::GdiObject, unicode, ApiContext, ApiOutcome, GuestMemory};
+
+mod record;
+pub use record::{intercept, is_recording, region_bytes, Recorder};
 
 /// Record functions (META_*).
 pub mod meta {
     pub const EOF: u16 = 0x0000;
     pub const SAVEDC: u16 = 0x001E;
+    pub const REALIZEPALETTE: u16 = 0x0035;
+    pub const SETPALENTRIES: u16 = 0x0037;
     pub const CREATEPALETTE: u16 = 0x00F7;
     pub const SETBKMODE: u16 = 0x0102;
     pub const SETMAPMODE: u16 = 0x0103;
     pub const SETROP2: u16 = 0x0104;
+    pub const SETRELABS: u16 = 0x0105;
     pub const SETPOLYFILLMODE: u16 = 0x0106;
     pub const SETSTRETCHBLTMODE: u16 = 0x0107;
     pub const SETTEXTCHAREXTRA: u16 = 0x0108;
     pub const RESTOREDC: u16 = 0x0127;
+    pub const INVERTREGION: u16 = 0x012A;
+    pub const PAINTREGION: u16 = 0x012B;
     pub const SELECTCLIPREGION: u16 = 0x012C;
     pub const SELECTOBJECT: u16 = 0x012D;
     pub const SETTEXTALIGN: u16 = 0x012E;
+    pub const RESIZEPALETTE: u16 = 0x0139;
     pub const DIBCREATEPATTERNBRUSH: u16 = 0x0142;
+    pub const SETLAYOUT: u16 = 0x0149;
     pub const DELETEOBJECT: u16 = 0x01F0;
     pub const CREATEPATTERNBRUSH: u16 = 0x01F9;
     pub const SETBKCOLOR: u16 = 0x0201;
     pub const SETTEXTCOLOR: u16 = 0x0209;
+    pub const SETTEXTJUSTIFICATION: u16 = 0x020A;
     pub const SETWINDOWORG: u16 = 0x020B;
     pub const SETWINDOWEXT: u16 = 0x020C;
     pub const SETVIEWPORTORG: u16 = 0x020D;
@@ -51,6 +66,8 @@ pub mod meta {
     pub const LINETO: u16 = 0x0213;
     pub const MOVETO: u16 = 0x0214;
     pub const OFFSETCLIPRGN: u16 = 0x0220;
+    pub const FILLREGION: u16 = 0x0228;
+    pub const SETMAPPERFLAGS: u16 = 0x0231;
     pub const SELECTPALETTE: u16 = 0x0234;
     pub const CREATEPENINDIRECT: u16 = 0x02FA;
     pub const CREATEFONTINDIRECT: u16 = 0x02FB;
@@ -62,12 +79,17 @@ pub mod meta {
     pub const EXCLUDECLIPRECT: u16 = 0x0415;
     pub const INTERSECTCLIPRECT: u16 = 0x0416;
     pub const ELLIPSE: u16 = 0x0418;
+    pub const FLOODFILL: u16 = 0x0419;
     pub const RECTANGLE: u16 = 0x041B;
     pub const SETPIXEL: u16 = 0x041F;
+    pub const FRAMEREGION: u16 = 0x0429;
+    pub const ANIMATEPALETTE: u16 = 0x0436;
     pub const TEXTOUT: u16 = 0x0521;
     pub const POLYPOLYGON: u16 = 0x0538;
+    pub const EXTFLOODFILL: u16 = 0x0548;
     pub const ROUNDRECT: u16 = 0x061C;
     pub const PATBLT: u16 = 0x061D;
+    pub const ESCAPE: u16 = 0x0626;
     pub const CREATEREGION: u16 = 0x06FF;
     pub const ARC: u16 = 0x0817;
     pub const PIE: u16 = 0x081A;
@@ -87,11 +109,18 @@ const HEADER: usize = 18;
 pub const APM_KEY: u32 = 0x9AC6_CDD7;
 pub const APM_HEADER: usize = 22;
 
+/// The escape a metafile made by GetWinMetaFileBits keeps its enhanced
+/// metafile in (MFCOMMENT), and the comment's key ("WMFC").
+const MFCOMMENT: u16 = 15;
+const WMFC: u32 = 0x4346_4D57;
+
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "DeleteMetaFile" => 1,
+        "DeleteMetaFile" | "CreateMetaFileA" | "CreateMetaFileW" | "CloseMetaFile" | "GetMetaFileA" | "GetMetaFileW" => 1,
         "SetMetaFileBitsEx" | "PlayMetaFile" | "CopyMetaFileA" | "CopyMetaFileW" => 2,
         "GetMetaFileBitsEx" => 3,
+        "EnumMetaFile" | "PlayMetaFileRecord" | "SetWinMetaFileBits" => 4,
+        "GetWinMetaFileBits" => 5,
         _ => return None,
     })
 }
@@ -112,13 +141,43 @@ pub fn placeable(bits: &[u8]) -> Option<([i16; 4], u16)> {
     Some((bounds, u16_at(bits, 14)))
 }
 
+/// A placeable header for a metafile `bounds` (left, top, right, bottom)
+/// in units of which `inch` make an inch, its checksum the XOR of its
+/// first ten words.
+pub fn placeable_header(bounds: [i16; 4], inch: u16) -> Vec<u8> {
+    let mut header = APM_KEY.to_le_bytes().to_vec();
+    header.extend_from_slice(&0u16.to_le_bytes());
+    for v in bounds {
+        header.extend_from_slice(&v.to_le_bytes());
+    }
+    header.extend_from_slice(&inch.to_le_bytes());
+    header.extend_from_slice(&0u32.to_le_bytes());
+    let checksum = header.chunks_exact(2).fold(0u16, |acc, c| acc ^ u16::from_le_bytes([c[0], c[1]]));
+    header.extend_from_slice(&checksum.to_le_bytes());
+    header
+}
+
 /// A new metafile handle for a metafile's bytes (as SetMetaFileBitsEx
-/// takes them); None if they are not one.
+/// takes them, its size theirs); None if they are not one. A disk
+/// metafile's type is made a memory one's.
 pub fn from_bits(ctx: &ApiContext, bits: &[u8]) -> Option<u32> {
-    if !is_metafile(bits) {
+    if !is_metafile(bits) || bits.len() % 2 != 0 {
         return None;
     }
-    Some(ctx.shared.borrow_mut().gdi.insert(GdiObject::MetaFile(bits.to_vec())))
+    let mut bits = bits.to_vec();
+    bits[0] = 1;
+    let words = (bits.len() / 2) as u32;
+    bits[6..10].copy_from_slice(&words.to_le_bytes());
+    Some(ctx.shared.borrow_mut().gdi.insert(GdiObject::MetaFile(bits)))
+}
+
+/// A .wmf file's metafile: as long as its header says.
+fn from_file(ctx: &ApiContext, bytes: &[u8]) -> Option<u32> {
+    if !is_metafile(bytes) {
+        return None;
+    }
+    let size = u32_at(bytes, 6) as usize * 2;
+    from_bits(ctx, bytes.get(..size)?)
 }
 
 fn bits_of(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
@@ -128,13 +187,54 @@ fn bits_of(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
     }
 }
 
+/// A file name argument, as the program's ANSI bytes.
+fn guest_path(memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Vec<u8> {
+    if wide {
+        unicode::wide_to_ansi(&unicode::read_wstr(memory, va))
+    } else {
+        crate::win32::read_cstr(memory, va)
+    }
+}
+
+/// The host file a program's name for one to write is.
+fn file_to_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32, wide: bool) -> Option<std::path::PathBuf> {
+    let path = guest_path(memory, va, wide);
+    crate::win32::crt::resolve(ctx, &path, crate::win32::security::FileOp::Write).ok()
+}
+
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
     }
     let ok = |v: u32| Some(ApiOutcome::new(v, count));
+    let wide = name.ends_with('W');
     match name {
+        // (file name or NULL): a metafile DC.
+        "CreateMetaFileA" | "CreateMetaFileW" => {
+            let file = if args[0] != 0 {
+                match file_to_write(ctx, memory, args[0], wide) {
+                    Some(path) => Some(path),
+                    None => return ok(0),
+                }
+            } else {
+                None
+            };
+            ok(record::create(ctx, file))
+        }
+        "CloseMetaFile" => {
+            let Some(bits) = record::close(ctx, args[0]) else { return ok(0) };
+            ok(ctx.shared.borrow_mut().gdi.insert(GdiObject::MetaFile(bits)))
+        }
+        // (file name): a .wmf file's metafile (not a placeable one).
+        "GetMetaFileA" | "GetMetaFileW" => {
+            if args[0] == 0 {
+                return ok(0);
+            }
+            let path = guest_path(memory, args[0], wide);
+            let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|host| std::fs::read(host).ok());
+            ok(bytes.and_then(|b| from_file(ctx, &b)).unwrap_or(0))
+        }
         // (size in bytes, bits)
         "SetMetaFileBitsEx" => {
             if args[0] & 1 != 0 || (args[0] as usize) < HEADER || args[0] > 64 << 20 {
@@ -154,11 +254,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_bytes(args[2], &bits[..n]);
             ok(n as u32)
         }
-        // (metafile, file name): a copy in memory (none to a file).
+        // (metafile, file name): a copy in memory, also written to the
+        // file when there is one.
         "CopyMetaFileA" | "CopyMetaFileW" => {
             let Some(bits) = bits_of(ctx, args[0]) else { return ok(0) };
             if args[1] != 0 {
-                return ok(0);
+                let written = file_to_write(ctx, memory, args[1], wide).is_some_and(|host| std::fs::write(host, &bits).is_ok());
+                if !written {
+                    return ok(0);
+                }
             }
             ok(ctx.shared.borrow_mut().gdi.insert(GdiObject::MetaFile(bits)))
         }
@@ -170,6 +274,43 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "PlayMetaFile" => {
             let Some(bits) = bits_of(ctx, args[1]) else { return ok(0) };
             ok(u32::from(play(ctx, memory, args[0], &bits)))
+        }
+        // (DC, metafile, MFENUMPROC, data)
+        "EnumMetaFile" => {
+            let Some(bits) = bits_of(ctx, args[1]) else { return ok(0) };
+            ok(u32::from(enumerate(ctx, memory, args[0], &bits, args[2], args[3])))
+        }
+        // (DC, HANDLETABLE, record, handles)
+        "PlayMetaFileRecord" => {
+            let size = memory.read_u32(args[2]).unwrap_or(0).min(32 << 20) as usize * 2;
+            if size < 6 {
+                return ok(0);
+            }
+            let Some(rec) = memory.read_bytes(args[2], size) else { return ok(0) };
+            let mut table = GuestTable::read(memory, args[1], args[3]);
+            let function = u16_at(&rec, 4);
+            if function != meta::EOF {
+                self::record(ctx, memory, args[0], &mut table.slots, function, &rec[6..]);
+            }
+            table.write(memory);
+            ok(1)
+        }
+        // (size, bits, reference DC, METAFILEPICT)
+        "SetWinMetaFileBits" => {
+            let bits = memory.read_bytes(args[1], (args[0] as usize).min(64 << 20)).unwrap_or_default();
+            let picture = (args[3] != 0).then(|| memory.read_bytes(args[3], 12)).flatten().map(|b| (u32_at(&b, 0) as i32, u32_at(&b, 4) as i32, u32_at(&b, 8) as i32));
+            ok(to_enhanced(ctx, memory, &bits, args[2], picture).unwrap_or(0))
+        }
+        // (enhanced metafile, buffer size, buffer, map mode, reference
+        // DC): the bytes, or their size without a buffer.
+        "GetWinMetaFileBits" => {
+            let Some(bits) = from_enhanced(ctx, memory, args[0], args[3]) else { return ok(0) };
+            if args[2] == 0 {
+                return ok(bits.len() as u32);
+            }
+            let n = bits.len().min(args[1] as usize);
+            let _ = memory.write_bytes(args[2], &bits[..n]);
+            ok(n as u32)
         }
         _ => None,
     }
@@ -190,6 +331,193 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
 /// A GDI function, called as the program would.
 fn gdi(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+}
+
+/// The reference device: (pixels across, down; millimetres across,
+/// down), the DC's or else the screen's (as GetDeviceCaps gives them).
+fn reference(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32) -> (i32, i32, i32, i32) {
+    if hdc != 0 {
+        // HORZRES, VERTRES, HORZSIZE, VERTSIZE.
+        let caps = [8, 10, 4, 6].map(|index| gdi(ctx, memory, "GetDeviceCaps", &[hdc, index]) as i32);
+        if caps.iter().all(|&c| c > 0) {
+            return (caps[0], caps[1], caps[2], caps[3]);
+        }
+    }
+    let (w, h) = ctx.shared.borrow().gui.screen;
+    (w, h, w * 254 / 960, h * 254 / 960)
+}
+
+/// MulDiv: `a * b / c` rounded half away from zero.
+fn mul_div(a: i32, b: i32, c: i32) -> i32 {
+    if c == 0 {
+        return -1;
+    }
+    let (p, c) = (i64::from(a) * i64::from(b), i64::from(c));
+    let (p, c) = if c < 0 { (-p, -c) } else { (p, c) };
+    (if p >= 0 { (p + c / 2) / c } else { (p - c / 2) / c }) as i32
+}
+
+/// The enhanced metafile a metafile made by GetWinMetaFileBits carries in
+/// its MFCOMMENT escapes ("WMFC" chunks), if every record before the
+/// last chunk is one and the metafile's words add up to 0.
+fn carried_emf(bits: &[u8]) -> Option<Vec<u8>> {
+    let mut emf = Vec::new();
+    let (mut size, mut chunks) = (None, 0u32);
+    for (function, rec) in records(bits) {
+        let p = &rec[6..];
+        if function != meta::ESCAPE || u16_at(p, 0) != MFCOMMENT || u32_at(p, 4) != WMFC {
+            return None;
+        }
+        // (escape, size, then the comment: key, type, version, checksum
+        // (a word), flags, chunks, this chunk's size, what remains after
+        // it, the whole EMF's size, the chunk.)
+        let comment = &p[4..];
+        let (count, chunk, remaining, total) = (u32_at(comment, 18), u32_at(comment, 22) as usize, u32_at(comment, 26) as usize, u32_at(comment, 30) as usize);
+        if size.is_none() {
+            size = Some(total);
+            chunks = count;
+        }
+        let data = comment.get(34..34 + chunk)?;
+        emf.extend_from_slice(data);
+        if total.checked_sub(emf.len()) != Some(remaining) {
+            return None;
+        }
+        chunks = chunks.saturating_sub(1);
+        if chunks == 0 {
+            break;
+        }
+    }
+    let sum = bits.chunks_exact(2).fold(0u16, |acc, w| acc.wrapping_add(u16::from_le_bytes([w[0], w[1]])));
+    (size.is_some() && chunks == 0 && sum == 0).then_some(emf)
+}
+
+/// `SetWinMetaFileBits`: an enhanced metafile of the metafile `bits`, as
+/// Windows (and Wine) makes it: the one GetWinMetaFileBits carried if it
+/// is that, else an enhanced metafile DC (its frame the METAFILEPICT's
+/// extents in MM_ISOTROPIC and MM_ANISOTROPIC) with the metafile in a
+/// GDICOMMENT_WINDOWS_METAFILE comment, its mapping mode set and the
+/// metafile played into it at one logical unit a pixel.
+fn to_enhanced(ctx: &ApiContext, memory: &mut dyn GuestMemory, bits: &[u8], reference_dc: u32, picture: Option<(i32, i32, i32)>) -> Option<u32> {
+    if !is_metafile(bits) || bits.len() % 2 != 0 {
+        return None;
+    }
+    if let Some(emf) = carried_emf(bits) {
+        return crate::win32::emfdc::from_bits(ctx, &emf);
+    }
+    let (mode, mut x, mut y) = picture.unwrap_or((8, 0, 0));
+    let mut scratch = Scratch { blocks: Vec::new() };
+    let mut frame = 0;
+    // MM_ISOTROPIC, MM_ANISOTROPIC: the extents (HIMETRIC) are the frame.
+    if mode == 7 || mode == 8 {
+        if x < 0 || y < 0 {
+            (x, y) = (0, 0);
+        }
+        if x != 0 && y != 0 {
+            frame = scratch.put(ctx, memory, &words(&[0, 0, x, y]));
+        }
+    }
+    let hdc = gdi(ctx, memory, "CreateEnhMetaFileW", &[reference_dc, 0, frame, 0]);
+    if hdc == 0 {
+        scratch.free(ctx);
+        return None;
+    }
+    // MM_TEXT keeps no copy of the metafile.
+    if mode != 1 {
+        let mut comment = Vec::with_capacity(24 + bits.len());
+        // GDICOMMENT_IDENTIFIER, GDICOMMENT_WINDOWS_METAFILE, version,
+        // checksum, flags, size.
+        for v in [0x4349_4447u32, 0x8000_0001, 0x300, 0, 0, bits.len() as u32] {
+            comment.extend_from_slice(&v.to_le_bytes());
+        }
+        comment.extend_from_slice(bits);
+        let at = scratch.put(ctx, memory, &comment);
+        gdi(ctx, memory, "GdiComment", &[hdc, comment.len() as u32, at]);
+        gdi(ctx, memory, "SetMapMode", &[hdc, mode as u32]);
+    }
+    let (horz_res, vert_res, horz_size, vert_size) = reference(ctx, memory, reference_dc);
+    let (x, y) = if x == 0 || y == 0 { (horz_res, vert_res) } else { (mul_div(x, horz_res, 100 * horz_size), mul_div(y, vert_res, 100 * vert_size)) };
+    gdi(ctx, memory, "SetViewportExtEx", &[hdc, x as u32, y as u32, 0]);
+    gdi(ctx, memory, "SetWindowExtEx", &[hdc, x as u32, y as u32, 0]);
+    play(ctx, memory, hdc, bits);
+    scratch.free(ctx);
+    Some(gdi(ctx, memory, "CloseEnhMetaFile", &[hdc])).filter(|&h| h != 0)
+}
+
+/// Wine's muldiv for GetWinMetaFileBits: half added always, an exact .5
+/// rounded towards zero.
+fn muldiv_half_down(a: i32, b: i32, d: i32) -> i32 {
+    if d == 0 {
+        return 0;
+    }
+    let (p, d) = (i64::from(a) * i64::from(b), i64::from(d));
+    let mut r = (p + d / 2) / d;
+    if p * 2 == (2 * r - 1) * d {
+        r += if r > 0 { -1 } else { 1 };
+    }
+    r as i32
+}
+
+/// `GetWinMetaFileBits`: a Windows metafile of an enhanced one, as
+/// Windows (and Wine) writes it: the enhanced metafile kept in MFCOMMENT
+/// escapes of 8 KiB (so that SetWinMetaFileBits gets it back whole, the
+/// first one's checksum making the metafile's words add up to 0), the
+/// mapping mode, the window from the frame, and the records played into
+/// the metafile DC.
+fn from_enhanced(ctx: &ApiContext, memory: &mut dyn GuestMemory, emf_handle: u32, mode: u32) -> Option<Vec<u8>> {
+    let emf = match ctx.shared.borrow().gdi.objects.get(&emf_handle) {
+        Some(GdiObject::EnhMetaFile(file)) => file.clone(),
+        _ => return None,
+    };
+    let header = crate::win32::emf::Header::parse(&emf)?;
+    let hdc = record::create(ctx, None);
+    const CHUNK: usize = 0x2000;
+    let chunks = emf.len().div_ceil(CHUNK).max(1);
+    let mut remaining = emf.len();
+    for data in emf.chunks(CHUNK) {
+        remaining -= data.len();
+        let mut comment = Vec::with_capacity(34 + data.len());
+        comment.extend_from_slice(&WMFC.to_le_bytes());
+        comment.extend_from_slice(&1u32.to_le_bytes());
+        comment.extend_from_slice(&0x1_0000u32.to_le_bytes());
+        comment.extend_from_slice(&0u16.to_le_bytes());
+        for v in [0, chunks as u32, data.len() as u32, remaining as u32, emf.len() as u32] {
+            comment.extend_from_slice(&v.to_le_bytes());
+        }
+        comment.extend_from_slice(data);
+        let mut params = [MFCOMMENT, comment.len() as u16].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        params.extend(comment);
+        ctx.shared.borrow_mut().gdi.wmf.get_mut(&hdc)?.push_bytes(meta::ESCAPE, &params);
+    }
+    gdi(ctx, memory, "SetMapMode", &[hdc, mode]);
+    let (horz_res, vert_res, horz_size, vert_size) = reference(ctx, memory, 0);
+    let f = header.frame;
+    let (ox, oy) = match mode {
+        1 | 7 | 8 => (muldiv_half_down(f[0], horz_res, horz_size * 100), muldiv_half_down(f[1], vert_res, vert_size * 100)),
+        2 => (muldiv_half_down(f[0], 1, 10), muldiv_half_down(-f[1], 1, 10) + 1),
+        3 => (if f[0] >= 0 { f[0] } else { f[0] + 1 }, -f[1] + 1),
+        4 => (muldiv_half_down(f[0], 10, 254), muldiv_half_down(-f[1], 10, 254) + 1),
+        5 => (muldiv_half_down(f[0], 100, 254), muldiv_half_down(-f[1], 100, 254) + 1),
+        6 => (muldiv_half_down(f[0], 72 * 20, 2540), muldiv_half_down(-f[1], 72 * 20, 2540) + 1),
+        _ => {
+            record::close(ctx, hdc);
+            return None;
+        }
+    };
+    gdi(ctx, memory, "SetWindowOrgEx", &[hdc, ox as u32, oy as u32, 0]);
+    let (ex, ey) = (muldiv_half_down(f[2] - f[0], horz_res, horz_size * 100), muldiv_half_down(f[3] - f[1], vert_res, vert_size * 100));
+    gdi(ctx, memory, "SetWindowExtEx", &[hdc, ex as u32, ey as u32, 0]);
+    // Played over the frame in the reference device's pixels.
+    let mut scratch = Scratch { blocks: Vec::new() };
+    let rect = scratch.put(ctx, memory, &words(&[ox, oy, ox + ex, oy + ey]));
+    gdi(ctx, memory, "PlayEnhMetaFile", &[hdc, emf_handle, rect]);
+    scratch.free(ctx);
+    let mut bits = record::close(ctx, hdc)?;
+    // The first comment's checksum: the words then add up to 0.
+    let sum = bits.chunks_exact(2).fold(0u16, |acc, w| acc.wrapping_add(u16::from_le_bytes([w[0], w[1]])));
+    let at = HEADER + 6 + 2 * 8;
+    let old = u16_at(&bits, at);
+    bits[at..at + 2].copy_from_slice(&old.wrapping_sub(sum).to_le_bytes());
+    Some(bits)
 }
 
 /// Guest memory for one record's structures, freed after it.
@@ -260,16 +588,50 @@ fn dib_colors(dib: &[u8], usage: u32) -> usize {
     entries * if usage == 1 { 2 } else { 4 } + masks
 }
 
-/// Play the metafile `bits` on `hdc`: every record's call made, then the
-/// objects it made deleted and the DC's own selected back.
-pub fn play(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8]) -> bool {
-    if !is_metafile(bits) {
-        return false;
+/// The objects selected into a DC a metafile played on it changes: its
+/// pen, brush, font and palette and a copy of its clip region (0: none),
+/// put back after.
+struct Kept {
+    objects: [u32; 4],
+    clip: Option<u32>,
+}
+
+impl Kept {
+    fn save(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, clip: bool) -> Kept {
+        // OBJ_PEN, OBJ_BRUSH, OBJ_FONT, OBJ_PAL.
+        let objects = [1, 2, 6, 5].map(|kind| gdi(ctx, memory, "GetCurrentObject", &[hdc, kind]));
+        let clip = clip.then(|| {
+            let region = gdi(ctx, memory, "CreateRectRgn", &[0, 0, 0, 0]);
+            if region != 0 && gdi(ctx, memory, "GetClipRgn", &[hdc, region]) != 1 {
+                gdi(ctx, memory, "DeleteObject", &[region]);
+                return 0;
+            }
+            region
+        });
+        Kept { objects, clip }
     }
-    let objects = usize::from(u16_at(bits, 12));
-    let mut table: Vec<Option<u32>> = vec![None; objects];
-    // OBJ_PEN, OBJ_BRUSH, OBJ_FONT, OBJ_PAL.
-    let kept: Vec<u32> = [1, 2, 6, 5].iter().map(|&kind| gdi(ctx, memory, "GetCurrentObject", &[hdc, kind])).collect();
+
+    fn restore(self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32) {
+        for (n, &object) in self.objects.iter().enumerate().filter(|&(_, &object)| object != 0) {
+            if n == 3 {
+                gdi(ctx, memory, "SelectPalette", &[hdc, object, 0]);
+            } else {
+                gdi(ctx, memory, "SelectObject", &[hdc, object]);
+            }
+        }
+        if let Some(region) = self.clip {
+            gdi(ctx, memory, "SelectClipRgn", &[hdc, region]);
+            if region != 0 {
+                gdi(ctx, memory, "DeleteObject", &[region]);
+            }
+        }
+    }
+}
+
+/// The records of a metafile after its header, up to META_EOF: (their
+/// function, their parameters).
+fn records(bits: &[u8]) -> Vec<(u16, &[u8])> {
+    let mut out = Vec::new();
     let mut at = usize::from(u16_at(bits, 2)) * 2;
     while at + 6 <= bits.len() {
         let size = u32_at(bits, at) as usize * 2;
@@ -277,15 +639,28 @@ pub fn play(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8
         if function == meta::EOF || size < 6 || at + size > bits.len() {
             break;
         }
-        record(ctx, memory, hdc, &mut table, function, &bits[at + 6..at + size]);
+        out.push((function, &bits[at..at + size]));
         at += size;
     }
-    for (n, &object) in kept.iter().enumerate().filter(|&(_, &object)| object != 0) {
-        if n == 3 {
-            gdi(ctx, memory, "SelectPalette", &[hdc, object, 0]);
-        } else {
-            gdi(ctx, memory, "SelectObject", &[hdc, object]);
-        }
+    out
+}
+
+/// Play the metafile `bits` on `hdc`: every record's call made, then the
+/// objects it made deleted and the DC's own objects and clip put back
+/// (on a metafile DC the records are only recorded again).
+pub fn play(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8]) -> bool {
+    if !is_metafile(bits) {
+        return false;
+    }
+    let metadc = is_recording(ctx, hdc);
+    let objects = usize::from(u16_at(bits, 12));
+    let mut table: Vec<Option<u32>> = vec![None; objects];
+    let kept = (!metadc).then(|| Kept::save(ctx, memory, hdc, true));
+    for (function, rec) in records(bits) {
+        record(ctx, memory, hdc, &mut table, function, &rec[6..]);
+    }
+    if let Some(kept) = kept {
+        kept.restore(ctx, memory, hdc);
     }
     for handle in table.into_iter().flatten() {
         if handle != 0 {
@@ -293,6 +668,59 @@ pub fn play(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8
         }
     }
     true
+}
+
+/// A program's HANDLETABLE (pointer-sized handles), read for a record
+/// and written back after it.
+struct GuestTable {
+    at: u32,
+    slots: Vec<Option<u32>>,
+}
+
+impl GuestTable {
+    fn read(memory: &mut dyn GuestMemory, at: u32, handles: u32) -> GuestTable {
+        let ptr = memory.ptr_size();
+        let slots = (0..handles.min(0xFFFF)).map(|i| memory.read_ptr(at + ptr * i).map(|h| h as u32).filter(|&h| h != 0)).collect();
+        GuestTable { at, slots }
+    }
+
+    fn write(&self, memory: &mut dyn GuestMemory) {
+        let ptr = memory.ptr_size();
+        for (i, slot) in self.slots.iter().enumerate() {
+            let _ = memory.write_ptr(self.at + ptr * i as u32, u64::from(slot.unwrap_or(0)));
+        }
+    }
+}
+
+/// `EnumMetaFile`: each record (up to META_EOF) handed to the program's
+/// MFENUMPROC (DC, handle table, record, handles, data) until it returns
+/// 0; the DC's pen, brush and font put back and the table's objects
+/// deleted after, as Windows does.
+fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, bits: &[u8], callback: u32, data: u32) -> bool {
+    if !is_metafile(bits) || callback == 0 {
+        return false;
+    }
+    let handles = u32::from(u16_at(bits, 12));
+    let ptr = memory.ptr_size();
+    let mut scratch = Scratch { blocks: Vec::new() };
+    let table = scratch.put(ctx, memory, &vec![0u8; (ptr * handles.max(1)) as usize]);
+    let kept = Kept::save(ctx, memory, hdc, false);
+    let mut result = true;
+    for (_, rec) in records(bits) {
+        let at = scratch.put(ctx, memory, rec);
+        if memory.call_guest(callback, &[hdc, table, at, handles, data]).unwrap_or(0) == 0 {
+            result = false;
+            break;
+        }
+    }
+    kept.restore(ctx, memory, hdc);
+    for i in 0..handles {
+        if let Some(h) = memory.read_ptr(table + ptr * i).filter(|&h| h != 0) {
+            gdi(ctx, memory, "DeleteObject", &[h as u32]);
+        }
+    }
+    scratch.free(ctx);
+    result
 }
 
 /// An object made by a record: in the table's first free slot (a slot
@@ -303,6 +731,31 @@ fn add(table: &mut Vec<Option<u32>>, handle: u32) {
         Some(slot) => *slot = Some(handle),
         None => table.push(Some(handle)),
     }
+}
+
+/// A META_CREATEREGION record's region ([MS-WMF] 2.2.1.5): its bands,
+/// each a count of x coordinates, the band's top and bottom, the
+/// coordinates in left/right pairs and the count again.
+fn region_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &Params) -> u32 {
+    let region = gdi(ctx, memory, "CreateRectRgn", &[0, 0, 0, 0]);
+    let bands = p.u(5) as usize;
+    let mut at = 11;
+    for _ in 0..bands {
+        let count = p.u(at) as usize;
+        if count % 2 != 0 || at + 3 + count >= p.len() || p.u(at + 3 + count) as usize != count {
+            break;
+        }
+        let (top, bottom) = (p.i(at + 1), p.i(at + 2));
+        for pair in 0..count / 2 {
+            let (left, right) = (p.i(at + 3 + 2 * pair), p.i(at + 4 + 2 * pair));
+            let part = gdi(ctx, memory, "CreateRectRgn", &[left as u32, top as u32, right as u32, bottom as u32]);
+            // RGN_OR.
+            gdi(ctx, memory, "CombineRgn", &[region, region, part, 2]);
+            gdi(ctx, memory, "DeleteObject", &[part]);
+        }
+        at += count + 4;
+    }
+    region
 }
 
 fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut Vec<Option<u32>>, function: u16, params: &[u8]) {
@@ -457,7 +910,11 @@ fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut 
             };
             call(memory, "ExtTextOutA", &[h, u(x), u(y), options, rect, text, count as u32, dx]);
         }
-        meta::SELECTOBJECT | meta::DELETEOBJECT | meta::SELECTPALETTE | meta::SELECTCLIPREGION => {
+        // A region of index 0 is none: the clip taken away.
+        meta::SELECTCLIPREGION if p.u(0) == 0 => {
+            call(memory, "SelectClipRgn", &[h, 0]);
+        }
+        meta::SELECTOBJECT | meta::DELETEOBJECT | meta::SELECTPALETTE | meta::SELECTCLIPREGION | meta::PAINTREGION | meta::INVERTREGION => {
             let index = p.u(0) as usize;
             let Some(Some(handle)) = table.get(index).copied() else { return };
             match function {
@@ -469,6 +926,9 @@ fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut 
                 }
                 meta::SELECTCLIPREGION => {
                     call(memory, "SelectClipRgn", &[h, handle]);
+                }
+                meta::PAINTREGION | meta::INVERTREGION if handle != 0 => {
+                    call(memory, if function == meta::PAINTREGION { "PaintRgn" } else { "InvertRgn" }, &[h, handle]);
                 }
                 meta::DELETEOBJECT => {
                     if handle != 0 {
@@ -511,14 +971,73 @@ fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut 
             let brush = call(memory, "CreateDIBPatternBrushPt", &[dib, p.u(1)]);
             add(table, brush);
         }
-        // A region: its bounding box (at word 7) as a rectangle.
         meta::CREATEREGION => {
-            let region = call(memory, "CreateRectRgn", &[u(p.i(7)), u(p.i(8)), u(p.i(9)), u(p.i(10))]);
+            let region = region_of(ctx, memory, &p);
             add(table, region);
         }
-        // Old-style pattern brushes and palettes: a slot without an
-        // object.
-        meta::CREATEPATTERNBRUSH | meta::CREATEPALETTE => add(table, 0),
+        // LOGPALETTE.
+        meta::CREATEPALETTE => {
+            let logpalette = scratch.put(ctx, memory, params);
+            let palette = call(memory, "CreatePalette", &[logpalette]);
+            add(table, palette);
+        }
+        // Old-style pattern brushes: a slot without an object.
+        meta::CREATEPATTERNBRUSH => add(table, 0),
+        meta::REALIZEPALETTE => {
+            call(memory, "RealizePalette", &[h]);
+        }
+        // (start, count, PALETTEENTRYs): into the DC's palette.
+        meta::SETPALENTRIES | meta::ANIMATEPALETTE => {
+            let palette = call(memory, "GetCurrentObject", &[h, 5]);
+            let entries = scratch.put(ctx, memory, params.get(4..).unwrap_or_default());
+            call(memory, "SetPaletteEntries", &[palette, p.u(0), p.u(1), entries]);
+        }
+        meta::RESIZEPALETTE => {
+            let palette = call(memory, "GetCurrentObject", &[h, 5]);
+            call(memory, "ResizePalette", &[palette, p.u(0)]);
+        }
+        // (brush, region)
+        meta::FILLREGION => {
+            let (Some(Some(region)), Some(Some(brush))) = (table.get(p.u(1) as usize).copied(), table.get(p.u(0) as usize).copied()) else { return };
+            call(memory, "FillRgn", &[h, region, brush]);
+        }
+        // (height, width, brush, region)
+        meta::FRAMEREGION => {
+            let (Some(Some(region)), Some(Some(brush))) = (table.get(p.u(3) as usize).copied(), table.get(p.u(2) as usize).copied()) else { return };
+            call(memory, "FrameRgn", &[h, region, brush, u(p.i(1)), u(p.i(0))]);
+        }
+        // (escape, size, its bytes): made again, but not the ones that
+        // answer (or set an abort procedure), as Windows filters them.
+        meta::ESCAPE => {
+            let (escape, size) = (p.u(0), p.u(1) as usize);
+            // SETABORTPROC, GETPHYSPAGESIZE, GETPRINTINGOFFSET,
+            // GETSCALINGFACTOR.
+            if matches!(escape, 9 | 12 | 13 | 14) {
+                return;
+            }
+            let data = scratch.put(ctx, memory, params.get(4..4 + size).unwrap_or_default());
+            call(memory, "Escape", &[h, escape, size as u32, data, 0]);
+        }
+        meta::SETMAPPERFLAGS => {
+            call(memory, "SetMapperFlags", &[h, p.dword(0)]);
+        }
+        meta::SETLAYOUT => {
+            call(memory, "SetLayout", &[h, p.dword(0)]);
+        }
+        // (breaks, extra)
+        meta::SETTEXTJUSTIFICATION => {
+            call(memory, "SetTextJustification", &[h, u(p.i(1)), u(p.i(0))]);
+        }
+        // (colour, y, x)
+        meta::FLOODFILL => {
+            call(memory, "FloodFill", &[h, u(p.i(3)), u(p.i(2)), p.dword(0)]);
+        }
+        // (fill type, colour, y, x)
+        meta::EXTFLOODFILL => {
+            call(memory, "ExtFloodFill", &[h, u(p.i(4)), u(p.i(3)), p.dword(1), p.u(0)]);
+        }
+        // Relative coordinates are not in Win32's GDI: nothing.
+        meta::SETRELABS => {}
         // (rop, ySrc, xSrc, height, width, yDst, xDst, DIB); without the
         // DIB a reserved word after xSrc, and a pattern blit.
         meta::DIBBITBLT => {
@@ -560,7 +1079,6 @@ fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut 
             let bits = bmi + (u32_at(dib, 0) as usize + dib_colors(dib, usage)) as u32;
             call(memory, "SetDIBitsToDevice", &[h, u(p.i(8)), u(p.i(7)), u(p.i(6)), u(p.i(5)), u(p.i(4)), u(p.i(3)), p.u(2), p.u(1), bits, bmi, usage]);
         }
-        // Escapes, palettes' entries, regions painted: nothing to draw.
         _ => {}
     }
     scratch.free(ctx);
@@ -779,5 +1297,156 @@ mod tests {
         assert!(text > 5, "the letter drawn: {text} dark pixels");
         assert_eq!(pixel(&mut memory, 31, 31), 0x0000_00FF, "the DIB's top left, red");
         assert_eq!(pixel(&mut memory, 36, 36), 0x0000_FF00, "its bottom right, green");
+    }
+
+    /// The bytes of an enhanced metafile (GetEnhMetaFileBits).
+    fn emf_bits(ctx: &ApiContext, memory: &mut Sparse, hemf: u32) -> Vec<u8> {
+        let size = gdi(ctx, memory, "GetEnhMetaFileBits", &[hemf, 0, 0]);
+        assert!(size > 0);
+        gdi(ctx, memory, "GetEnhMetaFileBits", &[hemf, size, 0x0090_0000]);
+        memory.read_bytes(0x0090_0000, size as usize).unwrap()
+    }
+
+    #[test]
+    fn set_win_metafile_bits_keeps_the_metafile_in_a_comment_and_plays_it() {
+        // Windows (Wine's SetWinMetaFileBits): a GDICOMMENT_WINDOWS_METAFILE
+        // with the metafile whole, the mapping mode of the METAFILEPICT,
+        // then the records played.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let bits = scene();
+        memory.write_bytes(0x5000, &bits);
+        // METAFILEPICT: MM_ANISOTROPIC, no extents.
+        memory.write_bytes(0x6000, &words(&[8, 0, 0, 0]));
+        let hemf = gdi(&ctx, &mut memory, "SetWinMetaFileBits", &[bits.len() as u32, 0x5000, 0, 0x6000]);
+        assert_ne!(hemf, 0);
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectType", &[hemf]), 13, "OBJ_ENHMETAFILE");
+        let file = emf_bits(&ctx, &mut memory, hemf);
+        let records = crate::win32::emf::records(&file);
+        let comment = records.iter().find(|(kind, _)| *kind == 70).expect("a GDICOMMENT").1;
+        assert_eq!(u32_at(comment, 8) as usize, 24 + bits.len(), "the comment's size");
+        assert_eq!([u32_at(comment, 12), u32_at(comment, 16), u32_at(comment, 20), u32_at(comment, 32)], [0x4349_4447, 0x8000_0001, 0x300, bits.len() as u32]);
+        assert_eq!(&comment[36..36 + bits.len()], bits.as_slice(), "the metafile in it");
+        let mode = records.iter().find(|(kind, _)| *kind == 17).expect("EMR_SETMAPMODE").1;
+        assert_eq!(u32_at(mode, 8), 8);
+        assert!(records.iter().any(|(kind, _)| *kind == 43), "the rectangle, as EMR_RECTANGLE");
+        // Not a metafile: no enhanced one.
+        memory.write_bytes(0x5000, &[0u8; 24]);
+        assert_eq!(gdi(&ctx, &mut memory, "SetWinMetaFileBits", &[24, 0x5000, 0, 0]), 0);
+    }
+
+    #[test]
+    fn get_win_metafile_bits_carries_the_enhanced_metafile_and_draws_it() {
+        // Windows' GetWinMetaFileBits: the EMF in MFCOMMENT "WMFC"
+        // escapes (the metafile's words adding up to 0), the mapping mode
+        // and window, then the drawing; SetWinMetaFileBits of that gives
+        // the EMF back byte for byte.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let edc = gdi(&ctx, &mut memory, "CreateEnhMetaFileW", &[0, 0, 0, 0]);
+        let red = gdi(&ctx, &mut memory, "CreateSolidBrush", &[0xFF]);
+        gdi(&ctx, &mut memory, "SelectObject", &[edc, red]);
+        gdi(&ctx, &mut memory, "Rectangle", &[edc, 0, 0, 20, 20]);
+        let hemf = gdi(&ctx, &mut memory, "CloseEnhMetaFile", &[edc]);
+        let original = emf_bits(&ctx, &mut memory, hemf);
+        let size = gdi(&ctx, &mut memory, "GetWinMetaFileBits", &[hemf, 0, 0, 8, 0]);
+        assert!(size as usize > original.len());
+        assert_eq!(gdi(&ctx, &mut memory, "GetWinMetaFileBits", &[hemf, size, 0x5000, 8, 0]), size);
+        let bits = memory.read_bytes(0x5000, size as usize).unwrap();
+        assert!(is_metafile(&bits));
+        let sum = bits.chunks_exact(2).fold(0u16, |a, w| a.wrapping_add(u16::from_le_bytes([w[0], w[1]])));
+        assert_eq!(sum, 0, "the checksum");
+        let functions: Vec<u16> = records(&bits).iter().map(|(f, _)| *f).collect();
+        assert_eq!(&functions[..3], [meta::ESCAPE, meta::SETMAPMODE, meta::SETWINDOWORG]);
+        assert!(functions.contains(&meta::RECTANGLE));
+        let escape = records(&bits)[0].1;
+        assert_eq!((u16_at(escape, 6), u32_at(escape, 10)), (MFCOMMENT, WMFC));
+        // Back: the enhanced metafile it carries.
+        let back = gdi(&ctx, &mut memory, "SetWinMetaFileBits", &[size, 0x5000, 0, 0]);
+        assert_eq!(emf_bits(&ctx, &mut memory, back), original);
+        // A changed word: not carried, played instead.
+        let mut changed = bits.clone();
+        let at = changed.len() - 8;
+        changed[at] ^= 1;
+        memory.write_bytes(0x5000, &changed);
+        let played = gdi(&ctx, &mut memory, "SetWinMetaFileBits", &[size, 0x5000, 0, 0]);
+        assert_ne!(emf_bits(&ctx, &mut memory, played), original);
+        // The metafile draws the rectangle where the EMF had it.
+        memory.write_bytes(0x5000, &bits);
+        let handle = gdi(&ctx, &mut memory, "SetMetaFileBitsEx", &[size, 0x5000]);
+        let dc = canvas(&ctx, &mut memory);
+        assert_eq!(gdi(&ctx, &mut memory, "PlayMetaFile", &[dc, handle]), 1);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 10, 10]), 0xFF);
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 30, 30]), 0xFF_FFFF);
+        // Not an enhanced metafile, or no mapping mode: nothing.
+        assert_eq!(gdi(&ctx, &mut memory, "GetWinMetaFileBits", &[handle, 0, 0, 8, 0]), 0);
+        assert_eq!(gdi(&ctx, &mut memory, "GetWinMetaFileBits", &[hemf, 0, 0, 0, 0]), 0);
+    }
+
+    #[test]
+    fn regions_palettes_and_escapes_play() {
+        // The records PlayMetaFile used to skip: a region made and painted
+        // (PAINTREGION with the selected brush, FILLREGION with its own,
+        // INVERTREGION), a palette made, selected, realized and its
+        // entries set, and an escape passed on.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let dc = gdi(&ctx, &mut memory, "CreateMetaFileA", &[0]);
+        let blue = gdi(&ctx, &mut memory, "CreateSolidBrush", &[0xFF_0000]);
+        let green = gdi(&ctx, &mut memory, "CreateSolidBrush", &[0xFF00]);
+        gdi(&ctx, &mut memory, "SelectObject", &[dc, blue]);
+        let a = gdi(&ctx, &mut memory, "CreateRectRgn", &[0, 0, 10, 10]);
+        let b = gdi(&ctx, &mut memory, "CreateRectRgn", &[10, 0, 20, 10]);
+        let c = gdi(&ctx, &mut memory, "CreateRectRgn", &[20, 0, 30, 10]);
+        let d = gdi(&ctx, &mut memory, "CreateRectRgn", &[0, 20, 10, 30]);
+        assert_eq!(gdi(&ctx, &mut memory, "PaintRgn", &[dc, a]), 1);
+        assert_eq!(gdi(&ctx, &mut memory, "FillRgn", &[dc, b, green]), 1);
+        assert_eq!(gdi(&ctx, &mut memory, "InvertRgn", &[dc, c]), 1);
+        assert_eq!(gdi(&ctx, &mut memory, "FrameRgn", &[dc, d, green, 1, 1]), 1);
+        // LOGPALETTE: version 0x300, two entries.
+        memory.write_bytes(0x3000, &[0, 3, 2, 0, 1, 2, 3, 0, 4, 5, 6, 0]);
+        let palette = gdi(&ctx, &mut memory, "CreatePalette", &[0x3000]);
+        assert_ne!(gdi(&ctx, &mut memory, "SelectPalette", &[dc, palette, 0]), 0);
+        assert_eq!(gdi(&ctx, &mut memory, "RealizePalette", &[dc]), 1);
+        memory.write_bytes(0x3100, b"hi");
+        assert_eq!(gdi(&ctx, &mut memory, "Escape", &[dc, 15, 2, 0x3100, 0]), 1);
+        let mf = gdi(&ctx, &mut memory, "CloseMetaFile", &[dc]);
+        let size = gdi(&ctx, &mut memory, "GetMetaFileBitsEx", &[mf, 0, 0]);
+        gdi(&ctx, &mut memory, "GetMetaFileBitsEx", &[mf, size, 0x8000]);
+        let bits = memory.read_bytes(0x8000, size as usize).unwrap();
+        let functions: Vec<u16> = records(&bits).iter().map(|(f, _)| *f).collect();
+        for f in [meta::CREATEREGION, meta::PAINTREGION, meta::FILLREGION, meta::INVERTREGION, meta::FRAMEREGION, meta::CREATEPALETTE, meta::SELECTPALETTE, meta::REALIZEPALETTE, meta::ESCAPE] {
+            assert!(functions.contains(&f), "{f:#x} recorded: {functions:x?}");
+        }
+        let target = canvas(&ctx, &mut memory);
+        gdi(&ctx, &mut memory, "PatBlt", &[target, 20, 0, 10, 10, 0x0042]);
+        assert_eq!(gdi(&ctx, &mut memory, "PlayMetaFile", &[target, mf]), 1);
+        let pixel = |memory: &mut Sparse, x: u32, y: u32| gdi(&ctx, memory, "GetPixel", &[target, x, y]);
+        assert_eq!(pixel(&mut memory, 5, 5), 0xFF_0000, "PAINTREGION: the selected brush");
+        assert_eq!(pixel(&mut memory, 15, 5), 0xFF00, "FILLREGION: its own");
+        assert_eq!(pixel(&mut memory, 25, 5), 0xFF_FFFF, "INVERTREGION: black made white");
+        assert_eq!(pixel(&mut memory, 0, 25), 0xFF00, "FRAMEREGION: the edge");
+        assert_eq!(pixel(&mut memory, 5, 25), 0xFF_FFFF, "not the inside");
+        assert_eq!(pixel(&mut memory, 35, 35), 0xFF_FFFF);
+    }
+
+    #[test]
+    fn enum_metafile_and_play_metafile_record_play_each_record() {
+        // EnumMetaFile without a callback in the guest cannot run here:
+        // PlayMetaFileRecord with a guest handle table does each record,
+        // the table's slots filled as objects are made.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let dc = canvas(&ctx, &mut memory);
+        let bits = scene();
+        memory.write_bytes(0x7000, &[0u8; 8]);
+        for (_, rec) in records(&bits) {
+            memory.write_bytes(0x6000, rec);
+            assert_eq!(gdi(&ctx, &mut memory, "PlayMetaFileRecord", &[dc, 0x7000, 0x6000, 2]), 1);
+        }
+        let brush = memory.read_u32(0x7000).unwrap();
+        assert_eq!(gdi(&ctx, &mut memory, "GetObjectType", &[brush]), 2, "the brush in slot 0");
+        assert_ne!(memory.read_u32(0x7004).unwrap(), 0, "the second pen in slot 1");
+        assert_eq!(gdi(&ctx, &mut memory, "GetPixel", &[dc, 25, 25]), 0xFF, "the red square, unmapped");
     }
 }
