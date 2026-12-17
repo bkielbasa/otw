@@ -57,6 +57,14 @@ impl Messenger for Desk {
         xmsg::abandon(pid, id);
     }
 
+    fn console_event(&mut self, pid: u32, event: u32) -> bool {
+        let raised = otw_vm::win32::console::raise_to(pid, event);
+        if raised {
+            log!("OTW kernel: ctrl event {event} to process {pid:#x}");
+        }
+        raised
+    }
+
     fn alive(&mut self, pid: u32) -> bool {
         kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.exit.is_none() && !p.terminated))
     }
@@ -140,10 +148,15 @@ impl Desktop {
         }
         let choice = self.shell.take_power_choice();
         let flow = self.ending.as_mut().unwrap();
-        match choice {
-            Some(Choice::Force) => flow.session.force(&mut Desk),
-            Some(Choice::Cancel) => flow.session.cancel(&mut Desk),
-            _ => {}
+        if let Some(choice @ (Choice::Force | Choice::Cancel)) = choice {
+            // The screen goes back to "Logging off...": programs that
+            // hold the session up after this are shown again, even the
+            // same ones.
+            flow.shown = None;
+            match choice {
+                Choice::Force => flow.session.force(&mut Desk),
+                _ => flow.session.cancel(&mut Desk),
+            }
         }
         match flow.session.step(&mut Desk) {
             Progress::Asking => {}

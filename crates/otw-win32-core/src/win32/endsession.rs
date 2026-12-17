@@ -12,6 +12,12 @@
 //! programs that are still running and may go back; ended at once, its
 //! unsaved work would be lost unasked.
 //!
+//! Console programs (a program with no windows of its own, on a console)
+//! get no messages: as Windows' console host tells them, they get
+//! CTRL_LOGOFF_EVENT (a log off) or CTRL_SHUTDOWN_EVENT once the session
+//! ends, and have the same time to end by themselves; then they are ended
+//! with the rest. They never hold the session up (#559).
+//!
 //! The order of the messages is all here, over [`Messenger`]: the kernel
 //! delivers them to other processes (`xmsg`), the tests to pretend ones.
 
@@ -20,6 +26,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use crate::win32::console::{CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT};
 use crate::win32::power::{ENDSESSION_CRITICAL, ENDSESSION_LOGOFF, WM_ENDSESSION, WM_QUERYENDSESSION};
 
 /// How long a program has to answer WM_QUERYENDSESSION (Windows'
@@ -44,6 +51,11 @@ pub trait Messenger {
     fn answer(&mut self, id: u64) -> Option<u32>;
     /// The sender stops waiting for `id`.
     fn abandon(&mut self, _pid: u32, _id: u64) {}
+    /// Raise ctrl event `event` (CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT) in
+    /// process `pid`: false if it has no console to get it through.
+    fn console_event(&mut self, _pid: u32, _event: u32) -> bool {
+        false
+    }
     /// Whether the process still runs.
     fn alive(&mut self, pid: u32) -> bool;
     fn now_ms(&mut self) -> u64;
@@ -63,6 +75,13 @@ struct State {
     program: Program,
     queries: Vec<Answer>,
     ends: Vec<Answer>,
+    /// A console program told the session ends: it is given the time to
+    /// end by itself.
+    console: bool,
+    /// It held the session up and the user chose to end it anyway: its
+    /// WM_ENDSESSION is not waited for past the timeout (a hung program
+    /// would hold the session up a second time).
+    given_up: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +135,7 @@ impl EndSession {
         let lparam = if logoff { ENDSESSION_LOGOFF } else { 0 } | if force { ENDSESSION_CRITICAL } else { 0 };
         let now = m.now_ms();
         let mut session = EndSession {
-            states: programs.into_iter().map(|program| State { program, queries: Vec::new(), ends: Vec::new() }).collect(),
+            states: programs.into_iter().map(|program| State { program, queries: Vec::new(), ends: Vec::new(), console: false, given_up: false }).collect(),
             phase: Phase::Asking { since: now },
             lparam,
             force_if_hung,
@@ -138,6 +157,7 @@ impl EndSession {
 
     fn send_end(&mut self, ending: bool, m: &mut dyn Messenger) {
         let now = m.now_ms();
+        let event = if self.lparam & ENDSESSION_LOGOFF != 0 { CTRL_LOGOFF_EVENT } else { CTRL_SHUTDOWN_EVENT };
         for state in &mut self.states {
             // Going back: only the programs that agreed are told (the
             // others never thought the session was ending).
@@ -148,6 +168,10 @@ impl EndSession {
             if !m.alive(state.program.pid) {
                 continue;
             }
+            // A console program is told only that the session ends.
+            if ending && state.program.windows.is_empty() {
+                state.console = m.console_event(state.program.pid, event);
+            }
             for &hwnd in &state.program.windows {
                 let id = m.send(state.program.pid, hwnd, WM_ENDSESSION, ending as u32, self.lparam);
                 state.ends.push(Answer::Waiting(id));
@@ -156,9 +180,13 @@ impl EndSession {
         self.phase = if ending { Phase::Ending { since: now } } else { Phase::Done };
     }
 
-    fn collect(states: &mut [State], ends: bool, timed_out: bool, m: &mut dyn Messenger) -> bool {
+    /// Take the answers that came. Past the timeout (`timed_out`) the
+    /// rest are given up on when `give_up`, or for the programs the user
+    /// already chose to end. Whether none is awaited any more.
+    fn collect(states: &mut [State], ends: bool, timed_out: bool, give_up: bool, m: &mut dyn Messenger) -> bool {
         let mut all = true;
         for state in states.iter_mut() {
+            let timed_out = timed_out && (give_up || state.given_up);
             let alive = m.alive(state.program.pid);
             let pid = state.program.pid;
             let answers = if ends { &mut state.ends } else { &mut state.queries };
@@ -190,7 +218,7 @@ impl EndSession {
         match self.phase {
             Phase::Asking { since } => {
                 let timed_out = now.saturating_sub(since) >= ANSWER_MS;
-                if !Self::collect(&mut self.states, false, timed_out, m) {
+                if !Self::collect(&mut self.states, false, timed_out, true, m) {
                     return Progress::Asking;
                 }
                 let holding = self.holding();
@@ -213,15 +241,21 @@ impl EndSession {
             }
             Phase::Ending { since } => {
                 let timed_out = now.saturating_sub(since) >= ANSWER_MS;
-                // Unless it is forced, a program still busy with
-                // WM_ENDSESSION is not given up on: it holds the session
-                // up (it may be asking whether to save).
-                let give_up = timed_out && (self.forced || self.force_if_hung);
-                if !Self::collect(&mut self.states, true, give_up, m) {
+                // Unless it is forced (or the user chose to end it
+                // already), a program still busy with WM_ENDSESSION is
+                // not given up on: it holds the session up (it may be
+                // asking whether to save).
+                let give_up = self.forced || self.force_if_hung;
+                if !Self::collect(&mut self.states, true, timed_out, give_up, m) {
                     if timed_out {
                         self.phase = Phase::EndingBlocked;
                         return self.step(m);
                     }
+                    return Progress::Ending;
+                }
+                // Console programs have until the timeout to end; then
+                // they are ended (unless forced: at once).
+                if !self.forced && !timed_out && self.states.iter().any(|s| s.console && m.alive(s.program.pid)) {
                     return Progress::Ending;
                 }
                 self.phase = Phase::Done;
@@ -230,7 +264,7 @@ impl EndSession {
             Phase::EndingBlocked => {
                 // Those that answer (or end) meanwhile no longer hold it
                 // up; once none does, the session ends.
-                if Self::collect(&mut self.states, true, false, m) {
+                if Self::collect(&mut self.states, true, false, false, m) {
                     self.phase = Phase::Done;
                     return self.step(m);
                 }
@@ -282,7 +316,13 @@ impl EndSession {
     /// (those still busy with it, without waiting longer).
     pub fn force(&mut self, m: &mut dyn Messenger) {
         match self.phase {
-            Phase::Blocked => self.send_end(true, m),
+            Phase::Blocked => {
+                let holding: Vec<u32> = self.holding().iter().map(|(pid, _, _)| *pid).collect();
+                for state in &mut self.states {
+                    state.given_up = holding.contains(&state.program.pid);
+                }
+                self.send_end(true, m);
+            }
             Phase::EndingBlocked => {
                 self.abandon_ends(m);
                 self.phase = Phase::Done;
@@ -334,6 +374,9 @@ mod tests {
         pending: BTreeMap<u64, Option<u32>>,
         dead: Vec<u32>,
         abandoned: Vec<u64>,
+        /// Processes on a console, and the ctrl events raised in them.
+        consoles: Vec<u32>,
+        events: Vec<(u32, u32)>,
     }
 
     impl Messenger for Fake {
@@ -349,6 +392,13 @@ mod tests {
         }
         fn abandon(&mut self, _pid: u32, id: u64) {
             self.abandoned.push(id);
+        }
+        fn console_event(&mut self, pid: u32, event: u32) -> bool {
+            if !self.consoles.contains(&pid) {
+                return false;
+            }
+            self.events.push((pid, event));
+            true
         }
         fn alive(&mut self, pid: u32) -> bool {
             !self.dead.contains(&pid)
@@ -621,5 +671,151 @@ mod tests {
         assert!(matches!(session.step(&mut m), Progress::Blocked(_)));
         m.fake.dead.push(1);
         assert_eq!(session.step(&mut m), Progress::Finished(vec![1, 2]));
+    }
+
+    /// Notepad and Paint, and two command prompts (#559): no windows of
+    /// their own, on consoles.
+    fn with_prompts() -> (Vec<Program>, Fake) {
+        let mut all = programs();
+        all.push(Program { pid: 3, name: "CMD.EXE".into(), windows: vec![] });
+        all.push(Program { pid: 4, name: "CMD.EXE".into(), windows: vec![] });
+        let fake = Fake { consoles: vec![3, 4], ..Fake::default() };
+        (all, fake)
+    }
+
+    #[test]
+    fn logging_off_tells_console_programs_and_waits_for_them_to_end() {
+        let (all, mut fake) = with_prompts();
+        let mut session = EndSession::start(all, true, false, false, &mut fake);
+        // Not while the windows are asked: only once the session ends.
+        assert!(fake.events.is_empty());
+        assert_eq!(session.step(&mut fake), Progress::Ending);
+        assert_eq!(fake.events, [(3, CTRL_LOGOFF_EVENT), (4, CTRL_LOGOFF_EVENT)]);
+        // They get no window messages.
+        assert_eq!(fake.sent.len(), 6);
+        assert_eq!(session.step(&mut fake), Progress::Ending, "the prompts are given the time to end");
+        fake.dead.push(3);
+        assert_eq!(session.step(&mut fake), Progress::Ending);
+        fake.dead.push(4);
+        assert_eq!(session.step(&mut fake), Progress::Finished(vec![1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn a_console_program_that_does_not_end_is_ended_after_the_wait() {
+        let (all, mut fake) = with_prompts();
+        let mut session = EndSession::start(all, true, false, false, &mut fake);
+        assert_eq!(session.step(&mut fake), Progress::Ending);
+        fake.now = ANSWER_MS - 1;
+        assert_eq!(session.step(&mut fake), Progress::Ending);
+        // It never holds the session up: once the time is out the
+        // session ends, and the prompts with it.
+        fake.now = ANSWER_MS;
+        assert_eq!(session.step(&mut fake), Progress::Finished(vec![1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn a_shutdown_tells_console_programs_ctrl_shutdown_event() {
+        let (all, mut fake) = with_prompts();
+        let mut session = EndSession::start(all, false, false, false, &mut fake);
+        session.step(&mut fake);
+        assert_eq!(fake.events, [(3, CTRL_SHUTDOWN_EVENT), (4, CTRL_SHUTDOWN_EVENT)]);
+    }
+
+    #[test]
+    fn a_cancelled_log_off_leaves_console_programs_alone() {
+        let (all, mut fake) = with_prompts();
+        fake.query.insert(0x20, Some(0));
+        let mut session = EndSession::start(all, true, false, false, &mut fake);
+        assert!(matches!(session.step(&mut fake), Progress::Blocked(_)));
+        session.cancel(&mut fake);
+        assert_eq!(session.step(&mut fake), Progress::Cancelled);
+        assert!(fake.events.is_empty());
+    }
+
+    #[test]
+    fn forced_console_programs_are_told_but_not_waited_for() {
+        let (all, mut fake) = with_prompts();
+        let mut session = EndSession::start(all, true, true, false, &mut fake);
+        assert_eq!(session.step(&mut fake), Progress::Finished(vec![1, 2, 3, 4]));
+        assert_eq!(fake.events, [(3, CTRL_LOGOFF_EVENT), (4, CTRL_LOGOFF_EVENT)]);
+    }
+
+    #[test]
+    fn a_windowless_program_with_no_console_is_not_waited_for() {
+        let mut all = programs();
+        all.push(Program { pid: 5, name: "TRAYTEST.EXE".into(), windows: vec![] });
+        let mut fake = Fake::default();
+        let mut session = EndSession::start(all, true, false, false, &mut fake);
+        assert_eq!(session.step(&mut fake), Progress::Ending);
+        assert_eq!(session.step(&mut fake), Progress::Finished(vec![1, 2, 5]));
+        assert!(fake.events.is_empty());
+    }
+
+    /// A program that answers nothing at all (its window procedure is in
+    /// an endless loop): `hung`'s windows.
+    struct Hung {
+        fake: Fake,
+        hung: Vec<u32>,
+    }
+
+    impl Messenger for Hung {
+        fn send(&mut self, pid: u32, hwnd: u32, message: u32, wparam: u32, lparam: u32) -> u64 {
+            let id = self.fake.send(pid, hwnd, message, wparam, lparam);
+            if self.hung.contains(&hwnd) {
+                self.fake.pending.insert(id, None);
+            }
+            id
+        }
+        fn answer(&mut self, id: u64) -> Option<u32> {
+            self.fake.answer(id)
+        }
+        fn abandon(&mut self, pid: u32, id: u64) {
+            self.fake.abandon(pid, id)
+        }
+        fn console_event(&mut self, pid: u32, event: u32) -> bool {
+            self.fake.console_event(pid, event)
+        }
+        fn alive(&mut self, pid: u32) -> bool {
+            self.fake.alive(pid)
+        }
+        fn now_ms(&mut self) -> u64 {
+            self.fake.now
+        }
+    }
+
+    #[test]
+    fn a_hung_program_ended_anyway_does_not_hold_the_session_up_again() {
+        // #559: "Log off anyway" with a hung program listed. It gets
+        // WM_ENDSESSION too and answers that no more than the question:
+        // once the wait is out it is ended with the rest, not listed a
+        // second time (the screen said "Logging off..." for good).
+        let (all, fake) = with_prompts();
+        let mut m = Hung { fake, hung: vec![0x20] };
+        let mut session = EndSession::start(all, true, false, false, &mut m);
+        assert_eq!(session.step(&mut m), Progress::Asking);
+        m.fake.now = ANSWER_MS;
+        assert_eq!(session.step(&mut m), Progress::Blocked(vec![(2, "Paint".into(), Holdup::NotResponding)]));
+        session.force(&mut m);
+        assert_eq!(session.step(&mut m), Progress::Ending);
+        assert_eq!(m.fake.events, [(3, CTRL_LOGOFF_EVENT), (4, CTRL_LOGOFF_EVENT)]);
+        m.fake.dead.extend([3, 4]);
+        m.fake.now = 2 * ANSWER_MS - 1;
+        assert_eq!(session.step(&mut m), Progress::Ending, "given its time to take WM_ENDSESSION");
+        m.fake.now = 2 * ANSWER_MS;
+        assert_eq!(session.step(&mut m), Progress::Finished(vec![1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn a_program_that_agreed_and_then_asks_still_holds_up_a_forced_log_off() {
+        // Ending anyway what held the session up does not end what
+        // agreed and is busy asking whether to save (#51).
+        let mut m = AsksOnEnd { fake: Fake::default(), asking: None };
+        m.fake.query.insert(0x20, Some(0));
+        let mut session = EndSession::start(programs(), true, false, false, &mut m);
+        assert_eq!(session.step(&mut m), Progress::Blocked(vec![(2, "Paint".into(), Holdup::Refused)]));
+        session.force(&mut m);
+        assert_eq!(session.step(&mut m), Progress::Ending);
+        m.fake.now = ANSWER_MS;
+        assert_eq!(session.step(&mut m), Progress::Blocked(vec![(1, "Notepad".into(), Holdup::NotResponding)]));
     }
 }
