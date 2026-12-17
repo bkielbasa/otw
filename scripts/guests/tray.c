@@ -16,8 +16,13 @@
  * "TRAYW.EXE v0": the old way instead (version 0, no NIF_SHOWTIP):
  * WM_LBUTTONUP / WM_RBUTTONUP with the id in wParam.
  *
- * "TRAYW.EXE burst": four more icons (ids 2 to 5), each with a balloon of
- * its own at once: a burst of notices (#499).
+ * "TRAYW.EXE id3": icon uID 3 instead of 1, its tip "OTW tray test 3"
+ * and another stock icon, so several copies of the program have icons
+ * the shell tells apart and the user can choose between (#500).
+ *
+ * "TRAYW.EXE burst": four more icons (the ids after the icon's own: 2 to
+ * 5 by default), each with a balloon of its own at once: a burst of
+ * notices (#499).
  *
  * "TRAYW.EXE dpi144" (any number): first sets the user's scale
  * (HKCU\Control Panel\Desktop LogPixels, as Windows keeps it), to try the
@@ -118,6 +123,9 @@ void *memcpy(void *d, const void *s, UINT_PTR n) {
 
 static HWND window;
 static int old_way, burst, clicks;
+/* The icon's uID ("idN" on the command line), and its tip. */
+static UINT icon_id = 1;
+static char first_tip[32] = "OTW tray test";
 static UINT taskbar_created;
 static char lines[12][64];
 static int line_count;
@@ -172,10 +180,11 @@ static void notify(DWORD message, UINT flags, const char *tip, const char *info)
     memset(&data, 0, sizeof data);
     data.cbSize = sizeof data;
     data.hWnd = window;
-    data.uID = 1;
+    data.uID = icon_id;
     data.uFlags = flags | (old_way ? 0 : NIF_SHOWTIP);
     data.uCallbackMessage = CALLBACK;
-    data.hIcon = LoadIconA(0, (LPCSTR)32516); /* IDI_INFORMATION */
+    /* IDI_INFORMATION; a numbered copy's from IDI_APPLICATION on. */
+    data.hIcon = LoadIconA(0, (LPCSTR)(UINT_PTR)(icon_id == 1 ? 32516 : 32512 + icon_id % 7));
     if (tip) wide(data.szTip, tip);
     if (info) {
         wide(data.szInfo, info);
@@ -188,13 +197,13 @@ static void notify(DWORD message, UINT flags, const char *tip, const char *info)
 }
 
 static void add_icon(void) {
-    notify(NIM_ADD, NIF_MESSAGE | NIF_ICON | NIF_TIP, "OTW tray test", 0);
+    notify(NIM_ADD, NIF_MESSAGE | NIF_ICON | NIF_TIP, first_tip, 0);
     if (!old_way) {
         NOTIFYICONDATAW data;
         memset(&data, 0, sizeof data);
         data.cbSize = sizeof data;
         data.hWnd = window;
-        data.uID = 1;
+        data.uID = icon_id;
         data.uVersion = 4;
         say(Shell_NotifyIconW(NIM_SETVERSION, &data) ? "NIM_SETVERSION 4 ok" : "NIM_SETVERSION FAILED");
     }
@@ -221,7 +230,7 @@ static void where(void) {
     memset(&id, 0, sizeof id);
     id.cbSize = sizeof id;
     id.hWnd = window;
-    id.uID = 1;
+    id.uID = icon_id;
     char text[64], *p = put(text, "GetRect ");
     if (Shell_NotifyIconGetRect(&id, &rect) == 0) {
         p = number(p, rect.left);
@@ -327,6 +336,11 @@ void start(void) {
                 RegCloseKey(key);
             }
         }
+        if (c[0] == 'i' && c[1] == 'd' && c[2] >= '0' && c[2] <= '9') {
+            icon_id = 0;
+            for (const char *d = c + 2; *d >= '0' && *d <= '9'; d++) icon_id = icon_id * 10 + (UINT)(*d - '0');
+            number(put(first_tip, "OTW tray test "), (int)icon_id);
+        }
     }
     taskbar_created = RegisterWindowMessageA("TaskbarCreated");
     WNDCLASSA wc;
@@ -336,12 +350,12 @@ void start(void) {
     wc.lpszClassName = "TrayW";
     wc.hbrBackground = (HBRUSH)(UINT_PTR)6; /* COLOR_WINDOW + 1 */
     RegisterClassA(&wc);
-    window = CreateWindowExA(0, "TrayW", old_way ? "TRAYW (version 0)" : "TRAYW (version 4)", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 420, 260, 0, 0, wc.hInstance, 0);
+    window = CreateWindowExA(0, "TrayW", icon_id != 1 ? first_tip : old_way ? "TRAYW (version 0)" : "TRAYW (version 4)", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60 + 30 * (int)(icon_id - 1), 60 + 30 * (int)(icon_id - 1), 420, 260, 0, 0, wc.hInstance, 0);
     add_icon();
     notify(NIM_MODIFY, NIF_INFO, 0, "The icon is in the notification area");
     where();
     if (burst)
-        for (UINT id = 2; id <= 5; id++) {
+        for (UINT id = icon_id + 1; id <= icon_id + 4; id++) {
             NOTIFYICONDATAW data;
             char text[64], *p = put(text, "Burst ");
             memset(&data, 0, sizeof data);
@@ -351,7 +365,7 @@ void start(void) {
             data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO | NIF_SHOWTIP;
             data.uCallbackMessage = CALLBACK;
             data.hIcon = LoadIconA(0, (LPCSTR)32516);
-            p = number(p, (int)id - 1);
+            p = number(p, (int)(id - icon_id));
             put(p, " of 4");
             wide(data.szTip, text);
             wide(data.szInfoTitle, text);
