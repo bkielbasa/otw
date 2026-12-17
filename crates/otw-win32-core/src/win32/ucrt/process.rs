@@ -838,6 +838,30 @@ mod tests {
         assert_eq!(comspec(&ctx).as_deref(), Some(b"C:\\WINDOWS\\system32\\cmd.exe".as_slice()));
     }
 
+    /// #671: `cmd.exe` found on a WOW64 program's own PATH (`_spawnlp`,
+    /// not %ComSpec%) is System32's, which its redirector makes SysWOW64's:
+    /// PATH starts with `%SystemRoot%\system32` as on 64-bit Windows, not
+    /// with OTW's SYSTEM, the 64-bit System32. A 64-bit program finds the
+    /// same name in SYSTEM.
+    #[test]
+    fn a_wow64_program_finds_cmd_on_its_path_in_syswow64() {
+        let _parent = parent("path-wow64", seven);
+        let root = crate::win32::crt::drive_root();
+        std::fs::create_dir_all(root.join("WINDOWS/SysWOW64")).unwrap();
+        std::fs::write(root.join("WINDOWS/SysWOW64/cmd.exe"), b"MZ").unwrap();
+        let (ctx, _) = crate::win32::nt6::testing::x86();
+        ctx.shared.borrow_mut().needs_nt = true;
+        assert_eq!(find_program(&ctx, b"cmd.exe", true).as_deref(), Some(b"C:\\WINDOWS\\system32\\cmd.exe".as_slice()));
+        // What CreateProcess then starts: SysWOW64's, through the redirector.
+        assert_eq!(crate::win32::crt::Paths::of(&ctx).absolute(b"C:\\WINDOWS\\system32\\cmd.exe"), b"C:\\WINDOWS\\SysWOW64\\cmd.exe");
+        let (x64, _) = x64();
+        x64.shared.borrow_mut().needs_nt = true;
+        assert_eq!(find_program(&x64, b"cmd.exe", true).as_deref(), Some(b"C:\\WINDOWS\\system32\\cmd.exe".as_slice()));
+        // Without System32 on it, the 64-bit one in SYSTEM, as before.
+        crate::win32::env::set(&ctx, "PATH", Some("C:\\WINDOWS\\SYSTEM"));
+        assert_eq!(find_program(&ctx, b"cmd.exe", true).as_deref(), Some(b"C:\\WINDOWS\\SYSTEM\\cmd.exe".as_slice()));
+    }
+
     #[test]
     fn wsystem_takes_a_wide_command() {
         let (ctx, mut m) = parent("wsystem", seven);

@@ -58,6 +58,42 @@ pub const COMSPEC_95: (&str, &str) = ("COMSPEC", "C:\\WINDOWS\\SYSTEM\\CMD.EXE")
 /// command prompt.
 pub const COMSPEC_NT: (&str, &str) = ("ComSpec", "C:\\WINDOWS\\system32\\cmd.exe");
 
+/// A Windows 95 program's `PATH`: OTW's `SYSTEM` folder, the Windows
+/// folder and its `COMMAND` folder.
+pub const PATH_95: &str = "C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND";
+
+/// A program for Windows NT's `PATH`, as 64-bit Windows 10 sets it up:
+/// `%SystemRoot%\system32` first, which a 32-bit program's file system
+/// redirector turns into SysWOW64 and where a 64-bit program's searches
+/// find what is in `SYSTEM`, OTW's 64-bit System32 (#671). With Windows
+/// 95's `C:\WINDOWS\SYSTEM` first (OTW's 64-bit System32 for such a
+/// program, #535), a 32-bit program that ran `cmd.exe` found on its
+/// `PATH` got the 64-bit command prompt. `SYSTEM` comes last, for the
+/// searches that know nothing of System32 (OTW's command prompt's).
+pub const PATH_NT: &str = "C:\\WINDOWS\\system32;C:\\WINDOWS;C:\\WINDOWS\\System32\\Wbem;C:\\WINDOWS\\SYSTEM";
+
+/// A Windows 95 program's `PATH` as a program for Windows NT has it
+/// (#671): Windows 95's default becomes Windows NT's; another that names
+/// `SYSTEM` gets `%SystemRoot%\system32` before it, unless it has it.
+fn path_for_nt(path: &str) -> String {
+    if path.eq_ignore_ascii_case(PATH_95) {
+        return PATH_NT.to_string();
+    }
+    let is = |dir: &str, folder: &str| dir.trim().trim_end_matches('\\').eq_ignore_ascii_case(folder);
+    let dirs: Vec<&str> = path.split(';').collect();
+    if dirs.iter().any(|dir| is(dir, "C:\\WINDOWS\\system32")) {
+        return path.to_string();
+    }
+    match dirs.iter().position(|dir| is(dir, "C:\\WINDOWS\\SYSTEM")) {
+        Some(at) => {
+            let mut dirs = dirs;
+            dirs.insert(at, "C:\\WINDOWS\\system32");
+            dirs.join(";")
+        }
+        None => path.to_string(),
+    }
+}
+
 /// `processors`: what the process is told of (`SharedState::processors`),
 /// also as `NUMBER_OF_PROCESSORS` (#435).
 ///
@@ -72,7 +108,7 @@ fn defaults(kind: Kind, token: &crate::win32::security::Token, processors: u32) 
     let comspec = if kind == Kind::Windows95 { COMSPEC_95 } else { COMSPEC_NT };
     let mut vars: Vec<(String, String)> = [
         comspec,
-        ("PATH", "C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND"),
+        ("PATH", if kind == Kind::Windows95 { PATH_95 } else { PATH_NT }),
         ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
         ("PROMPT", "$p$g"),
         ("TEMP", "C:\\WINDOWS\\TEMP"),
@@ -230,6 +266,10 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) ->
             if value.eq_ignore_ascii_case(COMSPEC_95.1) {
                 (*name, *value) = (COMSPEC_NT.0.to_string(), COMSPEC_NT.1.to_string());
             }
+        }
+        // And its system folder on PATH is System32 (#671).
+        if let Some((_, value)) = vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
+            *value = path_for_nt(value);
         }
     }
     state.completed = true;
@@ -630,6 +670,39 @@ mod tests {
         ctx.shared.borrow_mut().needs_nt = true;
         set_all(&mut ctx.shared.borrow_mut().env, &["COMSPEC=C:\\TOOLS\\4NT.EXE".to_string()]);
         assert_eq!(get(&ctx, "ComSpec").as_deref(), Some("C:\\TOOLS\\4NT.EXE"));
+    }
+
+    /// #671: a program for Windows NT's PATH starts with
+    /// `%SystemRoot%\system32`, as on 64-bit Windows (SysWOW64 through a
+    /// 32-bit program's redirector), not with OTW's SYSTEM, the 64-bit
+    /// System32; a Windows 95 program keeps its own. One given a Windows
+    /// 95 program's block has Windows 95's default replaced, or System32
+    /// put before SYSTEM; a PATH without SYSTEM stays.
+    #[test]
+    fn a_programs_path_starts_with_the_system_folder_its_windows_names() {
+        for (x64, needs_nt, path) in [(false, false, PATH_95), (false, true, PATH_NT), (true, false, PATH_NT)] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().needs_nt = needs_nt;
+            assert_eq!(get(&ctx, "PATH").as_deref(), Some(path), "64-bit {x64}, NT {needs_nt}");
+        }
+        assert!(PATH_NT.starts_with("C:\\WINDOWS\\system32;"));
+        let windows_95 = block(&ApiContext::default());
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().needs_nt = !x64;
+            set_all(&mut ctx.shared.borrow_mut().env, &windows_95);
+            assert_eq!(get(&ctx, "PATH").as_deref(), Some(PATH_NT), "64-bit {x64}");
+        }
+        assert_eq!(path_for_nt("C:\\TOOLS;C:\\WINDOWS\\SYSTEM\\;C:\\WINDOWS"), "C:\\TOOLS;C:\\WINDOWS\\system32;C:\\WINDOWS\\SYSTEM\\;C:\\WINDOWS");
+        assert_eq!(path_for_nt("C:\\Windows\\System32;C:\\WINDOWS\\SYSTEM"), "C:\\Windows\\System32;C:\\WINDOWS\\SYSTEM", "has it");
+        assert_eq!(path_for_nt("C:\\TOOLS"), "C:\\TOOLS");
+        // A Windows 95 program given an NT block keeps it.
+        let nt = { let ctx = ApiContext::default(); ctx.shared.borrow_mut().needs_nt = true; block(&ctx) };
+        let ctx = ApiContext::default();
+        set_all(&mut ctx.shared.borrow_mut().env, &nt);
+        assert_eq!(get(&ctx, "PATH").as_deref(), Some(PATH_NT));
     }
 
     #[test]

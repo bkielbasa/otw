@@ -11,10 +11,12 @@
  * initialisers, atexit, qsort), errno per thread from a failed open, and
  * RegisterWaitForSingleObject's callback on a thread of its own (#237),
  * and system() starting the command prompt %ComSpec% names: the 32-bit one,
- * through the redirector (#659).
+ * through the redirector (#659), and `cmd.exe` found on PATH, whose first
+ * folder is %SystemRoot%\system32: the 32-bit one as well (#671).
  */
 #include <errno.h>
 #include <math.h>
+#include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -172,6 +174,14 @@ int main(void) {
     const char *comspec = getenv("ComSpec");
     check(23, comspec && _stricmp(comspec, "C:\\WINDOWS\\system32\\cmd.exe") == 0, "ComSpec is System32's cmd");
     check(24, system("if %PROCESSOR_ARCHITECTURE%==x86 exit 32") == 32, "system() starts the 32-bit command prompt");
+
+    /* PATH (#671): 64-bit Windows' starts with %SystemRoot%\system32, which
+     * the redirector makes SysWOW64 for this program; cmd.exe found on it
+     * by name is the 32-bit command prompt. */
+    const char *search = getenv("PATH");
+    check(25, search && _strnicmp(search, "C:\\WINDOWS\\system32;", 20) == 0, search ? search : "no PATH");
+    check(26, _spawnlp(_P_WAIT, "cmd.exe", "cmd.exe", "/c", "if %PROCESSOR_ARCHITECTURE%==x86 exit 33", NULL) == 33,
+          "cmd.exe on PATH is the 32-bit command prompt");
 
     atexit(at_exit);
     printf("ucrt32 done: %d\n", failed);

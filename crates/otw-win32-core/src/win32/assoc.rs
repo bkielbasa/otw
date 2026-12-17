@@ -745,7 +745,14 @@ fn shell_execute_search(ctx: &crate::win32::ApiContext, name: &str, hkcu: &str) 
     dirs.extend(crate::win32::env::get(ctx, "PATH").unwrap_or_default().split(';').map(str::to_string));
     let extensions = path_extensions(&crate::win32::env::get(ctx, "PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".to_string()));
     let error = ctx.shared.borrow().last_error;
-    let found = find_program(name, &dirs, &extensions, hkcu, &|path| crate::win32::crt::host_path(path.as_bytes()).is_some_and(|host| host.is_file()));
+    // Each folder as the caller's file system redirector shows it (a
+    // 32-bit program's System32 is SysWOW64), and the 64-bit System32's
+    // files in SYSTEM, as CreateProcess finds them (#671).
+    let paths = crate::win32::crt::Paths::of(ctx);
+    let is_file = |path: &[u8]| paths.resolve(path, crate::win32::security::FileOp::Read).is_ok_and(|host| host.is_file());
+    let found = find_program(name, &dirs, &extensions, hkcu, &|path| {
+        is_file(path.as_bytes()) || crate::win32::crt::system32_in_system(&paths.absolute(path.as_bytes())).is_some_and(|system| is_file(&system))
+    });
     // (Looking is no failure of the caller's.)
     ctx.shared.borrow_mut().last_error = error;
     found
@@ -1048,6 +1055,32 @@ mod tests {
         // What is nowhere stays as it was (and fails as before).
         assert_eq!(for_shell_execute(&ctx, b"open", b"nothing", b"").0, b"nothing");
         assert_eq!(ctx.shared.borrow().last_error, 0, "looking is no failure");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// #671: ShellExecute of `cmd.exe` by name from a 32-bit program under
+    /// WOW64 finds it in its system folder through its file system
+    /// redirector (SysWOW64's), not OTW's SYSTEM one, the 64-bit System32;
+    /// a 64-bit program finds System32's in SYSTEM.
+    #[test]
+    fn shell_execute_of_cmd_by_name_finds_the_callers_kind() {
+        let root = drive("shellexec-wow64");
+        for (folder, file) in [("WINDOWS/SYSTEM", "CMD.EXE"), ("WINDOWS/SysWOW64", "cmd.exe")] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join(file), b"MZ").unwrap();
+        }
+        let ctx = crate::win32::ApiContext::default();
+        ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+        ctx.shared.borrow_mut().needs_nt = true;
+        let found = shell_execute_search(&ctx, "cmd.exe", HKCU).unwrap().program;
+        assert!(found.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32\\cmd.exe"), "{found}");
+        assert_eq!(crate::win32::crt::Paths::of(&ctx).absolute(found.as_bytes()), b"C:\\WINDOWS\\SysWOW64\\cmd.exe");
+        // A 64-bit program: SYSTEM's, its System32.
+        let ctx = crate::win32::ApiContext::default();
+        ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+        ctx.shared.borrow_mut().x64 = true;
+        let found = shell_execute_search(&ctx, "cmd", HKCU).unwrap().program;
+        assert!(found.to_ascii_uppercase().starts_with("C:\\WINDOWS\\SYSTEM"), "{found}");
         let _ = std::fs::remove_dir_all(root);
     }
 
