@@ -1,0 +1,269 @@
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+use super::*;
+use crate::win32::nt6::testing::Sparse;
+
+/// A process whose calls into its code are noted; a QueryInterface
+/// (three arguments) answers with the object itself.
+struct Program {
+    memory: Sparse,
+    calls: Vec<(u64, Vec<u64>)>,
+    threads: Vec<(u32, u32)>,
+}
+
+impl GuestMemory for Program {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        self.memory.ptr_size()
+    }
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        self.calls.push((func, args.to_vec()));
+        if args.len() == 3 {
+            let _ = self.memory.write_ptr(args[2] as u32, args[0]);
+        }
+        Some(0)
+    }
+    fn create_thread(&mut self, entry: u32, param: u32, _stack_size: u32) -> Option<u32> {
+        self.threads.push((entry, param));
+        Some(9)
+    }
+}
+
+const CARD_MAC: [u8; 6] = [0x52, 0x54, 0, 0x12, 0x34, 0x56];
+
+fn on_network(on: bool) {
+    let card = netcfg::CardStatus {
+        driver: "virtio-net".into(),
+        mac: CARD_MAC,
+        link: on,
+        address: on.then(|| (std::net::Ipv4Addr::new(10, 0, 2, 15), 24)),
+        gateway: Some(std::net::Ipv4Addr::new(10, 0, 2, 2)),
+        ..netcfg::CardStatus::default()
+    };
+    netcfg::set_test_cards(Some(vec![card]));
+}
+
+fn process(ptr_size: u32) -> (ApiContext, Program) {
+    let mut ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = ptr_size == 8;
+    let procs: HashMap<String, u32> = entry_names()
+        .into_iter()
+        .chain([watch::THREAD.to_string()])
+        .enumerate()
+        .map(|(i, name)| (name, 0x7100_0000 + 4 * i as u32))
+        .collect();
+    ctx.builtin = std::rc::Rc::new(procs);
+    (ctx, Program { memory: Sparse::new(ptr_size), calls: Vec::new(), threads: Vec::new() })
+}
+
+/// `object`'s method `name` (its kind found from its vtable).
+fn method(ctx: &ApiContext, m: &mut Program, object: u32, name: &str, args: &[u64]) -> u64 {
+    let kind = ctx.shared.borrow().ext.get::<State>().objects[&object].kind;
+    let all: Vec<u64> = core::iter::once(u64::from(object)).chain(args.iter().copied()).collect();
+    let outcome = call(ctx, m, &entry_name(kind, name), &all).unwrap();
+    outcome.wide.unwrap()
+}
+
+fn iid_at(m: &mut Program, at: u32, iid: &str) -> u64 {
+    let _ = m.write_bytes(at, &guid_bytes(iid));
+    u64::from(at)
+}
+
+fn ptr(m: &mut Program, at: u32) -> u32 {
+    m.read_ptr(at).unwrap() as u32
+}
+
+#[test]
+fn a_program_reads_the_internet_and_the_cost_from_the_manager() {
+    // Firefox and Chromium: CoCreateInstance(CLSID_NetworkListManager,
+    // IID_INetworkListManager), then GetConnectivity / IsConnectedToInternet,
+    // and INetworkCostManager::GetCost (#577, #574).
+    on_network(true);
+    status::set_metered(false);
+    let (ctx, mut m) = process(8);
+    let iid = iid_at(&mut m, 0x1000, &nlm(0));
+    assert_eq!(create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000), 0);
+    let manager = ptr(&mut m, 0x2000);
+    assert_eq!(method(&ctx, &mut m, manager, "GetConnectivity", &[0x3000]), S_OK);
+    assert_eq!(m.read_u32(0x3000), Some(status::NLM_CONNECTIVITY_IPV4_INTERNET));
+    assert_eq!(method(&ctx, &mut m, manager, "get_IsConnectedToInternet", &[0x3010]), S_OK);
+    assert_eq!(m.read_bytes(0x3010, 2).unwrap(), [0xFF, 0xFF], "VARIANT_TRUE");
+    // The cost manager is the same object: IUnknown agrees.
+    iid_at(&mut m, 0x1010, &nlm(8));
+    assert_eq!(method(&ctx, &mut m, manager, "QueryInterface", &[0x1010, 0x2008]), S_OK);
+    let costs = ptr(&mut m, 0x2008);
+    assert_ne!(costs, manager);
+    iid_at(&mut m, 0x1020, IUNKNOWN);
+    method(&ctx, &mut m, manager, "QueryInterface", &[0x1020, 0x2010]);
+    method(&ctx, &mut m, costs, "QueryInterface", &[0x1020, 0x2018]);
+    assert_eq!(ptr(&mut m, 0x2010), ptr(&mut m, 0x2018));
+    assert_eq!(method(&ctx, &mut m, costs, "QueryInterface", &[iid, 0x2020]), S_OK);
+    assert_eq!(ptr(&mut m, 0x2020), manager);
+    assert_eq!(method(&ctx, &mut m, costs, "GetCost", &[0x3020, 0]), S_OK);
+    assert_eq!(m.read_u32(0x3020), Some(status::NLM_CONNECTION_COST_UNRESTRICTED));
+    // Metered (the network panel's switch): FIXED.
+    status::set_metered(true);
+    method(&ctx, &mut m, costs, "GetCost", &[0x3020, 0]);
+    assert_eq!(m.read_u32(0x3020), Some(status::NLM_CONNECTION_COST_FIXED));
+    // No data plan known.
+    assert_eq!(method(&ctx, &mut m, costs, "GetDataPlanStatus", &[0x3100, 0]), S_OK);
+    assert_eq!(m.read_bytes(0x3100, 16).unwrap(), netcfg::guid_bytes(&netcfg::guid(&CARD_MAC)));
+    assert_eq!(m.read_u32(0x3100 + 32), Some(NLM_UNKNOWN_DATAPLAN_STATUS), "no data limit");
+    // Something else: E_NOINTERFACE.
+    iid_at(&mut m, 0x1030, "00000000-0000-0000-0000-000000000001");
+    assert_eq!(method(&ctx, &mut m, manager, "QueryInterface", &[0x1030, 0x2028]), E_NOINTERFACE);
+}
+
+#[test]
+fn the_one_network_and_its_connection_are_listed() {
+    // Firefox's network ID: GetNetworks(CONNECTED), each network's ID and
+    // its connections' adapters.
+    on_network(true);
+    status::set_metered(true);
+    let (ctx, mut m) = process(8);
+    create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000);
+    let manager = ptr(&mut m, 0x2000);
+    assert_eq!(method(&ctx, &mut m, manager, "GetNetworks", &[1, 0x2100]), S_OK);
+    let networks = ptr(&mut m, 0x2100);
+    assert_eq!(method(&ctx, &mut m, networks, "Next", &[2, 0x2200, 0x2300]), S_FALSE, "one of two");
+    assert_eq!(m.read_u32(0x2300), Some(1));
+    let network = ptr(&mut m, 0x2200);
+    assert_eq!(method(&ctx, &mut m, networks, "Next", &[1, 0x2208, 0x2300]), S_FALSE);
+    assert_eq!(m.read_u32(0x2300), Some(0), "the end");
+    method(&ctx, &mut m, networks, "Reset", &[]);
+    assert_eq!(method(&ctx, &mut m, networks, "Next", &[1, 0x2208, 0]), S_OK);
+    assert_eq!(method(&ctx, &mut m, network, "GetName", &[0x2400]), S_OK);
+    let name = ptr(&mut m, 0x2400);
+    assert_eq!(m.read_u32(name - 4), Some(14), "a BSTR's length");
+    assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut m, name)), "Network");
+    method(&ctx, &mut m, network, "GetNetworkId", &[0x2500]);
+    let id = m.read_bytes(0x2500, 16).unwrap();
+    assert_ne!(id, [0u8; 16]);
+    // GetNetwork(that ID): the same network; by value, a pointer for a
+    // 64-bit program.
+    assert_eq!(method(&ctx, &mut m, manager, "GetNetwork", &[0x2500, 0x2600]), S_OK);
+    assert_eq!(ptr(&mut m, 0x2600), network);
+    // Its connection, whose cost is the connection's.
+    assert_eq!(method(&ctx, &mut m, network, "GetNetworkConnections", &[0x2700]), S_OK);
+    let connections = ptr(&mut m, 0x2700);
+    assert_eq!(method(&ctx, &mut m, connections, "Next", &[1, 0x2800, 0]), S_OK);
+    let connection = ptr(&mut m, 0x2800);
+    method(&ctx, &mut m, connection, "GetAdapterId", &[0x2900]);
+    assert_eq!(m.read_bytes(0x2900, 16).unwrap(), netcfg::guid_bytes(&netcfg::guid(&CARD_MAC)));
+    iid_at(&mut m, 0x1000, &nlm(0x0A));
+    assert_eq!(method(&ctx, &mut m, connection, "QueryInterface", &[0x1000, 0x2a00]), S_OK);
+    let cost = ptr(&mut m, 0x2a00);
+    method(&ctx, &mut m, cost, "GetCost", &[0x2b00]);
+    assert_eq!(m.read_u32(0x2b00), Some(status::NLM_CONNECTION_COST_FIXED));
+}
+
+#[test]
+fn without_a_network_it_is_disconnected_and_costs_nothing_known() {
+    on_network(false);
+    status::set_metered(true);
+    let (ctx, mut m) = process(8);
+    create(&ctx, &mut m, &guid_bytes(&nlm(8)), 0x2000);
+    let costs = ptr(&mut m, 0x2000);
+    method(&ctx, &mut m, costs, "GetCost", &[0x3000, 0]);
+    assert_eq!(m.read_u32(0x3000), Some(status::NLM_CONNECTION_COST_UNKNOWN));
+    iid_at(&mut m, 0x1000, &nlm(0));
+    method(&ctx, &mut m, costs, "QueryInterface", &[0x1000, 0x2008]);
+    let manager = ptr(&mut m, 0x2008);
+    method(&ctx, &mut m, manager, "GetConnectivity", &[0x3000]);
+    assert_eq!(m.read_u32(0x3000), Some(status::NLM_CONNECTIVITY_DISCONNECTED));
+    method(&ctx, &mut m, manager, "get_IsConnected", &[0x3010]);
+    assert_eq!(m.read_bytes(0x3010, 2).unwrap(), [0, 0]);
+    method(&ctx, &mut m, manager, "GetNetworks", &[3, 0x2100]);
+    let networks = ptr(&mut m, 0x2100);
+    assert_eq!(method(&ctx, &mut m, networks, "Next", &[1, 0x2200, 0x2300]), S_FALSE);
+    assert_eq!(m.read_u32(0x2300), Some(0));
+}
+
+#[test]
+fn a_sink_is_held_from_advise_to_unadvise_and_told_by_the_network_thread() {
+    // Chromium's cost notifier: FindConnectionPoint(INetworkCostManagerEvents),
+    // Advise(sink): the sink is asked for the events' interface (held), a
+    // listener of the cost is kept and the process's network thread
+    // started; Unadvise releases it.
+    on_network(true);
+    let (ctx, mut m) = process(8);
+    create(&ctx, &mut m, &guid_bytes(ICONNECTION_POINT_CONTAINER), 0x2000);
+    let container = ptr(&mut m, 0x2000);
+    iid_at(&mut m, 0x1000, &nlm(0x09));
+    assert_eq!(method(&ctx, &mut m, container, "FindConnectionPoint", &[0x1000, 0x2008]), S_OK);
+    let point = ptr(&mut m, 0x2008);
+    method(&ctx, &mut m, point, "GetConnectionInterface", &[0x2010]);
+    assert_eq!(m.read_bytes(0x2010, 16).unwrap(), guid_bytes(&nlm(0x09)));
+    // The sink: an object whose vtable is at 0x5100.
+    let _ = m.write_ptr(0x5000, 0x5100);
+    for i in 0..5u32 {
+        let _ = m.write_ptr(0x5100 + 8 * i, 0x6000 + u64::from(i));
+    }
+    assert_eq!(method(&ctx, &mut m, point, "Advise", &[0x5000, 0x2020]), S_OK);
+    let cookie = m.read_u32(0x2020).unwrap();
+    assert_ne!(cookie, 0);
+    assert_eq!(m.calls[0].0, 0x6000, "QueryInterface");
+    assert_eq!(m.read_bytes(m.calls[0].1[1] as u32, 16).unwrap_or_default().len(), 16);
+    assert_eq!(m.threads.len(), 1, "the network thread");
+    let listeners: Vec<watch::Listener> = ctx.shared.borrow().ext.get::<watch::Watch>().listeners.values().cloned().collect();
+    assert_eq!(listeners.len(), 1);
+    assert_eq!(listeners[0].topic, watch::Topic::Cost);
+    assert_eq!(listeners[0].target, watch::Target::Sink { sink: 0x5000, index: 3, guid: None, null: true });
+    // Another IID: no such connection point.
+    iid_at(&mut m, 0x1010, IUNKNOWN);
+    assert_eq!(method(&ctx, &mut m, container, "FindConnectionPoint", &[0x1010, 0x2028]), CONNECT_E_NOCONNECTION);
+    assert_eq!(method(&ctx, &mut m, point, "Unadvise", &[u64::from(cookie)]), S_OK);
+    assert_eq!(m.calls.last().unwrap(), &(0x6002, vec![0x5000]), "Release");
+    assert!(ctx.shared.borrow().ext.get::<watch::Watch>().listeners.is_empty());
+    assert_eq!(method(&ctx, &mut m, point, "Unadvise", &[u64::from(cookie)]), CONNECT_E_NOCONNECTION);
+}
+
+#[test]
+fn a_32_bit_program_passes_a_guid_in_four_stack_slots() {
+    on_network(true);
+    assert_eq!(arg_count32("NL_Manager_GetNetwork"), Some(6));
+    assert_eq!(arg_count("NL_Manager_GetNetwork"), Some(3));
+    assert_eq!(arg_count32("NL_Manager_Invoke"), Some(9));
+    assert_eq!(arg_count32("NL_PointList_Advise"), Some(3));
+    assert_eq!(arg_count32("NL_Nothing_Advise"), None);
+    let (ctx, mut m) = process(4);
+    create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000);
+    let manager = m.read_u32(0x2000).unwrap();
+    assert_eq!(m.read_u32(0x2004), Some(0), "a 4-byte pointer");
+    let vtable = m.read_u32(manager).unwrap();
+    assert_eq!(m.read_u32(vtable + 4 * 13), Some(ctx.builtin_proc("NL_Manager_GetConnectivity")));
+    let network = network_now().unwrap();
+    let words: Vec<u64> = network.id.chunks_exact(4).map(|w| u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))).collect();
+    let mut args = vec![u64::from(manager)];
+    args.extend(&words);
+    args.push(0x3000);
+    let outcome = call(&ctx, &mut m, "NL_Manager_GetNetwork", &args).unwrap();
+    assert_eq!((outcome.wide, outcome.arg_count), (Some(S_OK), 6));
+    assert_ne!(m.read_u32(0x3000), Some(0));
+}
+
+#[test]
+fn a_network_is_named_for_its_wifi_and_keeps_its_id() {
+    let card = netcfg::CardStatus { mac: CARD_MAC, link: true, address: Some(([10, 0, 0, 5].into(), 24)), ..netcfg::CardStatus::default() };
+    let wifi = crate::platform::wifi::Status::default();
+    let cable = network_of(&[card.clone()], &wifi).unwrap();
+    assert_eq!(cable.name, "Network");
+    assert_eq!(network_of(&[card.clone()], &wifi).unwrap().id, cable.id, "the same each time");
+    assert_eq!(cable.id[7] & 0xF0, 0x40, "a version 4 GUID");
+    let link = crate::platform::wifi::Link { ssid: "Cafe".into(), ..Default::default() };
+    let wifi = crate::platform::wifi::Status { present: true, mac: CARD_MAC, state: crate::platform::wifi::State::Connected(link), ..Default::default() };
+    let cafe = network_of(&[card.clone()], &wifi).unwrap();
+    assert_eq!(cafe.name, "Cafe");
+    assert_ne!(cafe.id, cable.id);
+    assert_eq!(network_of(&[netcfg::CardStatus { link: false, ..card }], &wifi), None);
+}

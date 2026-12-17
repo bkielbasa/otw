@@ -940,6 +940,7 @@ impl crate::win32::dlls::Dll for Com {
         entries.extend(methods.map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
         entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
         entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
+        entries.extend(crate::win32::netlistmgr::entry_names().into_iter().map(|name| ("netprofm.dll".to_owned(), name)));
     }
 
     fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
@@ -994,6 +995,10 @@ impl crate::win32::dlls::Dll for Com {
             let iid = iid(memory);
             return Some(taskschd::create(ctx, memory, &iid, out));
         }
+        if crate::win32::netlistmgr::is_class(clsid) {
+            let iid = iid(memory);
+            return Some(crate::win32::netlistmgr::create(ctx, memory, &iid, out));
+        }
         None
     }
 
@@ -1009,7 +1014,7 @@ impl crate::win32::dlls::Dll for Com {
     fn late32_arg_count(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
         use crate::win32::{taskschd, winrt};
         let text = name.as_str()?;
-        Some(Some(taskschd::arg_count32(text).or_else(|| winrt::arg_count32(text))?))
+        Some(Some(taskschd::arg_count32(text).or_else(|| winrt::arg_count32(text)).or_else(|| crate::win32::netlistmgr::arg_count32(text))?))
     }
 
     fn late32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -1019,6 +1024,9 @@ impl crate::win32::dlls::Dll for Com {
         if let Some(count) = taskschd::arg_count32(text) {
             return Some(taskschd::call(ctx, memory, text, &wide(args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }));
         }
+        if let Some(count) = crate::win32::netlistmgr::arg_count32(text) {
+            return Some(crate::win32::netlistmgr::call(ctx, memory, text, &wide(args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }));
+        }
         let count = winrt::arg_count32(text)?;
         let outcome = if text.starts_with("WR_") { winrt::call(ctx, memory, text, &wide(args)) } else { nt::call(ctx, memory, text, &wide(args)) };
         Some(outcome.map(|outcome| ApiOutcome { arg_count: count, ..outcome }))
@@ -1027,7 +1035,7 @@ impl crate::win32::dlls::Dll for Com {
     fn arg_count64(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
         use crate::win32::{taskschd, winrt};
         let text = name.as_str()?;
-        Some(Some(taskschd::arg_count(text).or_else(|| winrt::arg_count(text))?))
+        Some(Some(taskschd::arg_count(text).or_else(|| winrt::arg_count(text)).or_else(|| crate::win32::netlistmgr::arg_count(text))?))
     }
 
     fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -1036,6 +1044,9 @@ impl crate::win32::dlls::Dll for Com {
         if text.starts_with("TS_") {
             return Some(taskschd::call(ctx, memory, text, args));
         }
+        if text.starts_with("NL_") {
+            return Some(crate::win32::netlistmgr::call(ctx, memory, text, args));
+        }
         // A Windows Runtime function by name (RoGetActivationFactory, ...)
         // is the core's: only the objects' methods are here.
         text.starts_with("WR_").then(|| winrt::call(ctx, memory, text, args))
@@ -1043,6 +1054,7 @@ impl crate::win32::dlls::Dll for Com {
 
     fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
         shared.ext.reset::<StorageState>();
+        shared.ext.reset::<crate::win32::netlistmgr::State>();
     }
 }
 

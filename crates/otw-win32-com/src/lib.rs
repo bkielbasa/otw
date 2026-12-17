@@ -45,6 +45,7 @@ pub mod win32 {
     pub mod bindctx;
     pub mod picture;
     pub mod storage;
+    pub mod netlistmgr;
 
     // What the core's `win32` imports for its children (`super::...`).
     #[allow(unused_imports)]
