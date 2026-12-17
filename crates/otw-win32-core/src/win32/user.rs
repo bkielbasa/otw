@@ -2241,6 +2241,73 @@ pub struct CreateParams {
     pub param: u32,
 }
 
+/// A window's style as GetWindowLong(GWL_STYLE) gives it: the bits OTW
+/// keeps apart (WS_VISIBLE, WS_DISABLED, WS_MAXIMIZE, WS_MINIMIZE) in.
+pub fn full_style(window: &GuestWindow) -> u32 {
+    window.style
+        | if window.visible { WS_VISIBLE } else { 0 }
+        | if window.disabled { WS_DISABLED } else { 0 }
+        | if window.maximized { WS_MAXIMIZE } else { 0 }
+        | if window.minimized { WS_MINIMIZE } else { 0 }
+}
+
+/// WM_STYLECHANGING and WM_STYLECHANGED.
+pub const WM_STYLECHANGING: u32 = 0x007C;
+pub const WM_STYLECHANGED: u32 = 0x007D;
+
+/// SetWindowLong(GWL_STYLE or GWL_EXSTYLE) as Windows does it (#634):
+/// the window is sent WM_STYLECHANGING(index, STYLESTRUCT{old, new}) and
+/// takes the styleNew it leaves (WS_MINIMIZE kept while minimized,
+/// WS_EX_TOPMOST left as it is: SetWindowPos's alone),
+/// then WM_STYLECHANGED with the old and the new. The old style, or None
+/// for no such window.
+pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: i32, value: u32) -> Option<u32> {
+    let old = {
+        let shared = ctx.shared.borrow();
+        let window = shared.gui.window(hwnd)?;
+        if index == -16 {
+            full_style(window)
+        } else {
+            window.ex_style
+        }
+    };
+    // STYLESTRUCT: two DWORDs in both layouts.
+    let block = scratch(ctx, 8);
+    let mut new = value;
+    if block != 0 {
+        let _ = memory.write_u32(block, old);
+        let _ = memory.write_u32(block + 4, value);
+        send(ctx, memory, hwnd, WM_STYLECHANGING, index as u32, block);
+        new = memory.read_u32(block + 4).unwrap_or(value);
+    }
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(window) = shared.gui.window_mut(hwnd) else {
+            free_scratch(ctx, block);
+            return None;
+        };
+        if index == -16 {
+            if window.minimized {
+                new |= WS_MINIMIZE;
+            }
+            window.style = new & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
+            window.visible = new & WS_VISIBLE != 0;
+            window.disabled = new & WS_DISABLED != 0;
+        } else {
+            new = (new & !WS_EX_TOPMOST) | (window.ex_style & WS_EX_TOPMOST);
+            window.ex_style = new;
+        }
+        window.nc_dirty = true;
+    }
+    if block != 0 {
+        let _ = memory.write_u32(block, old);
+        let _ = memory.write_u32(block + 4, new);
+        send(ctx, memory, hwnd, WM_STYLECHANGED, index as u32, block);
+        free_scratch(ctx, block);
+    }
+    Some(old)
+}
+
 /// Allocate a scratch block of guest memory for message structures.
 pub fn scratch(ctx: &ApiContext, size: u32) -> u32 {
     ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0)
@@ -6831,13 +6898,7 @@ fn dispatch_call(
                     }
                 }
                 -12 => window.id,
-                -16 => {
-                    window.style
-                        | if window.visible { WS_VISIBLE } else { 0 }
-                        | if window.disabled { WS_DISABLED } else { 0 }
-                        | if window.maximized { WS_MAXIMIZE } else { 0 }
-                        | if window.minimized { WS_MINIMIZE } else { 0 }
-                }
+                -16 => full_style(window),
                 -20 => window.ex_style,
                 -21 => window.user_data as u32,
                 i if i >= 0 => {
@@ -6859,6 +6920,11 @@ fn dispatch_call(
         "SetWindowLongA" => {
             let index = a(1);
             let value = args[2];
+            // GWL_STYLE and GWL_EXSTYLE: WM_STYLECHANGING and
+            // WM_STYLECHANGED around the change (#634).
+            if index == -16 || index == -20 {
+                return ok(set_style(ctx, memory, args[0], index, value).unwrap_or(0));
+            }
             let mut shared = ctx.shared.borrow_mut();
             let x64 = shared.x64;
             let Some(window) = shared.gui.window_mut(args[0]) else {
@@ -6869,23 +6935,6 @@ fn dispatch_call(
                 -6 => std::mem::replace(&mut window.instance, value),
                 -8 => std::mem::replace(&mut window.owner, value),
                 -12 => std::mem::replace(&mut window.id, value),
-                -16 => {
-                    // (As GetWindowLong gives it.)
-                    let previous = window.style
-                        | if window.visible { WS_VISIBLE } else { 0 }
-                        | if window.disabled { WS_DISABLED } else { 0 }
-                        | if window.maximized { WS_MAXIMIZE } else { 0 }
-                        | if window.minimized { WS_MINIMIZE } else { 0 };
-                    window.style = value & !(WS_VISIBLE | WS_DISABLED | WS_MAXIMIZE | WS_MINIMIZE);
-                    window.visible = value & WS_VISIBLE != 0;
-                    window.disabled = value & WS_DISABLED != 0;
-                    window.nc_dirty = true;
-                    previous
-                }
-                -20 => {
-                    window.nc_dirty = true;
-                    std::mem::replace(&mut window.ex_style, value)
-                }
                 -21 => std::mem::replace(&mut window.user_data, u64::from(value)) as u32,
                 i if i >= 0 => {
                     let i = i as usize;
@@ -10767,6 +10816,78 @@ mod tests {
         assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x10CF_0000);
         assert_eq!(call("SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]), 0x18CF_0000);
         assert_eq!(call("IsWindowEnabled", &[0x10]), 1);
+    }
+
+    /// A program whose window procedure notes WM_STYLECHANGING and
+    /// WM_STYLECHANGED (wParam, styleOld, styleNew) and, told of a
+    /// GWL_STYLE change, adds `added` to styleNew.
+    struct StyleProgram {
+        memory: crate::win32::nt6::testing::Sparse,
+        seen: Vec<(u32, i32, u32, u32)>,
+        added: u32,
+    }
+
+    impl GuestMemory for StyleProgram {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            assert_eq!(func, PROGRAM_PROC);
+            let (msg, wparam, lparam) = (args[1], args[2], args[3]);
+            if msg == WM_STYLECHANGING || msg == WM_STYLECHANGED {
+                let (old, new) = (self.memory.read_u32(lparam).unwrap(), self.memory.read_u32(lparam + 4).unwrap());
+                self.seen.push((msg, wparam as i32, old, new));
+                if msg == WM_STYLECHANGING && wparam as i32 == -16 {
+                    let _ = self.memory.write_u32(lparam + 4, new | self.added);
+                }
+            }
+            Some(0)
+        }
+    }
+
+    /// #634: SetWindowLong(GWL_STYLE) sends WM_STYLECHANGING with a
+    /// STYLESTRUCT (the style as GetWindowLong gives it, and the one
+    /// asked for), takes the styleNew the window leaves, and sends
+    /// WM_STYLECHANGED with the old and the one taken; GWL_EXSTYLE the
+    /// same, WS_EX_TOPMOST not changed by it (Wine's set_window_long); a
+    /// minimized window stays so. Both layouts (SetWindowLongPtr is
+    /// served by SetWindowLong for these).
+    #[test]
+    fn set_window_long_of_a_style_sends_style_changing_and_changed() {
+        for ptr_size in [4, 8] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = ptr_size == 8;
+            let mut program = StyleProgram { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), added: 0x4 };
+            ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: 0x10, style: 0x00CF_0000, visible: true, wndproc: PROGRAM_PROC, ..Default::default() });
+            let call = |program: &mut StyleProgram, name: &str, args: &[u32]| dispatch(&ctx, program, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+            assert_eq!(call(&mut program, "SetWindowLongA", &[0x10, (-16i32) as u32, 0x18CF_0000]), 0x10CF_0000, "{ptr_size}");
+            assert_eq!(program.seen, vec![(WM_STYLECHANGING, -16, 0x10CF_0000, 0x18CF_0000), (WM_STYLECHANGED, -16, 0x10CF_0000, 0x18CF_0004)], "{ptr_size}");
+            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-16i32) as u32]), 0x18CF_0004, "{ptr_size}: what the window left");
+            assert_eq!(call(&mut program, "IsWindowEnabled", &[0x10]), 0);
+            program.seen.clear();
+            ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().ex_style = 0x8;
+            assert_eq!(call(&mut program, "SetWindowLongA", &[0x10, (-20i32) as u32, 0x200]), 0x8, "{ptr_size}");
+            assert_eq!(program.seen, vec![(WM_STYLECHANGING, -20, 0x8, 0x200), (WM_STYLECHANGED, -20, 0x8, 0x208)], "{ptr_size}: WS_EX_TOPMOST stays");
+            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-20i32) as u32]), 0x208);
+            // Minimized: WS_MINIMIZE kept.
+            ctx.shared.borrow_mut().gui.window_mut(0x10).unwrap().minimized = true;
+            program.added = 0;
+            call(&mut program, "SetWindowLongA", &[0x10, (-16i32) as u32, 0x10CF_0000]);
+            assert_eq!(call(&mut program, "GetWindowLongA", &[0x10, (-16i32) as u32]), 0x30CF_0000, "{ptr_size}");
+            // No such window: 0, nothing sent.
+            program.seen.clear();
+            assert_eq!(call(&mut program, "SetWindowLongA", &[0x99, (-16i32) as u32, 0]), 0);
+            assert!(program.seen.is_empty());
+        }
     }
 
     // ── SetWindowRgn (#259) ──
