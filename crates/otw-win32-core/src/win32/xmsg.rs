@@ -226,6 +226,22 @@ pub fn take(ctx: &ApiContext) -> bool {
     let mut shared = ctx.shared.borrow_mut();
     let now = shared.ticks();
     for mut message in arrived {
+        // The shell's ask (clipboard history, #670) for a format rendered
+        // meanwhile (another process asked first): not rendered again.
+        if message.message == WM_RENDERFORMAT && message.from == 0 && message.kind == Kind::Sent {
+            use crate::win32::clipboard::ClipFormat;
+            let format = match &message.data {
+                Some(name) => ClipFormat::Named(String::from_utf8_lossy(name).into_owned()),
+                None => ClipFormat::Standard(message.wparam),
+            };
+            if !shared.clipboard.system.with(|s| s.delayed.contains(&format)) {
+                if trace() {
+                    eprintln!("[xmsg {me:#x}] the shell's WM_RENDERFORMAT of {format:?}: rendered already");
+                }
+                answer(message.from, message.thread, message.id, Reply::default());
+                continue;
+            }
+        }
         // A registered clipboard format to render, by name: this
         // process's number for it.
         if message.message == WM_RENDERFORMAT {

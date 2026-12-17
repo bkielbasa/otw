@@ -2646,6 +2646,37 @@ mod tests {
     }
 
     #[test]
+    fn the_shells_ask_is_rendered_by_the_owner_once_unless_rendered_meanwhile() {
+        // #670: clipboard history's WM_RENDERFORMAT reaches the owner as
+        // another process's does (a registered format by name, in the
+        // owner's numbering), is not waited for, and is dropped if the
+        // format was rendered before the owner took it.
+        use std::{cell::RefCell, rc::Rc};
+        let (owner, other, hwnd) = owner_and_other();
+        let asked: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let (mut owner_memory, custom) = promising_owner(&owner, hwnd, asked.clone());
+        let system = owner.shared.borrow().clipboard.system.clone();
+        let mut ask = ShellAsk::send(hwnd, &ClipFormat::Standard(CF_UNICODETEXT)).expect("the owner runs");
+        assert!(!ask.done());
+        assert!(crate::win32::user::deliver_sent(&owner, &mut owner_memory));
+        assert_eq!(asked.borrow().as_slice(), &[u64::from(WM_RENDERFORMAT) << 16 | u64::from(CF_UNICODETEXT)]);
+        assert!(ask.done(), "answered");
+        assert!(system.with(|s| s.entries.iter().any(|(f, _)| *f == ClipFormat::Standard(CF_UNICODETEXT))));
+        // The custom format, by name: the owner's number for it arrives.
+        let named = ShellAsk::send(hwnd, &ClipFormat::Named("otw custom".into())).unwrap();
+        crate::win32::user::deliver_sent(&owner, &mut owner_memory);
+        assert_eq!(asked.borrow().last().copied(), Some(u64::from(WM_RENDERFORMAT) << 16 | u64::from(custom)));
+        named.give_up();
+        // Asked again for the text, rendered meanwhile: dropped.
+        let mut again = ShellAsk::send(hwnd, &ClipFormat::Standard(CF_UNICODETEXT)).unwrap();
+        crate::win32::user::deliver_sent(&owner, &mut owner_memory);
+        assert_eq!(asked.borrow().len(), 2, "not rendered twice");
+        assert!(again.done(), "answered all the same");
+        end(&owner);
+        end(&other);
+    }
+
+    #[test]
     fn a_promise_of_an_owner_that_ended_is_gone() {
         use std::{cell::RefCell, rc::Rc};
         let (owner, other, hwnd) = owner_and_other();
