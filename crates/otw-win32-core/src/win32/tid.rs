@@ -58,6 +58,25 @@ pub fn new_thread(pid: u32) -> u32 {
     id
 }
 
+/// A first thread of its own for process `pid`, given out now (the id
+/// `first_thread` gives from here on). For the headless runner's first
+/// program: every program a host process runs at the top is process 1,
+/// several of them at once when tests run side by side. With one first
+/// thread id for them all, TerminateThread on one's first thread (a mark
+/// by thread id, `kernel::terminate`) ended another's (THREADS64 left its
+/// WaitForMultipleObjects before its workers had ended as SPAWN.EXE m
+/// ended its own first thread), and once one's first thread had ended
+/// as a thread (#594) the next one's was no thread (OpenThread on it
+/// failed). The id a program before it was given stays its own until its
+/// thread ends.
+pub fn first_thread_anew(pid: u32) -> u32 {
+    let id = next_id();
+    let mut registry = registry();
+    registry.first.insert(pid, id);
+    registry.threads.insert(id, pid);
+    id
+}
+
 /// The id of process `pid`'s first thread, given out the first time
 /// anyone asks: the process itself as it starts, or its parent before
 /// that (SetThreadToken on the thread handle CreateProcess gave).
@@ -141,6 +160,19 @@ mod tests {
         let pid = next_id();
         let asked_by_parent = first_thread(pid);
         assert_eq!(first_thread(pid), asked_by_parent);
+    }
+
+    #[test]
+    fn a_process_started_anew_under_its_id_has_a_first_thread_of_its_own() {
+        // #594: two programs run at the top as process 1 side by side.
+        let pid = next_id();
+        let earlier = first_thread(pid);
+        let later = first_thread_anew(pid);
+        assert_ne!(earlier, later);
+        assert_eq!(first_thread(pid), later);
+        assert_eq!(process_of(earlier), Some(pid), "the earlier one's thread runs on");
+        assert_eq!(process_of(later), Some(pid));
+        process_ended(pid);
     }
 
     #[test]

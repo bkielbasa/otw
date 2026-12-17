@@ -883,13 +883,36 @@ fn end_terminated(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) -
             let _ = uc.reg_write(Reg::EIP, THREAD_STOP as u64);
             true
         }
-        Some(super::terminate::Ends::Process(code)) => {
-            state.borrow_mut().exit_code.get_or_insert(code);
+        Some(super::terminate::Ends::First(code)) => {
+            let code = first_thread_ends(uc, state, code);
+            end_process(state, code);
             let _ = uc.emu_stop();
             true
         }
         Some(super::terminate::Ends::Later) | None => false,
     }
+}
+
+/// The first thread ends as a thread, with `code` (#594): the process
+/// goes on while it has other threads (the subsystem runs them, or waits
+/// for them, until none is left). With the lock. The process's exit
+/// code: the last thread's.
+fn first_thread_ends(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, code: u32) -> u32 {
+    let calls = state.borrow().subsystem.clone();
+    let Some(calls) = calls else { return code };
+    let mut memory = UnicornGuestMemory { uc, run: Some(state) };
+    calls.first_thread_ended(&mut memory, code)
+}
+
+/// The process ends with `code`, from its first thread (a CPU of its
+/// own's: what another thread asked for first stands, ExitProcess on a
+/// thread run nested in the first one's wait or on a CPU of its own
+/// while the first waited for the last thread, #594).
+fn end_process(state: &Rc<RefCell<RunState<'_>>>, code: u32) {
+    let mut s = state.borrow_mut();
+    let request = if s.worker { None } else { *s.process.exit_request.lock().unwrap_or_else(|p| p.into_inner()) };
+    let code = s.exit_code.or(request).unwrap_or(code);
+    s.exit_code = Some(code);
 }
 
 fn emulate(
@@ -987,15 +1010,17 @@ fn emulate(
                 // TerminateThread on a thread running its own code on a CPU
                 // of its own (#582): it ends where it was stopped.
                 let ends = terminated_here(&state.borrow());
-                if let Some(ends) = ends {
-                    let mut s = state.borrow_mut();
-                    match ends {
-                        super::terminate::Ends::Thread(code) => s.thread_signal = Some(ThreadSignal::Exit(code)),
-                        super::terminate::Ends::Process(code) => {
-                            s.exit_code.get_or_insert(code);
-                        }
-                        super::terminate::Ends::Later => {}
+                match ends {
+                    Some(super::terminate::Ends::Thread(code)) => state.borrow_mut().thread_signal = Some(ThreadSignal::Exit(code)),
+                    Some(super::terminate::Ends::First(code)) => {
+                        // (The process goes on while it has other
+                        // threads, #594: with the lock.)
+                        lock.reacquire(depth);
+                        let code = first_thread_ends(uc, state, code);
+                        end_process(state, code);
+                        depth = lock.release_all();
                     }
+                    Some(super::terminate::Ends::Later) | None => {}
                 }
                 let rip = program_counter(uc, x64);
                 let done = {
@@ -3070,8 +3095,11 @@ fn install_hooks<'a>(
                     drop(state);
                     let _ = uc.reg_write(Reg::EIP, THREAD_STOP as u64);
                 } else {
-                    state.exit_code = Some(code);
+                    // The first thread: the process goes on while it has
+                    // others (#594).
                     drop(state);
+                    let code = first_thread_ends(uc, &thunk_state, code);
+                    end_process(&thunk_state, code);
                     let _ = uc.emu_stop();
                 }
                 return;
@@ -3345,11 +3373,8 @@ fn install_hooks<'a>(
                     abort(&thunk_state, uc, format!("could not write EAX: {error:?}"));
                     return;
                 }
-                {
-                    let mut state = thunk_state.borrow_mut();
-                    state.api_calls += 1;
-                    state.exit_code = Some(exit_code);
-                }
+                thunk_state.borrow_mut().api_calls += 1;
+                end_process(&thunk_state, exit_code);
                 let _ = uc.emu_stop();
                 return;
             }

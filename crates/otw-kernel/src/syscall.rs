@@ -168,6 +168,17 @@ pub trait SystemCalls {
     /// Thread `id`, which ran on a CPU of its own, ended.
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, _id: u32, _code: u32) {}
 
+    /// The process's first thread ends as a thread, with `code` (#594):
+    /// its start routine returned, or TerminateThread ended it. As on
+    /// Windows the process goes on while it has other threads: the
+    /// subsystem runs them (threads taking turns) or waits for them (on
+    /// CPUs of their own) until the last has ended, and gives the
+    /// process's exit code, the last thread's. Without a subsystem to say,
+    /// the process ends with `code` at once.
+    fn first_thread_ended(&self, _memory: &mut dyn GuestMemory, code: u32) -> u32 {
+        code
+    }
+
     /// The Windows version the program is told, as (major, minor, build),
     /// for KUSER_SHARED_DATA.
     fn windows_version(&self) -> (u32, u32, u32) {

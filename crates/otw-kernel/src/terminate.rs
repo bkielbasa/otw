@@ -69,14 +69,16 @@ pub fn forget(thread: u32) {
 }
 
 /// What a thread marked does where its runner looks ([`code_of`]): end
-/// as a thread, end its whole process (the first thread alone on the
-/// CPU: OTW's processes end with it, as with ExitThread there), or go on
-/// for now (inside a callback the program's code runs, until the call
-/// that made it returns: it ends there).
+/// as a thread, end as the process's first thread (alone on the CPU, the
+/// others run nested in its waits: it ends as with ExitThread, and the
+/// process goes on while it has other threads, #594:
+/// `SystemCalls::first_thread_ended`), or go on for now (inside a
+/// callback the program's code runs, until the call that made it
+/// returns: it ends there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ends {
     Thread(u32),
-    Process(u32),
+    First(u32),
     Later,
 }
 
@@ -90,7 +92,7 @@ pub fn ends(code: u32, own_cpu: bool, beneath: usize, levels: usize) -> Ends {
     } else if own_cpu || beneath > 0 {
         Ends::Thread(code)
     } else {
-        Ends::Process(code)
+        Ends::First(code)
     }
 }
 
@@ -145,9 +147,9 @@ mod tests {
         // thread alone ends.
         assert_eq!(ends(5, true, 0, 0), Ends::Thread(5));
         assert_eq!(ends(5, false, 1, 0), Ends::Thread(5));
-        // The first thread, alone on the CPU: its process ends with it,
-        // as with ExitThread there.
-        assert_eq!(ends(5, false, 0, 0), Ends::Process(5));
+        // The first thread, alone on the CPU: it ends as with ExitThread,
+        // the process going on while it has other threads (#594).
+        assert_eq!(ends(5, false, 0, 0), Ends::First(5));
         // Inside a callback: once the call that made it returns.
         assert_eq!(ends(5, true, 0, 1), Ends::Later);
         assert_eq!(ends(5, false, 2, 1), Ends::Later);

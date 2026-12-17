@@ -887,15 +887,25 @@ impl Runner {
     }
 
     /// [`terminated_here`], as the stop the running thread makes now.
-    fn end_terminated(&self) -> Option<Stop> {
+    fn end_terminated(&self, regs: &mut UserRegs) -> Option<Stop> {
         match self.terminated_here()? {
             otw_vm::kernel::terminate::Ends::Thread(code) => Some(Stop::ThreadExited(code)),
-            otw_vm::kernel::terminate::Ends::Process(code) => {
-                self.end(Ended::Exited(code));
-                Some(Stop::Ended)
-            }
+            otw_vm::kernel::terminate::Ends::First(code) => Some(self.first_thread_ends(regs, code)),
             otw_vm::kernel::terminate::Ends::Later => None,
         }
+    }
+
+    /// The first thread ends as a thread, with `code` (#594): the process
+    /// goes on while it has other threads (the subsystem runs them, or
+    /// waits for them, until none is left), and ends with the last one's
+    /// code (unless it ended otherwise meanwhile). With the lock.
+    fn first_thread_ends(&self, regs: &mut UserRegs, code: u32) -> Stop {
+        let code = {
+            let mut memory = NativeMemory { runner: self, regs };
+            self.syscalls.first_thread_ended(&mut memory, code)
+        };
+        self.end(Ended::Exited(code));
+        Stop::Ended
     }
 
     /// Before the lock is taken for a system call (#583): a call that ends
@@ -1000,7 +1010,7 @@ impl Runner {
             }
             // TerminateThread on this thread (#582): no more of its code
             // runs (a call it was in has returned).
-            if let Some(stop) = self.end_terminated() {
+            if let Some(stop) = self.end_terminated(regs) {
                 return stop;
             }
             // Program code runs without the subsystem's lock.
@@ -1032,7 +1042,7 @@ impl Runner {
             }
             // TerminateThread on this thread (#582): it ends where it was,
             // in its own code or on its way into a call.
-            if let Some(stop) = self.end_terminated() {
+            if let Some(stop) = self.end_terminated(regs) {
                 return stop;
             }
             if otw_vm::win32::console::has_pending() {
@@ -1315,8 +1325,9 @@ impl Runner {
             if self.running.borrow().len() > 1 || self.is_worker() {
                 return Some(Stop::ThreadExited(code));
             }
-            self.end(Ended::Exited(code));
-            return Some(Stop::Ended);
+            // The first thread: the process goes on while it has others
+            // (#594).
+            return Some(self.first_thread_ends(regs, code));
         }
         let arg_count = if kernel_entry {
             Some(2)

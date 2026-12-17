@@ -2043,7 +2043,9 @@ impl SystemCalls for ApiContext {
 
     fn first_thread_id(&self) -> u32 {
         let pid = self.shared.borrow().pid;
-        let id = tid::first_thread(pid);
+        // Process 1 is every program the headless runner runs at the top,
+        // and each has a first thread of its own (#594).
+        let id = if pid == 1 { tid::first_thread_anew(pid) } else { tid::first_thread(pid) };
         self.shared.borrow_mut().main_thread = id;
         id
     }
@@ -2071,6 +2073,10 @@ impl SystemCalls for ApiContext {
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {
         sync::thread_exited(self, id, code);
         ucrt::thread_exited(self, id);
+    }
+
+    fn first_thread_ended(&self, memory: &mut dyn GuestMemory, code: u32) -> u32 {
+        sync::first_thread_ends(self, memory, code)
     }
 
     fn native_x64(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {

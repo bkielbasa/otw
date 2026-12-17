@@ -204,6 +204,10 @@ pub struct SyncState {
     /// ended: kept when every handle to it is closed (#305), for
     /// `thread_exists`, `thread_ended` and a handle made to it later.
     threads: HashMap<u32, Option<u32>>,
+    /// The exit code of the thread that ended last (#594: a process whose
+    /// first thread ended goes on while it has others, and ends with the
+    /// last one's code).
+    last_exit: Option<u32>,
     /// Handles the program closed (#305): a later use fails with
     /// ERROR_INVALID_HANDLE, as on Windows. (Numbers are never given out
     /// twice, so none of these names another object.)
@@ -1516,6 +1520,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     crate::kernel::terminate::forget(thread);
     {
         let mut shared = ctx.shared.borrow_mut();
+        shared.sync.last_exit = Some(code);
         shared.sync.waits.remove(&thread);
         shared.sync.resumed.remove(&thread);
         shared.sync.remaking.remove(&thread);
@@ -1566,6 +1571,42 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     crate::win32::kobj::with(|k| k.abandon(|owner, _| owner == thread));
     // What only its wait held goes.
     sweep(ctx);
+}
+
+/// How long the first thread, ended while others remain, waits at a time
+/// before it looks again whether any are left (`first_thread_ends`).
+const LAST_THREAD_LOOK_MS: u32 = 20;
+
+/// The process's first thread ends as a thread, with `code` (#594):
+/// ExitThread on it, its start routine returning (through ExitThread),
+/// TerminateThread on it. On Windows a process ends when its *last*
+/// thread ends, with that thread's exit code: a program whose first
+/// thread calls ExitThread while a worker runs goes on. So here: the
+/// thread ends as any other (its handle signalled, the mutexes it held
+/// abandoned, `thread_exited`), and while the process has other threads
+/// it stays in this call, running them (threads taking turns, nested in
+/// its wait) or waiting for them (on CPUs of their own); once none is
+/// left, or the process ends otherwise meanwhile (ExitProcess on another
+/// thread, ended from outside), it returns the process's exit code: the
+/// last thread's. Alone, the process ends with `code` at once.
+pub fn first_thread_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> u32 {
+    if alone(memory) {
+        return code;
+    }
+    let me = memory.current_thread();
+    if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+        eprintln!("[thread] the first thread {me} ends with {code:#x}: the process goes on with its other threads");
+    }
+    thread_exited(ctx, me, code);
+    crate::win32::ucrt::thread_exited(ctx, me);
+    while !alone(memory) && !memory.stopping() {
+        let _ = wait(ctx, memory, Wait::default(), LAST_THREAD_LOOK_MS);
+    }
+    let last = ctx.shared.borrow().sync.last_exit.unwrap_or(code);
+    if std::env::var_os("OTW_TRACE_THREADS").is_some() {
+        eprintln!("[thread] the last thread of the process ended: it ends with {last:#x}");
+    }
+    last
 }
 
 /// Whether a thread was created suspended and is not yet resumed.
@@ -3432,7 +3473,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if memory.end_thread(args[0]) {
                 return ok(0);
             }
-            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(args[0]) })
+            // The first thread: the process goes on while it has others
+            // (#594), and ends with the last one's code.
+            let code = if is_main_thread(ctx, thread) { first_thread_ends(ctx, memory, args[0]) } else { args[0] };
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
         "TerminateThread" => {
             // (thread, exit code) (#582): the thread ends with the code
@@ -3451,13 +3495,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
                 Terminate::Running => {
                     // As ExitThread, without the DLLs hearing of it: as the
-                    // call returns; the first thread alone ends its process
-                    // (as ExitThread does there); inside a callback, once it
-                    // is out of it.
+                    // call returns; the first thread as ExitThread does
+                    // there (the process goes on while it has others,
+                    // #594); inside a callback, once it is out of it.
                     if memory.end_thread(code) {
                         return ok(1);
                     }
                     if memory.callback_levels().is_empty() {
+                        let code = if is_main_thread(ctx, thread) { first_thread_ends(ctx, memory, code) } else { code };
                         return Some(ApiOutcome { value: 1, wide: None, arg_count: count, exit_code: Some(code) });
                     }
                     crate::kernel::terminate::mark(thread, code);
@@ -3485,8 +3530,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
                 Terminate::FirstOf(pid) => {
                     // The first thread of a program this one started (its
-                    // PROCESS_INFORMATION's hThread): OTW's processes end
-                    // with their first thread.
+                    // PROCESS_INFORMATION's hThread). With other threads
+                    // the program goes on (#594): its first thread is
+                    // marked as another process's thread is. Alone, the
+                    // program ends with it (also one not started yet).
+                    let first = crate::win32::tid::first_thread(pid);
+                    if crate::win32::tid::threads_of(pid).iter().any(|&t| t != first) {
+                        crate::kernel::terminate::mark(first, code);
+                        crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_THREAD | u64::from(first));
+                        crate::win32::kobj::notify();
+                        return ok(1);
+                    }
                     match crate::win32::ipc::end_other_process(ctx, pid, code) {
                         Ok(()) => ok(1),
                         Err(error) => {
@@ -4292,9 +4346,9 @@ mod tests {
 
     #[test]
     fn terminate_thread_on_a_started_programs_first_thread_ends_the_program() {
-        // #582: the hThread of CreateProcess's PROCESS_INFORMATION: OTW's
-        // processes end with their first thread, so the program ends with
-        // the code, as TerminateProcess ends it.
+        // #582: the hThread of CreateProcess's PROCESS_INFORMATION, the
+        // program's only thread: the program ends with the code, as
+        // TerminateProcess ends it.
         let ctx = ApiContext::default();
         let child = crate::win32::kobj::with(|k| k.new_pid(0, false));
         let handle = create(&ctx, None, Object::Process { pid: child, exit: None });
@@ -4302,6 +4356,142 @@ mod tests {
         assert_eq!(dispatch(&ctx, &mut memory, "TerminateThread", &[handle, 44]).unwrap().value, 1);
         assert_eq!(crate::win32::kobj::exit_code(child), Some(44));
         assert!(crate::win32::kobj::terminated(child));
+    }
+
+    #[test]
+    fn terminate_thread_on_a_started_programs_first_thread_leaves_its_other_threads_running() {
+        // #594: a started program with other threads goes on when its first
+        // thread is ended (PROCESS_INFORMATION.hThread): its first thread is
+        // marked, as another process's thread is, and the program is not
+        // ended.
+        let ctx = ApiContext::default();
+        let child = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        let first = crate::win32::tid::first_thread(child);
+        let other = crate::win32::tid::new_thread(child);
+        let handle = create(&ctx, None, Object::Process { pid: child, exit: None });
+        let mut memory = terminating(1, Vec::new());
+        assert_eq!(dispatch(&ctx, &mut memory, "TerminateThread", &[handle, 45]).unwrap().value, 1);
+        assert_eq!(crate::kernel::terminate::code_of(first), Some(45));
+        assert_eq!(crate::kernel::terminate::code_of(other), None);
+        assert_eq!(crate::win32::kobj::exit_code(child), None);
+        assert!(!crate::win32::kobj::terminated(child));
+        crate::kernel::terminate::forget(first);
+        crate::win32::tid::process_ended(child);
+    }
+
+    /// The first thread (1) of a process ending as a thread (#594), with
+    /// `waiting` threads off the CPU, each with the runs it takes before
+    /// it ends and its exit code; `workers_until`: threads on CPUs of
+    /// their own run until then; `stop_at`: the process ends otherwise
+    /// then (ExitProcess elsewhere).
+    struct Lingering {
+        memory: Flat,
+        waiting: Vec<(u32, u32, u32)>,
+        ran: Vec<u32>,
+        workers_until: Option<std::time::Instant>,
+        stop_at: Option<std::time::Instant>,
+    }
+    impl GuestMemory for Lingering {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            1
+        }
+        fn waiting_threads(&self) -> Vec<u32> {
+            self.waiting.iter().map(|t| t.0).collect()
+        }
+        fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+            let index = self.waiting.iter().position(|t| t.0 == id)?;
+            self.ran.push(id);
+            self.waiting[index].1 -= 1;
+            if self.waiting[index].1 > 0 {
+                return Some(ThreadRun::Waiting);
+            }
+            let (_, _, code) = self.waiting.remove(index);
+            Some(ThreadRun::Exited(code))
+        }
+        fn end_thread(&mut self, _code: u32) -> bool {
+            false
+        }
+        fn others_running(&self) -> bool {
+            self.workers_until.is_some_and(|until| std::time::Instant::now() < until)
+        }
+        fn stopping(&self) -> bool {
+            self.stop_at.is_some_and(|at| std::time::Instant::now() >= at)
+        }
+    }
+
+    fn lingering(waiting: Vec<(u32, u32, u32)>) -> (ApiContext, Lingering) {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().main_thread = 1;
+        (ctx, Lingering { memory: Flat(vec![0; 0x100], 1, 0), waiting, ran: Vec::new(), workers_until: None, stop_at: None })
+    }
+
+    #[test]
+    fn the_first_threads_exit_thread_leaves_the_process_to_its_other_threads() {
+        // #594: on Windows a process ends when its last thread ends. The
+        // first thread's ExitThread(1) ends it as a thread (its handle
+        // signalled with 1) and runs the others until none is left: the
+        // process ends with the last one's code.
+        let (ctx, mut memory) = lingering(vec![(0x5940_0002, 3, 0x58), (0x5940_0003, 5, 0x59)]);
+        let first = new_thread_handle(&ctx, 1);
+        let outcome = dispatch(&ctx, &mut memory, "ExitThread", &[1]).unwrap();
+        assert_eq!(outcome.exit_code, Some(0x59), "the last thread's code");
+        assert!(memory.waiting.is_empty(), "every other thread ran to its end");
+        assert_eq!(memory.ran.iter().filter(|&&t| t == 0x5940_0003).count(), 5);
+        assert_eq!(dispatch(&ctx, &mut memory, "WaitForSingleObject", &[first, 0]).unwrap().value, 0, "the first thread's handle is signalled");
+        assert_eq!(dispatch(&ctx, &mut memory, "GetExitCodeThread", &[first, 0x80]).unwrap().value, 1);
+        assert_eq!(memory.read_u32(0x80), Some(1));
+    }
+
+    #[test]
+    fn the_first_thread_alone_ends_its_process_with_its_own_code() {
+        let (ctx, mut memory) = lingering(Vec::new());
+        assert_eq!(dispatch(&ctx, &mut memory, "ExitThread", &[7]).unwrap().exit_code, Some(7));
+        // TerminateThread(GetCurrentThread()) the same (#582).
+        let (ctx, mut memory) = lingering(Vec::new());
+        assert_eq!(dispatch(&ctx, &mut memory, "TerminateThread", &[0xFFFF_FFFE, 8]).unwrap().exit_code, Some(8));
+    }
+
+    #[test]
+    fn the_first_threads_terminate_thread_on_itself_leaves_the_process_to_its_others() {
+        let (ctx, mut memory) = lingering(vec![(0x5940_0004, 2, 0x5A)]);
+        let outcome = dispatch(&ctx, &mut memory, "TerminateThread", &[0xFFFF_FFFE, 2]).unwrap();
+        assert_eq!((outcome.value, outcome.exit_code), (1, Some(0x5A)));
+        assert!(memory.waiting.is_empty());
+    }
+
+    #[test]
+    fn the_first_thread_waits_for_threads_on_cpus_of_their_own() {
+        // #594: with threads on CPUs of their own the first thread waits
+        // (without the lock) until none runs any more.
+        let (ctx, mut memory) = lingering(Vec::new());
+        let after = std::time::Duration::from_millis(150);
+        memory.workers_until = Some(std::time::Instant::now() + after);
+        let started = std::time::Instant::now();
+        assert_eq!(first_thread_ends(&ctx, &mut memory, 3), 3);
+        assert!(started.elapsed() >= after, "it returned before the other threads ended");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn the_first_thread_stops_waiting_for_the_others_when_the_process_ends_otherwise() {
+        // #594: another thread's ExitProcess (or the process ended from
+        // outside) while the first waits for the last thread: it returns,
+        // and the runner ends the process as that asked.
+        let (ctx, mut memory) = lingering(vec![(0x5940_0005, u32::MAX, 0)]);
+        memory.stop_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(100));
+        let started = std::time::Instant::now();
+        first_thread_ends(&ctx, &mut memory, 4);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(memory.waiting.len(), 1, "the other thread did not end");
     }
 
     /// A thread on a CPU of its own (`OTW_PARALLEL_THREADS=1`).
@@ -5083,6 +5273,26 @@ mod tests {
     fn alice() -> crate::win32::security::Token {
         use crate::win32::security::{Sid, Token};
         Token::user("Alice", Sid::parse("S-1-5-21-7-8-9-1000").unwrap(), false, "C:\\Users\\Alice", false)
+    }
+
+    #[test]
+    fn programs_run_at_the_top_side_by_side_have_first_threads_of_their_own() {
+        // #594: the headless runner runs every program it is given at the
+        // top as process 1, several at once when tests run side by side.
+        // With one first thread id for them all, TerminateThread on one's
+        // first thread (SPAWN.EXE m) marked the other's (THREADS64): its
+        // WaitForMultipleObjects returned before its workers had ended.
+        use crate::kernel::syscall::SystemCalls;
+        let (a, b) = (ApiContext::default(), ApiContext::default());
+        assert_eq!((a.shared.borrow().pid, b.shared.borrow().pid), (1, 1));
+        let a_main = a.first_thread_id();
+        let b_main = b.first_thread_id();
+        assert_ne!(a_main, b_main);
+        assert!(is_main_thread(&a, a_main) && !is_main_thread(&a, b_main));
+        assert!(is_main_thread(&b, b_main) && !is_main_thread(&b, a_main));
+        crate::kernel::terminate::mark(a_main, 2);
+        assert_eq!(crate::kernel::terminate::code_of(b_main), None, "the other program's first thread runs on");
+        crate::kernel::terminate::forget(a_main);
     }
 
     #[test]
