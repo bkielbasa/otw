@@ -1614,9 +1614,16 @@ fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, (iw, ih): (i32, i32),
     ItemRects { bounds: select, icon, label, select, state: None, text: label }
 }
 
-fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+/// Whether the list shows its header: in report view, or in every view
+/// with LVS_EX_HEADERINALLVIEWS (#627); never with LVS_NOCOLUMNHEADER.
+fn header_shown(ctx: &ApiContext, hwnd: u32) -> bool {
     let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
-    if style & LVS_NOCOLUMNHEADER != 0 || view_of(ctx, hwnd) != LVS_REPORT {
+    let all_views = with_list(ctx, hwnd, |list| list.ex_style & LVS_EX_HEADERINALLVIEWS != 0);
+    style & LVS_NOCOLUMNHEADER == 0 && (view_of(ctx, hwnd) == LVS_REPORT || all_views)
+}
+
+fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    if !header_shown(ctx, hwnd) {
         return 0;
     }
     // Its header's: taller with a filter row (HDS_FILTERBAR, #608).
@@ -1700,6 +1707,9 @@ struct IconLayout {
     row: i32,
     size: (i32, i32),
     list: u32,
+    /// Where the items start down: under the header when it is shown
+    /// in this view (LVS_EX_HEADERINALLVIEWS, #627).
+    top: i32,
 }
 
 impl IconLayout {
@@ -1711,11 +1721,13 @@ impl IconLayout {
         let row = font.row_height(if view == LVS_ICON { None } else { image });
         let cell = icon_cell_size(view, image, widths.iter().copied().max().unwrap_or(0), row);
         let image = image.unwrap_or(if view == LVS_ICON { (32, 32) } else { (16, 16) });
-        Self { view, cell, image, row, size: client_size(ctx, hwnd), list }
+        let top = header_height(ctx, hwnd);
+        let (width, height) = client_size(ctx, hwnd);
+        Self { view, cell, image, row, size: (width, height - top), list, top }
     }
 
     fn cell_of(&self, index: usize) -> crate::win32::gfx::Rect {
-        icon_cell(self.view, index, self.size, self.cell)
+        icon_cell(self.view, index, self.size, self.cell).offset(0, self.top)
     }
 
     /// Item `index`'s parts, its label `text_width` wide.
@@ -2411,6 +2423,16 @@ const LVS_NOSORTHEADER: u32 = 0x8000;
 /// The user may edit an item's label in place.
 const LVS_EDITLABELS: u32 = 0x200;
 const LVS_EX_HEADERDRAGDROP: u32 = 0x10;
+/// The header shown in every view, not only in report view (#627).
+const LVS_EX_HEADERINALLVIEWS: u32 = 0x0200_0000;
+/// An overflow button on the header when its titles do not fit, in a
+/// view other than report view with LVS_EX_HEADERINALLVIEWS (#627).
+const LVS_EX_COLUMNOVERFLOW: u32 = 0x8000_0000;
+/// A column's drop-down part was clicked (#627): NMLISTVIEW's iSubItem.
+const LVN_COLUMNDROPDOWN: u32 = -164i32 as u32;
+/// The header's overflow button was clicked (#627): iSubItem the first
+/// column not shown whole.
+const LVN_COLUMNOVERFLOWCLICK: u32 = -166i32 as u32;
 const LVN_COLUMNCLICK: u32 = -108i32 as u32;
 const LVN_BEGINLABELEDITA: u32 = -105i32 as u32;
 const LVN_BEGINLABELEDITW: u32 = -175i32 as u32;
@@ -2487,11 +2509,18 @@ fn layout_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if header == 0 {
         return;
     }
-    let style = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.style);
-    let shown = view_of(ctx, hwnd) == LVS_REPORT && style & LVS_NOCOLUMNHEADER == 0;
+    let shown = header_shown(ctx, hwnd);
+    let report = view_of(ctx, hwnd) == LVS_REPORT;
+    // LVS_EX_COLUMNOVERFLOW: the header's overflow button (HDS_OVERFLOW)
+    // in the other views (#627); report view scrolls instead.
+    let overflow = !report && with_list(ctx, hwnd, |list| list.ex_style & (LVS_EX_COLUMNOVERFLOW | LVS_EX_HEADERINALLVIEWS) == LVS_EX_COLUMNOVERFLOW | LVS_EX_HEADERINALLVIEWS);
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(header) {
+        let bit = crate::win32::header::HDS_OVERFLOW;
+        window.style = if overflow { window.style | bit } else { window.style & !bit };
+    }
     let height = crate::win32::header::layout_height(ctx, header);
     let (width, _) = client_size(ctx, hwnd);
-    let scrolled = shown && with_list(ctx, hwnd, |list| list.items.len()) > visible_rows(ctx, hwnd);
+    let scrolled = shown && report && with_list(ctx, hwnd, |list| list.items.len()) > visible_rows(ctx, hwnd);
     let width = if scrolled { width - user::SCROLL_SIZE } else { width };
     let now = ctx.shared.borrow().gui.window(header).map(|w| (w.x, w.y, w.width, w.height, w.visible));
     let Some((x, y, w, h, visible)) = now else { return };
@@ -2595,6 +2624,21 @@ fn header_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // (#607).
         hd::NM_CUSTOMDRAW => return 0,
         hd::HDN_GETDISPINFOW => return forward_dispinfo(ctx, memory, hwnd, nmhdr),
+        // A column's drop-down part (LVCFMT_SPLITBUTTON, the header's
+        // HDF_SPLITBUTTON) and the overflow button (#627): the list's own
+        // notifications, the column in iSubItem; the header's are not
+        // handed on.
+        hd::HDN_DROPDOWN => {
+            notify_list(ctx, memory, hwnd, LVN_COLUMNDROPDOWN, -1, item as u32, 0, 0);
+            return 0;
+        }
+        hd::HDN_OVERFLOWCLICK => {
+            notify_list(ctx, memory, hwnd, LVN_COLUMNOVERFLOWCLICK, -1, item as u32, 0, 0);
+            return 0;
+        }
+        // A key on the header: the list keeps it, as Windows' does (Wine's
+        // tests, listview.c test_header_notification2, which pass there).
+        hd::HDN_ITEMKEYDOWN => return 0,
         _ => {}
     }
     forward_header(ctx, memory, hwnd, nmhdr, code)
@@ -3283,6 +3327,8 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     window.style = if drag { window.style | bit } else { window.style & !bit };
                 }
             }
+            // LVS_EX_HEADERINALLVIEWS, LVS_EX_COLUMNOVERFLOW (#627).
+            layout_header(ctx, memory, hwnd);
             invalidate_control(ctx, hwnd);
             old
         }
@@ -3378,6 +3424,25 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x10B3 => {
             end_label_edit(ctx, memory, hwnd, false);
             0
+        }
+        // LVM_GETCOLUMNDROPDOWNRECT(column, RECT*): its drop-down part's
+        // rectangle, as the header gives it (HDM_GETITEMDROPDOWNRECT);
+        // FALSE without one (#627).
+        0x10A2 => {
+            let header = header_of(ctx, hwnd);
+            if header == 0 || lparam == 0 {
+                return 0;
+            }
+            send_header(ctx, memory, header, crate::win32::header::HDM_GETITEMDROPDOWNRECT, wparam, lparam)
+        }
+        // LVM_GETFOCUSEDCOLUMN: the header's focused item while the
+        // header has the keyboard focus, else -1 (#627).
+        0x10BA => {
+            let header = header_of(ctx, hwnd);
+            if header == 0 || ctx.shared.borrow().gui.focus_hwnd != header {
+                return u32::MAX;
+            }
+            send_header(ctx, memory, header, crate::win32::header::HDM_GETFOCUSEDITEM, 0, 0)
         }
         // LVM_GETIMAGELIST and the rest: none.
         0x1000..=0x10FF => 0,
@@ -5985,5 +6050,114 @@ mod tests {
         assert_eq!(date.typed(b"2025-02-29"), date, "not a date");
         assert_eq!(date.typed(b"2027-1"), date, "half typed");
         assert!(date.typed(b"").has_no_value());
+    }
+
+    // ── List view split-button columns and column overflow (#627) ──
+
+    const LVN_COLUMNDROPDOWN_: i32 = -164;
+    const LVN_COLUMNOVERFLOWCLICK_: i32 = -166;
+
+    /// Columns Name 100 and Size 60, Size an LVCFMT_SPLITBUTTON one.
+    fn split_columns(ctx: &ApiContext, program: &mut Program, list: u32) {
+        use crate::win32::nt6::testing::wide;
+        for (index, (title, width, fmt)) in [("Name", 100, 0), ("Size", 60, 0x0100_0000u32)].into_iter().enumerate() {
+            let text = 0x6_0000 + 0x100 * index as u32;
+            program.write_bytes(text, &wide(title)).unwrap();
+            let column = 0x5_0000;
+            let view = crate::win32::x64::View::new(program, &crate::win32::x64::LVCOLUMN, column);
+            for (field, value) in [(0, 0x7), (1, fmt), (2, width as u32), (3, text)] {
+                view.set(program, field, value);
+            }
+            assert_eq!(listview_proc(ctx, program, list, 0x1061, index as u32, column), index as u32);
+        }
+    }
+
+    /// #627: an LVCFMT_SPLITBUTTON column has the header's drop-down
+    /// part (LVM_GETCOLUMNDROPDOWNRECT; FALSE for another column); a
+    /// click on it is the list's LVN_COLUMNDROPDOWN (iItem -1, the
+    /// column in iSubItem), the header's HDN_DROPDOWN not handed on; the
+    /// format reads back (LVM_GETCOLUMN). Both layouts.
+    #[test]
+    fn a_split_button_columns_drop_down_is_the_lists() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            split_columns(&ctx, &mut program, list);
+            let header = header_of(&ctx, list);
+            let h = ListFont::of(&ctx, list).header_height();
+            let rect = 0x7_3300;
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x10A2, 1, rect), 1, "{ptr_size}");
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, rect), Some(crate::win32::gfx::Rect::new(144, 0, 160, h)));
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x10A2, 0, rect), 0, "{ptr_size}: not a split one");
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x10A2, 1, 0), 0, "no RECT");
+            let column = 0x5_0000;
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::LVCOLUMN, column);
+            view.set(&mut program, 0, 1);
+            view.set(&mut program, 1, 0);
+            listview_proc(&ctx, &mut program, list, 0x105F, 1, column);
+            assert_eq!(view.get32(&mut program, 1) & 0x0100_0000, 0x0100_0000, "{ptr_size}: LVCFMT_SPLITBUTTON kept");
+            program.take();
+            send(&ctx, &mut program, header, 0x0201, 0, at(150, 3));
+            send(&ctx, &mut program, header, 0x0202, 0, at(150, 3));
+            let seen: Vec<Seen> = program.take().into_iter().filter(|s| s.0 != -16).collect();
+            assert_eq!(seen, vec![Seen(LVN_COLUMNDROPDOWN_, -1, 1, None)], "{ptr_size}");
+        }
+    }
+
+    /// #627: LVM_GETFOCUSEDCOLUMN is the header's focused item while the
+    /// header has the keyboard focus, else -1; a key there
+    /// (HDN_ITEMKEYDOWN) stays with the list, as Windows' does (Wine's
+    /// tests, listview.c test_header_notification2). Both layouts.
+    #[test]
+    fn the_focused_column_is_the_headers_and_its_keys_stay() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            split_columns(&ctx, &mut program, list);
+            let header = header_of(&ctx, list);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x10BA, 0, 0), u32::MAX, "{ptr_size}: no focus");
+            ctx.shared.borrow_mut().gui.focus_hwnd = header;
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x10BA, 0, 0), 0, "{ptr_size}");
+            program.take();
+            send(&ctx, &mut program, header, 0x0100, 0x27, 0);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x10BA, 0, 0), 1, "{ptr_size}: Right");
+            assert_eq!(program.take(), vec![], "{ptr_size}: HDN_ITEMKEYDOWN not handed on");
+        }
+    }
+
+    /// #627: LVS_EX_HEADERINALLVIEWS shows the header in the icon views
+    /// too, the items under it; with LVS_EX_COLUMNOVERFLOW there it has
+    /// the overflow button (HDS_OVERFLOW), whose click is the list's
+    /// LVN_COLUMNOVERFLOWCLICK (the first column not shown whole in
+    /// iSubItem). Report view and the styles cleared: none. Both layouts.
+    #[test]
+    fn columns_overflow_in_the_icon_views() {
+        use crate::win32::header::HDS_OVERFLOW;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_ICON);
+            fill(&ctx, &mut program, list, &[("Name", 200), ("Size", 200)], &["One"]);
+            let header = header_of(&ctx, list);
+            let shown = |ctx: &ApiContext| ctx.shared.borrow().gui.window(header).map(|w| (w.visible, w.style & HDS_OVERFLOW != 0));
+            assert_eq!(shown(&ctx), Some((false, false)), "{ptr_size}: hidden in icon view");
+            let first = |ctx: &ApiContext, program: &mut Program| item_rects(ctx, program, list, 0).unwrap().bounds.top;
+            let top = first(&ctx, &mut program);
+            const STYLES: u32 = LVS_EX_HEADERINALLVIEWS | LVS_EX_COLUMNOVERFLOW;
+            listview_proc(&ctx, &mut program, list, 0x1036, STYLES, STYLES);
+            assert_eq!(shown(&ctx), Some((true, true)), "{ptr_size}");
+            let h = ListFont::of(&ctx, list).header_height();
+            assert_eq!(first(&ctx, &mut program), top + h, "{ptr_size}: the items under the header");
+            program.take();
+            send(&ctx, &mut program, header, 0x0201, 0, at(290, 3));
+            send(&ctx, &mut program, header, 0x0202, 0, at(290, 3));
+            let seen: Vec<Seen> = program.take().into_iter().filter(|s| s.0 != -16).collect();
+            assert_eq!(seen, vec![Seen(LVN_COLUMNOVERFLOWCLICK_, -1, 1, None)], "{ptr_size}");
+            // Report view scrolls instead.
+            let style = ctx.shared.borrow().gui.window(list).unwrap().style;
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().style = style | LVS_REPORT;
+            listview_proc(&ctx, &mut program, list, 0x1036, STYLES, STYLES);
+            assert_eq!(shown(&ctx), Some((true, false)), "{ptr_size}: report view");
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().style = style;
+            listview_proc(&ctx, &mut program, list, 0x1036, STYLES, 0);
+            assert_eq!(shown(&ctx), Some((false, false)), "{ptr_size}: cleared");
+            assert_eq!(first(&ctx, &mut program), top);
+        }
     }
 }
