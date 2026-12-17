@@ -848,6 +848,12 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
             }
             self.uc.mem_write(frame as u64, &bytes).ok()?;
         }
+        // The caller's frame record under the level's boundary: an
+        // exception walk out of the callback goes on at the caller's
+        // return address from there (#560). (The callback starts with the
+        // caller's other registers, X19-X29 among them, as they are.)
+        let record = super::levels::arm64_level_record(u64::from(sp));
+        self.uc.mem_write(record, &super::levels::arm64_level_record_bytes(&saved)).ok()?;
         self.uc.reg_write(Reg::SP, frame as u64).ok()?;
         for (index, arg) in args.iter().take(8).enumerate() {
             self.uc.reg_write(X_REGS[index], *arg).ok()?;

@@ -77,6 +77,27 @@ pub fn inherit_nonvolatile(callback: &mut crate::memory::FullRegisters, caller: 
     }
 }
 
+/// ARM64: where the runner leaves the frame record of the call that made
+/// a callback, under the level's boundary `level` (the caller's stack
+/// pointer at the system call), as AAPCS64's {FP, LR} pair: the caller's
+/// X29, then its return address (X30). An x64 call leaves its return
+/// address at the boundary itself; an ARM64 one keeps it in LR, which the
+/// callback's own return (the sentinel) replaces. An exception walk that
+/// comes back to the sentinel goes on at the caller's return address read
+/// from here, its stack pointer the boundary (#560). The callback's stack
+/// starts below it (the runners leave a gap of 0x80 bytes or more).
+pub fn arm64_level_record(level: u64) -> u64 {
+    level.wrapping_sub(16)
+}
+
+/// The {FP, LR} record [`arm64_level_record`] places for `caller`.
+pub fn arm64_level_record_bytes(caller: &crate::memory::FullRegisters) -> [u8; 16] {
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&caller.arm64_x[29].to_le_bytes());
+    bytes[8..].copy_from_slice(&caller.arm64_x[30].to_le_bytes());
+    bytes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +122,17 @@ mod tests {
         inherit_nonvolatile(&mut callback, &caller, false);
         assert_eq!(callback.gpr[..8], [0, 0, 0, 0x103, 0, 0x105, 0x106, 0x107]);
         assert_eq!(callback.gpr[12], 0);
+    }
+
+    #[test]
+    fn an_arm64_level_keeps_its_callers_frame_record_under_the_boundary() {
+        let mut caller = FullRegisters::default();
+        caller.arm64_x[29] = 0x7_F000;
+        caller.arm64_x[30] = 0x40_1234;
+        assert_eq!(arm64_level_record(0x8_0000), 0x7_FFF0);
+        let record = arm64_level_record_bytes(&caller);
+        assert_eq!(u64::from_le_bytes(record[..8].try_into().unwrap()), 0x7_F000);
+        assert_eq!(u64::from_le_bytes(record[8..].try_into().unwrap()), 0x40_1234);
     }
 
     const LIMIT: u64 = 0x4100_0000;

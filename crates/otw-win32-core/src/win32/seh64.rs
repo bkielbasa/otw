@@ -891,7 +891,16 @@ fn settle(
             }
             None => {
                 if arm64 {
-                    regs.arm64_pc = 0;
+                    // On at the API's caller: its return address from the
+                    // frame record the runner left under the level, its
+                    // stack pointer the level; X19-X29 as the callback,
+                    // which started with the caller's, gave them back
+                    // (#560). It used to end the walk here: no frame above
+                    // a callback was asked.
+                    let record = crate::kernel::levels::arm64_level_record(level as u64);
+                    regs.arm64_pc = rd64(memory, record + 8);
+                    regs.arm64_x[30] = regs.arm64_pc;
+                    regs.arm64_sp = level as u64;
                 } else {
                     regs.rip = rd64(memory, level as u64);
                     regs.gpr[4] = level as u64 + 8;
@@ -3686,5 +3695,126 @@ mod tests {
         assert_eq!(called.len(), 1);
         let end = end.expect("on at the catch");
         assert_eq!((end.rip, end.gpr[4], end.gpr[0]), (BASE + 0x1080, API_CALL + 8, 0x77));
+    }
+
+    /// An ARM64 program whose `main_fn` (RVA 0x1000, the frame of
+    /// `arm64_raise_exception_runs_finally_...`: FP at its SP + 16, a
+    /// local of 17 the filter checks at FP - 4, `__try` [0x1018, 0x1030)
+    /// with its `__except` at 0x1060) called an API with `bl` at 0x101C
+    /// from its stack pointer `ARM64_MAIN_SP`, the callback level (#560).
+    /// The runner left the caller's frame record {FP, LR} under the level;
+    /// the callback started with the caller's X19-X29 and LR the sentinel,
+    /// its stack `ARM64_CALLBACK_SP`. `record` false: as before #560, no
+    /// record (the walk could not go on past the level).
+    const ARM64_MAIN_SP: u64 = 0x0070_F000 - 48;
+    const ARM64_MAIN_FP: u64 = ARM64_MAIN_SP + 16;
+    const ARM64_CALLBACK_SP: u64 = ARM64_MAIN_SP - 0x80;
+
+    fn arm64_called_back(mem: &mut Arm64Recorded, record: bool) -> ApiContext {
+        let mut ctx = ApiContext::default();
+        ctx.image_base = BASE as u32;
+        mem.handler_fn = (BASE + 0x8000) as u32;
+        mem.filter_fn = (BASE + 0x8100) as u32;
+        write_arm64_pe_header(mem, BASE as u32, 0x10000, 0x5000, 16);
+        // main_fn: sub sp, sp, #48; stp x29, x30, [sp, #16]; add x29, sp, #16.
+        mem.write_u32(BASE as u32 + 0x5000, 0x1000).unwrap();
+        mem.write_u32(BASE as u32 + 0x5004, 0x6000).unwrap();
+        mem.write_u32(BASE as u32 + 0x6000, 32 | (1 << 20) | (1 << 21) | (2 << 27)).unwrap();
+        mem.write_bytes(BASE as u32 + 0x6004, &[0xE2, 0x02, 0x42, 0x03, 0xE4, 0xE3, 0xE3, 0xE3]).unwrap();
+        mem.write_u32(BASE as u32 + 0x600C, 0x8000).unwrap();
+        mem.write_u32(BASE as u32 + 0x6010, 1).unwrap();
+        mem.write_u32(BASE as u32 + 0x6014, 0x1018).unwrap();
+        mem.write_u32(BASE as u32 + 0x6018, 0x1030).unwrap();
+        mem.write_u32(BASE as u32 + 0x601C, 0x8100).unwrap();
+        mem.write_u32(BASE as u32 + 0x6020, 0x1060).unwrap();
+        // cb_fn (RVA 0x3000, 16 instructions): stp x29, x30, [sp, #-16]!;
+        // mov x29, sp; ... bl RaiseException at 0x3010.
+        mem.write_u32(BASE as u32 + 0x5008, 0x3000).unwrap();
+        mem.write_u32(BASE as u32 + 0x500C, 0x6200).unwrap();
+        mem.write_u32(BASE as u32 + 0x6200, 16 | (1 << 21) | (1 << 27)).unwrap();
+        mem.write_bytes(BASE as u32 + 0x6204, &[0xE1, 0x81, 0xE4, 0xE3]).unwrap();
+        // main_fn's frame: its caller's FP and LR, the local.
+        mem.write_u64(ARM64_MAIN_SP as u32 + 16, 0x0070_F900).unwrap();
+        mem.write_u64(ARM64_MAIN_SP as u32 + 24, BASE + 0x0900).unwrap();
+        mem.write_u32((ARM64_MAIN_FP - 4) as u32, 17).unwrap();
+        mem.levels = vec![ARM64_MAIN_SP as u32];
+        if record {
+            let mut caller = FullRegisters::default();
+            caller.arm64_x[29] = ARM64_MAIN_FP;
+            caller.arm64_x[30] = BASE + 0x1020;
+            let at = crate::kernel::levels::arm64_level_record(ARM64_MAIN_SP);
+            mem.write_bytes(at as u32, &crate::kernel::levels::arm64_level_record_bytes(&caller)).unwrap();
+        }
+        ctx
+    }
+
+    fn arm64_filter_saw(mem: &Arm64Recorded) -> Vec<u64> {
+        mem.calls.iter().filter(|(f, _)| *f == mem.filter_fn).map(|(_, args)| args[1]).collect()
+    }
+
+    #[test]
+    fn an_arm64_exception_raised_inside_a_callback_reaches_and_unwinds_to_the_frame_above_it() {
+        // cb_fn, called back with main_fn's FP, saved it in its frame
+        // record and raises: the walk unwinds cb_fn to the sentinel, goes
+        // on at main_fn's return address from the level's record (it used
+        // to end there, #560), and main_fn's unwind (sp = fp - 16) finds
+        // its frame from the FP cb_fn gave back. Its filter takes it, the
+        // unwind ends at its __except.
+        for record in [false, true] {
+            let mut mem = Arm64Recorded::default();
+            let ctx = arm64_called_back(&mut mem, record);
+            let entry = ARM64_CALLBACK_SP - 16;
+            mem.write_u64(entry as u32, ARM64_MAIN_FP).unwrap();
+            mem.write_u64(entry as u32 + 8, SENTINEL_BASE as u64).unwrap();
+            mem.regs.arm64_sp = entry;
+            mem.regs.arm64_x[29] = entry;
+            mem.regs.arm64_x[30] = BASE + 0x3014;
+            mem.regs.arm64_x[19] = 0x1919;
+            SHARED_TEST_CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+            let outcome = call(&ctx, &mut mem, "RaiseException", &[0xE000_0001, 0, 0, 0]).unwrap();
+            SHARED_TEST_CTX.with(|c| *c.borrow_mut() = None);
+            if !record {
+                assert!(arm64_filter_saw(&mem).is_empty(), "no frame above the level without its record");
+                assert_eq!(outcome.exit_code, Some(0xE000_0001));
+                continue;
+            }
+            assert_eq!(outcome.exit_code, None);
+            assert_eq!(arm64_filter_saw(&mem), [ARM64_MAIN_FP], "main_fn's filter, with its FP");
+            let resumed = mem.resumed.expect("on at the __except");
+            assert_eq!(
+                (resumed.arm64_pc, resumed.arm64_sp, resumed.arm64_x[29], resumed.arm64_x[0], resumed.arm64_x[19]),
+                (BASE + 0x1060, ARM64_MAIN_SP, ARM64_MAIN_FP, 0xE000_0001, 0x1919)
+            );
+        }
+    }
+
+    #[test]
+    fn an_arm64_fault_at_0_inside_a_callback_reaches_and_unwinds_to_the_frame_above_it() {
+        // The system called the program through a function pointer of 0
+        // (NULLCB.EXE on ARM64): the fault's context at 0, LR the
+        // sentinel, the callback's stack and main_fn's FP. A leaf, then
+        // the level, then main_fn's __except.
+        const CONTEXT: u32 = 0x5000;
+        let mut mem = Arm64Recorded::default();
+        let ctx = arm64_called_back(&mut mem, true);
+        let mut regs = FullRegisters::default();
+        regs.arm64_sp = ARM64_CALLBACK_SP;
+        regs.arm64_x[29] = ARM64_MAIN_FP;
+        regs.arm64_x[30] = SENTINEL_BASE as u64;
+        regs.arm64_x[19] = 0x1919;
+        crate::kernel::context_arm64::write(&mut mem, CONTEXT, &regs);
+        mem.write_u32(RECORD, 0xC000_0005).unwrap();
+        // The program's dispatcher calls in below the fault's stack.
+        mem.regs.arm64_sp = ARM64_CALLBACK_SP - 0x800;
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+        let outcome = call(&ctx, &mut mem, "OTW_DispatchException64", &[RECORD as u64, CONTEXT as u64]).unwrap();
+        SHARED_TEST_CTX.with(|c| *c.borrow_mut() = None);
+        assert_eq!(outcome.exit_code, None);
+        assert_eq!(arm64_filter_saw(&mem), [ARM64_MAIN_FP]);
+        let resumed = mem.resumed.expect("on at the __except");
+        assert_eq!(
+            (resumed.arm64_pc, resumed.arm64_sp, resumed.arm64_x[29], resumed.arm64_x[0], resumed.arm64_x[19]),
+            (BASE + 0x1060, ARM64_MAIN_SP, ARM64_MAIN_FP, 0xC000_0005, 0x1919)
+        );
     }
 }

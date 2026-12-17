@@ -261,6 +261,12 @@ impl ArchProcess for Arch {
         for (i, &value) in args.iter().skip(8).enumerate() {
             runner.write(sp + (i as u64) * 8, &value.to_le_bytes());
         }
+        // The caller's frame record under the level's boundary (its
+        // stack pointer): an exception walk out of the callback goes on at
+        // the caller's return address from there (#560).
+        let from = Self::to_full_registers(caller);
+        let record = otw_vm::kernel::levels::arm64_level_record(caller.sp);
+        runner.write(record, &otw_vm::kernel::levels::arm64_level_record_bytes(&from));
         let mut regs = Box::new(UserRegs::new(true, function, sp));
         regs.q = caller.q;
         regs.fpcr = caller.fpcr;
