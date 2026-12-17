@@ -3637,6 +3637,31 @@ fn a_logon_starts_the_run_keys_and_startup_folders_in_explorers_order_once() {
 }
 
 #[test]
+fn a_batch_file_in_a_startup_folder_runs_in_the_command_interpreter() {
+    // #604: NET.CMD in everyone's Startup folder was skipped ("cannot
+    // find"): nothing is associated with .cmd. Windows runs it, and a
+    // shortcut's .bat with its arguments, with `%ComSpec% /c`.
+    let mut f = startup_fixture("startup-batch");
+    std::fs::create_dir_all(disk(&f, "WINDOWS/SYSTEM")).unwrap();
+    std::fs::write(disk(&f, "WINDOWS/SYSTEM/CMD.EXE"), b"MZ").unwrap();
+    let everyone = disk(&f, "ProgramData/Microsoft/Windows/Start Menu/Programs/Startup");
+    std::fs::write(everyone.join("NET.CMD"), b"@echo off\r\n").unwrap();
+    std::fs::write(disk(&f, "Apps/sync.bat"), b"@echo off\r\n").unwrap();
+    let link = lnk::ShellLink { target: "C:\\Apps\\sync.bat".into(), arguments: "/quiet".into(), ..Default::default() };
+    std::fs::write(everyone.join("Sync.lnk"), lnk::write(&link)).unwrap();
+    let mut started: Vec<_> = launches(&mut f).into_iter().filter(|l| l.0 == "CMD.EXE").collect();
+    started.sort();
+    assert_eq!(
+        started,
+        [
+            ("CMD.EXE".to_string(), "/c \"\"C:\\Apps\\sync.bat\" /quiet\"".to_string(), false),
+            ("CMD.EXE".to_string(), "/c \"\"C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\NET.CMD\"\"".to_string(), false),
+        ]
+    );
+    end_accounts();
+}
+
+#[test]
 fn an_administrators_logon_runs_hklm_runonce_elevated_first_and_deletes_it() {
     use crate::win32::registry;
     let mut f = startup_fixture("startup-admin");

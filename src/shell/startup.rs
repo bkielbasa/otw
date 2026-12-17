@@ -449,6 +449,15 @@ impl super::Shell {
             if matches!(extension(&file).as_str(), "EXE" | "COM") {
                 return volume.exists(&target).then(|| (volume.canonical(&target), arguments));
             }
+            // A batch file (or a shortcut to one, with its arguments): the
+            // command interpreter runs it, `%ComSpec% /c` (#604).
+            if matches!(extension(&file).as_str(), "BAT" | "CMD") {
+                if !volume.exists(&target) {
+                    return None;
+                }
+                let (program, arguments) = crate::win32::assoc::batch_command(&volume.guest_path(&volume.canonical(&target)), &arguments);
+                return Some((self.program_on_drive(&program)?, arguments));
+            }
             return self.association(&target);
         }
         let env = security::profile::environment(token).unwrap_or_default();

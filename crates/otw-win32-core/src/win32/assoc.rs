@@ -527,6 +527,9 @@ pub fn open_command(file: &str, verb: &str, parameters: &str, hkcu: &str) -> Opt
         }
         _ => {
             let ext = extension(file)?;
+            if let Some(run) = batch_open(file, &ext, verb, parameters, hkcu) {
+                return Some(run);
+            }
             match prog_id(&ext, hkcu) {
                 Some(id) => id,
                 None if verb == "open" => {
@@ -541,6 +544,41 @@ pub fn open_command(file: &str, verb: &str, parameters: &str, hkcu: &str) -> Opt
     let command = command(&prog_id, verb, hkcu)?;
     let (program, template) = split_command(&command);
     Some((program, arguments(&template, file, parameters)))
+}
+
+/// The command interpreter (`%ComSpec%`), which runs batch files.
+pub const COMSPEC: &str = "C:\\WINDOWS\\SYSTEM\\CMD.EXE";
+
+/// Whether `file` is a batch file (`.bat`, `.cmd`).
+pub fn is_batch(file: &str) -> bool {
+    matches!(extension(file).as_deref(), Some(".bat" | ".cmd"))
+}
+
+/// How Windows runs batch file `file` with `parameters`: the command
+/// interpreter, `%ComSpec% /c ""FILE" PARAMETERS"` (what CreateProcess
+/// makes of one; cmd drops the outer pair of quotes).
+pub fn batch_command(file: &str, parameters: &str) -> (String, String) {
+    let parameters = parameters.trim();
+    let tail = if parameters.is_empty() { String::new() } else { format!(" {parameters}") };
+    (COMSPEC.to_string(), format!("/c \"\"{file}\"{tail}\""))
+}
+
+/// A batch file's `open` (#604): Windows' `batfile` and `cmdfile`
+/// classes open one with `"%1" %*`, which CreateProcess runs through the
+/// command interpreter. So it runs when the registry has no class for it
+/// (Windows 95's WIN.INI pairs `bat` with Notepad, which is its edit),
+/// and when its class's command starts the file itself; a class that
+/// names another program (an editor made the default) keeps it.
+fn batch_open(file: &str, ext: &str, verb: &str, parameters: &str, hkcu: &str) -> Option<(String, String)> {
+    if !matches!(ext, ".bat" | ".cmd") || !(verb.is_empty() || verb == "open") {
+        return None;
+    }
+    let registered = prog_id(ext, hkcu).and_then(|id| command(&id, "open", hkcu)).map(|c| split_command(&c).0);
+    let itself = |program: &str| {
+        let program = program.trim().trim_matches('"');
+        program == "%1" || program.eq_ignore_ascii_case("%L") || program.eq_ignore_ascii_case(file)
+    };
+    registered.as_deref().is_none_or(itself).then(|| batch_command(file, parameters))
 }
 
 const APP_PATHS: &str = "Microsoft\\Windows\\CurrentVersion\\App Paths";
@@ -820,6 +858,28 @@ mod tests {
         registry::set_string(&format!("{MACHINE}\\logfile\\shell\\view\\command"), "", b"C:\\WINDOWS\\NOTEPAD.EXE %1");
         assert_eq!(open_command("C:\\a.log", "open", "", HKCU).unwrap().0, "C:\\WINDOWS\\NOTEPAD.EXE");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_batch_file_opens_in_the_command_interpreter() {
+        // #604: Windows runs a .bat or .cmd it is asked to open (a Startup
+        // folder's, ShellExecute's) with `%ComSpec% /c`, whatever WIN.INI
+        // pairs `bat` with (Notepad, its edit on Windows 95).
+        let root = drive("batch");
+        std::fs::write(root.join("WINDOWS").join("WIN.INI"), b"[Extensions]\r\nbat=notepad.exe ^.bat\r\n").unwrap();
+        std::fs::write(root.join("WINDOWS").join("NOTEPAD.EXE"), b"MZ").unwrap();
+        let startup = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\NET.CMD";
+        assert!(is_batch(startup) && is_batch("C:\\RUN.BAT") && !is_batch("C:\\RUN.EXE"));
+        assert_eq!(open_command(startup, "open", "", HKCU), Some((COMSPEC.to_string(), format!("/c \"\"{startup}\"\""))));
+        assert_eq!(open_command("C:\\Tools\\run.bat", "", "-x \"a b\"", HKCU).unwrap().1, "/c \"\"C:\\Tools\\run.bat\" -x \"a b\"\"");
+        // Its class runs the file itself, as Windows' batfile: the same.
+        registry::set_string(&format!("{MACHINE}\\.bat"), "", b"batfile");
+        class(MACHINE, "batfile", "\"%1\" %*");
+        assert_eq!(open_command("C:\\RUN.BAT", "open", "", HKCU).unwrap().0, COMSPEC);
+        // Edit is still Notepad's; an editor made the class's open keeps it.
+        assert!(open_command("C:\\RUN.BAT", "edit", "", HKCU).is_none_or(|(program, _)| program != COMSPEC));
+        class(MACHINE, "batfile", "\"C:\\Tools\\editor.exe\" \"%1\"");
+        assert_eq!(open_command("C:\\RUN.BAT", "open", "", HKCU).unwrap().0, "C:\\Tools\\editor.exe");
     }
 
     #[test]
