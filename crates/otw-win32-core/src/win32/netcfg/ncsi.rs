@@ -231,6 +231,28 @@ pub fn parse_response(bytes: &[u8]) -> Option<Response> {
     Some(Response { status, location, body })
 }
 
+/// Whether `bytes` hold a whole answer: the head, and the body its
+/// length or its last chunk says (an answer without either ends when the
+/// server closes).
+pub fn complete(bytes: &[u8]) -> bool {
+    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else { return false };
+    let head = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
+    let body = &bytes[end + 4..];
+    let status: u16 = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    if (100..200).contains(&status) || status == 204 || status == 304 {
+        return true;
+    }
+    for line in head.split("\r\n").skip(1) {
+        let Some((name, value)) = line.split_once(':') else { continue };
+        match name.trim() {
+            "content-length" => return value.trim().parse::<usize>().is_ok_and(|n| body.len() >= n),
+            "transfer-encoding" if value.contains("chunked") => return body.ends_with(b"0\r\n\r\n"),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// What the web probe got.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Web {
@@ -336,7 +358,10 @@ impl Io for Network {
                 Ok(n) => answer.extend_from_slice(&buffer[..n]),
                 Err(_) => break,
             }
-            if answer.len() > 64 * 1024 || started.elapsed() > PROBE_TIMEOUT {
+            // Whole: not waiting for the server to close (a portal may
+            // keep the connection open, and seen in a VM, the close can
+            // come late), which held each check for the whole timeout.
+            if answer.len() > 64 * 1024 || started.elapsed() > PROBE_TIMEOUT || complete(&answer) {
                 break;
             }
         }
@@ -464,6 +489,9 @@ impl Monitor {
 
     fn publish(&self, before: Connectivity) -> bool {
         if self.state != before {
+            if !matches!(self.state, Connectivity::Checking | Connectivity::Unknown) {
+                eprintln!("OTW: internet check: {:?}", self.state);
+            }
             set_current(self.state.clone());
             true
         } else {
@@ -549,6 +577,21 @@ mod tests {
         // Sent in chunks, the same.
         let chunked = internet().server([13, 107, 4, 52], 80, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nMicrosoft\r\nd\r\n Connect Test\r\n0\r\n\r\n");
         assert_eq!(check(&Config::default(), None, &chunked), Connectivity::Internet);
+    }
+
+    #[test]
+    fn an_answer_is_whole_by_its_length_or_last_chunk_without_waiting_for_the_close() {
+        // Seen in a VM: a portal's 302 was read whole at once, then the
+        // probe waited its whole timeout for the server's close.
+        assert!(complete(b"HTTP/1.0 302 Found\r\nLocation: http://p/\r\nContent-Length: 0\r\n\r\n"));
+        assert!(complete(b"HTTP/1.1 200 OK\r\nContent-Length: 22\r\n\r\nMicrosoft Connect Test"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nContent-Length: 22\r\n\r\nMicrosoft"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nContent-Len"));
+        assert!(complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n"));
+        assert!(complete(b"HTTP/1.1 204 No Content\r\n\r\n"));
+        // Neither: to the close.
+        assert!(!complete(b"HTTP/1.0 200 OK\r\n\r\nsome page"));
     }
 
     #[test]
