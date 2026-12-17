@@ -5,7 +5,11 @@
 # Settings: ARCH (this machine's by default: x86_64 or aarch64), OS_IMAGE, VM_CPUS (8), VM_MEMORY (8G),
 # VM_DISK (nvme; sata), VM_DISPLAY (cocoa on macOS, gtk on Linux; none),
 # VM_NIC (virtio-net-pci; e1000, e1000e, igb), VM_MONITOR, VM_QMP, VM_SERIAL,
-# VM_DISK2 (VM_DISK2_FORMAT, raw by default), VM_HOSTFWD, VM_PCAP, VM_PIDFILE,
+# VM_DISK2 (VM_DISK2_FORMAT, raw by default), VM_HOSTFWD, VM_GUESTFWD (an
+# address in the NAT served from the host, e.g.
+# tcp:10.0.2.100:80-tcp:127.0.0.1:8080; several separated by ";"),
+# VM_RESTRICT (1: nothing outside the NAT but VM_GUESTFWD's: no internet),
+# VM_PCAP, VM_PIDFILE,
 # VM_VARS, VM_USB (on xHCI: kbd, mouse, tablet, hub, optional @port; defaults
 # to kbd,tablet on aarch64), VM_PS2 (off on x86_64 disables i8042), VM_VGA
 # (aarch64: bochs by default, so the kernel can set 1920x1200 itself; or
@@ -194,6 +198,15 @@ if [[ -n "${VM_HOSTFWD:-}" ]]; then
     netdev+=",hostfwd=$forward"
   done
 fi
+# A guest address served by the host: VM_GUESTFWD=tcp:10.0.2.100:80-tcp:127.0.0.1:8080
+# (several separated by ";").
+if [[ -n "${VM_GUESTFWD:-}" ]]; then
+  IFS=';' read -ra guestforwards <<< "$VM_GUESTFWD"
+  for forward in ${guestforwards[@]+"${guestforwards[@]}"}; do
+    netdev+=",guestfwd=$forward"
+  done
+fi
+[[ "${VM_RESTRICT:-}" == 1 ]] && netdev+=",restrict=on"
 args+=(-netdev "$netdev" -device "${VM_NIC:-virtio-net-pci},netdev=net0")
 [[ -n "${VM_PCAP:-}" ]] && args+=(-object "filter-dump,id=dump0,netdev=net0,file=$VM_PCAP")
 [[ -n "${VM_DISK2:-}" ]] && args+=(-drive "file=$VM_DISK2,if=none,id=disk2,format=${VM_DISK2_FORMAT:-raw}" -device nvme,drive=disk2,serial=OTW0002)
