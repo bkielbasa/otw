@@ -2,7 +2,8 @@
 //! installs silently with its NSIS installer (`/S`, for all users, run
 //! elevated as its manifest asks), and vlc.exe, started from
 //! where it was installed, shows its main window. A script host drives
-//! its ActiveX control through IDispatch, and reads vlc.exe's icons.
+//! its ActiveX control through IDispatch, reads vlc.exe's icons and draws
+//! one through an OLE picture.
 //!
 //! The installer is not distributed with OTW. Put `vlc-3.0.24-win64.exe`
 //! (from download.videolan.org, SHA-256 D711E1E1...2FF3 as in the winget
@@ -178,9 +179,11 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     // creates VLCPlugin2 and asks its IDispatch for VersionInfo, audio and
     // audio.volume, which axvlc.dll answers through its type library
     // (LoadRegTypeLib with LOCALE_USER_DEFAULT, GetTypeInfoOfGuid,
-    // DispGetIDsOfNames, DispInvoke: #603), releases it (its advise
-    // holders told it closed), then ExtractIconExW's vlc.exe, a file it has
-    // not loaded (#523).
+    // DispGetIDsOfNames, DispInvoke: #603), puts and gets input.rate, a
+    // double (in XMM1 on x64, #610), releases it (its advise holders told
+    // it closed), then ExtractIconExW's vlc.exe, a file it has not loaded
+    // (#523), and wraps its icon in a picture (OleCreatePictureIndirect,
+    // which axvlc.dll calls for its logo too: #612) that it renders.
     fs::create_dir_all(drive.join("OTW")).unwrap();
     fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/guests/AXHOST.EXE"), drive.join("OTW/AXHOST.EXE")).unwrap();
     let host = Command::new(env!("CARGO_BIN_EXE_otw-vm"))
@@ -189,8 +192,7 @@ fn vlc_installs_silently_and_shows_its_main_window() {
         .env("OTW_DRIVE_C", &drive)
         .env("OTW_HOST_CLIPBOARD", "0")
         .env("OTW_USER", "admin")
-        // (axvlc.dll imports OleCreatePictureIndirect, which it does not call here.)
-        .env("OTW_STUB_MISSING", "1")
+        .env_remove("OTW_STUB_MISSING")
         .env_remove("OTW_IDLE_EXIT")
         .output()
         .expect("otw-vm starts");
@@ -221,11 +223,19 @@ fn vlc_installs_silently_and_shows_its_main_window() {
         "CoCreateInstance(VLCPlugin2, IDispatch): 0",
         "VersionInfo: 3.0.24 Vetinari",
         "audio.volume: 100",
+        "input.rate: 1",
+        ", put 2.5): 0",
+        "input.rate after the put: 2.5",
         "GetIDsOfNames(NoSuchName): 0x80020006",
         "released: 0 left",
         "ExtractIconExW(C:\\Program Files\\VideoLAN\\VLC\\vlc.exe): 1 icons, 1 extracted",
         "large icon: 32x32",
         "small icon: 16x16",
+        "OleCreatePictureIndirect(icon): 0",
+        "picture: type 3, 847x847 HIMETRIC, the icon kept",
+        "IPictureDisp Type: 3",
+        "IPictureDisp Width: 847",
+        "picture released: 0 left",
         "result: 0",
     ] {
         assert!(host_output.contains(line), "AXHOST.EXE: {line:?} not in\n{host_output}");
