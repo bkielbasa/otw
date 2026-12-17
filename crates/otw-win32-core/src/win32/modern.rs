@@ -32,7 +32,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "BufferedPaintStopAllAnimations" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
         "SHDeleteKeyA" | "SHDeleteKeyW" => 2,
         "UnRegisterTypeLib" => 5,
-        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" => 2,
+        "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" | "ImageList_DragMove" | "EndBufferedPaint" | "BufferedPaintRenderAnimation" => 2,
         "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "GetLongPathNameW" | "SleepConditionVariableCS" | "ImageList_DragEnter" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "TaskDialogIndirect" | "ImageList_BeginDrag" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" | "BeginBufferedPaint" => 5,
@@ -870,7 +870,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(0)
         }
         "DragQueryPoint" => ok(crate::win32::clipboard::drag_query_point(ctx, memory, args[0], args[1])),
-        "Shell_NotifyIconW" => ok(1),
+        "Shell_NotifyIconW" => ok(crate::win32::notifyicon::shell_notify_icon(ctx, memory, args[0], args[1], true)),
+        "Shell_NotifyIconGetRect" => ok(crate::win32::notifyicon::get_rect(ctx, memory, args[0], args[1])),
         "ImmSetCompositionStringW" | "ImmSetCompositionFontW" => ok(1),
         "IsNetworkAlive" => {
             let _ = memory.write_u32(args[0], 1); // NETWORK_ALIVE_LAN

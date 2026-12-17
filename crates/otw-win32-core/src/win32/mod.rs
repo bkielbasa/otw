@@ -44,6 +44,7 @@ pub mod x64;
 pub mod x86;
 pub mod clock;
 pub mod netcfg;
+pub mod notifyicon;
 pub mod jobs;
 pub mod clipboard;
 pub mod cmd;
@@ -587,36 +588,12 @@ pub struct SentMessage {
     pub callback: Option<(u32, u64)>,
 }
 
-/// An icon in the taskbar notification area (`NOTIFYICONDATA`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TrayIcon {
-    pub hwnd: u32,
-    pub id: u32,
-    /// Message posted to `hwnd` for mouse events on the icon.
-    pub callback: u32,
-    pub icon: u32,
-    pub tip: String,
-}
+pub use notifyicon::TrayIcon;
 
 impl GuiState {
     /// The small image of an icon handle.
     pub fn small_icon(&self, handle: u32) -> Option<&icon::IconImage> {
         self.icons.get(&handle).map(|icon| &icon.small)
-    }
-
-    /// Report a mouse event (`WM_LBUTTONDOWN`, ...) on tray icon `index` to
-    /// the program, as its callback message.
-    pub fn tray_event(&mut self, index: usize, mouse_message: u32) {
-        if let Some(icon) = self.tray.get(index).cloned() {
-            if icon.callback != 0 {
-                self.enqueue(GuestMessage {
-                    hwnd: icon.hwnd,
-                    message: icon.callback,
-                    wparam: icon.id,
-                    lparam: mouse_message,
-                });
-            }
-        }
     }
 }
 
@@ -819,8 +796,10 @@ pub struct GuiState {
     /// Images behind icon handles (`LoadIconA`).
     pub icons: HashMap<u32, icon::Icon>,
     /// This program's icons in the taskbar notification area
-    /// (`Shell_NotifyIconA`), in the order they were added.
+    /// (`Shell_NotifyIconA`/`W`), in the order they were added.
     pub tray: Vec<TrayIcon>,
+    /// Balloons and `NIM_SETFOCUS` for the desktop (`notifyicon`).
+    pub tray_requests: notifyicon::Requests,
     /// Window and dialog procedures that expect UTF-16 messages.
     pub unicode_procs: std::collections::HashSet<u32>,
     /// HPROPSHEETPAGEs made by CreatePropertySheetPageW.
@@ -912,6 +891,7 @@ impl Default for GuiState {
             flashing: Vec::new(),
             icons: HashMap::new(),
             tray: Vec::new(),
+            tray_requests: Default::default(),
             unicode_procs: std::collections::HashSet::new(),
             unicode_pages: std::collections::HashSet::new(),
             ext: dlls::Ext::default(),
@@ -949,6 +929,16 @@ impl GuiState {
     /// desktop's copy of one is good while this stays the same (#277).
     pub fn drawn(&self) -> u64 {
         self.shown.drawn()
+    }
+
+    /// The program's notification-area icons changed (`notifyicon`).
+    pub fn mark_tray_changed(&self) {
+        self.shown.mark_tray_changed();
+    }
+
+    /// See [`published::Shown::tray`].
+    pub fn tray_generation(&self) -> u64 {
+        self.shown.share().tray()
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -4096,7 +4086,7 @@ mod shell32 {
             return None;
         }
         let value = match name {
-            "Shell_NotifyIcon" | "Shell_NotifyIconA" => notify_icon(ctx, memory, args[0], args[1]),
+            "Shell_NotifyIcon" | "Shell_NotifyIconA" => crate::win32::notifyicon::shell_notify_icon(ctx, memory, args[0], args[1], false),
             "DragQueryFileA" => crate::win32::clipboard::drag_query_file(ctx, memory, args[0], args[1], args[2], args[3], false),
             "DragAcceptFiles" => {
                 crate::win32::clipboard::drag_accept_files(ctx, args[0], args[1] != 0);
@@ -4140,71 +4130,6 @@ mod shell32 {
         };
         Some(ApiOutcome::new(value, count))
     }
-}
-
-/// `Shell_NotifyIconA(message, NOTIFYICONDATA*)`: add, change or remove
-/// an icon in the taskbar notification area.
-fn notify_icon(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    message: u32,
-    data: u32,
-) -> u32 {
-    const NIF_MESSAGE: u32 = 1;
-    const NIF_ICON: u32 = 2;
-    const NIF_TIP: u32 = 4;
-    let read = |memory: &mut dyn GuestMemory, offset: u32| memory.read_u32(data + offset).unwrap_or(0);
-    let (hwnd, id, flags) = (read(memory, 4), read(memory, 8), read(memory, 12));
-    let callback = read(memory, 16);
-    let icon = read(memory, 20);
-    let tip = {
-        let mut bytes = read_cstr(memory, data + 24);
-        bytes.truncate(63);
-        String::from_utf8_lossy(&bytes).into_owned()
-    };
-    let mut shared = ctx.shared.borrow_mut();
-    let tray = &mut shared.gui.tray;
-    let index = tray.iter().position(|t| t.hwnd == hwnd && t.id == id);
-    let result = match (message, index) {
-        (0, None) => {
-            let mut entry = TrayIcon {
-                hwnd,
-                id,
-                ..TrayIcon::default()
-            };
-            if flags & NIF_MESSAGE != 0 {
-                entry.callback = callback;
-            }
-            if flags & NIF_ICON != 0 {
-                entry.icon = icon;
-            }
-            if flags & NIF_TIP != 0 {
-                entry.tip = tip;
-            }
-            tray.push(entry);
-            1
-        }
-        (1, Some(index)) => {
-            let entry = &mut tray[index];
-            if flags & NIF_MESSAGE != 0 {
-                entry.callback = callback;
-            }
-            if flags & NIF_ICON != 0 {
-                entry.icon = icon;
-            }
-            if flags & NIF_TIP != 0 {
-                entry.tip = tip;
-            }
-            1
-        }
-        (2, Some(index)) => {
-            tray.remove(index);
-            1
-        }
-        _ => 0,
-    };
-    shared.gui.mark_dirty();
-    result
 }
 
 // ── SHLWAPI ────────────────────────────────────────────────────────────────

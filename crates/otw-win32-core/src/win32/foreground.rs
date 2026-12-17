@@ -147,6 +147,15 @@ impl Kernel {
         true
     }
 
+    /// The user acted on one of `pid`'s notification-area icons: as
+    /// Windows' shell does before it sends the icon's callback message,
+    /// the shell lets `pid` take the foreground, so the menu it shows
+    /// for the icon comes up in front and goes when clicked away
+    /// (#556). Until the foreground changes.
+    pub fn shell_allows(&mut self, pid: u32) {
+        self.foreground.allowed = Some(pid);
+    }
+
     /// `AllowSetForegroundWindow(target)` by `pid`: only a process that
     /// could take the foreground itself may hand it on.
     pub fn allow_foreground(&mut self, pid: u32, target: u32) -> bool {
@@ -187,6 +196,11 @@ pub fn take(pid: u32, hwnd: u32) -> bool {
 /// See [`Kernel::set_foreground`].
 pub fn set_by_user(pid: u32, hwnd: u32) {
     kobj::with(|k| k.set_foreground(pid, hwnd));
+}
+
+/// See [`Kernel::shell_allows`].
+pub fn shell_allows(pid: u32) {
+    kobj::with(|k| k.shell_allows(pid));
 }
 
 /// See [`Kernel::foreground_window_gone`].
@@ -332,6 +346,20 @@ mod tests {
         // second start brings the first one's window up so).
         assert!(k.give_foreground(0x100, 0x400, 0x4010));
         assert_eq!((k.foreground.pid, k.foreground_window()), (0x400, 0x4010));
+    }
+
+    #[test]
+    fn a_program_whose_tray_icon_the_user_clicked_may_take_the_foreground() {
+        let mut k = kernel();
+        k.set_foreground(0x100, 0x1010);
+        assert!(!k.may_take_foreground(0x400));
+        k.shell_allows(0x400);
+        // Its SetForegroundWindow (before TrackPopupMenu) succeeds.
+        assert!(k.take_foreground(0x400, 0x4010));
+        assert_eq!(k.foreground.pid, 0x400);
+        // Once: the foreground moved, the right went with it.
+        k.set_foreground(0x100, 0x1010);
+        assert!(!k.may_take_foreground(0x400));
     }
 
     #[test]

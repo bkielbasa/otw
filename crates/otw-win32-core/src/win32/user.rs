@@ -2515,6 +2515,8 @@ fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     shared.gdi.surfaces.remove(&hwnd);
     shared.gdi.layers.retain(|&top, layer| top != hwnd && layer.window != hwnd);
     shared.gui.timers.retain(|t| t.hwnd != hwnd);
+    // Its notification-area icons go with it.
+    shared.gui.forget_tray_window(hwnd);
     shared.gui.mark_dirty();
 }
 

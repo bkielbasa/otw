@@ -35,6 +35,15 @@ pub struct Shown {
     cursor_handle: AtomicU32,
     /// ShowCursor's display count (below 0: hidden).
     cursor_count: AtomicI32,
+    /// Counts the changes to the program's notification-area icons and
+    /// its requests of the notification area (#556): the desktop gathers
+    /// them again, under the program's lock, only when this moved.
+    tray: AtomicU64,
+    /// One of its threads is in a menu's modal loop (TrackPopupMenu, its
+    /// menu bar): as with Windows' menu loop, which has the mouse
+    /// captured, the desktop gives it every click, so one outside the
+    /// menu closes it (#556: a notification-area icon's menu).
+    menu: AtomicBool,
 }
 
 impl Shown {
@@ -42,6 +51,16 @@ impl Shown {
     /// (the desktop's question: it then draws a frame).
     pub fn take_changed(&self) -> bool {
         self.changed.swap(false, Ordering::AcqRel)
+    }
+
+    /// See `tray`.
+    pub fn tray(&self) -> u64 {
+        self.tray.load(Ordering::Acquire)
+    }
+
+    /// See `menu`.
+    pub fn in_menu(&self) -> bool {
+        self.menu.load(Ordering::Acquire)
     }
 
     /// The pointer's shape the program asks for.
@@ -66,6 +85,8 @@ impl Default for Published {
             drawn: AtomicU64::new(0),
             cursor_handle: AtomicU32::new(Shape::Arrow.handle()),
             cursor_count: AtomicI32::new(0),
+            tray: AtomicU64::new(0),
+            menu: AtomicBool::new(false),
         }))
     }
 }
@@ -77,6 +98,8 @@ impl Clone for Published {
             drawn: AtomicU64::new(self.0.drawn.load(Ordering::Acquire)),
             cursor_handle: AtomicU32::new(self.0.cursor_handle.load(Ordering::Acquire)),
             cursor_count: AtomicI32::new(self.0.cursor_count.load(Ordering::Acquire)),
+            tray: AtomicU64::new(self.0.tray.load(Ordering::Acquire)),
+            menu: AtomicBool::new(self.0.menu.load(Ordering::Acquire)),
         }))
     }
 }
@@ -91,6 +114,18 @@ impl Published {
     pub fn mark_changed(&self) {
         self.0.drawn.fetch_add(1, Ordering::AcqRel);
         self.0.changed.store(true, Ordering::Release);
+    }
+
+    /// The program's notification-area icons (or its requests of it)
+    /// changed.
+    pub fn mark_tray_changed(&self) {
+        self.0.tray.fetch_add(1, Ordering::AcqRel);
+        self.0.changed.store(true, Ordering::Release);
+    }
+
+    /// A menu's modal loop starts (true) or ends.
+    pub fn set_in_menu(&self, on: bool) {
+        self.0.menu.store(on, Ordering::Release);
     }
 
     /// Only a layer over a window changed (a GL frame, another process's
@@ -216,6 +251,21 @@ mod tests {
         gui.windows = windows;
         gui.shown.set_cursor_handle(cursor.handle());
         gui
+    }
+
+    #[test]
+    fn the_desktop_sees_a_programs_menu_loop_and_tray_changes_without_its_lock() {
+        let gui = GuiState::default();
+        let shown = gui.shown.share();
+        assert!(!shown.in_menu());
+        gui.shown.set_in_menu(true);
+        assert!(shown.in_menu());
+        gui.shown.set_in_menu(false);
+        assert!(!shown.in_menu());
+        let before = shown.tray();
+        gui.mark_tray_changed();
+        assert_eq!(shown.tray(), before + 1);
+        assert!(shown.take_changed(), "and a frame is due");
     }
 
     #[test]
