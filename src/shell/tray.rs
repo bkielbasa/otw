@@ -37,6 +37,8 @@ pub enum TrayIcon {
     /// A program's icon (`Shell::set_tray`'s order).
     Program(usize),
     Clock,
+    /// The bell: the notification centre (#499).
+    Bell,
 }
 
 /// The panel page an icon opens, for those that open one.
@@ -46,7 +48,7 @@ pub fn view_of(icon: TrayIcon) -> Option<View> {
         TrayIcon::Bluetooth => Some(View::Bluetooth),
         TrayIcon::Speaker => Some(View::Main),
         TrayIcon::Clock => Some(View::Clock),
-        TrayIcon::Update | TrayIcon::Program(_) => None,
+        TrayIcon::Update | TrayIcon::Program(_) | TrayIcon::Bell => None,
     }
 }
 
@@ -58,6 +60,7 @@ fn settings_of(icon: TrayIcon) -> Option<Section> {
         TrayIcon::Speaker => Some(Section::Sound),
         TrayIcon::Clock => Some(Section::DateTime),
         TrayIcon::Update => Some(Section::Updates),
+        TrayIcon::Bell => Some(Section::Notifications),
         TrayIcon::Program(_) => None,
     }
 }
@@ -86,6 +89,9 @@ impl Shell {
         if self.login.is_none() {
             icons.push((TrayIcon::Clock, self.clock_rect()));
         }
+        if let Some(rect) = self.bell_rect() {
+            icons.push((TrayIcon::Bell, rect));
+        }
         icons
     }
 
@@ -110,6 +116,7 @@ impl Shell {
                 let t = crate::win32::clock::local_now();
                 clock::tip(&t, &self.clock_format(), &self.other_clocks())
             }
+            TrayIcon::Bell => self.bell_tip(),
         }
     }
 
@@ -118,6 +125,9 @@ impl Shell {
     pub fn spoken(&self) -> Option<String> {
         if let Some(quick) = &self.quick {
             return quick.spoken();
+        }
+        if let Some(words) = self.notice_spoken() {
+            return Some(words);
         }
         let icon = self.tray_focus?;
         let tip = self.tray_tip(icon).replace('\n', ", ");
@@ -206,6 +216,7 @@ impl Shell {
         let anchor = icon.or(Some(fallback)).and_then(|i| self.tray_icon_rect_of(i)).unwrap_or_else(|| self.clock_rect());
         self.menu = None;
         self.tray_focus = None;
+        self.close_centre();
         let mut quick = Quick::open(view, anchor, self.screen, TASKBAR_HEIGHT, self.panel_scale(), self.quick_snapshot(), self.quick_tiles(), keyboard);
         quick.read_at = Some(std::time::Instant::now());
         self.quick = Some(quick);
@@ -398,6 +409,18 @@ impl Shell {
                 self.toggle_panel(View::Clock, Some(TrayIcon::Clock), true);
                 true
             }
+            // Win+N: the notification centre (and closes it again).
+            Key::Char('n' | 'N') if !mods.alt => {
+                self.quick_return = None;
+                if self.notify.centre.is_some() {
+                    self.close_centre();
+                } else {
+                    self.open_centre(true);
+                }
+                true
+            }
+            // Win+Shift+V: the keyboard to the cards shown.
+            Key::Char('v' | 'V') if mods.shift && !mods.alt => self.focus_banners(),
             Key::Char('b' | 'B') if !mods.alt => {
                 self.close_panel(false);
                 self.menu = None;
@@ -440,9 +463,13 @@ impl Shell {
                         self.open_panel(view, Some(icon), true);
                         self.quick_return = Some(icon);
                     }
+                    (TrayIcon::Bell, None) => {
+                        self.open_centre(true);
+                        self.quick_return = Some(icon);
+                    }
                     (TrayIcon::Update, None) => {
                         self.tray_focus = None;
-                        self.toast = None;
+                        self.dismiss_app_banners(super::notice::UPDATES);
                         self.open_settings(Section::Updates);
                         self.focus_settings();
                     }

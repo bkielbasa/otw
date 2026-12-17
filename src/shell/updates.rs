@@ -68,39 +68,38 @@ pub trait Host {
     fn running(&self) -> Vec<String>;
 }
 
-/// A notification: a few lines in the corner, above the clock.
+/// A notification about updates: a notice (`notice`) from "OTW
+/// updates", whose click opens a Settings page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Toast {
     pub title: String,
     pub text: String,
-    /// When it was first shown (it goes away `seconds` after).
-    pub shown: Option<Instant>,
     pub icon: Builtin,
     /// The Settings page a click on it opens.
     pub opens: super::settings::Section,
-    /// How long it stays ([`TOAST_SECONDS`] for updates).
+    /// How long its card stays ([`TOAST_SECONDS`]).
     pub seconds: u64,
-    /// What a click opens instead of the Settings page (a sign-in page).
-    pub link: Option<String>,
-    /// About the network: its icon as the taskbar shows it, in place of
-    /// `icon`.
-    pub network: Option<super::wlan::Shown>,
 }
 
 impl Toast {
     /// An update's notification.
     pub fn new(title: &str, text: &str) -> Self {
-        Self { title: title.into(), text: text.into(), shown: None, icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS, link: None, network: None }
+        Self { title: title.into(), text: text.into(), icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS }
     }
 
-    /// A short, quiet notice about something else (a Bluetooth device
-    /// that connected): its icon, the page a click opens.
-    pub fn notice(title: &str, text: &str, icon: Builtin, opens: super::settings::Section) -> Self {
-        Self { title: title.into(), text: text.into(), shown: None, icon, opens, seconds: NOTICE_SECONDS, link: None, network: None }
+    /// As a notice, with a button to the page.
+    pub fn notice(&self) -> super::notice::Notice {
+        use super::notice::{Action, App, Notice};
+        Notice::new(App::updates(), &self.title, &self.text)
+            .glyph(self.icon)
+            .action(Action::Settings(self.opens))
+            .choice("Open Updates", Action::Settings(self.opens))
+            .choice("Later", Action::Dismiss)
+            .seconds(self.seconds)
     }
 }
 
-/// How long a quiet notice stays.
+/// How long a quiet notice stays (a Bluetooth device that connected).
 pub const NOTICE_SECONDS: u64 = 5;
 
 /// What is being done.
@@ -822,33 +821,6 @@ impl Page {
     }
 }
 
-/// The toast's place: the bottom right corner, above the taskbar.
-pub fn toast_rect(screen: (i32, i32)) -> Rect {
-    let (w, h) = (360.min(screen.0 - 16), 74);
-    Rect::sized(screen.0 - w - 8, screen.1 - super::TASKBAR_HEIGHT - h - 8, w, h)
-}
-
-pub fn paint_toast(p: &mut Painter<'_>, toast: &Toast, screen: (i32, i32)) {
-    let rect = toast_rect(screen);
-    theme::rounded_box(p, rect, 6, theme::RAISED, theme::BORDER);
-    let icon = match toast.network {
-        Some(shown) => icons::network(shown, crate::platform::wifi::status().present),
-        None => icons::builtin(toast.icon),
-    };
-    icons::draw(p, &icon, rect.left + 14, rect.top + 14, 24, false);
-    let left = rect.left + 50;
-    let width = rect.right - 12 - left;
-    p.text(left, rect.top + 14, &fit(&toast.title, width), theme::TEXT, true);
-    for (i, line) in wrap(&toast.text, width).iter().take(2).enumerate() {
-        p.text(left, rect.top + 34 + i as i32 * 16, &bytes(line), theme::TEXT_DIM, false);
-    }
-}
-
-/// Whether a toast shown at `shown` has had its time.
-pub fn toast_expired(toast: &Toast, now: Instant) -> bool {
-    toast.shown.is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(toast.seconds))
-}
-
 // ── The shell's side ─────────────────────────────────────────────────────
 
 impl super::Shell {
@@ -861,13 +833,8 @@ impl super::Shell {
         &self.updates
     }
 
-    /// The notification shown, if any.
-    pub fn toast(&self) -> Option<&Toast> {
-        self.toast.as_ref()
-    }
-
-    /// Time passed: updates go on; a toast shows (once someone is on the
-    /// desktop) and goes. Returns whether the screen changed.
+    /// Time passed: updates go on; what they have to say becomes a
+    /// notice. Returns whether the screen changed.
     pub(super) fn tick_updates(&mut self) -> bool {
         let now = Instant::now();
         let on_desktop = self.login.is_none();
@@ -881,20 +848,11 @@ impl super::Shell {
             let (events, page_changed) = self.updates.tick(volume, host, now);
             for event in events {
                 let Event::Toast(toast) = event;
-                self.toast = Some(toast);
+                self.post_notice(toast.notice());
                 changed = true;
             }
             if page_changed {
                 self.refresh_updates_page();
-                changed = true;
-            }
-        }
-        if let Some(toast) = &mut self.toast {
-            if toast.shown.is_none() && on_desktop && self.elevation.is_none() {
-                toast.shown = Some(now);
-                changed = true;
-            } else if toast_expired(toast, now) {
-                self.toast = None;
                 changed = true;
             }
         }
@@ -1367,7 +1325,7 @@ mod tests {
         assert_eq!(when(1_764_419_280), "Sat 29 Nov 2025, 12:28 UTC");
         assert_eq!(size_text(5_533_696), "5.2 MiB");
         assert_eq!(size_text(1000), "1 KiB");
-        assert!(toast_expired(&Toast { shown: Some(Instant::now() - Duration::from_secs(TOAST_SECONDS)), ..Toast::new("a", "b") }, Instant::now()));
-        assert!(!toast_expired(&Toast::new("a", "b"), Instant::now()));
+        let notice = Toast::new("a", "b").notice();
+        assert_eq!((notice.app.id.as_str(), notice.seconds, notice.choices.len()), (super::super::notice::UPDATES, Some(TOAST_SECONDS), 2));
     }
 }

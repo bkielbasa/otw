@@ -112,6 +112,42 @@ fn a_version_4_program_gets_nin_select_and_its_icon_goes_with_its_window() {
     }
 }
 
+/// A burst of balloons (#499): TRAYW.EXE burst adds four more icons, each
+/// with its balloon at once; through the desktop's bridge they become
+/// notices, three cards stacked and the rest waiting, at the scale the
+/// program set (dpi144: 150 %).
+#[test]
+fn a_burst_of_balloons_stacks_three_cards_at_the_users_scale() {
+    use otw_vm::shell::{banner, panel, tray_bridge::Bridge, Shell};
+    drive::own("trayw-burst");
+    let session = Session::new();
+    let load = |shared: Rc<RefCell<SharedState>>| {
+        let image = PeImage::parse(TRAYW_EXE.to_vec()).map_err(|e| e.to_string())?;
+        Vm::with_modules_shared(vec![("TRAYW.EXE".into(), image)], shared, "TRAYW.EXE dpi144 burst".into()).map_err(|e| e.to_string())
+    };
+    let pid = session.spawn("TRAYW.EXE", (1024, 700), load).unwrap();
+    settle(&session);
+    let program = session.program(pid).expect("the program is running");
+    let mut shell = Shell::new(None, Vec::new());
+    shell.set_screen(1024, 700);
+    let mut bridge = Bridge::default();
+    bridge.begin(vec![(1, 0)]);
+    bridge.add(1, "TRAYW.EXE", &mut program.shared.borrow_mut().gui, pid);
+    bridge.finish(&mut shell);
+    assert_eq!(shell.program_icon_rects().len(), 5, "five icons");
+    shell.tick_notices_now();
+    let titles: Vec<String> = shell.notices().banners.iter().map(|b| b.notice.lines().0.to_owned()).collect();
+    assert_eq!(titles, ["TRAYW", "Burst 1 of 4", "Burst 2 of 4"]);
+    assert_eq!(shell.notices().waiting.len(), 2);
+    assert_eq!(shell.notices().banners[0].notice.app.name, "TRAYW");
+    // The program set the scale: the cards are 150 % wide.
+    let id = shell.notices().banners[2].notice.id;
+    assert_eq!(shell.banner_rect(id).unwrap().width(), panel::Scale(150).px(banner::WIDTH));
+    // Each icon's program hears its balloon showed.
+    let shown = bridge.take(&mut shell).into_iter().filter(|d| d.input == otw_vm::win32::notifyicon::TrayInput::BalloonShow).count();
+    assert_eq!(shown, 3);
+}
+
 /// The bare-metal kernel's heap refuses a block too large to give, where
 /// Linux would promise it: the runner here does too (#348).
 #[global_allocator]

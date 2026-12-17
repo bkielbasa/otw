@@ -18,8 +18,10 @@ pub mod about;
 pub mod apps;
 pub mod account;
 pub mod archive;
+pub mod banner;
 pub mod bluetooth;
 pub mod bt_panel;
+pub mod centre;
 pub mod clock;
 mod compressed;
 pub mod datetime;
@@ -33,6 +35,8 @@ pub mod login;
 pub mod net_panel;
 pub mod network;
 pub mod notice;
+pub mod notifications;
+pub mod notify_page;
 pub mod panel;
 pub mod personalise;
 pub mod popup;
@@ -88,6 +92,8 @@ const STATUS_BAR: i32 = 20;
 const BAR_MENUS: [&str; 4] = ["&File", "&Edit", "&View", "&Help"];
 /// Room for each notification-area icon.
 const TRAY_SLOT: i32 = 22;
+/// The hover target of the bell (`Shell::hover_target`).
+const BELL_HOVER: usize = usize::MAX - 18;
 
 /// OTW's command prompt (`CMD.EXE`, built in), on drive C:.
 fn terminal_path() -> VolPath {
@@ -528,10 +534,9 @@ pub struct Shell {
     tray_popup: Option<usize>,
     /// A program's icon clicked: no tip over it until the pointer leaves.
     tray_popup_clicked: Option<usize>,
-    /// A program's notice (its balloon, `NIF_INFO`).
-    notice: Option<notice::Notice>,
-    /// What became of the programs' notices, for the desktop.
-    notice_events: Vec<(u64, notice::Event)>,
+    /// Notices (#499): the cards, the notification centre, do not
+    /// disturb.
+    notify: notifications::State,
     /// Last pointer position over the taskbar, for tooltips.
     hover: Option<(i32, i32)>,
     /// What the taskbar's clock last showed: its local minute (or second)
@@ -589,8 +594,6 @@ pub struct Shell {
     updates: updates::Updates,
     /// What updates need from the system (none: no updates).
     update_host: Option<Box<dyn updates::Host>>,
-    /// A notification in the corner (an update).
-    toast: Option<updates::Toast>,
     /// Wi-Fi's remembered networks and joins, and the internet check.
     net: wlan::Service,
     /// Set when the user confirms Restart: the host restarts the machine.
@@ -891,8 +894,7 @@ impl Shell {
             tray_events: Vec::new(),
             tray_popup: None,
             tray_popup_clicked: None,
-            notice: None,
-            notice_events: Vec::new(),
+            notify: notifications::State::default(),
             hover: None,
             clock_shown: Cell::new(None),
             last_click: None,
@@ -921,7 +923,6 @@ impl Shell {
             facts: None,
             updates: updates::Updates::new(),
             update_host: None,
-            toast: None,
             net: wlan::Service::default(),
             restart: false,
             sleep: false,
@@ -1283,6 +1284,7 @@ impl Shell {
         if self.screen != (width, height) {
             self.screen = (width, height);
             self.quick = None;
+            self.close_centre();
             if let Some(window) = &mut self.settings {
                 window.fit_screen((width, height));
             }
@@ -1414,6 +1416,9 @@ impl Shell {
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some()
+            // The notification centre, and the cards after Win+Shift+V
+            // (a card that just shows never takes the keyboard).
+            || self.notify.centre.is_some() || self.notify.has_keyboard()
     }
 
     pub fn explorer_path(&self) -> Option<String> {
@@ -3338,7 +3343,8 @@ impl Shell {
     }
 
     fn tray_rect(&self) -> Rect {
-        let width = 8 + (self.tray.len() as i32 + self.own_tray_icons()) * TRAY_SLOT + self.clock_width();
+        let bell = if self.bell_shown() { notifications::BELL_W } else { 0 };
+        let width = 8 + (self.tray.len() as i32 + self.own_tray_icons()) * TRAY_SLOT + self.clock_width() + bell;
         Rect::new(
             self.screen.0 - 4 - width,
             self.screen.1 - TASKBAR_HEIGHT + 3,
@@ -3396,9 +3402,11 @@ impl Shell {
         )
     }
 
+    /// The clock, left of the bell.
     fn clock_rect(&self) -> Rect {
         let tray = self.tray_rect();
-        Rect::new(tray.right - self.clock_width(), tray.top, tray.right, tray.bottom)
+        let right = self.bell_rect().map_or(tray.right, |bell| bell.left);
+        Rect::new(right - self.clock_width(), tray.top, right, tray.bottom)
     }
 
     /// Replace the notification-area icons.
@@ -3704,6 +3712,9 @@ impl Shell {
             return PointerOutcome::Handled;
         }
         self.tray_focus = None;
+        if let Some(outcome) = self.centre_down(x, y, button) {
+            return outcome;
+        }
         if let Some(outcome) = self.panel_down(x, y, button) {
             return outcome;
         }
@@ -3739,17 +3750,6 @@ impl Shell {
         }
         if let Some(outcome) = self.notice_down(x, y, button) {
             return outcome;
-        }
-        if self.toast.is_some() && updates::toast_rect(self.screen).contains(x, y) {
-            let toast = self.toast.take();
-            if let (Button::Left, Some(toast)) = (button, toast) {
-                match toast.link {
-                    // A sign-in page: the browser, at it.
-                    Some(link) => self.run_command(&link),
-                    None => self.open_settings(toast.opens),
-                }
-            }
-            return PointerOutcome::Handled;
         }
         // Task Manager is on top of the other windows.
         if let Some(outcome) = self.task_manager_down(x, y, button) {
@@ -3794,8 +3794,12 @@ impl Shell {
 
     fn taskbar_click(&mut self, x: i32, y: i32, button: Button, tasks: &[Task]) -> PointerOutcome {
         if self.update_icon_rect().is_some_and(|r| r.contains(x, y)) {
-            self.toast = None;
+            self.dismiss_app_banners(notice::UPDATES);
             self.open_settings(settings::Section::Updates);
+            return PointerOutcome::Handled;
+        }
+        if self.bell_rect().is_some_and(|r| r.contains(x, y)) {
+            self.bell_click(button);
             return PointerOutcome::Handled;
         }
         if let Some(icon) = self.tray_icon_at(x, y).filter(|icon| tray::view_of(*icon).is_some()) {
@@ -4096,6 +4100,12 @@ impl Shell {
         if self.panel_move(x, y) {
             return true;
         }
+        if self.centre_move(x, y) {
+            return true;
+        }
+        if self.notice_move(x, y) {
+            return true;
+        }
         // Tooltips over the notification area.
         let over_tray = self.tray_rect().contains(x, y);
         let previous = self.hover_target();
@@ -4158,6 +4168,13 @@ impl Shell {
         }
         // The clock's panel: the months.
         if self.quick.as_mut().is_some_and(|q| q.wheel(x, y, lines)) {
+            return true;
+        }
+        if self.centre_wheel(x, y, lines) {
+            return true;
+        }
+        if let Some(page) = self.settings.as_mut().filter(|w| w.section == settings::Section::Notifications && w.rect.contains(x, y)).and_then(|w| w.notifications.as_mut()) {
+            page.wheel(lines);
             return true;
         }
         if let Some(window) = self.taskmgr.as_mut().filter(|w| w.rect.contains(x, y)) {
@@ -4270,8 +4287,16 @@ impl Shell {
         if self.dialog.is_some() || self.menu.is_some() {
             self.quick = None;
             self.tray_focus = None;
+            self.close_centre();
+            self.notify.banner_focus = None;
         }
         let system_key = key == Key::Logo || (key == Key::Escape && mods.ctrl);
+        if self.notify.centre.is_some() && !system_key {
+            return self.centre_key(key, mods);
+        }
+        if self.notify.has_keyboard() && !system_key {
+            return self.banner_key(key, mods);
+        }
         if self.quick.is_some() && !system_key {
             return self.panel_key(key, mods);
         }
@@ -4286,6 +4311,8 @@ impl Shell {
         if key == Key::Logo || (key == Key::Escape && mods.ctrl) {
             self.quick = None;
             self.tray_focus = None;
+            self.close_centre();
+            self.notify.banner_focus = None;
             if self
                 .menu
                 .as_ref()
@@ -4586,9 +4613,7 @@ impl Shell {
                 self.paint_taskbar(&mut p, tasks);
                 self.paint_tray(&mut p);
                 self.paint_panel(&mut p);
-                if let Some(toast) = &self.toast {
-                    updates::paint_toast(&mut p, toast, self.screen);
-                }
+                self.paint_centre(&mut p);
                 self.paint_notice(&mut p);
                 if let Some(open) = &self.menu {
                     popup::paint(&mut p, &open.menu);
@@ -4969,6 +4994,7 @@ impl Shell {
             .or_else(|| self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(bluetooth::TRAY_HOVER))
             .or_else(|| self.speaker_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(sound::TRAY_HOVER))
             .or_else(|| self.clock_rect().contains(x, y).then_some(usize::MAX))
+            .or_else(|| self.bell_rect().is_some_and(|r| r.contains(x, y)).then_some(BELL_HOVER))
     }
 
     fn paint_tray(&self, p: &mut Painter<'_>) {
@@ -4981,6 +5007,7 @@ impl Shell {
         }
         self.paint_bluetooth_icon(p);
         self.paint_speaker_icon(p);
+        self.paint_bell(p);
         for (index, item) in self.tray.iter().enumerate() {
             let rect = self.tray_icon_rect(index);
             match &item.icon {
@@ -5019,9 +5046,11 @@ impl Shell {
 
         // Tooltip: the icon's tip, or the date (and the other clocks) over
         // the clock (not over a program's icon just clicked: its menu
-        // shows instead).
-        let tip = match self.hover_target().filter(|t| self.tray_popup_clicked != Some(*t)) {
+        // shows instead; none while the notification centre is open over
+        // that corner).
+        let tip = match self.hover_target().filter(|t| self.tray_popup_clicked != Some(*t) && self.notify.centre.is_none()) {
             Some(usize::MAX) => self.tray_tip(tray::TrayIcon::Clock),
+            Some(BELL_HOVER) => self.bell_tip(),
             Some(index) if index == usize::MAX - 1 => self.updates.attention().unwrap_or_default(),
             Some(index) if index == usize::MAX - 2 => self.network_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),

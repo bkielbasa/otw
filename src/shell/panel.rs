@@ -576,18 +576,30 @@ pub fn link_width(label: &str, scale: Scale) -> i32 {
 pub enum Point {
     Left,
     Right,
+    /// Open below (a group that can be collapsed, shown open).
+    Down,
 }
 
-/// A chevron ("›" or "‹") in `rect`'s middle, its arms `scale.px(5)` long
-/// and as thick as the scale.
+/// A chevron ("›", "‹" or "⌄") in `rect`'s middle, its arms `scale.px(5)`
+/// long and as thick as the scale.
 pub fn chevron(p: &mut Painter<'_>, rect: Rect, point: Point, color: Rgb, scale: Scale) {
     let (cx, cy) = (rect.left + rect.width() / 2, rect.top + rect.height() / 2);
     let arm = scale.px(5);
     let thick = (scale.0 / 100).max(1);
+    if point == Point::Down {
+        for i in 0..=arm {
+            let y = cy - arm / 2 + i;
+            for t in 0..thick {
+                p.fill(Rect::sized(cx - arm + i, y - t, 1, 1), color);
+                p.fill(Rect::sized(cx + arm - i, y - t, 1, 1), color);
+            }
+        }
+        return;
+    }
     for i in 0..=arm {
         let x = match point {
             Point::Right => cx - arm / 2 + i,
-            Point::Left => cx + arm / 2 - i,
+            Point::Left | Point::Down => cx + arm / 2 - i,
         };
         for t in 0..thick {
             p.fill(Rect::sized(x - t, cy - arm + i, 1, 1), color);

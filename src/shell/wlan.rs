@@ -752,10 +752,15 @@ impl Shell {
                     State::Connected(link) if cables(&cards, &wifi).iter().all(|c| !(c.link && c.address.is_some())) => link.ssid.clone(),
                     _ => "the network".into(),
                 };
-                let mut toast = super::updates::Toast::new(&format!("Sign in to {name}"), "This network needs you to sign in before you can use the internet. Click to open its page.");
-                toast.link = Some(url.clone());
-                toast.network = self.network_shown();
-                self.toast = Some(toast);
+                // A notice from "Network" (#499): the network's icon as the
+                // taskbar shows it; a click opens the page.
+                let icon = self.network_shown().map(|shown| super::icons::network(shown, wifi.present));
+                let notice = super::notice::Notice::new(super::notice::App::network(), &format!("Sign in to {name}"), "This network needs you to sign in before you can use the internet. Click to open its page.")
+                    .glyph(super::icons::Builtin::Network)
+                    .icon(icon)
+                    .action(super::notice::Action::Open(url.clone()))
+                    .seconds(super::updates::TOAST_SECONDS);
+                self.post_notice(notice);
                 changed = true;
                 // As Windows does: the browser opens at the page by
                 // itself, when there is one to open it.

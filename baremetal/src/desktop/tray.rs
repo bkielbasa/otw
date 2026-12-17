@@ -59,7 +59,7 @@ impl Desktop {
                 if self.tray.announce(r.id, announce) && notifyicon::taskbar_created(&mut shared.gui) {
                     told.push(pid);
                 }
-                self.tray.add(r.id, &mut shared.gui, pid);
+                self.tray.add(r.id, &r.name, &mut shared.gui, pid);
             }
         }
         for pid in told {

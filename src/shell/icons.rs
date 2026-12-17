@@ -63,6 +63,10 @@ pub enum Builtin {
     Headphones,
     Gamepad,
     Phone,
+    /// A bell (notices, the notification centre).
+    Bell,
+    /// The bell struck through (do not disturb).
+    BellOff,
 }
 
 const FOLDER: &str = "\
@@ -645,6 +649,44 @@ kkkkkLLk.r...r..\
 ................\
 ................";
 
+/// A bell (notices).
+const BELL: &str = "\
+................\
+.......kk.......\
+......kLLk......\
+.....kLLLLk.....\
+....kLLLLLLk....\
+....kLLLLLLk....\
+....kLLLLLLk....\
+....kLLLLLLk....\
+...kLLLLLLLLk...\
+...kLLLLLLLLk...\
+..kLLLLLLLLLLk..\
+..kkkkkkkkkkkk..\
+......kLLk......\
+.......kk.......\
+................\
+................";
+
+/// The bell struck through (do not disturb).
+const BELL_OFF: &str = "\
+.r..............\
+..r....kk.......\
+...r..kLLk......\
+....rkLLLLk.....\
+....krLLLLLk....\
+....kLrLLLLk....\
+....kLLrLLLk....\
+....kLLLrLLk....\
+...kLLLLLrLLk...\
+...kLLLLLLrLk...\
+..kLLLLLLLLrLk..\
+..kkkkkkkkkkrk..\
+......kLLk...r..\
+.......kk.....r.\
+...............r\
+................";
+
 /// The shortcut overlay arrow, drawn at the icon's bottom-left.
 const SHORTCUT: &str = "\
 kkkkkkkk\
@@ -722,6 +764,8 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::Headphones => HEADPHONES,
         Builtin::Gamepad => GAMEPAD,
         Builtin::Phone => PHONE,
+        Builtin::Bell => BELL,
+        Builtin::BellOff => BELL_OFF,
     })
 }
 
@@ -865,6 +909,8 @@ pub(crate) mod tests {
             Builtin::Headphones,
             Builtin::Gamepad,
             Builtin::Phone,
+            Builtin::Bell,
+            Builtin::BellOff,
         ] {
             let bitmap = builtin(icon);
             if icon != Builtin::Shortcut {

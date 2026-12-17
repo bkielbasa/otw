@@ -12,7 +12,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::notice::{self, Notice};
+use super::notice;
+use super::notifications::balloon_notice;
 use super::{Shell, TrayEvent, TrayItem};
 use crate::win32::notifyicon::{self, Placed, TrayInput};
 use crate::win32::GuiState;
@@ -57,13 +58,15 @@ fn by_user(event: TrayEvent) -> bool {
     !matches!(event, TrayEvent::Move | TrayEvent::PopupOpen | TrayEvent::PopupClose)
 }
 
-/// What became of a notice, for its program.
-pub fn notice_input(event: notice::Event) -> TrayInput {
+/// What became of a notice, for its program (nothing when it only left
+/// the notification centre's list).
+pub fn notice_input(event: notice::Event) -> Option<TrayInput> {
     match event {
-        notice::Event::Shown => TrayInput::BalloonShow,
-        notice::Event::Clicked => TrayInput::BalloonClick,
-        notice::Event::TimedOut => TrayInput::BalloonTimeout,
-        notice::Event::Hidden => TrayInput::BalloonHide,
+        notice::Event::Shown => Some(TrayInput::BalloonShow),
+        notice::Event::Clicked => Some(TrayInput::BalloonClick),
+        notice::Event::TimedOut => Some(TrayInput::BalloonTimeout),
+        notice::Event::Hidden => Some(TrayInput::BalloonHide),
+        notice::Event::Forgotten => None,
     }
 }
 
@@ -74,7 +77,9 @@ pub struct Bridge {
     /// each was added with, if any).
     owners: Vec<Owner>,
     guids: Vec<Option<[u8; 16]>>,
-    /// The notices shown or waiting, by token.
+    /// The programs' notices, on the screen or in the notification
+    /// centre's list, by token (a click there still reaches the program
+    /// while its icon is there).
     notices: Vec<(u64, Owner)>,
     next_token: u64,
     /// Each program's `tray_generation` when last gathered.
@@ -109,7 +114,7 @@ struct Gathered {
     items: Vec<TrayItem>,
     owners: Vec<Owner>,
     guids: Vec<Option<[u8; 16]>>,
-    balloons: Vec<(Owner, notifyicon::Balloon, Option<super::icons::Bitmap>)>,
+    balloons: Vec<(Owner, String, notifyicon::Balloon, Option<super::icons::Bitmap>)>,
     focus: Option<Owner>,
 }
 
@@ -219,8 +224,9 @@ impl Bridge {
         core::mem::take(&mut self.owed)
     }
 
-    /// A program's icons, and what it asked of the notification area.
-    pub fn add(&mut self, program: u64, gui: &mut GuiState, pid: u32) {
+    /// A program's icons, and what it asked of the notification area;
+    /// `name`: its file name (its notices' sender).
+    pub fn add(&mut self, program: u64, name: &str, gui: &mut GuiState, pid: u32) {
         let Some(g) = &mut self.gathering else { return };
         for icon in gui.tray.iter().filter(|t| !t.hidden) {
             g.items.push(TrayItem { icon: gui.small_icon(icon.icon).cloned(), tip: icon.tip.clone(), own_tip: !icon.shell_tip() });
@@ -230,7 +236,7 @@ impl Bridge {
         let requests = gui.take_tray_requests();
         for balloon in requests.balloons {
             let image = gui.tray.iter().find(|t| (t.hwnd, t.id) == (balloon.hwnd, balloon.id)).and_then(|t| gui.small_icon(t.icon).cloned());
-            g.balloons.push((Owner { program, pid, hwnd: balloon.hwnd, id: balloon.id }, balloon, image));
+            g.balloons.push((Owner { program, pid, hwnd: balloon.hwnd, id: balloon.id }, name.to_owned(), balloon, image));
         }
         if let Some((hwnd, id)) = requests.focus {
             g.focus = Some(Owner { program, pid, hwnd, id });
@@ -246,23 +252,25 @@ impl Bridge {
         shell.set_tray(g.items);
         self.owners = g.owners;
         self.guids = g.guids;
-        // A notice whose icon went goes with it.
+        // A notice whose icon went leaves the screen; what it said stays in
+        // the list, no longer answered.
         let gone: Vec<u64> = self.notices.iter().filter(|(_, o)| !self.owners.contains(o)).map(|(t, _)| *t).collect();
         for token in gone {
-            shell.hide_notice(token);
+            shell.orphan_notice(token);
         }
-        for (owner, balloon, image) in g.balloons {
-            let shown = self.notices.iter().find(|(_, o)| *o == owner).map(|(t, _)| *t);
+        for (owner, name, balloon, image) in g.balloons {
+            // Its icon's latest balloon.
+            let latest = self.notices.iter().rev().find(|(_, o)| *o == owner).map(|(t, _)| *t);
             if balloon.text.is_empty() {
                 // Taken back.
-                if let Some(token) = shown {
+                if let Some(token) = latest {
                     shell.hide_notice(token);
                 }
                 continue;
             }
             self.next_token += 1;
             self.notices.push((self.next_token, owner));
-            shell.show_notice(Notice::new(self.next_token, &balloon.title, &balloon.text, image));
+            shell.show_notice(balloon_notice(&name, self.next_token, &balloon.title, &balloon.text, balloon.flags, image), latest);
         }
         if let Some(index) = g.focus.and_then(|f| self.owners.iter().position(|o| *o == f)) {
             shell.focus_program_icon(index);
@@ -315,11 +323,12 @@ impl Bridge {
             .collect();
         for (token, event) in shell.take_notice_events() {
             let Some(owner) = self.notices.iter().find(|(t, _)| *t == token).map(|(_, o)| *o) else { continue };
-            if event != notice::Event::Shown {
+            if matches!(event, notice::Event::Clicked | notice::Event::Forgotten) {
                 self.notices.retain(|(t, _)| *t != token);
             }
+            let Some(input) = notice_input(event) else { continue };
             let at = self.owners.iter().position(|o| *o == owner).and_then(|i| shell.program_icon_rects().get(i).map(|r| (r.left + r.width() / 2, r.top + r.height() / 2))).unwrap_or((0, 0));
-            out.push(Delivery { owner, input: notice_input(event), at, user: event == notice::Event::Clicked, keyboard: false });
+            out.push(Delivery { owner, input, at, user: event == notice::Event::Clicked, keyboard: false });
         }
         out
     }

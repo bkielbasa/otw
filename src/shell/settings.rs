@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::icons::{self, Builtin};
-use super::{about, account, apps, bluetooth, bytes, datetime, display, fit, firewall, network, personalise, sound, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, apps, bluetooth, bytes, datetime, display, fit, firewall, network, notify_page, personalise, sound, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -45,6 +45,8 @@ pub enum Section {
     Display,
     /// The volume, the computer's and each program's.
     Sound,
+    /// Notices, do not disturb, and each sender's (#499).
+    Notifications,
     /// The clock, the time zone and how the time is written.
     DateTime,
     /// The network card, its addresses, names and the proxy.
@@ -70,6 +72,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
         "defaultapps" | "startupapps" | "appsfeatures" | "appsfeatures-app" | "optionalfeatures" => Section::Apps,
         "display" | "screenrotation" => Section::Display,
         "sound" | "sound-devices" | "apps-volume" => Section::Sound,
+        "notifications" | "quiethours" | "quietmomentshome" | "quietmomentsscheduled" | "quietmomentsgame" | "quietmomentspresentation" => Section::Notifications,
         "dateandtime" | "regionformatting" => Section::DateTime,
         "bluetooth" | "connecteddevices" => Section::Bluetooth,
         "about" => Section::About,
@@ -85,7 +88,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::Sound, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
@@ -95,6 +98,7 @@ impl Section {
             Self::Users => "User accounts",
             Self::Display => "Display",
             Self::Sound => "Sound",
+            Self::Notifications => "Notifications",
             Self::DateTime => "Date and time",
             Self::Network => "Network",
             Self::Bluetooth => "Bluetooth & devices",
@@ -113,6 +117,7 @@ impl Section {
             Self::Users => "Add and remove users, change their passwords and account types.",
             Self::Display => "The screen's resolution.",
             Self::Sound => "The volume, the computer's and each program's.",
+            Self::Notifications => "Notices from programs and OTW, and do not disturb.",
             Self::DateTime => "The clock, the time zone, and how the time is written.",
             Self::Network => "The network card, its addresses, names and the proxy.",
             Self::Bluetooth => "The Bluetooth adapter, and the keyboards and mice paired with it.",
@@ -130,6 +135,7 @@ impl Section {
             Self::Users => Builtin::Shield,
             Self::Display => Builtin::Display,
             Self::Sound => Builtin::Speaker,
+            Self::Notifications => Builtin::Bell,
             Self::DateTime => Builtin::Clock,
             Self::Network => Builtin::Network,
             Self::Bluetooth => Builtin::Bluetooth,
@@ -191,6 +197,8 @@ pub struct Window {
     pub apps: Option<apps::Page>,
     /// The Sound page, made when shown.
     pub sound: Option<sound::Page>,
+    /// The Notifications page, made when shown.
+    pub notifications: Option<super::notify_page::Page>,
 }
 
 impl Window {
@@ -198,7 +206,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -251,7 +259,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Sound | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
+            Section::Display | Section::Sound | Section::Notifications | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
         }
     }
 
@@ -292,6 +300,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.sound {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.notifications {
             page.rect = content;
         }
     }
@@ -376,6 +387,7 @@ impl Window {
             Section::Bluetooth if self.bluetooth.is_some() => self.bluetooth.as_ref().expect("made").paint(p),
             Section::Apps if self.apps.is_some() => self.apps.as_ref().expect("made").paint(p),
             Section::Sound if self.sound.is_some() => self.sound.as_ref().expect("made").paint(p),
+            Section::Notifications if self.notifications.is_some() => self.notifications.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -472,6 +484,9 @@ impl Shell {
         if section == Section::Sound {
             return self.show_sound();
         }
+        if section == Section::Notifications {
+            return self.show_notifications();
+        }
         if !window.locked() {
             return;
         }
@@ -484,7 +499,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Sound | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
+            Section::Display | Section::Sound | Section::Notifications | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -585,6 +600,11 @@ impl Shell {
                 Section::Sound => {
                     if let Some(page) = window.sound.as_mut() {
                         page.click(x, y);
+                    }
+                }
+                Section::Notifications => {
+                    if let Some(outcome) = window.notifications.as_mut().map(|page| page.click(x, y)) {
+                        self.notifications_outcome(outcome);
                     }
                 }
                 Section::About => {}
@@ -736,6 +756,18 @@ impl Shell {
                         }
                         _ => {}
                     }
+                }
+            }
+            Section::Notifications => {
+                let outcome = window.notifications.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(notify_page::Outcome::Nothing) | None => {
+                        if let Key::Up | Key::Down = key {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                    }
+                    Some(outcome) => self.notifications_outcome(outcome),
                 }
             }
             Section::Account => {

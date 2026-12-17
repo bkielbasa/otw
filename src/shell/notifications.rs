@@ -1,0 +1,864 @@
+//! Notices on the desktop (#499), the shell's side: where the user's
+//! choices are kept, the list kept across restarts, the bell by the clock
+//! with its count, the cards (`banner`), the notification centre
+//! (`centre`), do not disturb, the sound, and the Notifications page of
+//! Settings (`notify_page`). The rules are `notice`'s.
+//!
+//! Kept where Windows keeps them where that makes sense, for the user
+//! logged on (their `HKEY_CURRENT_USER`):
+//! - each sender's choices under
+//!   `Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\<id>`:
+//!   `Enabled`, `ShowInActionCenter` (Windows' names), and `ShowBanner`,
+//!   `PlaySound`, `Priority`, `DisplayName` (OTW's, beside them);
+//! - notices at all: `Software\Microsoft\Windows\CurrentVersion\PushNotifications`
+//!   `ToastEnabled`, as on Windows;
+//! - "show notifications for": `Control Panel\Accessibility`
+//!   `MessageDuration` (seconds), as on Windows;
+//! - do not disturb and when it comes on by itself: `Software\OTW\Notifications`
+//!   (Windows keeps these in an opaque cloud store);
+//! - the list: a text file in the user's local application data,
+//!   `OTW\Notifications.txt` (Windows keeps a database there).
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::time::Instant;
+
+use super::banner::{self, Id as Part};
+use super::centre::{self, Centre};
+use super::icons::{self, Builtin};
+use super::notice::{self, Action, App, AppPrefs, Board, Hours, Notice, Prefs, Quiet, Route};
+use super::notify_page;
+use super::panel::{self, Focus, KeyAct};
+use super::settings::Section;
+use super::volume::parse_path;
+use super::{Button, Key, Mods, PointerOutcome, Shell, TASKBAR_HEIGHT};
+use crate::win32::gfx::Rect;
+use crate::win32::registry;
+use crate::win32::security::Token;
+use crate::win32::theme;
+use crate::win32::user::Painter;
+
+pub const APPS_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
+pub const PUSH_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications";
+pub const ACCESSIBILITY_KEY: &str = "Control Panel\\Accessibility";
+pub const SAVED: &str = "Software\\OTW\\Notifications";
+/// The list's file, under the user's local application data.
+pub const LIST_FILE: &str = "OTW\\Notifications.txt";
+/// Where the sound comes from (as `PlaySound`'s alias): the user's
+/// sound scheme.
+pub const SOUND_KEY: &str = "AppEvents\\Schemes\\Apps\\.Default\\Notification.Default\\.Current";
+
+/// The bell's room in the taskbar.
+pub const BELL_W: i32 = 30;
+
+const REG_DWORD: u32 = 4;
+const REG_SZ: u32 = 1;
+
+/// The shell's notices.
+#[derive(Debug, Default)]
+pub struct State {
+    pub board: Board,
+    /// The notification centre, when open.
+    pub centre: Option<Centre>,
+    /// The cards' parts: with the keyboard (Win+Shift+V), under the
+    /// pointer.
+    pub banner_focus: Option<Focus<Part>>,
+    pub banner_hot: Option<Part>,
+    /// The host says the front program is full screen / the screen is
+    /// duplicated.
+    pub full_screen: bool,
+    pub duplicating: bool,
+    /// Do not disturb as last seen (the bell shows it).
+    pub quiet: Option<Quiet>,
+    /// Do not disturb that came on by itself, turned off by the user for
+    /// as long as its reason lasts.
+    pub waived: Option<Quiet>,
+    /// Whose list is loaded (their registry path).
+    pub owner: Option<String>,
+    /// Sounds played, and the one playing.
+    pub sounds: u32,
+    stream: Option<u32>,
+}
+
+impl State {
+    /// Whether the keyboard is on the cards.
+    pub fn has_keyboard(&self) -> bool {
+        self.banner_focus.is_some()
+    }
+}
+
+fn dword(path: &str, value: &str) -> Option<u32> {
+    let (_, data) = registry::query(path, value)?;
+    Some(u32::from_le_bytes(data.get(..4)?.try_into().ok()?))
+}
+
+fn set_dword(path: &str, value: &str, data: u32) {
+    registry::set(path, value, REG_DWORD, &data.to_le_bytes());
+}
+
+fn string(path: &str, value: &str) -> Option<String> {
+    let (_, data) = registry::query(path, value)?;
+    let text = if data.len() >= 2 && data.len() % 2 == 0 && data.iter().skip(1).step_by(2).all(|b| *b == 0) {
+        String::from_utf16_lossy(&data.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+    } else {
+        String::from_utf8_lossy(&data).into_owned()
+    };
+    Some(text.trim_end_matches('\0').to_owned())
+}
+
+/// A program's notice from its balloon (`NIF_INFO`): its program's name
+/// and icon, `NIIF_NOSOUND`, and the click going back to it.
+pub fn balloon_notice(program: &str, token: u64, title: &str, text: &str, flags: u32, icon: Option<icons::Bitmap>) -> Notice {
+    const NIIF_NOSOUND: u32 = 0x10;
+    let mut notice = Notice::new(App::program(program), title, text).icon(icon).token(token).action(Action::Program);
+    if flags & NIIF_NOSOUND != 0 {
+        notice = notice.silent();
+    }
+    notice
+}
+
+impl Shell {
+    /// The user's registry (their `HKEY_CURRENT_USER`).
+    fn notice_hkcu(&self) -> String {
+        self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\")
+    }
+
+    // ── The user's choices ───────────────────────────────────────────────
+
+    /// The user's choices for all notices.
+    pub fn notice_prefs(&self) -> Prefs {
+        let hkcu = self.notice_hkcu();
+        let saved = format!("{hkcu}\\{SAVED}");
+        let d = Prefs::default();
+        let on = |path: &str, value: &str, default: bool| dword(path, value).map_or(default, |v| v != 0);
+        Prefs {
+            on: on(&format!("{hkcu}\\{PUSH_KEY}"), "ToastEnabled", d.on),
+            dnd: on(&saved, "DoNotDisturb", d.dnd),
+            scheduled: on(&saved, "Scheduled", d.scheduled),
+            hours: Hours { from: dword(&saved, "From").map_or(d.hours.from, |m| (m % 1440) as u16), to: dword(&saved, "To").map_or(d.hours.to, |m| (m % 1440) as u16) },
+            full_screen: on(&saved, "FullScreen", d.full_screen),
+            duplicating: on(&saved, "Duplicating", d.duplicating),
+            seconds: dword(&format!("{hkcu}\\{ACCESSIBILITY_KEY}"), "MessageDuration").map_or(d.seconds, |s| u64::from(s).clamp(1, 3600)),
+        }
+    }
+
+    pub fn set_notice_prefs(&mut self, prefs: &Prefs) {
+        let hkcu = self.notice_hkcu();
+        let saved = format!("{hkcu}\\{SAVED}");
+        set_dword(&format!("{hkcu}\\{PUSH_KEY}"), "ToastEnabled", u32::from(prefs.on));
+        set_dword(&saved, "DoNotDisturb", u32::from(prefs.dnd));
+        set_dword(&saved, "Scheduled", u32::from(prefs.scheduled));
+        set_dword(&saved, "From", u32::from(prefs.hours.from));
+        set_dword(&saved, "To", u32::from(prefs.hours.to));
+        set_dword(&saved, "FullScreen", u32::from(prefs.full_screen));
+        set_dword(&saved, "Duplicating", u32::from(prefs.duplicating));
+        set_dword(&format!("{hkcu}\\{ACCESSIBILITY_KEY}"), "MessageDuration", prefs.seconds as u32);
+        registry::flush();
+        // Turned off by hand: what came on by itself may come back next
+        // time.
+        if !prefs.dnd {
+            self.notify.waived = None;
+        }
+    }
+
+    fn app_key(&self, id: &str) -> String {
+        format!("{}\\{APPS_KEY}\\{id}", self.notice_hkcu())
+    }
+
+    /// What sender `id` may do.
+    pub fn app_prefs(&self, id: &str) -> AppPrefs {
+        let key = self.app_key(id);
+        let d = AppPrefs::default();
+        let on = |value: &str, default: bool| dword(&key, value).map_or(default, |v| v != 0);
+        let mut prefs = AppPrefs { enabled: on("Enabled", d.enabled), banners: on("ShowBanner", d.banners), sound: on("PlaySound", d.sound), in_centre: on("ShowInActionCenter", d.in_centre), priority: on("Priority", d.priority) };
+        // Bluetooth's notices could be turned off on its own page before
+        // (#496): that choice holds until changed here.
+        if id == notice::BLUETOOTH && dword(&key, "Enabled").is_none() {
+            prefs.enabled = dword(&format!("{}\\{}", self.notice_hkcu(), super::bt_panel::SAVED), "Notices").unwrap_or(1) != 0;
+        }
+        prefs
+    }
+
+    pub fn set_app_prefs(&mut self, app: &App, prefs: &AppPrefs) {
+        let key = self.app_key(&app.id);
+        set_dword(&key, "Enabled", u32::from(prefs.enabled));
+        set_dword(&key, "ShowBanner", u32::from(prefs.banners));
+        set_dword(&key, "PlaySound", u32::from(prefs.sound));
+        set_dword(&key, "ShowInActionCenter", u32::from(prefs.in_centre));
+        set_dword(&key, "Priority", u32::from(prefs.priority));
+        self.remember_app(app);
+        registry::flush();
+        if app.id == notice::BLUETOOTH {
+            if let Some(page) = self.settings.as_mut().and_then(|w| w.bluetooth.as_mut()) {
+                page.notices = prefs.enabled;
+            }
+        }
+        if let Some(page) = self.settings.as_mut().and_then(|w| w.notifications.as_mut()) {
+            if let Some(row) = page.apps.iter_mut().find(|(a, _)| a.id == app.id) {
+                row.1 = *prefs;
+            }
+        }
+    }
+
+    /// A sender is listed in Settings once it sent a notice.
+    fn remember_app(&self, app: &App) {
+        let key = self.app_key(&app.id);
+        if string(&key, "DisplayName").as_deref() != Some(app.name.as_str()) {
+            let mut data = app.name.as_bytes().to_vec();
+            data.push(0);
+            registry::set(&key, "DisplayName", REG_SZ, &data);
+        }
+    }
+
+    /// The senders Settings lists: OTW's own, then those that sent a
+    /// notice, by name.
+    pub fn notice_apps(&self) -> Vec<(App, AppPrefs)> {
+        let mut apps = notice::own_apps();
+        let mut others: Vec<App> = registry::subkeys(&format!("{}\\{APPS_KEY}", self.notice_hkcu()))
+            .into_iter()
+            .filter(|id| !apps.iter().any(|a| a.id.eq_ignore_ascii_case(id)))
+            .map(|id| {
+                let name = string(&self.app_key(&id), "DisplayName").filter(|n| !n.is_empty()).unwrap_or_else(|| App::program(&id).name);
+                App { id, name }
+            })
+            .collect();
+        others.sort_by_key(|a| a.name.to_ascii_lowercase());
+        apps.extend(others);
+        apps.into_iter().map(|a| {
+            let prefs = self.app_prefs(&a.id);
+            (a, prefs)
+        }).collect()
+    }
+
+    // ── Do not disturb ───────────────────────────────────────────────────
+
+    /// The host says whether the front program is full screen (a game, a
+    /// video, a presentation).
+    pub fn set_full_screen(&mut self, full: bool) {
+        self.notify.full_screen = full;
+    }
+
+    /// The host says whether the screen is duplicated (#23).
+    pub fn set_display_duplicated(&mut self, duplicated: bool) {
+        self.notify.duplicating = duplicated;
+    }
+
+    /// The local minute of the day.
+    fn minute_now() -> u16 {
+        let t = crate::win32::clock::local_now();
+        t.hour * 60 + t.minute
+    }
+
+    /// Whether do not disturb is on now, and why.
+    pub fn quiet_now(&self) -> Option<Quiet> {
+        let q = notice::quiet(&self.notice_prefs(), Self::minute_now(), self.notify.full_screen, self.notify.duplicating);
+        q.filter(|q| self.notify.waived != Some(*q))
+    }
+
+    /// Do not disturb on or off by hand. Off while it is on by itself:
+    /// off for as long as its reason lasts.
+    pub fn set_dnd(&mut self, on: bool) {
+        let mut prefs = self.notice_prefs();
+        if on {
+            self.notify.waived = None;
+            prefs.dnd = true;
+        } else {
+            prefs.dnd = false;
+            self.set_notice_prefs(&prefs);
+            self.notify.waived = self.quiet_now();
+            self.refresh_notice_page();
+            return;
+        }
+        self.set_notice_prefs(&prefs);
+        self.refresh_notice_page();
+    }
+
+    fn quiet_words(&self, quiet: Option<Quiet>) -> String {
+        let format = self.clock_format();
+        quiet.map_or_else(|| "Off".into(), |q| q.words(|m| format.time(i32::from(m / 60), i32::from(m % 60))))
+    }
+
+    // ── Notices coming and going ─────────────────────────────────────────
+
+    /// A notice comes: routed by the user's choices and do not disturb.
+    /// Its id (0: dropped).
+    pub fn post_notice(&mut self, mut notice: Notice) -> u64 {
+        self.load_notices();
+        if notice.arrived == 0 {
+            notice.arrived = crate::win32::clock::now_us() / 1_000_000;
+        }
+        self.remember_app(&notice.app);
+        let prefs = self.notice_prefs();
+        let app = self.app_prefs(&notice.app.id);
+        match notice::route(&notice, &prefs, &app, self.quiet_now()) {
+            Route::Banner { sound } if !app.in_centre => self.notify.board.post_unlisted(notice, sound),
+            route => self.notify.board.post(notice, route),
+        }
+    }
+
+    /// A program's balloon. Its earlier one (`replaces`, its token), if
+    /// any, goes from the screen (its program hears it was hidden) but
+    /// stays in the list.
+    pub fn show_notice(&mut self, notice: Notice, replaces: Option<u64>) -> u64 {
+        if let Some(old) = replaces {
+            self.notify.board.withdraw(old);
+        }
+        self.post_notice(notice)
+    }
+
+    /// Notice `token` taken back by its program: gone, from the list too.
+    pub fn hide_notice(&mut self, token: u64) -> bool {
+        self.notify.board.hide_token(token, false)
+    }
+
+    /// Notice `token`'s icon went (its program ended): off the screen,
+    /// kept in the list to read.
+    pub fn orphan_notice(&mut self, token: u64) -> bool {
+        self.notify.board.hide_token(token, true)
+    }
+
+    /// The notices (cards, list).
+    pub fn notices(&self) -> &Board {
+        &self.notify.board
+    }
+
+    /// What became of programs' notices since the last call.
+    pub fn take_notice_events(&mut self) -> Vec<(u64, notice::Event)> {
+        self.notify.board.take_events()
+    }
+
+    /// Close the cards of sender `app` (its icon was used instead).
+    pub(super) fn dismiss_app_banners(&mut self, app: &str) {
+        let ids: Vec<u64> = self.notify.board.banners.iter().filter(|b| b.notice.app.id == app).map(|b| b.notice.id).collect();
+        for id in ids {
+            self.notify.board.dismiss(id);
+        }
+    }
+
+    /// The list from before, once someone is logged on (each user their
+    /// own).
+    fn load_notices(&mut self) {
+        let owner = self.notice_hkcu();
+        if self.notify.owner.as_deref() == Some(owner.as_str()) {
+            return;
+        }
+        if self.notify.owner.is_some() {
+            // Another user: the last one's notices go with them.
+            self.save_notices();
+            self.notify.board = Board::default();
+            self.notify.centre = None;
+            self.notify.banner_focus = None;
+        }
+        self.notify.owner = Some(owner);
+        let saved = self.list_path().and_then(|path| self.volume.as_ref()?.read(&path).ok()).map(|bytes| notice::load(&String::from_utf8_lossy(&bytes))).unwrap_or_default();
+        self.notify.board.restore(saved);
+        self.notify.board.dirty = false;
+    }
+
+    fn list_path(&self) -> Option<Vec<String>> {
+        let token = self.user.clone().unwrap_or_else(Token::legacy);
+        let local = crate::win32::security::profile::Folders::of(&token).local;
+        Some(parse_path(&format!("{local}\\{LIST_FILE}")))
+    }
+
+    /// Keep the list (when it changed).
+    fn save_notices(&mut self) {
+        if !self.notify.board.dirty {
+            return;
+        }
+        self.notify.board.dirty = false;
+        let (Some(path), Some(volume)) = (self.list_path(), self.volume.as_ref()) else { return };
+        if let Some(dir) = volume.parent(&path) {
+            let mut at = Vec::new();
+            for part in dir {
+                at.push(part);
+                if !volume.exists(&at) {
+                    let _ = volume.create_dir(&at);
+                }
+            }
+        }
+        let _ = volume.write(&path, notice::save(&self.notify.board.list).as_bytes());
+    }
+
+    /// Time passed: cards come and go (not over the log-on or a secure
+    /// screen, nor while the centre is open), sounds play, the list is
+    /// kept, and the bell follows do not disturb. Whether the screen
+    /// changed.
+    pub(super) fn tick_notice(&mut self, now: Instant) -> bool {
+        let on_desktop = self.login.is_none() && !self.secure_shown();
+        if on_desktop {
+            self.load_notices();
+        }
+        let count = self.notify.board.count();
+        let seconds = self.notice_prefs().seconds;
+        let show = on_desktop && self.notify.centre.is_none();
+        // Do not disturb on: what waited for a card goes no further.
+        let flushed = self.quiet_now().is_some() && {
+            let priority: Vec<String> = self.notify.board.waiting.iter().filter(|(n, ..)| self.app_prefs(&n.app.id).priority).map(|(n, ..)| n.app.id.clone()).collect();
+            self.notify.board.quiet_waiting(|n| n.urgent || priority.contains(&n.app.id))
+        };
+        let mut changed = self.notify.board.tick(now, seconds, show) || flushed;
+        // A waived do not disturb comes back with its next reason.
+        let raw = notice::quiet(&self.notice_prefs(), Self::minute_now(), self.notify.full_screen, self.notify.duplicating);
+        if self.notify.waived.is_some() && raw != self.notify.waived {
+            self.notify.waived = None;
+        }
+        let quiet = self.quiet_now();
+        if quiet != self.notify.quiet {
+            self.notify.quiet = quiet;
+            changed = true;
+        }
+
+        for _ in 0..self.notify.board.take_sounds() {
+            self.play_notice_sound();
+        }
+        self.end_notice_sound();
+        if self.notify.board.count() != count {
+            changed = true;
+            self.replace_centre();
+        }
+        self.save_notices();
+        // The keyboard on cards that went: back where it was.
+        if self.notify.banner_focus.is_some() {
+            let layout = banner::layout(&self.notify.board.banners, self.screen, TASKBAR_HEIGHT, self.panel_scale());
+            let focus = self.notify.banner_focus.as_mut().expect("focused");
+            if layout.items.is_empty() {
+                self.notify.banner_focus = None;
+            } else {
+                focus.settle(&layout.items);
+            }
+        }
+        changed
+    }
+
+    /// Time passed, now (for a host that drives the notices alone).
+    pub fn tick_notices_now(&mut self) -> bool {
+        self.tick_notice(Instant::now())
+    }
+
+    // ── The sound ────────────────────────────────────────────────────────
+
+    /// The notification sound: the user's scheme's, else a chime.
+    fn play_notice_sound(&mut self) {
+        self.notify.sounds += 1;
+        if cfg!(test) {
+            return;
+        }
+        let file = string(&format!("{}\\{SOUND_KEY}", self.notice_hkcu()), "").filter(|f| !f.is_empty());
+        let decoded = file.and_then(|f| self.volume.as_ref()?.read(&parse_path(&f)).ok()).and_then(|bytes| {
+            let (format, data) = crate::audio::wav::parse(&bytes).filter(|(format, _)| format.supported())?;
+            Some((crate::audio::format::decode(data, &format), format.rate))
+        });
+        let (frames, rate) = decoded.unwrap_or_else(|| (crate::audio::wav::chime(), crate::audio::mixer::RATE));
+        let old = self.notify.stream.take();
+        let id = crate::audio::mixer::with(|m| {
+            if let Some(old) = old {
+                m.close(old);
+            }
+            let id = m.open(0, rate, "Notifications");
+            m.write(id, &frames);
+            id
+        });
+        self.notify.stream = Some(id);
+    }
+
+    /// A sound that finished: its stream closes.
+    fn end_notice_sound(&mut self) {
+        if let Some(id) = self.notify.stream {
+            if crate::audio::mixer::with(|m| m.drained(id)) {
+                crate::audio::mixer::with(|m| m.close(id));
+                self.notify.stream = None;
+            }
+        }
+    }
+
+    // ── The cards ────────────────────────────────────────────────────────
+
+    fn banner_layout(&self) -> banner::Layout {
+        if self.notify.centre.is_some() {
+            return banner::Layout::default();
+        }
+        banner::layout(&self.notify.board.banners, self.screen, TASKBAR_HEIGHT, self.panel_scale())
+    }
+
+    /// Where card `id` is, if shown.
+    pub fn banner_rect(&self, id: u64) -> Option<Rect> {
+        self.banner_layout().rect(id)
+    }
+
+    /// Where the parts of the cards are.
+    pub fn banner_parts(&self) -> Vec<panel::Item<Part>> {
+        self.banner_layout().items
+    }
+
+    /// Do what using a notice asked.
+    fn notice_action(&mut self, action: Option<Action>) {
+        match action {
+            Some(Action::Settings(section)) => {
+                self.close_centre();
+                self.open_settings(section);
+                self.focus_settings();
+            }
+            // A sign-in page: the browser, at it.
+            Some(Action::Open(link)) => {
+                self.close_centre();
+                self.run_command(&link);
+            }
+            _ => {}
+        }
+    }
+
+    /// Use a part of a card.
+    fn use_part(&mut self, part: Part) {
+        match part {
+            Part::Body(id) => {
+                let action = self.notify.board.click(id);
+                self.notice_action(action);
+            }
+            Part::Choice(id, i) => {
+                let action = self.notify.board.choose(id, Some(i as usize));
+                self.notice_action(action);
+            }
+            Part::Close(id) => {
+                self.notify.board.dismiss(id);
+            }
+        }
+    }
+
+    /// A press on a card: the left button uses the part under it, the
+    /// right one closes the card.
+    pub(super) fn notice_down(&mut self, x: i32, y: i32, button: Button) -> Option<PointerOutcome> {
+        let layout = self.banner_layout();
+        let part = layout.part_at(x, y)?;
+        match button {
+            Button::Left => self.use_part(part),
+            Button::Right => {
+                self.notify.board.dismiss(part.notice());
+            }
+        }
+        self.notify.banner_hot = None;
+        Some(PointerOutcome::Handled)
+    }
+
+    /// The pointer moved: the card under it stays while it is there.
+    /// Whether that changed what is drawn.
+    pub(super) fn notice_move(&mut self, x: i32, y: i32) -> bool {
+        let layout = self.banner_layout();
+        let hot = layout.part_at(x, y);
+        let held = hot.map(Part::notice).or_else(|| self.notify.banner_focus.and_then(|f| f.id).map(Part::notice));
+        let changed = self.notify.board.hold(held, Instant::now());
+        changed | (core::mem::replace(&mut self.notify.banner_hot, hot) != hot)
+    }
+
+    /// Win+Shift+V: the keyboard to the cards (the newest), if any show.
+    pub(super) fn focus_banners(&mut self) -> bool {
+        let layout = self.banner_layout();
+        let Some(last) = layout.cards.last().map(|(id, _)| *id) else { return false };
+        self.close_panel(false);
+        self.tray_focus = None;
+        self.notify.banner_focus = Some(Focus { id: Some(Part::Body(last)), ring: true });
+        self.notify.board.hold(Some(last), Instant::now());
+        true
+    }
+
+    /// A key with the keyboard on the cards.
+    pub(super) fn banner_key(&mut self, key: Key, mods: Mods) -> bool {
+        let layout = self.banner_layout();
+        let Some(focus) = self.notify.banner_focus.as_mut() else { return false };
+        let act = match key {
+            Key::Delete => focus.id.map_or(KeyAct::Close, |id| KeyAct::Activate(Part::Close(id.notice()))),
+            _ => panel::key(&layout.items, focus, key, mods),
+        };
+        match act {
+            KeyAct::Close => {
+                self.notify.banner_focus = None;
+                self.notify.board.hold(None, Instant::now());
+            }
+            KeyAct::Activate(part) => {
+                self.use_part(part);
+                let layout = self.banner_layout();
+                match &mut self.notify.banner_focus {
+                    Some(focus) if !layout.items.is_empty() => {
+                        focus.settle(&layout.items);
+                        if focus.id.is_none() {
+                            *focus = Focus::first(&layout.items);
+                        }
+                    }
+                    _ => self.notify.banner_focus = None,
+                }
+            }
+            _ => {}
+        }
+        let held = self.notify.banner_focus.and_then(|f| f.id).map(Part::notice);
+        self.notify.board.hold(held, Instant::now());
+        true
+    }
+
+    pub(super) fn paint_notice(&self, p: &mut Painter<'_>) {
+        if self.login.is_some() || self.notify.centre.is_some() {
+            return;
+        }
+        let layout = self.banner_layout();
+        let focus = self.notify.banner_focus.unwrap_or_default();
+        banner::paint(p, &self.notify.board.banners, &layout, self.notify.banner_hot, &focus, self.panel_scale());
+    }
+
+    // ── The bell ─────────────────────────────────────────────────────────
+
+    /// Whether the bell shows (someone is at the desktop).
+    pub(super) fn bell_shown(&self) -> bool {
+        self.login.is_none()
+    }
+
+    /// The bell, at the right of the clock.
+    pub fn bell_rect(&self) -> Option<Rect> {
+        self.bell_shown().then(|| {
+            let tray = self.tray_rect();
+            Rect::new(tray.right - BELL_W, tray.top, tray.right, tray.bottom)
+        })
+    }
+
+    /// The bell's tip (and what a screen reader says for it).
+    pub fn bell_tip(&self) -> String {
+        let count = self.notify.board.unseen();
+        let list = match count {
+            0 => "No new notifications".to_owned(),
+            1 => "1 new notification".to_owned(),
+            n => format!("{n} new notifications"),
+        };
+        match self.notify.quiet.or_else(|| self.quiet_now()) {
+            Some(quiet) => format!("{list}\nDo not disturb: {}", self.quiet_words(Some(quiet))),
+            None => list,
+        }
+    }
+
+    pub(super) fn paint_bell(&self, p: &mut Painter<'_>) {
+        let Some(rect) = self.bell_rect() else { return };
+        if self.notify.centre.is_some() {
+            theme::rounded(p, Rect::new(rect.left + 2, rect.top + 1, rect.right - 2, rect.bottom - 1), 4, theme::MENU_HOT);
+        }
+        let quiet = self.notify.quiet.is_some();
+        let (x, y) = (rect.left + (rect.width() - 16) / 2 - 2, rect.top + (rect.height() - 16) / 2);
+        icons::draw(p, &icons::builtin(if quiet { Builtin::BellOff } else { Builtin::Bell }), x, y, 16, false);
+        // The count of new ones, as a number on the accent (never by
+        // colour alone).
+        let count = self.notify.board.unseen();
+        if count > 0 {
+            let label = if count > 99 { "99+".to_owned() } else { count.to_string() };
+            let w = crate::win32::user::text_width_sized(&super::bytes(&label), true, 11) + 6;
+            let badge = Rect::sized((x + 16 - w / 2).min(rect.right - w), rect.top, w.max(12), 12);
+            theme::rounded(p, badge, 6, theme::ACCENT_STRONG);
+            p.text_sized(badge.left + (badge.width() - w + 6) / 2, badge.top, &super::bytes(&label), 0xFFFFFF, true, 11);
+        }
+    }
+
+    /// A click on the bell: the left button opens (or closes) the centre,
+    /// the right one the Notifications page of Settings.
+    pub(super) fn bell_click(&mut self, button: Button) {
+        if button == Button::Right {
+            self.close_centre();
+            self.open_settings(Section::Notifications);
+            self.focus_settings();
+            return;
+        }
+        if self.notify.centre.is_some() {
+            self.close_centre();
+        } else {
+            self.open_centre(false);
+        }
+    }
+
+    // ── The centre ───────────────────────────────────────────────────────
+
+    fn centre_view(&self) -> centre::View {
+        let quiet = self.quiet_now();
+        centre::View::of(&self.notify.board, quiet.is_some(), self.quiet_words(quiet), crate::win32::clock::now_us() / 1_000_000)
+    }
+
+    /// The centre, when open.
+    pub fn centre(&self) -> Option<&Centre> {
+        self.notify.centre.as_ref()
+    }
+
+    /// The centre's parts in sight, where they are.
+    pub fn centre_items(&self) -> Vec<panel::Item<centre::Id>> {
+        let view = self.centre_view();
+        self.notify.centre.as_ref().map(|c| c.items(&view)).unwrap_or_default()
+    }
+
+    /// Open the centre (`keyboard`: the focus goes into it). Cards on the
+    /// screen go into it (their notices are in its list).
+    pub fn open_centre(&mut self, keyboard: bool) {
+        self.load_notices();
+        self.close_panel(false);
+        self.menu = None;
+        self.tray_focus = None;
+        self.notify.banner_focus = None;
+        self.notify.board.into_centre();
+        self.notify.board.see_all();
+        let Some(bell) = self.bell_rect() else { return };
+        let view = self.centre_view();
+        self.notify.centre = Some(Centre::open(&view, bell, self.screen, TASKBAR_HEIGHT, self.panel_scale(), keyboard));
+    }
+
+    pub fn close_centre(&mut self) {
+        self.notify.centre = None;
+    }
+
+    /// The list changed: the open centre takes its new size.
+    fn replace_centre(&mut self) {
+        let view = self.centre_view();
+        if let Some(centre) = &mut self.notify.centre {
+            centre.place(&view);
+        }
+    }
+
+    fn centre_outcome(&mut self, outcome: centre::Outcome) {
+        match outcome {
+            centre::Outcome::Nothing | centre::Outcome::Redraw => {}
+            centre::Outcome::Close => {
+                self.close_centre();
+                // Esc after Win+B and Enter on the bell: back on the bell.
+                if self.quick_return == Some(super::tray::TrayIcon::Bell) {
+                    self.tray_focus = self.quick_return.take();
+                }
+            }
+            centre::Outcome::Click(id) => {
+                let action = self.notify.board.click(id);
+                self.notice_action(action);
+            }
+            centre::Outcome::Choose(id, i) => {
+                let action = self.notify.board.choose(id, Some(i));
+                self.notice_action(action);
+            }
+            centre::Outcome::Clear(id) => self.notify.board.clear(id),
+            centre::Outcome::ClearApp(app) => self.notify.board.clear_app(&app),
+            centre::Outcome::ClearAll => self.notify.board.clear_all(),
+            centre::Outcome::Dnd(on) => self.set_dnd(on),
+            centre::Outcome::Settings => {
+                self.close_centre();
+                self.open_settings(Section::Notifications);
+                self.focus_settings();
+            }
+        }
+        self.notify.quiet = self.quiet_now();
+        self.replace_centre();
+        self.save_notices();
+    }
+
+    /// A press with the centre open: Some when the centre took it. A press
+    /// elsewhere closes it (on the bell, the bell's click decides).
+    pub(super) fn centre_down(&mut self, x: i32, y: i32, button: Button) -> Option<PointerOutcome> {
+        let view = self.centre_view();
+        let centre = self.notify.centre.as_mut()?;
+        if centre.rect.contains(x, y) {
+            if button == Button::Left {
+                let outcome = centre.press(&view, x, y);
+                self.centre_outcome(outcome);
+            }
+            return Some(PointerOutcome::Handled);
+        }
+        if !self.bell_rect().is_some_and(|r| r.contains(x, y)) {
+            self.close_centre();
+        }
+        None
+    }
+
+    pub(super) fn centre_move(&mut self, x: i32, y: i32) -> bool {
+        let view = self.centre_view();
+        self.notify.centre.as_mut().is_some_and(|c| c.hover(&view, x, y))
+    }
+
+    pub(super) fn centre_wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
+        let view = self.centre_view();
+        self.notify.centre.as_mut().is_some_and(|c| c.wheel(&view, x, y, lines))
+    }
+
+    /// A key with the centre open (it has the keyboard).
+    pub(super) fn centre_key(&mut self, key: Key, mods: Mods) -> bool {
+        let view = self.centre_view();
+        let Some(centre) = self.notify.centre.as_mut() else { return false };
+        let outcome = centre.key(&view, key, mods);
+        self.centre_outcome(outcome);
+        true
+    }
+
+    pub(super) fn paint_centre(&self, p: &mut Painter<'_>) {
+        if let Some(centre) = &self.notify.centre {
+            centre.paint(p, &self.centre_view());
+        }
+    }
+
+    /// What a screen reader says for what has the keyboard among the
+    /// notices, if anything there has it.
+    pub(super) fn notice_spoken(&self) -> Option<String> {
+        if let Some(centre) = &self.notify.centre {
+            return centre.spoken(&self.centre_view());
+        }
+        let focus = self.notify.banner_focus?;
+        let layout = self.banner_layout();
+        focus.item(&layout.items).map(panel::describe)
+    }
+
+    /// What a screen reader announces of the cards shown (the newest
+    /// last), as they come.
+    pub fn notices_spoken(&self) -> Vec<String> {
+        self.notify.board.banners.iter().map(|b| b.notice.spoken()).collect()
+    }
+
+    // ── Settings ─────────────────────────────────────────────────────────
+
+    /// The Notifications page, as things are now.
+    pub(super) fn show_notifications(&mut self) {
+        let (prefs, apps, format) = (self.notice_prefs(), self.notice_apps(), self.clock_format());
+        let Some(window) = self.settings.as_mut() else { return };
+        let rect = window.content_rect();
+        match &mut window.notifications {
+            Some(page) => {
+                page.rect = rect;
+                page.prefs = prefs;
+                page.apps = apps;
+                page.format = format;
+            }
+            None => window.notifications = Some(notify_page::Page::new(rect, prefs, apps, format)),
+        }
+    }
+
+    fn refresh_notice_page(&mut self) {
+        if self.settings.as_ref().is_some_and(|w| w.notifications.is_some()) {
+            self.show_notifications();
+        }
+    }
+
+    pub(super) fn notifications_outcome(&mut self, outcome: notify_page::Outcome) {
+        match outcome {
+            notify_page::Outcome::Nothing | notify_page::Outcome::Redraw => {}
+            notify_page::Outcome::Close => self.close_settings(),
+            notify_page::Outcome::Prefs(prefs) => {
+                let was = self.notice_prefs();
+                self.set_notice_prefs(&prefs);
+                if prefs.dnd != was.dnd {
+                    self.set_dnd(prefs.dnd);
+                }
+                self.notify.quiet = self.quiet_now();
+            }
+            notify_page::Outcome::App(app, prefs) => self.set_app_prefs(&app, &prefs),
+        }
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_balloon_becomes_a_notice_from_its_program() {
+        let n = balloon_notice("TRAYW.EXE", 4, "Title", "Text", 0x10 | 1, None);
+        assert_eq!((n.app.id.as_str(), n.app.name.as_str(), n.token, n.action.clone(), n.sound), ("trayw.exe", "TRAYW", Some(4), Action::Program, false));
+        assert!(balloon_notice("a.exe", 1, "", "x", 1, None).sound);
+    }
+}

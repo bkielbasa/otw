@@ -1782,18 +1782,23 @@ fn an_update_shows_in_the_notification_area_and_its_toast_opens_the_page() {
     click(&mut f.shell, center(icon));
     assert_eq!(f.shell.settings().unwrap().section, settings::Section::Updates);
     f.shell.close_settings();
-    // A toast: shown once someone is on the desktop; a click opens the
-    // page; it goes by itself after a while.
-    f.shell.toast = Some(updates::Toast::new("Updates are ready", "OTW 0.9.0. Click to install."));
-    assert!(f.shell.tick_updates());
-    assert!(f.shell.toast().unwrap().shown.is_some());
-    let toast = updates::toast_rect(f.shell.screen);
-    click(&mut f.shell, center(toast));
-    assert!(f.shell.toast().is_none());
+    // A notice: a card once someone is on the desktop; a click opens the
+    // page; it goes by itself after a while (into the list).
+    let now = Instant::now();
+    f.shell.post_notice(updates::Toast::new("Updates are ready", "OTW 0.9.0. Click to install.").notice());
+    assert!(f.shell.tick_notice(now));
+    let id = f.shell.notices().banners[0].notice.id;
+    let card = f.shell.banner_rect(id).expect("a card");
+    click(&mut f.shell, (card.left + 20, card.top + 20));
+    assert!(f.shell.notices().banners.is_empty());
     assert_eq!(f.shell.settings().unwrap().section, settings::Section::Updates);
-    f.shell.toast = Some(updates::Toast { shown: Some(Instant::now() - Duration::from_secs(updates::TOAST_SECONDS + 1)), ..updates::Toast::new("a", "b") });
-    assert!(f.shell.tick_updates());
-    assert!(f.shell.toast().is_none());
+    assert_eq!(f.shell.notices().count(), 0, "used: out of the list");
+    f.shell.post_notice(updates::Toast::new("a", "b").notice());
+    f.shell.tick_notice(now);
+    assert!(!f.shell.tick_notice(now + Duration::from_secs(updates::TOAST_SECONDS - 1)));
+    assert!(f.shell.tick_notice(now + Duration::from_secs(updates::TOAST_SECONDS)));
+    assert!(f.shell.notices().banners.is_empty());
+    assert_eq!(f.shell.notices().count(), 1);
 }
 
 #[test]
@@ -2751,13 +2756,14 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     status.devices[0].connected = false;
     report(&status);
     assert!(f.shell.tick_bluetooth_notices(Instant::now() + bt_panel::ASKED_FOR));
-    let toast = f.shell.toast().expect("a notice").clone();
-    assert_eq!((toast.title.as_str(), toast.icon, toast.seconds), ("Keyboard disconnected", icons::Builtin::Keyboard, updates::NOTICE_SECONDS));
+    f.shell.tick_notice(Instant::now());
+    let card = f.shell.notices().banners[0].notice.clone();
+    assert_eq!((card.title.as_str(), card.glyph, card.seconds, card.sound, card.app.id.as_str()), ("Keyboard disconnected", icons::Builtin::Keyboard, Some(updates::NOTICE_SECONDS), false, notice::BLUETOOTH));
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    let toast_at = center(updates::toast_rect(f.shell.screen));
-    click(&mut f.shell, toast_at);
-    assert!(f.shell.toast().is_none());
+    let rect = f.shell.banner_rect(card.id).unwrap();
+    click(&mut f.shell, (rect.left + 20, rect.top + 20));
+    assert!(f.shell.notices().banners.is_empty());
     assert_eq!(f.shell.settings().expect("Settings").section, settings::Section::Bluetooth);
     // Settings' switch turns notices off, kept for the user.
     let switch = f.shell.settings().unwrap().bluetooth.as_ref().unwrap().notices_rect();
@@ -2768,7 +2774,10 @@ fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itsel
     status.devices[0].connected = true;
     report(&status);
     assert!(!f.shell.tick_bluetooth_notices(Instant::now() + bt_panel::ASKED_FOR));
-    assert!(f.shell.toast().is_none());
+    f.shell.tick_notice(Instant::now());
+    assert!(f.shell.notices().banners.is_empty());
+    // The same switch as Bluetooth's among the senders of notices.
+    assert!(!f.shell.app_prefs(notice::BLUETOOTH).enabled);
     f.shell.set_bt_notices(true);
     bt::set_test_status(None);
     bluetooth::forget_tray();
@@ -3179,6 +3188,14 @@ fn the_keyboard_alone_opens_every_panel_moves_in_it_and_gives_the_focus_back() {
     assert!(f.shell.quick.is_none());
     assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Bluetooth));
     press(&mut f.shell, Key::End);
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Bell), "the bell is last");
+    // Enter on the bell opens the notification centre, Esc comes back.
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.centre().is_some());
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.centre().is_none());
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Bell));
+    press(&mut f.shell, Key::Left);
     assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Clock));
     press(&mut f.shell, Key::Escape);
     assert_eq!(f.shell.tray_focus, None);
@@ -3582,6 +3599,7 @@ fn the_keyboard_on_a_programs_icon_is_its_key_select_and_context_menu() {
     logo(&mut f.shell, 'b', false);
     press(&mut f.shell, Key::End);
     press(&mut f.shell, Key::Left);
+    press(&mut f.shell, Key::Left);
     assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Program(1)));
     // An icon that went: no focus on it.
     f.shell.set_tray(vec![program_icon("Player", false)]);
@@ -3633,37 +3651,41 @@ fn a_programs_notice_shows_and_says_how_it_ended() {
     use std::time::{Duration, Instant};
     let mut f = fixture("tray-notice");
     let now = Instant::now();
-    f.shell.show_notice(notice::Notice::new(1, "Download done", "file.zip is ready", None));
+    let balloon = |token: u64, title: &str, text: &str| notifications::balloon_notice("CHAT.EXE", token, title, text, 0, None);
+    f.shell.show_notice(balloon(1, "Download done", "file.zip is ready"), None);
     // Shown at the next tick, painted above the taskbar.
     assert!(f.shell.tick_notice(now));
     assert_eq!(f.shell.take_notice_events(), [(1, notice::Event::Shown)]);
-    let rect = notice::rect((1024, 700), false);
+    let id = f.shell.notices().banners[0].notice.id;
+    let rect = f.shell.banner_rect(id).unwrap();
+    assert_eq!(rect.bottom, 700 - TASKBAR_HEIGHT - 8);
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    assert_eq!(surface.get(rect.left + 30, rect.bottom - 4), Some(theme::RAISED));
+    assert_eq!(surface.get(rect.left + 30, rect.bottom - 4), Some(panel::FACE));
     // A click on it: clicked.
-    let outcome = f.shell.pointer_down(rect.left + 100, rect.top + 30, Button::Left, false, &[]);
+    let outcome = f.shell.pointer_down(rect.left + 100, rect.top + 40, Button::Left, false, &[]);
     assert_eq!(outcome, PointerOutcome::Handled);
     assert_eq!(f.shell.take_notice_events(), [(1, notice::Event::Clicked)]);
-    assert!(f.shell.notice().is_none());
+    assert!(f.shell.notices().banners.is_empty());
     // Its time up: timed out; the right button dismisses one the same way.
-    f.shell.show_notice(notice::Notice::new(2, "", "Text only", None));
+    f.shell.show_notice(balloon(2, "", "Text only"), None);
     f.shell.tick_notice(now);
-    assert!(!f.shell.tick_notice(now + Duration::from_secs(notice::SECONDS - 1)));
-    assert!(f.shell.tick_notice(now + Duration::from_secs(notice::SECONDS)));
+    assert!(!f.shell.tick_notice(now + Duration::from_secs(notice::DEFAULT_SECONDS - 1)));
+    assert!(f.shell.tick_notice(now + Duration::from_secs(notice::DEFAULT_SECONDS)));
     assert_eq!(f.shell.take_notice_events(), [(2, notice::Event::Shown), (2, notice::Event::TimedOut)]);
-    f.shell.show_notice(notice::Notice::new(3, "", "Right", None));
+    f.shell.show_notice(balloon(3, "", "Right"), None);
     f.shell.tick_notice(now);
     f.shell.pointer_down(rect.left + 100, rect.top + 30, Button::Right, false, &[]);
     assert_eq!(f.shell.take_notice_events(), [(3, notice::Event::Shown), (3, notice::Event::TimedOut)]);
-    // A newer one replaces it; taken back, it is hidden.
-    f.shell.show_notice(notice::Notice::new(4, "", "Four", None));
-    f.shell.show_notice(notice::Notice::new(5, "", "Five", None));
-    assert!(!f.shell.hide_notice(4));
+    // A newer one of its icon replaces it on the screen; taken back, it is
+    // hidden.
+    f.shell.show_notice(balloon(4, "", "Four"), None);
+    f.shell.show_notice(balloon(5, "", "Five"), Some(4));
     assert!(f.shell.hide_notice(5));
-    assert_eq!(f.shell.take_notice_events(), [(4, notice::Event::Hidden), (5, notice::Event::Hidden)]);
-    // Above the updates' toast when that shows.
-    assert!(notice::rect((1024, 700), true).bottom < updates::toast_rect((1024, 700)).top);
+    assert_eq!(f.shell.take_notice_events(), [(4, notice::Event::Hidden), (5, notice::Event::Hidden), (5, notice::Event::Forgotten)]);
+    // Those that timed out and the replaced one are in the list to read.
+    let titles: Vec<String> = f.shell.notices().list.iter().map(|n| n.lines().0.to_owned()).collect();
+    assert_eq!(titles, ["Four", "Right", "Text only"]);
 }
 
 #[test]
@@ -3678,6 +3700,9 @@ fn the_program_icons_slots_say_where_each_icon_is_and_a_new_one_goes_beside_the_
         f.shell.set_tray((0..=count).map(|i| program_icon(&format!("{i}"), false)).collect());
         assert_eq!(f.shell.program_icon_rects().last(), Some(&slots.rect(count, count + 1)), "the icon after {count}");
         assert_eq!(f.shell.program_icon_slots(), slots, "the last slot stays beside the clock");
+        // The clock, then the bell (#499), right of the last slot.
+        let bell = f.shell.bell_rect().expect("the bell");
+        assert!(slots.rect(count, count + 1).right <= f.shell.clock_rect().left && f.shell.clock_rect().right <= bell.left, "{count} icons");
     }
 }
 
@@ -3702,8 +3727,8 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     let programs = vec![(10, 0), (20, 3)];
     assert!(bridge.stale(&programs));
     bridge.begin(programs.clone());
-    bridge.add(10, &mut player, 0x1000);
-    bridge.add(20, &mut chat, 0x2000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
     bridge.finish(&mut f.shell);
     assert!(!bridge.stale(&programs));
     // Shown: both, not the hidden one; the chat's own tip; its balloon a
@@ -3711,7 +3736,8 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     assert_eq!(f.shell.tray.iter().map(|t| (t.tip.as_str(), t.own_tip)).collect::<Vec<_>>(), [("Player", false), ("Chat", true)]);
     let chat_owner = Owner { program: 20, pid: 0x2000, hwnd: 0x200, id: 7 };
     assert_eq!(bridge.owner(1), Some(chat_owner));
-    assert_eq!(f.shell.notice().map(|n| n.text.as_str()), Some("Hi"));
+    let waiting = |shell: &Shell| shell.notices().waiting.back().map(|(n, ..)| (n.app.name.clone(), n.text.clone()));
+    assert_eq!(waiting(&f.shell), Some(("CHAT".to_string(), "Hi".to_string())));
     assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Program(1)));
     assert!(chat.take_tray_requests() == notifyicon::Requests::default(), "taken");
     // Where they are, for Shell_NotifyIconGetRect (by GUID too).
@@ -3726,8 +3752,8 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     // Enter on the chat's icon, and the notice shown then clicked.
     press(&mut f.shell, Key::Enter);
     f.shell.tick_notice(std::time::Instant::now());
-    let rect = notice::rect((1024, 700), false);
-    f.shell.pointer_down(rect.left + 100, rect.top + 30, Button::Left, false, &[]);
+    let rect = f.shell.banner_rect(f.shell.notices().banners[0].notice.id).unwrap();
+    f.shell.pointer_down(rect.left + 100, rect.top + 40, Button::Left, false, &[]);
     let delivered: Vec<(TrayInput, bool, bool)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.input, d.user, d.keyboard)).collect();
     assert_eq!(delivered, [(TrayInput::KeySelect, true, true), (TrayInput::BalloonShow, false, false), (TrayInput::BalloonClick, true, false)]);
     // The player (version 0) gets WM_RBUTTONUP.
@@ -3739,16 +3765,17 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     // its icons and notice with it.
     chat.tray_requests.balloons.push(Balloon { hwnd: 0x200, id: 7, text: "Again".into(), ..Balloon::default() });
     bridge.begin(vec![(10, 0), (20, 4)]);
-    bridge.add(10, &mut player, 0x1000);
-    bridge.add(20, &mut chat, 0x2000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
     bridge.finish(&mut f.shell);
-    assert_eq!(f.shell.notice().map(|n| n.text.as_str()), Some("Again"));
+    assert_eq!(waiting(&f.shell).map(|(_, t)| t), Some("Again".to_string()));
     let _ = f.shell.take_notice_events();
     bridge.begin(vec![(10, 0)]);
-    bridge.add(10, &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
     bridge.finish(&mut f.shell);
     assert_eq!(f.shell.tray.len(), 1);
-    assert!(f.shell.notice().is_none());
+    assert!(f.shell.notices().waiting.is_empty() && f.shell.notices().banners.is_empty());
+    assert_eq!(f.shell.notices().list[0].text, "Again", "kept to read");
     let hidden: Vec<(Owner, TrayInput)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.owner, d.input)).collect();
     assert_eq!(hidden, [(chat_owner, TrayInput::BalloonHide)]);
     notifyicon::publish(Vec::new(), None, 0, &[]);
@@ -3767,8 +3794,8 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     let mut bridge = Bridge::default();
     bridge.begin(vec![(10, 0), (20, 0)]);
     assert!(!bridge.announce(10, false));
-    bridge.add(10, &mut player, 0x1000);
-    bridge.add(20, &mut chat, 0x2000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
     bridge.finish(&mut f.shell);
     // The chat changed its icons while its lock is busy, and someone came
     // to the desktop (TaskbarCreated due): its icons stay as they were,
@@ -3778,7 +3805,7 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     assert_eq!(bridge.waiting_on(&programs), None, "the chat's change is news");
     bridge.begin(programs.clone());
     assert!(bridge.announce(10, true));
-    bridge.add(10, &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
     bridge.busy(20, 0x2000, true);
     bridge.finish(&mut f.shell);
     assert_eq!(f.shell.tray.iter().map(|t| t.tip.as_str()).collect::<Vec<_>>(), ["Player", "Chat"]);
@@ -3792,9 +3819,9 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     assert_eq!(bridge.waiting_on(&[(10, 1), (20, 1)]), None, "the player's change is news");
     bridge.begin(programs.clone());
     assert!(!bridge.announce(10, false));
-    bridge.add(10, &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
     assert!(bridge.announce(20, false), "owed from before");
-    bridge.add(20, &mut chat, 0x2000);
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
     bridge.finish(&mut f.shell);
     assert!(!bridge.stale(&programs));
     assert!(!bridge.announce(20, false), "told once");
@@ -3814,11 +3841,11 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     // A program that ended takes what waited for it.
     bridge.owe(d(TrayInput::KeySelect, false));
     bridge.begin(vec![(10, 0), (20, 2)]);
-    bridge.add(10, &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
     bridge.busy(20, 0x2000, true);
     bridge.finish(&mut f.shell);
     bridge.begin(vec![(10, 0)]);
-    bridge.add(10, &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
     bridge.finish(&mut f.shell);
     assert!(!bridge.owes(20));
     assert!(!bridge.stale(&[(10, 0)]), "nothing owed to a program that is gone");
@@ -3920,8 +3947,14 @@ fn wifi_is_joined_from_the_network_icon_remembered_across_a_restart_and_joined_a
     end_wifi();
 }
 
+/// The network's notices (#497 through #499's one notice system), the
+/// newest first.
+fn network_notices(shell: &Shell) -> Vec<notice::Notice> {
+    shell.notices().list.iter().filter(|n| n.app.id == notice::NETWORK).cloned().collect()
+}
+
 #[test]
-fn a_sign_in_page_is_announced_once_and_its_toast_opens_it() {
+fn a_sign_in_page_is_announced_once_and_its_notice_opens_it() {
     use crate::platform::wifi;
     use crate::win32::netcfg::ncsi::Connectivity;
     let mut f = fixture("wifi-portal");
@@ -3936,19 +3969,20 @@ fn a_sign_in_page_is_announced_once_and_its_toast_opens_it() {
     network::forget_tray();
     assert!(matches!(f.shell.network_icon(), Some(wlan::Shown::Wifi { reach: wlan::Reach::SignIn, .. })));
     assert_eq!(f.shell.network_tip(), "TrainWiFi: no internet (the network needs you to sign in)");
-    let toast = f.shell.toast.clone().expect("told");
-    assert_eq!(toast.title, "Sign in to TrainWiFi");
-    assert_eq!(toast.link.as_deref(), Some(url));
+    let told = network_notices(&f.shell);
+    assert_eq!(told.len(), 1, "told");
+    assert_eq!((told[0].app.name.as_str(), told[0].title.as_str()), ("Network", "Sign in to TrainWiFi"));
+    assert_eq!(told[0].action, notice::Action::Open(url.into()));
+    assert!(told[0].icon.is_some(), "the network's icon, as on the taskbar");
     // Once per network, not at every check.
-    f.shell.toast = None;
     net_ticks(&mut f.shell, start + Duration::from_secs(60), 3);
-    assert!(f.shell.toast.is_none());
-    // Its click: the page, here without a browser to open it in.
-    f.shell.toast = Some(toast);
+    assert_eq!(network_notices(&f.shell).len(), 1);
+    // Its card's click: the page, here without a browser to open it in.
+    f.shell.tick_notice(Instant::now());
+    let card = f.shell.banner_rect(told[0].id).expect("a card");
     let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Top, &[]);
-    let at = center(updates::toast_rect(f.shell.screen));
-    click(&mut f.shell, at);
+    click(&mut f.shell, (card.left + 20, card.top + 20));
     assert!(f.shell.settings().is_none(), "not the Updates page");
     assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("no program associated with 'http://portal.train/login'")));
     end_wifi();
@@ -4066,23 +4100,314 @@ fn a_sign_in_page_found_on_the_logon_screen_is_told_after_logging_on() {
     f.shell.set_network_check(checked(Connectivity::SignIn { url: "http://portal.hotel.test/login".into() }));
     let start = Instant::now();
     net_ticks(&mut f.shell, start, 2);
-    assert!(f.shell.toast.is_none(), "not over the logon screen");
+    assert!(network_notices(&f.shell).is_empty(), "not over the logon screen");
     assert_eq!(f.shell.network_icon(), None);
     create_first(&mut f, "tester", "pass1234");
     assert!(f.shell.login.is_none());
     net_ticks(&mut f.shell, start + Duration::from_secs(5), 1);
-    let toast = f.shell.toast.clone().expect("told now");
-    assert_eq!((toast.title.as_str(), toast.link.as_deref()), ("Sign in to the network", Some("http://portal.hotel.test/login")));
-    assert_eq!(toast.network, Some(wlan::Shown::Cable(wlan::Reach::SignIn)), "the cable's icon, as on the taskbar");
+    let told = network_notices(&f.shell);
+    assert_eq!(told.len(), 1, "told now");
+    assert_eq!((told[0].title.as_str(), &told[0].action), ("Sign in to the network", &notice::Action::Open("http://portal.hotel.test/login".into())));
+    let cable = icons::network(wlan::Shown::Cable(wlan::Reach::SignIn), crate::platform::wifi::status().present);
+    assert_eq!(told[0].icon.as_ref().map(|i| &i.pixels), Some(&cable.pixels), "the cable's icon, as on the taskbar");
     // The cable out and in again: told again.
-    f.shell.toast = None;
     let card = CardStatus { driver: "virtio-net".into(), link: true, address: Some((std::net::Ipv4Addr::new(10, 0, 2, 15), 24)), ..CardStatus::default() };
     crate::win32::netcfg::set_test_cards(Some(vec![CardStatus { link: false, address: None, ..card.clone() }]));
     net_ticks(&mut f.shell, start + Duration::from_secs(10), 1);
-    assert!(f.shell.toast.is_none());
+    assert_eq!(network_notices(&f.shell).len(), 1);
     crate::win32::netcfg::set_test_cards(Some(vec![card]));
     net_ticks(&mut f.shell, start + Duration::from_secs(20), 1);
-    assert!(f.shell.toast.as_ref().is_some_and(|t| t.title == "Sign in to the network"));
+    let told = network_notices(&f.shell);
+    assert_eq!(told.len(), 2, "told again");
+    assert_eq!(told[0].title, "Sign in to the network");
     end_accounts();
     no_radios();
+}
+
+// ── Notices (#499) ───────────────────────────────────────────────────────
+
+fn program_notice(name: &str, title: &str) -> notice::Notice {
+    notice::Notice::new(notice::App::program(name), title, "Some text")
+}
+
+fn banner_titles(shell: &Shell) -> Vec<String> {
+    shell.notices().banners.iter().map(|b| b.notice.title.clone()).collect()
+}
+
+#[test]
+fn a_burst_of_notices_stacks_three_cards_the_rest_wait_and_each_plays_its_sound() {
+    let mut f = fixture("notice-burst");
+    let now = Instant::now();
+    for i in 1..=5 {
+        f.shell.post_notice(program_notice("TRAYW.EXE", &format!("N{i}")));
+    }
+    assert!(f.shell.tick_notice(now));
+    assert_eq!(banner_titles(&f.shell), ["N1", "N2", "N3"]);
+    assert_eq!(f.shell.notify.sounds, 3);
+    assert_eq!(f.shell.notices().count(), 5);
+    // Stacked above the taskbar, the newest at the bottom, a gap between.
+    let rects: Vec<Rect> = f.shell.notices().banners.iter().map(|b| f.shell.banner_rect(b.notice.id).unwrap()).collect();
+    assert_eq!(rects[2].bottom, 700 - TASKBAR_HEIGHT - 8);
+    assert!(rects[0].bottom < rects[1].top && rects[1].bottom < rects[2].top);
+    // The screen reader hears each as it comes.
+    assert_eq!(f.shell.notices_spoken()[0], "Notification from TRAYW: N1. Some text");
+    // The pointer on the top card keeps it; the others go.
+    f.shell.pointer_move(rects[0].left + 20, rects[0].top + 20);
+    assert!(f.shell.tick_notice(now + Duration::from_secs(5)));
+    assert_eq!(banner_titles(&f.shell), ["N1", "N4", "N5"]);
+    // × on it closes it; it stays in the list.
+    let close = f.shell.banner_parts().into_iter().find(|i| i.id == banner::Id::Close(f.shell.notices().banners[0].notice.id)).unwrap().rect;
+    click(&mut f.shell, center(close));
+    assert_eq!(banner_titles(&f.shell), ["N4", "N5"]);
+    assert_eq!(f.shell.notices().count(), 5);
+    // Painted at 100 % and at 150 %.
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    let desktop = format!("{}\\Control Panel\\Desktop", Token::legacy().hkcu().join("\\"));
+    crate::win32::registry::set(&desktop, "LogPixels", 4, &144u32.to_le_bytes());
+    let id = f.shell.notices().banners[1].notice.id;
+    let big = f.shell.banner_rect(id).unwrap();
+    assert_eq!((big.width(), big.bottom, big.right), (panel::Scale(150).px(banner::WIDTH), 700 - TASKBAR_HEIGHT - 12, 1024 - 12));
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    crate::win32::registry::delete_value(&desktop, "LogPixels");
+}
+
+#[test]
+fn do_not_disturb_holds_notices_in_the_list_silently_but_lets_priority_and_alarms_through() {
+    let mut f = fixture("notice-dnd");
+    let now = Instant::now();
+    f.shell.set_dnd(true);
+    assert!(f.shell.notice_prefs().dnd, "kept");
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Held"));
+    f.shell.tick_notice(now);
+    assert!(f.shell.notices().banners.is_empty());
+    assert_eq!((f.shell.notices().count(), f.shell.notify.sounds), (1, 0));
+    // An alarm, and a sender the user gave priority, come through.
+    f.shell.post_notice(program_notice("CLOCK.EXE", "Alarm").urgent());
+    let app = notice::App::program("CHAT.EXE");
+    f.shell.set_app_prefs(&app, &notice::AppPrefs { priority: true, ..notice::AppPrefs::default() });
+    f.shell.post_notice(program_notice("CHAT.EXE", "From the boss"));
+    f.shell.tick_notice(now);
+    assert_eq!(banner_titles(&f.shell), ["Alarm", "From the boss"]);
+    // Cards waiting when it comes on go no further, but those it lets
+    // through.
+    f.shell.set_dnd(false);
+    for title in ["One", "Two", "Three"] {
+        f.shell.post_notice(program_notice("TRAYW.EXE", title));
+    }
+    f.shell.post_notice(program_notice("CHAT.EXE", "Boss again"));
+    f.shell.set_dnd(true);
+    f.shell.tick_notice(now);
+    assert_eq!(banner_titles(&f.shell), ["Alarm", "From the boss", "Boss again"]);
+    assert!(f.shell.notices().waiting.is_empty());
+    assert_eq!(f.shell.notices().count(), 7, "the others in the list");
+    // The bell says it, in words.
+    assert!(f.shell.bell_tip().contains("Do not disturb: On"), "{}", f.shell.bell_tip());
+    // Off: notices come again.
+    f.shell.set_dnd(false);
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Free"));
+    f.shell.tick_notice(now + Duration::from_secs(60));
+    assert_eq!(banner_titles(&f.shell), ["Free"]);
+}
+
+#[test]
+fn do_not_disturb_comes_on_by_itself_at_set_hours_and_while_a_program_is_full_screen() {
+    let mut f = fixture("notice-dnd-auto");
+    let now = Instant::now();
+    // A program full screen: held.
+    f.shell.set_full_screen(true);
+    assert_eq!(f.shell.quiet_now(), Some(notice::Quiet::FullScreen));
+    f.shell.post_notice(program_notice("TRAYW.EXE", "During the film"));
+    f.shell.tick_notice(now);
+    assert!(f.shell.notices().banners.is_empty());
+    // Turned off by the user while the film goes on: off until it ends.
+    f.shell.set_dnd(false);
+    assert_eq!(f.shell.quiet_now(), None);
+    f.shell.set_full_screen(false);
+    f.shell.tick_notice(now);
+    f.shell.set_full_screen(true);
+    assert_eq!(f.shell.quiet_now(), Some(notice::Quiet::FullScreen), "the next film holds them again");
+    // The rule can be turned off.
+    let prefs = notice::Prefs { full_screen: false, ..f.shell.notice_prefs() };
+    f.shell.set_notice_prefs(&prefs);
+    assert_eq!(f.shell.quiet_now(), None);
+    // Set hours round now.
+    let t = crate::win32::clock::local_now();
+    let minute = t.hour * 60 + t.minute;
+    let hours = notice::Hours { from: (minute + 1440 - 60) % 1440, to: (minute + 60) % 1440 };
+    f.shell.set_notice_prefs(&notice::Prefs { scheduled: true, hours, ..prefs });
+    assert_eq!(f.shell.quiet_now(), Some(notice::Quiet::Hours { until: hours.to }));
+}
+
+#[test]
+fn the_bell_opens_the_centre_by_mouse_and_win_n_and_the_keyboard_uses_and_clears() {
+    let mut f = fixture("notice-centre");
+    let now = Instant::now();
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Download done").token(9).action(notice::Action::Program));
+    f.shell.post_notice(notice::Notice::new(notice::App::bluetooth(), "Keyboard connected", "").glyph(icons::Builtin::Keyboard).action(notice::Action::Settings(settings::Section::Bluetooth)));
+    f.shell.tick_notice(now);
+    f.shell.take_notice_events();
+    // The bell: right of the clock, inside the notification area.
+    let bell = f.shell.bell_rect().expect("the bell");
+    let tray = f.shell.tray_rect();
+    assert_eq!((bell.right, bell.top, bell.bottom), (tray.right, tray.top, tray.bottom));
+    assert_eq!(f.shell.clock_rect().right, bell.left);
+    assert_eq!(f.shell.bell_tip(), "2 new notifications");
+    // A click opens the centre; the cards go into it.
+    click(&mut f.shell, center(bell));
+    let centre = f.shell.centre().expect("open").rect;
+    assert!(f.shell.notices().banners.is_empty());
+    // Seen: the bell counts none as new, though both stay in the list.
+    assert_eq!((f.shell.bell_tip().as_str(), f.shell.notices().count()), ("No new notifications", 2));
+    assert_eq!(centre.bottom, 700 - TASKBAR_HEIGHT - 8);
+    assert!(centre.right <= 1024 - 8);
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    // Clicking the program's notice: its program hears it, it leaves.
+    let row = f.shell.centre_items().into_iter().find(|i| matches!(i.id, centre::Id::Notice(_)) && i.name.starts_with("Keyboard")).unwrap().rect;
+    click(&mut f.shell, (row.left + 6, row.top + 6));
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Bluetooth), "its page opened");
+    assert!(f.shell.centre().is_none());
+    // Win+N: open, the keyboard in it (the desktop sends the keys to the
+    // shell, not to the program in front).
+    f.shell.focus_program();
+    assert!(!f.shell.wants_keyboard());
+    assert!(logo(&mut f.shell, 'n', false));
+    assert!(f.shell.centre().is_some());
+    assert!(f.shell.wants_keyboard());
+    assert_eq!(f.shell.spoken().as_deref(), Some("Clear all, link"));
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(f.shell.spoken().as_deref(), Some("Download done. Some text, button, Now"));
+    press(&mut f.shell, Key::Enter);
+    // (Its card went into the centre when it opened: timed out, then
+    // clicked there.)
+    assert_eq!(f.shell.take_notice_events(), [(9, notice::Event::TimedOut), (9, notice::Event::Clicked)]);
+    assert_eq!(f.shell.notices().count(), 0);
+    // Esc closes; Win+N again closes too.
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.centre().is_none());
+    logo(&mut f.shell, 'n', false);
+    logo(&mut f.shell, 'n', false);
+    assert!(f.shell.centre().is_none());
+    // Delete clears; Clear all clears the rest.
+    f.shell.post_notice(program_notice("A.EXE", "One"));
+    f.shell.post_notice(program_notice("B.EXE", "Two"));
+    f.shell.post_notice(program_notice("B.EXE", "Three"));
+    logo(&mut f.shell, 'n', false);
+    for _ in 0..3 {
+        press(&mut f.shell, Key::Tab);
+    }
+    press(&mut f.shell, Key::Delete);
+    assert_eq!(f.shell.notices().count(), 2);
+    let clear_all = f.shell.centre_items().into_iter().find(|i| i.id == centre::Id::ClearAll).unwrap().rect;
+    click(&mut f.shell, center(clear_all));
+    assert_eq!(f.shell.notices().count(), 0);
+    // A click elsewhere closes it; one panel at a time.
+    click(&mut f.shell, (300, 300));
+    assert!(f.shell.centre().is_none());
+    logo(&mut f.shell, 'n', false);
+    logo(&mut f.shell, 'a', false);
+    assert!(f.shell.centre().is_none() && f.shell.quick.is_some());
+}
+
+#[test]
+fn win_shift_v_moves_the_keyboard_to_the_cards_without_taking_it_before() {
+    let mut f = fixture("notice-keys");
+    let now = Instant::now();
+    f.shell.post_notice(program_notice("TRAYW.EXE", "First").choice("Open", notice::Action::Settings(settings::Section::Sound)));
+    f.shell.tick_notice(now);
+    // A card never takes the keyboard: keys go where they went (to the
+    // program in front).
+    f.shell.focus_program();
+    assert!(!f.shell.notify.has_keyboard() && !f.shell.wants_keyboard());
+    assert!(f.shell.key(Key::Char('v'), Mods { logo: true, shift: true, ..Mods::default() }));
+    assert!(f.shell.notify.has_keyboard() && f.shell.wants_keyboard());
+    assert_eq!(f.shell.spoken().as_deref(), Some("TRAYW: First. Some text, button, notification"));
+    // Held while the keyboard is on it.
+    assert!(!f.shell.tick_notice(now + Duration::from_secs(60)));
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(f.shell.spoken().as_deref(), Some("Open, button"));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Sound));
+    assert!(!f.shell.notify.has_keyboard(), "no cards left");
+    // Esc gives the keyboard back; the card goes in its time.
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Second"));
+    f.shell.tick_notice(now);
+    f.shell.key(Key::Char('V'), Mods { logo: true, shift: true, ..Mods::default() });
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.notify.has_keyboard());
+    assert!(f.shell.tick_notice(now + Duration::from_secs(60)));
+    // Delete closes the card it is on.
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Third"));
+    f.shell.tick_notice(now);
+    f.shell.key(Key::Char('v'), Mods { logo: true, shift: true, ..Mods::default() });
+    press(&mut f.shell, Key::Delete);
+    assert!(f.shell.notices().banners.is_empty());
+}
+
+#[test]
+fn the_list_survives_a_restart_and_each_user_has_their_own_choices() {
+    let mut f = fixture("notice-keep");
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Kept"));
+    f.shell.post_notice(updates::Toast::new("Updates are ready", "OTW 0.9.0.").notice());
+    f.shell.tick_notice(Instant::now());
+    // Another shell on the same drive (a restart): the list is back.
+    let volume = f.shell.volume.clone();
+    let mut again = Shell::new(volume, Vec::new());
+    again.set_screen(1024, 700);
+    again.tick_notice(Instant::now());
+    let titles: Vec<String> = again.notices().list.iter().map(|n| n.title.clone()).collect();
+    assert_eq!(titles, ["Updates are ready", "Kept"]);
+    assert_eq!(again.notices().list[0].action, notice::Action::Settings(settings::Section::Updates));
+    assert!(again.notices().banners.is_empty(), "no cards again for what came before");
+    // Kept where Windows keeps them.
+    let hkcu = Token::legacy().hkcu().join("\\");
+    again.set_app_prefs(&notice::App::program("TRAYW.EXE"), &notice::AppPrefs { enabled: false, ..notice::AppPrefs::default() });
+    let key = format!("{hkcu}\\{}\\trayw.exe", notifications::APPS_KEY);
+    assert_eq!(crate::win32::registry::query(&key, "Enabled").map(|(_, d)| d), Some(0u32.to_le_bytes().to_vec()));
+    again.set_notice_prefs(&notice::Prefs { seconds: 30, on: true, ..notice::Prefs::default() });
+    let duration = format!("{hkcu}\\{}", notifications::ACCESSIBILITY_KEY);
+    assert_eq!(crate::win32::registry::query(&duration, "MessageDuration").map(|(_, d)| d), Some(30u32.to_le_bytes().to_vec()));
+    // Turned off: its notices come no more.
+    assert_eq!(again.post_notice(program_notice("TRAYW.EXE", "Not shown")), 0);
+    // "Show notifications for" makes cards stay longer.
+    let now = Instant::now();
+    again.post_notice(program_notice("OTHER.EXE", "Long"));
+    again.tick_notice(now);
+    assert!(!again.tick_notice(now + Duration::from_secs(29)));
+    assert!(again.tick_notice(now + Duration::from_secs(30)));
+}
+
+#[test]
+fn the_notifications_page_lists_the_senders_and_changes_their_choices() {
+    let mut f = fixture("notice-settings");
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Hi"));
+    // The bell's right button opens the page.
+    let bell = f.shell.bell_rect().unwrap();
+    right_click(&mut f.shell, center(bell));
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Notifications));
+    let page = f.shell.settings().unwrap().notifications.as_ref().expect("the page");
+    let names: Vec<&str> = page.apps.iter().map(|(a, _)| a.name.as_str()).collect();
+    assert_eq!(names, ["OTW updates", "Bluetooth", "Network", "TRAYW"]);
+    // TRAYW's cards off: its notices go to the list only.
+    let chip = page.items().into_iter().find(|i| i.id == notify_page::Id::AppBanners(3)).unwrap().rect;
+    click(&mut f.shell, center(chip));
+    assert!(!f.shell.app_prefs("trayw.exe").banners);
+    f.shell.post_notice(program_notice("TRAYW.EXE", "Quiet"));
+    f.shell.tick_notice(Instant::now());
+    assert!(!banner_titles(&f.shell).contains(&"Quiet".to_string()));
+    // Do not disturb from the page shows on the bell's tip.
+    let dnd = f.shell.settings().unwrap().notifications.as_ref().unwrap().items().into_iter().find(|i| i.id == notify_page::Id::Dnd).unwrap().rect;
+    click(&mut f.shell, center(dnd));
+    assert!(f.shell.notice_prefs().dnd);
+    f.shell.tick_notice(Instant::now());
+    assert!(f.shell.bell_tip().contains("Do not disturb"));
+    // ms-settings:notifications names the page.
+    assert_eq!(settings::section_of_page("notifications").0, Some(settings::Section::Notifications));
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Foreground, &[]);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
 }

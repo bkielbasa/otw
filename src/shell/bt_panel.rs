@@ -39,7 +39,8 @@ use super::icons::{self, Builtin};
 use super::panel::{self, Item, Role, TEXT};
 use super::quick::{Id, Outcome, Quick, View};
 use super::settings::Section;
-use super::updates::Toast;
+use super::notice::{self, App, AppPrefs};
+use super::updates;
 use super::{Key, Mods, Shell};
 use crate::platform::bluetooth::{Address, DeviceKind, DeviceStatus, Prompt, Request, Status};
 use crate::win32::gfx::Rect;
@@ -942,7 +943,6 @@ impl Watcher {
 
 // ── The shell's side ─────────────────────────────────────────────────────
 
-const REG_DWORD: u32 = 4;
 
 impl Shell {
     fn bt_saved_key(&self) -> String {
@@ -950,14 +950,16 @@ impl Shell {
     }
 
     /// Whether notices show when a device connects or disconnects by
-    /// itself (on unless the user turned them off).
+    /// itself: Bluetooth's switch among the senders of notices (#499; on
+    /// its own page too), on unless the user turned it off.
     pub(super) fn bt_notices_on(&self) -> bool {
-        let saved = registry::query(&self.bt_saved_key(), "Notices").and_then(|(_, data)| Some(u32::from_le_bytes(data.get(..4)?.try_into().ok()?)));
-        saved.unwrap_or(1) != 0
+        self.app_prefs(notice::BLUETOOTH).enabled
     }
 
     pub(super) fn set_bt_notices(&mut self, on: bool) {
-        registry::set(&self.bt_saved_key(), "Notices", REG_DWORD, &u32::from(on).to_le_bytes());
+        let prefs = AppPrefs { enabled: on, ..self.app_prefs(notice::BLUETOOTH) };
+        self.set_app_prefs(&App::bluetooth(), &prefs);
+        registry::delete_value(&self.bt_saved_key(), "Notices");
         registry::flush();
         if let Some(page) = self.settings.as_mut().and_then(|w| w.bluetooth.as_mut()) {
             page.notices = on;
@@ -965,21 +967,22 @@ impl Shell {
     }
 
     /// Time passed: a device that connected or disconnected by itself gets
-    /// a short notice (unless an update's is showing, or the user turned
-    /// them off). Returns whether the screen changed.
+    /// a short, quiet notice that opens its Settings page (if the user
+    /// lets Bluetooth send notices). Returns whether the screen changed.
     pub(super) fn tick_bluetooth_notices(&mut self, now: Instant) -> bool {
         if self.login.is_some() {
             return false;
         }
         let status = bt::tray_status_now();
-        let Some(notice) = self.bt_watch.see(&status, now) else {
+        let Some(found) = self.bt_watch.see(&status, now) else {
             return false;
         };
-        if !self.bt_notices_on() || self.toast.as_ref().is_some_and(|t| t.opens == Section::Updates) {
-            return false;
-        }
-        self.toast = Some(Toast::notice(&notice.title, &notice.text, notice.icon, Section::Bluetooth));
-        true
+        let notice = notice::Notice::new(App::bluetooth(), &found.title, &found.text)
+            .glyph(found.icon)
+            .action(notice::Action::Settings(Section::Bluetooth))
+            .seconds(updates::NOTICE_SECONDS)
+            .silent();
+        self.post_notice(notice) != 0
     }
 }
 
