@@ -98,8 +98,13 @@ pub enum Hit {
     EditHosts,
     FlushDns,
     Proxy(ProxyMode),
+    /// "Automatically detect settings" (WPAD, #528).
+    AutoDetect,
     SaveProxy,
 }
+
+/// The proxy tab's switch.
+pub const AUTO_DETECT_LABEL: &str = "Automatically detect settings";
 
 pub struct Page {
     pub rect: Rect,
@@ -111,6 +116,9 @@ pub struct Page {
     pub dhcp: bool,
     pub dns_auto: bool,
     pub proxy: ProxyMode,
+    /// "Automatically detect settings": WPAD's script first, whatever the
+    /// mode (Windows keeps it beside the other settings).
+    pub auto_detect: bool,
     pub fields: Vec<Edit>,
     pub focus: Option<Field>,
     pub computer: String,
@@ -148,6 +156,7 @@ impl Page {
             dhcp: true,
             dns_auto: true,
             proxy: ProxyMode::None,
+            auto_detect: false,
             fields: vec![Edit::default(); FIELDS],
             focus: None,
             computer: String::new(),
@@ -188,6 +197,7 @@ impl Page {
         } else {
             ProxyMode::None
         };
+        self.auto_detect = proxy.auto_detect;
         self.set_field(Field::Server, proxy.server.as_deref().unwrap_or(""));
         self.set_field(Field::Bypass, proxy.bypass.as_deref().unwrap_or(""));
         self.set_field(Field::Script, proxy.autoconfig.as_deref().unwrap_or(""));
@@ -235,9 +245,10 @@ impl Page {
         let value = |f: Field| Some(self.field(f).text.trim().to_string()).filter(|t| !t.is_empty());
         let settings = match self.proxy {
             ProxyMode::None => ProxySettings::default(),
-            ProxyMode::Manual => ProxySettings { enabled: true, server: value(Field::Server), bypass: value(Field::Bypass), autoconfig: None },
+            ProxyMode::Manual => ProxySettings { enabled: true, server: value(Field::Server), bypass: value(Field::Bypass), ..ProxySettings::default() },
             ProxyMode::Script => ProxySettings { autoconfig: value(Field::Script).or_else(|| Some(String::new())), ..ProxySettings::default() },
         };
+        let settings = ProxySettings { auto_detect: self.auto_detect, ..settings };
         if self.proxy == ProxyMode::Script && settings.autoconfig.as_deref() == Some("") {
             return Err("Type the setup script's address.".into());
         }
@@ -305,6 +316,7 @@ impl Page {
         let row = match self.tab {
             Tab::Addresses => 8,
             Tab::Names => 1,
+            Tab::Proxy => 5,
             _ => 4,
         };
         Rect::sized(self.field_left(), self.form_row(row) + 4, 100, BUTTON_H)
@@ -312,6 +324,11 @@ impl Page {
 
     pub fn edit_hosts_rect(&self) -> Rect {
         Rect::sized(self.field_left(), self.form_row(3), 130, BUTTON_H)
+    }
+
+    /// The proxy tab's "Automatically detect settings" switch.
+    pub fn auto_detect_rect(&self) -> Rect {
+        form::switch_rect(self.field_left(), self.form_row(4) + 4, AUTO_DETECT_LABEL)
     }
 
     pub fn flush_rect(&self) -> Rect {
@@ -365,6 +382,9 @@ impl Page {
                     if Rect::sized(self.field_left() + i as i32 * 106, self.form_row(0), 100, BUTTON_H).contains(x, y) {
                         return Some(Hit::Proxy(mode));
                     }
+                }
+                if self.auto_detect_rect().contains(x, y) {
+                    return Some(Hit::AutoDetect);
                 }
                 action.then_some(Hit::SaveProxy)
             }
@@ -445,6 +465,10 @@ impl Page {
             }
             Hit::Proxy(mode) => {
                 self.proxy = mode;
+                Outcome::Redraw
+            }
+            Hit::AutoDetect => {
+                self.auto_detect = !self.auto_detect;
                 Outcome::Redraw
             }
             Hit::Apply | Hit::Rename | Hit::SaveProxy => self.submit(),
@@ -600,6 +624,8 @@ impl Page {
         self.label(p, 1, "Server (host:port)");
         self.label(p, 2, "Not for");
         self.label(p, 3, "Script address");
+        self.label(p, 4, "Detection");
+        form::switch(p, self.auto_detect_rect(), self.auto_detect, true, AUTO_DETECT_LABEL);
         form::button(p, self.action_rect(), "Save", true, true);
     }
 }
@@ -863,12 +889,36 @@ mod tests {
         retype(&mut page, Field::Bypass, "<local>");
         assert_eq!(
             page.submit(),
-            Outcome::SaveProxy(ProxySettings { enabled: true, server: Some("proxy.lan:3128".into()), bypass: Some("<local>".into()), autoconfig: None })
+            Outcome::SaveProxy(ProxySettings { enabled: true, server: Some("proxy.lan:3128".into()), bypass: Some("<local>".into()), autoconfig: None, auto_detect: false })
         );
         page.proxy = ProxyMode::Script;
         assert_eq!(page.submit(), Outcome::Redraw, "no script address");
         retype(&mut page, Field::Script, "http://wpad/wpad.dat");
         assert_eq!(page.submit(), Outcome::SaveProxy(ProxySettings { autoconfig: Some("http://wpad/wpad.dat".into()), ..ProxySettings::default() }));
+    }
+
+    #[test]
+    fn automatic_detection_is_a_switch_saved_with_the_proxy() {
+        // #528: "Automatically detect settings" goes with any mode, and
+        // is shown as the user's settings have it.
+        let mut page = page(false);
+        click(&mut page, |page| page.tab_rect(Tab::Proxy));
+        assert!(!page.auto_detect);
+        assert_eq!(click(&mut page, |page| page.auto_detect_rect()), Outcome::Redraw);
+        assert!(page.auto_detect);
+        assert!(page.auto_detect_rect().bottom <= page.action_rect().top, "above Save");
+        assert_eq!(click(&mut page, |page| page.action_rect()), Outcome::SaveProxy(ProxySettings { auto_detect: true, ..ProxySettings::default() }));
+        page.proxy = ProxyMode::Script;
+        retype(&mut page, Field::Script, "http://wpad/wpad.dat");
+        assert_eq!(
+            page.submit(),
+            Outcome::SaveProxy(ProxySettings { autoconfig: Some("http://wpad/wpad.dat".into()), auto_detect: true, ..ProxySettings::default() })
+        );
+        assert_eq!(click(&mut page, |page| page.auto_detect_rect()), Outcome::Redraw);
+        assert!(!page.auto_detect);
+        let saved = ProxySettings { auto_detect: true, ..ProxySettings::default() };
+        page.show(Vec::new(), Settings::default(), "OTW", &saved);
+        assert!(page.auto_detect);
     }
 
     #[test]

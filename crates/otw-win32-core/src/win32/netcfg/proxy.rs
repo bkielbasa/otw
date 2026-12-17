@@ -2,7 +2,9 @@
 //! CurrentVersion\Internet Settings` (`ProxyEnable`, `ProxyServer`,
 //! `ProxyOverride`, `AutoConfigURL`), which WinINet, WinHTTP's
 //! WinHttpGetIEProxyConfigForCurrentUser and Firefox's "use system proxy"
-//! read; and the machine's default for WinHTTP (`WinHttpSettings` under
+//! read, and "Automatically detect settings" (WPAD), which Windows keeps
+//! only in the flags of the `Connections\DefaultConnectionSettings` blob
+//! beside them; and the machine's default for WinHTTP (`WinHttpSettings` under
 //! `HKLM\...\Internet Settings\Connections`, as `netsh winhttp set proxy`
 //! writes it).
 
@@ -27,6 +29,41 @@ pub struct ProxySettings {
     pub bypass: Option<String>,
     /// A proxy auto-config script's address.
     pub autoconfig: Option<String>,
+    /// "Automatically detect settings": WPAD finds a script (#528).
+    pub auto_detect: bool,
+}
+
+/// `Connections\DefaultConnectionSettings`, under the user's Internet
+/// Settings: INTERNET_PER_CONN's blob, whose flags are where Windows keeps
+/// PROXY_TYPE_AUTO_DETECT.
+pub const CONNECTIONS: &str = "Connections";
+pub const DEFAULT_CONNECTION: &str = "DefaultConnectionSettings";
+/// PROXY_TYPE_DIRECT, _PROXY, _AUTO_PROXY_URL, _AUTO_DETECT.
+pub const PROXY_TYPE_DIRECT: u32 = 1;
+pub const PROXY_TYPE_PROXY: u32 = 2;
+pub const PROXY_TYPE_AUTO_PROXY_URL: u32 = 4;
+pub const PROXY_TYPE_AUTO_DETECT: u32 = 8;
+
+/// The blob's flags (its third DWORD), if it has them.
+pub fn connection_flags(blob: &[u8]) -> Option<u32> {
+    blob.get(8..12).map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+}
+
+/// The blob as Internet Explorer and Settings write it: version 0x46, a
+/// counter bumped at each change, the flags, then the proxy, the bypass
+/// list and the script's address (each a DWORD length and its bytes, no
+/// NUL), then 32 bytes of detection state (none yet).
+pub fn connection_blob(counter: u32, flags: u32, proxy: &str, bypass: &str, script: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for value in [0x46, counter, flags] {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    for text in [proxy, bypass, script] {
+        out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        out.extend_from_slice(text.as_bytes());
+    }
+    out.extend_from_slice(&[0; 32]);
+    out
 }
 
 fn user_key(hkcu: &str) -> String {
@@ -45,7 +82,12 @@ impl ProxySettings {
                 .filter(|text| !text.is_empty())
         };
         let enabled = registry::query(&key, "ProxyEnable").is_some_and(|(_, data)| data.iter().any(|&b| b != 0));
-        Self { enabled, server: text("ProxyServer"), bypass: text("ProxyOverride"), autoconfig: text("AutoConfigURL") }
+        // No blob (a profile Settings never saved): off. A fresh Windows
+        // profile has it on; OTW does not look for a WPAD server unasked.
+        let auto_detect = registry::query(&format!("{key}\\{CONNECTIONS}"), DEFAULT_CONNECTION)
+            .and_then(|(_, blob)| connection_flags(&blob))
+            .is_some_and(|flags| flags & PROXY_TYPE_AUTO_DETECT != 0);
+        Self { enabled, server: text("ProxyServer"), bypass: text("ProxyOverride"), autoconfig: text("AutoConfigURL"), auto_detect }
     }
 
     /// The process's user's (`HKEY_CURRENT_USER`).
@@ -62,20 +104,43 @@ impl ProxySettings {
                 None => registry::delete_value(&key, name),
             }
         }
+        let connections = format!("{key}\\{CONNECTIONS}");
+        let counter = registry::query(&connections, DEFAULT_CONNECTION).and_then(|(_, d)| d.get(4..8).map(|b| u32::from_le_bytes(b.try_into().unwrap()))).unwrap_or(0);
+        let blob = connection_blob(
+            counter.wrapping_add(1),
+            self.flags(),
+            self.server.as_deref().unwrap_or(""),
+            self.bypass.as_deref().unwrap_or(""),
+            self.autoconfig.as_deref().unwrap_or(""),
+        );
+        registry::set(&connections, DEFAULT_CONNECTION, 3, &blob);
         registry::flush();
     }
 
     /// INTERNET_PER_CONN_FLAGS: PROXY_TYPE_DIRECT 1, PROXY_TYPE_PROXY 2,
-    /// PROXY_TYPE_AUTO_PROXY_URL 4.
+    /// PROXY_TYPE_AUTO_PROXY_URL 4, PROXY_TYPE_AUTO_DETECT 8.
     pub fn flags(&self) -> u32 {
-        let mut flags = 1;
+        let mut flags = PROXY_TYPE_DIRECT;
         if self.enabled && self.server.is_some() {
-            flags |= 2;
+            flags |= PROXY_TYPE_PROXY;
         }
         if self.autoconfig.is_some() {
-            flags |= 4;
+            flags |= PROXY_TYPE_AUTO_PROXY_URL;
+        }
+        if self.auto_detect {
+            flags |= PROXY_TYPE_AUTO_DETECT;
         }
         flags
+    }
+
+    /// INTERNET_PER_CONN_AUTODISCOVERY_FLAGS: AUTO_PROXY_FLAG_USER_SET 1
+    /// and AUTO_PROXY_FLAG_ALWAYS_DETECT 2 while detection is on.
+    pub fn autodiscovery_flags(&self) -> u32 {
+        if self.auto_detect {
+            3
+        } else {
+            0
+        }
     }
 
     /// What is wrong with the settings, if anything.
@@ -240,7 +305,7 @@ mod tests {
         let _drive = super::super::tests::Drive::new("proxy");
         let hkcu = "HKEY_USERS\\S-1-5-21-1-2-3-1001";
         assert_eq!(ProxySettings::load_user(hkcu), ProxySettings::default());
-        let manual = ProxySettings { enabled: true, server: Some("10.0.2.2:3128".into()), bypass: Some("<local>;*.lan".into()), autoconfig: None };
+        let manual = ProxySettings { enabled: true, server: Some("10.0.2.2:3128".into()), bypass: Some("<local>;*.lan".into()), autoconfig: None, auto_detect: false };
         manual.save_user(hkcu);
         assert_eq!(ProxySettings::load_user(hkcu), manual);
         assert_eq!(manual.flags(), 3);
@@ -248,6 +313,28 @@ mod tests {
         script.save_user(hkcu);
         assert_eq!(ProxySettings::load_user(hkcu), script, "the server's values go");
         WinHttpDefault::of(&manual).save();
+        // "Automatically detect settings": the blob's flags, as Windows
+        // keeps it, with the rest of the settings in it too.
+        let detect = ProxySettings { auto_detect: true, ..manual.clone() };
+        detect.save_user(hkcu);
+        assert_eq!(ProxySettings::load_user(hkcu), detect);
+        assert_eq!(detect.flags(), 1 | 2 | 8);
+        assert_eq!(detect.autodiscovery_flags(), 3);
+        let blob = registry::query(&format!("{hkcu}\\{USER}\\Connections"), "DefaultConnectionSettings").unwrap().1;
+        assert_eq!(&blob[..4], &[0x46, 0, 0, 0]);
+        assert_eq!(connection_flags(&blob), Some(11));
+        assert_eq!(&blob[12..16], &[13, 0, 0, 0]);
+        assert_eq!(&blob[16..29], b"10.0.2.2:3128");
+        // Saved again: the counter goes up, the switch goes off.
+        manual.save_user(hkcu);
+        let again = registry::query(&format!("{hkcu}\\{USER}\\Connections"), "DefaultConnectionSettings").unwrap().1;
+        assert_eq!(u32::from_le_bytes(again[4..8].try_into().unwrap()), u32::from_le_bytes(blob[4..8].try_into().unwrap()) + 1);
+        assert_eq!(connection_flags(&again), Some(3));
+        assert!(!ProxySettings::load_user(hkcu).auto_detect);
+        // A blob Windows wrote, with only the flags read.
+        registry::set(&format!("{hkcu}\\{USER}\\Connections"), "DefaultConnectionSettings", 3, &connection_blob(7, 9, "", "", ""));
+        assert!(ProxySettings::load_user(hkcu).auto_detect);
+        assert_eq!(connection_flags(&[0x46, 0, 0, 0]), None);
         assert_eq!(WinHttpDefault::load().proxy.as_deref(), Some("10.0.2.2:3128"));
     }
 

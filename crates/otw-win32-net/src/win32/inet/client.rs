@@ -67,13 +67,18 @@ pub enum Proxy {
     /// A proxy auto-config script's choice for each URL (#42), and what
     /// to do when the script cannot be fetched or run.
     AutoConfig { script: String, fallback: Box<Proxy> },
+    /// "Automatically detect settings" (#528): the script WPAD finds
+    /// (DHCP's option 252, then DNS), else `fallback`.
+    AutoDetect { fallback: Box<Proxy> },
 }
 
 impl Proxy {
-    /// The user's settings (INTERNET_OPEN_TYPE_PRECONFIG): their proxy
-    /// auto-config script when they set one and `autoproxy` allows it
-    /// (not INTERNET_OPEN_TYPE_PRECONFIG_WITH_NO_AUTOPROXY), with the
-    /// proxy server they named, or none, when the script fails, as
+    /// The user's settings (INTERNET_OPEN_TYPE_PRECONFIG): when
+    /// `autoproxy` allows it (not
+    /// INTERNET_OPEN_TYPE_PRECONFIG_WITH_NO_AUTOPROXY), the script WPAD
+    /// finds if they turned on "Automatically detect settings", then
+    /// their proxy auto-config script if they set one, then the proxy
+    /// server they named, or none, each when the one before fails, as
     /// WinINet falls back.
     pub fn preconfigured(autoproxy: bool) -> Proxy {
         let settings = crate::win32::netcfg::proxy::ProxySettings::load();
@@ -81,9 +86,14 @@ impl Proxy {
             Some(list) if settings.enabled => Proxy::Named { list, bypass: settings.bypass.unwrap_or_default() },
             _ => Proxy::Direct,
         };
-        match settings.autoconfig {
+        let scripted = match settings.autoconfig {
             Some(script) if autoproxy => Proxy::AutoConfig { script, fallback: Box::new(named) },
             _ => named,
+        };
+        if settings.auto_detect && autoproxy {
+            Proxy::AutoDetect { fallback: Box::new(scripted) }
+        } else {
+            scripted
         }
     }
 
@@ -96,6 +106,10 @@ impl Proxy {
             Proxy::AutoConfig { script, fallback } => match super::autoproxy::proxy_list_for(script, &url.text(), "", CONNECT_TIMEOUT) {
                 Ok(list) => list.and_then(|list| list.split(';').find_map(crate::win32::pac::host_port)),
                 Err(_) => fallback.for_url(url),
+            },
+            Proxy::AutoDetect { fallback } => match super::autoproxy::detect() {
+                Some(script) => Proxy::AutoConfig { script, fallback: fallback.clone() }.for_url(url),
+                None => fallback.for_url(url),
             },
         }
     }

@@ -197,6 +197,7 @@ pub fn record_dhcp(guid: &str, status: &CardStatus) {
     if let Some(server) = status.dhcp_server {
         registry::set(&key, "DhcpServer", REG_SZ, server.to_string().as_bytes());
     }
+    registry::set(&key, "DhcpDomain", REG_SZ, status.dhcp_domain.as_deref().unwrap_or("").as_bytes());
 }
 
 /// Each card's lease, recorded (the kernel's task, now and then).
@@ -296,7 +297,24 @@ pub fn dns_suffix() -> String {
     if !own.is_empty() {
         return own;
     }
-    cards().first().map(|c| load(&guid(&c.mac)).suffix).unwrap_or_default()
+    let Some(card) = cards().into_iter().next() else {
+        return String::new();
+    };
+    // The card's own (Settings'), else the domain its lease named.
+    let own = load(&guid(&card.mac)).suffix;
+    if own.is_empty() {
+        card.dhcp_domain.unwrap_or_default()
+    } else {
+        own
+    }
+}
+
+/// The proxy auto-config script's address a DHCP server handed out
+/// (option 252), the first card's that has one: what WPAD asks before DNS
+/// (#528). Windows asks DHCP for it with each lease (and, with an address
+/// set by hand, with a DHCPINFORM, which OTW does not send).
+pub fn dhcp_wpad() -> Option<String> {
+    cards().into_iter().filter(|c| c.dhcp && c.address.is_some()).find_map(|c| c.wpad)
 }
 
 /// Whether `name` can be a computer's name.
@@ -420,6 +438,8 @@ pub mod tests {
             dhcp_server: Some(Ipv4Addr::new(10, 0, 2, 2)),
             received: 120,
             sent: 80,
+            dhcp_domain: None,
+            wpad: None,
         }
     }
 
@@ -542,6 +562,31 @@ pub mod tests {
         // What DHCP gave is recorded.
         record_dhcp(&guid(&qemu_card().mac), &qemu_card());
         assert_eq!(registry::query(&interface_key(&guid(&qemu_card().mac)), "DhcpIPAddress").unwrap().1, b"10.0.2.15");
+    }
+
+    #[test]
+    fn a_leases_domain_and_wpad_script_are_what_detection_starts_from() {
+        // #528: the lease's option 15 is the suffix when none is set, and
+        // its option 252 is WPAD's script, while the card has the lease.
+        let _drive = Drive::new("dhcp-wpad");
+        set_test_cards(Some(vec![qemu_card()]));
+        assert_eq!(dhcp_wpad(), None);
+        assert_eq!(dns_suffix(), "");
+        let leased = CardStatus { dhcp_domain: Some("corp.example".into()), wpad: Some("http://10.0.2.2:8080/wpad.dat".into()), ..qemu_card() };
+        set_test_cards(Some(vec![leased.clone()]));
+        assert_eq!(dhcp_wpad().as_deref(), Some("http://10.0.2.2:8080/wpad.dat"));
+        assert_eq!(dns_suffix(), "corp.example");
+        // Recorded as Windows records the lease's domain.
+        record_dhcp(&guid(&leased.mac), &leased);
+        assert_eq!(registry::query(&interface_key(&guid(&leased.mac)), "DhcpDomain").unwrap().1, b"corp.example");
+        // A suffix set by hand wins over the lease's.
+        save(&guid(&leased.mac), &Settings { config: CardConfig::automatic(), suffix: "own.example".into() });
+        assert_eq!(dns_suffix(), "own.example");
+        // No lease (unplugged, or set by hand): no script from DHCP.
+        set_test_cards(Some(vec![CardStatus { address: None, ..leased.clone() }]));
+        assert_eq!(dhcp_wpad(), None);
+        set_test_cards(Some(vec![CardStatus { dhcp: false, ..leased }]));
+        assert_eq!(dhcp_wpad(), None);
     }
 }
 

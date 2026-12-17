@@ -94,7 +94,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 global_text(ctx, memory, server),
                 global_text(ctx, memory, bypass),
             ];
-            let _ = memory.write_u32(p(0), 0);
+            // fAutoDetect: Settings' "Automatically detect settings" (#528).
+            let _ = memory.write_u32(p(0), u32::from(settings.auto_detect));
             for (i, va) in fields.into_iter().enumerate() {
                 let _ = memory.write_ptr(p(0) + size + i as u32 * size, va);
             }
@@ -135,14 +136,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             WinHttpDefault { proxy, bypass }.save();
             1
         }
-        // (flags, &url): WPAD by DNS (`wpad.` and the DNS suffix and its
-        // parents); DHCP's option 252 is not asked for.
+        // (flags, &url): WPAD by DHCP (the lease's option 252, #528),
+        // then by DNS (`wpad.` and the DNS suffix and its parents).
         "WinHttpDetectAutoProxyConfigUrl" => {
             if p(0) & (DETECT_DHCP | DETECT_DNS_A) == 0 || p(1) == 0 {
                 return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             let _ = memory.write_ptr(p(1), 0);
-            let found = if p(0) & DETECT_DNS_A != 0 { crate::win32::slow::blocking(ctx, autoproxy::detect) } else { None };
+            let (dhcp, dns) = (p(0) & DETECT_DHCP != 0, p(0) & DETECT_DNS_A != 0);
+            let found = crate::win32::slow::blocking(ctx, move || autoproxy::detect_by(dhcp, dns));
             match found {
                 Some(url) => {
                     let va = global_text(ctx, memory, Some(&url));
@@ -197,7 +199,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let wait = timeout(connect_ms);
             let result = crate::win32::slow::blocking(ctx, move || {
                 // WPAD first, then the script named.
-                let found = if detecting && detect & DETECT_DNS_A != 0 { autoproxy::detect() } else { None };
+                let found = if detecting { autoproxy::detect_by(detect & DETECT_DHCP != 0, detect & DETECT_DNS_A != 0) } else { None };
                 let mut last = ERROR_WINHTTP_AUTODETECTION_FAILED;
                 for script in found.into_iter().chain(named) {
                     match autoproxy::proxy_list_with(&script, &url, lowercase, &program, wait) {
@@ -242,13 +244,18 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "WinHttpGetDefaultProxyConfiguration", &[0x200]), 1);
         assert_eq!(m.read_u32(0x200), Some(NO_PROXY));
         // The user's settings, as Settings saves them.
-        ProxySettings { enabled: true, server: Some("10.0.2.2:3128".into()), bypass: Some("<local>".into()), autoconfig: None }.save_user("HKEY_CURRENT_USER");
+        ProxySettings { enabled: true, server: Some("10.0.2.2:3128".into()), bypass: Some("<local>".into()), autoconfig: None, auto_detect: false }.save_user("HKEY_CURRENT_USER");
         assert_eq!(call(&ctx, &mut m, "WinHttpGetIEProxyConfigForCurrentUser", &[0x100]), 1);
         assert_eq!(m.read_u64(0x108), Some(0), "no script");
         let proxy = m.read_u64(0x110).unwrap() as u32;
         assert_eq!(read_wide(&mut m, proxy), "10.0.2.2:3128");
         let bypass = m.read_u64(0x118).unwrap() as u32;
         assert_eq!(read_wide(&mut m, bypass), "<local>");
+        assert_eq!(m.read_u32(0x100), Some(0), "fAutoDetect off");
+        // "Automatically detect settings" (#528): fAutoDetect.
+        ProxySettings { auto_detect: true, ..ProxySettings::load() }.save_user("HKEY_CURRENT_USER");
+        assert_eq!(call(&ctx, &mut m, "WinHttpGetIEProxyConfigForCurrentUser", &[0x100]), 1);
+        assert_eq!(m.read_u32(0x100), Some(1));
         // The machine's: an administrator sets it.
         let text = |m: &mut Sparse, at: u32, t: &str| m.write_bytes(at, &super::super::testing::wide(t));
         text(&mut m, 0x1000, "proxy.lan:8080");
@@ -392,8 +399,19 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[u64::from(DETECT_DHCP | DETECT_DNS_A), 0x400]), 1);
         let url = m.read_u64(0x400).unwrap() as u32;
         assert_eq!(read_wide(&mut m, url), "http://wpad.eng.corp.example/wpad.dat");
-        assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[u64::from(DETECT_DHCP), 0x400]), 0, "DHCP's option is not asked");
+        assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[u64::from(DETECT_DHCP), 0x400]), 0, "no lease with option 252");
         assert_eq!(last_error(&ctx), ERROR_WINHTTP_AUTODETECTION_FAILED);
+        // A lease with option 252 (#528): DHCP's answer, before DNS's.
+        let card = crate::win32::netcfg::CardStatus { wpad: Some("http://10.0.2.2:8080/proxy.pac".into()), ..crate::win32::netcfg::tests::qemu_card() };
+        crate::win32::netcfg::set_test_cards(Some(vec![card]));
+        for flags in [DETECT_DHCP, DETECT_DHCP | DETECT_DNS_A] {
+            assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[u64::from(flags), 0x400]), 1);
+            let url = m.read_u64(0x400).unwrap() as u32;
+            assert_eq!(read_wide(&mut m, url), "http://10.0.2.2:8080/proxy.pac");
+        }
+        assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[u64::from(DETECT_DNS_A), 0x400]), 1, "DNS alone");
+        let url = m.read_u64(0x400).unwrap() as u32;
+        assert_eq!(read_wide(&mut m, url), "http://wpad.eng.corp.example/wpad.dat");
         assert_eq!(call(&ctx, &mut m, "WinHttpDetectAutoProxyConfigUrl", &[0, 0x400]), 0, "no way to detect");
         assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
     }

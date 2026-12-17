@@ -82,7 +82,7 @@ pub fn per_connection(settings: &ProxySettings, option: u32) -> Option<OptionVal
         2 => OptionValue::Text(settings.server.clone()),
         3 => OptionValue::Text(settings.bypass.clone()),
         4 => OptionValue::Text(settings.autoconfig.clone()),
-        5 => OptionValue::Number(0), // AUTODISCOVERY_FLAGS
+        5 => OptionValue::Number(settings.autodiscovery_flags()), // AUTODISCOVERY_FLAGS
         6 => OptionValue::Text(None), // AUTOCONFIG_SECONDARY_URL
         7 => OptionValue::Number(0),  // AUTOCONFIG_RELOAD_DELAY_MINS
         8 => OptionValue::Time(0),    // AUTOCONFIG_LAST_DETECT_TIME
@@ -1231,6 +1231,13 @@ mod tests {
         assert_eq!(settings.flags(), 7);
         assert_eq!(per_connection(&settings, 2), Some(OptionValue::Text(Some("proxy:8080".into()))));
         assert_eq!(per_connection(&settings, 11), None);
+        // "Automatically detect settings" (#528): PROXY_TYPE_AUTO_DETECT,
+        // and AUTO_PROXY_FLAG_USER_SET | ALWAYS_DETECT.
+        assert_eq!(per_connection(&settings, 5), Some(OptionValue::Number(0)));
+        settings.auto_detect = true;
+        assert_eq!(per_connection(&settings, 1), Some(OptionValue::Number(15)));
+        assert_eq!(per_connection(&settings, 10), Some(OptionValue::Number(15)));
+        assert_eq!(per_connection(&settings, 5), Some(OptionValue::Number(3)));
     }
 
     #[test]

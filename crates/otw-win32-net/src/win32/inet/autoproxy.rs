@@ -34,9 +34,19 @@ fn scripts() -> std::sync::MutexGuard<'static, BTreeMap<String, (String, i64)>> 
     SCRIPTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Forget the scripts kept (WinHttpResetAutoProxy).
+/// WPAD by DNS's answers: DNS suffix to (the script's address found,
+/// until when). Each request of a session that detects asks, so the
+/// lookups of `wpad.` names are not made each time.
+static DETECTED: std::sync::Mutex<BTreeMap<String, (Option<String>, i64)>> = std::sync::Mutex::new(BTreeMap::new());
+
+fn detected() -> std::sync::MutexGuard<'static, BTreeMap<String, (Option<String>, i64)>> {
+    DETECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Forget the scripts kept, and what detection found (WinHttpResetAutoProxy).
 pub fn forget() {
     scripts().clear();
+    detected().clear();
 }
 
 /// A script's text: kept, or fetched from `url` (http, https or file).
@@ -127,9 +137,52 @@ pub fn proxy_list_with(script_url: &str, url: &str, lowercase: bool, program: &s
     }
 }
 
-/// WPAD by DNS, with the machine's DNS suffix and OTW's resolver.
+/// WPAD as Windows does it: the address DHCP handed out (option 252)
+/// first, then DNS's `wpad.` names (#528).
 pub fn detect() -> Option<String> {
-    pac::detect(&crate::win32::netcfg::dns_suffix(), &|name| crate::win32::netcfg::resolver::resolve(name))
+    detect_by(true, true)
+}
+
+/// WPAD by the ways asked for (WINHTTP_AUTO_DETECT_TYPE_DHCP, _DNS_A):
+/// DHCP's option 252 before DNS.
+pub fn detect_by(dhcp: bool, dns: bool) -> Option<String> {
+    let trace = std::env::var_os("OTW_TRACE_NET").is_some();
+    if dhcp {
+        if let Some(url) = detect_dhcp() {
+            if trace {
+                eprintln!("[pac] WPAD by DHCP (option 252): {url}");
+            }
+            return Some(url);
+        }
+    }
+    if !dns {
+        return None;
+    }
+    let found = detect_dns();
+    if trace {
+        eprintln!("[pac] WPAD by DNS: {found:?}");
+    }
+    found
+}
+
+/// The script's address DHCP's lease named (option 252), if any.
+pub fn detect_dhcp() -> Option<String> {
+    crate::win32::netcfg::dhcp_wpad()
+}
+
+/// WPAD by DNS, with the machine's DNS suffix and OTW's resolver; what it
+/// finds is kept a few minutes.
+pub fn detect_dns() -> Option<String> {
+    let suffix = crate::win32::netcfg::dns_suffix();
+    let now = crate::win32::clock::now_secs();
+    if let Some((found, until)) = detected().get(&suffix) {
+        if *until > now {
+            return found.clone();
+        }
+    }
+    let found = pac::detect(&suffix, &|name| crate::win32::netcfg::resolver::resolve(name));
+    detected().insert(suffix, (found.clone(), now + KEEP_SECS));
+    found
 }
 
 #[cfg(test)]
@@ -195,7 +248,7 @@ mod tests {
         let _drive = crate::win32::netcfg::tests::Drive::new("pac-wininet");
         let (port, _) = serve("200 OK", "function FindProxyForURL(url, host) { if (dnsDomainIs(host, '.via.example')) return 'SOCKS s:1; PROXY p.example:3128'; return 'DIRECT'; }");
         let script = format!("http://127.0.0.1:{port}/w.pac");
-        ProxySettings { enabled: true, server: Some("manual.example:8080".into()), bypass: None, autoconfig: Some(script.clone()) }.save_user("HKEY_CURRENT_USER");
+        ProxySettings { enabled: true, server: Some("manual.example:8080".into()), bypass: None, autoconfig: Some(script.clone()), auto_detect: false }.save_user("HKEY_CURRENT_USER");
         let proxy = Proxy::preconfigured(true);
         assert_eq!(proxy, Proxy::AutoConfig { script: script.clone(), fallback: Box::new(Proxy::Named { list: "manual.example:8080".into(), bypass: String::new() }) });
         let url = |text: &str| HttpUrl::parse(text).unwrap();
@@ -208,6 +261,50 @@ mod tests {
         let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let broken = Proxy::AutoConfig { script: format!("http://127.0.0.1:{closed}/gone.pac"), fallback: Box::new(Proxy::Named { list: "manual.example:8080".into(), bypass: String::new() }) };
         assert_eq!(broken.for_url(&url("http://elsewhere.example/")), Some(("manual.example".into(), 8080)));
+    }
+
+    #[test]
+    fn automatic_detection_finds_dhcps_script_first_and_wininet_runs_it() {
+        // #528: the lease's option 252 is WPAD's first answer; with
+        // "Automatically detect settings" on, a session with the user's
+        // settings runs that script, then theirs, then their proxy.
+        use crate::win32::netcfg::{proxy::ProxySettings, set_test_cards, tests::qemu_card, CardStatus};
+        let drive = crate::win32::netcfg::tests::Drive::new("pac-detect");
+        let (port, count) = serve("200 OK", "function FindProxyForURL(url, host) { return 'PROXY detected.example:3128'; }");
+        let wpad = format!("http://127.0.0.1:{port}/wpad.dat");
+        // DNS would find wpad.corp.example too (the hosts file): DHCP's
+        // comes first.
+        let etc = drive.0.join("WINDOWS").join("System32").join("drivers").join("etc");
+        std::fs::create_dir_all(&etc).unwrap();
+        std::fs::write(etc.join("hosts"), "127.0.0.1 wpad.corp.example\n").unwrap();
+        crate::win32::netcfg::hosts::forget();
+        set_test_cards(Some(vec![CardStatus { dhcp_domain: Some("corp.example".into()), wpad: Some(wpad.clone()), ..qemu_card() }]));
+        assert_eq!(detect().as_deref(), Some(wpad.as_str()));
+        assert_eq!(detect_by(true, false).as_deref(), Some(wpad.as_str()));
+        assert_eq!(detect_by(false, true).as_deref(), Some("http://wpad.corp.example/wpad.dat"), "the lease's domain as the suffix");
+        set_test_cards(Some(vec![CardStatus { dhcp_domain: Some("corp.example".into()), ..qemu_card() }]));
+        assert_eq!(detect_by(true, false), None);
+        assert_eq!(detect().as_deref(), Some("http://wpad.corp.example/wpad.dat"));
+        // The switch off: the user's settings as before.
+        set_test_cards(Some(vec![CardStatus { wpad: Some(wpad.clone()), ..qemu_card() }]));
+        let named = Proxy::Named { list: "manual.example:8080".into(), bypass: String::new() };
+        let settings = ProxySettings { enabled: true, server: Some("manual.example:8080".into()), ..ProxySettings::default() };
+        settings.save_user("HKEY_CURRENT_USER");
+        assert_eq!(Proxy::preconfigured(true), named);
+        ProxySettings { auto_detect: true, ..settings.clone() }.save_user("HKEY_CURRENT_USER");
+        let proxy = Proxy::preconfigured(true);
+        assert_eq!(proxy, Proxy::AutoDetect { fallback: Box::new(named.clone()) });
+        assert_eq!(Proxy::preconfigured(false), named, "PRECONFIG_WITH_NO_AUTOPROXY");
+        let url = HttpUrl::parse("http://www.example.com/").unwrap();
+        assert_eq!(proxy.for_url(&url), Some(("detected.example".into(), 3128)));
+        assert!(count.load(Ordering::SeqCst) >= 1);
+        // Nothing detected: the proxy named.
+        set_test_cards(Some(vec![qemu_card()]));
+        assert_eq!(proxy.for_url(&url), Some(("manual.example".into(), 8080)));
+        // A script found that cannot be had: the same.
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        set_test_cards(Some(vec![CardStatus { wpad: Some(format!("http://127.0.0.1:{closed}/wpad.dat")), ..qemu_card() }]));
+        assert_eq!(proxy.for_url(&url), Some(("manual.example".into(), 8080)));
     }
 
     #[test]

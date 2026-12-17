@@ -12,7 +12,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 
-use otw_vm::platform::netcard::{CardConfig, CardStatus};
+use otw_vm::platform::netcard::{self, CardConfig, CardStatus};
 use otw_vm::platform::{NetError, NetFilter as Filter, Network, SocketId};
 use otw_vm::win32::firewall::frames::FrameFilter;
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
@@ -136,6 +136,10 @@ struct Stack {
     /// What DHCP last gave: its name servers and its server.
     dhcp_dns: Vec<Ipv4Addr>,
     dhcp_server: Option<Ipv4Addr>,
+    /// The lease's domain name (option 15) and WPAD's script address
+    /// (option 252, #528).
+    dhcp_domain: Option<alloc::string::String>,
+    wpad: Option<alloc::string::String>,
     entries: BTreeMap<SocketId, Entry>,
     next_id: SocketId,
     next_port: u16,
@@ -160,28 +164,51 @@ impl Stack {
         let polled = self.dhcp.and_then(|handle| self.sockets.get_mut::<dhcpv4::Socket>(handle).poll());
         let event = match polled {
             Some(dhcpv4::Event::Configured(config)) => {
-                Some(Some((config.address, config.router, config.dns_servers.iter().copied().collect::<Vec<_>>(), config.server.identifier)))
+                // The options past smoltcp's own, from the packet it kept.
+                let (mut domain, mut wpad) = (None, None);
+                if let Some(packet) = &config.packet {
+                    for option in packet.options() {
+                        match option.kind {
+                            netcard::OPTION_DOMAIN_NAME => domain = netcard::dhcp_text(option.data),
+                            netcard::OPTION_WPAD => wpad = netcard::dhcp_wpad(option.data),
+                            _ => {}
+                        }
+                    }
+                }
+                Some(Some((config.address, config.router, config.dns_servers.iter().copied().collect::<Vec<_>>(), config.server.identifier, domain, wpad)))
             }
             Some(dhcpv4::Event::Deconfigured) => Some(None),
             None => None,
         };
         // A lease counts only while the addresses come from DHCP.
         match event.filter(|_| self.config.dhcp) {
-            Some(Some((address, router, dns_servers, server))) => {
+            Some(Some((address, router, dns_servers, server, domain, wpad))) => {
+                // Renewals come here too (the packet is kept): said once.
+                let renewed = self.address == Some(address.address()) && self.dhcp_dns == dns_servers && self.dhcp_domain == domain && self.wpad == wpad;
                 self.dhcp_dns = dns_servers.clone();
                 self.dhcp_server = Some(server);
+                if wpad != self.wpad {
+                    crate::log!("OTW kernel: network: DHCP's proxy auto-config script (option 252): {:?}", wpad);
+                }
+                self.dhcp_domain = domain;
+                self.wpad = wpad;
                 self.set_addresses(Some(address), router);
                 self.use_name_servers();
-                crate::log!(
-                    "OTW kernel: network address {} (router {:?}, name servers {:?})",
-                    address,
-                    router,
-                    self.dns_servers
-                );
+                if !renewed {
+                    crate::log!(
+                        "OTW kernel: network address {} (router {:?}, name servers {:?}, domain {:?})",
+                        address,
+                        router,
+                        self.dns_servers,
+                        self.dhcp_domain
+                    );
+                }
             }
             Some(None) => {
                 self.set_addresses(None, None);
                 self.dhcp_server = None;
+                self.dhcp_domain = None;
+                self.wpad = None;
             }
             None => {}
         }
@@ -298,6 +325,8 @@ impl Stack {
             gateway: self.gateway,
             dns: self.dns_servers.clone(),
             dhcp_server: self.dhcp_server,
+            dhcp_domain: self.dhcp_domain.clone().filter(|_| self.config.dhcp),
+            wpad: self.wpad.clone().filter(|_| self.config.dhcp),
             received,
             sent,
         }
@@ -384,7 +413,11 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
     let mut sockets = SocketSet::new(Vec::new());
     // DHCP is held until the saved settings are applied (#41): a card set
     // by hand must never ask for a lease.
-    let dhcp = Box::new(dhcpv4::Socket::new());
+    let mut dhcp = Box::new(dhcpv4::Socket::new());
+    // Ask for the domain name and WPAD's script too (#528), and keep the
+    // packet to read them from (a frame's worth).
+    dhcp.set_parameter_request_list(netcard::PARAMETER_REQUEST_LIST);
+    dhcp.set_receive_packet_buffer(Box::leak(alloc::vec![0u8; 1514].into_boxed_slice()));
     let dns = sockets.add(dns::Socket::new(&[], Vec::new()));
     crate::log!(
         "OTW kernel: network card ({}) {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
@@ -406,6 +439,8 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         dns_servers: Vec::new(),
         dhcp_dns: Vec::new(),
         dhcp_server: None,
+        dhcp_domain: None,
+        wpad: None,
         entries: BTreeMap::new(),
         next_id: 0,
         next_port: 49152 + (apic::now_us() % 10000) as u16,
