@@ -12,6 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod adapter;
+pub mod caret;
 pub mod assoc;
 pub mod userchoice;
 pub mod apc;
@@ -788,6 +789,16 @@ pub struct GuiState {
     pub caret: (u32, i32, i32, i32, i32, bool),
     /// HideCaret's count: the caret shows when it is 0.
     pub caret_hides: u32,
+    /// What CreateCaret's bitmap made the caret (#630).
+    pub caret_look: caret::Look,
+    /// When its blink last began (created, moved or shown: on for a
+    /// period from then), on `caret::now_us`'s clock.
+    pub caret_since: u64,
+    /// GetCaretBlinkTime (SetCaretBlinkTime): its blink's half period.
+    pub caret_blink: u32,
+    /// The window whose BeginPaint hid the caret, which its EndPaint
+    /// shows again (Windows hides the caret while its window paints).
+    pub caret_paint: u32,
     /// WM_CHAR messages waiting for TranslateMessage of their key-down.
     pub pending_chars: VecDeque<GuestMessage>,
     /// Activation requested by the host shell (taskbar click).
@@ -893,6 +904,10 @@ impl Default for GuiState {
             menu_bar_hot: None,
             caret: (0, 0, 0, 0, 0, false),
             caret_hides: 0,
+            caret_look: caret::Look::Solid,
+            caret_since: 0,
+            caret_blink: caret::BLINK_MS,
+            caret_paint: 0,
             pending_chars: VecDeque::new(),
             pending_activate: None,
             display_pending: Vec::new(),

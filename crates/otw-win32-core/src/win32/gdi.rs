@@ -652,6 +652,12 @@ pub fn compose_window(shared: &SharedState, top: u32, frame: &mut Surface, x: i3
 /// the lock, from its own copy of the surface (#277). None without a
 /// surface.
 pub fn shoot_window(shared: &SharedState, top: u32) -> Option<WindowShot> {
+    shoot_window_at(shared, top, crate::win32::caret::now_us())
+}
+
+/// [`shoot_window`] at `now_us` (`caret::now_us`'s clock): the caret
+/// shows in it or not by its blink then (#630).
+pub fn shoot_window_at(shared: &SharedState, top: u32, now_us: u64) -> Option<WindowShot> {
     let surface = shared.gdi.surfaces.get(&top)?;
     let shape = shared.gui.window(top).and_then(|window| window.region.clone());
     let mut look = shared.gui.window(top).map_or(crate::win32::see_through::Look::Opaque, crate::win32::see_through::look);
@@ -666,7 +672,8 @@ pub fn shoot_window(shared: &SharedState, top: u32) -> Option<WindowShot> {
         }
         shot
     });
-    Some(WindowShot { look, shape, layer })
+    let (caret, caret_due) = crate::win32::caret::shoot(&shared.gui, top, now_us);
+    Some(WindowShot { look, shape, layer, caret, caret_due })
 }
 
 /// A top-level window as [`shoot_window`] took it, to compose with its
@@ -677,9 +684,21 @@ pub struct WindowShot {
     /// Its window region (SetWindowRgn), in its surface's coordinates.
     shape: Option<Region>,
     layer: Option<LayerShot>,
+    /// The system caret, when it is in this window and in its blink's on
+    /// phase (#630).
+    caret: Option<crate::win32::caret::Shot>,
+    /// When the caret in it next blinks (None: none shows, or it does not
+    /// blink).
+    caret_due: Option<u64>,
 }
 
 impl WindowShot {
+    /// When the frame should be composed again for the caret's blink
+    /// (`caret::now_us`'s clock).
+    pub fn caret_due(&self) -> Option<u64> {
+        self.caret_due
+    }
+
     /// Whether it shows what is behind it (as [`see_through()`]).
     pub fn shows_behind(&self) -> bool {
         self.look.shows_behind()
@@ -704,30 +723,40 @@ impl WindowShot {
     /// the desktop's copy of it) at `(x, y)` of `frame`, as
     /// [`compose_window`].
     pub fn compose(self, surface: &Surface, frame: &mut Surface, x: i32, y: i32, with_layer: bool) -> Option<LayerShot> {
-        let WindowShot { look, shape, layer } = self;
+        let WindowShot { look, shape, layer, caret, .. } = self;
         let whole = match &shape {
             Some(region) => region.intersect_rect(&surface.bounds()),
             None => Region::from_rect(surface.bounds()),
+        };
+        // The caret, XORed over what the window shows (#630).
+        let draw_caret = |frame: &mut Surface| {
+            if let Some(caret) = &caret {
+                caret.draw_on(frame, x, y);
+            }
         };
         if !look.is_opaque() {
             crate::win32::see_through::blend_surface(frame, surface, x, y, &whole, &look);
             if let Some(shot) = layer {
                 shot.blend_on(frame, x, y, &look);
             }
+            draw_caret(frame);
             return None;
         }
         let Some(shot) = layer else {
             blit_surface(frame, surface, x, y, &whole);
+            draw_caret(frame);
             return None;
         };
         if !with_layer {
             blit_surface(frame, surface, x, y, &whole);
             shot.draw_on(frame, x, y, &Region::empty());
+            draw_caret(frame);
             return None;
         }
         // (A translucent layer goes over the surface: all of it is copied.)
         let under = if shot.translucent { whole } else { whole.subtract(&shot.region) };
         blit_surface(frame, surface, x, y, &under);
+        draw_caret(frame);
         Some(shot)
     }
 }

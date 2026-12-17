@@ -44,7 +44,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "AlphaBlend" | "TransparentBlt" => 11,
         "GradientFill" => 6,
         "ReportEventW" | "ReportEventA" => 9,
-        "DeregisterEventSource" => 1,
+        "DeregisterEventSource" | "SetCaretBlinkTime" => 1,
         // Layered windows (Qt 5 will not start without them: VLC).
         "UpdateLayeredWindow" => 9,
         "UpdateLayeredWindowIndirect" => 2,
@@ -497,7 +497,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(0)
         }
         // ── USER32 ──
-        "GetCaretBlinkTime" => ok(530),
+        // The caret's blink (#630): on this long, then off as long;
+        // INFINITE: it does not blink.
+        "GetCaretBlinkTime" => ok(ctx.shared.borrow().gui.caret_blink),
+        "SetCaretBlinkTime" => {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.caret_blink = args[0];
+            shared.gui.caret_since = crate::win32::caret::now_us();
+            ok(1)
+        }
         // (window, colour key, alpha, LWA_* flags): the window shows
         // what is behind it at that alpha, or where it has that colour
         // (#288).

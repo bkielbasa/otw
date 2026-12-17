@@ -18,6 +18,7 @@ use crate::{
     win32::gdi::{self, read_rect, sys_color, write_rect, DcTarget, SYSBRUSH_BASE},
     win32::gfx::{self, Rect, Region, Rgb, Surface, Target},
     win32::{
+        caret,
         name_of, read_cstr, write_cstr, ApiContext, ApiOutcome, GuestClass, GuestHook, GuestMemory,
         GuestMessage, GuestTimer, GuestWindow, GuiState, RawInput, SharedState,
     },
@@ -2609,6 +2610,8 @@ fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     shared.gdi.surfaces.remove(&hwnd);
     shared.gdi.layers.retain(|&top, layer| top != hwnd && layer.window != hwnd);
     shared.gui.timers.retain(|t| t.hwnd != hwnd);
+    // The caret it owns goes with it, as on Windows (#630).
+    end_caret(&mut shared.gui, hwnd);
     // Its notification-area icons go with it.
     shared.gui.forget_tray_window(hwnd);
     shared.gui.mark_dirty();
@@ -3194,16 +3197,39 @@ pub fn deactivate_program(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 
 /// CreateCaret: `hwnd` owns the system caret now, `width` by `height`
 /// pixels (0: a pixel), at its client area's origin, hidden until
-/// ShowCaret.
-pub fn create_caret(ctx: &ApiContext, hwnd: u32, width: i32, height: i32) {
+/// ShowCaret. `bitmap` is its look (#630): NULL a solid block, 1 grey,
+/// else a bitmap's pixels (its size, not `width` and `height`).
+pub fn create_caret(ctx: &ApiContext, hwnd: u32, bitmap: u32, width: i32, height: i32) {
     let mut shared = ctx.shared.borrow_mut();
-    shared.gui.caret = (hwnd, 0, 0, width.max(1), height.max(1), false);
-    shared.gui.caret_hides = 1;
+    let shared = &mut *shared;
+    let (look, width, height) = match bitmap {
+        0 => (caret::Look::Solid, width.max(1), height.max(1)),
+        1 => (caret::Look::Grey, width.max(1), height.max(1)),
+        handle => match shared.gdi.objects.get(&handle) {
+            Some(gdi::GdiObject::Bitmap(b)) if b.surface.width > 0 && b.surface.height > 0 => {
+                let mono = b.surface.is_mono();
+                let pixels = b.surface.pixels.iter().map(|&p| if mono && p & 0xFF_FFFF != 0 { 0xFF_FFFF } else { p & 0xFF_FFFF }).collect();
+                (caret::Look::Bitmap { width: b.surface.width, height: b.surface.height, pixels: std::sync::Arc::new(pixels) }, b.surface.width, b.surface.height)
+            }
+            _ => (caret::Look::Solid, width.max(1), height.max(1)),
+        },
+    };
+    let gui = &mut shared.gui;
+    let was_shown = gui.caret.5;
+    gui.caret = (hwnd, 0, 0, width, height, false);
+    gui.caret_hides = 1;
+    gui.caret_look = look;
+    gui.caret_since = caret::now_us();
+    gui.caret_paint = 0;
+    if was_shown {
+        gui.mark_layer_dirty();
+    }
 }
 
 /// ShowCaret (`show`) or HideCaret of `hwnd`'s caret (0: whichever
 /// window has it): false when the caret is another window's or there is
-/// none. Hiding counts: it shows again after as many ShowCarets.
+/// none. Hiding counts: it shows again after as many ShowCarets. Shown
+/// again, it begins its blink on.
 pub fn show_caret(ctx: &ApiContext, hwnd: u32, show: bool) -> bool {
     let mut shared = ctx.shared.borrow_mut();
     let gui = &mut shared.gui;
@@ -3218,7 +3244,31 @@ pub fn show_caret(ctx: &ApiContext, hwnd: u32, show: bool) -> bool {
     } else {
         gui.caret_hides += 1;
     }
-    gui.caret.5 = gui.caret_hides == 0;
+    let shown = gui.caret_hides == 0;
+    if shown != gui.caret.5 {
+        gui.caret.5 = shown;
+        gui.caret_since = caret::now_us();
+        gui.mark_layer_dirty();
+    }
+    true
+}
+
+/// SetCaretPos: the caret moves (in its window's client area) and begins
+/// its blink on, as Windows' does; false without a caret.
+pub fn set_caret_pos(ctx: &ApiContext, x: i32, y: i32) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    if gui.caret.0 == 0 {
+        return false;
+    }
+    if (gui.caret.1, gui.caret.2) != (x, y) {
+        gui.caret.1 = x;
+        gui.caret.2 = y;
+        gui.caret_since = caret::now_us();
+        if gui.caret.5 {
+            gui.mark_layer_dirty();
+        }
+    }
     true
 }
 
@@ -3226,12 +3276,20 @@ pub fn show_caret(ctx: &ApiContext, hwnd: u32, show: bool) -> bool {
 /// losing the focus gives up its own caret, not another's).
 pub fn destroy_caret(ctx: &ApiContext, hwnd: u32) -> bool {
     let mut shared = ctx.shared.borrow_mut();
-    let gui = &mut shared.gui;
+    end_caret(&mut shared.gui, hwnd)
+}
+
+fn end_caret(gui: &mut GuiState, hwnd: u32) -> bool {
     if gui.caret.0 == 0 || (hwnd != 0 && gui.caret.0 != hwnd) {
         return false;
     }
+    if gui.caret.5 {
+        gui.mark_layer_dirty();
+    }
     gui.caret = (0, 0, 0, 0, 0, false);
     gui.caret_hides = 0;
+    gui.caret_look = caret::Look::Solid;
+    gui.caret_paint = 0;
     true
 }
 
@@ -4035,6 +4093,14 @@ pub fn begin_paint(
             window.update = Region::empty();
             window.erase = false;
         }
+        // Its caret is hidden while it paints, as Windows hides it from
+        // BeginPaint to EndPaint (#630).
+        let gui = &mut shared.gui;
+        if gui.caret.0 == hwnd && gui.caret_paint != hwnd {
+            gui.caret_paint = hwnd;
+            gui.caret_hides += 1;
+            gui.caret.5 = false;
+        }
         (update, erase, offset)
     };
     let mut paint_region = update.clone();
@@ -4065,6 +4131,15 @@ pub fn begin_paint(
 pub fn end_paint(ctx: &ApiContext, hwnd: u32, hdc: u32) {
     let mut shared = ctx.shared.borrow_mut();
     shared.gdi.dcs.remove(&hdc);
+    // The caret BeginPaint hid shows again (if nothing else hides it).
+    let gui = &mut shared.gui;
+    if gui.caret_paint == hwnd && hwnd != 0 {
+        gui.caret_paint = 0;
+        if gui.caret.0 == hwnd && gui.caret_hides > 0 {
+            gui.caret_hides -= 1;
+            gui.caret.5 = gui.caret_hides == 0;
+        }
+    }
     crate::win32::see_through::update_holes(&mut shared, hwnd);
 }
 
@@ -7875,15 +7950,10 @@ fn dispatch_call(
 
         // ── Caret ──
         "CreateCaret" => {
-            create_caret(ctx, args[0], a(2), a(3));
+            create_caret(ctx, args[0], args[1], a(2), a(3));
             ok(1)
         }
-        "SetCaretPos" => {
-            let mut shared = ctx.shared.borrow_mut();
-            shared.gui.caret.1 = a(0);
-            shared.gui.caret.2 = a(1);
-            ok(1)
-        }
+        "SetCaretPos" => ok(u32::from(set_caret_pos(ctx, a(0), a(1)))),
         "GetCaretPos" => {
             let (x, y) = {
                 let shared = ctx.shared.borrow();
@@ -9457,6 +9527,156 @@ mod tests {
         crate::win32::xmsg::take(&browser);
         assert!(browser.shared.borrow().gdi.layers.is_empty());
         end_process(&browser);
+    }
+
+    /// #630: a visible top-level window of 40 by 30 pixels, its client
+    /// area white, and a child of it.
+    fn caret_scene() -> (ApiContext, Sparse, u32, u32) {
+        let (ctx, top) = process_with_window("OTW_Caret_630", WS_POPUP | WS_VISIBLE, 0, "");
+        let pid = ctx.shared.borrow().pid;
+        let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+        let params = CreateParams { class: "OTW_Caret_630".into(), style: WS_CHILD | WS_VISIBLE, parent: top, x: 20, y: 10, width: 10, height: 10, ..CreateParams::default() };
+        let child = create_window(&ctx, &mut memory, params);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let window = shared.gui.window_mut(top).unwrap();
+            (window.width, window.height) = (40, 30);
+            let mut surface = crate::win32::gfx::Surface::new(40, 30, 24);
+            surface.pixels.fill(0xFF_FFFF);
+            shared.gdi.surfaces.insert(top, surface);
+        }
+        (ctx, memory, top, child)
+    }
+
+    /// Window `top` composed at (0, 0) of a black screen at `now_us`.
+    fn composed_at(ctx: &ApiContext, top: u32, now_us: u64) -> (Vec<u32>, Option<u64>) {
+        let shared = ctx.shared.borrow();
+        let surface = &shared.gdi.surfaces[&top];
+        let mut screen = crate::win32::gfx::Surface::new(40, 30, 24);
+        let shot = crate::win32::gdi::shoot_window_at(&shared, top, now_us).unwrap();
+        let due = shot.caret_due();
+        shot.compose(surface, &mut screen, 0, 0, true);
+        (screen.pixels, due)
+    }
+
+    /// #630: a program that draws no caret of its own (a terminal, a
+    /// custom editor) shows the system caret: an XOR of its rectangle at
+    /// its place in the window's client area, on for GetCaretBlinkTime
+    /// milliseconds from ShowCaret or SetCaretPos, then off as long.
+    #[test]
+    fn the_system_caret_blinks_as_an_xor_of_its_rectangle() {
+        let (ctx, mut memory, top, _) = caret_scene();
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        assert_eq!(call("SetCaretPos", &[1, 1]), 0, "no caret yet");
+        call("CreateCaret", &[top, 0, 2, 10]);
+        call("SetCaretPos", &[5, 6]);
+        let at = |pixels: &[u32], x: i32, y: i32| pixels[(y * 40 + x) as usize];
+        let since = ctx.shared.borrow().gui.caret_since;
+        let (pixels, due) = composed_at(&ctx, top, since);
+        assert_eq!((at(&pixels, 5, 6), due), (0xFF_FFFF, None), "hidden until ShowCaret");
+        call("ShowCaret", &[top]);
+        let since = ctx.shared.borrow().gui.caret_since;
+        let blink = u64::from(crate::win32::caret::BLINK_MS) * 1000;
+        for period in 0..4u64 {
+            for now in [since + period * blink, since + (period + 1) * blink - 1] {
+                let (pixels, due) = composed_at(&ctx, top, now);
+                let on = period % 2 == 0;
+                let caret = if on { 0 } else { 0xFF_FFFF };
+                assert_eq!(at(&pixels, 5, 6), caret, "period {period}");
+                assert_eq!(at(&pixels, 6, 15), caret, "its bottom right pixel");
+                assert_eq!(at(&pixels, 7, 6), 0xFF_FFFF, "2 pixels wide");
+                assert_eq!(at(&pixels, 5, 16), 0xFF_FFFF, "10 tall");
+                assert_eq!(pixels.iter().filter(|&&p| p == 0).count(), if on { 20 } else { 0 });
+                assert_eq!(due, Some(since + (period + 1) * blink));
+            }
+        }
+        // Moved: on again from then, at its new place.
+        let (pixels, _) = composed_at(&ctx, top, since + blink);
+        assert_eq!(at(&pixels, 5, 6), 0xFF_FFFF, "off");
+        call("SetCaretPos", &[30, 2]);
+        let moved = ctx.shared.borrow().gui.caret_since;
+        let (pixels, _) = composed_at(&ctx, top, moved);
+        assert_eq!((at(&pixels, 5, 6), at(&pixels, 30, 2)), (0xFF_FFFF, 0));
+        // HideCaret: none; the surface itself never has it.
+        call("HideCaret", &[top]);
+        assert_eq!(composed_at(&ctx, top, moved).0.iter().filter(|&&p| p == 0).count(), 0);
+        assert!(ctx.shared.borrow().gdi.surfaces[&top].pixels.iter().all(|&p| p == 0xFF_FFFF));
+        // SetCaretBlinkTime(INFINITE): always on.
+        call("ShowCaret", &[top]);
+        let modern = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::modern::dispatch(ctx, memory, name, args).unwrap().value;
+        assert_eq!(modern(&ctx, &mut memory, "GetCaretBlinkTime", &[]), 530);
+        modern(&ctx, &mut memory, "SetCaretBlinkTime", &[u32::MAX]);
+        let (pixels, due) = composed_at(&ctx, top, moved + 7 * blink);
+        assert_eq!((at(&pixels, 30, 2), due), (0, None));
+    }
+
+    /// #630: CreateCaret with a bitmap XORs the bitmap (its size, not the
+    /// width and height asked for); `(HBITMAP)1` is a grey caret; a
+    /// child's caret is in its own client area and clipped to it.
+    #[test]
+    fn a_bitmap_or_grey_caret_and_a_childs_caret() {
+        let (ctx, mut memory, top, child) = caret_scene();
+        let mut bitmap = crate::win32::gfx::Surface::new(3, 2, 24);
+        bitmap.pixels.copy_from_slice(&[0xFF_FFFF, 0, 0x00_FF00, 0, 0xFF_FFFF, 0]);
+        let handle = ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface: bitmap, dib: None }));
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        call("CreateCaret", &[top, handle, 9, 9]);
+        call("SetCaretPos", &[1, 1]);
+        call("ShowCaret", &[0]);
+        let at = |pixels: &[u32], x: i32, y: i32| pixels[(y * 40 + x) as usize];
+        let since = ctx.shared.borrow().gui.caret_since;
+        let (pixels, _) = composed_at(&ctx, top, since);
+        assert_eq!([at(&pixels, 1, 1), at(&pixels, 2, 1), at(&pixels, 3, 1)], [0, 0xFF_FFFF, 0xFF_00FF]);
+        assert_eq!([at(&pixels, 1, 2), at(&pixels, 2, 2), at(&pixels, 3, 2)], [0xFF_FFFF, 0, 0xFF_FFFF]);
+        assert_eq!(at(&pixels, 4, 1), 0xFF_FFFF, "the bitmap's 3 pixels wide, not 9");
+        assert_eq!(at(&pixels, 1, 3), 0xFF_FFFF);
+        call("CreateCaret", &[top, 1, 2, 2]);
+        call("ShowCaret", &[0]);
+        let since = ctx.shared.borrow().gui.caret_since;
+        assert_eq!(at(&composed_at(&ctx, top, since).0, 0, 0), 0x7F_7F7F, "grey");
+        // The child's caret: at (20, 10) of the top-level window, cut at
+        // the child's edge.
+        call("CreateCaret", &[child, 0, 4, 20]);
+        call("SetCaretPos", &[8, 0]);
+        call("ShowCaret", &[child]);
+        let since = ctx.shared.borrow().gui.caret_since;
+        let (pixels, _) = composed_at(&ctx, top, since);
+        assert_eq!((at(&pixels, 28, 10), at(&pixels, 29, 19)), (0, 0));
+        assert_eq!((at(&pixels, 30, 10), at(&pixels, 28, 20), at(&pixels, 0, 0)), (0xFF_FFFF, 0xFF_FFFF, 0xFF_FFFF));
+        assert_eq!(pixels.iter().filter(|&&p| p == 0).count(), 2 * 10);
+    }
+
+    /// #630: Windows hides the caret while its window paints (BeginPaint
+    /// to EndPaint), and destroys it with its window.
+    #[test]
+    fn the_caret_hides_while_its_window_paints_and_goes_with_it() {
+        let (ctx, mut memory, top, child) = caret_scene();
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        call("CreateCaret", &[child, 0, 1, 5]);
+        call("ShowCaret", &[child]);
+        let shown = || ctx.shared.borrow().gui.caret.5;
+        let hdc = call("BeginPaint", &[top, 0x7000]);
+        assert!(shown(), "another window painting");
+        call("EndPaint", &[top, 0x7000]);
+        let hdc_child = call("BeginPaint", &[child, 0x7100]);
+        assert_ne!(hdc_child, 0);
+        assert!(!shown(), "hidden while its window paints");
+        let since = ctx.shared.borrow().gui.caret_since;
+        assert!(composed_at(&ctx, top, since).0.iter().all(|&p| p != 0));
+        call("EndPaint", &[child, 0x7100]);
+        assert!(shown(), "shown again after");
+        // Hidden by the program as well: EndPaint does not show it.
+        call("BeginPaint", &[child, 0x7100]);
+        call("HideCaret", &[child]);
+        call("EndPaint", &[child, 0x7100]);
+        assert!(!shown());
+        call("ShowCaret", &[child]);
+        assert!(shown());
+        let _ = hdc;
+        // Destroying the window (its parent) ends the caret.
+        call("DestroyWindow", &[top]);
+        assert_eq!(ctx.shared.borrow().gui.caret.0, 0);
+        assert_eq!(call("ShowCaret", &[0]), 0);
     }
 
     /// Top-level window `top` composed at (0, 0) of a screen of its size

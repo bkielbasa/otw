@@ -1407,19 +1407,8 @@ fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u3
             }
         }
     }
-    if focused && !readonly {
-        // The caret, where its line shows.
-        let (x, y) = layout.position(window.control.caret);
-        let height = font.height;
-        if y + height > 0 && y < ch {
-            gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-                let (sx, sy) = dctx.pt(x, y);
-                for dy in 0..height {
-                    target.plot(sx, sy + dy, 0, gfx::R2_COPYPEN);
-                }
-            });
-        }
-    }
+    // (Its caret is the system caret, which the desktop draws and
+    // blinks over it, #630: `edit_place_caret`.)
 }
 
 fn edit_set_text(ctx: &ApiContext, hwnd: u32, text: Vec<u8>) {
@@ -1644,9 +1633,10 @@ fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32
 }
 
 /// The built-in EDIT's window procedure. Like Windows' it owns the
-/// system caret while it has the focus (#621): at its insertion point,
-/// its font's height, hidden while text is selected, and given up when
-/// the focus goes, so GetCaretPos and GetGUIThreadInfo answer for it
+/// system caret while it has the focus (#621): at its insertion point
+/// (the moving end of a selection), its font's height, and given up when
+/// the focus goes; it draws no caret of its own, the desktop draws and
+/// blinks the system one (#630), so GetCaretPos and GetGUIThreadInfo answer for it
 /// (clipboard history's panel opens by it, a magnifier follows it).
 fn edit_proc(
     ctx: &ApiContext,
@@ -1681,18 +1671,17 @@ fn edit_place_caret(ctx: &ApiContext, hwnd: u32) {
         let Some(w) = shared.gui.window(hwnd) else { return };
         let layout = EditLayout::of(&shared, w);
         let (x, y) = layout.position(w.control.caret);
-        (x, y, layout.font.height, w.control.caret != w.control.anchor)
+        (x, y, layout.font.height)
     };
-    let (x, y, height, selected) = place;
-    let mut shared = ctx.shared.borrow_mut();
-    let gui = &mut shared.gui;
-    if gui.caret.0 != hwnd || gui.caret.4 != height {
-        gui.caret = (hwnd, x, y, 1, height, false);
+    let (x, y, height) = place;
+    let new = ctx.shared.borrow().gui.caret.0 != hwnd || ctx.shared.borrow().gui.caret.4 != height;
+    if new {
+        user::create_caret(ctx, hwnd, 0, 1, height);
+        user::set_caret_pos(ctx, x, y);
+        user::show_caret(ctx, hwnd, true);
+    } else {
+        user::set_caret_pos(ctx, x, y);
     }
-    gui.caret.1 = x;
-    gui.caret.2 = y;
-    gui.caret_hides = u32::from(selected);
-    gui.caret.5 = !selected;
 }
 
 fn edit_window_proc(
@@ -6137,17 +6126,17 @@ mod tests {
         let call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::user::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap().value;
         assert_eq!(call(&mut memory, "GetCaretPos", &[0x5000]), 1);
         assert_eq!((memory.read_u32(0x5000), memory.read_u32(0x5004)), (Some(cx as u32), Some((cy - height) as u32)));
-        // A selection hides it; none shows it again.
+        // A selection keeps it shown at its moving end, as Windows' EDIT
+        // (#630: it is the only caret the control shows).
         send(&mut memory, 0x00B1, 0, 4);
-        assert!(!caret().5, "hidden while text is selected");
-        send(&mut memory, 0x00B1, 4, 4);
-        assert!(caret().5);
+        assert!(caret().5, "shown while text is selected");
+        assert_eq!((caret().1, caret().2), pos(&mut memory, 4));
         // The focus going takes it.
         ctx.shared.borrow_mut().gui.focus_hwnd = 0;
         send(&mut memory, WM_KILLFOCUS, 0, 0);
         assert_eq!(caret().0, 0);
         // Another window's caret is not taken by an edit losing the focus.
-        crate::win32::user::create_caret(&ctx, 0x999, 2, 10);
+        crate::win32::user::create_caret(&ctx, 0x999, 0, 2, 10);
         send(&mut memory, WM_KILLFOCUS, 0, 0);
         assert_eq!(caret().0, 0x999);
     }
@@ -6318,9 +6307,14 @@ mod tests {
         assert!(ink.first().is_some_and(|&x| x >= margin - 1), "{ink:?} starts at the margin {margin}");
         assert!(ink.last().is_some_and(|&x| x < margin + advance), "{ink:?} ends within W's advance {advance}");
         assert!(ink.last().unwrap() - ink.first().unwrap() >= advance - 3, "W is TrueType wide: {ink:?}");
-        // The caret, a line of the font's cell after the W.
+        // The caret, a line of the font's cell after the W: the system
+        // caret, which the desktop draws (#630), none drawn here.
         let column = (0..30).filter(|&y| s.get(caret, y) == Some(0)).count() as i32;
-        assert_eq!(column, font.text_metrics().height);
+        assert_eq!(column, 0, "no caret of its own");
+        drop(shared);
+        edit_place_caret(&ctx, hwnd);
+        let (owner, x, _, width, height, shown) = ctx.shared.borrow().gui.caret;
+        assert_eq!((owner, x, width, height, shown), (hwnd, caret, 1, font.text_metrics().height, true));
     }
 
     /// Win95 Notepad hands a whole loaded file to its edit control

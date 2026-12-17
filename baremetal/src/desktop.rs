@@ -271,6 +271,9 @@ pub struct Desktop {
     /// The shell (desktop or folder window) was in use at the last step.
     shell_focused: bool,
     last_frame: u64,
+    /// When a program's caret shown in the last frame next blinks
+    /// (`otw_vm::win32::caret::now_us`'s clock, #630): a frame is due then.
+    caret_due: Option<u64>,
     /// The display adapter's changes the desktop has followed.
     mode_generation: u64,
     /// The foreground changes the desktop has followed.
@@ -383,6 +386,7 @@ pub fn run(system: &System) -> ! {
         had_programs: false,
         shell_focused: true,
         last_frame: 0,
+        caret_due: None,
         mode_generation: otw_vm::win32::adapter::generation(),
         foreground_generation: 0,
         program_pressed: false,
@@ -827,7 +831,8 @@ impl Desktop {
         // times a second; only changed rows reach it), and once a second in
         // any case.
         let now = apic::now_us();
-        if running && now - self.last_frame >= 33_000 && (programs_changed() || now - self.last_frame >= 1_000_000) {
+        let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
+        if running && now - self.last_frame >= 33_000 && (programs_changed() || caret_due || now - self.last_frame >= 1_000_000) {
             self.dirty = true;
         }
         let programs_drawn = self.dirty && running;
@@ -1015,6 +1020,9 @@ impl Desktop {
         let copies = &mut self.copies;
         let kept = &mut self.kept;
         let mut shots: Vec<Shot> = Vec::new();
+        // When a caret drawn in this frame blinks next (#630; only of the
+        // programs looked at now, not of those drawn as they were).
+        let mut caret_due: Option<u64> = None;
         // The front program's active window covers the screen (a game, a
         // video, a presentation): do not disturb may come on (#499). The
         // front program is the last (the list is back to front), unless
@@ -1068,6 +1076,9 @@ impl Desktop {
                     }
                     let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else { continue };
                     let Some(shot) = otw_vm::win32::gdi::shoot_window(&shared, window.hwnd) else { continue };
+                    if let Some(due) = shot.caret_due() {
+                        caret_due = Some(caret_due.map_or(due, |d: u64| d.min(due)));
+                    }
                     // Not responding: washed out, and its caption says so.
                     let hung = shared.procs.heartbeat.hung(window.thread, now);
                     // (Only what the frame shows of it: not VLC's surface
@@ -1097,6 +1108,7 @@ impl Desktop {
             kept.retain(|id, _| running.0.iter().any(|r| r.id == *id));
         }
         copies.sweep();
+        self.caret_due = caret_due;
         let t_locks = apic::now_us();
         // What a screenshot can pick: the windows, the front one first.
         let mut targets = Vec::with_capacity(shots.len());
