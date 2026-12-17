@@ -509,7 +509,7 @@ impl Shell {
             }
             Do::CloseWindow { pid, hwnd } => close_window(pid, hwnd),
             Do::CloseProgram(pid) => self.end_processes(vec![pid], false),
-            Do::Url(url) | Do::Run(url) => self.run_command(&url),
+            Do::Url(url) | Do::Run(url) => self.run_command(&url, false),
             Do::CommandLine(line) => self.start_program(super::terminal_path(), format!("/k {line}")),
             Do::Type(text) => {
                 if let Some(l) = self.launcher.open.as_mut() {

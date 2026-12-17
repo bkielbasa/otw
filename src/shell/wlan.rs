@@ -672,7 +672,7 @@ impl Shell {
             }
             Ask::SignIn(url) => {
                 self.close_panel(false);
-                self.run_command(&url);
+                self.run_command(&url, false);
                 if let Some(monitor) = &mut self.net.monitor {
                     monitor.again();
                 }
@@ -765,7 +765,7 @@ impl Shell {
                 // As Windows does: the browser opens at the page by
                 // itself, when there is one to open it.
                 if self.url_handler(&url).is_some() {
-                    self.run_command(&url);
+                    self.run_command(&url, false);
                 }
             }
         }

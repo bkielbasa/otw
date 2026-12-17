@@ -265,10 +265,16 @@ impl Shell {
     pub(super) fn search_items(&self, query: &str) -> Vec<Item> {
         let candidates = self.search_candidates();
         let found = find(&candidates, query);
+        // What Run would open (`vlc` by its App Paths key, a path, a URL):
+        // offered to run as typed, as Windows' search runs a command.
+        let run = self.runnable(query).then(|| {
+            let typed = query.trim();
+            Item::command(&format!("Run \"{}\"", typed.replace('&', "&&")), Command::RunText(typed.to_string())).icon(icons::builtin(Builtin::Run), false)
+        });
         if found.is_empty() {
-            return vec![Item::command("No programs found", Command::Refresh).enabled(false)];
+            return vec![run.unwrap_or_else(|| Item::command("No programs found", Command::Refresh).enabled(false))];
         }
-        found
+        let mut items: Vec<Item> = found
             .into_iter()
             .map(|c| {
                 let (icon, overlay) = match (&c.path, c.icon) {
@@ -287,7 +293,9 @@ impl Shell {
                     _ => item,
                 }
             })
-            .collect()
+            .collect();
+        items.extend(run);
+        items
     }
 }
 

@@ -488,6 +488,163 @@ fn run_dialog_opens_a_url_in_the_default_browser() {
     assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\ff\\firefox.exe", "-osint -url \"https://example.com/\""));
 }
 
+/// What the VLC, Firefox and Notepad++ installers write (#581): their
+/// program under `App Paths`, in a folder not on PATH.
+fn app_paths_installed(f: &Fixture) {
+    let key = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths";
+    for (name, dir, file) in [
+        ("vlc.exe", "Program Files/VideoLAN/VLC", "vlc.exe"),
+        ("firefox.exe", "Program Files/Mozilla Firefox", "firefox.exe"),
+        ("notepad++.exe", "Program Files/Notepad++", "notepad++.exe"),
+    ] {
+        std::fs::create_dir_all(disk(f, dir)).unwrap();
+        std::fs::write(disk(f, &format!("{dir}/{file}")), b"MZ").unwrap();
+        let program = format!("C:\\{}\\{file}", dir.replace('/', "\\"));
+        crate::win32::registry::set_string(&format!("{key}\\{name}"), "", program.as_bytes());
+    }
+}
+
+fn run_dialog(f: &mut Fixture, text: &str, mods: Mods) {
+    // Win+R, as on Windows.
+    f.shell.key(Key::Char('r'), Mods { logo: true, ..Mods::default() });
+    assert_eq!(f.shell.dialog_title(), Some("Run"));
+    ctrl(&mut f.shell, 'a');
+    press(&mut f.shell, Key::Backspace);
+    type_text(&mut f.shell, text);
+    f.shell.key(Key::Enter, mods);
+}
+
+#[test]
+fn run_finds_programs_by_their_app_paths_key() {
+    let mut f = fixture("run-apppaths");
+    app_paths_installed(&f);
+    for (typed, path, arguments) in [
+        ("vlc", "\\Program Files\\VideoLAN\\VLC\\vlc.exe", ""),
+        ("firefox https://example.com/", "\\Program Files\\Mozilla Firefox\\firefox.exe", "https://example.com/"),
+        ("notepad++ C:\\README.TXT", "\\Program Files\\Notepad++\\notepad++.exe", "C:\\README.TXT"),
+        ("VLC.EXE", "\\Program Files\\VideoLAN\\VLC\\vlc.exe", ""),
+    ] {
+        run_dialog(&mut f, typed, Mods::default());
+        let launch = f.shell.take_launch().unwrap_or_else(|| panic!("{typed} starts: {:?}", f.shell.dialog.as_ref().map(|d| d.lines.clone())));
+        assert_eq!((launch.path.as_str(), launch.arguments.as_str()), (path, arguments), "{typed}");
+    }
+    // The Windows folder still comes first: Notepad is the one there.
+    run_dialog(&mut f, "notepad", Mods::default());
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\NOTEPAD.EXE");
+    // What is nowhere: as Windows says it.
+    run_dialog(&mut f, "nothing-here", Mods::default());
+    assert!(f.shell.take_launch().is_none());
+    assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("Cannot find the file 'nothing-here'")));
+}
+
+#[test]
+fn run_remembers_what_ran_and_suggests_it_and_app_paths_names() {
+    let mut f = fixture("run-history");
+    app_paths_installed(&f);
+    run_dialog(&mut f, "vlc", Mods::default());
+    f.shell.take_launch().unwrap();
+    run_dialog(&mut f, "notepad C:\\README.TXT", Mods::default());
+    f.shell.take_launch().unwrap();
+    // Not remembered: what did not open.
+    run_dialog(&mut f, "nothing-here", Mods::default());
+    press(&mut f.shell, Key::Enter);
+    let hkcu = f.shell.user_hkcu();
+    assert_eq!(run::history(&hkcu), ["notepad C:\\README.TXT", "vlc"]);
+    // The dialog opens with the last command; typing lists the history's
+    // and App Paths' matches; Down takes one.
+    f.shell.execute(Command::Run, Place::Desktop);
+    let text = |f: &Fixture| match &f.shell.dialog.as_ref().unwrap().kind {
+        DialogKind::Run(run) => (run.edit.text.clone(), run.list.clone()),
+        _ => panic!("the Run dialog"),
+    };
+    assert_eq!(text(&f).0, "notepad C:\\README.TXT");
+    type_text(&mut f.shell, "n");
+    assert_eq!(text(&f), ("n".to_string(), vec!["notepad C:\\README.TXT".to_string(), "notepad++".to_string()]));
+    press(&mut f.shell, Key::Down);
+    press(&mut f.shell, Key::Down);
+    assert_eq!(text(&f).0, "notepad++");
+    // A suggestion clicked.
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "f");
+    let dialog = f.shell.dialog.as_ref().unwrap();
+    let row = Shell::run_list_rects(dialog)[0];
+    click(&mut f.shell, center(row));
+    assert_eq!(text(&f).0, "firefox");
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\Program Files\\Mozilla Firefox\\firefox.exe");
+    assert_eq!(run::history(&hkcu)[0], "firefox");
+    // Escape closes the list, then the dialog.
+    f.shell.execute(Command::Run, Place::Desktop);
+    press(&mut f.shell, Key::Down);
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(f.shell.dialog_title(), Some("Run"));
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.dialog.is_none());
+}
+
+#[test]
+fn run_expands_variables_and_opens_folders() {
+    let mut f = fixture("run-vars");
+    run_dialog(&mut f, "%windir%\\NOTEPAD.EXE %windir%\\WIN.INI", Mods::default());
+    let launch = f.shell.take_launch().unwrap();
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\WINDOWS\\NOTEPAD.EXE", "C:\\WINDOWS\\WIN.INI"));
+    let hkcu = f.shell.user_hkcu();
+    assert_eq!(run::history(&hkcu)[0], "%windir%\\NOTEPAD.EXE %windir%\\WIN.INI", "remembered as typed");
+    // A folder opens in a folder window, by its path or its name.
+    run_dialog(&mut f, "%SystemRoot%", Mods::default());
+    assert_eq!(f.shell.explorer.as_ref().map(|e| path_text(&e.path)), Some("\\WINDOWS".to_string()));
+    f.shell.explorer = None;
+    run_dialog(&mut f, "windows", Mods::default());
+    assert_eq!(f.shell.explorer.as_ref().map(|e| path_text(&e.path)), Some("\\WINDOWS".to_string()));
+}
+
+#[test]
+fn run_with_ctrl_shift_enter_starts_as_administrator() {
+    let mut f = fixture("run-admin");
+    app_paths_installed(&f);
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    run_dialog(&mut f, "vlc --fullscreen", Mods { ctrl: true, shift: true, ..Mods::default() });
+    assert!(f.shell.dialog.is_none());
+    assert!(f.shell.elevation_shown().is_some(), "she is asked");
+    press(&mut f.shell, Key::Char('y'));
+    let launch = f.shell.take_launch().unwrap();
+    assert_eq!((launch.path.as_str(), launch.arguments.as_str()), ("\\Program Files\\VideoLAN\\VLC\\vlc.exe", "--fullscreen"));
+    assert!(launch.token.unwrap().elevated);
+    // Enter alone: as herself.
+    run_dialog(&mut f, "vlc", Mods::default());
+    assert!(f.shell.elevation_shown().is_none());
+    assert!(f.shell.take_launch().unwrap().token.is_none());
+    end_accounts();
+}
+
+#[test]
+fn the_menu_search_offers_to_run_what_run_would_open() {
+    let mut f = fixture("run-search");
+    app_paths_installed(&f);
+    f.shell.key(Key::Logo, Mods::default());
+    type_text(&mut f.shell, "vlc");
+    let labels: Vec<String> = f.shell.menu.as_ref().unwrap().menu.labels().into_iter().map(String::from).collect();
+    assert!(labels.iter().any(|l| l == "Run \"vlc\""), "{labels:?}");
+    // A program deeper than the search looks, found by its key alone:
+    // the one result, and Enter runs it.
+    press(&mut f.shell, Key::Escape);
+    std::fs::create_dir_all(disk(&f, "A/B/C/D/E/F/G")).unwrap();
+    std::fs::write(disk(&f, "A/B/C/D/E/F/G/deep.exe"), b"MZ").unwrap();
+    crate::win32::registry::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\deep.exe", "", b"C:\\A\\B\\C\\D\\E\\F\\G\\deep.exe");
+    f.shell.key(Key::Logo, Mods::default());
+    type_text(&mut f.shell, "deep");
+    let labels: Vec<String> = f.shell.menu.as_ref().unwrap().menu.labels().into_iter().map(String::from).collect();
+    assert_eq!(labels, ["Run \"deep\""]);
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\A\\B\\C\\D\\E\\F\\G\\deep.exe");
+    // What Run would not open is not offered.
+    f.shell.key(Key::Logo, Mods::default());
+    type_text(&mut f.shell, "zzqx");
+    let labels: Vec<String> = f.shell.menu.as_ref().unwrap().menu.labels().into_iter().map(String::from).collect();
+    assert_eq!(labels, ["No programs found"]);
+}
+
 #[test]
 fn programs_start_while_others_run_and_are_asked_at_shut_down() {
     let mut f = fixture("busy");

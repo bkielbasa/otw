@@ -43,6 +43,7 @@ pub mod personalise;
 pub mod popup;
 pub mod power;
 pub mod quick;
+pub mod run;
 pub mod search;
 pub mod settings;
 pub mod setup;
@@ -442,7 +443,7 @@ enum Confirmed {
 enum DialogKind {
     Message,
     Confirm(Confirmed),
-    Run(Edit),
+    Run(run::RunBox),
     /// A system prompt (`win32::prompt`): two answers of its own.
     Prompt(prompt::Request),
     /// Extract all: where to (a folder's path).
@@ -2129,63 +2130,125 @@ impl Shell {
         if extension(&file) != "EXE" || !volume.exists(&program) {
             return self.message(&file, &format!("Cannot find the program '{}'.", path_text(&program)));
         }
+        self.start_program_maybe_elevated(program, arguments, true);
+    }
+
+    /// The Run dialog: a program, folder, document or URL, with arguments,
+    /// as Windows' Run finds it (#581): `%NAME%`s expanded from the user's
+    /// environment; a bare name in the Windows folders, drive C:'s root
+    /// and PATH, then under `App Paths` (`firefox`, `vlc`); a URL in the
+    /// program of its scheme. What opened is remembered (RunMRU). `admin`
+    /// (Ctrl+Shift+Enter): a program starts as administrator.
+    fn run_command(&mut self, typed: &str, admin: bool) {
+        let typed = typed.trim();
+        if typed.is_empty() || self.volume.is_none() {
+            return;
+        }
+        let hkcu = self.user_hkcu();
+        let text = self.expand_user_vars(typed);
+        let (first, _) = run::split(&text);
+        if first.is_empty() {
+            return;
+        }
+        // A URL opens in the program its scheme is associated with (the
+        // default browser for http and https), as ShellExecute opens it.
+        if crate::win32::assoc::url_scheme(first).is_some() {
+            return match self.url_handler(first) {
+                Some((program, arguments)) => {
+                    run::remember(&hkcu, typed);
+                    self.start_program_maybe_elevated(program, arguments, admin)
+                }
+                None => self.message(first, &format!("There is no program associated with '{first}'. Install a program that opens it, or choose one in Settings, Default apps.")),
+            };
+        }
+        let Some((path, arguments)) = self.locate_run(&text) else {
+            return self.message(first, &format!("Cannot find the file '{first}' (or one of its components). Make sure the path and filename are correct."));
+        };
+        run::remember(&hkcu, typed);
+        let is_dir = self.volume.as_ref().is_some_and(|v| v.entry(&path).is_some_and(|e| e.is_dir));
+        if extension(path.last().map(String::as_str).unwrap_or("")) == "EXE" {
+            self.start_program_maybe_elevated(path, arguments, admin);
+        } else if admin && !is_dir && self.association(&path).is_some() {
+            let (program, arguments) = self.association(&path).expect("there");
+            self.start_program_maybe_elevated(program, arguments, true);
+        } else {
+            self.open_path(path, 0);
+        }
+    }
+
+    /// `%NAME%`s in `text` replaced from the environment the user's
+    /// programs get (`%USERPROFILE%`, `%windir%`, `%ProgramFiles%`).
+    fn expand_user_vars(&self, text: &str) -> String {
+        let vars = crate::win32::env::for_user(&self.user.clone().unwrap_or_else(Token::legacy));
+        crate::win32::env::expand_with(text, |name| vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone()))
+    }
+
+    /// What a command typed in Run (its variables expanded) opens, and its
+    /// arguments: an unquoted path with spaces that exists in full; a
+    /// path; a bare name found as `assoc::find_program` finds it (the
+    /// Windows folders, drive C:'s root, PATH, then App Paths); else a
+    /// folder of that name. None: nothing is there.
+    fn locate_run(&self, text: &str) -> Option<(VolPath, String)> {
+        let volume = self.volume.as_ref()?;
+        let whole = text.trim();
+        let (first, rest) = run::split(whole);
+        if !whole.starts_with('"') && whole.contains(' ') && volume.exists(&parse_path(whole)) {
+            return Some((volume.canonical(&parse_path(whole)), String::new()));
+        }
+        if first.contains(['\\', ':', '/']) || first == "." || first == ".." {
+            let path = parse_path(first);
+            return volume.exists(&path).then(|| (volume.canonical(&path), rest.to_string()));
+        }
+        let hkcu = self.user_hkcu();
+        let vars = crate::win32::env::for_user(&self.user.clone().unwrap_or_else(Token::legacy));
+        let var = |name: &str| vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+        let dirs = run::search_dirs(&var("PATH").unwrap_or_default(), &hkcu);
+        let extensions = crate::win32::assoc::path_extensions(&var("PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into()));
+        let is_file = |guest: &str| volume.entry(&parse_path(guest)).is_some_and(|e| !e.is_dir);
+        if let Some(program) = crate::win32::assoc::find_program(first, &dirs, &extensions, &hkcu, &is_file) {
+            return Some((volume.canonical(&parse_path(&program.program)), rest.to_string()));
+        }
+        // A folder by its name (drive C:'s, the shell's current folder).
+        let path = parse_path(first);
+        volume.entry(&path).is_some_and(|e| e.is_dir).then(|| (volume.canonical(&path), rest.to_string()))
+    }
+
+    /// Whether Run would open `typed`: for the Menu button's search,
+    /// which offers to run what it does.
+    fn runnable(&self, typed: &str) -> bool {
+        let text = self.expand_user_vars(typed.trim());
+        let (first, _) = run::split(&text);
+        if first.is_empty() {
+            return false;
+        }
+        if crate::win32::assoc::url_scheme(first).is_some() {
+            return self.url_handler(first).is_some();
+        }
+        self.locate_run(&text).is_some()
+    }
+
+    /// Start `program` with `arguments`; with `admin`, as administrator
+    /// (the user asked first), as Ctrl+Shift+Enter does.
+    fn start_program_maybe_elevated(&mut self, program: VolPath, arguments: String, admin: bool) {
+        if !admin {
+            return self.start_program(program, arguments);
+        }
+        let Some(volume) = self.volume.clone() else {
+            return;
+        };
+        let name = program.last().cloned().unwrap_or_default();
+        if !volume.exists(&program) {
+            return self.message(&name, &format!("Cannot find the program '{}'.", path_text(&program)));
+        }
         let guest = volume.guest_path(&program);
         let shown = volume
             .read(&program)
             .ok()
             .and_then(|bytes| crate::kernel::pe::PeImage::parse(bytes).ok())
             .map(|image| elevation::Program::of(&guest, &image).display_name())
-            .unwrap_or_else(|| file.clone());
-        let request = LaunchRequest { name: file, path: path_text(&program), arguments, token: None };
+            .unwrap_or_else(|| name.clone());
+        let request = LaunchRequest { name, path: path_text(&program), arguments, token: None };
         self.elevate_then(Pending::Launch(request), &shown, &guest);
-    }
-
-    /// The Run dialog: a program, folder or document, with arguments.
-    fn run_command(&mut self, text: &str) {
-        let text = text.trim();
-        let (first, rest) = if let Some(quoted) = text.strip_prefix('"') {
-            quoted
-                .split_once('"')
-                .map(|(a, b)| (a, b.trim()))
-                .unwrap_or((quoted, ""))
-        } else {
-            text.split_once(' ')
-                .map(|(a, b)| (a, b.trim()))
-                .unwrap_or((text, ""))
-        };
-        if first.is_empty() {
-            return;
-        }
-        let Some(volume) = self.volume.clone() else {
-            return;
-        };
-        // A URL opens in the program its scheme is associated with (the
-        // default browser for http and https), as ShellExecute opens it.
-        if crate::win32::assoc::url_scheme(first).is_some() {
-            return match self.url_handler(first) {
-                Some((program, arguments)) => self.start_program(program, arguments),
-                None => self.message(first, &format!("There is no program associated with '{first}'. Install a program that opens it, or choose one in Settings, Default apps.")),
-            };
-        }
-        // An unquoted path with spaces names one file or folder when it exists.
-        if !text.starts_with('"') && text.contains(' ') && volume.exists(&parse_path(text)) {
-            let path = volume.canonical(&parse_path(text));
-            return self.open_path(path, 0);
-        }
-        let mut candidates = vec![parse_path(first)];
-        if !first.contains(['\\', ':', '/']) {
-            for dir in ["\\WINDOWS", "\\WINDOWS\\SYSTEM", "\\"] {
-                candidates.push(join(&parse_path(dir), first));
-                if extension(first).is_empty() {
-                    candidates.push(join(&parse_path(dir), &format!("{first}.exe")));
-                }
-            }
-        }
-        match candidates.into_iter().find(|path| volume.exists(path)).map(|path| volume.canonical(&path)) {
-            Some(path) if extension(path.last().map(String::as_str).unwrap_or("")) == "EXE" => self.start_program(path, rest.to_string()),
-            Some(path) => self.open_path(path, 0),
-            None => self.message(first, &format!("Cannot find the file '{first}' (or one of its components). Make sure the path and filename are correct.")),
-        }
     }
 
     // ── Selection and commands ───────────────────────────────────────────
@@ -2673,11 +2736,12 @@ impl Shell {
                 }
                 self.ensure_visible();
             }
+            Command::RunText(text) => self.run_command(&text, false),
             Command::Run => {
                 let dialog = self.make_dialog(
                     "Run",
                     "Type the name of a program, folder, or document, and it will be opened for you.",
-                    DialogKind::Run(Edit::default()),
+                    DialogKind::Run(run::RunBox::new(run::history(&self.user_hkcu()), run::app_names(&self.user_hkcu()))),
                 );
                 self.dialog = Some(dialog);
             }
@@ -3595,6 +3659,15 @@ impl Shell {
         )
     }
 
+    /// The Run dialog's suggestions, a row each under its box.
+    fn run_list_rects(dialog: &Dialog) -> Vec<Rect> {
+        let DialogKind::Run(run) = &dialog.kind else {
+            return Vec::new();
+        };
+        let edit = Self::dialog_edit_rect(dialog);
+        (0..run.list.len() as i32).map(|i| Rect::new(edit.left, edit.bottom + 1 + i * 18, edit.right, edit.bottom + 1 + (i + 1) * 18)).collect()
+    }
+
     fn dialog_edit_rect(dialog: &Dialog) -> Rect {
         let top = dialog.rect.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 8;
         let left = if matches!(dialog.kind, DialogKind::Extract { .. }) { 16 } else { 60 };
@@ -3694,6 +3767,15 @@ impl Shell {
         program_hit: bool,
         tasks: &[Task],
     ) -> PointerOutcome {
+        if let Some(dialog) = &mut self.dialog {
+            // A suggestion of the Run dialog's, clicked.
+            if let Some(index) = Self::run_list_rects(dialog).iter().position(|r| r.contains(x, y)) {
+                if let DialogKind::Run(run) = &mut dialog.kind {
+                    run.pick(index);
+                }
+                return PointerOutcome::Handled;
+            }
+        }
         if let Some(dialog) = &self.dialog {
             if button == Button::Left && dialog.rect.contains(x, y) {
                 if let Some((choice, _)) = Self::dialog_buttons(dialog)
@@ -4242,7 +4324,7 @@ impl Shell {
             (DialogKind::Confirm(Confirmed::Elevate(operation, path)), DialogButton::Yes) => {
                 self.elevate_then(Pending::Explorer(operation), "File Operation", &path)
             }
-            (DialogKind::Run(edit), DialogButton::Ok) => self.run_command(&edit.text),
+            (DialogKind::Run(run), DialogButton::Ok) => self.run_command(&run.edit.text, false),
             (DialogKind::Confirm(Confirmed::DeleteAll(paths)), DialogButton::Yes) => {
                 for path in paths {
                     self.delete_confirmed(path);
@@ -4343,6 +4425,15 @@ impl Shell {
             }
             return true;
         }
+        // Ctrl+Shift+Enter in Run: as administrator.
+        if key == Key::Enter && mods.ctrl && mods.shift {
+            if let Some(Dialog { kind: DialogKind::Run(run), .. }) = &self.dialog {
+                let text = run.edit.text.clone();
+                self.dialog = None;
+                self.run_command(&text, true);
+                return true;
+            }
+        }
         if let Some(dialog) = &mut self.dialog {
             let choice = match (&mut dialog.kind, key) {
                 (DialogKind::Hung(_), Key::Enter | Key::Escape) => Some(DialogButton::Choice(1)),
@@ -4366,11 +4457,7 @@ impl Shell {
                 (DialogKind::Confirm(_), Key::Char('y') | Key::Char('Y')) => {
                     Some(DialogButton::Yes)
                 }
-                (DialogKind::Run(_), Key::Escape) => Some(DialogButton::Cancel),
-                (DialogKind::Run(edit), key) => {
-                    edit.key(key, mods);
-                    None
-                }
+                (DialogKind::Run(run), key) => (!run.key(key, mods)).then_some(DialogButton::Cancel),
                 _ => None,
             };
             if let Some(choice) = choice {
@@ -4387,10 +4474,18 @@ impl Shell {
         if let Some(open) = self.menu.as_ref().filter(|m| m.owner == MenuOwner::Start) {
             // Ctrl+Shift+Enter: the highlighted program as administrator.
             if key == Key::Enter && mods.ctrl && mods.shift {
-                if let Some(Command::Open(path)) = open.menu.hot_command() {
-                    self.menu = None;
-                    self.run_as_admin(path);
-                    return true;
+                match open.menu.hot_command() {
+                    Some(Command::Open(path)) => {
+                        self.menu = None;
+                        self.run_as_admin(path);
+                        return true;
+                    }
+                    Some(Command::RunText(text)) => {
+                        self.menu = None;
+                        self.run_command(&text, true);
+                        return true;
+                    }
+                    _ => {}
                 }
             }
             if !mods.ctrl && !mods.alt {
@@ -5250,10 +5345,10 @@ impl Shell {
             // The accent bar of a security question.
             p.fill(Rect::new(r.left + 3, r.top + 3 + CAPTION, r.left + 6, r.bottom - 3), theme::ACCENT);
         }
-        if let DialogKind::Run(edit) = &dialog.kind {
+        if let DialogKind::Run(run) = &dialog.kind {
             let rect = Self::dialog_edit_rect(dialog);
             p.mnemonic_text(r.left + 16, rect.top + 4, b"&Open:", theme::TEXT);
-            paint_edit_box(p, rect, edit, false);
+            paint_edit_box(p, rect, &run.edit, false);
         }
         if let DialogKind::Extract { edit, .. } = &dialog.kind {
             paint_edit_box(p, Self::dialog_edit_rect(dialog), edit, false);
@@ -5279,6 +5374,22 @@ impl Shell {
                 label,
                 text,
             );
+        }
+        // The Run dialog's suggestions, over what is under its box.
+        if let DialogKind::Run(run) = &dialog.kind {
+            let rows = Self::run_list_rects(dialog);
+            if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
+                let frame = Rect::new(first.left, first.top - 1, first.right, last.bottom + 1);
+                theme::rounded_box(p, frame, 3, theme::RAISED, theme::BORDER);
+                for (index, (row, text)) in rows.iter().zip(&run.list).enumerate() {
+                    if run.picked == Some(index) {
+                        p.fill(row.inflate(-1, 0), theme::SELECTION);
+                    }
+                    with_clip(p, row.inflate(-2, 0), |p| {
+                        p.text(row.left + 5, row.top + 2, &bytes(text), theme::TEXT, false);
+                    });
+                }
+            }
         }
     }
 }

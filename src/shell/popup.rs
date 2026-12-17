@@ -45,6 +45,8 @@ pub enum Command {
     Up,
     Close,
     Run,
+    /// Run a command as the Run dialog does (the Menu button's search).
+    RunText(String),
     Firewall,
     /// The User Accounts window.
     Users,

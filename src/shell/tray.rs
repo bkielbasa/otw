@@ -424,6 +424,13 @@ impl Shell {
             }
             // Win+Shift+V: the keyboard to the cards shown.
             Key::Char('v' | 'V') if mods.shift && !mods.alt => self.focus_banners(),
+            // Win+R: the Run dialog, as on Windows.
+            Key::Char('r' | 'R') if !mods.alt => {
+                self.close_panel(false);
+                self.menu = None;
+                self.execute(super::Command::Run, super::Place::Desktop);
+                true
+            }
             Key::Char('b' | 'B') if !mods.alt => {
                 self.close_panel(false);
                 self.menu = None;

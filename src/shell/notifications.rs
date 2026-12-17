@@ -505,7 +505,7 @@ impl Shell {
             // A sign-in page: the browser, at it.
             Some(Action::Open(link)) => {
                 self.close_centre();
-                self.run_command(&link);
+                self.run_command(&link, false);
             }
             _ => {}
         }
