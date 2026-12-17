@@ -7,16 +7,28 @@
 //! the full paths), the first file's name (`FileNameW`, `FileName`), and
 //! `Preferred DropEffect` (a DWORD: DROPEFFECT_MOVE after Cut, COPY | LINK
 //! after Copy), which a paste reads to move or copy.
+//!
+//! A program's drag that carries no files the shell saves as files
+//! (#662): files that are not on a disk (`FileGroupDescriptorW` and each
+//! one's `FileContents`: a picture or a link dragged out of a browser), a
+//! picture as a PNG file, text as a text file. Files in the way ask
+//! "Replace or Skip Files" ([`super::conflict`], #664), and a folder the
+//! user may not change offers to go on as an administrator.
+//!
+//! While the shell drags files over a program, the program's drop target
+//! says what it would do, and the pointer shows it (#665,
+//! [`dragdrop::Outgoing`]).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::conflict::{Ask, Done, Facts, Item, Operation, Resolution, Source};
 use super::volume::{join, VolPath};
 use super::*;
 use crate::win32::clipboard::{ClipFormat, CF_HDROP};
-use crate::win32::dragdrop::{self, ShellDrop, ShellPlaces, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
+use crate::win32::dragdrop::{self, Outgoing, ShellDrop, ShellPlaces, ShellTakes, Wire, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
 
 /// How far the pointer moves with the button down before a press on an
 /// item becomes a drag (SM_CXDRAG, SM_CYDRAG).
@@ -29,11 +41,76 @@ pub(super) const PREFERRED_DROP_EFFECT: &str = "Preferred DropEffect";
 /// dragged.
 pub(super) struct FileDrag {
     pub from: (i32, i32),
+    /// Where the pointer is.
+    pub at: (i32, i32),
     pub moving: bool,
     pub paths: Vec<VolPath>,
     /// A plain press on one of several selected items keeps them selected
     /// (to drag them all); without a drag, the release selects it alone.
     pub defer: Option<(Place, usize)>,
+    /// The drag as programs' windows hear it (#665).
+    pub out: Option<Outgoing>,
+}
+
+/// Files the shell's drag let go of over a program's window, for the
+/// desktop to hand over; or (no paths) the drag ended elsewhere and the
+/// program it was over hears DragLeave.
+pub struct FileDrop {
+    pub at: (i32, i32),
+    pub keys: u32,
+    pub paths: Vec<String>,
+    pub out: Option<Outgoing>,
+}
+
+impl FileDrop {
+    /// Hand the files to the program window `under` the drop (top-level:
+    /// (pid, hwnd)): the target that heard the drag drops them, else they
+    /// arrive at once (DragEnter, DragOver and Drop, or WM_DROPFILES).
+    /// Whether the program was given them.
+    pub fn deliver(self, wire: &mut dyn Wire, under: Option<(u32, u32)>) -> bool {
+        let FileDrop { at, keys, paths, out } = self;
+        if paths.is_empty() {
+            if let Some(mut out) = out {
+                out.leave(wire, at, keys);
+            }
+            return false;
+        }
+        if let Some(out) = out.filter(|o| o.target().is_some()) {
+            return out.drop(wire, at, keys);
+        }
+        let Some((pid, hwnd)) = under else { return false };
+        let names: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let payload = dragdrop::Payload { session: 0, at, keys, allowed: DROP_ALLOWED, entries: dragdrop::file_entries(&names) };
+        wire.send(pid, hwnd, dragdrop::DROP_FILES, &payload, false);
+        true
+    }
+}
+
+/// What the shell's drag of files allows a program to do with them.
+const DROP_ALLOWED: u32 = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+
+/// A copy or move asked for: what, and into which folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Transfer {
+    pub sources: Vec<Incoming>,
+    pub cut: bool,
+    pub dir: VolPath,
+    pub done: Done,
+    /// The program's drop it is (`ShellDrop::id`): its source waits until
+    /// the shell is done with it.
+    pub drop: Option<u64>,
+}
+
+/// What goes into the folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Incoming {
+    /// A file or folder on the volume.
+    Path(VolPath),
+    /// A file a program dropped: its name (perhaps under folders,
+    /// `a\b.txt`), its bytes, when it was written (Unix microseconds).
+    File { name: String, bytes: Vec<u8>, written: Option<i64> },
+    /// A folder a program dropped.
+    Folder(String),
 }
 
 /// The MK_* key state of the modifiers held.
@@ -63,7 +140,7 @@ impl Shell {
         } else {
             Vec::new()
         };
-        self.file_drag = Some(FileDrag { from: (x, y), moving: false, paths, defer: keep.then_some((place, hit)) });
+        self.file_drag = Some(FileDrag { from: (x, y), at: (x, y), moving: false, paths, defer: keep.then_some((place, hit)), out: None });
         keep
     }
 
@@ -82,6 +159,7 @@ impl Shell {
     /// changed) while they are being dragged.
     pub(super) fn file_drag_move(&mut self, x: i32, y: i32) -> Option<bool> {
         let drag = self.file_drag.as_mut()?;
+        drag.at = (x, y);
         if !drag.moving && ((x - drag.from.0).abs() > DRAG_DISTANCE || (y - drag.from.1).abs() > DRAG_DISTANCE) {
             drag.moving = true;
         }
@@ -91,24 +169,28 @@ impl Shell {
     /// The button came up with items pressed: whether that ended a drag
     /// (dropped where it is).
     pub(super) fn file_drag_up(&mut self, x: i32, y: i32, program_hit: bool) -> bool {
-        let Some(drag) = self.file_drag.take() else { return false };
+        let Some(mut drag) = self.file_drag.take() else { return false };
         if !drag.moving {
             if let Some((place, hit)) = drag.defer {
                 self.click_select(place, Some(hit), Button::Left);
             }
             return false;
         }
-        if y >= self.screen.1 - TASKBAR_HEIGHT {
-            return true;
-        }
         let keys = key_state(self.mods);
         // Over a program's window: its drop target (or WM_DROPFILES) gets
         // the files, in its process (the desktop sends them).
-        if program_hit && self.shell_window_at(x, y, program_hit).is_none() {
+        if program_hit && y < self.screen.1 - TASKBAR_HEIGHT && self.shell_window_at(x, y, program_hit).is_none() {
             if let Some(volume) = &self.volume {
                 let paths = drag.paths.iter().map(|p| volume.guest_path(p)).collect();
-                self.file_drops.push(((x, y), keys, paths));
+                self.file_drops.push(FileDrop { at: (x, y), keys, paths, out: drag.out.take() });
             }
+            return true;
+        }
+        // Not on the program the drag was over: it hears DragLeave.
+        if let Some(out) = drag.out.take().filter(|o| o.target().is_some()) {
+            self.file_drops.push(FileDrop { at: (x, y), keys, paths: Vec::new(), out: Some(out) });
+        }
+        if y >= self.screen.1 - TASKBAR_HEIGHT {
             return true;
         }
         let Some(dir) = self.drop_dir_at(x, y, program_hit) else { return true };
@@ -116,16 +198,44 @@ impl Shell {
         if drag.paths.iter().any(|p| same_path(p, &dir)) {
             return true;
         }
-        match dragdrop::shell_effect(keys, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK) {
-            DROPEFFECT_MOVE => {
-                self.transfer(&drag.paths, true, dir, None);
-            }
-            DROPEFFECT_COPY => {
-                self.transfer(&drag.paths, false, dir, None);
-            }
-            _ => {}
-        }
+        let cut = match dragdrop::shell_effect(keys, DROP_ALLOWED) {
+            DROPEFFECT_MOVE => true,
+            DROPEFFECT_COPY => false,
+            _ => return true,
+        };
+        let sources = drag.paths.into_iter().map(Incoming::Path).collect();
+        self.transfer(Transfer { sources, cut, dir, done: Done::Nothing, drop: None });
         true
+    }
+
+    /// Whether files are being dragged.
+    pub fn dragging_files(&self) -> bool {
+        self.file_drag.as_ref().is_some_and(|d| d.moving)
+    }
+
+    /// The shell's drag of files, each step of the desktop (#665): the
+    /// program window `under` the pointer (top-level: pid, hwnd), when
+    /// one is, hears of the drag through `wire`, its answer read. Whether
+    /// the pointer's shape may have changed.
+    pub fn program_drag_step(&mut self, wire: &mut dyn Wire, under: Option<(u32, u32)>, now_us: u64) -> bool {
+        let keys = key_state(self.mods);
+        let Some(drag) = self.file_drag.as_ref().filter(|d| d.moving) else { return false };
+        let at = drag.at;
+        // A shell window or the taskbar over the program: not the program.
+        let target = under.filter(|_| at.1 < self.screen.1 - TASKBAR_HEIGHT && self.shell_window_at(at.0, at.1, true).is_none());
+        let names: Option<Vec<String>> = match (&self.volume, &drag.out, target) {
+            (Some(volume), None, Some(_)) => Some(drag.paths.iter().map(|p| volume.guest_path(p)).collect()),
+            _ => None,
+        };
+        let Some(drag) = self.file_drag.as_mut() else { return false };
+        if let Some(names) = names {
+            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+            drag.out = Some(Outgoing::new(dragdrop::file_entries(&refs), DROP_ALLOWED));
+        }
+        match drag.out.as_mut() {
+            Some(out) => out.step(wire, at, keys | dragdrop::MK_LBUTTON, target, now_us),
+            None => false,
+        }
     }
 
     /// The pointer while the shell drags files: OLE's drag cursors for
@@ -135,8 +245,11 @@ impl Shell {
         if y >= self.screen.1 - TASKBAR_HEIGHT {
             return Some(Shape::No);
         }
+        // Over a program: what its drop target said it would do (the
+        // no-drop pointer while it has not said, or takes nothing).
         if program_hit && self.shell_window_at(x, y, program_hit).is_none() {
-            return Some(Shape::DragCopy);
+            let effect = drag.out.as_ref().and_then(Outgoing::effect).unwrap_or(dragdrop::DROPEFFECT_NONE);
+            return Some(dragdrop::cursor_for(effect));
         }
         let Some(dir) = self.drop_dir_at(x, y, program_hit) else { return Some(Shape::No) };
         let effect = dragdrop::shell_effect(key_state(self.mods), DROPEFFECT_COPY | DROPEFFECT_MOVE);
@@ -145,8 +258,8 @@ impl Shell {
     }
 
     /// The files dropped on programs' windows since the desktop last
-    /// looked: where (the screen), the key state, their paths.
-    pub fn take_file_drops(&mut self) -> Vec<((i32, i32), u32, Vec<String>)> {
+    /// looked (and drags that left one).
+    pub fn take_file_drops(&mut self) -> Vec<FileDrop> {
         std::mem::take(&mut self.file_drops)
     }
 
@@ -214,21 +327,80 @@ impl Shell {
         ShellPlaces { over, under, desktop: !self.secure_shown() && self.desktop_dir().is_some() }
     }
 
-    /// A program's drag dropped on the folder window or the desktop: its
-    /// files moved or copied there, as the drop's effect says. Whether
-    /// the screen changed.
+    /// A program's drag dropped on the folder window or the desktop, as
+    /// Explorer takes it: its files moved or copied there, as the drop's
+    /// effect says; files that are not on a disk written there; a picture
+    /// saved as a PNG file, text as a text file (#662). Whether the
+    /// screen changed.
     pub fn drop_from_program(&mut self, drop: &ShellDrop) -> bool {
-        let paths = self.existing_paths(&dragdrop::files_of(&drop.entries));
-        if paths.is_empty() {
-            return false;
+        let taken = self.take_drop(drop);
+        // Done with it, unless "Replace or Skip Files" asks first.
+        if !self.conflict_shown().is_some_and(|ask| ask.op.drop == Some(drop.id)) {
+            dragdrop::shell_drop_done(drop.id);
+        }
+        taken
+    }
+
+    fn take_drop(&mut self, drop: &ShellDrop) -> bool {
+        if std::env::var_os("OTW_TRACE_DRAG").is_some() {
+            let takes = dragdrop::shell_takes(&drop.entries);
+            let exists: Vec<bool> = match &takes {
+                ShellTakes::Files(names) => names.iter().map(|n| !self.existing_paths(std::slice::from_ref(n)).is_empty()).collect(),
+                _ => Vec::new(),
+            };
+            eprintln!("[shell] drop {} at {:?}, effect {:#x}: {takes:?} (there: {exists:?})", drop.id, drop.at, drop.effect);
         }
         let Some(dir) = self.drop_dir_at(drop.at.0, drop.at.1, false) else { return false };
-        match drop.effect {
-            DROPEFFECT_MOVE => self.transfer(&paths, true, dir, None),
-            DROPEFFECT_COPY => self.transfer(&paths, false, dir, None),
-            _ => return false,
+        let sources = match dragdrop::shell_takes(&drop.entries) {
+            ShellTakes::Files(names) => {
+                let paths = self.existing_paths(&names);
+                let cut = match drop.effect {
+                    DROPEFFECT_MOVE => true,
+                    DROPEFFECT_COPY => false,
+                    _ => return false,
+                };
+                if paths.is_empty() {
+                    return false;
+                }
+                self.transfer(Transfer { sources: paths.into_iter().map(Incoming::Path).collect(), cut, dir, done: Done::Nothing, drop: Some(drop.id) });
+                return true;
+            }
+            _ if drop.effect & DROPEFFECT_COPY == 0 => return false,
+            ShellTakes::Virtual(files) => {
+                let contents = dragdrop::contents_of(&drop.entries);
+                files
+                    .iter()
+                    .enumerate()
+                    .map(|(index, file)| {
+                        let name = file.name.replace('/', "\\");
+                        if file.dir {
+                            Incoming::Folder(name)
+                        } else {
+                            let written = file.written.map(crate::win32::clock::us_of_filetime);
+                            Incoming::File { name, bytes: contents.get(index).map(|b| b.to_vec()).unwrap_or_default(), written }
+                        }
+                    })
+                    .collect()
+            }
+            ShellTakes::Picture => match picture_png(&drop.entries) {
+                Some(bytes) => vec![self.new_file(&dir, "Picture", "png", bytes)],
+                None => return false,
+            },
+            ShellTakes::Text(text) => {
+                let stem = scrap_name(&text);
+                vec![self.new_file(&dir, &stem, "txt", text_file(&text))]
+            }
+            ShellTakes::Nothing => return false,
         };
+        self.transfer(Transfer { sources, cut: false, dir, done: Done::Nothing, drop: Some(drop.id) });
         true
+    }
+
+    /// A file of a name of its own in `dir` (`stem.ext`, `stem (2).ext`,
+    /// ...), as a new scrap or picture gets.
+    fn new_file(&self, dir: &[String], stem: &str, ext: &str, bytes: Vec<u8>) -> Incoming {
+        let name = self.volume.as_ref().map(|v| v.unique_name(dir, stem, ext)).unwrap_or_else(|| format!("{stem}.{ext}"));
+        Incoming::File { name, bytes, written: None }
     }
 
     /// The volume's paths of files named by their Windows paths, those
@@ -238,52 +410,290 @@ impl Shell {
         names.iter().map(|name| volume.canonical(&volume::from_guest(name))).filter(|path| !path.is_empty() && volume.exists(path)).collect()
     }
 
-    /// Move (`cut`) or copy `paths` into `dir`, each by its name (a copy
-    /// into its own folder as "name - Copy"); `elevate`: a refusal asks
-    /// for an administrator and pastes again in that place. Whether all
-    /// of them went.
-    pub(super) fn transfer(&mut self, paths: &[VolPath], cut: bool, dir: VolPath, elevate: Option<Place>) -> bool {
-        let Some(volume) = self.volume.clone() else { return false };
-        let mut done = true;
-        for source in paths {
-            let name = source.last().cloned().unwrap_or_default();
-            let target = join(&dir, &name);
-            let denied = |shell: &mut Shell, path: &[String], op: FileOp| match elevate {
-                Some(place) => shell.denied_elevating(path, op, Elevated::Paste(place)),
-                None => shell.denied(path, op),
-            };
-            if denied(self, &target, FileOp::Write) || (cut && denied(self, source, FileOp::Delete)) {
-                done = false;
-                break;
+    /// Move (`cut`) or copy what `request` names into its folder, as
+    /// Explorer does: the user's rights first (where an administrator's
+    /// would do, Continue offers them, and the operation goes on with
+    /// them); then, when files are in the way, "Replace or Skip Files".
+    pub(super) fn transfer(&mut self, request: Transfer) {
+        let Some(volume) = self.volume.clone() else { return };
+        let retry = Elevated::Transfer(Box::new(request.clone()));
+        let dir = request.dir.clone();
+        // May the user write there, and (a move) take them from where
+        // they are?
+        for source in &request.sources {
+            let target = join(&dir, &top_name(source));
+            if self.denied_elevating(&target, FileOp::Write, retry.clone()) {
+                return;
             }
-            let same_dir = source.len() == dir.len() + 1 && same_path(&source[..dir.len()], &dir);
-            if cut && same_dir {
-                continue;
-            }
-            // A folder into itself.
-            if dir.len() >= source.len() && same_path(&dir[..source.len()], source) {
-                self.message(if cut { "Error Moving File or Folder" } else { "Error Copying File or Folder" }, &format!("Cannot {} {name}: the destination folder is a subfolder of the source folder.", if cut { "move" } else { "copy" }));
-                done = false;
-                break;
-            }
-            let result = if cut {
-                if volume.exists(&target) {
-                    Err(format!("Cannot move {name}: a file with that name already exists in the destination folder."))
-                } else {
-                    volume.move_to(source, &target)
+            if let (true, Incoming::Path(path)) = (request.cut, source) {
+                if self.denied_elevating(path, FileOp::Delete, retry.clone()) {
+                    return;
                 }
-            } else {
-                let copy = volume.copy_name(&dir, &name);
-                volume.copy(source, &join(&dir, &copy))
+            }
+        }
+        let op = match self.plan(&volume, &request) {
+            Ok(op) => op,
+            Err((title, text)) => {
+                self.message(&title, &text);
+                self.refresh();
+                return;
+            }
+        };
+        if op.conflicts().is_empty() {
+            return self.run_operation(op, &[]);
+        }
+        self.ask_conflicts(op);
+    }
+
+    /// "Replace or Skip Files" for the files in the way of `op`.
+    fn ask_conflicts(&mut self, op: Operation) {
+        let hkcu = self.user_hkcu();
+        let clock = crate::win32::clock::format::ClockFormat::of_user(&hkcu);
+        let zone = crate::win32::clock::zone::current();
+        let local = move |us: i64| crate::win32::clock::zone::to_local_us(&zone, us);
+        let ask = Ask::new(op, &clock, &local);
+        self.commit_rename();
+        self.menu = None;
+        self.show_conflict(ask);
+    }
+
+    /// The question shown (again, as it changed view).
+    pub(super) fn show_conflict(&mut self, ask: Ask) {
+        let (title, text) = (ask.title(), ask.text());
+        self.dialog = Some(self.make_dialog(&title, &text, DialogKind::Conflict(Box::new(ask))));
+    }
+
+    /// The user's answer: every file in the way replaced or skipped, or
+    /// each as they chose.
+    pub(super) fn conflict_answered(&mut self, ask: Ask, all: Option<Resolution>) {
+        let count = ask.op.conflicts().len();
+        let resolutions = match all {
+            Some(resolution) => vec![resolution; count],
+            None => ask.resolutions(),
+        };
+        self.run_operation(ask.op, &resolutions);
+    }
+
+    /// A press in "Replace or Skip Files": a command link, or a box of
+    /// the compare view. Whether it was one.
+    pub(super) fn conflict_press(&mut self, x: i32, y: i32) -> bool {
+        let Some(dialog) = &mut self.dialog else { return false };
+        let (left, top, right) = Self::chooser_area(dialog);
+        let DialogKind::Conflict(ask) = &mut dialog.kind else { return false };
+        if ask.compare.is_some() {
+            let (all_new, all_old) = ask.heading_rects(left, top, right);
+            if all_new.contains(x, y) || all_old.contains(x, y) {
+                ask.toggle_all(all_new.contains(x, y));
+                return true;
+            }
+            let rows = ask.row_rects(left, top, right);
+            if let Some(&(index, new, _)) = rows.iter().find(|(_, new, old)| new.contains(x, y) || old.contains(x, y)) {
+                ask.toggle(index, new.contains(x, y));
+                return true;
+            }
+            return false;
+        }
+        let Some(index) = ask.link_rects(left, top, right).iter().position(|r| r.contains(x, y)) else { return false };
+        self.conflict_link(index);
+        true
+    }
+
+    /// Command link `index` chosen: all replaced, all skipped, or the
+    /// compare view.
+    fn conflict_link(&mut self, index: usize) {
+        let Some(Dialog { kind: DialogKind::Conflict(mut ask), .. }) = self.dialog.take() else { return };
+        match ask.link(index) {
+            Some(resolution) => self.conflict_answered(*ask, Some(resolution)),
+            None => self.show_conflict(*ask),
+        }
+    }
+
+    /// A key in "Replace or Skip Files": the arrows and Tab move between
+    /// the links, Enter takes the one with the keyboard, their letters
+    /// take theirs; Esc cancels. Whether it was the dialog's.
+    pub(super) fn conflict_key(&mut self, key: Key) -> bool {
+        let Some(Dialog { kind: DialogKind::Conflict(ask), .. }) = &mut self.dialog else { return false };
+        if key == Key::Escape {
+            self.dialog_choice(DialogButton::Cancel);
+            return true;
+        }
+        if ask.compare.is_some() {
+            if key == Key::Enter {
+                self.dialog_choice(DialogButton::Ok);
+                return true;
+            }
+            return false;
+        }
+        let many = ask.facts.len() > 1;
+        let link = match key {
+            Key::Up => {
+                ask.focus = ask.focus.saturating_sub(1);
+                return true;
+            }
+            Key::Down | Key::Tab => {
+                ask.focus = (ask.focus + 1) % 3;
+                return true;
+            }
+            Key::Enter => ask.focus,
+            Key::Char('r' | 'R') => 0,
+            Key::Char('s' | 'S') => 1,
+            Key::Char('c' | 'C') if !many => 2,
+            Key::Char('l' | 'L') if many => 2,
+            _ => return false,
+        };
+        self.conflict_link(link);
+        true
+    }
+
+    /// The question shown, if it is (scripted input and tests).
+    pub(super) fn conflict_shown(&self) -> Option<&Ask> {
+        match &self.dialog.as_ref()?.kind {
+            DialogKind::Conflict(ask) => Some(ask),
+            _ => None,
+        }
+    }
+
+    /// Its command links, or its compare view's rows (tests).
+    #[cfg(test)]
+    pub(super) fn conflict_rects(&self) -> Option<(Vec<Rect>, Vec<(usize, Rect, Rect)>)> {
+        let dialog = self.dialog.as_ref()?;
+        let DialogKind::Conflict(ask) = &dialog.kind else { return None };
+        let (left, top, right) = Self::chooser_area(dialog);
+        Some((ask.link_rects(left, top, right), ask.row_rects(left, top, right)))
+    }
+
+    /// What `request` writes, item by item: each top-level item into the
+    /// folder; a folder onto one of the same name merged into it (its
+    /// files, those in the way, asked about); a copy into its own folder
+    /// as "Copy of" it. The error's title and text when it cannot be.
+    fn plan(&self, volume: &Volume, request: &Transfer) -> Result<Operation, (String, String)> {
+        let dir = &request.dir;
+        let mut op = Operation {
+            cut: request.cut,
+            items: Vec::new(),
+            merged: Vec::new(),
+            count: request.sources.len(),
+            from: String::new(),
+            to: volume.title(dir),
+            acting: self.acting.clone(),
+            done: request.done,
+            drop: request.drop,
+        };
+        let title = if request.cut { "Error Moving File or Folder" } else { "Error Copying File or Folder" };
+        for source in &request.sources {
+            match source {
+                Incoming::Path(path) => {
+                    let name = path.last().cloned().unwrap_or_default();
+                    if op.from.is_empty() {
+                        op.from = volume.parent(path).map(|parent| volume.title(&parent)).unwrap_or_default();
+                    }
+                    let same_dir = path.len() == dir.len() + 1 && same_path(&path[..dir.len()], dir);
+                    if request.cut && same_dir {
+                        continue;
+                    }
+                    // A folder into itself.
+                    if dir.len() >= path.len() && same_path(&dir[..path.len()], path) {
+                        let verb = if request.cut { "move" } else { "copy" };
+                        return Err((title.into(), format!("Cannot {verb} {name}: the destination folder is a subfolder of the source folder.")));
+                    }
+                    if same_dir {
+                        let copy = volume.copy_name(dir, &name);
+                        op.items.push(Item { source: Source::Path(path.clone()), target: join(dir, &copy), conflict: None });
+                        continue;
+                    }
+                    plan_path(volume, path, join(dir, &name), request.cut, &mut op);
+                }
+                Incoming::File { name, bytes, written } => {
+                    let Some(target) = place_named(volume, dir, name, &mut op) else { continue };
+                    let new = Facts { size: bytes.len() as u64, written: *written };
+                    let conflict = match volume.entry(&target) {
+                        Some(entry) => Some((new, facts_of(volume, &target, entry.size))),
+                        None => None,
+                    };
+                    op.items.push(Item { source: Source::Bytes(bytes.clone()), target, conflict });
+                }
+                Incoming::Folder(name) => {
+                    if let Some(target) = place_named(volume, dir, name, &mut op) {
+                        op.items.push(Item { source: Source::Folder, target, conflict: None });
+                    }
+                }
+            }
+        }
+        Ok(op)
+    }
+
+    /// Do what `op` planned, `resolutions` for its files in the way in
+    /// order; then what it was for.
+    pub(super) fn run_operation(&mut self, op: Operation, resolutions: &[Resolution]) {
+        let Some(volume) = self.volume.clone() else { return };
+        let saved = std::mem::replace(&mut self.acting, op.acting.clone());
+        let mut answers = resolutions.iter().copied();
+        let mut failed = None;
+        for item in &op.items {
+            let resolution = match item.conflict {
+                Some(_) => answers.next().unwrap_or(Resolution::Skip),
+                None => Resolution::Replace,
+            };
+            let mut target = item.target.clone();
+            match (item.conflict.is_some(), resolution) {
+                (_, Resolution::Skip) => continue,
+                (true, Resolution::KeepBoth) => {
+                    let (parent, name) = target.split_at(target.len() - 1);
+                    let name = &name[0];
+                    let (stem, ext) = match name.rsplit_once('.') {
+                        Some((stem, ext)) if !stem.is_empty() => (stem, ext),
+                        _ => (name.as_str(), ""),
+                    };
+                    target = join(parent, &volume.unique_name(parent, stem, ext));
+                }
+                (true, Resolution::Replace) => {
+                    if self.denied(&target, FileOp::Delete) {
+                        failed = Some(String::new());
+                        break;
+                    }
+                    if let Err(error) = volume.delete(&target) {
+                        failed = Some(error);
+                        break;
+                    }
+                }
+                (false, _) => {}
+            }
+            let result = match &item.source {
+                Source::Path(path) if op.cut => volume.move_to(path, &target),
+                Source::Path(path) => volume.copy(path, &target),
+                Source::Bytes(bytes) => volume.write(&target, bytes),
+                Source::Folder => volume.create_dir(&target),
             };
             if let Err(error) = result {
-                done = false;
-                self.message(if cut { "Error Moving File" } else { "Error Copying File" }, &error);
+                failed = Some(error);
                 break;
             }
         }
+        // A move's folders merged into others: gone, once emptied (a
+        // file skipped keeps its folder).
+        for folder in &op.merged {
+            if volume.list(folder).is_ok_and(|entries| entries.is_empty()) {
+                let _ = volume.delete(folder);
+            }
+        }
+        self.acting = saved;
+        if let Some(id) = op.drop {
+            dragdrop::shell_drop_done(id);
+        }
+        match failed {
+            Some(error) => {
+                if !error.is_empty() {
+                    self.message(if op.cut { "Error Moving File" } else { "Error Copying File" }, &error);
+                }
+            }
+            None if op.done == Done::EmptyClipboard => {
+                // Moved: the clipboard no longer offers them (as Explorer).
+                self.clip = None;
+                self.clip_sequence = super::clipboard().replace_from_shell(Vec::new());
+            }
+            None => {}
+        }
         self.refresh();
-        done
     }
 
     // ── The clipboard ────────────────────────────────────────────────────
@@ -323,12 +733,10 @@ impl Shell {
 
     /// The clipboard's files pasted into `dir`: moved after Cut (and then
     /// the clipboard emptied, as Explorer does), copied otherwise.
-    pub(super) fn paste_files(&mut self, place: Place, dir: VolPath) {
+    pub(super) fn paste_files(&mut self, dir: VolPath) {
         let Some((paths, cut)) = self.clipboard_files() else { return };
-        if self.transfer(&paths, cut, dir, Some(place)) && cut {
-            self.clip = None;
-            self.clip_sequence = super::clipboard().replace_from_shell(Vec::new());
-        }
+        let done = if cut { Done::EmptyClipboard } else { Done::Nothing };
+        self.transfer(Transfer { sources: paths.into_iter().map(Incoming::Path).collect(), cut, dir, done, drop: None });
     }
 }
 
@@ -360,4 +768,123 @@ pub(super) fn clipboard_files_of(entries: &[(ClipFormat, Vec<u8>)]) -> Option<(V
 /// Whether two paths name the same item (names compare without case).
 fn same_path(a: &[String], b: &[String]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.eq_ignore_ascii_case(y))
+}
+
+/// The name an item goes by at the top of the folder it goes into.
+fn top_name(source: &Incoming) -> String {
+    match source {
+        Incoming::Path(path) => path.last().cloned().unwrap_or_default(),
+        Incoming::File { name, .. } | Incoming::Folder(name) => name.split('\\').find(|c| !c.is_empty()).map(clean_name).unwrap_or_default(),
+    }
+}
+
+/// Plan `source` going to `target`: there is nothing there, it goes as a
+/// whole; a folder onto a folder, merged (its items each planned); else
+/// the one there is in the way.
+fn plan_path(volume: &Volume, source: &[String], target: VolPath, cut: bool, op: &mut Operation) {
+    let Some(there) = volume.entry(&target) else {
+        op.items.push(Item { source: Source::Path(source.to_vec()), target, conflict: None });
+        return;
+    };
+    let source_dir = volume.is_dir(source);
+    if source_dir && there.is_dir {
+        for entry in volume.list(source).unwrap_or_default() {
+            plan_path(volume, &join(source, &entry.name), join(&target, &entry.name), cut, op);
+        }
+        if cut {
+            op.merged.push(source.to_vec());
+        }
+        return;
+    }
+    let size = volume.entry(source).map_or(0, |e| e.size);
+    let conflict = (facts_of(volume, source, size), facts_of(volume, &target, there.size));
+    op.items.push(Item { source: Source::Path(source.to_vec()), target, conflict: Some(conflict) });
+}
+
+/// Where a program's file named `name` (perhaps `folder\\name`) goes in
+/// `dir`: the folders on the way planned (made, or merged into those
+/// there). None for a name with nothing in it.
+fn place_named(volume: &Volume, dir: &[String], name: &str, op: &mut Operation) -> Option<VolPath> {
+    let parts: Vec<String> = name.split('\\').filter(|c| !c.is_empty() && *c != "." && *c != "..").map(clean_name).collect();
+    let (last, folders) = parts.split_last()?;
+    let mut at = dir.to_vec();
+    for folder in folders {
+        at = join(&at, folder);
+        let planned = op.items.iter().any(|i| same_path(&i.target, &at));
+        if !planned && !volume.is_dir(&at) {
+            op.items.push(Item { source: Source::Folder, target: at.clone(), conflict: None });
+        }
+    }
+    Some(join(&at, last))
+}
+
+/// A name a program gave, with what a file name cannot have replaced.
+fn clean_name(name: &str) -> String {
+    name.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '|' | '?' | '*') || (c as u32) < 32 { '_' } else { c }).collect::<String>().trim_end_matches(['.', ' ']).to_string()
+}
+
+/// A file's size and last write on the volume.
+fn facts_of(volume: &Volume, path: &[String], size: u64) -> Facts {
+    let written = volume
+        .host_path(path)
+        .and_then(|host| std::fs::metadata(host).ok())
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_micros() as i64);
+    Facts { size, written }
+}
+
+/// A dropped picture as a PNG file: the source's own PNG, else its
+/// DIB (version 5 first).
+fn picture_png(entries: &[(ClipFormat, Vec<u8>)]) -> Option<Vec<u8>> {
+    use crate::win32::clipboard::{dib_to_surface, dibv5_to_dib, CF_DIB, CF_DIBV5};
+    let find = |format: ClipFormat| entries.iter().find(|(f, b)| *f == format && !b.is_empty()).map(|(_, b)| b.clone());
+    if let Some(png) = find(ClipFormat::Named("PNG".into())) {
+        return Some(png);
+    }
+    let dib = find(ClipFormat::Standard(CF_DIBV5)).and_then(|v5| dibv5_to_dib(&v5)).or_else(|| find(ClipFormat::Standard(CF_DIB)))?;
+    let surface = dib_to_surface(&dib)?;
+    Some(super::capture::png_file(&surface))
+}
+
+/// The name of a text file made of dropped text, as the shell's scraps
+/// were named: `Text Scrap 'its first words'`.
+pub(super) fn scrap_name(text: &str) -> String {
+    let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let mut words = String::new();
+    for c in first.chars() {
+        if words.chars().count() >= 32 {
+            words = words.trim_end().to_string();
+            words.push_str("...");
+            break;
+        }
+        words.push(if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c });
+    }
+    let words = words.trim();
+    if words.is_empty() {
+        "Text Scrap".into()
+    } else {
+        format!("Text Scrap '{words}'")
+    }
+}
+
+/// Dropped text as a text file, its lines ending in CR LF: in the ANSI
+/// code page when that holds it, else UTF-16 with its byte order mark
+/// (as Notepad saves "Unicode").
+pub(super) fn text_file(text: &str) -> Vec<u8> {
+    use crate::win32::unicode::{ansi_to_string, string_to_ansi};
+    let mut crlf = String::with_capacity(text.len() + 16);
+    let mut previous = '\0';
+    for c in text.chars() {
+        if c == '\n' && previous != '\r' {
+            crlf.push('\r');
+        }
+        crlf.push(c);
+        previous = c;
+    }
+    let ansi = string_to_ansi(&crlf);
+    if ansi_to_string(&ansi) == crlf {
+        return ansi;
+    }
+    [0xFF, 0xFE].into_iter().chain(crlf.encode_utf16().flat_map(u16::to_le_bytes)).collect()
 }

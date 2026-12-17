@@ -5447,10 +5447,41 @@ fn left_button_up(gui: &GuiState) -> bool {
     gui.keys[0x01] & 0x80 == 0
 }
 
+/// What a modal loop's wait for input with a timer ended with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Waited {
+    Input(RawInput),
+    /// The time went by without input (a host is attached): the loop's
+    /// timer (ole32's drag loop moves on every 50 ms, #665).
+    Tick,
+    /// The process is stopping, or (no host) the script ran out.
+    Stopped,
+}
+
+/// The next raw input event while a modal loop owns the mouse, or Tick
+/// once `timeout_us` went by without one (with a host attached).
+pub fn next_raw_input_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, timeout_us: u64) -> Waited {
+    let until = crate::win32::clock::uptime_us().saturating_add(timeout_us);
+    match next_raw_input_by(ctx, memory, |_| false, Some(until)) {
+        Some(event) => Waited::Input(event),
+        None if !memory.stopping() && memory.has_host() && crate::win32::clock::uptime_us() >= until => Waited::Tick,
+        None => Waited::Stopped,
+    }
+}
+
 fn next_raw_input_until(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     stop: fn(&GuiState) -> bool,
+) -> Option<RawInput> {
+    next_raw_input_by(ctx, memory, stop, None)
+}
+
+fn next_raw_input_by(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    stop: fn(&GuiState) -> bool,
+    until_us: Option<u64>,
 ) -> Option<RawInput> {
     loop {
         if memory.stopping() || stop(&ctx.shared.borrow().gui) {
@@ -5485,6 +5516,9 @@ fn next_raw_input_until(
         // GetMessage does: the thread answers, it is not "Not
         // responding" (an icon's menu left open, #556).
         crate::win32::procs::waits(ctx, memory.current_thread());
+        if until_us.is_some_and(|until| crate::win32::clock::uptime_us() >= until) {
+            return None;
+        }
         memory.pump(true);
     }
 }

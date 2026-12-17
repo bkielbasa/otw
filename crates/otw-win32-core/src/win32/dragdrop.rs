@@ -31,8 +31,17 @@
 //! target: it takes files (`CF_HDROP`) as Explorer does, moving them by
 //! default, copying with Ctrl, linking with Ctrl+Shift or Alt
 //! ([`shell_effect`]); the drop is handed to the desktop
-//! ([`take_shell_drops`]). A drag the shell starts (files from its folder
-//! window) ends in a program with [`DROP_FILES`].
+//! ([`take_shell_drops`]). Files that are not on a disk
+//! (`FileGroupDescriptorW` with each one's `FileContents`), a picture and
+//! text are taken too ([`shell_takes`], #662): the shell saves them as
+//! files.
+//!
+//! A drag the shell starts (files from its folder window) is told to the
+//! program under the pointer as ole32 tells it ([`Outgoing`], #665):
+//! DragEnter, DragOver as the pointer moves and while it rests, DragLeave
+//! and Drop, its target's answer the pointer's shape; a drop on a program
+//! the drag had not reached is [`DROP_FILES`] (all at once). While the
+//! pointer rests, a program's own drag goes on every [`DRAG_TICK_US`].
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -87,6 +96,13 @@ pub const DROP_FILES: u32 = 0x0001_DD05;
 
 /// The answer of a program none of whose windows there takes drops.
 pub const NO_TARGET: u32 = u32::MAX;
+
+/// How often a drag goes on while the pointer rests, in microseconds:
+/// ole32's drag loop has a timer of 50 ms (Wine's DRAG_TIMER_DELAY), and
+/// each tick is a step as a move is (QueryContinueDrag, DragOver,
+/// GiveFeedback), so a target can scroll while the pointer is held at
+/// its edge (#665).
+pub const DRAG_TICK_US: u64 = 50_000;
 
 /// How long a drag waits for another program's target, in milliseconds:
 /// a target that does not answer is no target.
@@ -192,12 +208,53 @@ pub fn locate(screen: &Screen, x: i32, y: i32) -> Over {
 
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
 static SHELL_DROPS: Mutex<Vec<ShellDrop>> = Mutex::new(Vec::new());
+/// The drops on the shell it is done with (their ids).
+static SHELL_DONE: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 // Unit tests run in parallel: each thread its own.
 #[cfg(any(test, feature = "testing"))]
 thread_local! {
     static TEST_SCREEN: Mutex<Option<Screen>> = const { Mutex::new(None) };
     static TEST_SHELL_DROPS: Mutex<Vec<ShellDrop>> = const { Mutex::new(Vec::new()) };
+    static TEST_SHELL_DONE: Mutex<Vec<u64>> = const { Mutex::new(Vec::new()) };
 }
+
+fn with_shell_done<T>(f: impl FnOnce(&mut Vec<u64>) -> T) -> T {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_SHELL_DONE.with(|s| f(&mut s.lock().unwrap_or_else(PoisonError::into_inner)));
+    }
+    f(&mut SHELL_DONE.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// The shell is done with drop `id`: its files are where they go (or it
+/// was given up), so the source may let go of them.
+pub fn shell_drop_done(id: u64) {
+    with_shell_done(|done| {
+        done.push(id);
+        // (Answers nobody waits for any more do not pile up.)
+        if done.len() > 64 {
+            done.remove(0);
+        }
+    });
+}
+
+/// Whether the shell is done with drop `id` (the answer taken).
+pub fn take_shell_done(id: u64) -> bool {
+    with_shell_done(|done| match done.iter().position(|&d| d == id) {
+        Some(index) => {
+            done.remove(index);
+            true
+        }
+        None => false,
+    })
+}
+
+/// How long a program's drop on the shell waits for the shell to have
+/// moved or copied what it dropped, in milliseconds: Explorer's Drop is
+/// done when it returns, and sources count on it (Firefox deletes the
+/// file it made for a picture once DoDragDrop returns; archivers delete
+/// what they extracted for the drag).
+const SHELL_WAIT_MS: u64 = 60_000;
 
 fn with_screen<T>(f: impl FnOnce(&mut Option<Screen>) -> T) -> T {
     #[cfg(any(test, feature = "testing"))]
@@ -229,6 +286,8 @@ fn over_at(x: i32, y: i32) -> Option<Over> {
 /// A drop on the shell from a program's drag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellDrop {
+    /// Which (the shell says when it is done with it, [`shell_drop_done`]).
+    pub id: u64,
     /// Where, on the screen.
     pub at: (i32, i32),
     pub keys: u32,
@@ -250,6 +309,253 @@ pub fn files_of(entries: &[(ClipFormat, Vec<u8>)]) -> Vec<String> {
         .find(|(f, _)| *f == ClipFormat::Standard(CF_HDROP))
         .map(|(_, bytes)| clipboard::dropped_files(bytes).0.iter().map(|name| String::from_utf16_lossy(name)).collect())
         .unwrap_or_default()
+}
+
+// ── What the shell takes (#662) ──────────────────────────────────────────
+
+/// The shell's formats for files that are not on a disk (a picture or a
+/// link dragged from a browser, a mail's attachment): the files' names
+/// (FILEGROUPDESCRIPTORW, or the ANSI one) and each one's bytes.
+pub const FILE_DESCRIPTOR_W: &str = "FileGroupDescriptorW";
+pub const FILE_DESCRIPTOR_A: &str = "FileGroupDescriptor";
+/// Each file's bytes: one entry per file of the descriptor, in its order
+/// (a source answers GetData of it with FORMATETC.lindex the file's
+/// index).
+pub const FILE_CONTENTS: &str = "FileContents";
+
+const FD_ATTRIBUTES: u32 = 0x04;
+const FD_WRITESTIME: u32 = 0x20;
+const FD_FILESIZE: u32 = 0x40;
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+/// FILEDESCRIPTORW's size (its name 260 UTF-16 units), FILEDESCRIPTORA's.
+const DESCRIPTOR_W: usize = 592;
+const DESCRIPTOR_A: usize = 332;
+
+/// A file a FILEGROUPDESCRIPTOR names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Virtual {
+    /// Its name, perhaps under folders of the drop (`folder\name.txt`).
+    pub name: String,
+    pub dir: bool,
+    pub size: Option<u64>,
+    /// Its last write (a FILETIME), when the source gave it.
+    pub written: Option<u64>,
+}
+
+/// The files a drag's FileGroupDescriptorW (or FileGroupDescriptor)
+/// names, in order; none without one.
+pub fn virtual_files(entries: &[(ClipFormat, Vec<u8>)]) -> Vec<Virtual> {
+    let named = |name: &str| entries.iter().find(|(f, _)| *f == ClipFormat::Named(name.into())).map(|(_, b)| b.as_slice());
+    let (bytes, wide) = match (named(FILE_DESCRIPTOR_W), named(FILE_DESCRIPTOR_A)) {
+        (Some(bytes), _) => (bytes, true),
+        (None, Some(bytes)) => (bytes, false),
+        (None, None) => return Vec::new(),
+    };
+    let word = |b: &[u8], at: usize| b.get(at..at + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).unwrap_or(0);
+    let count = word(bytes, 0) as usize;
+    let size = if wide { DESCRIPTOR_W } else { DESCRIPTOR_A };
+    let mut files = Vec::new();
+    for index in 0..count.min(4096) {
+        let Some(d) = bytes.get(4 + index * size..4 + (index + 1) * size) else { break };
+        let flags = word(d, 0);
+        let attributes = word(d, 36);
+        let written = u64::from(word(d, 56)) | u64::from(word(d, 60)) << 32;
+        let size_value = u64::from(word(d, 64)) << 32 | u64::from(word(d, 68));
+        let name = if wide {
+            let units: Vec<u16> = d[72..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            String::from_utf16_lossy(&units)
+        } else {
+            let end = d[72..].iter().position(|&b| b == 0).unwrap_or(d.len() - 72);
+            crate::win32::unicode::ansi_to_string(&d[72..72 + end])
+        };
+        if name.is_empty() {
+            continue;
+        }
+        files.push(Virtual {
+            name,
+            dir: flags & FD_ATTRIBUTES != 0 && attributes & FILE_ATTRIBUTE_DIRECTORY != 0,
+            size: (flags & FD_FILESIZE != 0).then_some(size_value),
+            written: (flags & FD_WRITESTIME != 0).then_some(written),
+        });
+    }
+    files
+}
+
+/// A FILEGROUPDESCRIPTORW naming `files` (with their sizes and folders),
+/// as a source offers it.
+pub fn file_group_descriptor(files: &[Virtual]) -> Vec<u8> {
+    let mut out = (files.len() as u32).to_le_bytes().to_vec();
+    for file in files {
+        let mut d = vec![0u8; DESCRIPTOR_W];
+        let mut flags = FD_ATTRIBUTES | 0x8000_0000; // FD_UNICODE
+        if let Some(size) = file.size {
+            flags |= FD_FILESIZE;
+            d[64..68].copy_from_slice(&((size >> 32) as u32).to_le_bytes());
+            d[68..72].copy_from_slice(&(size as u32).to_le_bytes());
+        }
+        if let Some(written) = file.written {
+            flags |= FD_WRITESTIME;
+            d[56..64].copy_from_slice(&written.to_le_bytes());
+        }
+        d[0..4].copy_from_slice(&flags.to_le_bytes());
+        let attributes = if file.dir { FILE_ATTRIBUTE_DIRECTORY } else { 0x80 };
+        d[36..40].copy_from_slice(&attributes.to_le_bytes());
+        for (i, unit) in file.name.encode_utf16().take(259).enumerate() {
+            d[72 + 2 * i..74 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+        }
+        out.extend_from_slice(&d);
+    }
+    out
+}
+
+/// What a drop on the shell (the desktop, the folder window) makes of
+/// what a drag carries, as Explorer takes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShellTakes {
+    /// Files on a disk (CF_HDROP): moved, copied or linked.
+    Files(Vec<String>),
+    /// Files only the source has (FileGroupDescriptorW + FileContents):
+    /// written there.
+    Virtual(Vec<Virtual>),
+    /// A picture without a file (CF_DIBV5, CF_DIB or PNG): saved as one.
+    Picture,
+    /// Text (CF_UNICODETEXT or CF_TEXT): saved as a text file, as the
+    /// shell's scraps were.
+    Text(String),
+    Nothing,
+}
+
+/// What a drag's formats are to the shell: files before files that are
+/// not on a disk, before a picture, before text.
+pub fn shell_takes(entries: &[(ClipFormat, Vec<u8>)]) -> ShellTakes {
+    let files = files_of(entries);
+    if !files.is_empty() {
+        return ShellTakes::Files(files);
+    }
+    let virtual_files = virtual_files(entries);
+    if !virtual_files.is_empty() {
+        return ShellTakes::Virtual(virtual_files);
+    }
+    let has = |format: ClipFormat| entries.iter().any(|(f, b)| *f == format && !b.is_empty());
+    if has(ClipFormat::Standard(clipboard::CF_DIBV5)) || has(ClipFormat::Standard(clipboard::CF_DIB)) || has(ClipFormat::Named("PNG".into())) {
+        return ShellTakes::Picture;
+    }
+    let text = entries.iter().find_map(|(f, b)| match f {
+        ClipFormat::Standard(clipboard::CF_UNICODETEXT) => {
+            let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+            Some(String::from_utf16_lossy(&units))
+        }
+        _ => None,
+    });
+    let text = text.or_else(|| {
+        entries.iter().find(|(f, _)| *f == ClipFormat::Standard(clipboard::CF_TEXT)).map(|(_, b)| {
+            let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+            crate::win32::unicode::ansi_to_string(&b[..end])
+        })
+    });
+    match text {
+        Some(text) if !text.trim().is_empty() => ShellTakes::Text(text),
+        _ => ShellTakes::Nothing,
+    }
+}
+
+/// What a drop on the shell does: files move, copy or link as the keys
+/// say ([`shell_effect`]); what is not on a disk is copied (the source
+/// keeps it, as Explorer asks of it); nothing, when the shell takes none
+/// of it.
+pub fn shell_drop_effect(takes: &ShellTakes, keys: u32, allowed: u32) -> u32 {
+    match takes {
+        ShellTakes::Files(_) => shell_effect(keys, allowed),
+        ShellTakes::Nothing => DROPEFFECT_NONE,
+        _ => DROPEFFECT_COPY & allowed,
+    }
+}
+
+/// The bytes of the files a drop's descriptor names, each its own
+/// FileContents entry, in order (empty for a folder or one the source
+/// did not give).
+pub fn contents_of(entries: &[(ClipFormat, Vec<u8>)]) -> Vec<&[u8]> {
+    entries.iter().filter(|(f, _)| *f == ClipFormat::Named(FILE_CONTENTS.into())).map(|(_, b)| b.as_slice()).collect()
+}
+
+const TYMED_ISTREAM: u32 = 4;
+
+/// FORMATETC.lindex of the FORMATETC at `at`.
+fn read_lindex(layout: OleLayout, memory: &mut dyn GuestMemory, at: u32) -> i32 {
+    memory.read_u32(at + if layout.x64 { 20 } else { 12 }).unwrap_or(u32::MAX) as i32
+}
+
+/// The bytes of file `index` of a data object of this process
+/// (GetData of FileContents with that lindex, in global memory or a
+/// stream), at most `limit` of them.
+fn object_file_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, index: u32, limit: Option<u64>) -> Option<Vec<u8>> {
+    const CHUNK: u32 = 0x10000;
+    const MOST: usize = 512 << 20;
+    let layout = OleLayout::of(memory);
+    let cf = clipboard::id_of(ctx, &ClipFormat::Named(FILE_CONTENTS.into()));
+    let scratch = ctx.shared.borrow_mut().heap.alloc(64 + 8 + CHUNK)?;
+    let (format, medium, got, buffer) = (scratch, scratch + 32, scratch + 64, scratch + 72);
+    let mut bytes = layout.formatetc(cf, TYMED_HGLOBAL | TYMED_ISTREAM);
+    let at = if layout.x64 { 20 } else { 12 };
+    bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
+    let _ = memory.write_bytes(format, &bytes);
+    layout.write_medium(memory, medium, 0, 0);
+    let mut out = None;
+    if com_call(memory, data, 3, &[format, medium]) == Some(S_OK) {
+        let (tymed, handle, release) = layout.read_medium(memory, medium);
+        match tymed {
+            TYMED_HGLOBAL => out = clipboard::global_bytes(ctx, memory, handle),
+            TYMED_ISTREAM if handle != 0 => {
+                // IStream::Read until it gives no more.
+                let mut read = Vec::new();
+                loop {
+                    let _ = memory.write_u32(got, 0);
+                    let hr = com_call(memory, handle, 3, &[buffer, CHUNK, got]).unwrap_or(E_INVALIDARG);
+                    let n = memory.read_u32(got).unwrap_or(0).min(CHUNK);
+                    if n > 0 {
+                        read.extend_from_slice(&memory.read_bytes(buffer, n as usize).unwrap_or_default());
+                    }
+                    if hr & 0x8000_0000 != 0 || n == 0 || read.len() >= MOST || memory.stopping() {
+                        break;
+                    }
+                }
+                out = Some(read);
+            }
+            _ => {}
+        }
+        // ReleaseStgMedium: the stream let go of too.
+        if release == 0 && tymed == TYMED_ISTREAM && handle != 0 {
+            com_call(memory, handle, 2, &[]);
+            layout.write_medium(memory, medium, 0, 0);
+        }
+        clipboard::release_medium(ctx, memory, medium);
+    }
+    ctx.shared.borrow_mut().heap.free(scratch);
+    if let (Some(bytes), Some(limit)) = (out.as_mut(), limit) {
+        bytes.truncate(limit.min(usize::MAX as u64) as usize);
+    }
+    out
+}
+
+/// What the source offers with each of its virtual files' bytes
+/// (FileContents) added, for a drop that saves them.
+fn with_contents(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, mut entries: Vec<(ClipFormat, Vec<u8>)>) -> Vec<(ClipFormat, Vec<u8>)> {
+    // Files on a disk are what the shell takes first: their contents are
+    // not asked for (Firefox's picture comes both ways).
+    if !matches!(shell_takes(&entries), ShellTakes::Virtual(_)) {
+        return entries;
+    }
+    let files = virtual_files(&entries);
+    // (What the copy took of FileContents without an index is no file's.)
+    entries.retain(|(f, _)| *f != ClipFormat::Named(FILE_CONTENTS.into()));
+    for (index, file) in files.iter().enumerate() {
+        let bytes = if file.dir { None } else { object_file_contents(ctx, memory, data, index as u32, file.size) };
+        if trace() {
+            eprintln!("[dragdrop] FileContents {index} ({}): {:?} bytes", file.name, bytes.as_ref().map(Vec::len));
+        }
+        entries.push((ClipFormat::Named(FILE_CONTENTS.into()), bytes.unwrap_or_default()));
+    }
+    entries
 }
 
 // ── Between processes ────────────────────────────────────────────────────
@@ -318,14 +624,157 @@ impl Payload {
     }
 }
 
-/// The files the shell's folder window dropped on a program's window
-/// `hwnd` (top-level) of process `pid` at (x, y): sent to it, not waited
-/// for (the desktop is not a program that can wait).
-pub fn send_files(pid: u32, hwnd: u32, at: (i32, i32), keys: u32, paths: &[&str]) {
-    use crate::win32::xmsg::{deliver_to, Kind, Message};
-    let entries = file_entries(paths);
-    let payload = Payload { session: 0, at, keys, allowed: DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, entries }.encode();
-    deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd, message: DROP_FILES, wparam: payload.len() as u32, lparam: 1, wide: true, kind: Kind::Notify, data: Some(payload) });
+/// How the shell's drag reaches programs: a message to a program's
+/// window (waited for, or not), the answer once it came, whether the
+/// program still answers, and giving up on one.
+pub trait Wire {
+    fn send(&mut self, pid: u32, hwnd: u32, message: u32, payload: &Payload, answered: bool) -> u64;
+    fn answer(&mut self, id: u64) -> Option<u32>;
+    fn alive(&mut self, pid: u32) -> bool;
+    fn abandon(&mut self, pid: u32, id: u64);
+}
+
+/// The wire between processes (`xmsg`), from the desktop: it sends and
+/// looks for the answer the next time, never waits.
+pub struct Xmsg;
+
+impl Wire for Xmsg {
+    fn send(&mut self, pid: u32, hwnd: u32, message: u32, payload: &Payload, answered: bool) -> u64 {
+        use crate::win32::xmsg::{deliver_to, Kind, Message};
+        let bytes = payload.encode();
+        let kind = if answered { Kind::Sent } else { Kind::Notify };
+        deliver_to(pid, Message { id: 0, from: 0, thread: 0, hwnd, message, wparam: bytes.len() as u32, lparam: 1, wide: true, kind, data: Some(bytes) })
+    }
+    fn answer(&mut self, id: u64) -> Option<u32> {
+        crate::win32::xmsg::take_answer(id).map(|reply| reply.result)
+    }
+    fn alive(&mut self, pid: u32) -> bool {
+        crate::win32::kobj::with(|k| k.answers(pid))
+    }
+    fn abandon(&mut self, pid: u32, id: u64) {
+        crate::win32::xmsg::abandon(pid, id);
+    }
+}
+
+/// The shell's drag of files over programs' windows (#665): as ole32's
+/// loop does for a program's drag, the program under the pointer hears
+/// DragEnter, DragOver as the pointer moves (and every [`DRAG_TICK_US`]
+/// while it rests), DragLeave when it goes, and Drop; what its target
+/// answers is the effect the pointer shows. The desktop cannot wait for
+/// a program: each message's answer is looked for at the next step, and
+/// while one is awaited no other is sent (the moves meanwhile are told
+/// with the next).
+pub struct Outgoing {
+    session: u64,
+    entries: Vec<(ClipFormat, Vec<u8>)>,
+    allowed: u32,
+    /// The program's top-level window under the pointer: (pid, hwnd).
+    target: Option<(u32, u32)>,
+    /// The message awaiting its answer: its id, and whether it was the
+    /// DragEnter.
+    waiting: Option<(u64, bool)>,
+    /// What the target said it would do; None until it answered.
+    effect: Option<u32>,
+    /// The pointer and keys last told, and when (microseconds).
+    told: ((i32, i32), u32),
+    sent_at: u64,
+}
+
+impl Outgoing {
+    pub fn new(entries: Vec<(ClipFormat, Vec<u8>)>, allowed: u32) -> Self {
+        Outgoing { session: SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed), entries, allowed, target: None, waiting: None, effect: None, told: ((0, 0), 0), sent_at: 0 }
+    }
+
+    /// What the target under the pointer would do: None while there is
+    /// none, or it has not said yet.
+    pub fn effect(&self) -> Option<u32> {
+        self.target.and(self.effect)
+    }
+
+    pub fn target(&self) -> Option<(u32, u32)> {
+        self.target
+    }
+
+    fn payload(&self, at: (i32, i32), keys: u32, entries: Vec<(ClipFormat, Vec<u8>)>) -> Payload {
+        Payload { session: self.session, at, keys, allowed: self.allowed, entries }
+    }
+
+    fn send(&mut self, wire: &mut dyn Wire, message: u32, at: (i32, i32), keys: u32, now_us: u64) {
+        let Some((pid, hwnd)) = self.target else { return };
+        let entries = if message == DRAG_ENTER { self.entries.clone() } else { Vec::new() };
+        let id = wire.send(pid, hwnd, message, &self.payload(at, keys, entries), true);
+        self.waiting = Some((id, message == DRAG_ENTER));
+        self.told = (at, keys);
+        self.sent_at = now_us;
+    }
+
+    /// The pointer at `at` with the key state `keys`, over the program
+    /// window `target` (or none), at `now_us`: the answer looked for,
+    /// then what the target is to hear. Whether the effect changed.
+    pub fn step(&mut self, wire: &mut dyn Wire, at: (i32, i32), keys: u32, target: Option<(u32, u32)>, now_us: u64) -> bool {
+        let before = self.effect();
+        if let (Some((id, _)), Some((pid, _))) = (self.waiting, self.target) {
+            if let Some(answer) = wire.answer(id) {
+                self.waiting = None;
+                self.effect = Some(if answer == NO_TARGET { DROPEFFECT_NONE } else { answer & self.allowed });
+            } else if !wire.alive(pid) || now_us.saturating_sub(self.sent_at) >= REMOTE_WAIT_MS * 1000 {
+                // A program that does not answer takes nothing.
+                wire.abandon(pid, id);
+                self.waiting = None;
+                self.effect = Some(DROPEFFECT_NONE);
+            }
+        }
+        if target != self.target {
+            self.leave(wire, at, keys);
+            self.target = target;
+            if target.is_some() {
+                self.send(wire, DRAG_ENTER, at, keys, now_us);
+            }
+        } else if self.target.is_some() && self.waiting.is_none() && ((at, keys) != self.told || now_us.saturating_sub(self.sent_at) >= DRAG_TICK_US) {
+            self.send(wire, DRAG_OVER, at, keys, now_us);
+        }
+        self.effect() != before
+    }
+
+    /// The pointer left the target (or the drag was given up): it hears
+    /// DragLeave.
+    pub fn leave(&mut self, wire: &mut dyn Wire, at: (i32, i32), keys: u32) {
+        if let Some((pid, hwnd)) = self.target.take() {
+            // (A message not delivered yet is taken back; one being
+            // answered, its answer dropped.)
+            if let Some((id, _)) = self.waiting.take() {
+                wire.abandon(pid, id);
+            }
+            wire.send(pid, hwnd, DRAG_LEAVE, &self.payload(at, keys, Vec::new()), false);
+        }
+        self.effect = None;
+    }
+
+    /// The button came up at `at`: the target, unless it said it takes
+    /// nothing, hears Drop. Whether it was dropped on.
+    pub fn drop(mut self, wire: &mut dyn Wire, at: (i32, i32), keys: u32) -> bool {
+        let Some((pid, hwnd)) = self.target else { return false };
+        if self.effect == Some(DROPEFFECT_NONE) && self.waiting.is_none() {
+            self.leave(wire, at, keys);
+            return false;
+        }
+        match self.waiting.take() {
+            // Its DragEnter not answered yet: entered, over and dropped
+            // at once, as the shell's drop of files is.
+            Some((id, true)) => {
+                wire.abandon(pid, id);
+                let entries = std::mem::take(&mut self.entries);
+                wire.send(pid, hwnd, DROP_FILES, &self.payload(at, keys, entries), false);
+            }
+            waiting => {
+                if let Some((id, _)) = waiting {
+                    wire.abandon(pid, id);
+                }
+                wire.send(pid, hwnd, DRAG_DROP, &self.payload(at, keys, Vec::new()), false);
+            }
+        }
+        true
+    }
 }
 
 /// What Explorer's data object offers for files: CF_HDROP, and the first
@@ -604,7 +1053,13 @@ impl Drag {
     /// What the source offers, copied (once).
     fn copy(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<(ClipFormat, Vec<u8>)> {
         if self.copy.is_none() {
-            self.copy = Some(clipboard::read_object(ctx, memory, self.data));
+            let entries = clipboard::read_object(ctx, memory, self.data);
+            if trace() {
+                for (format, bytes) in &entries {
+                    eprintln!("[dragdrop] the source offers {format:?}: {} bytes", bytes.len());
+                }
+            }
+            self.copy = Some(entries);
         }
         self.copy.clone().unwrap_or_default()
     }
@@ -642,10 +1097,13 @@ impl Drag {
                 self.current = Current::Remote { pid, hwnd };
                 self.effect = effect.filter(|&e| e != NO_TARGET).unwrap_or(0) & self.allowed;
             }
+            // The shell takes files, files that are not on a disk, a
+            // picture or text (#662).
             Under::Shell => {
                 let entries = self.copy(ctx, memory);
-                self.current = if files_of(&entries).is_empty() { Current::None } else { Current::Shell };
-                self.effect = shell_effect(self.keys, self.allowed);
+                let takes = shell_takes(&entries);
+                self.current = if takes == ShellTakes::Nothing { Current::None } else { Current::Shell };
+                self.effect = shell_drop_effect(&takes, self.keys, self.allowed);
             }
         }
     }
@@ -658,7 +1116,7 @@ impl Drag {
                 let effect = send_remote(ctx, memory, pid, hwnd, DRAG_OVER, &self.payload(Vec::new()));
                 self.effect = effect.filter(|&e| e != NO_TARGET).unwrap_or(0) & self.allowed;
             }
-            Current::Shell => self.effect = shell_effect(self.keys, self.allowed),
+            Current::Shell => self.effect = shell_drop_effect(&shell_takes(self.copy.as_deref().unwrap_or_default()), self.keys, self.allowed),
         }
     }
 
@@ -724,10 +1182,18 @@ impl Drag {
                 self.effect = effect.filter(|&e| e != NO_TARGET).unwrap_or(0) & self.allowed;
             }
             Current::Shell => {
+                // The bytes of files that are not on a disk, asked for now
+                // that they are dropped (as Explorer asks).
                 let entries = self.copy(ctx, memory);
-                let effect = shell_effect(self.keys, self.allowed);
-                with_shell_drops(|drops| drops.push(ShellDrop { at: self.at, keys: self.keys, effect, entries }));
+                let effect = shell_drop_effect(&shell_takes(&entries), self.keys, self.allowed);
+                let entries = with_contents(ctx, memory, self.data, entries);
+                let id = SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if trace() {
+                    eprintln!("[dragdrop] dropped on the shell: {:?}, effect {effect:#x}", files_of(&entries));
+                }
+                with_shell_drops(|drops| drops.push(ShellDrop { id, at: self.at, keys: self.keys, effect, entries }));
                 self.effect = effect;
+                wait_for_shell(ctx, memory, id);
             }
             Current::None => {}
         }
@@ -762,6 +1228,26 @@ impl Drag {
 
 fn trace() -> bool {
     std::env::var_os("OTW_TRACE_DRAG").is_some()
+}
+
+/// Wait until the shell is done with drop `id` (with a desktop to do it:
+/// not in the headless runner), answering what is sent meanwhile.
+fn wait_for_shell(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64) {
+    if !memory.has_host() {
+        return;
+    }
+    let since = crate::win32::clock::uptime_us();
+    while !take_shell_done(id) {
+        let waited = crate::win32::clock::uptime_us().saturating_sub(since) / 1000;
+        if memory.stopping() || waited >= SHELL_WAIT_MS {
+            if trace() {
+                eprintln!("[dragdrop] the shell did not take drop {id} in {waited} ms");
+            }
+            return;
+        }
+        crate::win32::user::deliver_sent(ctx, memory);
+        memory.pump(true);
+    }
 }
 
 /// DoDragDrop(data, source, allowed effects, &effect); `source` None for
@@ -804,12 +1290,16 @@ pub fn do_drag_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, data: u32, s
         if drag.done {
             break;
         }
-        match crate::win32::user::next_raw_input(ctx, memory) {
-            Some(RawInput::Key { vk: 0x1B, down: true, .. }) => drag.escape = true,
-            Some(_) => {}
+        use crate::win32::user::Waited;
+        match crate::win32::user::next_raw_input_timed(ctx, memory, DRAG_TICK_US) {
+            Waited::Input(RawInput::Key { vk: 0x1B, down: true, .. }) => drag.escape = true,
+            Waited::Input(_) => {}
+            // The pointer rests: the target hears DragOver again (it may
+            // scroll, or change its mind), as ole32's timer has it.
+            Waited::Tick => {}
             // No more input (the program is ending, or a script ran out):
             // as if Esc were pressed; a source that goes on is cancelled.
-            None => {
+            Waited::Stopped => {
                 quiet += 1;
                 drag.escape = true;
                 if quiet > 1 || memory.stopping() {
@@ -1011,10 +1501,13 @@ pub fn snapshot_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, entries: 
 }
 
 /// The bytes of format `cf` a snapshot offers (with the text and DIB
-/// forms Windows makes of each other).
-fn snapshot_bytes(ctx: &ApiContext, object: u32, cf: u32) -> Option<Vec<u8>> {
+/// forms Windows makes of each other); FileContents: file `lindex`'s.
+fn snapshot_bytes(ctx: &ApiContext, object: u32, cf: u32, lindex: i32) -> Option<Vec<u8>> {
     let format = clipboard::format_of(ctx, cf);
     let entries = ctx.shared.borrow_mut().ext.get_mut::<Snapshots>().objects.get(&object)?.1.clone();
+    if format == ClipFormat::Named(FILE_CONTENTS.into()) {
+        return contents_of(&entries).get(usize::try_from(lindex).ok()?).map(|b| b.to_vec());
+    }
     let stored = |cf: u32| {
         let format = clipboard::format_of(ctx, cf);
         entries.iter().find(|(f, _)| *f == format).map(|(_, b)| b.clone())
@@ -1082,7 +1575,8 @@ pub fn data_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str,
         }
         "GetData" | "QueryGetData" => {
             let (cf, tymed) = layout.read_formatetc(memory, args[1]);
-            let Some(bytes) = snapshot_bytes(ctx, this, cf) else { return DV_E_FORMATETC };
+            let lindex = read_lindex(layout, memory, args[1]);
+            let Some(bytes) = snapshot_bytes(ctx, this, cf, lindex) else { return DV_E_FORMATETC };
             if tymed & TYMED_HGLOBAL == 0 {
                 return DV_E_TYMED;
             }
@@ -1211,6 +1705,8 @@ mod tests {
     struct Guest {
         bytes: Bytes,
         code: Code,
+        /// A desktop is there (the drag loop's timer runs).
+        host: bool,
     }
 
     impl GuestMemory for Guest {
@@ -1233,6 +1729,9 @@ mod tests {
         fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
             Some((self.code)(&mut self.bytes, func, args))
         }
+        fn has_host(&self) -> bool {
+            self.host
+        }
     }
 
     // The objects: an IDropSource, an IDropTarget and an IDataObject, each
@@ -1241,14 +1740,16 @@ mod tests {
     const TARGET: u32 = 0x6000;
     const DATA: u32 = 0x7000;
     const ENUM: u32 = 0x7800;
+    const STREAM: u32 = 0x7C00;
     const SOURCE_CODE: u64 = 0x9000;
     const TARGET_CODE: u64 = 0x9100;
     const DATA_CODE: u64 = 0x9200;
     const ENUM_CODE: u64 = 0x9300;
+    const STREAM_CODE: u64 = 0x9400;
 
     fn objects(memory: &mut dyn GuestMemory) {
         let size = memory.ptr_size();
-        for (object, base) in [(SOURCE, SOURCE_CODE), (TARGET, TARGET_CODE), (DATA, DATA_CODE), (ENUM, ENUM_CODE)] {
+        for (object, base) in [(SOURCE, SOURCE_CODE), (TARGET, TARGET_CODE), (DATA, DATA_CODE), (ENUM, ENUM_CODE), (STREAM, STREAM_CODE)] {
             memory.write_ptr(object, u64::from(object + 0x40)).unwrap();
             for index in 0..12 {
                 memory.write_ptr(object + 0x40 + size * index, base + u64::from(index)).unwrap();
@@ -1289,12 +1790,30 @@ mod tests {
     /// returns `drop_result`. The data object offers `files` (CF_HDROP) if
     /// given.
     fn guest(ptr: u32, log: &Log, answers: Vec<u32>, sets: u32, drop_result: u32, files: Option<Vec<u8>>, handle: u32) -> Guest {
+        let offered = files.map(|block| vec![(CF_HDROP, block)]).unwrap_or_default();
+        let handles = vec![handle; offered.len()];
+        guest_offering(ptr, log, answers, sets, drop_result, offered, Vec::new(), handles)
+    }
+
+    /// Global memory of the process for each of `offered`'s formats.
+    fn globals(ctx: &ApiContext, offered: &[(u32, Vec<u8>)]) -> Vec<u32> {
+        offered.iter().map(|(_, b)| ctx.shared.borrow_mut().heap.alloc(b.len().max(1) as u32).unwrap()).collect()
+    }
+
+    /// As [`guest`], the data object offering `offered` (format id, its
+    /// bytes, each in its global memory of `handles`) and, for
+    /// FileContents (lindex i), a stream of `streams[i]` read 5 bytes at
+    /// a time.
+    #[allow(clippy::too_many_arguments)]
+    fn guest_offering(ptr: u32, log: &Log, answers: Vec<u32>, sets: u32, drop_result: u32, offered: Vec<(u32, Vec<u8>)>, streams: Vec<Vec<u8>>, handles: Vec<u32>) -> Guest {
         let log = log.clone();
         let mut answers = answers.into_iter();
         let x64 = ptr == 8;
         let layout = OleLayout { x64 };
-        let mut enumerated = false;
+        let mut enumerated = 0;
+        let mut reading: (Vec<u8>, usize) = (Vec::new(), 0);
         let mut memory = Guest {
+            host: false,
             bytes: Bytes(Default::default(), ptr),
             code: Box::new(move |bytes, func, args| {
                 let effect_at = |args: &[u64], index: usize| args[index] as u32;
@@ -1338,36 +1857,60 @@ mod tests {
                         log.borrow_mut().push(("DragLeave", 0));
                         0
                     }
-                    // IDataObject::GetData(format, medium).
+                    // IDataObject::GetData(format, medium): FileContents
+                    // as a stream (lindex the file), the others in global
+                    // memory.
                     0x9203 => {
-                        let (cf, _) = layout.read_formatetc(bytes, args[1] as u32);
-                        match (&files, cf) {
-                            (Some(block), CF_HDROP) => {
-                                bytes.write_bytes(handle, block);
-                                layout.write_medium(bytes, args[2] as u32, 1, handle);
+                        let (cf, tymed) = layout.read_formatetc(bytes, args[1] as u32);
+                        let lindex = read_lindex(layout, bytes, args[1] as u32);
+                        match offered.iter().position(|(f, _)| *f == cf) {
+                            Some(_) if !streams.is_empty() && tymed & TYMED_ISTREAM != 0 && lindex >= 0 => {
+                                let Some(content) = streams.get(lindex as usize) else { return DV_E_FORMATETC as u64 };
+                                log.borrow_mut().push(("FileContents", lindex as u32));
+                                reading = (content.clone(), 0);
+                                layout.write_medium(bytes, args[2] as u32, TYMED_ISTREAM, STREAM);
                                 0
                             }
-                            _ => DV_E_FORMATETC as u64,
+                            Some(index) => {
+                                let at = handles[index];
+                                bytes.write_bytes(at, &offered[index].1);
+                                layout.write_medium(bytes, args[2] as u32, 1, at);
+                                0
+                            }
+                            None => DV_E_FORMATETC as u64,
                         }
                     }
                     // QueryGetData(format).
                     0x9205 => {
                         let (cf, _) = layout.read_formatetc(bytes, args[1] as u32);
-                        if files.is_some() && cf == CF_HDROP { 0 } else { DV_E_FORMATETC as u64 }
+                        if offered.iter().any(|(f, _)| *f == cf) { 0 } else { DV_E_FORMATETC as u64 }
+                    }
+                    // IStream::Read(buffer, count, &read).
+                    0x9403 => {
+                        let (content, at) = &mut reading;
+                        let n = (args[2] as usize).min(5).min(content.len() - *at);
+                        bytes.write_bytes(args[1] as u32, &content[*at..*at + n]);
+                        *at += n;
+                        if args[3] != 0 {
+                            bytes.write_u32(args[3] as u32, n as u32);
+                        }
+                        if n == 0 { 1 } else { 0 }
                     }
                     // EnumFormatEtc(direction, &enumerator).
                     0x9208 => {
                         bytes.write_ptr(args[2] as u32, u64::from(ENUM));
                         0
                     }
-                    // IEnumFORMATETC::Next(1, format, &fetched): CF_HDROP once.
+                    // IEnumFORMATETC::Next(1, format, &fetched): each
+                    // format offered once (FileContents as a stream).
                     0x9303 => {
-                        if enumerated || files.is_none() {
+                        let Some((cf, _)) = offered.get(enumerated) else {
                             bytes.write_u32(args[3] as u32, 0);
                             return 1;
-                        }
-                        enumerated = true;
-                        bytes.write_bytes(args[2] as u32, &layout.formatetc(CF_HDROP, 1));
+                        };
+                        enumerated += 1;
+                        let tymed = if streams.is_empty() { 1 } else { 1 | TYMED_ISTREAM };
+                        bytes.write_bytes(args[2] as u32, &layout.formatetc(*cf, tymed));
                         bytes.write_u32(args[3] as u32, 1);
                         0
                     }
@@ -1634,11 +2177,14 @@ mod tests {
         assert_eq!(files_of(&drops[0].entries), ["C:\\a.txt"]);
         // The source heard the move it would be.
         assert!(calls(&log).contains(&("GiveFeedback", MOVE)));
-        // Text alone is no drop on the shell.
+        // Nothing the shell takes (a format of the program's own): no drop.
         let log = Log::default();
         let ctx = process(&[]);
         publish_screen(Screen { views: Vec::new(), shell: ShellPlaces { desktop: true, ..Default::default() } });
-        let mut memory = guest(4, &log, vec![DRAGDROP_S_DROP], COPY, S_OK, None, 0);
+        let own = clipboard::id_of(&ctx, &ClipFormat::Named("application/x-qt-image".into()));
+        let offered = vec![(own, b"x".to_vec())];
+        let handles = globals(&ctx, &offered);
+        let mut memory = guest_offering(4, &log, vec![DRAGDROP_S_DROP], COPY, S_OK, offered, Vec::new(), handles);
         assert_eq!(do_drag_drop(&ctx, &mut memory, DATA, Some(SOURCE), COPY | MOVE, 0x400), DRAGDROP_S_DROP);
         assert_eq!(memory.read_u32(0x400), Some(0));
         assert!(take_shell_drops().is_empty());
@@ -1700,5 +2246,350 @@ mod tests {
         let (names, point) = clipboard::dropped_files(&memory.read_bytes(drop, size as usize).unwrap());
         assert_eq!(String::from_utf16_lossy(&names[0]), "C:\\My Documents\\Zażółć.txt");
         assert_eq!(point, (30, 20), "in its client area");
+    }
+
+    /// The formats Firefox 146 offered for its logo dragged in a VM
+    /// (#662): its picture, the file it makes for it (CF_HDROP), and the
+    /// same as a file that is not on a disk.
+    fn firefox_picture(ctx: &ApiContext, with_file: bool) -> Vec<(ClipFormat, Vec<u8>)> {
+        let png = Virtual { name: "logo.png".into(), dir: false, size: Some(9), written: None };
+        let mut entries = vec![
+            (ClipFormat::Named("text/x-moz-url".into()), "about:logo".encode_utf16().flat_map(u16::to_le_bytes).collect()),
+            (ClipFormat::Named(FILE_DESCRIPTOR_W.into()), file_group_descriptor(&[png])),
+            (ClipFormat::Named("UniformResourceLocatorW".into()), "about:logo\0".encode_utf16().flat_map(u16::to_le_bytes).collect()),
+            (ClipFormat::Named("HTML Format".into()), b"Version:0.9".to_vec()),
+            (ClipFormat::Standard(clipboard::CF_UNICODETEXT), "about:logo\0".encode_utf16().flat_map(u16::to_le_bytes).collect()),
+            (ClipFormat::Named("PNG".into()), b"\x89PNG....".to_vec()),
+            (ClipFormat::Standard(clipboard::CF_DIB), vec![0; 48]),
+        ];
+        if with_file {
+            entries.push((ClipFormat::Standard(CF_HDROP), clipboard::dropfiles(&["C:\\Users\\a\\AppData\\Local\\Temp\\logo.png"], (0, 0), true)));
+            entries.push((ClipFormat::Named("Preferred DropEffect".into()), DROPEFFECT_MOVE.to_le_bytes().to_vec()));
+        }
+        let _ = ctx;
+        entries
+    }
+
+    #[test]
+    fn the_shell_takes_files_then_files_not_on_a_disk_then_a_picture_then_text() {
+        let ctx = process(&[]);
+        let all = COPY | MOVE | DROPEFFECT_LINK;
+        // Firefox's picture: its file first, moved from where Firefox
+        // made it (as Explorer takes it).
+        let takes = shell_takes(&firefox_picture(&ctx, true));
+        assert_eq!(takes, ShellTakes::Files(vec!["C:\\Users\\a\\AppData\\Local\\Temp\\logo.png".into()]));
+        assert_eq!(shell_drop_effect(&takes, 0, all), MOVE);
+        // Without it: the file that is not on a disk, copied (the source
+        // keeps it), whatever the keys.
+        let takes = shell_takes(&firefox_picture(&ctx, false));
+        assert_eq!(takes, ShellTakes::Virtual(vec![Virtual { name: "logo.png".into(), dir: false, size: Some(9), written: None }]));
+        assert_eq!(shell_drop_effect(&takes, 0, all), COPY);
+        assert_eq!(shell_drop_effect(&takes, MK_SHIFT, all), COPY);
+        assert_eq!(shell_drop_effect(&takes, 0, MOVE), 0, "a source that only lets it be moved");
+        // A picture alone.
+        let dib = vec![(ClipFormat::Standard(clipboard::CF_DIB), vec![0; 48])];
+        assert_eq!(shell_takes(&dib), ShellTakes::Picture);
+        // Firefox's selected text: its Unicode text (not the HTML).
+        let text: Vec<u8> = "The Beast continued its studies\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let selection = vec![
+            (ClipFormat::Named("text/_moz_htmlcontext".into()), b"<html>".to_vec()),
+            (ClipFormat::Named("HTML Format".into()), b"Version:0.9".to_vec()),
+            (ClipFormat::Standard(clipboard::CF_UNICODETEXT), text),
+            (ClipFormat::Standard(clipboard::CF_TEXT), b"The Beast continued its studies\0".to_vec()),
+        ];
+        let takes = shell_takes(&selection);
+        assert_eq!(takes, ShellTakes::Text("The Beast continued its studies".into()));
+        assert_eq!(shell_drop_effect(&takes, 0, COPY | MOVE), COPY, "copied: the program keeps its text");
+        // ANSI text alone; blank text is nothing.
+        assert_eq!(shell_takes(&[(ClipFormat::Standard(clipboard::CF_TEXT), b"caf\xe9\0".to_vec())]), ShellTakes::Text("caf\u{e9}".into()));
+        assert_eq!(shell_takes(&[(ClipFormat::Standard(clipboard::CF_TEXT), b"  \r\n\0".to_vec())]), ShellTakes::Nothing);
+        assert_eq!(shell_drop_effect(&ShellTakes::Nothing, 0, all), 0);
+    }
+
+    #[test]
+    fn a_file_group_descriptor_names_files_and_folders_in_either_form() {
+        let files = vec![
+            Virtual { name: "Album".into(), dir: true, size: None, written: None },
+            Virtual { name: "Album\\Zażółć.png".into(), dir: false, size: Some(5_000_000_000), written: Some(0x01DB_0000_1234_5678) },
+        ];
+        let bytes = file_group_descriptor(&files);
+        assert_eq!(bytes.len(), 4 + 2 * 592);
+        assert_eq!(virtual_files(&[(ClipFormat::Named(FILE_DESCRIPTOR_W.into()), bytes)]), files);
+        // FILEGROUPDESCRIPTORA: FD_FILESIZE alone, the name in the code page.
+        let mut ansi = 1u32.to_le_bytes().to_vec();
+        let mut d = vec![0u8; 332];
+        d[0..4].copy_from_slice(&FD_FILESIZE.to_le_bytes());
+        d[68..72].copy_from_slice(&42u32.to_le_bytes());
+        d[72..80].copy_from_slice(b"note.txt");
+        ansi.extend_from_slice(&d);
+        assert_eq!(virtual_files(&[(ClipFormat::Named(FILE_DESCRIPTOR_A.into()), ansi)]), [Virtual { name: "note.txt".into(), dir: false, size: Some(42), written: None }]);
+        // Cut short: the files that are whole.
+        let short = file_group_descriptor(&files)[..4 + 592 + 10].to_vec();
+        assert_eq!(virtual_files(&[(ClipFormat::Named(FILE_DESCRIPTOR_W.into()), short)]).len(), 1);
+        assert!(virtual_files(&[]).is_empty());
+    }
+
+    #[test]
+    fn text_dragged_onto_the_shell_is_copied_there() {
+        // Text selected in a program and dragged over the desktop: the
+        // copy pointer, and the text handed to the shell.
+        let log = Log::default();
+        let ctx = process(&moves(1));
+        publish_screen(Screen { views: Vec::new(), shell: ShellPlaces { desktop: true, ..Default::default() } });
+        let text: Vec<u8> = "hello\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let offered = vec![(clipboard::CF_UNICODETEXT, text)];
+        let handles = globals(&ctx, &offered);
+        let mut memory = guest_offering(4, &log, vec![S_OK, DRAGDROP_S_DROP], COPY, S_OK, offered, Vec::new(), handles);
+        assert_eq!(do_drag_drop(&ctx, &mut memory, DATA, Some(SOURCE), COPY | MOVE, 0x400), DRAGDROP_S_DROP);
+        assert_eq!(memory.read_u32(0x400), Some(COPY));
+        assert!(calls(&log).contains(&("GiveFeedback", COPY)));
+        let drops = take_shell_drops();
+        assert_eq!(drops.len(), 1);
+        assert_eq!(shell_takes(&drops[0].entries), ShellTakes::Text("hello".into()));
+        assert_eq!(drops[0].effect, COPY);
+    }
+
+    #[test]
+    fn files_not_on_a_disk_are_read_from_the_sources_streams_when_dropped() {
+        // FileGroupDescriptorW and FileContents (a stream for each file, as
+        // Firefox gives a picture): at the drop each file's bytes are read
+        // (a folder has none), in the descriptor's order.
+        let log = Log::default();
+        let ctx = process(&moves(1));
+        publish_screen(Screen { views: Vec::new(), shell: ShellPlaces { desktop: true, ..Default::default() } });
+        let files = vec![
+            Virtual { name: "a.png".into(), dir: false, size: Some(12), written: None },
+            Virtual { name: "Album".into(), dir: true, size: None, written: None },
+            Virtual { name: "Album\\b.txt".into(), dir: false, size: None, written: None },
+        ];
+        let descriptor = clipboard::id_of(&ctx, &ClipFormat::Named(FILE_DESCRIPTOR_W.into()));
+        let contents = clipboard::id_of(&ctx, &ClipFormat::Named(FILE_CONTENTS.into()));
+        let offered = vec![(descriptor, file_group_descriptor(&files)), (contents, b"nothing".to_vec())];
+        let streams = vec![b"PNG bytes and more past its size".to_vec(), Vec::new(), b"text in b".to_vec()];
+        let handles = globals(&ctx, &offered);
+        let mut memory = guest_offering(4, &log, vec![S_OK, DRAGDROP_S_DROP], COPY, S_OK, offered, streams, handles);
+        assert_eq!(do_drag_drop(&ctx, &mut memory, DATA, Some(SOURCE), COPY | MOVE, 0x400), DRAGDROP_S_DROP);
+        assert_eq!(memory.read_u32(0x400), Some(COPY));
+        let drops = take_shell_drops();
+        assert_eq!(drops.len(), 1);
+        assert_eq!(contents_of(&drops[0].entries), [&b"PNG bytes an"[..], b"", b"text in b"], "as long as the descriptor says");
+        let asked: Vec<u32> = calls(&log).iter().filter(|c| c.0 == "FileContents").map(|c| c.1).collect();
+        assert_eq!(asked, [0, 2], "not asked for the folder");
+        // A target in another program gets each file by its index.
+        let object = snapshot_object(&ctx, &mut memory, drops[0].entries.clone());
+        let layout = OleLayout { x64: false };
+        let mut format = layout.formatetc(contents, TYMED_HGLOBAL);
+        format[12..16].copy_from_slice(&2u32.to_le_bytes());
+        memory.write_bytes(0x3800, &format).unwrap();
+        assert_eq!(data_method(&ctx, &mut memory, "GetData", &[object, 0x3800, 0x3900]), S_OK);
+        let handle = memory.read_u32(0x3904).unwrap();
+        assert_eq!(memory.read_bytes(handle, 9).unwrap(), b"text in b");
+        format[12..16].copy_from_slice(&7u32.to_le_bytes());
+        memory.write_bytes(0x3800, &format).unwrap();
+        assert_eq!(data_method(&ctx, &mut memory, "GetData", &[object, 0x3800, 0x3900]), DV_E_FORMATETC);
+    }
+
+    #[test]
+    fn the_shell_says_when_it_is_done_with_a_drop() {
+        assert!(!take_shell_done(41));
+        shell_drop_done(41);
+        assert!(take_shell_done(41));
+        assert!(!take_shell_done(41), "taken once");
+        // Without a desktop the source does not wait for it.
+        let ctx = process(&[]);
+        let mut memory = guest(4, &Log::default(), vec![], COPY, S_OK, None, 0);
+        let since = crate::win32::clock::uptime_us();
+        wait_for_shell(&ctx, &mut memory, 42);
+        assert!(crate::win32::clock::uptime_us() - since < 1_000_000);
+    }
+
+    #[test]
+    fn while_the_pointer_rests_the_drag_goes_on_every_50_ms() {
+        // With a desktop and no input, ole32's timer: each tick asks the
+        // source and tells the target DragOver again.
+        let log = Log::default();
+        let ctx = process(&[]);
+        let mut memory = guest(4, &log, vec![S_OK, S_OK, S_OK, DRAGDROP_S_DROP], COPY, S_OK, None, 0);
+        memory.host = true;
+        let since = crate::win32::clock::uptime_us();
+        assert_eq!(drag(&ctx, &mut memory, COPY), (DRAGDROP_S_DROP, COPY));
+        let took = crate::win32::clock::uptime_us() - since;
+        let names: Vec<&str> = calls(&log).iter().map(|c| c.0).collect();
+        assert_eq!(names.iter().filter(|n| **n == "QueryContinueDrag").count(), 4);
+        assert_eq!(names.iter().filter(|n| **n == "DragOver").count(), 3);
+        assert_eq!(names.last(), Some(&"Drop"));
+        assert!(took >= 3 * DRAG_TICK_US - 5_000, "three ticks: {took} us");
+    }
+
+    /// The wire as a test sees it: what was sent, the answers to give.
+    #[derive(Default)]
+    struct FakeWire {
+        sent: Vec<(u32, u32, u32, Payload, bool)>,
+        answers: std::collections::HashMap<u64, u32>,
+        abandoned: Vec<u64>,
+        dead: Vec<u32>,
+    }
+
+    impl Wire for FakeWire {
+        fn send(&mut self, pid: u32, hwnd: u32, message: u32, payload: &Payload, answered: bool) -> u64 {
+            self.sent.push((pid, hwnd, message, payload.clone(), answered));
+            self.sent.len() as u64
+        }
+        fn answer(&mut self, id: u64) -> Option<u32> {
+            self.answers.remove(&id)
+        }
+        fn alive(&mut self, pid: u32) -> bool {
+            !self.dead.contains(&pid)
+        }
+        fn abandon(&mut self, _pid: u32, id: u64) {
+            self.abandoned.push(id);
+        }
+    }
+
+    impl FakeWire {
+        fn messages(&self) -> Vec<(u32, u32)> {
+            self.sent.iter().map(|s| (s.1, s.2)).collect()
+        }
+        /// The last message sent is answered `effect`.
+        fn answer_last(&mut self, effect: u32) {
+            self.answers.insert(self.sent.len() as u64, effect);
+        }
+    }
+
+    #[test]
+    fn the_shells_drag_tells_the_program_under_the_pointer_and_shows_its_answer() {
+        let mut wire = FakeWire::default();
+        let entries = file_entries(&["C:\\a.txt"]);
+        let mut out = Outgoing::new(entries.clone(), COPY | MOVE | DROPEFFECT_LINK);
+        let program = Some((7, 0x40));
+        // Over the program: DragEnter with the files; not known yet.
+        assert!(!out.step(&mut wire, (10, 10), MK_LBUTTON, program, 0));
+        assert_eq!(wire.messages(), [(0x40, DRAG_ENTER)]);
+        assert_eq!(wire.sent[0].3.entries, entries);
+        assert!(wire.sent[0].4, "answered");
+        assert_eq!(out.effect(), None);
+        // Moves while it has not answered: nothing more sent.
+        out.step(&mut wire, (12, 10), MK_LBUTTON, program, 1_000);
+        assert_eq!(wire.sent.len(), 1);
+        // It answers copy: the effect, and the move told with DragOver.
+        wire.answer_last(COPY);
+        assert!(out.step(&mut wire, (14, 10), MK_LBUTTON, program, 2_000));
+        assert_eq!(out.effect(), Some(COPY));
+        assert_eq!(wire.messages()[1], (0x40, DRAG_OVER));
+        assert_eq!((wire.sent[1].3.at, wire.sent[1].3.entries.len()), ((14, 10), 0));
+        // It answers that it takes nothing there now (NO_TARGET): none.
+        wire.answer_last(NO_TARGET);
+        assert!(out.step(&mut wire, (14, 10), MK_LBUTTON, program, 3_000));
+        assert_eq!(out.effect(), Some(DROPEFFECT_NONE));
+        assert_eq!(wire.sent.len(), 2, "the pointer rests: nothing until the timer");
+        // The pointer rests: DragOver again after 50 ms; Ctrl pressed: at once.
+        out.step(&mut wire, (14, 10), MK_LBUTTON, program, 2_000 + DRAG_TICK_US);
+        assert_eq!(wire.messages()[2], (0x40, DRAG_OVER));
+        wire.answer_last(MOVE);
+        out.step(&mut wire, (14, 10), MK_LBUTTON | MK_CONTROL, program, 2_000 + DRAG_TICK_US + 10);
+        assert_eq!(out.effect(), Some(MOVE));
+        assert_eq!((wire.messages()[3], wire.sent[3].3.keys), ((0x40, DRAG_OVER), MK_LBUTTON | MK_CONTROL));
+        // Off to another program's window: DragLeave (not waited for), the
+        // DragOver awaited given up, DragEnter there.
+        assert!(out.step(&mut wire, (300, 10), MK_LBUTTON, Some((8, 0x80)), 200_000));
+        assert_eq!(wire.messages()[4..], [(0x40, DRAG_LEAVE), (0x80, DRAG_ENTER)]);
+        assert!(!wire.sent[4].4);
+        assert_eq!(wire.abandoned, [4]);
+        assert_eq!(out.target(), Some((8, 0x80)));
+        // Dropped there once it said copy: Drop.
+        wire.answer_last(COPY);
+        out.step(&mut wire, (300, 10), MK_LBUTTON, Some((8, 0x80)), 201_000);
+        assert!(out.drop(&mut wire, (300, 10), 0));
+        assert_eq!(wire.messages().last(), Some(&(0x80, DRAG_DROP)));
+    }
+
+    #[test]
+    fn a_program_that_refuses_or_does_not_answer_takes_nothing() {
+        let entries = file_entries(&["C:\\a.txt"]);
+        // It refused: let go of with DragLeave, no Drop.
+        let mut wire = FakeWire::default();
+        let mut out = Outgoing::new(entries.clone(), COPY);
+        out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), 0);
+        wire.answer_last(NO_TARGET);
+        out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), 1_000);
+        assert_eq!(out.effect(), Some(DROPEFFECT_NONE));
+        assert!(!out.drop(&mut wire, (10, 10), 0));
+        assert_eq!(wire.messages(), [(0x40, DRAG_ENTER), (0x40, DRAG_LEAVE)]);
+        // Dropped before it answered DragEnter: that is taken back and the
+        // files arrive all at once.
+        let mut wire = FakeWire::default();
+        let mut out = Outgoing::new(entries.clone(), COPY);
+        out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), 0);
+        assert!(out.drop(&mut wire, (10, 10), 0));
+        assert_eq!(wire.messages(), [(0x40, DRAG_ENTER), (0x40, DROP_FILES)]);
+        assert_eq!((wire.abandoned.clone(), wire.sent[1].3.entries.clone()), (vec![1], entries.clone()));
+        // A program that ended, or did not answer in time: nothing.
+        let mut wire = FakeWire::default();
+        let mut out = Outgoing::new(entries.clone(), COPY);
+        out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), 0);
+        wire.dead.push(7);
+        assert!(out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), 1_000));
+        assert_eq!((out.effect(), wire.abandoned.clone()), (Some(DROPEFFECT_NONE), vec![1]));
+        let mut wire = FakeWire::default();
+        let mut out = Outgoing::new(entries, COPY);
+        out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), 0);
+        out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), REMOTE_WAIT_MS * 1000 - 1);
+        assert_eq!(out.effect(), None, "still waiting");
+        out.step(&mut wire, (10, 10), MK_LBUTTON, Some((7, 0x40)), REMOTE_WAIT_MS * 1000);
+        assert_eq!(out.effect(), Some(DROPEFFECT_NONE));
+        // Off every program: it left, and no effect to show.
+        out.step(&mut wire, (10, 10), MK_LBUTTON, None, REMOTE_WAIT_MS * 1000 + 1);
+        assert_eq!((out.effect(), out.target()), (None, None));
+        assert_eq!(wire.messages().last(), Some(&(0x40, DRAG_LEAVE)));
+    }
+
+    #[test]
+    fn the_shells_drag_as_the_program_hears_it_runs_its_target() {
+        // The target's side of an Outgoing drag: DragEnter, DragOver,
+        // Drop of the shell's files on a registered target.
+        let log = Log::default();
+        let ctx = process(&[]);
+        let mut memory = guest(4, &log, vec![], COPY, S_OK, None, 0);
+        assert_eq!(register(&ctx, &mut memory, 0x40, TARGET), S_OK);
+        let mut wire = FakeWire::default();
+        let mut out = Outgoing::new(file_entries(&["C:\\a.txt"]), COPY | MOVE);
+        let serve_last = |wire: &mut FakeWire, memory: &mut Guest| {
+            let (_, hwnd, message, payload, _) = wire.sent.last().unwrap().clone();
+            let bytes = payload.encode();
+            memory.write_bytes(0x3000, &bytes).unwrap();
+            serve(&ctx, memory, hwnd, message, bytes.len() as u32, 0x3000)
+        };
+        out.step(&mut wire, (40, 40), MK_LBUTTON, Some((7, 0x40)), 0);
+        let answer = serve_last(&mut wire, &mut memory);
+        wire.answer_last(answer);
+        out.step(&mut wire, (45, 45), MK_LBUTTON, Some((7, 0x40)), 1_000);
+        assert_eq!(out.effect(), Some(COPY));
+        let answer = serve_last(&mut wire, &mut memory);
+        wire.answer_last(answer);
+        out.step(&mut wire, (45, 45), MK_LBUTTON, Some((7, 0x40)), 2_000);
+        assert!(out.drop(&mut wire, (45, 45), 0));
+        serve_last(&mut wire, &mut memory);
+        assert_eq!(calls(&log).iter().map(|c| c.0).collect::<Vec<_>>(), ["DragEnter", "DragOver", "Drop"]);
+    }
+
+    #[test]
+    fn a_picture_offered_as_a_file_too_is_not_read_from_its_stream() {
+        // Firefox gives its picture both as a file it made (CF_HDROP) and
+        // as one not on a disk: the shell takes the file, so its stream is
+        // not read.
+        let log = Log::default();
+        let ctx = process(&moves(1));
+        publish_screen(Screen { views: Vec::new(), shell: ShellPlaces { desktop: true, ..Default::default() } });
+        let files = vec![Virtual { name: "Untitled.png".into(), dir: false, size: Some(4), written: None }];
+        let descriptor = clipboard::id_of(&ctx, &ClipFormat::Named(FILE_DESCRIPTOR_W.into()));
+        let contents = clipboard::id_of(&ctx, &ClipFormat::Named(FILE_CONTENTS.into()));
+        let temp = "C:\\Users\\a\\AppData\\Local\\Temp\\Untitled.png";
+        let offered = vec![(descriptor, file_group_descriptor(&files)), (contents, Vec::new()), (CF_HDROP, clipboard::dropfiles(&[temp], (0, 0), true))];
+        let handles = globals(&ctx, &offered);
+        let mut memory = guest_offering(4, &log, vec![S_OK, DRAGDROP_S_DROP], COPY, S_OK, offered, vec![b"\x89PNG".to_vec()], handles);
+        assert_eq!(do_drag_drop(&ctx, &mut memory, DATA, Some(SOURCE), COPY | MOVE, 0x400), DRAGDROP_S_DROP);
+        let drops = take_shell_drops();
+        assert_eq!(shell_takes(&drops[0].entries), ShellTakes::Files(vec![temp.into()]));
+        assert!(!calls(&log).iter().any(|c| c.0 == "FileContents"));
     }
 }

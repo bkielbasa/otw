@@ -26,7 +26,9 @@ pub mod capture;
 pub mod centre;
 pub mod clock;
 mod compressed;
+mod conflict;
 mod dragfiles;
+pub use dragfiles::FileDrop;
 pub mod datetime;
 pub mod display;
 pub mod edit;
@@ -392,6 +394,8 @@ enum DialogKind {
     /// A screenshot's "Save as...": where to (#504); the markup window's
     /// picture (a PNG) rather than the file's, when it is one (#615).
     SaveAs { from: VolPath, edit: Edit, picture: Option<Vec<u8>> },
+    /// "Replace or Skip Files": files in the way of a copy or move (#664).
+    Conflict(Box<conflict::Ask>),
 }
 
 struct Dialog {
@@ -588,9 +592,9 @@ pub struct Shell {
     /// Items pressed in the folder window or on the desktop, perhaps
     /// being dragged (#517).
     file_drag: Option<dragfiles::FileDrag>,
-    /// Files dropped on programs' windows, for the desktop to hand over:
-    /// where, the key state, their paths.
-    file_drops: Vec<((i32, i32), u32, Vec<String>)>,
+    /// Files dropped on programs' windows, for the desktop to hand over
+    /// (and drags that left one, #665).
+    file_drops: Vec<FileDrop>,
     /// The session clipboard's change that holds the shell's own Cut or
     /// Copy (`clip`), #518.
     clip_sequence: u32,
@@ -679,10 +683,11 @@ enum Pending {
 enum Elevated {
     Delete(VolPath),
     Create { place: Place, folder: bool },
-    Paste(Place),
     /// Compress these items into a ZIP file beside them.
     Compress(Vec<VolPath>),
     Extract(ExtractRequest),
+    /// A copy or move (a drag, a drop, a paste) into a folder (#664).
+    Transfer(Box<dragfiles::Transfer>),
 }
 
 /// The folders the shell shows (volume paths): the user's desktop and the
@@ -1249,8 +1254,23 @@ impl Shell {
             return self.denied(path, op);
         }
         let name = path.last().cloned().unwrap_or_else(|| "C:\\".into());
-        let text = format!("Access is denied.\n\nYou'll need to provide administrator permission to change {guest}.\n\nContinue?");
-        self.dialog = Some(self.make_dialog(&name, &text, DialogKind::Confirm(Confirmed::Elevate(retry, guest))));
+        // As Explorer words it: the folder written to, or the item.
+        let folder = || volume.parent(path).map(|parent| volume.title(&parent)).unwrap_or_else(|| name.clone());
+        let (title, text) = match (&retry, op) {
+            (Elevated::Transfer(request), FileOp::Write) => {
+                let verb = if request.cut { "move" } else { "copy" };
+                ("Destination Folder Access Denied", format!("You'll need to provide administrator permission to {verb} to this folder\n\n{}", folder()))
+            }
+            (Elevated::Transfer(_), _) => ("File Access Denied", format!("You'll need to provide administrator permission to move this file\n\n{name}")),
+            (Elevated::Create { folder: true, .. }, _) => ("Destination Folder Access Denied", format!("You'll need to provide administrator permission to create a folder here\n\n{}", folder())),
+            (Elevated::Create { .. }, _) => ("Destination Folder Access Denied", format!("You'll need to provide administrator permission to create a file here\n\n{}", folder())),
+            (Elevated::Delete(_), _) => {
+                let what = if volume.is_dir(path) { "folder" } else { "file" };
+                (if what == "folder" { "Folder Access Denied" } else { "File Access Denied" }, format!("You'll need to provide administrator permission to delete this {what}\n\n{name}"))
+            }
+            _ => ("Destination Folder Access Denied", format!("You'll need to provide administrator permission to change {guest}")),
+        };
+        self.dialog = Some(self.make_dialog(title, &text, DialogKind::Confirm(Confirmed::Elevate(retry, guest))));
         true
     }
 
@@ -1260,9 +1280,9 @@ impl Shell {
         match operation {
             Elevated::Delete(path) => self.delete_confirmed(path),
             Elevated::Create { place, folder } => self.create(place, folder),
-            Elevated::Paste(place) => self.paste(place),
             Elevated::Compress(items) => self.compress(items),
             Elevated::Extract(request) => self.extract(request),
+            Elevated::Transfer(request) => self.transfer(*request),
         }
         self.acting = saved;
     }
@@ -1896,7 +1916,9 @@ impl Shell {
     }
 
     fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
-        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
+        let width = if let DialogKind::Conflict(ask) = &kind {
+            ask.width()
+        } else if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
             440
         } else if text_width(&bytes(text)) > 600 {
             420
@@ -1907,6 +1929,7 @@ impl Shell {
         let extra = match &kind {
             DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } => 34,
             DialogKind::ChooseUrl(chooser) => chooser.extra_height(),
+            DialogKind::Conflict(ask) => ask.extra_height(),
             _ => 0,
         };
         let height = 3 + CAPTION + 16 + lines.len() as i32 * 15 + extra + 14 + 23 + 12 + 3;
@@ -2583,23 +2606,21 @@ impl Shell {
             return;
         };
         if !self.clip_is_ours() {
-            return self.paste_files(place, dir);
+            return self.paste_files(dir);
         }
         // Copied from inside a ZIP file: extracted here.
         if let Some(Clip { paths, zip: Some(zip), .. }) = &self.clip {
             let (zip, paths) = (zip.clone(), paths.clone());
             return self.extract_items(zip, &paths, dir);
         }
-        let Some(clip) = self.clip.take() else {
+        let Some(clip) = &self.clip else {
             return;
         };
-        let done = self.transfer(&clip.paths, clip.cut, dir, Some(place));
-        if clip.cut && done {
-            // Moved: the clipboard no longer offers them (as Explorer).
-            self.clip_sequence = clipboard().replace_from_shell(Vec::new());
-        } else {
-            self.clip = Some(clip);
-        }
+        // Moved: the clipboard no longer offers them (as Explorer), once
+        // they all went.
+        let done = if clip.cut { conflict::Done::EmptyClipboard } else { conflict::Done::Nothing };
+        let sources = clip.paths.iter().cloned().map(dragfiles::Incoming::Path).collect();
+        self.transfer(dragfiles::Transfer { sources, cut: clip.cut, dir, done, drop: None });
     }
 
     fn properties(&mut self, place: Place) {
@@ -3575,13 +3596,15 @@ impl Shell {
     }
 
     fn dialog_buttons(dialog: &Dialog) -> Vec<(DialogButton, Rect)> {
-        let labels: &[DialogButton] = match dialog.kind {
+        let labels: &[DialogButton] = match &dialog.kind {
             DialogKind::Message => &[DialogButton::Ok],
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
             DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_) => &[DialogButton::Ok, DialogButton::Cancel],
             DialogKind::Prompt(_) | DialogKind::Hung(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
             DialogKind::Stopped => &[DialogButton::Choice(0)],
             DialogKind::Overwrite => &[DialogButton::Replace, DialogButton::Skip, DialogButton::ReplaceAll, DialogButton::Cancel],
+            DialogKind::Conflict(ask) if ask.compare.is_some() => &[DialogButton::Ok, DialogButton::Cancel],
+            DialogKind::Conflict(_) => &[DialogButton::Cancel],
         };
         let width = match &dialog.kind {
             DialogKind::Prompt(request) => request
@@ -3592,12 +3615,14 @@ impl Shell {
                 .unwrap_or(75)
                 .max(75),
             DialogKind::Hung(_) | DialogKind::Stopped => 140,
+            // Continue, with the shield.
+            DialogKind::Confirm(Confirmed::Elevate(..)) => 100,
             _ => 75,
         };
         let r = dialog.rect;
         let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_) | DialogKind::Conflict(_) | DialogKind::Confirm(Confirmed::Elevate(..))) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -3685,6 +3710,11 @@ impl Shell {
         match (button, &dialog.kind) {
             (DialogButton::Ok, DialogKind::Extract { .. }) => "E&xtract".into(),
             (DialogButton::Ok, DialogKind::SaveAs { .. }) => "&Save".into(),
+            (DialogButton::Ok, DialogKind::Conflict(_)) => "&Continue".into(),
+            // Explorer's "Access Denied": Continue (with the shield) asks
+            // for an administrator.
+            (DialogButton::Yes, DialogKind::Confirm(Confirmed::Elevate(..))) => "&Continue".into(),
+            (DialogButton::No, DialogKind::Confirm(Confirmed::Elevate(..))) => "Cancel".into(),
             (DialogButton::Ok, _) => "OK".into(),
             (DialogButton::Replace, _) => "&Replace".into(),
             (DialogButton::ReplaceAll, _) => "Replace &all".into(),
@@ -3889,6 +3919,9 @@ impl Shell {
         if self.text_box_press(x, y, button, TextAt::Dialog) {
             return PointerOutcome::Handled;
         }
+        if button == Button::Left && self.conflict_press(x, y) {
+            return PointerOutcome::Handled;
+        }
         if let (Some(dialog), Button::Left) = (&mut self.dialog, button) {
             // A program of the URL chooser's, or its check box (a double
             // click on a program: OK).
@@ -3935,7 +3968,7 @@ impl Shell {
                         DialogKind::Message => DialogButton::Ok,
                         DialogKind::Prompt(_) | DialogKind::Hung(_) => DialogButton::Choice(1),
                         DialogKind::Stopped => DialogButton::Choice(0),
-                        DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_) => DialogButton::Cancel,
+                        DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_) | DialogKind::Conflict(_) => DialogButton::Cancel,
                         _ => DialogButton::No,
                     };
                     self.dialog_choice(cancel);
@@ -4486,6 +4519,13 @@ impl Shell {
         if self.speaker_wheel(x, y, lines) {
             return true;
         }
+        // The files in the way, compared.
+        if let Some(Dialog { kind: DialogKind::Conflict(ask), rect, .. }) = &mut self.dialog {
+            if rect.contains(x, y) {
+                ask.wheel(lines);
+                return true;
+            }
+        }
         // The clock's panel: the months.
         if self.quick.as_mut().is_some_and(|q| q.wheel(x, y, lines)) {
             return true;
@@ -4562,6 +4602,20 @@ impl Shell {
             (DialogKind::Extract { zip, edit }, DialogButton::Ok) => {
                 let dest = compressed::parse_location(&edit.text);
                 self.extract(ExtractRequest { zip, pick: None, dest, after: After::Explore });
+            }
+            (DialogKind::Conflict(ask), DialogButton::Ok) => {
+                if ask.can_continue() {
+                    self.conflict_answered(*ask, None);
+                } else {
+                    // Continue waits for a choice for every file.
+                    self.show_conflict(*ask);
+                }
+            }
+            // Cancelled: nothing done; a program's drop is let go of.
+            (DialogKind::Conflict(ask), _) => {
+                if let Some(id) = ask.op.drop {
+                    crate::win32::dragdrop::shell_drop_done(id);
+                }
             }
             (DialogKind::Overwrite, choice) => self.answer_job(match choice {
                 DialogButton::Replace => archive::Answer::Replace,
@@ -4683,6 +4737,9 @@ impl Shell {
                 return true;
             }
         }
+        if self.conflict_key(key) {
+            return true;
+        }
         if let Some(dialog) = &mut self.dialog {
             let choice = match (&mut dialog.kind, key) {
                 (DialogKind::Hung(_), Key::Enter | Key::Escape) => Some(DialogButton::Choice(1)),
@@ -4710,6 +4767,7 @@ impl Shell {
                 (DialogKind::Confirm(_), Key::Char('y') | Key::Char('Y')) => {
                     Some(DialogButton::Yes)
                 }
+                (DialogKind::Confirm(Confirmed::Elevate(..)), Key::Char('c') | Key::Char('C')) => Some(DialogButton::Yes),
                 (DialogKind::Run(run), key) => (!run.key(key, mods)).then_some(DialogButton::Cancel),
                 _ => None,
             };
@@ -5652,27 +5710,36 @@ impl Shell {
         if let DialogKind::ChooseUrl(chooser) = &dialog.kind {
             self.paint_url_chooser(p, dialog, chooser);
         }
+        if let DialogKind::Conflict(ask) = &dialog.kind {
+            let (left, top, right) = Self::chooser_area(dialog);
+            ask.paint(p, left, top, right);
+        }
         for (index, (button, rect)) in Self::dialog_buttons(dialog).into_iter().enumerate() {
             let label = bytes(&Self::button_label(dialog, button));
             let label = label.as_slice();
-            // The default button is the accent; the others are quiet.
-            let (fill, text) = if index == 0 {
+            // The default button is the accent; the others are quiet (a
+            // Continue that waits for choices, greyed).
+            let waiting = matches!(&dialog.kind, DialogKind::Conflict(ask) if button == DialogButton::Ok && !ask.can_continue());
+            let default = index == 0 && !matches!(&dialog.kind, DialogKind::Conflict(ask) if ask.compare.is_none());
+            let (fill, text) = if waiting {
+                (theme::RAISED, theme::TEXT_DISABLED)
+            } else if default {
                 (theme::ACCENT_STRONG, 0xFFFFFF)
             } else {
                 (theme::RAISED, theme::TEXT)
             };
-            if index == 0 {
+            if default && !waiting {
                 theme::rounded(p, rect, 4, fill);
             } else {
                 theme::rounded_box(p, rect, 4, fill, theme::BORDER);
             }
             let width = text_width(label);
-            p.mnemonic_text(
-                rect.left + (rect.width() - width) / 2,
-                rect.top + 5,
-                label,
-                text,
-            );
+            let mut x = rect.left + (rect.width() - width) / 2;
+            if matches!(&dialog.kind, DialogKind::Confirm(Confirmed::Elevate(..))) && button == DialogButton::Yes {
+                icons::draw(p, &icons::builtin(Builtin::Shield), rect.left + 8, rect.top + (rect.height() - 16) / 2, 16, false);
+                x = rect.left + 28 + (rect.width() - 28 - 6 - width) / 2;
+            }
+            p.mnemonic_text(x, rect.top + 5, label, text);
         }
         // The Run dialog's suggestions, over what is under its box.
         if let DialogKind::Run(run) = &dialog.kind {

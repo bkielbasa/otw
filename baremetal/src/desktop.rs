@@ -816,11 +816,16 @@ impl Desktop {
         for drop in otw_vm::win32::dragdrop::take_shell_drops() {
             self.dirty |= self.shell.drop_from_program(&drop);
         }
-        for (at, keys, paths) in self.shell.take_file_drops() {
-            if let Some((pid, hwnd)) = otw_vm::win32::published::window_at(&self.views, at.0, at.1) {
-                let names: Vec<&str> = paths.iter().map(String::as_str).collect();
-                otw_vm::win32::dragdrop::send_files(pid, hwnd, at, keys, &names);
-            }
+        // While the shell drags files, the program window under the
+        // pointer hears of it, and its answer is the pointer (#665).
+        if self.shell.dragging_files() {
+            let (x, y) = self.input.pointer;
+            let under = if self.over_program(x, y) { otw_vm::win32::published::window_at(&self.views, x, y) } else { None };
+            self.shell.program_drag_step(&mut otw_vm::win32::dragdrop::Xmsg, under, apic::now_us());
+        }
+        for drop in self.shell.take_file_drops() {
+            let under = otw_vm::win32::published::window_at(&self.views, drop.at.0, drop.at.1);
+            drop.deliver(&mut otw_vm::win32::dragdrop::Xmsg, under);
         }
         self.dirty |= self.tray_step();
         // Compressing or extracting goes on a slice at a time.
