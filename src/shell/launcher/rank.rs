@@ -82,6 +82,24 @@ impl Listing {
 
 /// How `entry` matches `query`: by its title (with the letters that
 /// matched) or one of its keywords. None when neither does.
+/// One program per name, the first (Start menu shortcuts come before the
+/// drive's own files): CMD in SYSTEM and cmd in SysWOW64 are one result.
+pub fn first_of_each_program(entries: Vec<Entry>) -> Vec<Entry> {
+    let mut names: Vec<String> = Vec::new();
+    entries
+        .into_iter()
+        .filter(|e| {
+            if e.kind != Kind::Program {
+                return true;
+            }
+            let name = e.title.to_ascii_lowercase();
+            let new = !names.contains(&name);
+            names.push(name);
+            new
+        })
+        .collect()
+}
+
 pub fn match_entry(query: &str, entry: &Entry) -> Option<(i32, Vec<usize>)> {
     let title = fuzzy::score(query, &entry.title);
     let keyword = entry.keywords.iter().filter_map(|k| fuzzy::score(query, k)).map(|m| m.score - KEYWORD).max();
@@ -240,6 +258,14 @@ mod tests {
         let dark = score("dark", &[personalise], &history, 0);
         assert_eq!(dark.len(), 1);
         assert!(dark[0].positions.is_empty(), "the title did not match");
+    }
+
+    #[test]
+    fn a_program_found_twice_under_one_name_is_one_result() {
+        let entries = vec![entry(Kind::Program, "CMD"), entry(Kind::Program, "cmd"), entry(Kind::Window, "cmd"), entry(Kind::Program, "Paint")];
+        let kept: Vec<String> = first_of_each_program(entries).into_iter().map(|e| e.title).collect();
+        assert_eq!(kept, ["CMD", "cmd", "Paint"]);
+        assert_eq!(first_of_each_program(vec![entry(Kind::Program, "cmd"), entry(Kind::Program, "CMD")])[0].title, "cmd");
     }
 
     #[test]

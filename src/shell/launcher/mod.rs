@@ -322,6 +322,7 @@ impl Shell {
                 out.push(entry);
             }
         }
+        let mut out = rank::first_of_each_program(out);
         out.extend(commands::settings(&self.settings_sections()));
         out.extend(commands::commands(&self.command_context()));
         out.extend(self.window_entries());
