@@ -264,13 +264,25 @@ fn malloc_object(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
 /// Build a COM object whose vtable is every BUILTIN_COM method with the
 /// given prefix, followed by `extra` bytes of instance data (at
 /// [`instance`]; vtable entries are pointers, 64-bit in a 64-bit process).
-fn com_object(
+pub(crate) fn com_object(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     prefix: &str,
     extra: u32,
 ) -> u32 {
-    let methods: Vec<&str> = crate::win32::BUILTIN_COM
+    com_object_of(ctx, memory, crate::win32::BUILTIN_COM, prefix, extra)
+}
+
+/// [`com_object`] with the methods named `prefix*` in `table` (another
+/// leaf's list, named in [`crate::win32::entry_points`] too).
+pub(crate) fn com_object_of(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    table: &[&str],
+    prefix: &str,
+    extra: u32,
+) -> u32 {
+    let methods: Vec<&str> = table
         .iter()
         .copied()
         .filter(|name| name.starts_with(prefix))
@@ -506,7 +518,7 @@ fn data_object(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
 
 /// An IEnumFORMATETC over `formats`: instance data is the cursor, count
 /// and the format list.
-fn format_enumerator(
+pub(crate) fn format_enumerator(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     formats: &[u32],
@@ -538,6 +550,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     match (dll.as_str(), name) {
         ("ole32.dll", ImportName::ByName(name)) => crate::win32::shellfolder::arg_count(name)
+            .or_else(|| crate::win32::dragdrop::data_arg_count(name))
             .or_else(|| crate::win32::com::arg_count(name))
             .or_else(|| ole32_args(name)),
         ("oleaut32.dll", ImportName::Ordinal(ordinal)) => oleaut32_args(*ordinal),
@@ -1060,37 +1073,15 @@ pub fn dispatch(
                 | "OleLockRunning" => ok(S_OK),
                 // RegisterDragDrop(window, drop target): kept (and held)
                 // for the drops on the window; once per window.
-                "RegisterDragDrop" => {
-                    if args[1] == 0 {
-                        return ok(0x8007_0057); // E_INVALIDARG
-                    }
-                    if !crate::win32::user::is_window(ctx, args[0]) {
-                        return ok(0x8004_0102); // DRAGDROP_E_INVALIDHWND
-                    }
-                    if ctx.shared.borrow().clipboard.drop_targets.contains_key(&args[0]) {
-                        return ok(0x8004_0101); // DRAGDROP_E_ALREADYREGISTERED
-                    }
-                    crate::win32::clipboard::com_call(memory, args[1], 1, &[]);
-                    ctx.shared.borrow_mut().clipboard.drop_targets.insert(args[0], args[1]);
-                    ok(S_OK)
-                }
-                "RevokeDragDrop" => {
-                    let target = ctx.shared.borrow_mut().clipboard.drop_targets.remove(&args[0]);
-                    match target {
-                        Some(target) => {
-                            crate::win32::clipboard::com_call(memory, target, 2, &[]);
-                            ok(S_OK)
-                        }
-                        None => ok(0x8004_0100), // DRAGDROP_E_NOTREGISTERED
-                    }
-                }
-                // DoDragDrop(data, source, allowed effects, &effect): no drag
-                // loop yet, so the drag ends at once as one the user
-                // cancelled (nothing dropped), not as an error.
+                "RegisterDragDrop" => ok(crate::win32::dragdrop::register(ctx, memory, args[0], args[1])),
+                "RevokeDragDrop" => ok(crate::win32::dragdrop::revoke(ctx, memory, args[0])),
+                // DoDragDrop(data, source, allowed effects, &effect): the
+                // drag's modal loop (`dragdrop`).
                 "DoDragDrop" => {
-                    out32(memory, args[3], 0); // DROPEFFECT_NONE
-                    ok(0x0004_0101) // DRAGDROP_S_CANCEL
+                    let _ = out32;
+                    ok(crate::win32::dragdrop::do_drag_drop(ctx, memory, args[0], Some(args[1]), args[2], args[3]))
                 }
+                _ if name.starts_with("DropData_") => ok(crate::win32::dragdrop::data_method(ctx, memory, &name[9..], args)),
                 "OleIsRunning" => ok(S_FALSE),
                 "OleQueryCreateFromData" | "OleQueryLinkFromData" => ok(S_FALSE),
                 "IsAccelerator" => ok(0),

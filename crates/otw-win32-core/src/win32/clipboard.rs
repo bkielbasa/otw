@@ -395,7 +395,7 @@ fn publish_quietly(ctx: &ApiContext) {
 
 // ── Format names ─────────────────────────────────────────────────────────
 
-fn format_of(ctx: &ApiContext, cf: u32) -> ClipFormat {
+pub(crate) fn format_of(ctx: &ApiContext, cf: u32) -> ClipFormat {
     if cf >= 0xC000 {
         if let Some(name) = ctx.shared.borrow().gui.atoms.get((cf - 0xC000) as usize) {
             return ClipFormat::Named(name.clone());
@@ -404,7 +404,7 @@ fn format_of(ctx: &ApiContext, cf: u32) -> ClipFormat {
     ClipFormat::Standard(cf)
 }
 
-fn id_of(ctx: &ApiContext, format: &ClipFormat) -> u32 {
+pub(crate) fn id_of(ctx: &ApiContext, format: &ClipFormat) -> u32 {
     match format {
         ClipFormat::Standard(cf) => *cf,
         ClipFormat::Named(name) => {
@@ -698,7 +698,7 @@ fn bitmap_surface(ctx: &ApiContext, handle: u32) -> Option<Surface> {
 }
 
 /// Bytes of a global memory block (our handles are pointers).
-fn global_bytes(
+pub(crate) fn global_bytes(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     handle: u32,
@@ -1205,10 +1205,43 @@ pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u3
 /// Copy everything a guest IDataObject offers into the clipboard
 /// (OleSetClipboard). Only memory and GDI media can be stored.
 pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
+    let captured = read_object(ctx, memory, object);
+    if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+        for (format, bytes) in &captured {
+            eprintln!(
+                "[clipboard] captured {format:?}: {} bytes, head {:02x?}",
+                bytes.len(),
+                &bytes[..bytes.len().min(48)]
+            );
+        }
+    }
+    let text = captured
+        .iter()
+        .find(|(f, _)| *f == ClipFormat::Standard(CF_TEXT))
+        .map(|(_, b)| b.clone());
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.clipboard.entries = captured;
+        shared.clipboard.delayed.clear();
+        shared.clipboard.ole_source = object;
+    }
+    publish(ctx, memory);
+    if let Some(text) = text {
+        if host_enabled(memory) {
+            push_host(ctx, &text);
+        }
+    }
+}
+
+/// What a guest IDataObject offers, read into host bytes: each format its
+/// EnumFormatEtc lists (or the usual ones, when it lists none) that comes
+/// in global memory or as a bitmap (made a DIB). The clipboard keeps this
+/// (OleSetClipboard), and a drag into another process carries it there.
+pub fn read_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> Vec<(ClipFormat, Vec<u8>)> {
     let layout = OleLayout::of(memory);
     let scratch = ctx.shared.borrow_mut().heap.alloc(96).unwrap_or(0);
     if scratch == 0 {
-        return;
+        return Vec::new();
     }
     let (fmt, medium, enum_out, fetched) = (scratch, scratch + 32, scratch + 64, scratch + 72);
     // Ask the object which formats it offers; fall back to the usual ones.
@@ -1272,31 +1305,7 @@ pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
         }
     }
     ctx.shared.borrow_mut().heap.free(scratch);
-    if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
-        for (format, bytes) in &captured {
-            eprintln!(
-                "[clipboard] captured {format:?}: {} bytes, head {:02x?}",
-                bytes.len(),
-                &bytes[..bytes.len().min(48)]
-            );
-        }
-    }
-    let text = captured
-        .iter()
-        .find(|(f, _)| *f == ClipFormat::Standard(CF_TEXT))
-        .map(|(_, b)| b.clone());
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        shared.clipboard.entries = captured;
-        shared.clipboard.delayed.clear();
-        shared.clipboard.ole_source = object;
-    }
-    publish(ctx, memory);
-    if let Some(text) = text {
-        if host_enabled(memory) {
-            push_host(ctx, &text);
-        }
-    }
+    captured
 }
 
 /// OleSetClipboard(object): the clipboard emptied and given what the

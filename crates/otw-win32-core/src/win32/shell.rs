@@ -463,7 +463,9 @@ pub fn dispatch(
             E_NOTIMPL
         }
         "SHChangeNotifyRegister" => 1,
-        "SHRegisterDragDrop" | "SHRevokeDragDrop" => S_OK,
+        // As RegisterDragDrop and RevokeDragDrop (shell32 calls them).
+        "SHRegisterDragDrop" => crate::win32::dragdrop::register(ctx, memory, args[0], args[1]),
+        "SHRevokeDragDrop" => crate::win32::dragdrop::revoke(ctx, memory, args[0]),
         "SignalFileOpen" => 1,
         "SHFlushClipboard" | "SHFreeUnusedLibraries" | "SHSetInstanceExplorer"
         | "SHFind_InitMenuPopup" => 0,
@@ -499,7 +501,9 @@ pub fn dispatch(
         "OpenRegStream" => 0,
         "RestartDialog" => 7, // IDNO
         "PickIconDlg" | "GetFileNameFromBrowse" | "PathYetAnotherMakeUniqueName" | "SHFindFiles" => 0,
-        "SHDoDragDrop" => 0x0004_0101, // DRAGDROP_S_CANCEL
+        // SHDoDragDrop(window, data, source, allowed, &effect): DoDragDrop,
+        // with the shell's own drop source when none is given.
+        "SHDoDragDrop" => crate::win32::dragdrop::do_drag_drop(ctx, memory, args[1], (args[2] != 0).then_some(args[2]), args[3], args[4]),
         "DAD_AutoScroll" => 0,
         "DAD_DragEnterEx" | "DAD_DragLeave" | "DAD_DragMove" | "DAD_SetDragImage"
         | "DAD_ShowDragImage" => 1,

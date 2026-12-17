@@ -48,6 +48,7 @@ pub mod netcfg;
 pub mod notifyicon;
 pub mod jobs;
 pub mod clipboard;
+pub mod dragdrop;
 pub mod cmd;
 pub mod com;
 pub mod console;
@@ -1812,6 +1813,7 @@ pub fn entry_points() -> Vec<(String, String)> {
         BUILTIN_COM
             .iter()
             .chain(shellfolder::METHODS)
+            .chain(dragdrop::DATA_METHODS)
             .map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())),
     );
     // The leaves' COM methods (DirectWrite's, Direct3D 11's, sound's, the

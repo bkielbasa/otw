@@ -1588,7 +1588,12 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
             let name = if entry.wide { "SendMessageW" } else { "SendMessageA" };
             crate::win32::xmsg::deliver(ctx, memory, entry.remote, entry.message, entry.lparam, &mut |ctx, memory, lparam| {
                 if !is_window(ctx, entry.hwnd) {
-                    return 0;
+                    return if crate::win32::dragdrop::is_drag_message(entry.message) { crate::win32::dragdrop::NO_TARGET } else { 0 };
+                }
+                // A drag over this program's window (another program's
+                // DoDragDrop, the shell's files): its drop target runs.
+                if crate::win32::dragdrop::is_drag_message(entry.message) {
+                    return crate::win32::dragdrop::serve(ctx, memory, entry.hwnd, entry.message, entry.wparam, lparam);
                 }
                 let args = [entry.hwnd, entry.message, entry.wparam, lparam];
                 crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0)
@@ -6368,6 +6373,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetDC"
         | "GetDlgCtrlID"
         | "GetCursorPos"
+        | "GetCursorInfo"
         | "PostQuitMessage"
         | "IsIconic"
         | "IsZoomed"
@@ -7945,6 +7951,21 @@ fn dispatch_call(
             let (x, y) = ctx.shared.borrow().gui.cursor;
             let _ = memory.write_u32(args[0], x as u32);
             let _ = memory.write_u32(args[0] + 4, y as u32);
+            ok(1)
+        }
+        "GetCursorInfo" => {
+            // CURSORINFO { cbSize, flags, hCursor, ptScreenPos }: what
+            // Qt's drag reads for the cursor to draw its drag image with.
+            let shared = ctx.shared.borrow();
+            let (x, y) = shared.gui.cursor;
+            let handle = shared.gui.shown.cursor_handle();
+            drop(shared);
+            let wide = memory.ptr_size() == 8;
+            let point = if wide { args[0] + 16 } else { args[0] + 12 };
+            let _ = memory.write_u32(args[0] + 4, u32::from(handle != 0));
+            let _ = memory.write_ptr(args[0] + 8, u64::from(handle));
+            let _ = memory.write_u32(point, x as u32);
+            let _ = memory.write_u32(point + 4, y as u32);
             ok(1)
         }
         "SetCursorPos" => {
@@ -10270,6 +10291,14 @@ mod tests {
         assert_eq!(call(&mut memory, "GetCursor", &[]), we);
         assert_eq!(call(&mut memory, "SetCursor", &[0]), we);
         assert_eq!(crate::win32::cursor::program_shape(&ctx.shared.borrow()), Shape::Hidden);
+        // GetCursorInfo: hidden, then showing, with the handle and where
+        // the pointer is.
+        ctx.shared.borrow_mut().gui.cursor = (12, 34);
+        assert_eq!(call(&mut memory, "GetCursorInfo", &[0x500]), 1);
+        assert_eq!(memory.read_u32(0x504), Some(0), "not showing");
+        call(&mut memory, "SetCursor", &[we]);
+        call(&mut memory, "GetCursorInfo", &[0x500]);
+        assert_eq!([memory.read_u32(0x504), memory.read_u32(0x508), memory.read_u32(0x50C), memory.read_u32(0x510)], [Some(1), Some(we), Some(12), Some(34)]);
     }
 
     #[test]

@@ -44,6 +44,11 @@ pub struct Shown {
     /// captured, the desktop gives it every click, so one outside the
     /// menu closes it (#556: a notification-area icon's menu).
     menu: AtomicBool,
+    /// One of its threads is in DoDragDrop's loop: as Windows' drag loop
+    /// has the mouse captured, the desktop gives it all the input until
+    /// the drop, wherever the pointer is (over another program, the
+    /// shell), and shows the pointer it sets (the drag cursors).
+    drag: AtomicBool,
 }
 
 impl Shown {
@@ -61,6 +66,11 @@ impl Shown {
     /// See `menu`.
     pub fn in_menu(&self) -> bool {
         self.menu.load(Ordering::Acquire)
+    }
+
+    /// See `drag`.
+    pub fn in_drag(&self) -> bool {
+        self.drag.load(Ordering::Acquire)
     }
 
     /// The pointer's shape the program asks for.
@@ -87,6 +97,7 @@ impl Default for Published {
             cursor_count: AtomicI32::new(0),
             tray: AtomicU64::new(0),
             menu: AtomicBool::new(false),
+            drag: AtomicBool::new(false),
         }))
     }
 }
@@ -100,6 +111,7 @@ impl Clone for Published {
             cursor_count: AtomicI32::new(self.0.cursor_count.load(Ordering::Acquire)),
             tray: AtomicU64::new(self.0.tray.load(Ordering::Acquire)),
             menu: AtomicBool::new(self.0.menu.load(Ordering::Acquire)),
+            drag: AtomicBool::new(self.0.drag.load(Ordering::Acquire)),
         }))
     }
 }
@@ -126,6 +138,16 @@ impl Published {
     /// A menu's modal loop starts (true) or ends.
     pub fn set_in_menu(&self, on: bool) {
         self.0.menu.store(on, Ordering::Release);
+    }
+
+    /// See [`Shown`]'s `drag`.
+    pub fn in_drag(&self) -> bool {
+        self.0.in_drag()
+    }
+
+    /// DoDragDrop's loop starts (true) or ends.
+    pub fn set_in_drag(&self, on: bool) {
+        self.0.drag.store(on, Ordering::Release);
     }
 
     /// Only a layer over a window changed (a GL frame, another process's
@@ -198,6 +220,10 @@ pub struct View {
     pub through: Vec<crate::win32::see_through::Through>,
     /// It shows a top-level window the user can see ([`shows_a_window`]).
     pub has_window: bool,
+    /// Its process (set by the desktop, which knows it), and the handles
+    /// of `windows`: what a drag over it is told of ([`window_at`]).
+    pub pid: u32,
+    pub hwnds: Vec<u32>,
 }
 
 impl View {
@@ -205,7 +231,8 @@ impl View {
         let shown: Vec<&crate::win32::GuestWindow> = gui.windows.iter().filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.minimized).collect();
         let windows = shown.iter().map(|w| (Rect::sized(w.x, w.y, w.width, w.height), w.region.clone())).collect();
         let through = shown.iter().map(|w| crate::win32::see_through::mouse_through(w)).collect();
-        Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui) }
+        let hwnds = shown.iter().map(|w| w.hwnd).collect();
+        Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui), pid: 0, hwnds }
     }
 
     /// Whether one of its windows is at (x, y), as [`over`] finds it.
@@ -214,10 +241,26 @@ impl View {
     }
 
     fn at(&self, x: i32, y: i32) -> bool {
-        self.windows.iter().zip(&self.through).any(|((r, region), through)| {
-            r.contains(x, y) && region.as_ref().is_none_or(|region| region.contains(x - r.left, y - r.top)) && !through.at(x - r.left, y - r.top)
+        self.window_at(x, y).is_some()
+    }
+
+    /// Which of its top-level windows is at (x, y), the front one first.
+    fn window_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.windows.iter().zip(&self.through).enumerate().rev().find_map(|(index, ((r, region), through))| {
+            (r.contains(x, y) && region.as_ref().is_none_or(|region| region.contains(x - r.left, y - r.top)) && !through.at(x - r.left, y - r.top)).then_some(index)
         })
     }
+}
+
+/// The program window at (x, y) on the screen, as the views show it (the
+/// front program first): its process and top-level window.
+pub fn window_at(views: &[View], x: i32, y: i32) -> Option<(u32, u32)> {
+    views.iter().rev().find_map(|v| v.window_at(x, y).map(|index| (v.pid, v.hwnds.get(index).copied().unwrap_or(0))))
+}
+
+/// The program that is in DoDragDrop's loop, if any (it has the pointer).
+pub fn dragging(views: &[View]) -> Option<&View> {
+    views.iter().find(|v| v.shown.in_drag())
 }
 
 /// Whether a program shows a top-level window the user can see (WiX

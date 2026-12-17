@@ -32,6 +32,12 @@ pub enum Shape {
     Hand,
     AppStarting,
     Help,
+    /// OLE's drag and drop cursors (DoDragDrop's default feedback): the
+    /// arrow with a page, for a drop that moves, copies (with a plus) or
+    /// links (with a bent arrow). `No` says nothing would be dropped.
+    DragMove,
+    DragCopy,
+    DragLink,
     /// No pointer (`SetCursor(NULL)`, or ShowCursor's count below zero).
     Hidden,
 }
@@ -53,6 +59,12 @@ pub const IDC_NO: u32 = 32648;
 pub const IDC_HAND: u32 = 32649;
 pub const IDC_APPSTARTING: u32 = 32650;
 pub const IDC_HELP: u32 = 32651;
+
+/// OLE's own cursors (ole32's resources, not `IDC_*` numbers): their ids
+/// in the low word of a system cursor's handle.
+const DRAG_MOVE_ID: u32 = 0x0D01;
+const DRAG_COPY_ID: u32 = 0x0D02;
+const DRAG_LINK_ID: u32 = 0x0D03;
 
 /// System cursors' handles: this base with the IDC number in the low word
 /// (the same handle each time, as Windows' shared cursors are).
@@ -96,6 +108,9 @@ impl Shape {
             Shape::Hand => IDC_HAND,
             Shape::AppStarting => IDC_APPSTARTING,
             Shape::Help => IDC_HELP,
+            Shape::DragMove => DRAG_MOVE_ID,
+            Shape::DragCopy => DRAG_COPY_ID,
+            Shape::DragLink => DRAG_LINK_ID,
         }
     }
 
@@ -114,6 +129,12 @@ impl Shape {
         if handle & 0xFFFF_0000 == SYSTEM_BASE {
             if let Some(shape) = Shape::from_id(handle & 0xFFFF) {
                 return shape;
+            }
+            match handle & 0xFFFF {
+                DRAG_MOVE_ID => return Shape::DragMove,
+                DRAG_COPY_ID => return Shape::DragCopy,
+                DRAG_LINK_ID => return Shape::DragLink,
+                _ => {}
             }
         }
         Shape::Arrow
@@ -151,6 +172,9 @@ impl Shape {
             Shape::SizeAll => &SIZE_ALL,
             Shape::No => &NO,
             Shape::Hand => &HAND,
+            Shape::DragMove => &DRAG_MOVE,
+            Shape::DragCopy => &DRAG_COPY,
+            Shape::DragLink => &DRAG_LINK,
         })
     }
 
@@ -443,6 +467,84 @@ const IBEAM: Image = Image { hot: (4, 9), rows: &[
     "....X....",
     ".XXX.XXX.",
     ".........",
+] };
+// The arrow with a page under it (Windows' drag cursors); copy adds a
+// plus beside the page, link a bent arrow.
+const DRAG_MOVE: Image = Image { hot: (0, 0), rows: &[
+    "X",
+    "XX",
+    "X.X",
+    "X..X",
+    "X...X",
+    "X....X",
+    "X.....X",
+    "X......X",
+    "X.......X",
+    "X........X",
+    "X.....XXXXX",
+    "X..X..X",
+    "X.X X..X",
+    "XX  X..X",
+    "X    X..X",
+    "     XXX",
+    "     X.X.X.X.X",
+    "     .       .",
+    "     X       X",
+    "     .       .",
+    "     X       X",
+    "     .X.X.X.X.",
+] };
+const DRAG_COPY: Image = Image { hot: (0, 0), rows: &[
+    "X",
+    "XX",
+    "X.X",
+    "X..X",
+    "X...X",
+    "X....X",
+    "X.....X",
+    "X......X",
+    "X.......X",
+    "X........X",
+    "X.....XXXXX",
+    "X..X..X",
+    "X.X X..X",
+    "XX  X..X",
+    "X    X..X",
+    "     XXX",
+    "     X.X.X.X.X",
+    "     .       .  XXXXXXXXX",
+    "     X       X  X...X...X",
+    "     .       .  X...X...X",
+    "     X       X  X.XXXXX.X",
+    "     .X.X.X.X.  X...X...X",
+    "                X...X...X",
+    "                XXXXXXXXX",
+] };
+const DRAG_LINK: Image = Image { hot: (0, 0), rows: &[
+    "X",
+    "XX",
+    "X.X",
+    "X..X",
+    "X...X",
+    "X....X",
+    "X.....X",
+    "X......X",
+    "X.......X",
+    "X........X",
+    "X.....XXXXX",
+    "X..X..X",
+    "X.X X..X",
+    "XX  X..X",
+    "X    X..X",
+    "     XXX",
+    "     X.X.X.X.X",
+    "     .       .  XXXXXXXXX",
+    "     X       X  X.......X",
+    "     .       .  X..XXXX.X",
+    "     X       X  X...XXX.X",
+    "     .X.X.X.X.  X..X.XX.X",
+    "                X.X....X",
+    "                XXXXXXXXX",
 ] };
 const NO: Image = Image { hot: (10, 10), rows: &[
     "       .......",
