@@ -1453,8 +1453,8 @@ impl Shell {
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.overflow_open()
-            // The screenshot overlay.
-            || self.capturing()
+            // The screenshot overlay, coming or up.
+            || self.capture_has_keyboard()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()

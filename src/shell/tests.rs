@@ -5224,7 +5224,10 @@ fn print_screen_freezes_the_screen_a_drag_takes_a_region_and_it_is_copied_saved_
 #[test]
 fn alt_print_screen_takes_the_window_in_use_and_win_print_screen_every_screen_at_once() {
     let mut f = fixture("shot-keys");
+    f.shell.focus_program();
     f.shell.key(Key::PrintScreen, Mods { alt: true, ..Mods::default() });
+    // At once: the keyboard stays with the program.
+    assert!(!f.shell.wants_keyboard());
     let frozen = screen_shot();
     f.shell.screen_taken(frozen.clone());
     assert!(!f.shell.capturing(), "no overlay");
@@ -5250,8 +5253,15 @@ fn alt_print_screen_takes_the_window_in_use_and_win_print_screen_every_screen_at
 #[test]
 fn win_shift_s_opens_the_overlay_the_keyboard_alone_takes_a_window_and_the_choices_are_kept() {
     let mut f = fixture("shot-keyboard");
+    f.shell.focus_program();
     let win_shift = Mods { logo: true, shift: true, ..Mods::default() };
+    assert!(!f.shell.wants_keyboard());
     assert!(f.shell.key(Key::Char('S'), win_shift));
+    // The keyboard is the overlay's from the key on, before the screen is
+    // taken: the desktop, asking right after it, tells the program that
+    // had it that Shift came up. (In a VM it asked before, Paint kept
+    // Shift down, and its next Ctrl+V pasted nothing.)
+    assert!(f.shell.wants_keyboard() && !f.shell.capturing());
     f.shell.screen_taken(screen_shot());
     assert!(f.shell.capturing());
     // W: window mode; the window in front first, the arrows go on.

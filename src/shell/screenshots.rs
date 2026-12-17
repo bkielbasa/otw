@@ -141,6 +141,14 @@ impl Shell {
         matches!(self.screenshots.stage, Stage::Picking(_))
     }
 
+    /// The keyboard is the capture's: the overlay is up, or comes up with
+    /// the next frame (so a program that had the keyboard is told at once
+    /// that the modifiers came up: the desktop asks right after the key).
+    /// A capture at once (Alt or Win+Print Screen) leaves it where it was.
+    pub fn capture_has_keyboard(&self) -> bool {
+        matches!(self.screenshots.stage, Stage::Picking(_) | Stage::Freezing(After::Pick(_)))
+    }
+
     /// The screen as the desktop composed it (the shell's capture parts
     /// left out, the pointer too), with the windows on it front first and
     /// the monitors. The shell's own windows go in front when it has the
