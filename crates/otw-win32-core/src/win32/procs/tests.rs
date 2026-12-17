@@ -95,6 +95,33 @@ fn a_thread_that_stops_looking_for_messages_is_not_responding_after_five_seconds
     assert!(!beat.hung(0, 100 * HUNG_AFTER_US));
 }
 
+/// #563: a process whose lock the desktop could not have for five
+/// seconds does not answer, whatever its threads last did: its windows,
+/// the process in Task Manager (and End task ends it at once rather than
+/// asking it to close), until the desktop has its lock again.
+#[test]
+fn a_process_that_keeps_its_lock_from_the_desktop_does_not_answer() {
+    let beat = Heartbeat::default();
+    beat.waits(1, 1_000);
+    assert!(!beat.hung(1, 2_000));
+    beat.set_unanswered(true);
+    assert!(beat.hung(1, 2_000), "a thread waiting for messages, but the lock is kept");
+    assert!(beat.hung(0, 2_000), "windows of any thread too");
+    assert!(beat.hung(7, 2_000), "and threads that never looked");
+    beat.set_unanswered(false);
+    assert!(!beat.hung(1, 2_000));
+
+    let info = other("BUSY.EXE", user("ann", 1001, false, false), 0);
+    let at = now();
+    assert!(!find(info.pid).unwrap().hung(at), "never looked for messages: starting");
+    heartbeat_of(info.pid).unwrap().set_unanswered(true);
+    assert!(find(info.pid).unwrap().hung(at));
+    assert!(window_hung(info.pid, info.windows[0].hwnd, at));
+    heartbeat_of(info.pid).unwrap().set_unanswered(false);
+    assert!(!find(info.pid).unwrap().hung(at));
+    ended(info.pid);
+}
+
 #[test]
 fn is_hung_app_window_follows_the_message_loop_of_this_and_other_processes() {
     let (ctx, mut memory) = process(true, "C:\\APP.EXE", "App");

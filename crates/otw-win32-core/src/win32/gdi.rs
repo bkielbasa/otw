@@ -811,6 +811,17 @@ impl SurfaceCopies {
         self.copies.get(&(program, hwnd)).map(|copy| &copy.surface)
     }
 
+    /// Keep every copy of program `program`'s windows through the next
+    /// sweep, as they are: its lock was busy, and the desktop draws it as
+    /// it last took it (#563).
+    pub fn keep(&mut self, program: u64) {
+        for ((of, _), copy) in self.copies.iter_mut() {
+            if *of == program {
+                copy.seen = true;
+            }
+        }
+    }
+
     /// Forget the copies not updated since the last sweep (windows gone
     /// or hidden, programs ended).
     pub fn sweep(&mut self) {
@@ -6664,6 +6675,26 @@ mod tests {
         assert_eq!(screen.pixels[4 * 1000], 0, "above the window");
         assert_eq!(screen.pixels[699 * 1000 + 999], 0x12_3456, "to the screen's edge");
         assert!(compose_window(&ctx.shared.borrow(), 0x9999, &mut screen, 0, 0, true).is_none(), "no surface: nothing");
+    }
+
+    /// #563: a program whose lock the desktop could not have keeps the
+    /// copies of its windows through the frame's sweep; another's that
+    /// were not updated go.
+    #[test]
+    fn the_copies_of_a_busy_program_are_kept_through_a_sweep() {
+        let mut copies = SurfaceCopies::default();
+        let surface = Surface::new(8, 8, 24);
+        let all = Region::from_rect(surface.bounds());
+        assert!(copies.update(1, 0x10, 1, 0, &surface, &all));
+        assert!(copies.update(2, 0x20, 1, 0, &surface, &all));
+        copies.sweep();
+        // The next frame: program 1 busy (kept), program 2 gone.
+        copies.keep(1);
+        copies.sweep();
+        assert!(copies.get(1, 0x10).is_some(), "kept as it was");
+        assert!(copies.get(2, 0x20).is_none(), "not drawn: forgotten");
+        copies.sweep();
+        assert!(copies.get(1, 0x10).is_none(), "kept for one sweep only");
     }
 
     #[test]

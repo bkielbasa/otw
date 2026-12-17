@@ -52,6 +52,15 @@ struct Running {
     /// What the desktop reads of it without its lock: whether it drew
     /// anything new, the pointer it asks for (#270).
     shown: alloc::sync::Arc<otw_vm::win32::published::Shown>,
+    /// Its process id and user, which never change: what log off, the
+    /// foreground and the session's ending need of it, without its lock.
+    pid: u32,
+    user: otw_vm::win32::security::Sid,
+    /// Whether it lets the desktop have its lock: the desktop never waits
+    /// for it without limit (#563).
+    answering: otw_vm::win32::published::Answering,
+    /// What the desktop could not give it while its lock was busy.
+    owed: otw_vm::win32::published::Owed,
 }
 
 struct RunningList(Vec<Running>);
@@ -87,6 +96,7 @@ static LOOKS: [core::sync::atomic::AtomicU64; 3] = [const { core::sync::atomic::
 
 /// A top-level window as the desktop took it with its program's lock, to
 /// compose without it (#277).
+#[derive(Clone)]
 struct Shot {
     program: u64,
     hwnd: u32,
@@ -95,28 +105,138 @@ struct Shot {
     /// Where it shows on the screen.
     place: Vec<Rect>,
     shot: otw_vm::win32::gdi::WindowShot,
-    /// The window, when it does not respond (washed out).
-    hung: Option<otw_vm::win32::GuestWindow>,
+    /// What washing it out needs of it.
+    ghost: otw_vm::shell::taskmgr::Ghost,
+    /// It does not respond (washed out).
+    hung: bool,
+}
+
+/// What the last frame took of a program under its lock: its windows, its
+/// taskbar buttons, what the pointer is over. While its lock is busy the
+/// desktop draws (and points at) this, washed out once the program does
+/// not respond, as Windows' window manager shows a hung program's windows
+/// as they last were (#563).
+struct Kept {
+    view: otw_vm::win32::published::View,
+    tasks: Vec<Task>,
+    shots: Vec<Shot>,
+}
+
+impl Kept {
+    /// As a frame shows it while its program keeps its lock: not
+    /// responding once it has kept it for five seconds.
+    fn shown(&self, unanswered: bool) -> (otw_vm::win32::published::View, Vec<Task>, Vec<Shot>) {
+        let mut tasks = self.tasks.clone();
+        let mut shots = self.shots.clone();
+        if unanswered {
+            for task in tasks.iter_mut().filter(|t| !t.label.ends_with("(Not responding)")) {
+                task.label = format!("{} (Not responding)", task.label);
+            }
+            for shot in &mut shots {
+                shot.hung = true;
+            }
+        }
+        (self.view.clone(), tasks, shots)
+    }
+}
+
+/// How long a look at a program waits for its lock at most, as its
+/// answering so far says (`published::Answering`).
+fn look_limit(r: &Running, why: Look) -> core::time::Duration {
+    core::time::Duration::from_micros(r.answering.wait_us(matches!(why, Look::Compose), apic::now_us()))
+}
+
+/// A look at program `r` had its lock (`got`) or found it busy: note it,
+/// and say when it stops responding (and answers again).
+fn note_look(r: &Running, got: bool) {
+    use otw_vm::win32::published::Turn;
+    match r.answering.looked(got, apic::now_us()) {
+        Turn::Same => {}
+        Turn::Busy => {
+            if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
+                log!("OTW kernel: {} (process {:#x}) is busy: the desktop draws it as it last was", r.name, r.pid);
+            }
+        }
+        Turn::Unanswered => {
+            log!("OTW kernel: {} (process {:#x}) has kept its lock from the desktop for 5 s: not responding (its lock is {})", r.name, r.pid, r.lock.holder_said());
+            if let Some(beat) = otw_vm::win32::procs::heartbeat_of(r.pid) {
+                beat.set_unanswered(true);
+            }
+        }
+        Turn::Answered => {
+            log!("OTW kernel: {} (process {:#x}) gives its lock up again: it responds", r.name, r.pid);
+            if let Some(beat) = otw_vm::win32::procs::heartbeat_of(r.pid) {
+                beat.set_unanswered(false);
+            }
+        }
+    }
 }
 
 /// Take a program's lock to look at its Win32 state (ahead of its own
-/// threads); None if the program was given up (a block its call needed
-/// could not be had, #349: its state is no one's to look at, and it
-/// leaves the list). The borrow goes back before the lock, however the
-/// result is used (#387: a borrow that outlived the lock met the
-/// program's next call).
+/// threads), waiting for it a while at most (#563: a program that kept
+/// its lock froze the whole desktop); None if the lock stayed busy, or
+/// the program was given up (a block its call needed could not be had,
+/// #349: its state is no one's to look at, and it leaves the list). The
+/// borrow goes back before the lock, however the result is used (#387: a
+/// borrow that outlived the lock met the program's next call).
 fn look_state(r: &Running, why: Look) -> Option<otw_vm::kernel::lock::Looked<'_, SharedState>> {
     LOOKS[why as usize].fetch_add(1, Ordering::Relaxed);
     // SAFETY: the program leaves the list (which the caller holds) before
     // its state goes.
-    otw_vm::kernel::lock::Hold::look_at(&r.lock, unsafe { &*r.shared })
+    match otw_vm::kernel::lock::Hold::look_at_within(&r.lock, unsafe { &*r.shared }, look_limit(r, why)) {
+        otw_vm::kernel::lock::Seen::Got(state) => {
+            note_look(r, true);
+            Some(state)
+        }
+        otw_vm::kernel::lock::Seen::Busy => {
+            note_look(r, false);
+            None
+        }
+        otw_vm::kernel::lock::Seen::Gone => None,
+    }
 }
 
 /// As [`look_state`], to change it.
 fn look_state_mut(r: &Running, why: Look) -> Option<otw_vm::kernel::lock::LookedMut<'_, SharedState>> {
     LOOKS[why as usize].fetch_add(1, Ordering::Relaxed);
     // SAFETY: as in `look_state`.
-    otw_vm::kernel::lock::Hold::look_at_mut(&r.lock, unsafe { &*r.shared })
+    match otw_vm::kernel::lock::Hold::look_at_mut_within(&r.lock, unsafe { &*r.shared }, look_limit(r, why)) {
+        otw_vm::kernel::lock::Seen::Got(state) => {
+            note_look(r, true);
+            Some(state)
+        }
+        otw_vm::kernel::lock::Seen::Busy => {
+            note_look(r, false);
+            None
+        }
+        otw_vm::kernel::lock::Seen::Gone => None,
+    }
+}
+
+/// Give programs what the desktop owes them from looks that could not
+/// have their locks (#563): the screen's new size, their windows made
+/// inactive, the input meant for them, in order. (`screen`: the
+/// screen's size now.)
+fn settle_owed(screen: (i32, i32)) {
+    let running = RUNNING.lock().unwrap();
+    for r in running.0.iter().filter(|r| r.owed.any()) {
+        let Some(mut shared) = look_state_mut(r, Look::Other) else { continue };
+        if r.owed.screen.swap(false, Ordering::AcqRel) {
+            otw_vm::win32::user::screen_changed(&mut shared.gui, screen.0, screen.1);
+        }
+        if r.owed.deactivate.swap(false, Ordering::AcqRel) && shared.gui.active_hwnd != 0 {
+            shared.gui.pending_deactivate = true;
+        }
+        let input = r.owed.take_input();
+        let any = !input.is_empty();
+        for event in input {
+            shared.gui.push_input(event);
+        }
+        drop(shared);
+        if any {
+            otw_vm::win32::kobj::wake(r.pid, otw_vm::win32::kobj::KEY_MESSAGES);
+        }
+    }
 }
 
 /// The desktop's state, shared by its own loop and by programs' waits
@@ -172,6 +292,9 @@ pub struct Desktop {
     /// Someone was at the desktop at the last step (programs were told
     /// `TaskbarCreated` then).
     taskbar_announced: bool,
+    /// What the last frame took of each program (by `Running::id`): drawn
+    /// again while its lock is busy (#563).
+    kept: alloc::collections::BTreeMap<u64, Kept>,
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
@@ -260,6 +383,7 @@ pub fn run(system: &System) -> ! {
         delayed: None,
         tray: Default::default(),
         taskbar_announced: false,
+        kept: alloc::collections::BTreeMap::new(),
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
     // When the desktop has been on the screen a while, a kernel on trial
@@ -457,16 +581,9 @@ impl otw_vm::shell::updates::Host for UpdateHost {
 /// A user logged off: their programs end (as Windows ends them at log
 /// off, without asking), every process whose token is theirs.
 fn end_session(user: &otw_vm::win32::security::Token) {
-    let mut ended = Vec::new();
-    {
-        let running = RUNNING.lock().unwrap();
-        for r in &running.0 {
-            let Some(shared) = look_state(r, Look::Other) else { continue };
-            if shared.token.user.sid == user.user.sid {
-                ended.push((shared.pid, r.name.clone()));
-            }
-        }
-    }
+    // (By what the desktop knows of each without its lock: one that
+    // keeps its lock is ended too, #563.)
+    let ended: Vec<(u32, String)> = RUNNING.lock().unwrap().0.iter().filter(|r| r.user == user.user.sid).map(|r| (r.pid, r.name.clone())).collect();
     otw_vm::win32::kobj::with(|k| {
         for (pid, _) in &ended {
             if let Some(process) = k.processes.get_mut(pid) {
@@ -491,8 +608,22 @@ pub fn program_started(program: &Program, lock: &alloc::sync::Arc<otw_vm::kernel
     }
     let id = NEXT_RUNNING.fetch_add(1, Ordering::SeqCst);
     let background = BACKGROUND.lock().unwrap().iter().any(|b| b.eq_ignore_ascii_case(name));
-    let shown = program.borrow().gui.shown.share();
-    RUNNING.lock().unwrap().0.push(Running { id, shared: Rc::as_ptr(program), lock: lock.clone(), name: String::from(name), background, shown });
+    let (shown, pid, user) = {
+        let state = program.borrow();
+        (state.gui.shown.share(), state.pid, state.token.user.sid.clone())
+    };
+    RUNNING.lock().unwrap().0.push(Running {
+        id,
+        shared: Rc::as_ptr(program),
+        lock: lock.clone(),
+        name: String::from(name),
+        background,
+        shown,
+        pid,
+        user,
+        answering: Default::default(),
+        owed: Default::default(),
+    });
     id
 }
 
@@ -548,8 +679,11 @@ impl Desktop {
         self.shell.set_screen(width, height);
         let running = RUNNING.lock().unwrap();
         for r in &running.0 {
-            let Some(mut shared) = look_state_mut(r, Look::Other) else { continue };
-            otw_vm::win32::user::screen_changed(&mut shared.gui, width, height);
+            // (A program keeping its lock hears of it once it gives it up.)
+            match look_state_mut(r, Look::Other) {
+                Some(mut shared) => otw_vm::win32::user::screen_changed(&mut shared.gui, width, height),
+                None => r.owed.screen.store(true, Ordering::Release),
+            }
         }
         drop(running);
         self.tray_moved();
@@ -571,21 +705,13 @@ impl Desktop {
         }
         let mut running = RUNNING.lock().unwrap();
         let list = &mut running.0;
-        let Some(at) = list.iter().position(|r| {
-            // (The borrow goes before the lock: written out with the
-            // borrow as the closure's last expression, it went after,
-            // #387.)
-            look_state(r, Look::Other).is_some_and(|shared| shared.pid == fg.pid)
-        }) else {
+        let Some(at) = list.iter().position(|r| r.pid == fg.pid) else {
             return;
         };
         let front = list.remove(at);
         list.push(front);
         for r in &list[..list.len() - 1] {
-            let Some(mut shared) = look_state_mut(r, Look::Other) else { continue };
-            if shared.gui.active_hwnd != 0 {
-                shared.gui.pending_deactivate = true;
-            }
+            deactivate(r);
         }
         self.dirty = true;
     }
@@ -598,6 +724,7 @@ impl Desktop {
         self.last_step = step_started;
         self.follow_screen();
         self.follow_foreground();
+        settle_owed((self.width, self.height));
         let pointer_before = self.input.pointer;
         let dirty_before = self.dirty;
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
@@ -714,10 +841,22 @@ impl Desktop {
         let mut seen = 0;
         for at in 0..list.len() {
             let r = &list[at];
-            let Some(mut shared) = look_state_mut(r, Look::Input) else { continue };
-            if !on_screen(&shared) {
+            if !on_screen(r) {
                 continue;
             }
+            let Some(mut shared) = look_state_mut(r, Look::Input) else {
+                // Busy (#563): its buttons as the taskbar shows them; its
+                // windows, as they last were, come to the front.
+                let count = self.kept.get(&r.id).map_or(0, |k| k.tasks.len());
+                if index - seen < count {
+                    otw_vm::win32::foreground::set_by_user(r.pid, 0);
+                    let front = list.remove(at);
+                    list.push(front);
+                    return;
+                }
+                seen += count;
+                continue;
+            };
             let hwnd = otw_vm::win32::user::taskbar_windows(&shared.gui).nth(index - seen).map(|w| w.hwnd);
             match hwnd {
                 Some(hwnd) => {
@@ -790,47 +929,74 @@ impl Desktop {
         // window surface was copied into every frame with vlc.exe's lock
         // held, though only its video's layer changed).
         let copies = &mut self.copies;
+        let kept = &mut self.kept;
         let mut shots: Vec<Shot> = Vec::new();
-        each_program(Look::Compose, |r, shared| {
-            if hidden {
-                return true;
-            }
-            views.push(otw_vm::win32::published::View::of(&shared.gui, r.background));
-            tasks.extend(otw_vm::win32::user::taskbar_windows(&shared.gui).map(|w| {
-                let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
-                Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: r.name.clone() }
-            }));
-            let drawn = shared.gui.drawn();
-            for window in &shared.gui.windows {
-                if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
+        if !hidden {
+            let running = RUNNING.lock().unwrap();
+            for r in running.0.iter().filter(|r| on_screen(r)) {
+                let Some(shared) = look_state(r, Look::Compose) else {
+                    // Its lock is busy (#563): as the last frame showed it,
+                    // washed out once it does not respond. (Given up: it
+                    // leaves the list.)
+                    if r.lock.abandoned() {
+                        continue;
+                    }
+                    if let Some(last) = kept.get(&r.id) {
+                        let (view, its_tasks, its_shots) = last.shown(r.answering.unanswered());
+                        views.push(view);
+                        tasks.extend(its_tasks);
+                        shots.extend(its_shots);
+                        copies.keep(r.id);
+                    }
                     continue;
+                };
+                let view = otw_vm::win32::published::View::of(&shared.gui, r.background);
+                let its_tasks: Vec<Task> = otw_vm::win32::user::taskbar_windows(&shared.gui)
+                    .map(|w| {
+                        let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
+                        Task { label, active: w.hwnd == shared.gui.active_hwnd, flashing: shared.gui.flashing.contains(&w.hwnd), program: r.name.clone() }
+                    })
+                    .collect();
+                let mut its_shots: Vec<Shot> = Vec::new();
+                let drawn = shared.gui.drawn();
+                for window in &shared.gui.windows {
+                    if !window.visible || window.minimized || window.style & WS_CHILD != 0 {
+                        continue;
+                    }
+                    let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else { continue };
+                    let Some(shot) = otw_vm::win32::gdi::shoot_window(&shared, window.hwnd) else { continue };
+                    // Not responding: washed out, and its caption says so.
+                    let hung = shared.procs.heartbeat.hung(window.thread, now);
+                    // (Only what the frame shows of it: not VLC's surface
+                    // under its video.)
+                    copies.update(r.id, window.hwnd, drawn, started, surface, &shot.reads(surface.bounds(), !hung));
+                    its_shots.push(Shot {
+                        program: r.id,
+                        hwnd: window.hwnd,
+                        x: window.x,
+                        y: window.y,
+                        // Where it shows: its surface, inside its window
+                        // region if it has one (SetWindowRgn, #259); the
+                        // desktop elsewhere.
+                        place: shown_rects(window, surface.width, surface.height),
+                        shot,
+                        ghost: otw_vm::shell::taskmgr::Ghost::of(window),
+                        hung,
+                    });
                 }
-                let Some(surface) = shared.gdi.surfaces.get(&window.hwnd) else { continue };
-                let Some(shot) = otw_vm::win32::gdi::shoot_window(shared, window.hwnd) else { continue };
-                // Not responding: washed out, and its caption says so.
-                let hung = shared.procs.heartbeat.hung(window.thread, now).then(|| window.clone());
-                // (Only what the frame shows of it: not VLC's surface
-                // under its video.)
-                copies.update(r.id, window.hwnd, drawn, started, surface, &shot.reads(surface.bounds(), hung.is_none()));
-                shots.push(Shot {
-                    program: r.id,
-                    hwnd: window.hwnd,
-                    x: window.x,
-                    y: window.y,
-                    // Where it shows: its surface, inside its window
-                    // region if it has one (SetWindowRgn, #259); the
-                    // desktop elsewhere.
-                    place: shown_rects(window, surface.width, surface.height),
-                    shot,
-                    hung,
-                });
+                drop(shared);
+                kept.insert(r.id, Kept { view: view.clone(), tasks: its_tasks.clone(), shots: its_shots.clone() });
+                views.push(view);
+                tasks.extend(its_tasks);
+                shots.extend(its_shots);
             }
-            false
-        });
+            // (The programs that ended.)
+            kept.retain(|id, _| running.0.iter().any(|r| r.id == *id));
+        }
         copies.sweep();
         let t_locks = apic::now_us();
         // Then, without the locks, the windows back to front.
-        for Shot { program, hwnd, x, y, place, shot, hung } in shots {
+        for Shot { program, hwnd, x, y, place, shot, ghost, hung } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
             if shot.shows_behind() {
                 // A window that shows what is behind it (Firefox's
@@ -841,13 +1007,13 @@ impl Desktop {
                 let covered: Vec<Rect> = drawn.iter().chain(&ghosted).copied().collect();
                 otw_vm::win32::gdi::put_behind(frame, background, &place, &covered, &drawn, &mut layers);
             }
-            let layer = shot.compose(surface, frame, x, y, hung.is_none());
+            let layer = shot.compose(surface, frame, x, y, !hung);
             drawn.extend(place);
             if let Some(layer) = layer {
                 layers.push((layer, x, y, drawn.len()));
             }
-            if let Some(window) = hung {
-                let area = Rect::new(x, y, x + window.width, y + window.height).intersect(&frame.bounds());
+            if hung {
+                let area = Rect::new(x, y, x + ghost.width, y + ghost.height).intersect(&frame.bounds());
                 // (Not over the windows drawn so far, this one included.)
                 for rect in Region::from_rect(area).subtract(&Region { rects: drawn.clone() }).rects {
                     for y in rect.top..rect.bottom {
@@ -857,7 +1023,7 @@ impl Desktop {
                     }
                     ghosted.push(rect);
                 }
-                otw_vm::shell::taskmgr::ghost(frame, &window);
+                otw_vm::shell::taskmgr::ghost(frame, &ghost);
             }
         }
         let t2 = apic::now_us();
@@ -907,12 +1073,19 @@ impl Desktop {
     }
 
     /// Input for program `id` (by the desktop's id), wherever the
-    /// pointer is.
+    /// pointer is; once it gives its lock up, if it keeps it now (#563).
     fn to_program_id(&self, id: u64, event: RawInput) {
         let pid = {
             let running = RUNNING.lock().unwrap();
             let Some(r) = running.0.iter().find(|r| r.id == id) else { return };
-            let Some(mut shared) = look_state_mut(r, Look::Input) else { return };
+            // (Behind the input owed to it, if any: in order.)
+            let looked = if r.owed.has_input() { None } else { look_state_mut(r, Look::Input) };
+            let Some(mut shared) = looked else {
+                if !r.lock.abandoned() {
+                    r.owed.push_input(event);
+                }
+                return;
+            };
             shared.gui.push_input(event);
             shared.pid
         };
@@ -924,19 +1097,28 @@ impl Desktop {
     }
 
     /// Input for a program: the one whose window is under the pointer (a
-    /// pointer event), else the front one; it becomes the front one.
+    /// pointer event), else the front one; it becomes the front one. A
+    /// program whose lock is busy is found by its windows as the last
+    /// frame showed them, and gets its input once it gives the lock up
+    /// (#563).
     fn to_program(&self, event: RawInput) {
         let at = match event {
             RawInput::Move { x, y } | RawInput::Button { x, y, .. } | RawInput::Wheel { x, y, .. } => Some((x, y)),
             RawInput::Key { .. } => None,
         };
+        let kept = &self.kept;
         let mut running = RUNNING.lock().unwrap();
         let list = &mut running.0;
         let target = at
             .and_then(|(x, y)| {
                 list.iter().rposition(|r| {
-                    let Some(shared) = look_state(r, Look::Input) else { return false };
-                    on_screen(&shared) && top_level_at(&shared.gui, x, y).is_some()
+                    if !on_screen(r) {
+                        return false;
+                    }
+                    match look_state(r, Look::Input) {
+                        Some(shared) => top_level_at(&shared.gui, x, y).is_some(),
+                        None => kept.get(&r.id).is_some_and(|k| k.view.contains(x, y)),
+                    }
                 })
             })
             // Keys: the foreground program's, else the front program that
@@ -947,9 +1129,13 @@ impl Desktop {
                 let shown: Vec<(usize, (u32, bool))> = list
                     .iter()
                     .enumerate()
+                    .filter(|(_, r)| on_screen(r))
                     .filter_map(|(index, r)| {
-                        let shared = look_state(r, Look::Input)?;
-                        on_screen(&shared).then(|| (index, (shared.pid, has_window(&shared.gui))))
+                        let has_window = match look_state(r, Look::Input) {
+                            Some(shared) => has_window(&shared.gui),
+                            None => kept.get(&r.id)?.view.has_window,
+                        };
+                        Some((index, (r.pid, has_window)))
                     })
                     .collect();
                 let programs: Vec<(u32, bool)> = shown.iter().map(|&(_, p)| p).collect();
@@ -958,15 +1144,22 @@ impl Desktop {
         let Some(index) = target else { return };
         // A click makes the program the user chose the foreground one.
         if let (RawInput::Button { down: true, x, y, .. }, Some(r)) = (event, list.get(index)) {
-            let Some(shared) = look_state(r, Look::Input) else { return };
-            otw_vm::win32::foreground::set_by_user(shared.pid, top_level_at(&shared.gui, x, y).unwrap_or(0));
+            let hwnd = look_state(r, Look::Input).and_then(|shared| top_level_at(&shared.gui, x, y)).unwrap_or(0);
+            otw_vm::win32::foreground::set_by_user(r.pid, hwnd);
         }
         if matches!(event, RawInput::Button { down: true, .. }) && index + 1 != list.len() {
             let front = list.remove(index);
             list.push(front);
         }
         let r = if matches!(event, RawInput::Button { down: true, .. }) { list.last().unwrap() } else { &list[index] };
-        let Some(mut shared) = look_state_mut(r, Look::Input) else { return };
+        // (Behind the input owed to it, if any: in order.)
+        let looked = if r.owed.has_input() { None } else { look_state_mut(r, Look::Input) };
+        let Some(mut shared) = looked else {
+            if !r.lock.abandoned() {
+                r.owed.push_input(event);
+            }
+            return;
+        };
         if matches!(event, RawInput::Wheel { .. } | RawInput::Button { .. }) && otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {
             log!("OTW kernel: [input] {event:?} to pid {} (program {} of {}), {} queued", shared.pid, index + 1, list.len(), shared.gui.input.len());
         }
@@ -1072,7 +1265,7 @@ impl Desktop {
             }
             // A window that does not respond: the program may be closed.
             if matches!(outcome, PointerOutcome::Unhandled) && now && button == Button::Left {
-                if let Some(pid) = hung_at(x, y) {
+                if let Some(pid) = self.hung_at(x, y) {
                     self.shell.program_not_responding(pid);
                     changed = true;
                     continue;
@@ -1184,29 +1377,40 @@ fn deactivate_programs() {
     otw_vm::win32::foreground::set_by_user(0, 0);
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
-        let Some(mut shared) = look_state_mut(r, Look::Other) else { continue };
-        if shared.gui.active_hwnd != 0 {
-            shared.gui.pending_deactivate = true;
+        deactivate(r);
+    }
+}
+
+/// Make a program's active window inactive (once it gives its lock up,
+/// if it keeps it now: #563).
+fn deactivate(r: &Running) {
+    match look_state_mut(r, Look::Other) {
+        Some(mut shared) => {
+            if shared.gui.active_hwnd != 0 {
+                shared.gui.pending_deactivate = true;
+            }
         }
+        None => r.owed.deactivate.store(true, Ordering::Release),
     }
 }
 
 /// Whether a program's windows are on the desktop shown: a program put on
 /// another desktop (a sandboxed one's, `sandbox::desktop`) is neither
 /// drawn nor given input.
-fn on_screen(shared: &SharedState) -> bool {
-    otw_vm::win32::sandbox::desktop::shown(shared.pid)
+fn on_screen(r: &Running) -> bool {
+    otw_vm::win32::sandbox::desktop::shown(r.pid)
 }
 
 /// Run `f` on each program's Win32 state (back to front) that is on the
-/// desktop shown, under its lock; `f` returning true stops.
+/// desktop shown, under its lock (one whose lock is busy is left out);
+/// `f` returning true stops.
 fn each_program(why: Look, mut f: impl FnMut(&Running, &SharedState) -> bool) {
     let running = RUNNING.lock().unwrap();
     for r in &running.0 {
-        let Some(shared) = look_state(r, why) else { continue };
-        if !on_screen(&shared) {
+        if !on_screen(r) {
             continue;
         }
+        let Some(shared) = look_state(r, why) else { continue };
         if f(r, &shared) {
             break;
         }
@@ -1219,21 +1423,30 @@ fn menu_program() -> Option<u64> {
     RUNNING.lock().unwrap().0.iter().find(|r| r.shown.in_menu()).map(|r| r.id)
 }
 
-/// The process whose window at (x, y) does not respond, if it does not.
-fn hung_at(x: i32, y: i32) -> Option<u32> {
-    let now = otw_vm::win32::procs::now();
-    let running = RUNNING.lock().unwrap();
-    for r in running.0.iter().rev() {
-        let Some(shared) = look_state(r, Look::Input) else { continue };
-        if !on_screen(&shared) {
-            continue;
+impl Desktop {
+    /// The process whose window at (x, y) does not respond, if it does
+    /// not: one whose windows are drawn as they last were, its lock busy
+    /// for five seconds (#563), or one that stopped looking for messages.
+    fn hung_at(&self, x: i32, y: i32) -> Option<u32> {
+        let now = otw_vm::win32::procs::now();
+        let running = RUNNING.lock().unwrap();
+        for r in running.0.iter().rev() {
+            if !on_screen(r) {
+                continue;
+            }
+            let Some(shared) = look_state(r, Look::Input) else {
+                if self.kept.get(&r.id).is_some_and(|k| k.view.contains(x, y)) {
+                    return r.answering.unanswered().then_some(r.pid);
+                }
+                continue;
+            };
+            if let Some(hwnd) = top_level_at(&shared.gui, x, y) {
+                let thread = shared.gui.window(hwnd).map_or(0, |w| w.thread);
+                return shared.procs.heartbeat.hung(thread, now).then_some(shared.pid);
+            }
         }
-        if let Some(hwnd) = top_level_at(&shared.gui, x, y) {
-            let thread = shared.gui.window(hwnd).map_or(0, |w| w.thread);
-            return shared.procs.heartbeat.hung(thread, now).then_some(shared.pid);
-        }
+        None
     }
-    None
 }
 
 /// Whether a program changed what it shows since the last look (set by

@@ -84,13 +84,17 @@ fn programs(only: Option<&otw_vm::win32::security::Token>) -> Vec<Program> {
     let mut out: Vec<Program> = Vec::new();
     for r in &running.0 {
         // (Not a program given up: its state is no one's to look at.)
-        let Some(shared) = super::look_state(r, super::Look::Other) else { continue };
-        if only.is_some_and(|user| shared.token.user.sid != user.user.sid) || services.contains(&shared.pid) {
+        if r.lock.abandoned() || only.is_some_and(|user| r.user != user.user.sid) || services.contains(&r.pid) {
             continue;
         }
-        let windows = shared.gui.windows.iter().filter(|w| w.style & otw_vm::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect();
-        if !out.iter().any(|p| p.pid == shared.pid) {
-            out.push(Program { pid: shared.pid, name: r.name.clone(), windows });
+        // Its windows; of one that keeps its lock (#563), as it last told
+        // the other processes of them.
+        let windows = match super::look_state(r, super::Look::Other) {
+            Some(shared) => shared.gui.windows.iter().filter(|w| w.style & otw_vm::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect(),
+            None => otw_vm::win32::procs::find(r.pid).map_or_else(Vec::new, |info| info.windows.iter().map(|w| w.hwnd).collect()),
+        };
+        if !out.iter().any(|p| p.pid == r.pid) {
+            out.push(Program { pid: r.pid, name: r.name.clone(), windows });
         }
     }
     out

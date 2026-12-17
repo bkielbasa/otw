@@ -339,7 +339,8 @@ pub fn profile_report() {
         let runners = RUNNERS.lock().unwrap();
         for &runner in runners.iter() {
             let runner = unsafe { &*(runner as *const Runner) };
-            let Some(_hold) = otw_vm::kernel::lock::Hold::look(&runner.lock) else { continue };
+            // (Not for good: a program that keeps its lock is left out, #563.)
+            let Some(_hold) = otw_vm::kernel::lock::Hold::look_within(&runner.lock, core::time::Duration::from_millis(200)).got() else { continue };
             let modules = runner.modules.borrow().iter().map(|m| (m.name.clone(), m.image_base as u64, m.size as u64)).collect();
             spaces.push((runner.space.root, runner.name.clone(), modules));
         }
@@ -364,7 +365,7 @@ pub fn profile_report() {
         let runners = RUNNERS.lock().unwrap();
         for (&(space, module), rvas) in &sampled {
             let Some(runner) = runners.iter().map(|&r| unsafe { &*(r as *const Runner) }).find(|r| r.space.root == spaces[space].0) else { continue };
-            let Some(_hold) = otw_vm::kernel::lock::Hold::look(&runner.lock) else { continue };
+            let Some(_hold) = otw_vm::kernel::lock::Hold::look_within(&runner.lock, core::time::Duration::from_millis(200)).got() else { continue };
             let (name, base, _) = &spaces[space].2[module];
             let modules = runner.modules.borrow();
             let Some(loaded) = modules.iter().find(|m| m.image_base as u64 == *base && &m.name == name) else { continue };

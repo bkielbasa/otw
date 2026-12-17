@@ -2547,7 +2547,7 @@ fn a_window_that_does_not_respond_is_washed_out_and_says_so() {
     let mut surface = Surface::new(400, 300, 24);
     surface.pixels.fill(0x101010);
     let window = crate::win32::GuestWindow { x: 50, y: 40, width: 200, height: 150, style: crate::win32::user::WS_CAPTION | 0x0008_0000, title: "Hang test".into(), visible: true, ..Default::default() };
-    taskmgr::ghost(&mut surface, &window);
+    taskmgr::ghost(&mut surface, &taskmgr::Ghost::of(&window));
     assert_eq!(surface.pixels[10], 0x101010, "outside: as it was");
     let inside = surface.pixels[(150 * 400 + 100) as usize];
     assert!(inside > 0x707070, "washed out: {inside:#x}");
@@ -3586,10 +3586,15 @@ fn a_programs_notice_shows_and_says_how_it_ended() {
     assert!(notice::rect((1024, 700), true).bottom < updates::toast_rect((1024, 700)).top);
 }
 
+/// The tests of the bridge publish where the icons are (one list for
+/// the process): one at a time.
+static TRAY_PLACED: ::std::sync::Mutex<()> = ::std::sync::Mutex::new(());
+
 #[test]
 fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     use crate::win32::notifyicon::{self, Balloon, TrayIcon, TrayInput};
     use tray_bridge::{Bridge, Delivery, Owner};
+    let _placed = TRAY_PLACED.lock().unwrap_or_else(::std::sync::PoisonError::into_inner);
     let mut f = fixture("tray-bridge");
     let mut player = crate::win32::GuiState::default();
     player.tray.push(TrayIcon { hwnd: 0x100, id: 1, callback: 0x8001, tip: "Player".into(), ..TrayIcon::default() });
@@ -3651,5 +3656,76 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     assert!(f.shell.notice().is_none());
     let hidden: Vec<(Owner, TrayInput)> = bridge.take(&mut f.shell).into_iter().map(|d| (d.owner, d.input)).collect();
     assert_eq!(hidden, [(chat_owner, TrayInput::BalloonHide)]);
+    notifyicon::publish(Vec::new());
+}
+
+#[test]
+fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_its_lock_up() {
+    use crate::win32::notifyicon::{self, TrayIcon, TrayInput};
+    use tray_bridge::{Bridge, Delivery, Owner};
+    let _placed = TRAY_PLACED.lock().unwrap_or_else(::std::sync::PoisonError::into_inner);
+    let mut f = fixture("tray-bridge-busy");
+    let mut player = crate::win32::GuiState::default();
+    player.tray.push(TrayIcon { hwnd: 0x100, id: 1, callback: 0x8001, tip: "Player".into(), ..TrayIcon::default() });
+    let mut chat = crate::win32::GuiState::default();
+    chat.tray.push(TrayIcon { hwnd: 0x200, id: 7, callback: 0x8002, tip: "Chat".into(), guid: Some([9; 16]), ..TrayIcon::default() });
+    let mut bridge = Bridge::default();
+    bridge.begin(vec![(10, 0), (20, 0)]);
+    assert!(!bridge.announce(10, false));
+    bridge.add(10, &mut player, 0x1000);
+    bridge.add(20, &mut chat, 0x2000);
+    bridge.finish(&mut f.shell);
+    // The chat changed its icons while its lock is busy, and someone came
+    // to the desktop (TaskbarCreated due): its icons stay as they were,
+    // the player hears it now, the chat later.
+    let programs = vec![(10, 0), (20, 1)];
+    assert!(bridge.stale(&programs));
+    assert_eq!(bridge.waiting_on(&programs), None, "the chat's change is news");
+    bridge.begin(programs.clone());
+    assert!(bridge.announce(10, true));
+    bridge.add(10, &mut player, 0x1000);
+    bridge.busy(20, true);
+    bridge.finish(&mut f.shell);
+    assert_eq!(f.shell.tray.iter().map(|t| t.tip.as_str()).collect::<Vec<_>>(), ["Player", "Chat"]);
+    let chat_owner = Owner { program: 20, pid: 0x2000, hwnd: 0x200, id: 7 };
+    assert_eq!(bridge.owner(1), Some(chat_owner));
+    assert_eq!(notifyicon::placed(0x2000, 0, 0, Some([9; 16])), Some(f.shell.tray_icon_rect(1)), "its GUID kept");
+    // Stale while the chat is busy, but only for it: gathered again once
+    // it gives its lock up; and then it hears TaskbarCreated.
+    assert!(bridge.stale(&programs));
+    assert_eq!(bridge.waiting_on(&programs), Some(vec![20]));
+    assert_eq!(bridge.waiting_on(&[(10, 1), (20, 1)]), None, "the player's change is news");
+    bridge.begin(programs.clone());
+    assert!(!bridge.announce(10, false));
+    bridge.add(10, &mut player, 0x1000);
+    assert!(bridge.announce(20, false), "owed from before");
+    bridge.add(20, &mut chat, 0x2000);
+    bridge.finish(&mut f.shell);
+    assert!(!bridge.stale(&programs));
+    assert!(!bridge.announce(20, false), "told once");
+    // Input for its icon while busy waits, in order; a move after a move
+    // replaces it; the keyboard went to it already.
+    let at = (1, 2);
+    let d = |input, keyboard| Delivery { owner: chat_owner, input, at, user: true, keyboard };
+    assert!(!bridge.owes(20));
+    bridge.owe(d(TrayInput::Mouse(0x200), false));
+    bridge.owe(d(TrayInput::Mouse(0x200), false));
+    bridge.owe(d(TrayInput::KeySelect, true));
+    bridge.owe(d(TrayInput::Mouse(0x200), false));
+    assert!(bridge.owes(20) && !bridge.owes(10));
+    let owed: Vec<(TrayInput, bool)> = bridge.take_owed().into_iter().map(|d| (d.input, d.keyboard)).collect();
+    assert_eq!(owed, [(TrayInput::Mouse(0x200), false), (TrayInput::KeySelect, false), (TrayInput::Mouse(0x200), false)]);
+    assert!(!bridge.owes(20));
+    // A program that ended takes what waited for it.
+    bridge.owe(d(TrayInput::KeySelect, false));
+    bridge.begin(vec![(10, 0), (20, 2)]);
+    bridge.add(10, &mut player, 0x1000);
+    bridge.busy(20, true);
+    bridge.finish(&mut f.shell);
+    bridge.begin(vec![(10, 0)]);
+    bridge.add(10, &mut player, 0x1000);
+    bridge.finish(&mut f.shell);
+    assert!(!bridge.owes(20));
+    assert!(!bridge.stale(&[(10, 0)]), "nothing owed to a program that is gone");
     notifyicon::publish(Vec::new());
 }

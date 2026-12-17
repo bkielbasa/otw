@@ -183,6 +183,7 @@ impl Published {
 /// changed (`GuiState::mark_dirty`): the next frame (in at most 33 ms)
 /// shows it and takes a new view, so the pointer goes by what the screen
 /// shows.
+#[derive(Clone)]
 pub struct View {
     pub shown: Arc<Shown>,
     /// Started by OTW itself in the background (the updater).
@@ -205,6 +206,11 @@ impl View {
         let windows = shown.iter().map(|w| (Rect::sized(w.x, w.y, w.width, w.height), w.region.clone())).collect();
         let through = shown.iter().map(|w| crate::win32::see_through::mouse_through(w)).collect();
         Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui) }
+    }
+
+    /// Whether one of its windows is at (x, y), as [`over`] finds it.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        self.at(x, y)
     }
 
     fn at(&self, x: i32, y: i32) -> bool {
@@ -235,6 +241,154 @@ pub fn shape(views: &[View], at: Option<(i32, i32)>) -> Option<Shape> {
         None => !v.background && v.has_window,
     })?;
     Some(view.shown.cursor())
+}
+
+/// How long the desktop waits for a program's lock at most while the
+/// program gives it up as programs do (a call holds it for microseconds,
+/// a slow one for milliseconds): past that the program is busy, and the
+/// desktop draws it as it last took it (#563).
+pub const LOOK_WAIT_US: u64 = 50_000;
+
+/// How long a frame's look waits for a busy program's lock: a program
+/// that gives it up now and then (any call ends) is drawn anew, as the
+/// desktop's wait is urgent (it takes the lock at its next release).
+pub const BUSY_LOOK_WAIT_US: u64 = 10_000;
+
+/// How long a program may be busy before looks no longer wait for it at
+/// all (it keeps its lock: a loop inside one call).
+pub const STUCK_AFTER_US: u64 = 1_000_000;
+
+/// Whether a program lets the desktop have its lock, as the desktop's
+/// looks find (#563). The desktop never waits for a program's lock
+/// without limit: a program that keeps it (OTW's own programs run
+/// inside one call; a call that loops) froze the whole screen, keys and
+/// pointer, as on Windows no hung program can: the window manager draws
+/// a hung program's windows as they last were (ghosted after five
+/// seconds) and goes on.
+#[derive(Debug, Default)]
+pub struct Answering {
+    /// When the looks began to find its lock busy, in a row (0: the last
+    /// look had it).
+    since: AtomicU64,
+    /// It was said not to respond ([`Turn::Unanswered`]).
+    said: AtomicBool,
+}
+
+/// What a look's outcome changed ([`Answering::looked`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    Same,
+    /// Its lock was busy, though the look before had it.
+    Busy,
+    /// Its lock has been busy for [`crate::win32::procs::HUNG_AFTER_US`]:
+    /// it does not respond (its windows ghosted, "(Not responding)").
+    Unanswered,
+    /// The look had its lock again after it was said not to respond.
+    Answered,
+}
+
+impl Answering {
+    /// How long a look may wait for the lock, in microseconds: a frame's
+    /// look (`compose`) or another (input, the foreground, the screen's
+    /// size). While the program keeps its lock the desktop does not wait
+    /// for it, but for one frame's short wait for the first second: it
+    /// draws (and points at) what it last took of the program.
+    pub fn wait_us(&self, compose: bool, now_us: u64) -> u64 {
+        match self.busy_since() {
+            None => LOOK_WAIT_US,
+            Some(since) if compose && now_us.saturating_sub(since) < STUCK_AFTER_US => BUSY_LOOK_WAIT_US,
+            Some(_) => 0,
+        }
+    }
+
+    /// A look at `now_us` had the lock (`got`) or found it busy.
+    pub fn looked(&self, got: bool, now_us: u64) -> Turn {
+        if got {
+            self.since.store(0, Ordering::Release);
+            return if self.said.swap(false, Ordering::AcqRel) { Turn::Answered } else { Turn::Same };
+        }
+        let since = self.since.load(Ordering::Acquire);
+        if since == 0 {
+            // (Never 0: that says it answers.)
+            self.since.store(now_us.max(1), Ordering::Release);
+            return Turn::Busy;
+        }
+        if now_us.saturating_sub(since) >= crate::win32::procs::HUNG_AFTER_US && !self.said.swap(true, Ordering::AcqRel) {
+            return Turn::Unanswered;
+        }
+        Turn::Same
+    }
+
+    /// When the looks began to find its lock busy (None: the last one had
+    /// it).
+    pub fn busy_since(&self) -> Option<u64> {
+        let since = self.since.load(Ordering::Acquire);
+        (since != 0).then_some(since)
+    }
+
+    /// Whether it does not respond (its lock busy for
+    /// [`crate::win32::procs::HUNG_AFTER_US`]).
+    pub fn unanswered(&self) -> bool {
+        self.said.load(Ordering::Acquire)
+    }
+}
+
+/// How many inputs wait for a program that keeps its lock, at most (the
+/// oldest moves go first).
+pub const OWED_INPUT: usize = 512;
+
+/// What the desktop owes a program it could not have the lock of (#563):
+/// the input meant for it, in order, and the changes it must hear of. It
+/// gets them at the desktop's first look that has its lock.
+#[derive(Debug, Default)]
+pub struct Owed {
+    input: std::sync::Mutex<std::collections::VecDeque<crate::win32::RawInput>>,
+    /// The screen changed size (`user::screen_changed`).
+    pub screen: AtomicBool,
+    /// Its active window is to be made inactive (another program, or the
+    /// shell, took the foreground).
+    pub deactivate: AtomicBool,
+}
+
+impl Owed {
+    fn queue(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<crate::win32::RawInput>> {
+        self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Input for it while its lock is busy. A move after a move replaces
+    /// it (as the program's own queue does); when full, the oldest move
+    /// goes, else the input (keys and buttons are kept in order).
+    pub fn push_input(&self, event: crate::win32::RawInput) {
+        use crate::win32::RawInput::Move;
+        let mut queue = self.queue();
+        if let (Move { .. }, Some(Move { .. })) = (event, queue.back()) {
+            queue.pop_back();
+        }
+        if queue.len() >= OWED_INPUT {
+            match queue.iter().position(|e| matches!(e, Move { .. })) {
+                Some(at) => {
+                    queue.remove(at);
+                }
+                None => return,
+            }
+        }
+        queue.push_back(event);
+    }
+
+    /// Whether input waits for it (new input must wait behind it).
+    pub fn has_input(&self) -> bool {
+        !self.queue().is_empty()
+    }
+
+    /// Whether anything waits for it.
+    pub fn any(&self) -> bool {
+        self.has_input() || self.screen.load(Ordering::Acquire) || self.deactivate.load(Ordering::Acquire)
+    }
+
+    /// The input owed, oldest first (it is the program's now).
+    pub fn take_input(&self) -> Vec<crate::win32::RawInput> {
+        self.queue().drain(..).collect()
+    }
 }
 
 #[cfg(test)]
@@ -369,5 +523,68 @@ mod tests {
         copy.set_cursor_handle(Shape::Hand.handle());
         assert!(!shown.take_changed());
         assert_eq!(shown.cursor(), Shape::Arrow);
+    }
+
+    /// #563: the desktop's looks at a program that keeps its lock. The
+    /// first look waits [`LOOK_WAIT_US`]; while it is busy a frame's look
+    /// waits a little for a second, then none; after five seconds it does
+    /// not respond, once; a look that has the lock again says it answers.
+    #[test]
+    fn a_program_that_keeps_its_lock_is_busy_then_not_responding() {
+        let hung = crate::win32::procs::HUNG_AFTER_US;
+        let a = Answering::default();
+        assert_eq!(a.wait_us(true, 5), LOOK_WAIT_US);
+        assert_eq!(a.wait_us(false, 5), LOOK_WAIT_US);
+        assert_eq!(a.looked(true, 10), Turn::Same);
+        assert_eq!(a.looked(false, 1_000), Turn::Busy);
+        assert_eq!(a.busy_since(), Some(1_000));
+        assert_eq!(a.wait_us(true, 2_000), BUSY_LOOK_WAIT_US, "a frame's look waits a little");
+        assert_eq!(a.wait_us(false, 2_000), 0, "input does not wait");
+        assert_eq!(a.wait_us(true, 1_000 + STUCK_AFTER_US), 0, "kept for a second: no wait at all");
+        assert_eq!(a.looked(false, 1_000 + hung - 1), Turn::Same);
+        assert!(!a.unanswered());
+        assert_eq!(a.looked(false, 1_000 + hung), Turn::Unanswered);
+        assert!(a.unanswered());
+        assert_eq!(a.looked(false, 1_000 + 2 * hung), Turn::Same, "said once");
+        assert_eq!(a.looked(true, 1_000 + 3 * hung), Turn::Answered);
+        assert!(!a.unanswered());
+        assert_eq!(a.busy_since(), None);
+        assert_eq!(a.wait_us(true, 0), LOOK_WAIT_US);
+        // Busy for a moment (a slow call), then had again: never said.
+        assert_eq!(a.looked(false, 0), Turn::Busy, "busy at time 0 still counts");
+        assert_eq!(a.busy_since(), Some(1));
+        assert_eq!(a.looked(true, 30_000), Turn::Same);
+    }
+
+    #[test]
+    fn input_owed_to_a_busy_program_waits_in_order() {
+        use crate::win32::RawInput;
+        let owed = Owed::default();
+        assert!(!owed.any());
+        owed.push_input(RawInput::Move { x: 1, y: 1 });
+        owed.push_input(RawInput::Move { x: 2, y: 2 });
+        owed.push_input(RawInput::Key { vk: 0x41, down: true, ch: Some(0x61) });
+        owed.push_input(RawInput::Move { x: 3, y: 3 });
+        assert!(owed.has_input() && owed.any());
+        assert_eq!(
+            owed.take_input(),
+            vec![RawInput::Move { x: 2, y: 2 }, RawInput::Key { vk: 0x41, down: true, ch: Some(0x61) }, RawInput::Move { x: 3, y: 3 }],
+            "a move replaces the move before it"
+        );
+        assert!(!owed.any());
+        // Full: moves go first, keys stay.
+        owed.push_input(RawInput::Move { x: 0, y: 0 });
+        for i in 0..OWED_INPUT as u32 {
+            owed.push_input(RawInput::Key { vk: i, down: true, ch: None });
+        }
+        let input = owed.take_input();
+        assert_eq!(input.len(), OWED_INPUT);
+        assert!(input.iter().all(|e| matches!(e, RawInput::Key { .. })), "the move made room");
+        for i in 0..=OWED_INPUT as u32 {
+            owed.push_input(RawInput::Key { vk: i, down: true, ch: None });
+        }
+        assert_eq!(owed.take_input().len(), OWED_INPUT, "bounded");
+        owed.screen.store(true, Ordering::Release);
+        assert!(owed.any());
     }
 }

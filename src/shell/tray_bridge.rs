@@ -81,7 +81,23 @@ pub struct Bridge {
     seen: Vec<(u64, u64)>,
     /// Being gathered.
     gathering: Option<Gathered>,
+    /// The icons as the taskbar shows them (`owners`' order): kept for a
+    /// program whose lock was busy when they were gathered (#563).
+    items: Vec<TrayItem>,
+    /// Programs that are still to hear `TaskbarCreated`: their locks were
+    /// busy when the others did.
+    unannounced: Vec<u64>,
+    /// Input for icons whose programs' locks were busy, oldest first:
+    /// given to them once they give their locks up (#563).
+    owed: Vec<Delivery>,
 }
+
+/// How much input waits for busy programs' icons at most.
+const OWED: usize = 64;
+
+/// A generation no program has: a program whose icons could not be
+/// gathered is gathered again at the next step.
+const UNSEEN: u64 = u64::MAX;
 
 #[derive(Debug, Default)]
 struct Gathered {
@@ -97,13 +113,102 @@ impl Bridge {
     /// programs (desktop id, `GuiState::tray_generation`) are not as
     /// last time.
     pub fn stale(&self, programs: &[(u64, u64)]) -> bool {
-        self.seen != programs
+        self.seen != programs || !self.unannounced.is_empty()
+    }
+
+    /// When the icons are stale only because programs' locks were busy
+    /// when they were last gathered (`Bridge::busy`): those programs. The
+    /// desktop gathers again once one of them gives its lock up, rather
+    /// than every step while it keeps it.
+    pub fn waiting_on(&self, programs: &[(u64, u64)]) -> Option<Vec<u64>> {
+        if self.seen.len() != programs.len() {
+            return None;
+        }
+        let mut busy = Vec::new();
+        for (seen, now) in self.seen.iter().zip(programs) {
+            if seen.0 != now.0 {
+                return None;
+            }
+            if seen.1 == UNSEEN {
+                busy.push(seen.0);
+            } else if seen.1 != now.1 {
+                return None;
+            }
+        }
+        (!busy.is_empty()).then_some(busy)
     }
 
     /// Gathering starts (for these programs, as in [`Bridge::stale`]).
     pub fn begin(&mut self, programs: Vec<(u64, u64)>) {
+        self.unannounced.retain(|p| programs.iter().any(|&(q, _)| q == *p));
+        self.owed.retain(|d| programs.iter().any(|&(q, _)| q == d.owner.program));
         self.seen = programs;
         self.gathering = Some(Gathered::default());
+    }
+
+    /// Program `program`'s lock was busy while gathering (#563): its icons
+    /// stay as the taskbar shows them, it is gathered again at the next
+    /// step, and it hears `TaskbarCreated` then if it was due to now
+    /// (`announce`).
+    pub fn busy(&mut self, program: u64, announce: bool) {
+        let Some(g) = &mut self.gathering else { return };
+        for (at, owner) in self.owners.iter().enumerate().filter(|(_, o)| o.program == program) {
+            g.items.push(self.items.get(at).cloned().unwrap_or_default());
+            g.owners.push(*owner);
+            g.guids.push(self.guids.get(at).copied().flatten());
+        }
+        for seen in self.seen.iter_mut().filter(|(p, _)| *p == program) {
+            seen.1 = UNSEEN;
+        }
+        if announce && !self.unannounced.contains(&program) {
+            self.unannounced.push(program);
+        }
+    }
+
+    /// Whether program `program` is to hear `TaskbarCreated` now, as the
+    /// others did (`announce`) or as it was due to while its lock was
+    /// busy; it is not due to any more.
+    pub fn announce(&mut self, program: u64, announce: bool) -> bool {
+        let owed = self.unannounced.contains(&program);
+        self.unannounced.retain(|p| *p != program);
+        announce || owed
+    }
+
+    /// Input for an icon whose program's lock is busy (#563): it waits,
+    /// in order, behind what already waits for it (a move after a move
+    /// for the same icon replaces it; when full, the oldest move goes,
+    /// else the input). The keyboard went to the program already.
+    pub fn owe(&mut self, mut d: Delivery) {
+        d.keyboard = false;
+        let is_move = |d: &Delivery| d.input == TrayInput::Mouse(0x200);
+        if is_move(&d) {
+            if let Some(last) = self.owed.iter().rposition(|o| o.owner.program == d.owner.program) {
+                if is_move(&self.owed[last]) && self.owed[last].owner == d.owner {
+                    self.owed.remove(last);
+                }
+            }
+        }
+        if self.owed.len() >= OWED {
+            match self.owed.iter().position(is_move) {
+                Some(at) => {
+                    self.owed.remove(at);
+                }
+                None => return,
+            }
+        }
+        self.owed.push(d);
+    }
+
+    /// Whether input waits for program `program`'s icons (new input must
+    /// wait behind it).
+    pub fn owes(&self, program: u64) -> bool {
+        self.owed.iter().any(|d| d.owner.program == program)
+    }
+
+    /// The input waiting for busy programs, oldest first (to try again:
+    /// what still cannot be given goes back with [`Bridge::owe`]).
+    pub fn take_owed(&mut self) -> Vec<Delivery> {
+        core::mem::take(&mut self.owed)
     }
 
     /// A program's icons, and what it asked of the notification area.
@@ -129,6 +234,7 @@ impl Bridge {
     /// published for `Shell_NotifyIconGetRect`.
     pub fn finish(&mut self, shell: &mut Shell) {
         let Some(g) = self.gathering.take() else { return };
+        self.items = g.items.clone();
         shell.set_tray(g.items);
         self.owners = g.owners;
         self.guids = g.guids;

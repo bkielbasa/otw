@@ -621,9 +621,41 @@ fn line(p: &mut Painter<'_>, x0: i32, y0: i32, x1: i32, y1: i32, colour: u32) {
     }
 }
 
+/// What washing a window out needs of it ([`ghost`]): taken with its
+/// program's lock, kept by the desktop to ghost the window as it last was
+/// while the program keeps its lock (#563).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ghost {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub style: u32,
+    pub ex_style: u32,
+    /// The program draws its own frame (`nc_override`): no caption to
+    /// write on.
+    pub own_frame: bool,
+    pub title: String,
+}
+
+impl Ghost {
+    pub fn of(window: &crate::win32::GuestWindow) -> Self {
+        Self {
+            x: window.x,
+            y: window.y,
+            width: window.width,
+            height: window.height,
+            style: window.style,
+            ex_style: window.ex_style,
+            own_frame: window.nc_override.is_some(),
+            title: window.title.clone(),
+        }
+    }
+}
+
 /// Show a window that does not respond as Windows does: washed out, its
 /// caption saying "(Not responding)" (the program draws nothing now).
-pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &crate::win32::GuestWindow) {
+pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &Ghost) {
     use crate::win32::user::{frame_width, CAPTION_HEIGHT, WS_CAPTION};
     let (w, h) = (window.width, window.height);
     let area = Rect::new(window.x.max(0), window.y.max(0), (window.x + w).min(frame.width), (window.y + h).min(frame.height));
@@ -636,7 +668,7 @@ pub fn ghost(frame: &mut crate::win32::gfx::Surface, window: &crate::win32::Gues
             *pixel = mix(16) << 16 | mix(8) << 8 | mix(0);
         }
     }
-    if window.style & WS_CAPTION != WS_CAPTION || window.nc_override.is_some() {
+    if window.style & WS_CAPTION != WS_CAPTION || window.own_frame {
         return;
     }
     let border = frame_width(window.style, window.ex_style);

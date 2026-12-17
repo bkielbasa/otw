@@ -96,11 +96,16 @@ impl Info {
         self.windows.iter().find(|w| w.visible && !w.title.is_empty()).map(|w| w.title.as_str())
     }
 
-    /// Whether its windows (any of them) do not answer now.
+    /// Whether its windows (any of them) do not answer now; a process
+    /// whose lock a call keeps from the desktop does not answer at all
+    /// ([`Heartbeat::set_unanswered`]).
     pub fn hung(&self, now: u64) -> bool {
         let Some(beat) = heartbeat_of(self.pid) else {
             return false;
         };
+        if beat.unanswered() {
+            return true;
+        }
         self.windows.iter().filter(|w| w.visible).any(|w| beat.hung(w.thread, now))
     }
 }
@@ -110,6 +115,10 @@ impl Info {
 #[derive(Debug, Default)]
 pub struct Heartbeat {
     pumps: Mutex<BTreeMap<u32, Pump>>,
+    /// The desktop could not have the process's lock for
+    /// [`HUNG_AFTER_US`]: a call of one of its threads keeps it (#563).
+    /// Whatever its threads last did, none of its windows answers.
+    unanswered: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,10 +155,23 @@ impl Heartbeat {
         self.pumps().remove(&thread);
     }
 
+    /// The process's lock is kept from the desktop for good (true), or it
+    /// had the lock again (false): see [`Heartbeat`]'s `unanswered`.
+    pub fn set_unanswered(&self, unanswered: bool) {
+        self.unanswered.store(unanswered, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn unanswered(&self) -> bool {
+        self.unanswered.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// Whether the windows of `thread` (0: windows any thread takes the
     /// messages of) do not answer at `now`. A thread that never looked
     /// for a message is still starting.
     pub fn hung(&self, thread: u32, now: u64) -> bool {
+        if self.unanswered() {
+            return true;
+        }
         let pumps = self.pumps();
         if thread == 0 {
             return !pumps.is_empty() && pumps.values().all(|p| p.stale(now));
