@@ -2286,6 +2286,9 @@ pub const BUILTIN_PROCS: &[&str] = &[
     // COMCTL32's header control (#534) and a list view's label edit (#532).
     "OTW_HeaderProc",
     "OTW_LabelEditProc",
+    // The date and time picker and its month calendar (#626).
+    "OTW_DateTimeProc",
+    "OTW_MonthCalProc",
 ];
 
 /// Rust-backed COM methods (stdcall, `this` first) exposed through vtables.

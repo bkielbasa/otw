@@ -1964,7 +1964,7 @@ pub const MESSAGE_FONT: (&str, i32) = ("Segoe UI", -12);
 
 /// The common controls COMCTL32 provides; a genuine COMCTL32 registers
 /// its own.
-pub const COMMON_CONTROL_CLASSES: [&str; 10] = [
+pub const COMMON_CONTROL_CLASSES: [&str; 12] = [
     "msctls_progress32",
     "ComboBoxEx32",
     "ToolbarWindow32",
@@ -1975,6 +1975,8 @@ pub const COMMON_CONTROL_CLASSES: [&str; 10] = [
     "tooltips_class32",
     "ReBarWindow32",
     "SysHeader32",
+    "SysDateTimePick32",
+    "SysMonthCal32",
 ];
 
 fn has_genuine_comctl32(ctx: &ApiContext) -> bool {
@@ -2005,7 +2007,7 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         return;
     }
     let builtin = |name: &str| ctx.builtin_proc(name);
-    let classes: [(&str, &str, u32, u32); 26] = [
+    let classes: [(&str, &str, u32, u32); 28] = [
         ("msctls_progress32", "OTW_ProgressProc", 0x08, 16),
         ("ComboBoxEx32", "OTW_ComboBoxExProc", 0x08, 6),
         ("SysTreeView32", "OTW_TreeViewProc", 0x08, 0),
@@ -2023,6 +2025,9 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         ("msctls_statusbar32", "OTW_StatusProc", 0x08, 0),
         ("SysListView32", "OTW_ListViewProc", 0x08, 0),
         ("SysHeader32", "OTW_HeaderProc", 0x08, 0),
+        // The date and time picker and its month calendar (#626).
+        ("SysDateTimePick32", "OTW_DateTimeProc", 0x08, 0),
+        ("SysMonthCal32", "OTW_MonthCalProc", 0x08, 0),
         ("SysTabControl32", "OTW_TabProc", 0x08, 0),
         ("Button", "OTW_ButtonProc", 0x0B, 16),
         ("Edit", "OTW_EditProc", 0x08, 6),

@@ -334,6 +334,17 @@ impl Filter {
         }
     }
 
+    /// What its cell shows on the screen: a date in the locale's short
+    /// date, as the date picker that edits it shows it (#626); the rest
+    /// as `shown`.
+    pub fn shown_in(&self, ctx: &ApiContext) -> Vec<u8> {
+        if self.kind & 0xF != HDFT_ISDATE || !self.has_value() {
+            return self.shown();
+        }
+        let short = crate::win32::monthcal::locale(ctx, 0x1F);
+        crate::win32::datetime::format_fields(ctx, &crate::win32::datetime::parse_format(&short), &self.date).into_bytes()
+    }
+
     /// A date typed as yyyy-mm-dd (or with '/' or '.'): a SYSTEMTIME's
     /// eight words, its day of the week counted (#619).
     pub fn parse_date(text: &str) -> Option<[u16; 8]> {
@@ -1332,6 +1343,25 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             }
             0
         }
+        // WM_NOTIFY from a date filter's picker (#626): a date picked
+        // restarts the timeout; the focus leaving ends it, its date kept.
+        WM_NOTIFY => {
+            let Some(edit) = with_header(ctx, hwnd, |h| h.filter_edit) else { return 0 };
+            if lparam == 0 || View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 0) != edit.hwnd {
+                return 0;
+            }
+            match View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 2) {
+                crate::win32::datetime::DTN_DATETIMECHANGE => {
+                    let timeout = with_header(ctx, hwnd, |h| h.filter_timeout.unwrap_or(FILTER_TIMEOUT));
+                    filter_timer(ctx, memory, hwnd, Some(timeout.min(0x7FFF_FFFF)));
+                }
+                crate::win32::datetime::NM_KILLFOCUS => {
+                    end_filter_edit(ctx, memory, hwnd, true);
+                }
+                _ => {}
+            }
+            0
+        }
         // WM_TIMER: the filter typed so far is taken (HDN_FILTERCHANGE).
         0x0113 if wparam == FILTER_TIMER => {
             filter_timer(ctx, memory, hwnd, None);
@@ -1618,7 +1648,14 @@ fn filter_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, timeo
 /// (HDN_FILTERCHANGE) when it changed. Whether it did.
 fn take_typed_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
     let Some(edit) = with_header(ctx, hwnd, |h| h.filter_edit) else { return false };
-    let Some(text) = ctx.shared.borrow().gui.window(edit.hwnd).map(|w| w.text.clone()) else { return false };
+    // A date's picker (#626): its date as yyyy-mm-dd, none unchecked.
+    let text = if crate::win32::datetime::is_date_picker(ctx, edit.hwnd) {
+        let (st, valid) = crate::win32::datetime::with_picker(ctx, edit.hwnd, |p| (p.st, p.valid));
+        if valid { format!("{:04}-{:02}-{:02}", st[0], st[1], st[3]).into_bytes() } else { Vec::new() }
+    } else {
+        let Some(text) = ctx.shared.borrow().gui.window(edit.hwnd).map(|w| w.text.clone()) else { return false };
+        text
+    };
     let changed = with_header(ctx, hwnd, |h| {
         let Some(item) = h.items.get_mut(edit.item) else { return false };
         let typed = item.filter.typed(&text);
@@ -1646,8 +1683,11 @@ pub fn begin_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     // answers TRUE, Wine's tests): where the row would be (#619).
     let top = bar_top(ctx, hwnd).unwrap_or(size.1 / 2);
     let Some((rect, filter)) = with_header(ctx, hwnd, |h| h.items.get(index).map(|item| (h.rects(size.1)[index], item.filter.clone()))) else { return 0 };
-    // A date is typed as yyyy-mm-dd (#619; OTW has no date picker yet).
     let (cell, _) = filter_cells(rect, top, size.1);
+    // A date is picked with a date picker, as Windows does (#626).
+    if filter.kind & 0xF == HDFT_ISDATE {
+        return begin_date_filter_edit(ctx, memory, hwnd, index, cell, &filter);
+    }
     // WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, ES_NUMBER for a number.
     let number = if filter.kind & 0xF == HDFT_ISNUMBER { 0x2000 } else { 0 };
     let params = user::CreateParams {
@@ -1682,6 +1722,46 @@ pub fn begin_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     user::set_focus(ctx, memory, edit);
     user::send(ctx, memory, edit, 0x00B1, 0, u32::MAX); // EM_SETSEL: all of it
     edit
+}
+
+/// A date filter edited with a date picker over its cell (#626): the
+/// filter's date in it (today's without one), its first field picked;
+/// a date picked changes the filter after the timeout, Enter or the
+/// focus leaving keep it, Escape drops it.
+fn begin_date_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, cell: Rect, filter: &Filter) -> u32 {
+    let params = user::CreateParams {
+        class: "SysDateTimePick32".into(),
+        // WS_CHILD | WS_VISIBLE, the short date with its century.
+        style: 0x5000_0000 | crate::win32::datetime::DTS_SHORTDATECENTURYFORMAT,
+        x: cell.left + 1,
+        y: cell.top + 1,
+        width: (cell.width() - 2).max(1),
+        height: (cell.height() - 2).max(1),
+        parent: hwnd,
+        ..Default::default()
+    };
+    let picker = user::create_window(ctx, memory, params);
+    if picker == 0 {
+        return 0;
+    }
+    let font = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+    user::send(ctx, memory, picker, 0x0030, font, 0);
+    if filter.has_value() {
+        let date = filter.date;
+        crate::win32::datetime::with_picker(ctx, picker, |p| {
+            if let Some(day) = crate::win32::monthcal::date_of(&date) {
+                p.st = crate::win32::monthcal::with_date(&p.st, day);
+            }
+        });
+        crate::win32::datetime::refresh(ctx, memory, picker);
+    }
+    with_header(ctx, hwnd, |h| h.filter_edit = Some(FilterEdit { hwnd: picker, item: index, ending: false }));
+    notify(ctx, memory, hwnd, HDN_BEGINFILTEREDIT, index as i32, 0, None);
+    if ctx.shared.borrow().gui.window(picker).is_none() {
+        return 0;
+    }
+    user::set_focus(ctx, memory, picker);
+    picker
 }
 
 /// End the filter being typed (#608): what was typed taken when `save`
@@ -1987,7 +2067,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             .iter()
             .map(|&index| {
                 let (cell, button) = filter_cells(full[index], top, height);
-                (cell, button, header.items[index].filter.shown())
+                (cell, button, header.items[index].filter.shown_in(ctx))
             })
             .collect();
         {

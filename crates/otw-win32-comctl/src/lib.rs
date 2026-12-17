@@ -44,6 +44,8 @@ pub mod win32 {
     pub mod rebar;
     pub mod tabs;
     pub mod header;
+    pub mod datetime;
+    pub mod monthcal;
 
     // What the core's `win32` imports for its children (`super::...`).
     #[allow(unused_imports)]

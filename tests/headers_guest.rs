@@ -10,7 +10,7 @@
 //! unticks it), types "xy" into the first filter and presses Enter,
 //! clicks the second filter's button (the program answers that the
 //! filter changed), clicks the list's header checkbox (the program ticks
-//! every item), types a date into the third filter, clicks the third
+//! every item), types a date into the third filter's date picker, clicks the third
 //! item's drop-down part and the overflow button (the program gives the
 //! header the focus), moves the focus with Left to the first item and
 //! ticks its checkbox with Space, and closes with Escape on the header;
@@ -62,7 +62,9 @@ fn a_programs_header_filters_and_checkboxes_work_by_the_mouse() {
         // 220..310 (its drop-down part 294..310, its filter 220..294),
         // the overflow button 344..360; the list at (0, 80), its header
         // 18 high, its checkbox likewise.
-        let date = "k 50 2; k 48 0; k 50 2; k 55 7; k 189 -; k 48 0; k 49 1; k 189 -; k 48 0; k 53 5";
+        // The date filter is a date picker (#626) on its month: "01",
+        // "05", "2027", each field moving on to the next.
+        let date = "k 48 0; k 49 1; k 48 0; k 53 5; k 50 2; k 48 0; k 50 2; k 55 7";
         let script = format!(
             "f HDRTEST 60; t 1; s {}; m 50 48; d; u; t 1; m 100 67; d; u; t 1; k 88 x; k 89 y; t 1; k 13; t 1; \
              m 252 67; d; u; t 1; m 50 128; d; u; t 1; m 300 67; d; u; t 1; {date}; t 1; k 13; t 1; \
