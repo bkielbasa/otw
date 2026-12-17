@@ -2143,20 +2143,22 @@ impl crate::win32::dlls::Dll for Network {
     }
 
     fn nt6_arg_count(&self, name: &str) -> Option<usize> {
-        use crate::win32::nt6::{inet, iphlp, net, urlmon, winhttp};
+        use crate::win32::nt6::{inet, iphlp, net, urlmon, winhttp, winhttp_requests};
         inet::arg_count(name)
             .or_else(|| net::arg_count(name))
             .or_else(|| iphlp::arg_count(name))
             .or_else(|| winhttp::arg_count(name))
+            .or_else(|| winhttp_requests::arg_count(name))
             .or_else(|| urlmon::arg_count(name))
     }
 
     fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-        use crate::win32::nt6::{inet, iphlp, net, urlmon, winhttp};
+        use crate::win32::nt6::{inet, iphlp, net, urlmon, winhttp, winhttp_requests};
         inet::call(ctx, memory, name, a)
             .or_else(|| net::call(ctx, memory, name, a))
             .or_else(|| iphlp::call(ctx, memory, name, a))
             .or_else(|| winhttp::call(ctx, memory, name, a))
+            .or_else(|| winhttp_requests::call(ctx, memory, name, a))
             .or_else(|| urlmon::call(ctx, memory, name, a))
     }
 
@@ -2164,8 +2166,12 @@ impl crate::win32::dlls::Dll for Network {
         // WinINet's, and IP Helper, DNS and WinHTTP's proxy functions:
         // they write their results in the process's layout
         // (`GuestMemory::ptr_size`).
-        use crate::win32::nt6::{inet, iphlp, net, winhttp};
-        inet::FUNCTIONS.contains(&name) || net::arg_count(name).is_some() || iphlp::arg_count(name).is_some() || winhttp::arg_count(name).is_some()
+        use crate::win32::nt6::{inet, iphlp, net, winhttp, winhttp_requests};
+        inet::FUNCTIONS.contains(&name)
+            || net::arg_count(name).is_some()
+            || iphlp::arg_count(name).is_some()
+            || winhttp::arg_count(name).is_some()
+            || winhttp_requests::arg_count(name).is_some()
     }
 
     fn wait_ready(&self, shared: &mut SharedState, thread: u32) -> Option<bool> {
@@ -2175,6 +2181,12 @@ impl crate::win32::dlls::Dll for Network {
     fn reset_for_process(&self, shared: &mut SharedState) {
         shared.ext.reset::<WinSockState>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
+        shared.ext.reset::<crate::win32::nt6::winhttp_requests::Handles>();
+    }
+
+    fn entry_points(&self, entries: &mut Vec<(String, String)>) {
+        // The callback thread of WinHTTP's asynchronous handles (#527).
+        entries.push(("KERNEL32.dll".to_owned(), crate::win32::nt6::winhttp_requests::CALLBACK_THREAD.to_owned()));
     }
 }
 

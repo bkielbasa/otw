@@ -6,14 +6,14 @@
 //! WinHttpGetProxyForUrl which proxy a script picks for a URL, the script
 //! found by WPAD (WinHttpDetectAutoProxyConfigUrl) or named. Qt's system
 //! proxy and others ask these. Strings are given in GlobalAlloc'd memory,
-//! for the caller's GlobalFree. Sessions make no requests yet.
+//! for the caller's GlobalFree. Sessions and their requests are
+//! `winhttp_requests`' (#527).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::fail;
@@ -26,12 +26,9 @@ const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_WINHTTP_INVALID_URL: u32 = 12005;
 const ERROR_WINHTTP_UNRECOGNIZED_SCHEME: u32 = 12006;
-/// WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, _NO_PROXY, _NAMED_PROXY,
-/// _AUTOMATIC_PROXY.
-const DEFAULT_PROXY: u32 = 0;
+/// WINHTTP_ACCESS_TYPE_NO_PROXY, _NAMED_PROXY.
 const NO_PROXY: u32 = 1;
 const NAMED_PROXY: u32 = 3;
-const AUTOMATIC_PROXY: u32 = 4;
 /// WINHTTP_AUTOPROXY_AUTO_DETECT, _CONFIG_URL, _HOST_LOWERCASE.
 const AUTOPROXY_AUTO_DETECT: u32 = 1;
 const AUTOPROXY_CONFIG_URL: u32 = 2;
@@ -39,36 +36,15 @@ const AUTOPROXY_HOST_LOWERCASE: u32 = 8;
 /// WINHTTP_AUTO_DETECT_TYPE_DHCP, _DNS_A.
 const DETECT_DHCP: u32 = 1;
 const DETECT_DNS_A: u32 = 2;
-/// WinHTTP's default connect timeout.
-const CONNECT_TIMEOUT_MS: u32 = 60_000;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "WinHttpCheckPlatform" => 0,
-        "WinHttpGetIEProxyConfigForCurrentUser" | "WinHttpGetDefaultProxyConfiguration" | "WinHttpSetDefaultProxyConfiguration" | "WinHttpCloseHandle" => 1,
+        "WinHttpGetIEProxyConfigForCurrentUser" | "WinHttpGetDefaultProxyConfiguration" | "WinHttpSetDefaultProxyConfiguration" => 1,
         "WinHttpDetectAutoProxyConfigUrl" | "WinHttpResetAutoProxy" => 2,
         "WinHttpGetProxyForUrl" => 4,
-        "WinHttpOpen" | "WinHttpSetTimeouts" => 5,
         _ => return None,
     })
-}
-
-/// A session (WinHttpOpen).
-#[derive(Clone, Debug)]
-struct Session {
-    /// Connect timeout in milliseconds (WinHttpSetTimeouts).
-    connect_ms: u32,
-}
-
-/// The process's WinHTTP sessions.
-#[derive(Debug, Default)]
-pub struct Sessions {
-    next: u32,
-    open: BTreeMap<u32, Session>,
-}
-
-fn with_sessions<R>(ctx: &ApiContext, f: impl FnOnce(&mut Sessions) -> R) -> R {
-    f(ctx.shared.borrow_mut().ext.get_mut::<Sessions>())
 }
 
 fn program(ctx: &ApiContext) -> String {
@@ -177,39 +153,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "WinHttpCheckPlatform" => 1,
-        // (agent, access type, proxy, bypass, flags)
-        "WinHttpOpen" => {
-            let access = p(1);
-            if !matches!(access, DEFAULT_PROXY | NO_PROXY | NAMED_PROXY | AUTOMATIC_PROXY) || (access == NAMED_PROXY && p(2) == 0) {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
-            }
-            with_sessions(ctx, |sessions| {
-                sessions.next = if sessions.next == 0 { 0x00DD_0004 } else { sessions.next + 4 };
-                sessions.open.insert(sessions.next, Session { connect_ms: CONNECT_TIMEOUT_MS });
-                sessions.next as u64
-            })
-        }
-        "WinHttpCloseHandle" => {
-            if with_sessions(ctx, |sessions| sessions.open.remove(&p(0))).is_none() {
-                return Some(fail(ctx, ERROR_INVALID_HANDLE));
-            }
-            1
-        }
-        // (handle, resolve, connect, send, receive): -1 is infinite.
-        "WinHttpSetTimeouts" => {
-            if (1..=4).any(|i| (p(i) as i32) < -1) {
-                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
-            }
-            let set = with_sessions(ctx, |sessions| sessions.open.get_mut(&p(0)).map(|session| session.connect_ms = p(2)));
-            if set.is_none() {
-                return Some(fail(ctx, ERROR_INVALID_HANDLE));
-            }
-            1
-        }
         // (session, flags): the scripts kept are fetched again. Returns
         // an error code.
         "WinHttpResetAutoProxy" => {
-            if with_sessions(ctx, |sessions| sessions.open.contains_key(&p(0))) {
+            if super::winhttp_requests::session_connect_ms(ctx, p(0)).is_some() {
                 autoproxy::forget();
                 0
             } else {
@@ -218,7 +165,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (session, url, WINHTTP_AUTOPROXY_OPTIONS, WINHTTP_PROXY_INFO)
         "WinHttpGetProxyForUrl" => {
-            let Some(session) = with_sessions(ctx, |sessions| sessions.open.get(&p(0)).cloned()) else {
+            let Some(connect_ms) = super::winhttp_requests::session_connect_ms(ctx, p(0)) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
             if p(1) == 0 || p(2) == 0 || p(3) == 0 {
@@ -247,7 +194,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let program = program(ctx);
             let lowercase = flags & AUTOPROXY_HOST_LOWERCASE != 0;
-            let wait = timeout(session.connect_ms);
+            let wait = timeout(connect_ms);
             let result = crate::win32::slow::blocking(ctx, move || {
                 // WPAD first, then the script named.
                 let found = if detecting && detect & DETECT_DNS_A != 0 { autoproxy::detect() } else { None };

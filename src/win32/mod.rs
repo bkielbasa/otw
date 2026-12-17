@@ -26,5 +26,5 @@ pub use otw_win32_shell::win32::{appassoc, commdlg, filedialog, shelllink, webbr
 pub mod nt6 {
     pub use otw_win32_core::win32::nt6::*;
     pub use otw_win32_crypto::win32::nt6::{crypt, wintrust};
-    pub use otw_win32_net::win32::nt6::{inet, iphlp, net, urlmon, winhttp};
+    pub use otw_win32_net::win32::nt6::{inet, iphlp, net, urlmon, winhttp, winhttp_requests};
 }
