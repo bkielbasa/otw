@@ -56,14 +56,26 @@ impl Conditions {
     /// From `GetSystemPowerStatus`: `ACLineStatus` (0 offline, 1 online,
     /// 255 unknown) and `SystemStatusFlag` (1: battery saver on). An
     /// unknown power line (a desktop without the information) is mains.
-    /// Windows' connection cost (`INetworkCostManager`) is not asked: OTW
-    /// does not give it yet, so `metered` stays false there.
+    /// The connection's cost is [`Conditions::with_hint`]'s.
     pub fn from_power(ac_line_status: u8, system_status_flag: u8) -> Conditions {
         Conditions {
             on_battery: ac_line_status == 0,
             saver: system_status_flag & 1 != 0,
             metered: false,
         }
+    }
+
+    /// With the connection's cost from `GetNetworkConnectivityHint`'s
+    /// `NL_NETWORK_CONNECTIVITY_HINT` (12 bytes: the level, the cost,
+    /// then ApproachingDataLimit, OverDataLimit, Roaming): metered when
+    /// the cost is fixed (2, the user's "metered connection" switch) or
+    /// variable (3), or over its data limit, or roaming, as Windows
+    /// Update counts it. None (no such function): as it was.
+    pub fn with_hint(self, hint: Option<[u8; 12]>) -> Conditions {
+        let Some(hint) = hint else { return self };
+        let cost = u32::from_le_bytes([hint[4], hint[5], hint[6], hint[7]]);
+        let metered = matches!(cost, 2 | 3) || hint[9] != 0 || hint[10] != 0;
+        Conditions { metered, ..self }
     }
 }
 
@@ -524,6 +536,23 @@ mod tests {
         assert!(find_updates(&offline, &apps, &State::default()).is_err());
         std::fs::remove_dir_all(cache).unwrap();
         let _ = std::fs::remove_dir_all(empty);
+    }
+
+    #[test]
+    fn the_connections_cost_says_whether_it_is_metered() {
+        // NL_NETWORK_CONNECTIVITY_HINT: InternetAccess (3), then the cost.
+        let hint = |cost: u8, over: u8, roaming: u8| Some([3, 0, 0, 0, cost, 0, 0, 0, 0, over, roaming, 0]);
+        assert!(!MAINS.with_hint(hint(1, 0, 0)).metered, "unrestricted");
+        assert!(!MAINS.with_hint(hint(0, 0, 0)).metered, "unknown (no network)");
+        assert!(MAINS.with_hint(hint(2, 0, 0)).metered, "fixed: the metered switch");
+        assert!(MAINS.with_hint(hint(3, 0, 0)).metered, "variable");
+        assert!(MAINS.with_hint(hint(1, 1, 0)).metered, "over the data limit");
+        assert!(MAINS.with_hint(hint(1, 0, 1)).metered, "roaming");
+        let metered = Conditions { metered: true, ..MAINS };
+        assert_eq!(metered.with_hint(None), metered, "not asked: as it was");
+        // And it postpones a due check, as before.
+        let on = MAINS.with_hint(hint(2, 0, 0));
+        assert_eq!(Conditions { metered: false, ..on }, MAINS);
     }
 
     #[test]

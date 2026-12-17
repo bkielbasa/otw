@@ -132,7 +132,29 @@ fn conditions() -> Conditions {
         if GetSystemPowerStatus(&mut status) == 0 {
             return Conditions::default();
         }
-        Conditions::from_power(status.ACLineStatus, status.SystemStatusFlag)
+        Conditions::from_power(status.ACLineStatus, status.SystemStatusFlag).with_hint(connectivity_hint())
+    }
+}
+
+/// IP Helper's `GetNetworkConnectivityHint` (Windows 10 2004 and later,
+/// and OTW, #574): the connection's cost. Looked up, so that the App
+/// Center still starts where it is missing.
+fn connectivity_hint() -> Option<[u8; 12]> {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    type Hint = unsafe extern "system" fn(*mut [u8; 12]) -> u32;
+    let name: Vec<u16> = "iphlpapi.dll\0".encode_utf16().collect();
+    // SAFETY: the function, if there, has this signature (NTSTATUS
+    // GetNetworkConnectivityHint(NL_NETWORK_CONNECTIVITY_HINT *)), and
+    // writes the 12-byte structure.
+    unsafe {
+        let module = LoadLibraryW(name.as_ptr());
+        if module == 0 {
+            return None;
+        }
+        let function = GetProcAddress(module, b"GetNetworkConnectivityHint\0".as_ptr())?;
+        let function: Hint = std::mem::transmute(function);
+        let mut hint = [0u8; 12];
+        (function(&mut hint) == 0).then_some(hint)
     }
 }
 
