@@ -2001,6 +2001,26 @@ fn restart_asks_first_and_says_what_an_update_waiting_does() {
 }
 
 #[test]
+fn the_menu_search_finds_settings_taskbar() {
+    // #597: "taskbar", "notification area", "tray icons" and "hidden
+    // icons" find Settings → Taskbar, and Enter opens it there.
+    let mut f = fixture("search-taskbar");
+    for (typed, label) in [
+        ("taskbar", "Taskbar settings"),
+        ("notification area", "Notification area icons"),
+        ("tray icons", "System tray icons"),
+        ("hidden icons", "Show hidden icons"),
+    ] {
+        f.shell.close_settings();
+        press(&mut f.shell, Key::Logo);
+        type_text(&mut f.shell, typed);
+        assert_eq!(f.shell.menu.as_ref().unwrap().menu.hot_label(), Some(label), "{typed}");
+        press(&mut f.shell, Key::Enter);
+        assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Taskbar), "{typed}");
+    }
+}
+
+#[test]
 fn settings_has_an_updates_page_reached_from_search() {
     let mut f = fixture("updates-page");
     press(&mut f.shell, Key::Logo);

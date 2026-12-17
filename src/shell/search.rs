@@ -192,6 +192,11 @@ impl Shell {
             ("Personalisation", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
             ("Desktop background", Command::Settings(Some(super::settings::Section::Personalise)), Builtin::Picture),
             ("Screen resolution", Command::Settings(Some(super::settings::Section::Display)), Builtin::Display),
+            // #597: Settings → Taskbar, by the words people use for it.
+            ("Taskbar settings", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
+            ("Notification area icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
+            ("System tray icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
+            ("Show hidden icons", Command::Settings(Some(super::settings::Section::Taskbar)), Builtin::Display),
             ("Sound", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
             ("Volume", Command::Settings(Some(super::settings::Section::Sound)), Builtin::Speaker),
             ("Date and time", Command::Settings(Some(super::settings::Section::DateTime)), Builtin::Clock),
