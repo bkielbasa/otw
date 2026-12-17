@@ -17,6 +17,11 @@
 //     dragged resizes its column (ColumnWidthChanged), and its labels
 //     are edited in place (LabelEdit: a slow second click, Enter) (#532,
 //     #534);
+//   - a ListView whose columns are dragged to reorder them
+//     (AllowColumnReorder, ColumnReordered), one right-aligned, one
+//     centred (#605, #606); and an OwnerDraw ListView that paints one
+//     column title itself (DrawColumnHeader, the header's NM_CUSTOMDRAW,
+//     #607);
 //   - a TreeView in that font, its rows as high as Windows makes them
 //     for it (#533), and a ComboBox whose drop-down list draws its items
 //     in it, in rows of its height (#546).
@@ -124,6 +129,8 @@ class MainForm : Form
     readonly ListView details = new ListView();
     readonly TreeView tree = new TreeView();
     readonly ComboBox combo = new ComboBox();
+    readonly ListView ordered = new ListView();
+    readonly ListView drawn = new ListView();
     int clicks;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -131,7 +138,9 @@ class MainForm : Form
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
     const int LVM_GETSTRINGWIDTHW = 0x1057, LVM_GETCOLUMNWIDTH = 0x101D, CB_FINDSTRINGEXACT = 0x158, CB_GETCURSEL = 0x147;
-    const int LVM_GETHEADER = 0x101F, HDM_GETITEMCOUNT = 0x1200;
+    const int LVM_GETHEADER = 0x101F, HDM_GETITEMCOUNT = 0x1200, LVM_GETCOLUMNORDERARRAY = 0x103B;
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, int[] lparam);
     [StructLayout(LayoutKind.Sequential)]
     struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")]
@@ -149,7 +158,7 @@ class MainForm : Form
         Text = "OTW WinForms";
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40, 40);
-        ClientSize = new Size(480, 560);
+        ClientSize = new Size(720, 560);
         BackColor = SystemColors.Control;
         KeyPreview = true;
 
@@ -237,7 +246,50 @@ class MainForm : Form
         combo.Items.AddRange(new object[] { "Wil mm", "Second item", "Third" });
         combo.SelectedIndex = 0;
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo });
+        // #605, #606: a title dragged moves its column (ColumnReordered);
+        // sizes right-aligned, kinds centred.
+        ordered.Location = new Point(490, 10);
+        ordered.Size = new Size(220, 100);
+        ordered.View = View.Details;
+        ordered.AllowColumnReorder = true;
+        ordered.Columns.Add("Name", 70);
+        ordered.Columns.Add("Size", 60, HorizontalAlignment.Right);
+        ordered.Columns.Add("Kind", 70, HorizontalAlignment.Center);
+        ordered.Items.Add(new ListViewItem(new[] { "a.txt", "12 KB", "Text" }));
+        ordered.Items.Add(new ListViewItem(new[] { "b.png", "3 MB", "Image" }));
+        ordered.ColumnReordered += (s, e) => Program.Log($"reorder {e.OldDisplayIndex} {e.NewDisplayIndex} {e.Header.Index} 0");
+        FormClosed += (s, e) =>
+        {
+            Program.Log($"corder {ordered.Columns[0].DisplayIndex} {ordered.Columns[1].DisplayIndex} {ordered.Columns[2].DisplayIndex} 0");
+            var order = new int[3];
+            SendMessage(ordered.Handle, LVM_GETCOLUMNORDERARRAY, (IntPtr)3, order);
+            Program.Log($"oarray {order[0]} {order[1]} {order[2]} 0");
+        };
+        // #607: its second title painted by the program (magenta), the
+        // first by the header (DrawDefault).
+        drawn.Location = new Point(490, 120);
+        drawn.Size = new Size(220, 80);
+        drawn.View = View.Details;
+        drawn.OwnerDraw = true;
+        drawn.Columns.Add("Plain", 100);
+        drawn.Columns.Add("Drawn", 100);
+        drawn.Items.Add(new ListViewItem(new[] { "one", "two" }));
+        var headersDrawn = 0;
+        drawn.DrawColumnHeader += (s, e) =>
+        {
+            if (e.ColumnIndex != 1)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+            e.Graphics.FillRectangle(Brushes.Magenta, e.Bounds);
+            e.Graphics.DrawString("Drawn", drawn.Font, Brushes.White, e.Bounds.X + 4, e.Bounds.Y + 2);
+            if (headersDrawn++ == 0) Program.Log($"hdrawn {e.Bounds.X} {e.Bounds.Y} {e.Bounds.Width} {e.Bounds.Height}");
+        };
+        drawn.DrawItem += (s, e) => e.DrawDefault = true;
+        drawn.DrawSubItem += (s, e) => e.DrawDefault = true;
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -248,7 +300,7 @@ class MainForm : Form
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -322,6 +374,11 @@ class MainForm : Form
             var third = nodes[2].Bounds;
             var hit = tree.HitTest(third.X + 2, third.Y + third.Height / 2).Node;
             Program.Log($"thit {Array.IndexOf(nodes, hit)} 0 0 0");
+            // The reordered list's first row and its header's height.
+            var orow = ordered.Items[0].GetBounds(ItemBoundsPortion.Entire);
+            var oheader = SendMessage(ordered.Handle, LVM_GETHEADER, IntPtr.Zero, IntPtr.Zero);
+            GetWindowRect(oheader, out var ohr);
+            Program.Log($"orow {orow.Y} {orow.Height} {ohr.Bottom - ohr.Top} 0");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
     }

@@ -103,6 +103,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let list_shot = drive.join("list.ppm");
     let header_shot = drive.join("header.ppm");
     let edit_shot = drive.join("edit.ppm");
+    let order_shot = drive.join("order.ppm");
     // The form at (40, 40) (StartPosition.Manual): its button at
     // (54, 302) on the screen, 100 x 30, the ListView's first item at
     // (136, 74). Two clicks on the button, one on the first item, then
@@ -115,16 +116,20 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // column's title, its first divider dragged 30 to the right, a
     // screenshot; and its first item's label edited (#532): a click
     // selects it, a second one a second later opens the edit, "Abc" and
-    // Enter. Escape closes the form.
+    // Enter. Then the reordered list's first title (#605; its client
+    // area at (536, 74)) dragged right past its last one's middle, a
+    // screenshot. Escape closes the form.
     let script = format!(
         "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
          p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; \
          m 196 450; d; u; t 1; m 175 450; d; m 185 450; m 205 450; u; t 1; s {}; \
-         m 66 472; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; k 27; t 30",
+         m 66 472; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
+         m 566 82; d; m 576 82; m 650 82; m 726 82; u; t 2; s {}; k 27; t 30",
         shot.display(),
         list_shot.display(),
         header_shot.display(),
-        edit_shot.display()
+        edit_shot.display(),
+        order_shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
     let shared = Rc::new(RefCell::new(SharedState::default()));
@@ -138,9 +143,10 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // folder.
     if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
         let _ = fs::create_dir_all(&keep);
-        for file in [&shot, &list_shot, &header_shot, &edit_shot] {
+        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot] {
             let _ = fs::copy(file, Path::new(&keep).join(file.file_name().unwrap()));
         }
+        let _ = fs::write(Path::new(&keep).join("report.txt"), &report);
     }
     assert!(!report.contains("exception"), "{report}");
     assert_eq!(exit, 0, "{report}");
@@ -345,6 +351,47 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let dark = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80);
         let ink = (dx..dx + 150).filter(|&x| (hy..hy + hh).any(|y| dark(x, y))).count();
         assert!(ink > 10, "the header's first title is drawn ({ink} inked columns)");
+    }
+    // #605, #606: in the reordered list, sizes sit against their
+    // column's right and kinds in its middle (LVCFMT_RIGHT, _CENTER); its
+    // first title dragged past the last one's middle moves that column
+    // last (ColumnReordered from HDN_ENDDRAG: display index 0 to 2), the
+    // others' display indices and LVM_GETCOLUMNORDERARRAY follow, and the
+    // rows are drawn in the new order. #607: the OwnerDraw list's second
+    // title is the program's (DrawColumnHeader, the header's
+    // NM_CUSTOMDRAW), magenta; the first is the header's own.
+    if let Some(&[ox, oy, ..]) = places.get("ordered") {
+        assert_eq!((ox, oy), (536, 74), "the script drags the reordered list's titles there: {report}");
+        for expected in ["reorder 0 2 0 0", "corder 2 0 1 0", "oarray 1 2 0 0"] {
+            assert!(lines.contains(&expected), "{expected:?} in {report}");
+        }
+        let [row_y, row_h, ..] = places["orow"];
+        // The inked columns of the first row between x0 and x1 (the
+        // list's), in a screenshot.
+        let inked = |file: &Path, x0: i32, x1: i32| -> Vec<i32> {
+            let (width, pixels) = read_ppm(file);
+            let dark = |x: i32, y: i32| (0..3).all(|i| pixels[y as usize * width + x as usize] >> (8 * i) & 0xFF < 0x80);
+            (x0..x1).filter(|&x| (oy + row_y..oy + row_y + row_h).any(|y| dark(ox + x, y))).collect()
+        };
+        // In order: Name 0..70, Size 70..130 (right), Kind 130..200 (centre).
+        let size = inked(&shot, 70, 130);
+        assert!(size.first().is_some_and(|&x| x > 70 + 12) && size.last().is_some_and(|&x| (130 - 10..=130 - 5).contains(&x)), "\"12 KB\" against its column's right: {size:?}");
+        let kind = inked(&shot, 130, 200);
+        let middle = (kind.first().unwrap() + kind.last().unwrap()) / 2;
+        assert!((165 - 4..=165 + 4).contains(&middle), "\"Text\" in its column's middle: {kind:?}");
+        // Moved: Size 0..60, Kind 60..130, Name 130..200.
+        let size = inked(&order_shot, 0, 60);
+        assert!(size.last().is_some_and(|&x| (60 - 10..=60 - 5).contains(&x)), "the sizes first, still right-aligned: {size:?}");
+        let name = inked(&order_shot, 130, 200);
+        assert!(name.first().is_some_and(|&x| x <= 130 + 8), "the names last: {name:?}");
+        assert!(inked(&order_shot, 60, 130).len() > 10, "the kinds between");
+    }
+    if let Some(&[x, y, w, h]) = places.get("hdrawn") {
+        let [dx, dy, ..] = places["drawn"];
+        assert_eq!((x, y, w), (100, 0, 100), "the second title's rectangle: {report}");
+        near("the program's title", dx + x + w - 6, dy + y + h / 2, 0xFF00FF, 0);
+        let plain = at(dx + 50, dy + y + 3);
+        assert_ne!(plain, 0xFF00FF, "the first title is the header's");
     }
     let _ = fs::remove_dir_all(&drive);
 }
