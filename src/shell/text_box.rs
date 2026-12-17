@@ -93,7 +93,13 @@ impl Shell {
     /// begins again, at the user's blink time (#647), as Windows' carets do.
     pub(super) fn caret_restart(&mut self) {
         self.caret_since = self.caret_now();
-        self.caret_blink = caret::user_blink_ms(&self.user_key());
+        self.caret_blink = caret::blink_ms(&self.user_key());
+    }
+
+    /// The caret's blink time: the user's as of the last key, unless a
+    /// program set another for everyone since (SetCaretBlinkTime, #655).
+    fn blink(&self) -> u32 {
+        caret::session_blink().unwrap_or(self.caret_blink)
     }
 
     /// Now, for the caret's blink (`caret::now_us`'s clock).
@@ -105,7 +111,7 @@ impl Shell {
     /// not, by its blink now.
     pub(super) fn caret_phase(&self) {
         if let Some((_, edit)) = self.text_box() {
-            let (on, _) = caret::phase(self.caret_since, self.caret_now(), self.caret_blink);
+            let (on, _) = caret::phase(self.caret_since, self.caret_now(), self.blink());
             edit.set_caret_off(!on);
         }
     }
@@ -121,8 +127,8 @@ impl Shell {
         if paint.area.is_empty() || !paint.shown_on(frame) {
             return None;
         }
-        let (_, next) = caret::phase(self.caret_since, self.caret_now(), self.caret_blink);
-        Some(ShellCaret { paint, since: self.caret_since, blink: self.caret_blink, next })
+        let (_, next) = caret::phase(self.caret_since, self.caret_now(), self.blink());
+        Some(ShellCaret { paint, since: self.caret_since, blink: self.blink(), next })
     }
 
     /// The text box that has the keyboard, if one has.

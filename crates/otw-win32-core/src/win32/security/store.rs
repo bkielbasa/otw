@@ -70,6 +70,8 @@ thread_local! {
 static RUNNER: Mutex<Option<(String, Token)>> = Mutex::new(None);
 
 fn set_session(token: Option<Token>) {
+    // SetCaretBlinkTime lasts until log-off (#655).
+    crate::win32::caret::session_changed();
     #[cfg(any(test, feature = "testing"))]
     if crate::unit_tests() {
         return TEST_SESSION.with(|s| *s.borrow_mut() = token);

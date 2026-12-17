@@ -64,6 +64,58 @@ pub fn user_blink_ms(hkcu: &str) -> u32 {
     blink_of(data.as_deref())
 }
 
+/// SetCaretBlinkTime's blink (#655): on Windows it is system-wide, every
+/// program's caret and the shell's, until log-off (it is not saved: the
+/// next log-on starts from the user's `CursorBlinkRate` again). NONE: no
+/// program set one this session.
+static SESSION_BLINK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(NONE);
+const NONE: u64 = u64::MAX;
+// Unit tests run side by side: each thread its own session's.
+#[cfg(any(test, feature = "testing"))]
+std::thread_local! {
+    static TEST_SESSION_BLINK: std::cell::Cell<u64> = const { std::cell::Cell::new(NONE) };
+}
+
+fn session_cell(set: Option<u64>) -> u64 {
+    use std::sync::atomic::Ordering;
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return TEST_SESSION_BLINK.with(|c| match set {
+            Some(v) => c.replace(v),
+            None => c.get(),
+        });
+    }
+    match set {
+        Some(v) => SESSION_BLINK.swap(v, Ordering::AcqRel),
+        None => SESSION_BLINK.load(Ordering::Acquire),
+    }
+}
+
+/// The blink SetCaretBlinkTime set this session, if one did.
+pub fn session_blink() -> Option<u32> {
+    let v = session_cell(None);
+    (v != NONE).then_some(v as u32)
+}
+
+/// SetCaretBlinkTime(`ms`): every caret blinks so from now on, until
+/// log-off.
+pub fn set_session_blink(ms: u32) {
+    session_cell(Some(u64::from(ms)));
+}
+
+/// Someone logged on or off: the next carets blink at the user's
+/// `CursorBlinkRate` again.
+pub fn session_changed() {
+    session_cell(Some(NONE));
+}
+
+/// GetCaretBlinkTime of a program or the shell run by the user whose
+/// HKEY_CURRENT_USER is `hkcu`: what SetCaretBlinkTime set this session,
+/// else the user's `CursorBlinkRate` ([`user_blink_ms`]).
+pub fn blink_ms(hkcu: &str) -> u32 {
+    session_blink().unwrap_or_else(|| user_blink_ms(hkcu))
+}
+
 /// [`user_blink_ms`] of the value's data.
 pub fn blink_of(data: Option<&[u8]>) -> u32 {
     let Some(data) = data else { return BLINK_MS };
@@ -136,7 +188,7 @@ pub fn shoot(gui: &GuiState, top: u32, now_us: u64) -> (Option<Shot>, Option<u64
     if owner_top != top || clip.is_empty() {
         return (None, None);
     }
-    let (on, next) = phase(gui.caret_since, now_us, gui.caret_blink);
+    let (on, next) = phase(gui.caret_since, now_us, session_blink().unwrap_or(gui.caret_blink));
     let shot = on.then(|| Shot { rect: Rect::sized(ox + x, oy + y, width, height), clip, look: gui.caret_look.clone() });
     (shot, next)
 }

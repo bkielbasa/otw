@@ -6157,3 +6157,33 @@ fn a_covered_caret_does_not_blink() {
     f.shell.paint(&mut frame, Layer::Top, &[]);
     assert!(f.shell.caret_frame(&frame).is_none());
 }
+
+/// #655: the shell's text box caret blinks at what a program set with
+/// SetCaretBlinkTime (system-wide, until log-off) over the user's
+/// CursorBlinkRate.
+#[test]
+fn the_text_box_caret_follows_set_caret_blink_time() {
+    let mut f = fixture("caret-session");
+    f.shell.caret_clock = Some(10_000_000);
+    let desktop = format!("{}\\Control Panel\\Desktop", f.shell.user_key());
+    crate::win32::registry::set_string(&desktop, "CursorBlinkRate", b"300");
+    win(&mut f.shell, 'r');
+    type_text(&mut f.shell, "x");
+    let due = |shell: &Shell| {
+        let mut frame = Surface::new(1024, 700, 24);
+        shell.paint(&mut frame, Layer::Top, &[]);
+        shell.caret_frame(&frame).expect("Run's box has the keyboard").due()
+    };
+    assert_eq!(due(&f.shell), Some(f.shell.caret_since + 300_000), "the user's rate");
+    crate::win32::caret::set_session_blink(700);
+    assert_eq!(due(&f.shell), Some(f.shell.caret_since + 700_000), "a program's, at once");
+    press(&mut f.shell, Key::End);
+    assert_eq!(due(&f.shell), Some(f.shell.caret_since + 700_000), "and after a key");
+    crate::win32::caret::set_session_blink(crate::win32::caret::NO_BLINK);
+    assert_eq!(due(&f.shell), None, "INFINITE");
+    // Log-off: the user's rate again.
+    crate::win32::caret::session_changed();
+    press(&mut f.shell, Key::End);
+    assert_eq!(due(&f.shell), Some(f.shell.caret_since + 300_000));
+    crate::win32::registry::delete_value(&desktop, "CursorBlinkRate");
+}

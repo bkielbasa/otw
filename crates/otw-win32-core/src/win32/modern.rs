@@ -498,12 +498,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // ── USER32 ──
         // The caret's blink (#630): on this long, then off as long;
-        // INFINITE: it does not blink.
-        "GetCaretBlinkTime" => ok(ctx.shared.borrow().gui.caret_blink),
+        // INFINITE: it does not blink. The user's CursorBlinkRate until a
+        // program sets another, which is every program's and the shell's
+        // until log-off, as on Windows (#655).
+        "GetCaretBlinkTime" => ok(crate::win32::caret::blink_ms("HKEY_CURRENT_USER")),
         "SetCaretBlinkTime" => {
+            crate::win32::caret::set_session_blink(args[0]);
             let mut shared = ctx.shared.borrow_mut();
             shared.gui.caret_blink = args[0];
             shared.gui.caret_since = crate::win32::caret::now_us();
+            shared.gui.mark_layer_dirty();
             ok(1)
         }
         // (window, colour key, alpha, LWA_* flags): the window shows

@@ -3228,6 +3228,9 @@ pub fn create_caret(ctx: &ApiContext, hwnd: u32, bitmap: u32, width: i32, height
     gui.caret = (hwnd, 0, 0, width, height, false);
     gui.caret_hides = 1;
     gui.caret_look = look;
+    // The user's blink time (#655; what SetCaretBlinkTime set this
+    // session goes over it as the caret is drawn).
+    gui.caret_blink = caret::user_blink_ms("HKEY_CURRENT_USER");
     gui.caret_since = caret::now_us();
     gui.caret_paint = 0;
     if was_shown {
@@ -9617,6 +9620,49 @@ mod tests {
         modern(&ctx, &mut memory, "SetCaretBlinkTime", &[u32::MAX]);
         let (pixels, due) = composed_at(&ctx, top, moved + 7 * blink);
         assert_eq!((at(&pixels, 30, 2), due), (0, None));
+    }
+
+    /// #655: GetCaretBlinkTime starts from the user's CursorBlinkRate
+    /// (Control Panel\Desktop, a REG_SZ of milliseconds, -1 for none) and
+    /// the system caret blinks at it; SetCaretBlinkTime is system-wide:
+    /// another program's GetCaretBlinkTime and caret follow it, until
+    /// log-off, when the user's rate counts again (it is not saved).
+    #[test]
+    fn the_caret_blinks_at_the_users_rate_and_set_caret_blink_time_is_everyones() {
+        let (ctx, mut memory, top, _) = caret_scene();
+        let (other, mut other_memory, other_top, _) = caret_scene();
+        crate::win32::registry::set_current_user(&["HKEY_USERS".into(), "S-1-5-21-655-655-655-1001".into()]);
+        let desktop = "HKEY_CURRENT_USER\\Control Panel\\Desktop";
+        let modern = |ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::modern::dispatch(ctx, memory, name, args).unwrap().value;
+        assert_eq!(modern(&ctx, &mut memory, "GetCaretBlinkTime", &[]), 530, "Windows' default without one");
+        crate::win32::registry::set_string(desktop, "CursorBlinkRate", b"300");
+        assert_eq!(modern(&ctx, &mut memory, "GetCaretBlinkTime", &[]), 300);
+        let shown = |ctx: &ApiContext, memory: &mut Sparse, top: u32| {
+            for (name, args) in [("CreateCaret", vec![top, 0, 2, 10]), ("SetCaretPos", vec![5, 6]), ("ShowCaret", vec![top])] {
+                dispatch(ctx, memory, &ImportName::ByName(name.into()), &args, 0).unwrap();
+            }
+            ctx.shared.borrow().gui.caret_since
+        };
+        let since = shown(&ctx, &mut memory, top);
+        assert_eq!(composed_at(&ctx, top, since).1, Some(since + 300_000), "its caret blinks at the user's rate");
+        let other_since = shown(&other, &mut other_memory, other_top);
+        // Another program sets it: every caret, every program's answer.
+        assert_eq!(modern(&other, &mut other_memory, "SetCaretBlinkTime", &[800]), 1);
+        assert_eq!(modern(&ctx, &mut memory, "GetCaretBlinkTime", &[]), 800);
+        assert_eq!(composed_at(&ctx, top, since).1, Some(since + 800_000));
+        let (pixels, due) = composed_at(&ctx, top, since + 500_000);
+        assert_eq!((pixels[6 * 40 + 5], due), (0, Some(since + 800_000)), "still on at 500 ms");
+        let other_since_now = other.shared.borrow().gui.caret_since;
+        assert!(other_since_now >= other_since);
+        assert_eq!(composed_at(&other, other_top, other_since_now).1, Some(other_since_now + 800_000));
+        // The user's rate changed meanwhile: what was set this session wins.
+        crate::win32::registry::set_string(desktop, "CursorBlinkRate", b"-1");
+        assert_eq!(modern(&ctx, &mut memory, "GetCaretBlinkTime", &[]), 800);
+        // Log-off (and on): the user's rate again, -1 none.
+        crate::win32::security::store::end_session();
+        assert_eq!(modern(&ctx, &mut memory, "GetCaretBlinkTime", &[]), u32::MAX);
+        crate::win32::registry::delete_value(desktop, "CursorBlinkRate");
+        assert_eq!(modern(&ctx, &mut memory, "GetCaretBlinkTime", &[]), 530);
     }
 
     /// #630: CreateCaret with a bitmap XORs the bitmap (its size, not the
