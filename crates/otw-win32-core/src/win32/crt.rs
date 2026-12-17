@@ -896,14 +896,26 @@ pub fn open_host_with(
         return Err(80); // ERROR_FILE_EXISTS
     }
     let append = append && write;
+    let host_error = |error: std::io::Error| -> u32 {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => 2,
+            std::io::ErrorKind::PermissionDenied => 5,
+            _ => 31,
+        }
+    };
+    // Appending and truncating at once is refused by the host's
+    // OpenOptions, and a handle that only appends cannot set the file's
+    // length on a Windows host (SetEndOfFile needs FILE_WRITE_DATA): the
+    // file is emptied through a handle of its own first.
+    if append && truncate {
+        std::fs::OpenOptions::new().write(true).create(create).truncate(true).open(host).map_err(host_error)?;
+    }
     let mut options = std::fs::OpenOptions::new();
     options
         .read(read || !write)
         .write(write)
         .append(append)
         .create(create && write)
-        // (Appending and truncating at once is refused by the host's
-        // OpenOptions: truncated below instead.)
         .truncate(truncate && write && !append);
     // A folder (CreateFile with FILE_FLAG_BACKUP_SEMANTICS, NtOpenFile
     // with FILE_DIRECTORY_FILE: what FindFirstFile's NtOpenFile through a
@@ -914,17 +926,7 @@ pub fn open_host_with(
         use ::std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x0200_0000);
     }
-    let file = options.open(host).map_err(|error| -> u32 {
-        match error.kind() {
-            std::io::ErrorKind::NotFound => 2,
-            std::io::ErrorKind::PermissionDenied => 5,
-            _ => 31,
-        }
-    })?;
-    if append && truncate {
-        file.set_len(0).map_err(|_| 31u32)?;
-    }
-    Ok(file)
+    options.open(host).map_err(host_error)
 }
 
 /// A new guest handle for an open file.
@@ -2191,8 +2193,10 @@ mod access_tests {
         // one a lookup took depended on the order the folder listed) and the
         // same one on the Mac. Paths are compared without case: on a
         // case-insensitive host file system a path in the guest's case
-        // already names the file, and the lookup keeps that spelling.
-        let fold = |p: std::path::PathBuf| p.to_string_lossy().to_lowercase();
+        // already names the file, and the lookup keeps that spelling. And
+        // with one separator: a Windows host's path joins its parts with
+        // `\` where the test's own uses `/`.
+        let fold = |p: std::path::PathBuf| p.to_string_lossy().to_lowercase().replace('\\', "/");
         let found = |ctx: &ApiContext, p: &str| resolve(ctx, p.as_bytes(), FileOp::Read).ok().filter(|h| h.exists()).map(fold);
         assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\new32.dll"), Some(fold(drive.0.join("WINDOWS/SysWOW64/new32.dll"))));
         assert_eq!(found(&ctx, "C:\\WINDOWS\\SysWOW64\\old32.dll"), Some(fold(drive.0.join("WINDOWS/SYSTEM/old32.dll"))));

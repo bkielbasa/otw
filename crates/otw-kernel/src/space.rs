@@ -1426,8 +1426,11 @@ mod tests {
             pool_regions(0x43FF_0000, 0x4800_8000).collect::<Vec<_>>(),
             [(0x43FF_0000, 0x1_0000), (0x4400_0000, POOL_REGION), (0x4800_0000, 0x8000)]
         );
+        // Six pieces (the runner's pool is 3 GiB: a Windows host, where the
+        // pool is a zeroed allocation and not reserved lazily, refused that
+        // much beside the other tests running at once, #601).
         const START: u64 = 0x4000_0000;
-        const END: u64 = 0xFFF0_0000;
+        const END: u64 = 0x5800_0000;
         let space = AddressSpace::new();
         let mut first = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
         let mut second = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();

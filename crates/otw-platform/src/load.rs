@@ -147,11 +147,46 @@ pub fn disk_space(path: &str) -> Option<(u64, u64, u32)> {
             Some((stat.f_bavail as u64 * unit, stat.f_blocks as u64 * unit, (stat.f_frsize as u32).max(512)))
         }
     }
-    #[cfg(all(feature = "std", not(unix)))]
+    #[cfg(all(feature = "std", windows))]
+    {
+        windows_disk_space(path)
+    }
+    #[cfg(all(feature = "std", not(unix), not(windows)))]
     {
         let _ = path;
         None
     }
+}
+
+/// A Windows host's volume behind `path`: GetDiskFreeSpaceEx for the bytes
+/// (what the caller may use, the volume's size), GetDiskFreeSpace on the
+/// volume's root for its cluster. None for a folder that is not there.
+#[cfg(all(feature = "std", windows))]
+fn windows_disk_space(path: &str) -> Option<(u64, u64, u32)> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(dir: *const u16, free_to_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
+        fn GetVolumePathNameW(path: *const u16, root: *mut u16, length: u32) -> i32;
+        fn GetDiskFreeSpaceW(root: *const u16, sectors_per_cluster: *mut u32, bytes_per_sector: *mut u32, free_clusters: *mut u32, clusters: *mut u32) -> i32;
+    }
+    let wide: ::std::vec::Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+    let (mut free, mut total, mut total_free) = (0u64, 0u64, 0u64);
+    // SAFETY: a NUL-terminated path and three u64s to fill.
+    if unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut total_free) } == 0 {
+        return None;
+    }
+    let mut root = [0u16; 512];
+    let mut cluster = 4096u32;
+    // SAFETY: the path as above, a buffer of the length given, four u32s to fill.
+    unsafe {
+        if GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) != 0 {
+            let (mut sectors, mut bytes, mut free_clusters, mut clusters) = (0u32, 0u32, 0u32, 0u32);
+            if GetDiskFreeSpaceW(root.as_ptr(), &mut sectors, &mut bytes, &mut free_clusters, &mut clusters) != 0 && sectors * bytes != 0 {
+                cluster = sectors * bytes;
+            }
+        }
+    }
+    Some((free, total, cluster.max(512)))
 }
 
 #[cfg(all(test, feature = "std"))]

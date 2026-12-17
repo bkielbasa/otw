@@ -1087,7 +1087,12 @@ mod tests {
         std::fs::write(drive.join("App/Alpha.Plugin.dll"), b"MZ").unwrap();
         let ctx = ApiContext::default();
         let mut memory = Worker(vec![0; 0x4000]);
-        let folder = crate::win32::crt::register_file(&ctx, std::fs::File::open(drive.join("App")).unwrap());
+        // (A Windows host opens a folder only with FILE_FLAG_BACKUP_SEMANTICS.)
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0200_0000);
+        let folder = crate::win32::crt::register_file(&ctx, options.open(drive.join("App")).unwrap());
         ctx.shared.borrow_mut().file_paths.insert(folder, b"C:\\App".to_vec());
         let query = |memory: &mut Worker, length: u64, single: u64, name: u64, restart: u64| {
             super::call(&ctx, memory, "NtQueryDirectoryFile", &[folder as u64, 0, 0, 0, 0x100, 0x1000, length, 2, single, name, restart]).unwrap().wide.unwrap() as u32
