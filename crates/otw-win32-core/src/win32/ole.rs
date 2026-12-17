@@ -897,11 +897,8 @@ pub fn dispatch(
                     })
                 }
                 "OleFlushClipboard" => {
-                    // The data is already rendered; just let go of the source.
-                    let source = std::mem::take(&mut ctx.shared.borrow_mut().clipboard.ole_source);
-                    if source != 0 {
-                        crate::win32::clipboard::com_call(memory, source, 2, &[]);
-                    }
+                    // What is still promised is rendered, the object let go.
+                    crate::win32::clipboard::ole_flush(ctx, memory);
                     ok(S_OK)
                 }
                 "ReleaseStgMedium" => {
@@ -1050,9 +1047,16 @@ pub fn dispatch(
                     let apartment = if name == "CoInitializeEx" && args[1] & 2 == 0 { 1 } else { 0 };
                     let thread = memory.current_thread();
                     ctx.shared.borrow_mut().nt.apartments.entry(thread).or_insert(apartment);
+                    if name == "OleInitialize" {
+                        crate::win32::clipboard::ole_initialized(ctx);
+                    }
                     ok(S_OK)
                 }
-                "OleUninitialize" | "CoUninitialize" | "CoFreeUnusedLibraries" => ok(0),
+                "OleUninitialize" => {
+                    crate::win32::clipboard::ole_uninitialized(ctx, memory);
+                    ok(0)
+                }
+                "CoUninitialize" | "CoFreeUnusedLibraries" => ok(0),
                 "CoRegisterMessageFilter" => {
                     out(memory, args[1], 0);
                     ok(S_OK)

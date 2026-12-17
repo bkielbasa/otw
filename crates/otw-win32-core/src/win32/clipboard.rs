@@ -220,6 +220,15 @@ pub struct Clipboard {
     pub owner: u32,
     pub handles: HashMap<u32, u32>,
     pub ole_source: u32,
+    /// OLE's clipboard window (CLIPBRDWNDCLASS): it owns what
+    /// OleSetClipboard put there and renders it from `ole_source` when
+    /// asked. 0 until the first OleSetClipboard.
+    pub ole_window: u32,
+    /// The formats `ole_source` offers, as (format, medium) to ask it for.
+    pub ole_formats: Vec<(u32, u32)>,
+    /// OleInitialize calls not undone yet: the last OleUninitialize takes
+    /// the clipboard window away.
+    pub ole_inits: u32,
     /// Host clipboard text as last seen or written, and when it was polled.
     pub host_text: Option<Vec<u8>>,
     pub host_polled: Option<std::time::Instant>,
@@ -235,6 +244,9 @@ impl Clipboard {
         self.owner = 0;
         self.handles.clear();
         self.ole_source = 0;
+        self.ole_window = 0;
+        self.ole_formats.clear();
+        self.ole_inits = 0;
         self.dirty = false;
         self.rendering = None;
         self.drop_targets.clear();
@@ -379,7 +391,13 @@ fn render_delayed(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> bo
     }
     if let Some(pid) = crate::win32::xmsg::other_process(ctx, owner) {
         use crate::win32::xmsg::Sent;
-        let sent = crate::win32::xmsg::send(ctx, memory, pid, true, [owner, WM_RENDERFORMAT, cf, 0], Some(RENDER_TIMEOUT_MS));
+        // (A registered format by its name: the owner's number for it is
+        // another.)
+        let carried = match &format {
+            ClipFormat::Named(name) => Some(name.as_bytes().to_vec()),
+            ClipFormat::Standard(_) => None,
+        };
+        let sent = crate::win32::xmsg::send_carrying(ctx, memory, pid, true, [owner, WM_RENDERFORMAT, cf, 0], Some(RENDER_TIMEOUT_MS), carried);
         if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
             eprintln!("[clipboard] asked {owner:#x} of process {pid:#x} to render {cf:#x}: {sent:?}");
         }
@@ -526,17 +544,7 @@ pub(crate) fn format_of(ctx: &ApiContext, cf: u32) -> ClipFormat {
 pub(crate) fn id_of(ctx: &ApiContext, format: &ClipFormat) -> u32 {
     match format {
         ClipFormat::Standard(cf) => *cf,
-        ClipFormat::Named(name) => {
-            let mut shared = ctx.shared.borrow_mut();
-            let index = match shared.gui.atoms.iter().position(|a| a.eq_ignore_ascii_case(name)) {
-                Some(index) => index,
-                None => {
-                    shared.gui.atoms.push(name.clone());
-                    shared.gui.atoms.len() - 1
-                }
-            };
-            0xC000 + index as u32
-        }
+        ClipFormat::Named(name) => crate::win32::xmsg::format_number(&mut ctx.shared.borrow_mut().gui.atoms, name),
     }
 }
 
@@ -1334,49 +1342,16 @@ pub fn release_medium(ctx: &ApiContext, memory: &mut dyn GuestMemory, medium: u3
     let _ = memory.write_bytes(medium, &vec![0u8; layout.medium_size() as usize]);
 }
 
-/// Copy everything a guest IDataObject offers into the clipboard
-/// (OleSetClipboard). Only memory and GDI media can be stored.
-pub fn capture_ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
-    let captured = read_object(ctx, memory, object);
-    if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
-        for (format, bytes) in &captured {
-            eprintln!(
-                "[clipboard] captured {format:?}: {} bytes, head {:02x?}",
-                bytes.len(),
-                &bytes[..bytes.len().min(48)]
-            );
-        }
-    }
-    let text = captured
-        .iter()
-        .find(|(f, _)| *f == ClipFormat::Standard(CF_TEXT))
-        .map(|(_, b)| b.clone());
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        shared.clipboard.entries = captured;
-        shared.clipboard.delayed.clear();
-        shared.clipboard.ole_source = object;
-    }
-    publish(ctx, memory);
-    if let Some(text) = text {
-        if host_enabled(memory) {
-            push_host(ctx, &text);
-        }
-    }
-}
-
-/// What a guest IDataObject offers, read into host bytes: each format its
-/// EnumFormatEtc lists (or the usual ones, when it lists none) that comes
-/// in global memory or as a bitmap (made a DIB). The clipboard keeps this
-/// (OleSetClipboard), and a drag into another process carries it there.
-pub fn read_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> Vec<(ClipFormat, Vec<u8>)> {
+/// The formats a guest IDataObject offers (EnumFormatEtc), as (format,
+/// medium) to ask it for: memory, and a GDI bitmap for CF_BITMAP; what
+/// QueryGetData accepts of the usual ones when it lists none.
+fn offered_formats(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> Vec<(u32, u32)> {
     let layout = OleLayout::of(memory);
     let scratch = ctx.shared.borrow_mut().heap.alloc(96).unwrap_or(0);
     if scratch == 0 {
         return Vec::new();
     }
-    let (fmt, medium, enum_out, fetched) = (scratch, scratch + 32, scratch + 64, scratch + 72);
-    // Ask the object which formats it offers; fall back to the usual ones.
+    let (fmt, enum_out, fetched) = (scratch, scratch + 64, scratch + 72);
     let mut offered: Vec<(u32, u32)> = Vec::new();
     let _ = memory.write_ptr(enum_out, 0);
     if com_call(memory, object, 8, &[1, enum_out]) == Some(0) {
@@ -1394,62 +1369,104 @@ pub fn read_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) 
         }
     }
     if offered.is_empty() {
-        offered = vec![
-            (CF_DIB, TYMED_HGLOBAL),
-            (CF_BITMAP, TYMED_GDI),
-            (CF_TEXT, TYMED_HGLOBAL),
-        ];
-    }
-    let mut captured: Vec<(ClipFormat, Vec<u8>)> = Vec::new();
-    for (cf, tymed) in offered {
-        let want = if cf == CF_BITMAP {
-            TYMED_GDI
-        } else {
-            TYMED_HGLOBAL
-        };
-        if tymed & want == 0 {
-            continue;
-        }
-        let _ = memory.write_bytes(fmt, &layout.formatetc(cf, want));
-        layout.write_medium(memory, medium, 0, 0);
-        if com_call(memory, object, 3, &[fmt, medium]) != Some(0) {
-            continue;
-        }
-        let (got, handle, _) = layout.read_medium(memory, medium);
-        if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
-            eprintln!("[clipboard] GetData cf={cf} tymed={got} handle={handle:#x}");
-        }
-        let entry = match (cf, got) {
-            (CF_BITMAP, TYMED_GDI) => bitmap_surface(ctx, handle)
-                .map(|s| (ClipFormat::Standard(CF_DIB), surface_to_dib(&s))),
-            (CF_TEXT | CF_OEMTEXT, TYMED_HGLOBAL) => global_bytes(ctx, memory, handle)
-                .map(|b| (ClipFormat::Standard(CF_TEXT), text_of(&b))),
-            (_, TYMED_HGLOBAL) => {
-                global_bytes(ctx, memory, handle).map(|b| (format_of(ctx, cf), b))
-            }
-            _ => None,
-        };
-        release_medium(ctx, memory, medium);
-        if let Some((format, bytes)) = entry {
-            if !captured.iter().any(|(f, _)| *f == format) {
-                captured.push((format, bytes));
+        for (cf, tymed) in [(CF_DIB, TYMED_HGLOBAL), (CF_BITMAP, TYMED_GDI), (CF_TEXT, TYMED_HGLOBAL)] {
+            let _ = memory.write_bytes(fmt, &layout.formatetc(cf, tymed));
+            if com_call(memory, object, 5, &[fmt]) == Some(0) {
+                offered.push((cf, tymed));
             }
         }
     }
     ctx.shared.borrow_mut().heap.free(scratch);
-    captured
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for (cf, tymed) in offered {
+        let want = if cf == CF_BITMAP { TYMED_GDI } else { TYMED_HGLOBAL };
+        if cf != 0 && tymed & want != 0 && !out.iter().any(|(c, _)| *c == cf) {
+            out.push((cf, want));
+        }
+    }
+    out
 }
 
-/// OleSetClipboard(object): the clipboard emptied and given what the
-/// data object offers (NULL: only emptied), the listeners told once.
+/// What a guest IDataObject offers, read into host bytes: each format it
+/// offers that comes in global memory or as a bitmap (made a DIB). A drag
+/// into another process carries this there.
+pub fn read_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> Vec<(ClipFormat, Vec<u8>)> {
+    offered_formats(ctx, memory, object)
+        .into_iter()
+        .filter_map(|(cf, tymed)| ole_get(ctx, memory, object, cf, tymed))
+        .collect()
+}
+
+/// Ask a guest IDataObject for `cf` in medium `tymed` (GetData): the
+/// format and bytes the clipboard keeps of it.
+fn ole_get(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, cf: u32, tymed: u32) -> Option<(ClipFormat, Vec<u8>)> {
+    let layout = OleLayout::of(memory);
+    let scratch = ctx.shared.borrow_mut().heap.alloc(64)?;
+    let (fmt, medium) = (scratch, scratch + 32);
+    let _ = memory.write_bytes(fmt, &layout.formatetc(cf, tymed));
+    layout.write_medium(memory, medium, 0, 0);
+    let mut entry = None;
+    if com_call(memory, object, 3, &[fmt, medium]) == Some(0) {
+        let (got, handle, _) = layout.read_medium(memory, medium);
+        if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+            eprintln!("[clipboard] GetData cf={cf} tymed={got} handle={handle:#x}");
+        }
+        entry = match (cf, got) {
+            (CF_BITMAP, TYMED_GDI) => bitmap_surface(ctx, handle).map(|s| (ClipFormat::Standard(CF_DIB), surface_to_dib(&s))),
+            (CF_TEXT | CF_OEMTEXT, TYMED_HGLOBAL) => global_bytes(ctx, memory, handle).map(|b| (ClipFormat::Standard(CF_TEXT), text_of(&b))),
+            (CF_UNICODETEXT, TYMED_HGLOBAL) => global_bytes(ctx, memory, handle)
+                .map(|b| (ClipFormat::Standard(CF_UNICODETEXT), units_of(&b).iter().flat_map(|u| u.to_le_bytes()).collect())),
+            (_, TYMED_HGLOBAL) => global_bytes(ctx, memory, handle).map(|b| (format_of(ctx, cf), b)),
+            _ => None,
+        };
+        release_medium(ctx, memory, medium);
+    }
+    ctx.shared.borrow_mut().heap.free(scratch);
+    entry
+}
+
+/// OleSetClipboard(object): the clipboard emptied, and what the data
+/// object offers promised there by OLE's clipboard window of this
+/// process, as on Windows: each format is asked of the object
+/// (IDataObject::GetData) only when someone wants it (WM_RENDERFORMAT),
+/// the rest by OleFlushClipboard or as the window goes
+/// (WM_RENDERALLFORMATS). NULL: only emptied. The listeners are told
+/// once.
 pub fn ole_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
     sync(ctx, memory);
+    let window = if object != 0 { ole_window(ctx, memory) } else { 0 };
     // OLE's clipboard window opens the clipboard for it.
-    let open = std::mem::replace(&mut ctx.shared.borrow_mut().clipboard.open, u32::MAX);
-    empty(ctx, memory);
+    let open = std::mem::replace(&mut ctx.shared.borrow_mut().clipboard.open, if window != 0 { window } else { u32::MAX });
+    empty_as(ctx, memory, window);
     if object != 0 {
         com_call(memory, object, 1, &[]);
-        capture_ole(ctx, memory, object);
+        let offered = offered_formats(ctx, memory, object);
+        if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+            eprintln!("[clipboard] OleSetClipboard: {window:#x} promises {offered:?}");
+        }
+        let promised: Vec<ClipFormat> = offered.iter().map(|&(cf, _)| format_of(ctx, cf)).collect();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            let clipboard = &mut shared.clipboard;
+            clipboard.entries.clear();
+            clipboard.delayed.clear();
+            for format in promised {
+                if !clipboard.delayed.contains(&format) {
+                    clipboard.delayed.push(format);
+                }
+            }
+            clipboard.ole_formats = offered.clone();
+            clipboard.ole_source = object;
+            clipboard.owner = window;
+        }
+        publish(ctx, memory);
+        // The host's clipboard is given the text at once.
+        if host_enabled(memory) && offered.iter().any(|&(cf, _)| matches!(cf, CF_TEXT | CF_UNICODETEXT | CF_OEMTEXT)) {
+            ask_owner(ctx, memory, CF_TEXT);
+            if let Some(text) = stored(ctx, &ClipFormat::Standard(CF_TEXT)) {
+                push_host(ctx, &text);
+            }
+        }
     }
     let dirty = {
         let mut shared = ctx.shared.borrow_mut();
@@ -1459,6 +1476,184 @@ pub fn ole_set(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
     if dirty {
         notify(ctx, memory);
     }
+}
+
+/// The class of OLE's clipboard window.
+pub const OLE_WINDOW_CLASS: &str = "CLIPBRDWNDCLASS";
+
+/// This process's OLE clipboard window, made (message-only, on the
+/// calling thread) the first time.
+fn ole_window(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
+    let existing = ctx.shared.borrow().clipboard.ole_window;
+    if existing != 0 && crate::win32::user::is_window(ctx, existing) {
+        return existing;
+    }
+    crate::win32::user::ensure_builtin_classes(ctx);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        if !shared.gui.classes.iter().any(|c| c.name.eq_ignore_ascii_case(OLE_WINDOW_CLASS)) {
+            let atom = 0xC000 + shared.gui.classes.len() as u32;
+            shared.gui.classes.push(crate::win32::GuestClass {
+                name: OLE_WINDOW_CLASS.to_owned(),
+                wndproc: ctx.builtin_proc("OTW_OleClipboardProc"),
+                atom,
+                ..crate::win32::GuestClass::default()
+            });
+        }
+    }
+    let hwnd = crate::win32::user::create_window(
+        ctx,
+        memory,
+        crate::win32::user::CreateParams {
+            class: OLE_WINDOW_CLASS.to_owned(),
+            title: b"ClipboardWindow".to_vec(),
+            style: 0x8000_0000 | 0x0400_0000, // WS_POPUP | WS_CLIPSIBLINGS
+            parent: crate::win32::user::HWND_MESSAGE,
+            ..Default::default()
+        },
+    );
+    ctx.shared.borrow_mut().clipboard.ole_window = hwnd;
+    hwnd
+}
+
+/// OLE's clipboard window's procedure: it renders a format of the data
+/// object it put there when asked (WM_RENDERFORMAT), all of the ones still
+/// promised as it goes (WM_RENDERALLFORMATS), and lets the object go when
+/// the contents are replaced (WM_DESTROYCLIPBOARD) or it is destroyed.
+pub fn ole_window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    match msg {
+        WM_RENDERFORMAT => {
+            ole_render(ctx, memory, wparam);
+            0
+        }
+        WM_RENDERALLFORMATS => {
+            let owns = ctx.shared.borrow().clipboard.system.with(|s| s.owner == hwnd);
+            if owns {
+                ole_render_all(ctx, memory);
+            }
+            0
+        }
+        WM_DESTROYCLIPBOARD => {
+            ole_release(ctx, memory);
+            0
+        }
+        0x0002 => {
+            // WM_DESTROY
+            ole_release(ctx, memory);
+            let mut shared = ctx.shared.borrow_mut();
+            if shared.clipboard.ole_window == hwnd {
+                shared.clipboard.ole_window = 0;
+            }
+            0
+        }
+        _ => crate::win32::user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Let the data object OleSetClipboard was given go.
+fn ole_release(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let source = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.clipboard.ole_formats.clear();
+        std::mem::take(&mut shared.clipboard.ole_source)
+    };
+    if source != 0 {
+        com_call(memory, source, 2, &[]);
+    }
+}
+
+/// Render promised format `cf` from the data object (GetData): there,
+/// or not promised any more if the object would not give it.
+fn ole_render(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) {
+    let (source, tymed) = {
+        let shared = ctx.shared.borrow();
+        let clipboard = &shared.clipboard;
+        (clipboard.ole_source, clipboard.ole_formats.iter().find(|(c, _)| *c == cf).map(|&(_, t)| t))
+    };
+    let entry = match (source, tymed) {
+        (0, _) | (_, None) => None,
+        (source, Some(tymed)) => ole_get(ctx, memory, source, cf, tymed),
+    };
+    let asked = format_of(ctx, cf);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let clipboard = &mut shared.clipboard;
+        clipboard.delayed.retain(|f| *f != asked);
+        if let Some((format, bytes)) = entry {
+            clipboard.delayed.retain(|f| *f != format);
+            clipboard.entries.retain(|(f, _)| *f != format);
+            clipboard.entries.push((format, bytes));
+        }
+        clipboard.generation += 1;
+    }
+    // (The contents did not change, they arrived.)
+    publish_quietly(ctx);
+}
+
+/// Render every format the data object still has promised.
+fn ole_render_all(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let formats = ctx.shared.borrow().clipboard.ole_formats.clone();
+    for (cf, _) in formats {
+        let format = format_of(ctx, cf);
+        if ctx.shared.borrow().clipboard.delayed.contains(&format) {
+            ole_render(ctx, memory, cf);
+        }
+    }
+}
+
+/// OleFlushClipboard: what the data object put there is rendered (each
+/// format still promised) and the object let go; the data stays after
+/// the program ends, and OleIsCurrentClipboard is S_FALSE from then.
+pub fn ole_flush(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    sync(ctx, memory);
+    let (source, window) = {
+        let shared = ctx.shared.borrow();
+        (shared.clipboard.ole_source, shared.clipboard.ole_window)
+    };
+    if source == 0 {
+        return;
+    }
+    let owns = window != 0 && ctx.shared.borrow().clipboard.system.with(|s| s.owner == window);
+    if owns {
+        ole_render_all(ctx, memory);
+    }
+    ole_release(ctx, memory);
+}
+
+/// OleInitialize: one more use of OLE in this process.
+pub fn ole_initialized(ctx: &ApiContext) {
+    ctx.shared.borrow_mut().clipboard.ole_inits += 1;
+}
+
+/// OleUninitialize: the last one takes OLE's clipboard window away (what
+/// it still promised is rendered as it goes, WM_RENDERALLFORMATS).
+pub fn ole_uninitialized(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let last = {
+        let mut shared = ctx.shared.borrow_mut();
+        let clipboard = &mut shared.clipboard;
+        if clipboard.ole_inits == 0 {
+            return;
+        }
+        clipboard.ole_inits -= 1;
+        clipboard.ole_inits == 0
+    };
+    if last {
+        ole_window_goes(ctx, memory);
+    }
+}
+
+/// The process ends (ExitProcess): its OLE clipboard window goes as its
+/// thread's windows do on Windows, rendering what it still promised.
+pub fn process_exiting(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    ole_window_goes(ctx, memory);
+}
+
+fn ole_window_goes(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let window = ctx.shared.borrow().clipboard.ole_window;
+    if window != 0 && crate::win32::user::is_window(ctx, window) {
+        crate::win32::user::destroy_window(ctx, memory, window);
+    }
+    ctx.shared.borrow_mut().clipboard.ole_window = 0;
 }
 
 // ── Dropped files (WM_DROPFILES, CF_HDROP) ───────────────────────────────
@@ -2618,9 +2813,7 @@ mod tests {
         // OleSetClipboard of a 64-bit program's IDataObject: its methods
         // through 64-bit vtable entries, its formats and media as 64-bit
         // FORMATETC and STGMEDIUM.
-        const OBJECT: u32 = 0x1000;
-        const ENUMERATOR: u32 = 0x1100;
-        let ctx = ApiContext::default();
+        let ctx = ole_process(0);
         let text = wide("Zażółć 😀");
         // The program's HGLOBAL with its text.
         let handle = ctx.shared.borrow_mut().heap.alloc(text.len() as u32).unwrap();
@@ -2698,68 +2891,19 @@ mod tests {
         // process) and into Paint (OleGetClipboard: a bitmap), still
         // after Firefox has ended; its copied text (CF_UNICODETEXT, Polish
         // letters and an emoji) into Notepad++ whole.
+        // Since #669 the browser's OLE clipboard window promises them and
+        // renders each as it is asked for.
         use crate::win32::kobj;
-        const OBJECT: u32 = 0x1000;
-        const ENUMERATOR: u32 = 0x1100;
-        let (browser_pid, viewer_pid) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
-        let browser = ApiContext::default();
-        browser.shared.borrow_mut().pid = browser_pid;
-        let viewer = ApiContext::default();
-        viewer.shared.borrow_mut().pid = viewer_pid;
-        viewer.shared.borrow_mut().clipboard.system = browser.shared.borrow().clipboard.system.clone();
+        let (browser, viewer) = browser_and_viewer();
         let png = id_of(&browser, &ClipFormat::Named("PNG".into()));
         let html = id_of(&browser, &ClipFormat::Named("HTML Format".into()));
-        let layout = OleLayout { x64: true };
-        let copy = |offered: Vec<(u32, Vec<u8>)>| {
-            let handles: Vec<(u32, u32)> = offered
-                .iter()
-                .map(|(cf, bytes)| (*cf, browser.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap()))
-                .collect();
-            let served = handles.clone();
-            let mut memory = Guest::new(8, move |bytes, func, args| match func {
-                0x9000..=0x9002 | 0x9100..=0x9102 => 1,
-                0x9003 => {
-                    let (cf, tymed) = layout.read_formatetc(bytes, args[1] as u32);
-                    match served.iter().find(|(c, _)| *c == cf) {
-                        Some(&(_, handle)) if tymed & 1 != 0 => {
-                            layout.write_medium(bytes, args[2] as u32, 1, handle);
-                            0
-                        }
-                        _ => 0x8004_0064,
-                    }
-                }
-                0x9008 => {
-                    bytes.write_ptr(args[2] as u32, u64::from(ENUMERATOR));
-                    0
-                }
-                0x9103 => {
-                    let next = bytes.read_u32(0x3000).unwrap();
-                    bytes.write_u32(0x3000, next + 1);
-                    let Some(&(cf, _)) = served.get(next as usize) else {
-                        bytes.write_u32(args[3] as u32, 0);
-                        return 1;
-                    };
-                    bytes.write_bytes(args[2] as u32, &layout.formatetc(cf, 1));
-                    bytes.write_u32(args[3] as u32, 1);
-                    0
-                }
-                _ => 0x8000_4001,
-            });
-            for ((_, bytes), (_, handle)) in offered.iter().zip(&handles) {
-                memory.write_bytes(*handle, bytes).unwrap();
-            }
-            for (object, base) in [(OBJECT, 0x9000u64), (ENUMERATOR, 0x9100)] {
-                memory.write_ptr(object, u64::from(object + 0x80)).unwrap();
-                for index in 0..18 {
-                    memory.write_ptr(object + 0x80 + 8 * index, base + u64::from(index)).unwrap();
-                }
-            }
-            ole_set(&browser, &mut memory, OBJECT);
-        };
-        copy(vec![(CF_DIBV5, firefox_dibv5()), (png, b"\x89PNG...".to_vec()), (html, b"Version:0.9\r\n<img>".to_vec())]);
+        let asked: std::rc::Rc<std::cell::RefCell<Vec<u32>>> = Default::default();
+        let mut firefox = data_object(&browser, vec![(CF_DIBV5, firefox_dibv5()), (png, b"\x89PNG...".to_vec()), (html, b"Version:0.9\r\n<img>".to_vec())], asked.clone());
+        ole_set(&browser, &mut firefox, OBJECT);
 
-        let mut theirs = Bytes(Default::default(), 4);
-        for cf in [CF_DIB, CF_BITMAP, CF_DIBV5, png, html] {
+        let mut theirs = OffCpu(Bytes(Default::default(), 4));
+        let (their_png, their_html) = (id_of(&viewer, &ClipFormat::Named("PNG".into())), id_of(&viewer, &ClipFormat::Named("HTML Format".into())));
+        for cf in [CF_DIB, CF_BITMAP, CF_DIBV5, their_png, their_html] {
             assert_eq!(user32(&viewer, &mut theirs, "IsClipboardFormatAvailable", &[cf]), 1, "{cf:#x}");
         }
         let check = |surface: Surface| {
@@ -2767,24 +2911,219 @@ mod tests {
             assert_eq!((surface.get(0, 0), surface.get(1, 0), surface.get(1, 1)), (Some(0xFF0000), Some(0xFFFFFF), Some(0x0000FF)));
         };
         user32(&viewer, &mut theirs, "OpenClipboard", &[0]);
-        let dib = user32(&viewer, &mut theirs, "GetClipboardData", &[CF_DIB]);
+        let dib = paste(&viewer, &mut theirs, &browser, &mut firefox, CF_DIB);
         let bytes = theirs.read_bytes(dib, 40 + 12 + 16).unwrap();
         assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), 40, "a BITMAPINFOHEADER, as IrfanView reads it");
         check(dib_to_surface(&bytes).unwrap());
         user32(&viewer, &mut theirs, "CloseClipboard", &[]);
-        // Firefox ends; Paint pastes a bitmap.
-        kobj::with(|k| k.end(browser_pid, 0));
+        assert_eq!(asked.borrow().as_slice(), &[CF_DIBV5], "only the picture asked for");
+        // Firefox flushes the clipboard as it ends; Paint pastes a bitmap.
+        ole(&browser, &mut firefox, "OleFlushClipboard", &[]);
+        kobj::with(|k| k.end(browser.shared.borrow().pid, 0));
         let bitmap = render(&viewer, &mut theirs, CF_BITMAP).expect("a bitmap");
         check(viewer.shared.borrow().gdi.bitmap_surface(bitmap).cloned().unwrap());
 
         // Its text, into a 32-bit editor in another process.
-        copy(vec![(CF_UNICODETEXT, wide("Zażółć gęślą jaźń 😀 from Firefox"))]);
+        let (browser, viewer) = browser_and_viewer();
+        let mut firefox = data_object(&browser, vec![(CF_UNICODETEXT, wide("Zażółć gęślą jaźń 😀 from Firefox"))], asked.clone());
+        ole_set(&browser, &mut firefox, OBJECT);
         user32(&viewer, &mut theirs, "OpenClipboard", &[0]);
-        let text = user32(&viewer, &mut theirs, "GetClipboardData", &[CF_UNICODETEXT]);
+        let text = paste(&viewer, &mut theirs, &browser, &mut firefox, CF_UNICODETEXT);
         assert_eq!(wide_at(&mut theirs, text), "Zażółć gęślą jaźń 😀 from Firefox");
         user32(&viewer, &mut theirs, "CloseClipboard", &[]);
         assert_eq!(get_unicode_text(&viewer, &mut theirs), Some("Zażółć gęślą jaźń 😀 from Firefox".encode_utf16().collect()), "the console's paste");
-        kobj::with(|k| k.end(viewer_pid, 0));
+        kobj::with(|k| k.end(browser.shared.borrow().pid, 0));
+        kobj::with(|k| k.end(viewer.shared.borrow().pid, 0));
+    }
+
+    /// The data object of the tests' 64-bit programs.
+    const OBJECT: u32 = 0x1000;
+    const ENUMERATOR: u32 = 0x1100;
+    /// OLE's clipboard window's procedure in these tests.
+    const OLE_PROC: u32 = 0x7F00;
+
+    /// A process (`pid`) whose OLE clipboard window's procedure is known.
+    fn ole_process(pid: u32) -> ApiContext {
+        let mut ctx = ApiContext::default();
+        ctx.procs = std::rc::Rc::new([(OLE_PROC, "OTW_OleClipboardProc".to_string())].into_iter().collect());
+        ctx.builtin = std::rc::Rc::new([("OTW_OleClipboardProc".to_string(), OLE_PROC)].into_iter().collect());
+        ctx.shared.borrow_mut().pid = pid;
+        ctx
+    }
+
+    /// A browser (64-bit, OLE) and a viewer process sharing a clipboard.
+    fn browser_and_viewer() -> (ApiContext, ApiContext) {
+        use crate::win32::kobj;
+        let (browser_pid, viewer_pid) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let browser = ole_process(browser_pid);
+        let viewer = ApiContext::default();
+        viewer.shared.borrow_mut().pid = viewer_pid;
+        // (Its numbers for registered formats are not the browser's.)
+        id_of(&viewer, &ClipFormat::Named("the viewer's own".into()));
+        viewer.shared.borrow_mut().clipboard.system = browser.shared.borrow().clipboard.system.clone();
+        (browser, viewer)
+    }
+
+    /// A 64-bit program's IDataObject at OBJECT offering `offered`
+    /// (format, bytes) in memory; `asked` gets each format GetData gives.
+    fn data_object(ctx: &ApiContext, offered: Vec<(u32, Vec<u8>)>, asked: std::rc::Rc<std::cell::RefCell<Vec<u32>>>) -> Guest {
+        let layout = OleLayout { x64: true };
+        let handles: Vec<(u32, u32)> = offered.iter().map(|(cf, bytes)| (*cf, ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32).unwrap())).collect();
+        let served = handles.clone();
+        let mut memory = Guest::new(8, move |bytes, func, args| match func {
+            0x9000..=0x9002 | 0x9100..=0x9102 => 1,
+            0x9003 => {
+                let (cf, tymed) = layout.read_formatetc(bytes, args[1] as u32);
+                match served.iter().find(|(c, _)| *c == cf) {
+                    Some(&(_, handle)) if tymed & 1 != 0 => {
+                        asked.borrow_mut().push(cf);
+                        layout.write_medium(bytes, args[2] as u32, 1, handle);
+                        0
+                    }
+                    _ => 0x8004_0064,
+                }
+            }
+            0x9008 => {
+                bytes.write_ptr(args[2] as u32, u64::from(ENUMERATOR));
+                bytes.write_u32(0x3000, 0);
+                0
+            }
+            0x9103 => {
+                let next = bytes.read_u32(0x3000).unwrap();
+                bytes.write_u32(0x3000, next + 1);
+                let Some(&(cf, _)) = served.get(next as usize) else {
+                    bytes.write_u32(args[3] as u32, 0);
+                    return 1;
+                };
+                bytes.write_bytes(args[2] as u32, &layout.formatetc(cf, 1));
+                bytes.write_u32(args[3] as u32, 1);
+                0
+            }
+            _ => 0x8000_4001,
+        });
+        for ((_, bytes), (_, handle)) in offered.iter().zip(&handles) {
+            memory.write_bytes(*handle, bytes).unwrap();
+        }
+        for (object, base) in [(OBJECT, 0x9000u64), (ENUMERATOR, 0x9100)] {
+            memory.write_ptr(object, u64::from(object + 0x80)).unwrap();
+            for index in 0..18 {
+                memory.write_ptr(object + 0x80 + 8 * index, base + u64::from(index)).unwrap();
+            }
+        }
+        memory
+    }
+
+    fn ole(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+        use crate::kernel::pe::ImportName;
+        crate::win32::ole::dispatch(ctx, memory, "ole32.dll", &ImportName::ByName(name.into()), args).unwrap().value
+    }
+
+    /// GetClipboardData of a format the owner (another process) only
+    /// promised: asked, the owner's thread renders it as it looks for
+    /// messages, the call made again gets it.
+    fn paste(viewer: &ApiContext, theirs: &mut OffCpu, owner: &ApiContext, owner_memory: &mut Guest, cf: u32) -> u32 {
+        assert_eq!(user32(viewer, theirs, "GetClipboardData", &[cf]), 0, "asked, the thread off the CPU");
+        assert!(crate::win32::user::deliver_sent(owner, owner_memory));
+        user32(viewer, theirs, "GetClipboardData", &[cf])
+    }
+
+    #[test]
+    fn ole_set_clipboard_promises_and_get_data_is_called_only_for_what_is_asked() {
+        // #669: OleSetClipboard as Windows' ole32 does it: OLE's
+        // clipboard window owns the clipboard and promises every format
+        // the data object offers; another process's paste of one has
+        // the object's GetData called for that one only, a registered
+        // format by name (the two processes number it differently).
+        let (browser, viewer) = browser_and_viewer();
+        let png = id_of(&browser, &ClipFormat::Named("PNG".into()));
+        let html = id_of(&browser, &ClipFormat::Named("HTML Format".into()));
+        let asked: std::rc::Rc<std::cell::RefCell<Vec<u32>>> = Default::default();
+        let mut firefox = data_object(&browser, vec![(CF_DIBV5, firefox_dibv5()), (png, b"\x89PNG...".to_vec()), (html, b"Version:0.9\r\n<img>".to_vec())], asked.clone());
+        assert_eq!(ole(&browser, &mut firefox, "OleSetClipboard", &[OBJECT]), 0);
+        assert!(asked.borrow().is_empty(), "nothing rendered yet");
+        let system = browser.shared.borrow().clipboard.system.clone();
+        let window = browser.shared.borrow().clipboard.ole_window;
+        assert_ne!(window, 0);
+        let class = browser.shared.borrow().gui.window(window).map(|w| w.class.clone());
+        assert_eq!(class.as_deref(), Some(OLE_WINDOW_CLASS));
+        assert_eq!(system.with(|s| (s.owner, s.entries.len(), s.delayed.len())), (window, 0, 3));
+        assert_eq!(ole(&browser, &mut firefox, "OleIsCurrentClipboard", &[OBJECT]), 0);
+        let (sequence, notified) = system.with(|s| (s.sequence, s.notified));
+        assert_eq!(sequence, notified, "whole at once");
+
+        let mut theirs = OffCpu(Bytes(Default::default(), 4));
+        let their_png = id_of(&viewer, &ClipFormat::Named("PNG".into()));
+        assert_ne!(their_png, png);
+        user32(&viewer, &mut theirs, "OpenClipboard", &[0]);
+        let data = paste(&viewer, &mut theirs, &browser, &mut firefox, their_png);
+        assert_eq!(theirs.read_bytes(data, 7), Some(b"\x89PNG...".to_vec()[..7].to_vec()));
+        user32(&viewer, &mut theirs, "CloseClipboard", &[]);
+        assert_eq!(asked.borrow().as_slice(), &[png]);
+        assert_eq!(system.with(|s| (s.sequence, s.notified, s.delayed.len())), (sequence, notified, 2), "data that arrived is no change");
+        // The browser's own paste (OleGetClipboard, GetClipboardData) asks
+        // its window in its own thread.
+        let own = render(&browser, &mut firefox, html).expect("its HTML");
+        assert_eq!(firefox.read_bytes(own, 11), Some(b"Version:0.9".to_vec()));
+        assert_eq!(asked.borrow().as_slice(), &[png, html]);
+        crate::win32::kobj::with(|k| k.end(browser.shared.borrow().pid, 0));
+        crate::win32::kobj::with(|k| k.end(viewer.shared.borrow().pid, 0));
+    }
+
+    #[test]
+    fn ole_flush_clipboard_renders_the_rest_and_the_data_outlives_the_program() {
+        // #669: OleFlushClipboard renders what is still promised and lets
+        // the object go; OleIsCurrentClipboard is S_FALSE then, and the
+        // data stays after the program ended.
+        let (browser, viewer) = browser_and_viewer();
+        let html = id_of(&browser, &ClipFormat::Named("HTML Format".into()));
+        let asked: std::rc::Rc<std::cell::RefCell<Vec<u32>>> = Default::default();
+        let mut firefox = data_object(&browser, vec![(CF_UNICODETEXT, wide("Zażółć gęślą jaźń 😀")), (html, b"Version:0.9".to_vec())], asked.clone());
+        ole(&browser, &mut firefox, "OleSetClipboard", &[OBJECT]);
+        assert!(asked.borrow().is_empty());
+        assert_eq!(ole(&browser, &mut firefox, "OleFlushClipboard", &[]), 0);
+        assert_eq!(asked.borrow().as_slice(), &[CF_UNICODETEXT, html]);
+        assert_eq!(ole(&browser, &mut firefox, "OleIsCurrentClipboard", &[OBJECT]), 1, "S_FALSE");
+        assert_eq!(browser.shared.borrow().clipboard.ole_source, 0);
+        crate::win32::kobj::with(|k| k.end(browser.shared.borrow().pid, 0));
+        let mut theirs = OffCpu(Bytes(Default::default(), 4));
+        user32(&viewer, &mut theirs, "OpenClipboard", &[0]);
+        let text = user32(&viewer, &mut theirs, "GetClipboardData", &[CF_UNICODETEXT]);
+        assert_eq!(wide_at(&mut theirs, text), "Zażółć gęślą jaźń 😀");
+        let their_html = id_of(&viewer, &ClipFormat::Named("HTML Format".into()));
+        assert_ne!(user32(&viewer, &mut theirs, "GetClipboardData", &[their_html]), 0);
+        user32(&viewer, &mut theirs, "CloseClipboard", &[]);
+        assert_eq!(asked.borrow().len(), 2, "nothing asked again");
+        crate::win32::kobj::with(|k| k.end(viewer.shared.borrow().pid, 0));
+    }
+
+    #[test]
+    fn ole_window_renders_what_is_promised_as_ole_ends_or_the_program_exits() {
+        // #669: without OleFlushClipboard, the last OleUninitialize takes
+        // the clipboard window away (WM_RENDERALLFORMATS renders the
+        // rest), as does the program's ExitProcess.
+        for exits in [false, true] {
+            let (browser, viewer) = browser_and_viewer();
+            let asked: std::rc::Rc<std::cell::RefCell<Vec<u32>>> = Default::default();
+            let mut program = data_object(&browser, vec![(CF_UNICODETEXT, wide("left behind ż"))], asked.clone());
+            ole(&browser, &mut program, "OleInitialize", &[0]);
+            ole(&browser, &mut program, "OleInitialize", &[0]);
+            ole(&browser, &mut program, "OleSetClipboard", &[OBJECT]);
+            ole(&browser, &mut program, "OleUninitialize", &[]);
+            assert!(asked.borrow().is_empty(), "OLE is still in use");
+            if exits {
+                process_exiting(&browser, &mut program);
+            } else {
+                ole(&browser, &mut program, "OleUninitialize", &[]);
+            }
+            assert_eq!(asked.borrow().as_slice(), &[CF_UNICODETEXT]);
+            let system = browser.shared.borrow().clipboard.system.clone();
+            assert_eq!(system.with(|s| (s.owner, s.delayed.len())), (0, 0));
+            assert_eq!(browser.shared.borrow().clipboard.ole_source, 0);
+            crate::win32::kobj::with(|k| k.end(browser.shared.borrow().pid, 0));
+            let mut theirs = OffCpu(Bytes(Default::default(), 4));
+            assert_eq!(get_unicode_text(&viewer, &mut theirs), Some("left behind ż".encode_utf16().collect()));
+            crate::win32::kobj::with(|k| k.end(viewer.shared.borrow().pid, 0));
+        }
     }
 
     #[test]

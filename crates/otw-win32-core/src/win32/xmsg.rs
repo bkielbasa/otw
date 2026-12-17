@@ -29,6 +29,7 @@ use crate::win32::{kobj, ApiContext};
 pub const WM_SETTEXT: u32 = 0x000C;
 pub const WM_GETTEXT: u32 = 0x000D;
 pub const WM_COPYDATA: u32 = 0x004A;
+pub const WM_RENDERFORMAT: u32 = 0x0305;
 /// HWND_BROADCAST.
 pub const BROADCAST: u32 = 0xFFFF;
 /// ERROR_INVALID_WINDOW_HANDLE.
@@ -224,7 +225,14 @@ pub fn take(ctx: &ApiContext) -> bool {
     }
     let mut shared = ctx.shared.borrow_mut();
     let now = shared.ticks();
-    for message in arrived {
+    for mut message in arrived {
+        // A registered clipboard format to render, by name: this
+        // process's number for it.
+        if message.message == WM_RENDERFORMAT {
+            if let Some(name) = message.data.take() {
+                message.wparam = format_number(&mut shared.gui.atoms, &String::from_utf8_lossy(&name));
+            }
+        }
         if trace() {
             eprintln!(
                 "[xmsg {me:#x}] {:?} {:#x} to {:#x} from process {:#x} (w={:#x} l={:#x})",
@@ -287,6 +295,19 @@ pub fn take(ctx: &ApiContext) -> bool {
         }
     }
     true
+}
+
+/// This process's number of the registered clipboard format `name`
+/// (registered now if it was not), as RegisterClipboardFormat gives it.
+pub fn format_number(atoms: &mut Vec<String>, name: &str) -> u32 {
+    let index = match atoms.iter().position(|a| a.eq_ignore_ascii_case(name)) {
+        Some(index) => index,
+        None => {
+            atoms.push(name.to_string());
+            atoms.len() - 1
+        }
+    };
+    0xC000 + index as u32
 }
 
 /// What this process keeps about a message another process sent it.
@@ -406,6 +427,14 @@ pub enum Sent {
 /// SendMessage (`timeout` None) or SendMessageTimeout to a window of
 /// process `target`: wait for the answer.
 pub fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4], timeout: Option<u32>) -> Sent {
+    send_carrying(ctx, memory, target, wide, args, timeout, None)
+}
+
+/// `send`, with `carried` (when given) as what the message carries in
+/// place of what `marshal` would copy: WM_RENDERFORMAT of a registered
+/// clipboard format carries its name, since atom numbers are each
+/// process's own, and the receiver finds its own number for it (`take`).
+pub fn send_carrying(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: bool, args: [u32; 4], timeout: Option<u32>, carried: Option<Vec<u8>>) -> Sent {
     let [hwnd, message, wparam, lparam] = args;
     let me = ctx.shared.borrow().pid;
     let thread = memory.current_thread();
@@ -419,7 +448,10 @@ pub fn send(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wide: b
                 return Sent::NoWindow;
             }
             let x64 = memory.ptr_size() == 8;
-            let data = marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize));
+            let data = match carried {
+                Some(carried) => Some(carried),
+                None => marshal(message, wparam, lparam, wide, x64, &mut |at, len| memory.read_bytes(at, len as usize)),
+            };
             let id = deliver_to(target, Message { id: 0, from: me, thread, hwnd, message, wparam, lparam, wide, kind: Kind::Sent, data });
             if trace() {
                 eprintln!("[xmsg {me:#x}] thread {thread} sends {message:#x} to {hwnd:#x} of process {target:#x} (id {id})");

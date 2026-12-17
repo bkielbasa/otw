@@ -2447,6 +2447,8 @@ pub const BUILTIN_PROCS: &[&str] = &[
     // The up-down control and its buddy's subclass (#635).
     "OTW_UpDownProc",
     "OTW_UpDownBuddyProc",
+    // OLE's clipboard window (#669).
+    "OTW_OleClipboardProc",
 ];
 
 /// Rust-backed COM methods (stdcall, `this` first) exposed through vtables.
@@ -4003,6 +4005,11 @@ mod kernel32_base {
             // Single-threaded guest: no per-DLL thread notification is needed.
             "DisableThreadLibraryCalls" => ApiOutcome::new(1, count),
             "ExitProcess" | "ExitThread" => {
+                if name == "ExitProcess" {
+                    // OLE's clipboard window goes with the process,
+                    // rendering what it still promised (#669).
+                    crate::win32::clipboard::process_exiting(ctx, memory);
+                }
                 registry::flush();
                 crate::win32::security::object_acl::flush();
                 if name == "ExitProcess" {
