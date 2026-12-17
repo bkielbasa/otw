@@ -19,8 +19,10 @@
 //! metafile and back; (#648) saves pictures with SaveAsFile and
 //! IPersistStream and hears PictureChanged on a sink of its own; (#649)
 //! renders a GIF with a transparent colour over yellow and loads an icon
-//! file with OleLoadPictureEx's sizes and colour flags. Exit code: the
-//! number of failed checks.
+//! file with OleLoadPictureEx's sizes and colour flags; (#672) writes
+//! through streams and lock bytes on HGLOBALs and reads the blocks
+//! through GetHGlobalFromStream and GetHGlobalFromILockBytes, the same
+//! handle each time. Exit code: the number of failed checks.
 
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
 const OLEPIC32_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC32.EXE");
@@ -86,6 +88,11 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             "OleLoadPictureEx(2x2, flags 4): 0, width 53 HIMETRIC, colour 0000ff".to_string(),
             "OleLoadPictureEx(16x16, flags 0): 0, width 423 HIMETRIC, colour 00ff00".to_string(),
             "OleLoadPictureEx(2x2, flags 1): 0, width 53 HIMETRIC, colour 000000".to_string(),
+            // #672
+            "GetHGlobalFromStream(NULL's stream): the same handle yes, moveable yes, the stream's bytes yes, the block's written read back: Jello".to_string(),
+            "GlobalFree after the stream's Release: freed".to_string(),
+            "CreateStreamOnHGlobal(moveable block): grown in it yes, its handle back yes, the clone's yes, size 12".to_string(),
+            "GetHGlobalFromILockBytes: the same handle yes, the bytes in it yes".to_string(),
             "result: 0 failed".to_string(),
         ] {
             assert!(stdout.contains(&line), "{exe}: {line:?} not in\n{stdout}");

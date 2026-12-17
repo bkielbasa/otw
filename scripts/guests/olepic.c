@@ -34,6 +34,12 @@
  * background (PICTURE_TRANSPARENT), and OleLoadPictureEx's size and
  * colours for an icon file of three images.
  *
+ * #672: a stream on an HGLOBAL lives in it: what is written through the
+ * stream is in the block (GlobalLock), what the program writes in the
+ * block the stream reads, GetHGlobalFromStream gives the same handle each
+ * time and as the stream grows, a clone shares it; the same for lock
+ * bytes (CreateILockBytesOnHGlobal, GetHGlobalFromILockBytes).
+ *
  * Exit code: the number of failed checks (0: all as on Windows). */
 #define COBJMACROS
 #include <windows.h>
@@ -804,6 +810,90 @@ static void transparency(void) {
     }
 }
 
+/* ── #672: streams and lock bytes on an HGLOBAL ──────────────────────── */
+
+static void hglobal_streams(void) {
+    LARGE_INTEGER zero = {{0, 0}};
+    ULONG n = 0;
+    char buffer[32] = {0};
+
+    /* On no HGLOBAL: a moveable block of the stream's own, the program's
+     * to free (fDeleteOnRelease FALSE). */
+    IStream *stream = NULL;
+    HRESULT hr = CreateStreamOnHGlobal(NULL, FALSE, &stream);
+    CHECK(hr == S_OK && stream, "CreateStreamOnHGlobal(NULL): %#lx", (unsigned long)hr);
+    if (!stream)
+        return;
+    IStream_Write(stream, "Hello, stream", 13, &n);
+    HGLOBAL first = NULL, second = NULL;
+    GetHGlobalFromStream(stream, &first);
+    GetHGlobalFromStream(stream, &second);
+    char *data = GlobalLock(first);
+    int same_bytes = data && GlobalSize(first) >= 13 && memcmp(data, "Hello, stream", 13) == 0;
+    int moveable = data && (void *)data != (void *)first;
+    if (data)
+        data[0] = 'J';
+    GlobalUnlock(first);
+    IStream_Seek(stream, zero, STREAM_SEEK_SET, NULL);
+    IStream_Read(stream, buffer, 5, &n);
+    printf("GetHGlobalFromStream(NULL's stream): the same handle %s, moveable %s, the stream's bytes %s, the block's written read back: %.5s\n",
+           first && first == second ? "yes" : "no", moveable ? "yes" : "no", same_bytes ? "yes" : "no", buffer);
+    CHECK(first && first == second && moveable && same_bytes && memcmp(buffer, "Jello", 5) == 0, "a stream on its own HGLOBAL");
+    IStream_Release(stream);
+    printf("GlobalFree after the stream's Release: %s\n", GlobalFree(first) == NULL ? "freed" : "not a block");
+
+    /* On the program's moveable block: its handle back as the stream
+     * grows; a clone shares it; fDeleteOnRelease frees it. */
+    HGLOBAL global = GlobalAlloc(GMEM_MOVEABLE, 4);
+    data = GlobalLock(global);
+    memcpy(data, "abcd", 4);
+    GlobalUnlock(global);
+    stream = NULL;
+    CreateStreamOnHGlobal(global, TRUE, &stream);
+    LARGE_INTEGER end = {{0, 0}};
+    IStream_Seek(stream, end, STREAM_SEEK_END, NULL);
+    IStream_Write(stream, "12345678", 8, &n);
+    HGLOBAL after = NULL, cloned = NULL;
+    GetHGlobalFromStream(stream, &after);
+    IStream *clone = NULL;
+    IStream_Clone(stream, &clone);
+    if (clone)
+        GetHGlobalFromStream(clone, &cloned);
+    data = GlobalLock(global);
+    int grown = data && GlobalSize(global) >= 12 && memcmp(data, "abcd12345678", 12) == 0;
+    GlobalUnlock(global);
+    STATSTG stat;
+    memset(&stat, 0, sizeof stat);
+    IStream_Stat(stream, &stat, STATFLAG_NONAME);
+    printf("CreateStreamOnHGlobal(moveable block): grown in it %s, its handle back %s, the clone's %s, size %lu\n",
+           grown ? "yes" : "no", after == global ? "yes" : "no", cloned == global ? "yes" : "no", (unsigned long)stat.cbSize.QuadPart);
+    CHECK(grown && after == global && cloned == global && stat.cbSize.QuadPart == 12, "a stream on the program's HGLOBAL");
+    if (clone)
+        IStream_Release(clone);
+    IStream_Release(stream);
+
+    /* Lock bytes the same. */
+    ILockBytes *bytes = NULL;
+    hr = CreateILockBytesOnHGlobal(NULL, FALSE, &bytes);
+    CHECK(hr == S_OK && bytes, "CreateILockBytesOnHGlobal(NULL): %#lx", (unsigned long)hr);
+    if (!bytes)
+        return;
+    ULARGE_INTEGER at = {{3, 0}};
+    ILockBytes_WriteAt(bytes, at, "zz", 2, &n);
+    HGLOBAL lock_first = NULL, lock_second = NULL;
+    GetHGlobalFromILockBytes(bytes, &lock_first);
+    GetHGlobalFromILockBytes(bytes, &lock_second);
+    data = lock_first ? GlobalLock(lock_first) : NULL;
+    int lock_bytes = data && GlobalSize(lock_first) >= 5 && memcmp(data + 3, "zz", 2) == 0;
+    if (data)
+        GlobalUnlock(lock_first);
+    printf("GetHGlobalFromILockBytes: the same handle %s, the bytes in it %s\n",
+           lock_first && lock_first == lock_second ? "yes" : "no", lock_bytes ? "yes" : "no");
+    CHECK(lock_first && lock_first == lock_second && lock_bytes, "lock bytes on an HGLOBAL");
+    ILockBytes_Release(bytes);
+    GlobalFree(lock_first);
+}
+
 int main(void) {
     OleInitialize(NULL);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
@@ -812,6 +902,7 @@ int main(void) {
     metafiles();
     saving();
     transparency();
+    hglobal_streams();
     printf("result: %d failed\n", failures);
     OleUninitialize();
     return failures;
