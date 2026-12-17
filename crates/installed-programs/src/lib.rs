@@ -592,6 +592,34 @@ mod tests {
         assert_eq!(vlc32.uninstall_command(false).unwrap().line(), "\"C:\\Program Files (x86)\\VideoLAN\\VLC\\uninstall.exe\"");
     }
 
+    /// The kind of entries the real installers left in OTW in #514's VM run,
+    /// both then uninstalled from the App Center with UAC: Notepad++ 8.9.9.1
+    /// (32-bit, NSIS) and the Visual C++ 2015-2022 x64 runtime, a WiX Burn
+    /// bundle whose uninstaller lives in C:\ProgramData\Package Cache\{GUID}
+    /// and whose GUID-named key is not an MSI product.
+    #[test]
+    fn real_installers_entries_uninstall_quietly_with_an_administrator() {
+        let mut r = Fake::default();
+        r.add(MACHINE32, "Notepad++", &[("DisplayName", "Notepad++ (32-bit x86)"), ("Publisher", "Notepad++ Team"), ("DisplayVersion", "8.9.9.1"), ("UninstallString", "\"C:\\Program Files (x86)\\Notepad++\\uninstall.exe\""), ("QuietUninstallString", "\"C:\\Program Files (x86)\\Notepad++\\uninstall.exe\" /S")]);
+        let bundle = "{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}";
+        r.add(MACHINE32, bundle, &[("DisplayName", "Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.44.35211"), ("Publisher", "Microsoft Corporation"), ("DisplayVersion", "14.44.35211.0"), ("BundleCachePath", "C:\\ProgramData\\Package Cache\\{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}\\VC_redist.x64.exe"), ("UninstallString", "\"C:\\ProgramData\\Package Cache\\{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}\\VC_redist.x64.exe\"  /uninstall"), ("QuietUninstallString", "\"C:\\ProgramData\\Package Cache\\{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}\\VC_redist.x64.exe\" /uninstall /quiet")]);
+        // The bundle's MSI packages hide themselves.
+        r.add(MACHINE, "{0D3E9E15-DE7A-300B-96F1-B4AF12B96488}", &[("DisplayName", "Microsoft Visual C++ 2022 X64 Minimum Runtime - 14.44.35211"), ("UninstallString", "MsiExec.exe /I{0D3E9E15-DE7A-300B-96F1-B4AF12B96488}")]);
+        r.dword(MACHINE, "{0D3E9E15-DE7A-300B-96F1-B4AF12B96488}", "SystemComponent", 1);
+        let apps = list(&r);
+        assert_eq!(apps.len(), 2);
+        let npp = apps.iter().find(|a| a.key == "Notepad++").unwrap();
+        let c = npp.uninstall_command(true).unwrap();
+        assert_eq!((c.program.as_str(), c.args.as_str(), c.elevate, c.quiet, c.msi), ("C:\\Program Files (x86)\\Notepad++\\uninstall.exe", "/S", true, true, false));
+        let vc = apps.iter().find(|a| a.key == bundle).unwrap();
+        // A bundle's key is a GUID, but it is no Windows Installer product.
+        assert_eq!(vc.product_code(), None);
+        let c = vc.uninstall_command(true).unwrap();
+        assert_eq!(c.program, "C:\\ProgramData\\Package Cache\\{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}\\VC_redist.x64.exe");
+        assert_eq!((c.args.as_str(), c.elevate, c.quiet, c.msi), ("/uninstall /quiet", true, true, false));
+        assert_eq!(c.line(), "\"C:\\ProgramData\\Package Cache\\{d8bbe9f9-7c5b-42c6-b715-9ee898a2e515}\\VC_redist.x64.exe\" /uninstall /quiet");
+    }
+
     #[test]
     fn programs_that_cannot_be_uninstalled_say_so() {
         let mut p = list(&sample()).remove(0);
