@@ -87,7 +87,7 @@ fn notepadnext_installs_for_the_user_alone_and_uninstalls_from_apps() {
     let apps = otw_vm::shell::apps::installed(HKCU);
     let app = apps.iter().find(|a| a.name.starts_with("Notepad Next")).unwrap_or_else(|| panic!("not listed in Apps: {apps:?}"));
     assert!(!app.machine, "{app:?}");
-    let quiet = app.quiet.clone().expect("a quiet uninstall command");
+    let quiet = app.program.quiet.clone().expect("a quiet uninstall command");
     assert!(quiet.ends_with("/currentuser /S"), "{quiet}");
     assert!(!otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT").iter().any(|a| a.name.starts_with("Notepad Next")), "listed for everyone");
     // Where the user's programs go: in the user's own folder.

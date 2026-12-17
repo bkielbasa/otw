@@ -84,7 +84,7 @@ fn assert_installed(drive: &Path) {
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     let app = apps.iter().find(|a| a.name.starts_with("Mozilla Firefox")).expect("listed in Apps");
     assert!(app.machine && app.publisher == "Mozilla", "{app:?}");
-    assert_eq!(app.uninstall.as_deref(), Some("\"C:\\Firefox\\uninstall\\helper.exe\""));
+    assert_eq!(app.program.uninstall.as_deref(), Some("\"C:\\Firefox\\uninstall\\helper.exe\""));
     // It can open web pages.
     let programs = otw_vm::win32::assoc::candidates(".html", "HKEY_USERS\\.DEFAULT");
     assert!(programs.iter().any(|h| h.name.contains("Firefox")), "{programs:?}");

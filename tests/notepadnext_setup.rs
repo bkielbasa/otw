@@ -95,8 +95,8 @@ fn notepadnext_installs_for_all_users_through_its_elevated_copy() {
     // Settings' Apps page lists it machine-wide, to uninstall (#54).
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     let app = apps.iter().find(|a| a.name.starts_with("Notepad Next")).unwrap_or_else(|| panic!("not listed in Apps: {apps:?}"));
-    assert!(app.machine && app.uninstall.as_deref().is_some_and(|u| u.contains("uninstall.exe")), "{app:?}");
-    let quiet = app.quiet.clone().expect("a quiet uninstall command");
+    assert!(app.machine && app.program.uninstall.as_deref().is_some_and(|u| u.contains("uninstall.exe")), "{app:?}");
+    let quiet = app.program.quiet.clone().expect("a quiet uninstall command");
     assert!(quiet.ends_with("/allusers /S"), "{quiet}");
 
     // Settings > Apps > Uninstall (quietly), as an administrator: Settings

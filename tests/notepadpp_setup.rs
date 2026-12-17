@@ -84,7 +84,7 @@ fn notepadpp_installs_and_finish_closes_setup() {
     // text files.
     let apps = otw_vm::shell::apps::installed("HKEY_USERS\\.DEFAULT");
     let app = apps.iter().find(|a| a.name.starts_with("Notepad++")).expect("listed in Apps");
-    assert!(app.machine && app.uninstall.as_deref().is_some_and(|u| u.ends_with("uninstall.exe\"")), "{app:?}");
+    assert!(app.machine && app.program.uninstall.as_deref().is_some_and(|u| u.ends_with("uninstall.exe\"")), "{app:?}");
     let programs = otw_vm::win32::assoc::candidates(".txt", "HKEY_USERS\\.DEFAULT");
     assert!(programs.iter().any(|h| h.name == "Notepad++"), "{programs:?}");
     // NppShell.dll (#540). On a 64-bit system the 32-bit installer puts in
