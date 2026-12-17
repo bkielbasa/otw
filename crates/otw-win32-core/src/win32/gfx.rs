@@ -1612,6 +1612,10 @@ pub struct FontFace {
     pub system: bool,
     pub height: i32,
     pub ascent: i32,
+    /// tmAveCharWidth: the face's own average width (a Wine strike's
+    /// dfAvgWidth, one more emboldened; the width of "x" for the faces
+    /// rendered from DejaVu Sans).
+    pub average: i32,
     pub glyphs: Vec<Glyph>,
 }
 
@@ -1635,10 +1639,9 @@ impl FontFace {
         text.iter().map(|byte| self.advance(*byte)).sum()
     }
 
+    /// tmAveCharWidth, as the font file gives it (#550).
     pub fn average_width(&self) -> i32 {
-        // Win32 tmAveCharWidth is the weighted average of lowercase letters;
-        // the width of 'x' is the conventional approximation.
-        self.advance(b'x').max(1)
+        self.average.max(1)
     }
 
     pub fn max_width(&self) -> i32 {
@@ -1775,14 +1778,15 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
     let count = blob[4] as usize;
     let mut offset = 5;
     for _ in 0..count {
-        if offset + 4 > blob.len() {
+        if offset + 5 > blob.len() {
             break;
         }
         let bold = blob[offset] != 0;
         let height = blob[offset + 1] as i32;
         let ascent = blob[offset + 2] as i32;
         let system = blob[offset + 3] == 1;
-        offset += 4;
+        let average = blob[offset + 4] as i32;
+        offset += 5;
         let mut glyphs = Vec::with_capacity(224);
         for _ in 32..=255 {
             let advance = blob[offset] as i32;
@@ -1802,6 +1806,7 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
             system,
             height,
             ascent,
+            average,
             glyphs,
         });
     }
@@ -1809,9 +1814,10 @@ fn parse_font(blob: &[u8]) -> Vec<FontFace> {
 }
 
 /// Choose the face closest to a requested cell height and weight. The
-/// 13-pixel faces are Wine's MS Sans Serif 8 (regular, and emboldened as
-/// GDI does a raster font), with the advance widths of Windows' (#544);
-/// the others are rendered from DejaVu Sans (scripts/build-font.py).
+/// 13-, 16- and 20-pixel faces are Wine's MS Sans Serif 8, 10 and 12
+/// (regular, and emboldened as GDI does a raster font), with the advance
+/// widths of Windows' (#544, #550); the others are rendered from DejaVu
+/// Sans (scripts/build-font.py).
 pub fn pick_face(height: i32, bold: bool) -> &'static FontFace {
     let faces = font_faces();
     let height = height.max(1);
@@ -2254,14 +2260,44 @@ mod tests {
         }
     }
 
-    /// #545: the System font's face (Wine's) has Windows' System font's
-    /// metrics at 96 dpi: 16 pixels, ascent 13, bold, "A-Za-z" 429 pixels
-    /// (base units 8 x 16); only the name System takes it.
+    /// #550: the 16- and 20-pixel faces are Wine's MS Sans Serif 10 and
+    /// 12 with the widths of Windows' (cells 16 and 20, ascents 13 and
+    /// 16, tmAveCharWidth 7 and 8, "A-Za-z" 405 and 483 pixels: base
+    /// units 8 x 16 and 9 x 20); a LOGFONT of 10 or 12 points (-13, -16)
+    /// takes them, and their bold is emboldened as GDI does.
+    #[test]
+    fn the_ms_sans_serif_10_and_12_faces_have_windows_widths() {
+        let letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        for (cell, ascent, average, width, units, sample) in [
+            (16, 13, 7, 405, 8, [9, 11, 13, 3, 11, 3, 6, 3, 7, 3]),
+            (20, 16, 8, 483, 9, [11, 13, 15, 3, 13, 3, 7, 4, 9, 4]),
+        ] {
+            let regular = pick_face(cell, false);
+            assert_eq!((regular.height, regular.ascent, regular.average_width()), (cell, ascent, average));
+            assert_eq!(regular.text_width(letters), width);
+            assert_eq!((regular.text_width(letters) + 26) / 52, units);
+            let widths: Vec<i32> = b"AMWimlx 0.".iter().map(|&b| regular.advance(b)).collect();
+            assert_eq!(widths, sample, "{cell}");
+            let bold = pick_face(cell, true);
+            assert_eq!((bold.height, bold.ascent, bold.average_width()), (cell, ascent, average + 1));
+            assert_eq!(bold.text_width(letters), width + 52);
+        }
+        // A request in points: -13 (10) and -16 (12) are cells of 16 and 19
+        // pixels (character height + 20 %), the faces of 16 and 20.
+        assert_eq!(pick_face(16, false).height, 16);
+        assert_eq!(pick_face(19, false).height, 20);
+    }
+
+    /// #545, #550: the System font's face (Wine's) has Windows' System
+    /// font's metrics at 96 dpi: 16 pixels, ascent 13, bold,
+    /// tmAveCharWidth 7 (dfAvgWidth, not the width of "x", 8), "A-Za-z"
+    /// 429 pixels (base units 8 x 16); only the name System takes it.
     #[test]
     fn the_system_face_has_the_system_fonts_widths() {
         let system = system_face();
         assert!(system.system && system.bold);
-        assert_eq!((system.height, system.ascent), (16, 13));
+        assert_eq!((system.height, system.ascent, system.average_width()), (16, 13, 7));
+        assert_eq!(system.advance(b'x'), 8);
         assert_eq!(system.text_width(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"), 429);
         assert!(!pick_face(16, true).system && !pick_face(16, false).system);
     }

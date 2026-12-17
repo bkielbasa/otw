@@ -1,7 +1,8 @@
-The 13-pixel faces of binaries/fonts/OTWSANS.FNT (regular, and bold made
-from it by drawing each glyph again one pixel to the right) and its System
-face are Wine's raster fonts "MS Sans Serif" 8 (fonts/sserife.sfd, built
-into sserife.fon) and "System" (fonts/vgasys.sfd, built into vgasys.fon)
+The 13-, 16- and 20-pixel faces of binaries/fonts/OTWSANS.FNT (regular, and
+bold made from them by drawing each glyph again one pixel to the right) and
+its System face are Wine's raster fonts "MS Sans Serif" 8, 10 and 12
+(fonts/sserife.sfd, built into sserife.fon) and "System" (fonts/vgasys.sfd,
+built into vgasys.fon)
 of Wine 10.0, converted by scripts/build-font.py. They are Wine's own
 designs, made to have the metrics of Windows' fonts of those names; no
 Microsoft font is used.

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build OTW's bitmap UI font, binaries/fonts/OTWSANS.FNT.
 
-The 13-pixel faces, which stand for MS Sans Serif 8 (the raster font of
-Windows 95 dialogs, "MS Shell Dlg" and DEFAULT_GUI_FONT), are Wine's MS
-Sans Serif 8 (sserife.fon, 96 dpi), which has the advance widths of
-Microsoft's: dialog base units of 6 x 13, as on Windows (#544). The bold
-one is that face emboldened as GDI does a raster font: each glyph drawn
+The 13-, 16- and 20-pixel faces, which stand for MS Sans Serif 8, 10 and
+12 (the raster font of Windows 95 dialogs, "MS Shell Dlg" and
+DEFAULT_GUI_FONT), are Wine's MS Sans Serif (sserife.fon, its three 96 dpi
+strikes), which has the advance widths of Microsoft's: dialog base units
+of 6 x 13, 8 x 16 and 9 x 20, as on Windows (#544, #550). The bold ones
+are those faces emboldened as GDI does a raster font: each glyph drawn
 again a pixel to the right, one pixel wider. A last face, tagged System,
 is Wine's System font (vgasys.fon, 16 pixels, base units 8 x 16 as
 Windows' at 96 dpi, #545). Every other face is rendered from DejaVu Sans
@@ -20,7 +21,9 @@ See binaries/fonts/LICENSE.Wine.
 Output format (little endian):
   b"OTWF", u8 face_count
   per face: u8 bold, u8 cell_height, u8 ascent, u8 family (0: the face for
-            any name, 1: System)
+            any name, 1: System), u8 average width (tmAveCharWidth: a
+            .fon strike's dfAvgWidth, one more when emboldened; the
+            width of "x" for a DejaVu face)
             then for codes 32..=255: u8 advance, followed by
             cell_height rows of ceil(advance/8) bytes, MSB = leftmost pixel.
 """
@@ -34,11 +37,11 @@ BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 WINE_FONTS = os.environ.get("WINE_FONTS", "/usr/share/wine/fonts")
 MS_SANS_SERIF = os.path.join(WINE_FONTS, "sserife.fon")
 SYSTEM = os.path.join(WINE_FONTS, "vgasys.fon")
-# The cell height whose faces are Wine's MS Sans Serif 8.
-WINE_CELL = 13
+# The cell heights whose faces are Wine's MS Sans Serif 8, 10 and 12.
+WINE_CELLS = (13, 16, 20)
 FAMILY_ANY, FAMILY_SYSTEM = 0, 1
 # Cell heights matching common Win95 logical font sizes at 96 DPI.
-HEIGHTS = [11, 13, 16, 19, 24, 32, 40, 52]
+HEIGHTS = [11, 13, 16, 20, 24, 32, 40, 52]
 
 
 # Windows-1252 punctuation and letters in 0x8C-0x9F (0x80-0x8B hold OTW's
@@ -63,7 +66,7 @@ def face(path, cell, bold):
         size -= 1
     ascent, descent = font.getmetrics()
     ascent = min(ascent, cell)
-    out = bytearray([1 if bold else 0, cell, ascent, 0])
+    out = bytearray([1 if bold else 0, cell, ascent, 0, max(1, round(font.getlength("x")))])
     for code in range(32, 256):
         ch = glyph_char(code)
         advance = max(1, round(font.getlength(ch)))
@@ -113,13 +116,14 @@ def fon_face(path, cell, bold, family, embolden=False):
         version = struct.unpack_from("<H", fnt, 0)[0]
         ascent = struct.unpack_from("<H", fnt, 0x4A)[0]
         height = struct.unpack_from("<H", fnt, 0x58)[0]
+        average = struct.unpack_from("<H", fnt, 0x5B)[0]
         first, last = fnt[0x5F], fnt[0x60]
         if height == cell:
             break
     else:
         raise SystemExit(f"{path}: no {cell}-pixel strike")
     header, entry = (0x76, 4) if version == 0x200 else (0x94, 6)
-    out = bytearray([1 if bold else 0, cell, ascent, family])
+    out = bytearray([1 if bold else 0, cell, ascent, family, average + 1 if embolden else average])
     for code in range(32, 256):
         if not first <= code <= last:
             code = first
@@ -151,7 +155,7 @@ def main():
     faces = [(path, cell, bold) for bold, path in ((False, REGULAR), (True, BOLD)) for cell in HEIGHTS]
     blob = bytearray(b"OTWF") + bytes([len(faces) + 1])
     for path, cell, bold in faces:
-        if cell == WINE_CELL:
+        if cell in WINE_CELLS:
             blob += fon_face(MS_SANS_SERIF, cell, bold, FAMILY_ANY, embolden=bold)
         else:
             blob += face(path, cell, bold)

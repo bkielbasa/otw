@@ -6252,6 +6252,26 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
 
+    /// #550: GetTextMetrics' tmAveCharWidth is each raster face's own
+    /// average width (dfAvgWidth): 7 for the System font (its "x" is 8),
+    /// 5, 7 and 8 for MS Sans Serif 8, 10 and 12.
+    #[test]
+    fn get_text_metrics_gives_a_raster_fonts_own_average_width() {
+        let metric = |font: &LogFont, index: usize| {
+            let bytes = textmetric_bytes(font);
+            i32::from_le_bytes(bytes[index * 4..index * 4 + 4].try_into().unwrap())
+        };
+        for (face, height, weight, cell, average) in [
+            (&b"System"[..], 16, 700, 16, 7),
+            (b"MS Sans Serif", -11, 400, 13, 5),
+            (b"MS Sans Serif", -13, 400, 16, 7),
+            (b"MS Sans Serif", -16, 400, 20, 8),
+        ] {
+            let font = LogFont::named(face, height, weight);
+            assert_eq!((metric(&font, 0), metric(&font, 5)), (cell, average), "{} {height}", String::from_utf8_lossy(face));
+        }
+    }
+
     #[test]
     fn the_tooltip_colours_are_windows_own_black_on_pale_yellow() {
         // Issue #469: ILSpy's Light theme fills its text view with WPF's
