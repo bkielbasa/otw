@@ -2063,7 +2063,8 @@ pub(crate) fn shell_start(ctx: &ApiContext, memory: &mut dyn GuestMemory, verb: 
         crate::win32::crt::absolute(ctx, directory)
     };
     let options = crate::win32::LaunchOptions {
-        environment: Some(crate::win32::env::block(ctx)),
+        // With the folders its App Paths key names first on PATH (#581).
+        environment: Some(crate::win32::env::block_for_program(ctx, &String::from_utf8_lossy(&path))),
         handles: None,
         inherit: false,
         suspended: false,

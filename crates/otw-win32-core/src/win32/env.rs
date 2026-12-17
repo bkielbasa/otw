@@ -117,14 +117,28 @@ fn program_files(vars: &mut Vec<(String, String)>, wow64: bool) {
 }
 
 fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) -> R {
-    let (x64, token, processors, wow64) = {
+    let (x64, token, processors, wow64, fresh, program) = {
         let shared = ctx.shared.borrow();
-        (shared.x64, shared.token.clone(), shared.processors, !shared.x64 && shared.needs_nt)
+        let fresh = shared.env.vars.is_none();
+        let program = if fresh { String::from_utf8_lossy(&shared.program_path).into_owned() } else { String::new() };
+        (shared.x64, shared.token.clone(), shared.processors, !shared.x64 && shared.needs_nt, fresh, program)
     };
+    // A program started with no environment given (by the shell, as
+    // Explorer starts one through ShellExecuteEx): the folders its App
+    // Paths key names come first on PATH (#581).
+    let first = fresh.then(|| {
+        let mut vars = defaults(x64, &token, processors);
+        if !program.is_empty() {
+            if let Some((_, path)) = vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
+                *path = crate::win32::assoc::app_path_env(&program, path, &token.hkcu().join("\\"));
+            }
+        }
+        vars
+    });
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.env;
     let given = state.vars.is_some();
-    let vars = state.vars.get_or_insert_with(|| defaults(x64, &token, processors));
+    let vars = state.vars.get_or_insert_with(|| first.unwrap_or_else(|| defaults(x64, &token, processors)));
     if !state.completed && (wow64 || (x64 && given && vars.iter().any(|(k, _)| k.eq_ignore_ascii_case("ProgramFiles")))) {
         // As 64-bit Windows sets them up for a 32-bit process, and back
         // for a 64-bit one a 32-bit process starts.
@@ -172,8 +186,49 @@ pub fn block(ctx: &ApiContext) -> Vec<String> {
     vars.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
+/// The environment block a program `program` (a full path) that the
+/// shell starts gets: this process's, with the folders the program's
+/// `App Paths` key names (its `Path` value) first on `PATH`, as
+/// `ShellExecuteEx` sets it up (#581).
+pub fn block_for_program(ctx: &ApiContext, program: &str) -> Vec<String> {
+    let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+    let mut block = block(ctx);
+    with_program_path(&mut block, program, &hkcu);
+    block
+}
+
+/// [`block_for_program`]'s change to a block (`NAME=value` strings).
+pub fn with_program_path(block: &mut Vec<String>, program: &str, hkcu: &str) {
+    let at = block.iter().position(|entry| entry.get(..5).is_some_and(|name| name.eq_ignore_ascii_case("PATH=")));
+    let path = at.map(|i| block[i][5..].to_string()).unwrap_or_default();
+    let changed = crate::win32::assoc::app_path_env(program, &path, hkcu);
+    if changed == path {
+        return;
+    }
+    match at {
+        Some(i) => block[i] = format!("{}={changed}", &block[i][..4]),
+        None => {
+            block.push(format!("PATH={changed}"));
+            block.sort_by_key(|entry| entry.split('=').next().unwrap_or("").to_ascii_uppercase());
+        }
+    }
+}
+
+/// The variables a program the user `token` starts from the shell has
+/// (a 64-bit program's): for the shell's own use, such as `%USERPROFILE%`
+/// typed in the Run dialog.
+pub fn for_user(token: &crate::win32::security::Token) -> Vec<(String, String)> {
+    defaults(true, token, 1)
+}
+
 /// Replace `%NAME%` references with their values.
 pub fn expand(ctx: &ApiContext, text: &str) -> String {
+    expand_with(text, |name| get(ctx, name))
+}
+
+/// Replace `%NAME%` references with what `lookup` gives for each name;
+/// a name it has nothing for stays as it is (`%NOPE%`), as on Windows.
+pub fn expand_with(text: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find('%') {
@@ -183,7 +238,7 @@ pub fn expand(ctx: &ApiContext, text: &str) -> String {
             out.push_str(&rest[start..]);
             return out;
         };
-        match get(ctx, &after[..end]) {
+        match lookup(&after[..end]) {
             Some(value) => out.push_str(&value),
             None => out.push_str(&rest[start..start + end + 2]),
         }
@@ -223,6 +278,38 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::win32::security::{Sid, Token};
+
+    /// Firefox's App Paths key names its folder for its PATH (#581): a
+    /// program the shell starts gets it first, and the block ShellExecute
+    /// hands the program it starts has it too.
+    #[test]
+    fn a_program_the_shell_starts_has_its_app_paths_folders_on_path() {
+        let _drive = crate::win32::crt::TestDir::drive("env-apppaths");
+        let key = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\firefox.exe";
+        crate::win32::registry::set_string(key, "", b"C:\\Program Files\\Mozilla Firefox\\firefox.exe");
+        crate::win32::registry::set_string(key, "Path", b"C:\\Program Files\\Mozilla Firefox");
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().program_path = b"C:\\Program Files\\Mozilla Firefox\\firefox.exe".to_vec();
+        assert_eq!(get(&ctx, "PATH").as_deref(), Some("C:\\Program Files\\Mozilla Firefox;C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND"));
+        // Another program has the PATH as it was.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().program_path = b"C:\\WINDOWS\\NOTEPAD.EXE".to_vec();
+        assert_eq!(get(&ctx, "PATH").as_deref(), Some("C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND"));
+        let block = block_for_program(&ctx, "C:\\Program Files\\Mozilla Firefox\\firefox.exe");
+        assert!(block.contains(&"PATH=C:\\Program Files\\Mozilla Firefox;C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND".to_string()), "{block:?}");
+        // A block without PATH gets one, in its place.
+        let mut bare = vec!["A=1".to_string(), "Z=2".to_string()];
+        with_program_path(&mut bare, "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "HKEY_USERS\\S-1-5-21-9");
+        assert_eq!(bare, ["A=1", "PATH=C:\\Program Files\\Mozilla Firefox", "Z=2"]);
+    }
+
+    #[test]
+    fn variables_expand_from_what_is_given() {
+        let vars = for_user(&crate::win32::security::Token::legacy());
+        let get = |name: &str| vars.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+        assert_eq!(expand_with("%windir%\\NOTEPAD.EXE", get), "C:\\WINDOWS\\NOTEPAD.EXE");
+        assert_eq!(expand_with("%ProgramFiles%\\x %NOPE% 50%", get), "C:\\Program Files\\x %NOPE% 50%");
+    }
 
     #[test]
     fn number_of_processors_is_the_count_the_process_is_told_of() {

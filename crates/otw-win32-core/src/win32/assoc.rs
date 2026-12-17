@@ -543,15 +543,142 @@ pub fn open_command(file: &str, verb: &str, parameters: &str, hkcu: &str) -> Opt
     Some((program, arguments(&template, file, parameters)))
 }
 
+const APP_PATHS: &str = "Microsoft\\Windows\\CurrentVersion\\App Paths";
+
+/// Where programs register under their file name (`App Paths\NAME.exe`)
+/// so that the Run dialog and `ShellExecute` find them by name: the
+/// user's (which overrides), the machine's, the machine's 32-bit view
+/// (Windows shares the key between the views; an old installer may have
+/// written the WOW6432Node copy all the same).
+fn app_paths_roots(hkcu: &str) -> [String; 3] {
+    [format!("{hkcu}\\Software\\{APP_PATHS}"), format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{APP_PATHS}"), format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\{APP_PATHS}")]
+}
+
+/// A program registered under `App Paths`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppPath {
+    /// The program, in full (the key's default value).
+    pub program: String,
+    /// Folders the program needs on its `PATH` (the key's `Path` value):
+    /// put before the rest of `PATH` for the process `ShellExecute`
+    /// starts.
+    pub path: Option<String>,
+}
+
+/// The file name `name` is registered under in `App Paths`: as it is with
+/// an extension, else with `.exe` (`vlc` is `vlc.exe`, `notepad++` is
+/// `notepad++.exe`).
+fn app_paths_key(name: &str) -> String {
+    let file = name.rsplit(['\\', '/']).next().unwrap_or(name);
+    if file.contains('.') && !file.ends_with('.') {
+        file.to_string()
+    } else {
+        format!("{file}.exe")
+    }
+}
+
+/// The program registered under `App Paths` as `name` (`firefox`,
+/// `vlc.exe`), as Windows' Run dialog and `ShellExecute` find a program
+/// typed by its bare name: the user's key, then the machine's (both
+/// views). None when no key names it.
+pub fn app_path(name: &str, hkcu: &str) -> Option<AppPath> {
+    let key = app_paths_key(name.trim().trim_matches('"'));
+    app_paths_roots(hkcu).iter().find_map(|root| {
+        let at = format!("{root}\\{key}");
+        let program = string(&at, "")?.trim().trim_matches('"').to_string();
+        let path = string(&at, "Path").map(|p| p.trim().trim_end_matches(';').to_string()).filter(|p| !p.is_empty());
+        (!program.is_empty()).then_some(AppPath { program, path })
+    })
+}
+
+/// Every name registered under `App Paths` (the user's and the
+/// machine's), without `.exe`, sorted: what the Run dialog completes.
+pub fn app_path_names(hkcu: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for root in app_paths_roots(hkcu) {
+        for key in registry::subkeys(&root) {
+            let name = if key.to_ascii_lowercase().ends_with(".exe") { key[..key.len() - 4].to_string() } else { key };
+            if !name.is_empty() && !out.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+                out.push(name);
+            }
+        }
+    }
+    out.sort_by_key(|n| n.to_ascii_lowercase());
+    out
+}
+
+/// `PATH` for program `program` (a full path) that the shell starts: its
+/// `App Paths` key's `Path` before `path`, as `ShellExecuteEx` sets it
+/// up. `path` as it is when the program has no such key (or one that
+/// names another program of the same file name).
+pub fn app_path_env(program: &str, path: &str, hkcu: &str) -> String {
+    let program = program.trim().trim_matches('"');
+    let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    match app_path(file, hkcu) {
+        Some(AppPath { program: registered, path: Some(extra) }) if registered.eq_ignore_ascii_case(program) || !registered.contains('\\') => {
+            if path.is_empty() { extra } else { format!("{extra};{path}") }
+        }
+        _ => path.to_string(),
+    }
+}
+
+/// What a bare name (`notepad`, `vlc`, `firefox.exe`) typed in the Run
+/// dialog or given to `ShellExecute` is: the file found in `dirs` (the
+/// current folder, the Windows folder, its system folder, then `PATH`'s,
+/// in that order), with each of `extensions` (`PATHEXT`) when the name
+/// has none; else the program its `App Paths` key names, as Windows looks
+/// (the documented order: App Paths only after `PATH`). `is_file` says
+/// whether a full path is a file. None for a name with a path in it (the
+/// caller opens that as it is) and for what is nowhere.
+pub fn find_program(name: &str, dirs: &[String], extensions: &[String], hkcu: &str, is_file: &dyn Fn(&str) -> bool) -> Option<AppPath> {
+    let name = name.trim().trim_matches('"');
+    if name.is_empty() || name.contains(['\\', '/', ':']) || url_scheme(name).is_some() {
+        return None;
+    }
+    let has_extension = name.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty());
+    for dir in dirs.iter().map(|d| d.trim().trim_matches('"').trim_end_matches('\\')).filter(|d| !d.is_empty()) {
+        let base = format!("{dir}\\{name}");
+        if has_extension && is_file(&base) {
+            return Some(AppPath { program: base, path: None });
+        }
+        if !has_extension {
+            for ext in extensions {
+                let candidate = format!("{base}{ext}");
+                if is_file(&candidate) {
+                    return Some(AppPath { program: candidate, path: None });
+                }
+            }
+        }
+    }
+    app_path(name, hkcu).filter(|found| is_file(&found.program))
+}
+
+/// The extensions of a `PATHEXT` value (`.COM;.EXE;.BAT;.CMD`).
+pub fn path_extensions(pathext: &str) -> Vec<String> {
+    pathext.split(';').map(|e| e.trim().to_ascii_lowercase()).filter(|e| e.starts_with('.')).collect()
+}
+
 /// For `ShellExecute`: a document or URL `file` becomes the program that
 /// opens it, with the file among its arguments (for this process's user);
 /// a program, or what nothing opens, stays as it is.
 pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8], parameters: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    if crate::win32::sync::is_program(file) || file.is_empty() {
+    if file.is_empty() {
         return (file.to_vec(), parameters.to_vec());
     }
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let text = String::from_utf8_lossy(file).trim().trim_matches('"').to_string();
+    // A bare name (`firefox`, `vlc.exe`): the current folder, the Windows
+    // folders, PATH, then App Paths (#581).
+    if let Some(found) = shell_execute_search(ctx, &text, &hkcu) {
+        let program = found.program.into_bytes();
+        if crate::win32::sync::is_program(&program) {
+            return (program, parameters.to_vec());
+        }
+        return for_shell_execute(ctx, verb, &program, parameters);
+    }
+    if crate::win32::sync::is_program(file) {
+        return (file.to_vec(), parameters.to_vec());
+    }
     // A document's path in full (the program starts elsewhere).
     let text = if text.contains("://") { text } else { String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, text.as_bytes())).into_owned() };
     let verb = String::from_utf8_lossy(verb).to_ascii_lowercase();
@@ -560,6 +687,24 @@ pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8
         Some((program, arguments)) => (program.into_bytes(), arguments.into_bytes()),
         None => (file.to_vec(), parameters.to_vec()),
     }
+}
+
+/// Where `ShellExecute` finds bare name `name` for the process of `ctx`
+/// ([`find_program`] in its current folder, the Windows folders and its
+/// `PATH`, with its `PATHEXT`).
+fn shell_execute_search(ctx: &crate::win32::ApiContext, name: &str, hkcu: &str) -> Option<AppPath> {
+    if name.contains(['\\', '/', ':']) {
+        return None;
+    }
+    let current = String::from_utf8_lossy(&ctx.shared.borrow().current_dir).into_owned();
+    let mut dirs = vec![current, "C:\\WINDOWS".to_string(), crate::win32::system_directory(ctx).to_string(), "C:\\WINDOWS\\SYSTEM".to_string()];
+    dirs.extend(crate::win32::env::get(ctx, "PATH").unwrap_or_default().split(';').map(str::to_string));
+    let extensions = path_extensions(&crate::win32::env::get(ctx, "PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".to_string()));
+    let error = ctx.shared.borrow().last_error;
+    let found = find_program(name, &dirs, &extensions, hkcu, &|path| crate::win32::crt::host_path(path.as_bytes()).is_some_and(|host| host.is_file()));
+    // (Looking is no failure of the caller's.)
+    ctx.shared.borrow_mut().last_error = error;
+    found
 }
 
 #[cfg(test)]
@@ -714,6 +859,114 @@ mod tests {
         choose(".txt", &next, HKCU);
         assert_eq!(open_command("C:\\a.txt", "open", "", HKCU).unwrap(), ("C:\\Users\\ann\\Next\\NotepadNext.exe".to_string(), "\"C:\\a.txt\"".to_string()));
         assert_eq!(extensions(HKCU), [".txt"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    const APP_PATHS_MACHINE: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths";
+
+    /// As the VLC, Firefox and Notepad++ installers register themselves
+    /// (#581): `App Paths\NAME.exe`, the program in full, Firefox with a
+    /// `Path` value.
+    fn installers_register(root: &std::path::Path) {
+        registry::set_string(&format!("{APP_PATHS_MACHINE}\\vlc.exe"), "", b"C:\\Program Files\\VideoLAN\\VLC\\vlc.exe");
+        registry::set_string(&format!("{APP_PATHS_MACHINE}\\firefox.exe"), "", b"C:\\Program Files\\Mozilla Firefox\\firefox.exe");
+        registry::set_string(&format!("{APP_PATHS_MACHINE}\\firefox.exe"), "Path", b"C:\\Program Files\\Mozilla Firefox;");
+        registry::set_string(&format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths\\notepad++.exe"), "", b"\"C:\\Program Files (x86)\\Notepad++\\notepad++.exe\"");
+        for dir in ["Program Files/VideoLAN/VLC", "Program Files/Mozilla Firefox", "Program Files (x86)/Notepad++"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("Program Files/VideoLAN/VLC/vlc.exe"), b"MZ").unwrap();
+        std::fs::write(root.join("Program Files/Mozilla Firefox/firefox.exe"), b"MZ").unwrap();
+        std::fs::write(root.join("Program Files (x86)/Notepad++/notepad++.exe"), b"MZ").unwrap();
+    }
+
+    fn on_drive(root: &std::path::Path) -> impl Fn(&str) -> bool + '_ {
+        move |guest: &str| {
+            let rest = guest.strip_prefix("C:").unwrap_or(guest).trim_start_matches('\\').replace('\\', "/");
+            // (Case-insensitively, as FAT: the names here are written as typed.)
+            let mut at = root.to_path_buf();
+            for part in rest.split('/').filter(|p| !p.is_empty()) {
+                let Some(found) = std::fs::read_dir(&at).ok().and_then(|d| d.flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part))) else {
+                    return false;
+                };
+                at = found.path();
+            }
+            at.is_file()
+        }
+    }
+
+    #[test]
+    fn app_paths_name_programs_by_their_file_name() {
+        let root = drive("apppaths");
+        installers_register(&root);
+        let vlc = app_path("vlc", HKCU).unwrap();
+        assert_eq!((vlc.program.as_str(), vlc.path.as_deref()), ("C:\\Program Files\\VideoLAN\\VLC\\vlc.exe", None));
+        assert_eq!(app_path("VLC.EXE", HKCU), Some(vlc));
+        assert_eq!(app_path("firefox", HKCU).unwrap().path.as_deref(), Some("C:\\Program Files\\Mozilla Firefox"));
+        // The 32-bit view's, quotes and all; a `++` name is no extension.
+        assert_eq!(app_path("notepad++", HKCU).unwrap().program, "C:\\Program Files (x86)\\Notepad++\\notepad++.exe");
+        assert_eq!(app_path("nothing", HKCU), None);
+        // The user's own key comes first.
+        registry::set_string(&format!("{HKCU}\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\vlc.exe"), "", b"C:\\Users\\ann\\vlc\\vlc.exe");
+        assert_eq!(app_path("vlc", HKCU).unwrap().program, "C:\\Users\\ann\\vlc\\vlc.exe");
+        assert_eq!(app_path("vlc", "HKEY_USERS\\S-1-5-21-1-2-3-1002").unwrap().program, "C:\\Program Files\\VideoLAN\\VLC\\vlc.exe", "not another user's");
+        assert_eq!(app_path_names(HKCU), ["firefox", "notepad++", "vlc"]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_bare_name_is_found_in_the_folders_then_path_then_app_paths() {
+        let root = drive("findprogram");
+        installers_register(&root);
+        std::fs::write(root.join("WINDOWS").join("NOTEPAD.EXE"), b"MZ").unwrap();
+        std::fs::create_dir_all(root.join("Tools")).unwrap();
+        std::fs::write(root.join("Tools").join("vlc.bat"), b"@echo off").unwrap();
+        let exts = path_extensions(".COM;.EXE;.BAT;.CMD");
+        assert_eq!(exts, [".com", ".exe", ".bat", ".cmd"]);
+        let is_file = on_drive(&root);
+        let dirs = vec!["C:\\".to_string(), "C:\\WINDOWS".to_string()];
+        let find = |name: &str, dirs: &[String]| find_program(name, dirs, &exts, HKCU, &is_file).map(|f| f.program);
+        assert_eq!(find("notepad", &dirs).as_deref(), Some("C:\\WINDOWS\\notepad.exe"));
+        assert_eq!(find("notepad.exe", &dirs).as_deref(), Some("C:\\WINDOWS\\notepad.exe"));
+        assert_eq!(find("vlc", &dirs).as_deref(), Some("C:\\Program Files\\VideoLAN\\VLC\\vlc.exe"), "App Paths");
+        assert_eq!(find("firefox.exe", &dirs).as_deref(), Some("C:\\Program Files\\Mozilla Firefox\\firefox.exe"));
+        assert_eq!(find("notepad++", &dirs).as_deref(), Some("C:\\Program Files (x86)\\Notepad++\\notepad++.exe"));
+        // A folder on PATH comes before App Paths, as Windows looks.
+        let with_tools = vec!["C:\\WINDOWS".to_string(), "C:\\Tools\\".to_string()];
+        assert_eq!(find("vlc", &with_tools).as_deref(), Some("C:\\Tools\\vlc.bat"));
+        // A key whose program is gone finds nothing; a path is the caller's.
+        registry::set_string(&format!("{APP_PATHS_MACHINE}\\gone.exe"), "", b"C:\\Gone\\gone.exe");
+        assert_eq!(find("gone", &dirs), None);
+        assert_eq!(find("C:\\WINDOWS\\NOTEPAD.EXE", &dirs), None);
+        assert_eq!(find("https://example.com/", &dirs), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_programs_app_paths_folders_come_first_on_its_path() {
+        let root = drive("apppathenv");
+        installers_register(&root);
+        let firefox = "C:\\Program Files\\Mozilla Firefox\\firefox.exe";
+        assert_eq!(app_path_env(firefox, "C:\\WINDOWS", HKCU), "C:\\Program Files\\Mozilla Firefox;C:\\WINDOWS");
+        assert_eq!(app_path_env(&format!("\"{firefox}\""), "", HKCU), "C:\\Program Files\\Mozilla Firefox");
+        assert_eq!(app_path_env("C:\\Program Files\\VideoLAN\\VLC\\vlc.exe", "C:\\WINDOWS", HKCU), "C:\\WINDOWS", "no Path value");
+        assert_eq!(app_path_env("C:\\Other\\firefox.exe", "C:\\WINDOWS", HKCU), "C:\\WINDOWS", "another program of that name");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn shell_execute_of_a_bare_name_starts_the_app_paths_program() {
+        let root = drive("shellexec");
+        installers_register(&root);
+        let ctx = crate::win32::ApiContext::default();
+        ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+        let (file, params) = for_shell_execute(&ctx, b"open", b"vlc", b"--fullscreen");
+        assert_eq!((file.as_slice(), params.as_slice()), (b"C:\\Program Files\\VideoLAN\\VLC\\vlc.exe".as_slice(), b"--fullscreen".as_slice()));
+        let (file, _) = for_shell_execute(&ctx, b"", b"firefox.exe", b"");
+        assert_eq!(file, b"C:\\Program Files\\Mozilla Firefox\\firefox.exe");
+        // What is nowhere stays as it was (and fails as before).
+        assert_eq!(for_shell_execute(&ctx, b"open", b"nothing", b"").0, b"nothing");
+        assert_eq!(ctx.shared.borrow().last_error, 0, "looking is no failure");
         let _ = std::fs::remove_dir_all(root);
     }
 
