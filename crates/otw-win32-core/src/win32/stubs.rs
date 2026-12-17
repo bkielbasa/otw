@@ -168,7 +168,6 @@ const KNOWN: &[(&str, Fallback)] = &[
     ("GetIfTable2", Fallback::Win32Error),
     ("GetBestInterfaceEx", Fallback::Win32Error),
     ("NotifyIpInterfaceChange", Fallback::Win32Error),
-    ("NotifyAddrChange", Fallback::Win32Error),
     ("CancelMibChangeNotify2", Fallback::Win32Error),
     ("RmStartSession", Fallback::Win32Error),
     ("RmRegisterResources", Fallback::Win32Error),

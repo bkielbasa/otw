@@ -17,7 +17,7 @@ use std::net::Ipv4Addr;
 
 use super::new_handle;
 use crate::platform::netcard::CardStatus;
-use crate::win32::netcfg;
+use crate::win32::netcfg::{self, status, watch::{self, Target, Topic}};
 use crate::win32::{ApiContext, GuestMemory};
 
 const NO_ERROR: u64 = 0;
@@ -33,12 +33,16 @@ const AF_INET: u32 = 2;
 const AF_INET6: u32 = 23;
 /// MibInitialNotification.
 const INITIAL_NOTIFICATION: u32 = 3;
+/// MibParameterNotification.
+const PARAMETER_NOTIFICATION: u32 = 0;
 const DNS_TYPE_A: u32 = 1;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NotifyIpInterfaceChange" | "NotifyUnicastIpAddressChange" | "NotifyRouteChange2" => 5,
-        "CancelMibChangeNotify2" | "OTW_IpChangeCallbacks" => 1,
+        "CancelMibChangeNotify2" | "OTW_IpChangeCallbacks" | "GetNetworkConnectivityHint" | "CancelIPChangeNotify" => 1,
+        "NotifyAddrChange" => 2,
+        "NotifyNetworkConnectivityHintChange" => 4,
         "DnsQuery_A" | "DnsQuery_W" | "DnsQuery_UTF8" => 6,
         "DnsRecordListFree" | "DnsFree" => 2,
         "GetAdaptersAddresses" => 5,
@@ -66,6 +70,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().nt6.ip_changes.insert(handle, (a[1], a[2]));
             let _ = memory.write_ptr(p(4), handle as u64);
+            // Later changes (a cable out or in, a new lease): the callback
+            // with a row naming the first card, MibParameterNotification,
+            // on the process's network thread (#577). Firefox looks at
+            // its adapters again then, and goes offline without a link.
+            let family = if p(0) == AF_UNSPEC { AF_INET } else { p(0) };
+            let row = changed_row(ctx, memory, name, family);
+            let target = Target::Call { function: a[1], args: vec![a[2], u64::from(row), u64::from(PARAMETER_NOTIFICATION)] };
+            watch::add(ctx, memory, Topic::Addresses, target, u64::from(handle), false);
             if p(3) != 0 {
                 // The initial notification comes on another thread, as on
                 // Windows (a thread-pool thread), not inside this call.
@@ -98,10 +110,52 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             0
         }
         "CancelMibChangeNotify2" => {
-            if ctx.shared.borrow_mut().nt6.ip_changes.remove(&p(0)).is_none() {
+            let watched = !watch::remove(ctx, a[0], None).is_empty();
+            if ctx.shared.borrow_mut().nt6.ip_changes.remove(&p(0)).is_none() && !watched {
                 return Some(ERROR_INVALID_HANDLE);
             }
             NO_ERROR
+        }
+        // (&hint): NL_NETWORK_CONNECTIVITY_HINT, the network as the
+        // internet check found it, and its cost (#577, #574).
+        "GetNetworkConnectivityHint" => {
+            if p(0) == 0 {
+                return Some(ERROR_INVALID_PARAMETER);
+            }
+            let _ = memory.write_bytes(p(0), &status::now().hint().bytes());
+            NO_ERROR
+        }
+        // (callback, context, initial notification, &handle): the
+        // callback gets (context, the hint by value) at each change, on
+        // the process's network thread (`netcfg::watch`).
+        "NotifyNetworkConnectivityHintChange" => {
+            if a[0] == 0 || p(3) == 0 {
+                return Some(ERROR_INVALID_PARAMETER);
+            }
+            let handle = new_handle(ctx);
+            let copy = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+            let target = Target::Hint { callback: a[0], context: a[1], copy };
+            watch::add(ctx, memory, Topic::Hint, target, u64::from(handle), p(2) & 0xFF != 0);
+            let _ = memory.write_ptr(p(3), u64::from(handle));
+            NO_ERROR
+        }
+        // (&handle, overlapped): with an OVERLAPPED, its event is set at
+        // the next change of address (ERROR_IO_PENDING now); with
+        // neither, the call returns at that change.
+        "NotifyAddrChange" => addr_change(ctx, memory, p(0), p(1)),
+        // (overlapped): a NotifyAddrChange given it is called off; its
+        // OVERLAPPED completes as cancelled.
+        "CancelIPChangeNotify" => {
+            if p(0) == 0 || watch::remove(ctx, a[0], Some(Topic::Addresses)).is_empty() {
+                return Some(0);
+            }
+            let size = memory.ptr_size();
+            let _ = memory.write_ptr(p(0), STATUS_CANCELLED);
+            let event = memory.read_ptr(p(0) + 2 * size + 8).unwrap_or(0) as u32;
+            if event != 0 {
+                win32(ctx, memory, "SetEvent", &[event]);
+            }
+            1
         }
         // (family, flags, reserved, buffer, &size)
         "GetAdaptersAddresses" => {
@@ -407,6 +461,82 @@ fn address_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, query: &str, 
     next
 }
 
+/// The row a change notification's callback gets: the first card's,
+/// zeroed but for its family and (an interface's or an address's row)
+/// the card's LUID and index. Kept for the registration's life.
+fn changed_row(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, family: u32) -> u32 {
+    let Some(row) = ctx.shared.borrow_mut().heap.alloc(256) else { return 0 };
+    let mut bytes = vec![0u8; 256];
+    bytes[..2].copy_from_slice(&(family as u16).to_le_bytes());
+    let card = adapters().into_iter().find(|a| !a.loopback());
+    if let Some(card) = card {
+        // MIB_IPINTERFACE_ROW: Family, InterfaceLuid at 8, InterfaceIndex
+        // at 16; MIB_UNICASTIPADDRESS_ROW: Address (a SOCKADDR_INET),
+        // InterfaceLuid at 32, InterfaceIndex at 40.
+        let at = if name == "NotifyUnicastIpAddressChange" { 32 } else { 8 };
+        if name != "NotifyRouteChange2" {
+            bytes[at..at + 8].copy_from_slice(&card.luid().to_le_bytes());
+            bytes[at + 8..at + 12].copy_from_slice(&card.index.to_le_bytes());
+        }
+        if let (true, Some((address, _))) = (name == "NotifyUnicastIpAddressChange", card.address) {
+            bytes[4..8].copy_from_slice(&address.octets());
+        }
+    }
+    let _ = memory.write_bytes(row, &bytes);
+    row
+}
+
+const ERROR_IO_PENDING: u64 = 997;
+const STATUS_PENDING: u64 = 0x103;
+const STATUS_CANCELLED: u64 = 0xC000_0120;
+const INFINITE: u32 = u32::MAX;
+
+fn win32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
+}
+
+/// The threads waiting in NotifyAddrChange without an OVERLAPPED, and
+/// the event each waits for (made again when the thread comes back on
+/// the CPU).
+#[derive(Debug, Default)]
+pub struct AddrWaits(std::collections::HashMap<u32, u32>);
+
+/// A NotifyAddrChange's owner for a thread waiting in it.
+const WAITING: u64 = 1 << 40;
+
+fn addr_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u32) -> u64 {
+    if overlapped != 0 {
+        let size = memory.ptr_size();
+        let event = memory.read_ptr(overlapped + 2 * size + 8).unwrap_or(0) as u32;
+        let _ = memory.write_ptr(overlapped, STATUS_PENDING);
+        watch::add(ctx, memory, Topic::Addresses, Target::Event { event, overlapped }, u64::from(overlapped), false);
+        if handle != 0 {
+            let _ = memory.write_ptr(handle, u64::from(new_handle(ctx)));
+        }
+        return ERROR_IO_PENDING;
+    }
+    let thread = memory.current_thread();
+    let known = ctx.shared.borrow().ext.find::<AddrWaits>().and_then(|w| w.0.get(&thread).copied());
+    let event = match known {
+        Some(event) => event,
+        None => {
+            let event = win32(ctx, memory, "CreateEventW", &[0, 0, 0, 0]);
+            ctx.shared.borrow_mut().ext.get_mut::<AddrWaits>().0.insert(thread, event);
+            watch::add(ctx, memory, Topic::Addresses, Target::Event { event, overlapped: 0 }, WAITING | u64::from(thread), false);
+            event
+        }
+    };
+    let result = win32(ctx, memory, "WaitForSingleObject", &[event, INFINITE]);
+    if ctx.shared.borrow().sync.waits_for_thread(thread) {
+        // Off the CPU: made again when the event is set.
+        return NO_ERROR;
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<AddrWaits>().0.remove(&thread);
+    watch::remove(ctx, WAITING | u64::from(thread), None);
+    win32(ctx, memory, "CloseHandle", &[event]);
+    if result == 0 { NO_ERROR } else { ERROR_INVALID_PARAMETER }
+}
+
 /// Call registration `handle`'s callback for the initial state (context,
 /// no row, MibInitialNotification), unless it was cancelled meanwhile.
 fn initial_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
@@ -434,6 +564,116 @@ mod tests {
     use crate::platform::prelude::*;
     use super::super::testing::{call, x64};
     use super::*;
+
+    fn on_network(on: bool) {
+        let card = CardStatus {
+            driver: "virtio-net".into(),
+            mac: [0x52, 0x54, 0, 0x12, 0x34, 0x56],
+            link: on,
+            address: on.then(|| (Ipv4Addr::new(10, 0, 2, 15), 24)),
+            gateway: Some(Ipv4Addr::new(10, 0, 2, 2)),
+            ..CardStatus::default()
+        };
+        netcfg::set_test_cards(Some(vec![card]));
+    }
+
+    fn listeners(ctx: &ApiContext) -> Vec<watch::Listener> {
+        ctx.shared.borrow().ext.find::<watch::Watch>().map(|w| w.listeners.values().cloned().collect()).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_connectivity_hint_says_the_level_and_the_cost() {
+        // GetNetworkConnectivityHint (#577, #574): InternetAccess (3) and
+        // a metered connection's Fixed cost (2); no network: None (1),
+        // the cost unknown (0).
+        let (ctx, mut memory) = x64();
+        on_network(true);
+        status::set_metered(true);
+        assert_eq!(call(&ctx, &mut memory, "GetNetworkConnectivityHint", &[0x100]), NO_ERROR);
+        assert_eq!(memory.read_bytes(0x100, 12).unwrap(), [3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        on_network(false);
+        call(&ctx, &mut memory, "GetNetworkConnectivityHint", &[0x100]);
+        assert_eq!(memory.read_bytes(0x100, 12).unwrap(), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(call(&ctx, &mut memory, "GetNetworkConnectivityHint", &[0]), ERROR_INVALID_PARAMETER);
+        status::set_metered(false);
+        assert_eq!((arg_count("GetNetworkConnectivityHint"), arg_count("NotifyNetworkConnectivityHintChange")), (Some(1), Some(4)));
+    }
+
+    #[test]
+    fn a_hint_change_registration_is_a_listener_until_cancelled() {
+        let (ctx, mut memory) = x64();
+        on_network(true);
+        // (callback, context, InitialNotification TRUE, &handle)
+        assert_eq!(call(&ctx, &mut memory, "NotifyNetworkConnectivityHintChange", &[0x5000, 0x77, 1, 0x200]), NO_ERROR);
+        let handle = memory.read_u64(0x200).unwrap();
+        let heard = listeners(&ctx);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].topic, Topic::Hint);
+        assert!(matches!(heard[0].target, Target::Hint { callback: 0x5000, context: 0x77, copy } if copy != 0));
+        assert_eq!(heard[0].seen, "(initial)", "told at once of how it is");
+        assert_eq!(call(&ctx, &mut memory, "NotifyNetworkConnectivityHintChange", &[0, 0x77, 0, 0x200]), ERROR_INVALID_PARAMETER);
+        assert_eq!(call(&ctx, &mut memory, "CancelMibChangeNotify2", &[handle]), NO_ERROR);
+        assert!(listeners(&ctx).is_empty());
+        assert_eq!(call(&ctx, &mut memory, "CancelMibChangeNotify2", &[handle]), ERROR_INVALID_HANDLE);
+    }
+
+    #[test]
+    fn notify_addr_change_with_an_overlapped_waits_for_the_next_change() {
+        // (&handle, overlapped): ERROR_IO_PENDING, its event set at the
+        // next change of address; CancelIPChangeNotify completes it as
+        // cancelled.
+        let (ctx, mut memory) = x64();
+        on_network(true);
+        let overlapped = 0x300;
+        let _ = memory.write_u64(overlapped + 24, 0x20c);
+        assert_eq!(call(&ctx, &mut memory, "NotifyAddrChange", &[0x400, overlapped as u64]), ERROR_IO_PENDING);
+        assert_eq!(memory.read_u64(overlapped), Some(STATUS_PENDING));
+        assert_ne!(memory.read_u64(0x400), Some(0));
+        let heard = listeners(&ctx);
+        assert_eq!((heard.len(), heard[0].topic), (1, Topic::Addresses));
+        assert_eq!(heard[0].target, Target::Event { event: 0x20c, overlapped });
+        assert_eq!(call(&ctx, &mut memory, "CancelIPChangeNotify", &[overlapped as u64]), 1);
+        assert_eq!(memory.read_u64(overlapped), Some(STATUS_CANCELLED));
+        assert!(listeners(&ctx).is_empty());
+        assert_eq!(call(&ctx, &mut memory, "CancelIPChangeNotify", &[overlapped as u64]), 0);
+    }
+
+    #[test]
+    fn an_interface_change_registration_hears_of_later_changes_with_a_row() {
+        // Firefox's OnInterfaceChange (#577): after the initial
+        // notification, a cable out or in calls it again (context, the
+        // first card's row, MibParameterNotification), and Firefox checks
+        // its link.
+        let (ctx, mut memory) = x64();
+        on_network(true);
+        assert_eq!(call(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_INET as u64, 0x5000, 0x77, 0, 0x100]), NO_ERROR);
+        let heard = listeners(&ctx);
+        assert_eq!(heard[0].topic, Topic::Addresses);
+        let Target::Call { function, args } = &heard[0].target else { panic!("{heard:?}") };
+        assert_eq!((*function, args[0], args[2]), (0x5000, 0x77, u64::from(PARAMETER_NOTIFICATION)));
+        let row = args[1] as u32;
+        let card = adapters().into_iter().find(|a| !a.loopback()).unwrap();
+        assert_eq!(memory.read_bytes(row, 2).unwrap(), (AF_INET as u16).to_le_bytes());
+        assert_eq!(memory.read_u64(row + 8), Some(card.luid()));
+        assert_eq!(memory.read_u32(row + 16), Some(card.index));
+        let handle = memory.read_u64(0x100).unwrap();
+        assert_eq!(call(&ctx, &mut memory, "CancelMibChangeNotify2", &[handle]), NO_ERROR);
+        assert!(listeners(&ctx).is_empty());
+    }
+
+    #[test]
+    fn wininet_is_online_only_with_the_internet() {
+        // InternetGetConnectedState (#577): online as the internet check
+        // says; on a network without the internet, FALSE but a LAN
+        // connection; with no network, offline.
+        let (ctx, mut memory) = x64();
+        on_network(true);
+        assert_eq!(call(&ctx, &mut memory, "InternetGetConnectedState", &[0x100, 0]), 1);
+        assert_eq!(memory.read_u32(0x100), Some(2));
+        on_network(false);
+        assert_eq!(call(&ctx, &mut memory, "InternetGetConnectedState", &[0x100, 0]), 0);
+        assert_eq!(memory.read_u32(0x100), Some(0x20));
+    }
 
     #[test]
     fn change_notifications_are_handles_to_cancel() {

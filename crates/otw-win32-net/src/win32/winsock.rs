@@ -2174,6 +2174,7 @@ impl crate::win32::dlls::Dll for Network {
 
     fn reset_for_process(&self, shared: &mut SharedState) {
         shared.ext.reset::<WinSockState>();
+        shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
     }
 }
 

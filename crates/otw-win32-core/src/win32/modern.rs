@@ -873,9 +873,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "Shell_NotifyIconW" => ok(crate::win32::notifyicon::shell_notify_icon(ctx, memory, args[0], args[1], true)),
         "Shell_NotifyIconGetRect" => ok(crate::win32::notifyicon::get_rect(ctx, memory, args[0], args[1])),
         "ImmSetCompositionStringW" | "ImmSetCompositionFontW" => ok(1),
+        // (&flags): any network, internet or not: NETWORK_ALIVE_LAN; none:
+        // FALSE, with no error (#577).
         "IsNetworkAlive" => {
-            let _ = memory.write_u32(args[0], 1); // NETWORK_ALIVE_LAN
-            ok(1)
+            let alive = crate::win32::netcfg::status::now().nlm_connectivity() != 0;
+            if args[0] != 0 {
+                let _ = memory.write_u32(args[0], u32::from(alive));
+            }
+            ctx.shared.borrow_mut().last_error = 0;
+            ok(u32::from(alive))
         }
         "IsDestinationReachableW" => ok(0),
         // ImageNtHeader(base): the PE header.
@@ -1217,6 +1223,23 @@ mod tests {
     use crate::platform::prelude::*;
     use super::*;
     use crate::kernel::resources::SupportedOs;
+
+    #[test]
+    fn is_network_alive_is_any_network_internet_or_not() {
+        // SENSAPI's IsNetworkAlive (#577): a card with a link and an
+        // address, NETWORK_ALIVE_LAN; none, FALSE and no flags.
+        use crate::win32::netcfg::{self, CardStatus};
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let ctx = ApiContext::default();
+        let card = CardStatus { link: true, address: Some(([10, 0, 2, 15].into(), 24)), ..CardStatus::default() };
+        netcfg::set_test_cards(Some(vec![card.clone()]));
+        assert_eq!(dispatch(&ctx, &mut memory, "IsNetworkAlive", &[0x100]).unwrap().value, 1);
+        assert_eq!(memory.read_u32(0x100), Some(1));
+        netcfg::set_test_cards(Some(vec![CardStatus { link: false, ..card }]));
+        assert_eq!(dispatch(&ctx, &mut memory, "IsNetworkAlive", &[0x100]).unwrap().value, 0);
+        assert_eq!(memory.read_u32(0x100), Some(0));
+        netcfg::set_test_cards(None);
+    }
 
     #[test]
     fn get_locale_info_ex_names_each_locale_and_its_parent_up_to_the_invariant_one() {

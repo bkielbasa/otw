@@ -390,12 +390,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let p = |i: usize| a[i] as u32;
     let wide = name.ends_with('W');
     Some(match name {
-        // (&flags, name, name length, reserved): INTERNET_CONNECTION_LAN 2,
-        // or INTERNET_CONNECTION_OFFLINE 0x20 without a network.
+        // (&flags, name, name length, reserved): whether the internet is
+        // reached, as the internet check found (#577); the connection is
+        // INTERNET_CONNECTION_LAN 2 on a network, INTERNET_CONNECTION_OFFLINE
+        // 0x20 without one.
         "InternetGetConnectedState" | "InternetGetConnectedStateExW" | "InternetGetConnectedStateExA" => {
-            let online = connected();
+            let status = crate::win32::netcfg::status::now();
+            let online = status.internet();
             if p(0) != 0 {
-                let _ = memory.write_u32(p(0), if online { 2 } else { 0x20 });
+                let _ = memory.write_u32(p(0), if status.on_network { 2 } else { 0x20 });
             }
             if name != "InternetGetConnectedState" && p(1) != 0 && p(2) != 0 {
                 let text = "LAN Connection";
@@ -409,7 +412,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (url, flags, reserved): whether the server can be reached; the
         // machine's connection is what is looked at.
         "InternetCheckConnectionW" | "InternetCheckConnectionA" => {
-            if connected() {
+            if crate::win32::netcfg::status::now().internet() {
                 1
             } else {
                 fail(ctx, errors::CANNOT_CONNECT)
