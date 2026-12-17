@@ -739,7 +739,13 @@ impl Shell {
         changed |= checked;
         // A sign-in page, told once per network (after logging on, when it
         // was found on the logon screen).
-        if let Connectivity::SignIn { url } = self.connectivity() {
+        let connectivity = self.connectivity();
+        if !matches!(connectivity, Connectivity::SignIn { .. } | Connectivity::Checking | Connectivity::Unknown) {
+            // Signed in, or off the network: a sign-in page after this
+            // (the cable back in, the portal's time up) is told again.
+            self.net.announced = None;
+        }
+        if let Connectivity::SignIn { url } = connectivity {
             if identity.is_some() && self.net.announced != identity && self.login.is_none() {
                 self.net.announced = identity.clone();
                 let name = match &wifi.state {

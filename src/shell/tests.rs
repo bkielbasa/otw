@@ -4074,6 +4074,15 @@ fn a_sign_in_page_found_on_the_logon_screen_is_told_after_logging_on() {
     let toast = f.shell.toast.clone().expect("told now");
     assert_eq!((toast.title.as_str(), toast.link.as_deref()), ("Sign in to the network", Some("http://portal.hotel.test/login")));
     assert_eq!(toast.network, Some(wlan::Shown::Cable(wlan::Reach::SignIn)), "the cable's icon, as on the taskbar");
+    // The cable out and in again: told again.
+    f.shell.toast = None;
+    let card = CardStatus { driver: "virtio-net".into(), link: true, address: Some((std::net::Ipv4Addr::new(10, 0, 2, 15), 24)), ..CardStatus::default() };
+    crate::win32::netcfg::set_test_cards(Some(vec![CardStatus { link: false, address: None, ..card.clone() }]));
+    net_ticks(&mut f.shell, start + Duration::from_secs(10), 1);
+    assert!(f.shell.toast.is_none());
+    crate::win32::netcfg::set_test_cards(Some(vec![card]));
+    net_ticks(&mut f.shell, start + Duration::from_secs(20), 1);
+    assert!(f.shell.toast.as_ref().is_some_and(|t| t.title == "Sign in to the network"));
     end_accounts();
     no_radios();
 }
