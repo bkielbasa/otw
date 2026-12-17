@@ -4861,6 +4861,34 @@ fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hin
 }
 
 #[test]
+fn the_slots_published_for_new_icons_start_after_the_chevron_and_carry_the_kept_choices() {
+    use crate::win32::notifyicon::{normal_path, Kept};
+    let mut f = fixture("overflow-slots");
+    // Two new icons: both behind ^, none on the taskbar; a new one would
+    // be at ^ (#599).
+    f.shell.set_tray(vec![trayw_icon(1, false), trayw_icon(2, false)]);
+    let slots = f.shell.program_icon_slots();
+    assert!(!slots.show_all && slots.kept.is_empty());
+    assert_eq!(Some(slots.chevron(0)), f.shell.chevron_rect());
+    assert!(!slots.on_bar("C:\\TRAYW.EXE", 3, None));
+    // The second kept on the taskbar: its slot is the last, ^ a slot
+    // further left, and a new copy's icon 2 goes on the taskbar too.
+    let key = f.shell.overflow.keys[1].clone().unwrap();
+    f.shell.promote_key(&key, true);
+    let slots = f.shell.program_icon_slots();
+    assert_eq!(slots.rect(0, 1), f.shell.tray_icon_rect(1));
+    assert_eq!(Some(slots.chevron(1)), f.shell.chevron_rect());
+    assert_eq!(slots.kept, [Kept { exe: normal_path("C:\\TRAYW.EXE"), id: 2, guid: None }]);
+    assert!(slots.on_bar("c:\\trayw.exe", 2, None) && !slots.on_bar("C:\\TRAYW.EXE", 1, None));
+    assert!(!slots.grid_open);
+    // "Always show all icons on the taskbar": every new icon shows.
+    f.shell.set_show_all_icons(true);
+    let slots = f.shell.program_icon_slots();
+    assert!(slots.show_all && slots.on_bar("C:\\OTHER.EXE", 1, None));
+    assert_eq!(f.shell.program_icon_rects(), [slots.rect(0, 2), slots.rect(1, 2)]);
+}
+
+#[test]
 fn the_bridge_keeps_each_programs_choice_by_its_executable_and_publishes_where_hidden_icons_are() {
     use crate::win32::notifyicon::{self, Balloon, TrayIcon};
     use tray_bridge::Bridge;

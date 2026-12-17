@@ -103,29 +103,9 @@ impl Setting {
     }
 }
 
-/// The known folders Windows writes in front of `ExecutablePath`, and
-/// where OTW has them.
-const KNOWN_FOLDERS: &[(&str, &str)] = &[
-    // FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86.
-    ("{6D809377-6AF0-444B-8957-A3773F02200E}", "C:\\Program Files"),
-    ("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", "C:\\Program Files (x86)"),
-    // FOLDERID_System, FOLDERID_Windows.
-    ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", "C:\\WINDOWS\\system32"),
-    ("{F38BF404-1D43-42F2-9305-67DE0B28FC23}", "C:\\WINDOWS"),
-];
-
 /// A path as compared: a known folder's GUID in front made the folder,
 /// `/` made `\`, upper case.
-pub fn normal_path(path: &str) -> String {
-    let mut path = path.trim().replace('/', "\\");
-    for (guid, folder) in KNOWN_FOLDERS {
-        if path.get(..guid.len()).is_some_and(|head| head.eq_ignore_ascii_case(guid)) {
-            path = format!("{folder}{}", &path[guid.len()..]);
-            break;
-        }
-    }
-    path.to_ascii_uppercase()
-}
+pub use crate::win32::notifyicon::normal_path;
 
 /// A GUID as the registry writes it: `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`
 /// (Data1 to Data3 little-endian in memory, Data4 as it is).

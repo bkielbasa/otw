@@ -198,6 +198,13 @@ impl Shell {
         self.refresh_taskbar_page();
     }
 
+    /// "Always show all icons on the taskbar", and the icons the user
+    /// keeps there (for where a new icon goes, #599).
+    pub(super) fn kept_icons(&self) -> (bool, Vec<super::notify_settings::Setting>) {
+        let store = self.notify_store();
+        (store.show_all(), store.load().into_iter().filter(|s| s.promoted).collect())
+    }
+
     /// Whether program icon `index` shows on the taskbar.
     pub(super) fn on_bar(&self, index: usize) -> bool {
         self.overflow.on_bar.get(index).copied().unwrap_or(true)
@@ -234,7 +241,7 @@ impl Shell {
 
     /// The taskbar's slot `slot` for programs' icons (after ^ and the
     /// system's own).
-    fn bar_rect(&self, slot: usize) -> Rect {
+    pub(super) fn bar_rect(&self, slot: usize) -> Rect {
         let tray = self.tray_rect();
         Rect::sized(tray.left + 6 + (slot as i32 + self.chevron_slots() + self.own_tray_icons()) * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16)
     }

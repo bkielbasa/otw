@@ -422,7 +422,10 @@ pub fn shell_notify_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, message
     let pid = shared.pid;
     match (before, find(&shared.gui.tray)) {
         (Some((hwnd, id, _, true)), after) if !after.is_some_and(|a| a.3) => removed(pid, hwnd, id),
-        (before, Some((hwnd, id, guid, true))) if !before.is_some_and(|b| b.3) => added(pid, hwnd, id, guid),
+        (before, Some((hwnd, id, guid, true))) if !before.is_some_and(|b| b.3) => {
+            let exe = String::from_utf8_lossy(&shared.program_path).into_owned();
+            added(pid, hwnd, id, guid, &exe)
+        }
         _ => {}
     }
     let gui = &mut shared.gui;
@@ -443,24 +446,93 @@ pub struct Placed {
     pub id: u32,
     pub guid: Option<[u8; 16]>,
     pub rect: Rect,
+    /// On the taskbar (else behind ^, #500).
+    pub on_bar: bool,
 }
 
-/// How the taskbar lays the programs' icons out: the last one is at
-/// `last` (beside the clock, however many there are), each before it
-/// `stride` pixels further left. A new icon goes last, the others move
-/// left a slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// An icon the user keeps on the taskbar (#500): its program's executable
+/// (as [`normal_path`] makes it) and `uID`, or its GUID alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub exe: String,
+    pub id: u32,
+    pub guid: Option<[u8; 16]>,
+}
+
+/// How the taskbar lays the programs' icons out: the last one on the
+/// taskbar is at `last` (beside the clock, however many there are), each
+/// before it `stride` pixels further left. A new icon goes last, the
+/// others move left a slot; unless the user keeps it on the taskbar
+/// (`kept`, or every icon shows: `show_all`), a new icon goes behind ^,
+/// which is first in the notification area, `own` slots (the system's
+/// icons) left of the programs' first (#599).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slots {
     pub last: Rect,
     pub stride: i32,
+    pub own: i32,
+    pub show_all: bool,
+    pub kept: Vec<Kept>,
+    /// The grid of hidden icons is open (the icons behind ^ are at its
+    /// cells, as published).
+    pub grid_open: bool,
 }
 
 impl Slots {
-    /// Where icon `index` of `count` is.
+    /// Where icon `index` of the `count` on the taskbar is.
     pub fn rect(&self, index: usize, count: usize) -> Rect {
         let dx = (count.saturating_sub(1 + index)) as i32 * self.stride;
+        self.left_of_last(dx)
+    }
+
+    /// Where ^ is while `count` icons are on the taskbar.
+    pub fn chevron(&self, count: usize) -> Rect {
+        self.left_of_last((count as i32 + self.own) * self.stride)
+    }
+
+    fn left_of_last(&self, dx: i32) -> Rect {
         Rect::new(self.last.left - dx, self.last.top, self.last.right - dx, self.last.bottom)
     }
+
+    /// Whether a new icon (`id`, `guid`) of the program at `exe` shows on
+    /// the taskbar: every icon does, or the user keeps it there (one of a
+    /// program nothing tells apart always does).
+    pub fn on_bar(&self, exe: &str, id: u32, guid: Option<[u8; 16]>) -> bool {
+        if self.show_all || exe.is_empty() {
+            return true;
+        }
+        let guid = guid.filter(|g| *g != [0; 16]);
+        let exe = normal_path(exe);
+        self.kept.iter().any(|k| match (guid, k.guid) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => k.id == id && k.exe == exe,
+            _ => false,
+        })
+    }
+}
+
+/// The known folders Windows writes in front of a program's path in its
+/// notification-area settings (`ExecutablePath`), and where OTW has them.
+const KNOWN_FOLDERS: &[(&str, &str)] = &[
+    // FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86.
+    ("{6D809377-6AF0-444B-8957-A3773F02200E}", "C:\\Program Files"),
+    ("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", "C:\\Program Files (x86)"),
+    // FOLDERID_System, FOLDERID_Windows.
+    ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", "C:\\WINDOWS\\system32"),
+    ("{F38BF404-1D43-42F2-9305-67DE0B28FC23}", "C:\\WINDOWS"),
+];
+
+/// A program's path as compared: a known folder's GUID in front made the
+/// folder, `/` made `\`, upper case.
+pub fn normal_path(path: &str) -> String {
+    let mut path = path.trim().replace('/', "\\");
+    for (guid, folder) in KNOWN_FOLDERS {
+        if path.get(..guid.len()).is_some_and(|head| head.eq_ignore_ascii_case(guid)) {
+            path = format!("{folder}{}", &path[guid.len()..]);
+            break;
+        }
+    }
+    path.to_ascii_uppercase()
 }
 
 /// An icon in [`Places`]: placed by the desktop, or added by its program
@@ -502,12 +574,21 @@ impl Places {
         self.icons.insert(at, entry);
     }
 
-    /// Every icon where the taskbar's layout puts it.
+    /// Every icon where the taskbar's layout puts it: those on the
+    /// taskbar in its slots, the others at ^ (or, while the grid is open,
+    /// those the desktop placed at their cells).
     fn lay_out(&mut self) {
-        let Some(slots) = self.slots else { return };
-        let count = self.icons.len();
-        for (index, entry) in self.icons.iter_mut().enumerate() {
-            entry.placed.rect = slots.rect(index, count);
+        let Some(slots) = &self.slots else { return };
+        let count = self.icons.iter().filter(|e| e.placed.on_bar).count();
+        let chevron = slots.chevron(count);
+        let mut index = 0;
+        for entry in &mut self.icons {
+            if entry.placed.on_bar {
+                entry.placed.rect = slots.rect(index, count);
+                index += 1;
+            } else if entry.added.is_some() || !slots.grid_open {
+                entry.placed.rect = chevron;
+            }
         }
     }
 }
@@ -542,21 +623,23 @@ pub fn publish(placed: Vec<Placed>, slots: Option<Slots>, since: u64, busy: &[u3
     }
 }
 
-/// Process `pid` added icon (`hwnd`, `id`, `guid`): it is placed at once,
-/// where the taskbar will show it (last of the process's icons), the
-/// others moved as the taskbar will move them, as Windows answers
-/// `Shell_NotifyIconGetRect` right after `NIM_ADD` (#564). (Nothing to
-/// go by before the desktop has published its layout.)
-pub fn added(pid: u32, hwnd: u32, id: u32, guid: Option<[u8; 16]>) {
+/// Process `pid` (its executable `exe`) added icon (`hwnd`, `id`,
+/// `guid`): it is placed at once, where the taskbar will show it (last of
+/// the process's icons, or at ^ unless the user keeps it on the taskbar,
+/// #599), the others moved as the taskbar will move them, as Windows
+/// answers `Shell_NotifyIconGetRect` right after `NIM_ADD` (#564).
+/// (Nothing to go by before the desktop has published its layout.)
+pub fn added(pid: u32, hwnd: u32, id: u32, guid: Option<[u8; 16]>, exe: &str) {
     let mut places = places();
     // (Its number in the count: one a gathering that started before it
     // (`since` past it) has seen.)
     let added = Some(places.sequence);
     places.sequence += 1;
-    if places.slots.is_none() || places.icons.iter().any(|e| Places::matches(&e.placed, pid, hwnd, id)) {
+    let Some(on_bar) = places.slots.as_ref().map(|s| s.on_bar(exe, id, guid)) else { return };
+    if places.icons.iter().any(|e| Places::matches(&e.placed, pid, hwnd, id)) {
         return;
     }
-    places.insert(Entry { placed: Placed { pid, hwnd, id, guid, rect: Rect::default() }, added });
+    places.insert(Entry { placed: Placed { pid, hwnd, id, guid, rect: Rect::default(), on_bar }, added });
     places.lay_out();
 }
 

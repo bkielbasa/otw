@@ -566,14 +566,19 @@ impl Shell {
     }
 
     /// How the programs' icons are laid out (`Shell_NotifyIconGetRect`
-    /// right after `NIM_ADD`, #564): the last is beside the clock whatever
-    /// their number, each before it a slot further left.
+    /// right after `NIM_ADD`, #564): the last on the taskbar is beside the
+    /// clock whatever their number, each before it a slot further left,
+    /// after ^ and the system's icons; a new icon goes behind ^ unless
+    /// the user keeps it on the taskbar (#599).
     pub fn program_icon_slots(&self) -> crate::win32::notifyicon::Slots {
-        // (The slot after the last, as the tray is now, is where the
-        // last one is once the tray has grown a slot.)
-        let next = self.tray_icon_rect(self.tray.len());
+        use crate::win32::notifyicon::{normal_path, Kept, Slots};
+        // (The slot after the last on the taskbar, as it is now, is where
+        // the last one is once the taskbar has grown a slot.)
+        let next = self.bar_rect(self.bar_count());
         let last = Rect::new(next.left - TRAY_SLOT, next.top, next.right - TRAY_SLOT, next.bottom);
-        crate::win32::notifyicon::Slots { last, stride: TRAY_SLOT }
+        let (show_all, kept) = self.kept_icons();
+        let kept = kept.into_iter().map(|s| Kept { exe: normal_path(&s.exe), id: s.id, guid: s.guid }).collect();
+        Slots { last, stride: TRAY_SLOT, own: self.own_tray_icons(), show_all, kept, grid_open: self.overflow_open() }
     }
 
     /// `NIM_SETFOCUS`: the keyboard back on program icon `index`, as

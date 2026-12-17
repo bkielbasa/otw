@@ -284,8 +284,8 @@ fn shell_notify_icon_get_rect_says_where_the_taskbar_shows_the_icon() {
     let pid = ctx.shared.borrow().pid;
     publish(
         vec![
-            Placed { pid, hwnd: 0x70, id: 4, guid: None, rect: Rect::new(900, 740, 916, 756) },
-            Placed { pid, hwnd: 0x70, id: 5, guid: Some(GUID), rect: Rect::new(920, 740, 936, 756) },
+            Placed { pid, hwnd: 0x70, id: 4, guid: None, rect: Rect::new(900, 740, 916, 756), on_bar: true },
+            Placed { pid, hwnd: 0x70, id: 5, guid: Some(GUID), rect: Rect::new(920, 740, 936, 756), on_bar: true },
         ],
         None,
         0,
@@ -324,7 +324,7 @@ fn get_rect_of(ctx: &ApiContext, memory: &mut Sparse, hwnd: u32, id: u32) -> Res
     }
 }
 
-const SLOTS: Slots = Slots { last: Rect { left: 950, top: 740, right: 966, bottom: 756 }, stride: 22 };
+const SLOTS: Slots = Slots { last: Rect { left: 950, top: 740, right: 966, bottom: 756 }, stride: 22, own: 0, show_all: true, kept: Vec::new(), grid_open: false };
 
 #[test]
 fn shell_notify_icon_get_rect_right_after_nim_add_says_where_the_taskbar_will_show_it() {
@@ -332,7 +332,7 @@ fn shell_notify_icon_get_rect_right_after_nim_add_says_where_the_taskbar_will_sh
     // The desktop shows another program's icon, last (beside the clock).
     let (ctx, mut memory) = program(4);
     let pid = ctx.shared.borrow().pid;
-    let other = Placed { pid: 0x99, hwnd: 0x90, id: 1, guid: None, rect: SLOTS.last };
+    let other = Placed { pid: 0x99, hwnd: 0x90, id: 1, guid: None, rect: SLOTS.last, on_bar: true };
     publish(vec![other.clone()], Some(SLOTS), sequence(), &[]);
     // Added: placed at once, last, without the desktop gathering it (as
     // on Windows, #564); the other moved a slot left, as it will.
@@ -356,7 +356,7 @@ fn shell_notify_icon_get_rect_right_after_nim_add_says_where_the_taskbar_will_sh
     assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 5), Err(E_FAIL));
     assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4), Ok([950, 740, 966, 756]));
     // The desktop gathers it: its place, as the taskbar shows it.
-    let mine = Placed { pid, hwnd: 0x70, id: 4, guid: None, rect: Rect::new(951, 741, 967, 757) };
+    let mine = Placed { pid, hwnd: 0x70, id: 4, guid: None, rect: Rect::new(951, 741, 967, 757), on_bar: true };
     publish(vec![other.clone(), mine], Some(SLOTS), sequence(), &[]);
     assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4), Ok([951, 741, 967, 757]));
     publish(Vec::new(), None, 0, &[]);
@@ -365,12 +365,12 @@ fn shell_notify_icon_get_rect_right_after_nim_add_says_where_the_taskbar_will_sh
 #[test]
 fn an_icon_added_while_the_desktop_gathers_or_while_its_program_is_busy_keeps_its_place() {
     let _places = serial();
-    let other = Placed { pid: 0x99, hwnd: 0x90, id: 1, guid: None, rect: SLOTS.last };
+    let other = Placed { pid: 0x99, hwnd: 0x90, id: 1, guid: None, rect: SLOTS.last, on_bar: true };
     publish(vec![other.clone()], Some(SLOTS), sequence(), &[]);
     // The desktop starts gathering; the icon is added meanwhile; what it
     // publishes then (without it) keeps it.
     let since = sequence();
-    added(0x700, 0x70, 4, None);
+    added(0x700, 0x70, 4, None, "");
     publish(vec![other.clone()], Some(SLOTS), since, &[]);
     assert_eq!(placed(0x700, 0x70, 4, None), Some(SLOTS.last));
     // Its program's lock was busy at the next gathering: kept.
@@ -383,8 +383,80 @@ fn an_icon_added_while_the_desktop_gathers_or_while_its_program_is_busy_keeps_it
     assert_eq!(placed(0x99, 0x90, 1, None), Some(SLOTS.last));
     // Before the desktop published its layout there is nothing to go by.
     publish(Vec::new(), None, 0, &[]);
-    added(0x700, 0x70, 4, None);
+    added(0x700, 0x70, 4, None, "");
     assert_eq!(placed(0x700, 0x70, 4, None), None);
+}
+
+/// A 32-bit program, process `pid`, started from `path`.
+fn program_at(pid: u32, path: &str) -> (ApiContext, Sparse) {
+    let (ctx, memory) = program(4);
+    ctx.shared.borrow_mut().pid = pid;
+    ctx.shared.borrow_mut().program_path = path.as_bytes().to_vec();
+    (ctx, memory)
+}
+
+#[test]
+fn get_rect_right_after_nim_add_says_the_chevron_for_an_icon_that_goes_behind_it() {
+    let _places = serial();
+    // One icon on the taskbar, one behind ^ (four system icons between ^
+    // and the programs'); the user keeps KEPT.EXE's icon 4 on the taskbar
+    // (written with Program Files' known-folder GUID, as Windows 11 may).
+    let slots = Slots {
+        own: 4,
+        show_all: false,
+        kept: vec![Kept { exe: normal_path("{6D809377-6AF0-444B-8957-A3773F02200E}\\Kept\\KEPT.EXE"), id: 4, guid: None }],
+        ..SLOTS
+    };
+    let chevron = |count: usize| Rect::new(950 - (count as i32 + 4) * 22, 740, 966 - (count as i32 + 4) * 22, 756);
+    assert_eq!(slots.chevron(1), chevron(1));
+    let other = Placed { pid: 0x99, hwnd: 0x90, id: 1, guid: None, rect: SLOTS.last, on_bar: true };
+    let hidden = Placed { pid: 0x98, hwnd: 0x80, id: 1, guid: None, rect: chevron(1), on_bar: false };
+    publish(vec![other.clone(), hidden.clone()], Some(slots.clone()), sequence(), &[]);
+    // A new program's icon: behind ^, so ^'s rectangle; nothing moves.
+    let (ctx, mut memory) = program_at(0x704, "C:\\Program Files\\New\\NEW.EXE");
+    let add = Data { hwnd: 0x70, id: 4, flags: NIF_ICON | NIF_TIP, tip: "New", ..Data::default() };
+    assert_eq!(notify(&ctx, &mut memory, NIM_ADD, &add, true), 1);
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4).map(|[l, t, r, b]| Rect::new(l, t, r, b)), Ok(chevron(1)));
+    assert_eq!(placed(0x99, 0x90, 1, None), Some(SLOTS.last));
+    // Another uID of a kept program is not kept.
+    let (kept, mut kept_memory) = program_at(0x708, "c:/program files/kept/kept.exe");
+    let five = Data { hwnd: 0x60, id: 5, flags: NIF_TIP, tip: "Five", ..Data::default() };
+    assert_eq!(notify(&kept, &mut kept_memory, NIM_ADD, &five, true), 1);
+    assert_eq!(placed(0x708, 0x60, 5, None), Some(chevron(1)));
+    // The one the user keeps: last on the taskbar, beside the clock; the
+    // other a slot left, and ^ (with every icon behind it) too.
+    let four = Data { id: 4, tip: "Four", ..five };
+    assert_eq!(notify(&kept, &mut kept_memory, NIM_ADD, &four, true), 1);
+    assert_eq!(placed(0x708, 0x60, 4, None), Some(SLOTS.last));
+    assert_eq!(placed(0x99, 0x90, 1, None), Some(slots.rect(0, 2)));
+    assert_eq!(get_rect_of(&ctx, &mut memory, 0x70, 4).map(|[l, t, r, b]| Rect::new(l, t, r, b)), Ok(chevron(2)));
+    assert_eq!(placed(0x98, 0x80, 1, None), Some(chevron(2)));
+    // Every icon shows: on the taskbar.
+    publish(vec![other.clone()], Some(Slots { show_all: true, ..slots.clone() }), sequence(), &[]);
+    let (all, mut all_memory) = program_at(0x70c, "C:\\NEW.EXE");
+    assert_eq!(notify(&all, &mut all_memory, NIM_ADD, &add, true), 1);
+    assert_eq!(placed(0x70c, 0x70, 4, None), Some(SLOTS.last));
+    // While the grid is open, the icons behind ^ stay at their cells; a
+    // new one is at ^.
+    let cell = Rect::new(100, 600, 140, 640);
+    publish(vec![other.clone(), Placed { rect: cell, ..hidden }], Some(Slots { grid_open: true, ..slots.clone() }), sequence(), &[]);
+    let (late, mut late_memory) = program_at(0x710, "C:\\LATE.EXE");
+    assert_eq!(notify(&late, &mut late_memory, NIM_ADD, &add, true), 1);
+    assert_eq!(placed(0x710, 0x70, 4, None), Some(chevron(1)));
+    assert_eq!(placed(0x98, 0x80, 1, None), Some(cell));
+    publish(Vec::new(), None, 0, &[]);
+}
+
+#[test]
+fn a_programs_path_is_compared_as_windows_keeps_it() {
+    assert_eq!(normal_path("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\App\\a.exe"), "C:\\PROGRAM FILES (X86)\\APP\\A.EXE");
+    assert_eq!(normal_path(" c:/windows/notepad.exe "), "C:\\WINDOWS\\NOTEPAD.EXE");
+    let slots = Slots { kept: vec![Kept { exe: normal_path("C:\\A.EXE"), id: 1, guid: None }, Kept { exe: String::new(), id: 0, guid: Some(GUID) }], show_all: false, ..SLOTS };
+    assert!(slots.on_bar("c:\\a.exe", 1, None));
+    assert!(!slots.on_bar("c:\\a.exe", 2, None));
+    assert!(slots.on_bar("D:\\moved\\b.exe", 9, Some(GUID)), "a GUID wherever it runs from");
+    assert!(!slots.on_bar("c:\\a.exe", 1, Some([7; 16])), "another GUID");
+    assert!(slots.on_bar("", 3, None), "nothing to tell it apart by: on the taskbar");
 }
 
 #[test]

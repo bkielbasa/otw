@@ -320,7 +320,8 @@ impl Bridge {
             .iter()
             .zip(&self.guids)
             .zip(rects)
-            .map(|((o, guid), rect)| Placed { pid: o.pid, hwnd: o.hwnd, id: o.id, guid: *guid, rect })
+            .enumerate()
+            .map(|(index, ((o, guid), rect))| Placed { pid: o.pid, hwnd: o.hwnd, id: o.id, guid: *guid, rect, on_bar: shell.on_bar(index) })
             .collect();
         notifyicon::publish(placed, Some(shell.program_icon_slots()), self.since, &self.busy_pids);
     }
