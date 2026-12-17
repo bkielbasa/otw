@@ -186,6 +186,9 @@ impl ArchProcess for Arch {
                     regs.rip = return_address;
                     continue;
                 }
+                // A call that ends the process, noted before it waits for
+                // the lock (#583).
+                runner.note_exit_call(thunk, [regs.rcx, regs.rdx], regs.rsp);
             }
             return vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR;
         }

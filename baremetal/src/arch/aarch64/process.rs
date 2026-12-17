@@ -132,6 +132,9 @@ impl ArchProcess for Arch {
                         continue;
                     }
                 }
+                // A call that ends the process, noted before it waits for
+                // the lock (#583).
+                runner.note_exit_call(thunk, [regs.x[0], regs.x[1]], regs.sp);
             }
             return false;
         }

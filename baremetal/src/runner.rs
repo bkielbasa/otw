@@ -583,6 +583,11 @@ pub(crate) struct Runner {
     ended_flag: core::sync::atomic::AtomicBool,
     /// The exit code `ended` gives (looked at without the lock, #572).
     exit: core::sync::atomic::AtomicU32,
+    /// A thread called ExitProcess (or TerminateProcess on the process
+    /// itself) and waits for the lock to do it (#583): the watch over
+    /// ending processes looks at it as at one exiting, with `exit` the
+    /// code it asked for.
+    exit_asked: core::sync::atomic::AtomicBool,
     /// The process's id (looked at without the lock, #572).
     pid: u32,
     api_calls: Cell<u64>,
@@ -890,6 +895,36 @@ impl Runner {
                 Some(Stop::Ended)
             }
             otw_vm::kernel::terminate::Ends::Later => None,
+        }
+    }
+
+    /// Before the lock is taken for a system call (#583): a call that ends
+    /// the whole process (ExitProcess, TerminateProcess or
+    /// NtTerminateProcess on the process itself, the C runtime's `exit`)
+    /// marks it as exiting with its code, so that the watch over ending
+    /// processes gives it up if another of its threads keeps its lock in
+    /// a call for good (the call waits for that lock: on Windows it would
+    /// have ended every other thread first). `thunk`: the import called;
+    /// `registers`: its first two arguments in registers (64-bit), `sp`
+    /// its stack pointer at the call (32-bit: the arguments above the
+    /// return address). Only what never changes while the program runs
+    /// (its imports) and the thread's own stack are read.
+    pub(crate) fn note_exit_call(&self, thunk: u64, registers: [u64; 2], sp: u64) {
+        let index = thunk.wrapping_sub(THUNK_BASE as u64) / THUNK_STRIDE as u64;
+        let Some(entry) = self.entries.get(index as usize).filter(|e| e.thunk_va as u64 == thunk) else { return };
+        let Some(name) = entry.name.as_str() else { return };
+        let args = if self.x64 {
+            registers
+        } else {
+            let mut words = [0u8; 8];
+            if !self.space.read(sp + 4, &mut words) {
+                return;
+            }
+            [u32::from_le_bytes(words[..4].try_into().unwrap()) as u64, u32::from_le_bytes(words[4..].try_into().unwrap()) as u64]
+        };
+        let Some(code) = otw_vm::kernel::terminate::exit_call(name, args) else { return };
+        if !self.ended_flag.load(core::sync::atomic::Ordering::Acquire) && !self.exit_asked.swap(true, core::sync::atomic::Ordering::AcqRel) {
+            self.exit.store(code, core::sync::atomic::Ordering::Release);
         }
     }
 
@@ -2367,9 +2402,9 @@ pub fn start_watch() {
 
 fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_vm::kernel::contain::Ending, stuck: &mut otw_vm::kernel::contain::Ending) {
     // Seen without their locks (the process table looked at with the list
-    // of runners given back): whether each exits, and the code
-    // TerminateThread gave the thread that holds its lock, if it did
-    // (#582).
+    // of runners given back): whether each exits (or a thread of it asked
+    // to, #583), and the code TerminateThread gave the thread that holds
+    // its lock, if it did (#582).
     let listed: Vec<(u32, bool, Option<u32>)> = {
         let runners = RUNNERS.lock().unwrap();
         runners
@@ -2377,7 +2412,7 @@ fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_v
             .map(|&r| unsafe { &*(r as *const Runner) })
             .filter(|r| r.pid != 0 && !r.lock.abandoned())
             .map(|r| {
-                let flagged = r.ended_flag.load(core::sync::atomic::Ordering::Acquire);
+                let flagged = r.ended_flag.load(core::sync::atomic::Ordering::Acquire) || r.exit_asked.load(core::sync::atomic::Ordering::Acquire);
                 (r.pid, flagged, holder_terminated(r))
             })
             .collect()
@@ -2412,7 +2447,7 @@ fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_v
         };
         let call = holder.and_then(|h| crate::sched::describe(h.as_u64())).filter(|d| d.call != 0).map(|d| otw_vm::kernel::iat::call_name(unsafe { &*(d.call as *const IatEntry) }));
         let terminated = kobj::terminated(pid);
-        let exits = runner.ended_flag.load(core::sync::atomic::Ordering::Acquire);
+        let exits = runner.ended_flag.load(core::sync::atomic::Ordering::Acquire) || runner.exit_asked.load(core::sync::atomic::Ordering::Acquire);
         // A thread TerminateThread ended that keeps its process's lock in
         // a call for good (#582): the process, whose state the call has
         // in hand, cannot go on without it; it ends with the thread's code.
@@ -2723,6 +2758,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         ended: RefCell::new(None),
         ended_flag: core::sync::atomic::AtomicBool::new(false),
         exit: core::sync::atomic::AtomicU32::new(0),
+        exit_asked: core::sync::atomic::AtomicBool::new(false),
         pid,
         api_calls: Cell::new(0),
         counts: RefCell::new(alloc::collections::BTreeMap::new()),

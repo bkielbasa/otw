@@ -94,6 +94,21 @@ pub fn ends(code: u32, own_cpu: bool, beneath: usize, levels: usize) -> Ends {
     }
 }
 
+/// A call that ends the whole process it is made in (#583), and the exit
+/// code it ends it with: ExitProcess(code), RtlExitUserProcess(code), the
+/// C runtime's exit(code); TerminateProcess(GetCurrentProcess(), code)
+/// and NtTerminateProcess on the process itself. `args`: its first two
+/// arguments.
+pub fn exit_call(name: &str, args: [u64; 2]) -> Option<u32> {
+    // GetCurrentProcess(): -1, in either width.
+    let own = args[0] as u32 == u32::MAX;
+    match name {
+        "ExitProcess" | "RtlExitUserProcess" | "exit" | "_exit" | "_Exit" | "quick_exit" => Some(args[0] as u32),
+        "TerminateProcess" | "NtTerminateProcess" | "ZwTerminateProcess" if own => Some(args[1] as u32),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +151,21 @@ mod tests {
         // Inside a callback: once the call that made it returns.
         assert_eq!(ends(5, true, 0, 1), Ends::Later);
         assert_eq!(ends(5, false, 2, 1), Ends::Later);
+    }
+
+    #[test]
+    fn the_calls_that_end_their_own_process_and_their_codes() {
+        assert_eq!(exit_call("ExitProcess", [43, 0]), Some(43));
+        assert_eq!(exit_call("exit", [3, 0]), Some(3));
+        assert_eq!(exit_call("RtlExitUserProcess", [0xC000_0005, 0]), Some(0xC000_0005));
+        // On the process itself (GetCurrentProcess(), 32- or 64-bit).
+        assert_eq!(exit_call("TerminateProcess", [0xFFFF_FFFF, 44]), Some(44));
+        assert_eq!(exit_call("TerminateProcess", [u64::MAX, 45]), Some(45));
+        assert_eq!(exit_call("NtTerminateProcess", [u64::MAX, 46]), Some(46));
+        // Another process, or every thread but the caller's: not itself.
+        assert_eq!(exit_call("TerminateProcess", [0x48, 44]), None);
+        assert_eq!(exit_call("NtTerminateProcess", [0, 46]), None);
+        assert_eq!(exit_call("ExitThread", [1, 0]), None);
+        assert_eq!(exit_call("GetTickCount", [0, 0]), None);
     }
 }
