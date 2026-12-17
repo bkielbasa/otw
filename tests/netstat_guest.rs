@@ -1,0 +1,72 @@
+//! What programs are told of the network (#577) and its cost (#574), in
+//! the headless runner: `NETSTAT.EXE` and `NETSTAT32.EXE`
+//! (scripts/guests/netstat.c, built by scripts/build-netstat-guest.sh)
+//! ask the Network List Manager (connectivity, cost, the networks and
+//! their connections), IP Helper's connectivity hint, SENSAPI and WinINet,
+//! and every answer must agree; then they count the cable as metered
+//! while listening, and NLM's cost sink and the hint's callback must be
+//! told, on the process's network thread.
+//!
+//! The runner has no internet check: a network with an address (the
+//! host's) counts as reaching the internet; without one, nothing is
+//! connected and nothing costs anything known.
+
+const NETSTAT_EXE: &[u8] = include_bytes!("../binaries/guests/NETSTAT.EXE");
+const NETSTAT32_EXE: &[u8] = include_bytes!("../binaries/guests/NETSTAT32.EXE");
+
+#[test]
+fn programs_read_connectivity_and_cost_and_hear_of_a_change() {
+    let drive = std::env::temp_dir().join(format!("otw-netstat-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&drive);
+    std::fs::create_dir_all(drive.join("OTW")).unwrap();
+    std::fs::write(drive.join("OTW/NETSTAT.EXE"), NETSTAT_EXE).unwrap();
+    std::fs::write(drive.join("OTW/NETSTAT32.EXE"), NETSTAT32_EXE).unwrap();
+    for exe in ["NETSTAT.EXE", "NETSTAT32.EXE"] {
+        for args in ["", "metered", "6 flip"] {
+            let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+                .arg("--run")
+                .arg(drive.join("OTW").join(exe))
+                .arg("--args")
+                .arg(args)
+                .env("OTW_DRIVE_C", &drive)
+                .env("OTW_HOST_CLIPBOARD", "0")
+                .env("OTW_TRACE_NET", "1")
+                .env_remove("OTW_IDLE_EXIT")
+                .env_remove("OTW_INPUT")
+                .output()
+                .expect("otw-vm runs");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let context = format!("{exe} {args}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+            let online = stdout.contains("nlm: connectivity=0x40 internet=1 connected=1");
+            let offline = stdout.contains("nlm: connectivity=0x0 internet=0 connected=0");
+            assert!(online || offline, "{context}");
+            let metered = args == "metered";
+            let (cost, hint_cost) = match (online, metered) {
+                (false, _) => (0, 0),
+                (true, false) => (1, 1),
+                (true, true) => (2, 2),
+            };
+            assert!(stdout.contains(&format!("cost: {cost}\n")), "{context}");
+            let level = if online { 3 } else { 1 };
+            assert!(stdout.contains(&format!("hint: level={level} cost={hint_cost} over=0 roaming=0")), "{context}");
+            assert!(stdout.contains(&format!("alive: {0} flags={0}", u8::from(online))), "{context}");
+            assert!(stdout.contains(&format!("wininet: {} flags={}", u8::from(online), if online { 2 } else { 32 })), "{context}");
+            if online {
+                assert!(stdout.contains(&format!("network: Network connections=1 cost={cost}")), "{context}");
+            }
+            if args.contains("flip") {
+                assert!(stdout.contains("listening") && stdout.contains("done"), "{context}");
+                if online {
+                    // Told once each, after the switch.
+                    assert_eq!(stdout.matches("event: cost=2\n").count(), 1, "{context}");
+                    assert_eq!(stdout.matches("event: hint level=3 cost=2 over=0 roaming=0").count(), 1, "{context}");
+                    assert!(!stdout.contains("event: connectivity"), "the connectivity did not change\n{context}");
+                    assert!(!stdout.contains("wrong context"), "{context}");
+                }
+            }
+            assert!(stdout.contains("guest exited with status 0x00000000"), "{context}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&drive);
+}
