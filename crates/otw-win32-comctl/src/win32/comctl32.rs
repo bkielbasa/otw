@@ -1925,7 +1925,8 @@ fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], 
     let mut texts = if titles { title_texts(layout, font) } else { Vec::new() };
     for (row, item) in shown.iter().enumerate() {
         for index in 0..layout.columns.len().max(1) {
-            texts.extend(cell_text(layout, font, row as i32, item, index, focused, None));
+            let highlighted = index == 0 && focused && item.state & LVIS_SELECTED != 0;
+            texts.extend(cell_text(layout, font, row as i32, item, index, highlighted, None));
         }
     }
     texts
@@ -1949,24 +1950,24 @@ fn title_texts(layout: &ReportLayout<'_>, font: &ListFont) -> Vec<ListText> {
 
 /// Row `row`'s text in column `sub` (the label in the first, #525), in
 /// `font`, cut with an ellipsis to its cell and placed by its column's
-/// format (#605, #606); in `colour`, else the window's text colour (a
-/// selected label in the list's focus: the highlight's).
-fn cell_text(layout: &ReportLayout<'_>, font: &ListFont, row: i32, item: &ListItem, sub: usize, focused: bool, colour: Option<u32>) -> Option<ListText> {
+/// format (#605, #606); in `colour`, else the window's text colour; in
+/// the highlight's when `highlighted` (a selected label in the list's
+/// focus, each cell of a full-row-select row, #620).
+fn cell_text(layout: &ReportLayout<'_>, font: &ListFont, row: i32, item: &ListItem, sub: usize, highlighted: bool, colour: Option<u32>) -> Option<ListText> {
     use crate::win32::{gdi::sys_color, gfx::Rect};
     let row_height = layout.row_height;
+    let color = if highlighted { sys_color(14) } else { colour.unwrap_or(sys_color(8)) };
     if sub == 0 {
         let label = item.texts.first().cloned().unwrap_or_default();
         let rects = layout.item(row, font.width(&label));
         let y = rects.bounds.top;
-        let selected = item.state & LVIS_SELECTED != 0;
-        let color = if selected && focused { sys_color(14) } else { colour.unwrap_or(sys_color(8)) };
         let clip = Rect::new(rects.label.left, y, (layout.first_end() - 2).min(layout.list_width), y + row_height);
         let at = rects.label.left + 2;
         return Some(ListText { x: at, y: font.text_top(y, row_height), text: font.fit(&label, clip.right - at), clip, color });
     }
     let text = item.texts.get(sub)?;
     let (at, text, clip) = layout.subitem_text(font, row, sub, text)?;
-    Some(ListText { x: at, y: font.text_top(clip.top, row_height), text, clip, color: colour.unwrap_or(sys_color(8)) })
+    Some(ListText { x: at, y: font.text_top(clip.top, row_height), text, clip, color })
 }
 
 /// An icon view (LVS_ICON, LVS_SMALLICON, LVS_LIST): each item in its
@@ -2000,6 +2001,7 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
         shown.push((index, label, layout.item(index, widths[index]), state, lparams.get(index).copied().unwrap_or(0), image));
     }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    let show_always = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SHOWSELALWAYS != 0);
     let (background, list_colours) = with_list(ctx, hwnd, |list| (list.bk_colour, (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT))));
     let client = Rect::new(0, 0, width, height);
     {
@@ -2014,14 +2016,18 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let flags = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, client, (0, 0, 0), 0));
     if flags & CDRF_SKIPDEFAULT == 0 {
         for (index, label, rects, state, lparam, image) in &shown {
-            let selected = state & LVIS_SELECTED != 0;
+            let mut selected = state & LVIS_SELECTED != 0;
             let cd_state = if selected { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 };
             let spec = (*index as u32, cd_state, *lparam);
             let item_flags = match &draw {
                 Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => {
                     d.reset(memory);
                     dc_font_colour(ctx, hdc, Some((font.handle(), sys_color(8))));
-                    d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0)
+                    let answer = d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0);
+                    // CDIS_SELECTED cleared by the parent: no highlight
+                    // (#620).
+                    selected = d.state(memory) & CDIS_SELECTED != 0;
+                    answer
                 }
                 _ => 0,
             };
@@ -2040,8 +2046,8 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
                     if let Some(image) = image {
                         paint_image(p, rects.icon.left, rects.icon.top, image);
                     }
-                    if selected {
-                        p.fill(rects.label, if focused { sys_color(13) } else { sys_color(15) });
+                    if let Some(colour) = selection_colour(focused, show_always).filter(|_| selected) {
+                        p.fill(rects.label, colour);
                     } else if let Some(colour) = text_bk {
                         p.fill(rects.label, colour);
                     }
@@ -2148,6 +2154,11 @@ impl ListDraw {
         user::send(ctx, memory, self.parent, WM_NOTIFY, self.id, self.block)
     }
 
+    /// The item's state (CDIS_*) as the parent left it (#620).
+    fn state(&self, memory: &mut dyn GuestMemory) -> u32 {
+        self.view(memory).get32(memory, crate::win32::header::NMCD_STATE)
+    }
+
     /// The text and text background colours as they are now (COLORREFs).
     fn colours(&self, memory: &mut dyn GuestMemory) -> (u32, u32) {
         let view = self.view(memory);
@@ -2165,6 +2176,30 @@ const CDDS_ITEM: u32 = crate::win32::header::CDDS_ITEM;
 /// CLR_DEFAULT (the list's own).
 fn custom_colour(colorref: u32) -> Option<u32> {
     (colorref & 0xFF00_0000 == 0).then(|| crate::win32::gfx::colorref_to_rgb(colorref))
+}
+
+/// The list shows its selection when it has not the focus too.
+const LVS_SHOWSELALWAYS: u32 = 0x8;
+
+/// What a selected item is highlighted with (#620): the highlight colour
+/// when the list has the focus; else the button face's with
+/// LVS_SHOWSELALWAYS, nothing without, as Windows draws it.
+fn selection_colour(focused: bool, show_always: bool) -> Option<u32> {
+    use crate::win32::gdi::sys_color;
+    if focused {
+        Some(sys_color(13))
+    } else {
+        show_always.then(|| sys_color(15))
+    }
+}
+
+/// What a report view's cell of a row is highlighted with, if anything
+/// (#620): a selected row's label (`first`), and with
+/// LVS_EX_FULLROWSELECT each of its cells (`selection_colour`).
+/// `selected` is the row's CDIS_SELECTED as the parent's custom drawing
+/// left it.
+fn row_highlight(first: bool, full_row: bool, selected: bool, focused: bool, show_always: bool) -> Option<u32> {
+    if selected && (first || full_row) { selection_colour(focused, show_always) } else { None }
 }
 
 /// The report view: the column titles of a list without its header
@@ -2259,7 +2294,8 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         draw_texts(ctx, memory, hwnd, hdc, &font, &title_texts(&layout, &font));
     }
     let draw = ListDraw::begin(ctx, memory, hwnd, hdc);
-    let list_colours = with_list(ctx, hwnd, |list| (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)));
+    let show_always = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & LVS_SHOWSELALWAYS != 0);
+    let (list_colours, full_row) = with_list(ctx, hwnd, |list| ((list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.ex_style & LVS_EX_FULLROWSELECT != 0));
     let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u32), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
     let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
     if flags & CDRF_SKIPDEFAULT == 0 {
@@ -2268,12 +2304,16 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let label = item.texts.first().map_or(&[][..], |t| t);
             let rects = layout.item(row as i32, font.width(label));
             let state = if item.state & LVIS_SELECTED != 0 { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 };
-            let spec = (index as u32, state, item.lparam);
+            let mut spec = (index as u32, state, item.lparam);
             let item_flags = match &draw {
                 Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => {
                     d.reset(memory);
                     dc_font_colour(ctx, hdc, Some((font.handle(), sys_color(8))));
-                    d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0)
+                    let answer = d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0);
+                    // The state as the parent left it: one clearing
+                    // CDIS_SELECTED keeps its own colours (#620).
+                    spec.1 = d.state(memory);
+                    answer
                 }
                 _ => 0,
             };
@@ -2286,6 +2326,7 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 let sub_flags = match &draw {
                     Some(d) if item_flags & CDRF_NOTIFYSUBITEMDRAW != 0 => {
                         let flags = d.ask(ctx, memory, CDDS_ITEMPREPAINT | CDDS_SUBITEM, cell, spec, sub as u32);
+                        spec.1 = d.state(memory);
                         if flags & CDRF_NEWFONT != 0 {
                             cell_font = ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0);
                         }
@@ -2305,14 +2346,21 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 };
                 let (text, text_bk) = (custom_colour(text), custom_colour(text_bk));
                 // The first column's cell: the checkbox, the image, the
-                // label highlighted when selected.
+                // label highlighted when selected (its text; with
+                // LVS_EX_FULLROWSELECT the rest of the row too, #620).
                 let first = sub == 0;
                 let rects = layout.item(row as i32, cell_font.width(label));
+                let selected = spec.1 & CDIS_SELECTED != 0;
+                let highlight = row_highlight(first, full_row, selected, focused, show_always);
+                let label_cell = Rect::new(rects.label.left, cell.top, cell.right, cell.bottom);
                 {
                     let mut shared = ctx.shared.borrow_mut();
                     user::with_painter(&mut shared, hwnd, true, |p| {
                         if let Some(colour) = text_bk {
-                            p.fill(if first { Rect::new(rects.label.left, cell.top, cell.right, cell.bottom) } else { cell }, colour);
+                            p.fill(if first { label_cell } else { cell }, colour);
+                        }
+                        if let Some(colour) = highlight {
+                            p.fill(if !first { cell } else if full_row { label_cell } else { rects.text }, colour);
                         }
                         if !first {
                             return;
@@ -2324,12 +2372,10 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                         if let (Some((_, ih)), Some(Some(image))) = (layout.image, row_images.get(row)) {
                             paint_image(p, rects.icon.left, y + (row_height - ih) / 2, image);
                         }
-                        if item.state & LVIS_SELECTED != 0 {
-                            p.fill(rects.text, if focused { sys_color(13) } else { sys_color(15) });
-                        }
                     });
                 }
-                if let Some(text) = cell_text(&layout, &cell_font, row as i32, item, sub, focused, text) {
+                let highlighted = highlight.is_some() && focused;
+                if let Some(text) = cell_text(&layout, &cell_font, row as i32, item, sub, highlighted, text) {
                     draw_texts(ctx, memory, hwnd, hdc, &cell_font, &[text]);
                 }
                 if sub_flags & CDRF_NOTIFYPOSTPAINT != 0 {
@@ -4168,6 +4214,9 @@ mod tests {
         draw_skips: Vec<(u32, i32, u32)>,
         /// HDN_GETDISPINFO's answer: the text, image and mask flags added.
         dispinfo: (String, i32, u32),
+        /// NM_CUSTOMDRAW: the uItemState the parent leaves at a stage
+        /// (#620).
+        draw_states: std::collections::HashMap<u32, u32>,
         /// The WM_DRAWITEMs seen: CtlType, CtlID, itemID, itemState,
         /// hwndItem, rcItem, itemData.
         drawn: Vec<(u32, u32, u32, u32, u32, crate::win32::gfx::Rect, u32)>,
@@ -4175,7 +4224,7 @@ mod tests {
 
     impl Program {
         fn new(ptr_size: u32) -> Self {
-            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new() }
+            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default() }
         }
 
         /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -4241,6 +4290,9 @@ mod tests {
                     if let Some(&(text, back)) = self.draw_colours.get(&(stage, sub)) {
                         lv.set(self, NMLV_TEXT, text);
                         lv.set(self, NMLV_TEXTBK, back);
+                    }
+                    if let Some(&state) = self.draw_states.get(&stage) {
+                        view.set(self, NMCD_STATE, state);
                     }
                     let skip = if self.draw_skips.contains(&(stage, item, sub)) { crate::win32::header::CDRF_SKIPDEFAULT } else { 0 };
                     return Some(self.draw_answers.get(&stage).copied().unwrap_or(0) | skip);
@@ -5363,6 +5415,97 @@ mod tests {
                 .chain((0..2).map(|i| lv_cd(CDDS_ITEMPREPAINT, i, (bounds[i as usize].left, bounds[i as usize].top, bounds[i as usize].right, bounds[i as usize].bottom), 0, 0x50 + i as u32, None)))
                 .collect();
             assert_eq!(seen, expected, "{ptr_size}");
+        }
+    }
+
+    /// #620: a selected row is highlighted behind its label; with
+    /// LVS_EX_FULLROWSELECT across the row, every cell in the highlight
+    /// and its text in the highlight's text colour (WinForms'
+    /// FullRowSelect); a parent clearing CDIS_SELECTED at
+    /// CDDS_ITEMPREPAINT (or a subitem's) gets no highlight, as on
+    /// Windows. Both layouts.
+    #[test]
+    fn a_full_row_select_list_highlights_the_whole_row() {
+        use crate::win32::gdi::sys_color;
+        use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One", "Two"]);
+            with_list(&ctx, list, |l| {
+                let mut item = l.items.get(1).unwrap();
+                item.set_text(1, Some(b"34".to_vec()));
+                *l.items.kept_mut(1).unwrap() = item;
+                l.items.set_state(1, LVIS_SELECTED);
+            });
+            ctx.shared.borrow_mut().gui.focus_hwnd = list;
+            let (h, r) = (ListFont::of(&ctx, list).header_height(), row_height(&ctx, list));
+            let (row0, row1) = (h + 1, h + r + 1);
+            let highlight_ink = |x0: i32, x1: i32, y: i32| (x0..x1).any(|x| (y..y + r - 2).any(|y| list_pixel(&ctx, list, x, y) == sys_color(14)));
+            // Without: the label's text only.
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(list_pixel(&ctx, list, 4, row1), sys_color(13), "{ptr_size}: the label");
+            assert_ne!(list_pixel(&ctx, list, 95, row1), sys_color(13), "{ptr_size}: not past its text");
+            assert_ne!(list_pixel(&ctx, list, 150, row1), sys_color(13), "nor the next cell");
+            // With: the whole row, its texts in the highlight's colour.
+            listview_proc(&ctx, &mut program, list, 0x1036, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            for x in [4, 95, 101, 150, 158] {
+                assert_eq!(list_pixel(&ctx, list, x, row1), sys_color(13), "{ptr_size}: ({x}) in the row");
+            }
+            assert!(highlight_ink(100, 160, h + r), "the subitem's text in the highlight's colour");
+            assert_ne!(list_pixel(&ctx, list, 150, row0), sys_color(13), "not the row not selected");
+            assert_ne!(list_pixel(&ctx, list, 200, row1), sys_color(13), "not past the columns");
+            // Not focused: none, or the row in the button face with
+            // LVS_SHOWSELALWAYS (WinForms' HideSelection false).
+            ctx.shared.borrow_mut().gui.focus_hwnd = 0;
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(list_pixel(&ctx, list, 150, row1), sys_color(5), "{ptr_size}: unfocused");
+            ctx.shared.borrow_mut().gui.window_mut(list).unwrap().style |= LVS_SHOWSELALWAYS;
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(list_pixel(&ctx, list, 150, row1), sys_color(15), "{ptr_size}: LVS_SHOWSELALWAYS");
+            ctx.shared.borrow_mut().gui.focus_hwnd = list;
+            // Custom-drawn, CDIS_SELECTED cleared: the parent's colours.
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+            program.draw_states.insert(CDDS_ITEMPREPAINT, 0);
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            for x in [4, 95, 150] {
+                assert_ne!(list_pixel(&ctx, list, x, row1), sys_color(13), "{ptr_size}: ({x}) not highlighted");
+            }
+            let window_ink = (100..160).any(|x| (h + r..h + 2 * r - 2).any(|y| list_pixel(&ctx, list, x, y) == sys_color(8)));
+            assert!(window_ink, "the subitem's text in the window's text colour");
+            // Cleared at the subitem stage: that cell and the ones after.
+            program.draw_states.clear();
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, CDRF_NOTIFYSUBITEMDRAW);
+            program.draw_states.insert(CDDS_ITEMPREPAINT | CDDS_SUBITEM, 0);
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_ne!(list_pixel(&ctx, list, 150, row1), sys_color(13), "{ptr_size}: the subitem");
+            // Told the selection still: highlighted as before.
+            program.draw_states.clear();
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(list_pixel(&ctx, list, 150, row1), sys_color(13), "{ptr_size}: CDIS_SELECTED kept");
+        }
+    }
+
+    /// #620: an icon view's item whose CDIS_SELECTED the parent clears
+    /// is drawn unselected. Both layouts.
+    #[test]
+    fn an_icon_views_parent_may_clear_the_selection_it_draws() {
+        use crate::win32::gdi::sys_color;
+        use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_LIST);
+            fill(&ctx, &mut program, list, &[], &["One"]);
+            with_list(&ctx, list, |l| l.items.set_state(0, LVIS_SELECTED));
+            ctx.shared.borrow_mut().gui.focus_hwnd = list;
+            let _ = program.write_u32(0x7_5000, LVIR_LABEL);
+            listview_proc(&ctx, &mut program, list, 0x100E, 0, 0x7_5000);
+            let label = crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap();
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(list_pixel(&ctx, list, label.left + 1, label.top + 1), sys_color(13), "{ptr_size}");
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+            program.draw_states.insert(CDDS_ITEMPREPAINT, 0);
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_ne!(list_pixel(&ctx, list, label.left + 1, label.top + 1), sys_color(13), "{ptr_size}");
         }
     }
 
