@@ -89,7 +89,25 @@ pub unsafe fn crash_screen(info: &crate::BootInfo, lines: &[alloc::string::Strin
 }
 
 /// The crash screen's margin, in unscaled pixels.
-const MARGIN: usize = 12;
+pub const MARGIN: usize = 12;
+
+/// The crash screen's QR code (#485): dark modules on a light square at
+/// `place` (`otw_vm::kernel::crash::qr_place`).
+pub unsafe fn crash_qr(info: &crate::BootInfo, code: &otw_vm::kernel::crash::qr::QrCode, place: &otw_vm::kernel::crash::QrPlace) {
+    let (light, dark) = (0x00FF_FFFFu32, 0u32);
+    for py in 0..place.side {
+        for px in 0..place.side {
+            let (x, y) = (place.x + px, place.y + py);
+            if x >= info.width || y >= info.height {
+                continue;
+            }
+            // The four-module border is light.
+            let (mx, my) = ((px / place.module).wrapping_sub(4), (py / place.module).wrapping_sub(4));
+            let colour = if code.dark(mx, my) { dark } else { light };
+            *info.framebuffer.add(y * info.stride + x) = colour;
+        }
+    }
+}
 
 /// The crash screen's scale for a screen of `width` by `height` pixels,
 /// and the characters it then holds across and down.

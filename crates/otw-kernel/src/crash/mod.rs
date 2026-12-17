@@ -8,7 +8,9 @@
 //! - [`LogRing`]: the last lines of the kernel's log, kept in memory;
 //! - [`Report`]: the report itself, as text for the file and as lines for
 //!   the screen;
-//! - [`saved`]: the report's file on the EFI system partition.
+//! - [`saved`]: the report's file on the EFI system partition;
+//! - [`short`]: the report's short form, for the crash screen's QR code
+//!   ([`qr`]) and the line under it (#485).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -18,7 +20,9 @@ use crate::platform::prelude::*;
 use core::fmt::Write;
 
 pub mod demangle;
+pub mod qr;
 pub mod saved;
+pub mod short;
 pub mod unwind;
 
 /// The function names of one kernel build: (RVA, name), sorted.
@@ -223,7 +227,15 @@ impl Report {
     /// as much of the stack as fits, the log's last lines in what is
     /// left, and `footer` at the bottom.
     pub fn screen_lines(&self, columns: usize, rows: usize, footer: &[String]) -> Vec<String> {
-        let columns = columns.max(20);
+        self.screen_lines_beside(columns, rows, footer, 0)
+    }
+
+    /// [`Report::screen_lines`] with `beside` columns on the right kept
+    /// free above the footer (the QR code is there, #485): the footer
+    /// alone has the whole width.
+    pub fn screen_lines_beside(&self, columns: usize, rows: usize, footer: &[String], beside: usize) -> Vec<String> {
+        let full = columns.max(20);
+        let columns = columns.saturating_sub(beside).max(20);
         let cut = |line: &str| -> String { line.chars().take(columns).collect() };
         let mut head = vec![String::from("OTW has stopped."), String::new()];
         let reason: Vec<char> = self.reason.chars().collect();
@@ -262,7 +274,7 @@ impl Report {
         while lines.len() < rows.saturating_sub(footer.len()) {
             lines.push(String::new());
         }
-        lines.extend(footer.iter().map(|line| cut(line)));
+        lines.extend(footer.iter().map(|line| line.chars().take(full).collect::<String>()));
         lines
     }
 }
@@ -276,6 +288,51 @@ pub fn offer(report: &str) -> (String, String, Vec<String>) {
         "OTW stopped unexpectedly the last time it ran.\n\nReason: {reason}\n\nThe report was saved as C:\\OTW\\CRASH.TXT (and EFI\\OTW\\CRASH.TXT on the boot partition). Do you want to see it?"
     );
     (String::from("OTW stopped unexpectedly"), text, vec![String::from("OTW"), String::from("CRASH.TXT")])
+}
+
+/// Where the crash screen draws its QR code (#485), in pixels: the top
+/// right corner, `module` pixels a module, with the four-module light
+/// border the code needs; and how many text columns (of 6 * `scale`
+/// pixels) that leaves free beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QrPlace {
+    /// The light square's top left corner and its side.
+    pub x: usize,
+    pub y: usize,
+    pub side: usize,
+    pub module: usize,
+    /// Text columns the square and a gap take.
+    pub columns: usize,
+}
+
+/// The QR code's place on a crash screen of `width` by `height` pixels
+/// at `scale` (`margin` unscaled pixels round the text), for a code of
+/// `size` modules: 3 pixels a module at scale 1, 6 at scale 2 (a phone
+/// reads it off the screen; a screenshot decodes). None when it would
+/// leave less than 60 columns of text beside it or not fit down.
+pub fn qr_place(width: usize, height: usize, scale: usize, margin: usize, size: usize) -> Option<QrPlace> {
+    let module = 3 * scale.max(1);
+    let side = (size + 8) * module;
+    let x = width.checked_sub(margin * scale + side)?;
+    let y = margin * scale;
+    if y + side > height {
+        return None;
+    }
+    let column = 6 * scale.max(1);
+    let columns = (side + 2 * column).div_ceil(column);
+    let text_columns = (width / scale.max(1)).saturating_sub(2 * margin) / 6;
+    (text_columns >= columns + 60).then_some(QrPlace { x, y, side, module, columns })
+}
+
+/// The lines under the crash screen's text that give the short form
+/// (`short`, #485) to type when the QR code cannot be read, wrapped at
+/// `columns`.
+pub fn short_lines(short: &str, columns: usize) -> Vec<String> {
+    let columns = columns.max(20);
+    let mut lines = vec![String::from("To report it: scan the code, or send this line (github.com/bkielbasa/otw/issues):")];
+    let chars: Vec<char> = short.chars().collect();
+    lines.extend(chars.chunks(columns).map(|chunk| chunk.iter().collect::<String>()));
+    lines
 }
 
 /// The x64 registers of a CPU exception's frame, by name, for a report.
@@ -398,5 +455,37 @@ mod tests {
         assert_eq!(small.len(), 12);
         assert_eq!(small[2], "panicked at baremetal/src/desktop.rs:10:");
         assert_eq!(&small[10..], &footer[..]);
+    }
+
+    #[test]
+    fn the_qr_code_goes_top_right_and_says_how_many_columns_it_takes() {
+        // 1024x768 at scale 1, a version 9 code (53 modules).
+        let place = qr_place(1024, 768, 1, 12, 53).unwrap();
+        assert_eq!(place, QrPlace { x: 1024 - 12 - 183, y: 12, side: 183, module: 3, columns: 33 });
+        // 1920x1080 at scale 2: twice the size, the same columns.
+        let place = qr_place(1920, 1080, 2, 12, 53).unwrap();
+        assert_eq!((place.x, place.y, place.side, place.module, place.columns), (1920 - 24 - 366, 24, 366, 6, 33));
+        // Too narrow or too low a screen: no code.
+        assert_eq!(qr_place(500, 768, 1, 12, 53), None);
+        assert_eq!(qr_place(1024, 150, 1, 12, 53), None);
+    }
+
+    #[test]
+    fn the_short_form_is_wrapped_under_a_line_that_says_what_it_is() {
+        let lines = short_lines(&"a".repeat(50), 20);
+        assert!(lines[0].starts_with("To report it: scan the code"));
+        assert_eq!(&lines[1..], &["a".repeat(20), "a".repeat(20), "a".repeat(10)]);
+    }
+
+    #[test]
+    fn the_columns_beside_the_qr_code_are_left_free_above_the_footer() {
+        let footer = vec!["f".repeat(100)];
+        let lines = report().screen_lines_beside(100, 30, &footer, 40);
+        assert_eq!(lines.len(), 30);
+        assert!(lines[..29].iter().all(|line| line.chars().count() <= 60), "{lines:?}");
+        // The reason wraps at the narrower width.
+        assert_eq!(lines[2], "panicked at baremetal/src/desktop.rs:10:5: forced by OTW_TES");
+        assert_eq!(lines[29], footer[0]);
+        assert_eq!(report().screen_lines_beside(100, 30, &footer, 0), report().screen_lines(100, 30, &footer));
     }
 }

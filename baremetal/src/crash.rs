@@ -19,7 +19,9 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use otw_vm::kernel::crash::unwind::{self, Image, Peek};
-use otw_vm::kernel::crash::{saved, LogRing, Report, Symbols};
+use otw_vm::kernel::crash::qr::{Ecc, QrCode};
+use otw_vm::kernel::crash::short::Short;
+use otw_vm::kernel::crash::{self, saved, LogRing, Report, Symbols};
 
 use crate::disk::Disk;
 use crate::log;
@@ -218,6 +220,7 @@ pub fn stop(reason: &str, at: Where, last_line: &str) -> bool {
     let image = image();
     let (frames, registers) = image.as_ref().map(|image| walk(image, &at)).unwrap_or_default();
     let symbols = SYMBOLS.try_lock();
+    let build = image.as_ref().map_or(0, |i| i.timestamp);
     let base = image.map_or(0, |i| i.base);
     let report = Report {
         reason: String::from(reason),
@@ -232,7 +235,13 @@ pub fn stop(reason: &str, at: Where, last_line: &str) -> bool {
         log: unsafe { (*core::ptr::addr_of!(RING)).tail(40) },
     };
     drop(symbols);
-    let text = report.text();
+    // The short form, for the QR code and the line under it (#485).
+    let arch = if cfg!(target_arch = "aarch64") { "a64" } else { "x64" };
+    let short = Short::of(&report, build, arch).text();
+    let mut text = report.text();
+    text.push_str("\nTo report it, send this line (otw-disk crash-stack names its frames):\n  ");
+    text.push_str(&short);
+    text.push('\n');
     for line in text.lines() {
         log!("{line}");
     }
@@ -245,7 +254,7 @@ pub fn stop(reason: &str, at: Where, last_line: &str) -> bool {
         }),
         String::from(last_line),
     ];
-    draw(&report, &footer);
+    draw(&report, &footer, &short);
     true
 }
 
@@ -270,7 +279,7 @@ fn save(text: &str) -> bool {
     disk.flush_stopped().is_ok()
 }
 
-fn draw(report: &Report, footer: &[String]) {
+fn draw(report: &Report, footer: &[String], short: &str) {
     let info = crate::BOOT_INFO.load(Ordering::SeqCst);
     if info.is_null() {
         return;
@@ -284,8 +293,17 @@ fn draw(report: &Report, footer: &[String]) {
         now.bgr = screen.bgr;
     }
     let (scale, columns, rows) = crate::screen::crash_layout(now.width, now.height);
-    let lines = report.screen_lines(columns, rows, footer);
+    // The QR code top right, the text beside it, the short form above
+    // the footer (#485).
+    let code = QrCode::encode(short.as_bytes(), Ecc::Medium);
+    let place = code.as_ref().and_then(|code| crash::qr_place(now.width, now.height, scale, crate::screen::MARGIN, code.size));
+    let mut below = crash::short_lines(short, columns);
+    below.extend(footer.iter().cloned());
+    let lines = report.screen_lines_beside(columns, rows, &below, place.map_or(0, |p| p.columns));
     unsafe { crate::screen::crash_screen(&now, &lines, scale) };
+    if let (Some(code), Some(place)) = (code, place) {
+        unsafe { crate::screen::crash_qr(&now, &code, &place) };
+    }
 }
 
 /// Stop the kernel on purpose (a kernel built with `OTW_TEST_PANIC`):

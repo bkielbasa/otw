@@ -162,6 +162,7 @@ const USAGE: &str = "usage: otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIR
        otw-disk check IMAGE LABEL
        otw-disk link FILE TARGET [DESCRIPTION [ARGUMENTS]]
        otw-disk symbols MAP OUT
+       otw-disk crash-stack MAP|SYMBOLS SHORT-REPORT
        otw-disk cat IMAGE LABEL PATH";
 
 /// The volume in partition `label` of `image`.
@@ -267,6 +268,20 @@ fn run(args: &[String]) -> Result<String, String> {
             let symbols = otw_vm::kernel::crash::Symbols::from_map(&text).ok_or_else(|| format!("{map}: not a linker map"))?;
             std::fs::write(out, symbols.text()).map_err(|e| format!("{out}: {e}"))?;
             Ok(format!("{out}: {} function names of build {:08x}", symbols.entries.len(), symbols.timestamp))
+        }
+        [command, symbols, short] if command == "crash-stack" => {
+            // The crash screen's short form (its QR code or the line under
+            // it, #485) as the named stack, with the build's map or
+            // symbol file.
+            let text = std::fs::read_to_string(symbols).map_err(|e| format!("{symbols}: {e}"))?;
+            let symbols = if text.starts_with("OTW-SYMBOLS ") {
+                otw_vm::kernel::crash::Symbols::parse(&text)
+            } else {
+                otw_vm::kernel::crash::Symbols::from_map(&text)
+            }
+            .ok_or_else(|| format!("{symbols}: neither a linker map nor a symbol file"))?;
+            let short = otw_vm::kernel::crash::short::Short::parse(short).ok_or("not a crash report's short form (or its checksum is wrong)")?;
+            Ok(short.named(Some(&symbols)).trim_end().to_string())
         }
         [command, image, label, mib] if command == "grow" => {
             let mib = megabytes(mib)?;
@@ -425,5 +440,20 @@ mod tests {
         let said = run(&["symbols".to_string(), map.to_string_lossy().into(), out.to_string_lossy().into()]).unwrap();
         assert!(said.ends_with("1 function names of build 12cea600"), "{said}");
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "OTW-SYMBOLS 12cea600\n2000 otw_kernel::fatal\n");
+        // The crash screen's short form, named with the map or the
+        // symbol file (#485).
+        let report = otw_vm::kernel::crash::Report {
+            reason: "forced".into(),
+            version: "0.4.0".into(),
+            frames: otw_vm::kernel::crash::Report::name_frames(&[0x1_4000_2010], 0x1_4000_0000, None),
+            image_base: 0x1_4000_0000,
+            ..Default::default()
+        };
+        let short = otw_vm::kernel::crash::short::Short::of(&report, 0x12CE_A600, "x64").text();
+        for file in [&map, &out] {
+            let said = run(&["crash-stack".to_string(), file.to_string_lossy().into(), short.clone()]).unwrap();
+            assert!(said.ends_with("Stack:\n  #0  otw-kernel.efi+0x2010 otw_kernel::fatal+0x10"), "{said}");
+        }
+        assert!(run(&["crash-stack".to_string(), out.to_string_lossy().into(), "OTW1|garbage".into()]).is_err());
     }
 }

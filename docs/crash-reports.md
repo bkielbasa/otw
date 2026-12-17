@@ -30,6 +30,24 @@ The other CPUs halt at their next interrupt.
   `C:\OTW\CRASH.TXT`, marks it shown, and asks on the desktop whether to
   open it (Notepad). Format: `otw_vm::kernel::crash::saved`.
 - **Reading it from an image:** `otw-disk cat IMAGE OTW EFI/OTW/CRASH.TXT`.
+- **To report it (#485).** The crash screen shows a QR code in its top
+  right corner (black on a white square, 3 pixels a module at 1024x768,
+  6 at 1920x1080) and, above the footer, the same text as a line to
+  type: the report's short form,
+  `OTW1|<version>|<arch>|<build>|<frames>|<reason>|<CRC-32>`
+  (`otw_vm::kernel::crash::short`): OTW's version, `x64` or `a64`, the
+  kernel image's TimeDateStamp, the stack as the kernel image's RVAs
+  (hex, `.`-separated, `-` for an address outside it, a final `+` when
+  frames were left out), the reason (printable ASCII), and a checksum.
+  Nothing in it names the user or the machine. It is at most 180 bytes
+  (the outer frames go first, down to eight, then the reason is cut),
+  which a version 9 code (53 modules) holds at level M. The QR encoder
+  is OTW's own (`otw_vm::kernel::crash::qr`: byte mode, versions 1-40,
+  levels L/M/Q/H, the mask by the standard's penalty), tested module
+  for module against codes python-qrcode made. CRASH.TXT ends with the
+  line too. `otw-disk crash-stack MAP|KERNEL.SYM 'OTW1|...'` turns it
+  back into the named stack with the build's linker map (or symbol
+  file): it says so when they are another build's.
 - **Testing:** a kernel built with `OTW_TEST_PANIC=panic` (or `fault`, a
   CPU exception) stops 8 seconds after its start, unless the start found a
   report (so the start after it shows the report).
