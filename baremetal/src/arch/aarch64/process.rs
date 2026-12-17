@@ -271,6 +271,12 @@ impl ArchProcess for Arch {
         regs.q = caller.q;
         regs.fpcr = caller.fpcr;
         regs.fpsr = caller.fpsr;
+        // X19-X28 and FP as the caller had them, as Windows' code calling
+        // back leaves them: a frame above the callback that unwinds through
+        // its frame pointer finds it (#560, as x64's #541).
+        let mut full = Self::to_full_registers(&regs);
+        otw_vm::kernel::levels::inherit_nonvolatile_arm64(&mut full, &from);
+        Self::from_full_registers(&mut regs, &full, 0, false);
         for (i, &value) in args.iter().take(8).enumerate() {
             regs.x[i] = value;
         }

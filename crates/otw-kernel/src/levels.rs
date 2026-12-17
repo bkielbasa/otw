@@ -77,6 +77,21 @@ pub fn inherit_nonvolatile(callback: &mut crate::memory::FullRegisters, caller: 
     }
 }
 
+/// ARM64: the caller's nonvolatile registers a callback starts with, as
+/// [`inherit_nonvolatile`] for x64: X19-X28 and the frame pointer X29
+/// (AAPCS64's callee-saved general registers) and D8-D15, the low halves
+/// of V8-V15. X18 is the thread's TEB and LR the callback's own return
+/// (the sentinel); the caller's LR is in the level's frame record
+/// ([`arm64_level_record`]). Bare metal's runner started each callback
+/// with X19-X29 zeroed: a frame above it that unwinds through its frame
+/// pointer (`mov sp, fp` in its epilogue) was unwound from FP 0 (#560).
+pub fn inherit_nonvolatile_arm64(callback: &mut crate::memory::FullRegisters, caller: &crate::memory::FullRegisters) {
+    callback.arm64_x[19..=29].copy_from_slice(&caller.arm64_x[19..=29]);
+    for index in 8..16 {
+        callback.v[index][..8].copy_from_slice(&caller.v[index][..8]);
+    }
+}
+
 /// ARM64: where the runner leaves the frame record of the call that made
 /// a callback, under the level's boundary `level` (the caller's stack
 /// pointer at the system call), as AAPCS64's {FP, LR} pair: the caller's
@@ -122,6 +137,38 @@ mod tests {
         inherit_nonvolatile(&mut callback, &caller, false);
         assert_eq!(callback.gpr[..8], [0, 0, 0, 0x103, 0, 0x105, 0x106, 0x107]);
         assert_eq!(callback.gpr[12], 0);
+    }
+
+    #[test]
+    fn an_arm64_callback_starts_with_its_callers_x19_to_fp_and_d8_to_d15() {
+        let mut caller = FullRegisters::default();
+        for (index, value) in caller.arm64_x.iter_mut().enumerate() {
+            *value = 0x100 + index as u64;
+        }
+        for (index, value) in caller.v.iter_mut().enumerate() {
+            *value = [index as u8 | 0x80; 16];
+        }
+        // The callback's own: X0-X7 its arguments, X18 the TEB, LR the
+        // sentinel, SP its stack.
+        let mut callback = FullRegisters::default();
+        callback.arm64_x[0] = 0xA0;
+        callback.arm64_x[18] = 0x7FFD_E000;
+        callback.arm64_x[30] = 0x7FFE_0000;
+        callback.arm64_sp = 0x5000;
+        inherit_nonvolatile_arm64(&mut callback, &caller);
+        let mut expected = [0u64; 31];
+        expected[0] = 0xA0;
+        expected[18] = 0x7FFD_E000;
+        for (index, value) in expected.iter_mut().enumerate().take(30).skip(19) {
+            *value = 0x100 + index as u64;
+        }
+        expected[30] = 0x7FFE_0000;
+        assert_eq!(callback.arm64_x, expected);
+        assert_eq!(callback.arm64_sp, 0x5000);
+        for index in 0..32 {
+            let low = if (8..16).contains(&index) { [index as u8 | 0x80; 8] } else { [0; 8] };
+            assert_eq!(callback.v[index], [low, [0; 8]].concat()[..], "V{index}");
+        }
     }
 
     #[test]
