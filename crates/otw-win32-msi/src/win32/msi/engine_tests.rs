@@ -324,3 +324,133 @@ fn the_cached_package_keeps_its_storages() {
     assert!(cached.raw_stream("cab1.cab").is_none());
     assert_eq!(cached.records("File").len(), 2);
 }
+
+/// A package with custom actions in the script (#673), as LibreOffice's:
+/// an immediate action sets the property named after each (its
+/// `CustomActionData`), then the deferred, rollback and commit DLL
+/// actions are scheduled; a later change to that property is not what
+/// the script holds.
+fn scripted_package() -> Vec<u8> {
+    use testing::{i, s};
+    testing::package_with(PRODUCT, "1.0", true, true, |tables, _| {
+        for (name, _, rows) in tables.iter_mut() {
+            match *name {
+                "CustomAction" => rows.extend([
+                    vec![s("SetDeferred"), i(51), s("RegDlls"), s("[APPDIR]a.dll;[APPDIR]b.dll")],
+                    vec![s("SetRollback"), i(51), s("UndoDlls"), s("undo [ProductName]")],
+                    vec![s("SetCommit"), i(51), s("Finish"), s("commit [ProductVersion]")],
+                    // Type 1 | msidbCustomActionTypeInScript (0x400),
+                    // with _Rollback (0x100) or _Commit (0x200).
+                    vec![s("RegDlls"), i(1 | 0x400), s("helper"), s("RegDLLs")],
+                    vec![s("UndoDlls"), i(1 | 0x500), s("helper"), s("UnregDLLs")],
+                    vec![s("Finish"), i(1 | 0x600), s("helper"), s("Finish")],
+                    vec![s("Later"), i(51), s("RegDlls"), s("changed later")],
+                    vec![s("Later2"), i(51), s("Finish"), s("changed later")],
+                ]),
+                "InstallExecuteSequence" => rows.extend(
+                    [("SetDeferred", 4100), ("SetRollback", 4101), ("SetCommit", 4102), ("UndoDlls", 4200), ("RegDlls", 4300), ("Finish", 4400), ("Later", 4500), ("Later2", 4501)]
+                        .iter()
+                        .map(|(a, n)| vec![s(a), s(""), i(*n)]),
+                ),
+                _ => {}
+            }
+        }
+    })
+}
+
+/// What each DLL action the session handed out saw of its session
+/// through `MsiGetProperty` and `MsiGetMode` (as `perform` answers both
+/// in-process calls and the custom action server's): its name, its
+/// CustomActionData, ProductCode, UserSID, ProductName, modes 16, 17, 18,
+/// and whether the product was registered by then.
+type Seen = (String, String, String, String, String, [u32; 3], bool);
+
+fn run_scripted(sys: &mut MemSystem, fail: &[&str]) -> (u32, Vec<Seen>, Session) {
+    use super::api::perform;
+    use super::server::Request;
+    let package = scripted_package();
+    sys.files.insert("c:\\windows\\installer\\s.msi".into(), package.clone());
+    let command = [("OTW_LocalPackage".to_string(), "C:\\WINDOWS\\Installer\\s.msi".to_string())];
+    let mut session = Session::new(Database::open(package).unwrap(), "C:\\pkg\\test.msi", &testing::system(), &command);
+    session.begin();
+    let mut seen = Vec::new();
+    let result = loop {
+        let step = match session.step(sys) {
+            Step::Custom { action, .. } => {
+                let ask = |session: &mut Session, name: &str| perform(session, Request::Property(name.into())).text();
+                let modes = [16, 17, 18].map(|m| perform(&mut session, Request::Mode(m)).number());
+                seen.push((
+                    action.clone(),
+                    ask(&mut session, "CustomActionData"),
+                    ask(&mut session, "ProductCode"),
+                    ask(&mut session, "UserSID"),
+                    ask(&mut session, "ProductName"),
+                    modes,
+                    products::is_installed(sys, PRODUCT),
+                ));
+                let code = if fail.contains(&action.as_str()) { ERROR_INSTALL_FAILURE } else { ERROR_SUCCESS };
+                session.custom_done(sys, &action, code, false)
+            }
+            step => step,
+        };
+        if let Step::Done(code) = step {
+            break code;
+        }
+    };
+    (result, seen, session)
+}
+
+/// A deferred action's CustomActionData is the property named after it
+/// as it was when the action was scheduled; it sees ProductCode and
+/// UserSID but no other property, and MSIRUNMODE_SCHEDULED. A commit
+/// action runs when InstallFinalize ends the script (the product
+/// registered), MSIRUNMODE_COMMIT; the rollback action does not run.
+/// After them, immediate code sees the session's properties again.
+#[test]
+fn custom_actions_in_the_script_see_their_custom_action_data() {
+    let mut sys = MemSystem::default();
+    let (result, seen, session) = run_scripted(&mut sys, &[]);
+    assert_eq!(result, ERROR_SUCCESS, "{:#?}", session.log);
+    let sid = "S-1-5-21-1-2-3-1000".to_string();
+    let own = |a: &str, data: &str, modes, registered| (a.to_string(), data.to_string(), PRODUCT.to_string(), sid.clone(), String::new(), modes, registered);
+    assert_eq!(
+        seen,
+        [own("RegDlls", "C:\\Test App\\a.dll;C:\\Test App\\b.dll", [1, 0, 0], false), own("Finish", "commit 1.0", [0, 0, 1], true)]
+    );
+    assert!(session.running.is_none());
+    assert_eq!(session.action_prop("ProductName"), "Test Runtime");
+    assert_eq!(session.action_prop("RegDlls"), "changed later");
+    assert!(!session.mode(16));
+}
+
+/// When the install fails, its rollback actions scheduled so far run,
+/// the last first, with their CustomActionData and MSIRUNMODE_ROLLBACK;
+/// commit actions do not, and the install's result is the failure's.
+#[test]
+fn a_failed_install_runs_its_rollback_actions() {
+    let mut sys = MemSystem::default();
+    let (result, seen, session) = run_scripted(&mut sys, &["RegDlls"]);
+    assert_eq!(result, ERROR_INSTALL_FAILURE);
+    let names: Vec<(&str, &str, [u32; 3])> = seen.iter().map(|s| (s.0.as_str(), s.1.as_str(), s.5)).collect();
+    assert_eq!(names, [("RegDlls", "C:\\Test App\\a.dll;C:\\Test App\\b.dll", [1, 0, 0]), ("UndoDlls", "undo Test Runtime", [0, 1, 0])]);
+    assert!(!products::is_installed(&mut sys, PRODUCT));
+    assert!(session.running.is_none());
+    // A rollback action that fails changes nothing: the result is the
+    // install's failure still.
+    let mut sys = MemSystem::default();
+    let (result, seen, _) = run_scripted(&mut sys, &["RegDlls", "UndoDlls"]);
+    assert_eq!((result, seen.len()), (ERROR_INSTALL_FAILURE, 2));
+}
+
+#[test]
+fn a_custom_action_type_says_when_it_runs() {
+    assert_eq!(Execution::of(1), Execution::Immediate);
+    assert_eq!(Execution::of(1 | 0x40 | 0x800), Execution::Immediate);
+    assert_eq!(Execution::of(1 | 0x400 | 0x800), Execution::Deferred);
+    // LibreOffice's reg_dlls and install_updateservice: 1 + Continue (64) +
+    // InScript (1024) + NoImpersonate (2048).
+    assert_eq!(Execution::of(3137), Execution::Deferred);
+    assert_eq!(Execution::of(1 | 0x500), Execution::Rollback);
+    assert_eq!(Execution::of(1 | 0x600), Execution::Commit);
+    assert_eq!(Execution::of(0x100 | 0x200), Execution::Immediate);
+}

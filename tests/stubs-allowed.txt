@@ -24,3 +24,9 @@ wer.dll!WerAddExcludedApplication
 USER32.dll!SetGestureConfig
 WS2_32.dll!WSACreateEvent
 ole32.dll!CoGetCurrentProcess
+
+# LibreOffice's installer (#673): its deferred reg_dlls runs regsvr32 on
+# spsupp_x86.dll and spsupp_x64.dll, whose DllRegisterServer imports
+# OLEAUT32's LoadTypeLib by ordinal; the registration fails, reg_dlls's
+# failures are ignored (type 3137) and the install finishes (#681).
+oleaut32.dll!#161

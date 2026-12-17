@@ -20,6 +20,12 @@
 //! - Custom actions: setting a property (51) or a directory (35), an error
 //!   (19); DLL and program actions (1, 2, 17, 18, 34, 50) are handed to the
 //!   caller ([`Step::Custom`]), which runs them in the program's process.
+//!   One in the script (`msidbCustomActionTypeInScript`, #673) runs as
+//!   Windows Installer runs it from its script: a deferred one where it
+//!   is in the sequence, a commit one when InstallFinalize ends the
+//!   script, a rollback one only if the install fails; each sees only
+//!   [`InScript`]'s context (its `CustomActionData`, `ProductCode`,
+//!   `UserSID`).
 //! - Each change is remembered so a failure undoes the install (files
 //!   restored, values put back).
 //!
@@ -128,6 +134,45 @@ pub enum Step {
     Custom { action: String, kind: u32, source: String, target: String },
     /// The sequence is over (or stopped): the result to return.
     Done(u32),
+}
+
+/// When a custom action runs, from its type's execution flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Execution {
+    /// Where it is in the sequence, with the session's properties.
+    Immediate,
+    /// In the script (msidbCustomActionTypeInScript, 0x400).
+    Deferred,
+    /// In the rollback script (and msidbCustomActionTypeRollback, 0x100):
+    /// only if the install fails.
+    Rollback,
+    /// When the script is done (and msidbCustomActionTypeCommit, 0x200).
+    Commit,
+}
+
+impl Execution {
+    pub fn of(kind: u32) -> Self {
+        match (kind & 0x400 != 0, kind & 0x100 != 0, kind & 0x200 != 0) {
+            (false, ..) => Execution::Immediate,
+            (true, true, _) => Execution::Rollback,
+            (true, false, true) => Execution::Commit,
+            (true, false, false) => Execution::Deferred,
+        }
+    }
+}
+
+/// What a custom action run from the script knows of the install: a
+/// script holds no properties, only what was written in it when the
+/// action was scheduled (#673).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InScript {
+    pub action: String,
+    pub execution: Execution,
+    /// `CustomActionData`: the value of the property named after the
+    /// action when it was scheduled.
+    pub data: String,
+    pub product_code: String,
+    pub user_sid: String,
 }
 
 /// What an action is to do to a component.
@@ -283,6 +328,16 @@ pub struct Session {
     queue: Vec<(String, String)>,
     result: u32,
     reboot: bool,
+    /// The custom action from the script running now, if one is.
+    pub running: Option<InScript>,
+    /// Rollback and commit custom actions scheduled, for when the
+    /// install fails or ends.
+    rollbacks: Vec<(Step, InScript)>,
+    commits: Vec<(Step, InScript)>,
+    /// Those to run now, before the rest of the sequence.
+    due: std::collections::VecDeque<(Step, InScript)>,
+    /// The install failed and its rollback actions are running.
+    rolling_back: bool,
 }
 
 /// Split `short|long` and take the long name.
@@ -364,6 +419,41 @@ impl Session {
             queue: Vec::new(),
             result: ERROR_SUCCESS,
             reboot: false,
+            running: None,
+            rollbacks: Vec::new(),
+            commits: Vec::new(),
+            due: std::collections::VecDeque::new(),
+            rolling_back: false,
+        }
+    }
+
+    /// A property as the custom action running sees it: one from the
+    /// script only has its context (#673): `CustomActionData`,
+    /// `ProductCode` and `UserSID`, as Windows Installer gives deferred
+    /// actions; any other property is empty.
+    pub fn action_prop(&self, name: &str) -> String {
+        match &self.running {
+            None => self.prop(name),
+            Some(script) => match name {
+                "CustomActionData" => script.data.clone(),
+                "ProductCode" => script.product_code.clone(),
+                "UserSID" => script.user_sid.clone(),
+                _ => String::new(),
+            },
+        }
+    }
+
+    /// `MsiGetMode` for the custom action running: MSIRUNMODE_SCHEDULED
+    /// (16), _ROLLBACK (17) and _COMMIT (18) by how it runs (#673);
+    /// MSIRUNMODE_ROLLBACKENABLED (3) while removing.
+    pub fn mode(&self, mode: u32) -> bool {
+        let execution = self.running.as_ref().map(|s| s.execution);
+        match mode {
+            16 => execution == Some(Execution::Deferred),
+            17 => execution == Some(Execution::Rollback),
+            18 => execution == Some(Execution::Commit),
+            3 => self.removing(),
+            _ => false,
         }
     }
 
@@ -476,7 +566,24 @@ impl Session {
 
     /// Run the next action; what to do next.
     pub fn step(&mut self, sys: &mut dyn System) -> Step {
-        while let Some((action, condition)) = self.queue.pop() {
+        self.running = None;
+        loop {
+            // Commit actions when the script ends, rollback ones when it
+            // failed.
+            if let Some((step, script)) = self.due.pop_front() {
+                self.note(format!("custom action {} ({:?}) runs from the script, CustomActionData {:?}", script.action, script.execution, script.data));
+                self.running = Some(script);
+                return step;
+            }
+            self.rolling_back = false;
+            let Some((action, condition)) = self.queue.pop() else {
+                // A sequence without InstallFinalize: the script ends here.
+                if !self.commits.is_empty() && self.result == ERROR_SUCCESS {
+                    self.end_script();
+                    continue;
+                }
+                return Step::Done(self.finish());
+            };
             if !self.condition(&condition) {
                 continue;
             }
@@ -486,7 +593,6 @@ impl Session {
                 Err(code) => return self.fail(sys, &action, code),
             }
         }
-        Step::Done(self.finish())
     }
 
     fn finish(&mut self) -> u32 {
@@ -501,6 +607,10 @@ impl Session {
     /// What a custom action the caller ran returned (ERROR_SUCCESS to go
     /// on).
     pub fn custom_done(&mut self, sys: &mut dyn System, action: &str, code: u32, ignore: bool) -> Step {
+        // A rollback action's failure stops nothing: the install has
+        // failed already.
+        let ignore = ignore || self.rolling_back;
+        self.running = None;
         match code {
             0 | 1 if !ignore => Step::Next,
             _ if ignore => Step::Next,
@@ -515,12 +625,34 @@ impl Session {
     }
 
     /// Stop: undo what was done, the result `code`.
+    /// The rollback custom actions scheduled run then, the last first, as
+    /// the rollback script runs them (#673): `Step::Next` until they have.
     pub fn fail(&mut self, sys: &mut dyn System, action: &str, code: u32) -> Step {
         self.note(format!("action {action} failed ({code}); rolling back"));
         self.rollback(sys);
         self.queue.clear();
+        self.commits.clear();
+        self.running = None;
+        if self.rolling_back {
+            // Stopped while rolling back: the rest is not run.
+            self.due.clear();
+        } else {
+            self.due = self.rollbacks.drain(..).rev().collect();
+        }
         self.result = code;
-        Step::Done(code)
+        if self.due.is_empty() {
+            Step::Done(code)
+        } else {
+            self.rolling_back = true;
+            Step::Next
+        }
+    }
+
+    /// The script is done: its commit actions run, its rollback ones are
+    /// dropped.
+    fn end_script(&mut self) {
+        self.rollbacks.clear();
+        self.due.extend(self.commits.drain(..));
     }
 
     fn rollback(&mut self, sys: &mut dyn System) {
@@ -722,6 +854,7 @@ impl Session {
             "ForceReboot" => self.reboot = true,
             "InstallFinalize" => {
                 self.undo.clear();
+                self.end_script();
                 if self.removing() {
                     let code = self.product_code();
                     products::unregister(sys, &code, self.per_machine());
@@ -806,7 +939,28 @@ impl Session {
                     50 => self.prop(source),
                     _ => source.into(),
                 };
-                return Ok(Step::Custom { action: action.into(), kind, source, target: self.format(target) });
+                let step = Step::Custom { action: action.into(), kind, source, target: self.format(target) };
+                let execution = Execution::of(kind);
+                if execution == Execution::Immediate {
+                    return Ok(step);
+                }
+                // In the script: what it will know is written now.
+                let script = InScript {
+                    action: action.into(),
+                    execution,
+                    data: self.prop(action),
+                    product_code: self.prop("ProductCode"),
+                    user_sid: self.prop("UserSID"),
+                };
+                match execution {
+                    Execution::Rollback => self.rollbacks.push((step, script)),
+                    Execution::Commit => self.commits.push((step, script)),
+                    _ => {
+                        self.note(format!("custom action {action} (deferred), CustomActionData {:?}", script.data));
+                        self.running = Some(script);
+                        return Ok(step);
+                    }
+                }
             }
             other => self.note(format!("custom action {action} (type {other}): not supported, skipped")),
         }

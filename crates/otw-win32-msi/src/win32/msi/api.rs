@@ -1272,13 +1272,13 @@ fn give_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u32, req
 /// that installs).
 pub fn perform(session: &mut Session, request: Request) -> Reply {
     match request {
-        Request::Property(name) => Reply::Text(session.prop(&name)),
+        // A custom action from the script sees its context only (#673).
+        Request::Property(name) => Reply::Text(session.action_prop(&name)),
         Request::SetProperty(name, value) => {
             session.set_prop(&name, &value);
             Reply::Number(ERROR_SUCCESS)
         }
-        // MSIRUNMODE_SCHEDULED (16) and the like are off.
-        Request::Mode(mode) => Reply::Number(u32::from(mode == 3 && session.removing())),
+        Request::Mode(mode) => Reply::Number(u32::from(session.mode(mode))),
         Request::TargetPath(folder) => Reply::Text(session.dirs.get(&folder).cloned().unwrap_or_else(|| session.prop(&folder))),
         Request::Condition(text) => {
             let lookup = |r: super::cond::Ref<'_>| match r {
