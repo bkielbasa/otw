@@ -2229,6 +2229,11 @@ fn edit_window_proc(
                 return 0;
             }
             if let Some(mut text) = crate::win32::clipboard::get_text(ctx, memory) {
+                // The text up to its terminating zero (the block holds it,
+                // and whatever the heap rounded it up with).
+                if let Some(end) = text.iter().position(|&b| b == 0) {
+                    text.truncate(end);
+                }
                 if !multiline {
                     if let Some(end) = text.iter().position(|b| *b == b'\r' || *b == b'\n') {
                         text.truncate(end);
@@ -6145,6 +6150,20 @@ mod tests {
         crate::win32::user::create_caret(&ctx, 0x999, 2, 10);
         send(&mut memory, WM_KILLFOCUS, 0, 0);
         assert_eq!(caret().0, 0x999);
+    }
+
+    /// WM_PASTE takes the clipboard's text up to its terminating zero: in
+    /// the VM, Notepad's Ctrl+V of a path put a blank after it (the zero,
+    /// drawn as a character).
+    #[test]
+    fn an_edit_pastes_the_text_without_its_terminating_zero() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x4, 200, 60, 0, b"a");
+        crate::win32::clipboard::set_text(&ctx, &mut memory, 0, b"C:\\OTW\\CLIPWATCH.EXE\0\0\0\0");
+        edit_proc(&ctx, &mut memory, hwnd, 0x00B1, 1, 1);
+        edit_proc(&ctx, &mut memory, hwnd, 0x0302, 0, 0);
+        assert_eq!(ctx.shared.borrow().gui.window(hwnd).unwrap().text, b"aC:\\OTW\\CLIPWATCH.EXE");
     }
 
     fn dejavu(ctx: &ApiContext) -> Option<(u32, crate::win32::ttfont::Font)> {
