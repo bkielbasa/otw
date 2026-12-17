@@ -12,6 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod api;
+pub mod calendar;
 pub mod format;
 pub mod sntp;
 pub mod zone;
