@@ -70,6 +70,23 @@ pub fn notice_input(event: notice::Event) -> Option<TrayInput> {
     }
 }
 
+/// The order the taskbar shows icons `now` (gathered in the desktop's
+/// order) in, as indexes into it: those it showed `before` where they
+/// were; a new one after its program's others, else last (as
+/// `Shell_NotifyIconGetRect` right after `NIM_ADD` expects it, #564), so
+/// icons never move about as programs' windows come to the front.
+pub fn steady_order(before: &[Owner], now: &[Owner]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..now.len()).filter(|&i| before.contains(&now[i])).collect();
+    order.sort_by_key(|&i| before.iter().position(|o| *o == now[i]));
+    for i in (0..now.len()).filter(|&i| !before.contains(&now[i])) {
+        match order.iter().rposition(|&j| now[j].program == now[i].program) {
+            Some(at) => order.insert(at + 1, i),
+            None => order.push(i),
+        }
+    }
+    order
+}
+
 /// The desktop's side of the programs' icons.
 #[derive(Debug, Default)]
 pub struct Bridge {
@@ -225,11 +242,13 @@ impl Bridge {
     }
 
     /// A program's icons, and what it asked of the notification area;
-    /// `name`: its file name (its notices' sender).
-    pub fn add(&mut self, program: u64, name: &str, gui: &mut GuiState, pid: u32) {
+    /// `name`: its file name (its notices' sender); `exe`: its executable,
+    /// which the user's choice to show its icons on the taskbar or behind
+    /// ^ is kept by (#500).
+    pub fn add(&mut self, program: u64, name: &str, gui: &mut GuiState, pid: u32, exe: &str) {
         let Some(g) = &mut self.gathering else { return };
         for icon in gui.tray.iter().filter(|t| !t.hidden) {
-            g.items.push(TrayItem { icon: gui.small_icon(icon.icon).cloned(), tip: icon.tip.clone(), own_tip: !icon.shell_tip() });
+            g.items.push(TrayItem { icon: gui.small_icon(icon.icon).cloned(), tip: icon.tip.clone(), own_tip: !icon.shell_tip(), exe: exe.to_owned(), id: icon.id, guid: icon.guid });
             g.owners.push(Owner { program, pid, hwnd: icon.hwnd, id: icon.id });
             g.guids.push(icon.guid);
         }
@@ -247,7 +266,13 @@ impl Bridge {
     /// keyboard goes where a program asked; where the icons are is
     /// published for `Shell_NotifyIconGetRect`.
     pub fn finish(&mut self, shell: &mut Shell) {
-        let Some(g) = self.gathering.take() else { return };
+        let Some(mut g) = self.gathering.take() else { return };
+        // In a steady order (#500): the programs come in the desktop's
+        // order, which changes as their windows come to the front.
+        let order = steady_order(&self.owners, &g.owners);
+        g.items = order.iter().map(|&i| g.items[i].clone()).collect();
+        g.owners = order.iter().map(|&i| g.owners[i]).collect();
+        g.guids = order.iter().map(|&i| g.guids[i]).collect();
         self.items = g.items.clone();
         shell.set_tray(g.items);
         self.owners = g.owners;
@@ -271,10 +296,15 @@ impl Bridge {
             self.next_token += 1;
             self.notices.push((self.next_token, owner));
             shell.show_notice(balloon_notice(&name, self.next_token, &balloon.title, &balloon.text, balloon.flags, image), latest);
+            // An icon behind ^ calling: ^ lights up once (#500).
+            if let Some(index) = self.owners.iter().position(|o| *o == owner) {
+                shell.program_icon_attention(index);
+            }
         }
         if let Some(index) = g.focus.and_then(|f| self.owners.iter().position(|o| *o == f)) {
             shell.focus_program_icon(index);
         }
+        shell.take_program_icons_moved();
         self.publish(shell);
         // (Published again only when the screen changes: every icon not
         // gathered yet keeps its place then.)
@@ -308,6 +338,11 @@ impl Bridge {
     /// Everything else the shell has for the programs' icons since the
     /// last call: moves, keys, popups, and what became of notices.
     pub fn take(&mut self, shell: &mut Shell) -> Vec<Delivery> {
+        // The icons moved (the grid of hidden ones opened or closed, the
+        // user moved one): where they are, again (#500).
+        if shell.take_program_icons_moved() {
+            self.publish(shell);
+        }
         let mut out: Vec<Delivery> = shell
             .take_tray_events()
             .into_iter()

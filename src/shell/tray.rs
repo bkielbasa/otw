@@ -30,6 +30,9 @@ use crate::win32::user::Painter;
 /// A notification-area icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayIcon {
+    /// ^, the button that shows the programs' icons hidden behind it
+    /// (`overflow`, #500).
+    Chevron,
     Update,
     Network,
     Bluetooth,
@@ -48,7 +51,7 @@ pub fn view_of(icon: TrayIcon) -> Option<View> {
         TrayIcon::Bluetooth => Some(View::Bluetooth),
         TrayIcon::Speaker => Some(View::Main),
         TrayIcon::Clock => Some(View::Clock),
-        TrayIcon::Update | TrayIcon::Program(_) | TrayIcon::Bell => None,
+        TrayIcon::Chevron | TrayIcon::Update | TrayIcon::Program(_) | TrayIcon::Bell => None,
     }
 }
 
@@ -61,6 +64,7 @@ fn settings_of(icon: TrayIcon) -> Option<Section> {
         TrayIcon::Clock => Some(Section::DateTime),
         TrayIcon::Update => Some(Section::Updates),
         TrayIcon::Bell => Some(Section::Notifications),
+        TrayIcon::Chevron => Some(Section::Taskbar),
         TrayIcon::Program(_) => None,
     }
 }
@@ -70,9 +74,13 @@ const REG_DWORD: u32 = 4;
 impl Shell {
     // ── The icons ────────────────────────────────────────────────────────
 
-    /// The icons shown, left to right, with where each is.
+    /// The icons shown, left to right, with where each is (the programs'
+    /// on the taskbar; not those behind ^).
     pub(super) fn tray_icons(&self) -> Vec<(TrayIcon, Rect)> {
         let mut icons = Vec::new();
+        if let Some(rect) = self.chevron_rect() {
+            icons.push((TrayIcon::Chevron, rect));
+        }
         if let Some(rect) = self.update_icon_rect() {
             icons.push((TrayIcon::Update, rect));
         }
@@ -85,7 +93,7 @@ impl Shell {
         if let Some(rect) = self.speaker_icon_rect() {
             icons.push((TrayIcon::Speaker, rect));
         }
-        icons.extend((0..self.tray.len()).map(|i| (TrayIcon::Program(i), self.tray_icon_rect(i))));
+        icons.extend((0..self.tray.len()).filter(|&i| self.on_bar(i)).map(|i| (TrayIcon::Program(i), self.tray_icon_rect(i))));
         if self.login.is_none() {
             icons.push((TrayIcon::Clock, self.clock_rect()));
         }
@@ -107,6 +115,7 @@ impl Shell {
     /// says for it too).
     pub(super) fn tray_tip(&self, icon: TrayIcon) -> String {
         match icon {
+            TrayIcon::Chevron => super::overflow::NAME.to_owned(),
             TrayIcon::Update => self.updates.attention().unwrap_or_default(),
             TrayIcon::Network => self.network_tip(),
             TrayIcon::Bluetooth => bluetooth::tray_tip(),
@@ -132,14 +141,20 @@ impl Shell {
         if let Some(words) = self.notice_spoken() {
             return Some(words);
         }
+        if let Some(spoken) = self.overflow_spoken() {
+            return Some(spoken);
+        }
         let icon = self.tray_focus?;
+        if icon == TrayIcon::Chevron {
+            return Some(self.chevron_spoken());
+        }
         let tip = self.tray_tip(icon).replace('\n', ", ");
         Some(if tip.is_empty() { "Notification area icon".to_owned() } else { format!("{tip}, notification area icon") })
     }
 
     // ── The user's choices ───────────────────────────────────────────────
 
-    fn user_key(&self) -> String {
+    pub(super) fn user_key(&self) -> String {
         self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\")
     }
 
@@ -220,6 +235,7 @@ impl Shell {
         self.menu = None;
         self.tray_focus = None;
         self.close_centre();
+        self.close_overflow();
         let mut quick = Quick::open(view, anchor, self.screen, TASKBAR_HEIGHT, self.panel_scale(), self.quick_snapshot(), self.quick_tiles(), keyboard);
         quick.read_at = Some(std::time::Instant::now());
         self.quick = Some(quick);
@@ -433,6 +449,7 @@ impl Shell {
             }
             Key::Char('b' | 'B') if !mods.alt => {
                 self.close_panel(false);
+                self.close_overflow();
                 self.menu = None;
                 self.tray_focus = self.tray_icons().first().map(|(icon, _)| *icon);
                 true
@@ -486,6 +503,8 @@ impl Shell {
                     // A program's icon: NIN_KEYSELECT (or a click, for a
                     // program of version 0), and the keyboard is its.
                     (TrayIcon::Program(index), None) => self.program_icon_key(index, TrayEvent::KeySelect),
+                    // ^: the grid of hidden icons, the keyboard in it.
+                    (TrayIcon::Chevron, None) => self.open_overflow(true),
                     _ => {}
                 }
             }
@@ -505,7 +524,7 @@ impl Shell {
         self.push_tray_event(index, event, (rect.left + rect.width() / 2, rect.top + rect.height() / 2));
     }
 
-    fn push_tray_event(&mut self, index: usize, event: TrayEvent, at: (i32, i32)) {
+    pub(super) fn push_tray_event(&mut self, index: usize, event: TrayEvent, at: (i32, i32)) {
         // (A desktop that does not take them keeps only the latest.)
         if self.tray_events.len() >= 64 {
             self.tray_events.remove(0);
@@ -517,7 +536,7 @@ impl Shell {
     /// move, and, if it draws its own tip, when the pointer comes onto and
     /// leaves the icon.
     pub(super) fn program_icon_hover(&mut self, x: i32, y: i32) {
-        let over = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y));
+        let over = self.program_icon_at(x, y);
         if over != self.tray_popup {
             self.tray_popup_clicked = None;
             if let Some(old) = self.tray_popup.filter(|&i| self.tray.get(i).is_some_and(|t| t.own_tip)) {
@@ -565,7 +584,13 @@ impl Shell {
         }
         self.close_panel(false);
         self.menu = None;
-        self.tray_focus = Some(TrayIcon::Program(index));
+        if self.on_bar(index) {
+            self.close_overflow();
+            self.tray_focus = Some(TrayIcon::Program(index));
+        } else {
+            // Behind ^: the grid opens with the keyboard on it.
+            self.focus_overflowed(index);
+        }
         true
     }
 }

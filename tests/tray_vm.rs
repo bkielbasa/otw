@@ -132,7 +132,7 @@ fn a_burst_of_balloons_stacks_three_cards_at_the_users_scale() {
     shell.set_screen(1024, 700);
     let mut bridge = Bridge::default();
     bridge.begin(vec![(1, 0)]);
-    bridge.add(1, "TRAYW.EXE", &mut program.shared.borrow_mut().gui, pid);
+    bridge.add(1, "TRAYW.EXE", &mut program.shared.borrow_mut().gui, pid, "C:\\TRAYW.EXE");
     bridge.finish(&mut shell);
     assert_eq!(shell.program_icon_rects().len(), 5, "five icons");
     shell.tick_notices_now();

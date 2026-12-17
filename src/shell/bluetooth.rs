@@ -501,7 +501,7 @@ impl Shell {
             return None;
         }
         let tray = self.tray_rect();
-        let slot = i32::from(self.update_icon_rect().is_some()) + i32::from(self.network_icon_rect().is_some());
+        let slot = self.chevron_slots() + i32::from(self.update_icon_rect().is_some()) + i32::from(self.network_icon_rect().is_some());
         Some(Rect::sized(tray.left + 6 + slot * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16))
     }
 

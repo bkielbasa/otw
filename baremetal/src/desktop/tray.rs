@@ -59,7 +59,9 @@ impl Desktop {
                 if self.tray.announce(r.id, announce) && notifyicon::taskbar_created(&mut shared.gui) {
                     told.push(pid);
                 }
-                self.tray.add(r.id, &r.name, &mut shared.gui, pid);
+                // (What the user's choice to show its icons is kept by, #500.)
+                let exe = alloc::string::String::from_utf8_lossy(&shared.program_path).into_owned();
+                self.tray.add(r.id, &r.name, &mut shared.gui, pid, &exe);
             }
         }
         for pid in told {
@@ -114,7 +116,12 @@ impl Desktop {
     /// Each step: the icons, and the rest of what the shell has for
     /// their programs. Whether the screen changed.
     pub(super) fn tray_step(&mut self) -> bool {
-        let changed = self.sync_tray();
+        let mut changed = self.sync_tray();
+        // A program's menu came up (its icon's, from the grid of hidden
+        // icons most likely): the grid closes, as on Windows (#500).
+        if self.shell.overflow_open() && super::menu_program().is_some() {
+            changed |= self.shell.program_menu_shown();
+        }
         for d in self.tray.take_owed() {
             self.deliver_tray(d);
         }

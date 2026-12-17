@@ -16,7 +16,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::icons::{self, Builtin};
-use super::{about, account, apps, bluetooth, bytes, datetime, display, fit, firewall, network, notify_page, personalise, sound, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
+use super::{about, account, apps, bluetooth, bytes, datetime, display, fit, firewall, network, notify_page, personalise, sound, taskbar, updates, users, Button, Focus, Key, Mods, Pending, Shell, CAPTION, CAPTION_BUTTON, TASKBAR_HEIGHT};
 use crate::win32::adapter;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
@@ -39,6 +39,8 @@ pub enum Section {
     Account,
     /// The desktop's background.
     Personalise,
+    /// Which programs' notification-area icons show on the taskbar.
+    Taskbar,
     /// The computer's accounts (an administrator's).
     Users,
     /// The screen resolution.
@@ -76,6 +78,7 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
         "dateandtime" | "regionformatting" => Section::DateTime,
         "bluetooth" | "connecteddevices" => Section::Bluetooth,
         "about" => Section::About,
+        "taskbar" | "notifyicons" => Section::Taskbar,
         "windowsupdate" | "windowsupdate-action" => Section::Updates,
         "yourinfo" | "signinoptions" => Section::Account,
         "otherusers" | "family-group" => Section::Users,
@@ -88,13 +91,14 @@ pub fn section_of_page(page: &str) -> (Option<Section>, bool) {
 }
 
 /// The sections, in the order the list shows them.
-pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
+pub const SECTIONS: &[Section] = &[Section::Account, Section::Personalise, Section::Taskbar, Section::Users, Section::Display, Section::Sound, Section::Notifications, Section::DateTime, Section::Network, Section::Bluetooth, Section::Apps, Section::Firewall, Section::Updates, Section::About];
 
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
             Self::Account => "Your account",
             Self::Personalise => "Personalisation",
+            Self::Taskbar => "Taskbar",
             Self::Users => "User accounts",
             Self::Display => "Display",
             Self::Sound => "Sound",
@@ -114,6 +118,7 @@ impl Section {
         match self {
             Self::Account => "Who you are, and your password.",
             Self::Personalise => "The desktop's background.",
+            Self::Taskbar => "Which programs' icons show in the notification area.",
             Self::Users => "Add and remove users, change their passwords and account types.",
             Self::Display => "The screen's resolution.",
             Self::Sound => "The volume, the computer's and each program's.",
@@ -132,6 +137,7 @@ impl Section {
         match self {
             Self::Account => Builtin::User,
             Self::Personalise => Builtin::Picture,
+            Self::Taskbar => Builtin::Display,
             Self::Users => Builtin::Shield,
             Self::Display => Builtin::Display,
             Self::Sound => Builtin::Speaker,
@@ -199,6 +205,8 @@ pub struct Window {
     pub sound: Option<sound::Page>,
     /// The Notifications page, made when shown.
     pub notifications: Option<super::notify_page::Page>,
+    /// The Taskbar page, made when shown.
+    pub taskbar: Option<taskbar::Page>,
 }
 
 impl Window {
@@ -206,7 +214,7 @@ impl Window {
         let (w, h) = (WIDTH.min(screen.0), HEIGHT.min(screen.1 - TASKBAR_HEIGHT));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - TASKBAR_HEIGHT - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None }
+        Self { rect: Rect::sized(x, y, w, h), sections, section, drag: None, users: None, firewall: None, display: None, account: None, about: None, updates: None, personalise: None, datetime: None, network: None, bluetooth: None, apps: None, sound: None, notifications: None, taskbar: None }
     }
 
     /// The section `step` places from the one shown (wrapping round).
@@ -259,7 +267,7 @@ impl Window {
         match self.section {
             Section::Users => self.users.is_none(),
             Section::Firewall => self.firewall.is_none(),
-            Section::Display | Section::Sound | Section::Notifications | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => false,
+            Section::Display | Section::Sound | Section::Notifications | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => false,
         }
     }
 
@@ -303,6 +311,9 @@ impl Window {
             page.rect = content;
         }
         if let Some(page) = &mut self.notifications {
+            page.rect = content;
+        }
+        if let Some(page) = &mut self.taskbar {
             page.rect = content;
         }
     }
@@ -388,6 +399,7 @@ impl Window {
             Section::Apps if self.apps.is_some() => self.apps.as_ref().expect("made").paint(p),
             Section::Sound if self.sound.is_some() => self.sound.as_ref().expect("made").paint(p),
             Section::Notifications if self.notifications.is_some() => self.notifications.as_ref().expect("made").paint(p),
+            Section::Taskbar if self.taskbar.is_some() => self.taskbar.as_ref().expect("made").paint(p),
             section => self.paint_locked(p, section),
         }
     }
@@ -487,6 +499,9 @@ impl Shell {
         if section == Section::Notifications {
             return self.show_notifications();
         }
+        if section == Section::Taskbar {
+            return self.show_taskbar();
+        }
         if !window.locked() {
             return;
         }
@@ -499,7 +514,7 @@ impl Shell {
                 (Pending::Users, "User Accounts", "OTW User Accounts")
             }
             Section::Firewall => (Pending::Firewall, "Firewall settings", "OTW Firewall"),
-            Section::Display | Section::Sound | Section::Notifications | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About => return,
+            Section::Display | Section::Sound | Section::Notifications | Section::DateTime | Section::Network | Section::Bluetooth | Section::Apps | Section::Account | Section::Personalise | Section::Updates | Section::About | Section::Taskbar => return,
         };
         if ask || token.elevated || token.is_legacy() {
             self.elevate_then(pending, app_name, app_path);
@@ -605,6 +620,11 @@ impl Shell {
                 Section::Notifications => {
                     if let Some(outcome) = window.notifications.as_mut().map(|page| page.click(x, y)) {
                         self.notifications_outcome(outcome);
+                    }
+                }
+                Section::Taskbar => {
+                    if let Some(outcome) = window.taskbar.as_mut().map(|page| page.click(x, y)) {
+                        self.taskbar_outcome(outcome);
                     }
                 }
                 Section::About => {}
@@ -768,6 +788,20 @@ impl Shell {
                         }
                     }
                     Some(outcome) => self.notifications_outcome(outcome),
+                }
+            }
+            Section::Taskbar => {
+                let outcome = window.taskbar.as_mut().map(|page| page.key(key, mods));
+                match outcome {
+                    Some(taskbar::Outcome::Nothing) | None => match key {
+                        Key::Escape => self.close_settings(),
+                        Key::Up | Key::Down => {
+                            let next = window.step(if key == Key::Up { -1 } else { 1 });
+                            self.show_section(next, false);
+                        }
+                        _ => {}
+                    },
+                    Some(outcome) => self.taskbar_outcome(outcome),
                 }
             }
             Section::Account => {

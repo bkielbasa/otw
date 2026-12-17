@@ -38,6 +38,8 @@ pub mod network;
 pub mod notice;
 pub mod notifications;
 pub mod notify_page;
+pub mod notify_settings;
+mod overflow;
 pub mod panel;
 pub mod personalise;
 pub mod popup;
@@ -49,6 +51,7 @@ pub mod settings;
 pub mod setup;
 pub mod sound;
 pub mod startup;
+pub mod taskbar;
 pub mod taskmgr;
 mod tasks;
 mod tray;
@@ -216,6 +219,12 @@ pub struct TrayItem {
     /// The program draws its own tip (version 4 without `NIF_SHOWTIP`):
     /// the shell shows none and says `PopupOpen`/`PopupClose` instead.
     pub own_tip: bool,
+    /// Its program's executable (what the user's choice to show it on the
+    /// taskbar or behind ^ is kept by, #500; empty: nothing to keep it
+    /// by, it shows), and the icon's `uID` and GUID.
+    pub exe: String,
+    pub id: u32,
+    pub guid: Option<[u8; 16]>,
 }
 
 /// Paint passes, interleaved by the caller with program windows.
@@ -653,6 +662,8 @@ pub struct Shell {
     bt_watch: bt_panel::Watcher,
     /// The notification-area icon with the keyboard (Win+B).
     tray_focus: Option<tray::TrayIcon>,
+    /// Programs' icons behind ^ and the grid it opens (#500).
+    overflow: overflow::State,
     /// Keeping the master volume across restarts.
     volume_saver: sound::Saver,
     /// The launcher (Alt+Space), its file index and what it learned.
@@ -955,6 +966,7 @@ impl Shell {
             quick_return: None,
             bt_watch: bt_panel::Watcher::default(),
             tray_focus: None,
+            overflow: Default::default(),
             volume_saver: sound::Saver::default(),
         };
         shell.refresh();
@@ -1093,6 +1105,8 @@ impl Shell {
         }
         self.places = Places::of(&token);
         self.user = Some(token);
+        // Their own choices of which icons show (#500).
+        self.refresh_tray_places();
         // A new logon: its startup programs run (`startup`).
         self.logons += 1;
         // Their own background.
@@ -1290,6 +1304,7 @@ impl Shell {
             self.screen = (width, height);
             self.quick = None;
             self.close_centre();
+            self.close_overflow();
             if let Some(window) = &mut self.settings {
                 window.fit_screen((width, height));
             }
@@ -1420,7 +1435,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open()
+        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.overflow_open()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()
@@ -3113,6 +3128,7 @@ impl Shell {
     fn open_menu(&mut self, owner: MenuOwner, at: Option<(i32, i32)>, highlight_first: bool) {
         self.commit_rename();
         self.quick = None;
+        self.close_overflow();
         self.tray_focus = None;
         if owner == MenuOwner::Start {
             self.open_start(String::new());
@@ -3393,7 +3409,7 @@ impl Shell {
     fn update_icon_rect(&self) -> Option<Rect> {
         (self.updates.attention().is_some() && self.login.is_none()).then(|| {
             let tray = self.tray_rect();
-            Rect::sized(tray.left + 6, tray.top + (tray.height() - 16) / 2, 16, 16)
+            Rect::sized(tray.left + 6 + self.chevron_slots() * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16)
         })
     }
 
@@ -3406,13 +3422,13 @@ impl Shell {
     fn network_icon_rect(&self) -> Option<Rect> {
         self.network_icon()?;
         let tray = self.tray_rect();
-        let slot = i32::from(self.update_icon_rect().is_some());
+        let slot = self.chevron_slots() + i32::from(self.update_icon_rect().is_some());
         Some(Rect::sized(tray.left + 6 + slot * TRAY_SLOT, tray.top + (tray.height() - 16) / 2, 16, 16))
     }
 
     fn tray_rect(&self) -> Rect {
         let bell = if self.bell_shown() { notifications::BELL_W } else { 0 };
-        let width = 8 + (self.tray.len() as i32 + self.own_tray_icons()) * TRAY_SLOT + self.clock_width() + bell;
+        let width = 8 + (self.bar_count() as i32 + self.chevron_slots() + self.own_tray_icons()) * TRAY_SLOT + self.clock_width() + bell;
         Rect::new(
             self.screen.0 - 4 - width,
             self.screen.1 - TASKBAR_HEIGHT + 3,
@@ -3460,14 +3476,10 @@ impl Shell {
         crate::win32::clock::format::ClockFormat::of_user(&self.user.clone().unwrap_or_else(Token::legacy).hkcu().join("\\"))
     }
 
+    /// Where program icon `index` is: on the taskbar, in the open grid of
+    /// hidden icons, or at ^ (`overflow`).
     fn tray_icon_rect(&self, index: usize) -> Rect {
-        let tray = self.tray_rect();
-        Rect::sized(
-            tray.left + 6 + (index as i32 + self.own_tray_icons()) * TRAY_SLOT,
-            tray.top + (tray.height() - 16) / 2,
-            16,
-            16,
-        )
+        self.program_icon_rect(index)
     }
 
     /// The clock, left of the bell.
@@ -3490,6 +3502,11 @@ impl Shell {
             self.tray_popup = None;
         }
         if matches!(self.tray_focus, Some(tray::TrayIcon::Program(index)) if index >= self.tray.len()) {
+            self.tray_focus = None;
+        }
+        // Which show on the taskbar, which behind ^ (#500).
+        self.refresh_tray_places();
+        if matches!(self.tray_focus, Some(tray::TrayIcon::Program(index)) if !self.on_bar(index)) || (self.tray_focus == Some(tray::TrayIcon::Chevron) && !self.chevron_shown()) {
             self.tray_focus = None;
         }
     }
@@ -3570,6 +3587,7 @@ impl Shell {
         changed |= self.tick_settings();
         changed |= self.tick_panel(Instant::now());
         changed |= self.tick_notice(Instant::now());
+        changed |= self.tick_overflow(Instant::now());
         changed |= self.tick_bluetooth_notices(Instant::now());
         changed |= self.tick_net(Instant::now());
         changed |= self.tick_updates();
@@ -3841,6 +3859,10 @@ impl Shell {
         if let Some(outcome) = self.notice_down(x, y, button) {
             return outcome;
         }
+        // The grid of hidden icons and ^ (over Task Manager).
+        if let Some(outcome) = self.overflow_down(x, y, button) {
+            return outcome;
+        }
         // Task Manager is on top of the other windows.
         if let Some(outcome) = self.task_manager_down(x, y, button) {
             return outcome;
@@ -3896,16 +3918,8 @@ impl Shell {
             self.tray_click(icon, button);
             return PointerOutcome::Handled;
         }
-        if let Some(index) = (0..self.tray.len()).find(|&i| self.tray_icon_rect(i).contains(x, y)) {
-            self.tray_press = Some((index, button));
-            self.tray_popup_clicked = Some(index);
-            let target = ClickTarget::Tray(index);
-            let event = if button == Button::Left && self.double_click(target) {
-                TrayEvent::DoubleClick(button)
-            } else {
-                TrayEvent::Down(button)
-            };
-            return PointerOutcome::Tray(index, event);
+        if let Some(index) = self.program_icon_at(x, y) {
+            return self.program_icon_down(index, button, x, y, false);
         }
         if button != Button::Left {
             return PointerOutcome::Handled;
@@ -4043,6 +4057,9 @@ impl Shell {
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
+        if let Some(outcome) = self.overflow_up(x, y, button) {
+            return outcome;
+        }
         if self.panel_up() {
             return PointerOutcome::Handled;
         }
@@ -4199,8 +4216,13 @@ impl Shell {
         if self.notice_move(x, y) {
             return true;
         }
-        // Tooltips over the notification area.
-        let over_tray = self.tray_rect().contains(x, y);
+        // An icon of the notification area dragged (#500).
+        if self.overflow_move(x, y) {
+            return true;
+        }
+        // Tooltips over the notification area (and the grid of hidden
+        // icons).
+        let over_tray = self.tray_rect().contains(x, y) || self.overflow_grid().is_some_and(|(r, _)| r.contains(x, y));
         let previous = self.hover_target();
         self.hover = over_tray.then_some((x, y));
         self.program_icon_hover(x, y);
@@ -4400,6 +4422,9 @@ impl Shell {
         }
         if self.quick.is_some() && !system_key {
             return self.panel_key(key, mods);
+        }
+        if (self.overflow_open() || self.overflow.drag.is_some()) && !system_key {
+            return self.overflow_key(key, mods);
         }
         if self.tray_focus.is_some() && !system_key {
             return self.tray_key(key, mods);
@@ -5103,8 +5128,8 @@ impl Shell {
     /// clock (`usize::MAX`).
     fn hover_target(&self) -> Option<usize> {
         let (x, y) = self.hover?;
-        (0..self.tray.len())
-            .find(|&i| self.tray_icon_rect(i).contains(x, y))
+        self.program_icon_at(x, y)
+            .or_else(|| self.chevron_rect().is_some_and(|r| r.contains(x, y)).then_some(overflow::HOVER))
             .or_else(|| self.update_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 1))
             .or_else(|| self.network_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(usize::MAX - 2))
             .or_else(|| self.bluetooth_icon_rect().is_some_and(|r| r.contains(x, y)).then_some(bluetooth::TRAY_HOVER))
@@ -5124,20 +5149,9 @@ impl Shell {
         self.paint_bluetooth_icon(p);
         self.paint_speaker_icon(p);
         self.paint_bell(p);
-        for (index, item) in self.tray.iter().enumerate() {
-            let rect = self.tray_icon_rect(index);
-            match &item.icon {
-                Some(icon) => icons::draw(p, icon, rect.left, rect.top, 16, false),
-                None => icons::draw(
-                    p,
-                    &icons::builtin(Builtin::Program),
-                    rect.left,
-                    rect.top,
-                    16,
-                    false,
-                ),
-            }
-        }
+        self.paint_chevron(p);
+        self.paint_bar_icons(p);
+        self.paint_overflow(p);
         self.clock_shown.set(Some(self.clock_now()));
         let local = crate::win32::clock::local_now();
         let clock_rect = self.clock_rect();
@@ -5171,6 +5185,9 @@ impl Shell {
             Some(index) if index == usize::MAX - 2 => self.network_tip(),
             Some(bluetooth::TRAY_HOVER) => bluetooth::tray_tip(),
             Some(sound::TRAY_HOVER) => crate::audio::mixer::with(|m| sound::tray_tip(m.volume, m.muted)),
+            // (Not over its own grid.)
+            Some(overflow::HOVER) if !self.overflow_open() => overflow::NAME.to_owned(),
+            Some(overflow::HOVER) => String::new(),
             // (A program that draws its own: none.)
             Some(index) => self
                 .tray
@@ -5181,14 +5198,19 @@ impl Shell {
             None => String::new(),
         };
         // The icon with the keyboard (Win+B): a ring, and its tip.
-        let focused = self.tray_focus.and_then(|icon| Some((self.tray_tip(icon), self.tray_icon_rect_of(icon)?)));
+        let focused = self.overflow_focused().or_else(|| self.tray_focus.and_then(|icon| Some((self.tray_tip(icon), self.tray_icon_rect_of(icon)?))));
         if let Some((_, rect)) = &focused {
             panel::ring(p, *rect, panel::Scale::NORMAL);
         }
+        // Above the icon in the grid of hidden icons, else the taskbar.
+        let tip_top = match &focused {
+            Some((_, rect)) => rect.top.min(tray.top),
+            None => self.tip_top(tray.top),
+        };
         let (tip, at) = match focused {
             Some((tip, rect)) => (tip, Some((rect.left + rect.width() / 2, rect.top))),
-            // No tip over an open panel.
-            None if self.quick.is_some() => (String::new(), None),
+            // No tip over an open panel, nor while an icon is dragged.
+            None if self.quick.is_some() || self.overflow.drag.is_some() => (String::new(), None),
             None => (tip, self.hover),
         };
         if let (false, Some((x, _))) = (tip.is_empty(), at) {
@@ -5197,12 +5219,13 @@ impl Shell {
             let width = lines.iter().map(|l| text_width(l)).max().unwrap_or(0) + 16;
             let height = 23 + 16 * (lines.len() as i32 - 1);
             let left = (x - width / 2).clamp(2, self.screen.0 - width - 2);
-            let rect = Rect::sized(left, tray.top - 7 - height, width, height);
+            let rect = Rect::sized(left, tip_top - 7 - height, width, height);
             theme::rounded_box(p, rect, 4, theme::RAISED, theme::BORDER);
             for (n, line) in lines.iter().enumerate() {
                 p.text(rect.left + 8, rect.top + 5 + 16 * n as i32, line, theme::TEXT, false);
             }
         }
+        self.paint_overflow_over(p);
     }
 
     fn paint_taskbar(&self, p: &mut Painter<'_>, tasks: &[Task]) {

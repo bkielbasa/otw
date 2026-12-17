@@ -3723,7 +3723,7 @@ fn the_clock_shows_other_clocks_and_its_calendar_works_by_keys_wheel_and_shift_c
 // ── Programs' notification-area icons (#556) ──────────────────────────────
 
 fn program_icon(tip: &str, own_tip: bool) -> TrayItem {
-    TrayItem { icon: None, tip: tip.into(), own_tip }
+    TrayItem { icon: None, tip: tip.into(), own_tip, ..TrayItem::default() }
 }
 
 #[test]
@@ -3886,8 +3886,8 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     let programs = vec![(10, 0), (20, 3)];
     assert!(bridge.stale(&programs));
     bridge.begin(programs.clone());
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
-    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000, "");
     bridge.finish(&mut f.shell);
     assert!(!bridge.stale(&programs));
     // Shown: both, not the hidden one; the chat's own tip; its balloon a
@@ -3924,13 +3924,13 @@ fn the_bridge_gathers_programs_icons_and_routes_what_the_user_does_back() {
     // its icons and notice with it.
     chat.tray_requests.balloons.push(Balloon { hwnd: 0x200, id: 7, text: "Again".into(), ..Balloon::default() });
     bridge.begin(vec![(10, 0), (20, 4)]);
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
-    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000, "");
     bridge.finish(&mut f.shell);
     assert_eq!(waiting(&f.shell).map(|(_, t)| t), Some("Again".to_string()));
     let _ = f.shell.take_notice_events();
     bridge.begin(vec![(10, 0)]);
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
     bridge.finish(&mut f.shell);
     assert_eq!(f.shell.tray.len(), 1);
     assert!(f.shell.notices().waiting.is_empty() && f.shell.notices().banners.is_empty());
@@ -3953,8 +3953,8 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     let mut bridge = Bridge::default();
     bridge.begin(vec![(10, 0), (20, 0)]);
     assert!(!bridge.announce(10, false));
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
-    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000, "");
     bridge.finish(&mut f.shell);
     // The chat changed its icons while its lock is busy, and someone came
     // to the desktop (TaskbarCreated due): its icons stay as they were,
@@ -3964,7 +3964,7 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     assert_eq!(bridge.waiting_on(&programs), None, "the chat's change is news");
     bridge.begin(programs.clone());
     assert!(bridge.announce(10, true));
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
     bridge.busy(20, 0x2000, true);
     bridge.finish(&mut f.shell);
     assert_eq!(f.shell.tray.iter().map(|t| t.tip.as_str()).collect::<Vec<_>>(), ["Player", "Chat"]);
@@ -3978,9 +3978,9 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     assert_eq!(bridge.waiting_on(&[(10, 1), (20, 1)]), None, "the player's change is news");
     bridge.begin(programs.clone());
     assert!(!bridge.announce(10, false));
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
     assert!(bridge.announce(20, false), "owed from before");
-    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000);
+    bridge.add(20, "CHAT.EXE", &mut chat, 0x2000, "");
     bridge.finish(&mut f.shell);
     assert!(!bridge.stale(&programs));
     assert!(!bridge.announce(20, false), "told once");
@@ -4000,11 +4000,11 @@ fn the_bridge_keeps_a_busy_programs_icons_and_what_is_for_them_until_it_gives_it
     // A program that ended takes what waited for it.
     bridge.owe(d(TrayInput::KeySelect, false));
     bridge.begin(vec![(10, 0), (20, 2)]);
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
     bridge.busy(20, 0x2000, true);
     bridge.finish(&mut f.shell);
     bridge.begin(vec![(10, 0)]);
-    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000);
+    bridge.add(10, "PLAYER.EXE", &mut player, 0x1000, "");
     bridge.finish(&mut f.shell);
     assert!(!bridge.owes(20));
     assert!(!bridge.stale(&[(10, 0)]), "nothing owed to a program that is gone");
@@ -4569,4 +4569,355 @@ fn the_notifications_page_lists_the_senders_and_changes_their_choices() {
     let mut surface = Surface::new(1024, 700, 24);
     f.shell.paint(&mut surface, Layer::Foreground, &[]);
     f.shell.paint(&mut surface, Layer::Top, &[]);
+}
+
+// ── The overflow: programs' icons behind ^ (#500) ─────────────────────────
+
+/// A program's icon its executable and `uID` tell apart (as TRAYW.EXE's
+/// copies, one id each).
+fn trayw_icon(id: u32, own_tip: bool) -> TrayItem {
+    TrayItem { tip: format!("OTW tray test {id}"), own_tip, exe: "C:\\TRAYW.EXE".into(), id, ..TrayItem::default() }
+}
+
+/// The user's kept choice for TRAYW.EXE's icon `id`: IsPromoted, if kept.
+fn promoted_kept(shell: &Shell, id: u32) -> Option<u32> {
+    let who = notify_settings::Identity::new("C:\\TRAYW.EXE", id, None).unwrap();
+    let key = format!("{}\\{}\\{}", shell.user_key(), notify_settings::KEY, who.key_name());
+    let (_, data) = crate::win32::registry::query(&key, "IsPromoted")?;
+    Some(u32::from_le_bytes(data[..4].try_into().unwrap()))
+}
+
+fn paint_top(shell: &Shell) -> Surface {
+    let mut surface = Surface::new(1024, 700, 24);
+    shell.paint(&mut surface, Layer::Top, &[]);
+    surface
+}
+
+#[test]
+fn new_programs_icons_go_behind_the_chevron_and_work_there_as_on_the_taskbar() {
+    let mut f = fixture("overflow-grid");
+    let width = f.shell.tray_rect().width();
+    f.shell.set_tray(vec![trayw_icon(1, false), trayw_icon(2, true), trayw_icon(3, false)]);
+    // Behind ^, which shows first in the notification area; the taskbar
+    // gives them no slot; each kept, not promoted.
+    let chevron = f.shell.chevron_rect().expect("^ shows");
+    assert_eq!(f.shell.tray_icons().first(), Some(&(tray::TrayIcon::Chevron, chevron)));
+    assert_eq!(f.shell.tray_rect().width(), width + TRAY_SLOT, "one slot, for ^");
+    assert_eq!(f.shell.bar_count(), 0);
+    assert_eq!((1..=3).map(|id| promoted_kept(&f.shell, id)).collect::<Vec<_>>(), [Some(0); 3]);
+    // Where they are (Shell_NotifyIconGetRect): at ^ while it is closed.
+    assert_eq!(f.shell.program_icon_rects(), vec![chevron; 3]);
+    let _ = f.shell.take_program_icons_moved();
+    // ^'s tip; a click opens the grid above it, the icons in a row.
+    f.shell.pointer_move(center(chevron).0, center(chevron).1);
+    assert_eq!(f.shell.hover_target(), Some(overflow::HOVER));
+    click(&mut f.shell, center(chevron));
+    let (grid, cells) = f.shell.overflow_grid().expect("open");
+    assert!(grid.bottom < f.shell.screen.1 - TASKBAR_HEIGHT);
+    assert_eq!(cells.len(), 3);
+    assert_eq!(f.shell.program_icon_rects(), cells.iter().map(|c| c.1).collect::<Vec<_>>(), "at their cells while open");
+    assert!(f.shell.take_program_icons_moved(), "published again");
+    assert!(f.shell.wants_keyboard());
+    // ^'s tip is not over its own grid.
+    let tray_top = f.shell.tray_rect().top;
+    assert_ne!(paint_top(&f.shell).get(center(chevron).0, tray_top - 10), Some(theme::RAISED));
+    // A click, a double click, a right click on one: for its program, as
+    // on the taskbar; the right button's menu closes the grid.
+    let first = center(cells[0].1);
+    assert_eq!(f.shell.pointer_down(first.0, first.1, Button::Left, false, &[]), PointerOutcome::Tray(0, TrayEvent::Down(Button::Left)));
+    assert_eq!(f.shell.pointer_up(first.0, first.1, Button::Left, false), PointerOutcome::Tray(0, TrayEvent::Up(Button::Left)));
+    assert_eq!(f.shell.pointer_down(first.0, first.1, Button::Left, false, &[]), PointerOutcome::Tray(0, TrayEvent::DoubleClick(Button::Left)));
+    assert_eq!(f.shell.pointer_up(first.0, first.1, Button::Left, false), PointerOutcome::Tray(0, TrayEvent::Up(Button::Left)));
+    assert!(f.shell.overflow_open(), "a left click keeps it open");
+    let third = center(cells[2].1);
+    assert_eq!(f.shell.pointer_down(third.0, third.1, Button::Right, false, &[]), PointerOutcome::Tray(2, TrayEvent::Down(Button::Right)));
+    assert_eq!(f.shell.pointer_up(third.0, third.1, Button::Right, false), PointerOutcome::Tray(2, TrayEvent::Up(Button::Right)));
+    assert!(!f.shell.overflow_open(), "its program's menu comes instead");
+    // Hovering: the program hears the move (and the popup, for the one
+    // drawing its own tip); the shell's tip shows above the cell.
+    click(&mut f.shell, center(chevron));
+    let _ = f.shell.take_tray_events();
+    let (_, cells) = f.shell.overflow_grid().unwrap();
+    let (a, b) = (center(cells[0].1), center(cells[1].1));
+    f.shell.pointer_move(a.0, a.1);
+    assert_eq!(f.shell.take_tray_events(), [(0, TrayEvent::Move, a)]);
+    assert_eq!(paint_top(&f.shell).get(a.0, cells[0].1.top - 10), Some(theme::RAISED), "its tip above it");
+    f.shell.pointer_move(b.0, b.1);
+    assert_eq!(f.shell.take_tray_events(), [(1, TrayEvent::PopupOpen, b), (1, TrayEvent::Move, b)]);
+    // A click anywhere else closes it; so does ^ again.
+    click(&mut f.shell, (300, 300));
+    assert!(!f.shell.overflow_open());
+    click(&mut f.shell, center(chevron));
+    click(&mut f.shell, center(chevron));
+    assert!(!f.shell.overflow_open());
+    // A program's menu coming up closes it too.
+    click(&mut f.shell, center(chevron));
+    assert!(f.shell.program_menu_shown());
+    assert!(!f.shell.overflow_open());
+    // An icon nothing tells apart (no executable) shows on the taskbar.
+    f.shell.set_tray(vec![program_icon("Anonymous", false), trayw_icon(1, false)]);
+    assert!(f.shell.on_bar(0) && !f.shell.on_bar(1));
+    assert_eq!(f.shell.tray_icons().iter().filter(|(i, _)| matches!(i, tray::TrayIcon::Program(_))).count(), 1);
+    // None hidden: no ^.
+    f.shell.set_tray(vec![program_icon("Anonymous", false)]);
+    assert!(f.shell.chevron_rect().is_none());
+}
+
+#[test]
+fn dragging_an_icon_out_of_the_grid_keeps_it_on_the_taskbar_and_onto_the_chevron_hides_it_across_restarts() {
+    let mut f = fixture("overflow-drag");
+    let icons = vec![trayw_icon(1, false), trayw_icon(2, false)];
+    f.shell.set_tray(icons.clone());
+    let chevron = f.shell.chevron_rect().unwrap();
+    click(&mut f.shell, center(chevron));
+    let (_, cells) = f.shell.overflow_grid().unwrap();
+    let from = center(cells[1].1);
+    // Pressed, moved a little: still a click (its program hears it).
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    f.shell.pointer_move(from.0 + 3, from.1);
+    assert_eq!(f.shell.pointer_up(from.0 + 3, from.1, Button::Left, false), PointerOutcome::Tray(1, TrayEvent::Up(Button::Left)));
+    // Dragged onto the taskbar: no button up for the program; kept on the
+    // taskbar, the grid closed, ^ still there for the other.
+    f.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    assert!(f.shell.pointer_move(from.0 + 10, from.1 - 10));
+    assert!(f.shell.pointer_move(chevron.right + 40, 690));
+    assert_eq!(f.shell.pointer_up(chevron.right + 40, 690, Button::Left, false), PointerOutcome::Handled);
+    assert!(!f.shell.overflow_open());
+    assert!(f.shell.on_bar(1) && !f.shell.on_bar(0));
+    assert_eq!(promoted_kept(&f.shell, 2), Some(1));
+    assert_eq!(f.shell.hover_target(), None, "no tip left from where the drag began");
+    let on_bar = f.shell.tray_icon_rect(1);
+    assert!(on_bar.top > 700 - TASKBAR_HEIGHT && on_bar.left > f.shell.chevron_rect().unwrap().right);
+    assert_eq!(f.shell.tray_icon_at(center(on_bar).0, center(on_bar).1), Some(tray::TrayIcon::Program(1)));
+    // A restart (a new shell, the programs adding their icons again):
+    // the choice kept.
+    let mut again = Shell::new(Some(Volume::Host(f.root.join("C"))), Vec::new());
+    again.set_screen(1024, 700);
+    again.set_tray(icons.clone());
+    assert!(again.on_bar(1) && !again.on_bar(0));
+    // Dragged from the taskbar: the grid opens to drop it into; dropped on
+    // ^, hidden again and the grid closes.
+    let at = center(again.tray_icon_rect(1));
+    again.pointer_down(at.0, at.1, Button::Left, false, &[]);
+    assert!(again.pointer_move(at.0 - 8, at.1 - 8));
+    assert!(again.overflow_open(), "opened for the drag");
+    let chevron = center(again.chevron_rect().unwrap());
+    again.pointer_move(chevron.0, chevron.1);
+    again.pointer_up(chevron.0, chevron.1, Button::Left, false);
+    assert!(!again.on_bar(1) && !again.overflow_open());
+    assert_eq!(promoted_kept(&again, 2), Some(0));
+    // Esc puts a dragged icon back where it was; dropped elsewhere it
+    // stays too.
+    let chevron = again.chevron_rect().unwrap();
+    click(&mut again, center(chevron));
+    let (_, cells) = again.overflow_grid().unwrap();
+    let from = center(cells[0].1);
+    again.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    again.pointer_move(from.0, from.1 - 30);
+    press(&mut again, Key::Escape);
+    again.pointer_up(chevron.right + 40, 690, Button::Left, false);
+    assert!(!again.on_bar(0));
+    again.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    again.pointer_move(300, 300);
+    again.pointer_up(300, 300, Button::Left, false);
+    assert!(!again.on_bar(0), "dropped on the desktop: back behind ^");
+}
+
+#[test]
+fn settings_taskbar_lists_every_program_that_showed_an_icon_and_its_switch_moves_it() {
+    let mut f = fixture("overflow-settings");
+    assert_eq!(settings::section_of_page("taskbar"), (Some(settings::Section::Taskbar), false));
+    f.shell.set_tray(vec![trayw_icon(1, false), trayw_icon(2, false)]);
+    // ^'s right button opens the page.
+    let chevron = f.shell.chevron_rect().unwrap();
+    right_click(&mut f.shell, center(chevron));
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Taskbar));
+    let page = |f: &Fixture| f.shell.settings().unwrap().taskbar.as_ref().expect("shown").rows.clone();
+    assert_eq!(page(&f).iter().map(|r| (r.name.as_str(), r.promoted)).collect::<Vec<_>>(), [("TRAYW.EXE, icon 1", false), ("TRAYW.EXE, icon 2", false)]);
+    assert!(page(&f)[0].detail.starts_with("OTW tray test 1"));
+    // Its switch: on the taskbar at once.
+    let switch = f.shell.settings().unwrap().taskbar.as_ref().unwrap().switch_rect(1).unwrap();
+    click(&mut f.shell, center(switch));
+    assert!(f.shell.on_bar(1) && !f.shell.on_bar(0));
+    assert!(page(&f)[1].promoted);
+    // The programs exited: their icons go, nothing is left on the taskbar,
+    // and the page still lists them (they showed one once).
+    f.shell.set_tray(Vec::new());
+    assert!(f.shell.chevron_rect().is_none());
+    assert_eq!(page(&f).len(), 2);
+    // The keyboard: Shift+Tab back to the first row's switch, Space
+    // shows it.
+    f.shell.focus_settings();
+    f.shell.key(Key::Tab, Mods { shift: true, ..Mods::default() });
+    press(&mut f.shell, Key::Char(' '));
+    assert_eq!(promoted_kept(&f.shell, 1), Some(1));
+    // "Always show all icons on the taskbar": no ^, every icon shows; off
+    // again, the choices are as they were.
+    let mut icons = vec![trayw_icon(1, false), trayw_icon(2, false), trayw_icon(3, false)];
+    f.shell.set_tray(icons.clone());
+    assert!(!f.shell.on_bar(2));
+    let all = f.shell.settings().unwrap().taskbar.as_ref().unwrap().show_all_rect();
+    click(&mut f.shell, center(all));
+    assert!(f.shell.chevron_rect().is_none() && (0..3).all(|i| f.shell.on_bar(i)));
+    let explorer = format!("{}\\{}", f.shell.user_key(), notify_settings::EXPLORER);
+    assert_eq!(crate::win32::registry::query(&explorer, "EnableAutoTray").map(|(_, d)| d), Some(vec![0, 0, 0, 0]));
+    click(&mut f.shell, center(all));
+    icons.pop();
+    f.shell.set_tray(icons);
+    assert!(f.shell.on_bar(0) && f.shell.on_bar(1));
+    assert!(f.shell.chevron_rect().is_none(), "nothing hidden");
+}
+
+#[test]
+fn the_keyboard_reaches_the_chevron_and_every_hidden_icon() {
+    let mut f = fixture("overflow-keys");
+    f.shell.set_tray((1..=5).map(|id| trayw_icon(id, false)).collect());
+    // Win+B: on ^ first.
+    logo(&mut f.shell, 'b', false);
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Chevron));
+    assert_eq!(f.shell.spoken().as_deref(), Some("Show hidden icons, button, collapsed"));
+    // Enter: the grid (three wide), the keyboard on its first icon.
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.overflow_open());
+    assert_eq!(f.shell.spoken().as_deref(), Some("OTW tray test 1, notification area icon"));
+    // The arrows move in the grid; the focused one's ring and tip show.
+    press(&mut f.shell, Key::Right);
+    press(&mut f.shell, Key::Down);
+    assert_eq!(f.shell.spoken().as_deref(), Some("OTW tray test 5, notification area icon"));
+    let (tip, cell) = f.shell.overflow_focused().expect("its ring shows");
+    assert_eq!(tip, "OTW tray test 5");
+    assert_eq!(paint_top(&f.shell).get(cell.left - 2, cell.top + 4), Some(panel::RING));
+    // Enter: its NIN_KEYSELECT, at its cell; the grid closes and the
+    // keyboard is its program's.
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.take_tray_events(), [(4, TrayEvent::KeySelect, center(cell))]);
+    assert!(!f.shell.overflow_open() && f.shell.tray_focus.is_none());
+    // The menu key: WM_CONTEXTMENU; Esc goes back to ^.
+    logo(&mut f.shell, 'b', false);
+    press(&mut f.shell, Key::Char(' '));
+    press(&mut f.shell, Key::Apps);
+    let first = f.shell.take_tray_events();
+    assert_eq!(first.iter().map(|e| (e.0, e.1)).collect::<Vec<_>>(), [(0, TrayEvent::ContextKey)]);
+    logo(&mut f.shell, 'b', false);
+    press(&mut f.shell, Key::Enter);
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.overflow_open());
+    assert_eq!(f.shell.tray_focus, Some(tray::TrayIcon::Chevron));
+    // NIM_SETFOCUS on a hidden icon: the grid, the keyboard on it.
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.focus_program_icon(2));
+    assert_eq!(f.shell.spoken().as_deref(), Some("OTW tray test 3, notification area icon"));
+    // Shift+F10 on ^: the page where icons are chosen.
+    press(&mut f.shell, Key::Escape);
+    f.shell.key(Key::F10, Mods { shift: true, ..Mods::default() });
+    assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Taskbar));
+}
+
+#[test]
+fn a_hidden_icon_calling_attention_lights_the_chevron_once_and_the_first_run_hint_shows_once() {
+    use std::time::{Duration, Instant};
+    let mut f = fixture("overflow-attention");
+    f.shell.set_tray(vec![program_icon("On the taskbar", false), trayw_icon(1, false)]);
+    // The first icon behind ^: the hint above it, said once for the user.
+    let hint = f.shell.hint_rect().expect("the hint shows");
+    assert!(hint.bottom < 700 - TASKBAR_HEIGHT);
+    assert_eq!(paint_top(&f.shell).get(hint.left + 20, hint.bottom - 3), Some(theme::RAISED));
+    let shown = f.shell.overflow.hint.unwrap();
+    assert!(!f.shell.tick_overflow(shown + overflow::HINT - Duration::from_millis(1)));
+    assert!(f.shell.tick_overflow(shown + overflow::HINT));
+    assert!(f.shell.hint_rect().is_none());
+    let mut again = Shell::new(Some(Volume::Host(f.root.join("C"))), Vec::new());
+    again.set_screen(1024, 700);
+    again.set_tray(vec![trayw_icon(1, false)]);
+    assert!(again.hint_rect().is_none(), "once per user");
+    // A program's notice up there (its balloon at start, most likely):
+    // the hint waits until it goes, then shows its full time.
+    let now = Instant::now();
+    f.shell.overflow.hint = Some(now);
+    f.shell.show_notice(super::notifications::balloon_notice("TRAYW.EXE", 9, "TRAYW", "The icon is in the notification area", 0, None), None);
+    f.shell.tick_notices_now();
+    assert!(f.shell.hint_rect().is_none(), "not under the notice");
+    let later = now + overflow::HINT + Duration::from_secs(5);
+    assert!(!f.shell.tick_overflow(later));
+    assert!(f.shell.hide_notice(9));
+    assert!(f.shell.hint_rect().is_some());
+    assert!(!f.shell.tick_overflow(later + overflow::HINT - Duration::from_millis(1)), "its time from when the notice went");
+    // A click dismisses it at once.
+    f.shell.overflow.hint = Some(Instant::now());
+    click(&mut f.shell, (300, 300));
+    assert!(f.shell.hint_rect().is_none());
+    // A balloon from the hidden icon: ^ lights up once, for a moment.
+    f.shell.program_icon_attention(0);
+    assert!(f.shell.overflow.flash.is_none(), "not for an icon on the taskbar");
+    f.shell.program_icon_attention(1);
+    let lit = f.shell.overflow.flash.expect("lit");
+    let chevron = f.shell.chevron_rect().unwrap();
+    assert_eq!(paint_top(&f.shell).get(chevron.left - 2, chevron.top + 8), Some(theme::TASKBAR_FLASH));
+    f.shell.program_icon_attention(1);
+    assert_eq!(f.shell.overflow.flash, Some(lit), "not again while lit");
+    assert!(f.shell.tick_overflow(lit + overflow::FLASH));
+    assert!(f.shell.overflow.flash.is_none());
+    assert_ne!(paint_top(&f.shell).get(chevron.left - 2, chevron.top + 8), Some(theme::TASKBAR_FLASH));
+}
+
+#[test]
+fn the_bridge_keeps_each_programs_choice_by_its_executable_and_publishes_where_hidden_icons_are() {
+    use crate::win32::notifyicon::{self, Balloon, TrayIcon};
+    use tray_bridge::Bridge;
+    let _placed = TRAY_PLACED.lock().unwrap_or_else(::std::sync::PoisonError::into_inner);
+    let mut f = fixture("overflow-bridge");
+    let mut first = crate::win32::GuiState::default();
+    first.tray.push(TrayIcon { hwnd: 0x100, id: 1, callback: 0x8001, tip: "First".into(), ..TrayIcon::default() });
+    let mut second = crate::win32::GuiState::default();
+    second.tray.push(TrayIcon { hwnd: 0x200, id: 2, callback: 0x8001, tip: "Second".into(), ..TrayIcon::default() });
+    let mut bridge = Bridge::default();
+    bridge.begin(vec![(10, 0), (20, 0)]);
+    bridge.add(10, "TRAYW.EXE", &mut first, 0x1000, "C:\\TRAYW.EXE");
+    bridge.add(20, "TRAYW.EXE", &mut second, 0x2000, "C:\\TRAYW.EXE");
+    bridge.finish(&mut f.shell);
+    // Told apart by their program and uID: both behind ^, which is where
+    // Shell_NotifyIconGetRect says they are.
+    assert_eq!(f.shell.tray.iter().map(|t| (t.exe.as_str(), t.id)).collect::<Vec<_>>(), [("C:\\TRAYW.EXE", 1), ("C:\\TRAYW.EXE", 2)]);
+    let chevron = f.shell.chevron_rect().unwrap();
+    assert_eq!(notifyicon::placed(0x1000, 0x100, 1, None), Some(chevron));
+    // The grid opens: published again at the next step, at their cells.
+    click(&mut f.shell, center(chevron));
+    let _ = bridge.take(&mut f.shell);
+    let (_, cells) = f.shell.overflow_grid().unwrap();
+    assert_eq!(notifyicon::placed(0x2000, 0x200, 2, None), Some(cells[1].1));
+    // The second shown on the taskbar: there, and the first's choice
+    // stays its own.
+    f.shell.close_overflow();
+    let key = f.shell.overflow.keys[1].clone().unwrap();
+    f.shell.promote_key(&key, true);
+    let _ = bridge.take(&mut f.shell);
+    assert_eq!(notifyicon::placed(0x2000, 0x200, 2, None), Some(f.shell.tray_icon_rect(1)));
+    assert!(f.shell.tray_icon_rect(1).left > chevron.left);
+    assert_eq!(notifyicon::placed(0x1000, 0x100, 1, None), f.shell.chevron_rect());
+    // A balloon from the hidden one lights ^ up.
+    first.tray_requests.balloons.push(Balloon { hwnd: 0x100, id: 1, title: "Hi".into(), text: "There".into(), flags: 0 });
+    bridge.begin(vec![(10, 1), (20, 0)]);
+    bridge.add(10, "TRAYW.EXE", &mut first, 0x1000, "C:\\TRAYW.EXE");
+    bridge.add(20, "TRAYW.EXE", &mut second, 0x2000, "C:\\TRAYW.EXE");
+    bridge.finish(&mut f.shell);
+    assert!(f.shell.overflow.flash.is_some());
+    notifyicon::publish(Vec::new(), None, 0, &[]);
+}
+
+#[test]
+fn programs_icons_keep_their_order_as_their_windows_come_to_the_front() {
+    use tray_bridge::{steady_order, Owner};
+    let icon = |program: u64, id: u32| Owner { program, pid: program as u32, hwnd: 0x10, id };
+    let (a, b, c) = (icon(1, 1), icon(2, 1), icon(3, 1));
+    // B's window came to the front: the desktop gathers A, C, B; the
+    // taskbar keeps A, B, C.
+    let now = [a, c, b];
+    assert_eq!(steady_order(&[a, b, c], &now).iter().map(|&i| now[i]).collect::<Vec<_>>(), [a, b, c]);
+    // A new program's icon goes last; a second icon of A after A's.
+    let (d, a2) = (icon(4, 1), icon(1, 2));
+    let now = [d, b, a, a2, c];
+    assert_eq!(steady_order(&[a, b, c], &now).iter().map(|&i| now[i]).collect::<Vec<_>>(), [a, a2, b, c, d]);
+    // One gone: the others stay in order.
+    let now = [c, a];
+    assert_eq!(steady_order(&[a, b, c], &now).iter().map(|&i| now[i]).collect::<Vec<_>>(), [a, c]);
 }

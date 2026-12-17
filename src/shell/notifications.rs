@@ -694,6 +694,7 @@ impl Shell {
     pub fn open_centre(&mut self, keyboard: bool) {
         self.load_notices();
         self.close_panel(false);
+        self.close_overflow();
         self.menu = None;
         self.tray_focus = None;
         self.notify.banner_focus = None;
