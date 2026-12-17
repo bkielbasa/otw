@@ -6061,3 +6061,99 @@ fn the_log_on_forms_boxes_have_the_menu_and_passwords_never_copy() {
     click_item(&mut f.shell, "Delete");
     assert_eq!(f.shell.login.as_ref().unwrap().fields[1].text, "");
 }
+
+/// #647: the caret of the shell's text box that has the keyboard (Run's
+/// here) blinks at the user's GetCaretBlinkTime: on for a period from the
+/// last key or press, off for one; a key shows it at once again; a blink
+/// redraws only its rectangle; `CursorBlinkRate` -1 keeps it on.
+#[test]
+fn the_text_box_caret_blinks_and_a_key_shows_it_again() {
+    let mut f = fixture("caret-blink");
+    let start = 10_000_000;
+    f.shell.caret_clock = Some(start);
+    f.shell.key(Key::Char('r'), Mods { logo: true, ..Mods::default() });
+    assert_eq!(f.shell.dialog_title(), Some("Run"));
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "notepad");
+    let blink = u64::from(crate::win32::caret::BLINK_MS) * 1000;
+    let painted = |shell: &Shell| {
+        let mut frame = Surface::new(1024, 700, 24);
+        shell.paint(&mut frame, Layer::Top, &[]);
+        let caret = shell.caret_frame(&frame).expect("Run's box has the keyboard");
+        (frame, caret)
+    };
+    // Just typed: on, the text's colour, a line beside the text.
+    let (on_frame, mut caret) = painted(&f.shell);
+    assert!(caret.on());
+    let rect = caret.paint.rect();
+    assert_eq!(rect.width(), 1, "a line a pixel wide at 100 %");
+    assert!(rect.height() >= 13);
+    let px = |frame: &Surface, x: i32, y: i32| frame.pixels[(y * frame.width + x) as usize] & 0xFF_FFFF;
+    for y in rect.top..rect.bottom {
+        assert_eq!(px(&on_frame, rect.left, y), theme::TEXT & 0xFF_FFFF, "row {y}");
+    }
+    let due = caret.due().expect("it blinks");
+    assert_eq!(due, f.shell.caret_since + blink);
+    // A period later: the next paint leaves it out; the box's own colour there.
+    f.shell.caret_clock = Some(start + blink);
+    let (off_frame, off) = painted(&f.shell);
+    assert!(!off.on());
+    for y in rect.top..rect.bottom {
+        assert_ne!(px(&off_frame, rect.left, y), theme::TEXT & 0xFF_FFFF, "row {y}");
+    }
+    let differ: Vec<usize> = (0..on_frame.pixels.len()).filter(|&i| on_frame.pixels[i] != off_frame.pixels[i]).collect();
+    assert_eq!(differ.len(), rect.height() as usize, "the phases differ only in the caret");
+    // A blink of the frame painted on turns it into the one painted off,
+    // changing only the caret's rectangle; and back a period on.
+    let mut frame = on_frame.clone();
+    assert_eq!(caret.blink(&mut frame, due - 1), None, "not yet");
+    assert_eq!(caret.blink(&mut frame, due), Some(rect));
+    assert!(frame.pixels.iter().zip(&off_frame.pixels).all(|(a, b)| a & 0xFF_FFFF == b & 0xFF_FFFF));
+    assert_eq!(caret.due(), Some(due + blink));
+    assert_eq!(caret.blink(&mut frame, due + blink), Some(rect));
+    assert!(frame.pixels.iter().zip(&on_frame.pixels).all(|(a, b)| a & 0xFF_FFFF == b & 0xFF_FFFF));
+    // A key (an arrow: nothing typed) shows it at once.
+    press(&mut f.shell, Key::Left);
+    let (_, again) = painted(&f.shell);
+    assert!(again.on(), "a key restarts the on phase");
+    // So does a press in the box.
+    f.shell.caret_clock = Some(start + 2 * blink);
+    assert!(!painted(&f.shell).1.on());
+    click(&mut f.shell, (rect.left - 10, rect.top + 5));
+    assert!(painted(&f.shell).1.on(), "a press restarts it");
+    // The user's blink time: none (-1), steady.
+    let desktop = format!("{}\\Control Panel\\Desktop", f.shell.user_key());
+    crate::win32::registry::set_string(&desktop, "CursorBlinkRate", b"-1");
+    press(&mut f.shell, Key::End);
+    f.shell.caret_clock = Some(start + 10 * blink);
+    let (_, steady) = painted(&f.shell);
+    assert!(steady.on() && steady.due().is_none(), "INFINITE: it does not blink");
+    crate::win32::registry::set_string(&desktop, "CursorBlinkRate", b"300");
+    press(&mut f.shell, Key::End);
+    assert_eq!(painted(&f.shell).1.due(), Some(f.shell.caret_since + 300_000));
+    crate::win32::registry::delete_value(&desktop, "CursorBlinkRate");
+}
+
+/// #647: a caret that something was drawn over since its box painted
+/// (the box's menu, open under the pointer) is not blinked: a blink would
+/// draw through what covers it.
+#[test]
+fn a_covered_caret_does_not_blink() {
+    let mut f = fixture("caret-covered");
+    f.shell.key(Key::Char('r'), Mods { logo: true, ..Mods::default() });
+    type_text(&mut f.shell, "x");
+    let mut frame = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut frame, Layer::Top, &[]);
+    let rect = f.shell.caret_frame(&frame).unwrap().paint.rect();
+    // Something over the caret after its box painted.
+    f.shell.paint(&mut frame, Layer::Top, &[]);
+    for y in rect.top..rect.bottom {
+        frame.pixels[(y * 1024 + rect.left) as usize] = 0x12_3456;
+    }
+    assert!(f.shell.caret_frame(&frame).is_none());
+    // No box with the keyboard: none.
+    press(&mut f.shell, Key::Escape);
+    let mut frame = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut frame, Layer::Top, &[]);
+    assert!(f.shell.caret_frame(&frame).is_none());
+}

@@ -55,6 +55,27 @@ impl Look {
     }
 }
 
+/// The user's caret blink time (#647): `CursorBlinkRate` under the
+/// user's `Control Panel\Desktop` (`hkcu`), where Windows keeps it (a
+/// REG_SZ of milliseconds; "-1" for no blink). Windows' 530 ms without
+/// one, or one it cannot read.
+pub fn user_blink_ms(hkcu: &str) -> u32 {
+    let data = crate::win32::registry::query(&format!("{hkcu}\\Control Panel\\Desktop"), "CursorBlinkRate").map(|(_, data)| data);
+    blink_of(data.as_deref())
+}
+
+/// [`user_blink_ms`] of the value's data.
+pub fn blink_of(data: Option<&[u8]>) -> u32 {
+    let Some(data) = data else { return BLINK_MS };
+    // (ANSI or UTF-16: the digits are the bytes that are not 0.)
+    let text: String = data.iter().filter(|&&b| b != 0).map(|&b| b as char).collect();
+    match text.trim().parse::<i64>() {
+        Ok(-1) => NO_BLINK,
+        Ok(ms) if ms > 0 && ms <= i64::from(u32::MAX - 1) => ms as u32,
+        _ => BLINK_MS,
+    }
+}
+
 /// Whether a caret that began its blink at `since_us` is on at `now_us`
 /// (`blink_ms` on, as long off), and when that next changes (None: it
 /// does not blink).
@@ -131,6 +152,17 @@ mod tests {
         assert_eq!(phase(1_000, 531_000, 530), (false, Some(1_061_000)));
         assert_eq!(phase(1_000, 1_061_000, 530), (true, Some(1_591_000)));
         assert_eq!(phase(1_000, 5_000, NO_BLINK), (true, None), "INFINITE: always on");
+    }
+
+    #[test]
+    fn the_users_blink_rate_is_read_as_windows_keeps_it() {
+        assert_eq!(blink_of(None), BLINK_MS);
+        assert_eq!(blink_of(Some(b"300\0")), 300);
+        assert_eq!(blink_of(Some(b"1200")), 1200);
+        assert_eq!(blink_of(Some(b"-1\0")), NO_BLINK, "-1: it does not blink");
+        assert_eq!(blink_of(Some(&[b'2', 0, b'5', 0, b'0', 0, 0, 0])), 250, "UTF-16");
+        assert_eq!(blink_of(Some(b"x")), BLINK_MS);
+        assert_eq!(blink_of(Some(b"0")), BLINK_MS);
     }
 
     #[test]

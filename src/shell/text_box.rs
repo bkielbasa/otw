@@ -20,8 +20,10 @@ use super::panel::Scale;
 use super::popup::{Anchor, Command, Item, Menu, Outcome, Style};
 use std::time::Instant;
 
+use super::edit::CaretPaint;
 use super::{Button, DialogKind, DOUBLE_CLICK, Edit, EditCommand, Focus, Key, Look, MenuOwner, Mods, OpenMenu, Shell};
-use crate::win32::gfx::Rect;
+use crate::win32::caret;
+use crate::win32::gfx::{Rect, Surface};
 
 /// Where the text box that has the keyboard is (which of the shell's
 /// parts owns it): its presses are taken where that part's are.
@@ -47,7 +49,82 @@ pub(super) struct TextBox {
     pub scale: Scale,
 }
 
+/// The caret of the shell's text box that has the keyboard as the last
+/// frame showed it (#647): it blinks at the user's GetCaretBlinkTime (on
+/// for a period, off for one, from the last key or press), and a blink
+/// puts back only its own pixels in the frame, not the shell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShellCaret {
+    pub(super) paint: CaretPaint,
+    since: u64,
+    blink: u32,
+    next: Option<u64>,
+}
+
+impl ShellCaret {
+    /// When it next blinks (`caret::now_us`'s clock); None: it does not.
+    pub fn due(&self) -> Option<u64> {
+        self.next
+    }
+
+    /// Whether it shows in `frame` now.
+    pub fn on(&self) -> bool {
+        self.paint.on
+    }
+
+    /// At `now`: on or off in `frame` as its blink has it then. The
+    /// rectangle that changed, if any (only that need reach the screen).
+    pub fn blink(&mut self, frame: &mut Surface, now: u64) -> Option<Rect> {
+        if self.next.is_none_or(|due| now < due) {
+            return None;
+        }
+        let (on, next) = caret::phase(self.since, now, self.blink);
+        self.next = next;
+        if on == self.paint.on {
+            return None;
+        }
+        self.paint.draw(frame, on);
+        Some(self.paint.rect())
+    }
+}
+
 impl Shell {
+    /// A key or a press: the text box's caret shows at once and its blink
+    /// begins again, at the user's blink time (#647), as Windows' carets do.
+    pub(super) fn caret_restart(&mut self) {
+        self.caret_since = self.caret_now();
+        self.caret_blink = caret::user_blink_ms(&self.user_key());
+    }
+
+    /// Now, for the caret's blink (`caret::now_us`'s clock).
+    fn caret_now(&self) -> u64 {
+        self.caret_clock.unwrap_or_else(caret::now_us)
+    }
+
+    /// Before a paint: the box that has the keyboard shows its caret or
+    /// not, by its blink now.
+    pub(super) fn caret_phase(&self) {
+        if let Some((_, edit)) = self.text_box() {
+            let (on, _) = caret::phase(self.caret_since, self.caret_now(), self.caret_blink);
+            edit.set_caret_off(!on);
+        }
+    }
+
+    /// After a frame was painted whole (`frame`, the shell's layers
+    /// included): the caret of the box that has the keyboard as it shows
+    /// there, to blink without painting again. None when no box has the
+    /// keyboard, or something was drawn over its caret (a menu, a panel):
+    /// that stays as it is until the next frame.
+    pub fn caret_frame(&self, frame: &Surface) -> Option<ShellCaret> {
+        let (_, edit) = self.text_box()?;
+        let paint = edit.take_caret_paint()?;
+        if paint.area.is_empty() || !paint.shown_on(frame) {
+            return None;
+        }
+        let (_, next) = caret::phase(self.caret_since, self.caret_now(), self.caret_blink);
+        Some(ShellCaret { paint, since: self.caret_since, blink: self.caret_blink, next })
+    }
+
     /// The text box that has the keyboard, if one has.
     pub(super) fn text_box(&self) -> Option<(TextBox, &Edit)> {
         let boxed = |at: TextAt, rect: Rect| TextBox { at, rect, look: Look::boxed(rect), scale: Scale::NORMAL };
@@ -182,6 +259,7 @@ impl Shell {
         if let Some(edit) = self.text_box_mut() {
             edit.drag(&b.look, x);
         }
+        self.caret_restart();
         true
     }
 

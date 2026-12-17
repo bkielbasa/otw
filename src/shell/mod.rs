@@ -89,6 +89,7 @@ use compressed::zip_entries;
 use icons::{Bitmap, Builtin};
 use popup::{Anchor, Command, Item, Menu, Outcome, Style};
 use text_box::TextAt;
+pub use text_box::ShellCaret;
 use volume::{extension, join, parse_path, path_text, Entry, VolPath, Volume};
 
 pub use crate::win32::user::TASKBAR_HEIGHT;
@@ -468,6 +469,13 @@ pub struct Shell {
     /// The last press in a text box: where and when (the next one near it
     /// soon after is a double click).
     text_press: Option<(i32, i32, Instant)>,
+    /// When the text box caret's blink last began (a key or a press: on
+    /// for a period from then, #647), on `caret::now_us`'s clock, and the
+    /// user's blink time then.
+    caret_since: u64,
+    caret_blink: u32,
+    /// A fixed time for the caret's blink instead of the clock (tests).
+    caret_clock: Option<u64>,
     /// Icons in the notification area, kept up to date by the window system.
     tray: Vec<TrayItem>,
     /// A notification-area icon being pressed.
@@ -868,6 +876,9 @@ impl Shell {
             captured: false,
             text_drag: false,
             text_press: None,
+            caret_since: 0,
+            caret_blink: crate::win32::caret::BLINK_MS,
+            caret_clock: None,
             tray: Vec::new(),
             tray_press: None,
             tray_events: Vec::new(),
@@ -3782,6 +3793,7 @@ impl Shell {
         tasks: &[Task],
     ) -> PointerOutcome {
         self.captured = false;
+        self.caret_restart();
         // A text box's menu, over everything else.
         if self.field_menu_press(x, y, button) {
             self.captured = true;
@@ -4547,6 +4559,8 @@ impl Shell {
     /// A key press. Returns whether the shell consumed it; when a program
     /// has the focus, only shell-wide keys are taken.
     pub fn key(&mut self, key: Key, mods: Mods) -> bool {
+        // A text box's caret shows at once, its blink begun again (#647).
+        self.caret_restart();
         if let Some(screen) = &self.power {
             let choice = screen.key(key, mods);
             return self.power_chosen(choice);
@@ -4875,6 +4889,7 @@ impl Shell {
     // ── Painting ─────────────────────────────────────────────────────────
 
     pub fn paint(&self, surface: &mut Surface, layer: Layer, tasks: &[Task]) {
+        self.caret_phase();
         let clip = Region::from_rect(surface.bounds());
         let mut p = Painter {
             surface,

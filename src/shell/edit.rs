@@ -13,10 +13,10 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 
 use super::{bytes, launcher, paste_text, with_clip, Key, Mods};
-use crate::win32::gfx::{Rect, Rgb};
+use crate::win32::gfx::{Rect, Region, Rgb, Surface};
 use crate::win32::theme;
 use crate::win32::user::{face_height, text_width_sized, Painter};
 
@@ -53,6 +53,72 @@ pub struct Edit {
     undo: Option<(String, usize, usize)>,
     /// The last change was typing: more typing joins it (one undo).
     typing: bool,
+    /// The caret's blink as the next paint shows it, and where that paint
+    /// drew it (#647).
+    blink: Blink,
+}
+
+/// A focused box's caret, blinking (#647): whether the next paint shows it
+/// (the shell sets it for the box that has the keyboard), and the caret as
+/// that paint drew it or would have, for a blink to redraw only it.
+#[derive(Clone, Debug, Default)]
+struct Blink {
+    off: Cell<bool>,
+    drawn: RefCell<Option<CaretPaint>>,
+}
+
+/// (Not part of what a box holds: two boxes with the same text, caret and
+/// selection are the same however their carets blink.)
+impl PartialEq for Blink {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Blink {}
+
+/// A text box's caret as a paint of it drew it (#647): the pixels it
+/// covers on the surface painted, its colour, what is under it, and
+/// whether it was drawn (its blink's on phase) or left out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaretPaint {
+    pub area: Region,
+    pub colour: Rgb,
+    /// The pixels under it, rectangle by rectangle of `area`, row by row.
+    pub under: Vec<Rgb>,
+    pub on: bool,
+}
+
+impl CaretPaint {
+    /// Whether `surface` still shows it as painted: nothing was drawn over
+    /// it since (a menu, a panel over the box).
+    pub fn shown_on(&self, surface: &Surface) -> bool {
+        let mut under = self.under.iter();
+        self.pixels(surface).all(|i| {
+            let expected = under.next().copied();
+            let p = surface.pixels[i] & 0xFF_FFFF;
+            if self.on { p == self.colour } else { Some(p) == expected }
+        })
+    }
+
+    /// Show it (`on`) or what is under it on `surface`.
+    pub fn draw(&mut self, surface: &mut Surface, on: bool) {
+        let indices: Vec<usize> = self.pixels(surface).collect();
+        for (&i, &under) in indices.iter().zip(&self.under) {
+            surface.pixels[i] = if on { self.colour } else { under };
+        }
+        self.on = on;
+    }
+
+    /// Its rectangle (the bounds of what it covers).
+    pub fn rect(&self) -> Rect {
+        self.area.bounds()
+    }
+
+    fn pixels<'a>(&'a self, surface: &Surface) -> impl Iterator<Item = usize> + 'a {
+        let width = surface.width;
+        self.area.rects.iter().flat_map(move |r| (r.top..r.bottom).flat_map(move |y| (r.left..r.right).map(move |x| (y * width + x) as usize)))
+    }
 }
 
 /// What a text box's clipboard keys and its right-click menu do.
@@ -521,9 +587,21 @@ impl Edit {
         self.words = None;
     }
 
+    /// The next paint shows the caret (its blink's on phase) or not
+    /// (#647); that paint only.
+    pub fn set_caret_off(&self, off: bool) {
+        self.blink.off.set(off);
+    }
+
+    /// The caret as the last paint with the keyboard drew it (or left it
+    /// out in its blink's off phase), taken.
+    pub fn take_caret_paint(&self) -> Option<CaretPaint> {
+        self.blink.drawn.borrow_mut().take()
+    }
+
     /// Draw the text: the selection highlighted while the box has the
-    /// keyboard (hidden otherwise, as Windows' boxes do), and the caret.
-    /// The caller has drawn the box.
+    /// keyboard (hidden otherwise, as Windows' boxes do), and the caret
+    /// (unless its blink is off, #647). The caller has drawn the box.
     pub fn paint(&self, p: &mut Painter<'_>, look: &Look, colour: Rgb, focused: bool) {
         let scroll = self.scrolled(look);
         self.scroll.set(scroll);
@@ -548,7 +626,17 @@ impl Edit {
                 // at 100 %), the text's height.
                 let cx = x + self.width_to(self.caret, size);
                 let thick = ((size + 8) / 16).max(1);
-                p.fill(Rect::new(cx, y - 1, cx + thick, y + h + 1), colour);
+                let rect = Rect::new(cx, y - 1, cx + thick, y + h + 1);
+                // What it covers, and what is under it: a blink puts
+                // either back without painting the box again (#647).
+                let area = p.clip.intersect_rect(&rect.offset(p.ox, p.oy)).intersect_rect(&p.surface.bounds());
+                let width = p.surface.width;
+                let under: Vec<Rgb> = area.rects.iter().flat_map(|r| (r.top..r.bottom).flat_map(move |y| (r.left..r.right).map(move |x| (y * width + x) as usize))).map(|i| p.surface.pixels[i] & 0xFF_FFFF).collect();
+                let on = !self.blink.off.take();
+                if on {
+                    p.fill(rect, colour);
+                }
+                *self.blink.drawn.borrow_mut() = Some(CaretPaint { area, colour: colour & 0xFF_FFFF, under, on });
             }
         });
     }
@@ -791,5 +879,45 @@ mod tests {
             e.paint(&mut p, &look, theme::TEXT, false);
         }
         assert!((0..160).all(|x| (0..24).all(|y| px(&surface, x, y) != theme::SELECTION)), "no highlight without the keyboard");
+    }
+
+    /// #647: a paint in the blink's off phase leaves the caret out (that
+    /// paint only), and either paint tells where the caret is and what is
+    /// under it, so a blink can put back either alone.
+    #[test]
+    fn the_caret_is_left_out_in_its_off_phase_and_its_pixels_kept() {
+        let look = Look { x: 4, y: 4, width: 150, size: 13 };
+        let e = Edit::new("ab", false);
+        let paint = |e: &Edit| {
+            let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
+            surface.pixels.fill(0xEE_EEEE);
+            let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
+            e.paint(&mut p, &look, theme::TEXT, true);
+            let drawn = e.take_caret_paint().expect("drawn with the keyboard");
+            (surface, drawn)
+        };
+        let (on_surface, on) = paint(&e);
+        let x = 4 + text_width_sized(b"ab", false, 13);
+        let h = face_height(13, false);
+        assert!(on.on);
+        assert_eq!(on.rect(), Rect::new(x, 3, x + 1, 4 + h + 1));
+        assert!(on.under.iter().all(|&p| p == 0xEE_EEEE), "the box under it");
+        assert!((3..4 + h + 1).all(|y| on_surface.pixels[(y * 160 + x) as usize] & 0xFF_FFFF == theme::TEXT & 0xFF_FFFF));
+        assert!(on.shown_on(&on_surface));
+        e.set_caret_off(true);
+        let (mut off_surface, mut off) = paint(&e);
+        assert!(!off.on);
+        assert!((3..4 + h + 1).all(|y| off_surface.pixels[(y * 160 + x) as usize] == 0xEE_EEEE), "left out");
+        assert!(off.shown_on(&off_surface) && !off.shown_on(&on_surface));
+        // Drawn on: the same as the paint with it on.
+        off.draw(&mut off_surface, true);
+        assert!(off_surface.pixels.iter().zip(&on_surface.pixels).all(|(a, b)| a & 0xFF_FFFF == b & 0xFF_FFFF));
+        // The off phase was that paint's only.
+        assert!(paint(&e).1.on);
+        // Without the keyboard: no caret, nothing kept.
+        let mut surface = crate::win32::gfx::Surface::new(160, 24, 32);
+        let mut p = Painter { clip: crate::win32::gfx::Region::from_rect(surface.bounds()), surface: &mut surface, ox: 0, oy: 0 };
+        e.paint(&mut p, &look, theme::TEXT, false);
+        assert!(e.take_caret_paint().is_none());
     }
 }

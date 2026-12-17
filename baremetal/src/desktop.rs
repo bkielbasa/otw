@@ -274,6 +274,10 @@ pub struct Desktop {
     /// When a program's caret shown in the last frame next blinks
     /// (`otw_vm::win32::caret::now_us`'s clock, #630): a frame is due then.
     caret_due: Option<u64>,
+    /// The caret of the shell's text box with the keyboard as the last
+    /// frame showed it: it blinks by itself, only its rectangle redrawn
+    /// (#647).
+    shell_caret: Option<otw_vm::shell::ShellCaret>,
     /// The display adapter's changes the desktop has followed.
     mode_generation: u64,
     /// The foreground changes the desktop has followed.
@@ -387,6 +391,7 @@ pub fn run(system: &System) -> ! {
         shell_focused: true,
         last_frame: 0,
         caret_due: None,
+        shell_caret: None,
         mode_generation: otw_vm::win32::adapter::generation(),
         foreground_generation: 0,
         program_pressed: false,
@@ -856,7 +861,12 @@ impl Desktop {
             // without their locks, #270). Only the pointer moved (or
             // changed): put back what was under it, draw it again.
             let shape = self.pointer_shape();
-            if self.input.pointer != pointer_before || shape != self.screen.shape {
+            // The shell's text box caret blinks: only its rectangle is
+            // drawn again, in the frame and on the screen (#647).
+            let blinked = self.shell_caret.as_mut().and_then(|caret| caret.blink(&mut self.frame, otw_vm::win32::caret::now_us()));
+            if let Some(rect) = blinked {
+                self.screen.show_rect(&self.frame, rect, self.input.pointer, shape);
+            } else if self.input.pointer != pointer_before || shape != self.screen.shape {
                 self.screen.move_pointer(self.input.pointer, shape);
             }
         }
@@ -977,6 +987,7 @@ impl Desktop {
         // The screenshot overlay covers the whole screen with the frozen
         // one: nothing under it needs drawing (#504).
         if self.shell.capturing() && self.shell.paint_overlay(&mut self.frame) {
+            self.shell_caret = None;
             let shape = self.pointer_shape();
             self.screen.show(&self.frame, self.input.pointer, shape);
             self.dirty = false;
@@ -1166,6 +1177,8 @@ impl Desktop {
         self.shell.set_full_screen(front_full && !hidden);
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
+        // The text box caret as this frame shows it, to blink (#647).
+        self.shell_caret = self.shell.caret_frame(&self.frame);
         self.tasks = tasks;
         self.views = views;
         let painted = apic::now_us();
@@ -1738,6 +1751,28 @@ impl ScreenCopy {
         // The rows under the old pointer may not have changed: restore them.
         self.move_pointer(pointer, shape);
         changed
+    }
+
+    /// Show only `rect` of `frame` (a caret's blink, #647), and the
+    /// pointer over it.
+    fn show_rect(&mut self, frame: &Surface, rect: Rect, pointer: (i32, i32), shape: Shape) {
+        let x0 = rect.left.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
+        let x1 = rect.right.clamp(0, self.width.min(frame.width as usize) as i32) as usize;
+        if x1 > x0 {
+            for y in rect.top.max(0) as usize..(rect.bottom.max(0) as usize).min(self.height).min(frame.height as usize) {
+                let source = &frame.pixels[y * frame.width as usize + x0..][..x1 - x0];
+                let copy = &mut self.pixels[y * self.width + x0..][..x1 - x0];
+                if self.bgr {
+                    copy.copy_from_slice(source);
+                } else {
+                    for (target, &p) in copy.iter_mut().zip(source) {
+                        *target = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
+                    }
+                }
+                self.write_row(y, x0, x1);
+            }
+        }
+        self.move_pointer(pointer, shape);
     }
 
     /// Put back what was under the pointer and draw it at `pointer` with
