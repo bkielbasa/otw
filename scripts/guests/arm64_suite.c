@@ -180,6 +180,62 @@ void start(void) {
 
 /* ── SPAWN.EXE ─────────────────────────────────────────────────────────── */
 #ifdef GUEST_SPAWN
+/* Threads TerminateThread ends (#582), and one ExitProcess meets (#583). */
+static DWORD WINAPI own_code_thread(LPVOID unused) {
+    (void)unused;
+    for (;;) {
+        __asm__ volatile("" ::: "memory");
+    }
+}
+
+static DWORD WINAPI sleeping_thread(LPVOID unused) {
+    (void)unused;
+    for (;;) {
+        Sleep(1);
+    }
+}
+
+static DWORD WINAPI waiting_thread(LPVOID unused) {
+    (void)unused;
+    Sleep(INFINITE);
+    return 0;
+}
+
+static DWORD WINAPI ticking_thread(LPVOID unused) {
+    (void)unused;
+    for (;;) {
+        GetTickCount();
+        Sleep(1);
+    }
+}
+
+/* Start `line` (spinner or exiter), maybe end its thread, and exit with
+   its exit code. */
+static void run_child(const char *command, DWORD terminate_thread_code) {
+    char line[32];
+    int i = 0;
+    for (; command[i] && i < 31; i++) {
+        line[i] = command[i];
+    }
+    line[i] = 0;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof(si));
+    memset(&pi, 0, sizeof(pi));
+    si.cb = sizeof(si);
+    if (!CreateProcessA(NULL, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        ExitProcess(1);
+    }
+    if (terminate_thread_code) {
+        Sleep(500);
+        TerminateThread(pi.hThread, terminate_thread_code);
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 0;
+    GetExitCodeProcess(pi.hProcess, &code);
+    ExitProcess(code);
+}
+
 void start(void) {
     const char *cmd = GetCommandLineA();
     char last = 0;
@@ -215,6 +271,45 @@ void start(void) {
         for (;;) {
             GetTickCount();
         }
+    }
+    if (last == 'k' || last == 'j') {
+        /* End three threads of its own with TerminateThread (#582). */
+        HANDLE threads[3];
+        threads[0] = CreateThread(NULL, 0, last == 'k' ? own_code_thread : sleeping_thread, NULL, 0, NULL);
+        threads[1] = CreateThread(NULL, 0, waiting_thread, NULL, 0, NULL);
+        threads[2] = CreateThread(NULL, 0, waiting_thread, NULL, CREATE_SUSPENDED, NULL);
+        Sleep(300);
+        for (int i = 0; i < 3; i++) {
+            TerminateThread(threads[i], 3 + i);
+        }
+        DWORD codes = 0;
+        for (int i = 0; i < 3; i++) {
+            if (WaitForSingleObject(threads[i], 5000) != 0) {
+                ExitProcess(0x99);
+            }
+            DWORD code = 0;
+            GetExitCodeThread(threads[i], &code);
+            codes = codes * 16 + code;
+        }
+        /* The last thread's end ends the process with its code. */
+        TerminateThread(GetCurrentThread(), codes);
+        ExitProcess(0x98);
+    }
+    if (last == 'x') {
+        /* ExitProcess while another thread is in its calls (#583). */
+        CreateThread(NULL, 0, ticking_thread, NULL, 0, NULL);
+        /* A while in its own code, not in a call (one would wait for the
+           lock the other thread keeps on bare metal). */
+        for (volatile unsigned int i = 0; i < 0x4000000u; i++) {
+        }
+        ExitProcess(43);
+    }
+    if (last == 'y') {
+        run_child("C:\\OTW\\SPAWN.EXE x", 0);
+    }
+    if (last == 'z') {
+        /* End a spinning program's thread from outside (#582). */
+        run_child("C:\\OTW\\SPAWN.EXE s", 44);
     }
     if (last == 't') {
         /* Ends a spinning program from outside (#572). */

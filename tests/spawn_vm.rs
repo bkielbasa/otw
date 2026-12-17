@@ -193,6 +193,90 @@ fn a_program_ends_a_child_that_never_ends_of_itself() {
     assert!(elapsed.as_secs_f32() < 20.0, "the run took {elapsed:?}: the child was not ended");
 }
 
+/// `otw-vm --run C:\OTW\SPAWN.EXE` with the last letter `mode` on its own
+/// drive (named `tag`) and the settings `env`: the guest's exit status,
+/// and how long the run took.
+fn run_mode(tag: &str, mode: &str, env: &[(&str, &str)]) -> (u32, std::time::Duration) {
+    let drive = drive::own("spawn-vm").join(tag);
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW/SPAWN.EXE"), SPAWN_EXE).unwrap();
+    let started = Instant::now();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_otw-vm"))
+        .arg("--run")
+        .arg(drive.join("OTW/SPAWN.EXE"))
+        .args(["--args", mode])
+        .env("OTW_DRIVE_C", &drive)
+        .env("OTW_HOST_CLIPBOARD", "0")
+        .envs(env.iter().copied())
+        .env_remove("OTW_INPUT")
+        .env_remove("OTW_IDLE_EXIT")
+        .output()
+        .expect("otw-vm runs");
+    let elapsed = started.elapsed();
+    let _ = fs::remove_dir_all(&drive);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "otw-vm failed ({:?}): {stderr}", output.status);
+    let status = stdout
+        .lines()
+        .find_map(|line| line.split("guest exited with status 0x").nth(1))
+        .and_then(|rest| u32::from_str_radix(rest.split_whitespace().next()?, 16).ok())
+        .unwrap_or_else(|| panic!("no exit status: {stdout}\n{stderr}"));
+    (status, elapsed)
+}
+
+#[test]
+fn terminate_thread_ends_threads_waiting_off_the_cpu_at_once() {
+    // #582: SPAWN.EXE `j` ends three of its threads with TerminateThread:
+    // one sleeping a millisecond again and again, one sleeping for good,
+    // one created suspended (codes 3, 4, 5). With threads taking turns on
+    // one CPU each is off it, waiting: ended at once. Each one's handle is
+    // signalled (else 0x99), GetExitCodeThread gives its code, and the
+    // first thread ending itself with TerminateThread(GetCurrentThread(),
+    // 0x345) ends the process with that code.
+    let (status, elapsed) = run_mode("terminate-thread", "j", &[]);
+    assert_eq!(status, 0x345);
+    assert!(elapsed.as_secs_f32() < 20.0, "the run took {elapsed:?}");
+}
+
+#[test]
+fn terminate_thread_ends_threads_on_cpus_of_their_own() {
+    // #582: as above, with each thread on a CPU of its own
+    // (OTW_PARALLEL_THREADS=1): `k`'s first thread runs its own code for
+    // good (`jmp $`) and is taken back from it; the one sleeping for good
+    // is woken from its wait and ends as the call returns; the suspended
+    // one ends before it ran. `j`, sleeping in its calls, the same.
+    for mode in ["k", "j"] {
+        let (status, elapsed) = run_mode(&format!("terminate-parallel-{mode}"), mode, &[("OTW_PARALLEL_THREADS", "1")]);
+        assert_eq!(status, 0x345, "SPAWN.EXE {mode}");
+        assert!(elapsed.as_secs_f32() < 20.0, "SPAWN.EXE {mode}: the run took {elapsed:?}");
+    }
+}
+
+#[test]
+fn terminate_thread_on_a_childs_thread_ends_the_child() {
+    // #582: SPAWN.EXE `z` starts `SPAWN.EXE s` (GetTickCount for good) and
+    // ends its thread with TerminateThread(hThread, 44): its last thread
+    // ended, the child ends with 44, which the parent exits with.
+    let (status, elapsed) = run_mode("terminate-child-thread", "z", &[]);
+    assert_eq!(status, 44);
+    assert!(elapsed.as_secs_f32() < 20.0, "the run took {elapsed:?}: the child was not ended");
+}
+
+#[test]
+fn a_program_exits_while_another_of_its_threads_is_in_its_calls() {
+    // #583: SPAWN.EXE `x`'s second thread calls GetTickCount and sleeps
+    // again and again while the first calls ExitProcess(43); `y` starts
+    // it and exits with its code. (On bare metal OTW_TEST_SPIN makes the
+    // second thread loop for good inside GetTickCount with the lock.)
+    let (status, _) = run_mode("exit-while-ticking", "x", &[]);
+    assert_eq!(status, 43);
+    let (status, _) = run_mode("exit-while-ticking-parallel", "x", &[("OTW_PARALLEL_THREADS", "1")]);
+    assert_eq!(status, 43);
+    let (status, _) = run_mode("exit-while-ticking-parent", "y", &[]);
+    assert_eq!(status, 43);
+}
+
 /// The bare-metal kernel's heap refuses a block too large to give, where
 /// Linux would promise it: the runner here does too (#348).
 #[global_allocator]

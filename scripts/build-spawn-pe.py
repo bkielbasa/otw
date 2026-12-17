@@ -20,6 +20,24 @@ command line:
 - `t` starts `C:\\OTW\\SPAWN.EXE s`, lets it spin half a second, ends it
   with TerminateProcess(child, 42), waits for it and exits with its exit
   code (42; 1 when it could not start it).
+- `k` and `j` end three of their own threads with TerminateThread (#582):
+  one that runs its own code for good (`k`: `jmp $`) or sleeps again and
+  again (`j`), one that sleeps for good, and one created suspended; they
+  end with 3, 4 and 5. Each thread's handle must be signalled within 5 s
+  (else exit 0x99); the codes GetExitCodeThread gives make 0x345, and the
+  first thread ends itself with TerminateThread(GetCurrentThread(), 0x345):
+  the last thread's end ends the process with that code.
+- `x` starts a thread that calls GetTickCount and sleeps a millisecond
+  again and again, runs its own code a while (2^26 rounds: no call, which
+  would wait for the lock that thread keeps) and exits with
+  ExitProcess(43) (#583: with
+  OTW_TEST_SPIN=SPAWN.EXE:GetTickCount on bare metal the thread loops for
+  good inside its first GetTickCount, holding the process's lock).
+- `y` starts `C:\\OTW\\SPAWN.EXE x`, waits for it and exits with its exit
+  code (43).
+- `z` starts `C:\\OTW\\SPAWN.EXE s`, lets it spin half a second, ends its
+  thread with TerminateThread(PROCESS_INFORMATION.hThread, 44), waits for
+  the process and exits with its exit code (44: its last thread ended).
 """
 
 from pathlib import Path
@@ -37,26 +55,30 @@ SIZE_OF_IMAGE = 0x2000
 SIZE_OF_HEADERS = 0x200
 
 CODE = 0x000
-CHILD_LINE = 0x400
-WAITER_LINE = 0x420
-MESSAGE = 0x440
-SPINNER_LINE = 0x460
-SECURITY = 0x480    # SECURITY_ATTRIBUTES: inheritable
-STARTUP = 0x490     # STARTUPINFO with standard handles
-PLAIN = 0x4E0       # STARTUPINFO without
-INFO = 0x530        # PROCESS_INFORMATION
-READ_END = 0x540
-WRITE_END = 0x544
-READ = 0x548
-TOTAL = 0x54C
-EXIT = 0x550
-BUFFER = 0x600
-IMPORTS = 0x800
+CHILD_LINE = 0x800
+WAITER_LINE = 0x820
+MESSAGE = 0x840
+SPINNER_LINE = 0x860
+SECURITY = 0x880    # SECURITY_ATTRIBUTES: inheritable
+STARTUP = 0x890     # STARTUPINFO with standard handles
+PLAIN = 0x8E0       # STARTUPINFO without
+INFO = 0x930        # PROCESS_INFORMATION
+READ_END = 0x940
+WRITE_END = 0x944
+READ = 0x948
+TOTAL = 0x94C
+EXIT = 0x950
+HANDLES = 0x960     # the threads `k` and `j` end
+CODES = 0x970       # their exit codes
+START1 = 0x97C      # where the first of them starts
+EXITER_LINE = 0x980
+BUFFER = 0xA00
+IMPORTS = 0xC00
 
 FUNCTIONS = [
     "GetCommandLineA", "GetStdHandle", "WriteFile", "ExitProcess", "CreatePipe", "SetHandleInformation",
     "CreateProcessA", "CloseHandle", "ReadFile", "WaitForSingleObject", "GetExitCodeProcess", "Sleep",
-    "TerminateProcess", "GetTickCount",
+    "TerminateProcess", "GetTickCount", "CreateThread", "TerminateThread", "GetExitCodeThread",
 ]
 TEXT = b"hello from the child\r\n"
 
@@ -79,6 +101,7 @@ class Code:
         self.bytes = bytearray()
         self.labels = {}
         self.fixups = []  # (position of rel32, label)
+        self.absolute = []  # (position of an address, label)
 
     def emit(self, data: bytes) -> None:
         self.bytes += data
@@ -94,14 +117,27 @@ class Code:
     def push(self, value: int) -> None:
         self.emit(b"\x68" + u32(value))
 
+    def push_label(self, label: str) -> None:
+        self.emit(b"\x68")
+        self.absolute.append((len(self.bytes), label))
+        self.emit(b"\0\0\0\0")
+
+    def store_label(self, address: int, label: str) -> None:
+        self.emit(b"\xc7\x05" + u32(address))  # mov dword [address], label
+        self.absolute.append((len(self.bytes), label))
+        self.emit(b"\0\0\0\0")
+
     def push_at(self, address: int) -> None:
         self.emit(b"\xff\x35" + u32(address))  # push dword [address]
 
-    def call(self, name: str, *args: int, at: tuple = ()) -> None:
-        """Call `name` with `args` (values) last to first; `at`: argument
-        indexes whose value is read from that address instead."""
+    def call(self, name: str, *args, at: tuple = ()) -> None:
+        """Call `name` with `args` (values, or labels: their addresses)
+        last to first; `at`: argument indexes whose value is read from
+        that address instead."""
         for index in reversed(range(len(args))):
-            if index in at:
+            if isinstance(args[index], str):
+                self.push_label(args[index])
+            elif index in at:
                 self.push_at(args[index])
             else:
                 self.push(args[index])
@@ -110,6 +146,8 @@ class Code:
     def finish(self) -> bytes:
         for position, label in self.fixups:
             self.bytes[position:position + 4] = u32(self.labels[label] - (position + 4))
+        for position, label in self.absolute:
+            self.bytes[position:position + 4] = u32(va(CODE + self.labels[label]))
         return bytes(self.bytes)
 
 
@@ -134,6 +172,16 @@ def build_code() -> bytes:
     c.jump(b"\x0f\x84", "spinner")
     c.emit(b"\x3c" + b"t")
     c.jump(b"\x0f\x84", "terminator")
+    c.emit(b"\x3c" + b"k")
+    c.jump(b"\x0f\x84", "kill_spinning")
+    c.emit(b"\x3c" + b"j")
+    c.jump(b"\x0f\x84", "kill_sleeping")
+    c.emit(b"\x3c" + b"x")
+    c.jump(b"\x0f\x84", "exiter")
+    c.emit(b"\x3c" + b"y")
+    c.jump(b"\x0f\x84", "exiter_parent")
+    c.emit(b"\x3c" + b"z")
+    c.jump(b"\x0f\x84", "thread_terminator")
 
     # The parent: the child's output through a pipe.
     c.call("CreatePipe", va(READ_END), va(WRITE_END), va(SECURITY), 0)
@@ -206,6 +254,83 @@ def build_code() -> bytes:
     c.call("ExitProcess", va(EXIT), at=(0,))
     c.label("no_child")
     c.call("ExitProcess", 1)
+
+    # End threads of its own with TerminateThread (#582): the first runs
+    # its own code for good (k) or sleeps again and again (j).
+    c.label("kill_spinning")
+    c.store_label(va(START1), "own_code_thread")
+    c.jump(b"\xe9", "killer")
+    c.label("kill_sleeping")
+    c.store_label(va(START1), "sleeping_thread")
+    c.label("killer")
+    c.call("CreateThread", 0, 0, va(START1), 0, 0, 0, at=(2,))
+    c.emit(b"\xa3" + u32(va(HANDLES)))             # mov [handles], eax
+    c.call("CreateThread", 0, 0, "waiting_thread", 0, 0, 0)
+    c.emit(b"\xa3" + u32(va(HANDLES + 4)))
+    c.call("CreateThread", 0, 0, "waiting_thread", 0, 4, 0)  # CREATE_SUSPENDED
+    c.emit(b"\xa3" + u32(va(HANDLES + 8)))
+    c.call("Sleep", 300)
+    for index in range(3):
+        c.call("TerminateThread", va(HANDLES + 4 * index), 3 + index, at=(0,))
+    for index in range(3):
+        c.call("WaitForSingleObject", va(HANDLES + 4 * index), 5000, at=(0,))
+        c.emit(b"\x85\xc0")                         # test eax, eax
+        c.jump(b"\x0f\x85", "not_ended")
+        c.call("GetExitCodeThread", va(HANDLES + 4 * index), va(CODES + 4 * index), at=(0,))
+    c.emit(b"\xa1" + u32(va(CODES)))                # mov eax, [codes]
+    c.emit(b"\xc1\xe0\x04")                        # shl eax, 4
+    c.emit(b"\x0b\x05" + u32(va(CODES + 4)))        # or eax, [codes + 4]
+    c.emit(b"\xc1\xe0\x04")                        # shl eax, 4
+    c.emit(b"\x0b\x05" + u32(va(CODES + 8)))        # or eax, [codes + 8]
+    c.emit(b"\x50")                                 # push eax
+    c.push(0xFFFFFFFE)                              # GetCurrentThread()
+    c.emit(b"\xff\x15" + u32(iat("TerminateThread")))
+    c.call("ExitProcess", 0x98)                     # (never: it ended)
+    c.label("not_ended")
+    c.call("ExitProcess", 0x99)
+
+    c.label("own_code_thread")
+    c.emit(b"\xeb\xfe")                             # jmp $
+    c.label("sleeping_thread")
+    c.call("Sleep", 1)
+    c.jump(b"\xe9", "sleeping_thread")
+    c.label("waiting_thread")
+    c.call("Sleep", 0xFFFFFFFF)
+    c.emit(b"\xc2\x04\x00")                        # ret 4
+
+    # ExitProcess while another thread is in its calls (#583).
+    c.label("exiter")
+    c.call("CreateThread", 0, 0, "ticking_thread", 0, 0, 0)
+    # A while in its own code, not in a call (one would wait for the
+    # lock the other thread keeps on bare metal).
+    c.emit(b"\xb9" + u32(0x4000000))               # mov ecx, 0x4000000
+    c.label("busy")
+    c.emit(b"\x49")                                 # dec ecx
+    c.jump(b"\x0f\x85", "busy")                    # jne busy
+    c.call("ExitProcess", 43)
+    c.label("ticking_thread")
+    c.call("GetTickCount")
+    c.call("Sleep", 1)
+    c.jump(b"\xe9", "ticking_thread")
+
+    # Start `x` and exit with its exit code (#583).
+    c.label("exiter_parent")
+    c.call("CreateProcessA", 0, va(EXITER_LINE), 0, 0, 0, 0, 0, 0, va(PLAIN), va(INFO))
+    c.emit(b"\x85\xc0")                             # test eax, eax
+    c.jump(b"\x0f\x84", "no_child")
+    c.jump(b"\xe9", "wait_child")
+
+    # End a spinning program's thread from outside (#582).
+    c.label("thread_terminator")
+    c.call("CreateProcessA", 0, va(SPINNER_LINE), 0, 0, 0, 0, 0, 0, va(PLAIN), va(INFO))
+    c.emit(b"\x85\xc0")                             # test eax, eax
+    c.jump(b"\x0f\x84", "no_child")
+    c.call("Sleep", 500)
+    c.call("TerminateThread", va(INFO + 4), 44, at=(0,))
+    c.label("wait_child")
+    c.call("WaitForSingleObject", va(INFO), 0xFFFFFFFF, at=(0,))
+    c.call("GetExitCodeProcess", va(INFO), va(EXIT), at=(0,))
+    c.call("ExitProcess", va(EXIT), at=(0,))
     return c.finish()
 
 
@@ -214,7 +339,7 @@ def build_section() -> bytes:
     code = build_code()
     assert len(code) <= CHILD_LINE, len(code)
     s[CODE:CODE + len(code)] = code
-    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0")]:
+    for offset, text in [(CHILD_LINE, b"C:\\OTW\\SPAWN.EXE c\0"), (WAITER_LINE, b"C:\\OTW\\SPAWN.EXE w\0"), (MESSAGE, TEXT), (SPINNER_LINE, b"C:\\OTW\\SPAWN.EXE s\0"), (EXITER_LINE, b"C:\\OTW\\SPAWN.EXE x\0")]:
         s[offset:offset + len(text)] = text
     s[SECURITY:SECURITY + 12] = struct.pack("<III", 12, 0, 1)
     s[STARTUP:STARTUP + 4] = u32(68)
