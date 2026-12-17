@@ -2387,6 +2387,19 @@ fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, timeout: u32
     outcome
 }
 
+/// A wait in a process that ends returns at once (`Outcome::Timeout`),
+/// but gives the process's lock up for a moment first. A call that waits
+/// in a loop of its own (`Sleep` until something comes; OTW's own programs
+/// run inside one call) went round for good holding the lock while its
+/// process ended, and no one else had it again: not the thread ending the
+/// process (#472), not the desktop looking at the program, whose screen
+/// froze (#563). A thread of a process given up meanwhile stops where it
+/// takes the lock back.
+fn give_way() -> Outcome {
+    crate::kernel::lock::unlocked(std::thread::yield_now);
+    Outcome::Timeout
+}
+
 /// OTW_TRACE_LONG_WAITS: the waits under way (process, thread, what,
 /// since), so a process ended from outside can say what its threads were
 /// waiting for (`log_waits_of`).
@@ -2722,7 +2735,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         crate::win32::dlls::registry::poll(ctx, &mut *memory);
         let _ = crate::win32::console::poll(ctx, memory);
         if memory.stopping() {
-            return Outcome::Timeout;
+            return give_way();
         }
         let doing = std::doing("wait: objects");
         let me = ctx.shared.borrow().pid;
@@ -2730,7 +2743,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // Another process ended this one. The kernel ends it when the
             // call returns (bare metal); on Linux it stops here for good.
             #[cfg(not(feature = "std"))]
-            return Outcome::Timeout;
+            return give_way();
             // (Its scripted input goes back to its parent now.)
             #[cfg(feature = "std")]
             crate::win32::spawn::ended(&ctx.shared, 1);
@@ -2857,7 +2870,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             );
         }
         if memory.stopping() {
-            return Outcome::Timeout;
+            return give_way();
         }
         if wait.messages && !memory.parks_for_messages() {
             memory.pump(true);
@@ -5374,6 +5387,53 @@ mod tests {
         let memory = Flat(vec![0; 0x100], 1, 0);
         assert!(alone(&memory) && is_main_thread(&ctx, memory.current_thread()));
         (ctx, memory)
+    }
+
+    /// #472, #563: a call looping on `Sleep` while its process ends (each
+    /// wait returns at once) gives the process's lock up each time round:
+    /// another thread waiting for it (the one ending the process, the
+    /// desktop) has it in the end.
+    #[test]
+    fn a_sleep_while_its_process_ends_gives_the_lock_up() {
+        struct Ending(Flat);
+        impl GuestMemory for Ending {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn current_thread(&self) -> u32 {
+                self.0.current_thread()
+            }
+            fn stopping(&self) -> bool {
+                true
+            }
+        }
+        let (ctx, memory) = lone_main_thread();
+        let mut memory = Ending(memory);
+        let lock = crate::kernel::lock::BigLock::new();
+        let _hold = crate::kernel::lock::Hold::new(&lock);
+        let (had, got) = std::sync::mpsc::channel();
+        let other = lock.clone();
+        let waiting = std::thread::spawn(move || {
+            other.acquire();
+            other.release();
+            had.send(()).unwrap();
+        });
+        let began = std::time::Instant::now();
+        let mut rounds = 0u32;
+        while got.try_recv().is_err() {
+            assert!(began.elapsed() < std::time::Duration::from_secs(20), "the lock was never given up ({rounds} sleeps)");
+            assert_eq!(dispatch(&ctx, &mut memory, "Sleep", &[1000, 0]).unwrap().value, 0);
+            rounds += 1;
+        }
+        assert!(began.elapsed() < std::time::Duration::from_secs(20), "each sleep returned at once");
+        waiting.join().unwrap();
+        assert!(lock.held(), "the call has its lock back");
     }
 
     #[test]
