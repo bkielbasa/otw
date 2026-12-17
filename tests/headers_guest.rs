@@ -9,8 +9,8 @@
 //! they are told. The script clicks the header's checkbox (the program
 //! unticks it), types "xy" into the first filter and presses Enter,
 //! clicks the second filter's button (the program answers that the
-//! filter changed), clicks the list's header checkbox (the program ticks
-//! every item), types a date into the third filter's date picker, clicks the third
+//! filter changed), clicks the list's header checkbox (the list ticks
+//! every item itself, #636), types a date into the third filter's date picker, clicks the third
 //! item's drop-down part and the overflow button (the program gives the
 //! header the focus), moves the focus with Left to the first item and
 //! ticks its checkbox with Space, and closes with Escape on the header;
@@ -90,8 +90,10 @@ fn a_programs_header_filters_and_checkboxes_work_by_the_mouse() {
         // HDF_CHECKBOX | HDF_CHECKED, no title click. The filter typed:
         // begun, changed to "xy" (string), ended. The button: its
         // rectangle, then the filter changed (the number 42 still). The
-        // list's header checkbox: handed on by the list, every item
-        // ticked. At the end the checkbox is clear and the filter "xy".
+        // list's header checkbox: kept by the list, which ticks every item
+        // (LVN_ITEMCHANGED) and the checkbox itself (#636). At the end the
+        // checkbox is clear and the filter "xy"; both items ticked, the
+        // list's header checkbox too.
         // #619: HDM_SETFILTERCHANGETIMEOUT 0 changes nothing,
         // HDM_EDITFILTER is TRUE without a filter row; the drop-down
         // part's and overflow button's rectangles (the latter on the
@@ -113,10 +115,11 @@ fn a_programs_header_filters_and_checkboxes_work_by_the_mouse() {
             "stateicon 0 16448",
             "key 0 27",
         ];
-        for expected in ["header 36", "timeout 1000", "stateicon 0 16576", "begin 0", "change 0 0 xy", "end 0", "button 1 204 18 220", "change 1 1 42", "liststate 0 16448", "listchecked 2", "final 0 16576 xy"].into_iter().chain(expected_619) {
+        for expected in ["header 36", "timeout 1000", "stateicon 0 16576", "begin 0", "change 0 0 xy", "end 0", "button 1 204 18 220", "change 1 1 42", "listitem 0", "listitem 1", "listchecked 2", "listheader 16576", "final 0 16576 xy"].into_iter().chain(expected_619) {
             assert!(lines.contains(&expected), "{expected:?} in {context}");
         }
         assert!(!lines.iter().any(|l| l.starts_with("click")), "a checkbox is no title click: {context}");
+        assert!(!lines.iter().any(|l| l.starts_with("liststate")), "the list keeps its header's checkbox click: {context}");
         let at = |line: &str| lines.iter().position(|l| *l == line).unwrap();
         assert!(at("begin 0") < at("change 0 0 xy") && at("change 0 0 xy") < at("end 0"), "{context}");
         assert!(at("key 1 37") < at("key 0 32") && at("key 0 32") < at("stateicon 0 16448"), "{context}");

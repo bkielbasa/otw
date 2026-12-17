@@ -20,16 +20,19 @@
  * ITEM FMT" (and it ticks or unticks the checkbox with HDM_SETITEM, as a
  * program must), "begin ITEM", "end ITEM", "change ITEM TYPE VALUE" (the
  * filter read back with HDM_GETITEM), "button ITEM L T R B" (answered
- * TRUE: the filter changed), "click ITEM", "liststate ITEM FMT" (the
- * list's header's checkbox: every item ticked or not, the checkbox with
- * them), "listchecked N", "editfilter R" (HDM_EDITFILTER on the list's
+ * TRUE: the filter changed), "click ITEM", "listitem ITEM" (an item the
+ * list ticked itself, LVN_ITEMCHANGED, when its header's checkbox was
+ * clicked: the list keeps HDN_ITEMSTATEICONCLICK, ticks every item and
+ * the checkbox, #636; "liststate" if it ever hands the click on),
+ * "editfilter R" (HDM_EDITFILTER on the list's
  * header, which has no filter row), "dropdownrect L T R B"
  * (HDM_GETITEMDROPDOWNRECT), "overflowrect R L T R B"
  * (HDM_GETOVERFLOWRECT), "dropdown ITEM" (HDN_DROPDOWN), "overflow ITEM"
  * (HDN_OVERFLOWCLICK: it gives the header the focus, on that item) and
  * "key ITEM VK" (HDN_ITEMKEYDOWN; Escape there closes it). A date filter
  * is written yyyy-mm-dd. At the end: "final FMT TEXT" (the first item's
- * format and filter). */
+ * format and filter), "listchecked N" (the list's items ticked) and
+ * "listheader FMT" (its header's first item's format). */
 #include "win.h"
 
 typedef struct { HWND hwndFrom; UINT_PTR idFrom; UINT code; } NMHDR;
@@ -65,6 +68,7 @@ typedef struct {
     int iGroup;
 } LVITEMA;
 typedef struct { DWORD dwSize, dwICC; } INITCOMMONCONTROLSEX;
+typedef struct { NMHDR hdr; int iItem, iSubItem; UINT uNewState, uOldState, uChanged; POINT ptAction; LPARAM lParam; } NMLISTVIEW;
 
 IMPORT BOOL WINAPI InitCommonControlsEx(const INITCOMMONCONTROLSEX *);
 IMPORT LRESULT WINAPI SendMessageA(HWND, UINT, WPARAM, LPARAM);
@@ -133,6 +137,8 @@ IMPORT HWND WINAPI SetFocus(HWND);
 #define LVM_GETITEMSTATE 0x102C
 #define LVM_SETEXTENDEDLISTVIEWSTYLE 0x1036
 #define LVM_GETITEMCOUNT 0x1004
+#define LVN_ITEMCHANGED (-101)
+#define LVIF_STATE 0x8
 
 void *memset(void *d, int c, UINT_PTR n) {
     BYTE *p = d;
@@ -311,21 +317,17 @@ static void create(void) {
 
 static LRESULT notified(NMHDR *nm) {
     NMHEADERA *nh = (NMHEADERA *)nm;
+    /* The list keeps its header's checkbox click (Windows' does) and
+     * ticks its items itself: each one's LVN_ITEMCHANGED. */
     if (nm->hwndFrom == list_header && (int)nm->code == HDN_ITEMSTATEICONCLICK) {
         int fmt = nh->pitem ? nh->pitem->fmt : 0;
         say("liststate", 2, nh->iItem, fmt, 0, 0);
-        int tick = !(fmt & HDF_CHECKED);
-        int count = (int)SendMessageA(list, LVM_GETITEMCOUNT, 0, 0), checked = 0;
-        for (int i = 0; i < count; i++) {
-            LVITEMA item;
-            memset(&item, 0, sizeof item);
-            item.stateMask = LVIS_STATEIMAGEMASK;
-            item.state = (tick ? 2u : 1u) << 12;
-            SendMessageA(list, LVM_SETITEMSTATE, i, (LPARAM)&item);
-            checked += (SendMessageA(list, LVM_GETITEMSTATE, i, LVIS_STATEIMAGEMASK) >> 12) == 2;
-        }
-        set_checked(list_header, 0, tick);
-        say("listchecked", 1, checked, 0, 0, 0);
+        return 0;
+    }
+    if (nm->hwndFrom == list && (int)nm->code == LVN_ITEMCHANGED) {
+        NMLISTVIEW *lv = (NMLISTVIEW *)nm;
+        if ((lv->uChanged & LVIF_STATE) && (lv->uNewState & LVIS_STATEIMAGEMASK) == 0x2000 && (lv->uOldState & LVIS_STATEIMAGEMASK) != 0x2000)
+            say("listitem", 1, lv->iItem, 0, 0, 0);
         return 0;
     }
     if (nm->hwndFrom != header) return 0;
@@ -383,10 +385,20 @@ static LRESULT WINAPI proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     case WM_KEYDOWN:
         if (wparam == VK_ESCAPE) DestroyWindow(hwnd);
         return 0;
-    case WM_DESTROY:
+    case WM_DESTROY: {
         say_filter("final", 0, 1);
+        int count = (int)SendMessageA(list, LVM_GETITEMCOUNT, 0, 0), checked = 0;
+        for (int i = 0; i < count; i++)
+            checked += (SendMessageA(list, LVM_GETITEMSTATE, i, LVIS_STATEIMAGEMASK) >> 12) == 2;
+        say("listchecked", 1, checked, 0, 0, 0);
+        HDITEMA hdi;
+        memset(&hdi, 0, sizeof hdi);
+        hdi.mask = HDI_FORMAT;
+        SendMessageA(list_header, HDM_GETITEMA, 0, (LPARAM)&hdi);
+        say("listheader", 1, hdi.fmt, 0, 0, 0);
         PostQuitMessage(0);
         return 0;
+    }
     }
     return DefWindowProcA(hwnd, msg, wparam, lparam);
 }
