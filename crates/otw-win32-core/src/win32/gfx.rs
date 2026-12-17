@@ -2218,6 +2218,37 @@ mod tests {
         }
     }
 
+    /// #622: the shell's 12-pixel text (the 11-pixel face) drew "W" with
+    /// its right half missing, ink ending three columns short of its
+    /// advance, so "Win+V" read "W in+V". A letter drawn the same either
+    /// side (A, H, M, O, V, W, X and their small forms) has about as much
+    /// room either side of its ink in every face.
+    #[test]
+    fn every_face_draws_symmetric_letters_across_their_advance() {
+        let ink = |face: &FontFace, byte: u8| {
+            let columns: Vec<i32> = (0..face.advance(byte)).filter(|&x| (0..face.height).any(|y| face.pixel(byte, x, y))).collect();
+            (columns[0], face.advance(byte) - 1 - columns[columns.len() - 1])
+        };
+        for face in font_faces() {
+            for &byte in b"AHMOVWXmovwx" {
+                let (left, right) = ink(face, byte);
+                assert!(
+                    (left - right).abs() <= 2 && right <= 1 + face.height / 10,
+                    "{:?} in the {}px {} face: {left} blank columns before its ink, {right} after",
+                    byte as char,
+                    face.height,
+                    if face.bold { "bold" } else { "regular" }
+                );
+            }
+        }
+        // The panel's 12-pixel text: "W" fills its nine-pixel cell, so
+        // "Win" is as wide as its glyphs with no gap after the W.
+        let face = pick_face(12, false);
+        assert_eq!(face.height, 11);
+        assert_eq!(ink(face, b'W'), (0, 0));
+        assert_eq!(face.text_width(b"Win"), face.advance(b'W') + face.advance(b'i') + face.advance(b'n'));
+    }
+
     #[test]
     fn the_ui_font_draws_the_underscore_below_the_baseline_across_its_advance() {
         for face in font_faces() {

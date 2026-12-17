@@ -43,6 +43,47 @@ FAMILY_ANY, FAMILY_SYSTEM = 0, 1
 # Cell heights matching common Win95 logical font sizes at 96 DPI.
 HEIGHTS = [11, 13, 16, 20, 24, 32, 40, 52]
 
+# Glyphs FreeType's monochrome rendering breaks, drawn by hand: (font,
+# cell, character) -> rows from the top of the cell. DejaVu Sans's hinting
+# at 9 pixels per em (the 11-pixel cell) drops the right half of "W": its
+# ink ended three columns short of its nine-pixel advance, so "Win+V" read
+# "W in+V" in the shell's 12-pixel text (#622). The width stays the
+# advance FreeType gives.
+OVERRIDES = {
+    (REGULAR, 11, "W"): [
+        ".........",
+        ".........",
+        "#...#...#",
+        "#...#...#",
+        ".#.#.#.#.",
+        ".#.#.#.#.",
+        ".#.#.#.#.",
+        "..#...#..",
+        "..#...#..",
+        ".........",
+        ".........",
+    ],
+}
+
+
+def ink_columns(image, width, height, ink):
+    """The first and last columns with a pixel of at least `ink`."""
+    columns = [x for x in range(width) if any(image.getpixel((x, y)) >= ink for y in range(height))]
+    return (columns[0], columns[-1]) if columns else None
+
+
+def dropped(font, ch, advance, cell, mono):
+    """Whether the monochrome rendering lost the glyph's edge: its ink ends
+    more than a pixel short of the anti-aliased rendering's (at half
+    coverage) on either side."""
+    grey = Image.new("L", (advance + 8, cell + 4), 0)
+    ImageDraw.Draw(grey).text((0, 0), ch, font=font, fill=255)
+    full = ink_columns(grey, advance + 8, cell, 128)
+    have = ink_columns(mono, advance + 8, cell, 1)
+    if full is None:
+        return False
+    return have is None or have[0] > full[0] + 1 or have[1] < full[1] - 1
+
 
 # Windows-1252 punctuation and letters in 0x8C-0x9F (0x80-0x8B hold OTW's
 # drawn symbols, see `unicode::SYMBOLS`); Latin-1 elsewhere.
@@ -77,12 +118,21 @@ def face(path, cell, bold):
         image = Image.new("1", (advance + 8, cell + 4), 0)
         draw = ImageDraw.Draw(image)
         draw.text((0, 0), ch, font=font, fill=1)
+        drawn = OVERRIDES.get((path, cell, ch))
+        if drawn is not None:
+            if len(drawn) != cell or any(len(row) != advance for row in drawn):
+                raise SystemExit(f"the hand-drawn {ch!r} of the {cell}-pixel face is not {advance} x {cell}")
+            pixel = lambda x, y: drawn[y][x] == "#"
+        else:
+            if ch.isalnum() and dropped(font, ch, advance, cell, image):
+                print(f"warning: the {cell}-pixel {'bold ' if bold else ''}{ch!r} lost an edge; draw it in OVERRIDES", file=sys.stderr)
+            pixel = lambda x, y: image.getpixel((x, y))
         stride = (advance + 7) // 8
         out.append(min(advance, 255))
         for y in range(cell):
             row = bytearray(stride)
             for x in range(advance):
-                if image.getpixel((x, y)):
+                if pixel(x, y):
                     row[x // 8] |= 0x80 >> (x % 8)
             out += row
     return out
