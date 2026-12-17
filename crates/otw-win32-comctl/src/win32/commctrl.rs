@@ -1442,8 +1442,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         "GetIconInfo" => {
-            // ICONINFO: fIcon, hotspot, mask and colour bitmaps.
-            let Some(image) = icon_image(ctx, args[0], 0) else { return ok(0) };
+            // ICONINFO: fIcon, hotspot, mask and colour bitmaps (64-bit:
+            // the bitmaps pointer-sized, at 16 and 24). The icon's own
+            // (large) image, not its small one.
+            let large = ctx.shared.borrow().gui.icons.get(&args[0]).map(|icon| icon.large.clone());
+            let Some(image) = large.or_else(|| icon_image(ctx, args[0], 0)) else { return ok(0) };
             let mut colour = Surface::new(image.width, image.height, 24);
             let mut mask = Surface::new(image.width, image.height, 1);
             for y in 0..image.height {
@@ -1456,8 +1459,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let mask = gdi::insert_bitmap(ctx, mask);
             let colour = gdi::insert_bitmap(ctx, colour);
-            let info = [1, (image.width / 2) as u32, (image.height / 2) as u32, mask, colour];
-            let bytes: Vec<u8> = info.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let (x, y) = ((image.width / 2) as u32, (image.height / 2) as u32);
+            let bytes: Vec<u8> = if memory.ptr_size() == 8 {
+                [1, x, y, 0].iter().flat_map(|v| v.to_le_bytes()).chain([u64::from(mask), u64::from(colour)].iter().flat_map(|v| v.to_le_bytes())).collect()
+            } else {
+                [1, x, y, mask, colour].iter().flat_map(|v| v.to_le_bytes()).collect()
+            };
             let _ = memory.write_bytes(args[1], &bytes);
             ok(1)
         }
@@ -1513,6 +1520,29 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn get_icon_info_gives_the_icons_own_bitmaps_where_the_process_looks() {
+        // A 64-bit program: ICONINFO's bitmaps at 16 and 24 (they were
+        // written at 12 and 16, and the colour bitmap read as none); the
+        // large image's size, not the small one's (#523).
+        use crate::win32::icon::{Icon, IconImage};
+        let image = |side: i32| IconImage { width: side, height: side, pixels: vec![Some(0x123456); (side * side) as usize] };
+        for ptr in [8u32, 4] {
+            let ctx = ApiContext::default();
+            let mut memory = crate::win32::nt6::testing::Sparse::new(ptr);
+            let icon = 0x0050_0123;
+            ctx.shared.borrow_mut().gui.icons.insert(icon, Icon { large: image(32), small: image(16) });
+            assert_eq!(dispatch(&ctx, &mut memory, "GetIconInfo", &[icon, 0x5000]).unwrap().value, 1);
+            assert_eq!((memory.read_u32(0x5000), memory.read_u32(0x5004), memory.read_u32(0x5008)), (Some(1), Some(16), Some(16)));
+            let (mask, colour) = if ptr == 8 { (0x5010, 0x5018) } else { (0x500C, 0x5010) };
+            let colour = memory.read_u32(colour).unwrap();
+            assert_ne!(memory.read_u32(mask), Some(0));
+            let shared = ctx.shared.borrow();
+            let surface = shared.gdi.bitmap_surface(colour).expect("the colour bitmap");
+            assert_eq!((surface.width, surface.height), (32, 32), "{ptr}-byte pointers");
+        }
+    }
 
     #[test]
     fn bitmaps_split_into_images() {

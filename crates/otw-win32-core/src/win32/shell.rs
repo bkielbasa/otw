@@ -126,8 +126,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "SHSetInstanceExplorer" | "ILCreateFromPathA" | "SHRevokeDragDrop" => 1,
         "SHRegisterDragDrop" | "SHAppBarMessage" | "SHGetPathFromIDListA" => 2,
         "SHGetSetSettings" | "SHGetRealIDL" | "ILAppendID" | "SHILCreateFromPath" => 3,
-        "ParseField" | "CIDLData_CreateFromIDArray" | "SHFind_InitMenuPopup" | "ShellAboutW"
-        | "ExtractAssociatedIconExW" => 4,
+        "ParseField" | "CIDLData_CreateFromIDArray" | "SHFind_InitMenuPopup" | "ShellAboutW" => 4,
         "SHGetDataFromIDListA" => 5,
         "SHChangeNotifyRegister" => 6,
         "SHChangeNotifyDeregister" | "ILFindLastID" | "ILRemoveLastID" | "ILClone"
@@ -470,7 +469,6 @@ pub fn dispatch(
         | "SHFind_InitMenuPopup" => 0,
         "SHAppBarMessage" => 0,
         "ShellAboutW" => 1,
-        "ExtractAssociatedIconExW" => 0,
         "SHGetDataFromIDListA" => E_NOTIMPL,
         "SHLoadOLE" | "SHLoadInProc" => S_OK,
         "SHChangeNotifyDeregister" => 1,

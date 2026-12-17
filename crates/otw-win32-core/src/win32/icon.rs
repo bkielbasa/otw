@@ -188,6 +188,135 @@ pub fn load(
     Some(scale(&decode_dib(&dib)?, size))
 }
 
+/// One image of an icon group in a file: its size and colour depth, its
+/// `RT_ICON` id (an `.ico` file's: its place in the file), and its bytes
+/// (a DIB with its AND mask, or a PNG).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileIconImage {
+    pub width: i32,
+    pub height: i32,
+    pub bits: u32,
+    pub id: u32,
+    pub data: Vec<u8>,
+}
+
+/// An icon group of a file: its resource name (an id, or a string name's
+/// directory entry with its high bit set) and its images.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileIconGroup {
+    pub name: u32,
+    pub images: Vec<FileIconImage>,
+}
+
+/// The colour depth of an icon image's bytes: a PNG's 32, else the DIB
+/// header's bit count (an `.ico` file's directory often says 0).
+fn image_bits(data: &[u8], said: u32) -> u32 {
+    if crate::win32::png::is_png(data) {
+        32
+    } else {
+        u16_at(data, 14).filter(|&bits| bits != 0).unwrap_or(said)
+    }
+}
+
+/// The icon groups of a program file (32- or 64-bit PE: its
+/// `RT_GROUP_ICON` resources in the directory's order, which is how
+/// `ExtractIcon` numbers them) or of an `.ico` file (one group), read
+/// from the file without loading it. None: the file is neither.
+pub fn file_icon_groups(bytes: &[u8]) -> Option<Vec<FileIconGroup>> {
+    use crate::kernel::resources;
+    const RT_ICON: u32 = 3;
+    const RT_GROUP_ICON: u32 = 14;
+    if bytes.starts_with(b"MZ") {
+        let image = crate::kernel::pe::PeImage::parse(bytes.to_vec()).ok()?;
+        // (`find` gives a type's first resource for a name not there.)
+        let icon_ids = resources::names(&image, RT_ICON);
+        let groups = resources::names(&image, RT_GROUP_ICON)
+            .into_iter()
+            .filter_map(|name| {
+                let group = resources::find(&image, RT_GROUP_ICON, Some(name))?;
+                let count = u16_at(group, 4)? as usize;
+                // GRPICONDIRENTRY: width, height, colours, reserved,
+                // planes, bit count, bytes, RT_ICON id (14 bytes).
+                let images = (0..count.min(256))
+                    .filter_map(|index| {
+                        let entry = 6 + index * 14;
+                        let side = |at: usize| group.get(entry + at).map(|&n| if n == 0 { 256 } else { n as i32 });
+                        let id = u16_at(group, entry + 12)?;
+                        let data = resources::find(&image, RT_ICON, Some(id)).filter(|_| icon_ids.contains(&id))?.to_vec();
+                        Some(FileIconImage { width: side(0)?, height: side(1)?, bits: image_bits(&data, u16_at(group, entry + 6)?), id, data })
+                    })
+                    .collect::<Vec<_>>();
+                (!images.is_empty()).then_some(FileIconGroup { name, images })
+            })
+            .collect();
+        return Some(groups);
+    }
+    // ICONDIR: reserved 0, type 1 (2 is a cursor), count; ICONDIRENTRY:
+    // width, height, colours, reserved, planes, bit count, bytes, offset
+    // (16 bytes).
+    if u16_at(bytes, 0)? != 0 || u16_at(bytes, 2)? != 1 {
+        return None;
+    }
+    let count = u16_at(bytes, 4)? as usize;
+    let images: Vec<FileIconImage> = (0..count.min(256))
+        .filter_map(|index| {
+            let entry = 6 + index * 16;
+            let side = |at: usize| bytes.get(entry + at).map(|&n| if n == 0 { 256 } else { n as i32 });
+            let (size, offset) = (u32_at(bytes, entry + 8)? as usize, u32_at(bytes, entry + 12)? as usize);
+            let data = bytes.get(offset..offset.checked_add(size)?)?.to_vec();
+            Some(FileIconImage { width: side(0)?, height: side(1)?, bits: image_bits(&data, u16_at(bytes, entry + 6)?), id: index as u32, data })
+        })
+        .collect();
+    if images.is_empty() {
+        return None;
+    }
+    Some(vec![FileIconGroup { name: 0, images }])
+}
+
+/// The display's colour depth, which the image chosen comes nearest to.
+const SCREEN_BITS: i32 = 32;
+
+/// Which of an icon group's images (width, height, bit count) Windows
+/// draws at `cx` x `cy`, as `LookupIconIdFromDirectoryEx` chooses: the
+/// nearest size (width and height differences added), a larger one
+/// before a smaller one as far off (it is scaled down, not up), then the
+/// colour depth nearest the display's; the first of equals.
+pub fn best_image(images: &[(i32, i32, u32)], cx: i32, cy: i32) -> Option<usize> {
+    let mut best: Option<(i32, bool, i32, usize)> = None;
+    for (index, &(width, height, bits)) in images.iter().enumerate() {
+        let distance = (width - cx).abs() + (height - cy).abs();
+        let smaller = width < cx || height < cy;
+        let colour = (bits as i32 - SCREEN_BITS).abs();
+        let key = (distance, smaller, colour);
+        if best.is_none_or(|(d, s, c, _)| key < (d, s, c)) {
+            best = Some((distance, smaller, colour, index));
+        }
+    }
+    best.map(|(_, _, _, index)| index)
+}
+
+/// The image of `group` drawn at `size`, decoded and scaled.
+pub fn group_image(group: &FileIconGroup, size: i32) -> Option<(IconImage, u32)> {
+    let sizes: Vec<(i32, i32, u32)> = group.images.iter().map(|image| (image.width, image.height, image.bits)).collect();
+    let chosen = &group.images[best_image(&sizes, size, size)?];
+    Some((scale(&decode_dib(&chosen.data)?, size), chosen.id))
+}
+
+/// A new icon handle of `group` at `size` pixels (its small image: the
+/// group's 16-pixel one, or the same for a smaller size), with the
+/// `RT_ICON` id of the image chosen.
+pub fn group_handle(ctx: &ApiContext, group: &FileIconGroup, size: i32) -> Option<(u32, u32)> {
+    if !(1..=ICON_LARGEST).contains(&size) {
+        return None;
+    }
+    let (large, id) = group_image(group, size)?;
+    let small = if size <= 16 { large.clone() } else { group_image(group, 16)?.0 };
+    let mut shared = ctx.shared.borrow_mut();
+    let handle = shared.alloc_handle() | 0x0050_0000;
+    shared.gui.icons.insert(handle, Icon { large, small });
+    Some((handle, id))
+}
+
 /// The icons `LoadIconA(NULL, IDI_*)` returns.
 pub fn system_icon(id: u32) -> Option<Icon> {
     // 16x16 art, drawn at both sizes: k black, w white, b blue, y yellow,
@@ -374,6 +503,26 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn the_image_drawn_is_the_nearest_size_then_the_deepest_colour() {
+        // LookupIconIdFromDirectoryEx's choice (#523).
+        let images = [(16, 16, 8), (32, 32, 4), (32, 32, 32), (32, 32, 8), (48, 48, 32), (256, 256, 32)];
+        assert_eq!(best_image(&images, 32, 32), Some(2), "32 pixels, 32-bit over 8 and 4");
+        assert_eq!(best_image(&images, 16, 16), Some(0));
+        assert_eq!(best_image(&images, 40, 40), Some(4), "as far from 32 as from 48: the larger");
+        assert_eq!(best_image(&images, 24, 24), Some(2));
+        assert_eq!(best_image(&images, 64, 64), Some(4));
+        assert_eq!(best_image(&images, 200, 200), Some(5));
+        assert_eq!(best_image(&[(32, 32, 8), (32, 32, 8)], 32, 32), Some(0), "the first of equals");
+        assert_eq!(best_image(&[], 32, 32), None);
+        // VLC's vlc.exe, group "VLC_ICON" as its file has it: 8-bit 32 and
+        // 16, a 256 PNG, then 32-bit 48, 32 and 16. ExtractIconExW's large
+        // (32) and small (16) are the 32-bit ones; the App Center's 48 too.
+        let vlc = [(32, 32, 8), (16, 16, 8), (256, 256, 32), (48, 48, 32), (32, 32, 32), (16, 16, 32)];
+        assert_eq!((best_image(&vlc, 32, 32), best_image(&vlc, 16, 16), best_image(&vlc, 48, 48)), (Some(4), Some(5), Some(3)));
+        assert_eq!(best_image(&vlc, 256, 256), Some(2));
+    }
 
     #[test]
     fn an_icon_is_never_scaled_past_256() {

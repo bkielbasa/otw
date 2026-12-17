@@ -349,10 +349,6 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             "ChooseColorA" | "ChooseFontA" | "ReplaceTextA" | "PrintDlgA" => Some(1),
             _ => None,
         },
-        ("shell32.dll", ImportName::ByName(name)) => match name.as_str() {
-            "ExtractIconA" => Some(3),
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -501,7 +497,7 @@ pub fn dispatch(
                     _ => 0,
                 });
             }
-            if lower == "comdlg32.dll" || lower == "shell32.dll" {
+            if lower == "comdlg32.dll" {
                 return ok(0);
             }
             match name.as_str() {

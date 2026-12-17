@@ -56,6 +56,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "UiaRaiseStructureChangedEvent" | "UiaRaiseAutomationPropertyChangedEvent" | "UiaReturnRawElementProvider" => 4,
         "SHDefExtractIconW" | "SHDefExtractIconA" => 6,
         "ExtractIconExW" | "ExtractIconExA" => 5,
+        "PrivateExtractIconsW" | "PrivateExtractIconsA" => 8,
+        "ExtractAssociatedIconW" | "ExtractAssociatedIconA" => 3,
+        "ExtractAssociatedIconExW" | "ExtractAssociatedIconExA" => 4,
         "GetShortPathNameW" | "GetShortPathNameA" => 3,
         "EnumResourceNamesW" | "EnumResourceNamesA" => 4,
         // cdecl: the caller pops; the count bounds the arguments read.
@@ -392,6 +395,113 @@ fn icon_module(ctx: &ApiContext, file: &[u8]) -> Option<u32> {
         return Some(ctx.image_base);
     }
     ctx.modules.borrow().iter().find(|m| base(m.name.as_bytes()) == wanted).map(|m| m.image_base)
+}
+
+/// Where a file's icons come from: a module the process has loaded (its
+/// icon groups' names), or the file on disk, read without loading it.
+enum IconFile {
+    Module(u32, Vec<Result<u32, Vec<u8>>>),
+    File(Vec<crate::win32::icon::FileIconGroup>),
+}
+
+/// Why a file gives no icons.
+#[derive(Debug, PartialEq, Eq)]
+enum NoIcons {
+    /// The file is not there (or may not be read).
+    Missing,
+    /// It is there, but neither a program file nor an `.ico` file.
+    NotIconFile,
+}
+
+/// The icons of `file`: the program's own or a DLL it loaded, else the
+/// file's (a `.exe`/`.dll` or `.ico` on disk, #523).
+fn icon_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u8]) -> Result<IconFile, NoIcons> {
+    if let Some(module) = icon_module(ctx, file) {
+        let names = resource_names(ctx, memory, module, 14, false);
+        if !names.is_empty() {
+            return Ok(IconFile::Module(module, names));
+        }
+    }
+    if file.is_empty() {
+        return Err(NoIcons::Missing);
+    }
+    let bytes = crt::resolve(ctx, file, FileOp::Read).ok().filter(|path| path.is_file()).and_then(|path| std::fs::read(path).ok()).ok_or(NoIcons::Missing)?;
+    crate::win32::icon::file_icon_groups(&bytes).map(IconFile::File).ok_or(NoIcons::NotIconFile)
+}
+
+impl IconFile {
+    fn count(&self) -> u32 {
+        match self {
+            IconFile::Module(_, names) => names.len() as u32,
+            IconFile::File(groups) => groups.len() as u32,
+        }
+    }
+
+    /// The place of the group `index` names: its place, or with a
+    /// negative index the group with resource id -`index`.
+    fn position(&self, index: i32) -> Option<usize> {
+        if let Ok(place) = usize::try_from(index) {
+            return (place < self.count() as usize).then_some(place);
+        }
+        let id = index.unsigned_abs();
+        match self {
+            IconFile::Module(_, names) => names.iter().position(|name| *name == Ok(id)),
+            IconFile::File(groups) => groups.iter().position(|group| group.name == id),
+        }
+    }
+
+    /// A new icon handle of group `place` at `size` pixels, with the
+    /// `RT_ICON` id of the image drawn.
+    fn handle(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, place: usize, size: i32) -> Option<(u32, u32)> {
+        match self {
+            IconFile::File(groups) => crate::win32::icon::group_handle(ctx, groups.get(place)?, size),
+            IconFile::Module(module, names) => {
+                let name = match names.get(place)? {
+                    Ok(id) => crate::win32::user::ResName::Id(*id),
+                    Err(text) => crate::win32::user::ResName::Name(String::from_utf8_lossy(text).into_owned()),
+                };
+                let large = crate::win32::icon::load(ctx, memory, *module, &name, size)?;
+                let small = if size <= 16 { large.clone() } else { crate::win32::icon::load(ctx, memory, *module, &name, 16)? };
+                let mut shared = ctx.shared.borrow_mut();
+                let handle = shared.alloc_handle() | 0x0050_0000;
+                shared.gui.icons.insert(handle, crate::win32::icon::Icon { large, small });
+                Some((handle, 0))
+            }
+        }
+    }
+}
+
+/// `PrivateExtractIcons(file, index, cx, cy, icons, ids, count, flags)`:
+/// `count` icons from group `index` on, each at `cx` (a second size in
+/// the high word: two handles a group, the second at that size). With no
+/// `icons`, how many groups the file has. Missing: 0xFFFFFFFF.
+fn private_extract_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u8], index: i32, cx: u32, icons: u32, ids: u32, count: u32) -> u32 {
+    let source = match icon_file(ctx, memory, file) {
+        Ok(source) => source,
+        Err(NoIcons::Missing) => return u32::MAX,
+        Err(NoIcons::NotIconFile) => return 0,
+    };
+    if icons == 0 {
+        return source.count();
+    }
+    let sizes: Vec<i32> = [cx & 0xFFFF, cx >> 16].into_iter().filter(|&n| n != 0).map(|n| n as i32).collect();
+    let per_group = sizes.len().max(1) as u32;
+    let Some(first) = source.position(index) else { return 0 };
+    let groups = if index < 0 { 1 } else { count / per_group };
+    let ptr = memory.ptr_size();
+    let mut made = 0;
+    for group in 0..groups {
+        for (n, &size) in sizes.iter().enumerate() {
+            let Some((handle, id)) = source.handle(ctx, memory, first + group as usize, if size == 0 { 32 } else { size }) else { return made };
+            let slot = group * per_group + n as u32;
+            let _ = memory.write_ptr(icons + slot * ptr, u64::from(handle));
+            if ids != 0 {
+                let _ = memory.write_u32(ids + slot * 4, id);
+            }
+            made += 1;
+        }
+    }
+    made
 }
 
 fn resource_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: u32, wide: bool) -> Vec<Result<u32, Vec<u8>>> {
@@ -1128,63 +1238,128 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "UiaDisconnectAllProviders" | "UiaDisconnectProvider" | "UiaRaiseAutomationEvent" | "UiaRaiseStructureChangedEvent"
         | "UiaRaiseAutomationPropertyChangedEvent" => ok(0),
         "SHDefExtractIconW" | "SHDefExtractIconA" => {
-            // (file, index, flags, large, small, sizes): the stock icons
-            // SHGetStockIconInfo names (imageres.dll, -IDI_*) are the
-            // system's; OTW extracts no others.
-            let file = if name == "SHDefExtractIconW" { String::from_utf16_lossy(&unicode::read_wstr(memory, args[0])) } else { String::from_utf8_lossy(&read_cstr(memory, args[0])).into_owned() };
+            // (file, index, flags, large, small, sizes: the large one's
+            // in the low word, the small one's in the high): the stock
+            // icons SHGetStockIconInfo names (imageres.dll, -IDI_*) are
+            // the system's; any other file's are its own (#523). S_FALSE
+            // when it has no such icon, E_FAIL when it is not there.
+            let wide = name == "SHDefExtractIconW";
+            let file = if wide { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
             let index = args[1] as i32;
-            let stock = file.rsplit(['\\', '/']).next().is_some_and(|f| f.eq_ignore_ascii_case(STOCK_ICON_FILE));
-            if !stock || !(32512..=32518).contains(&-index) {
-                for out in [args[3], args[4]] {
-                    if out != 0 {
-                        let _ = memory.write_ptr(out, 0);
-                    }
-                }
-                return ok(0x8000_4005); // E_FAIL
-            }
+            let base = file.rsplit(|&c| c == b'\\' || c == b'/').next().unwrap_or(&file);
+            let stock = base.eq_ignore_ascii_case(STOCK_ICON_FILE.as_bytes()) && (32512..=32518).contains(&-index);
             for out in [args[3], args[4]] {
                 if out != 0 {
-                    let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[0, -index as u32]);
-                    let _ = memory.write_ptr(out, icon as u64);
+                    let _ = memory.write_ptr(out, 0);
+                }
+            }
+            if stock {
+                for out in [args[3], args[4]] {
+                    if out != 0 {
+                        let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[0, -index as u32]);
+                        let _ = memory.write_ptr(out, icon as u64);
+                    }
+                }
+                return ok(0);
+            }
+            let source = match icon_file(ctx, memory, &file) {
+                Ok(source) => source,
+                Err(NoIcons::Missing) => return ok(0x8000_4005), // E_FAIL
+                Err(NoIcons::NotIconFile) => return ok(1),       // S_FALSE
+            };
+            let Some(place) = source.position(index) else { return ok(1) };
+            let sizes = [(args[3], args[5] & 0xFFFF), (args[4], args[5] >> 16)];
+            for (out, size) in sizes {
+                if out != 0 {
+                    let size = if size == 0 { 32 } else { size as i32 };
+                    let handle = source.handle(ctx, memory, place, size).map_or(0, |(handle, _)| handle);
+                    let _ = memory.write_ptr(out, u64::from(handle));
                 }
             }
             ok(0)
         }
         "DragQueryFileW" | "DragQueryFileA" => ok(crate::win32::clipboard::drag_query_file(ctx, memory, args[0], args[1], args[2], args[3], name.ends_with('W'))),
-        "ExtractIconW" | "ExtractIconA" => ok(0),
+        // (instance, file, index): the icon at the system's size; index
+        // -1: how many the file has. A file with none: NULL; one that is
+        // no program or icon file: 1, as on Windows.
+        "ExtractIconW" | "ExtractIconA" => {
+            let file = if name.ends_with('W') { wide_text(memory, args[1]) } else { read_cstr(memory, args[1]) };
+            let index = args[2] as i32;
+            ok(match icon_file(ctx, memory, &file) {
+                Ok(source) if index == -1 => source.count(),
+                Ok(source) => source.position(index).and_then(|place| source.handle(ctx, memory, place, 32)).map_or(0, |(handle, _)| handle),
+                Err(NoIcons::NotIconFile) => 1,
+                Err(NoIcons::Missing) => 0,
+            })
+        }
         "ExtractIconExW" | "ExtractIconExA" => {
-            // (file, index, large*, small*, count): icons of the program or
-            // a DLL it loaded; index -1 with no outputs counts them. WPF
-            // gives a window without an icon its program's (#58).
+            // (file, index, large*, small*, count): the icons of a program
+            // or DLL file, loaded or not (the App Center's programs' icons,
+            // #523; WPF gives a window without an icon its program's,
+            // #58), or of an .ico file; index -1 with no outputs counts
+            // them, a negative index names a group by resource id.
             let wide = name.ends_with('W');
             let file = if wide { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
-            let groups = match icon_module(ctx, &file) {
-                Some(module) => resource_names(ctx, memory, module, 14, false).into_iter().map(|n| (module, n)).collect(),
-                None => Vec::new(),
-            };
             let (index, large, small, count) = (args[1] as i32, args[2], args[3], args[4]);
+            let source = icon_file(ctx, memory, &file);
             if index == -1 && large == 0 && small == 0 {
-                return ok(groups.len() as u32);
+                return ok(source.map_or(0, |source| source.count()));
             }
+            let source = source.ok();
+            let first = source.as_ref().and_then(|source| source.position(index));
+            let count = if index < 0 { count.min(1) } else { count.min(0x1_0000) };
+            let ptr = memory.ptr_size();
             let mut made = 0;
             for i in 0..count {
-                let group = usize::try_from(index).ok().and_then(|first| groups.get(first + i as usize));
-                let icon = group.and_then(|(module, name)| {
-                    let name = match name {
-                        Ok(id) => crate::win32::user::ResName::Id(*id),
-                        Err(text) => crate::win32::user::ResName::Name(String::from_utf8_lossy(text).into_owned()),
-                    };
-                    crate::win32::user::load_icon_named(ctx, memory, *module, &name)
-                });
-                made += icon.is_some() as u32;
-                let ptr = memory.ptr_size();
-                for out in [large, small] {
+                let found = source.as_ref().zip(first).filter(|(source, first)| first + (i as usize) < source.count() as usize);
+                let mut any = false;
+                for (out, size) in [(large, 32), (small, 16)] {
                     if out != 0 {
-                        let _ = memory.write_ptr(out + i * ptr, icon.unwrap_or(0) as u64);
+                        let handle = found.and_then(|(source, first)| source.handle(ctx, memory, first + i as usize, size)).map_or(0, |(handle, _)| handle);
+                        any |= handle != 0;
+                        let _ = memory.write_ptr(out + i * ptr, u64::from(handle));
                     }
                 }
+                made += any as u32;
             }
             ok(made)
+        }
+        "PrivateExtractIconsW" | "PrivateExtractIconsA" => {
+            let file = if name.ends_with('W') { wide_text(memory, args[0]) } else { read_cstr(memory, args[0]) };
+            ok(private_extract_icons(ctx, memory, &file, args[1] as i32, args[2], args[4], args[5], args[6]))
+        }
+        // (instance, path, &index[, &id]): the file's own icon, else the
+        // icon of the program that opens it (its first), else the
+        // system's application icon; Windows writes where the icon came
+        // from back into the path and index.
+        "ExtractAssociatedIconW" | "ExtractAssociatedIconA" | "ExtractAssociatedIconExW" | "ExtractAssociatedIconExA" => {
+            let wide = name.ends_with('W');
+            let path = if wide { wide_text(memory, args[1]) } else { read_cstr(memory, args[1]) };
+            let index = if args[2] != 0 { memory.read_u32(args[2]).unwrap_or(0) as i32 } else { 0 };
+            let own = icon_file(ctx, memory, &path).ok().and_then(|source| source.position(index).and_then(|place| source.handle(ctx, memory, place, 32)));
+            if let Some((handle, _)) = own {
+                return ok(handle);
+            }
+            let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+            let text = String::from_utf8_lossy(&path).into_owned();
+            let program = crate::win32::assoc::extension(&text)
+                .and_then(|ext| crate::win32::assoc::default_handler(&ext, &hkcu))
+                .map(|handler| crate::win32::assoc::split_command(&handler.command).0);
+            if let Some(program) = program {
+                let handle = icon_file(ctx, memory, program.as_bytes()).ok().and_then(|source| source.handle(ctx, memory, 0, 32));
+                if let Some((handle, _)) = handle {
+                    if wide {
+                        unicode::write_wide(memory, args[1], &unicode::ansi_to_wide(program.as_bytes()), true);
+                    } else {
+                        let _ = memory.write_bytes(args[1], &[program.as_bytes(), b"\0"].concat());
+                    }
+                    if args[2] != 0 {
+                        let _ = memory.write_u32(args[2], 0);
+                    }
+                    return ok(handle);
+                }
+            }
+            ok(call(ctx, memory, "USER32.dll", "LoadIconW", &[0, 32512])) // IDI_APPLICATION
         }
         // ── ADVAPI32 ──
         "IsTextUnicode" => {
@@ -1241,6 +1416,200 @@ mod tests {
         assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, u32::MAX, 0, 0, 0]).unwrap().value, 0, "no icons");
         assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, 0, 0x5000, 0x5008, 1]).unwrap().value, 0);
         assert_eq!((memory.read_u64(0x5000), memory.read_u64(0x5008)), (Some(0), Some(0)));
+    }
+
+    /// An icon image's DIB of `bits` (8 or 32) per pixel, every pixel
+    /// `rgb`, the AND mask clear: BITMAPINFOHEADER with the height
+    /// doubled, a 256-colour palette for 8 bits, the rows, the mask.
+    fn icon_dib(side: i32, bits: u16, rgb: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        for value in [40u32, side as u32, (side * 2) as u32] {
+            out.extend(value.to_le_bytes());
+        }
+        out.extend(1u16.to_le_bytes());
+        out.extend(bits.to_le_bytes());
+        out.extend([0u8; 24]);
+        let [b, g, r] = [rgb as u8, (rgb >> 8) as u8, (rgb >> 16) as u8];
+        let stride = ((side as usize * bits as usize + 31) / 32) * 4;
+        if bits == 8 {
+            out.extend([0u8; 4]);
+            out.extend([b, g, r, 0]);
+            out.extend(vec![0u8; 254 * 4]);
+            out.extend(vec![1u8; stride * side as usize]);
+        } else {
+            for _ in 0..side * side {
+                out.extend([b, g, r, 0xFF]);
+            }
+        }
+        out.extend(vec![0u8; ((side as usize + 31) / 32) * 4 * side as usize]);
+        out
+    }
+
+    /// GRPICONDIR of (side, bits, RT_ICON id) entries.
+    fn icon_group(images: &[(i32, u16, u16, usize)]) -> Vec<u8> {
+        let mut out = vec![0, 0, 1, 0];
+        out.extend((images.len() as u16).to_le_bytes());
+        for &(side, bits, id, size) in images {
+            out.extend([side as u8, side as u8, 0, 0]);
+            out.extend(1u16.to_le_bytes());
+            out.extend(bits.to_le_bytes());
+            out.extend((size as u32).to_le_bytes());
+            out.extend(id.to_le_bytes());
+        }
+        out
+    }
+
+    /// A program file with two icon groups, as a real one keeps them:
+    /// group 1 with 16 (8-bit), 32 (32-bit), 32 (8-bit) and 48 (32-bit)
+    /// pixel images, group 7 with one 16-pixel image. Each image is one
+    /// colour: 0x0000II for RT_ICON id II.
+    fn program_with_icons(is64: bool) -> Vec<u8> {
+        let images = [(16, 8u16, 1u16), (32, 32, 2), (32, 8, 3), (48, 32, 4), (16, 32, 5)];
+        let mut resources: Vec<(u32, u32, Vec<u8>)> = images.iter().map(|&(side, bits, id)| (3, id as u32, icon_dib(side, bits, id as u32))).collect();
+        let entry = |index: usize| (images[index].0, images[index].1, images[index].2, resources[index].2.len());
+        let first = icon_group(&[entry(0), entry(1), entry(2), entry(3)]);
+        let second = icon_group(&[entry(4)]);
+        resources.push((14, 1, first));
+        resources.push((14, 7, second));
+        crate::kernel::resources::testing::image_with(is64, &resources)
+    }
+
+    /// The colour an icon handle shows at `size` (all its pixels are one).
+    fn icon_colour(ctx: &ApiContext, handle: u32, size: i32) -> (i32, Option<u32>) {
+        let icon = ctx.shared.borrow().gui.icons.get(&handle).cloned().expect("an icon handle");
+        let image = if size > 16 { icon.large } else { icon.small };
+        let first = image.pixels[0];
+        assert!(image.pixels.iter().all(|&p| p == first), "one colour");
+        (image.width, first)
+    }
+
+    #[test]
+    fn extract_icon_ex_reads_a_program_file_that_is_not_loaded() {
+        // The App Center's Updates page: ExtractIconExW(DisplayIcon's
+        // file, 0, &large, NULL, 1) of a program the process has not
+        // loaded (#523).
+        let root = crate::win32::crt::TestDir::drive("extract-icon-ex").kept();
+        std::fs::create_dir_all(root.join("Apps")).unwrap();
+        std::fs::write(root.join("Apps").join("app.exe"), program_with_icons(true)).unwrap();
+        std::fs::write(root.join("Apps").join("app32.dll"), program_with_icons(false)).unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        for file in ["C:\\Apps\\app.exe", "C:\\Apps\\app32.dll"] {
+            unicode::write_wide(&mut memory, 0x4000, &unicode::ansi_to_wide(file.as_bytes()), true);
+            let extract = |memory: &mut crate::win32::nt6::testing::Sparse, args: &[u32]| dispatch(&ctx, memory, "ExtractIconExW", args).unwrap().value;
+            assert_eq!(extract(&mut memory, &[0x4000, u32::MAX, 0, 0, 0]), 2, "two groups");
+            // Group 0 at the system's sizes: the 32-bit 32-pixel image
+            // before the 8-bit one; the 16-pixel one for the small icon.
+            assert_eq!(extract(&mut memory, &[0x4000, 0, 0x5000, 0x5008, 1]), 1);
+            let (large, small) = (memory.read_u64(0x5000).unwrap() as u32, memory.read_u64(0x5008).unwrap() as u32);
+            assert_eq!(icon_colour(&ctx, large, 32), (32, Some(2)), "{file}");
+            assert_eq!(icon_colour(&ctx, small, 16), (16, Some(1)));
+            // Both groups from 0; one by its resource id (-7).
+            assert_eq!(extract(&mut memory, &[0x4000, 0, 0x5000, 0, 2]), 2);
+            assert_eq!(icon_colour(&ctx, memory.read_u64(0x5008).unwrap() as u32, 32), (32, Some(5)), "the second group's only image, scaled");
+            assert_eq!(extract(&mut memory, &[0x4000, (-7i32) as u32, 0, 0x5010, 1]), 1);
+            assert_eq!(icon_colour(&ctx, memory.read_u64(0x5010).unwrap() as u32, 16), (16, Some(5)));
+            // Past the last group, an id not there: none, a null handle.
+            memory.write_u64(0x5000, 0xAAAA).unwrap();
+            assert_eq!(extract(&mut memory, &[0x4000, 2, 0x5000, 0, 1]), 0);
+            assert_eq!(memory.read_u64(0x5000), Some(0));
+            assert_eq!(extract(&mut memory, &[0x4000, (-3i32) as u32, 0x5000, 0, 1]), 0);
+        }
+        // The ANSI one, and ExtractIcon: the icon, or how many with -1.
+        memory.write_bytes(0x4400, b"C:\\Apps\\app.exe\0").unwrap();
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExA", &[0x4400, u32::MAX, 0, 0, 0]).unwrap().value, 2);
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconA", &[0, 0x4400, u32::MAX]).unwrap().value, 2);
+        let icon = dispatch(&ctx, &mut memory, "ExtractIconA", &[0, 0x4400, 1]).unwrap().value;
+        assert_eq!(icon_colour(&ctx, icon, 32), (32, Some(5)));
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconA", &[0, 0x4400, 2]).unwrap().value, 0, "no third group");
+    }
+
+    #[test]
+    fn an_ico_file_and_files_without_icons() {
+        let root = crate::win32::crt::TestDir::drive("extract-icon-ico").kept();
+        // An .ico file: ICONDIR, two ICONDIRENTRYs (bit counts left 0, as
+        // many files leave them), the images.
+        let images = [icon_dib(16, 32, 0x11), icon_dib(32, 32, 0x22)];
+        let mut ico = vec![0, 0, 1, 0, 2, 0];
+        let mut offset = 6 + 16 * images.len();
+        for (image, side) in images.iter().zip([16u8, 32]) {
+            ico.extend([side, side, 0, 0, 1, 0, 0, 0]);
+            ico.extend((image.len() as u32).to_le_bytes());
+            ico.extend((offset as u32).to_le_bytes());
+            offset += image.len();
+        }
+        for image in &images {
+            ico.extend(image);
+        }
+        std::fs::write(root.join("app.ico"), ico).unwrap();
+        std::fs::write(root.join("notes.txt"), b"no icons here").unwrap();
+        std::fs::write(root.join("plain.exe"), crate::kernel::resources::testing::image_with(true, &[])).unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        let path = |memory: &mut crate::win32::nt6::testing::Sparse, file: &str| unicode::write_wide(memory, 0x4000, &unicode::ansi_to_wide(file.as_bytes()), true);
+        path(&mut memory, "C:\\app.ico");
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, u32::MAX, 0, 0, 0]).unwrap().value, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, 0, 0x5000, 0x5008, 1]).unwrap().value, 1);
+        assert_eq!(icon_colour(&ctx, memory.read_u64(0x5000).unwrap() as u32, 32), (32, Some(0x22)));
+        assert_eq!(icon_colour(&ctx, memory.read_u64(0x5008).unwrap() as u32, 16), (16, Some(0x11)));
+        // A file that is no program or icon file: ExtractIcon's 1; one
+        // that has no icons: none; one not there: none, PrivateExtract
+        // Icons' 0xFFFFFFFF, SHDefExtractIcon's E_FAIL.
+        path(&mut memory, "C:\\notes.txt");
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconW", &[0, 0x4000, 0]).unwrap().value, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "PrivateExtractIconsW", &[0x4000, 0, 32, 32, 0x5000, 0, 1, 0]).unwrap().value, 0);
+        path(&mut memory, "C:\\plain.exe");
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, u32::MAX, 0, 0, 0]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconW", &[0, 0x4000, 0]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "SHDefExtractIconW", &[0x4000, 0, 0, 0x5000, 0, 32]).unwrap().value, 1, "S_FALSE");
+        path(&mut memory, "C:\\none.exe");
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconExW", &[0x4000, u32::MAX, 0, 0, 0]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "ExtractIconW", &[0, 0x4000, 0]).unwrap().value, 0);
+        assert_eq!(dispatch(&ctx, &mut memory, "PrivateExtractIconsW", &[0x4000, 0, 32, 32, 0x5000, 0, 1, 0]).unwrap().value, u32::MAX);
+        assert_eq!(dispatch(&ctx, &mut memory, "SHDefExtractIconW", &[0x4000, 0, 0, 0x5000, 0, 32]).unwrap().value, 0x8000_4005);
+    }
+
+    #[test]
+    fn private_extract_icons_and_sh_def_extract_icon_give_the_sizes_asked_for() {
+        let root = crate::win32::crt::TestDir::drive("private-extract-icons").kept();
+        std::fs::write(root.join("app.exe"), program_with_icons(true)).unwrap();
+        let ctx = ApiContext::default();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(8);
+        unicode::write_wide(&mut memory, 0x4000, &unicode::ansi_to_wide(b"C:\\app.exe"), true);
+        let private = |memory: &mut crate::win32::nt6::testing::Sparse, cx: u32, count: u32| dispatch(&ctx, memory, "PrivateExtractIconsW", &[0x4000, 0, cx, cx, 0x5000, 0x5100, count, 0]).unwrap().value;
+        // No handles asked for: how many groups.
+        assert_eq!(dispatch(&ctx, &mut memory, "PrivateExtractIconsW", &[0x4000, 0, 32, 32, 0, 0, 0, 0]).unwrap().value, 2);
+        // 48 pixels: the 48-pixel image, its RT_ICON id 4.
+        assert_eq!(private(&mut memory, 48, 1), 1);
+        assert_eq!(icon_colour(&ctx, memory.read_u64(0x5000).unwrap() as u32, 48), (48, Some(4)));
+        assert_eq!(memory.read_u32(0x5100), Some(4));
+        // As far from 32 as from 48: the larger, scaled down. As far from
+        // 16 as from 32: the same.
+        assert_eq!(private(&mut memory, 40, 1), 1);
+        assert_eq!((icon_colour(&ctx, memory.read_u64(0x5000).unwrap() as u32, 40), memory.read_u32(0x5100)), ((40, Some(4)), Some(4)));
+        assert_eq!(private(&mut memory, 24, 1), 1);
+        assert_eq!(memory.read_u32(0x5100), Some(2), "the 32-bit 32-pixel image");
+        // Two sizes (low word, high word): two handles a group.
+        assert_eq!(private(&mut memory, 48 | 16 << 16, 4), 4);
+        let ids: Vec<u32> = (0..4).map(|i| memory.read_u32(0x5100 + i * 4).unwrap()).collect();
+        assert_eq!(ids, [4, 1, 5, 5]);
+        assert_eq!(icon_colour(&ctx, memory.read_u64(0x5008).unwrap() as u32, 16), (16, Some(1)));
+        // SHDefExtractIcon: large in the low word, small in the high.
+        assert_eq!(dispatch(&ctx, &mut memory, "SHDefExtractIconW", &[0x4000, 0, 0, 0x5200, 0x5208, 48 | 16 << 16]).unwrap().value, 0);
+        assert_eq!(icon_colour(&ctx, memory.read_u64(0x5200).unwrap() as u32, 48), (48, Some(4)));
+        assert_eq!(icon_colour(&ctx, memory.read_u64(0x5208).unwrap() as u32, 16), (16, Some(1)));
+        assert_eq!(dispatch(&ctx, &mut memory, "SHDefExtractIconW", &[0x4000, (-7i32) as u32, 0, 0x5200, 0, 32]).unwrap().value, 0);
+        assert_eq!(icon_colour(&ctx, memory.read_u64(0x5200).unwrap() as u32, 32), (32, Some(5)));
+        assert_eq!(dispatch(&ctx, &mut memory, "SHDefExtractIconW", &[0x4000, 9, 0, 0x5200, 0, 32]).unwrap().value, 1, "S_FALSE: no such icon");
+        assert_eq!(memory.read_u64(0x5200), Some(0));
+        // ExtractAssociatedIcon: the file's own icon.
+        memory.write_u32(0x5300, 1).unwrap();
+        let icon = dispatch(&ctx, &mut memory, "ExtractAssociatedIconW", &[0, 0x4000, 0x5300]).unwrap().value;
+        assert_eq!(icon_colour(&ctx, icon, 32), (32, Some(5)));
+        // A file with no icons and nothing that opens it: the system's
+        // application icon.
+        unicode::write_wide(&mut memory, 0x4000, &unicode::ansi_to_wide(b"C:\\thing.unknownext"), true);
+        assert_ne!(dispatch(&ctx, &mut memory, "ExtractAssociatedIconW", &[0, 0x4000, 0x5300]).unwrap().value, 0);
     }
 
     #[test]

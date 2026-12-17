@@ -849,22 +849,14 @@ pub fn dispatch(
             call(ctx, memory, "USER32.dll", call_name, &[owner, text, caption, style & 0xFFFF_FF7F])
         }
         "LookupIconIdFromDirectoryEx" => {
-            // (GRPICONDIR*, icon, cx, cy, flags): the entry nearest the size.
-            let count = u16::from_le_bytes(
-                memory.read_bytes(args[0] + 4, 2).map(|b| [b[0], b[1]]).unwrap_or([0, 0]),
-            ) as u32;
-            let want = if args[2] == 0 { 32 } else { args[2] } as i32;
-            let mut best: Option<(i32, u32)> = None;
-            for index in 0..count {
-                let entry = memory.read_bytes(args[0] + 6 + index * 14, 14).unwrap_or_else(|| vec![0; 14]);
-                let width = if entry[0] == 0 { 256 } else { entry[0] as i32 };
-                let id = u16::from_le_bytes([entry[12], entry[13]]) as u32;
-                let distance = (width - want).abs();
-                if best.is_none_or(|(d, _)| distance < d) {
-                    best = Some((distance, id));
-                }
-            }
-            best.map(|(_, id)| id).unwrap_or(0)
+            // (GRPICONDIR*, icon, cx, cy, flags): the entry Windows draws
+            // at that size (`icon::best_image`); 0 asks for the system's.
+            let count = u16::from_le_bytes(memory.read_bytes(args[0] + 4, 2).map(|b| [b[0], b[1]]).unwrap_or([0, 0])) as u32;
+            let (cx, cy) = (if args[2] == 0 { 32 } else { args[2] as i32 }, if args[3] == 0 { 32 } else { args[3] as i32 });
+            let entries: Vec<[u8; 14]> = (0..count.min(256)).map(|index| memory.read_bytes(args[0] + 6 + index * 14, 14).and_then(|b| b.try_into().ok()).unwrap_or([0; 14])).collect();
+            let side = |n: u8| if n == 0 { 256 } else { n as i32 };
+            let sizes: Vec<(i32, i32, u32)> = entries.iter().map(|e| (side(e[0]), side(e[1]), u16::from_le_bytes([e[6], e[7]]) as u32)).collect();
+            crate::win32::icon::best_image(&sizes, cx, cy).map_or(0, |best| u16::from_le_bytes([entries[best][12], entries[best][13]]) as u32)
         }
         "CreateIconFromResource" | "CreateIconFromResourceEx" => {
             let (cx, cy) = if name == "CreateIconFromResourceEx" { (args[4] as i32, args[5] as i32) } else { (0, 0) };
