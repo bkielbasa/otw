@@ -22,6 +22,11 @@
 //     centred (#605, #606); and an OwnerDraw ListView that paints one
 //     column title itself (DrawColumnHeader, the header's NM_CUSTOMDRAW,
 //     #607);
+//   - an OwnerDraw ListView whose second column the program paints
+//     (DrawSubItem, the list's NM_CUSTOMDRAW per cell) while the list
+//     draws the others, and a ListView whose rows WinForms colours
+//     (ListViewItem.BackColor, ForeColor; a subitem's own BackColor:
+//     NMLVCUSTOMDRAW's clrTextBk, clrText) (#609);
 //   - a TreeView in that font, its rows as high as Windows makes them
 //     for it (#533), and a ComboBox whose drop-down list draws its items
 //     in it, in rows of its height (#546).
@@ -131,6 +136,8 @@ class MainForm : Form
     readonly ComboBox combo = new ComboBox();
     readonly ListView ordered = new ListView();
     readonly ListView drawn = new ListView();
+    readonly ListView painted = new ListView();
+    readonly ListView coloured = new ListView();
     int clicks;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -289,7 +296,49 @@ class MainForm : Form
         drawn.DrawItem += (s, e) => e.DrawDefault = true;
         drawn.DrawSubItem += (s, e) => e.DrawDefault = true;
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn });
+        // #609: the rows are the list's (DrawItem leaves them), the second
+        // column the program's (lime); the first cell of each column
+        // drawn says where it is.
+        painted.Location = new Point(490, 210);
+        painted.Size = new Size(220, 80);
+        painted.View = View.Details;
+        painted.OwnerDraw = true;
+        painted.Columns.Add("Name", 70);
+        painted.Columns.Add("Size", 70);
+        painted.Columns.Add("Kind", 70);
+        painted.Items.Add(new ListViewItem(new[] { "a.txt", "12 KB", "Text" }));
+        painted.Items.Add(new ListViewItem(new[] { "b.png", "3 MB", "Image" }));
+        painted.DrawColumnHeader += (s, e) => e.DrawDefault = true;
+        painted.DrawItem += (s, e) => { };
+        var cellsDrawn = new bool[3];
+        painted.DrawSubItem += (s, e) =>
+        {
+            if (!cellsDrawn[e.ColumnIndex])
+            {
+                cellsDrawn[e.ColumnIndex] = true;
+                Program.Log($"cell{e.ColumnIndex} {e.Bounds.X} {e.Bounds.Y} {e.Bounds.Width} {e.Bounds.Height}");
+            }
+            if (e.ColumnIndex != 1)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+            e.Graphics.FillRectangle(Brushes.Lime, e.Bounds);
+            e.Graphics.DrawString(e.SubItem.Text, painted.Font, Brushes.Black, e.Bounds.X + 2, e.Bounds.Y + 1);
+        };
+        // #609: a yellow row in red, and a cyan cell.
+        coloured.Location = new Point(490, 300);
+        coloured.Size = new Size(220, 80);
+        coloured.View = View.Details;
+        coloured.Columns.Add("Name", 70);
+        coloured.Columns.Add("Size", 70);
+        coloured.Columns.Add("Kind", 70);
+        var yellow = new ListViewItem(new[] { "c.doc", "5 KB", "Doc" }) { BackColor = Color.Yellow, ForeColor = Color.Red };
+        var plain = new ListViewItem(new[] { "d.zip", "9 MB", "Zip" }) { UseItemStyleForSubItems = false };
+        plain.SubItems[1].BackColor = Color.Cyan;
+        coloured.Items.AddRange(new[] { yellow, plain });
+
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -300,7 +349,7 @@ class MainForm : Form
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -379,6 +428,9 @@ class MainForm : Form
             var oheader = SendMessage(ordered.Handle, LVM_GETHEADER, IntPtr.Zero, IntPtr.Zero);
             GetWindowRect(oheader, out var ohr);
             Program.Log($"orow {orow.Y} {orow.Height} {ohr.Bottom - ohr.Top} 0");
+            // The coloured list's rows (#609).
+            var crow = coloured.Items[0].GetBounds(ItemBoundsPortion.Entire);
+            Program.Log($"crow {crow.Y} {crow.Height} 0 0");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
     }

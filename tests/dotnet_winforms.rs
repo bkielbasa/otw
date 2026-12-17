@@ -393,6 +393,34 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let plain = at(dx + 50, dy + y + 3);
         assert_ne!(plain, 0xFF00FF, "the first title is the header's");
     }
+    // #609: the OwnerDraw list's cells are asked of the program one by
+    // one (DrawSubItem, the list's NM_CUSTOMDRAW with CDDS_SUBITEM), each
+    // in its column; the second column is the program's (lime, the list
+    // drawing nothing there), the others the list's own (its text).
+    if let Some(&[px, py, ..]) = places.get("painted") {
+        let [x1, y1, w1, h1] = places["cell1"];
+        assert_eq!((x1, w1, places["cell2"][0], places["cell0"][2]), (70, 70, 140, 70), "the cells: {report}");
+        for row in [0, 1] {
+            near("the program's cell", px + x1 + w1 - 6, py + y1 + row * h1 + h1 / 2, 0x00FF00, 0);
+        }
+        let ink = (px + 2..px + 68).flat_map(|x| (py + y1..py + y1 + h1).map(move |y| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80)).count();
+        assert!(ink > 10, "the list draws the first cell's text ({ink} dark pixels)");
+        assert_ne!(at(px + 140 + 64, py + y1 + 2), 0x00FF00, "and the third");
+    }
+    // #609: the coloured list's first row is yellow with red text
+    // (clrTextBk, clrText each cell), the second plain but for its cyan
+    // second cell.
+    if let Some(&[cx, cy, ..]) = places.get("coloured") {
+        let [row_y, row_h, ..] = places["crow"];
+        for x in [60, 70 + 64, 140 + 64] {
+            near("the yellow row", cx + x, cy + row_y + 2, 0xFFFF00, 0);
+        }
+        let red = (cx + 2..cx + 68).flat_map(|x| (cy + row_y..cy + row_y + row_h).map(move |y| (x, y))).filter(|&(x, y)| { let p = at(x, y); p >> 16 > 0xC0 && p >> 8 & 0xFF < 0x60 && p & 0xFF < 0x60 }).count();
+        assert!(red > 10, "its text red ({red} pixels)");
+        near("the cyan cell", cx + 70 + 64, cy + row_y + row_h + 2, 0x00FFFF, 0);
+        assert_ne!(at(cx + 140 + 64, cy + row_y + row_h + 2), 0x00FFFF, "only that one");
+        assert_ne!(at(cx + 60, cy + row_y + row_h + 2), 0xFFFF00, "the row's own colours again");
+    }
     let _ = fs::remove_dir_all(&drive);
 }
 
