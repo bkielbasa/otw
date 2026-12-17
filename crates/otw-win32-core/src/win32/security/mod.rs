@@ -18,6 +18,7 @@ pub mod accounts;
 pub mod api;
 pub mod descriptor;
 pub mod migrate;
+pub mod private;
 pub mod profile;
 pub mod sha256;
 pub mod sid;

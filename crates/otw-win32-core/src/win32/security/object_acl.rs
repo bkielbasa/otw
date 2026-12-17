@@ -575,32 +575,22 @@ fn handed_down(table: &Table, object: &Object, folder: bool, owner: Option<&Sid>
 /// no-propagate one only one level down); a folder keeps an entry's
 /// inheritance flags so it hands it on (inherit-only when only files
 /// inherit it); a CREATOR OWNER entry is the owner's (and, on a folder
-/// that hands it on, stays CREATOR OWNER's, inherit-only, beside it).
+/// that hands it on, stays CREATOR OWNER's, inherit-only, beside it); so
+/// is an inherit-only one with generic rights, as Windows splits it
+/// (`(A;OICIIO;GA;;;SY)` on `C:\` gives a folder below `(A;ID;GA;;;SY)`,
+/// shown mapped to FA, and `(A;OICIIOID;GA;;;SY)`; icacls shows a Program
+/// Files folder's TrustedInstaller `(I)(F)` and `(I)(CI)(IO)(F)`). Entries
+/// a program set that apply where they are set keep their generic rights
+/// in OTW until shown, but Windows mapped them then: those are not split. The rules are
+/// [`super::private::inherit_ace`]'s, shared with
+/// CreatePrivateObjectSecurity; the rights are mapped by whoever shows
+/// or checks them.
 fn inherit(ace: &Ace, distance: usize, folder: bool, owner: Option<&Sid>) -> Vec<Ace> {
-    let flags = ace.flags;
-    if flags & (OBJECT_INHERIT | CONTAINER_INHERIT) == 0 || (flags & NO_PROPAGATE_INHERIT != 0 && distance > 1) {
+    if ace.flags & NO_PROPAGATE_INHERIT != 0 && distance > 1 {
         return Vec::new();
     }
-    let creator_owner = Sid::parse(CREATOR_OWNER).expect("well-known SIDs parse");
-    let is_creator_owner = ace.sid.as_ref() == Some(&creator_owner);
-    let effective = if folder { flags & CONTAINER_INHERIT != 0 } else { flags & OBJECT_INHERIT != 0 };
-    // What it hands on: a folder's, unless no-propagate.
-    let hands_on = folder && flags & NO_PROPAGATE_INHERIT == 0;
-    let mut out = Vec::new();
-    if effective && (!is_creator_owner || owner.is_some()) {
-        let mut own = ace.clone();
-        own.flags = acl::INHERITED | if hands_on && !is_creator_owner { flags & (OBJECT_INHERIT | CONTAINER_INHERIT) } else { 0 };
-        if is_creator_owner {
-            own.sid = owner.cloned();
-        }
-        out.push(own);
-    }
-    if hands_on && (!effective || is_creator_owner) {
-        let mut on = ace.clone();
-        on.flags = acl::INHERITED | INHERIT_ONLY | (flags & (OBJECT_INHERIT | CONTAINER_INHERIT));
-        out.push(on);
-    }
-    out
+    let creators = super::private::Creators { owner, group: None };
+    super::private::inherit_split(ace, folder, &[], creators, None, true, ace.flags & INHERIT_ONLY != 0)
 }
 
 /// A place's own security, as Windows sets it up (#452,

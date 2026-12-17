@@ -71,6 +71,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "LookupAccountSidA" | "LookupAccountSidW" | "LookupAccountNameA" | "LookupAccountNameW" => 7,
         "AllocateAndInitializeSid" => 11,
         "AccessCheck" => 8,
+        "CreatePrivateObjectSecurity" | "ConvertToAutoInheritPrivateObjectSecurity" | "SetPrivateObjectSecurityEx" => 6,
+        "CreatePrivateObjectSecurityEx" => 8,
+        "CreatePrivateObjectSecurityWithMultipleInheritance" => 9,
+        "SetPrivateObjectSecurity" | "GetPrivateObjectSecurity" => 5,
+        "DestroyPrivateObjectSecurity" => 1,
         _ => return None,
     })
 }
@@ -1159,6 +1164,20 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             set_error(ctx, if allowed { 0 } else { ACCESS_DENIED });
             1
         }
+        "CreatePrivateObjectSecurity"
+        | "CreatePrivateObjectSecurityEx"
+        | "CreatePrivateObjectSecurityWithMultipleInheritance"
+        | "SetPrivateObjectSecurity"
+        | "SetPrivateObjectSecurityEx"
+        | "GetPrivateObjectSecurity"
+        | "DestroyPrivateObjectSecurity"
+        | "ConvertToAutoInheritPrivateObjectSecurity" => match private_object(ctx, memory, name, args) {
+            Ok(()) => {
+                set_error(ctx, 0);
+                1
+            }
+            Err(code) => fail(ctx, code),
+        },
         "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => {
             let Some(parts) = descriptor_parts(ctx, memory, args[0]) else {
                 return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
@@ -1755,6 +1774,132 @@ fn secure_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::obj
         }
     }
     object_acl::created(object, owner);
+}
+
+/// A program's descriptor at `at` taken apart (None for no pointer;
+/// ERROR_INVALID_SECURITY_DESCR for one that is not a descriptor).
+fn private_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Result<Option<super::private::Descriptor>, u32> {
+    if at == 0 {
+        return Ok(None);
+    }
+    copy_descriptor(ctx, memory, at).and_then(|bytes| super::private::Descriptor::parse(&bytes)).map(Some).ok_or(INVALID_SECURITY_DESCR)
+}
+
+/// A GENERIC_MAPPING a program passes.
+fn generic_mapping(memory: &mut dyn GuestMemory, at: u32) -> Result<super::object_acl::Mapping, u32> {
+    let words = memory.read_bytes(at, 16).filter(|_| at != 0).ok_or(NOACCESS)?;
+    let word = |i: usize| u32::from_le_bytes([words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3]]);
+    Ok(super::object_acl::Mapping { read: word(0), write: word(1), execute: word(2), all: word(3) })
+}
+
+/// The token a private-security call names: none, the calling thread's
+/// effective one; else the handle's.
+fn private_token(ctx: &ApiContext, handle: u32) -> Result<Token, u32> {
+    if handle == 0 {
+        return Ok(super::handles::effective(ctx));
+    }
+    token_of(ctx, handle).ok_or(INVALID_HANDLE)
+}
+
+/// A descriptor made for the program, in a block of the process heap
+/// (DestroyPrivateObjectSecurity frees it), its address put at `out`.
+fn give_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, descriptor: &super::private::Descriptor) -> Result<(), u32> {
+    let bytes = descriptor.to_bytes();
+    let block = alloc(ctx, bytes.len() as u32);
+    if block == 0 {
+        return Err(8); // ERROR_NOT_ENOUGH_MEMORY
+    }
+    let _ = memory.write_bytes(block, &bytes);
+    memory.write_ptr(out, u64::from(block)).ok_or(NOACCESS)
+}
+
+/// CreatePrivateObjectSecurity, ...Ex, ...WithMultipleInheritance,
+/// SetPrivateObjectSecurity(Ex), GetPrivateObjectSecurity,
+/// DestroyPrivateObjectSecurity, ConvertToAutoInheritPrivateObject
+/// Security: descriptors a program keeps for objects of its own,
+/// worked out as Windows does (`private`). Firefox asks
+/// CreatePrivateObjectSecurityEx after moving a file, to see whether
+/// the file's inherited entries are what its new folder hands down.
+fn private_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Result<(), u32> {
+    use super::private;
+    let ptr = crate::win32::ptr_size(ctx);
+    match name {
+        // (parent, creator, &new, [object type(s), count,] container,
+        // [flags,] token, &GENERIC_MAPPING)
+        "CreatePrivateObjectSecurity" | "CreatePrivateObjectSecurityEx" | "CreatePrivateObjectSecurityWithMultipleInheritance" => {
+            let (types, container, flags, token, mapping) = match name {
+                "CreatePrivateObjectSecurity" => (Vec::new(), args[3], 0, args[4], args[5]),
+                "CreatePrivateObjectSecurityEx" => {
+                    let types = if args[3] == 0 { Vec::new() } else { vec![memory.read_bytes(args[3], 16).ok_or(NOACCESS)?] };
+                    (types, args[4], args[5], args[6], args[7])
+                }
+                _ => {
+                    let mut types = Vec::new();
+                    for i in 0..args[4].min(256) {
+                        let at = memory.read_ptr(args[3] + i * ptr).unwrap_or(0) as u32;
+                        types.push(memory.read_bytes(at, 16).filter(|_| at != 0).ok_or(NOACCESS)?);
+                    }
+                    (types, args[5], args[6], args[7], args[8])
+                }
+            };
+            let types: Vec<private::Guid> = types.into_iter().map(|g| g.try_into().unwrap_or([0; 16])).collect();
+            if args[2] == 0 {
+                return Err(NOACCESS);
+            }
+            let parent = private_descriptor(ctx, memory, args[0])?;
+            let creator = private_descriptor(ctx, memory, args[1])?;
+            let mapping = generic_mapping(memory, mapping)?;
+            let token = private_token(ctx, token)?;
+            let request = private::NewObject { parent: parent.as_ref(), creator: creator.as_ref(), types: &types, container: container & 0xFF != 0, flags, mapping };
+            let new = private::create(&request, &private::Subject { token: &token })?;
+            give_descriptor(ctx, memory, args[2], &new)
+        }
+        // (information, modification, &object's descriptor, [flags,]
+        // &GENERIC_MAPPING, token): the object's descriptor replaced.
+        "SetPrivateObjectSecurity" | "SetPrivateObjectSecurityEx" => {
+            let (flags, mapping, token) = if name.ends_with("Ex") { (args[3], args[4], args[5]) } else { (0, args[3], args[4]) };
+            let object_at = memory.read_ptr(args[2]).filter(|_| args[2] != 0).ok_or(NOACCESS)? as u32;
+            let object = private_descriptor(ctx, memory, object_at)?.ok_or(INVALID_SECURITY_DESCR)?;
+            let modification = private_descriptor(ctx, memory, args[1])?.ok_or(INVALID_SECURITY_DESCR)?;
+            let mapping = generic_mapping(memory, mapping)?;
+            let token = private_token(ctx, token)?;
+            let new = private::set(&object, args[0], &modification, flags, mapping, &private::Subject { token: &token })?;
+            give_descriptor(ctx, memory, args[2], &new)?;
+            ctx.shared.borrow_mut().heap.free(object_at);
+            Ok(())
+        }
+        // (descriptor, information, buffer, its length, &needed)
+        "GetPrivateObjectSecurity" => {
+            let object = private_descriptor(ctx, memory, args[0])?.ok_or(INVALID_SECURITY_DESCR)?;
+            let bytes = object.select(args[1]).to_bytes();
+            if args[4] != 0 {
+                let _ = memory.write_u32(args[4], bytes.len() as u32);
+            }
+            if args[3] < bytes.len() as u32 || args[2] == 0 {
+                return Err(INSUFFICIENT_BUFFER);
+            }
+            memory.write_bytes(args[2], &bytes).ok_or(NOACCESS)
+        }
+        // (&descriptor)
+        "DestroyPrivateObjectSecurity" => {
+            let at = memory.read_ptr(args[0]).filter(|_| args[0] != 0).unwrap_or(0) as u32;
+            if at != 0 {
+                ctx.shared.borrow_mut().heap.free(at);
+            }
+            Ok(())
+        }
+        // (parent, current, &new, object type, is a directory (BOOLEAN),
+        // &GENERIC_MAPPING)
+        "ConvertToAutoInheritPrivateObjectSecurity" => {
+            let parent = private_descriptor(ctx, memory, args[0])?;
+            let current = private_descriptor(ctx, memory, args[1])?.ok_or(INVALID_SECURITY_DESCR)?;
+            let types: Vec<private::Guid> = if args[3] == 0 { Vec::new() } else { vec![memory.read_bytes(args[3], 16).ok_or(NOACCESS)?.try_into().unwrap_or([0; 16])] };
+            let mapping = generic_mapping(memory, args[5])?;
+            let new = private::convert_to_auto_inherit(parent.as_ref(), &current, &types, args[4] & 0xFF != 0, mapping);
+            give_descriptor(ctx, memory, args[2], &new)
+        }
+        _ => Err(CALL_NOT_IMPLEMENTED),
+    }
 }
 
 /// SetEntriesInAcl's work: the trustees read, the entries applied to the
@@ -2816,7 +2961,10 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0, 0, 0x1004]), 0);
         let shown = shown_at(&mut m, 0x1004, 4);
-        assert!(shown.starts_with("D:AI(A;OICI;0x1301bf;;;BU)(A;CIID;FA;;;S-1-5-80-"), "{shown}");
+        // TrustedInstaller's `(A;CIIO;GA;;;TI)` above, split as Windows
+        // splits it (icacls: `(I)(F)`, `(I)(CI)(IO)(F)`).
+        assert!(shown.starts_with("D:AI(A;OICI;0x1301bf;;;BU)(A;ID;FA;;;S-1-5-80-"), "{shown}");
+        assert!(shown.contains("(A;CIIOID;GA;;;S-1-5-80-"), "{shown}");
         assert_eq!(shown.matches("ID;").count(), inherited.len(), "{shown}");
         // So Bob's unelevated program may write its settings there now.
         let settings = "C:\\Program Files\\Otw452App\\settings.ini";
@@ -2965,5 +3113,64 @@ mod tests {
         assert_eq!(text, shown);
         assert_eq!(m.read_u32(0x1104), Some(text.len() as u32 + 1));
         object_acl::forget_tree(&object);
+    }
+
+    #[test]
+    fn firefox_checks_a_moved_files_inherited_entries_as_on_windows() {
+        // xul.dll's nsLocalFile::MoveTo after MoveFileExW: the file's
+        // owner, group and DACL; its new folder's DACL; then
+        // CreatePrivateObjectSecurityEx(folder, file, &new, NULL, FALSE,
+        // 0x19, NULL, &FILE mapping), GetSecurityDescriptorDacl, and
+        // DestroyPrivateObjectSecurity. Before #452 the DACLs were NULL
+        // and it never got that far; OTW lacked the function after it.
+        use super::super::object_acl;
+        let drive = crate::win32::crt::TestDir::drive("fx-move-452");
+        std::fs::create_dir_all(drive.join("Otw452Move/profile")).unwrap();
+        std::fs::write(drive.join("Otw452Move/profile/prefs.js"), b"").unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(false);
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        wide_at(&mut m, 0x3000, "C:\\Otw452Move\\profile\\prefs.js");
+        wide_at(&mut m, 0x3400, "C:\\Otw452Move\\profile");
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 7, 0, 0, 0x1000, 0, 0x1004]), 0);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3400, SE_FILE_OBJECT, 4, 0, 0, 0x1010, 0, 0x1014]), 0);
+        let file = shown_at(&mut m, 0x1004, 7);
+        // FILE_GENERIC_READ, _WRITE, _EXECUTE, FILE_ALL_ACCESS.
+        for (i, word) in [0x0012_0089u32, 0x0012_0116, 0x0012_00A0, 0x001F_01FF].into_iter().enumerate() {
+            m.write_u32(0x2000 + 4 * i as u32, word).unwrap();
+        }
+        let (parent, creator) = (m.read_u32(0x1014).unwrap(), m.read_u32(0x1004).unwrap());
+        assert_eq!(call(&mut m, "CreatePrivateObjectSecurityEx", &[parent, creator, 0x1020, 0, 0, 0x19, 0, 0x2000]), 1);
+        let new = shown_at(&mut m, 0x1020, 7);
+        assert_eq!(new, file, "what the folder hands down is what the file has: Firefox leaves it alone");
+        assert!(file.matches("ID;").count() > 0, "{file}");
+        let block = m.read_u32(0x1020).unwrap();
+        assert_eq!(call(&mut m, "GetSecurityDescriptorDacl", &[block, 0x1030, 0x1034, 0x1038]), 1);
+        assert_eq!(m.read_u32(0x1030), Some(1));
+        assert_eq!(call(&mut m, "DestroyPrivateObjectSecurity", &[0x1020]), 1);
+
+        // GetPrivateObjectSecurity: too small a buffer gives the size.
+        assert_eq!(call(&mut m, "CreatePrivateObjectSecurity", &[parent, 0, 0x1040, 1, 0, 0x2000]), 1);
+        let object = m.read_u32(0x1040).unwrap();
+        assert_eq!(call(&mut m, "GetPrivateObjectSecurity", &[object, 4, 0x5000, 8, 0x1044]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, INSUFFICIENT_BUFFER);
+        let needed = m.read_u32(0x1044).unwrap();
+        assert_eq!(call(&mut m, "GetPrivateObjectSecurity", &[object, 4, 0x5000, needed, 0x1044]), 1);
+        assert!(descriptor::to_sddl(&m.read_bytes(0x5000, needed as usize).unwrap(), 4).unwrap().starts_with("D:("), "a folder, not auto-inherited");
+        // SetPrivateObjectSecurityEx puts a new descriptor in its place.
+        let modification = descriptor::from_sddl("D:(A;;GA;;;WD)").unwrap();
+        m.write_bytes(0x6000, &modification).unwrap();
+        assert_eq!(call(&mut m, "SetPrivateObjectSecurityEx", &[4, 0x6000, 0x1040, 0, 0x2000, 0]), 1);
+        assert_eq!(shown_at(&mut m, 0x1040, 4), "D:(A;;FA;;;WD)");
+        // Another's owner: ERROR_INVALID_OWNER (no SEF_AVOID_OWNER_CHECK).
+        let other = descriptor::from_sddl("O:SYD:(A;;FA;;;SY)").unwrap();
+        m.write_bytes(0x6100, &other).unwrap();
+        assert_eq!(call(&mut m, "CreatePrivateObjectSecurityEx", &[0, 0x6100, 0x1050, 0, 0, 0, 0, 0x2000]), 0);
+        assert_eq!(ctx.shared.borrow().last_error, super::super::private::INVALID_OWNER);
+        // ConvertToAutoInheritPrivateObjectSecurity of what the file shows.
+        assert_eq!(call(&mut m, "ConvertToAutoInheritPrivateObjectSecurity", &[parent, creator, 0x1060, 0, 0, 0x2000]), 1);
+        assert_eq!(shown_at(&mut m, 0x1060, 7), file);
+        object_acl::forget_tree(&object_acl::file("C:\\Otw452Move").unwrap());
     }
 }
