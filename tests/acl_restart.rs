@@ -13,6 +13,10 @@ use otw_vm::win32::security::{store, AccountType, Accounts};
 
 const ACLTEST_EXE: &[u8] = include_bytes!("../binaries/guests/ACLTEST.EXE");
 
+/// The tests save their accounts through OTW_DRIVE_C, the process's: one
+/// at a time.
+static DRIVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Run ACLTEST.EXE with `args` as `user` (elevated or not): what it
 /// printed.
 fn run(drive: &Path, user: &str, elevated: bool, args: &str) -> String {
@@ -39,6 +43,7 @@ fn run(drive: &Path, user: &str, elevated: bool, args: &str) -> String {
 
 #[test]
 fn a_folder_for_administrators_stays_theirs_after_a_restart_and_a_rename() {
+    let _one = DRIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let drive = std::env::temp_dir().join(format!("otw-acl-restart-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&drive);
     std::fs::create_dir_all(drive.join("OTW")).unwrap();
@@ -77,5 +82,67 @@ fn a_folder_for_administrators_stays_theirs_after_a_restart_and_a_rename() {
     assert!(tried.contains(r"read C:\ProgramData\Otw536Checked\setup.exe: error 5"), "{tried}");
     let ok = run(&drive, "admin", true, r"read C:\ProgramData\Otw536Checked\setup.exe");
     assert!(ok.contains(r"read C:\ProgramData\Otw536Checked\setup.exe: ok"), "{ok}");
+    let _ = std::fs::remove_dir_all(&drive);
+}
+
+/// The SDDL `ACLTEST.EXE sd PATH` (or `keysd`) printed for `what`.
+fn shown<'a>(output: &'a str, command: &str, what: &str) -> &'a str {
+    let head = format!("{command} {what}: ");
+    output.lines().find_map(|line| line.strip_prefix(head.as_str())).unwrap_or_else(|| panic!("{head}\n{output}"))
+}
+
+#[test]
+fn an_installers_grant_label_and_descriptors_show_and_hold_as_on_windows() {
+    let _one = DRIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // #452, through the real Win32 calls a program makes: GetNamedSecurity
+    // Info gives a folder's real DACL (what C:\Program Files hands down),
+    // so an installer's read-modify-write grant (NSIS's AccessControl)
+    // keeps it and adds Users, who may then write there; a sandbox's
+    // folder labelled Low by name keeps its label; NtCreateFile's
+    // descriptor is the new file's; all of it after OTW starts again.
+    let drive = std::env::temp_dir().join(format!("otw-acl-452-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&drive);
+    for folder in ["OTW", "ProgramData", "Program Files", "Users/bob/AppData/Local"] {
+        std::fs::create_dir_all(drive.join(folder)).unwrap();
+    }
+    std::fs::write(drive.join("OTW/ACLTEST.EXE"), ACLTEST_EXE).unwrap();
+    std::env::set_var("OTW_DRIVE_C", &drive);
+    let mut accounts = Accounts::new([1, 2, 3]);
+    accounts.create("admin", "secret", AccountType::Administrator, b"salt").unwrap();
+    accounts.create("bob", "secret", AccountType::Standard, b"salt").unwrap();
+    store::save(&accounts).unwrap();
+    let bob_sid = accounts.find("bob").map(|a| accounts.sid(a).to_string());
+
+    // The elevated installer makes its folder (inheriting what C:\Program
+    // Files hands down), grants Users, and makes a file through NTDLL.
+    let app = r#""C:\Program Files\Otw452""#;
+    let made = run(&drive, "admin", true, &format!(r"md {app} sd {app} grant {app} sd {app} ntcreate C:\ProgramData\Otw452Nt.txt sd C:\ProgramData\Otw452Nt.txt"));
+    let before = shown(&made, "sd", r"C:\Program Files\Otw452").to_string();
+    assert!(before.starts_with("O:BAD:AI(") && before.contains("ID;0x1200a9;;;BU)") && !before.contains("NO_ACCESS_CONTROL"), "{made}");
+    assert!(made.contains(r"grant C:\Program Files\Otw452: ok"), "{made}");
+    let after = made.lines().filter_map(|l| l.strip_prefix(r"sd C:\Program Files\Otw452: ")).nth(1).unwrap().to_string();
+    assert!(after.starts_with("O:BAD:AI(A;OICI;0x1301bf;;;BU)"), "{made}");
+    assert!(after.ends_with(&before["O:BAD:AI".len()..]), "the inherited entries kept:\n{before}\n{after}");
+    assert!(made.contains(r"ntcreate C:\ProgramData\Otw452Nt.txt: ok"), "{made}");
+    assert!(shown(&made, "sd", r"C:\ProgramData\Otw452Nt.txt").ends_with("D:P(A;;FA;;;SY)(A;;FA;;;BA)"), "{made}");
+
+    // OTW starts again: Bob's program may write its settings there (not
+    // next to it), and sees the same descriptors.
+    let tried = run(&drive, "bob", false, &format!(r#"write "C:\Program Files\Otw452\settings.ini" write "C:\Program Files\Otw452.ini" sd {app} write C:\ProgramData\Otw452Nt.txt"#));
+    assert!(tried.contains(r"write C:\Program Files\Otw452\settings.ini: ok"), "{tried}");
+    assert!(tried.contains(r"write C:\Program Files\Otw452.ini: error 5"), "{tried}");
+    assert_eq!(shown(&tried, "sd", r"C:\Program Files\Otw452"), after);
+    assert!(tried.contains(r"write C:\ProgramData\Otw452Nt.txt: error 5"), "{tried}");
+
+    // Bob labels a folder of his Low, by name: shown, and handed down.
+    let low = r"C:\Users\bob\AppData\Local\Otw452Low";
+    let labelled = run(&drive, "bob", false, &format!(r"md {low} lowlabel {low} md {low}\Cache sd {low} sd {low}\Cache"));
+    assert!(labelled.contains(&format!("lowlabel {low}: ok")), "{labelled}");
+    let sid = bob_sid.expect("bob's SID");
+    assert_eq!(shown(&labelled, "sd", low), format!("O:{sid}D:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;{sid})S:AI(ML;OICI;NW;;;LW)"));
+    assert!(shown(&labelled, "sd", &format!(r"{low}\Cache")).ends_with("S:AI(ML;OICIID;NW;;;LW)"), "{labelled}");
+    let again = run(&drive, "bob", false, &format!("sd {low} keysd Software"));
+    assert_eq!(shown(&again, "sd", low), shown(&labelled, "sd", low), "after a restart");
+    assert!(shown(&again, "keysd", "Software").contains(&format!("(A;OICI;KA;;;{sid})")), "{again}");
     let _ = std::fs::remove_dir_all(&drive);
 }

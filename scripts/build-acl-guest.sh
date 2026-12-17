@@ -16,9 +16,9 @@ ensure_llvm_mingw
 mkdir -p "$OUT"
 flags=(-O1 -fno-builtin -fno-stack-protector -Wall -nostdlib -Wl,-e,start
   -Wl,--subsystem,console -Wl,--image-base,0x400000)
-"$MINGW/bin/x86_64-w64-mingw32-clang" "${flags[@]}" -o "$OUT/ACLTEST.EXE" "$ROOT/scripts/guests/acl.c" -lkernel32 -ladvapi32
+"$MINGW/bin/x86_64-w64-mingw32-clang" "${flags[@]}" -o "$OUT/ACLTEST.EXE" "$ROOT/scripts/guests/acl.c" -lkernel32 -ladvapi32 -lntdll
 res="$(mktemp -d)"
 (cd "$ROOT/scripts/guests" && "$MINGW/bin/x86_64-w64-mingw32-windres" acladmin.rc -O coff -o "$res/acladmin.res")
-"$MINGW/bin/x86_64-w64-mingw32-clang" "${flags[@]}" -o "$OUT/ACLADMIN.EXE" "$ROOT/scripts/guests/acl.c" "$res/acladmin.res" -lkernel32 -ladvapi32
+"$MINGW/bin/x86_64-w64-mingw32-clang" "${flags[@]}" -o "$OUT/ACLADMIN.EXE" "$ROOT/scripts/guests/acl.c" "$res/acladmin.res" -lkernel32 -ladvapi32 -lntdll
 rm -rf "$res"
 ls -l "$OUT/ACLTEST.EXE" "$OUT/ACLADMIN.EXE"
