@@ -12,7 +12,7 @@ use core::cell::RefCell;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use otw_vm::shell::volume::Volume;
-use otw_vm::shell::{Button, Key, Layer, PointerOutcome, Shell, Task};
+use otw_vm::shell::{Button, Key, Layer, Mods, PointerOutcome, Shell, Task};
 use otw_vm::win32::cursor::Shape;
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::{shown_rects, top_level_at, WHEEL_DELTA, WS_CHILD};
@@ -295,6 +295,10 @@ pub struct Desktop {
     /// What the last frame took of each program (by `Running::id`): drawn
     /// again while its lock is busy (#563).
     kept: alloc::collections::BTreeMap<u64, Kept>,
+    /// The programs' windows the last frame showed, the front one first,
+    /// and the one in use: what a screenshot can pick (#504).
+    targets: Vec<otw_vm::shell::capture::Target>,
+    active_target: Option<usize>,
 }
 
 static DESKTOP: AtomicPtr<Desktop> = AtomicPtr::new(core::ptr::null_mut());
@@ -389,6 +393,8 @@ pub fn run(system: &System) -> ! {
         tray: Default::default(),
         taskbar_announced: false,
         kept: alloc::collections::BTreeMap::new(),
+        targets: Vec::new(),
+        active_target: None,
     }));
     DESKTOP.store(desktop, Ordering::SeqCst);
     // When the desktop has been on the screen a while, a kernel on trial
@@ -808,7 +814,7 @@ impl Desktop {
         self.shell_focused = shell_focused;
         // What the shell changed (rather than the programs) repaints the
         // background.
-        if self.dirty && !dirty_before {
+        if self.dirty && !dirty_before && !self.shell.capturing() {
             self.background_stale = true;
         }
         // Programs draw into their windows at any time: with any running,
@@ -823,6 +829,12 @@ impl Desktop {
         if self.dirty {
             self.draw();
             self.last_frame = now;
+            // A screenshot (#504): the screen just composed (without the
+            // shell's capture parts or the pointer) goes to the shell,
+            // whose overlay the next frame shows.
+            if self.shell.wants_screen() {
+                self.take_screen();
+            }
             crate::latency::FRAME.add(apic::now_us() - now);
             if programs_drawn {
                 if let Some(at) = self.key_at.take() {
@@ -922,6 +934,14 @@ impl Desktop {
     fn draw(&mut self) {
         let _tag = crate::profile::on().then(|| crate::sched::tagged(crate::profile::tag("[desktop draw]")));
         let started = apic::now_us();
+        // The screenshot overlay covers the whole screen with the frozen
+        // one: nothing under it needs drawing (#504).
+        if self.shell.capturing() && self.shell.paint_overlay(&mut self.frame) {
+            let shape = self.pointer_shape();
+            self.screen.show(&self.frame, self.input.pointer, shape);
+            self.dirty = false;
+            return;
+        }
         // (The background has no taskbar: that is on top.)
         if self.background_stale {
             self.background.pixels.fill(0);
@@ -966,6 +986,8 @@ impl Desktop {
         // the shell has the foreground.
         let (screen_w, screen_h) = (frame.width, frame.height);
         let mut front_full = false;
+        // The front program's window in use (Alt+Print Screen, #504).
+        let mut active_hwnd: Option<(u64, u32)> = None;
         if !hidden {
             let running = RUNNING.lock().unwrap();
             let front = if self.shell_focused { None } else { running.0.iter().filter(|r| on_screen(r)).last().map(|r| r.id) };
@@ -988,6 +1010,7 @@ impl Desktop {
                 };
                 let view = otw_vm::win32::published::View::of(&shared.gui, r.background);
                 if front == Some(r.id) {
+                    active_hwnd = Some((r.id, shared.gui.active_hwnd));
                     front_full = shared
                         .gui
                         .windows
@@ -1040,6 +1063,17 @@ impl Desktop {
         }
         copies.sweep();
         let t_locks = apic::now_us();
+        // What a screenshot can pick: the windows, the front one first.
+        let mut targets = Vec::with_capacity(shots.len());
+        let mut active_target = None;
+        for s in shots.iter().rev() {
+            if Some((s.program, s.hwnd)) == active_hwnd {
+                active_target = Some(targets.len());
+            }
+            targets.push(otw_vm::shell::capture::Target { rect: Rect::sized(s.x, s.y, s.ghost.width, s.ghost.height), title: s.ghost.title.clone() });
+        }
+        self.targets = targets;
+        self.active_target = active_target;
         // Then, without the locks, the windows back to front.
         for Shot { program, hwnd, x, y, place, shot, ghost, hung } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
@@ -1110,9 +1144,32 @@ impl Desktop {
         self.dirty = false;
     }
 
+    /// Hand the shell the screen as the last frame showed it.
+    fn take_screen(&mut self) {
+        let (w, h) = (self.width, self.height);
+        let frozen = otw_vm::shell::capture::Frozen {
+            image: self.frame.clone(),
+            pointer: self.input.pointer,
+            shape: self.pointer_shape(),
+            windows: self.targets.clone(),
+            active: self.active_target,
+            // One screen until there are several (#23).
+            monitors: alloc::vec![Rect::sized(0, 0, w, h)],
+        };
+        self.shell.screen_taken(frozen);
+        self.background_stale = true;
+        self.dirty = true;
+    }
+
+    /// The shell has the whole screen: a secure screen, or the screenshot
+    /// overlay (programs get no pointer input then).
+    fn shell_owns_screen(&self) -> bool {
+        self.shell.secure_shown() || self.shell.capturing()
+    }
+
     /// Whether the pointer is over one of a program's windows.
     fn over_program(&self, x: i32, y: i32) -> bool {
-        if self.shell.secure_shown() {
+        if self.shell_owns_screen() {
             return false;
         }
         otw_vm::win32::published::over(&self.views, x, y)
@@ -1136,6 +1193,21 @@ impl Desktop {
             shared.pid
         };
         otw_vm::win32::kobj::wake(pid, otw_vm::win32::kobj::KEY_MESSAGES);
+    }
+
+    /// A shortcut of the shell's, whoever has the keyboard. The program
+    /// that had it saw the modifiers go down: it gets a key between (so
+    /// Alt alone does not open its menu bar) and, when the shell keeps the
+    /// keyboard, the modifiers come up for it (`keys_after_shortcut`).
+    fn shell_shortcut(&mut self, key: Key, mods: Mods) -> bool {
+        let program_had_it = self.has_programs() && !self.shell.wants_keyboard();
+        let handled = self.shell.key(key, mods);
+        if program_had_it {
+            for (vk, down) in otw_vm::shell::launcher::keys_after_shortcut(mods, self.shell.wants_keyboard()) {
+                self.to_program(RawInput::Key { vk, down, ch: None });
+            }
+        }
+        handled
     }
 
     fn has_programs(&self) -> bool {
@@ -1272,7 +1344,7 @@ impl Desktop {
         // A move needs a frame only if the shell changed (dragging,
         // hovering); otherwise only the pointer is drawn again.
         let mut changed = moved && self.shell.pointer_move(x, y);
-        if moved && !self.shell.secure_shown() && (held != 0 || self.over_program(x, y)) {
+        if moved && !self.shell_owns_screen() && (held != 0 || self.over_program(x, y)) {
             self.to_program(RawInput::Move { x, y });
         }
         let tasks = core::mem::take(&mut self.tasks);
@@ -1286,7 +1358,7 @@ impl Desktop {
             // click is its, wherever it is, as Windows' menu loop has the
             // mouse captured; one outside the menu closes it (a
             // notification-area icon's menu, #556).
-            if !self.shell.secure_shown() {
+            if !self.shell_owns_screen() {
                 if let Some(id) = menu_program() {
                     self.to_program_id(id, RawInput::Button { x, y, button: number, down: now });
                     changed = true;
@@ -1327,7 +1399,7 @@ impl Desktop {
             changed = true;
         }
         // The middle button is the programs' (the shell has no use for it).
-        if (flags ^ held) & 4 != 0 && self.has_programs() && !self.shell.secure_shown() && (self.program_pressed || self.over_program(x, y)) {
+        if (flags ^ held) & 4 != 0 && self.has_programs() && !self.shell_owns_screen() && (self.program_pressed || self.over_program(x, y)) {
             self.to_program(RawInput::Button { x, y, button: 2, down: flags & 4 != 0 });
         }
         // The wheel: the program under the pointer's, else the shell's
@@ -1336,7 +1408,7 @@ impl Desktop {
             if notches == 0 {
                 continue;
             }
-            if !self.shell.secure_shown() && self.over_program(x, y) {
+            if !self.shell_owns_screen() && self.over_program(x, y) {
                 self.to_program(RawInput::Wheel { x, y, delta: notches * WHEEL_DELTA, horizontal });
             } else if !horizontal {
                 changed |= self.shell.wheel(x, y, notches);
@@ -1378,7 +1450,13 @@ impl Desktop {
             crate::keymap::Logo::Pass => {}
             crate::keymap::Logo::Swallow => return false,
             crate::keymap::Logo::Start => return self.shell.key(Key::Logo, mods),
-            crate::keymap::Logo::Shortcut(key) => return self.shell.key(key, mods),
+            crate::keymap::Logo::Shortcut(key) => return self.shell_shortcut(key, mods),
+        }
+        // Print Screen (Alt+Print Screen: SysRq) is the shell's, whoever
+        // has the keyboard: screenshots (#504). (Win+Print Screen came as
+        // the logo key's shortcut above.)
+        if crate::keymap::is_print_screen(scan, extended) {
+            return !released && self.shell_shortcut(Key::PrintScreen, mods);
         }
         // Ctrl+Shift+Esc opens Task Manager, whoever has the keyboard.
         if scan == 0x01 && mods.ctrl && mods.shift {

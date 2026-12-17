@@ -1,0 +1,485 @@
+//! Screenshots on the desktop (#504): the keys that take them, the
+//! overlay (`capture::Session`) and what becomes of a picture.
+//!
+//! - **Print Screen** and **Win+Shift+S** open the overlay (Windows 11's
+//!   default for Print Screen since 2023); **Alt+Print Screen** takes the
+//!   window in use at once, **Win+Print Screen** every screen at once.
+//!   The launcher has "Take a screenshot" (#586) too.
+//! - The desktop hands the shell the screen as it is ([`Shell::wants_screen`],
+//!   [`Shell::screen_taken`]): composed without the shell's own capture
+//!   parts, without the pointer (drawn in again if asked).
+//! - **Afterwards** the picture is on the clipboard (CF_DIB, which
+//!   programs also get as CF_BITMAP and CF_DIBV5, and "PNG"), saved in
+//!   Pictures\Screenshots as a PNG named by the time, and a notice
+//!   (#499) shows it small: a click opens it, its buttons copy it again
+//!   or save it elsewhere (a .bmp name saves a BMP).
+//! - **A delay** waits with a countdown at the top of the screen that is
+//!   never in the picture (the screen is taken once it is gone); a click
+//!   on it or Print Screen again calls it off. The keyboard stays with
+//!   the programs meanwhile, so a menu can be opened.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use std::time::{Duration, Instant};
+
+use super::capture::{self, Frozen, Mode, Options, Outcome, Session, Shot};
+use super::icons::Builtin;
+use super::notice::{Action, App, Notice};
+use super::volume::{join, VolPath};
+use super::{Dialog, DialogKind, Edit, Key, Mods, PointerOutcome, Shell};
+use crate::win32::cursor::Shape;
+use crate::win32::gfx::Rect;
+use crate::win32::registry;
+
+const REG_SZ: u32 = 1;
+use crate::win32::user::Painter;
+
+/// Where the user's choices are kept, under their HKCU.
+pub const SAVED: &str = "Software\\OTW\\Screenshots";
+/// A thumbnail's size at most (the notice scales it down).
+const THUMBNAIL: (i32, i32) = (300, 120);
+
+/// What happens once the screen is taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum After {
+    /// The overlay, in this mode (else the one used last).
+    Pick(Option<Mode>),
+    /// This part of it (picked before a delay), as it is now.
+    Shot(Shot),
+    /// Every screen (Win+Print Screen).
+    AllScreens,
+    /// The window in use (Alt+Print Screen).
+    ActiveWindow,
+}
+
+#[derive(Debug, Default)]
+pub enum Stage {
+    #[default]
+    Off,
+    /// Waiting out a delay: then the screen is taken for `then`.
+    Countdown { until: Instant, shown: u32, then: After },
+    /// The desktop is to hand over the screen (`wants_screen`).
+    Freezing(After),
+    /// The overlay is up.
+    Picking(Box<Session>),
+}
+
+/// The screenshots' state in the shell.
+#[derive(Debug, Default)]
+pub struct State {
+    pub stage: Stage,
+    /// The region used last, offered again.
+    last: Option<Rect>,
+    /// The last picture saved, for tests and the launcher: its guest path.
+    pub saved: Option<String>,
+}
+
+impl Shell {
+    fn capture_key(&self) -> String {
+        format!("{}\\{SAVED}", self.user_hkcu())
+    }
+
+    /// The user's choices (the mode, the delay, the pointer).
+    pub fn capture_options(&self) -> Options {
+        registry::query(&self.capture_key(), "Options").map_or_else(Options::default, |(_, data)| Options::parse(String::from_utf8_lossy(&data).trim_end_matches('\0')))
+    }
+
+    fn save_capture_options(&self, options: Options) {
+        if self.capture_options() != options {
+            registry::set(&self.capture_key(), "Options", REG_SZ, options.to_text().as_bytes());
+            registry::flush();
+        }
+    }
+
+    /// Begin a screenshot: the screen is taken now, or after `delay`
+    /// seconds.
+    pub fn start_capture(&mut self, then: After, delay: u32) {
+        if self.secure_shown() {
+            return;
+        }
+        self.screenshots.stage = if delay > 0 {
+            Stage::Countdown { until: Instant::now() + Duration::from_secs(delay as u64), shown: delay, then }
+        } else {
+            Stage::Freezing(then)
+        };
+    }
+
+    /// The screenshot keys: Print Screen (the overlay; again during a
+    /// countdown, calls it off), Alt+Print Screen (the window in use),
+    /// Win+Print Screen (every screen), Win+Shift+S (the overlay).
+    pub(super) fn screenshot_key(&mut self, key: Key, mods: Mods) -> bool {
+        let shortcut = key == Key::PrintScreen || (mods.logo && mods.shift && matches!(key, Key::Char('s' | 'S')));
+        if !shortcut || self.secure_shown() {
+            return false;
+        }
+        match self.screenshots.stage {
+            Stage::Countdown { .. } | Stage::Freezing(_) => self.screenshots.stage = Stage::Off,
+            Stage::Picking(_) => {}
+            Stage::Off => {
+                let then = match key {
+                    Key::PrintScreen if mods.alt => After::ActiveWindow,
+                    Key::PrintScreen if mods.logo => After::AllScreens,
+                    _ => After::Pick(None),
+                };
+                self.start_capture(then, 0);
+            }
+        }
+        true
+    }
+
+    /// Whether the desktop is to hand over the screen ([`Shell::screen_taken`]).
+    pub fn wants_screen(&self) -> bool {
+        matches!(self.screenshots.stage, Stage::Freezing(_))
+    }
+
+    /// The overlay is up: it has the whole screen, the pointer and the
+    /// keyboard.
+    pub fn capturing(&self) -> bool {
+        matches!(self.screenshots.stage, Stage::Picking(_))
+    }
+
+    /// The screen as the desktop composed it (the shell's capture parts
+    /// left out, the pointer too), with the windows on it front first and
+    /// the monitors. The shell's own windows go in front when it has the
+    /// keyboard.
+    pub fn screen_taken(&mut self, mut frozen: Frozen) {
+        let Stage::Freezing(then) = core::mem::take(&mut self.screenshots.stage) else { return };
+        let own = self.own_windows();
+        if self.focus != super::Focus::Program && !own.is_empty() {
+            // The shell has the keyboard: its windows are in front, the
+            // first of them in use.
+            let programs = core::mem::replace(&mut frozen.windows, own);
+            frozen.windows.extend(programs);
+            frozen.active = Some(0);
+        } else {
+            frozen.windows.extend(own);
+        }
+        let bounds = frozen.bounds();
+        match then {
+            After::Pick(mode) => {
+                let mut options = self.capture_options();
+                if let Some(mode) = mode {
+                    options.mode = mode;
+                }
+                let session = Session::new(frozen, options, self.screenshots.last, self.panel_scale());
+                self.screenshots.stage = Stage::Picking(Box::new(session));
+            }
+            After::Shot(shot) => self.finish_capture(&frozen, &shot),
+            After::AllScreens => {
+                let shot = Shot { rect: bounds, what: "Full screen".into(), pointer: self.capture_options().pointer };
+                self.finish_capture(&frozen, &shot);
+            }
+            After::ActiveWindow => {
+                let pointer = self.capture_options().pointer;
+                let shot = match frozen.active.and_then(|i| frozen.windows.get(i)).or(frozen.windows.first()) {
+                    Some(w) if !w.rect.intersect(&bounds).is_empty() => Shot { rect: w.rect.intersect(&bounds), what: if w.title.is_empty() { "Window".into() } else { w.title.clone() }, pointer },
+                    _ => Shot { rect: bounds, what: "Full screen".into(), pointer },
+                };
+                self.finish_capture(&frozen, &shot);
+            }
+        }
+    }
+
+    /// The shell's own windows shown (Task Manager, Settings, the folder
+    /// window), the one in front first.
+    fn own_windows(&self) -> Vec<capture::Target> {
+        let mut out = Vec::new();
+        if let Some(w) = &self.taskmgr {
+            out.push(capture::Target { rect: w.rect, title: "Task Manager".into() });
+        }
+        let settings = self.settings.as_ref().map(|w| capture::Target { rect: w.rect, title: "Settings".into() });
+        let explorer = self.explorer.as_ref().filter(|e| !e.minimized).map(|e| capture::Target { rect: e.rect, title: self.volume.as_ref().map_or_else(|| "Explorer".into(), |v| v.title(&e.path)) });
+        let settings_first = self.focus == super::Focus::Settings || (self.focus != super::Focus::Explorer && self.settings_over_explorer);
+        if settings_first {
+            out.extend(settings);
+            out.extend(explorer);
+        } else {
+            out.extend(explorer);
+            out.extend(settings);
+        }
+        out
+    }
+
+    /// What the overlay's step came to.
+    fn capture_outcome(&mut self, outcome: Outcome) -> bool {
+        let Stage::Picking(session) = &self.screenshots.stage else { return false };
+        let options = session.options;
+        self.save_capture_options(options);
+        match outcome {
+            Outcome::Nothing => false,
+            Outcome::Redraw => true,
+            Outcome::Cancel => {
+                self.screenshots.stage = Stage::Off;
+                true
+            }
+            Outcome::Capture(shot) => {
+                let Stage::Picking(session) = core::mem::take(&mut self.screenshots.stage) else { return true };
+                if options.mode == Mode::Region {
+                    self.screenshots.last = Some(shot.rect);
+                }
+                if options.delay > 0 {
+                    // Taken again when the time is up (a menu opened
+                    // meanwhile shows in it).
+                    self.start_capture(After::Shot(shot), options.delay);
+                } else {
+                    self.finish_capture(&session.frozen, &shot);
+                }
+                true
+            }
+        }
+    }
+
+    /// A key while the overlay is up (it takes them all).
+    pub(super) fn capture_key_in(&mut self, key: Key, mods: Mods) -> Option<bool> {
+        let Stage::Picking(session) = &mut self.screenshots.stage else { return None };
+        let outcome = session.key(key, mods);
+        Some(self.capture_outcome(outcome))
+    }
+
+    /// A press: the overlay takes every one; the countdown's pill calls
+    /// the delay off.
+    pub(super) fn capture_down(&mut self, x: i32, y: i32, left: bool) -> Option<PointerOutcome> {
+        match &mut self.screenshots.stage {
+            Stage::Picking(session) => {
+                let outcome = session.pointer_down(x, y, left);
+                self.capture_outcome(outcome);
+                Some(PointerOutcome::Handled)
+            }
+            Stage::Countdown { shown, .. } => {
+                let shown = *shown;
+                let (pill, _) = capture::countdown(self.primary(), shown, self.panel_scale());
+                if pill.contains(x, y) {
+                    self.screenshots.stage = Stage::Off;
+                    return Some(PointerOutcome::Handled);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn capture_up(&mut self, x: i32, y: i32) -> Option<PointerOutcome> {
+        let Stage::Picking(session) = &mut self.screenshots.stage else { return None };
+        let outcome = session.pointer_up(x, y);
+        self.capture_outcome(outcome);
+        Some(PointerOutcome::Handled)
+    }
+
+    pub(super) fn capture_move(&mut self, x: i32, y: i32) -> Option<bool> {
+        let Stage::Picking(session) = &mut self.screenshots.stage else { return None };
+        let outcome = session.pointer_move(x, y);
+        Some(self.capture_outcome(outcome))
+    }
+
+    pub(super) fn capture_cursor(&self, x: i32, y: i32) -> Option<Shape> {
+        match &self.screenshots.stage {
+            Stage::Picking(session) => Some(session.cursor(x, y)),
+            _ => None,
+        }
+    }
+
+    /// The overlay, if any (for tests and screen readers).
+    pub fn capture_session(&self) -> Option<&Session> {
+        match &self.screenshots.stage {
+            Stage::Picking(session) => Some(session),
+            _ => None,
+        }
+    }
+
+    /// What a screen reader says of the overlay now.
+    pub fn capture_spoken(&self) -> Option<String> {
+        self.capture_session().map(Session::spoken)
+    }
+
+    /// The seconds the countdown shows, while one runs.
+    pub fn capture_countdown(&self) -> Option<u32> {
+        match self.screenshots.stage {
+            Stage::Countdown { shown, .. } => Some(shown),
+            _ => None,
+        }
+    }
+
+    /// The primary screen (the countdown's place).
+    fn primary(&self) -> Rect {
+        Rect::sized(0, 0, self.screen.0, self.screen.1)
+    }
+
+    /// The countdown's second: whether what it shows changed, or the time
+    /// is up (the screen is to be taken).
+    pub(super) fn capture_tick(&mut self, now: Instant) -> bool {
+        let Stage::Countdown { until, shown, .. } = &mut self.screenshots.stage else { return false };
+        if now >= *until {
+            let Stage::Countdown { then, .. } = core::mem::take(&mut self.screenshots.stage) else { return false };
+            self.screenshots.stage = Stage::Freezing(then);
+            return true;
+        }
+        let left = (*until - now).as_millis().div_ceil(1000) as u32;
+        core::mem::replace(shown, left) != left
+    }
+
+    /// Draw the overlay alone over the whole of `surface` (it covers
+    /// everything): whether there is one.
+    pub fn paint_overlay(&self, surface: &mut crate::win32::gfx::Surface) -> bool {
+        let Stage::Picking(session) = &self.screenshots.stage else { return false };
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        session.paint(&mut Painter { surface, clip, ox: 0, oy: 0 });
+        true
+    }
+
+    pub(super) fn paint_capture(&self, p: &mut Painter<'_>) {
+        match &self.screenshots.stage {
+            Stage::Picking(session) => session.paint(p),
+            Stage::Countdown { shown, .. } => capture::paint_countdown(p, self.primary(), *shown, self.panel_scale()),
+            _ => {}
+        }
+    }
+
+    // ── The picture ──────────────────────────────────────────────────────
+
+    /// Where screenshots are saved: Pictures\Screenshots (made if need
+    /// be).
+    fn screenshots_folder(&self) -> Option<VolPath> {
+        let token = self.user.clone().unwrap_or_else(crate::win32::security::Token::legacy);
+        let folders = crate::win32::security::profile::Folders::of(&token);
+        let mut dir = super::personalise::volume_path(&folders.pictures)?;
+        dir.push("Screenshots".into());
+        Some(dir)
+    }
+
+    /// Take `shot` from the frozen screen: onto the clipboard, into
+    /// Pictures\Screenshots, and a notice with it.
+    pub(super) fn finish_capture(&mut self, frozen: &Frozen, shot: &Shot) {
+        let Some(image) = capture::picture(frozen, shot) else { return };
+        let png = capture::png_file(&image);
+        capture::copy_picture(&image, &png);
+        let size = format!("{} \u{d7} {}", image.width, image.height);
+        let thumbnail = capture::thumbnail(&image, THUMBNAIL);
+        let notice = match self.save_screenshot(&png) {
+            Ok((guest, shown)) => {
+                self.screenshots.saved = Some(guest.clone());
+                Notice::new(App::screenshots(), "Screenshot copied and saved", &format!("{shown} ({size}). Click to open it."))
+                    .action(Action::OpenFile(guest.clone()))
+                    .choice("Copy", Action::CopyPicture(guest.clone()))
+                    .choice("Copy path", Action::CopyPath(guest.clone()))
+                    .choice("Save as...", Action::SaveAs(guest))
+            }
+            Err(why) => Notice::new(App::screenshots(), "Screenshot copied", &format!("{size}. It could not be saved: {why}")),
+        };
+        self.post_notice(notice.glyph(Builtin::Picture).picture(thumbnail).silent());
+    }
+
+    /// Save a screenshot's PNG: its guest path, and where it is in words
+    /// ("Pictures\Screenshots\Screenshot 2026-12-17 101530.png").
+    fn save_screenshot(&self, png: &[u8]) -> Result<(String, String), String> {
+        let volume = self.volume.as_ref().ok_or("There is no drive C:.")?;
+        let dir = self.screenshots_folder().ok_or("There is no Pictures folder.")?;
+        for depth in 1..=dir.len() {
+            let part = &dir[..depth];
+            if !volume.is_dir(part) {
+                volume.create_dir(part)?;
+            }
+        }
+        let t = crate::win32::clock::local_now();
+        let stem = capture::file_stem(t.year, t.month, t.day, t.hour, t.minute, t.second);
+        let name = volume.unique_name(&dir, &stem, "png");
+        let path = join(&dir, &name);
+        volume.write(&path, png)?;
+        let shown = dir.iter().rev().take(2).rev().chain(core::iter::once(&name)).cloned().collect::<Vec<_>>().join("\\");
+        Ok((volume.guest_path(&path), shown))
+    }
+
+    /// A screenshot's notice was used: open the file, copy it again, or
+    /// save it elsewhere.
+    pub(super) fn screenshot_action(&mut self, action: Action) {
+        let Some(volume) = self.volume.clone() else { return };
+        let path = match &action {
+            Action::OpenFile(p) | Action::CopyPicture(p) | Action::CopyPath(p) | Action::SaveAs(p) => super::personalise::volume_path(p),
+            _ => None,
+        };
+        let Some(path) = path else { return };
+        let name = path.last().cloned().unwrap_or_default();
+        if !volume.exists(&path) {
+            return self.message("Screenshots", &format!("'{name}' is no longer there: it was moved or deleted."));
+        }
+        match action {
+            Action::OpenFile(_) => {
+                let ext = super::volume::extension(&name);
+                if self.association(&path).is_some() || super::setup::association(&volume, &ext).is_some() {
+                    self.open_path(path, 0);
+                } else {
+                    // Nothing opens pictures: the folder, with it chosen.
+                    let (_, parent) = path.split_last().expect("a file");
+                    self.show_requested(crate::win32::explorer::Request::Folder { path: volume.guest_path(parent), select: vec![name] });
+                }
+            }
+            Action::CopyPicture(_) => match volume.read(&path).ok().and_then(|bytes| capture::from_png(&bytes).map(|image| (image, bytes))) {
+                Some((image, png)) => capture::copy_picture(&image, &png),
+                None => self.message("Screenshots", &format!("'{name}' could not be read as a picture.")),
+            },
+            Action::CopyPath(guest) => super::launcher::copy_text(&guest),
+            Action::SaveAs(_) => {
+                let edit = Edit::new(&volume.guest_path(&path), false);
+                let text = "Save a copy of the screenshot as (a name ending in .bmp saves a bitmap):";
+                self.dialog = Some(self.make_dialog("Save screenshot as", text, DialogKind::SaveAs { from: path, edit }));
+            }
+            _ => {}
+        }
+    }
+
+    /// Save As's OK: a copy where the user said (PNG, or BMP by its
+    /// name). Problems are said in the dialog, which stays.
+    pub(super) fn save_screenshot_as(&mut self, from: VolPath, text: &str) {
+        let Some(volume) = self.volume.clone() else { return };
+        let mut target = text.trim().trim_matches('"').to_string();
+        let ext = super::volume::extension(&target);
+        if ext != "PNG" && ext != "BMP" {
+            target.push_str(".png");
+        }
+        let problem = (|| -> Result<(), String> {
+            let path = super::personalise::volume_path(&target).ok_or_else(|| format!("'{target}' is not a full path, such as C:\\My Documents\\picture.png."))?;
+            let (name, parent) = path.split_last().ok_or("There is no file name.")?;
+            if !volume.is_dir(parent) {
+                return Err(format!("The folder '{}' does not exist.", volume.guest_path(parent)));
+            }
+            if volume.exists(&path) {
+                return Err(format!("'{name}' already exists. Choose another name."));
+            }
+            // (Said in the dialog, which stays for another folder, rather
+            // than in a message after which it is gone.)
+            if volume.writable() {
+                use crate::win32::security::{access, Decision, FileOp};
+                let guest = volume.guest_path(&volume.canonical(parent));
+                if access::file(&self.acting_token(), FileOp::Write, &volume.guest_path(&path), &|_| false) == Decision::Deny {
+                    return Err(format!("Access is denied: you need an administrator's permission to save in {guest}. Choose another folder, such as your Pictures folder."));
+                }
+            }
+            let png = volume.read(&from)?;
+            let bytes = if super::volume::extension(name) == "BMP" { capture::bmp_file(&capture::from_png(&png).ok_or("The screenshot could not be read.")?) } else { png };
+            volume.write(&path, &bytes)
+        })();
+        match problem {
+            Ok(()) => {}
+            Err(why) => {
+                let edit = Edit::new(&target, false);
+                let dialog: Dialog = self.make_dialog("Save screenshot as", &why, DialogKind::SaveAs { from, edit });
+                self.dialog = Some(dialog);
+            }
+        }
+    }
+}
+
+/// The notice's actions that are a screenshot's.
+pub fn is_screenshot_action(action: &Action) -> bool {
+    matches!(action, Action::OpenFile(_) | Action::CopyPicture(_) | Action::CopyPath(_) | Action::SaveAs(_))
+}
+
+/// The launcher's "Take a screenshot" (#586): how, and after how long.
+pub fn launcher_after(mode: Option<Mode>) -> After {
+    match mode {
+        Some(Mode::Screen) => After::AllScreens,
+        mode => After::Pick(mode),
+    }
+}

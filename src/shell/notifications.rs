@@ -507,6 +507,11 @@ impl Shell {
                 self.close_centre();
                 self.run_command(&link, false);
             }
+            // A screenshot's: open it, copy it again, save it elsewhere.
+            Some(action) if super::screenshots::is_screenshot_action(&action) => {
+                self.close_centre();
+                self.screenshot_action(action);
+            }
             _ => {}
         }
     }

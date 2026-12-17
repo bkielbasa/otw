@@ -15,6 +15,14 @@ pub const VK_SCROLL: u32 = 0x91;
 const CAPS_LOCK: u8 = 0x3A;
 const NUM_LOCK: u8 = 0x45;
 const SCROLL_LOCK: u8 = 0x46;
+/// SysRq (Alt+Print Screen on a PS/2 keyboard, not extended).
+const SYS_RQ: u8 = 0x54;
+
+/// Whether a key is Print Screen (E0 37), or SysRq (54): Alt+Print Screen
+/// as a PS/2 keyboard sends it.
+pub fn is_print_screen(scan: u8, extended: bool) -> bool {
+    (scan == 0x37 && extended) || (scan == SYS_RQ && !extended)
+}
 
 /// The lock keys' states (one for the whole session: every keyboard's
 /// lights show it).
@@ -179,6 +187,7 @@ impl Keyboard {
                 0x35 => Key::Char('/'),
                 0x5B | 0x5C => Key::Logo,
                 0x5D => Key::Apps,
+                0x37 => Key::PrintScreen,
                 _ => return None,
             });
         }
@@ -191,6 +200,8 @@ impl Keyboard {
             0x3E => Key::F4,
             0x3F => Key::F5,
             0x44 => Key::F10,
+            // SysRq: what a PS/2 keyboard sends for Print Screen with Alt.
+            SYS_RQ => Key::PrintScreen,
             _ => Key::Char(self.printable(scan)?),
         })
     }
@@ -343,6 +354,27 @@ mod tests {
         assert_eq!(step(&mut k, 0x5B, true, true), Logo::Swallow);
         // The logo key up: keys are anyone's again.
         assert_eq!(step(&mut k, 0x30, false, false), Logo::Pass);
+    }
+
+    #[test]
+    fn print_screen_and_sysrq_are_the_shells_screenshot_key_with_or_without_the_logo_key() {
+        let mut k = Keyboard::default();
+        // E0 37 (E0 2A before it is a pretend Shift), and 54: SysRq, as a
+        // PS/2 keyboard sends Print Screen with Alt held.
+        assert!(is_print_screen(0x37, true) && is_print_screen(0x54, false));
+        assert!(!is_print_screen(0x37, false), "keypad *");
+        assert_eq!(k.shell_key(0x37, true), Some(Key::PrintScreen));
+        assert_eq!(k.shell_key(0x54, false), Some(Key::PrintScreen));
+        assert_eq!(k.shell_key(0x37, false), Some(Key::Char('*')));
+        k.key(0x2A, true, false);
+        assert!(!k.mods.shift, "E0 2A is not Shift");
+        // Win+Print Screen: the logo key's shortcut.
+        let mut logo = LogoKey::default();
+        assert_eq!(logo.key(&k, 0x5B, true, false), Logo::Swallow);
+        assert_eq!(logo.key(&k, 0x37, true, false), Logo::Shortcut(Key::PrintScreen));
+        // Win+Shift+S: S with Shift held.
+        k.key(0x2A, false, false);
+        assert_eq!(logo.key(&k, 0x1F, false, false), Logo::Shortcut(Key::Char('S')));
     }
 
     #[test]

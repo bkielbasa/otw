@@ -135,6 +135,9 @@ pub enum Do {
     /// Keep a quicklink (its name, where it goes).
     AddQuicklink(String, String),
     RemoveQuicklink(String),
+    /// Take a screenshot (#504, #586): the overlay in this mode (the full
+    /// screen: at once), after this many seconds.
+    Screenshot(crate::shell::capture::Mode, u32),
 }
 
 impl Do {

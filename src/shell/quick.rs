@@ -87,6 +87,8 @@ pub enum Tile {
     Network,
     Bluetooth,
     Airplane,
+    /// Take a screenshot (#504): the capture overlay, the panel closed.
+    Screenshot,
 }
 
 impl Tile {
@@ -96,6 +98,7 @@ impl Tile {
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",
             Self::Airplane => "airplane",
+            Self::Screenshot => "screenshot",
         }
     }
 
@@ -105,6 +108,7 @@ impl Tile {
             Self::Network => "Network",
             Self::Bluetooth => "Bluetooth",
             Self::Airplane => "Airplane mode",
+            Self::Screenshot => "Screenshot",
         }
     }
 
@@ -113,13 +117,13 @@ impl Tile {
         match self {
             Self::Wifi | Self::Network => Some(View::Network),
             Self::Bluetooth => Some(View::Bluetooth),
-            Self::Airplane => None,
+            Self::Airplane | Self::Screenshot => None,
         }
     }
 }
 
 /// The tiles, in the order shown when the user chose none.
-pub const DEFAULT_TILES: [Tile; 4] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane];
+pub const DEFAULT_TILES: [Tile; 5] = [Tile::Wifi, Tile::Network, Tile::Bluetooth, Tile::Airplane, Tile::Screenshot];
 
 /// The tiles the user chose, in their order ("bluetooth,airplane"): names
 /// it does not know are left out; nothing chosen gives the defaults.
@@ -166,6 +170,7 @@ impl Snapshot {
                 Tile::Bluetooth => self.bluetooth.present,
                 // Airplane mode with a radio to turn off.
                 Tile::Airplane => self.bluetooth.present || self.net.wifi.present,
+                Tile::Screenshot => true,
             })
             .collect()
     }
@@ -205,6 +210,8 @@ pub enum Outcome {
     AllSettings,
     /// What the Network page asks (`net_panel`).
     Net(net_panel::Ask),
+    /// Take a screenshot (the panel closes first).
+    Screenshot,
 }
 
 /// The ids of the panel's items.
@@ -494,6 +501,7 @@ impl Quick {
                 ]
             }
             Tile::Airplane => vec![Item::new(Id::Tile(tile), r, Role::Toggle, tile.name(), if self.snap.airplane { "On" } else { "Off" })],
+            Tile::Screenshot => vec![Item::new(Id::Tile(tile), r, Role::Button, tile.name(), "Print Screen")],
             Tile::Bluetooth => {
                 let more = s.px(MORE_W);
                 let main = Rect::new(r.left, r.top, r.right - more, r.bottom);
@@ -546,6 +554,7 @@ impl Quick {
                 Outcome::Bluetooth(Request::Power(want))
             }
             Id::Tile(Tile::Airplane) => Outcome::Airplane(!self.snap.airplane),
+            Id::Tile(Tile::Screenshot) => Outcome::Screenshot,
             Id::Tile(Tile::Wifi) => self.wifi_switch(now),
             Id::Net(part) => self.net_activate(part, now),
             Id::Tile(tile) | Id::More(tile) => match tile.page() {
@@ -711,7 +720,7 @@ impl Quick {
                     Tile::Bluetooth => self.snap.bluetooth.powered && self.bluetooth_change.is_none(),
                     Tile::Wifi => self.wifi_on(),
                     Tile::Airplane => self.snap.airplane,
-                    Tile::Network => false,
+                    Tile::Network | Tile::Screenshot => false,
                 };
                 // A tile with an arrow is drawn whole, the arrow a part of it.
                 let whole_rect = match tile {
@@ -729,6 +738,7 @@ impl Quick {
                     Tile::Wifi => icons::network(net_panel_icon(&self.snap), true),
                     Tile::Bluetooth => icons::builtin(Builtin::Bluetooth),
                     Tile::Airplane => icons::builtin(Builtin::Airplane),
+                    Tile::Screenshot => icons::builtin(Builtin::Picture),
                 };
                 icons::draw(p, &bitmap, r.left + s.px(10), r.top + s.px(9), size, false);
                 let (fg, dim) = if on { (panel::ON_TEXT, panel::ON_TEXT) } else { (theme::TEXT, panel::DIM) };
@@ -916,14 +926,15 @@ mod tests {
         let quick = open(View::Main, snap(), false);
         assert_eq!(
             ids(&quick),
-            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]
+            [Id::Tile(Tile::Network), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth), Id::Tile(Tile::Airplane), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]
         );
         // No adapter: no Bluetooth tile, and no airplane mode (no radio).
+        // A screenshot can always be taken.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
-        // Nothing at all: the volume and settings.
+        assert_eq!(ids(&quick), [Id::Tile(Tile::Network), Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
+        // Nothing at all: a screenshot, the volume and settings.
         let quick = open(View::Main, Snapshot { bluetooth: Status::default(), cards: Vec::new(), ..snap() }, false);
-        assert_eq!(ids(&quick), [Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
+        assert_eq!(ids(&quick), [Id::Tile(Tile::Screenshot), Id::Mute, Id::Volume, Id::SoundMore, Id::AllSettings]);
         // The user's own order, and a tile left out.
         let quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, snap(), tile_order(Some("airplane, Bluetooth,bogus")), false);
         assert_eq!(ids(&quick)[..3], [Id::Tile(Tile::Airplane), Id::Tile(Tile::Bluetooth), Id::More(Tile::Bluetooth)]);
@@ -943,6 +954,7 @@ mod tests {
                 "Bluetooth, toggle button, On, 1 connected",
                 "Bluetooth devices, button",
                 "Airplane mode, toggle button, Off",
+                "Screenshot, button, Print Screen",
                 "Mute, toggle button, Off",
                 "Volume, slider, 50 %",
                 "Sound output and settings, button",
@@ -1098,8 +1110,9 @@ mod tests {
 
     #[test]
     fn a_lone_tile_keeps_right_in_its_row_and_down_goes_to_the_volume() {
-        // As in a VM with a cable and no Bluetooth: the network tile alone.
-        let mut quick = open(View::Main, Snapshot { bluetooth: Status::default(), ..snap() }, true);
+        // As in a VM with a cable and no Bluetooth: the network tile alone
+        // (the screenshot tile left out).
+        let mut quick = Quick::open(View::Main, speaker(), SCREEN, TASKBAR, Scale::NORMAL, Snapshot { bluetooth: Status::default(), ..snap() }, vec![Tile::Network], true);
         assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Network)));
         key(&mut quick, Key::Right);
         assert_eq!(quick.focus.id, Some(Id::Tile(Tile::Network)), "nothing to its right");

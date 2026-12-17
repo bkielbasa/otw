@@ -128,6 +128,22 @@ pub fn keys_for_program(mods: Mods) -> Vec<(u32, bool)> {
     keys
 }
 
+/// The key events a program gets when a shortcut of the shell's (Print
+/// Screen, Win+Shift+S, Win+Shift+V, #504) is pressed while it has the
+/// keyboard. If the shell has the keyboard afterwards (an overlay or
+/// cards), as for the launcher's shortcut: the program will not see the
+/// modifiers come up, so they come up now (else Shift stays down for it
+/// and its next Ctrl+V is Ctrl+Shift+V). If not, only the key between, so
+/// Alt coming up does not open its menu bar; the modifiers still come up
+/// for it themselves.
+pub fn keys_after_shortcut(mods: Mods, shell_has_keyboard: bool) -> Vec<(u32, bool)> {
+    let mut keys = keys_for_program(mods);
+    if !shell_has_keyboard {
+        keys.truncate(2);
+    }
+    keys
+}
+
 fn now_secs() -> i64 {
     crate::win32::clock::now_us() / 1_000_000
 }
@@ -538,6 +554,7 @@ impl Shell {
                 }
                 self.relist();
             }
+            Do::Screenshot(mode, delay) => self.start_capture(super::screenshots::launcher_after(Some(mode)), delay),
             Do::RemoveQuicklink(name) => {
                 let text = commands::without_quicklink(&self.quicklink_list(), &name);
                 self.save_launcher_text("Quicklinks", &text);

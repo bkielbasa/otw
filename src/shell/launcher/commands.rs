@@ -186,6 +186,23 @@ pub static COMMANDS: &[Command] = &[
             Some(actions)
         },
     },
+    Command {
+        id: "screenshot",
+        title: "Take a screenshot",
+        subtitle: "A region, a window or the full screen: copied and saved in Pictures\\Screenshots",
+        keywords: &["screen capture", "snip", "snipping tool", "print screen", "prtsc", "screengrab", "capture screen", "grab"],
+        icon: Builtin::Picture,
+        make: |_| {
+            use crate::shell::capture::Mode;
+            Some(vec![
+                Action::new("Select a region", Do::Screenshot(Mode::Region, 0)).keys("Enter"),
+                Action::new("Pick a window", Do::Screenshot(Mode::Window, 0)).keys("Ctrl+Enter"),
+                Action::new("Capture the full screen", Do::Screenshot(Mode::Screen, 0)),
+                Action::new("Full screen in 5 seconds", Do::Screenshot(Mode::Screen, 5)),
+                Action::new("Select a region in 5 seconds", Do::Screenshot(Mode::Region, 5)),
+            ])
+        },
+    },
     Command { id: "launcher-clear", title: "Clear launcher history", subtitle: "Forget which results you picked", keywords: &["forget", "privacy", "reset ranking"], icon: Builtin::Keyboard, make: |_| Some(vec![Action::new("Clear history", Do::ClearHistory).keys("Enter").confirm("Forget which results you picked for what you typed?")]) },
 ];
 
@@ -436,6 +453,19 @@ mod tests {
         let dnd = more.iter().find(|e| e.id == "command:dnd").expect("someone logged on");
         assert_eq!((dnd.accessory.as_str(), dnd.actions[0].act.clone(), dnd.actions[0].label.as_str()), ("On", Do::DoNotDisturb(false), "Turn do not disturb off"));
         assert_eq!(dnd.actions[1].act, Do::Settings(Section::Notifications));
+    }
+
+    #[test]
+    fn the_screenshot_command_offers_a_region_a_window_and_the_screen_now_or_later() {
+        use crate::shell::capture::Mode;
+        let entries = commands(&Context::default());
+        let shot = entries.iter().find(|e| e.id == "command:screenshot").expect("offered with nobody logged on too");
+        let acts: Vec<(&str, &str, Do)> = shot.actions.iter().map(|a| (a.label.as_str(), a.keys, a.act.clone())).collect();
+        assert_eq!(acts[0], ("Select a region", "Enter", Do::Screenshot(Mode::Region, 0)));
+        assert_eq!(acts[1], ("Pick a window", "Ctrl+Enter", Do::Screenshot(Mode::Window, 0)));
+        assert!(acts.iter().any(|(_, _, act)| *act == Do::Screenshot(Mode::Screen, 0)));
+        assert!(acts.iter().any(|(_, _, act)| *act == Do::Screenshot(Mode::Screen, 5)));
+        assert!(shot.actions.iter().all(|a| a.confirm.is_none() && !a.act.keeps_open()), "nothing to ask, and the launcher goes first");
     }
 
     #[test]

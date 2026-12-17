@@ -192,6 +192,8 @@ impl Shell {
         self.keep_volume(std::time::Instant::now());
         // The launcher's file index, a few folders at a time.
         let tasks = self.tick_launcher() || tasks;
+        // A screenshot's countdown.
+        let tasks = self.capture_tick(std::time::Instant::now()) || tasks;
         let slice = self.job_slice;
         let Some(window) = self.job.as_mut().filter(|w| !w.waiting) else {
             return tasks;

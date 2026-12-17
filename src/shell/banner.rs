@@ -2,7 +2,8 @@
 //! bottom right, the newest nearest the taskbar, at the user's scale.
 //!
 //! Each card shows its sender's icon and name, a title, one or two lines
-//! of text and up to two buttons; a click on the card does its main
+//! of text, a picture if it has one (a screenshot's, #504) and up to two
+//! buttons; a click on the card does its main
 //! action, × closes it. A card never takes the keyboard from the program
 //! being typed in: Win+Shift+V (as on Windows) moves the keyboard to the
 //! cards, where Tab, the arrows, Enter, Esc and Delete work as in every
@@ -31,6 +32,8 @@ const LINE: i32 = 18;
 const CLOSE: i32 = 24;
 const BUTTON_H: i32 = 28;
 const GAP: i32 = 8;
+/// A picture's height at most.
+const PICTURE_H: i32 = 120;
 
 /// A part of a card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,13 +103,54 @@ fn text_box(card: Rect, scale: Scale) -> (i32, i32) {
     (left, card.right - scale.px(PAD) - left)
 }
 
+/// The size a notice's picture shows at in a text box `width` wide: its
+/// shape kept, at most [`PICTURE_H`] tall, never larger than it is at
+/// this scale.
+pub fn picture_size(notice: &Notice, width: i32, scale: Scale) -> Option<(i32, i32)> {
+    let picture = notice.picture.as_ref().filter(|p| p.width > 0 && p.height > 0)?;
+    let (pw, ph) = (scale.px(picture.width).max(1), scale.px(picture.height).max(1));
+    let max_h = scale.px(PICTURE_H);
+    let mut w = pw.min(width.max(1));
+    let mut h = (ph * w / pw).max(1);
+    if h > max_h {
+        h = max_h;
+        w = (pw * h / ph).max(1);
+    }
+    Some((w, h))
+}
+
 /// A card's height for `notice`, `width` wide.
 pub fn height(notice: &Notice, width: i32, scale: Scale) -> i32 {
     let s = scale;
     let text_w = width - s.px(PAD + ICON + PAD + PAD);
     let lines = text_lines(notice, text_w, s).len() as i32;
     let choices = if notice.choices.is_empty() { 0 } else { s.px(GAP + BUTTON_H) };
-    s.px(PAD) + s.px(LINE) * (2 + lines) + choices + s.px(PAD)
+    let picture = picture_size(notice, text_w, s).map_or(0, |(_, h)| h + s.px(GAP));
+    s.px(PAD) + s.px(LINE) * (2 + lines) + picture + choices + s.px(PAD)
+}
+
+/// Draw a picture into `rect` (nearest pixel), with a thin border.
+pub fn draw_picture(p: &mut Painter<'_>, picture: &icons::Bitmap, rect: Rect) {
+    let (w, h) = (rect.width().max(1), rect.height().max(1));
+    for dy in 0..h {
+        let sy = dy * picture.height / h;
+        for dx in 0..w {
+            let sx = dx * picture.width / w;
+            if let Some(rgb) = picture.pixels[(sy * picture.width + sx) as usize] {
+                p.pixel(rect.left + dx, rect.top + dy, rgb);
+            }
+        }
+    }
+    p.outline(rect.inflate(1, 1), theme::BORDER);
+}
+
+/// Where a card's picture is, if it has one.
+pub fn picture_rect(notice: &Notice, card: Rect, scale: Scale) -> Option<Rect> {
+    let (left, width) = text_box(card, scale);
+    let (w, h) = picture_size(notice, width, scale)?;
+    let lines = text_lines(notice, width, scale).len() as i32;
+    let top = card.top + scale.px(PAD) + scale.px(LINE) * (2 + lines) + scale.px(GAP) / 2;
+    Some(Rect::sized(left, top, w, h))
 }
 
 /// Where the cards go: the bottom right, above the taskbar (`taskbar`
@@ -174,6 +218,9 @@ pub fn paint(p: &mut Painter<'_>, banners: &[Banner], layout: &Layout, hot: Opti
         for line in text_lines(notice, width, s) {
             panel::text(p, left, y, &line, panel::DIM, false, TEXT, s);
             y += s.px(LINE);
+        }
+        if let (Some(picture), Some(rect)) = (&notice.picture, picture_rect(notice, *card, s)) {
+            draw_picture(p, picture, rect);
         }
         for item in layout.items.iter().filter(|i| i.id.notice() == *id) {
             match item.id {
@@ -296,6 +343,34 @@ mod tests {
         assert_eq!(order, [Id::Close(first), Id::Choice(first, 0), Id::Choice(first, 1), Id::Body(board.banners[1].notice.id)]);
         assert_eq!(panel::describe(&layout.items[1]), "Dismiss, button");
         assert_eq!(panel::describe(&layout.items[2]), "Open, button");
+    }
+
+    #[test]
+    fn a_picture_shows_under_the_text_its_shape_kept_and_the_card_grows_for_it() {
+        let picture = crate::win32::icon::IconImage { width: 400, height: 100, pixels: vec![Some(0x123456); 400 * 100] };
+        let plain = Notice::new(App::screenshots(), "Screenshot saved", "Copied too").choice("Copy", Action::Nothing);
+        let with = plain.clone().picture(picture);
+        let s = Scale(100);
+        let text_w = 364 - s.px(PAD + ICON + PAD + PAD);
+        // As wide as the text, its height by its shape (under 120).
+        assert_eq!(picture_size(&with, text_w, s), Some((text_w, 100 * text_w / 400)));
+        assert_eq!(height(&with, 364, s), height(&plain, 364, s) + 100 * text_w / 400 + s.px(GAP));
+        // A tall one is cut to 120 high, its width by its shape.
+        let tall = plain.clone().picture(crate::win32::icon::IconImage { width: 50, height: 500, pixels: vec![None; 50 * 500] });
+        assert_eq!(picture_size(&tall, text_w, s), Some((12, 120)));
+        assert_eq!(picture_size(&tall, text_w, Scale(200)), Some((24, 240)));
+        // The picture sits inside the card, under the text, above the buttons.
+        let mut board = Board::default();
+        board.post(with, Route::Banner { sound: false });
+        board.tick(Instant::now(), 5, true);
+        for scale in [Scale(100), Scale(150), Scale(200)] {
+            let layout = layout(&board.banners, (1920, 1080), 34, scale);
+            let card = layout.cards[0].1;
+            let rect = picture_rect(&board.banners[0].notice, card, scale).unwrap();
+            let button = layout.items.iter().find(|i| matches!(i.id, Id::Choice(..))).unwrap().rect;
+            assert!(rect.left > card.left && rect.right <= card.right && rect.top > card.top, "{scale:?}");
+            assert!(rect.bottom <= button.top, "{scale:?}: {rect:?} above {button:?}");
+        }
     }
 
     #[test]

@@ -323,6 +323,14 @@ fn the_keys_a_program_gets_when_the_shortcut_takes_the_keyboard() {
     // Alt+Space: the mask key down and up, then Alt up.
     assert_eq!(super::keys_for_program(alt()), vec![(0xE8, true), (0xE8, false), (0x12, false)]);
     assert_eq!(super::keys_for_program(Mods { ctrl: true, alt: true, ..Mods::default() }), vec![(0xE8, true), (0xE8, false), (0x12, false), (0x11, false)]);
+    // A shortcut of the shell's (Print Screen, Win+Shift+S): the modifiers
+    // come up for the program only when the shell keeps the keyboard. (In
+    // a VM, after Win+Shift+S Paint still had Shift down: its Ctrl+V was
+    // Ctrl+Shift+V and pasted nothing. After Alt+Print Screen, which leaves
+    // the keyboard to it, Alt alone had opened its menu bar.)
+    let shift = Mods { shift: true, logo: true, ..Mods::default() };
+    assert_eq!(super::keys_after_shortcut(shift, true), vec![(0xE8, true), (0xE8, false), (0x10, false)]);
+    assert_eq!(super::keys_after_shortcut(alt(), false), vec![(0xE8, true), (0xE8, false)]);
 }
 
 #[test]

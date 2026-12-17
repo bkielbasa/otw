@@ -54,8 +54,8 @@ pub const KEPT: usize = 200;
 /// What is left of a card's time at least, once the pointer or the
 /// keyboard leaves it.
 pub const AFTER_HOVER: Duration = Duration::from_secs(3);
-/// Buttons a notice may have.
-pub const CHOICES: usize = 2;
+/// Buttons a notice may have (a screenshot's: Copy, Copy path, Save as).
+pub const CHOICES: usize = 3;
 
 // ── Senders ──────────────────────────────────────────────────────────────
 
@@ -96,6 +96,11 @@ impl App {
         Self::new(NETWORK, "Network")
     }
 
+    /// The screenshots' notices (#504).
+    pub fn screenshots() -> Self {
+        Self::new(SCREENSHOTS, "Screenshots")
+    }
+
     /// Whether it is one of OTW's own.
     pub fn own(&self) -> bool {
         self.id.starts_with("OTW.")
@@ -106,9 +111,10 @@ impl App {
 pub const UPDATES: &str = "OTW.Updates";
 pub const BLUETOOTH: &str = "OTW.Bluetooth";
 pub const NETWORK: &str = "OTW.Network";
+pub const SCREENSHOTS: &str = "OTW.Screenshots";
 /// OTW's senders, always listed in Settings.
 pub fn own_apps() -> Vec<App> {
-    vec![App::updates(), App::bluetooth(), App::network()]
+    vec![App::updates(), App::bluetooth(), App::network(), App::screenshots()]
 }
 
 // ── Notices ──────────────────────────────────────────────────────────────
@@ -123,6 +129,15 @@ pub enum Action {
     Open(String),
     /// Tell its program (`NIN_BALLOONUSERCLICK`).
     Program,
+    /// Open a file (its guest path) with the program for its kind, else
+    /// show it in its folder (a screenshot, #504).
+    OpenFile(String),
+    /// Put a picture file on the clipboard again.
+    CopyPicture(String),
+    /// Put a file's path on the clipboard, as text.
+    CopyPath(String),
+    /// Save a copy of a file elsewhere (asks where).
+    SaveAs(String),
     /// Just close it.
     Dismiss,
 }
@@ -142,6 +157,9 @@ pub struct Notice {
     pub app: App,
     /// Its program's icon, else `glyph`.
     pub icon: Option<Bitmap>,
+    /// A picture under the text (a screenshot's thumbnail); not kept
+    /// across restarts.
+    pub picture: Option<Bitmap>,
     pub glyph: Builtin,
     pub title: String,
     pub text: String,
@@ -172,6 +190,7 @@ impl Notice {
             id: 0,
             app,
             icon: None,
+            picture: None,
             glyph: Builtin::Program,
             title: title.into(),
             text: text.into(),
@@ -194,6 +213,11 @@ impl Notice {
 
     pub fn icon(mut self, icon: Option<Bitmap>) -> Self {
         self.icon = icon;
+        self
+    }
+
+    pub fn picture(mut self, picture: Bitmap) -> Self {
+        self.picture = Some(picture);
         self
     }
 
@@ -821,6 +845,7 @@ const GLYPHS: &[Builtin] = &[
     Builtin::Shield,
     Builtin::Settings,
     Builtin::Computer,
+    Builtin::Picture,
 ];
 
 fn escape(text: &str) -> String {
@@ -867,6 +892,7 @@ pub fn save(list: &[Notice]) -> String {
         let action = match &n.action {
             Action::Settings(section) => format!("settings:{section:?}"),
             Action::Open(link) => format!("open:{}", escape(link)),
+            Action::OpenFile(path) => format!("file:{}", escape(path)),
             _ => String::new(),
         };
         let glyph = if GLYPHS.contains(&n.glyph) { format!("{:?}", n.glyph) } else { String::new() };
@@ -899,6 +925,7 @@ pub fn load(text: &str) -> Vec<Notice> {
         let glyph = GLYPHS.iter().copied().find(|g| format!("{g:?}") == *glyph).unwrap_or(Builtin::Program);
         let action = match action.strip_prefix("open:") {
             Some(link) if !link.is_empty() => Action::Open(unescape(link)),
+            _ if action.strip_prefix("file:").is_some_and(|f| !f.is_empty()) => Action::OpenFile(unescape(&action[5..])),
             _ => action
                 .strip_prefix("settings:")
                 .and_then(|s| SECTIONS.iter().copied().find(|section| format!("{section:?}") == s))
@@ -1246,6 +1273,15 @@ mod tests {
         let portal = Notice::new(App::network(), "Sign in to TrainWiFi", "").glyph(Builtin::Network).action(Action::Open("http://portal.train/a\tb".into()));
         let back = load(&save(&[portal]));
         assert_eq!((back[0].app.clone(), back[0].action.clone()), (App::network(), Action::Open("http://portal.train/a\tb".into())));
+
+        // A screenshot's notice keeps the file it opens, and its glyph;
+        // its thumbnail is not kept (#504).
+        let shot = Notice::new(App::screenshots(), "Screenshot saved", "Screenshot 2026-12-17 101530.png")
+            .glyph(Builtin::Picture)
+            .picture(crate::win32::icon::IconImage { width: 1, height: 1, pixels: vec![Some(0)] })
+            .action(Action::OpenFile("C:\\Users\\a\\Pictures\\Screenshots\\Screenshot 2026-12-17 101530.png".into()));
+        let back = load(&save(&[shot.clone()]));
+        assert_eq!((back[0].action.clone(), back[0].glyph, back[0].picture.is_none()), (shot.action, Builtin::Picture, true));
     }
 
     #[test]
@@ -1259,8 +1295,8 @@ mod tests {
         assert_eq!(age(100, 100 + 86_400), "1 day ago");
         assert_eq!(age(100, 100 + 3 * 86_400), "3 days ago");
         assert_eq!(age(200, 100), "Now", "a clock set back");
-        // At most two buttons.
-        let many = n("a", "b").choice("1", Action::Nothing).choice("2", Action::Nothing).choice("3", Action::Nothing);
-        assert_eq!(many.choices.len(), 2);
+        // At most three buttons.
+        let many = n("a", "b").choice("1", Action::Nothing).choice("2", Action::Nothing).choice("3", Action::Nothing).choice("4", Action::Nothing);
+        assert_eq!(many.choices.len(), 3);
     }
 }

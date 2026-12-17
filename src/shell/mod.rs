@@ -21,6 +21,7 @@ pub mod archive;
 pub mod banner;
 pub mod bluetooth;
 pub mod bt_panel;
+pub mod capture;
 pub mod centre;
 pub mod clock;
 mod compressed;
@@ -46,6 +47,7 @@ pub mod popup;
 pub mod power;
 pub mod quick;
 pub mod run;
+pub mod screenshots;
 pub mod search;
 pub mod settings;
 pub mod setup;
@@ -134,6 +136,8 @@ pub enum Key {
     Apps,
     /// The Windows logo key.
     Logo,
+    /// Print Screen (and SysRq, Alt+Print Screen on a PS/2 keyboard).
+    PrintScreen,
     Char(char),
 }
 
@@ -468,6 +472,8 @@ enum DialogKind {
     /// "How do you want to open this?": which registered program opens a
     /// link no program is chosen for (#593).
     ChooseUrl(url_chooser::Chooser),
+    /// A screenshot's "Save as...": where to (#504).
+    SaveAs { from: VolPath, edit: Edit },
 }
 
 struct Dialog {
@@ -674,6 +680,8 @@ pub struct Shell {
     volume_saver: sound::Saver,
     /// The launcher (Alt+Space), its file index and what it learned.
     launcher: launcher::State,
+    /// Screenshots (#504): the countdown, the overlay, the last region.
+    screenshots: screenshots::State,
 }
 
 /// The shell's windows that can be resized.
@@ -928,6 +936,7 @@ impl Shell {
             icon_cache: RefCell::new(HashMap::new()),
             search_index: RefCell::new(None),
             launcher: launcher::State::default(),
+            screenshots: screenshots::State::default(),
             running: Vec::new(),
             quit: false,
             settings: None,
@@ -1425,7 +1434,9 @@ impl Shell {
     }
 
     /// Whether the desktop or the folder window (rather than a program) is
-    /// in use.
+    /// in use. The screenshot overlay takes the keyboard (wants_keyboard)
+    /// but not this: the program in use stays in use, and gets the keyboard
+    /// back when the capture ends, as after the launcher.
     pub fn has_focus(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.taskmgr_focus
     }
@@ -1442,6 +1453,8 @@ impl Shell {
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
         self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.overflow_open()
+            // The screenshot overlay.
+            || self.capturing()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()
@@ -1891,7 +1904,7 @@ impl Shell {
     }
 
     fn make_dialog(&self, title: &str, text: &str, kind: DialogKind) -> Dialog {
-        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
+        let width = if matches!(kind, DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
             440
         } else if text_width(&bytes(text)) > 600 {
             420
@@ -1900,7 +1913,7 @@ impl Shell {
         };
         let lines = wrap(text, width - 40);
         let extra = match &kind {
-            DialogKind::Run(_) | DialogKind::Extract { .. } => 34,
+            DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } => 34,
             DialogKind::ChooseUrl(chooser) => chooser.extra_height(),
             _ => 0,
         };
@@ -3585,7 +3598,7 @@ impl Shell {
         let labels: &[DialogButton] = match dialog.kind {
             DialogKind::Message => &[DialogButton::Ok],
             DialogKind::Confirm(_) => &[DialogButton::Yes, DialogButton::No],
-            DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::ChooseUrl(_) => &[DialogButton::Ok, DialogButton::Cancel],
+            DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_) => &[DialogButton::Ok, DialogButton::Cancel],
             DialogKind::Prompt(_) | DialogKind::Hung(_) => &[DialogButton::Choice(0), DialogButton::Choice(1)],
             DialogKind::Stopped => &[DialogButton::Choice(0)],
             DialogKind::Overwrite => &[DialogButton::Replace, DialogButton::Skip, DialogButton::ReplaceAll, DialogButton::Cancel],
@@ -3604,7 +3617,7 @@ impl Shell {
         let r = dialog.rect;
         let width = if matches!(dialog.kind, DialogKind::Overwrite) { 80 } else { width };
         let total = labels.len() as i32 * (width + 6) - 6;
-        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
+        let start = if matches!(dialog.kind, DialogKind::Run(_) | DialogKind::Prompt(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::ChooseUrl(_)) {
             r.right - 12 - total
         } else {
             r.left + (r.width() - total) / 2
@@ -3691,6 +3704,7 @@ impl Shell {
     fn button_label(dialog: &Dialog, button: DialogButton) -> String {
         match (button, &dialog.kind) {
             (DialogButton::Ok, DialogKind::Extract { .. }) => "E&xtract".into(),
+            (DialogButton::Ok, DialogKind::SaveAs { .. }) => "&Save".into(),
             (DialogButton::Ok, _) => "OK".into(),
             (DialogButton::Replace, _) => "&Replace".into(),
             (DialogButton::ReplaceAll, _) => "Replace &all".into(),
@@ -3749,7 +3763,7 @@ impl Shell {
 
     fn dialog_edit_rect(dialog: &Dialog) -> Rect {
         let top = dialog.rect.top + 3 + CAPTION + 14 + dialog.lines.len() as i32 * 15 + 8;
-        let left = if matches!(dialog.kind, DialogKind::Extract { .. }) { 16 } else { 60 };
+        let left = if matches!(dialog.kind, DialogKind::Extract { .. } | DialogKind::SaveAs { .. }) { 16 } else { 60 };
         Rect::new(dialog.rect.left + left, top, dialog.rect.right - 14, top + 21)
     }
 
@@ -3829,6 +3843,12 @@ impl Shell {
             self.captured = true;
             return PointerOutcome::Handled;
         }
+        // The screenshot overlay takes every press; the countdown's pill
+        // calls it off.
+        if let Some(outcome) = self.capture_down(x, y, button == Button::Left) {
+            self.captured = true;
+            return outcome;
+        }
         if let Some(outcome) = self.launcher_down(x, y, button) {
             self.captured = true;
             return outcome;
@@ -3892,7 +3912,7 @@ impl Shell {
                         DialogKind::Message => DialogButton::Ok,
                         DialogKind::Prompt(_) | DialogKind::Hung(_) => DialogButton::Choice(1),
                         DialogKind::Stopped => DialogButton::Choice(0),
-                        DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::ChooseUrl(_) => DialogButton::Cancel,
+                        DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_) => DialogButton::Cancel,
                         _ => DialogButton::No,
                     };
                     self.dialog_choice(cancel);
@@ -4140,6 +4160,10 @@ impl Shell {
         button: Button,
         program_hit: bool,
     ) -> PointerOutcome {
+        if let Some(outcome) = self.capture_up(x, y) {
+            self.captured = false;
+            return outcome;
+        }
         let captured = std::mem::take(&mut self.captured);
         self.drag = None;
         self.resize = None;
@@ -4264,6 +4288,9 @@ impl Shell {
         if self.secure_shown() {
             return Some(Shape::Arrow);
         }
+        if let Some(shape) = self.capture_cursor(x, y) {
+            return Some(shape);
+        }
         if let Some(resize) = &self.resize {
             return Some(Shape::for_hit_test(resize.hit).unwrap_or(Shape::Arrow));
         }
@@ -4289,6 +4316,9 @@ impl Shell {
     pub fn pointer_move(&mut self, x: i32, y: i32) -> bool {
         if self.secure_shown() {
             return false;
+        }
+        if let Some(changed) = self.capture_move(x, y) {
+            return changed;
         }
         if self.launcher_open() {
             return self.launcher_move(x, y);
@@ -4361,7 +4391,7 @@ impl Shell {
     }
 
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
-        if self.secure_shown() {
+        if self.secure_shown() || self.capturing() {
             return false;
         }
         if self.launcher_wheel(lines) {
@@ -4442,6 +4472,7 @@ impl Shell {
                     }
                 }
             }
+            (DialogKind::SaveAs { from, edit }, DialogButton::Ok) => self.save_screenshot_as(from, &edit.text),
             (DialogKind::Extract { zip, edit }, DialogButton::Ok) => {
                 let dest = compressed::parse_location(&edit.text);
                 self.extract(ExtractRequest { zip, pick: None, dest, after: After::Explore });
@@ -4484,6 +4515,15 @@ impl Shell {
         if let Some(login) = &mut self.login {
             let request = login.key(key, mods);
             return self.login_request(request);
+        }
+        // The screenshot overlay takes every key; the screenshot keys
+        // (Print Screen, Win+Shift+S) are the shell's whoever has the
+        // keyboard.
+        if let Some(changed) = self.capture_key_in(key, mods) {
+            return changed;
+        }
+        if self.screenshot_key(key, mods) {
+            return true;
         }
         // The launcher's shortcut, whoever has the keyboard; and every
         // key while it is open.
@@ -4556,12 +4596,12 @@ impl Shell {
                     DialogKind::Overwrite => DialogButton::Replace,
                     _ => DialogButton::Ok,
                 }),
-                (DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::ChooseUrl(_), Key::Escape) => Some(DialogButton::Cancel),
+                (DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::ChooseUrl(_), Key::Escape) => Some(DialogButton::Cancel),
                 (DialogKind::ChooseUrl(chooser), key) => {
                     chooser.key(key);
                     None
                 }
-                (DialogKind::Extract { edit, .. }, key) => {
+                (DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. }, key) => {
                     edit.key(key, mods);
                     None
                 }
@@ -4854,6 +4894,8 @@ impl Shell {
                 }
                 // The launcher, over everything.
                 self.paint_launcher(&mut p);
+                // The screenshot overlay (or its countdown), over that.
+                self.paint_capture(&mut p);
             }
         }
     }
@@ -5490,7 +5532,7 @@ impl Shell {
             p.mnemonic_text(r.left + 16, rect.top + 4, b"&Open:", theme::TEXT);
             paint_edit_box(p, rect, &run.edit, false);
         }
-        if let DialogKind::Extract { edit, .. } = &dialog.kind {
+        if let DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. } = &dialog.kind {
             paint_edit_box(p, Self::dialog_edit_rect(dialog), edit, false);
         }
         if let DialogKind::ChooseUrl(chooser) = &dialog.kind {

@@ -336,6 +336,11 @@ impl Shell {
                 registry::flush();
                 self.refresh_panel();
             }
+            // The panel goes first: the screen is taken without it.
+            Outcome::Screenshot => {
+                self.close_panel(false);
+                self.start_capture(super::screenshots::After::Pick(None), 0);
+            }
             Outcome::Net(ask) => {
                 self.net_ask(ask);
                 network::forget_tray();

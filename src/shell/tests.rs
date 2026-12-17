@@ -4691,9 +4691,9 @@ fn the_notifications_page_lists_the_senders_and_changes_their_choices() {
     assert_eq!(f.shell.settings().map(|w| w.section), Some(settings::Section::Notifications));
     let page = f.shell.settings().unwrap().notifications.as_ref().expect("the page");
     let names: Vec<&str> = page.apps.iter().map(|(a, _)| a.name.as_str()).collect();
-    assert_eq!(names, ["OTW updates", "Bluetooth", "Network", "TRAYW"]);
+    assert_eq!(names, ["OTW updates", "Bluetooth", "Network", "Screenshots", "TRAYW"]);
     // TRAYW's cards off: its notices go to the list only.
-    let chip = page.items().into_iter().find(|i| i.id == notify_page::Id::AppBanners(3)).unwrap().rect;
+    let chip = page.items().into_iter().find(|i| i.id == notify_page::Id::AppBanners(4)).unwrap().rect;
     click(&mut f.shell, center(chip));
     assert!(!f.shell.app_prefs("trayw.exe").banners);
     f.shell.post_notice(program_notice("TRAYW.EXE", "Quiet"));
@@ -5102,4 +5102,361 @@ fn programs_icons_keep_their_order_as_their_windows_come_to_the_front() {
     // One gone: the others stay in order.
     let now = [c, a];
     assert_eq!(steady_order(&[a, b, c], &now).iter().map(|&i| now[i]).collect::<Vec<_>>(), [a, c]);
+}
+
+// ── Screenshots (#504) ───────────────────────────────────────────────────
+
+/// A 1024x700 screen, each pixel a colour of its own, with a program's
+/// window in use at (100,100) 300x200 and one behind it.
+fn screen_shot() -> capture::Frozen {
+    let (w, h) = (1024, 700);
+    let mut image = Surface::new(w, h, 32);
+    for y in 0..h {
+        for x in 0..w {
+            image.pixels[(y * w + x) as usize] = ((x & 0xFF) as u32) << 16 | ((y & 0xFF) as u32) << 8 | ((x >> 8) << 4 | (y >> 8)) as u32;
+        }
+    }
+    capture::Frozen {
+        image,
+        pointer: (500, 400),
+        shape: cursor::Shape::Arrow,
+        windows: vec![
+            capture::Target { rect: Rect::sized(600, 300, 200, 100), title: "A tooltip".into() },
+            capture::Target { rect: Rect::sized(100, 100, 300, 200), title: "Untitled - Notepad".into() },
+            capture::Target { rect: Rect::sized(50, 50, 600, 500), title: "Behind".into() },
+        ],
+        active: Some(1),
+        monitors: vec![Rect::sized(0, 0, w, h)],
+    }
+}
+
+/// The screenshots saved, by name.
+fn screenshots_saved(f: &Fixture) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(disk(f, "My Documents/Screenshots"))
+        .map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn saved_picture(f: &Fixture, name: &str) -> Surface {
+    capture::from_png(&std::fs::read(disk(f, &format!("My Documents/Screenshots/{name}"))).unwrap()).expect("a PNG")
+}
+
+/// The part of the screen shot at `rect`, as the picture should be.
+fn expected(frozen: &capture::Frozen, rect: Rect) -> Vec<u32> {
+    let mut out = Vec::new();
+    for y in rect.top..rect.bottom {
+        for x in rect.left..rect.right {
+            out.push(frozen.image.pixels[(y * frozen.image.width + x) as usize]);
+        }
+    }
+    out
+}
+
+#[test]
+fn print_screen_freezes_the_screen_a_drag_takes_a_region_and_it_is_copied_saved_and_noticed() {
+    let mut f = fixture("shot-region");
+    // A program is in use.
+    f.shell.focus_program();
+    let mut plain = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut plain, Layer::Top, &[]);
+    // Print Screen: the desktop is asked for the screen; nothing else yet.
+    assert!(f.shell.key(Key::PrintScreen, Mods::default()));
+    assert!(f.shell.wants_screen() && !f.shell.capturing());
+    // The screen is composed as it was: nothing of the capture is drawn
+    // while it is taken. Then the overlay comes up over it, with the
+    // keyboard and the pointer.
+    let mut taken = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut taken, Layer::Top, &[]);
+    assert_eq!(taken.pixels, plain.pixels);
+    let frozen = screen_shot();
+    f.shell.screen_taken(frozen.clone());
+    assert!(f.shell.capturing() && f.shell.wants_keyboard());
+    // The program in use stays in use: it has the keyboard again after.
+    assert!(!f.shell.has_focus());
+    assert_eq!(f.shell.cursor(700, 600, true), Some(cursor::Shape::Cross));
+    assert_eq!(f.shell.capture_spoken().unwrap(), "Screen capture, region. Drag to select an area, or press an arrow key for one to move with the keys. Tab for the toolbar, Escape cancels.");
+    // A drag: the region, its pixels exact.
+    f.shell.pointer_down(120, 150, Button::Left, true, &[]);
+    assert!(f.shell.pointer_move(319, 249));
+    f.shell.pointer_up(319, 249, Button::Left, true);
+    assert!(!f.shell.capturing());
+    let names = screenshots_saved(&f);
+    assert_eq!(names.len(), 1);
+    assert!(names[0].starts_with("Screenshot ") && names[0].ends_with(".png"), "{names:?}");
+    let picture = saved_picture(&f, &names[0]);
+    let rect = Rect::new(120, 150, 320, 250);
+    assert_eq!((picture.width, picture.height), (200, 100));
+    assert_eq!(picture.pixels, expected(&frozen, rect));
+    // On the clipboard: CF_DIB (programs get CF_BITMAP from it) and PNG.
+    let (dib, png) = crate::win32::clipboard::session().with(|c| {
+        let find = |f: crate::win32::clipboard::ClipFormat| c.entries.iter().find(|(k, _)| *k == f).map(|(_, d)| d.clone());
+        (find(crate::win32::clipboard::ClipFormat::Standard(crate::win32::clipboard::CF_DIB)), find(crate::win32::clipboard::ClipFormat::Named("PNG".into())))
+    });
+    if let (Some(dib), Some(png)) = (dib, png) {
+        // (Another test may have used the clipboard since.)
+        if dib.len() == 40 + 200 * 100 * 3 {
+            assert_eq!(crate::win32::clipboard::dib_to_surface(&dib).unwrap().pixels, picture.pixels);
+            assert_eq!(capture::from_png(&png).unwrap().pixels, picture.pixels);
+        }
+    }
+    // The notice: its thumbnail, open on a click, Copy and Save as.
+    let listed = &f.shell.notices().list[0];
+    assert_eq!(listed.app, notice::App::screenshots());
+    assert_eq!(listed.title, "Screenshot copied and saved");
+    assert_eq!(listed.text, format!("My Documents\\Screenshots\\{} (200 \u{d7} 100). Click to open it.", names[0]));
+    let guest = format!("C:\\My Documents\\Screenshots\\{}", names[0]);
+    assert_eq!(listed.action, notice::Action::OpenFile(guest.clone()));
+    assert_eq!(listed.choices.iter().map(|c| (c.label.as_str(), c.action.clone())).collect::<Vec<_>>(), [("Copy", notice::Action::CopyPicture(guest.clone())), ("Copy path", notice::Action::CopyPath(guest.clone())), ("Save as...", notice::Action::SaveAs(guest))]);
+    let thumb = listed.picture.as_ref().expect("a thumbnail");
+    assert_eq!((thumb.width, thumb.height), (200, 100), "a small picture as it is");
+    assert!(!listed.sound);
+    // The region is offered next time.
+    f.shell.key(Key::PrintScreen, Mods::default());
+    f.shell.screen_taken(screen_shot());
+    assert_eq!(f.shell.capture_session().unwrap().selection, Some(rect));
+    assert!(f.shell.key(Key::Escape, Mods::default()));
+    assert!(!f.shell.capturing());
+    assert_eq!(screenshots_saved(&f).len(), 1, "Esc: nothing taken");
+}
+
+#[test]
+fn alt_print_screen_takes_the_window_in_use_and_win_print_screen_every_screen_at_once() {
+    let mut f = fixture("shot-keys");
+    f.shell.key(Key::PrintScreen, Mods { alt: true, ..Mods::default() });
+    let frozen = screen_shot();
+    f.shell.screen_taken(frozen.clone());
+    assert!(!f.shell.capturing(), "no overlay");
+    let names = screenshots_saved(&f);
+    assert_eq!(saved_picture(&f, &names[0]).pixels, expected(&frozen, Rect::sized(100, 100, 300, 200)));
+    assert!(f.shell.notices().list[0].text.contains("(300 \u{d7} 200)"));
+    // Win+Print Screen: the whole screen.
+    f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() });
+    f.shell.screen_taken(frozen.clone());
+    let names = screenshots_saved(&f);
+    assert_eq!(names.len(), 2, "a second name, not the first written over: {names:?}");
+    let whole = names.iter().map(|n| saved_picture(&f, n)).find(|p| p.width == 1024).expect("the whole screen");
+    assert_eq!(whole.pixels, frozen.image.pixels);
+    // With the shell's own window in use (Settings), Alt+Print Screen takes it.
+    f.shell.open_settings(settings::Section::Display);
+    f.shell.focus_settings();
+    let settings_rect = f.shell.settings.as_ref().unwrap().rect;
+    f.shell.key(Key::PrintScreen, Mods { alt: true, ..Mods::default() });
+    f.shell.screen_taken(frozen);
+    assert!(f.shell.notices().list[0].text.contains(&format!("({} \u{d7} {})", settings_rect.width(), settings_rect.height())));
+}
+
+#[test]
+fn win_shift_s_opens_the_overlay_the_keyboard_alone_takes_a_window_and_the_choices_are_kept() {
+    let mut f = fixture("shot-keyboard");
+    let win_shift = Mods { logo: true, shift: true, ..Mods::default() };
+    assert!(f.shell.key(Key::Char('S'), win_shift));
+    f.shell.screen_taken(screen_shot());
+    assert!(f.shell.capturing());
+    // W: window mode; the window in front first, the arrows go on.
+    press(&mut f.shell, Key::Char('w'));
+    let spoken = f.shell.capture_spoken().unwrap();
+    assert!(spoken.starts_with("Screen capture, window. "), "{spoken}");
+    let session = f.shell.capture_session().unwrap();
+    // (The pointer at (500,400) is over the window behind.)
+    assert_eq!(session.window, Some(2));
+    press(&mut f.shell, Key::Up);
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.capturing());
+    let names = screenshots_saved(&f);
+    assert_eq!(saved_picture(&f, &names[0]).pixels, expected(&screen_shot(), Rect::sized(100, 100, 300, 200)));
+    // Window mode is what the overlay opens in next time, from the
+    // registry.
+    assert_eq!(f.shell.capture_options().mode, capture::Mode::Window);
+    f.shell.key(Key::PrintScreen, Mods::default());
+    f.shell.screen_taken(screen_shot());
+    assert_eq!(f.shell.capture_session().unwrap().options.mode, capture::Mode::Window);
+    // Programs' keys are not taken by the overlay's letters elsewhere:
+    // Esc closes it, and a W after goes nowhere near it.
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.capturing() && !f.shell.wants_screen());
+}
+
+#[test]
+fn a_delay_counts_down_without_the_keyboard_and_takes_the_screen_again_when_the_time_is_up() {
+    let mut f = fixture("shot-delay");
+    f.shell.key(Key::PrintScreen, Mods::default());
+    f.shell.screen_taken(screen_shot());
+    // D: three seconds; a drag picks the region.
+    press(&mut f.shell, Key::Char('d'));
+    f.shell.pointer_down(10, 400, Button::Left, true, &[]);
+    f.shell.pointer_up(59, 449, Button::Left, true);
+    assert!(!f.shell.capturing() && screenshots_saved(&f).is_empty(), "not yet");
+    assert_eq!(f.shell.capture_countdown(), Some(3));
+    // The programs have the keyboard meanwhile (a menu can be opened).
+    f.shell.focus_program();
+    assert!(!f.shell.wants_keyboard());
+    let now = Instant::now();
+    f.shell.capture_tick(now + Duration::from_millis(1100));
+    assert_eq!(f.shell.capture_countdown(), Some(2));
+    // The countdown is drawn, and never in the picture: the screen is
+    // taken once it is gone.
+    let mut with = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut with, Layer::Top, &[]);
+    assert!(f.shell.capture_tick(now + Duration::from_secs(4)));
+    assert!(f.shell.wants_screen() && f.shell.capture_countdown().is_none());
+    let mut without = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut without, Layer::Top, &[]);
+    assert_ne!(with.pixels, without.pixels);
+    // The screen now (a menu opened): that is what is saved.
+    let mut later = screen_shot();
+    for p in &mut later.image.pixels {
+        *p ^= 0x00FF_00FF;
+    }
+    f.shell.screen_taken(later.clone());
+    let names = screenshots_saved(&f);
+    assert_eq!(saved_picture(&f, &names[0]).pixels, expected(&later, Rect::new(10, 400, 60, 450)));
+    // A countdown is called off by Print Screen, or a click on it.
+    f.shell.start_capture(screenshots::After::AllScreens, 5);
+    assert!(f.shell.key(Key::PrintScreen, Mods::default()));
+    assert!(f.shell.capture_countdown().is_none() && !f.shell.wants_screen());
+    f.shell.start_capture(screenshots::After::AllScreens, 5);
+    let (pill, _) = capture::countdown(Rect::sized(0, 0, 1024, 700), 5, panel::Scale::NORMAL);
+    click(&mut f.shell, center(pill));
+    assert!(f.shell.capture_countdown().is_none());
+    assert_eq!(screenshots_saved(&f).len(), 1);
+}
+
+#[test]
+fn the_notice_opens_copies_and_saves_the_screenshot_as_png_or_bmp() {
+    let mut f = fixture("shot-notice");
+    f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() });
+    let frozen = screen_shot();
+    f.shell.screen_taken(frozen.clone());
+    let names = screenshots_saved(&f);
+    let guest = format!("C:\\My Documents\\Screenshots\\{}", names[0]);
+    // Its card shows the thumbnail.
+    assert!(f.shell.tick_notice(Instant::now()));
+    let id = f.shell.notices().banners[0].notice.id;
+    let card = f.shell.banner_rect(id).unwrap();
+    assert!(card.height() > 100, "the card has room for the picture: {card:?}");
+    // Save as: a path to type; .bmp saves a bitmap.
+    let save = f.shell.banner_parts().into_iter().find(|i| i.name == "Save as...").unwrap().rect;
+    click(&mut f.shell, center(save));
+    assert_eq!(f.shell.dialog_title(), Some("Save screenshot as"));
+    let DialogKind::SaveAs { edit, .. } = &f.shell.dialog.as_ref().unwrap().kind else { panic!("the save dialog") };
+    assert_eq!(edit.text, guest);
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "C:\\My Documents\\shot.bmp");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.dialog.is_none());
+    let bmp = std::fs::read(disk(&f, "My Documents/shot.bmp")).unwrap();
+    assert_eq!(&bmp[..2], b"BM");
+    assert_eq!(crate::win32::clipboard::dib_to_surface(&bmp[14..]).unwrap().pixels, frozen.image.pixels);
+    // A name without .png gets it; a file there already is not written
+    // over: the dialog stays and says so.
+    f.shell.screenshot_action(notice::Action::SaveAs(guest.clone()));
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "C:\\My Documents\\copy");
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(capture::from_png(&std::fs::read(disk(&f, "My Documents/copy.png")).unwrap()).unwrap().pixels, frozen.image.pixels);
+    f.shell.screenshot_action(notice::Action::SaveAs(guest.clone()));
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "C:\\My Documents\\copy.png");
+    press(&mut f.shell, Key::Enter);
+    let dialog = f.shell.dialog.as_ref().expect("still asking");
+    assert!(dialog.lines.join(" ").contains("'copy.png' already exists"), "{:?}", dialog.lines);
+    press(&mut f.shell, Key::Escape);
+    // Copy path: its path, as text, one click.
+    f.shell.screenshot_action(notice::Action::CopyPath(guest.clone()));
+    assert_eq!(launcher::clipboard_text().as_deref(), Some(guest.as_str()));
+    // Open: nothing opens .png files here, so its folder, with it chosen.
+    f.shell.screenshot_action(notice::Action::OpenFile(guest.clone()));
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\My Documents\\Screenshots"));
+    let explorer = f.shell.explorer.as_ref().unwrap();
+    assert_eq!(explorer.entries[explorer.selected.unwrap()].name, names[0]);
+    // A file gone: said so.
+    std::fs::remove_file(disk(&f, &format!("My Documents/Screenshots/{}", names[0]))).unwrap();
+    f.shell.screenshot_action(notice::Action::CopyPicture(guest));
+    assert_eq!(f.shell.dialog_title(), Some("Screenshots"));
+}
+
+#[test]
+fn a_standard_user_saves_screenshots_in_their_pictures_and_save_as_where_they_may_not_says_so_and_stays() {
+    // (In a VM a standard user's Save as to C:\ said "Access is denied" in a
+    // message: the dialog was gone and the name typed with it.)
+    let mut f = fixture("shot-standard");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    add_account("Bob", "pw", AccountType::Standard);
+    log_on_as(&mut f, 1, "pw");
+    f.shell.key(Key::PrintScreen, Mods { logo: true, ..Mods::default() });
+    f.shell.screen_taken(screen_shot());
+    let dir = disk(&f, "Users/Bob/Pictures/Screenshots");
+    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 1, "in Bob's own Pictures");
+    let guest = format!("C:\\Users\\Bob\\Pictures\\Screenshots\\{}", names[0]);
+    f.shell.screenshot_action(notice::Action::SaveAs(guest));
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "C:\\shot.bmp");
+    press(&mut f.shell, Key::Enter);
+    let dialog = f.shell.dialog.as_ref().expect("the dialog stays");
+    assert!(matches!(dialog.kind, DialogKind::SaveAs { .. }));
+    assert!(dialog.lines.join(" ").contains("administrator's permission to save in C:\\"), "{:?}", dialog.lines);
+    assert!(!disk(&f, "shot.bmp").exists());
+    // Another folder, his own: saved.
+    ctrl(&mut f.shell, 'a');
+    type_text(&mut f.shell, "C:\\Users\\Bob\\Documents\\shot.bmp");
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.dialog.is_none());
+    assert_eq!(&std::fs::read(disk(&f, "Users/Bob/Documents/shot.bmp")).unwrap()[..2], b"BM");
+    end_accounts();
+}
+
+#[test]
+fn the_quick_settings_screenshot_tile_closes_the_panel_and_opens_the_overlay_over_the_screen_without_it() {
+    let mut f = fixture("shot-tile");
+    let speaker = f.shell.tray_icon_rect_of(tray::TrayIcon::Speaker).expect("the speaker");
+    click(&mut f.shell, center(speaker));
+    let panel = f.shell.quick.as_ref().unwrap().rect;
+    let mut before = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut before, Layer::Top, &[]);
+    let tile = quick_item(&f.shell, quick::Id::Tile(quick::Tile::Screenshot));
+    click(&mut f.shell, center(tile));
+    // The panel is gone before the screen is taken: it is not in it.
+    assert!(f.shell.quick.is_none());
+    assert!(f.shell.wants_screen());
+    let mut screen = Surface::new(1024, 700, 32);
+    f.shell.paint(&mut screen, Layer::Top, &[]);
+    let inside = |s: &Surface| (panel.top..panel.bottom).flat_map(|y| (panel.left..panel.right).map(move |x| (x, y))).map(|(x, y)| s.pixels[(y * 1024 + x) as usize]).collect::<Vec<_>>();
+    assert_ne!(inside(&before), inside(&screen), "the panel was drawn there, and is no longer");
+    let mut plain = Surface::new(1024, 700, 32);
+    fixture("shot-tile-plain").shell.paint(&mut plain, Layer::Top, &[]);
+    // (Above the taskbar the speaker's tooltip, from the click that opened
+    // the panel, may show: not the panel's.)
+    let differ: Vec<(i32, i32)> = (panel.top..panel.bottom - 24).flat_map(|y| (panel.left..panel.right).map(move |x| (x, y))).filter(|&(x, y)| screen.pixels[(y * 1024 + x) as usize] != plain.pixels[(y * 1024 + x) as usize]).collect();
+    assert!(differ.is_empty(), "nothing of it on the screen taken: {} differ, first {:?} last {:?} in {panel:?}", differ.len(), differ.first(), differ.last());
+    f.shell.screen_taken(screen_shot());
+    assert!(f.shell.capturing());
+}
+
+#[test]
+fn the_launchers_take_a_screenshot_starts_the_overlay_or_the_full_screen() {
+    let mut f = fixture("shot-launcher");
+    f.shell.launcher_do(launcher::model::Do::Screenshot(capture::Mode::Window, 0));
+    assert!(f.shell.wants_screen());
+    f.shell.screen_taken(screen_shot());
+    assert_eq!(f.shell.capture_session().unwrap().options.mode, capture::Mode::Window);
+    press(&mut f.shell, Key::Escape);
+    f.shell.launcher_do(launcher::model::Do::Screenshot(capture::Mode::Screen, 5));
+    assert_eq!(f.shell.capture_countdown(), Some(5));
+    assert!(f.shell.capture_tick(Instant::now() + Duration::from_secs(6)));
+    f.shell.screen_taken(screen_shot());
+    assert!(!f.shell.capturing());
+    assert_eq!(screenshots_saved(&f).len(), 1);
+}
+
+#[test]
+fn no_screenshot_over_the_log_on_or_locked_screen() {
+    let mut f = fixture("shot-secure");
+    f.shell.security_options();
+    assert!(f.shell.secure_shown());
+    f.shell.key(Key::PrintScreen, Mods::default());
+    assert!(!f.shell.wants_screen());
 }

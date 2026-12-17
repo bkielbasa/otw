@@ -372,8 +372,35 @@ impl Centre {
         let list = self.list_rect();
         p.hline(self.rect.left + 1, self.rect.right - 1, list.top, theme::BORDER);
         p.hline(self.rect.left + 1, self.rect.right - 1, list.bottom, theme::BORDER);
+        // A notice the list's edge cuts (a screenshot's is tall, #504) is
+        // drawn cut there, its buttons with it, rather than left a gap.
+        let cut_ids: Vec<u64> = self
+            .all_items(view)
+            .iter()
+            .filter(|i| i.rect.bottom > list.top + 1 && i.rect.top < list.bottom && !(i.rect.top >= list.top && i.rect.bottom <= list.bottom))
+            .filter_map(|i| if let Id::Notice(id) = i.id { Some(id) } else { None })
+            .collect();
+        let cut_off = |id: Id| matches!(id, Id::Notice(n) | Id::Clear(n) | Id::Choice(n, _) if cut_ids.contains(&n));
+        let whole: Vec<Item<Id>> = items.iter().filter(|i| !cut_off(i.id)).cloned().collect();
+        self.paint_parts(p, view, &whole);
+        if !cut_ids.is_empty() {
+            let cut: Vec<Item<Id>> = self.all_items(view).into_iter().filter(|i| cut_off(i.id)).collect();
+            let inside = Rect::new(list.left, list.top + 1, list.right, list.bottom).offset(p.ox, p.oy);
+            let clip = p.clip.intersect_rect(&inside);
+            let saved = core::mem::replace(&mut p.clip, clip);
+            self.paint_parts(p, view, &cut);
+            p.clip = saved;
+        }
+        if let Some(item) = self.focus.ring.then(|| self.focus.item(&items)).flatten() {
+            panel::ring(p, item.rect, s);
+        }
+    }
+
+    /// Paint `items`: the faces, then the buttons and ×s over them.
+    fn paint_parts(&self, p: &mut Painter<'_>, view: &View, items: &[Item<Id>]) {
+        let s = self.scale;
         let notices: Vec<&Notice> = view.groups.iter().flat_map(|(_, l)| l.iter()).collect();
-        for item in &items {
+        for item in items {
             let r = item.rect;
             let hot = self.hot == Some(item.id);
             match item.id {
@@ -417,6 +444,10 @@ impl Centre {
                         y += s.px(LINE);
                     }
                     panel::text(p, left, y, &item.state, panel::DIM, false, TEXT, s);
+                    // A screenshot's thumbnail, under the time (#504).
+                    if let (Some(picture), Some((w, h))) = (&n.picture, banner::picture_size(n, width, s)) {
+                        banner::draw_picture(p, picture, Rect::sized(left, y + s.px(LINE) + s.px(GAP) / 2, w, h));
+                    }
                 }
                 Id::Dnd => {
                     panel::text_in(p, r, r.left, "Do not disturb", theme::TEXT, false, s);
@@ -439,9 +470,6 @@ impl Centre {
                     panel::text_in(p, item.rect, item.rect.left + (item.rect.width() - w) / 2, &item.name, theme::TEXT, false, s);
                 }
             }
-        }
-        if let Some(item) = self.focus.ring.then(|| self.focus.item(&items)).flatten() {
-            panel::ring(p, item.rect, s);
         }
     }
 }
@@ -477,7 +505,8 @@ fn row_height(n: &Notice, width: i32, scale: Scale) -> i32 {
     let (_, text_w) = row_text(Rect::sized(0, 0, width, 1), s);
     let lines = row_lines(n, text_w, s).len() as i32;
     let buttons = if n.choices.is_empty() { 0 } else { s.px(GAP + BUTTON_H) };
-    s.px(ROW_PAD) + s.px(LINE) * (2 + lines) + buttons + s.px(ROW_PAD)
+    let picture = banner::picture_size(n, text_w, s).map_or(0, |(_, h)| h + s.px(GAP));
+    s.px(ROW_PAD) + s.px(LINE) * (2 + lines) + picture + buttons + s.px(ROW_PAD)
 }
 
 #[cfg(test)]
@@ -651,6 +680,47 @@ mod tests {
                 while centre.wheel(&v, x, y, 3) {}
                 assert_eq!(centre.scroll, 0);
             }
+        }
+    }
+
+    #[test]
+    fn a_notice_the_lists_edge_cuts_is_drawn_cut_there_its_buttons_with_it() {
+        // (In a VM four screenshots' notices filled the list: the fourth,
+        // cut by its bottom, showed only its × over an empty gap.)
+        let mut board = Board::default();
+        let picture = crate::win32::icon::IconImage { width: 300, height: 200, pixels: vec![Some(0x00FF00); 300 * 200] };
+        for i in 0..6 {
+            let n = Notice::new(App::screenshots(), "Screenshot copied and saved", "Pictures\\Screenshots\\a.png").picture(picture.clone()).choice("Copy", Action::Nothing).choice("Save as...", Action::Nothing);
+            board.post(n.arrived(1000 + i), Route::Centre);
+        }
+        let v = view(&board);
+        let centre = Centre::open(&v, bell(), SCREEN, 34, Scale(100), false);
+        let list = centre.list_rect();
+        let all = centre.all_items(&v);
+        let cut = all.iter().find(|i| matches!(i.id, Id::Notice(_)) && i.rect.top < list.bottom && i.rect.bottom > list.bottom).expect("a notice the bottom cuts").clone();
+        let Id::Notice(id) = cut.id else { unreachable!() };
+        // Its × fits; it is not drawn alone.
+        let shown = centre.items(&v);
+        assert!(shown.iter().any(|i| i.id == Id::Clear(id)) && !shown.iter().any(|i| i.id == cut.id));
+        let mut surface = crate::win32::gfx::Surface::new(SCREEN.0, SCREEN.1, 32);
+        let clip = crate::win32::gfx::Region::from_rect(surface.bounds());
+        centre.paint(&mut Painter { surface: &mut surface, clip, ox: 0, oy: 0 }, &v);
+        let at = |x: i32, y: i32| surface.pixels[(y * SCREEN.0 + x) as usize] & 0xFFFFFF;
+        // Its face is drawn where it is in sight (its title's row is the
+        // face's colour or text, not the empty panel's): the left edge of
+        // the face is its border.
+        let face_y = cut.rect.top + 2;
+        assert!(face_y < list.bottom);
+        let empty = at(centre.rect.left + 2, face_y);
+        assert_ne!(at(cut.rect.left + cut.rect.width() / 2, face_y), empty, "the cut notice's face");
+        // Its thumbnail, where in sight, is drawn; nothing of it below the
+        // list.
+        let green = (0..SCREEN.1).filter(|&y| (list.left..list.right).any(|x| at(x, y) == 0x00FF00)).collect::<Vec<_>>();
+        assert!(green.iter().all(|&y| y < list.bottom), "nothing drawn under the list");
+        // (Its title, text and time over it.)
+        let pic_top = cut.rect.top + ROW_PAD + 4 * LINE;
+        if pic_top + 4 < list.bottom {
+            assert!(green.iter().any(|&y| y >= pic_top && y < list.bottom), "the cut notice's picture in sight");
         }
     }
 }
