@@ -111,6 +111,74 @@ pub fn exit_call(name: &str, args: [u64; 2]) -> Option<u32> {
     }
 }
 
+/// A TerminateThread call (TerminateThread, NtTerminateThread) on a
+/// handle (#595), and the exit code it ends the thread with: `args`, its
+/// first two arguments. Not for the calling thread itself (the pseudo
+/// handle, or NtTerminateThread's NULL): that one ends as its call
+/// returns, which needs nothing before the lock.
+pub fn terminate_call(name: &str, args: [u64; 2]) -> Option<(u32, u32)> {
+    let handle = args[0] as u32;
+    match name {
+        "TerminateThread" | "NtTerminateThread" | "ZwTerminateThread" if handle != 0 && handle != 0xFFFF_FFFE => Some((handle, args[1] as u32)),
+        _ => None,
+    }
+}
+
+/// The handles each process holds to its own threads that have not
+/// ended, as (process, handle, thread), readable without the process's
+/// lock (#595): the handle table is behind that lock, and a thread
+/// keeping it in a call for good left TerminateThread from another
+/// thread of the process waiting for it for good. Before its call waits
+/// for the lock, a TerminateThread looks its handle up here and marks
+/// the thread ([`mark`]): once marked, a thread that keeps the lock in a
+/// call has its process given up by the watch over ending processes, as
+/// for another process's TerminateThread (#582). Handles are never given
+/// out twice, so an entry never names another thread.
+static HANDLES: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
+
+fn handles() -> std::sync::MutexGuard<'static, Vec<(u32, u32, u32)>> {
+    HANDLES.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Process `pid` has `handle` to its thread `thread`.
+pub fn note_handle(pid: u32, handle: u32, thread: u32) {
+    let mut handles = handles();
+    handles.retain(|&(p, h, _)| p != pid || h != handle);
+    handles.push((pid, handle, thread));
+}
+
+/// Process `pid` closed `handle`.
+pub fn forget_handle(pid: u32, handle: u32) {
+    handles().retain(|&(p, h, _)| p != pid || h != handle);
+}
+
+/// Thread `thread` ended: its handles name no thread to end any more.
+pub fn forget_thread_handles(thread: u32) {
+    handles().retain(|&(_, _, t)| t != thread);
+}
+
+/// Process `pid` ended: its handles go.
+pub fn forget_process(pid: u32) {
+    handles().retain(|&(p, _, _)| p != pid);
+}
+
+/// The thread of process `pid` that `handle` names, if it is one of its
+/// own threads' handles and the thread has not ended.
+pub fn thread_of_handle(pid: u32, handle: u32) -> Option<u32> {
+    handles().iter().find(|&&(p, h, _)| p == pid && h == handle).map(|&(_, _, t)| t)
+}
+
+/// Before the lock is taken for a call of thread `caller` of process
+/// `pid` (#595): a TerminateThread on another of its threads, by a handle
+/// of the process, marks that thread now. Returns the thread marked, if
+/// any.
+pub fn note_terminate_call(pid: u32, caller: u32, name: &str, args: [u64; 2]) -> Option<u32> {
+    let (handle, code) = terminate_call(name, args)?;
+    let thread = thread_of_handle(pid, handle).filter(|&t| t != caller)?;
+    mark(thread, code);
+    Some(thread)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +237,56 @@ mod tests {
         assert_eq!(exit_call("NtTerminateProcess", [0, 46]), None);
         assert_eq!(exit_call("ExitThread", [1, 0]), None);
         assert_eq!(exit_call("GetTickCount", [0, 0]), None);
+    }
+
+    #[test]
+    fn the_calls_that_end_a_thread_by_its_handle() {
+        assert_eq!(terminate_call("TerminateThread", [0x48, 7]), Some((0x48, 7)));
+        assert_eq!(terminate_call("NtTerminateThread", [0x4C, 0xC000_0001]), Some((0x4C, 0xC000_0001)));
+        // The calling thread itself: nothing to do before the lock.
+        assert_eq!(terminate_call("TerminateThread", [0xFFFF_FFFE, 7]), None);
+        assert_eq!(terminate_call("TerminateThread", [u64::MAX - 1, 7]), None);
+        assert_eq!(terminate_call("NtTerminateThread", [0, 7]), None);
+        assert_eq!(terminate_call("ExitThread", [7, 0]), None);
+        assert_eq!(terminate_call("TerminateProcess", [0x48, 7]), None);
+    }
+
+    #[test]
+    fn a_terminate_thread_call_marks_its_thread_before_the_lock() {
+        // #595: TerminateThread from a thread of the same process, while
+        // another keeps the process's lock in a call for good, finds the
+        // thread its handle names without that lock and marks it.
+        let (pid, caller, target) = (0x5950_0001, 0x5950_0010, 0x5950_0011);
+        note_handle(pid, 0x48, target);
+        note_handle(pid, 0x4C, caller);
+        assert_eq!(thread_of_handle(pid, 0x48), Some(target));
+        assert_eq!(thread_of_handle(0x5950_0002, 0x48), None, "another process's handle");
+        assert_eq!(note_terminate_call(pid, caller, "TerminateThread", [0x48, 9]), Some(target));
+        assert_eq!(code_of(target), Some(9));
+        // Its own handle: it ends as the call returns, not marked here.
+        assert_eq!(note_terminate_call(pid, caller, "TerminateThread", [0x4C, 9]), None);
+        assert_eq!(code_of(caller), None);
+        // Another call, or a handle unknown: nothing.
+        assert_eq!(note_terminate_call(pid, caller, "CloseHandle", [0x48, 0]), None);
+        assert_eq!(note_terminate_call(pid, caller, "TerminateThread", [0x50, 1]), None);
+        forget(target);
+    }
+
+    #[test]
+    fn a_thread_handle_goes_when_closed_when_its_thread_ends_or_its_process() {
+        let pid = 0x5950_0003;
+        note_handle(pid, 0x10, 0x5950_0020);
+        note_handle(pid, 0x14, 0x5950_0020);
+        note_handle(pid, 0x18, 0x5950_0021);
+        note_handle(pid, 0x1C, 0x5950_0022);
+        forget_handle(pid, 0x10);
+        assert_eq!(thread_of_handle(pid, 0x10), None);
+        assert_eq!(thread_of_handle(pid, 0x14), Some(0x5950_0020));
+        forget_thread_handles(0x5950_0020);
+        assert_eq!(thread_of_handle(pid, 0x14), None);
+        assert_eq!(thread_of_handle(pid, 0x18), Some(0x5950_0021));
+        forget_process(pid);
+        assert_eq!(thread_of_handle(pid, 0x18), None);
+        assert_eq!(thread_of_handle(pid, 0x1C), None);
     }
 }

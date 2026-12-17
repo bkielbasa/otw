@@ -431,6 +431,7 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
         // through any handle (#330: `forget_closed_timers`).
         sync.apcs.cancel(crate::win32::apc::TimerKey::Own(handle));
         sync.zombies.insert(handle);
+        crate::kernel::terminate::forget_handle(shared.pid, handle);
     }
     sweep(ctx);
     true
@@ -613,6 +614,10 @@ fn create(ctx: &ApiContext, name: Option<String>, object: Object) -> u32 {
         let known = shared.sync.threads.entry(id).or_insert(None);
         if exit.is_some() {
             *known = exit;
+        }
+        // (Readable without the process's lock, for TerminateThread: #595.)
+        if known.is_none() {
+            crate::kernel::terminate::note_handle(shared.pid, handle, id);
         }
     }
     shared.sync.objects.insert(handle, object);
@@ -1516,8 +1521,10 @@ pub fn run_new_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u3
 /// storage go, mutexes it held are abandoned.
 pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     crate::win32::tid::thread_ended(thread);
-    // (TerminateThread's word to it, if any, is done with: #582.)
+    // (TerminateThread's word to it, if any, is done with: #582; and its
+    // handles name no thread to end, #595.)
     crate::kernel::terminate::forget(thread);
+    crate::kernel::terminate::forget_thread_handles(thread);
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.last_exit = Some(code);
@@ -4492,6 +4499,32 @@ mod tests {
         first_thread_ends(&ctx, &mut memory, 4);
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
         assert_eq!(memory.waiting.len(), 1, "the other thread did not end");
+    }
+
+    #[test]
+    fn a_threads_handles_are_known_without_the_lock_while_it_runs() {
+        // #595: TerminateThread finds a thread by its handle before its call
+        // waits for the process's lock: each handle to a thread of the
+        // process is listed while open and the thread runs.
+        let ctx = ApiContext::default();
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().pid = pid;
+        let (worker, other) = (0x5950_0101, 0x5950_0102);
+        let handle = new_thread_handle(&ctx, worker);
+        let second = new_thread_handle(&ctx, worker);
+        let others = new_thread_handle(&ctx, other);
+        assert_eq!(crate::kernel::terminate::thread_of_handle(pid, handle), Some(worker));
+        assert_eq!(crate::kernel::terminate::thread_of_handle(pid, others), Some(other));
+        assert!(close(&ctx, handle));
+        assert_eq!(crate::kernel::terminate::thread_of_handle(pid, handle), None, "closed");
+        assert_eq!(crate::kernel::terminate::thread_of_handle(pid, second), Some(worker));
+        thread_exited(&ctx, worker, 0);
+        assert_eq!(crate::kernel::terminate::thread_of_handle(pid, second), None, "its thread ended");
+        // A handle made to a thread that ended names none.
+        let late = new_thread_handle(&ctx, worker);
+        assert_eq!(crate::kernel::terminate::thread_of_handle(pid, late), None);
+        crate::kernel::terminate::forget_process(pid);
+        assert_eq!(crate::kernel::terminate::thread_of_handle(pid, others), None);
     }
 
     /// A thread on a CPU of its own (`OTW_PARALLEL_THREADS=1`).

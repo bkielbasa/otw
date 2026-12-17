@@ -2068,6 +2068,8 @@ impl SystemCalls for ApiContext {
 
     fn ended(&self) {
         stubs::ended(self);
+        // Its thread handles go from the list read without its lock (#595).
+        crate::kernel::terminate::forget_process(self.shared.borrow().pid);
     }
 
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {

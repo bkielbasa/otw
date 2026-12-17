@@ -932,6 +932,14 @@ impl Runner {
             }
             [u32::from_le_bytes(words[..4].try_into().unwrap()) as u64, u32::from_le_bytes(words[4..].try_into().unwrap()) as u64]
         };
+        // TerminateThread on another thread of the process, by a handle of
+        // its own (#595): the thread is marked now, without the lock, which
+        // another thread may keep in a call for good (the watch over
+        // ending processes then gives the process up, as for another
+        // process's TerminateThread, #582).
+        if otw_vm::kernel::terminate::note_terminate_call(self.pid, crate::sched::current().thread, name, args).is_some() {
+            return;
+        }
         let Some(code) = otw_vm::kernel::terminate::exit_call(name, args) else { return };
         if !self.ended_flag.load(core::sync::atomic::Ordering::Acquire) && !self.exit_asked.swap(true, core::sync::atomic::Ordering::AcqRel) {
             self.exit.store(code, core::sync::atomic::Ordering::Release);
