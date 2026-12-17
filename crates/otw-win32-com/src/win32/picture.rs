@@ -625,7 +625,7 @@ fn set_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, bytes: 
 /// IStream::Read of up to `len` bytes (method 3): its HRESULT and the
 /// bytes read. OTW's own streams are read directly.
 fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, len: usize) -> (u64, Vec<u8>) {
-    if let Some(bytes) = crate::win32::storage::own_stream_read(ctx, stream as u32, len) {
+    if let Some(bytes) = crate::win32::storage::own_stream_read(ctx, memory, stream as u32, len) {
         return (S_OK, bytes);
     }
     let len = len.min(1 << 20);
@@ -1348,7 +1348,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 /// IStream::Write of `bytes` (method 4): its HRESULT and the count
 /// written. OTW's own streams are written directly.
 fn stream_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, bytes: &[u8]) -> (u64, u32) {
-    if let Some(written) = crate::win32::storage::own_stream_write(ctx, stream as u32, bytes) {
+    if let Some(written) = crate::win32::storage::own_stream_write(ctx, memory, stream as u32, bytes) {
         return (if written == bytes.len() { S_OK } else { 0x8003_0070 }, written as u32);
     }
     let buffer = alloc(ctx, bytes.len() as u32 + 8);
@@ -2538,8 +2538,8 @@ mod tests {
         u64::from(crate::win32::storage::stream_on_bytes(ctx, m, Vec::new()))
     }
 
-    fn stream_data(ctx: &ApiContext, stream: u64) -> Vec<u8> {
-        crate::win32::storage::stream_bytes(ctx, stream as u32).unwrap()
+    fn stream_data(ctx: &ApiContext, m: &mut Sparse, stream: u64) -> Vec<u8> {
+        crate::win32::storage::stream_bytes(ctx, m, stream as u32).unwrap()
     }
 
     /// SaveAsFile(stream, mem_copy, &size): its HRESULT, the size given
@@ -2548,7 +2548,7 @@ mod tests {
         let stream = sink_stream(ctx, m);
         m.write_u32(VALUE as u32, u32::MAX).unwrap();
         let hr = call(ctx, m, "Picture_SaveAsFile", &[picture, stream, u64::from(mem_copy), VALUE]);
-        (hr, u32_at(m, VALUE) as i32, stream_data(ctx, stream))
+        (hr, u32_at(m, VALUE) as i32, stream_data(ctx, m, stream))
     }
 
     /// The IPersistStream of `picture`.
@@ -2569,7 +2569,7 @@ mod tests {
     fn save(ctx: &ApiContext, m: &mut Sparse, persist: u64) -> (u64, Vec<u8>) {
         let stream = sink_stream(ctx, m);
         let hr = call(ctx, m, "PicturePersist_Save", &[persist, stream, 1]);
-        (hr, stream_data(ctx, stream))
+        (hr, stream_data(ctx, m, stream))
     }
 
     #[test]

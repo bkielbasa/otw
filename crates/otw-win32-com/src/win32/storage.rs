@@ -39,6 +39,155 @@ const STGM_CREATE: u32 = 0x1000;
 
 pub type Buffer = Rc<RefCell<Vec<u8>>>;
 
+const E_INVALIDARG: u32 = 0x8007_0057;
+const GMEM_MOVEABLE: u32 = 0x2;
+const GMEM_NODISCARD: u32 = 0x20;
+const GMEM_SHARE: u32 = 0x2000;
+
+/// Where a stream's or lock bytes' bytes are: the host's (a storage's
+/// stream), or a program's HGLOBAL (CreateStreamOnHGlobal,
+/// CreateILockBytesOnHGlobal), shared by a stream and its clones (#672).
+#[derive(Debug, Clone)]
+pub enum Store {
+    Bytes(Buffer),
+    Global(Rc<RefCell<OnGlobal>>),
+}
+
+/// An HGLOBAL a stream or lock bytes keep their bytes in, as ole32's
+/// hglobalstream and memlockbytes keep it: the handle (which growing may
+/// change only for a fixed block, as GlobalReAlloc does), how long the
+/// stream is (GlobalSize when it was made; the block may be longer) and
+/// whether the last Release frees it (`fDeleteOnRelease`).
+#[derive(Debug)]
+pub struct OnGlobal {
+    pub handle: u32,
+    pub size: u32,
+    pub delete_on_release: bool,
+}
+
+impl Store {
+    fn on_global(handle: u32, size: u32, delete_on_release: bool) -> Self {
+        Store::Global(Rc::new(RefCell::new(OnGlobal { handle, size, delete_on_release })))
+    }
+
+    /// How long it is.
+    pub fn len(&self) -> usize {
+        match self {
+            Store::Bytes(data) => data.borrow().len(),
+            Store::Global(global) => global.borrow().size as usize,
+        }
+    }
+
+    /// The HGLOBAL it is in, if it is in one.
+    pub fn hglobal(&self) -> Option<u32> {
+        match self {
+            Store::Bytes(_) => None,
+            Store::Global(global) => Some(global.borrow().handle),
+        }
+    }
+
+    /// Up to `len` bytes from `pos` (none past its end). An HGLOBAL's are
+    /// read where its handle says now: the program may have written them
+    /// through GlobalLock, or the block moved.
+    pub fn read(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, pos: u64, len: usize) -> Vec<u8> {
+        match self {
+            Store::Bytes(data) => {
+                let data = data.borrow();
+                let start = usize::try_from(pos).unwrap_or(usize::MAX).min(data.len());
+                let end = start.saturating_add(len).min(data.len());
+                data[start..end].to_vec()
+            }
+            Store::Global(global) => {
+                let (handle, size) = {
+                    let global = global.borrow();
+                    (global.handle, global.size)
+                };
+                let Some((data, block)) = ctx.shared.borrow().heap.global_data(handle) else {
+                    return Vec::new();
+                };
+                // (Not past the block, if the program shrank it.)
+                let size = u64::from(size.min(block));
+                let start = pos.min(size);
+                let end = start.saturating_add(len as u64).min(size);
+                memory.read_bytes(data + start as u32, (end - start) as usize).unwrap_or_default()
+            }
+        }
+    }
+
+    /// Make it `len` bytes long (zeros after what it holds in the host's).
+    /// An HGLOBAL is GlobalReAlloc'd with GMEM_MOVEABLE: a moveable one
+    /// keeps its handle; a fixed one (the documentation asks for a
+    /// moveable block, programs give fixed ones too) may move, and the
+    /// stream keeps the new one. False if it cannot be.
+    pub fn set_size(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, len: Option<u64>) -> bool {
+        match self {
+            Store::Bytes(data) => grow(&mut data.borrow_mut(), len.and_then(|len| usize::try_from(len).ok())),
+            Store::Global(global) => {
+                let Some(len) = len.and_then(|len| u32::try_from(len).ok()) else { return false };
+                let (handle, size) = {
+                    let global = global.borrow();
+                    (global.handle, global.size)
+                };
+                if len == size {
+                    return true;
+                }
+                // (To 0 bytes a moveable block is discarded, as
+                // GlobalReAlloc with GMEM_MOVEABLE does.)
+                let resized = crate::win32::kernel32::global_realloc(ctx, memory, true, handle, len, GMEM_MOVEABLE);
+                if resized == 0 {
+                    return false;
+                }
+                let mut global = global.borrow_mut();
+                global.handle = resized;
+                global.size = len;
+                true
+            }
+        }
+    }
+
+    /// `bytes` written at `pos`, growing it to hold them: false if it
+    /// cannot grow.
+    pub fn write(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, pos: u64, bytes: &[u8]) -> bool {
+        if bytes.is_empty() {
+            return true;
+        }
+        let Some(end) = pos.checked_add(bytes.len() as u64) else { return false };
+        if end > self.len() as u64 && !self.set_size(ctx, memory, Some(end)) {
+            return false;
+        }
+        match self {
+            Store::Bytes(data) => {
+                let pos = pos as usize;
+                data.borrow_mut()[pos..pos + bytes.len()].copy_from_slice(bytes);
+                true
+            }
+            Store::Global(global) => {
+                let handle = global.borrow().handle;
+                let Some((data, _)) = ctx.shared.borrow().heap.global_data(handle) else { return false };
+                memory.write_bytes(data + pos as u32, bytes).is_some()
+            }
+        }
+    }
+
+    /// All its bytes.
+    pub fn bytes(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u8> {
+        self.read(ctx, memory, 0, self.len())
+    }
+
+    /// A stream or lock bytes on it gone (their last Release): the last
+    /// one on an HGLOBAL frees it if asked to (`fDeleteOnRelease`).
+    fn release(self, ctx: &ApiContext) {
+        if let Store::Global(global) = self {
+            if Rc::strong_count(&global) == 1 {
+                let global = global.borrow();
+                if global.delete_on_release {
+                    ctx.shared.borrow().heap.global_free(global.handle);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Node {
     pub streams: HashMap<String, Buffer>,
@@ -49,9 +198,20 @@ pub struct Node {
 
 #[derive(Debug)]
 pub struct StreamObject {
-    pub data: Buffer,
+    pub data: Store,
     pub pos: u64,
     pub name: String,
+    /// Its references (AddRef, QueryInterface, Release): at none it is
+    /// gone, and its HGLOBAL with it if it is the last on it (#672).
+    pub refs: u32,
+}
+
+/// An ILockBytes: its bytes, the root storage made on it, its references.
+#[derive(Debug)]
+pub struct LockBytes {
+    pub data: Store,
+    pub root: Option<Rc<RefCell<Node>>>,
+    pub refs: u32,
 }
 
 /// Host state behind the guest's storage objects, keyed by object address.
@@ -60,7 +220,7 @@ pub struct StorageState {
     pub storages: HashMap<u32, (Rc<RefCell<Node>>, String)>,
     pub streams: HashMap<u32, StreamObject>,
     /// ILockBytes objects and the root storage created on them.
-    pub lockbytes: HashMap<u32, (Buffer, Option<Rc<RefCell<Node>>>)>,
+    pub lockbytes: HashMap<u32, LockBytes>,
 }
 
 /// Interface prefixes in `BUILTIN_COM`, in vtable order.
@@ -189,7 +349,7 @@ fn new_storage(
 fn new_stream(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    data: Buffer,
+    data: Store,
     name: &str,
 ) -> u32 {
     let object = object(ctx, memory, "Stm_");
@@ -200,64 +360,65 @@ fn new_stream(
                 data,
                 pos: 0,
                 name: name.to_owned(),
+                refs: 1,
             },
         );
     }
     object
 }
 
-/// IStream over a host buffer, for CreateStreamOnHGlobal.
+/// IStream over a host buffer (OTW's own, for its tests: a program's
+/// streams on memory are on an HGLOBAL, CreateStreamOnHGlobal).
 pub fn stream_on_bytes(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     bytes: Vec<u8>,
 ) -> u32 {
-    new_stream(ctx, memory, Rc::new(RefCell::new(bytes)), "")
+    new_stream(ctx, memory, Store::Bytes(Rc::new(RefCell::new(bytes))), "")
+}
+
+/// One of OTW's own streams: its bytes' store and where it is.
+fn own_stream(ctx: &ApiContext, stream: u32) -> Option<(Store, u64)> {
+    let shared = ctx.shared.borrow();
+    let object = shared.ext.find::<StorageState>()?.streams.get(&stream)?;
+    Some((object.data.clone(), object.pos))
+}
+
+/// Move one of OTW's own streams on to `pos`.
+fn set_stream_pos(ctx: &ApiContext, stream: u32, pos: u64) {
+    if let Some(object) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.get_mut(&stream) {
+        object.pos = pos;
+    }
 }
 
 /// Up to `len` bytes of one of OTW's own streams from where it is, which
 /// moves on past them: None if `stream` is not one (a program's).
-pub fn own_stream_read(ctx: &ApiContext, stream: u32, len: usize) -> Option<Vec<u8>> {
-    let mut shared = ctx.shared.borrow_mut();
-    let object = shared.ext.get_mut::<StorageState>().streams.get_mut(&stream)?;
-    let data = object.data.borrow();
-    let start = usize::try_from(object.pos).unwrap_or(usize::MAX).min(data.len());
-    let end = start.saturating_add(len).min(data.len());
-    let bytes = data[start..end].to_vec();
-    drop(data);
-    object.pos = end as u64;
+pub fn own_stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, len: usize) -> Option<Vec<u8>> {
+    let (data, pos) = own_stream(ctx, stream)?;
+    let bytes = data.read(ctx, memory, pos, len);
+    set_stream_pos(ctx, stream, pos + bytes.len() as u64);
     Some(bytes)
 }
 
 /// `bytes` written to one of OTW's own streams where it is, which moves
 /// on past them: the count written, None if `stream` is not one.
-pub fn own_stream_write(ctx: &ApiContext, stream: u32, bytes: &[u8]) -> Option<usize> {
-    let mut shared = ctx.shared.borrow_mut();
-    let object = shared.ext.get_mut::<StorageState>().streams.get_mut(&stream)?;
-    let pos = usize::try_from(object.pos).ok()?;
-    let mut data = object.data.borrow_mut();
-    if data.len() < pos.saturating_add(bytes.len()) && !grow(&mut data, pos.checked_add(bytes.len())) {
+pub fn own_stream_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, bytes: &[u8]) -> Option<usize> {
+    let (data, pos) = own_stream(ctx, stream)?;
+    if !data.write(ctx, memory, pos, bytes) {
         return Some(0);
     }
-    data[pos..pos + bytes.len()].copy_from_slice(bytes);
-    drop(data);
-    object.pos += bytes.len() as u64;
+    set_stream_pos(ctx, stream, pos + bytes.len() as u64);
     Some(bytes.len())
 }
 
 /// The size of one of OTW's own streams (Stat's cbSize).
 pub fn own_stream_size(ctx: &ApiContext, stream: u32) -> Option<u64> {
-    ctx.shared.borrow().ext.find::<StorageState>()?.streams.get(&stream).map(|s| s.data.borrow().len() as u64)
+    own_stream(ctx, stream).map(|(data, _)| data.len() as u64)
 }
 
-pub fn stream_bytes(ctx: &ApiContext, stream: u32) -> Option<Vec<u8>> {
-    ctx.shared
-        .borrow()
-        .ext
-        .get::<StorageState>()
-        .streams
-        .get(&stream)
-        .map(|s| s.data.borrow().clone())
+pub fn stream_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32) -> Option<Vec<u8>> {
+    let (data, _) = own_stream(ctx, stream)?;
+    Some(data.bytes(ctx, memory))
 }
 
 /// Write a STATSTG. Names are allocated with the task allocator.
@@ -341,6 +502,42 @@ pub fn api_args(name: &str) -> Option<usize> {
     })
 }
 
+/// A stream's or lock bytes' references changed by `by`: how many it has
+/// now (0 for what is neither).
+fn add_ref(ctx: &ApiContext, object: u32, by: i32) -> u32 {
+    let mut shared = ctx.shared.borrow_mut();
+    let state = shared.ext.get_mut::<StorageState>();
+    let refs = match state.streams.get_mut(&object) {
+        Some(stream) => &mut stream.refs,
+        None => match state.lockbytes.get_mut(&object) {
+            Some(lockbytes) => &mut lockbytes.refs,
+            None => return 0,
+        },
+    };
+    *refs = refs.saturating_add_signed(by);
+    *refs
+}
+
+/// The bytes of one of OTW's lock bytes.
+fn lockbytes_data(ctx: &ApiContext, object: u32) -> Option<Store> {
+    ctx.shared.borrow().ext.find::<StorageState>()?.lockbytes.get(&object).map(|l| l.data.clone())
+}
+
+/// CreateStreamOnHGlobal's and CreateILockBytesOnHGlobal's HGLOBAL: the
+/// program's, as long as GlobalSize says, or for NULL a moveable block of
+/// their own with `flags` (0 bytes, as ole32 makes it). None if there is
+/// no memory for it.
+fn on_hglobal(ctx: &ApiContext, memory: &mut dyn GuestMemory, hglobal: u32, delete_on_release: bool, flags: u32) -> Option<Store> {
+    if hglobal == 0 {
+        let handle = crate::win32::kernel32::global_alloc(ctx, memory, true, flags, 0);
+        return (handle != 0).then(|| Store::on_global(handle, 0, delete_on_release));
+    }
+    // (A moveable block's data is where its handle says, #661; a
+    // discarded one's size 0.)
+    let size = ctx.shared.borrow().heap.global_data(hglobal).map_or(0, |(_, size)| size);
+    Some(Store::on_global(hglobal, size, delete_on_release))
+}
+
 pub fn dispatch(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -355,18 +552,20 @@ pub fn dispatch(
         }
     };
     match name {
+        // CreateILockBytesOnHGlobal(hGlobal, fDeleteOnRelease, &lockbytes):
+        // its bytes are the HGLOBAL's (#672).
         "CreateILockBytesOnHGlobal" => {
-            let initial = if args[0] != 0 {
-                // (A moveable block's data is where its handle says, #661.)
-                let (data, size) = ctx.shared.borrow().heap.global_data(args[0]).unwrap_or((args[0], 0));
-                memory
-                    .read_bytes(data, size as usize)
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
+            if args[2] == 0 {
+                return ok(E_INVALIDARG);
+            }
+            let Some(data) = on_hglobal(ctx, memory, args[0], args[1] != 0, GMEM_MOVEABLE | GMEM_NODISCARD) else {
+                let _ = memory.write_ptr(args[2], 0);
+                return ok(E_OUTOFMEMORY);
             };
             let object = object(ctx, memory, "Lkb_");
             if object == 0 {
+                data.release(ctx);
+                let _ = memory.write_ptr(args[2], 0);
                 return ok(E_OUTOFMEMORY);
             }
             ctx.shared
@@ -374,8 +573,8 @@ pub fn dispatch(
                 .ext
                 .get_mut::<StorageState>()
                 .lockbytes
-                .insert(object, (Rc::new(RefCell::new(initial)), None));
-            out(memory, args[2], object);
+                .insert(object, LockBytes { data, root: None, refs: 1 });
+            let _ = memory.write_ptr(args[2], u64::from(object));
             ok(S_OK)
         }
         "StgCreateDocfileOnILockBytes" | "StgOpenStorageOnILockBytes" => {
@@ -387,7 +586,7 @@ pub fn dispatch(
                 .get::<StorageState>()
                 .lockbytes
                 .get(&lockbytes)
-                .and_then(|(_, root)| root.clone());
+                .and_then(|entry| entry.root.clone());
             let creating = name == "StgCreateDocfileOnILockBytes";
             let root = match (existing, creating) {
                 (Some(root), false) => root,
@@ -402,7 +601,10 @@ pub fn dispatch(
                 .lockbytes
                 .get_mut(&lockbytes)
             {
-                entry.1 = Some(root.clone());
+                // (The storage holds the lock bytes, as on Windows; OTW's
+                // storages are not counted, so it holds them for good.)
+                entry.root = Some(root.clone());
+                entry.refs += 1;
             }
             let storage = new_storage(ctx, memory, root, "Root Entry");
             let out_index = if creating { 3 } else { 5 };
@@ -433,48 +635,47 @@ pub fn dispatch(
                 .get::<StorageState>()
                 .lockbytes
                 .get(&args[0])
-                .map(|(_, r)| r.is_some())
+                .map(|entry| entry.root.is_some())
                 .unwrap_or(false);
             ok(if has_root { S_OK } else { S_FALSE })
         }
+        // CreateStreamOnHGlobal(hGlobal, fDeleteOnRelease, &stream): the
+        // stream lives in the HGLOBAL, as ole32's hglobalstream: reads and
+        // writes go to it, growing GlobalReAllocs it, the last Release
+        // frees it if asked (#672).
         "CreateStreamOnHGlobal" => {
-            let initial = if args[0] != 0 {
-                // (A moveable block's data is where its handle says, #661.)
-                let (data, size) = ctx.shared.borrow().heap.global_data(args[0]).unwrap_or((args[0], 0));
-                memory
-                    .read_bytes(data, size as usize)
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
+            if args[2] == 0 {
+                return ok(E_INVALIDARG);
+            }
+            let Some(data) = on_hglobal(ctx, memory, args[0], args[1] != 0, GMEM_MOVEABLE | GMEM_NODISCARD | GMEM_SHARE) else {
+                let _ = memory.write_ptr(args[2], 0);
+                return ok(E_OUTOFMEMORY);
             };
-            let stream = stream_on_bytes(ctx, memory, initial);
-            out(memory, args[2], stream);
+            let stream = new_stream(ctx, memory, data.clone(), "");
+            if stream == 0 {
+                data.release(ctx);
+            }
+            let _ = memory.write_ptr(args[2], u64::from(stream));
             ok(if stream == 0 { E_OUTOFMEMORY } else { S_OK })
         }
+        // GetHGlobalFromStream(stream, &hglobal), GetHGlobalFromILockBytes:
+        // the HGLOBAL it lives in, the same handle each time (no copy);
+        // E_INVALIDARG for one that is in none (a storage's stream).
         "GetHGlobalFromStream" | "GetHGlobalFromILockBytes" => {
-            let bytes = if name == "GetHGlobalFromStream" {
-                stream_bytes(ctx, args[0])
-            } else {
-                ctx.shared
-                    .borrow()
-                    .ext
-                    .get::<StorageState>()
-                    .lockbytes
-                    .get(&args[0])
-                    .map(|(b, _)| b.borrow().clone())
+            let handle = {
+                let shared = ctx.shared.borrow();
+                let state = shared.ext.find::<StorageState>();
+                if name == "GetHGlobalFromStream" {
+                    state.and_then(|state| state.streams.get(&args[0])).and_then(|s| s.data.hglobal())
+                } else {
+                    state.and_then(|state| state.lockbytes.get(&args[0])).and_then(|l| l.data.hglobal())
+                }
             };
-            let Some(bytes) = bytes else {
-                return ok(0x8007_0057); // E_INVALIDARG
-            };
-            let global = ctx
-                .shared
-                .borrow_mut()
-                .heap
-                .alloc(bytes.len().max(1) as u32)
-                .unwrap_or(0);
-            let _ = memory.write_bytes(global, &bytes);
-            out(memory, args[1], global);
-            ok(S_OK)
+            if args[1] == 0 {
+                return ok(E_INVALIDARG);
+            }
+            let _ = memory.write_ptr(args[1], u64::from(handle.unwrap_or(0)));
+            ok(if handle.is_some_and(|handle| handle != 0) { S_OK } else { E_INVALIDARG })
         }
         "WriteClassStg" | "ReadClassStg" => {
             let node = ctx
@@ -499,37 +700,24 @@ pub fn dispatch(
             ok(S_OK)
         }
         "WriteClassStm" | "ReadClassStm" => {
-            let mut shared = ctx.shared.borrow_mut();
-            let Some(stream) = shared.ext.get_mut::<StorageState>().streams.get_mut(&args[0]) else {
+            let Some((data, pos)) = own_stream(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             if name == "WriteClassStm" {
-                drop(shared);
                 let clsid = memory
                     .read_bytes(args[1], 16)
                     .unwrap_or_else(|| vec![0; 16]);
-                let mut shared = ctx.shared.borrow_mut();
-                let stream = shared.ext.get_mut::<StorageState>().streams.get_mut(&args[0]).unwrap();
-                let pos = stream.pos as usize;
-                let mut data = stream.data.borrow_mut();
-                if data.len() < pos.saturating_add(16) && !grow(&mut data, pos.checked_add(16)) {
+                if !data.write(ctx, memory, pos, &clsid) {
                     return ok(STG_E_MEDIUMFULL);
                 }
-                data[pos..pos + 16].copy_from_slice(&clsid);
-                drop(data);
-                stream.pos += 16;
             } else {
-                let pos = stream.pos as usize;
-                let data = stream.data.borrow();
-                if data.len() < pos + 16 {
+                let clsid = data.read(ctx, memory, pos, 16);
+                if clsid.len() < 16 {
                     return ok(0x8003_001E); // STG_E_READFAULT
                 }
-                let clsid = data[pos..pos + 16].to_vec();
-                drop(data);
-                stream.pos += 16;
-                drop(shared);
                 let _ = memory.write_bytes(args[1], &clsid);
             }
+            set_stream_pos(ctx, args[0], pos + 16);
             ok(S_OK)
         }
         "WriteFmtUserTypeStg" => ok(S_OK),
@@ -540,45 +728,52 @@ pub fn dispatch(
         }
 
         // ── ILockBytes ──
+        // (Any interface: the object itself, counted as AddRef counts it.)
         "Lkb_QueryInterface" | "Stg_QueryInterface" | "Stm_QueryInterface" => {
-            out(memory, args[2], args[0]);
+            let _ = memory.write_ptr(args[2], u64::from(args[0]));
+            add_ref(ctx, args[0], 1);
             ok(S_OK)
         }
-        "Lkb_AddRef" | "Lkb_Release" | "Stg_AddRef" | "Stg_Release" | "Stm_AddRef"
-        | "Stm_Release" => ok(1),
+        "Stg_AddRef" | "Stg_Release" => ok(1),
+        "Lkb_AddRef" | "Stm_AddRef" => ok(add_ref(ctx, args[0], 1)),
+        // The last Release of a stream or lock bytes: gone, and the
+        // HGLOBAL with it if it was the last on it and asked to be (#672).
+        "Lkb_Release" | "Stm_Release" => {
+            let refs = add_ref(ctx, args[0], -1);
+            if refs == 0 {
+                let data = {
+                    let mut shared = ctx.shared.borrow_mut();
+                    let state = shared.ext.get_mut::<StorageState>();
+                    if name == "Stm_Release" {
+                        state.streams.remove(&args[0]).map(|s| s.data)
+                    } else {
+                        state.lockbytes.remove(&args[0]).map(|l| l.data)
+                    }
+                };
+                if let Some(data) = data {
+                    data.release(ctx);
+                }
+            }
+            ok(refs)
+        }
+        // ReadAt(this, offset (two halves), buffer, count, &done).
         "Lkb_ReadAt" | "Lkb_WriteAt" => {
-            let offset = args[1] as usize;
-            let buffer = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<StorageState>()
-                .lockbytes
-                .get(&args[0])
-                .map(|(b, _)| b.clone());
-            let Some(buffer) = buffer else {
+            let offset = u64::from(args[1]) | u64::from(args[2]) << 32;
+            let Some(data) = lockbytes_data(ctx, args[0]) else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
             let done = if name == "Lkb_ReadAt" {
-                let data = buffer.borrow();
-                let end = offset.saturating_add(args[4] as usize).min(data.len());
-                let chunk = if offset < end {
-                    data[offset..end].to_vec()
-                } else {
-                    Vec::new()
-                };
-                drop(data);
+                let chunk = data.read(ctx, memory, offset, args[4] as usize);
                 let _ = memory.write_bytes(args[3], &chunk);
                 chunk.len()
             } else {
                 let chunk = memory
                     .read_bytes(args[3], args[4] as usize)
                     .unwrap_or_default();
-                let mut data = buffer.borrow_mut();
-                if data.len() < offset.saturating_add(chunk.len()) && !grow(&mut data, offset.checked_add(chunk.len())) {
+                if !data.write(ctx, memory, offset, &chunk) {
+                    out(memory, args[5], 0);
                     return ok(STG_E_MEDIUMFULL);
                 }
-                data[offset..offset + chunk.len()].copy_from_slice(&chunk);
                 chunk.len()
             };
             out(memory, args[5], done as u32);
@@ -586,23 +781,15 @@ pub fn dispatch(
         }
         "Lkb_Flush" | "Lkb_LockRegion" | "Lkb_UnlockRegion" => ok(S_OK),
         "Lkb_SetSize" => {
-            if let Some((buffer, _)) = ctx.shared.borrow().ext.get::<StorageState>().lockbytes.get(&args[0]) {
-                if !grow(&mut buffer.borrow_mut(), Some(args[1] as usize)) {
+            if let Some(data) = lockbytes_data(ctx, args[0]) {
+                if !data.set_size(ctx, memory, Some(u64::from(args[1]) | u64::from(args[2]) << 32)) {
                     return ok(STG_E_MEDIUMFULL);
                 }
             }
             ok(S_OK)
         }
         "Lkb_Stat" => {
-            let size = ctx
-                .shared
-                .borrow()
-                .ext
-                .get::<StorageState>()
-                .lockbytes
-                .get(&args[0])
-                .map(|(b, _)| b.borrow().len())
-                .unwrap_or(0);
+            let size = lockbytes_data(ctx, args[0]).map_or(0, |data| data.len());
             write_stat(ctx, memory, args[1], "", 3, size as u64, [0; 16], args[2]);
             ok(S_OK)
         }
@@ -645,7 +832,7 @@ pub fn dispatch(
                     data
                 }
             };
-            let stream = new_stream(ctx, memory, data, &element);
+            let stream = new_stream(ctx, memory, Store::Bytes(data), &element);
             out(memory, args[5], stream);
             ok(if stream == 0 { E_OUTOFMEMORY } else { S_OK })
         }
@@ -777,40 +964,31 @@ pub fn dispatch(
 
         // ── IStream ──
         "Stm_Read" | "Stm_Write" => {
-            let (buffer, pos) = {
-                let shared = ctx.shared.borrow();
-                let Some(stream) = shared.ext.get::<StorageState>().streams.get(&args[0]) else {
-                    return ok(STG_E_INVALIDFUNCTION);
-                };
-                (stream.data.clone(), stream.pos as usize)
+            let Some((data, pos)) = own_stream(ctx, args[0]) else {
+                return ok(STG_E_INVALIDFUNCTION);
             };
+            let on_global = data.hglobal().is_some();
             let done = if name == "Stm_Read" {
-                let data = buffer.borrow();
-                let end = pos.saturating_add(args[2] as usize).min(data.len());
-                let chunk = if pos < end {
-                    data[pos..end].to_vec()
-                } else {
-                    Vec::new()
-                };
-                drop(data);
+                let chunk = data.read(ctx, memory, pos, args[2] as usize);
                 let _ = memory.write_bytes(args[1], &chunk);
                 chunk.len()
             } else {
                 let chunk = memory
                     .read_bytes(args[1], args[2] as usize)
                     .unwrap_or_default();
-                let mut data = buffer.borrow_mut();
-                if data.len() < pos.saturating_add(chunk.len()) && !grow(&mut data, pos.checked_add(chunk.len())) {
-                    return ok(STG_E_MEDIUMFULL);
+                if !data.write(ctx, memory, pos, &chunk) {
+                    out(memory, args[3], 0);
+                    // (A stream on an HGLOBAL that cannot grow:
+                    // E_OUTOFMEMORY, as GlobalReAlloc's failure is.)
+                    return ok(if on_global { E_OUTOFMEMORY } else { STG_E_MEDIUMFULL });
                 }
-                data[pos..pos + chunk.len()].copy_from_slice(&chunk);
                 chunk.len()
             };
-            if let Some(stream) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.get_mut(&args[0]) {
-                stream.pos += done as u64;
-            }
+            set_stream_pos(ctx, args[0], pos + done as u64);
             out(memory, args[3], done as u32);
-            ok(if name == "Stm_Read" && done < args[2] as usize {
+            // (Short of what was asked: S_OK on an HGLOBAL, as ole32's
+            // hglobalstream answers.)
+            ok(if name == "Stm_Read" && done < args[2] as usize && !on_global {
                 S_FALSE
             } else {
                 S_OK
@@ -825,7 +1003,7 @@ pub fn dispatch(
             let base = match args[3] {
                 0 => 0,
                 1 => stream.pos as i64,
-                _ => stream.data.borrow().len() as i64,
+                _ => stream.data.len() as i64,
             };
             let next = (base + offset).max(0) as u64;
             stream.pos = next;
@@ -836,32 +1014,27 @@ pub fn dispatch(
             }
             ok(S_OK)
         }
+        // SetSize(this, size (two halves)): an HGLOBAL GlobalReAlloc'd to
+        // it (E_OUTOFMEMORY if it cannot be; past 4 GiB
+        // STG_E_INVALIDFUNCTION), as ole32 does.
         "Stm_SetSize" => {
-            if let Some(stream) = ctx.shared.borrow().ext.get::<StorageState>().streams.get(&args[0]) {
-                if !grow(&mut stream.data.borrow_mut(), Some(args[1] as usize)) {
-                    return ok(STG_E_MEDIUMFULL);
+            if let Some((data, _)) = own_stream(ctx, args[0]) {
+                let on_global = data.hglobal().is_some();
+                if on_global && args[2] != 0 {
+                    return ok(STG_E_INVALIDFUNCTION);
+                }
+                if !data.set_size(ctx, memory, Some(u64::from(args[1]) | u64::from(args[2]) << 32)) {
+                    return ok(if on_global { E_OUTOFMEMORY } else { STG_E_MEDIUMFULL });
                 }
             }
             ok(S_OK)
         }
         "Stm_CopyTo" => {
-            let (source, pos) = {
-                let shared = ctx.shared.borrow();
-                let Some(stream) = shared.ext.get::<StorageState>().streams.get(&args[0]) else {
-                    return ok(STG_E_INVALIDFUNCTION);
-                };
-                (stream.data.clone(), stream.pos as usize)
+            let Some((source, pos)) = own_stream(ctx, args[0]) else {
+                return ok(STG_E_INVALIDFUNCTION);
             };
             let wanted = args[2] as usize;
-            let chunk: Vec<u8> = {
-                let data = source.borrow();
-                let end = (pos + wanted).min(data.len());
-                if pos < end {
-                    data[pos..end].to_vec()
-                } else {
-                    Vec::new()
-                }
-            };
+            let chunk = source.read(ctx, memory, pos, wanted);
             if let Some(stream) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.get_mut(&args[0]) {
                 stream.pos += chunk.len() as u64;
             }
@@ -897,7 +1070,7 @@ pub fn dispatch(
                 .get::<StorageState>()
                 .streams
                 .get(&args[0])
-                .map(|s| (s.data.borrow().len(), s.name.clone()));
+                .map(|s| (s.data.len(), s.name.clone()));
             let Some((size, element)) = entry else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
@@ -925,12 +1098,11 @@ pub fn dispatch(
             let Some((data, pos, element)) = entry else {
                 return ok(STG_E_INVALIDFUNCTION);
             };
+            // (A clone shares the bytes, an HGLOBAL too, #672.)
             let clone = new_stream(ctx, memory, data, &element);
-            if let Some(stream) = ctx.shared.borrow_mut().ext.get_mut::<StorageState>().streams.get_mut(&clone) {
-                stream.pos = pos;
-            }
-            out(memory, args[1], clone);
-            ok(S_OK)
+            set_stream_pos(ctx, clone, pos);
+            let _ = memory.write_ptr(args[1], u64::from(clone));
+            ok(if clone == 0 { E_OUTOFMEMORY } else { S_OK })
         }
         _ => None,
     }
@@ -1163,10 +1335,10 @@ mod leaf_tests {
         m.write_bytes(global, &[7; 42]).unwrap();
         assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateStreamOnHGlobal", &[global, 0, 0x100]), 0);
         let stream = m.read_u32(0x100).unwrap();
-        assert_eq!(super::stream_bytes(&ctx, stream), Some(vec![7; 42]));
+        assert_eq!(super::stream_bytes(&ctx, &mut m, stream), Some(vec![7; 42]));
         assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateILockBytesOnHGlobal", &[global, 0, 0x104]), 0);
         let bytes = m.read_u32(0x104).unwrap();
-        let length = ctx.shared.borrow().ext.get::<super::StorageState>().lockbytes.get(&bytes).map(|(b, _)| b.borrow().len());
+        let length = ctx.shared.borrow().ext.get::<super::StorageState>().lockbytes.get(&bytes).map(|l| l.data.len());
         assert_eq!(length, Some(42));
 
         // #661: over a GMEM_MOVEABLE block (most programs' kind) the
@@ -1178,7 +1350,7 @@ mod leaf_tests {
         call32(&ctx, &mut m, "KERNEL32.dll", "GlobalUnlock", &[moveable]);
         assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateStreamOnHGlobal", &[moveable, 0, 0x108]), 0);
         let stream = m.read_u32(0x108).unwrap();
-        assert_eq!(super::stream_bytes(&ctx, stream), Some(b"GIF89".to_vec()));
+        assert_eq!(super::stream_bytes(&ctx, &mut m, stream), Some(b"GIF89".to_vec()));
     }
 
     #[test]
@@ -1219,5 +1391,267 @@ mod leaf_tests {
         assert_eq!(registry::activation_factory(&ctx, &mut memory, class, 0x200, 0x300), Some(0));
         assert_eq!(registry::activation_factory(&ctx, &mut memory, "Windows.Nothing", 0x200, 0x300), None);
         assert_ne!(m.read_u64(0x300), Some(0));
+    }
+}
+
+/// Streams and lock bytes on a program's HGLOBAL (#672), for 32- and
+/// 64-bit programs, as ole32's hglobalstream and memlockbytes keep them.
+#[cfg(test)]
+mod hglobal_tests {
+    #[allow(unused_imports)]
+    use crate::platform as std;
+    #[allow(unused_imports)]
+    use crate::platform::prelude::*;
+    use crate::kernel::pe::ImportName;
+    use crate::kernel::syscall::Args;
+    use crate::win32::nt6::testing::{call32, x64, x86, Sparse};
+    use crate::win32::{ApiContext, GuestMemory};
+
+    const S_OK: u64 = 0;
+    const E_INVALIDARG: u64 = 0x8007_0057;
+    const OUT: u64 = 0x100;
+    const COUNT: u64 = 0x180;
+    const BUFFER: u64 = 0x200;
+
+    /// Both kinds of program: its context and memory, and whether it is
+    /// 64-bit.
+    fn programs() -> [(ApiContext, Sparse, bool); 2] {
+        let (a, b) = x86();
+        let (c, d) = x64();
+        [(a, b, false), (c, d, true)]
+    }
+
+    /// `name` called as the program makes the call: a 32-bit one with its
+    /// 64-bit values by value as two halves on the stack.
+    fn call(ctx: &ApiContext, m: &mut Sparse, x64: bool, dll: &str, name: &str, args: &[u64]) -> u64 {
+        if x64 {
+            let outcome = crate::win32::x64::call(ctx, m, dll, &ImportName::ByName(name.into()), &Args::new(args.to_vec(), true), 0);
+            return outcome.unwrap_or_else(|| panic!("{name}: not handled")).value.into();
+        }
+        let split: &[usize] = match name {
+            "Stm_Seek" | "Stm_SetSize" | "Lkb_SetSize" | "Lkb_ReadAt" | "Lkb_WriteAt" => &[1],
+            _ => &[],
+        };
+        let mut narrow = Vec::new();
+        for (index, &value) in args.iter().enumerate() {
+            narrow.push(value as u32);
+            if split.contains(&index) {
+                narrow.push((value >> 32) as u32);
+            }
+        }
+        call32(ctx, m, dll, name, &narrow)
+    }
+
+    fn k32(ctx: &ApiContext, m: &mut Sparse, x64: bool, name: &str, args: &[u64]) -> u64 {
+        call(ctx, m, x64, "KERNEL32.dll", name, args)
+    }
+
+    fn ole(ctx: &ApiContext, m: &mut Sparse, x64: bool, name: &str, args: &[u64]) -> u64 {
+        call(ctx, m, x64, "ole32.dll", name, args)
+    }
+
+    /// What a call put in OUT (a pointer, a handle).
+    fn out(m: &mut Sparse) -> u64 {
+        m.read_ptr(OUT as u32).unwrap()
+    }
+
+    /// The HGLOBAL a stream (or lock bytes) lives in.
+    fn hglobal(ctx: &ApiContext, m: &mut Sparse, x64: bool, of: &str, object: u64) -> u64 {
+        m.write_ptr(OUT as u32, 0xDEAD_BEEF_DEAD_BEEF & if x64 { u64::MAX } else { 0xFFFF_FFFF }).unwrap();
+        assert_eq!(ole(ctx, m, x64, of, &[object, OUT]), S_OK, "{of}");
+        out(m)
+    }
+
+    /// A block's bytes, through GlobalLock.
+    fn block(ctx: &ApiContext, m: &mut Sparse, x64: bool, handle: u64) -> Vec<u8> {
+        let size = k32(ctx, m, x64, "GlobalSize", &[handle]);
+        let data = k32(ctx, m, x64, "GlobalLock", &[handle]);
+        let bytes = m.read_bytes(data as u32, size as usize).unwrap();
+        k32(ctx, m, x64, "GlobalUnlock", &[handle]);
+        bytes
+    }
+
+    fn write(ctx: &ApiContext, m: &mut Sparse, x64: bool, stream: u64, bytes: &[u8]) -> u64 {
+        m.write_bytes(BUFFER as u32, bytes).unwrap();
+        ole(ctx, m, x64, "Stm_Write", &[stream, BUFFER, bytes.len() as u64, COUNT])
+    }
+
+    fn read(ctx: &ApiContext, m: &mut Sparse, x64: bool, stream: u64, len: u64) -> (u64, Vec<u8>) {
+        let hr = ole(ctx, m, x64, "Stm_Read", &[stream, BUFFER, len, COUNT]);
+        let count = m.read_u32(COUNT as u32).unwrap();
+        (hr, m.read_bytes(BUFFER as u32, count as usize).unwrap())
+    }
+
+    fn seek(ctx: &ApiContext, m: &mut Sparse, x64: bool, stream: u64, to: i64, origin: u64) {
+        assert_eq!(ole(ctx, m, x64, "Stm_Seek", &[stream, to as u64, origin, 0]), S_OK);
+    }
+
+    #[test]
+    fn a_stream_lives_in_the_programs_hglobal_and_gives_the_same_handle_back() {
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            // A moveable block of the program's with "abcd".
+            let handle = k32(ctx, m, x64, "GlobalAlloc", &[0x2, 4]);
+            let data = k32(ctx, m, x64, "GlobalLock", &[handle]);
+            m.write_bytes(data as u32, b"abcd").unwrap();
+            k32(ctx, m, x64, "GlobalUnlock", &[handle]);
+            assert_eq!(ole(ctx, m, x64, "CreateStreamOnHGlobal", &[handle, 1, OUT]), S_OK);
+            let stream = out(m);
+
+            // The same handle each time, not a new copy (which leaked).
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromStream", stream), handle, "x64 {x64}");
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromStream", stream), handle);
+
+            // What the stream writes is in the block ...
+            assert_eq!(write(ctx, m, x64, stream, b"XY"), S_OK);
+            assert_eq!(block(ctx, m, x64, handle), b"XYcd");
+            // ... and what the program writes in the block, the stream reads.
+            let data = k32(ctx, m, x64, "GlobalLock", &[handle]);
+            m.write_bytes(data as u32 + 3, b"Q").unwrap();
+            k32(ctx, m, x64, "GlobalUnlock", &[handle]);
+            seek(ctx, m, x64, stream, 0, 0);
+            assert_eq!(read(ctx, m, x64, stream, 4), (S_OK, b"XYcQ".to_vec()));
+
+            // Writing past its end grows the block (GlobalReAlloc): the
+            // same handle, the bytes kept.
+            seek(ctx, m, x64, stream, 0, 2);
+            assert_eq!(write(ctx, m, x64, stream, b"123456"), S_OK);
+            assert_eq!(m.read_u32(COUNT as u32), Some(6));
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromStream", stream), handle);
+            assert_eq!(block(ctx, m, x64, handle), b"XYcQ123456");
+            // A read past its end: what there is, S_OK (as ole32's).
+            seek(ctx, m, x64, stream, 8, 0);
+            assert_eq!(read(ctx, m, x64, stream, 10), (S_OK, b"56".to_vec()));
+
+            // SetSize resizes the block.
+            assert_eq!(ole(ctx, m, x64, "Stm_SetSize", &[stream, 2]), S_OK);
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[handle]), 2);
+            assert_eq!(ole(ctx, m, x64, "Stm_SetSize", &[stream, 1 << 32]), 0x8003_0001, "past 4 GiB");
+
+            // A clone shares the block; the last Release frees it
+            // (fDeleteOnRelease), not the first.
+            assert_eq!(ole(ctx, m, x64, "Stm_Clone", &[stream, OUT]), S_OK);
+            let clone = out(m);
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromStream", clone), handle);
+            seek(ctx, m, x64, clone, 0, 2);
+            assert_eq!(write(ctx, m, x64, clone, b"!"), S_OK);
+            assert_eq!(block(ctx, m, x64, handle), b"XY!");
+            assert_eq!(ole(ctx, m, x64, "Stm_AddRef", &[stream]), 2);
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 1);
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[handle]), 3, "still the clone's");
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[clone]), 0);
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[handle]), 0, "freed");
+            assert!(ctx.shared.borrow().heap.moveable(handle as u32).is_none(), "the handle freed too");
+        }
+    }
+
+    #[test]
+    fn a_stream_on_no_hglobal_makes_a_moveable_block_the_program_keeps() {
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            // CreateStreamOnHGlobal(NULL, FALSE, &stream): a moveable block
+            // of 0 bytes, the stream's.
+            assert_eq!(ole(ctx, m, x64, "CreateStreamOnHGlobal", &[0, 0, OUT]), S_OK);
+            let stream = out(m);
+            let handle = hglobal(ctx, m, x64, "GetHGlobalFromStream", stream);
+            assert!(ctx.shared.borrow().heap.moveable(handle as u32).is_some(), "x64 {x64}: a moveable block");
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[handle]), 0);
+            assert_eq!(write(ctx, m, x64, stream, b"hello"), S_OK);
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromStream", stream), handle, "the same handle as it grows");
+            assert_ne!(k32(ctx, m, x64, "GlobalLock", &[handle]), handle, "its data is not at its handle");
+            k32(ctx, m, x64, "GlobalUnlock", &[handle]);
+            assert_eq!(block(ctx, m, x64, handle), b"hello");
+            // Not fDeleteOnRelease: the block outlives the stream, the
+            // program frees it.
+            assert_eq!(ole(ctx, m, x64, "Stm_Release", &[stream]), 0);
+            assert_eq!(block(ctx, m, x64, handle), b"hello");
+            assert_eq!(k32(ctx, m, x64, "GlobalFree", &[handle]), 0);
+
+            // A fixed block (the documentation asks for a moveable one;
+            // programs give fixed ones too) grows by moving: the stream
+            // keeps the new block, with the bytes.
+            let fixed = k32(ctx, m, x64, "GlobalAlloc", &[0, 2]);
+            m.write_bytes(fixed as u32, b"ok").unwrap();
+            assert_eq!(ole(ctx, m, x64, "CreateStreamOnHGlobal", &[fixed, 0, OUT]), S_OK);
+            let stream = out(m);
+            seek(ctx, m, x64, stream, 0, 2);
+            assert_eq!(write(ctx, m, x64, stream, &[b'.'; 100]), S_OK);
+            let grown = hglobal(ctx, m, x64, "GetHGlobalFromStream", stream);
+            assert_eq!(&block(ctx, m, x64, grown)[..4], b"ok..");
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[grown]), 102);
+        }
+    }
+
+    #[test]
+    fn get_hglobal_from_stream_refuses_what_is_on_no_hglobal() {
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            // A storage's stream is in no HGLOBAL.
+            assert_eq!(ole(ctx, m, x64, "StgCreateDocfile", &[0, 0x1012, 0, OUT]), S_OK);
+            let storage = out(m);
+            m.write_bytes(BUFFER as u32, &crate::win32::nt6::testing::wide("S")).unwrap();
+            assert_eq!(ole(ctx, m, x64, "Stg_CreateStream", &[storage, BUFFER, 0x1012, 0, 0, OUT]), S_OK);
+            let stream = out(m);
+            m.write_ptr(OUT as u32, 0x77).unwrap();
+            assert_eq!(ole(ctx, m, x64, "GetHGlobalFromStream", &[stream, OUT]), E_INVALIDARG, "x64 {x64}");
+            assert_eq!(out(m), 0);
+            assert_eq!(ole(ctx, m, x64, "GetHGlobalFromStream", &[0x5000, OUT]), E_INVALIDARG, "no stream");
+            assert_eq!(ole(ctx, m, x64, "CreateStreamOnHGlobal", &[0, 1, 0]), E_INVALIDARG, "nowhere to put it");
+            assert_eq!(ole(ctx, m, x64, "CreateStreamOnHGlobal", &[0, 1, OUT]), S_OK);
+            let stream = out(m);
+            assert_eq!(ole(ctx, m, x64, "GetHGlobalFromStream", &[stream, 0]), E_INVALIDARG, "nowhere to put the handle");
+        }
+    }
+
+    #[test]
+    fn lock_bytes_live_in_the_hglobal_too() {
+        for (ctx, mut m, x64) in programs() {
+            let ctx = &ctx;
+            let m = &mut m;
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[0, 1, OUT]), S_OK);
+            let lockbytes = out(m);
+            let handle = hglobal(ctx, m, x64, "GetHGlobalFromILockBytes", lockbytes);
+            assert!(ctx.shared.borrow().heap.moveable(handle as u32).is_some(), "x64 {x64}: a moveable block");
+            // WriteAt past its end grows the block; ReadAt reads it.
+            m.write_bytes(BUFFER as u32, b"zz").unwrap();
+            assert_eq!(ole(ctx, m, x64, "Lkb_WriteAt", &[lockbytes, 4, BUFFER, 2, COUNT]), S_OK);
+            assert_eq!(m.read_u32(COUNT as u32), Some(2));
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromILockBytes", lockbytes), handle);
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[handle]), 6);
+            assert_eq!(&block(ctx, m, x64, handle)[4..], b"zz");
+            let data = k32(ctx, m, x64, "GlobalLock", &[handle]);
+            m.write_bytes(data as u32, b"ab").unwrap();
+            k32(ctx, m, x64, "GlobalUnlock", &[handle]);
+            assert_eq!(ole(ctx, m, x64, "Lkb_ReadAt", &[lockbytes, 0, BUFFER, 10, COUNT]), S_OK);
+            assert_eq!(m.read_u32(COUNT as u32), Some(6));
+            assert_eq!(&m.read_bytes(BUFFER as u32, 2).unwrap(), b"ab");
+            assert_eq!(ole(ctx, m, x64, "Lkb_SetSize", &[lockbytes, 3]), S_OK);
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[handle]), 3);
+            // A QueryInterface counts; the last Release frees the block.
+            assert_eq!(ole(ctx, m, x64, "Lkb_QueryInterface", &[lockbytes, BUFFER, OUT]), S_OK);
+            assert_eq!(out(m), lockbytes);
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 1);
+            assert_eq!(k32(ctx, m, x64, "GlobalSize", &[handle]), 3);
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
+            assert!(ctx.shared.borrow().heap.moveable(handle as u32).is_none(), "freed");
+
+            // Over the program's block: its bytes, its handle back.
+            let given = k32(ctx, m, x64, "GlobalAlloc", &[0x2, 3]);
+            let data = k32(ctx, m, x64, "GlobalLock", &[given]);
+            m.write_bytes(data as u32, b"xyz").unwrap();
+            k32(ctx, m, x64, "GlobalUnlock", &[given]);
+            assert_eq!(ole(ctx, m, x64, "CreateILockBytesOnHGlobal", &[given, 0, OUT]), S_OK);
+            let lockbytes = out(m);
+            assert_eq!(hglobal(ctx, m, x64, "GetHGlobalFromILockBytes", lockbytes), given);
+            assert_eq!(ole(ctx, m, x64, "Lkb_ReadAt", &[lockbytes, 1, BUFFER, 10, COUNT]), S_OK);
+            let count = m.read_u32(COUNT as u32).unwrap();
+            assert_eq!(m.read_bytes(BUFFER as u32, count as usize).unwrap(), b"yz");
+            assert_eq!(ole(ctx, m, x64, "Lkb_Release", &[lockbytes]), 0);
+            assert_eq!(block(ctx, m, x64, given), b"xyz", "not fDeleteOnRelease: the program's still");
+        }
     }
 }
