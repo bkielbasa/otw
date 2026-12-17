@@ -50,6 +50,13 @@
  * The same on lock bytes of the program's own (through their WriteAt,
  * ReadAt, SetSize and Stat).
  *
+ * #684: ELEM.DOC made with StgCreateDocfile: its elements enumerated
+ * (IEnumSTATSTG Next, Skip, Reset, Clone) in Windows' order with their
+ * types, sizes, CLSIDs, state bits and times; names found in any case;
+ * elements renamed, moved and copied to another storage (MoveElementTo)
+ * and destroyed; opened again, the state bits and times are there; a
+ * sub-storage after its root's last Release is reverted.
+ *
  * Exit code: the number of failed checks (0: all as on Windows). */
 #define COBJMACROS
 #include <windows.h>
@@ -1150,6 +1157,170 @@ static void storage_on_own_lock_bytes(void) {
     free(bytes.data);
 }
 
+/* ── #684: elements enumerated, names as Windows compares them, state
+ * bits and times kept, elements moved, a sub-storage reverted ───────── */
+
+static const FILETIME made_at = {0x2C5DE000, 0x01BC1A8E};   /* 1997 */
+static const FILETIME changed_at = {0x6F0A4800, 0x01CCF5B0}; /* 2012 */
+
+/* Each element of `storage` as "name:type:size" (a storage's size its
+ * state bits, its times and CLSID checked against Objects'), in the order
+ * the enumerator gives them, into `out`. */
+static void list_elements(IStorage *storage, char *out, size_t size, int *objects_ok) {
+    IEnumSTATSTG *elements = NULL;
+    out[0] = 0;
+    if (IStorage_EnumElements(storage, 0, NULL, 0, &elements) != S_OK || !elements) {
+        snprintf(out, size, "(EnumElements failed)");
+        return;
+    }
+    STATSTG stat;
+    ULONG got = 0;
+    while (IEnumSTATSTG_Next(elements, 1, &stat, &got) == S_OK && got == 1) {
+        char name[64];
+        WideCharToMultiByte(CP_ACP, 0, stat.pwcsName, -1, name, sizeof name, NULL, NULL);
+        size_t used = strlen(out);
+        snprintf(out + used, size - used, "%s%s:%lu:%lu", used ? " " : "", name, stat.type,
+                 stat.type == STGTY_STREAM ? stat.cbSize.LowPart : stat.grfStateBits);
+        if (objects_ok && lstrcmpW(stat.pwcsName, L"Objects") == 0)
+            *objects_ok = IsEqualCLSID(&stat.clsid, &doc_class) && CompareFileTime(&stat.ctime, &made_at) == 0 &&
+                          CompareFileTime(&stat.mtime, &changed_at) == 0;
+        CoTaskMemFree(stat.pwcsName);
+    }
+    IEnumSTATSTG_Release(elements);
+}
+
+static void storage_elements(void) {
+    WCHAR path[MAX_PATH];
+    GetFullPathNameW(L"ELEM.DOC", MAX_PATH, path, NULL);
+    IStorage *root = NULL;
+    HRESULT hr = StgCreateDocfile(path, STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, &root);
+    CHECK(hr == S_OK && root, "StgCreateDocfile(ELEM.DOC): %#lx", (unsigned long)hr);
+    if (!root)
+        return;
+    IStream *stream = NULL;
+    ULONG n = 0;
+    static char data[5000];
+    for (int i = 0; i < 5000; i++)
+        data[i] = (char)(i * 7);
+    IStorage_CreateStream(root, L"Contents", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    if (stream) {
+        IStream_Write(stream, "OTW compound doc", 16, &n);
+        IStream_Release(stream);
+    }
+    stream = NULL;
+    IStorage_CreateStream(root, L"Zeta", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    if (stream) {
+        IStream_Write(stream, data, sizeof data, &n);
+        IStream_Release(stream);
+    }
+    IStorage *objects = NULL;
+    IStorage_CreateStorage(root, L"Objects", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &objects);
+    STATSTG stat;
+    memset(&stat, 0, sizeof stat);
+    if (objects) {
+        IStorage_Stat(objects, &stat, STATFLAG_NONAME);
+        WriteClassStg(objects, &doc_class);
+        IStorage_SetStateBits(objects, 0x5A5A0001, 0xFFFFFFFF);
+        IStorage_Release(objects);
+    }
+    printf("a new storage's times: %s\n", stat.ctime.dwHighDateTime && CompareFileTime(&stat.ctime, &stat.mtime) == 0 ? "now" : "none");
+    hr = IStorage_SetElementTimes(root, L"OBJECTS", &made_at, NULL, &changed_at);
+    printf("SetElementTimes(OBJECTS): %#lx\n", (unsigned long)hr);
+    CHECK(hr == S_OK, "SetElementTimes");
+
+    /* Names as Windows compares them: upper case. */
+    char buffer[32] = {0};
+    long got = read_stream(root, L"CONTENTS", buffer, sizeof buffer);
+    stream = NULL;
+    HRESULT again = IStorage_CreateStream(root, L"contents", STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    printf("OpenStream(CONTENTS): %ld bytes; CreateStream(contents): %#lx\n", got, (unsigned long)again);
+    CHECK(got == 16 && again == STG_E_FILEALREADYEXISTS, "names found in any case");
+
+    char listing[512];
+    int objects_ok = 0;
+    list_elements(root, listing, sizeof listing, &objects_ok);
+    printf("EnumElements: %s; Objects' class and times %s\n", listing, objects_ok ? "right" : "wrong");
+    CHECK(strcmp(listing, "Zeta:2:5000 Objects:1:1515847681 Contents:2:16") == 0 && objects_ok, "EnumElements");
+
+    /* Next of several, Skip, Reset, Clone. */
+    IEnumSTATSTG *elements = NULL, *clone = NULL;
+    STATSTG three[3];
+    ULONG fetched = 0;
+    HRESULT many = E_FAIL, skip = E_FAIL, next = E_FAIL;
+    IStorage_EnumElements(root, 0, NULL, 0, &elements);
+    if (elements) {
+        many = IEnumSTATSTG_Next(elements, 3, three, &fetched);
+        for (ULONG i = 0; i < fetched; i++)
+            CoTaskMemFree(three[i].pwcsName);
+        IEnumSTATSTG_Reset(elements);
+        skip = IEnumSTATSTG_Skip(elements, 1);
+        IEnumSTATSTG_Clone(elements, &clone);
+        IEnumSTATSTG_Release(elements);
+    }
+    ULONG after = 0;
+    if (clone) {
+        next = IEnumSTATSTG_Next(clone, 3, three, &after);
+        for (ULONG i = 0; i < after; i++)
+            CoTaskMemFree(three[i].pwcsName);
+        IEnumSTATSTG_Release(clone);
+    }
+    printf("Next(3): %#lx, %lu; Skip(1): %#lx; the clone's Next(3): %#lx, %lu, first %s\n", (unsigned long)many, fetched,
+           (unsigned long)skip, (unsigned long)next, after, after && three[0].type == STGTY_STORAGE ? "Objects" : "?");
+    CHECK(many == S_OK && fetched == 3 && skip == S_OK && next == S_FALSE && after == 2, "Next, Skip, Clone");
+
+    /* Rename, move, copy, destroy. */
+    IStorage *archive = NULL;
+    IStorage_CreateStorage(root, L"Archive", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &archive);
+    HRESULT renamed = IStorage_RenameElement(root, L"zeta", L"Renamed");
+    HRESULT moved = archive ? IStorage_MoveElementTo(root, L"Renamed", archive, L"Moved", STGMOVE_MOVE) : E_FAIL;
+    HRESULT copied = archive ? IStorage_MoveElementTo(root, L"Contents", archive, L"Contents copy", STGMOVE_COPY) : E_FAIL;
+    HRESULT taken = archive ? IStorage_MoveElementTo(root, L"Contents", archive, L"MOVED", STGMOVE_MOVE) : E_FAIL;
+    stream = NULL;
+    IStorage_CreateStream(root, L"Scratch", STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE, 0, 0, &stream);
+    if (stream)
+        IStream_Release(stream);
+    HRESULT destroyed = IStorage_DestroyElement(root, L"SCRATCH");
+    printf("RenameElement: %#lx, MoveElementTo: %#lx, copied: %#lx, onto a name taken: %#lx, DestroyElement: %#lx\n",
+           (unsigned long)renamed, (unsigned long)moved, (unsigned long)copied, (unsigned long)taken, (unsigned long)destroyed);
+    CHECK(renamed == S_OK && moved == S_OK && copied == S_OK && taken == STG_E_FILEALREADYEXISTS && destroyed == S_OK,
+          "rename, move, copy, destroy");
+    if (archive) {
+        list_elements(archive, listing, sizeof listing, NULL);
+        printf("Archive: %s\n", listing);
+        CHECK(strcmp(listing, "Moved:2:5000 Contents copy:2:16") == 0, "Archive's elements");
+        IStorage_Release(archive);
+    }
+    IStorage_SetStateBits(root, 0x80, 0xFF);
+    hr = IStorage_Commit(root, STGC_DEFAULT);
+    ULONG last = IStorage_Release(root);
+    printf("Commit: %#lx, Release %lu\n", (unsigned long)hr, last);
+
+    /* Opened again: what was kept; a sub-storage after its root's last
+     * Release answers STG_E_REVERTED. */
+    root = NULL;
+    hr = StgOpenStorage(path, NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &root);
+    if (!root) {
+        CHECK(0, "StgOpenStorage(ELEM.DOC): %#lx", (unsigned long)hr);
+        return;
+    }
+    objects_ok = 0;
+    list_elements(root, listing, sizeof listing, &objects_ok);
+    memset(&stat, 0, sizeof stat);
+    IStorage_Stat(root, &stat, STATFLAG_NONAME);
+    printf("ELEM.DOC opened: %s; Objects' class and times %s; the root's state bits %#lx\n", listing, objects_ok ? "right" : "wrong",
+           stat.grfStateBits);
+    CHECK(strcmp(listing, "Archive:1:0 Objects:1:1515847681 Contents:2:16") == 0 && objects_ok && stat.grfStateBits == 0x80,
+          "kept in the file");
+    objects = NULL;
+    IStorage_OpenStorage(root, L"objects", NULL, STGM_READ | STGM_SHARE_EXCLUSIVE, NULL, 0, &objects);
+    IStorage_Release(root);
+    HRESULT reverted = objects ? IStorage_Stat(objects, &stat, STATFLAG_NONAME) : E_FAIL;
+    printf("a sub-storage after its root's Release: %#lx\n", (unsigned long)reverted);
+    CHECK(reverted == STG_E_REVERTED, "reverted");
+    if (objects)
+        IStorage_Release(objects);
+}
+
 int main(void) {
     OleInitialize(NULL);
     printf("pointer size %u\n", (unsigned)sizeof(void *));
@@ -1161,6 +1332,7 @@ int main(void) {
     hglobal_streams();
     storages_on_lock_bytes();
     storage_on_own_lock_bytes();
+    storage_elements();
     printf("result: %d failed\n", failures);
     OleUninitialize();
     return failures;

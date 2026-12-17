@@ -26,7 +26,11 @@
 //! (streams, a sub-storage with a CLSID), commits it, writes the block to
 //! STG.DOC and opens that with StgOpenStorage, opens a copy of the block
 //! with StgOpenStorageOnILockBytes, counts the storage's and lock bytes'
-//! references, and does the same on lock bytes of its own. Exit code: the
+//! references, and does the same on lock bytes of its own; (#684) makes
+//! ELEM.DOC, enumerates its elements with their types, sizes, CLSIDs,
+//! state bits and times, finds names in any case, renames, moves, copies
+//! and destroys elements, opens it again to find what was kept, and sees
+//! a sub-storage reverted after its root's last Release. Exit code: the
 //! number of failed checks.
 
 const OLEPIC_EXE: &[u8] = include_bytes!("../binaries/guests/OLEPIC.EXE");
@@ -108,6 +112,17 @@ fn float_results_and_loaded_pictures_as_on_windows() {
             "a copy of the block: Contents 16 bytes right, Objects 0, Data 5000 bytes right, its class right".to_string(),
             "StgCreateDocfileOnILockBytes(the program's): 0, written through WriteAt yes, a compound file yes, held yes, let go yes".to_string(),
             "StgOpenStorageOnILockBytes(the program's): 0, read through ReadAt yes, Contents 16 bytes right".to_string(),
+            // #684
+            "a new storage's times: now".to_string(),
+            "SetElementTimes(OBJECTS): 0".to_string(),
+            "OpenStream(CONTENTS): 16 bytes; CreateStream(contents): 0x80030050".to_string(),
+            "EnumElements: Zeta:2:5000 Objects:1:1515847681 Contents:2:16; Objects' class and times right".to_string(),
+            "Next(3): 0, 3; Skip(1): 0; the clone's Next(3): 0x1, 2, first Objects".to_string(),
+            "RenameElement: 0, MoveElementTo: 0, copied: 0, onto a name taken: 0x80030050, DestroyElement: 0".to_string(),
+            "Archive: Moved:2:5000 Contents copy:2:16".to_string(),
+            "Commit: 0, Release 0".to_string(),
+            "ELEM.DOC opened: Archive:1:0 Objects:1:1515847681 Contents:2:16; Objects' class and times right; the root's state bits 0x80".to_string(),
+            "a sub-storage after its root's Release: 0x80030102".to_string(),
             "result: 0 failed".to_string(),
         ] {
             assert!(stdout.contains(&line), "{exe}: {line:?} not in\n{stdout}");
