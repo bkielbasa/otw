@@ -59,8 +59,8 @@ pub fn start(memory: &mut dyn GuestMemory) -> Option<Start> {
     Some(Start { sp: u64::from(sp), end })
 }
 
-/// Go on in `function` with `args` (at most five on x86 and x64, eight on
-/// ARM64), passed as the program's calling convention passes them, with
+/// Go on in `function` with `args` (at most five on x64, eight on x86 and
+/// ARM64: a 32-bit sink's method takes a GUID by value in four words), passed as the program's calling convention passes them, with
 /// `back` as its return address. False where the runner cannot say where
 /// the thread is.
 pub fn enter(memory: &mut dyn GuestMemory, start: Start, function: u64, args: &[u64], back: u64) -> bool {
@@ -100,7 +100,7 @@ pub fn enter(memory: &mut dyn GuestMemory, start: Start, function: u64, args: &[
         if memory.write_u32(esp, back as u32).is_none() {
             return false;
         }
-        for (i, &value) in args.iter().enumerate().take(5) {
+        for (i, &value) in args.iter().enumerate().take(8) {
             let _ = memory.write_u32(esp + 4 + 4 * i as u32, value as u32);
         }
         memory.request_resume(crate::win32::Resume { esp, ebp: 0, eip: function as u32, regs: None });

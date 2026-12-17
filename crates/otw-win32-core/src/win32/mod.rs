@@ -1411,6 +1411,7 @@ impl SharedState {
         self.last_error = 0;
         // The leaves' state that goes with the program (WinSock's).
         dlls::registry::reset_for_process(self);
+        self.ext.reset::<netcfg::watch::Watch>();
         self.tls_slots = vec![None; 64];
         self.crt = CrtGlobals::default();
         self.heap.reset();
@@ -1775,6 +1776,7 @@ pub fn entry_points() -> Vec<(String, String)> {
     entries.push(("KERNEL32.dll".to_owned(), "OTW_ServiceMainStart".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_WaveCallbacks".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_IpChangeCallbacks".to_owned()));
+    entries.push(("KERNEL32.dll".to_owned(), netcfg::watch::THREAD.to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), "OTW_CtrlRoutine".to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), workers::TIMER_THREAD.to_owned()));
     entries.push(("KERNEL32.dll".to_owned(), workers::POOL_CALL.to_owned()));

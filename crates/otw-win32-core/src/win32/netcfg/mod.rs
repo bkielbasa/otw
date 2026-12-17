@@ -27,6 +27,8 @@ pub mod hosts;
 pub mod ncsi;
 pub mod proxy;
 pub mod resolver;
+pub mod status;
+pub mod watch;
 
 pub const TCPIP: &str = r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters";
 pub const COMPUTER_NAME: &str = r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName";
