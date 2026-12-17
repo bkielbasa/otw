@@ -157,7 +157,18 @@ fn test_process_drive() -> &'static std::path::Path {
 /// Make sure drive C: has the folders every Windows installation has.
 pub fn prepare_drive() {
     let root = drive_root();
-    for folder in ["WINDOWS/SYSTEM", "WINDOWS/TEMP", "WINDOWS/Desktop", "WINDOWS/Start Menu/Programs"] {
+    // (With the legacy user's application data folders, which its
+    // programs find in APPDATA, LOCALAPPDATA and ProgramData and make
+    // their own folders in, as on Windows where they always exist: #653.)
+    for folder in [
+        "WINDOWS/SYSTEM",
+        "WINDOWS/TEMP",
+        "WINDOWS/Desktop",
+        "WINDOWS/Start Menu/Programs",
+        "WINDOWS/Application Data",
+        "WINDOWS/Local Settings/Application Data",
+        "WINDOWS/All Users/Application Data",
+    ] {
         let _ = std::fs::create_dir_all(root.join(folder));
     }
     // Windows programs that programs run: OTW carries them out itself

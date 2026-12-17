@@ -20,10 +20,43 @@ pub struct State {
     completed: bool,
 }
 
+/// Which environment a process gets, as the Windows it is told it runs
+/// on sets it up (#653).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// A 32-bit program told Windows 95: Windows 95's variables (and a
+    /// user's own name and folders, for a user with a profile).
+    Windows95,
+    /// A 32-bit program for Windows NT, under WOW64 (`unicode::needs_nt`).
+    Wow64,
+    /// A 64-bit program.
+    X64,
+}
+
+impl Kind {
+    fn of(shared: &crate::win32::SharedState) -> Self {
+        if shared.x64 {
+            Kind::X64
+        } else if shared.needs_nt {
+            Kind::Wow64
+        } else {
+            Kind::Windows95
+        }
+    }
+}
+
 /// `processors`: what the process is told of (`SharedState::processors`),
 /// also as `NUMBER_OF_PROCESSORS` (#435).
-fn defaults(x64: bool, token: &crate::win32::security::Token, processors: u32) -> Vec<(String, String)> {
-    let mut vars: Vec<(&str, &str)> = vec![
+///
+/// A program for Windows NT, 32-bit or 64-bit, has all of Windows 10's
+/// variables, its user's folders among them (`APPDATA`, `LOCALAPPDATA`,
+/// `USERPROFILE`, ...): the legacy user's are its Windows 95 folders in
+/// `C:\WINDOWS`, the ones the shell folders (SHGetFolderPath) name too.
+/// Before #653 only a 64-bit process had them, and 32-bit IrfanView,
+/// finding no `APPDATA`, kept its settings in `\IrfanView`, which did not
+/// exist.
+fn defaults(kind: Kind, token: &crate::win32::security::Token, processors: u32) -> Vec<(String, String)> {
+    let mut vars: Vec<(String, String)> = [
         ("COMSPEC", "C:\\WINDOWS\\SYSTEM\\CMD.EXE"),
         ("PATH", "C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND"),
         ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
@@ -31,33 +64,36 @@ fn defaults(x64: bool, token: &crate::win32::security::Token, processors: u32) -
         ("TEMP", "C:\\WINDOWS\\TEMP"),
         ("TMP", "C:\\WINDOWS\\TEMP"),
         ("windir", "C:\\WINDOWS"),
-    ];
-    if x64 {
-        vars.extend([
-            ("ALLUSERSPROFILE", "C:\\WINDOWS\\All Users"),
-            ("APPDATA", "C:\\WINDOWS\\Application Data"),
-            ("COMPUTERNAME", "OTW"),
-            ("HOMEDRIVE", "C:"),
-            ("HOMEPATH", "\\WINDOWS"),
-            ("LOCALAPPDATA", "C:\\WINDOWS\\Local Settings\\Application Data"),
-            ("OS", "Windows_NT"),
-            ("PROCESSOR_ARCHITECTURE", "AMD64"),
-            ("ProgramData", "C:\\WINDOWS\\All Users"),
-            ("ProgramFiles", "C:\\Program Files"),
-            ("ProgramFiles(x86)", "C:\\Program Files (x86)"),
-            ("ProgramW6432", "C:\\Program Files"),
-            ("CommonProgramFiles", "C:\\Program Files\\Common Files"),
-            ("CommonProgramFiles(x86)", "C:\\Program Files (x86)\\Common Files"),
-            ("CommonProgramW6432", "C:\\Program Files\\Common Files"),
-            ("SystemDrive", "C:"),
-            ("SystemRoot", "C:\\WINDOWS"),
-            ("USERNAME", "User"),
-            ("USERPROFILE", "C:\\WINDOWS"),
-        ]);
-    }
-    let mut vars: Vec<(String, String)> = vars.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    if x64 {
-        vars.push(("NUMBER_OF_PROCESSORS".to_string(), processors.clamp(1, 64).to_string()));
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    if kind != Kind::Windows95 {
+        // The legacy user's folders (a user with a profile has their own,
+        // below).
+        let f = crate::win32::security::profile::Folders::legacy();
+        let common = crate::win32::security::profile::LEGACY_COMMON_APPDATA;
+        let all_users = crate::win32::security::profile::LEGACY_ALL_USERS;
+        for (name, value) in [
+            ("ALLUSERSPROFILE", all_users.to_string()),
+            ("APPDATA", f.roaming.clone()),
+            ("COMPUTERNAME", crate::win32::security::token::COMPUTER.to_string()),
+            ("HOMEDRIVE", "C:".to_string()),
+            ("HOMEPATH", f.profile.trim_start_matches("C:").to_string()),
+            ("LOCALAPPDATA", f.local.clone()),
+            ("NUMBER_OF_PROCESSORS", processors.clamp(1, 64).to_string()),
+            ("OS", "Windows_NT".to_string()),
+            ("ProgramData", common.to_string()),
+            ("SystemDrive", "C:".to_string()),
+            ("SystemRoot", "C:\\WINDOWS".to_string()),
+            ("USERDOMAIN", crate::win32::security::token::COMPUTER.to_string()),
+            ("USERNAME", "User".to_string()),
+            ("USERPROFILE", f.profile.clone()),
+        ] {
+            vars.push((name.to_string(), value));
+        }
+        program_files(&mut vars, kind == Kind::Wow64);
+        architecture(&mut vars, kind == Kind::Wow64);
     }
     // A user's own name and folders (the legacy user keeps Windows 95's).
     if let Some(user) = crate::win32::security::profile::environment(token) {
@@ -75,6 +111,19 @@ fn defaults(x64: bool, token: &crate::win32::security::Token, processors: u32) -
         }
     }
     vars
+}
+
+/// The processor variables 64-bit Windows gives a process: `AMD64` to a
+/// 64-bit one; `x86` to a 32-bit one under WOW64 (`wow64`), with the
+/// machine's own in `PROCESSOR_ARCHITEW6432`, whatever its parent had.
+fn architecture(vars: &mut Vec<(String, String)>, wow64: bool) {
+    vars.retain(|(k, _)| !k.eq_ignore_ascii_case("PROCESSOR_ARCHITECTURE") && !k.eq_ignore_ascii_case("PROCESSOR_ARCHITEW6432"));
+    if wow64 {
+        vars.push(("PROCESSOR_ARCHITECTURE".to_string(), "x86".to_string()));
+        vars.push(("PROCESSOR_ARCHITEW6432".to_string(), "AMD64".to_string()));
+    } else {
+        vars.push(("PROCESSOR_ARCHITECTURE".to_string(), "AMD64".to_string()));
+    }
 }
 
 /// A process in an AppContainer has `TEMP`, `TMP` and `LOCALAPPDATA` in
@@ -117,17 +166,18 @@ fn program_files(vars: &mut Vec<(String, String)>, wow64: bool) {
 }
 
 fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) -> R {
-    let (x64, token, processors, wow64, fresh, program) = {
+    let (kind, token, processors, fresh, program) = {
         let shared = ctx.shared.borrow();
         let fresh = shared.env.vars.is_none();
         let program = if fresh { String::from_utf8_lossy(&shared.program_path).into_owned() } else { String::new() };
-        (shared.x64, shared.token.clone(), shared.processors, !shared.x64 && shared.needs_nt, fresh, program)
+        (Kind::of(&shared), shared.token.clone(), shared.processors, fresh, program)
     };
+    let (x64, wow64) = (kind == Kind::X64, kind == Kind::Wow64);
     // A program started with no environment given (by the shell, as
     // Explorer starts one through ShellExecuteEx): the folders its App
     // Paths key names come first on PATH (#581).
     let first = fresh.then(|| {
-        let mut vars = defaults(x64, &token, processors);
+        let mut vars = defaults(kind, &token, processors);
         if !program.is_empty() {
             if let Some((_, path)) = vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("PATH")) {
                 *path = crate::win32::assoc::app_path_env(&program, path, &token.hkcu().join("\\"));
@@ -138,24 +188,28 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) ->
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.env;
     let given = state.vars.is_some();
-    let vars = state.vars.get_or_insert_with(|| first.unwrap_or_else(|| defaults(x64, &token, processors)));
+    let vars = state.vars.get_or_insert_with(|| first.unwrap_or_else(|| defaults(kind, &token, processors)));
     if !state.completed && (wow64 || (x64 && given && vars.iter().any(|(k, _)| k.eq_ignore_ascii_case("ProgramFiles")))) {
         // As 64-bit Windows sets them up for a 32-bit process, and back
         // for a 64-bit one a 32-bit process starts.
         program_files(vars, wow64);
     }
-    if x64 && given && !state.completed {
-        // A 64-bit program started from a 32-bit one (OTW's command
-        // prompt keeps Windows 95's variables) has the NT ones all the
-        // same, as every 64-bit process on Windows does: .NET's
-        // application host finds the runtime in %ProgramFiles%\dotnet.
-        let windows_95: Vec<String> = defaults(false, &token, processors).into_iter().map(|(k, _)| k).collect();
-        for (name, value) in defaults(true, &token, processors) {
+    if (x64 || wow64) && given && !state.completed {
+        // A program for Windows NT started from a Windows 95 one (OTW's
+        // command prompt keeps Windows 95's variables) has the NT ones
+        // all the same, as every process on Windows does: .NET's
+        // application host finds the runtime in %ProgramFiles%\dotnet,
+        // IrfanView its settings in %APPDATA% (#653).
+        let windows_95: Vec<String> = defaults(Kind::Windows95, &token, processors).into_iter().map(|(k, _)| k).collect();
+        for (name, value) in defaults(kind, &token, processors) {
             let nt_only = !windows_95.iter().any(|k| k.eq_ignore_ascii_case(&name));
             if nt_only && !vars.iter().any(|(k, _)| k.eq_ignore_ascii_case(&name)) {
                 vars.push((name, value));
             }
         }
+        // Its processor, whatever its parent's was (#535: a 64-bit
+        // command prompt a 32-bit program starts says AMD64).
+        architecture(vars, wow64);
     }
     state.completed = true;
     f(vars)
@@ -218,7 +272,7 @@ pub fn with_program_path(block: &mut Vec<String>, program: &str, hkcu: &str) {
 /// (a 64-bit program's): for the shell's own use, such as `%USERPROFILE%`
 /// typed in the Run dialog.
 pub fn for_user(token: &crate::win32::security::Token) -> Vec<(String, String)> {
-    defaults(true, token, 1)
+    defaults(Kind::X64, token, 1)
 }
 
 /// Replace `%NAME%` references with their values.
@@ -435,6 +489,91 @@ mod tests {
         ctx.shared.borrow_mut().token = alice;
         assert_eq!(get(&ctx, "TEMP").as_deref(), Some("C:\\Users\\Alice\\AppData\\Local\\Temp"));
         app_container::unregister(&package);
+    }
+
+    /// #653: 32-bit IrfanView (a program for Windows NT, under WOW64) of
+    /// the legacy user found no APPDATA and saved its settings to
+    /// `\\IrfanView`. Every program for Windows NT, 32-bit or 64-bit, has
+    /// the user's whole environment, its folders the ones SHGetFolderPath
+    /// names; only the processor and program files variables differ.
+    #[test]
+    fn a_program_for_windows_nt_has_the_users_whole_environment() {
+        use crate::win32::security::profile::special_folder;
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().needs_nt = true;
+            ctx.shared.borrow_mut().processors = 4;
+            let token = Token::legacy();
+            ctx.shared.borrow_mut().token = token.clone();
+            let get = |name: &str| get(&ctx, name);
+            for (name, csidl) in [("APPDATA", 0x1A), ("LOCALAPPDATA", 0x1C), ("ProgramData", 0x23), ("USERPROFILE", 0x28)] {
+                assert_eq!(get(name), special_folder(&token, csidl), "{name} (64-bit: {x64})");
+            }
+            assert_eq!(get("APPDATA").as_deref(), Some("C:\\WINDOWS\\Application Data"));
+            assert_eq!(get("LOCALAPPDATA").as_deref(), Some("C:\\WINDOWS\\Local Settings\\Application Data"));
+            assert_eq!(get("ProgramData").as_deref(), Some("C:\\WINDOWS\\All Users\\Application Data"));
+            assert_eq!(get("ALLUSERSPROFILE").as_deref(), Some("C:\\WINDOWS\\All Users"));
+            assert_eq!(get("USERPROFILE").as_deref(), Some("C:\\WINDOWS"));
+            assert_eq!(expand(&ctx, "%HOMEDRIVE%%HOMEPATH%"), "C:\\WINDOWS");
+            assert_eq!(get("TEMP").as_deref(), Some("C:\\WINDOWS\\TEMP"));
+            assert_eq!(get("USERNAME").as_deref(), Some("User"));
+            assert_eq!(get("USERDOMAIN").as_deref(), Some("OTW"));
+            assert_eq!(get("OS").as_deref(), Some("Windows_NT"));
+            assert_eq!(get("SystemRoot").as_deref(), Some("C:\\WINDOWS"));
+            assert_eq!(get("NUMBER_OF_PROCESSORS").as_deref(), Some("4"));
+            assert_eq!(get("PATHEXT").as_deref(), Some(".COM;.EXE;.BAT;.CMD"));
+            if x64 {
+                assert_eq!(get("PROCESSOR_ARCHITECTURE").as_deref(), Some("AMD64"));
+                assert_eq!(get("PROCESSOR_ARCHITEW6432"), None);
+                assert_eq!(get("ProgramFiles").as_deref(), Some("C:\\Program Files"));
+            } else {
+                assert_eq!(get("PROCESSOR_ARCHITECTURE").as_deref(), Some("x86"));
+                assert_eq!(get("PROCESSOR_ARCHITEW6432").as_deref(), Some("AMD64"));
+                assert_eq!(get("ProgramFiles").as_deref(), Some("C:\\Program Files (x86)"));
+            }
+        }
+        // A user with a profile: their own folders, 32-bit or not.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        ctx.shared.borrow_mut().token = Token::user("Alice", Sid::new(5, &[21, 1, 2, 3, 1000]), false, "C:\\Users\\Alice", false);
+        assert_eq!(get(&ctx, "APPDATA").as_deref(), Some("C:\\Users\\Alice\\AppData\\Roaming"));
+        assert_eq!(get(&ctx, "OS").as_deref(), Some("Windows_NT"));
+    }
+
+    /// A program for Windows NT given a Windows 95 program's environment
+    /// (OTW's command prompt's) gets the NT variables it lacks; each kind
+    /// gets its own processor variables whatever its parent had (#535: a
+    /// 64-bit command prompt started from a 32-bit one says AMD64).
+    #[test]
+    fn a_program_for_windows_nt_completes_what_it_was_given() {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string(), "TEMP=D:\\T".to_string()]);
+        assert_eq!(get(&ctx, "APPDATA").as_deref(), Some("C:\\WINDOWS\\Application Data"));
+        assert_eq!(get(&ctx, "TEMP").as_deref(), Some("D:\\T"), "what it was given stays");
+        assert_eq!(get(&ctx, "PROCESSOR_ARCHITECTURE").as_deref(), Some("x86"));
+        let wow64 = block(&ctx);
+        // Its block, given to a 64-bit program.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        set_all(&mut ctx.shared.borrow_mut().env, &wow64);
+        assert_eq!(get(&ctx, "PROCESSOR_ARCHITECTURE").as_deref(), Some("AMD64"));
+        assert_eq!(get(&ctx, "PROCESSOR_ARCHITEW6432"), None);
+        assert_eq!(get(&ctx, "ProgramFiles").as_deref(), Some("C:\\Program Files"));
+        assert_eq!(get(&ctx, "TEMP").as_deref(), Some("D:\\T"));
+        // And back to a 32-bit one.
+        let x64 = block(&ctx);
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        set_all(&mut ctx.shared.borrow_mut().env, &x64);
+        assert_eq!(get(&ctx, "PROCESSOR_ARCHITECTURE").as_deref(), Some("x86"));
+        assert_eq!(get(&ctx, "PROCESSOR_ARCHITEW6432").as_deref(), Some("AMD64"));
+        // A Windows 95 program keeps what it was given.
+        let ctx = ApiContext::default();
+        set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string()]);
+        assert_eq!(get(&ctx, "APPDATA"), None);
+        assert_eq!(get(&ctx, "PROCESSOR_ARCHITECTURE"), None);
     }
 
     #[test]

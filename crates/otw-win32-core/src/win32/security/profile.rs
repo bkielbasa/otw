@@ -19,6 +19,13 @@ pub const COMMON_START_MENU: &str = "C:\\ProgramData\\Microsoft\\Windows\\Start 
 pub const COMMON_PROGRAMS: &str = "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs";
 pub const COMMON_DESKTOP: &str = "C:\\Users\\Public\\Desktop";
 pub const COMMON_DOCUMENTS: &str = "C:\\Users\\Public\\Documents";
+/// The legacy user's all-users folder (`ALLUSERSPROFILE`), as Windows
+/// 2000 and XP keep it beside the profiles.
+pub const LEGACY_ALL_USERS: &str = "C:\\WINDOWS\\All Users";
+/// The legacy user's machine-wide application data (CSIDL_COMMON_APPDATA,
+/// `ProgramData`): `All Users\Application Data`, as on Windows XP, apart
+/// from the user's own `Application Data` (#653).
+pub const LEGACY_COMMON_APPDATA: &str = "C:\\WINDOWS\\All Users\\Application Data";
 
 /// A user's folders (guest paths).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,7 +195,11 @@ fn legacy_special_folder(csidl: u32) -> Option<&'static str> {
         0x05 | 0x0C | 0x2E | 0x27 | 0x0D | 0x0E => "C:\\My Documents",
         0x07 | 0x18 => "C:\\WINDOWS\\Start Menu\\Programs\\StartUp",
         0x0B | 0x16 => "C:\\WINDOWS\\Start Menu",
-        0x1A | 0x1C | 0x23 => "C:\\WINDOWS\\Application Data",
+        // The user's own (`APPDATA`, `LOCALAPPDATA`) and everyone's
+        // (`ProgramData`), as the environment names them (#653).
+        0x1A => "C:\\WINDOWS\\Application Data",
+        0x1C => "C:\\WINDOWS\\Local Settings\\Application Data",
+        0x23 => LEGACY_COMMON_APPDATA,
         0x06 => "C:\\WINDOWS\\Favorites",
         0x08 => "C:\\WINDOWS\\Recent",
         0x09 => "C:\\WINDOWS\\SendTo",
@@ -323,6 +334,11 @@ mod tests {
         assert_eq!(special_folder(&legacy, 0x10).unwrap(), "C:\\WINDOWS\\Desktop");
         assert_eq!(special_folder(&legacy, 0x17).unwrap(), "C:\\WINDOWS\\Start Menu\\Programs");
         assert_eq!(special_folder(&legacy, 0x05).unwrap(), "C:\\My Documents");
+        // #653: the user's own application data, local and roaming, apart
+        // from everyone's, as the environment names them.
+        assert_eq!(special_folder(&legacy, 0x1A).unwrap(), "C:\\WINDOWS\\Application Data");
+        assert_eq!(special_folder(&legacy, 0x1C).unwrap(), Folders::legacy().local);
+        assert_eq!(special_folder(&legacy, 0x23).unwrap(), LEGACY_COMMON_APPDATA);
         assert!(environment(&legacy).is_none());
     }
 

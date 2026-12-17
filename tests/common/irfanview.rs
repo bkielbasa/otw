@@ -39,24 +39,26 @@ const SCRIPT: &str = "w 3; kd 17; k 80 p; ku 17; f Print 30; w 5; \
 /// on C:) on C:\PICTURE.BMP, open Print Preview with Ctrl+P, step its
 /// up-downs and print; check the settings it saved.
 pub fn print_preview(drive: &Path, install: &Path, exe: &str, program: &str) {
-    // IrfanView keeps its INI in %APPDATA%\IrfanView (i_view32.ini names
-    // the folder); a 32-bit process here has no APPDATA of its own.
-    std::env::set_var("OTW_ENV_APPDATA", "C:\\AppData");
-    fs::create_dir_all(drive.join("AppData")).unwrap();
     std::env::set_var("OTW_INPUT", SCRIPT);
     let image = PeImage::parse(fs::read(install.join(exe)).unwrap()).unwrap();
     let shared = Rc::new(RefCell::new(SharedState::default()));
     let vm = Vm::with_modules_shared(vec![(exe.into(), image)], shared.clone(), format!("\"{program}\" C:\\PICTURE.BMP")).unwrap();
     vm.set_program_path(program.as_bytes());
     assert_eq!(vm.run().expect("IrfanView exits cleanly").exit_code, 0);
-    std::env::remove_var("OTW_ENV_APPDATA");
     let ini_name = exe.replace(".exe", ".ini");
-    let ini = fs::read(drive.join("AppData/IrfanView").join(&ini_name)).expect("IrfanView saved its settings");
+    // IrfanView keeps its INI in %APPDATA%\IrfanView (its program
+    // folder's i_view32.ini names the folder): the legacy user's
+    // Application Data, 32-bit or 64-bit (#653: the 32-bit one had no
+    // APPDATA and wrote to \IrfanView, which did not exist).
+    let ini = fs::read(drive.join("WINDOWS/Application Data/IrfanView").join(&ini_name)).expect("IrfanView saved its settings in %APPDATA%");
     let text = if ini.starts_with(&[0xFF, 0xFE]) {
         String::from_utf16_lossy(&ini[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
     } else {
         String::from_utf8_lossy(&ini).into_owned()
     };
+    // The installer's settings (its language) are there too: it found
+    // the same folder.
+    assert!(text.lines().any(|l| l.trim() == "[Language]"), "the installer's settings in %APPDATA%: {text}");
     let print: Vec<&str> = text.lines().skip_while(|l| l.trim() != "[Print]").take_while(|l| !l.is_empty()).map(str::trim).collect();
     for line in ["Printer=OTW PDF", "SizeTxt=A4", "Orient=1", "Left=0.20", "Top=0.30", "Copies=3"] {
         assert!(print.contains(&line), "{line} in the [Print] section: {print:?}");
