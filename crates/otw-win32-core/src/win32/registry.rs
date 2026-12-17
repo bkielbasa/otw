@@ -3908,4 +3908,42 @@ mod tests {
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn reg_get_key_security_gives_what_windows_shows_and_labels_hold() {
+        // #452: RegGetKeySecurity gives a key's descriptor as Windows shows
+        // it (a user's key: what HKEY_USERS\<SID> hands down, unmarked, as
+        // the windows-latest runner showed); RegSetKeySecurity's label is
+        // kept and shown.
+        use crate::win32::security::descriptor;
+        let root = drive("get-key-security");
+        let mut app = Calls::new(user(1000, false));
+        let key = app.create(HKCU, "Software\\Otw452").unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = app.token.clone();
+        let mut m = Flat(vec![0; 0x2000]);
+        let get = |m: &mut Flat, length: u32| {
+            let _ = m.write_u32(0x10, length);
+            let status = crate::win32::misc::dispatch(&ctx, m, "RegGetKeySecurity", &[key, 0x14, 0x100, 0x10]).unwrap().value;
+            (status, m.read_u32(0x10).unwrap())
+        };
+        let (status, size) = get(&mut m, 4);
+        assert_eq!(status, 122, "ERROR_INSUFFICIENT_BUFFER");
+        assert_eq!(get(&mut m, size), (0, size));
+        let user_sid = app.token.user.sid.to_string();
+        let shown = descriptor::to_sddl(&m.read_bytes(0x100, size as usize).unwrap(), 0x14).unwrap();
+        assert_eq!(shown, format!("D:(A;OICI;KA;;;{user_sid})(A;OICI;KA;;;SY)(A;OICI;KA;;;BA)(A;OICI;KR;;;RC)"));
+        // A label from a descriptor (RegSetKeySecurity, LABEL_SECURITY_INFORMATION).
+        let _ = m.write_bytes(0x800, &descriptor::from_sddl("S:(ML;CI;NW;;;LW)").unwrap());
+        assert_eq!(crate::win32::misc::dispatch(&ctx, &mut m, "RegSetKeySecurity", &[key, 0x10, 0x800]).unwrap().value, 0);
+        let (_, size) = get(&mut m, 0x400);
+        let shown = descriptor::to_sddl(&m.read_bytes(0x100, size as usize).unwrap(), 0x10).unwrap();
+        assert_eq!(shown, "S:AI(ML;CI;NW;;;LW)");
+        let below = crate::win32::security::object_acl::key(&split(&format!("{}\\Software\\Otw452\\Inner", app.token.hkcu().join("\\"))));
+        assert_eq!(crate::win32::security::object_acl::label(&below).map(|l| l.rid), Some(0x1000), "handed down to its subkeys");
+        assert_eq!(crate::win32::misc::dispatch(&ctx, &mut m, "RegGetKeySecurity", &[0x1234, 4, 0x100, 0x10]).unwrap().value, 6);
+        crate::win32::security::object_acl::forget_tree(&crate::win32::security::object_acl::key(&split(&format!("{}\\Software\\Otw452", app.token.hkcu().join("\\")))));
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

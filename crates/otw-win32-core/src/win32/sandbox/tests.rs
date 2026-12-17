@@ -734,3 +734,38 @@ fn security_capabilities_make_the_child_an_app_container() {
     attribute(&mut memory, PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, 0x4100, 4, &mut launch);
     assert!(launch.app_container.as_ref().unwrap().lpac, "opted out of ALL APPLICATION PACKAGES");
 }
+
+#[test]
+fn get_kernel_object_security_on_a_file_gives_its_dacl_as_windows_shows_it() {
+    // #452: GetKernelObjectSecurity with a file's handle (Chromium's
+    // sandbox asks it so of handles it brokers) gives the file's DACL as
+    // GetSecurityInfo does, what its folder hands down marked inherited,
+    // not the window station's open-to-all one.
+    let drive = crate::win32::crt::TestDir::drive("kernel-object-security-452");
+    ::std::fs::write(drive.join("Otw452K.txt"), b"x").unwrap();
+    let (ctx, mut memory) = crate::win32::nt6::testing::x64();
+    let _ = memory.write_bytes(0x11000, &wide("C:\\Otw452K.txt"));
+    // GENERIC_READ | READ_CONTROL | WRITE_DAC, OPEN_EXISTING.
+    let file = u64::from(crate::win32::nt6::win32(&ctx, &mut memory, "KERNEL32.dll", "CreateFileW", &[0x11000, 0x8006_0000, 1, 0, 3, 0x80, 0]));
+    assert!(file != 0 && file != u64::from(u32::MAX), "CreateFileW: {file:#x}, error {}", ctx.shared.borrow().last_error);
+    assert_eq!(call_in(&ctx, &mut memory, "ADVAPI32.dll", "GetKernelObjectSecurity", &[file, 4, 0x12000, 0, 0x11F00]), Some(0));
+    let needed = memory.read_u32(0x11F00).unwrap();
+    assert!(needed > 20, "a DACL with entries: {needed}");
+    assert_eq!(call_in(&ctx, &mut memory, "ADVAPI32.dll", "GetKernelObjectSecurity", &[file, 4, 0x12000, needed as u64, 0x11F00]), Some(1));
+    let bytes = memory.read_bytes(0x12000, needed as usize).unwrap();
+    let shown = crate::win32::security::descriptor::to_sddl(&bytes, 4).unwrap();
+    assert!(shown.starts_with("D:AI(") && shown.contains("(A;ID;FA;;;BA)"), "{shown}");
+    // SetKernelObjectSecurity with the handle keeps the DACL on the file,
+    // as it was given (a low-level call: nothing inherited). The window
+    // stations' part passes it on; the rest of OTW keeps it.
+    let given = crate::win32::security::descriptor::from_sddl("D:P(A;;FA;;;BA)").unwrap();
+    let _ = memory.write_bytes(0x13000, &given);
+    assert_eq!(call_in(&ctx, &mut memory, "ADVAPI32.dll", "SetKernelObjectSecurity", &[file, 4, 0x13000]), None);
+    assert_eq!(crate::win32::nt6::win32(&ctx, &mut memory, "ADVAPI32.dll", "SetKernelObjectSecurity", &[file as u32, 4, 0x13000]), 1);
+    assert_eq!(call_in(&ctx, &mut memory, "ADVAPI32.dll", "GetKernelObjectSecurity", &[file, 4, 0x12000, 0x200, 0x11F00]), Some(1));
+    let needed = memory.read_u32(0x11F00).unwrap() as usize;
+    let shown = crate::win32::security::descriptor::to_sddl(&memory.read_bytes(0x12000, needed).unwrap(), 4).unwrap();
+    assert_eq!(shown, "D:P(A;;FA;;;BA)");
+    let object = crate::win32::security::object_acl::file("C:\\Otw452K.txt").unwrap();
+    crate::win32::security::object_acl::forget_tree(&object);
+}

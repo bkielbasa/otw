@@ -59,6 +59,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "BuildExplicitAccessWithNameW" | "BuildExplicitAccessWithNameA" => 5,
         "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => 2,
         "SetFileSecurityW" | "SetFileSecurityA" => 3,
+        "GetFileSecurityW" | "GetFileSecurityA" => 5,
+        "ConvertSecurityDescriptorToStringSecurityDescriptorW" | "ConvertSecurityDescriptorToStringSecurityDescriptorA" => 5,
+        "ConvertStringSecurityDescriptorToSecurityDescriptorA" => 4,
         "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" | "SetSecurityInfo" => 7,
         "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => 8,
         "CreateRestrictedToken" => 9,
@@ -613,7 +616,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // semaphore's or a section's DACL is kept (#421); OTW's other
         // objects keep no descriptors of their own (a sandboxed process
         // labels its process object so).
-        "SetKernelObjectSecurity" => match set_from_descriptor(ctx, memory, handle_object(ctx, args[0], SE_KERNEL_OBJECT), args[1], args[2]) {
+        // A kernel object's handle, or a file's or a key's.
+        "SetKernelObjectSecurity" => match set_from_descriptor(ctx, memory, any_handle_object(ctx, args[0]), args[1], args[2]) {
             0 => 1,
             code => fail(ctx, code),
         },
@@ -1205,28 +1209,32 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             build_trustee(memory, args[0], ptr, 1, args[1]);
             0
         }
-        // The security of files and other named objects: what
-        // GetSecurityInfo answers (the user owns it, open to everyone,
-        // unless a program set its DACL).
+        // The security of files and other named objects: what Windows
+        // would show for a file, folder or key (its DACL with what is
+        // handed down to it, its owner, its label, #452); for a kernel
+        // object the DACL kept for it.
         // (name, object type, information, &owner, &group, &DACL, &SACL,
         // &descriptor): the error is the value.
         "GetNamedSecurityInfoW" | "GetNamedSecurityInfoA" => {
             let text = read_text(memory, args[0], wide);
+            if args[1] == SE_FILE_OBJECT && file_missing(ctx, &text) {
+                return Some(ApiOutcome::new(2, count)); // ERROR_FILE_NOT_FOUND
+            }
             let object = named_object(ctx, &text, args[1]);
             crate::win32::nt::security_info(ctx, memory, object.as_ref(), args[2], [args[3], args[4], args[5], args[6], args[7]])
         }
         // (name or handle, object type, information, owner, group, DACL,
-        // SACL): the DACL is kept on the object, for an AppContainer's
-        // access checks (`object_acl`, #421); owner, group and SACL are
+        // SACL): the owner, DACL and label are kept on the object
+        // (`set_security`, #421, #452); the group and an audit SACL are
         // not. The error is the value.
         "SetNamedSecurityInfoW" | "SetNamedSecurityInfoA" => {
             let text = read_text(memory, args[0], wide);
             let object = named_object(ctx, &text, args[1]);
-            set_object_dacl(ctx, memory, object, args[2], args[5])
+            set_security(ctx, memory, object, args[2], [args[3], args[5], args[6]], None)
         }
         "SetSecurityInfo" => {
             let object = handle_object(ctx, args[0], args[1]);
-            set_object_dacl(ctx, memory, object, args[2], args[5])
+            set_security(ctx, memory, object, args[2], [args[3], args[5], args[6]], None)
         }
         // (name, information, descriptor): TRUE, or FALSE and the error.
         "SetFileSecurityW" | "SetFileSecurityA" => {
@@ -1236,6 +1244,55 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 0 => 1,
                 code => fail(ctx, code),
             }
+        }
+        // (descriptor, revision, information, &string, &length): the
+        // parts asked for as SDDL, in a LocalAlloc'd string (icacls-like
+        // programs print a file's descriptor so, #452).
+        "ConvertSecurityDescriptorToStringSecurityDescriptorW" | "ConvertSecurityDescriptorToStringSecurityDescriptorA" => {
+            let wide = name.ends_with('W');
+            let Some(text) = copy_descriptor(ctx, memory, args[0]).and_then(|bytes| descriptor::to_sddl(&bytes, args[2])) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_SECURITY_DESCR), count));
+            };
+            let units = text.chars().count() as u32 + 1;
+            let block = alloc(ctx, if wide { units * 2 } else { units });
+            write_text(memory, block, &text, wide);
+            let _ = memory.write_ptr(args[3], u64::from(block));
+            if args[4] != 0 {
+                let _ = memory.write_u32(args[4], units);
+            }
+            1
+        }
+        // (string, revision, &descriptor, &size): the ANSI one (the wide
+        // one is `modern`'s).
+        "ConvertStringSecurityDescriptorToSecurityDescriptorA" => {
+            let text = read_text(memory, args[0], false);
+            let Some(bytes) = descriptor::from_sddl(&text) else {
+                return Some(ApiOutcome::new(fail(ctx, INVALID_ACL), count));
+            };
+            let block = alloc(ctx, bytes.len() as u32);
+            let _ = memory.write_bytes(block, &bytes);
+            let _ = memory.write_ptr(args[2], u64::from(block));
+            if args[3] != 0 {
+                let _ = memory.write_u32(args[3], bytes.len() as u32);
+            }
+            1
+        }
+        // (name, information, descriptor buffer, its length, &needed):
+        // the self-relative descriptor GetNamedSecurityInfo would give;
+        // too small a buffer, ERROR_INSUFFICIENT_BUFFER and the size.
+        "GetFileSecurityW" | "GetFileSecurityA" => {
+            let text = read_text(memory, args[0], wide);
+            if file_missing(ctx, &text) {
+                return Some(ApiOutcome::new(fail(ctx, 2), count));
+            }
+            let object = named_object(ctx, &text, SE_FILE_OBJECT);
+            let bytes = shown_descriptor(ctx, object.as_ref(), args[1]);
+            let _ = memory.write_u32(args[4], bytes.len() as u32);
+            if args[3] < bytes.len() as u32 || args[2] == 0 {
+                return Some(ApiOutcome::new(fail(ctx, 122), count));
+            }
+            let _ = memory.write_bytes(args[2], &bytes);
+            1
         }
         // (count, EXPLICIT_ACCESS entries, old ACL, &new ACL): the error
         // is the value. The new ACL is LocalAlloc'd, for the program to free.
@@ -1377,6 +1434,23 @@ pub fn handle_object(ctx: &ApiContext, handle: u32, kind: u32) -> Option<super::
     }
 }
 
+/// A program's descriptor at `at` (either layout) as a self-relative one.
+pub fn copy_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
+    let parts = descriptor_parts(ctx, memory, at)?;
+    let owner = read_sid(memory, parts.owner as u32);
+    let group = read_sid(memory, parts.group as u32);
+    let mut list = |present: u16, at: u64| (parts.control & present != 0).then(|| if at == 0 { Vec::new() } else { read_acl(memory, at as u32).unwrap_or_default() });
+    let dacl = list(descriptor::SE_DACL_PRESENT, parts.dacl);
+    let sacl = list(descriptor::SE_SACL_PRESENT, parts.sacl);
+    let control = parts.control & !(descriptor::SE_SELF_RELATIVE | descriptor::SE_DACL_PRESENT | descriptor::SE_SACL_PRESENT);
+    Some(descriptor::build(owner.as_ref(), group.as_ref(), sacl.as_deref(), dacl.as_deref(), control))
+}
+
+/// The object a handle of any kind is: a kernel object, a file, a key.
+pub fn any_handle_object(ctx: &ApiContext, handle: u32) -> Option<super::object_acl::Object> {
+    handle_object(ctx, handle, SE_KERNEL_OBJECT).or_else(|| handle_object(ctx, handle, SE_FILE_OBJECT)).or_else(|| handle_object(ctx, handle, SE_REGISTRY_KEY))
+}
+
 /// An ACL a program holds at `at`, as long as its header says.
 fn read_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
     let head = memory.read_bytes(at, 8)?;
@@ -1384,39 +1458,152 @@ fn read_acl(memory: &mut dyn GuestMemory, at: u32) -> Option<Vec<u8>> {
     (size >= 8).then(|| memory.read_bytes(at, size)).flatten()
 }
 
-/// SetSecurityInfo's and SetNamedSecurityInfo's work: with
-/// DACL_SECURITY_INFORMATION in `information`, `object`'s DACL becomes
-/// the ACL at `dacl` (0: a NULL DACL), protected from inheritance with
-/// PROTECTED_DACL_SECURITY_INFORMATION. Objects OTW keeps no list for
-/// (None) take it as before, without a word. ERROR_ACCESS_DENIED when
-/// the process may not change it (`access::may_change_security`, #530:
-/// its owner, an elevated administrator, or one granted WRITE_DAC). The
-/// error is the value.
+/// SetSecurityInfo's and SetNamedSecurityInfo's work on a DACL alone:
+/// see [`set_security`].
 pub fn set_object_dacl(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::object_acl::Object>, information: u32, dacl: u32) -> u32 {
-    if information & descriptor::DACL_SECURITY_INFORMATION == 0 {
+    set_security(ctx, memory, object, information & !(descriptor::OWNER_SECURITY_INFORMATION | descriptor::LABEL_SECURITY_INFORMATION), [0, dacl, 0], None)
+}
+
+/// UNPROTECTED_DACL_SECURITY_INFORMATION: inherit from above again.
+const UNPROTECTED_DACL: u32 = 0x2000_0000;
+/// ERROR_INVALID_OWNER, ERROR_INVALID_LABEL.
+const INVALID_OWNER: u32 = 1307;
+const INVALID_LABEL: u32 = 1347;
+
+/// What SetNamedSecurityInfo and SetSecurityInfo (`low_level` None), and
+/// SetFileSecurity, SetKernelObjectSecurity and RegSetKeySecurity
+/// (Some: the descriptor's control) do to `object` with the parts
+/// `information` names, at `[owner, dacl, sacl]` (#421, #452):
+/// - DACL_SECURITY_INFORMATION: the ACL at `dacl` (0: a NULL DACL)
+///   becomes its DACL. Set by name or handle, it is protected from
+///   inheritance with PROTECTED_DACL_SECURITY_INFORMATION, inherits again
+///   with UNPROTECTED_DACL_SECURITY_INFORMATION, else stays as it was;
+///   the entries marked INHERITED in it are what the folders above hand
+///   down, worked out again (a protected one keeps them as its own). Set
+///   from a descriptor (SetFileSecurity…), it is kept as it is and
+///   inherits nothing, as Windows' low-level calls do, unless the
+///   descriptor asks for inheritance (SE_DACL_AUTO_INHERIT_REQ).
+/// - OWNER_SECURITY_INFORMATION: the SID at `owner`, if the token may
+///   make it the owner (its user; any, for an elevated administrator),
+///   else ERROR_INVALID_OWNER.
+/// - LABEL_SECURITY_INFORMATION: the mandatory label in the SACL at
+///   `sacl` (none there, or no SACL: it has none of its own), handed down
+///   as its entry's flags say; ERROR_INVALID_LABEL for a label above the
+///   token's own level, as Windows refuses one without SeRelabelPrivilege.
+///
+/// Objects OTW keeps nothing for (None) take it as before, without a
+/// word. ERROR_ACCESS_DENIED when the process may not change it
+/// (`access::may_change_security`, #530: its owner, an elevated
+/// administrator, or one granted WRITE_DAC). Nothing changes unless all
+/// of it can. The error is the value.
+pub fn set_security(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::object_acl::Object>, information: u32, [owner_at, dacl_at, sacl_at]: [u32; 3], low_level: Option<u16>) -> u32 {
+    use super::object_acl::{self, Object};
+    const OWNER: u32 = descriptor::OWNER_SECURITY_INFORMATION;
+    const DACL: u32 = descriptor::DACL_SECURITY_INFORMATION;
+    const LABEL: u32 = descriptor::LABEL_SECURITY_INFORMATION;
+    if information & (OWNER | DACL | LABEL) == 0 {
         return 0;
     }
     let Some(object) = object else {
         return 0;
     };
-    if !super::access::may_change_security(&token(ctx), &object) {
+    let token = token(ctx);
+    if !super::access::may_change_security(&token, &object) {
         if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
-            eprintln!("[access] {} may not change the DACL of {object:?}", token(ctx).user.name);
+            eprintln!("[access] {} may not change the security of {object:?}", token.user.name);
         }
         return super::access::ACCESS_DENIED;
     }
+    let file_or_key = matches!(object, Object::File(_) | Object::Key(_));
+    // Everything is read and checked before anything changes.
+    let dacl = if information & DACL == 0 {
+        None
+    } else if dacl_at == 0 {
+        Some(None)
+    } else {
+        match read_acl(memory, dacl_at) {
+            Some(bytes) if super::acl::parse(&bytes).is_ok() => Some(Some(bytes)),
+            _ => return INVALID_ACL,
+        }
+    };
+    let owner = if information & OWNER == 0 {
+        None
+    } else {
+        match read_sid(memory, owner_at) {
+            Some(sid) if token.is_admin() || (sid == token.user.sid && !token.user_deny_only()) || sid == object_acl::default_owner(&token) => Some(sid),
+            _ => return INVALID_OWNER,
+        }
+    };
+    let label = if information & LABEL == 0 {
+        None
+    } else {
+        let label = if sacl_at == 0 { None } else { read_acl(memory, sacl_at).as_deref().and_then(object_acl::label_of) };
+        if label.is_some_and(|label| label.rid > token.integrity_rid()) {
+            return INVALID_LABEL;
+        }
+        Some(label)
+    };
     // A file, folder or key whose owner OTW does not know yet: whoever
     // first sets its DACL (it may, so it can write there) is taken for
     // it, so that an elevated program's folder is the administrators', and
     // a user who shuts a key of theirs may open it again (#530, #538).
-    if matches!(object, super::object_acl::Object::File(_) | super::object_acl::Object::Key(_)) && super::object_acl::owner(&object).is_none() {
-        super::object_acl::set_owner(object.clone(), super::object_acl::default_owner(&token(ctx)));
+    if file_or_key && object_acl::owner(&object).is_none() {
+        object_acl::set_owner(object.clone(), owner.clone().unwrap_or_else(|| object_acl::default_owner(&token)));
     }
-    store_dacl(memory, object, information, dacl)
+    if let Some(owner) = owner {
+        object_acl::set_owner(object.clone(), owner);
+    }
+    if let Some(dacl) = dacl {
+        let (protected, control, inherit) = match low_level {
+            // As it is: nothing inherited into it.
+            Some(control) if file_or_key && control & descriptor::SE_DACL_AUTO_INHERIT_REQ == 0 => {
+                (true, control & (descriptor::SE_DACL_PROTECTED | descriptor::SE_DACL_AUTO_INHERITED), false)
+            }
+            Some(control) => {
+                let protected = control & descriptor::SE_DACL_PROTECTED != 0;
+                (protected, object_acl::default_control(protected), true)
+            }
+            None => {
+                let protected = if information & PROTECTED_DACL != 0 {
+                    true
+                } else if information & UNPROTECTED_DACL != 0 {
+                    false
+                } else {
+                    object_acl::shown_protected(&object)
+                };
+                (protected, object_acl::default_control(protected), true)
+            }
+        };
+        let dacl = match dacl {
+            Some(bytes) if inherit && file_or_key => {
+                let aces = super::acl::parse(&bytes).unwrap_or_default();
+                let aces: Vec<super::acl::Ace> = if protected {
+                    aces.into_iter().map(|mut ace| {
+                        ace.flags &= !super::acl::INHERITED;
+                        ace
+                    }).collect()
+                } else {
+                    aces.into_iter().filter(|ace| ace.flags & super::acl::INHERITED == 0).collect()
+                };
+                Some(super::acl::build(&aces))
+            }
+            other => other,
+        };
+        if let Err(code) = object_acl::set_shown(object.clone(), dacl.as_deref(), protected, control) {
+            return code;
+        }
+    }
+    match label {
+        Some(Some(label)) => object_acl::set_label(object, label),
+        Some(None) => object_acl::remove_label(&object),
+        None => {}
+    }
+    0
 }
 
-/// [`set_object_dacl`] without the check: an object just made.
-fn store_dacl(memory: &mut dyn GuestMemory, object: super::object_acl::Object, information: u32, dacl: u32) -> u32 {
+/// [`set_security`] without the check: an object just made, its DACL at
+/// `dacl` (0: NULL) with the descriptor's `control`.
+fn store_dacl(memory: &mut dyn GuestMemory, object: super::object_acl::Object, protected: bool, control: u16, dacl: u32) -> u32 {
     let bytes = if dacl == 0 {
         None
     } else {
@@ -1425,22 +1612,73 @@ fn store_dacl(memory: &mut dyn GuestMemory, object: super::object_acl::Object, i
             None => return INVALID_ACL,
         }
     };
-    match super::object_acl::set(object, bytes.as_deref(), information & PROTECTED_DACL != 0) {
+    match super::object_acl::set_shown(object, bytes.as_deref(), protected, control & (descriptor::SE_DACL_PROTECTED | descriptor::SE_DACL_AUTO_INHERITED)) {
         Ok(()) => 0,
         Err(code) => code,
     }
 }
 
-/// [`set_object_dacl`] from a security descriptor (SetFileSecurity,
-/// SetKernelObjectSecurity, RegSetKeySecurity, a SECURITY_ATTRIBUTES'):
-/// its DACL (none present: a NULL DACL) and whether it is protected.
+/// [`set_security`] from a security descriptor (SetFileSecurity,
+/// SetKernelObjectSecurity, RegSetKeySecurity): its owner, its DACL (none
+/// present: a NULL DACL), its SACL's label, as `information` asks.
 pub fn set_from_descriptor(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<super::object_acl::Object>, information: u32, at: u32) -> u32 {
     let Some(parts) = descriptor_parts(ctx, memory, at) else {
         return INVALID_SECURITY_DESCR;
     };
-    let present = parts.control & descriptor::SE_DACL_PRESENT != 0;
-    let protected = if parts.control & SE_DACL_PROTECTED != 0 { PROTECTED_DACL } else { 0 };
-    set_object_dacl(ctx, memory, object, information | protected, if present { parts.dacl as u32 } else { 0 })
+    let present = |bit: u16, at: u64| if parts.control & bit != 0 { at as u32 } else { 0 };
+    let dacl = present(descriptor::SE_DACL_PRESENT, parts.dacl);
+    let sacl = present(descriptor::SE_SACL_PRESENT, parts.sacl);
+    set_security(ctx, memory, object, information, [parts.owner as u32, dacl, sacl], Some(parts.control))
+}
+
+/// The self-relative descriptor GetNamedSecurityInfo, GetSecurityInfo,
+/// GetFileSecurity and RegGetKeySecurity give for `object`, with the
+/// parts `information` asks for (#452). A file, folder or key: what
+/// Windows would show ([`super::object_acl::view`]): its DACL with what
+/// is handed down to it, its owner, its label. A kernel object (or one
+/// OTW does not know): the DACL kept for it (else a NULL one), its owner
+/// if known (else the user), its label.
+pub fn shown_descriptor(ctx: &ApiContext, object: Option<&super::object_acl::Object>, information: u32) -> Vec<u8> {
+    use super::object_acl;
+    let token = token(ctx);
+    let user = token.user.sid.clone();
+    let group = sid::primary_group(&user);
+    let place = object.and_then(|object| super::access::place(&token, object).map(|place| (object, place)));
+    let (owner, dacl, control, label) = match place {
+        Some((object, place)) => {
+            let view = object_acl::view(object, &place);
+            (view.owner, view.dacl.map(|aces| super::acl::build(&aces)), view.control, view.label)
+        }
+        None => {
+            let dacl = object.and_then(object_acl::dacl).flatten();
+            let owner = object.and_then(object_acl::owner).unwrap_or(user);
+            let label = object.and_then(object_acl::label).map(|label| label.ace(label.flags()));
+            let control = if object.is_some_and(object_acl::protected) { descriptor::SE_DACL_PROTECTED } else { 0 };
+            (owner, dacl, control, label)
+        }
+    };
+    let wants = |bit: u32| information & bit != 0;
+    let sacl = label.filter(|_| wants(descriptor::LABEL_SECURITY_INFORMATION)).map(|ace| super::acl::build(&[ace]));
+    let dacl = wants(descriptor::DACL_SECURITY_INFORMATION).then(|| dacl.unwrap_or_default());
+    let mut control = if dacl.is_some() { control & (descriptor::SE_DACL_PROTECTED | descriptor::SE_DACL_AUTO_INHERITED) } else { 0 };
+    if sacl.is_some() {
+        control |= descriptor::SE_SACL_AUTO_INHERITED;
+    }
+    descriptor::build(
+        wants(descriptor::OWNER_SECURITY_INFORMATION).then_some(&owner),
+        wants(descriptor::GROUP_SECURITY_INFORMATION).then_some(&group),
+        sacl.as_deref(),
+        dacl.as_deref(),
+        control,
+    )
+}
+
+/// Whether the file or folder `name` names is not there (GetNamedSecurity
+/// Info and GetFileSecurity: ERROR_FILE_NOT_FOUND). One OTW cannot look
+/// for (not on a drive it has) is taken to be there.
+fn file_missing(ctx: &ApiContext, name: &str) -> bool {
+    let path = crate::win32::crt::absolute(ctx, name.as_bytes());
+    crate::win32::crt::host_path(&path).is_some_and(|host| std::fs::metadata(host).is_err())
 }
 
 /// A named kernel object made with SECURITY_ATTRIBUTES at `attributes`
@@ -1457,8 +1695,7 @@ pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object:
         return;
     };
     if parts.control & descriptor::SE_DACL_PRESENT != 0 {
-        let protected = if parts.control & SE_DACL_PROTECTED != 0 { PROTECTED_DACL } else { 0 };
-        let _ = store_dacl(memory, object.clone(), descriptor::DACL_SECURITY_INFORMATION | protected, parts.dacl as u32);
+        let _ = store_dacl(memory, object.clone(), parts.control & SE_DACL_PROTECTED != 0, parts.control, parts.dacl as u32);
     }
     if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
         if let Some(label) = read_acl(memory, parts.sacl as u32).as_deref().and_then(super::object_acl::label_of) {
@@ -1506,7 +1743,8 @@ fn secure_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::obj
         .unwrap_or_else(|| object_acl::default_owner(&token));
     if let Some(parts) = parts {
         if parts.control & descriptor::SE_DACL_PRESENT != 0 {
-            let _ = store_dacl(memory, object.clone(), descriptor::DACL_SECURITY_INFORMATION | PROTECTED_DACL, parts.dacl as u32);
+            // Inherits nothing; shown as its descriptor has it (#452).
+            let _ = store_dacl(memory, object.clone(), true, parts.control, parts.dacl as u32);
             object_acl::set_owner(object.clone(), owner.clone());
         }
         if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
@@ -1675,14 +1913,17 @@ mod tests {
     fn files_grant_access_as_firefoxs_installer_does() {
         // The NSIS AccessControl plug-in (GrantOnFile): the folder's DACL,
         // an entry built by name, merged, set back.
+        let drive = crate::win32::crt::TestDir::drive("fx-grant-452");
+        std::fs::create_dir_all(drive.join("Otw452Fx")).unwrap();
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().token = alice(true);
         let mut m = Sparse::default();
         let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
-        let name: Vec<u8> = "CURRENT_USER".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-        m.write_bytes(0x3000, &name).unwrap();
+        // The folder, and the trustee: the user running the installer.
+        wide_at(&mut m, 0x3400, "C:\\Otw452Fx");
+        wide_at(&mut m, 0x3000, "CURRENT_USER");
         // (path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, .., &DACL, .., &descriptor)
-        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, 1, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3400, 1, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
         let dacl = m.read_u32(0x1000).unwrap();
         assert_ne!(m.read_u32(0x1004), Some(0), "a descriptor to free");
         // GENERIC_READ | GENERIC_EXECUTE, GRANT_ACCESS, inherited by
@@ -1692,12 +1933,15 @@ mod tests {
         assert_eq!((m.read_u32(0x200C), m.read_u32(0x2014), m.read_u32(0x201C)), (Some(0), Some(1), Some(0x3000)), "a trustee by name");
         assert_eq!(call(&mut m, "SetEntriesInAclW", &[1, 0x2000, dacl, 0x1008]), 0);
         let acl = m.read_u32(0x1008).unwrap();
-        let entries = super::super::acl::parse(&m.read_bytes(acl, 64).unwrap()).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, 1, 4, 0, 0, acl, 0]), 0, "ERROR_SUCCESS");
+        let entries = super::super::acl::parse(&m.read_bytes(acl, 512).unwrap()).unwrap();
+        // The new entry, then what the folder had (#452: what C:\ hands
+        // down, not a NULL DACL).
+        assert_eq!((entries[0].mask, entries[0].flags), (0xA000_0000, 3));
+        assert!(entries.len() > 1 && entries[1..].iter().all(|e| e.flags & super::super::acl::INHERITED != 0), "{entries:?}");
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3400, 1, 4, 0, 0, acl, 0]), 0, "ERROR_SUCCESS");
         // (name, information, the descriptor GetNamedSecurityInfo gave).
         let descriptor = m.read_u32(0x1004).unwrap();
-        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, descriptor]), 1);
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3400, 4, descriptor]), 1);
         // Not a descriptor: ERROR_INVALID_SECURITY_DESCR.
         assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, 0x1004]), 0);
         assert_eq!(ctx.shared.borrow().last_error, INVALID_SECURITY_DESCR);
@@ -1715,6 +1959,9 @@ mod tests {
         // gives the list back.
         use super::super::access::{self, Decision, FileOp, RegOp};
         use super::super::token::AppContainer;
+        let drive = crate::win32::crt::TestDir::drive("broker-grant-452");
+        std::fs::create_dir_all(drive.join("Otw421Api/Cdm")).unwrap();
+        std::fs::write(drive.join("Otw421Api/Cdm/manifest.json"), b"{}").unwrap();
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().token = alice(false);
         let package = sid::app_container("fx.sb.cdm.otw421api");
@@ -1743,7 +1990,10 @@ mod tests {
         assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
         let given = m.read_u32(0x1000).unwrap();
         let aces = super::super::acl::parse(&read_acl(&mut m, given).unwrap()).unwrap();
-        assert_eq!((aces.len(), aces[0].mask, aces[0].flags, aces[0].sid.clone()), (1, 0xA000_0000, 3, Some(package.clone())));
+        // Its own entry (generic rights made the file's), then what C:\
+        // hands down to a folder (#452).
+        assert_eq!((aces[0].mask, aces[0].flags, aces[0].sid.clone()), (0x0012_00A9, 3, Some(package.clone())));
+        assert!(aces.len() > 1 && aces[1..].iter().all(|e| e.flags & super::super::acl::INHERITED != 0), "{aces:?}");
         // Set again, protected and empty: nothing for the package.
         m.write_bytes(0x6000, &super::super::acl::build(&[])).unwrap();
         assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x8000_0004, 0, 0, 0x6000, 0]), 0);
@@ -1768,7 +2018,7 @@ mod tests {
         assert_eq!(access::file(&cdm, FileOp::Read, &file, &|_| false), Decision::Allow);
         // Information without the DACL, or a bad ACL.
         m.write_bytes(0x6100, &[9, 0, 8, 0, 0, 0, 0, 0]).unwrap();
-        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 1, 0, 0, 0x6100, 0]), 0);
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 2, 0, 0, 0x6100, 0]), 0);
         assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x6100, 0]), INVALID_ACL);
 
         // A key of the user's, by SetNamedSecurityInfo's name for it.
@@ -2379,5 +2629,341 @@ mod tests {
         assert_eq!(sid_of_name(&token, "Alice").unwrap().0, token.user.sid);
         assert_eq!(sid_of_name(&token, "BUILTIN\\Users").unwrap().0.to_string(), sid::USERS);
         assert!(sid_of_name(&token, "ELSEWHERE\\Alice").is_none());
+    }
+
+    /// The Get…SecurityInfo descriptor whose pointer is at `at`, as SDDL
+    /// (the parts `information` names).
+    fn shown_at(m: &mut Sparse, at: u32, information: u32) -> String {
+        let block = m.read_u32(at).unwrap();
+        descriptor::to_sddl(&m.read_bytes(block, 4096).unwrap(), information).unwrap()
+    }
+
+    /// A SECURITY_ATTRIBUTES at 0x7F00 (32-bit layout) for the descriptor
+    /// `sddl` (at 0x8000).
+    fn attributes_at(m: &mut Sparse, sddl: &str) -> u32 {
+        let bytes = descriptor::from_sddl(sddl).unwrap_or_else(|| panic!("{sddl}"));
+        m.write_bytes(0x8000, &bytes).unwrap();
+        for (at, value) in [(0x7F00, 12), (0x7F04, 0x8000), (0x7F08, 0)] {
+            m.write_u32(at, value).unwrap();
+        }
+        0x7F00
+    }
+
+    #[test]
+    fn files_and_keys_made_with_descriptors_show_what_windows_showed() {
+        // #452: namedsec.exe appcontainer-objects (#449) on the
+        // windows-latest runner made C:\otw449 and the files and keys
+        // below it, with descriptors and without, as its elevated built-in
+        // Administrator, and printed GetNamedSecurityInfo's DACL and label
+        // for each. OTW, made the same way, must show the same: a DACL as
+        // it was made (generic rights the kind's, protected only if it
+        // was), what one without inherits from its folder or key (unmarked:
+        // they were made with descriptors), labels.
+        const ORACLE: &str = include_str!("testdata/namedsec-appcontainer-objects-windows.txt");
+        let field = |head: &str| ORACLE.lines().find_map(|l| l.strip_prefix(head)).unwrap().split(' ').nth(1).unwrap().to_string();
+        let (package, capability) = (field("package "), field("capability "));
+        let user = Sid::parse("S-1-5-21-305700462-3032579219-2959144209-500").unwrap();
+        let expected = |what: &str| -> String {
+            let line = ORACLE.lines().find_map(|l| l.strip_prefix(&format!("  {what}: "))).unwrap_or_else(|| panic!("{what} in the oracle"));
+            line.replace(";LA)", &format!(";{user})"))
+        };
+        let expand = |sddl: &str, protect: bool| {
+            let text = sddl.replace("%P", &package).replace("%C", &capability);
+            if protect && text.starts_with("D:(") { format!("D:P{}", &text[2..]) } else { text }
+        };
+        // namedsec.c's descriptors: ac_vars (each file and key made with
+        // its DACL protected), inh_files, inh_keys.
+        let vars: &[(&str, Option<&str>)] = &[
+            ("nosa", None),
+            ("everyone", Some("D:(A;;GA;;;WD)")),
+            ("everyone-low", Some("D:(A;;GA;;;WD)S:(ML;;NW;;;LW)")),
+            ("acp", Some("D:(A;;GA;;;WD)(A;;GA;;;AC)")),
+            ("acp-low", Some("D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)")),
+            ("acp-medium", Some("D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;ME)")),
+            ("acp-medium-nr", Some("D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NWNR;;;ME)")),
+            ("acp-high", Some("D:(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NWNR;;;HI)")),
+            ("acp-read-low", Some("D:(A;;GA;;;WD)(A;;GR;;;AC)S:(ML;;NW;;;LW)")),
+            ("acp-no-user-low", Some("D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GA;;;AC)S:(ML;;NW;;;LW)")),
+            ("arap-low", Some("D:(A;;GA;;;WD)(A;;GA;;;S-1-15-2-2)S:(ML;;NW;;;LW)")),
+            ("package-low", Some("D:(A;;GA;;;WD)(A;;GA;;;%P)S:(ML;;NW;;;LW)")),
+            ("package-read", Some("D:(A;;GA;;;WD)(A;;GR;;;%P)")),
+            ("capability-low", Some("D:(A;;GA;;;WD)(A;;GA;;;%C)S:(ML;;NW;;;LW)")),
+            ("deny-package-low", Some("D:(D;;GW;;;%P)(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)")),
+            ("deny-acp-low", Some("D:(D;;GW;;;AC)(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)")),
+            ("deny-capability-low", Some("D:(D;;GW;;;%C)(A;;GA;;;WD)(A;;GA;;;%P)S:(ML;;NW;;;LW)")),
+            ("deny-package-all-low", Some("D:(D;;GA;;;%P)(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)")),
+            ("package-then-deny-low", Some("D:(A;;GA;;;WD)(A;;GA;;;%P)(D;;GW;;;%P)S:(ML;;NW;;;LW)")),
+            ("nulldacl", Some("D:NO_ACCESS_CONTROL")),
+            ("nulldacl-low", Some("D:NO_ACCESS_CONTROLS:(ML;;NW;;;LW)")),
+        ];
+        let inh_files: &[(&str, Option<&str>)] = &[
+            ("inh", Some("D:P(A;OICI;FA;;;WD)(A;OICI;FA;;;%P)")),
+            ("inh\\inherited", None),
+            ("inh\\protected", Some("D:P(A;;FA;;;WD)")),
+            ("inh\\explicit", Some("D:(A;;FA;;;WD)")),
+            ("inh-acp-read", Some("D:P(A;OICI;FA;;;WD)(A;OICI;FR;;;AC)")),
+            ("inh-acp-read\\inherited", None),
+            ("inh-acp-read\\explicit-package", Some("D:(A;;FA;;;%P)")),
+            ("inh-acp-read\\deny-package", Some("D:(D;;FW;;;%P)")),
+        ];
+        let inh_keys: &[(&str, Option<&str>)] = &[
+            ("inh", Some("D:P(A;CI;GA;;;WD)(A;CI;GA;;;%P)")),
+            ("inh\\inherited", None),
+            ("inh\\protected", Some("D:P(A;;GA;;;WD)")),
+            ("inh\\explicit", Some("D:(A;;GA;;;WD)")),
+            ("inh-acp-read", Some("D:P(A;CI;GA;;;WD)(A;CI;GR;;;AC)")),
+            ("inh-acp-read\\inherited", None),
+            ("inh-acp-read\\explicit-package", Some("D:(A;;GA;;;%P)")),
+            ("inh-acp-read\\deny-package", Some("D:(D;;GW;;;%P)")),
+        ];
+        let drive = crate::win32::crt::TestDir::drive("namedsec-objects-452");
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = Token::user("Administrator", user.clone(), true, "C:\\Users\\Administrator", true);
+        let mut m = Sparse::default();
+        let information = descriptor::DACL_SECURITY_INFORMATION | descriptor::LABEL_SECURITY_INFORMATION;
+        let make_file = |m: &mut Sparse, name: &str, sddl: Option<String>, folder: bool| {
+            let host = drive.join(name.replace('\\', "/"));
+            if folder {
+                std::fs::create_dir_all(&host).unwrap();
+            } else {
+                std::fs::write(&host, b"otw449").unwrap();
+            }
+            let attributes = sddl.map_or(0, |sddl| attributes_at(m, &sddl));
+            let path = format!("C:\\{name}");
+            secure_new_file(&ctx, m, path.as_bytes(), attributes);
+            wide_at(m, 0x3000, &path);
+            assert_eq!(dispatch(&ctx, m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, information, 0, 0, 0, 0, 0x1004]).unwrap().value, 0);
+            assert_eq!(shown_at(m, 0x1004, information), expected(&path), "{path}");
+        };
+        make_file(&mut m, "otw449", Some("D:(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;GRGX;;;WD)(A;OICI;GRGX;;;AC)(A;OICI;GRGX;;;S-1-15-2-2)".into()), true);
+        for (tag, sddl) in vars {
+            make_file(&mut m, &format!("otw449\\f_{tag}"), sddl.map(|s| expand(s, true)), false);
+        }
+        for (name, sddl) in inh_files {
+            make_file(&mut m, &format!("otw449\\{name}"), sddl.map(|s| expand(s, false)), !name.contains('\\'));
+        }
+        let make_key = |m: &mut Sparse, sub: &str, sddl: Option<String>| {
+            let mut path: Vec<String> = ["HKEY_USERS", &user.to_string(), "Software", "otw449"].map(String::from).to_vec();
+            path.extend(sub.split('\\').filter(|p| !p.is_empty()).map(String::from));
+            let attributes = sddl.map_or(0, |sddl| attributes_at(m, &sddl));
+            secure_new_key(&ctx, m, &path, attributes);
+            let name = format!("CURRENT_USER\\Software\\otw449{}{sub}", if sub.is_empty() { "" } else { "\\" });
+            wide_at(m, 0x3000, &name);
+            assert_eq!(dispatch(&ctx, m, "GetNamedSecurityInfoW", &[0x3000, SE_REGISTRY_KEY, information, 0, 0, 0, 0, 0x1004]).unwrap().value, 0);
+            let shown = format!("HKCU\\Software\\otw449{}{sub}", if sub.is_empty() { "" } else { "\\" });
+            assert_eq!(shown_at(m, 0x1004, information), expected(&shown), "{shown}");
+        };
+        make_key(&mut m, "", None);
+        for (tag, sddl) in vars {
+            make_key(&mut m, tag, sddl.map(|s| expand(s, true)));
+        }
+        for (name, sddl) in inh_keys {
+            make_key(&mut m, name, sddl.map(|s| expand(s, false)));
+        }
+        super::super::object_acl::forget_tree(&super::super::object_acl::key(&["HKEY_USERS".to_string(), user.to_string(), "Software".into(), "otw449".into()]));
+    }
+
+    #[test]
+    fn a_dacl_read_changed_and_set_back_keeps_the_places_entries() {
+        // #452: GetNamedSecurityInfo gives what Windows would show for a
+        // place (a file in a profile inherits its user's, SYSTEM's and
+        // Administrators' full control, marked INHERITED), so an
+        // installer's read-modify-write (GetNamedSecurityInfo,
+        // SetEntriesInAcl, SetNamedSecurityInfo) keeps them; the INHERITED
+        // ones are worked out again from above, a protected DACL keeps
+        // them as its own, and a grant it adds counts.
+        use super::super::access::{self, Decision, FileOp};
+        let drive = crate::win32::crt::TestDir::drive("read-modify-write-452");
+        std::fs::create_dir_all(drive.join("Users/Bob/Documents")).unwrap();
+        std::fs::write(drive.join("Users/Bob/Documents/notes.txt"), b"x").unwrap();
+        std::fs::create_dir_all(drive.join("Program Files/Otw452App")).unwrap();
+        std::fs::write(drive.join("Program Files/Otw452App/app.exe"), b"MZ").unwrap();
+        let bob_sid = Sid::parse("S-1-5-21-7-8-9-1001").unwrap();
+        let bob = Token::user("Bob", bob_sid.clone(), false, "C:\\Users\\Bob", false);
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = bob.clone();
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let all = descriptor::OWNER_SECURITY_INFORMATION | descriptor::DACL_SECURITY_INFORMATION;
+        wide_at(&mut m, 0x3000, "C:\\Users\\Bob\\Documents\\notes.txt");
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, all, 0, 0, 0, 0, 0x1004]), 0);
+        assert_eq!(shown_at(&mut m, 0x1004, all), format!("O:{bob_sid}D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;{bob_sid})"));
+        // A file that is not there: ERROR_FILE_NOT_FOUND.
+        wide_at(&mut m, 0x3000, "C:\\Users\\Bob\\Documents\\gone.txt");
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, all, 0, 0, 0, 0, 0x1004]), 2);
+        // A program under C:\Program Files, as an elevated installer put it.
+        wide_at(&mut m, 0x3000, "C:\\Program Files\\Otw452App\\app.exe");
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, all, 0, 0, 0, 0, 0x1004]), 0);
+        assert_eq!(shown_at(&mut m, 0x1004, all), "O:BAD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;AC)(A;ID;0x1200a9;;;S-1-15-2-2)");
+
+        // The installer, elevated, gives Users its folder: the folder's
+        // DACL, Users' modify right merged in, set back.
+        ctx.shared.borrow_mut().token = Token::user("Bob", bob_sid.clone(), true, "C:\\Users\\Bob", true);
+        let folder = "C:\\Program Files\\Otw452App";
+        wide_at(&mut m, 0x3000, folder);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
+        let old = m.read_u32(0x1000).unwrap();
+        let inherited = super::super::acl::parse(&read_acl(&mut m, old).unwrap()).unwrap();
+        assert!(!inherited.is_empty() && inherited.iter().all(|a| a.flags & super::super::acl::INHERITED != 0));
+        wide_at(&mut m, 0x3400, "BUILTIN\\Users");
+        call(&mut m, "BuildExplicitAccessWithNameW", &[0x2000, 0x3400, 0x0013_01BF, 1, 3]);
+        assert_eq!(call(&mut m, "SetEntriesInAclW", &[1, 0x2000, old, 0x1008]), 0);
+        let acl = m.read_u32(0x1008).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, acl, 0]), 0);
+        // Kept: its own entry; the inherited ones are worked out again.
+        let object = super::super::object_acl::file(folder).unwrap();
+        let kept = super::super::acl::parse(&super::super::object_acl::dacl(&object).unwrap().unwrap()).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0, 0, 0x1004]), 0);
+        let shown = shown_at(&mut m, 0x1004, 4);
+        assert!(shown.starts_with("D:AI(A;OICI;0x1301bf;;;BU)(A;CIID;FA;;;S-1-5-80-"), "{shown}");
+        assert_eq!(shown.matches("ID;").count(), inherited.len(), "{shown}");
+        // So Bob's unelevated program may write its settings there now.
+        let settings = "C:\\Program Files\\Otw452App\\settings.ini";
+        assert_eq!(access::file(&bob, FileOp::Write, settings, &|_| false), Decision::Allow);
+        assert_eq!(access::file(&bob, FileOp::Write, "C:\\Program Files\\Otw452Other\\settings.ini", &|_| false), Decision::Deny);
+
+        // Protected, with what it inherited: kept as its own.
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x1000, 0, 0x1004]), 0);
+        let whole = m.read_u32(0x1000).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x8000_0004, 0, 0, whole, 0]), 0);
+        let kept = super::super::acl::parse(&super::super::object_acl::dacl(&object).unwrap().unwrap()).unwrap();
+        assert_eq!(kept.len(), inherited.len() + 1);
+        assert!(kept.iter().all(|a| a.flags & super::super::acl::INHERITED == 0));
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0, 0, 0x1004]), 0);
+        let shown = shown_at(&mut m, 0x1004, 4);
+        assert!(shown.starts_with("D:PAI(A;OICI;0x1301bf;;;BU)") && !shown.contains("ID;"), "{shown}");
+        // Set again without saying: it stays protected; UNPROTECTED_DACL
+        // lets it inherit again.
+        m.write_bytes(0x6000, &super::super::acl::build(&[])).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0x6000, 0]), 0);
+        assert!(super::super::object_acl::protected(&object));
+        assert_eq!(access::file(&bob, FileOp::Read, "C:\\Program Files\\Otw452App\\app.exe", &|_| true), Decision::Deny, "protected and empty");
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x2000_0004, 0, 0, 0x6000, 0]), 0);
+        assert!(!super::super::object_acl::protected(&object));
+        assert_eq!(access::file(&bob, FileOp::Read, "C:\\Program Files\\Otw452App\\app.exe", &|_| true), Decision::Allow);
+
+        // The owner: the elevated installer's folder is the
+        // administrators'; it may give it to Bob, Bob may not take it.
+        let owner_of = |m: &mut Sparse| {
+            assert_eq!(call(m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 1, 0x1010, 0, 0, 0, 0x1004]), 0);
+            shown_at(m, 0x1004, 1)
+        };
+        assert_eq!(owner_of(&mut m), "O:BA");
+        m.write_bytes(0x5000, &bob_sid.to_bytes()).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 1, 0x5000, 0, 0, 0]), 0);
+        assert_eq!(owner_of(&mut m), format!("O:{bob_sid}"));
+        ctx.shared.borrow_mut().token = bob.clone();
+        m.write_bytes(0x5000, &Sid::parse(sid::LOCAL_SYSTEM).unwrap().to_bytes()).unwrap();
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 1, 0x5000, 0, 0, 0]), INVALID_OWNER);
+        super::super::object_acl::forget_tree(&object);
+    }
+
+    #[test]
+    fn labels_set_by_name_or_from_a_descriptor_are_kept_and_handed_down() {
+        // #452: LABEL_SECURITY_INFORMATION by name (SetNamedSecurityInfo)
+        // and from a descriptor (SetFileSecurity): a folder labelled Low,
+        // handing it down (OICI), lets a Low process write what is in it;
+        // GetNamedSecurityInfo shows the label, inherited below; a label
+        // above the setter's own level is refused; one taken away is gone.
+        use super::super::access::{self, Decision, FileOp};
+        use super::super::object_acl::{self, Label};
+        let drive = crate::win32::crt::TestDir::drive("labels-452");
+        std::fs::create_dir_all(drive.join("Users/Bob/AppData/Local/Otw452Low/Cache")).unwrap();
+        std::fs::write(drive.join("Users/Bob/AppData/Local/Otw452Low/Cache/a.bin"), b"x").unwrap();
+        std::fs::create_dir_all(drive.join("Users/Bob/AppData/Local/Otw452Medium")).unwrap();
+        let bob = Token::user("Bob", Sid::parse("S-1-5-21-7-8-9-1001").unwrap(), false, "C:\\Users\\Bob", false);
+        let mut low = bob.clone();
+        assert!(low.set_integrity(super::super::token::LOW));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = bob.clone();
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        let folder = "C:\\Users\\Bob\\AppData\\Local\\Otw452Low";
+        let file = format!("{folder}\\Cache\\a.bin");
+        assert_eq!(access::file(&low, FileOp::Write, &file, &|_| true), Decision::Deny, "Medium, as the place is");
+        let sacl = |m: &mut Sparse, label: Label, flags: u8| m.write_bytes(0x6000, &super::super::acl::build(&[label.ace(flags)])).unwrap();
+        sacl(&mut m, Label { rid: super::super::token::LOW, policy: object_acl::NO_WRITE_UP }, 3);
+        wide_at(&mut m, 0x3000, folder);
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x10, 0, 0, 0, 0x6000]), 0);
+        assert_eq!(access::file(&low, FileOp::Write, &file, &|_| true), Decision::Allow, "handed down");
+        assert_eq!(access::file(&low, FileOp::Write, "C:\\Users\\Bob\\AppData\\Local\\Otw452Medium\\b.bin", &|_| false), Decision::Deny);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x10, 0, 0, 0, 0x1000, 0x1004]), 0);
+        assert_ne!(m.read_u32(0x1000), Some(0), "the SACL");
+        assert_eq!(shown_at(&mut m, 0x1004, 0x10), "S:AI(ML;OICI;NW;;;LW)");
+        wide_at(&mut m, 0x3000, &file);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x10, 0, 0, 0, 0, 0x1004]), 0);
+        assert_eq!(shown_at(&mut m, 0x1004, 0x10), "S:AI(ML;ID;NW;;;LW)");
+        wide_at(&mut m, 0x3000, &format!("{folder}\\Cache"));
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x10, 0, 0, 0, 0, 0x1004]), 0);
+        assert_eq!(shown_at(&mut m, 0x1004, 0x10), "S:AI(ML;OICIID;NW;;;LW)");
+        // Above Bob's Medium level: ERROR_INVALID_LABEL, nothing changed.
+        sacl(&mut m, Label { rid: super::super::token::HIGH, policy: object_acl::NO_WRITE_UP }, 3);
+        wide_at(&mut m, 0x3000, folder);
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x10, 0, 0, 0, 0x6000]), INVALID_LABEL);
+        assert_eq!(object_acl::label(&object_acl::file(&file).unwrap()).map(|l| l.rid), Some(super::super::token::LOW));
+        // Taken away (no SACL): Medium again.
+        assert_eq!(call(&mut m, "SetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 0x10, 0, 0, 0, 0]), 0);
+        assert_eq!(access::file(&low, FileOp::Write, &file, &|_| true), Decision::Deny);
+        // From a descriptor: SetFileSecurity with a label in its SACL, on
+        // the file alone.
+        let bytes = descriptor::from_sddl("S:(ML;;NW;;;LW)").unwrap();
+        m.write_bytes(0x7000, &bytes).unwrap();
+        wide_at(&mut m, 0x3000, &file);
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 0x10, 0x7000]), 1);
+        assert_eq!(access::file(&low, FileOp::Write, &file, &|_| true), Decision::Allow);
+        let needed = |m: &mut Sparse, length: u32| {
+            m.write_u32(0x1010, 0).unwrap();
+            let ok = call(m, "GetFileSecurityW", &[0x3000, 0x14, 0x9000, length, 0x1010]);
+            (ok, m.read_u32(0x1010).unwrap())
+        };
+        // GetFileSecurity: too small a buffer says how big; then the
+        // descriptor, the DACL (inherited from the profile) and the label.
+        let (ok, size) = needed(&mut m, 8);
+        assert_eq!((ok, ctx.shared.borrow().last_error), (0, 122));
+        assert_eq!(needed(&mut m, size), (1, size));
+        let text = descriptor::to_sddl(&m.read_bytes(0x9000, size as usize).unwrap(), 0x14).unwrap();
+        assert_eq!(text, "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;S-1-5-21-7-8-9-1001)S:AI(ML;;NW;;;LW)");
+        for path in [folder, &file] {
+            object_acl::forget_tree(&object_acl::file(path).unwrap());
+        }
+    }
+
+    #[test]
+    fn set_file_security_keeps_a_dacl_as_it_is() {
+        // #452: SetFileSecurity (a low-level call, as RegSetKeySecurity
+        // and SetKernelObjectSecurity) keeps the DACL as given: it
+        // inherits nothing from the folder above, is shown protected only
+        // if its descriptor was; one asking for inheritance
+        // (SE_DACL_AUTO_INHERIT_REQ) inherits as SetNamedSecurityInfo's.
+        use super::super::object_acl;
+        let drive = crate::win32::crt::TestDir::drive("set-file-security-452");
+        std::fs::create_dir_all(drive.join("Otw452Low")).unwrap();
+        std::fs::write(drive.join("Otw452Low/a.txt"), b"x").unwrap();
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().token = alice(true);
+        let mut m = Sparse::default();
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+        wide_at(&mut m, 0x3000, "C:\\Otw452Low\\a.txt");
+        m.write_bytes(0x7000, &descriptor::from_sddl("D:(A;;FA;;;WD)").unwrap()).unwrap();
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, 0x7000]), 1);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0, 0, 0x1004]), 0);
+        assert_eq!(shown_at(&mut m, 0x1004, 4), "D:(A;;FA;;;WD)");
+        let object = object_acl::file("C:\\Otw452Low\\a.txt").unwrap();
+        assert!(object_acl::protected(&object) && !object_acl::shown_protected(&object));
+        m.write_bytes(0x7000, &descriptor::from_sddl("D:AR(A;;FA;;;WD)").unwrap()).unwrap();
+        assert_eq!(call(&mut m, "SetFileSecurityW", &[0x3000, 4, 0x7000]), 1);
+        assert_eq!(call(&mut m, "GetNamedSecurityInfoW", &[0x3000, SE_FILE_OBJECT, 4, 0, 0, 0, 0, 0x1004]), 0);
+        let shown = shown_at(&mut m, 0x1004, 4);
+        assert!(shown.starts_with("D:AI(A;;FA;;;WD)(A;ID;FA;;;BA)"), "{shown}");
+        // ConvertSecurityDescriptorToStringSecurityDescriptor, as icacls
+        // -like programs print one.
+        let block = m.read_u32(0x1004).unwrap();
+        assert_eq!(call(&mut m, "ConvertSecurityDescriptorToStringSecurityDescriptorW", &[block, 1, 4, 0x1100, 0x1104]), 1);
+        let string = m.read_u32(0x1100).unwrap();
+        let text = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut m, string));
+        assert_eq!(text, shown);
+        assert_eq!(m.read_u32(0x1104), Some(text.len() as u32 + 1));
+        object_acl::forget_tree(&object);
     }
 }

@@ -21,7 +21,7 @@
 //! ```text
 //! OTW security descriptors 1
 //! generation <n>
-//! dacl  <F|K> <0|1 protected> <hex ACL or null> <path parts...>
+//! dacl  <F|K> <0|1 protected>[/<control>] <hex ACL or null> <path parts...>
 //! label <F|K> <integrity RID> <policy> <path parts...>
 //! owner <F|K> <SID> <path parts...>
 //! end <lines before this one> <SHA-256 of the bytes before this line>
@@ -115,7 +115,14 @@ fn lines(table: &Table) -> Vec<String> {
     for (object, stored) in &table.stored {
         let Some((kind, parts)) = object_fields(object).filter(|_| persists(object)) else { continue };
         let dacl = stored.dacl.as_deref().map_or_else(|| "null".to_string(), sha256::hex);
-        lines.push(format!("dacl\t{kind}\t{}\t{dacl}\t{}", u8::from(stored.protected), path(parts)));
+        // `0` or `1` (protected) when its control is the usual one for
+        // that, else `<0|1>/<control in hex>` (#452).
+        let flags = if stored.control == super::object_acl::default_control(stored.protected) {
+            u8::from(stored.protected).to_string()
+        } else {
+            format!("{}/{:x}", u8::from(stored.protected), stored.control)
+        };
+        lines.push(format!("dacl\t{kind}\t{flags}\t{dacl}\t{}", path(parts)));
     }
     for (object, label) in &table.labels {
         let Some((kind, parts)) = object_fields(object).filter(|_| persists(object)) else { continue };
@@ -181,9 +188,12 @@ pub fn parse(text: &str) -> Option<(Table, u64)> {
         };
         match what {
             "dacl" => {
-                let protected = fields[2] == "1";
+                let (protected, control) = match fields[2].split_once('/') {
+                    Some((protected, control)) => (protected == "1", u16::from_str_radix(control, 16).ok()?),
+                    None => (fields[2] == "1", super::object_acl::default_control(fields[2] == "1")),
+                };
                 let dacl = if fields[3] == "null" { None } else { Some(sha256::unhex(fields[3])?) };
-                table.stored.insert(object, Stored { dacl, protected });
+                table.stored.insert(object, Stored { dacl, protected, control });
             }
             "label" => {
                 table.labels.insert(object, Label { rid: fields[2].parse().ok()?, policy: fields[3].parse().ok()? });
@@ -272,9 +282,11 @@ mod tests {
         let parts = |p: &str| p.split('\\').map(String::from).collect::<Vec<_>>();
         let admins = Sid::parse("S-1-5-32-544").unwrap();
         let dacl = acl::build(&[Ace::new(ACCESS_ALLOWED, 3, 0x1F_01FF, admins.clone())]);
-        table.stored.insert(Object::File(parts("C:\\PROGRAMDATA\\VENDOR")), Stored { dacl: Some(dacl.clone()), protected: true });
-        table.stored.insert(Object::File(parts("C:\\USERS\\BOB\\OPEN")), Stored { dacl: None, protected: false });
-        table.stored.insert(Object::Key(parts("HKEY_LOCAL_MACHINE\\SOFTWARE\\ODD\tNAME%\nX")), Stored { dacl: Some(dacl), protected: false });
+        table.stored.insert(Object::File(parts("C:\\PROGRAMDATA\\VENDOR")), Stored { dacl: Some(dacl.clone()), protected: true, control: crate::win32::security::object_acl::default_control(true) });
+        table.stored.insert(Object::File(parts("C:\\USERS\\BOB\\OPEN")), Stored { dacl: None, protected: false, control: crate::win32::security::object_acl::default_control(false) });
+        table.stored.insert(Object::Key(parts("HKEY_LOCAL_MACHINE\\SOFTWARE\\ODD\tNAME%\nX")), Stored { dacl: Some(dacl.clone()), protected: false, control: crate::win32::security::object_acl::default_control(false) });
+        // Made with a descriptor (#452): inherits nothing, not shown protected.
+        table.stored.insert(Object::File(parts("C:\\OTW449\\INH\\EXPLICIT")), Stored { dacl: Some(dacl), protected: true, control: 0 });
         table.labels.insert(Object::File(parts("C:\\PROGRAMDATA\\VENDOR\\LOW")), Label { rid: 0x1000, policy: 1 });
         table.owners.insert(Object::File(parts("C:\\PROGRAMDATA\\VENDOR\\A FILE.TXT")), admins);
         table
@@ -289,8 +301,8 @@ mod tests {
         assert_eq!(format(&table, 7), text, "the same table, the same text");
         // What is not drive C:'s, or a kernel object's, stays in memory.
         let mut more = table.clone();
-        more.stored.insert(Object::File(vec!["D:".into(), "X".into()]), Stored { dacl: None, protected: false });
-        more.stored.insert(Object::Kernel(9), Stored { dacl: None, protected: false });
+        more.stored.insert(Object::File(vec!["D:".into(), "X".into()]), Stored { dacl: None, protected: false, control: crate::win32::security::object_acl::default_control(false) });
+        more.stored.insert(Object::Kernel(9), Stored { dacl: None, protected: false, control: crate::win32::security::object_acl::default_control(false) });
         assert_eq!(parse(&format(&more, 7)), Some((table, 7)));
         assert_eq!(parse(&format(&Table::default(), 0)), Some((Table::default(), 0)));
     }

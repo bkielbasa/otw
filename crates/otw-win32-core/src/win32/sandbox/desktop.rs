@@ -464,14 +464,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         "GetUserObjectSecurity" | "GetKernelObjectSecurity" => {
             // (object, information (a pointer to it for the user object
             // function), descriptor, length, &needed)
-            // (Kernel objects of other kinds get the same descriptor
-            // GetSecurityInfo gives them.)
+            // (Kernel objects of other kinds, files and keys get the
+            // descriptor GetSecurityInfo gives them, #452.)
             let object = with(|r| r.objects.resolve(me, p(0)));
             if object.is_none() && name == "GetUserObjectSecurity" {
                 return fail(ERROR_INVALID_HANDLE);
             }
             let information = if name == "GetUserObjectSecurity" { memory.read_u32(p(1)).unwrap_or(0) } else { p(1) };
-            let bytes = descriptor(ctx, information);
+            let bytes = if object.is_some() {
+                descriptor(ctx, information)
+            } else {
+                use crate::win32::security::api;
+                api::shown_descriptor(ctx, api::any_handle_object(ctx, p(0)).as_ref(), information)
+            };
             if p(4) != 0 {
                 let _ = memory.write_u32(p(4), bytes.len() as u32);
             }
@@ -482,8 +487,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             ok(1)
         }
         "SetUserObjectSecurity" | "SetKernelObjectSecurity" => {
-            if name == "SetUserObjectSecurity" && with(|r| r.objects.resolve(me, p(0))).is_none() {
-                return fail(ERROR_INVALID_HANDLE);
+            if with(|r| r.objects.resolve(me, p(0))).is_none() {
+                if name == "SetUserObjectSecurity" {
+                    return fail(ERROR_INVALID_HANDLE);
+                }
+                // Another kernel object's, a file's or a key's: kept by
+                // security::api (#452).
+                return None;
             }
             ok(1)
         }

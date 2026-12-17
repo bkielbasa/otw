@@ -445,8 +445,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(text) = wide_copy(ctx, memory, &path) else {
                 return done(STATUS_INVALID_PARAMETER);
             };
-            let handle = win32(ctx, memory, "CreateFileW", &[text, p(1), share, 0, creation, flags, 0]);
+            // OBJECT_ATTRIBUTES.SecurityDescriptor: what a new file or
+            // folder is made with, as CreateFile's SECURITY_ATTRIBUTES
+            // give it (#452).
+            let ptr = memory.ptr_size();
+            let descriptor = memory.read_ptr(p(2) + 4 * ptr).unwrap_or(0);
+            let security = if descriptor == 0 { None } else { ctx.shared.borrow_mut().heap.alloc(3 * ptr) };
+            if let Some(at) = security {
+                let _ = memory.write_u32(at, 3 * ptr);
+                let _ = memory.write_ptr(at + ptr, descriptor);
+                let _ = memory.write_u32(at + 2 * ptr, 0);
+            }
+            let handle = win32(ctx, memory, "CreateFileW", &[text, p(1), share, security.unwrap_or(0), creation, flags, 0]);
             free(ctx, text);
+            if let Some(at) = security {
+                free(ctx, at);
+            }
             if std::env::var_os("OTW_TRACE_ACCESS").is_some() {
                 let (pid, error) = (ctx.shared.borrow().pid, ctx.shared.borrow().last_error);
                 eprintln!("[access] process {pid:#x}: {name} {native} access {:#x} disposition {disposition}: handle {handle:#x}, error {error}", p(1));
@@ -1469,6 +1483,42 @@ mod tests {
         // Closed, the handle's grant goes with it.
         assert_eq!(crate::win32::dispatch_with_memory(&ctx, &mut m, "ADVAPI32.dll", &ImportName::ByName("RegCloseKey".into()), &[key], 0).unwrap().value, 0);
         assert_eq!(crate::win32::registry::granted(key), None);
+    }
+
+    #[test]
+    fn nt_create_file_makes_a_file_with_its_object_attributes_descriptor() {
+        // #452: OBJECT_ATTRIBUTES.SecurityDescriptor is what NtCreateFile
+        // makes a new file with, as CreateFile's SECURITY_ATTRIBUTES: its
+        // DACL (nothing inherited) and its label; without one the file
+        // inherits.
+        use crate::win32::security::{descriptor, object_acl};
+        let _drive = crate::win32::crt::TestDir::drive("nt-create-descriptor-452");
+        let (ctx, mut m) = crate::win32::nt6::testing::x64();
+        let create = |m: &mut crate::win32::nt6::testing::Sparse, name: &str, descriptor: u64| {
+            let units: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            m.write_bytes(0x2100, &units).unwrap();
+            m.write_bytes(0x2000, &[(units.len() as u16).to_le_bytes(), (units.len() as u16 + 2).to_le_bytes()].concat()).unwrap();
+            m.write_u64(0x2008, 0x2100).unwrap();
+            // OBJECT_ATTRIBUTES: length, root, name, OBJ_CASE_INSENSITIVE,
+            // descriptor, quality of service.
+            m.write_u32(0x2040, 48).unwrap();
+            for (at, value) in [(0x2048, 0), (0x2050, 0x2000), (0x2058, 0x40), (0x2060, descriptor), (0x2068, 0)] {
+                m.write_u64(at, value).unwrap();
+            }
+            // GENERIC_READ|GENERIC_WRITE|SYNCHRONIZE, FILE_CREATE,
+            // FILE_SYNCHRONOUS_IO_NONALERT.
+            super::call(&ctx, m, "NtCreateFile", &[0x3000, 0xC010_0000, 0x2040, 0x3010, 0, 0x80, 0, 2, 0x20, 0, 0]).unwrap().wide.unwrap() as u32
+        };
+        m.write_bytes(0x2400, &descriptor::from_sddl("D:P(A;;FA;;;SY)(A;;FA;;;BA)S:(ML;;NW;;;LW)").unwrap()).unwrap();
+        assert_eq!(create(&mut m, "\\??\\C:\\Otw452Nt.txt", 0x2400), 0);
+        let made = object_acl::file("C:\\Otw452Nt.txt").unwrap();
+        let dacl = object_acl::dacl(&made).unwrap().unwrap();
+        assert_eq!(crate::win32::security::acl::parse(&dacl).unwrap().len(), 2);
+        assert!(object_acl::protected(&made) && object_acl::shown_protected(&made));
+        assert_eq!(object_acl::label(&made).map(|l| l.rid), Some(0x1000));
+        assert_eq!(create(&mut m, "\\??\\C:\\Otw452Plain.txt", 0), 0);
+        assert_eq!(object_acl::dacl(&object_acl::file("C:\\Otw452Plain.txt").unwrap()), None);
+        object_acl::forget_tree(&made);
     }
 
     #[test]

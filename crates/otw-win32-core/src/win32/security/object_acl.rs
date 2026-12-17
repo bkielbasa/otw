@@ -13,8 +13,13 @@
 //! `lpacChromeInstallFiles` grant), usually inheritable.
 //!
 //! What OTW keeps and uses:
-//! - The DACL as the program set it, per object: GetNamedSecurityInfo and
-//!   GetSecurityInfo give it back.
+//! - The DACL as the program set it, per object, and how Windows shows it
+//!   (protected, auto-inherited: [`Stored::control`]). GetNamedSecurity
+//!   Info, GetSecurityInfo, GetFileSecurity and RegGetKeySecurity give
+//!   what Windows would show (#452, [`view`]): the object's own entries,
+//!   then what the folders or keys above it hand down, up to a protected
+//!   DACL or the top of its place, whose own DACL (`access::place`) is
+//!   the one Windows sets there; its owner; its label.
 //! - For the second pass, the ACEs of that DACL whose trustee is a package
 //!   or capability SID the token has (or one of the ALL APPLICATION
 //!   PACKAGES groups it is one of): on the object itself, and inheritable
@@ -26,14 +31,12 @@
 //!   nothing.
 //! - The first pass starts from OTW's own rules (`access`): the access
 //!   lists Windows puts on its folders and keys, by place, stand for what
-//!   a file or key inherits from above. OTW gives programs a NULL DACL
-//!   when they ask for an object's (it keeps none of the default ones),
-//!   so a DACL they build from it and set back lacks the defaults: taken
-//!   whole, it would lock out the user. So the entries a program sets for
-//!   users and groups count where they deny, or where they are the whole
-//!   story (a protected DACL, or one a file was made with): files and
-//!   folders hold every token to them so (`dacl_verdict`, #530), keys a
-//!   sandbox's.
+//!   a file or key inherits from above. The entries a program sets for
+//!   users and groups count in order: they deny, they grant (#452: since
+//!   programs are given the place's real DACL, one they build from it is
+//!   what they mean, so a grant opens what the place's rules shut, but
+//!   not a NULL DACL), and a protected DACL (or one a file was made with)
+//!   is the whole story (`dacl_verdict`, #530, #538).
 //! - Owners of files and folders (#530): what a process made below a
 //!   folder with a DACL kept, or made with a descriptor, or whose DACL it
 //!   set first. The owner may always change the DACL; an inherited
@@ -182,9 +185,27 @@ pub fn named_key(token: &Token, name: &str) -> Option<Object> {
 pub struct Stored {
     /// The DACL as set (None: a NULL DACL, open to everyone).
     pub(crate) dacl: Option<Vec<u8>>,
-    /// Set with PROTECTED_DACL_SECURITY_INFORMATION: nothing inherited
-    /// from above.
+    /// Set with PROTECTED_DACL_SECURITY_INFORMATION, or made with a
+    /// descriptor, or set with SetFileSecurity: nothing inherited from
+    /// above.
     pub(crate) protected: bool,
+    /// The DACL's flags as Windows shows them (#452): SE_DACL_PROTECTED,
+    /// SE_DACL_AUTO_INHERITED ([`default_control`] for one set by
+    /// SetNamedSecurityInfo). What is made with a descriptor or set with
+    /// SetFileSecurity inherits nothing, but is not shown protected unless
+    /// its descriptor was, and hands its entries down unmarked (not
+    /// INHERITED) unless it is auto-inherited.
+    pub(crate) control: u16,
+}
+
+/// SE_DACL_PROTECTED, SE_DACL_AUTO_INHERITED.
+pub const SE_DACL_PROTECTED: u16 = 0x1000;
+pub const SE_DACL_AUTO_INHERITED: u16 = 0x0400;
+
+/// The control a DACL set with SetNamedSecurityInfo or SetSecurityInfo
+/// has: auto-inherited, protected if it was set so.
+pub fn default_control(protected: bool) -> u16 {
+    SE_DACL_AUTO_INHERITED | if protected { SE_DACL_PROTECTED } else { 0 }
 }
 
 /// What is kept for the objects of one place (a drive C: and the registry
@@ -519,7 +540,8 @@ fn carried(table: &Table, object: &Object, folder: bool) -> Option<Stored> {
     let (inherited, complete) = handed_down(table, object, folder, owner.as_ref())?;
     let mut aces: Vec<Ace> = own.and_then(|s| s.dacl.as_deref()).map(|d| acl::parse(d).unwrap_or_default()).unwrap_or_default();
     aces.extend(inherited);
-    Some(Stored { dacl: Some(acl::build(&aces)), protected: complete })
+    let control = own.map_or(default_control(complete), |s| s.control | if complete { SE_DACL_PROTECTED } else { 0 });
+    Some(Stored { dacl: Some(acl::build(&aces)), protected: complete, control })
 }
 
 /// What the folders above `object` (a file, or a folder: `folder`) hand
@@ -581,6 +603,136 @@ fn inherit(ace: &Ace, distance: usize, folder: bool, owner: Option<&Sid>) -> Vec
     out
 }
 
+/// A place's own security, as Windows sets it up (#452,
+/// `access::place`): the folder or key at its top, the DACL there (with
+/// what it hands down), how that DACL is shown, and the owners OTW gives
+/// it and what is below it when it knows none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub root: Object,
+    pub dacl: Vec<Ace>,
+    /// SE_DACL_PROTECTED, SE_DACL_AUTO_INHERITED as shown on the root;
+    /// auto-inherited: what it hands down is marked INHERITED.
+    pub control: u16,
+    pub root_owner: Sid,
+    pub owner: Sid,
+    /// The label the place gives what is in it (`AppData\LocalLow`'s,
+    /// an AppContainer's folder's: Low), handed down from its top.
+    pub label: Option<Label>,
+}
+
+/// What GetNamedSecurityInfo and GetSecurityInfo give for a file, a
+/// folder or a key (#452): its DACL as Windows shows it, its owner, its
+/// mandatory label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    /// The DACL's entries (None: a NULL DACL): its own, then what the
+    /// folders or keys above it hand down (nearest first, up to a
+    /// protected DACL or the place's top), generic rights made the kind's
+    /// in the entries that apply to it.
+    pub dacl: Option<Vec<Ace>>,
+    /// SE_DACL_PROTECTED, SE_DACL_AUTO_INHERITED.
+    pub control: u16,
+    pub owner: Sid,
+    /// Its label's SACL entry, if it has a label.
+    pub label: Option<Ace>,
+}
+
+/// What `token` is shown of `object` (a file, folder or key; `place`
+/// the place it is in): see [`View`]. Entries handed down by a DACL that
+/// is auto-inherited are marked INHERITED; those from one made with a
+/// descriptor or set with SetFileSecurity are not, as on Windows (the
+/// windows-latest runner, testdata/namedsec-appcontainer-objects-
+/// windows.txt).
+pub fn view(object: &Object, place: &Place) -> View {
+    let mapping = if matches!(object, Object::Key(_)) { KEY_MAPPING } else { FILE_MAPPING };
+    let chain = object.chain();
+    let (stored, kept_owner): (Vec<Option<Stored>>, Option<Sid>) = if any_for(object) {
+        with(object, |t| (chain.iter().map(|link| t.stored.get(link).cloned()).collect(), t.owners.get(object).cloned()))
+    } else {
+        (vec![None; chain.len()], None)
+    };
+    let owner = kept_owner.unwrap_or_else(|| if *object == place.root { place.root_owner.clone() } else { place.owner.clone() });
+    let folder = is_folder(object).unwrap_or(matches!(object, Object::Key(_)));
+    let depth = |o: &Object| match o {
+        Object::File(p) | Object::Key(p) => p.len(),
+        Object::Kernel(_) => 0,
+    };
+    let root_depth = depth(&place.root);
+    let label = view_label(object, place, folder);
+    let map = |aces: Vec<Ace>| -> Vec<Ace> {
+        aces.into_iter()
+            .map(|mut ace| {
+                if ace.kind <= ACCESS_DENIED && ace.flags & INHERIT_ONLY == 0 {
+                    ace.mask = mapping.map(ace.mask);
+                }
+                ace
+            })
+            .collect()
+    };
+    let own = stored[0].clone();
+    if own.is_none() && *object == place.root {
+        return View { dacl: Some(map(place.dacl.clone())), control: place.control, owner, label };
+    }
+    if let Some(Stored { dacl: None, control, .. }) = &own {
+        return View { dacl: None, control: *control, owner, label };
+    }
+    let mut aces: Vec<Ace> = own.as_ref().and_then(|s| s.dacl.as_deref()).map(|d| acl::parse(d).unwrap_or_default()).unwrap_or_default();
+    let mut auto = None;
+    let hand_down = |aces: &mut Vec<Ace>, from: &[Ace], distance: usize, marked: bool| {
+        for ace in from {
+            for mut got in inherit(ace, distance, folder, Some(&owner)) {
+                if !marked {
+                    got.flags &= !acl::INHERITED;
+                }
+                aces.push(got);
+            }
+        }
+    };
+    if !own.as_ref().is_some_and(|s| s.protected) {
+        for (distance, link) in chain.iter().enumerate().skip(1) {
+            let at_root = depth(link) <= root_depth;
+            if let Some(entry) = &stored[distance] {
+                let marked = entry.control & SE_DACL_AUTO_INHERITED != 0;
+                auto.get_or_insert(marked);
+                if let Some(dacl) = &entry.dacl {
+                    hand_down(&mut aces, &acl::parse(dacl).unwrap_or_default(), distance, marked);
+                }
+                if entry.protected {
+                    break;
+                }
+            }
+            if at_root {
+                let marked = place.control & SE_DACL_AUTO_INHERITED != 0;
+                auto.get_or_insert(marked);
+                hand_down(&mut aces, &place.dacl, depth(object) - root_depth, marked);
+                break;
+            }
+        }
+    }
+    let control = own.map_or_else(|| if auto.unwrap_or(false) { SE_DACL_AUTO_INHERITED } else { 0 }, |s| s.control);
+    View { dacl: Some(map(aces)), control, owner, label }
+}
+
+/// The label entry Windows shows for `object` (a `folder` or not) in
+/// `place`: its own, one handed down to it (marked INHERITED, and, on a
+/// folder, with the flags that hand it on), or the place's.
+fn view_label(object: &Object, place: &Place, folder: bool) -> Option<Ace> {
+    let shown = |label: Label, inherited: bool| {
+        let flags = label.flags();
+        if !inherited {
+            return label.ace(flags);
+        }
+        let on = if folder && flags & NO_PROPAGATE_INHERIT == 0 { flags & (OBJECT_INHERIT | CONTAINER_INHERIT) } else { 0 };
+        label.ace(acl::INHERITED | on)
+    };
+    if let Some((label, inherited)) = label_entry(object) {
+        return Some(shown(label, inherited));
+    }
+    let label = place.label?;
+    Some(shown(label, *object != place.root))
+}
+
 /// The files and folders below `object` (not itself) that have a DACL
 /// kept on them.
 pub fn kept_below(object: &Object) -> Vec<Object> {
@@ -612,6 +764,12 @@ const INVALID_ACL: u32 = 1336;
 /// Set `object`'s DACL (`None`: a NULL DACL), protected from inheritance
 /// or not. Err(ERROR_INVALID_ACL) for one that does not parse.
 pub fn set(object: Object, dacl: Option<&[u8]>, protected: bool) -> Result<(), u32> {
+    set_shown(object, dacl, protected, default_control(protected))
+}
+
+/// [`set`], with the control Windows shows for it (SE_DACL_PROTECTED,
+/// SE_DACL_AUTO_INHERITED; see [`Stored::control`]).
+pub fn set_shown(object: Object, dacl: Option<&[u8]>, protected: bool, control: u16) -> Result<(), u32> {
     if let Some(dacl) = dacl {
         acl::parse(dacl).map_err(|_| INVALID_ACL)?;
     }
@@ -625,7 +783,7 @@ pub fn set(object: Object, dacl: Option<&[u8]>, protected: bool) -> Result<(), u
     }
     let key = object.clone();
     change(&key, |t| {
-        t.stored.insert(object, Stored { dacl: dacl.map(<[u8]>::to_vec), protected });
+        t.stored.insert(object, Stored { dacl: dacl.map(<[u8]>::to_vec), protected, control });
         ((), true)
     });
     Ok(())
@@ -637,6 +795,12 @@ pub fn dacl(object: &Object) -> Option<Option<Vec<u8>>> {
         return None;
     }
     with(object, |t| t.stored.get(object).map(|s| s.dacl.clone()))
+}
+
+/// Whether `object`'s DACL is shown protected (SE_DACL_PROTECTED): set so,
+/// or made with a descriptor that was.
+pub fn shown_protected(object: &Object) -> bool {
+    any_for(object) && with(object, |t| t.stored.get(object).is_some_and(|s| s.control & SE_DACL_PROTECTED != 0))
 }
 
 /// Whether `object`'s DACL was set protected.
@@ -873,11 +1037,7 @@ pub fn package_verdict(token: &Token, object: &Object, desired: u32, mapping: Ma
 /// right asked for before one grants it, or the chain ends protected
 /// without granting it), None nothing either way (the place's own
 /// lists, inherited, decide). A NULL DACL on the object grants it.
-/// Always None for a token in no AppContainer: OTW gives programs a NULL
-/// DACL when they ask for a file's or a key's, so a DACL built from it
-/// lacks the user's entries Windows would have kept; an AppContainer is
-/// held to it only where it is the whole story (protected), or where it
-/// denies.
+/// Always None for a token in no AppContainer.
 pub fn user_verdict(token: &Token, object: &Object, desired: u32, mapping: Mapping) -> Option<bool> {
     package_sids(token)?;
     first_pass(token, object, desired, mapping, Kind::Find)
@@ -1122,10 +1282,34 @@ pub fn creator_label(token: &Token) -> Option<Label> {
 
 /// A mandatory label: the integrity level's RID and its policy
 /// (SYSTEM_MANDATORY_LABEL_NO_WRITE_UP 1, NO_READ_UP 2, NO_EXECUTE_UP 4).
+/// A label set on a folder or key may be handed down (#452): its entry's
+/// inheritance flags (OBJECT_INHERIT, CONTAINER_INHERIT, NO_PROPAGATE,
+/// INHERIT_ONLY) are kept in the policy's top byte ([`Label::flags`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Label {
     pub rid: u32,
     pub policy: u32,
+}
+
+/// Where a label's entry flags are in its policy.
+const LABEL_FLAGS_SHIFT: u32 = 24;
+
+impl Label {
+    /// The label entry's inheritance flags.
+    pub fn flags(&self) -> u8 {
+        (self.policy >> LABEL_FLAGS_SHIFT) as u8 & (OBJECT_INHERIT | CONTAINER_INHERIT | NO_PROPAGATE_INHERIT | INHERIT_ONLY)
+    }
+
+    /// The policy alone (no flags).
+    pub fn mask(&self) -> u32 {
+        self.policy & ((1 << LABEL_FLAGS_SHIFT) - 1)
+    }
+
+    /// The SACL entry for it (SYSTEM_MANDATORY_LABEL_ACE), with `flags`.
+    pub fn ace(&self, flags: u8) -> Ace {
+        let sid = Sid::new(16, &[self.rid]);
+        Ace { kind: MANDATORY_LABEL, flags, mask: 0, sid: None, body: [self.mask().to_le_bytes().as_slice(), &sid.to_bytes()].concat() }
+    }
 }
 
 /// SYSTEM_MANDATORY_LABEL_NO_WRITE_UP.
@@ -1143,11 +1327,12 @@ pub fn label_of(sacl: &[u8]) -> Option<Label> {
         if ace.kind != MANDATORY_LABEL || ace.body.len() < 12 {
             return None;
         }
-        let policy = u32::from_le_bytes(ace.body[..4].try_into().ok()?);
+        let policy = u32::from_le_bytes(ace.body[..4].try_into().ok()?) & 0xFF;
         let sid = Sid::from_bytes(&ace.body[4..])?;
         let text = sid.to_string();
         let rid = text.strip_prefix("S-1-16-")?.parse().ok()?;
-        Some(Label { rid, policy })
+        let flags = ace.flags & (OBJECT_INHERIT | CONTAINER_INHERIT | NO_PROPAGATE_INHERIT | INHERIT_ONLY);
+        Some(Label { rid, policy: policy | u32::from(flags) << LABEL_FLAGS_SHIFT })
     })
 }
 
@@ -1164,12 +1349,49 @@ pub fn set_label(object: Object, label: Label) {
     });
 }
 
-/// `object`'s mandatory label, if it was given one.
+/// Take `object`'s own mandatory label away (LABEL_SECURITY_INFORMATION
+/// with no label in the SACL, #452): it is Medium again, or what the
+/// folders or keys above it hand down.
+pub fn remove_label(object: &Object) {
+    if !any_for(object) || with(object, |t| !t.labels.contains_key(object)) {
+        return;
+    }
+    change(object, |t| ((), t.labels.remove(object).is_some()));
+}
+
+/// `object`'s mandatory label, if it was given one or a folder or key
+/// above it hands one down (#452).
 pub fn label(object: &Object) -> Option<Label> {
+    label_entry(object).map(|(label, _)| label)
+}
+
+/// `object`'s mandatory label and whether it is inherited: its own (one
+/// that is not inherit-only), else one the nearest folder or key above it
+/// with a label hands down to its kind (OBJECT_INHERIT to files,
+/// CONTAINER_INHERIT to folders and keys; a no-propagate one only one
+/// level down), as Windows copies inheritable label entries into what is
+/// made below. A nearer label that is not handed down hides one further
+/// up.
+pub fn label_entry(object: &Object) -> Option<(Label, bool)> {
     if !any_for(object) {
         return None;
     }
-    with(object, |t| t.labels.get(object).copied())
+    let found = with(object, |t| object.chain().iter().enumerate().find_map(|(distance, link)| t.labels.get(link).map(|label| (distance, *label))));
+    let (distance, label) = found?;
+    let flags = label.flags();
+    if distance == 0 {
+        return (flags & INHERIT_ONLY == 0).then_some((label, false));
+    }
+    if flags & (OBJECT_INHERIT | CONTAINER_INHERIT) == 0 || (flags & NO_PROPAGATE_INHERIT != 0 && distance > 1) {
+        return None;
+    }
+    let reaches = flags & OBJECT_INHERIT != 0 && flags & CONTAINER_INHERIT != 0
+        || match is_folder(object) {
+            Some(true) => flags & CONTAINER_INHERIT != 0,
+            Some(false) => flags & OBJECT_INHERIT != 0,
+            None => true,
+        };
+    reaches.then_some((label, true))
 }
 
 /// MAXIMUM_ALLOWED.

@@ -276,11 +276,9 @@ const WRITE_DAC: u32 = 0x4_0000;
 /// nothing, what the place grants decides: the place's own rules stand
 /// for its inherited entries, as they have for files nothing was set on.
 ///
-/// Entries only take away from what the place gives a token in no
-/// sandbox; they do not add to it. OTW hands programs a NULL DACL when
-/// they ask for a file's (#452), so a DACL a program builds from it and
-/// sets back can grant everyone what Windows would never have granted.
-/// An elevated token is held to them as on Windows (its backup and
+/// Entries that grant what the place refuses add to it ([`kept_grants`],
+/// #452): programs are given the place's real DACL now, so one they
+/// build from it and set back is what they mean. An elevated token is held to them as on Windows (its backup and
 /// restore privileges, which skip the check, are not used by ordinary
 /// opens); it may always change them ([`may_change_security`]).
 ///
@@ -297,6 +295,10 @@ fn held_to_kept(token: &Token, op: FileOp, rights: u32, path: &str, exists: &dyn
     use super::object_acl::{self, Kind, Object};
     if !object_acl::any_file_security() {
         return decision;
+    }
+    if decision != Decision::Allow && kept_grants(token, op, rights, path, exists) {
+        trace_kept(token, "its access list grants what the place refuses: allowed", path);
+        return Decision::Allow;
     }
     let target = match &decision {
         Decision::Deny => return Decision::Deny,
@@ -324,6 +326,31 @@ fn held_to_kept(token: &Token, op: FileOp, rights: u32, path: &str, exists: &dyn
         }
     }
     decision
+}
+
+/// Whether the DACLs kept on `path` and above it grant `token` (in no
+/// sandbox) the `rights` that `op` needs where the place's own rules
+/// refuse them or send them to the virtual store (#452): an installer
+/// that grants Users its folder under `C:\Program Files`, a key under
+/// `HKEY_LOCAL_MACHINE`, opens it to them, as on Windows. Programs build
+/// such a DACL from the one GetNamedSecurityInfo gives, which is the
+/// place's own now, so a grant there is meant. A NULL DACL does not count
+/// (OTW handed one out before it gave the real ones), nor do the kernel's
+/// own files, nor reads the virtual store holds a copy for.
+fn kept_grants(token: &Token, op: FileOp, rights: u32, path: &str, exists: &dyn Fn(&str) -> bool) -> bool {
+    use super::object_acl::{self, Kind, Object};
+    if token.is_limited() || components(path).is_some_and(|p| classify(token, &p) == Area::KernelOnly) || !op.writes() {
+        return false;
+    }
+    let Some(object) = object_acl::file(path) else {
+        return false;
+    };
+    let making = matches!(op, FileOp::Write | FileOp::CreateFolder) && !exists(path);
+    let (target, kind) = match &object {
+        Object::File(parts) if making && parts.len() > 1 => (Object::File(parts[..parts.len() - 1].to_vec()), Kind::Folder),
+        _ => (object.clone(), Kind::Find),
+    };
+    object_acl::dacl(&target) != Some(None) && object_acl::dacl_verdict_as(token, &target, kind, rights, object_acl::FILE_MAPPING) == Some(true)
 }
 
 fn trace_kept(token: &Token, why: &str, what: &str) {
@@ -384,6 +411,114 @@ pub fn may_change_security(token: &Token, object: &super::object_acl::Object) ->
             registry(token, RegOp::Write, path) == Decision::Allow && object_acl::dacl_verdict(token, object, WRITE_DAC, object_acl::KEY_MAPPING) != Some(false)
         }
         Object::Kernel(_) => true,
+    }
+}
+
+/// NT SERVICE\TrustedInstaller: the owner of Windows' own folders.
+const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+
+/// The descriptor Windows gives the place `object` (a file, folder or
+/// key) is in, as GetNamedSecurityInfo shows it (#452): the folder or
+/// key at its top and the DACL there, which what is below it inherits.
+/// None for a kernel object. They are the lists OTW's own rules here
+/// stand for (`file_grants`, `registry`):
+/// - `C:\`: Administrators and SYSTEM all, Users read, Authenticated
+///   Users may make folders and change what they make;
+/// - `C:\WINDOWS`, `C:\Program Files (x86)`: TrustedInstaller's,
+///   administrators and SYSTEM may change what is in them, users and
+///   AppContainers read;
+/// - `C:\Users`: everyone reads; a profile its user's, SYSTEM's and
+///   Administrators' alone; an AppContainer's profile folder its
+///   package's too, labelled Low; `AppData\LocalLow` labelled Low;
+///   `C:\Users\Public` everyone's;
+/// - `C:\ProgramData` (#537), and in it OTW's settings and the all-users
+///   Start Menu, which only administrators change;
+/// - `HKEY_LOCAL_MACHINE`: users and AppContainers read (a less
+///   privileged one with `registryRead`), administrators change; a
+///   user's `HKEY_USERS\<SID>` theirs (as the windows-latest runner
+///   showed: its entries are handed down unmarked).
+pub fn place(token: &Token, object: &super::object_acl::Object) -> Option<super::object_acl::Place> {
+    use super::object_acl::{Label, Object, Place, NO_WRITE_UP};
+    let sid_of = |text: &str| Sid::parse(text).expect("well-known SIDs parse");
+    let make = |root: Vec<String>, key: bool, sddl: &str, root_owner: Sid, owner: Sid| {
+        let (dacl, control) = super::descriptor::dacl_from_sddl(sddl).expect("the places' DACLs parse");
+        Place { root: if key { Object::Key(root) } else { Object::File(root) }, dacl, control, root_owner, owner, label: None }
+    };
+    let user = token.user.sid.clone();
+    let owner = super::object_acl::default_owner(token);
+    let admins = sid_of(sid::ADMINISTRATORS);
+    let system = sid_of(sid::LOCAL_SYSTEM);
+    let take = |parts: &[String], n: usize| parts[..n.min(parts.len())].to_vec();
+    match object {
+        Object::Kernel(_) => None,
+        Object::File(parts) => {
+            if parts.first().map(String::as_str) != Some("C:") {
+                return Some(make(take(parts, 1), false, "PAI(A;OICI;FA;;;WD)", admins.clone(), owner));
+            }
+            let rest = &parts[1..];
+            let top = rest.first().map(String::as_str);
+            // An AppContainer's profile folder (CreateAppContainerProfile).
+            if let Some(package) = super::app_container::package_of_folder(token, rest) {
+                let depth = (1..=rest.len()).find(|&n| super::app_container::package_of_folder(token, &rest[..n]).is_some()).unwrap_or(rest.len());
+                let mut place = make(take(parts, depth + 1), false, &format!("PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{user})(A;OICI;FA;;;{package})"), user.clone(), user.clone());
+                place.label = Some(Label { rid: token::LOW, policy: NO_WRITE_UP | 0x0300_0000 });
+                return Some(place);
+            }
+            Some(match top {
+                None => make(take(parts, 1), false, "PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)(A;OICIIO;SDGXGWGR;;;AU)(A;;LC;;;AU)", system.clone(), owner),
+                Some(top) if SYSTEM_TOPS.contains(&top) => make(
+                    take(parts, 2),
+                    false,
+                    &format!(
+                        "PAI(A;;FA;;;{TRUSTED_INSTALLER})(A;CIIO;GA;;;{TRUSTED_INSTALLER})(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)"
+                    ),
+                    sid_of(TRUSTED_INSTALLER),
+                    admins.clone(),
+                ),
+                Some("PROGRAMDATA") => {
+                    let machine = rest.len() >= 2 && (rest[1] == "OTW" || (rest.len() >= 4 && rest[1] == "MICROSOFT" && rest[2] == "WINDOWS" && rest[3] == "START MENU"));
+                    if machine {
+                        let depth = if rest[1] == "OTW" { 2 } else { 4 };
+                        make(take(parts, depth + 1), false, "PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)", system.clone(), admins.clone())
+                    } else {
+                        make(take(parts, 2), false, "PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;GA;;;CO)(A;OICI;0x1200a9;;;BU)(A;CI;0x116;;;BU)", system.clone(), owner)
+                    }
+                }
+                Some("USERS") => match rest.get(1).map(String::as_str) {
+                    None => make(take(parts, 2), false, "PAI(A;;FA;;;SY)(A;OICIIO;GA;;;SY)(A;;FA;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;;0x1200a9;;;WD)(A;OICIIO;GXGR;;;WD)", system.clone(), system.clone()),
+                    Some("PUBLIC") => make(take(parts, 3), false, "PAI(A;OICIIO;SDGXGWGR;;;IU)(A;OICIIO;SDGXGWGR;;;SU)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1301bf;;;IU)(A;;0x1301bf;;;SU)", system.clone(), owner),
+                    Some(name) => {
+                        let mut place = if own_profile(token).as_deref() == Some(name) {
+                            make(take(parts, 3), false, &format!("PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{user})"), user.clone(), user.clone())
+                        } else {
+                            make(take(parts, 3), false, "PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", system.clone(), system.clone())
+                        };
+                        // `AppData\LocalLow`: Low, handed down.
+                        if rest.len() >= 4 && rest[2] == "APPDATA" && rest[3] == "LOCALLOW" {
+                            place.label = Some(Label { rid: token::LOW, policy: NO_WRITE_UP | 0x0300_0000 });
+                        }
+                        place
+                    }
+                },
+                Some(_) => make(take(parts, 1), false, "PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)(A;OICIIO;SDGXGWGR;;;AU)(A;;LC;;;AU)", system.clone(), owner),
+            })
+        }
+        Object::Key(parts) => {
+            let root = parts.first().map(String::as_str).unwrap_or("");
+            if root == "HKEY_USERS" {
+                let Some(hive) = parts.get(1) else {
+                    return Some(make(take(parts, 1), true, "PAI(A;CI;KR;;;WD)(A;CI;KA;;;BA)(A;CI;KA;;;SY)", system.clone(), system.clone()));
+                };
+                let own = token.hkcu()[1].to_ascii_uppercase();
+                return Some(if *hive == own || *hive == format!("{own}_CLASSES") {
+                    make(take(parts, 2), true, &format!("P(A;OICI;KA;;;{user})(A;OICI;KA;;;SY)(A;OICI;KA;;;BA)(A;OICI;KR;;;RC)"), user.clone(), user)
+                } else {
+                    make(take(parts, 2), true, "P(A;OICI;KA;;;SY)(A;OICI;KA;;;BA)(A;OICI;KR;;;RC)", system.clone(), system)
+                });
+            }
+            let read = sid::capability(REGISTRY_READ).0;
+            Some(make(take(parts, 1), true, &format!("PAI(A;CIIO;GA;;;CO)(A;CI;KR;;;BU)(A;CI;KA;;;BA)(A;CI;KA;;;SY)(A;CI;KR;;;AC)(A;CI;KR;;;{read})(A;CI;KR;;;RC)"), system, admins))
+        }
     }
 }
 
@@ -538,7 +673,7 @@ fn file_unlimited(token: &Token, op: FileOp, path: &str, virtual_exists: &dyn Fn
 /// - another's: only what a DACL a program kept on it, or on a folder
 ///   above it, grants (an application's folder made for Users to change,
 ///   say). Such a grant counts only for a token in no sandbox, and not a
-///   NULL DACL on the object itself (OTW hands programs one, #452).
+///   NULL DACL on the object itself (OTW handed programs one before #452).
 fn may_change_data(token: &Token, rights: u32, path: &str, exists: &dyn Fn(&str) -> bool) -> bool {
     use super::object_acl;
     if !exists(path) {
@@ -686,14 +821,23 @@ pub fn registry(token: &Token, op: RegOp, path: &[String]) -> Decision {
 /// sandbox (#538), as [`held_to_kept`] does for files (#530): a right an
 /// entry denies before one grants it, or one a protected DACL (or one a
 /// key was made with) does not grant, is denied; where they say nothing,
-/// the hive's rules decide. They only take away (a DACL built from the
-/// NULL one OTW hands out, #452, could grant what Windows never would).
-/// Elevated tokens are held too, as on Windows. A key's own rights:
+/// the hive's rules decide. A grant opens what the hive's rules shut, as
+/// for files (#452). Elevated tokens are held too, as on Windows. A key's own rights:
 /// KEY_QUERY_VALUE to read, KEY_SET_VALUE to write.
 fn key_held_to_kept(token: &Token, op: RegOp, path: &[String], decision: Decision) -> Decision {
     use super::object_acl;
     if !object_acl::any_key_security() {
         return decision;
+    }
+    // A grant kept on the key, or above it, opens what the hive's rules
+    // refuse (#452), as for files ([`kept_grants`]).
+    if decision != Decision::Allow && op == RegOp::Write {
+        let rights = 0x2;
+        let own = object_acl::key(path);
+        if object_acl::dacl(&own) != Some(None) && object_acl::dacl_verdict(token, &own, rights, object_acl::KEY_MAPPING) == Some(true) {
+            trace_kept(token, "its access list grants what the hive refuses: allowed", &path.join("\\"));
+            return Decision::Allow;
+        }
     }
     let target: Vec<String> = match &decision {
         Decision::Deny => return Decision::Deny,
@@ -1345,10 +1489,17 @@ mod tests {
         set(root, &[Ace::new(ACCESS_DENIED, 3, 0x2, users.clone())], false);
         set(&format!(r"{root}\a"), &[Ace::new(super::super::acl::ACCESS_ALLOWED, 3, 0x1F_01FF, users.clone())], true);
         assert_eq!(check(&bob, Write, &deep), Decision::Allow);
-        // A grant does not add to the place's rules: the system's folders
-        // stay shut to Bob whatever a DACL on them says.
+        // A grant adds to the place's rules (#452): a game whose installer
+        // gives Users its folder under the system's lets Bob keep his
+        // scores there (not in his virtual store), as on Windows; its
+        // neighbours stay shut, and the kernel's files whatever is set.
         set(r"C:\Program Files\Otw530Game", &[Ace::new(super::super::acl::ACCESS_ALLOWED, 3, 0x1F_01FF, users.clone())], true);
-        assert_eq!(check(&bob, Write, r"C:\Program Files\Otw530Game\scores.dat"), Decision::Deny);
+        assert_eq!(check(&bob, Write, r"C:\Program Files\Otw530Game\scores.dat"), Decision::Allow);
+        assert_eq!(check(&virtualized(standard("Bob", 1001)), Write, r"C:\Program Files\Otw530Game\scores.dat"), Decision::Allow);
+        assert_eq!(check(&bob, Write, r"C:\Program Files\Otw530Other\scores.dat"), Decision::Deny);
+        set(r"C:\WINDOWS\system32\config", &[Ace::new(super::super::acl::ACCESS_ALLOWED, 3, 0x1F_01FF, users.clone())], true);
+        assert_eq!(check(&bob, Write, r"C:\WINDOWS\system32\config\SAM"), Decision::Deny);
+        object_acl::forget_tree(&object_acl::file(r"C:\WINDOWS\system32\config").unwrap());
         // A grant for a package only (a broker's, not protected) leaves the
         // user's own access as it was.
         let package = crate::win32::security::sid::app_container("otw530.broker");
@@ -1665,19 +1816,28 @@ mod tests {
     }
 
     #[test]
-    fn a_key_dacl_only_takes_away_and_reads_in_order() {
-        // A grant does not add to the hive's rules (Users full control on
-        // a machine key leaves it read-only to Bob); a denial of writing
-        // alone leaves reading; one not protected leaves the rest to the
-        // hive's rules; a sandbox's checks are its own as before.
+    fn a_key_dacl_grants_and_denies_in_order() {
+        // A grant adds to the hive's rules, as on Windows (#452: Users
+        // full control on a machine key lets Bob write there, as an
+        // installer that grants it means); a denial of writing alone
+        // leaves reading; one not protected leaves the rest to the hive's
+        // rules; a sandbox's checks are its own as before.
         use super::super::acl::{build, Ace, ACCESS_ALLOWED, ACCESS_DENIED};
         use super::super::object_acl;
         let bob = standard("Bob", 1001);
         let users = sid_of(sid::USERS);
         let machine = key(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw538Grant");
         object_acl::set(object_acl::key(&machine), Some(&build(&[Ace::new(ACCESS_ALLOWED, 2, 0xF_003F, users.clone())])), true).unwrap();
-        assert_eq!(registry(&bob, RegOp::Write, &machine), Decision::Deny);
+        assert_eq!(registry(&bob, RegOp::Write, &machine), Decision::Allow);
         assert_eq!(registry(&bob, RegOp::Read, &machine), Decision::Allow);
+        // A virtualized program writes there too, not to its store.
+        assert_eq!(registry(&virtualized(standard("Bob", 1001)), RegOp::Write, &machine), Decision::Allow);
+        // A NULL DACL opens nothing the hive shuts (OTW handed those out
+        // before it gave the real DACL).
+        let null = key(r"HKEY_LOCAL_MACHINE\SOFTWARE\Otw452Null");
+        object_acl::set(object_acl::key(&null), None, false).unwrap();
+        assert_eq!(registry(&bob, RegOp::Write, &null), Decision::Deny);
+        object_acl::forget_tree(&object_acl::key(&null));
         let own = key(r"HKEY_USERS\S-1-5-21-1-2-3-1001\Software\Otw538Deny");
         object_acl::set(object_acl::key(&own), Some(&build(&[Ace::new(ACCESS_DENIED, 2, 0x2, users.clone())])), false).unwrap();
         assert_eq!(registry(&bob, RegOp::Write, &own), Decision::Deny);

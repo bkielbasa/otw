@@ -102,6 +102,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegisterEventSourceW" | "RegisterEventSourceA"
         | "CreateToolhelp32Snapshot" | "Process32First" | "Process32Next" => 2,
         "RegSetKeySecurity" | "SetProcessWorkingSetSize" => 3,
+        "RegGetKeySecurity" => 4,
         "ReadProcessMemory" => 5,
         "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError"
         | "LZClose" => 1,
@@ -419,6 +420,24 @@ pub fn dispatch(
             use crate::win32::security::api;
             let key = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY);
             api::set_from_descriptor(ctx, memory, key, args[1], args[2])
+        }
+        // (key, information, descriptor buffer, &its length): the
+        // self-relative descriptor GetSecurityInfo would give (#452); too
+        // small a buffer, ERROR_INSUFFICIENT_BUFFER and the size.
+        "RegGetKeySecurity" => {
+            use crate::win32::security::api;
+            let Some(key) = api::handle_object(ctx, args[0], api::SE_REGISTRY_KEY) else {
+                return Some(ApiOutcome::new(6, count)); // ERROR_INVALID_HANDLE
+            };
+            let bytes = api::shown_descriptor(ctx, Some(&key), args[1]);
+            let room = memory.read_u32(args[3]).unwrap_or(0);
+            let _ = memory.write_u32(args[3], bytes.len() as u32);
+            if room < bytes.len() as u32 || args[2] == 0 {
+                122 // ERROR_INSUFFICIENT_BUFFER
+            } else {
+                let _ = memory.write_bytes(args[2], &bytes);
+                0
+            }
         }
         // Registry hives cannot be loaded or saved.
         "RegLoadKeyA" | "RegUnLoadKeyA" | "RegSaveKeyA" => 120,

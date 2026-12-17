@@ -25,12 +25,25 @@ pub const SE_DACL_PRESENT: u16 = 0x0004;
 pub const SE_DACL_DEFAULTED: u16 = 0x0008;
 pub const SE_SACL_PRESENT: u16 = 0x0010;
 pub const SE_SACL_DEFAULTED: u16 = 0x0020;
+/// The DACL's inherited entries are to be worked out (SetFileSecurity
+/// with it asks for what SetNamedSecurityInfo does).
+pub const SE_DACL_AUTO_INHERIT_REQ: u16 = 0x0100;
+/// The DACL (SACL) was set up for automatic inheritance: what it hands
+/// down is marked INHERITED in what inherits it.
+pub const SE_DACL_AUTO_INHERITED: u16 = 0x0400;
+pub const SE_SACL_AUTO_INHERITED: u16 = 0x0800;
+/// Nothing is inherited into the DACL (SACL).
+pub const SE_DACL_PROTECTED: u16 = 0x1000;
+pub const SE_SACL_PROTECTED: u16 = 0x2000;
 pub const SE_SELF_RELATIVE: u16 = 0x8000;
 
 /// SECURITY_INFORMATION bits.
 pub const OWNER_SECURITY_INFORMATION: u32 = 0x1;
 pub const GROUP_SECURITY_INFORMATION: u32 = 0x2;
 pub const DACL_SECURITY_INFORMATION: u32 = 0x4;
+pub const SACL_SECURITY_INFORMATION: u32 = 0x8;
+/// The mandatory label (a SACL holding only it).
+pub const LABEL_SECURITY_INFORMATION: u32 = 0x10;
 
 /// Where a descriptor's parts are (addresses; 0 for none), and its control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -74,7 +87,15 @@ fn acl_size(acl: &[u8]) -> u32 {
 /// so, a DACL: Some(acl bytes), or Some(empty) for a NULL DACL (everyone
 /// may do everything), None for no DACL information.
 pub fn self_relative(owner: Option<&Sid>, group: Option<&Sid>, dacl: Option<&[u8]>) -> Vec<u8> {
-    let mut control = SE_SELF_RELATIVE;
+    build(owner, group, None, dacl, 0)
+}
+
+/// A self-relative descriptor, as [`self_relative`], with a SACL too
+/// (Some: present, its bytes) and more `control` bits (SE_DACL_PROTECTED,
+/// SE_DACL_AUTO_INHERITED, SE_SACL_AUTO_INHERITED). Its parts are laid
+/// out as Windows lays them: the SACL, the DACL, the owner, the group.
+pub fn build(owner: Option<&Sid>, group: Option<&Sid>, sacl: Option<&[u8]>, dacl: Option<&[u8]>, control: u16) -> Vec<u8> {
+    let mut control = control | SE_SELF_RELATIVE;
     let mut bytes = vec![1u8, 0, 0, 0];
     bytes.extend_from_slice(&[0u8; 16]);
     let put = |bytes: &mut Vec<u8>, field: usize, part: &[u8]| {
@@ -82,17 +103,23 @@ pub fn self_relative(owner: Option<&Sid>, group: Option<&Sid>, dacl: Option<&[u8
         bytes[field..field + 4].copy_from_slice(&offset.to_le_bytes());
         bytes.extend_from_slice(part);
     };
-    if let Some(owner) = owner {
-        put(&mut bytes, 4, &owner.to_bytes());
-    }
-    if let Some(group) = group {
-        put(&mut bytes, 8, &group.to_bytes());
+    if let Some(sacl) = sacl {
+        control |= SE_SACL_PRESENT;
+        if !sacl.is_empty() {
+            put(&mut bytes, 12, sacl);
+        }
     }
     if let Some(dacl) = dacl {
         control |= SE_DACL_PRESENT;
         if !dacl.is_empty() {
             put(&mut bytes, 16, dacl);
         }
+    }
+    if let Some(owner) = owner {
+        put(&mut bytes, 4, &owner.to_bytes());
+    }
+    if let Some(group) = group {
+        put(&mut bytes, 8, &group.to_bytes());
     }
     bytes[2..4].copy_from_slice(&control.to_le_bytes());
     bytes
@@ -116,29 +143,77 @@ pub fn length(parts: &Parts, sid_length: impl Fn(u64) -> u32, acl: impl Fn(u64) 
     total
 }
 
+/// SDDL's two-letter names for SIDs, as ConvertSecurityDescriptorTo
+/// StringSecurityDescriptor writes them.
+const SID_ALIASES: &[(&str, &str)] = &[
+    ("BA", super::sid::ADMINISTRATORS),
+    ("BU", super::sid::USERS),
+    ("WD", super::sid::EVERYONE),
+    ("AU", super::sid::AUTHENTICATED_USERS),
+    ("IU", super::sid::INTERACTIVE),
+    ("SY", super::sid::LOCAL_SYSTEM),
+    ("RC", super::sid::RESTRICTED),
+    ("CO", "S-1-3-0"),
+    ("CG", "S-1-3-1"),
+    ("SU", "S-1-5-6"),
+    ("AN", "S-1-5-7"),
+    ("LS", "S-1-5-19"),
+    ("NS", "S-1-5-20"),
+    ("PU", "S-1-5-32-547"),
+    ("BG", "S-1-5-32-546"),
+    ("AC", super::sid::ALL_APP_PACKAGES),
+    ("LW", super::sid::LOW_INTEGRITY),
+    ("ME", super::sid::MEDIUM_INTEGRITY),
+    ("HI", super::sid::HIGH_INTEGRITY),
+    ("SI", super::sid::SYSTEM_INTEGRITY),
+];
+
 /// The SID an SDDL string names: an alias (`BA`, `SY`, ...) or `S-1-...`.
 fn sddl_sid(text: &str) -> Option<Sid> {
-    let full = match text {
-        "BA" => super::sid::ADMINISTRATORS,
-        "BU" => super::sid::USERS,
-        "WD" => super::sid::EVERYONE,
-        "AU" => super::sid::AUTHENTICATED_USERS,
-        "IU" => super::sid::INTERACTIVE,
-        "SY" => super::sid::LOCAL_SYSTEM,
-        "CO" => "S-1-3-0",
-        "CG" => "S-1-3-1",
-        "LS" => "S-1-5-19",
-        "NS" => "S-1-5-20",
-        "PU" => "S-1-5-32-547",
-        "BG" => "S-1-5-32-546",
-        "AC" => "S-1-15-2-1",
-        "ME" => super::sid::MEDIUM_INTEGRITY,
-        "HI" => super::sid::HIGH_INTEGRITY,
-        "LW" => "S-1-16-4096",
-        _ => text,
-    };
+    let full = SID_ALIASES.iter().find(|(alias, _)| *alias == text).map_or(text, |(_, sid)| sid);
     Sid::parse(full)
 }
+
+/// A SID as SDDL writes it: its alias, or `S-1-...`.
+fn sid_sddl(sid: &Sid) -> String {
+    let text = sid.to_string();
+    SID_ALIASES.iter().find(|(_, full)| *full == text).map_or(text, |(alias, _)| alias.to_string())
+}
+
+/// Two-letter rights, by bit (lowest first, the order SDDL writes them).
+const RIGHT_LETTERS: &[(&str, u32)] = &[
+    ("CC", 0x1),
+    ("DC", 0x2),
+    ("LC", 0x4),
+    ("SW", 0x8),
+    ("RP", 0x10),
+    ("WP", 0x20),
+    ("DT", 0x40),
+    ("LO", 0x80),
+    ("CR", 0x100),
+    ("SD", 0x0001_0000),
+    ("RC", 0x0002_0000),
+    ("WD", 0x0004_0000),
+    ("WO", 0x0008_0000),
+    ("GA", 0x1000_0000),
+    ("GX", 0x2000_0000),
+    ("GW", 0x4000_0000),
+    ("GR", 0x8000_0000),
+];
+
+/// Whole masks SDDL has a name for (KR and KX are the same mask: KR).
+const RIGHT_WORDS: &[(&str, u32)] = &[
+    ("FA", 0x001F_01FF),
+    ("FR", 0x0012_0089),
+    ("FW", 0x0012_0116),
+    ("FX", 0x0012_00A0),
+    ("KA", 0x000F_003F),
+    ("KR", 0x0002_0019),
+    ("KW", 0x0002_0006),
+];
+
+/// Mandatory label policies (an ML entry's mask).
+const LABEL_LETTERS: &[(&str, u32)] = &[("NW", 0x1), ("NR", 0x2), ("NX", 0x4)];
 
 /// An SDDL access mask: hexadecimal, or two-letter rights.
 fn sddl_rights(text: &str) -> Option<u32> {
@@ -150,41 +225,59 @@ fn sddl_rights(text: &str) -> Option<u32> {
     }
     let mut mask = 0;
     for pair in text.as_bytes().chunks(2) {
-        mask |= match pair {
-            b"GA" => 0x1000_0000,
-            b"GR" => 0x8000_0000,
-            b"GW" => 0x4000_0000,
-            b"GX" => 0x2000_0000,
-            b"FA" => 0x001F_01FF,
-            b"FR" => 0x0012_0089,
-            b"FW" => 0x0012_0116,
-            b"FX" => 0x0012_00A0,
-            b"KA" => 0x000F_003F,
-            b"KR" => 0x0002_0019,
-            b"KW" => 0x0002_0006,
-            b"KX" => 0x0002_0019,
-            b"RC" => 0x0002_0000,
-            b"SD" => 0x0001_0000,
-            b"WD" => 0x0004_0000,
-            b"WO" => 0x0008_0000,
-            b"RP" => 0x10,
-            b"WP" => 0x20,
-            b"CC" => 0x1,
-            b"DC" => 0x2,
-            b"LC" => 0x4,
-            b"SW" => 0x8,
-            b"LO" => 0x80,
-            b"DT" => 0x40,
-            b"CR" => 0x100,
-            _ => return None,
-        };
+        let pair = core::str::from_utf8(pair).ok()?;
+        mask |= RIGHT_WORDS
+            .iter()
+            .chain(RIGHT_LETTERS)
+            .chain(LABEL_LETTERS)
+            .chain(&[("FX", 0x0012_00A0), ("KX", 0x0002_0019)])
+            .find(|(name, _)| *name == pair)?
+            .1;
     }
     Some(mask)
 }
 
-/// An ACL in SDDL (`(A;OICI;FA;;;BA)(D;;FW;;;WD)`) and its flags (`PAI`).
-fn sddl_acl(text: &str) -> Option<Vec<u8>> {
+/// A mask as SDDL writes it: a whole mask's name, the letters of its
+/// bits, or (a bit with no letters) hexadecimal. `label`: an ML entry's.
+fn rights_sddl(mask: u32, label: bool) -> String {
+    let letters: &[(&str, u32)] = if label { LABEL_LETTERS } else { RIGHT_LETTERS };
+    if !label {
+        if let Some((name, _)) = RIGHT_WORDS.iter().find(|(_, m)| *m == mask) {
+            return name.to_string();
+        }
+    }
+    let known: u32 = letters.iter().map(|(_, bit)| bit).sum();
+    if mask == 0 || mask & !known != 0 {
+        return format!("{mask:#x}");
+    }
+    letters.iter().filter(|(_, bit)| mask & bit != 0).map(|(name, _)| *name).collect()
+}
+
+/// ACE flags as SDDL writes them.
+const ACE_FLAGS: &[(&str, u8)] = &[("OI", 0x01), ("CI", 0x02), ("NP", 0x04), ("IO", 0x08), ("ID", 0x10)];
+
+/// An ACL in SDDL (`PAI(A;OICI;FA;;;BA)(D;;FW;;;WD)`, `(ML;;NW;;;LW)`):
+/// its ACL and the control bits its flags give (P, AI, AR: SE_DACL_* for
+/// a DACL, SE_SACL_* for a SACL). Allowing, denying and mandatory label
+/// entries are kept; others (audit) left out.
+fn sddl_acl(text: &str, sacl: bool) -> Option<(Vec<u8>, u16)> {
     let start = text.find('(').unwrap_or(text.len());
+    let shift = if sacl { 1 } else { 0 };
+    let mut control = 0;
+    let mut flags_text = &text[..start];
+    while !flags_text.is_empty() {
+        let (bit, rest) = if let Some(rest) = flags_text.strip_prefix("AI") {
+            (SE_DACL_AUTO_INHERITED, rest)
+        } else if let Some(rest) = flags_text.strip_prefix("AR") {
+            (SE_DACL_AUTO_INHERIT_REQ, rest)
+        } else if let Some(rest) = flags_text.strip_prefix('P') {
+            (SE_DACL_PROTECTED, rest)
+        } else {
+            return None;
+        };
+        control |= bit << shift;
+        flags_text = rest;
+    }
     let mut aces = Vec::new();
     for entry in text[start..].split(')').filter(|e| !e.is_empty()) {
         let fields: Vec<&str> = entry.strip_prefix('(')?.split(';').collect();
@@ -194,31 +287,69 @@ fn sddl_acl(text: &str) -> Option<Vec<u8>> {
         let kind = match fields[0] {
             "A" => super::acl::ACCESS_ALLOWED,
             "D" => super::acl::ACCESS_DENIED,
-            // Audit and other entries: kept out of the DACL.
+            "ML" => super::object_acl::MANDATORY_LABEL,
+            // Audit and other entries: left out.
             _ => continue,
         };
         let mut flags = 0u8;
         for pair in fields[1].as_bytes().chunks(2) {
-            flags |= match pair {
-                b"OI" => 0x01,
-                b"CI" => 0x02,
-                b"NP" => 0x04,
-                b"IO" => 0x08,
-                b"ID" => 0x10,
-                _ => return None,
-            };
+            flags |= ACE_FLAGS.iter().find(|(name, _)| name.as_bytes() == pair)?.1;
         }
-        aces.push(super::acl::Ace::new(kind, flags, sddl_rights(fields[2])?, sddl_sid(fields[5])?));
+        let (mask, sid) = (sddl_rights(fields[2])?, sddl_sid(fields[5])?);
+        aces.push(if kind == super::object_acl::MANDATORY_LABEL {
+            super::acl::Ace { kind, flags, mask: 0, sid: None, body: [mask.to_le_bytes().as_slice(), &sid.to_bytes()].concat() }
+        } else {
+            super::acl::Ace::new(kind, flags, mask, sid)
+        });
     }
-    Some(super::acl::build(&aces))
+    Some((super::acl::build(&aces), control))
+}
+
+/// A DACL in SDDL (`PAI(A;OICI;FA;;;SY)…`): its entries and the control
+/// bits its flags give. None if it does not parse.
+pub fn dacl_from_sddl(text: &str) -> Option<(Vec<super::acl::Ace>, u16)> {
+    let (acl, control) = sddl_acl(text, false)?;
+    Some((super::acl::parse(&acl).ok()?, control))
+}
+
+/// An ACL's entries as SDDL writes them, after its control flags.
+fn acl_sddl(acl: &[u8], control: u16, sacl: bool) -> String {
+    let shift = if sacl { 1 } else { 0 };
+    let mut out = String::new();
+    if control & (SE_DACL_PROTECTED << shift) != 0 {
+        out.push('P');
+    }
+    if control & (SE_DACL_AUTO_INHERIT_REQ << shift) != 0 {
+        out.push_str("AR");
+    }
+    if control & (SE_DACL_AUTO_INHERITED << shift) != 0 {
+        out.push_str("AI");
+    }
+    for ace in super::acl::parse(acl).unwrap_or_default() {
+        let flags: String = ACE_FLAGS.iter().filter(|(_, bit)| ace.flags & bit != 0).map(|(name, _)| *name).collect();
+        let (kind, mask, sid) = match ace.kind {
+            super::acl::ACCESS_ALLOWED | super::acl::ACCESS_DENIED => {
+                let Some(sid) = &ace.sid else { continue };
+                (if ace.kind == super::acl::ACCESS_ALLOWED { "A" } else { "D" }, rights_sddl(ace.mask, false), sid.clone())
+            }
+            super::object_acl::MANDATORY_LABEL if ace.body.len() >= 12 => {
+                let Some(sid) = Sid::from_bytes(&ace.body[4..]) else { continue };
+                ("ML", rights_sddl(u32::from_le_bytes(ace.body[..4].try_into().expect("four bytes")), true), sid)
+            }
+            _ => continue,
+        };
+        out.push_str(&format!("({kind};{flags};{mask};;;{})", sid_sddl(&sid)));
+    }
+    out
 }
 
 /// A self-relative descriptor from a security descriptor string (SDDL):
-/// `O:` owner, `G:` group and `D:` DACL (`D:NO_ACCESS_CONTROL` for a NULL
-/// one). A SACL (`S:`) is accepted and left out. None if it does not
-/// parse.
+/// `O:` owner, `G:` group, `D:` DACL (`D:NO_ACCESS_CONTROL` for a NULL
+/// one) and `S:` SACL (its mandatory label), with their flags (`P`,
+/// `AI`). None if it does not parse.
 pub fn from_sddl(text: &str) -> Option<Vec<u8>> {
-    let (mut owner, mut group, mut dacl) = (None, None, None);
+    let (mut owner, mut group, mut dacl, mut sacl) = (None, None, None, None);
+    let mut control = 0;
     let mut rest = text.trim();
     while !rest.is_empty() {
         let (tag, body) = rest.split_at_checked(2)?;
@@ -240,13 +371,74 @@ pub fn from_sddl(text: &str) -> Option<Vec<u8>> {
         match tag {
             "O:" => owner = Some(sddl_sid(part)?),
             "G:" => group = Some(sddl_sid(part)?),
-            "D:" => dacl = Some(if part.starts_with("NO_ACCESS_CONTROL") { Vec::new() } else { sddl_acl(part)? }),
-            "S:" => {}
+            "D:" => {
+                dacl = Some(if let Some(flags) = part.strip_suffix("NO_ACCESS_CONTROL") {
+                    control |= sddl_acl(flags, false)?.1;
+                    Vec::new()
+                } else {
+                    let (acl, flags) = sddl_acl(part, false)?;
+                    control |= flags;
+                    acl
+                })
+            }
+            "S:" => {
+                let (acl, flags) = sddl_acl(part, true)?;
+                control |= flags;
+                sacl = Some(acl);
+            }
             _ => return None,
         }
         rest = &body[end..];
     }
-    Some(self_relative(owner.as_ref(), group.as_ref(), dacl.as_deref()))
+    Some(build(owner.as_ref(), group.as_ref(), sacl.as_deref(), dacl.as_deref(), control))
+}
+
+/// A self-relative descriptor's parts as SDDL, those `information` asks
+/// for (OWNER, GROUP, DACL, LABEL or SACL _SECURITY_INFORMATION), as
+/// ConvertSecurityDescriptorToStringSecurityDescriptor writes them: `O:BA
+/// G:…D:PAI(A;OICI;FA;;;SY)…S:AI(ML;;NW;;;LW)`. None if it is not one.
+pub fn to_sddl(bytes: &[u8], information: u32) -> Option<String> {
+    let p = parts(bytes, 0, false)?;
+    if p.control & SE_SELF_RELATIVE == 0 {
+        return None;
+    }
+    let at = |offset: u64| bytes.get(offset as usize..).filter(|_| offset != 0);
+    let acl_at = |offset: u64| {
+        let head = at(offset)?;
+        let size = u16::from_le_bytes([*head.get(2)?, *head.get(3)?]) as usize;
+        head.get(..size).map(<[u8]>::to_vec)
+    };
+    let mut out = String::new();
+    if information & OWNER_SECURITY_INFORMATION != 0 {
+        if let Some(owner) = at(p.owner).and_then(Sid::from_bytes) {
+            out.push_str(&format!("O:{}", sid_sddl(&owner)));
+        }
+    }
+    if information & GROUP_SECURITY_INFORMATION != 0 {
+        if let Some(group) = at(p.group).and_then(Sid::from_bytes) {
+            out.push_str(&format!("G:{}", sid_sddl(&group)));
+        }
+    }
+    if information & DACL_SECURITY_INFORMATION != 0 && p.control & SE_DACL_PRESENT != 0 {
+        out.push_str("D:");
+        match acl_at(p.dacl) {
+            Some(acl) => out.push_str(&acl_sddl(&acl, p.control, false)),
+            None => {
+                out.push_str(&acl_sddl(&[], p.control & (SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED), false));
+                out.push_str("NO_ACCESS_CONTROL");
+            }
+        }
+    }
+    if information & (LABEL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION) != 0 && p.control & SE_SACL_PRESENT != 0 {
+        if let Some(acl) = acl_at(p.sacl) {
+            let text = acl_sddl(&acl, p.control, true);
+            if !text.is_empty() {
+                out.push_str("S:");
+                out.push_str(&text);
+            }
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -274,6 +466,35 @@ mod tests {
         assert!(from_sddl("D:(A;;FA;;;S-1-5-21-1-2-3-1000)").is_some());
         assert!(from_sddl("D:(X;;FA").is_none());
         assert!(from_sddl("Q:BA").is_none());
+    }
+
+    #[test]
+    fn sddl_is_written_as_windows_writes_it_and_read_back() {
+        // #452: ConvertSecurityDescriptorToStringSecurityDescriptor's
+        // spelling, as the windows-latest runner printed descriptors
+        // (testdata/namedsec-appcontainer-objects-windows.txt): whole
+        // masks by name, others by their bits' letters lowest first, hex
+        // when a bit has none; flags P and AI; the SACL's label.
+        for text in [
+            "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICIIO;GXGR;;;BU)(A;;0x1200a9;;;S-1-15-2-2)(D;ID;FW;;;WD)",
+            "D:P(A;;CCDCLCSWRPSDRCWDWO;;;BA)(A;;CCRC;;;AC)S:AI(ML;;NWNR;;;ME)",
+            "D:(A;CI;KA;;;WD)(A;CI;KR;;;RC)(D;;KW;;;AN)",
+            "D:NO_ACCESS_CONTROLS:AI(ML;OICIID;NW;;;LW)",
+            "D:PNO_ACCESS_CONTROL",
+            "O:S-1-5-21-1-2-3-1000D:AI(A;OICIIOID;SDGXGWGR;;;AU)",
+        ] {
+            let bytes = from_sddl(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(to_sddl(&bytes, 0x1F).as_deref(), Some(text));
+        }
+        // Only what is asked for; KX reads as KR, generic letters as bits.
+        let bytes = from_sddl("O:BAD:(A;;KX;;;BU)(A;;GAGR;;;SY)S:(ML;;NW;;;HI)").unwrap();
+        assert_eq!(to_sddl(&bytes, DACL_SECURITY_INFORMATION).as_deref(), Some("D:(A;;KR;;;BU)(A;;GAGR;;;SY)"));
+        assert_eq!(to_sddl(&bytes, LABEL_SECURITY_INFORMATION).as_deref(), Some("S:(ML;;NW;;;HI)"));
+        assert_eq!(to_sddl(&bytes, OWNER_SECURITY_INFORMATION).as_deref(), Some("O:BA"));
+        let p = parts(&bytes, 0, false).unwrap();
+        assert_eq!(p.control & (SE_DACL_PRESENT | SE_SACL_PRESENT), SE_DACL_PRESENT | SE_SACL_PRESENT);
+        assert!(from_sddl("D:Q(A;;FA;;;BA)").is_none());
+        assert_eq!(to_sddl(&[1, 0, 0, 0], 4), None, "not self-relative");
     }
 
     #[test]

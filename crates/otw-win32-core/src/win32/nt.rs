@@ -2844,23 +2844,16 @@ fn trace_address() -> Option<u32> {
     *ADDRESS.get_or_init(|| std::env::var("OTW_TRACE_ADDRESS").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()))
 }
 
-/// GetSecurityInfo and GetNamedSecurityInfo: every object is the user's,
-/// open to everyone (a NULL DACL). `information` says what is asked for;
-/// `out` are where the owner, group, DACL, SACL and the self-relative
-/// descriptor holding them go (each optional). ERROR_SUCCESS.
+/// GetSecurityInfo and GetNamedSecurityInfo: the descriptor Windows would
+/// show for `object` (`security::api::shown_descriptor`, #452), the
+/// parts `information` asks for, in a LocalAlloc'd block. `out` are where
+/// the owner, group, DACL, SACL and the self-relative descriptor holding
+/// them go (each optional). ERROR_SUCCESS.
 pub(crate) fn security_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: Option<&crate::win32::security::object_acl::Object>, information: u32, out: [u32; 5]) -> u32 {
-    use crate::win32::security::descriptor::{self, DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
-    let user = ctx.shared.borrow().token.user.sid.clone();
-    let group = crate::win32::security::sid::primary_group(&user);
-    let owner = (information & OWNER_SECURITY_INFORMATION != 0).then_some(&user);
-    let group = (information & GROUP_SECURITY_INFORMATION != 0).then_some(&group);
-    // The DACL a program set on the object (#421), else a NULL one.
-    let set = object.and_then(crate::win32::security::object_acl::dacl).flatten().unwrap_or_default();
-    let dacl: Option<&[u8]> = (information & DACL_SECURITY_INFORMATION != 0).then_some(&set);
-    let bytes = descriptor::self_relative(owner, group, dacl);
+    let bytes = crate::win32::security::api::shown_descriptor(ctx, object, information);
     let block = alloc(ctx, bytes.len() as u32);
     let _ = memory.write_bytes(block, &bytes);
-    let parts = descriptor::parts(&bytes, block as u64, false).unwrap_or_default();
+    let parts = crate::win32::security::descriptor::parts(&bytes, block as u64, false).unwrap_or_default();
     for (at, value) in out.into_iter().zip([parts.owner, parts.group, parts.dacl, parts.sacl, block as u64]) {
         if at != 0 {
             let _ = memory.write_ptr(at, value);
