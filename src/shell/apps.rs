@@ -36,9 +36,12 @@ use crate::win32::user::Painter;
 
 const ROW: i32 = 40;
 const EXT_ROW: i32 = 24;
-const UNINSTALL: &str = "Microsoft\\Windows\\CurrentVersion\\Uninstall";
 
-/// A program as its uninstall key tells of it.
+use installed_programs::{Hive, Program, Registry, Value};
+
+/// A program as its uninstall key tells of it (read by
+/// [`installed_programs`], which the App Center's Installed page reads
+/// the registry with too), and what the page shows of it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct App {
     /// Its key, in full.
@@ -52,95 +55,91 @@ pub struct App {
     pub date: Option<String>,
     /// DisplayIcon: a file and an icon index.
     pub icon: Option<(String, i32)>,
-    pub uninstall: Option<String>,
-    pub quiet: Option<String>,
     pub location: Option<String>,
     /// Installed for every user (HKEY_LOCAL_MACHINE).
     pub machine: bool,
     /// A Windows Installer product.
     pub msi: bool,
+    /// Everything its key says, and how it uninstalls.
+    pub program: Program,
 }
 
-fn text(values: &[(String, u32, Vec<u8>)], name: &str) -> Option<String> {
-    let (_, kind, data) = values.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(name))?;
-    if *kind != 1 && *kind != 2 {
-        return None;
+impl App {
+    fn new(program: Program, hkcu: &str) -> App {
+        let root = match program.view.hive {
+            Hive::LocalMachine => "HKEY_LOCAL_MACHINE",
+            Hive::CurrentUser => hkcu,
+        };
+        App {
+            key: format!("{root}\\{}", program.path()),
+            name: program.name.clone(),
+            publisher: program.publisher.clone(),
+            version: program.version.clone(),
+            size: program.size_kb.map(|kb| kb as u64 * 1024),
+            date: program.install_date.clone(),
+            icon: program.icon.clone(),
+            location: program.location.clone(),
+            machine: program.machine(),
+            msi: program.msi,
+            program,
+        }
     }
-    let t = String::from_utf8_lossy(data).trim_end_matches('\0').trim().to_string();
-    (!t.is_empty()).then_some(t)
-}
 
-fn dword(values: &[(String, u32, Vec<u8>)], name: &str) -> Option<u32> {
-    let (_, kind, data) = values.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(name))?;
-    match (*kind, data.get(..4)) {
-        (4, Some(b)) => Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-        (1, _) => String::from_utf8_lossy(data).trim_end_matches('\0').trim().parse().ok(),
-        _ => None,
+    /// It registered how to uninstall it.
+    pub fn can_uninstall(&self) -> bool {
+        self.program.can_uninstall()
+    }
+
+    /// It can uninstall without questions.
+    pub fn has_quiet(&self) -> bool {
+        self.program.has_quiet()
     }
 }
 
 /// `20261130` as `2026-11-30` (other spellings as they are).
 pub fn install_date(text: &str) -> String {
-    let t = text.trim();
-    if t.len() == 8 && t.bytes().all(|b| b.is_ascii_digit()) {
-        return format!("{}-{}-{}", &t[..4], &t[4..6], &t[6..]);
-    }
-    t.to_string()
+    installed_programs::install_date(text)
 }
 
-/// One uninstall key's program; None for what Windows does not list (no
-/// name, a system component, an update of another product).
-pub fn read_app(key: &str, machine: bool) -> Option<App> {
-    let values = registry::values(key);
-    let name = text(&values, "DisplayName")?;
-    if dword(&values, "SystemComponent") == Some(1) || text(&values, "ParentKeyName").is_some() {
-        return None;
-    }
-    if text(&values, "ReleaseType").is_some_and(|t| matches!(t.to_ascii_lowercase().as_str(), "update" | "hotfix" | "security update")) {
-        return None;
-    }
-    let icon = text(&values, "DisplayIcon").map(|t| {
-        let t = t.trim_matches('"').to_string();
-        match t.rsplit_once(',') {
-            Some((file, index)) if index.trim().parse::<i32>().is_ok() => (file.trim_matches('"').to_string(), index.trim().parse().unwrap_or(0)),
-            _ => (t, 0),
+/// OTW's registry, for [`installed_programs`]; `hkcu` is the user's
+/// `HKEY_CURRENT_USER`.
+pub struct ShellRegistry<'a> {
+    pub hkcu: &'a str,
+}
+
+impl ShellRegistry<'_> {
+    fn full(&self, hive: Hive, path: &str) -> String {
+        match hive {
+            Hive::LocalMachine => format!("HKEY_LOCAL_MACHINE\\{path}"),
+            Hive::CurrentUser => format!("{}\\{path}", self.hkcu),
         }
-    });
-    Some(App {
-        key: key.to_string(),
-        name,
-        publisher: text(&values, "Publisher").unwrap_or_default(),
-        version: text(&values, "DisplayVersion").unwrap_or_default(),
-        size: dword(&values, "EstimatedSize").filter(|&kb| kb > 0).map(|kb| kb as u64 * 1024),
-        date: text(&values, "InstallDate").map(|d| install_date(&d)),
-        icon,
-        uninstall: text(&values, "UninstallString"),
-        quiet: text(&values, "QuietUninstallString"),
-        location: text(&values, "InstallLocation").map(|l| l.trim_matches('"').trim_end_matches('\\').to_string()),
-        machine,
-        msi: dword(&values, "WindowsInstaller") == Some(1),
-    })
+    }
 }
 
-/// The programs installed, for everyone and for the user (`hkcu`), each
-/// once (a key in both views of the machine's is one program).
+impl Registry for ShellRegistry<'_> {
+    fn subkeys(&self, hive: Hive, path: &str) -> Vec<String> {
+        registry::subkeys(&self.full(hive, path))
+    }
+
+    fn values(&self, hive: Hive, path: &str) -> Vec<(String, Value)> {
+        registry::values(&self.full(hive, path))
+            .into_iter()
+            .filter_map(|(name, kind, data)| {
+                let value = match (kind, data.get(..4)) {
+                    (1 | 2, _) => Value::Text(String::from_utf8_lossy(&data).trim_end_matches('\0').to_string()),
+                    (4, Some(b)) => Value::Dword(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+                    _ => return None,
+                };
+                Some((name, value))
+            })
+            .collect()
+    }
+}
+
+/// The programs installed, for everyone (both views of the machine's) and
+/// for the user (`hkcu`).
 pub fn installed(hkcu: &str) -> Vec<App> {
-    let mut out: Vec<App> = Vec::new();
-    let roots = [
-        (format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\{UNINSTALL}"), true),
-        (format!("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\{UNINSTALL}"), true),
-        (format!("{hkcu}\\Software\\{UNINSTALL}"), false),
-    ];
-    for (root, machine) in roots {
-        for name in registry::subkeys(&root) {
-            let Some(app) = read_app(&format!("{root}\\{name}"), machine) else { continue };
-            let same = |a: &App| a.key.rsplit('\\').next().is_some_and(|k| k.eq_ignore_ascii_case(&name)) && a.machine == machine;
-            if !out.iter().any(same) {
-                out.push(app);
-            }
-        }
-    }
-    out
+    installed_programs::list(&ShellRegistry { hkcu }).into_iter().map(|p| App::new(p, hkcu)).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,7 +420,7 @@ impl Page {
 
     fn uninstall(&self) -> Outcome {
         match self.selected_app() {
-            Some(app) if app.uninstall.is_some() || app.quiet.is_some() => Outcome::Uninstall(app.clone(), self.quiet && app.quiet.is_some()),
+            Some(app) if app.can_uninstall() => Outcome::Uninstall(app.clone(), self.quiet && app.has_quiet()),
             _ => Outcome::Nothing,
         }
     }
@@ -446,7 +445,7 @@ impl Page {
                 Outcome::Redraw
             }
             Some(Hit::Quiet) => {
-                if self.selected_app().is_some_and(|a| a.quiet.is_some()) {
+                if self.selected_app().is_some_and(|a| a.has_quiet()) {
                     self.quiet = !self.quiet;
                 }
                 Outcome::Redraw
@@ -666,10 +665,10 @@ impl Page {
             }
         }
         let app = self.selected_app();
-        let quiet_possible = app.is_some_and(|a| a.quiet.is_some());
+        let quiet_possible = app.is_some_and(|a| a.has_quiet());
         let q = self.quiet_rect();
         form::switch(p, q, self.quiet && quiet_possible, quiet_possible, "Without questions");
-        let can = app.is_some_and(|a| a.uninstall.is_some() || a.quiet.is_some());
+        let can = app.is_some_and(|a| a.can_uninstall());
         form::button(p, self.uninstall_rect(), "Uninstall", true, can);
         let note = match (&self.message, app) {
             (Some((message, failed)), _) => Some((message.clone(), *failed)),
@@ -847,21 +846,26 @@ impl Shell {
         }
     }
 
-    /// Run `app`'s uninstaller: for everyone's, with an administrator's
-    /// rights (asked for first).
+    /// Run `app`'s uninstaller, as its key says now (the command
+    /// [`installed_programs`] gives, the App Center's too): for everyone's,
+    /// with an administrator's rights (asked for first).
     fn uninstall_app(&mut self, app: &App, quiet: bool) {
-        let command = if quiet { app.quiet.clone() } else { app.uninstall.clone().or_else(|| app.quiet.clone()) };
-        let Some(command) = command else { return };
-        let (program, arguments) = assoc::split_command(&command);
-        let path = self.program_on_drive(&program);
-        let Some(path) = path else {
-            return self.apps_said(format!("The uninstaller of {} is not there: {program}", app.name), true);
+        let hkcu = self.user_hkcu();
+        let Some(program) = installed_programs::read(&ShellRegistry { hkcu: &hkcu }, app.program.view, &app.program.key) else {
+            self.show_apps();
+            return self.apps_said(format!("{} is no longer installed.", app.name), false);
+        };
+        let Some(command) = program.uninstall_command(quiet) else {
+            return self.apps_said(format!("{} cannot be uninstalled from here.", app.name), true);
+        };
+        let Some(path) = self.program_on_drive(&command.program) else {
+            return self.apps_said(format!("The uninstaller of {} is not there: {}", app.name, command.program), true);
         };
         let name = path.last().cloned().unwrap_or_default();
-        let request = LaunchRequest { name: name.clone(), path: path_text(&path), arguments, token: None };
-        let guest = self.volume.as_ref().map(|v| v.guest_path(&path)).unwrap_or(program);
+        let request = LaunchRequest { name: name.clone(), path: path_text(&path), arguments: command.args.clone(), token: None };
+        let guest = self.volume.as_ref().map(|v| v.guest_path(&path)).unwrap_or(command.program.clone());
         self.apps_said(format!("Uninstalling {}...", app.name), false);
-        if app.machine {
+        if command.elevate {
             self.elevate_then(Pending::Launch(request), &format!("Uninstall {}", app.name), &guest);
         } else {
             self.launch = Some(request);
@@ -992,6 +996,8 @@ mod tests {
         }
     }
 
+    const UNINSTALL: &str = "Microsoft\\Windows\\CurrentVersion\\Uninstall";
+
     #[test]
     fn installed_programs_come_from_the_uninstall_keys_of_both_views_and_the_user() {
         let root = drive("installed");
@@ -1016,11 +1022,19 @@ mod tests {
         assert_eq!((npp.publisher.as_str(), npp.version.as_str(), npp.size, npp.date.as_deref()), ("Notepad++ Team", "8.9.9.1", Some(12_000 * 1024), Some("2026-11-30")));
         assert_eq!(npp.icon, Some(("C:\\Program Files\\Notepad++\\notepad++.exe".into(), 0)));
         assert!(npp.machine && !apps[2].machine && apps[1].msi);
+        assert_eq!(apps[2].key, format!("{HKCU}\\Software\\{UNINSTALL}\\NotepadNext"));
+        // The commands the App Center's Installed page runs too: Windows
+        // Installer's /X, the user's own without an administrator.
+        let msi = apps[1].program.uninstall_command(false).unwrap();
+        assert_eq!((msi.line().as_str(), msi.elevate), ("msiexec.exe /x {11111111-2222-3333-4444-555555555555}", true));
+        let next = apps[2].program.uninstall_command(true).unwrap();
+        assert_eq!((next.args.as_str(), next.elevate, next.quiet), ("/S", false, true));
         let _ = std::fs::remove_dir_all(root);
     }
 
     fn app(name: &str, size: Option<u64>, date: Option<&str>) -> App {
-        App { key: format!("K\\{name}"), name: name.into(), publisher: "Pub".into(), size, date: date.map(str::to_string), uninstall: Some(format!("{name}.exe")), ..App::default() }
+        let program = Program { key: name.into(), name: name.into(), uninstall: Some(format!("{name}.exe")), ..Program::default() };
+        App { key: format!("K\\{name}"), name: name.into(), publisher: "Pub".into(), size, date: date.map(str::to_string), program, ..App::default() }
     }
 
     fn center(r: Rect) -> (i32, i32) {
@@ -1048,7 +1062,7 @@ mod tests {
     fn uninstall_runs_the_chosen_programs_uninstaller_quietly_when_asked() {
         let mut page = Page::new(Rect::sized(200, 50, 640, 500));
         let mut quiet = app("Quiet", None, None);
-        quiet.quiet = Some("Quiet.exe /S".into());
+        quiet.program.quiet = Some("Quiet.exe /S".into());
         page.apps = vec![app("Plain", None, None), quiet.clone()];
         assert_eq!(page.click(center(page.uninstall_rect()).0, center(page.uninstall_rect()).1), Outcome::Nothing, "none chosen");
         let (x, y) = center(page.row_rect(1).unwrap());

@@ -466,6 +466,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "installed-programs"
+version = "0.1.0"
+
+[[package]]
 name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -627,6 +631,7 @@ dependencies = [
 name = "otw-vm"
 version = "0.1.0"
 dependencies = [
+ "installed-programs",
  "libc",
  "otw-fs",
  "otw-kernel",
