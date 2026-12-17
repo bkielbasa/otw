@@ -16,8 +16,8 @@ mod drive;
 use otw_vm::{
     kernel::pe::{PeArch, PeImage},
     session::Session,
-    vm::{companion_modules, Vm},
-    win32::{GuestMessage, SharedState},
+    vm::{companion_modules, NestedLauncher, Vm},
+    win32::{werfault, GuestMessage, SharedState},
 };
 
 const WM_CLOSE: u32 = 0x0010;
@@ -54,6 +54,7 @@ fn ensure_arm64_guests() -> PathBuf {
             "GLTRI.EXE",
             "FONTS.EXE",
             "DEPNX.EXE",
+            "NULLCB.EXE",
         ];
         // Rebuilt when their sources change, not only when they are missing:
         // CI restores `target/` from its cache, and a GLTRI.EXE built before
@@ -309,14 +310,68 @@ fn gltri_and_fonts_arm64_render_frames() {
     }
 }
 
+/// The crash reports are kept by process id, which every program of this
+/// test binary has the same of: one program that may crash at a time, its
+/// report taken when it ends.
+static CRASHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn depnx_arm64_blocks_executing_heap_data() {
+    let _one = CRASHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     init_env();
     let depnx = load_guest("DEPNX.EXE");
     assert!(depnx.wants_dep());
-    let vm = Vm::new(depnx).expect("map DEPNX.EXE");
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    let vm = Vm::with_modules_shared(vec![("DEPNX.EXE".to_owned(), depnx)], shared.clone(), "DEPNX.EXE".to_owned())
+        .expect("map DEPNX.EXE");
     let result = vm.run().expect("DEPNX.EXE terminates via unhandled DEP fault");
     assert_eq!(result.exit_code, 0xC000_0005);
+    let pid = shared.borrow().pid;
+    let crash = werfault::take(pid).expect("the DEP fault reported");
+    assert_eq!(crash.code, 0xC000_0005);
+}
+
+/// NULLCB.EXE for ARM64 (scripts/guests/nullcb.c, #560): the system calls
+/// back through a function pointer of 0 from EnumThreadWindows, with
+/// `arguments`. Its exit code and the crash reported for it.
+fn run_nullcb(arguments: &'static str) -> (u32, Option<werfault::Crash>) {
+    let _one = CRASHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    init_env();
+    let exe = fs::read(ensure_arm64_guests().join("NULLCB.EXE")).expect("read NULLCB.EXE");
+    let drive = drive::own("arm64");
+    fs::create_dir_all(drive.join("OTW")).unwrap();
+    fs::write(drive.join("OTW").join("NULLCB.EXE"), exe).unwrap();
+    let (ended, end) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        NestedLauncher::new().install(&shared);
+        let program = "C:\\OTW\\NULLCB.EXE";
+        let line = format!("{program} {arguments}");
+        let vm = Vm::from_drive(program.as_bytes(), line.trim_end().as_bytes(), shared.clone()).expect("loads");
+        let code = vm.run().map(|r| r.exit_code).map_err(|e| format!("{e:?}"));
+        let pid = shared.borrow().pid;
+        let _ = ended.send(code.map(|code| (code, werfault::take(pid))));
+    });
+    end.recv_timeout(std::time::Duration::from_secs(60)).expect("ends").expect("runs to its end")
+}
+
+#[test]
+fn nullcb_arm64_a_callback_through_0_is_an_access_violation_the_program_handles() {
+    // A vectored handler mends it, an __except two frames above
+    // EnumThreadWindows takes it (the walk crossing the callback level,
+    // #560), the same while handlers catch exceptions of their own.
+    let (code, crash) = run_nullcb("");
+    assert_eq!(code, 0, "100 * first failed check + failed checks");
+    assert!(crash.is_none(), "{crash:?}");
+}
+
+#[test]
+fn nullcb_arm64_a_callback_through_0_nobody_handles_is_reported() {
+    let (code, crash) = run_nullcb("crash");
+    assert_eq!(code, 0xC000_0005);
+    let crash = crash.expect("reported");
+    assert_eq!((crash.program.as_str(), crash.code, crash.address), ("NULLCB.EXE", 0xC000_0005, 0));
+    assert!(crash.dump.is_some(), "{crash:?}");
 }
 
 #[test]

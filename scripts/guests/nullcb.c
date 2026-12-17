@@ -25,7 +25,9 @@
  * (#28) and the exit code 0xC0000005.
  *
  * Built by scripts/build-nullcb-guests.sh (clang, lld-link, no C library;
- * __try through MSVCRT's frame handlers). */
+ * __try through MSVCRT's frame handlers). The ARM64 NULLCB.EXE (#560) is
+ * built by scripts/build-arm64-guests.sh with llvm-mingw: the return
+ * address into the system is in LR there, not on the stack. */
 #include "win.h"
 
 typedef struct {
@@ -110,7 +112,13 @@ static LONG WINAPI vectored(EXCEPTION_POINTERS *pointers) {
     }
     seen++;
     BYTE *context = pointers->ContextRecord;
-#ifdef _WIN64
+#if defined(__aarch64__)
+    // ARM64's CONTEXT: X0 at 0x08, LR 0xF8, SP 0x100, PC 0x108. The
+    // return address into the system is in LR.
+    UINT_PTR *x0 = (UINT_PTR *)(context + 0x08), *lr = (UINT_PTR *)(context + 0xF8),
+             *sp = (UINT_PTR *)(context + 0x100), *pc = (UINT_PTR *)(context + 0x108);
+    seen_right += *pc == 0 && *sp != 0 && *lr != 0;
+#elif defined(_WIN64)
     UINT_PTR *rax = (UINT_PTR *)(context + 0x78), *rsp = (UINT_PTR *)(context + 0x98), *rip = (UINT_PTR *)(context + 0xF8);
     seen_right += *rip == 0 && *rsp != 0 && *(UINT_PTR *)*rsp != 0;
 #else
@@ -121,7 +129,10 @@ static LONG WINAPI vectored(EXCEPTION_POINTERS *pointers) {
     if (mode != MEND) return EXCEPTION_CONTINUE_SEARCH;
     // Return from the procedure that was not there: FALSE, which ends the
     // enumeration.
-#ifdef _WIN64
+#if defined(__aarch64__)
+    *pc = *lr;
+    *x0 = 0;
+#elif defined(_WIN64)
     *rip = *(UINT_PTR *)*rsp;
     *rsp += 8;
     *rax = 0;
