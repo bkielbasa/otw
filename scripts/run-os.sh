@@ -7,7 +7,9 @@
 # VM_NIC (virtio-net-pci; e1000, e1000e, igb), VM_MONITOR, VM_QMP, VM_SERIAL,
 # VM_DISK2 (VM_DISK2_FORMAT, raw by default), VM_HOSTFWD, VM_GUESTFWD (an
 # address in the NAT served from the host, e.g.
-# tcp:10.0.2.100:80-tcp:127.0.0.1:8080; several separated by ";"),
+# "tcp:10.0.2.100:80-cmd:python3 portal.py", a process per connection
+# speaking on stdin/stdout; a tcp: target is connected once, so only the
+# guest's first connection reaches it; several separated by ";"),
 # VM_RESTRICT (1: nothing outside the NAT but VM_GUESTFWD's: no internet),
 # VM_PCAP, VM_PIDFILE,
 # VM_VARS, VM_USB (on xHCI: kbd, mouse, tablet, hub, optional @port; defaults
@@ -198,8 +200,7 @@ if [[ -n "${VM_HOSTFWD:-}" ]]; then
     netdev+=",hostfwd=$forward"
   done
 fi
-# A guest address served by the host: VM_GUESTFWD=tcp:10.0.2.100:80-tcp:127.0.0.1:8080
-# (several separated by ";").
+# A guest address served by the host (several separated by ";").
 if [[ -n "${VM_GUESTFWD:-}" ]]; then
   IFS=';' read -ra guestforwards <<< "$VM_GUESTFWD"
   for forward in ${guestforwards[@]+"${guestforwards[@]}"}; do
