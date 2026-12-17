@@ -76,7 +76,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "DebugBreak" | "GetThreadLocale" => 0,
         "GlobalMemoryStatus" | "SetThreadLocale" => 1,
-        "IsDBCSLeadByteEx" | "TerminateThread" | "UnhookWindowsHook" | "WaitForInputIdle" => 2,
+        "IsDBCSLeadByteEx" | "UnhookWindowsHook" | "WaitForInputIdle" => 2,
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" | "CoGetInterfaceAndReleaseStream" => 3,
         "FormatMessageA" => 7,
         "CharPrevExA" => 4,
@@ -296,7 +296,6 @@ pub fn dispatch(
             ctx.shared.borrow_mut().last_error = 2;
             0
         }
-        "TerminateThread" => 0,
         "GetFileSizeEx" => match crate::win32::crt::file_size(ctx, args[0]) {
             Some(size) => {
                 let _ = memory.write_bytes(args[1], &size.to_le_bytes());

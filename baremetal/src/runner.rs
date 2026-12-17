@@ -847,8 +847,50 @@ impl Runner {
     /// (it may say so a little late: a thread that sees it later comes
     /// back to the kernel at its next call or interrupt).
     pub(crate) fn ending(&self) -> bool {
-        let pid = crate::sched::current().pid;
-        self.ended_flag.load(core::sync::atomic::Ordering::Acquire) || pid == 0 || kobj::terminated(pid)
+        let task = crate::sched::current();
+        let pid = task.pid;
+        self.ended_flag.load(core::sync::atomic::Ordering::Acquire)
+            || pid == 0
+            || kobj::terminated(pid)
+            // TerminateThread on the thread it runs (#582).
+            || otw_vm::kernel::terminate::code_of(task.thread).is_some()
+    }
+
+    /// The program's thread the running task runs now, and whether it is
+    /// one on a task of its own (a worker); with the lock (none while its
+    /// lists are being changed).
+    fn running_thread(&self) -> Option<(u32, bool)> {
+        if let Some(&(id, _)) = self.workers.try_borrow().ok()?.get(&crate::sched::current_id()) {
+            return Some((id, true));
+        }
+        Some((self.running.try_borrow().ok()?.last().map(|&(id, _)| id).unwrap_or(self.first_thread.get()), false))
+    }
+
+    /// Where the running thread ends now, if TerminateThread was called on
+    /// it (#582; with the lock): as a thread, with its process (the first
+    /// thread alone on the CPU, as with ExitThread there), or later
+    /// (inside a callback: once the call that made it returns).
+    fn terminated_here(&self) -> Option<otw_vm::kernel::terminate::Ends> {
+        if !otw_vm::kernel::terminate::any() {
+            return None;
+        }
+        let (thread, worker) = self.running_thread()?;
+        let code = otw_vm::kernel::terminate::code_of(thread)?;
+        let beneath = self.running.try_borrow().ok()?.len().saturating_sub(1);
+        let levels = self.levels.0.try_borrow().ok()?.get(&crate::sched::current_id()).map_or(0, Vec::len);
+        Some(otw_vm::kernel::terminate::ends(code, worker, beneath, levels))
+    }
+
+    /// [`terminated_here`], as the stop the running thread makes now.
+    fn end_terminated(&self) -> Option<Stop> {
+        match self.terminated_here()? {
+            otw_vm::kernel::terminate::Ends::Thread(code) => Some(Stop::ThreadExited(code)),
+            otw_vm::kernel::terminate::Ends::Process(code) => {
+                self.end(Ended::Exited(code));
+                Some(Stop::Ended)
+            }
+            otw_vm::kernel::terminate::Ends::Later => None,
+        }
     }
 
     pub(crate) fn end(&self, how: Ended) {
@@ -921,6 +963,11 @@ impl Runner {
             if self.has_ended() {
                 return Stop::Ended;
             }
+            // TerminateThread on this thread (#582): no more of its code
+            // runs (a call it was in has returned).
+            if let Some(stop) = self.end_terminated() {
+                return stop;
+            }
             // Program code runs without the subsystem's lock.
             let depth = self.lock.release_all();
             if depth == 0 {
@@ -947,6 +994,11 @@ impl Runner {
                 let code = kobj::exit_code(self.state.try_borrow().map_or(0, |s| s.pid)).unwrap_or(0);
                 self.end(Ended::Terminated(code));
                 return Stop::Ended;
+            }
+            // TerminateThread on this thread (#582): it ends where it was,
+            // in its own code or on its way into a call.
+            if let Some(stop) = self.end_terminated() {
+                return stop;
             }
             if otw_vm::win32::console::has_pending() {
                 let mut memory = NativeMemory { runner: self, regs };
@@ -1618,7 +1670,9 @@ impl Runner {
         let outer_tib = self.running.borrow().last().map(|&(_, tib)| tib).unwrap_or(TIB_BASE as u64);
         self.running.borrow_mut().push((id, thread.tib));
         self.set_thread_block(thread.tib);
+        let outer_thread = core::mem::replace(&mut crate::sched::current().thread, id);
         let stop = self.execute(&mut thread.regs);
+        crate::sched::current().thread = outer_thread;
         self.set_thread_block(outer_tib);
         self.running.borrow_mut().pop();
         let levels = core::mem::replace(&mut *self.levels.borrow_mut(), outer_levels);
@@ -1982,7 +2036,26 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn stopping(&self) -> bool {
-        self.runner.has_ended()
+        // (TerminateThread on the thread: its call goes no further, #582.)
+        self.runner.has_ended() || self.runner.terminated_here().is_some()
+    }
+
+    fn terminate_thread(&mut self, id: u32) -> bool {
+        let runner = self.runner;
+        let waiting = {
+            let mut waiting = runner.waiting.borrow_mut();
+            waiting.iter().position(|t| t.id == id).map(|index| waiting.remove(index))
+        };
+        if waiting.is_some() {
+            // Off the CPU: its registers go, and its stack and thread
+            // block.
+            runner.release_thread(id);
+            return true;
+        }
+        // On a CPU of its own, maybe in its own code: taken back to the
+        // kernel to look (`ending`).
+        runner.kick_workers();
+        false
     }
 
     /// The desktop is there: programs show windows and wait for input.
@@ -2008,15 +2081,18 @@ fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
     let hold = otw_vm::kernel::lock::Hold::new(&runner.lock);
     // Its time is the process's.
     crate::sched::current().pid = runner.state.borrow().pid;
+    crate::sched::current().thread = id;
     runner.set_thread_block(tib);
-    // Created suspended: it waits to be resumed.
-    while runner.syscalls.thread_suspended(id) && !runner.has_ended() {
+    // Created suspended: it waits to be resumed (or ended, #582).
+    while runner.syscalls.thread_suspended(id) && !runner.has_ended() && otw_vm::kernel::terminate::code_of(id).is_none() {
         otw_vm::kernel::lock::unlocked(|| crate::sched::sleep_us(1000));
     }
     if otw_vm::platform::env::var_os("OTW_TRACE_THREADS").is_some() || id <= 6 {
         log!("OTW kernel: thread {id} starts on CPU {}", apic::cpu_index());
     }
     let stop = if runner.has_ended() { Stop::Ended } else { runner.execute(&mut regs) };
+    // (Its TerminateThread mark, if any, is done with: #582.)
+    otw_vm::kernel::terminate::forget(id);
     if !runner.has_ended() {
         let code = if let Stop::ThreadExited(code) = stop { code } else { 0 };
         let mut memory = NativeMemory { runner, regs: &mut *regs };
@@ -2279,36 +2355,47 @@ pub fn start_watch() {
         // Ended from outside, and exiting of themselves.
         let mut ended = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::ENDING_GRACE_US);
         let mut exiting = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::EXITING_GRACE_US);
+        // Whose lock a thread TerminateThread ended keeps in a call (#582):
+        // a call may hold it a while as it ends, so only far longer counts.
+        let mut stuck = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::EXITING_GRACE_US);
         loop {
             crate::sched::sleep_us(50_000);
-            watch_ending(&mut ended, &mut exiting);
+            watch_ending(&mut ended, &mut exiting, &mut stuck);
         }
     });
 }
 
-fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_vm::kernel::contain::Ending) {
+fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_vm::kernel::contain::Ending, stuck: &mut otw_vm::kernel::contain::Ending) {
     // Seen without their locks (the process table looked at with the list
-    // of runners given back).
-    let listed: Vec<(u32, bool)> = {
+    // of runners given back): whether each exits, and the code
+    // TerminateThread gave the thread that holds its lock, if it did
+    // (#582).
+    let listed: Vec<(u32, bool, Option<u32>)> = {
         let runners = RUNNERS.lock().unwrap();
         runners
             .iter()
             .map(|&r| unsafe { &*(r as *const Runner) })
             .filter(|r| r.pid != 0 && !r.lock.abandoned())
-            .map(|r| (r.pid, r.ended_flag.load(core::sync::atomic::Ordering::Acquire)))
+            .map(|r| {
+                let flagged = r.ended_flag.load(core::sync::atomic::Ordering::Acquire);
+                (r.pid, flagged, holder_terminated(r))
+            })
             .collect()
     };
-    let (mut seen_ended, mut seen_exiting) = (Vec::new(), Vec::new());
-    for (pid, flagged) in listed {
+    let (mut seen_ended, mut seen_exiting, mut seen_stuck) = (Vec::new(), Vec::new(), Vec::new());
+    for (pid, flagged, terminated) in listed {
         if kobj::terminated(pid) {
             seen_ended.push(pid);
         } else if flagged {
             seen_exiting.push(pid);
+        } else if terminated.is_some() {
+            seen_stuck.push(pid);
         }
     }
     let now = apic::now_us();
     let mut overdue = ended.overdue(now, &seen_ended);
     overdue.extend(exiting.overdue(now, &seen_exiting));
+    overdue.extend(stuck.overdue(now, &seen_stuck));
     for pid in overdue {
         let runners = RUNNERS.lock().unwrap();
         let Some(&runner_at) = runners.iter().find(|&&r| unsafe { &*(r as *const Runner) }.pid == pid) else { continue };
@@ -2318,14 +2405,26 @@ fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_v
             otw_vm::kernel::lock::Seen::Got(_) | otw_vm::kernel::lock::Seen::Gone => {
                 ended.forget(pid);
                 exiting.forget(pid);
+                stuck.forget(pid);
                 continue;
             }
             otw_vm::kernel::lock::Seen::Busy => runner.lock.holder(),
         };
         let call = holder.and_then(|h| crate::sched::describe(h.as_u64())).filter(|d| d.call != 0).map(|d| otw_vm::kernel::iat::call_name(unsafe { &*(d.call as *const IatEntry) }));
-        let code = kobj::exit_code(pid).unwrap_or(runner.exit.load(core::sync::atomic::Ordering::Acquire));
         let terminated = kobj::terminated(pid);
-        let how = if terminated { "it was ended" } else { "it exits" };
+        let exits = runner.ended_flag.load(core::sync::atomic::Ordering::Acquire);
+        // A thread TerminateThread ended that keeps its process's lock in
+        // a call for good (#582): the process, whose state the call has
+        // in hand, cannot go on without it; it ends with the thread's code.
+        let thread_code = (!terminated && !exits).then(|| holder_terminated(runner)).flatten();
+        let code = kobj::exit_code(pid).or(thread_code).unwrap_or(runner.exit.load(core::sync::atomic::Ordering::Acquire));
+        let how = if terminated {
+            "it was ended"
+        } else if thread_code.is_some() {
+            "a thread of it was ended (TerminateThread)"
+        } else {
+            "it exits"
+        };
         let why = alloc::format!("{how}, but kept its lock in {} for good", call.as_deref().unwrap_or("OTW's code"));
         let since = ended.since(pid).or_else(|| exiting.since(pid)).map_or(0, |since| apic::now_us().saturating_sub(since) / 1000);
         log!("OTW kernel: {} (process {pid:#x}) is given up {since} ms after it began to end: {why} (its lock is {})", runner.name, runner.lock.holder_said());
@@ -2336,7 +2435,20 @@ fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_v
         let_go(runner_at, pid, code, (!terminated).then_some(why.as_str()));
         ended.forget(pid);
         exiting.forget(pid);
+        stuck.forget(pid);
     }
+}
+
+/// The exit code TerminateThread gave the thread whose task holds
+/// `runner`'s lock, if it did (#582): a thread ended that way but still
+/// in a call. Looked at without the lock.
+fn holder_terminated(runner: &Runner) -> Option<u32> {
+    if !otw_vm::kernel::terminate::any() {
+        return None;
+    }
+    let holder = runner.lock.holder()?;
+    let thread = crate::sched::describe(holder.as_u64())?.thread;
+    (thread != 0).then(|| otw_vm::kernel::terminate::code_of(thread)).flatten()
 }
 
 /// A process given up (`contain`): its threads that have stopped so far,
@@ -2390,6 +2502,8 @@ fn stop_thread(pid: u32) -> ! {
     task.pid = 0;
     task.call = 0;
     task.runner = 0;
+    // (TerminateThread's mark on its thread, if any, goes with it: #582.)
+    otw_vm::kernel::terminate::forget(core::mem::take(&mut task.thread));
     let runner = {
         let mut gone = ABANDONED.lock();
         let Some(gone) = gone.iter_mut().find(|g| g.pid == pid) else { crate::fatal("a thread of a process given up that was never given up") };
@@ -2757,6 +2871,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
     runner.space.activate();
     runner.running.borrow_mut().push((runner.first_thread.get(), tib));
     runner.set_thread_block(tib);
+    crate::sched::current().thread = runner.first_thread.get();
     let thread_start = {
         // Created suspended: it waits here, loaded, to be resumed.
         let mut memory = NativeMemory { runner: &runner, regs: &mut *regs as *mut UserRegs };
@@ -2842,6 +2957,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         runners.retain(|&r| r != &runner as *const Runner as usize);
     }
     crate::desktop::program_ended(on_desktop);
+    otw_vm::kernel::terminate::forget(core::mem::take(&mut crate::sched::current().thread));
     // Back to the kernel's tables before the program's go.
     Arch::clear_thread_block();
     let ended = runner.ended.borrow_mut().take().unwrap_or(Ended::Failed(String::from("stopped")));

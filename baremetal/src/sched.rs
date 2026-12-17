@@ -72,6 +72,9 @@ pub struct Task {
     pub locks: u32,
     /// It is giving a program up (`contain`).
     pub containing: bool,
+    /// The program's thread it runs now (its system-wide id; 0: none),
+    /// looked at without the process's lock for TerminateThread (#582).
+    pub thread: u32,
 }
 
 /// Tasks are handed between CPUs: only one CPU uses one at a time.
@@ -112,6 +115,7 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
         runner: 0,
         locks: 0,
         containing: false,
+        thread: 0,
     }))
 }
 
@@ -128,6 +132,8 @@ pub struct Described {
     pub call: usize,
     pub tag: usize,
     pub locks: u32,
+    /// The program's thread it runs (0: none, #582).
+    pub thread: u32,
     pub stack: Vec<u64>,
 }
 
@@ -136,7 +142,7 @@ pub fn describe(id: u64) -> Option<Described> {
         // SAFETY: a task listed where it was found, read while the list
         // (or, running, its CPU) has it.
         let t = unsafe { &*task };
-        Described { place, pid: t.pid, call: t.call, tag: t.tag, locks: t.locks, stack: Vec::new() }
+        Described { place, pid: t.pid, call: t.call, tag: t.tag, locks: t.locks, thread: t.thread, stack: Vec::new() }
     };
     for (index, current) in CURRENT.iter().enumerate() {
         let task = current.load(Ordering::SeqCst);

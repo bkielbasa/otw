@@ -1284,34 +1284,44 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if target == me {
                 return None;
             }
-            // A standard user ends only their own programs (an elevated one
-            // only elevated).
-            if let Some(info) = crate::win32::procs::find(target) {
-                if !crate::win32::procs::may_end(&ctx.shared.borrow().token, &info.token) {
-                    return fail(5, 0); // ERROR_ACCESS_DENIED
-                }
+            match end_other_process(ctx, target, p(1)) {
+                Ok(()) => ok(1),
+                Err(error) => fail(error, 0),
             }
-            crate::win32::sync::log_waits_of(target);
-            let ended = kobj::with(|k| {
-                if let Some(process) = k.processes.get_mut(&target) {
-                    process.terminated = true;
-                }
-                // Its handles close with it: the other ends of its pipes
-                // see them broken.
-                let ended = k.end(target, p(1));
-                if ended {
-                    k.close_all(target);
-                }
-                ended
-            });
-            if !ended && !kobj::known_process(target) {
-                return fail(ERROR_INVALID_HANDLE, 0);
-            }
-            kobj::notify();
-            ok(1)
         }
         _ => None,
     }
+}
+
+/// End process `target`, another than this one, with exit code `code`
+/// (TerminateProcess; TerminateThread on its first thread, #582): the
+/// Win32 error when it may not or there is no such process.
+pub fn end_other_process(ctx: &ApiContext, target: u32, code: u32) -> Result<(), u32> {
+    // A standard user ends only their own programs (an elevated one
+    // only elevated).
+    if let Some(info) = crate::win32::procs::find(target) {
+        if !crate::win32::procs::may_end(&ctx.shared.borrow().token, &info.token) {
+            return Err(5); // ERROR_ACCESS_DENIED
+        }
+    }
+    crate::win32::sync::log_waits_of(target);
+    let ended = kobj::with(|k| {
+        if let Some(process) = k.processes.get_mut(&target) {
+            process.terminated = true;
+        }
+        // Its handles close with it: the other ends of its pipes
+        // see them broken.
+        let ended = k.end(target, code);
+        if ended {
+            k.close_all(target);
+        }
+        ended
+    });
+    if !ended && !kobj::known_process(target) {
+        return Err(ERROR_INVALID_HANDLE);
+    }
+    kobj::notify();
+    Ok(())
 }
 
 /// Write to a pipe end of this process (the C library's standard output

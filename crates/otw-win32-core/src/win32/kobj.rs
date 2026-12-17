@@ -1534,6 +1534,9 @@ pub const KEY_SHARED: u64 = 6 << 40;
 /// A call queued to a thread (QueueUserAPC), by thread id: its alertable
 /// wait ends to make it.
 pub const KEY_APC: u64 = 7 << 40;
+/// Word for a thread itself (TerminateThread, #582), by thread id: its
+/// wait ends, for it to end.
+pub const KEY_THREAD: u64 = 8 << 40;
 
 #[derive(Default)]
 pub struct Parker {

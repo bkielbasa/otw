@@ -1081,6 +1081,18 @@ pub trait GuestMemory {
         false
     }
 
+    /// TerminateThread on thread `id` of this process, not the running
+    /// one (#582): ended at once if it is off the CPU waiting to be run
+    /// again (its registers and its place in the process go; returns
+    /// true, and the caller ends it as threads end: its handle signalled,
+    /// its mutexes abandoned). Otherwise false: it runs on a CPU of its
+    /// own or is under the running thread on the host stack, and ends
+    /// where its runner next looks (`terminate::code_of`); a thread on a
+    /// CPU of its own is taken back from program code meanwhile.
+    fn terminate_thread(&mut self, _id: u32) -> bool {
+        false
+    }
+
     /// Register values at the current API call (ESP points at the return
     /// address).
     fn registers(&mut self) -> Option<Registers> {
@@ -1318,6 +1330,10 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn end_thread(&mut self, code: u32) -> bool {
         self.0.end_thread(code)
+    }
+
+    fn terminate_thread(&mut self, id: u32) -> bool {
+        self.0.terminate_thread(id)
     }
     fn registers(&mut self) -> Option<Registers> {
         self.0.registers()

@@ -513,6 +513,38 @@ fn denied_target(pc: u64, denied_page: u64) -> Option<u64> {
     }
 }
 
+/// Where the running thread ends now, if TerminateThread was called on
+/// it (#582): as a thread, with its process (the first thread alone on
+/// the CPU), or later (inside a callback).
+fn terminated_here(state: &RunState<'_>) -> Option<super::terminate::Ends> {
+    if !super::terminate::any() {
+        return None;
+    }
+    let id = state.running.last().copied().unwrap_or_else(|| state.process.first_thread());
+    let code = super::terminate::code_of(id)?;
+    Some(super::terminate::ends(code, state.worker, state.running.len().saturating_sub(1), state.levels.len()))
+}
+
+/// At a call's thunk: the running thread, if TerminateThread was called on
+/// it, ends here (#582), as one whose start routine returned (or its
+/// process, as one that called ExitProcess). Whether it does.
+fn end_terminated(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) -> bool {
+    let ends = terminated_here(&state.borrow());
+    match ends {
+        Some(super::terminate::Ends::Thread(code)) => {
+            state.borrow_mut().thread_signal = Some(ThreadSignal::Exit(code));
+            let _ = uc.reg_write(Reg::PC, THREAD_STOP as u64);
+            true
+        }
+        Some(super::terminate::Ends::Process(code)) => {
+            state.borrow_mut().exit_code.get_or_insert(code);
+            let _ = uc.emu_stop();
+            true
+        }
+        Some(super::terminate::Ends::Later) | None => false,
+    }
+}
+
 fn emulate(
     uc: &mut Unicorn<'_, ()>,
     state: &Rc<RefCell<RunState<'_>>>,
@@ -586,6 +618,19 @@ fn emulate(
                         state.borrow_mut().exit_code = Some(code);
                         depth = lock.release_all();
                         break result;
+                    }
+                }
+                // TerminateThread on a thread running its own code on a CPU
+                // of its own (#582): it ends where it was stopped.
+                let ends = terminated_here(&state.borrow());
+                if let Some(ends) = ends {
+                    let mut s = state.borrow_mut();
+                    match ends {
+                        super::terminate::Ends::Thread(code) => s.thread_signal = Some(ThreadSignal::Exit(code)),
+                        super::terminate::Ends::Process(code) => {
+                            s.exit_code.get_or_insert(code);
+                        }
+                        super::terminate::Ends::Later => {}
                     }
                 }
                 let cur_pc = uc.reg_read(Reg::PC).unwrap_or(until as u64);
@@ -1419,8 +1464,31 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
                     || state.resume.is_some()
                     || (state.worker && state.process.ending.load(Ordering::SeqCst))
                     || (!state.worker && state.process.exit_request.lock().is_ok_and(|r| r.is_some()))
+                    // TerminateThread on it (#582): its call goes no further.
+                    || terminated_here(&state).is_some()
             })
             .unwrap_or(false)
+    }
+
+    fn terminate_thread(&mut self, id: u32) -> bool {
+        let Some(run) = self.run else {
+            return false;
+        };
+        let mut state = run.borrow_mut();
+        if let Some(index) = state.threads.iter().position(|t| t.id == id) {
+            // Off the CPU: its registers and thread block go now.
+            state.threads.remove(index);
+            state.process.tibs().retain(|(t, _)| *t != id);
+            return true;
+        }
+        let process = state.process.clone();
+        drop(state);
+        if process.parallel {
+            // On a CPU of its own, maybe in its own code: taken back to
+            // look (`emulate`).
+            process.space.interrupt();
+        }
+        false
     }
 }
 
@@ -1523,10 +1591,14 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
         }
         let handle = uc.get_handle() as usize;
         process.engines.lock().unwrap_or_else(|p| p.into_inner()).push(handle);
-        while recipe.syscalls.thread_suspended(id) && !process.ending.load(Ordering::SeqCst) {
+        while recipe.syscalls.thread_suspended(id) && !process.ending.load(Ordering::SeqCst) && super::terminate::code_of(id).is_none() {
             memory::idle_wait(std::time::Duration::from_millis(5));
         }
         let result = if process.ending.load(Ordering::SeqCst) {
+            Ok(())
+        } else if let Some(code) = super::terminate::code_of(id) {
+            // Ended by TerminateThread before it ran (#582).
+            state.borrow_mut().thread_signal = Some(ThreadSignal::Exit(code));
             Ok(())
         } else {
             emulate(&mut uc, &state, entry.into(), THREAD_STOP, 0, 0)
@@ -1599,6 +1671,10 @@ fn dispatch_thunk<'a>(
             let _ = uc.emu_stop();
             return;
         }
+    }
+    // TerminateThread on this thread (#582): it ends here, before the call.
+    if end_terminated(uc, thunk_state) {
+        return;
     }
     if last_pump.elapsed() >= std::time::Duration::from_millis(30) {
         *last_pump = std::time::Instant::now();
@@ -1735,6 +1811,12 @@ fn dispatch_thunk<'a>(
             let _ = uc.emu_stop();
             return;
         }
+    }
+    // TerminateThread on this thread while it was in the call (a wait it
+    // was in ended for it, #582): it ends as the call returns.
+    let signalled = thunk_state.borrow().thread_signal.is_some();
+    if !signalled && end_terminated(uc, thunk_state) {
+        return;
     }
     {
         let state = thunk_state.borrow();
