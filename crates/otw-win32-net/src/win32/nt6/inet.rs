@@ -957,7 +957,7 @@ fn query_handle_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
     }
 }
 
-fn write_option_checked(memory: &mut dyn GuestMemory, buffer: u32, length: u32, bytes: &[u8]) -> Result<(), u32> {
+pub fn write_option_checked(memory: &mut dyn GuestMemory, buffer: u32, length: u32, bytes: &[u8]) -> Result<(), u32> {
     let room = memory.read_u32(length).unwrap_or(0);
     let _ = memory.write_u32(length, bytes.len() as u32);
     if buffer == 0 || (room as usize) < bytes.len() {
@@ -990,48 +990,82 @@ fn query_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info:
         let Item::Request(request) = &entry.item else {
             return Err(ERROR_INTERNET_INCORRECT_HANDLE_TYPE);
         };
-        let header_named = |headers: &Headers, name: &str| headers.nth(name, index).map(str::to_string).ok_or(errors::HEADER_NOT_FOUND);
-        if info & QUERY_FLAG_REQUEST_HEADERS != 0 {
-            let mut headers = Headers::default();
-            headers.0.push(("Host".into(), request.url.host_header()));
-            headers.0.extend(request.headers.0.iter().cloned());
-            return match level {
-                http::QUERY_REQUEST_METHOD => Ok((request.verb.clone(), false)),
-                http::QUERY_RAW_HEADERS_CRLF => {
-                    let first = format!("{} {} {}\r\n", request.verb, request.url.object, request.version);
-                    Ok((format!("{first}{}\r\n", headers.text()), false))
-                }
-                http::QUERY_CUSTOM => Ok((header_named(&headers, &custom)?, true)),
-                level => Ok((header_named(&headers, http::query_header(level).ok_or(errors::HEADER_NOT_FOUND)?)?, true)),
-            };
-        }
-        let Stage::Answered(answer) = &request.stage else {
-            return Err(errors::INCORRECT_HANDLE_STATE);
+        let head = match &request.stage {
+            Stage::Answered(answer) => Some(&answer.head),
+            _ => None,
         };
-        let head = &answer.head;
-        Ok(match level {
-            http::QUERY_STATUS_CODE => (head.status.to_string(), false),
-            http::QUERY_STATUS_TEXT => (head.reason.clone(), false),
-            http::QUERY_VERSION => (head.version.clone(), false),
-            http::QUERY_REQUEST_METHOD => (request.verb.clone(), false),
-            http::QUERY_RAW_HEADERS => (head.raw.iter().map(|l| format!("{l}\0")).collect::<String>() + "\0", false),
-            http::QUERY_RAW_HEADERS_CRLF => (head.raw.iter().map(|l| format!("{l}\r\n")).collect::<String>() + "\r\n", false),
-            http::QUERY_CUSTOM => (header_named(&head.headers, &custom)?, true),
-            level => (header_named(&head.headers, http::query_header(level).ok_or(errors::HEADER_NOT_FOUND)?)?, true),
-        })
+        header_info(&HeaderSource { verb: &request.verb, url: &request.url, version: &request.version, headers: &request.headers, head }, info, &custom, index)
     });
     let (text, indexed) = found?;
+    write_header_info(memory, &text, info, buffer, length, wide)?;
+    if indexed && index_at != 0 {
+        let _ = memory.write_u32(index_at, index as u32 + 1);
+    }
+    Ok(())
+}
+
+/// What a request has for HttpQueryInfo and WinHttpQueryHeaders: what it
+/// sends, and the response's head once there is one.
+pub struct HeaderSource<'a> {
+    pub verb: &'a str,
+    pub url: &'a HttpUrl,
+    pub version: &'a str,
+    pub headers: &'a Headers,
+    pub head: Option<&'a http::ResponseHead>,
+}
+
+/// The text of info level `info` (with its HTTP_QUERY_FLAG_REQUEST_HEADERS)
+/// of a request (`custom`: the header named for HTTP_QUERY_CUSTOM,
+/// `index`: which of the headers so named), and whether it was a header
+/// (whose index goes up).
+pub fn header_info(source: &HeaderSource, info: u32, custom: &str, index: usize) -> Result<(String, bool), u32> {
+    let level = info & 0xFFFF;
+    let header_named = |headers: &Headers, name: &str| headers.nth(name, index).map(str::to_string).ok_or(errors::HEADER_NOT_FOUND);
+    if info & QUERY_FLAG_REQUEST_HEADERS != 0 {
+        let mut headers = Headers::default();
+        headers.0.push(("Host".into(), source.url.host_header()));
+        headers.0.extend(source.headers.0.iter().cloned());
+        return match level {
+            http::QUERY_REQUEST_METHOD => Ok((source.verb.to_string(), false)),
+            http::QUERY_RAW_HEADERS_CRLF => {
+                let first = format!("{} {} {}\r\n", source.verb, source.url.object, source.version);
+                Ok((format!("{first}{}\r\n", headers.text()), false))
+            }
+            http::QUERY_CUSTOM => Ok((header_named(&headers, custom)?, true)),
+            level => Ok((header_named(&headers, http::query_header(level).ok_or(errors::HEADER_NOT_FOUND)?)?, true)),
+        };
+    }
+    let Some(head) = source.head else {
+        return Err(errors::INCORRECT_HANDLE_STATE);
+    };
+    Ok(match level {
+        http::QUERY_STATUS_CODE => (head.status.to_string(), false),
+        http::QUERY_STATUS_TEXT => (head.reason.clone(), false),
+        http::QUERY_VERSION => (head.version.clone(), false),
+        http::QUERY_REQUEST_METHOD => (source.verb.to_string(), false),
+        http::QUERY_RAW_HEADERS => (head.raw.iter().map(|l| format!("{l}\0")).collect::<String>() + "\0", false),
+        http::QUERY_RAW_HEADERS_CRLF => (head.raw.iter().map(|l| format!("{l}\r\n")).collect::<String>() + "\r\n", false),
+        http::QUERY_CUSTOM => (header_named(&head.headers, custom)?, true),
+        level => (header_named(&head.headers, http::query_header(level).ok_or(errors::HEADER_NOT_FOUND)?)?, true),
+    })
+}
+
+/// Write what `header_info` found as `info`'s flags ask: a number
+/// (HTTP_QUERY_FLAG_NUMBER, _NUMBER64), a SYSTEMTIME or text, into
+/// `buffer` with `*length` bytes of room; the length written (or needed,
+/// with ERROR_INSUFFICIENT_BUFFER) back in `*length`, in bytes.
+pub fn write_header_info(memory: &mut dyn GuestMemory, text: &str, info: u32, buffer: u32, length: u32, wide: bool) -> Result<(), u32> {
     let room = memory.read_u32(length).unwrap_or(0);
     if info & (QUERY_FLAG_NUMBER | QUERY_FLAG_NUMBER64) != 0 {
         let number: u64 = text.trim().parse().map_err(|_| errors::INVALID_SERVER_RESPONSE)?;
         let bytes = if info & QUERY_FLAG_NUMBER64 != 0 { number.to_le_bytes().to_vec() } else { (number as u32).to_le_bytes().to_vec() };
         write_option_checked(memory, buffer, length, &bytes)?;
     } else if info & QUERY_FLAG_SYSTEMTIME != 0 {
-        let [year, month, day, weekday, hour, minute, second] = http::parse_date(&text).ok_or(errors::INVALID_SERVER_RESPONSE)?;
+        let [year, month, day, weekday, hour, minute, second] = http::parse_date(text).ok_or(errors::INVALID_SERVER_RESPONSE)?;
         let bytes: Vec<u8> = [year, month, weekday, day, hour, minute, second, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
         write_option_checked(memory, buffer, length, &bytes)?;
     } else {
-        let units: Vec<u16> = if wide { text.encode_utf16().collect() } else { crate::win32::unicode::string_to_ansi(&text).into_iter().map(u16::from).collect() };
+        let units: Vec<u16> = if wide { text.encode_utf16().collect() } else { crate::win32::unicode::string_to_ansi(text).into_iter().map(u16::from).collect() };
         let unit = if wide { 2 } else { 1 };
         let needed = (units.len() as u32 + 1) * unit;
         if buffer == 0 || room < needed {
@@ -1043,9 +1077,6 @@ fn query_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info:
         let _ = memory.write_bytes(buffer, &bytes);
         let _ = memory.write_u32(length, units.len() as u32 * unit);
     }
-    if indexed && index_at != 0 {
-        let _ = memory.write_u32(index_at, index as u32 + 1);
-    }
     Ok(())
 }
 
@@ -1053,6 +1084,22 @@ fn query_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, info:
 /// the URL (a NULL pointer with a length) or copied into the caller's
 /// buffer.
 fn crack_url(memory: &mut dyn GuestMemory, url_at: u32, length: u32, flags: u32, components: u32, wide: bool) -> Result<(), u32> {
+    crack_url_as(memory, url_at, length, flags, components, wide, Some)
+}
+
+/// InternetCrackUrl's work, for WinHttpCrackUrl too: `scheme` gives the
+/// number the caller's API has for a URL's scheme (WinINet's own), or
+/// None for one it does not take (ERROR_INTERNET_UNRECOGNIZED_SCHEME).
+#[allow(clippy::too_many_arguments)]
+pub fn crack_url_as(
+    memory: &mut dyn GuestMemory,
+    url_at: u32,
+    length: u32,
+    flags: u32,
+    components: u32,
+    wide: bool,
+    scheme: impl Fn(i32) -> Option<i32>,
+) -> Result<(), u32> {
     if url_at == 0 || components == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
@@ -1070,6 +1117,7 @@ fn crack_url(memory: &mut dyn GuestMemory, url_at: u32, length: u32, flags: u32,
         memory.read_bytes(url_at, length.min(1 << 20) as usize).unwrap_or_default().into_iter().map(u16::from).collect()
     };
     let cracked = url::crack(&units).ok_or(errors::UNRECOGNIZED_SCHEME)?;
+    let scheme_number = scheme(cracked.scheme_number).ok_or(errors::UNRECOGNIZED_SCHEME)?;
     let size = memory.ptr_size();
     let unit = if wide { 2 } else { 1 };
     // (pointer offset, length offset) of each part, in URL_COMPONENTS.
@@ -1113,7 +1161,7 @@ fn crack_url(memory: &mut dyn GuestMemory, url_at: u32, length: u32, flags: u32,
     }
     // nScheme after the scheme's length; nPort after the host's.
     let (scheme_number_at, port_at) = if size == 8 { (20, 36) } else { (12, 24) };
-    let _ = memory.write_u32(components + scheme_number_at, cracked.scheme_number as u32);
+    let _ = memory.write_u32(components + scheme_number_at, scheme_number as u32);
     let _ = memory.write_bytes(components + port_at, &cracked.port.to_le_bytes());
     result
 }
