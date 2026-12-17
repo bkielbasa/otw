@@ -1,6 +1,9 @@
 //! OLE pictures: `IPicture` and `IPictureDisp` over a bitmap, an icon or
 //! a metafile, made by `OleCreatePictureIndirect` from a handle a program
-//! has, or by `OleLoadPicturePath` from a picture file (BMP, JPEG).
+//! has, by `OleLoadPicture`/`OleLoadPictureEx` from a stream (BMP, JPEG,
+//! GIF, an icon or cursor, a placeable Windows metafile or an enhanced
+//! one, after VB6's optional "lt\0\0" + length header: #625), or by
+//! `OleLoadPicturePath` from a picture file (BMP, JPEG).
 //!
 //! Mozilla's NSIS installers scale their wizard pictures with
 //! `OleLoadPicturePath` (`SetStretchedImageOLE`): load the picture, read
@@ -16,7 +19,10 @@
 //! an enhanced metafile's from its header's frame; `Render` takes its
 //! source rectangle in HIMETRIC from the bottom (y up: a whole picture is
 //! `0, height, width, -height`); the picture deletes its handle on its
-//! last Release only when made with `fOwn` (a loaded file's always).
+//! last Release only when made with `fOwn` (a loaded file's always). A
+//! Windows metafile renders by mapping the source rectangle onto the
+//! destination (MM_ANISOTROPIC) and playing it; IPictureDisp describes
+//! itself with stdole's `Picture` (GetTypeInfo).
 //!
 //! One guest block: the IPicture vtable pointer, the IPictureDisp one
 //! (the object's IDispatch: Handle, hPal, Type, Width, Height and Render
@@ -43,6 +49,8 @@ const E_UNEXPECTED: u64 = 0x8000_FFFF;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const CTL_E_PATHFILEACCESSERROR: u64 = 0x800A_004B;
 const CTL_E_INVALIDPICTURE: u64 = 0x800A_01E1;
+const CTL_E_INVALIDPROPERTYVALUE: u64 = 0x800A_017C;
+const E_OUTOFMEMORY: u64 = 0x8007_000E;
 const DISP_E_UNKNOWNINTERFACE: u64 = 0x8002_0001;
 const DISP_E_MEMBERNOTFOUND: u64 = 0x8002_0003;
 const DISP_E_TYPEMISMATCH: u64 = 0x8002_0005;
@@ -124,6 +132,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     match name {
         "OleLoadPicturePath" => return Some(6),
         "OleCreatePictureIndirect" => return Some(4),
+        "OleLoadPicture" => return Some(5),
+        "OleLoadPictureEx" => return Some(8),
         _ => {}
     }
     if let Some(method) = name.strip_prefix("PictureDisp_") {
@@ -153,6 +163,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// them by number.
 pub fn ordinal_name(ordinal: u16) -> Option<&'static str> {
     Some(match ordinal {
+        401 => "OleLoadPictureEx",
+        418 => "OleLoadPicture",
         419 => "OleCreatePictureIndirect",
         424 => "OleLoadPicturePath",
         _ => return None,
@@ -431,6 +443,218 @@ fn decode(bytes: &[u8]) -> Option<crate::win32::gfx::Surface> {
     gdi::surface_from_bmp_file(bytes)
 }
 
+/// `OleLoadPicture(Ex)`: a picture of what `stream` holds from where it
+/// is, owning its handle; KeepOriginalFormat is `!fRunmode`.
+fn load_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, runmode: bool, iid: u64, out: u64) -> u64 {
+    if out == 0 {
+        return E_POINTER;
+    }
+    write_ptr(memory, out, 0);
+    if stream == 0 {
+        return E_POINTER;
+    }
+    let bytes = match read_picture_stream(ctx, memory, stream) {
+        Ok(bytes) => bytes,
+        Err(hr) => return hr,
+    };
+    let loaded = if bytes.is_empty() {
+        // "lt\0\0" and a length of 0: VB6's empty picture.
+        Ok((PICTYPE_NONE, 0, (0, 0), (0, 0)))
+    } else {
+        decode_picture(ctx, memory, &bytes)
+    };
+    let (kind, handle, pixels, size) = match loaded {
+        Ok(loaded) => loaded,
+        Err(hr) => return hr,
+    };
+    let object = new_picture(ctx, memory, kind, handle, 0, pixels, size, true);
+    if object == 0 {
+        return E_OUTOFMEMORY;
+    }
+    set(memory, object, Field::KeepOriginal, u32::from(!runmode));
+    let iid = iid_at(memory, iid);
+    let result = query_interface(memory, object, &iid, out);
+    release(ctx, memory, object);
+    result
+}
+
+/// IStream::Read of up to `len` bytes (method 3): its HRESULT and the
+/// bytes read. OTW's own streams are read directly.
+fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64, len: usize) -> (u64, Vec<u8>) {
+    if let Some(bytes) = crate::win32::storage::own_stream_read(ctx, stream as u32, len) {
+        return (S_OK, bytes);
+    }
+    let len = len.min(1 << 20);
+    let buffer = alloc(ctx, len as u32 + 8);
+    if buffer == 0 {
+        return (E_OUTOFMEMORY, Vec::new());
+    }
+    let count_at = u64::from(buffer) + len as u64;
+    let _ = memory.write_bytes_at(count_at, &[0; 4]);
+    let hr = call_method(memory, stream, 3, &[u64::from(buffer), len as u64, count_at]).unwrap_or(E_FAIL);
+    let got = (read_u32(memory, count_at) as usize).min(len);
+    let bytes = memory.read_bytes_at(u64::from(buffer), got).unwrap_or_default();
+    ctx.shared.borrow_mut().heap.free(buffer);
+    (hr, bytes)
+}
+
+/// IStream::Stat's cbSize (method 12, STATFLAG_NONAME): None when Stat
+/// fails.
+fn stream_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> Option<u64> {
+    if let Some(size) = crate::win32::storage::own_stream_size(ctx, stream as u32) {
+        return Some(size);
+    }
+    let stat = alloc(ctx, 80);
+    if stat == 0 {
+        return None;
+    }
+    let _ = memory.write_bytes_at(u64::from(stat), &[0; 80]);
+    let hr = call_method(memory, stream, 12, &[u64::from(stat), 1]);
+    // STATSTG: pwcsName, type, then cbSize (8-aligned).
+    let at = u64::from(stat) + if memory.ptr_size() == 8 { 16 } else { 8 };
+    let size = memory.read_bytes_at(at, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])));
+    ctx.shared.borrow_mut().heap.free(stat);
+    size.filter(|_| hr == Some(S_OK))
+}
+
+/// A method of a COM object (its vtable's slot `slot`), called as the
+/// program's code would call it: its HRESULT.
+fn call_method(memory: &mut dyn GuestMemory, object: u64, slot: u64, args: &[u64]) -> Option<u64> {
+    let vtable = read_ptr(memory, object);
+    let width = u64::from(memory.ptr_size());
+    let function = read_ptr(memory, vtable + slot * width);
+    let mut all = vec![object];
+    all.extend_from_slice(args);
+    memory.call_guest_at(function, &all).map(|hr| hr & 0xFFFF_FFFF)
+}
+
+/// The picture's bytes in a stream, as Windows (and Wine's
+/// OLEPictureImpl_Load) finds them: the stream's size from Stat (else
+/// read to its end), any number of 8-byte "lt\0\0" + length headers
+/// (VB6's), until a header that is the picture's own first bytes (a GIF,
+/// BMP, JPEG, EMF, icon or cursor signature, or a length that cannot be
+/// one). Empty: an empty picture.
+fn read_picture_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u64) -> Result<Vec<u8>, u64> {
+    let size = stream_size(ctx, memory, stream);
+    let mut stat_failed = size.is_none();
+    let mut total = size.unwrap_or(8);
+    let (mut toread, mut header_read) = (0u64, 0u64);
+    let header = loop {
+        let (hr, header) = stream_read(ctx, memory, stream, 8);
+        if hr != S_OK || header.len() != 8 {
+            return Err(if hr != S_OK { hr } else { E_FAIL });
+        }
+        header_read += 8;
+        let first = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+        let length = u64::from(u32::from_le_bytes([header[4], header[5], header[6], header[7]]));
+        if header.starts_with(b"lt\0\0") && (stat_failed || length + header_read <= total) {
+            toread = length;
+            if stat_failed {
+                total = length + 8;
+                stat_failed = false;
+            }
+            if toread == 0 {
+                return Ok(Vec::new());
+            }
+        } else if header.starts_with(b"GIF8") || header.starts_with(b"BM") || header.starts_with(&[0xFF, 0xD8]) || matches!(first, 1 | 0x1_0000 | 0x2_0000) || length > total || length == 0 {
+            toread = if toread == 0 { total.saturating_sub(8) } else { toread.saturating_sub(8) };
+            break header;
+        } else {
+            // A header of a kind not known: its length taken.
+            toread = length;
+        }
+    };
+    let mut data = header;
+    if stat_failed {
+        // No size: everything to the end.
+        loop {
+            let (hr, chunk) = stream_read(ctx, memory, stream, 0x1_0000);
+            data.extend_from_slice(&chunk);
+            if hr != S_OK || chunk.is_empty() || data.len() > 256 << 20 {
+                break;
+            }
+        }
+    } else {
+        let want = (toread + 8).min(256 << 20) as usize;
+        while data.len() < want {
+            let (hr, chunk) = stream_read(ctx, memory, stream, want - data.len());
+            data.extend_from_slice(&chunk);
+            if hr != S_OK || chunk.is_empty() {
+                break;
+            }
+        }
+    }
+    Ok(data)
+}
+
+/// A loaded picture: its type, handle, size in pixels and in HIMETRIC.
+type Loaded = (i32, u32, (i32, i32), (i32, i32));
+
+/// What a picture's bytes are, by their first two (as Windows tells
+/// them). A PNG and a plain Windows metafile (without the placeable
+/// header) are not loaded, as on Windows: E_FAIL.
+fn decode_picture(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> Result<Loaded, u64> {
+    let bitmap = |surface: Option<crate::win32::gfx::Surface>| -> Result<Loaded, u64> {
+        let surface = surface.ok_or(E_FAIL)?;
+        let (width, height) = (surface.width, surface.height);
+        let handle = gdi::insert_bitmap(ctx, surface);
+        Ok((PICTYPE_BITMAP, handle, (width, height), (himetric(width), himetric(height))))
+    };
+    match u16::from_le_bytes([bytes[0], bytes.get(1).copied().unwrap_or(0)]) {
+        0x4947 => bitmap(crate::win32::gif::first_frame(bytes).map(|(surface, _)| surface)),
+        0xD8FF => bitmap(crate::win32::jpeg::decode(bytes)),
+        0x4D42 => bitmap(gdi::surface_from_bmp_file(bytes)),
+        0xCDD7 => {
+            let (bounds, inch) = crate::win32::wmf::placeable(bytes).ok_or(E_FAIL)?;
+            let handle = crate::win32::wmf::from_bits(ctx, &bytes[crate::win32::wmf::APM_HEADER..]).ok_or(E_FAIL)?;
+            let inch = i32::from(inch);
+            let size = (mul_div(i32::from(bounds[2]) - i32::from(bounds[0]), 2540, inch), mul_div(i32::from(bounds[3]) - i32::from(bounds[1]), 2540, inch));
+            Ok((PICTYPE_METAFILE, handle, (0, 0), size))
+        }
+        0x0000 => load_icon(ctx, memory, bytes),
+        _ => {
+            let handle = crate::win32::emfdc::from_bits(ctx, bytes).ok_or(E_FAIL)?;
+            let (pixels, size) = measure(ctx, memory, PICTYPE_ENHMETAFILE, handle, (0, 0));
+            Ok((PICTYPE_ENHMETAFILE, handle, pixels, size))
+        }
+    }
+}
+
+/// An icon or cursor file's picture: its 32-pixel-wide image if it has
+/// one, else its first, made with CreateIconFromResourceEx (a cursor's
+/// hotspot in front of its image).
+fn load_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> Result<Loaded, u64> {
+    let word = |at: usize| bytes.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    let dword = |at: usize| bytes.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) as usize;
+    let (kind, count) = (word(2), usize::from(word(4)));
+    if count == 0 || 6 + 16 * count > bytes.len() {
+        return Err(E_FAIL);
+    }
+    let entry = (0..count).find(|&i| bytes[6 + 16 * i] == 32).unwrap_or(0);
+    let at = 6 + 16 * entry;
+    let (width, height) = (i32::from(bytes[at]), i32::from(bytes[at + 1]));
+    let (length, offset) = (dword(at + 8), dword(at + 12));
+    let image = bytes.get(offset..offset.saturating_add(length)).ok_or(E_FAIL)?;
+    let mut resource = Vec::with_capacity(length + 4);
+    if kind == 2 {
+        resource.extend_from_slice(&bytes[at + 4..at + 8]);
+    }
+    resource.extend_from_slice(image);
+    let block = alloc(ctx, resource.len() as u32);
+    if block == 0 {
+        return Err(E_OUTOFMEMORY);
+    }
+    let _ = memory.write_bytes_at(u64::from(block), &resource);
+    let icon = api(ctx, memory, "USER32.dll", "CreateIconFromResourceEx", &[block, resource.len() as u32, u32::from(kind != 2), 0x0003_0000, width as u32, height as u32, 0]).unwrap_or(0);
+    ctx.shared.borrow_mut().heap.free(block);
+    if icon == 0 {
+        return Err(E_FAIL);
+    }
+    // (A width or height of 0 in the directory is 256.)
+    let (width, height) = (if width == 0 { 256 } else { width }, if height == 0 { 256 } else { height });
+    Ok((PICTYPE_ICON, icon, (width, height), (himetric(width), himetric(height))))
+}
+
 fn add_ref(memory: &mut dyn GuestMemory, object: u64) -> u32 {
     let refs = get(memory, object, Field::Refs) + 1;
     set(memory, object, Field::Refs, refs);
@@ -493,8 +717,8 @@ fn query_interface(memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16], ou
 /// rectangle of `dc` at (x, y), (cx, cy) in its units.
 #[allow(clippy::too_many_arguments)]
 fn render(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, dc: u32, x: i32, y: i32, cx: i32, cy: i32, src: (i32, i32, i32, i32)) -> u64 {
-    if cx == 0 || cy == 0 {
-        return E_INVALIDARG;
+    if cx == 0 || cy == 0 || src.2 == 0 || src.3 == 0 {
+        return CTL_E_INVALIDPROPERTYVALUE;
     }
     let handle = get(memory, object, Field::Handle);
     let (width, height) = (get(memory, object, Field::Width) as i32, get(memory, object, Field::Height) as i32);
@@ -533,11 +757,45 @@ fn render(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, dc: u32, 
             ctx.shared.borrow_mut().heap.free(rect);
             if drawn != 0 { S_OK } else { E_FAIL }
         }
-        // (A Windows metafile: OTW does not play one.)
-        PICTYPE_METAFILE => E_NOTIMPL,
+        PICTYPE_METAFILE => {
+            render_metafile(ctx, memory, dc, handle, hm_height, (x, y, cx, cy), src);
+            S_OK
+        }
+        // Nothing to draw.
+        PICTYPE_UNINITIALIZED | PICTYPE_NONE => S_OK,
         _ => E_UNEXPECTED,
     }
 }
+
+/// A Windows metafile drawn as Windows (and Wine) draws one: the DC's
+/// window the source rectangle in HIMETRIC (its y from the top, so upside
+/// down), its viewport the destination, the metafile played (its own
+/// window records then say where its drawing is), and the DC's mapping
+/// put back.
+fn render_metafile(ctx: &ApiContext, memory: &mut dyn GuestMemory, dc: u32, handle: u32, height: i32, (x, y, cx, cy): (i32, i32, i32, i32), (xs, ys, cxs, cys): (i32, i32, i32, i32)) {
+    let saved = alloc(ctx, 32);
+    if saved == 0 {
+        return;
+    }
+    let gdi = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| api(ctx, memory, "GDI32.dll", name, args).unwrap_or(0);
+    let u = |v: i32| v as u32;
+    // MM_ANISOTROPIC.
+    let mode = gdi(memory, "SetMapMode", &[dc, 8]);
+    gdi(memory, "SetWindowOrgEx", &[dc, u(xs), u(height - ys), saved]);
+    gdi(memory, "SetWindowExtEx", &[dc, u(cxs), u(-cys), saved + 8]);
+    gdi(memory, "SetViewportOrgEx", &[dc, u(x), u(y), saved + 16]);
+    gdi(memory, "SetViewportExtEx", &[dc, u(cx), u(cy), saved + 24]);
+    gdi(memory, "PlayMetaFile", &[dc, handle]);
+    let point = |memory: &mut dyn GuestMemory, at: u32| (read_u32(memory, u64::from(at)), read_u32(memory, u64::from(at) + 4));
+    let (window_org, window_ext, viewport_org, viewport_ext) = (point(memory, saved), point(memory, saved + 8), point(memory, saved + 16), point(memory, saved + 24));
+    gdi(memory, "SetWindowExtEx", &[dc, window_ext.0, window_ext.1, 0]);
+    gdi(memory, "SetWindowOrgEx", &[dc, window_org.0, window_org.1, 0]);
+    gdi(memory, "SetViewportExtEx", &[dc, viewport_ext.0, viewport_ext.1, 0]);
+    gdi(memory, "SetViewportOrgEx", &[dc, viewport_org.0, viewport_org.1, 0]);
+    gdi(memory, "SetMapMode", &[dc, mode]);
+    ctx.shared.borrow_mut().heap.free(saved);
+}
+
 
 /// OLEAUT32's functions and the methods of both interfaces, with full
 /// width arguments: the HRESULT (or count) returned.
@@ -548,6 +806,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     match name {
         "OleCreatePictureIndirect" => return Some(create_indirect(ctx, memory, a[0], a[1], a[2] as u32 != 0, a[3])),
         "OleLoadPicturePath" => return Some(load_picture_path(ctx, memory, &a)),
+        // (stream, size, fRunmode, riid, &object); Ex: (stream, size,
+        // fRunmode, riid, xSize, ySize, flags, &object). The size is not
+        // what is read: the stream says (as on Windows).
+        "OleLoadPicture" => return Some(load_picture(ctx, memory, a[0], a[2] as u32 != 0, a[3], a[4])),
+        "OleLoadPictureEx" => return Some(load_picture(ctx, memory, a[0], a[2] as u32 != 0, a[3], a[7])),
         _ => {}
     }
     if let Some(method) = name.strip_prefix("PictureDisp_") {
@@ -657,14 +920,25 @@ fn disp_method(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, meth
         }
         "AddRef" => u64::from(add_ref(memory, object)),
         "Release" => u64::from(release(ctx, memory, object)),
-        // (Windows gives stdole's description; OTW has none of
-        // IPictureDisp to give.)
-        "GetTypeInfoCount" => out32(memory, a[1], 0),
+        // stdole2's description of IPictureDisp (its `Picture`
+        // dispinterface), as Windows gives it.
+        "GetTypeInfoCount" => out32(memory, a[1], 1),
+        // (this, index, lcid, &typeinfo)
         "GetTypeInfo" => {
-            if a[3] != 0 {
-                write_ptr(memory, a[3], 0);
+            if a[3] == 0 {
+                return E_POINTER;
             }
-            DISP_E_BADINDEX
+            write_ptr(memory, a[3], 0);
+            if a[1] as u32 != 0 {
+                return DISP_E_BADINDEX;
+            }
+            match crate::win32::nt6::typeinfo::stdole_type(ctx, memory, &IID_IPICTUREDISP) {
+                0 => E_OUTOFMEMORY,
+                info => {
+                    write_ptr(memory, a[3], u64::from(info));
+                    S_OK
+                }
+            }
         }
         // (this, riid, names, count, lcid, ids)
         "GetIDsOfNames" => {
@@ -1044,7 +1318,7 @@ mod tests {
             set_params(&mut m, &[0, 0]);
             assert_eq!(invoke(&mut m, DISPID_PICT_RENDER, 1, 0), DISP_E_BADPARAMCOUNT);
             assert_eq!(call(&ctx, &mut m, "PictureDisp_GetTypeInfoCount", &[disp, VALUE]), S_OK);
-            assert_eq!(u32_at(&mut m, VALUE), 0);
+            assert_eq!(u32_at(&mut m, VALUE), 1, "stdole's description");
             assert_eq!(call(&ctx, &mut m, "PictureDisp_Release", &[disp]), 0);
             assert!(ctx.shared.borrow().gdi.bitmap_surface(bitmap).is_none(), "owned");
         }
@@ -1087,7 +1361,10 @@ mod tests {
                 let s = shared.gdi.bitmap_surface(target).unwrap();
                 assert_eq!((s.get(0, 0), s.get(1, 0)), (Some(0x0000FF), Some(0xFFFFFF)));
             }
-            assert_eq!(render(&mut m, 0, 0, 0, 4, [0, h, w, -h]), E_INVALIDARG, "an empty rectangle");
+            // An empty rectangle, either one: CTL_E_INVALIDPROPERTYVALUE.
+            for (cx, cy, src) in [(0, 4, [0, h, w, -h]), (4, 0, [0, h, w, -h]), (4, 4, [0, h, 0, -h]), (4, 4, [0, h, w, 0])] {
+                assert_eq!(render(&mut m, 0, 0, cx, cy, src), CTL_E_INVALIDPROPERTYVALUE);
+            }
             call(&ctx, &mut m, "Picture_Release", &[picture]);
         }
     }
@@ -1188,5 +1465,279 @@ mod tests {
         assert_eq!((METHODS.len(), DISP_METHODS.len()), (17, 7));
         assert_eq!((arg_count("Picture_Render"), arg_count("PictureDisp_Invoke"), arg_count("OleCreatePictureIndirect")), (Some(11), Some(9), Some(4)));
         assert_eq!((ordinal_name(419), ordinal_name(424)), (Some("OleCreatePictureIndirect"), Some("OleLoadPicturePath")));
+        assert_eq!((ordinal_name(418), ordinal_name(401)), (Some("OleLoadPicture"), Some("OleLoadPictureEx")));
+        assert_eq!((arg_count("OleLoadPicture"), arg_count("OleLoadPictureEx")), (Some(5), Some(8)));
+    }
+
+    // ── OleLoadPicture (#625): Wine's olepicture tests' pictures ──
+
+    /// Wine's 2 x 2 GIF (palette black, #3962FC, #FF1AE5, white).
+    const GIF4: [u8; 42] = [
+        0x47, 0x49, 0x46, 0x38, 0x37, 0x61, 0x02, 0x00, 0x02, 0x00, 0xa1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x39, 0x62, 0xfc, 0xff, 0x1a, 0xe5, 0xff, 0xff, 0xff, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x02,
+        0x00, 0x02, 0x00, 0x00, 0x02, 0x03, 0x14, 0x16, 0x05, 0x00, 0x3b,
+    ];
+
+    /// Wine's placeable metafile: an empty metafile, its box 750 x 945
+    /// at 1440 a inch.
+    const APM: [u8; 60] = [
+        0xd7, 0xcd, 0xc6, 0x9a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xee, 0x02, 0xb1, 0x03, 0xa0, 0x05, 0x00, 0x00, 0x00, 0x00, 0xee, 0x53, 0x01, 0x00, 0x09, 0x00, 0x00, 0x03, 0x13, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+
+    /// Wine's plain metafile (MF_TEXTOUT_ON_PATH_BITS): Windows does not
+    /// load one without the placeable header.
+    const WMF: [u8; 50] = [
+        0x01, 0x00, 0x09, 0x00, 0x00, 0x03, 0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x32, 0x0a, 0x16, 0x00, 0x0b, 0x00, 0x04, 0x00, 0x00,
+        0x00, 0x54, 0x65, 0x73, 0x74, 0x03, 0x00, 0x05, 0x00, 0x08, 0x00, 0x0c, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+
+    /// The start of Wine's enhanced metafile (EMF_TEXTOUT_ON_PATH_BITS):
+    /// its header, the frame (0, 0) - (-25, -23).
+    fn emf() -> Vec<u8> {
+        let mut file = vec![0u8; 108];
+        file[0] = 1;
+        file[4] = 0x6c;
+        file[16..24].fill(0xFF);
+        file[32..40].copy_from_slice(&[0xe7, 0xff, 0xff, 0xff, 0xe9, 0xff, 0xff, 0xff]);
+        file[40..44].copy_from_slice(b" EMF");
+        file[44..48].copy_from_slice(&0x0001_0000u32.to_le_bytes());
+        file[48..52].copy_from_slice(&0x6cu32.to_le_bytes());
+        file[52] = 1;
+        file
+    }
+
+    /// A placeable metafile of a 100 x 100 window (box 0, 0 - 100, 100 at
+    /// 1440 a inch): a red square over its top-left quarter, no border.
+    fn red_quarter() -> Vec<u8> {
+        let records: [(u16, &[u16]); 7] = [
+            (0x020B, &[0, 0]),
+            (0x020C, &[100, 100]),
+            (0x02FC, &[0, 0x00FF, 0, 0]),
+            (0x012D, &[0]),
+            (0x02FA, &[5, 0, 0, 0, 0]),
+            (0x012D, &[1]),
+            (0x041B, &[50, 50, 0, 0]),
+        ];
+        let mut body = Vec::new();
+        for (function, params) in records.iter().chain([(0u16, &[][..])].iter()) {
+            body.extend(((3 + params.len()) as u32).to_le_bytes());
+            body.extend(function.to_le_bytes());
+            for word in params.iter() {
+                body.extend(word.to_le_bytes());
+            }
+        }
+        let mut file = vec![0xd7, 0xcd, 0xc6, 0x9a, 0, 0];
+        for word in [0u16, 0, 100, 100, 1440, 0, 0, 0] {
+            file.extend(word.to_le_bytes());
+        }
+        for word in [1u16, 9, 0x300] {
+            file.extend(word.to_le_bytes());
+        }
+        file.extend(((18 + body.len()) as u32 / 2).to_le_bytes());
+        file.extend(2u16.to_le_bytes());
+        file.extend(8u32.to_le_bytes());
+        file.extend(0u16.to_le_bytes());
+        file.extend(body);
+        file
+    }
+
+    /// A 2 x 2 32-bit icon file: red, green / blue, white (top to bottom),
+    /// all opaque.
+    fn icon_file() -> Vec<u8> {
+        let mut dib = Vec::new();
+        for v in [40u32, 2, 4] {
+            dib.extend(v.to_le_bytes());
+        }
+        dib.extend(1u16.to_le_bytes());
+        dib.extend(32u16.to_le_bytes());
+        dib.extend([0u8; 24]);
+        // Bottom row first (BGRA): blue, white; then red, green.
+        dib.extend([0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0xFF, 0, 0xFF]);
+        dib.extend([0u8; 8]); // the AND mask: two rows of 4 bytes, all shown
+        let mut file = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
+        file.extend((dib.len() as u32).to_le_bytes());
+        file.extend(22u32.to_le_bytes());
+        file.extend(dib);
+        file
+    }
+
+    /// OleLoadPicture of an OTW stream over `bytes` (from `at`): its
+    /// HRESULT and the IPicture.
+    fn load(ctx: &ApiContext, m: &mut Sparse, bytes: &[u8], at: u64, runmode: bool) -> (u64, u64) {
+        let stream = crate::win32::storage::stream_on_bytes(ctx, m, bytes.to_vec());
+        ctx.shared.borrow_mut().ext.get_mut::<crate::win32::storage::StorageState>().streams.get_mut(&stream).unwrap().pos = at;
+        m.write_bytes(IID as u32, &IID_IPICTURE).unwrap();
+        m.write_ptr(OUT as u32, 0xDEAD).unwrap();
+        let hr = call(ctx, m, "OleLoadPicture", &[u64::from(stream), bytes.len() as u64, u64::from(runmode), IID, OUT]);
+        (hr, m.read_ptr(OUT as u32).unwrap())
+    }
+
+    fn value(ctx: &ApiContext, m: &mut Sparse, picture: u64, method: &str) -> (u64, u32) {
+        m.write_u32(VALUE as u32, 0xFFFF_FFFF).unwrap();
+        let hr = call(ctx, m, method, &[picture, VALUE]);
+        (hr, if method == "Picture_get_Type" { u32::from(m.read_bytes(VALUE as u32, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))) } else { u32_at(m, VALUE) })
+    }
+
+    #[test]
+    fn a_picture_loads_from_a_stream_with_or_without_vb6_headers() {
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            // A BMP, as it is and after one to three "lt\0\0" + length
+            // headers (a VB6 form's .frx): a bitmap, 2 x 1.
+            for headers in 0..4 {
+                let mut bytes = Vec::new();
+                for _ in 0..headers {
+                    bytes.extend(b"lt\0\0");
+                    bytes.extend((bmp().len() as u32).to_le_bytes());
+                }
+                bytes.extend(bmp());
+                let (hr, picture) = load(&ctx, &mut m, &bytes, 0, true);
+                assert_eq!(hr, S_OK, "{headers} headers");
+                assert_eq!(value(&ctx, &mut m, picture, "Picture_get_Type"), (S_OK, PICTYPE_BITMAP as u32));
+                assert_eq!(value(&ctx, &mut m, picture, "Picture_get_Width"), (S_OK, 53));
+                assert_eq!(value(&ctx, &mut m, picture, "Picture_get_Height"), (S_OK, 26));
+                assert_eq!(value(&ctx, &mut m, picture, "Picture_get_Attributes"), (S_OK, 0));
+                assert_eq!(value(&ctx, &mut m, picture, "Picture_get_KeepOriginalFormat"), (S_OK, 0), "fRunmode TRUE");
+                let (_, handle) = value(&ctx, &mut m, picture, "Picture_get_Handle");
+                let surface = ctx.shared.borrow().gdi.bitmap_surface(handle).cloned().unwrap();
+                assert_eq!((surface.get(0, 0), surface.get(1, 0)), (Some(0xFF0000), Some(0x00FF00)));
+                assert_eq!(call(&ctx, &mut m, "Picture_Release", &[picture]), 0);
+                assert!(ctx.shared.borrow().gdi.bitmap_surface(handle).is_none(), "the picture owns it");
+            }
+            // VB6's empty picture: "lt\0\0" and 0, here 42 bytes into the
+            // stream: PICTYPE_NONE, no handle.
+            let mut bytes = vec![0u8; 42];
+            bytes.extend(b"lt\0\0\0\0\0\0");
+            bytes.resize(200, 0);
+            let (hr, none) = load(&ctx, &mut m, &bytes, 42, false);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, none, "Picture_get_Type"), (S_OK, PICTYPE_NONE as u32));
+            assert_eq!(value(&ctx, &mut m, none, "Picture_get_Handle"), (S_OK, 0));
+            assert_eq!(value(&ctx, &mut m, none, "Picture_get_KeepOriginalFormat"), (S_OK, 1), "fRunmode FALSE");
+            call(&ctx, &mut m, "Picture_Release", &[none]);
+            // A GIF: its first frame, as a bitmap.
+            let (hr, gif) = load(&ctx, &mut m, &GIF4, 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, gif, "Picture_get_Type"), (S_OK, PICTYPE_BITMAP as u32));
+            let (_, handle) = value(&ctx, &mut m, gif, "Picture_get_Handle");
+            let surface = ctx.shared.borrow().gdi.bitmap_surface(handle).cloned().unwrap();
+            assert_eq!(surface.pixels, [0xFF1AE5, 0, 0xFFFFFF, 0x3962FC]);
+            call(&ctx, &mut m, "Picture_Release", &[gif]);
+            // Not pictures Windows loads: a plain metafile, a PNG, nothing.
+            let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+            png.resize(64, 0);
+            for bytes in [&WMF[..], &png, b"BM"] {
+                let (hr, picture) = load(&ctx, &mut m, bytes, 0, true);
+                assert_eq!((hr, picture), (E_FAIL, 0), "{:x?}", &bytes[..2]);
+            }
+        }
+    }
+
+    #[test]
+    fn metafiles_and_icons_load_from_a_stream_as_windows_measures_them() {
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            // Wine's test_apm: a Windows metafile, MulDiv(750, 2540, 1440)
+            // x MulDiv(945, 2540, 1440) HIMETRIC; no palette.
+            let (hr, apm) = load(&ctx, &mut m, &APM, 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, apm, "Picture_get_Type"), (S_OK, PICTYPE_METAFILE as u32));
+            assert_eq!(value(&ctx, &mut m, apm, "Picture_get_Width"), (S_OK, 1323));
+            assert_eq!(value(&ctx, &mut m, apm, "Picture_get_Height"), (S_OK, 1667));
+            assert_ne!(value(&ctx, &mut m, apm, "Picture_get_Handle").1, 0);
+            assert_eq!(call(&ctx, &mut m, "Picture_get_hPal", &[apm, VALUE]), E_FAIL);
+            call(&ctx, &mut m, "Picture_Release", &[apm]);
+            // Wine's test_enhmetafile: its frame's size, negative as it is.
+            let (hr, emf) = load(&ctx, &mut m, &emf(), 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, emf, "Picture_get_Type"), (S_OK, PICTYPE_ENHMETAFILE as u32));
+            assert_eq!(value(&ctx, &mut m, emf, "Picture_get_Width"), (S_OK, -25i32 as u32));
+            assert_eq!(value(&ctx, &mut m, emf, "Picture_get_Height"), (S_OK, -23i32 as u32));
+            call(&ctx, &mut m, "Picture_Release", &[emf]);
+            // An icon file: an icon of its image's size.
+            let (hr, icon) = load(&ctx, &mut m, &icon_file(), 0, true);
+            assert_eq!(hr, S_OK);
+            assert_eq!(value(&ctx, &mut m, icon, "Picture_get_Type"), (S_OK, PICTYPE_ICON as u32));
+            assert_eq!(value(&ctx, &mut m, icon, "Picture_get_Width"), (S_OK, 53));
+            assert_eq!(value(&ctx, &mut m, icon, "Picture_get_Attributes"), (S_OK, PICTURE_TRANSPARENT));
+            // Its image: the four colours, top to bottom, all shown (DrawIconEx,
+            // which renders it, is comctl32's, outside this crate: the
+            // guest test renders it).
+            let (_, handle) = value(&ctx, &mut m, icon, "Picture_get_Handle");
+            {
+                let shared = ctx.shared.borrow();
+                let image = &shared.gui.icons[&handle].large;
+                assert_eq!((image.width, image.height), (2, 2));
+                assert_eq!(image.pixels.iter().map(|p| p.map(|c| c & 0xFF_FFFF)).collect::<Vec<_>>(), [Some(0xFF0000), Some(0x00FF00), Some(0x0000FF), Some(0xFFFFFF)]);
+            }
+            call(&ctx, &mut m, "Picture_Release", &[icon]);
+        }
+    }
+
+    #[test]
+    fn a_windows_metafile_renders_its_window_onto_the_rectangle() {
+        // IPicture::Render of a placeable metafile (Windows' and Wine's
+        // way): the DC mapped MM_ANISOTROPIC from the source rectangle in
+        // HIMETRIC to the destination, the metafile's own window records
+        // taking over the window; the DC's mapping put back after.
+        for ptr in [4, 8] {
+            let (ctx, mut m) = setup(ptr);
+            let (hr, picture) = load(&ctx, &mut m, &red_quarter(), 0, true);
+            assert_eq!(hr, S_OK);
+            let (_, w) = value(&ctx, &mut m, picture, "Picture_get_Width");
+            let (_, h) = value(&ctx, &mut m, picture, "Picture_get_Height");
+            assert_eq!((w, h), (176, 176), "100 units at 1440 a inch");
+            let gdi_call = |m: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, m, &ImportName::ByName(name.into()), args).unwrap().value;
+            let dc = gdi_call(&mut m, "CreateCompatibleDC", &[0]);
+            let target = gdi::insert_bitmap(&ctx, Surface::new(48, 48, 24));
+            gdi_call(&mut m, "SelectObject", &[dc, target]);
+            let (w, h) = (i64::from(w), i64::from(h));
+            let args = |x: i64, y: i64, cx: i64, cy: i64| [picture, u64::from(dc), x as u64, y as u64, cx as u64, cy as u64, 0, h as u64, w as u64, (-h) as u64, 0];
+            assert_eq!(call(&ctx, &mut m, "Picture_Render", &args(4, 4, 40, 40)), S_OK);
+            {
+                let shared = ctx.shared.borrow();
+                let s = shared.gdi.bitmap_surface(target).unwrap();
+                assert_eq!((s.get(5, 5), s.get(22, 22), s.get(3, 3), s.get(26, 26), s.get(40, 10)), (Some(0xFF0000), Some(0xFF0000), Some(0), Some(0), Some(0)));
+            }
+            assert_eq!(gdi_call(&mut m, "GetMapMode", &[dc]), 1, "MM_TEXT again");
+            assert_eq!(ctx.shared.borrow().gdi.dcs[&dc].attrs.viewport_org, (0, 0));
+            // Through IPictureDisp too.
+            call(&ctx, &mut m, "Picture_Release", &[picture]);
+        }
+    }
+
+    #[test]
+    fn ipicturedisp_describes_itself_with_stdoles_picture() {
+        // GetTypeInfo(0): stdole2's dispinterface Picture (IPictureDisp's
+        // IID), its five properties and Render; another index:
+        // DISP_E_BADINDEX.
+        for ptr in [4u32, 8] {
+            let (ctx, mut m) = setup(ptr);
+            pictdesc(&mut m, PICTYPE_NONE, 0, 0, (0, 0));
+            let (_, disp) = create(&ctx, &mut m, DESC, IID_IPICTUREDISP, true);
+            assert_eq!(call(&ctx, &mut m, "PictureDisp_GetTypeInfo", &[disp, 1, 0, OUT]), DISP_E_BADINDEX);
+            assert_eq!(m.read_ptr(OUT as u32), Some(0));
+            assert_eq!(call(&ctx, &mut m, "PictureDisp_GetTypeInfo", &[disp, 0, 0x409, OUT]), S_OK);
+            let info = m.read_ptr(OUT as u32).unwrap();
+            assert_ne!(info, 0);
+            let typeinfo = |m: &mut Sparse, name: &str, args: &[u64]| crate::win32::nt6::typeinfo::call(&ctx, m, name, args).unwrap();
+            assert_eq!(typeinfo(&mut m, "TypeInfo_GetTypeAttr", &[info, VALUE]), S_OK);
+            let attr = m.read_ptr(VALUE as u32).unwrap() as u32;
+            assert_eq!(m.read_bytes(attr, 16).unwrap(), IID_IPICTUREDISP);
+            let kind_at = if ptr == 8 { 44 } else { 40 };
+            assert_eq!(m.read_u32(attr + kind_at), Some(4), "TKIND_DISPATCH");
+            assert_eq!(m.read_bytes(attr + kind_at + 4, 4).unwrap(), [1, 0, 5, 0], "one function, five properties");
+            // Names to DISPIDs, as a script host asks.
+            m.write_bytes(0x5100, &wide("Height")).unwrap();
+            m.write_ptr(0x5200, 0x5100).unwrap();
+            assert_eq!(typeinfo(&mut m, "TypeInfo_GetIDsOfNames", &[info, 0x5200, 1, 0x5300]), S_OK);
+            assert_eq!(m.read_u32(0x5300), Some(5));
+            m.write_bytes(0x5100, &wide("render")).unwrap();
+            assert_eq!(typeinfo(&mut m, "TypeInfo_GetIDsOfNames", &[info, 0x5200, 1, 0x5300]), S_OK);
+            assert_eq!(m.read_u32(0x5300), Some(6));
+            typeinfo(&mut m, "TypeInfo_ReleaseTypeAttr", &[info, u64::from(attr)]);
+            typeinfo(&mut m, "TypeInfo_Release", &[info]);
+            call(&ctx, &mut m, "PictureDisp_Release", &[disp]);
+        }
     }
 }

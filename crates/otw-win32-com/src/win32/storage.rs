@@ -215,6 +215,25 @@ pub fn stream_on_bytes(
     new_stream(ctx, memory, Rc::new(RefCell::new(bytes)), "")
 }
 
+/// Up to `len` bytes of one of OTW's own streams from where it is, which
+/// moves on past them: None if `stream` is not one (a program's).
+pub fn own_stream_read(ctx: &ApiContext, stream: u32, len: usize) -> Option<Vec<u8>> {
+    let mut shared = ctx.shared.borrow_mut();
+    let object = shared.ext.get_mut::<StorageState>().streams.get_mut(&stream)?;
+    let data = object.data.borrow();
+    let start = usize::try_from(object.pos).unwrap_or(usize::MAX).min(data.len());
+    let end = start.saturating_add(len).min(data.len());
+    let bytes = data[start..end].to_vec();
+    drop(data);
+    object.pos = end as u64;
+    Some(bytes)
+}
+
+/// The size of one of OTW's own streams (Stat's cbSize).
+pub fn own_stream_size(ctx: &ApiContext, stream: u32) -> Option<u64> {
+    ctx.shared.borrow().ext.find::<StorageState>()?.streams.get(&stream).map(|s| s.data.borrow().len() as u64)
+}
+
 pub fn stream_bytes(ctx: &ApiContext, stream: u32) -> Option<Vec<u8>> {
     ctx.shared
         .borrow()

@@ -106,9 +106,30 @@ fn stdole(ctx: &ApiContext) -> u32 {
     index
 }
 
+/// A new `ITypeInfo` of stdole2.tlb's type with this GUID (IDispatch,
+/// IPictureDisp's `Picture`, ...): 0 if OTW does not describe it.
+/// IPictureDisp::GetTypeInfo hands one out as Windows does (#625).
+pub fn stdole_type(ctx: &ApiContext, memory: &mut dyn GuestMemory, guid: &[u8; 16]) -> u32 {
+    let lib = stdole(ctx);
+    let Some(index) = library(ctx, lib).and_then(|l| l.types.iter().position(|t| t.guid.as_ref() == Some(guid))) else { return 0 };
+    new_object(ctx, memory, Desc { lib, index: index as u32, view: View::Stored })
+}
+
+/// {6650430x-BE0F-101A-8BBB-00AA00300CAB}: stdole's OLE_* aliases.
+const fn ole_type_guid(first: u32) -> [u8; 16] {
+    let b = first.to_le_bytes();
+    [b[0], b[1], b[2], b[3], 0x0F, 0xBE, 0x1A, 0x10, 0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB]
+}
+
+/// IPictureDisp, stdole's `Picture` dispinterface
+/// {7BF80981-BF32-101A-8BBB-00AA00300CAB}.
+pub const IID_IPICTUREDISP: [u8; 16] = [0x81, 0x09, 0xF8, 0x7B, 0x32, 0xBF, 0x1A, 0x10, 0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB];
+
 /// What OTW knows of stdole2.tlb: IUnknown (type 0) and IDispatch (1),
 /// as Windows describes them (their functions restricted, IDispatch's
-/// base IUnknown).
+/// base IUnknown); the OLE_HANDLE and OLE_*_HIMETRIC aliases (2-6) and
+/// the `Picture` dispinterface (7) that IPictureDisp is, as stdole2.idl
+/// declares them.
 pub fn stdole_library() -> TypeLib {
     let p = |name: &str, desc: TypeDesc, flags: u16| Param { name: Some(name.into()), desc, flags, default: None };
     let ptr = |d: TypeDesc| TypeDesc::Ptr(Box::new(d));
@@ -195,10 +216,89 @@ pub fn stdole_library() -> TypeLib {
         doc: Some("OLE Automation".into()),
         help_file: None,
         help_context: 0,
-        types: vec![interface("IUnknown", IID_IUNKNOWN, Vec::new(), unknown), interface("IDispatch", IID_IDISPATCH, vec![(0, 0)], dispatch)],
+        types: {
+            let mut types = vec![interface("IUnknown", IID_IUNKNOWN, Vec::new(), unknown), interface("IDispatch", IID_IDISPATCH, vec![(0, 0)], dispatch)];
+            types.extend(picture_types(types.len() as u32));
+            types
+        },
         imports: Vec::new(),
         import_libs: Vec::new(),
     }
+}
+
+/// stdole2's OLE_HANDLE (int) and OLE_[XY]{POS,SIZE}_HIMETRIC (long)
+/// aliases, then `dispinterface Picture` over them, its properties
+/// (Handle, hPal, Type, Width, Height) and method (Render) at their
+/// DISPID_PICT_* numbers; `first` is the first one's index.
+fn picture_types(first: u32) -> Vec<TypeInfo> {
+    let href = |n: u32| TypeDesc::UserDefined((first + n) * 0x64);
+    let blank = |kind: u32, name: &str, guid: [u8; 16]| TypeInfo {
+        kind,
+        flags: 0,
+        name: name.into(),
+        guid: Some(guid),
+        major: 0,
+        minor: 0,
+        alignment: 4,
+        size: 4,
+        vft: 0,
+        impls: Vec::new(),
+        alias: None,
+        funcs: Vec::new(),
+        vars: Vec::new(),
+        doc: None,
+        help_context: 0,
+    };
+    let aliases = [("OLE_HANDLE", 0x6650_4313, vt::INT), ("OLE_XPOS_HIMETRIC", 0x6650_4306, vt::I4), ("OLE_YPOS_HIMETRIC", 0x6650_4307, vt::I4), ("OLE_XSIZE_HIMETRIC", 0x6650_4308, vt::I4), ("OLE_YSIZE_HIMETRIC", 0x6650_4309, vt::I4)];
+    let mut types: Vec<TypeInfo> = aliases
+        .iter()
+        .map(|&(name, guid, kind)| TypeInfo { alias: Some(TypeDesc::Base(kind)), ..blank(typelib::TKIND_ALIAS, name, ole_type_guid(guid)) })
+        .collect();
+    let (handle, xpos, ypos, xsize, ysize) = (href(0), href(1), href(2), href(3), href(4));
+    // VARFLAG_FREADONLY; VAR_DISPATCH.
+    let var = |memid: i32, name: &str, desc: TypeDesc, readonly: bool| Var { memid, name: name.into(), kind: 3, flags: u16::from(readonly), desc, offset: 0, value: None, doc: None };
+    let p = |name: &str, desc: TypeDesc| Param { name: Some(name.into()), desc, flags: 0, default: None };
+    let render = Func {
+        memid: 6,
+        name: "Render".into(),
+        kind: typelib::FUNC_DISPATCH,
+        invoke: typelib::INVOKE_FUNC,
+        callconv: CC_STDCALL,
+        vtable: 0,
+        flags: 0,
+        ret: TypeDesc::Base(vt::VOID),
+        params: vec![
+            p("hdc", TypeDesc::Base(vt::INT)),
+            p("x", TypeDesc::Base(vt::I4)),
+            p("y", TypeDesc::Base(vt::I4)),
+            p("cx", TypeDesc::Base(vt::I4)),
+            p("cy", TypeDesc::Base(vt::I4)),
+            p("xSrc", xpos),
+            p("ySrc", ypos),
+            p("cxSrc", xsize.clone()),
+            p("cySrc", ysize.clone()),
+            p("prcWBounds", TypeDesc::Ptr(Box::new(TypeDesc::Base(vt::VOID)))),
+        ],
+        optional: 0,
+        doc: None,
+        help_context: 0,
+    };
+    types.push(TypeInfo {
+        // TYPEFLAG_FDISPATCHABLE; IDispatch's seven slots.
+        flags: 0x1000,
+        vft: 7 * 4,
+        impls: vec![(0x64, 0)],
+        funcs: vec![render],
+        vars: vec![
+            var(0, "Handle", handle.clone(), true),
+            var(2, "hPal", handle, false),
+            var(3, "Type", TypeDesc::Base(vt::I2), true),
+            var(4, "Width", xsize, true),
+            var(5, "Height", ysize, true),
+        ],
+        ..blank(typelib::TKIND_DISPATCH, "Picture", IID_IPICTUREDISP)
+    });
+    types
 }
 
 /// How a type description is shown: as the library keeps it, or (a dual
