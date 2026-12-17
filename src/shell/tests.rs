@@ -1007,6 +1007,31 @@ fn log_off_asks_the_host_to_ask_the_programs_first() {
 }
 
 #[test]
+fn log_off_closes_task_manager_and_the_next_session_starts_without_it() {
+    let mut f = fixture("log-off-taskmgr");
+    with_accounts(&mut f);
+    create_first(&mut f, "Alice", "secret");
+    // Task Manager open (Ctrl+Shift+Esc), End task waiting on a program,
+    // a desktop icon selected.
+    f.shell.open_task_manager();
+    assert!(f.shell.task_manager().is_some());
+    f.shell.closing.push(taskmgr::Closing { pid: 0x1234, deadline: std::time::Instant::now() + std::time::Duration::from_secs(5) });
+    f.shell.waited.push(0x1234);
+    f.shell.desktop_selected = Some(0);
+    // Log off: it goes with the session, as taskmgr.exe does (#571).
+    f.shell.log_off();
+    assert!(f.shell.task_manager().is_none());
+    assert!(!f.shell.taskmgr_focus && f.shell.closing.is_empty() && f.shell.waited.is_empty());
+    assert_eq!(f.shell.desktop_selected, None);
+    // Log on again: no Task Manager.
+    type_text(&mut f.shell, "secret");
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.login_shown());
+    assert!(f.shell.task_manager().is_none());
+    end_accounts();
+}
+
+#[test]
 fn a_locked_computer_opens_only_for_its_user() {
     let mut f = fixture("lock");
     with_accounts(&mut f);

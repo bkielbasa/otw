@@ -1174,6 +1174,22 @@ impl Shell {
         self.startup_logged_off();
         self.explorer = None;
         self.close_settings();
+        // The shell's other windows of the session go with it, as the
+        // user's programs do (Task Manager is taskmgr.exe on Windows,
+        // #571): the next session starts without them.
+        self.close_task_manager();
+        self.closing.clear();
+        self.waited.clear();
+        self.cancel_job();
+        self.drag = None;
+        self.resize = None;
+        self.captured = false;
+        self.zip_drag = None;
+        self.desktop_selected = None;
+        self.desktop_marked.clear();
+        self.last_click = None;
+        self.tray_press = None;
+        self.tray_popup = None;
         self.clip = None;
         if let Some(store) = &self.accounts {
             store.logged_off();
