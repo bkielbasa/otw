@@ -276,6 +276,9 @@ pub struct MonthCal {
     pub unicode: Option<bool>,
     /// MCMV_MONTH, MCMV_YEAR, MCMV_DECADE or MCMV_CENTURY (#633).
     pub view: u32,
+    /// The cell the keyboard moved to in the year, decade or century
+    /// view (a day in it; #643); none: the selection's.
+    pub focus: Option<Date>,
     press: Option<Press>,
 }
 
@@ -300,6 +303,7 @@ impl Default for MonthCal {
             border: 4,
             unicode: None,
             view: MCMV_MONTH,
+            focus: None,
             press: None,
         }
     }
@@ -418,6 +422,77 @@ impl MonthCal {
         }
         let (start, span) = self.period(index);
         (Date { year: start, month: 1, day: 1 }.clamp(MIN, MAX), Date { year: start + span - 1, month: 12, day: 31 }.clamp(MIN, MAX))
+    }
+
+    /// The years a cell of the view spans: a month's year 1 (its unit a
+    /// month), a decade view's year 1, a century view's decade 10.
+    fn cell_years(&self) -> i64 {
+        if self.view == MCMV_CENTURY {
+            10
+        } else {
+            1
+        }
+    }
+
+    /// The years a calendar of the view spans.
+    fn period_years(&self) -> i64 {
+        match self.view {
+            MCMV_DECADE => 10,
+            MCMV_CENTURY => 100,
+            _ => 1,
+        }
+    }
+
+    /// The first day of the cell `date` is in, in the year, decade or
+    /// century view.
+    fn cell_start(&self, date: Date) -> Date {
+        match self.view {
+            MCMV_YEAR => Date { day: 1, ..date },
+            MCMV_CENTURY => Date { year: date.year.div_euclid(10) * 10, month: 1, day: 1 },
+            _ => Date { year: date.year, month: 1, day: 1 },
+        }
+    }
+
+    /// The cell the keyboard is on (#643): the one it moved to, else the
+    /// selection's when one of the `count` calendars shows it, else the
+    /// first calendar's first.
+    pub fn view_focus(&self, count: i64) -> Date {
+        if let Some(focus) = self.focus {
+            return self.cell_start(focus);
+        }
+        let (first, _) = self.period(0);
+        let (last, span) = self.period(count - 1);
+        let sel = self.cursel();
+        if (first..last + span).contains(&sel.year) {
+            self.cell_start(sel)
+        } else {
+            Date { year: first, month: 1, day: 1 }
+        }
+    }
+
+    /// The cell `cells` on from `date`'s (a month, a year or a decade
+    /// each) in the year, decade or century view.
+    fn move_cells(&self, date: Date, cells: i64) -> Date {
+        let date = self.cell_start(date);
+        if self.view == MCMV_YEAR {
+            date.add_months(cells)
+        } else {
+            Date { year: date.year + cells * self.cell_years(), ..date }
+        }
+    }
+
+    /// Show the year, decade or century `date` is in (the calendars
+    /// moved by whole periods, as little as it takes).
+    fn show_period(&mut self, date: Date, count: i64) {
+        let span = self.period_years();
+        let start = date.year.div_euclid(span) * span;
+        let (first, _) = self.period(0);
+        let (last, _) = self.period(count - 1);
+        if start < first {
+            self.first.0 = start;
+        } else if start > last {
+            self.first.0 = start - span * (count - 1);
+        }
     }
 
     /// Show the month of `date` (if it is not shown), the first moved as
@@ -864,6 +939,7 @@ fn scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, forward: bo
 fn set_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32, first: (i64, i64)) {
     let old = with_cal(ctx, hwnd, |c| {
         c.first = first;
+        c.focus = None;
         core::mem::replace(&mut c.view, view)
     });
     if old != view {
@@ -1310,9 +1386,7 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             notify_selection(ctx, memory, hwnd, MCN_SELECT);
             0
         }
-        // WM_KEYDOWN: the arrows move the selection a day or a week,
-        // PageUp and PageDown a month, Home and End to the month's ends;
-        // Enter picks it (MCN_SELECT).
+        // WM_KEYDOWN: see key_down.
         0x0100 => {
             key_down(ctx, memory, hwnd, wparam);
             0
@@ -1369,15 +1443,33 @@ pub fn set_range(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, flag
     true
 }
 
+/// WM_KEYDOWN (#643: the views too). In the month view the arrows move
+/// the selection a day or a week, PageUp and PageDown a month (with
+/// Ctrl as many as are shown), Home and End to the month's ends, Enter
+/// picks it (MCN_SELECT), Ctrl+Up shows its year. In the year, decade and
+/// century views see [`view_key`].
 fn key_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32) {
+    let ctrl = ctx.shared.borrow().gui.keys[0x11] & 0x80 != 0;
+    let view = with_cal(ctx, hwnd, |c| c.view);
+    if view != MCMV_MONTH && key != 0x1B {
+        view_key(ctx, memory, hwnd, key, ctrl);
+        return;
+    }
     let cur = with_cal(ctx, hwnd, |c| c.cursel());
+    let count = geometry(ctx, hwnd, None).count();
     let target = match key {
+        // Ctrl+Up: out to the year view, the selection's month's.
+        0x26 if ctrl => {
+            let index = with_cal(ctx, hwnd, |c| (cur.year * 12 + cur.month) - (c.first.0 * 12 + c.first.1));
+            zoom_out(ctx, memory, hwnd, index.clamp(0, count - 1));
+            return;
+        }
         0x25 => cur.add_days(-1),
         0x27 => cur.add_days(1),
         0x26 => cur.add_days(-7),
         0x28 => cur.add_days(7),
-        0x21 => cur.add_months(-1),
-        0x22 => cur.add_months(1),
+        0x21 => cur.add_months(if ctrl { -count } else { -1 }),
+        0x22 => cur.add_months(if ctrl { count } else { 1 }),
         0x24 => cur.first_of_month(),
         0x23 => cur.last_of_month(),
         0x0D => {
@@ -1394,6 +1486,62 @@ fn key_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32)
     };
     if select(ctx, memory, hwnd, target, target) {
         notify_selection(ctx, memory, hwnd, MCN_SELCHANGE);
+    }
+}
+
+/// A key in the year, decade or century view (#643), as comctl32 6's
+/// calendar takes it: the arrows move the cell the keyboard is on (Left
+/// and Right one, Up and Down a row of four), PageUp and PageDown a year,
+/// decade or century (with Ctrl as many as are shown), Home and End to
+/// the period's first and last cell; the calendars follow it. Enter and
+/// Ctrl+Down zoom in on it (a month, year or decade), Ctrl+Up out. A
+/// cell past MCM_SETRANGE's limits is not gone to.
+fn view_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32, ctrl: bool) {
+    let count = geometry(ctx, hwnd, None).count();
+    let cal = with_cal(ctx, hwnd, |c| c.clone());
+    let focus = cal.view_focus(count);
+    // A period's cells: twelve months, ten years, ten decades.
+    let period = if cal.view == MCMV_YEAR { 12 } else { 10 };
+    let target = match key {
+        0x0D | 0x28 if key == 0x0D || ctrl => {
+            zoom_in(ctx, memory, hwnd, focus);
+            return;
+        }
+        0x26 if ctrl => {
+            let (start, _) = cal.period(0);
+            let index = (focus.year - start).div_euclid(cal.period_years()).clamp(0, count - 1);
+            zoom_out(ctx, memory, hwnd, index);
+            return;
+        }
+        0x25 => cal.move_cells(focus, -1),
+        0x27 => cal.move_cells(focus, 1),
+        0x26 => cal.move_cells(focus, -4),
+        0x28 => cal.move_cells(focus, 4),
+        0x21 => cal.move_cells(focus, -period * if ctrl { count } else { 1 }),
+        0x22 => cal.move_cells(focus, period * if ctrl { count } else { 1 }),
+        0x24 | 0x23 => {
+            let span = cal.period_years();
+            let start = Date { year: focus.year.div_euclid(span) * span, month: 1, day: 1 };
+            if key == 0x24 {
+                start
+            } else {
+                cal.move_cells(start, period - 1)
+            }
+        }
+        _ => return,
+    };
+    let moved = with_cal(ctx, hwnd, |c| {
+        // Not a cell wholly past the limits.
+        let end = c.move_cells(target, 1).add_days(-1);
+        if !c.in_range(target) && !c.in_range(end) && (target > c.clamp(target) || end < c.clamp(end)) {
+            return false;
+        }
+        c.focus = Some(target);
+        c.show_period(target, count);
+        true
+    });
+    if moved {
+        invalidate(ctx, hwnd);
     }
 }
 
@@ -1524,7 +1672,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             for k in 0..12 {
                 let cell = g.view_cell(index, k);
                 let (lo, hi, outside, label) = cal.view_cell(ctx, index, k);
-                if (lo..=hi).contains(&sel_lo) {
+                if (lo..=hi).contains(&cal.focus.unwrap_or(sel_lo)) {
                     fills.push((cell, SELECTED));
                 }
                 if today_date.is_some_and(|t| (lo..=hi).contains(&t)) && style & MCS_NOTODAYCIRCLE == 0 {

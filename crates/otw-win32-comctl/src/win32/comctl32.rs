@@ -7332,6 +7332,110 @@ mod tests {
         }
     }
 
+    /// #643: the keyboard in the year, decade and century views:
+    /// Ctrl+Up zooms out (from the month view to the selection's year);
+    /// the arrows move the cell it is on (Left and Right one, Up and Down
+    /// a row of four), the calendar following it into the next or last
+    /// year; Home and End go to the period's first and last cell; PageUp
+    /// and PageDown a year, decade or century (Ctrl: as many as shown);
+    /// Enter and Ctrl+Down zoom in on the cell; a cell past
+    /// MCM_SETRANGE's limit is not gone to. The cell is drawn as
+    /// selected; the selection itself stays. Both layouts.
+    #[test]
+    fn a_month_calendars_views_go_by_the_keyboard() {
+        use crate::win32::monthcal::{MCM_GETCURRENTVIEW, MCM_SETRANGE, MCMV_CENTURY, MCMV_DECADE, MCMV_MONTH, MCMV_YEAR};
+        const VIEWCHANGE: i32 = -750;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, mc) = program_control(ptr_size, "SysMonthCal32", 0, (240, 170));
+            put_st(&mut program, ST, [2026, 12, 0, 17, 0, 0, 0, 0]);
+            send(&ctx, &mut program, mc, MCM_SETCURSEL, 0, ST);
+            program.take();
+            let view = |program: &mut Program| send(&ctx, program, mc, MCM_GETCURRENTVIEW, 0, 0);
+            let header = |program: &mut Program| grid_name(&ctx, program, mc, crate::win32::monthcal::MCGIP_CALENDARHEADER, 0, 0, 0);
+            let focus = || crate::win32::monthcal::with_cal(&ctx, mc, |c| c.view_focus(1));
+            let ymd = |d: crate::win32::clock::calendar::Date| (d.year, d.month);
+            let ctrl = |on: bool| ctx.shared.borrow_mut().gui.keys[0x11] = if on { 0x80 } else { 0 };
+            let key = |program: &mut Program, vk: u32| {
+                send(&ctx, program, mc, 0x0100, vk, 0);
+            };
+            let ctrl_key = |program: &mut Program, vk: u32| {
+                ctrl(true);
+                key(program, vk);
+                ctrl(false);
+            };
+            // Out to the year: December 2026's cell.
+            ctrl_key(&mut program, 0x26);
+            assert_eq!((view(&mut program), header(&mut program), ymd(focus())), (MCMV_YEAR, "2026".to_string(), (2026, 12)), "{ptr_size}");
+            key(&mut program, 0x27);
+            assert_eq!((header(&mut program), ymd(focus())), ("2027".to_string(), (2027, 1)), "{ptr_size}: Right, into the next year");
+            key(&mut program, 0x25);
+            assert_eq!((header(&mut program), ymd(focus())), ("2026".to_string(), (2026, 12)));
+            key(&mut program, 0x26);
+            assert_eq!(ymd(focus()), (2026, 8), "{ptr_size}: Up, a row of four");
+            key(&mut program, 0x28);
+            assert_eq!(ymd(focus()), (2026, 12));
+            key(&mut program, 0x24);
+            assert_eq!(ymd(focus()), (2026, 1), "{ptr_size}: Home");
+            key(&mut program, 0x23);
+            assert_eq!(ymd(focus()), (2026, 12), "End");
+            key(&mut program, 0x21);
+            assert_eq!((header(&mut program), ymd(focus())), ("2025".to_string(), (2025, 12)), "{ptr_size}: PageUp");
+            key(&mut program, 0x22);
+            assert_eq!((header(&mut program), ymd(focus())), ("2026".to_string(), (2026, 12)));
+            // Drawn as selected: August's cell after Up, not December's.
+            key(&mut program, 0x26);
+            month_cal_proc(&ctx, &mut program, mc, 0x000F, 0, 0);
+            let g = crate::win32::monthcal::geometry(&ctx, mc, None);
+            let (aug, dec) = (g.view_cell(0, 7), g.view_cell(0, 11));
+            assert_eq!(list_pixel(&ctx, mc, aug.left + 2, aug.top + 2), 0xCCE8FF, "{ptr_size}");
+            assert_ne!(list_pixel(&ctx, mc, dec.left + 2, dec.top + 2), 0xCCE8FF);
+            // Enter: August 2026, the selection kept.
+            key(&mut program, 0x0D);
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_MONTH, "August 2026".to_string()), "{ptr_size}");
+            send(&ctx, &mut program, mc, MCM_GETCURSEL, 0, ST);
+            assert_eq!(day4(&mut program, ST), [2026, 12, 4, 17]);
+            // The decade: ten years, Right past 2029 to the next.
+            ctrl_key(&mut program, 0x26);
+            ctrl_key(&mut program, 0x26);
+            assert_eq!((view(&mut program), header(&mut program), focus().year), (MCMV_DECADE, "2020-2029".to_string(), 2026), "{ptr_size}");
+            key(&mut program, 0x28);
+            assert_eq!((header(&mut program), focus().year), ("2030-2039".to_string(), 2030), "{ptr_size}: Down, four years");
+            key(&mut program, 0x23);
+            assert_eq!(focus().year, 2039, "End");
+            key(&mut program, 0x24);
+            assert_eq!(focus().year, 2030, "{ptr_size}: Home");
+            key(&mut program, 0x21);
+            assert_eq!((header(&mut program), focus().year), ("2020-2029".to_string(), 2020), "PageUp: a decade");
+            // The century: decades; PageDown a century.
+            ctrl_key(&mut program, 0x26);
+            assert_eq!((view(&mut program), header(&mut program), focus().year), (MCMV_CENTURY, "2000-2099".to_string(), 2020), "{ptr_size}");
+            key(&mut program, 0x27);
+            assert_eq!(focus().year, 2030);
+            ctrl_key(&mut program, 0x22);
+            assert_eq!((header(&mut program), focus().year), ("2100-2199".to_string(), 2130), "{ptr_size}: Ctrl+PageDown, as many as shown");
+            // Ctrl+Down: in on the 2130s.
+            ctrl_key(&mut program, 0x28);
+            assert_eq!((view(&mut program), header(&mut program)), (MCMV_DECADE, "2130-2139".to_string()), "{ptr_size}");
+            assert_eq!(
+                program.take(),
+                vec![Seen(VIEWCHANGE, 0, 1, None), Seen(VIEWCHANGE, 1, 0, None), Seen(VIEWCHANGE, 0, 1, None), Seen(VIEWCHANGE, 1, 2, None), Seen(VIEWCHANGE, 2, 3, None), Seen(VIEWCHANGE, 3, 2, None)],
+                "{ptr_size}: no selection changes"
+            );
+            // The selection not shown: the first cell's.
+            assert_eq!(focus().year, 2130, "{ptr_size}");
+            // The limit: nothing after 2131.
+            put_st(&mut program, ST + 16, [2131, 6, 0, 1, 0, 0, 0, 0]);
+            send(&ctx, &mut program, mc, MCM_SETRANGE, 2, ST);
+            key(&mut program, 0x24);
+            key(&mut program, 0x27);
+            assert_eq!(focus().year, 2131, "{ptr_size}");
+            key(&mut program, 0x27);
+            assert_eq!(focus().year, 2131, "{ptr_size}: past the limit");
+            key(&mut program, 0x22);
+            assert_eq!((header(&mut program), focus().year), ("2130-2139".to_string(), 2131));
+        }
+    }
+
     /// MCM_GETCALENDARGRIDINFO's name of a part (MCGIF_NAME), "" when
     /// it fails.
     fn grid_name(ctx: &ApiContext, program: &mut Program, mc: u32, part: u32, calendar: i32, row: i32, col: i32) -> String {
