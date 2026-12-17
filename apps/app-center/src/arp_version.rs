@@ -493,4 +493,94 @@ mod tests {
         let ups = available_updates(&index, &apps[..1], &State::default());
         assert!(ups.is_empty(), "{ups:?}");
     }
+
+    // The real version lists (winget's index, December 2026) of packages
+    // whose programs write other versions than the package's.
+
+    #[test]
+    fn real_python_writes_a_build_number_into_its_third_part() {
+        let all = [
+            va("3.12.10", "3.12.10150.0", "3.12.10150.0"),
+            va("3.12.9", "3.12.9150.0", "3.12.9150.0"),
+            va("3.12.8", "3.12.8150.0", "3.12.8150.0"),
+        ];
+        let latest = &all[0];
+        assert_eq!(map_installed("3.12.9150.0", latest, &all), Mapped::Exact("3.12.9".into()));
+        assert!(map_installed("3.12.9150.0", latest, &all).is_older_than("3.12.10"));
+        assert!(!map_installed("3.12.10150.0", latest, &all).is_older_than("3.12.10"));
+        // As plain versions, 3.12.9150.0 is newer than 3.12.10.
+        assert!(Version::parse("3.12.9150.0") > Version::parse("3.12.10"));
+    }
+
+    #[test]
+    fn real_goland_numbers_its_builds_apart_from_its_releases() {
+        let all = [
+            va("2026.3.1", "263.8311.214", "263.8311.214"),
+            va("2026.3.0.1", "263.7307.354", "263.7307.354"),
+            va("2026.3", "263.7307.211", "263.7307.211"),
+            va("2026.2.4", "262.11879.101", "262.11879.101"),
+        ];
+        let latest = &all[0];
+        assert_eq!(map_installed("263.7307.354", latest, &all), Mapped::Exact("2026.3.0.1".into()));
+        assert_eq!(map_installed("262.11879.101", latest, &all), Mapped::Exact("2026.2.4".into()));
+        assert!(!map_installed("263.8311.214", latest, &all).is_older_than("2026.3.1"));
+        // A build between two releases is older than the next one.
+        assert_eq!(map_installed("263.7307.300", latest, &all), Mapped::Below("2026.3.0.1".into()));
+    }
+
+    #[test]
+    fn real_tunnel_writes_a_range_per_release() {
+        // Its installers write 26.6.0.357 (one) and 26.6.0.1778 (another):
+        // both are 26.06, the newest. Compared with the highest alone,
+        // 26.6.0.357 looked older than 26.06.
+        let all = [
+            va("26.06", "26.6.0.357", "26.6.0.1778"),
+            va("26.03", "26.3.0.110", "26.3.0.1472"),
+            va("25.11.0.1393", "25.11.0.1393", "25.11.0.1393"),
+        ];
+        let latest = &all[0];
+        for v in ["26.6.0.357", "26.6.0.1000", "26.6.0.1778"] {
+            assert_eq!(map_installed(v, latest, &all), Mapped::Exact("26.06".into()), "{v}");
+            assert!(!map_installed(v, latest, &all).is_older_than("26.06"), "{v}");
+        }
+        // Even without the version list.
+        assert!(!map_installed("26.6.0.357", latest, &[]).is_older_than("26.06"));
+        assert!(map_installed("26.3.0.1472", latest, &all).is_older_than("26.06"));
+    }
+
+    #[test]
+    fn real_prerelease_ranges_and_a_version_without_one() {
+        let work = [
+            va("8.39.3", "8.39.3-b1", "8.39.3.1"),
+            va("8.38.5", "8.38.5-b1", "8.38.5.1"),
+        ];
+        assert_eq!(map_installed("8.39.3.1", &work[0], &work), Mapped::Exact("8.39.3".into()));
+        assert_eq!(map_installed("8.38.5.1", &work[0], &work), Mapped::Exact("8.38.5".into()));
+        assert!(map_installed("8.38.5.1", &work[0], &work).is_older_than("8.39.3"));
+        // DebugDiag 2.3.2.11 writes 2.3.2.12; its 2.3.0.38 has no range.
+        let diag = [va("2.3.2.11", "2.3.2.12", "2.3.2.12"), va("2.3.0.38", "", "")];
+        assert!(!map_installed("2.3.2.12", &diag[0], &diag).is_older_than("2.3.2.11"));
+        assert_eq!(map_installed("2.3.0.38", &diag[0], &diag), Mapped::Below("2.3.2.11".into()));
+        assert!(map_installed("2.3.0.38", &diag[0], &diag).is_older_than("2.3.2.11"));
+    }
+
+    #[test]
+    fn real_programs_whose_registry_versions_are_the_package_versions() {
+        // What the real installers wrote under OTW (Firefox Setup 161.0,
+        // vc_redist 14.44.35211, VLC 3.0.24, Notepad++ 8.9.9.1, IrfanView
+        // 4.76): their packages give no registry ranges, so nothing is
+        // mapped and the versions compare as they are.
+        for (installed, latest) in [
+            ("161.0", "162.0"),
+            ("14.44.35211.0", "14.52.37029.0"),
+            ("3.0.24", "3.0.24"),
+            ("8.9.9.1", "8.9.9.1"),
+            ("4.76", "4.76"),
+        ] {
+            let l = va(latest, "", "");
+            let m = map_installed(installed, &l, &[va("3.0.17.4", "3.0.17.0", "3.0.17.4")]);
+            assert_eq!(m, Mapped::Unmapped(installed.into()));
+            assert_eq!(m.is_older_than(latest), installed != latest, "{installed}");
+        }
+    }
 }
