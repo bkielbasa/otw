@@ -360,6 +360,31 @@ fn nt_query_system_information_lists_processes_with_their_threads() {
     }
 }
 
+/// VLC's NSIS installer closes every process named `vlc.exe` before it
+/// installs (nsProcess: NtQuerySystemInformation's process list, then
+/// OpenProcess, EnumWindows, TerminateProcess). An installer saved as
+/// `vlc.exe` finds itself and ends, exit code 0, with only the empty
+/// install folder made: on Windows as on OTW (#579). This process is
+/// listed by its file name as started, and a handle OpenProcess gives
+/// for its own id ends it.
+#[test]
+fn an_installer_named_like_its_program_finds_and_ends_itself() {
+    use crate::kernel::pe::ImportName;
+    let (ctx, mut memory) = process(false, "C:\\inst\\vlc.exe", "");
+    let me = ctx.shared.borrow().pid;
+    assert_eq!(call(&ctx, &mut memory, "NtQuerySystemInformation", &[5, BUFFER as u64, 0x8_0000, OUT as u64]), 0);
+    assert!(walk(&mut memory, false).iter().any(|e| e.0 == me && e.2 == "vlc.exe"));
+    let kernel32 = |memory: &mut Sparse, name: &str, args: &[u32]| {
+        crate::win32::dispatch_with_memory(&ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap_or_else(|| panic!("{name}"))
+    };
+    // PROCESS_TERMINATE | PROCESS_QUERY_INFORMATION | SYNCHRONIZE, as nsProcess asks.
+    let handle = kernel32(&mut memory, "OpenProcess", &[0x0010_0401, 0, me]).value;
+    assert_ne!(handle, 0);
+    let outcome = kernel32(&mut memory, "TerminateProcess", &[handle, 0]);
+    assert_eq!(outcome.exit_code, Some(0), "the process ends itself");
+    ended(me);
+}
+
 #[test]
 fn a_standard_user_ends_only_their_own_unelevated_programs() {
     let ann = user("ann", 1001, false, false);
