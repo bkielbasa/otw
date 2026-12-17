@@ -9688,6 +9688,55 @@ mod tests {
         assert_eq!(call("ShowCaret", &[0]), 0);
     }
 
+    /// #646: programs that draw their own caret keep a system caret only
+    /// to tell IMEs and screen readers where the insertion point is, and
+    /// show one caret, their own. Scintilla (Notepad++) creates it from an
+    /// all-black monochrome bitmap (CreateBitmap(1, h, 1, 1, zeros)) and
+    /// shows it when it draws with GDI: an XOR with black changes nothing,
+    /// in either phase of its blink.
+    #[test]
+    fn scintillas_black_bitmap_caret_shows_nothing() {
+        let (ctx, mut memory, top, _) = caret_scene();
+        // Its bits: zeros (the memory is zero where nothing was written).
+        let bitmap = crate::win32::dispatch_with_memory(&ctx, &mut memory, "GDI32.dll", &ImportName::ByName("CreateBitmap".into()), &[1, 15, 1, 1, 0x5000], 0).unwrap().value;
+        assert_ne!(bitmap, 0);
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        call("CreateCaret", &[top, bitmap, 1, 15]);
+        call("ShowCaret", &[top]);
+        call("SetCaretPos", &[6, 2]);
+        assert!(ctx.shared.borrow().gui.caret.5, "shown, as Scintilla shows it");
+        let since = ctx.shared.borrow().gui.caret_since;
+        let blink = u64::from(crate::win32::caret::BLINK_MS) * 1000;
+        for now in [since, since + blink, since + 2 * blink + 7] {
+            let (pixels, _) = composed_at(&ctx, top, now);
+            assert!(pixels.iter().all(|&p| p == 0xFF_FFFF), "nothing drawn at {now}: the program's own caret is the only one");
+        }
+    }
+
+    /// #646: Qt and Firefox create the system caret and move it with
+    /// their insertion point (IME windows and screen readers follow it)
+    /// but never ShowCaret it: nothing is drawn, and no frame is asked for
+    /// its blink.
+    #[test]
+    fn a_caret_created_and_moved_but_never_shown_draws_nothing() {
+        let (ctx, mut memory, top, _) = caret_scene();
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        call("CreateCaret", &[top, 0, 1, 16]);
+        for x in [4, 9, 14] {
+            assert_eq!(call("SetCaretPos", &[x, 3]), 1);
+        }
+        let since = ctx.shared.borrow().gui.caret_since;
+        let blink = u64::from(crate::win32::caret::BLINK_MS) * 1000;
+        for now in [since, since + blink] {
+            let (pixels, due) = composed_at(&ctx, top, now);
+            assert!(pixels.iter().all(|&p| p == 0xFF_FFFF));
+            assert_eq!(due, None, "no blink to compose frames for");
+        }
+        // Where it is still tells (GetCaretPos, the caret's GUI thread info).
+        let (hwnd, x, y, ..) = ctx.shared.borrow().gui.caret;
+        assert_eq!((hwnd, x, y), (top, 14, 3));
+    }
+
     /// Top-level window `top` composed at (0, 0) of a screen of its size
     /// filled with `behind`, as the desktop does (its layer drawn too).
     fn composed_over(ctx: &ApiContext, top: u32, behind: u32) -> Vec<u32> {
