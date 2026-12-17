@@ -239,7 +239,7 @@ fn search_finds_programs_anywhere_on_the_drive_once() {
 
 #[test]
 fn only_the_front_window_in_use_is_marked_on_the_taskbar() {
-    let mut f = fixture("tasks");
+    let mut f = fixture("task-marks");
     f.shell.focus_program();
     let task = |label: &str| Task {
         label: label.into(),
