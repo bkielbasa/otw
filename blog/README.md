@@ -19,6 +19,7 @@ the templates in `_layouts/` and `_includes/`.
 
 ## Posts
 
+- [DHCP options QEMU's user network cannot send, and the filters that run backwards](2026-12-17-dhcp-options-qemu-cannot-send.md) (#528, #637, #638)
 - [End task on a thread stuck in kernel code: rewriting the timer interrupt's return address](2026-12-17-stopping-a-thread-from-the-timer-interrupt.md) (#572)
 - [Saved as vlc.exe: two NSIS installers that "fail" silently because of how they were run](2026-12-17-an-installer-named-vlc-exe.md) (#578, #579)
 - [One memory, two RAM blocks: how QEMU's host-pointer lookup hid self-modifying code from itself](2026-12-17-one-memory-two-ram-blocks.md) (#522)
