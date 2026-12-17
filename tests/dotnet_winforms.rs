@@ -101,6 +101,8 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     std::env::set_var("OTW_IDLE_EXIT", "120");
     let shot = drive.join("shot.ppm");
     let list_shot = drive.join("list.ppm");
+    let header_shot = drive.join("header.ppm");
+    let edit_shot = drive.join("edit.ppm");
     // The form at (40, 40) (StartPosition.Manual): its button at
     // (54, 302) on the screen, 100 x 30, the ListView's first item at
     // (136, 74). Two clicks on the button, one on the first item, then
@@ -108,11 +110,21 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // a second screenshot, Escape closes it. The screenshot waits for the form's red, lime and blue
     // (the picture, the list's squares, the swatches, the panel's star)
     // to be drawn, not a fixed time (#476).
+    // Then the details view's header (#534; the list's client area at
+    // (56, 444), its first column 120 wide): a click on the second
+    // column's title, its first divider dragged 30 to the right, a
+    // screenshot; and its first item's label edited (#532): a click
+    // selects it, a second one a second later opens the edit, "Abc" and
+    // Enter. Escape closes the form.
     let script = format!(
         "f OTW 300; t 2; m 104 317; d; u; t 1; m 104 317; d; u; t 1; m 150 80; d; u; \
-         p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; k 27; t 30",
+         p 40 40 500 330 FF0000 1500 300; p 40 40 500 330 00FF00 2000 300; p 40 40 500 330 0000FF 1500 300; s {}; m 380 542; d; u; t 2; s {}; k 27; t 1; \
+         m 196 450; d; u; t 1; m 175 450; d; m 185 450; m 205 450; u; t 1; s {}; \
+         m 66 472; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; k 27; t 30",
         shot.display(),
-        list_shot.display()
+        list_shot.display(),
+        header_shot.display(),
+        edit_shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
     let shared = Rc::new(RefCell::new(SharedState::default()));
@@ -122,6 +134,14 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let exit = vm.run().expect("it exits cleanly").exit_code;
 
     let report = fs::read_to_string(drive.join("TEMP/report.txt")).expect("the program's report");
+    // The screenshots kept to look at, with OTW_WINFORMS_SHOTS naming a
+    // folder.
+    if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
+        let _ = fs::create_dir_all(&keep);
+        for file in [&shot, &list_shot, &header_shot, &edit_shot] {
+            let _ = fs::copy(file, Path::new(&keep).join(file.file_name().unwrap()));
+        }
+    }
     assert!(!report.contains("exception"), "{report}");
     assert_eq!(exit, 0, "{report}");
     let lines: Vec<&str> = report.lines().collect();
@@ -296,6 +316,35 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let [cx, cy, cw, _] = places["combo"];
         let strip = (cx + cw..cx + cw + 8).filter(|&x| (cy + 2..cy + 18).any(|y| at(x, y) >> 16 & 0xFF < 0x90)).count();
         assert_eq!(strip, 0, "nothing dark right of the combo's field");
+    }
+    // #534: the details view has a SysHeader32 of its own over its
+    // columns (LVM_GETHEADER, HDM_GETITEMCOUNT), as wide as the list's
+    // client area; a click on the second title is a ColumnClick on it
+    // (LVN_COLUMNCLICK); dragging the first divider 30 to the right makes
+    // that column 150 (ColumnWidthChanged, from HDN_ITEMCHANGED). #532: a
+    // slow second click on the first label edits it (BeforeLabelEdit,
+    // LVN_BEGINLABELEDIT); "Abc" and Enter end it with that text
+    // (AfterLabelEdit, LVN_ENDLABELEDIT), which the item keeps.
+    if let Some(&[hx, hy, hw, hh]) = places.get("header") {
+        let [dx, dy, dw, _] = places["details"];
+        assert_eq!((dx, dy), (56, 444), "the script clicks the details view there: {report}");
+        assert_eq!((hx, hy, hw), (dx, dy, dw), "the header over the list's columns: {report}");
+        assert!((12..=30).contains(&hh), "the header's height {hh}: {report}");
+        let [row_y, row_h, ..] = places["drow0"];
+        assert!(row_y <= 472 - dy && 472 - dy < row_y + row_h, "the script clicks the first row's label: {report}");
+        assert_eq!(places.get("hcount").map(|c| c[0]), Some(3), "{report}");
+        assert!(lines.contains(&"colclick 1 0 0 0"), "{report}");
+        let widths: Vec<&&str> = lines.iter().filter(|l| l.starts_with("colwidth 0 ")).collect();
+        assert_eq!(widths.last().map(|l| l.as_ref()), Some("colwidth 0 150 0 0"), "{report}");
+        assert!(lines.contains(&"beginedit 0 0 0 0"), "{report}");
+        assert!(lines.contains(&"relabel 0 Abc"), "{report}");
+        assert!(lines.contains(&"final Abc"), "{report}");
+        // The header drawn: its titles' text in the first column's.
+        let (width, pixels) = read_ppm(&header_shot);
+        let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
+        let dark = |x: i32, y: i32| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x80);
+        let ink = (dx..dx + 150).filter(|&x| (hy..hy + hh).any(|y| dark(x, y))).count();
+        assert!(ink > 10, "the header's first title is drawn ({ink} inked columns)");
     }
     let _ = fs::remove_dir_all(&drive);
 }

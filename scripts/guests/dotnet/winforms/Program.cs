@@ -12,6 +12,11 @@
 //   - a ListView in details view in that font: its rows, a column too
 //     narrow for its text (cut with an ellipsis), one autosized to its
 //     texts (#525);
+//   - that ListView's column header, a SysHeader32 of its own
+//     (LVM_GETHEADER): a click on a title sorts (ColumnClick), a divider
+//     dragged resizes its column (ColumnWidthChanged), and its labels
+//     are edited in place (LabelEdit: a slow second click, Enter) (#532,
+//     #534);
 //   - a TreeView in that font, its rows as high as Windows makes them
 //     for it (#533), and a ComboBox whose drop-down list draws its items
 //     in it, in rows of its height (#546).
@@ -126,6 +131,11 @@ class MainForm : Form
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
     const int LVM_GETSTRINGWIDTHW = 0x1057, LVM_GETCOLUMNWIDTH = 0x101D, CB_FINDSTRINGEXACT = 0x158, CB_GETCURSEL = 0x147;
+    const int LVM_GETHEADER = 0x101F, HDM_GETITEMCOUNT = 0x1200;
+    [StructLayout(LayoutKind.Sequential)]
+    struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
 
     /// A column's width as the list has it (ColumnHeader.Width asks the
     /// header control, which may be missing).
@@ -204,6 +214,14 @@ class MainForm : Form
         details.Columns.Add("A rather long column title", 90);
         details.Items.Add(new ListViewItem(new[] { "Wil mm", "12 KB", "A description far too long for its column" }));
         details.Items.Add(new ListViewItem(new[] { "i", "3 MB", "Short" }));
+        // #532, #534: its titles are clicked, its dividers dragged, its
+        // labels edited; what happens goes to the report.
+        details.LabelEdit = true;
+        details.ColumnClick += (s, e) => Program.Log($"colclick {e.Column} 0 0 0");
+        details.ColumnWidthChanged += (s, e) => Program.Log($"colwidth {e.ColumnIndex} {ColumnWidth(e.ColumnIndex)} 0 0");
+        details.BeforeLabelEdit += (s, e) => Program.Log($"beginedit {e.Item} 0 0 0");
+        details.AfterLabelEdit += (s, e) => Program.Log("relabel " + e.Item + " " + (e.Label ?? "(none)"));
+        FormClosed += (s, e) => Program.Log("final " + details.Items[0].Text);
 
         tree.Location = new Point(10, 470);
         tree.Size = new Size(220, 80);
@@ -272,6 +290,12 @@ class MainForm : Form
                 Program.Log($"strw{i} {(int)SendMessage(details.Handle, LVM_GETSTRINGWIDTHW, IntPtr.Zero, strings[i])} {Measured(strings[i], details.Font)} 0 0");
             // The columns' widths, and the widest text of the autosized one.
             Program.Log($"cols {ColumnWidth(0)} {ColumnWidth(1)} {ColumnWidth(2)} {Math.Max(Measured("12 KB", details.Font), Measured("3 MB", details.Font))}");
+            // Its column header (LVM_GETHEADER): where it is on the screen
+            // and how many titles it has (HDM_GETITEMCOUNT).
+            var header = SendMessage(details.Handle, LVM_GETHEADER, IntPtr.Zero, IntPtr.Zero);
+            if (header != IntPtr.Zero && GetWindowRect(header, out var hr))
+                Program.Log($"header {hr.Left} {hr.Top} {hr.Right - hr.Left} {hr.Bottom - hr.Top}");
+            Program.Log($"hcount {(int)SendMessage(header, HDM_GETITEMCOUNT, IntPtr.Zero, IntPtr.Zero)} 0 0 0");
             // What a hit test (LVM_SUBITEMHITTEST) finds in the second
             // row's second column.
             var second = details.Items[1].GetBounds(ItemBoundsPortion.Entire);
