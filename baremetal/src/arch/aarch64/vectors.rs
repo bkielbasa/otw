@@ -235,6 +235,24 @@ const SLOT_NAMES: [&str; 16] = [
     "el0_32_serror",
 ];
 
+/// An interrupt in kernel code: if the running task is a thread of a
+/// process given up that may stop where it stands
+/// (`runner::stops_where_interrupted`), the exception returns into
+/// `runner::stop_interrupted` instead, with the stack pointer the code
+/// interrupted had (16-byte aligned: the frame below it is no longer
+/// needed once restored) and interrupts on as they were.
+fn stop_if_given_up(frame: &mut Frame) {
+    const IRQ_MASKED: u64 = 1 << 7;
+    let sp = frame as *const Frame as u64 + 816;
+    if !crate::runner::stops_where_interrupted(sp, frame.spsr & IRQ_MASKED == 0) {
+        return;
+    }
+    frame.elr = crate::runner::stop_interrupted as *const () as u64;
+    // No caller to go back to.
+    frame.x[29] = 0;
+    frame.x[30] = 0;
+}
+
 extern "C" fn handle_vector(frame: &mut Frame, slot: u64) {
     // The kernel is stopping on another CPU (#28): this one halts.
     if crate::crash::STOPPED.load(core::sync::atomic::Ordering::Relaxed) && matches!(slot, 1 | 5 | 9 | 13) {
@@ -244,6 +262,12 @@ extern "C" fn handle_vector(frame: &mut Frame, slot: u64) {
     match slot {
         1 | 5 => {
             crate::apic::handle_irq(false, frame.elr);
+            // In OTW's code (a program's call): a thread of a process
+            // given up stops here rather than go on (#572). (The kernel
+            // runs on SP_EL1: slot 5.)
+            if slot == 5 {
+                stop_if_given_up(frame);
+            }
         }
         8 | 12 | 14 | 15 => crate::user::leave(frame, simd, crate::user::UserExit::Sync),
         9 | 13 => {

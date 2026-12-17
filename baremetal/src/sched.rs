@@ -293,6 +293,27 @@ pub fn stopped_task() -> Option<(usize, usize, u32, u32, bool)> {
     Some((task.call, task.runner, task.pid, task.locks, task.containing))
 }
 
+/// For an interrupt that came in kernel code with the stack pointer `sp`
+/// (#572): the running task's process, the kernel-wide locks it holds,
+/// whether it is giving a program up, and whether `sp` is on its own
+/// stack (not while a switch runs its code on the next task's stack, nor
+/// on a CPU's start). None: no task yet, or the CPU's idle task.
+pub fn interrupted(sp: u64) -> Option<(u32, u32, bool, bool)> {
+    let index = cpu();
+    let task = CURRENT[index].load(Ordering::SeqCst);
+    if task.is_null() || task == IDLE[index].load(Ordering::SeqCst) {
+        return None;
+    }
+    // SAFETY: the running task, which this CPU alone uses.
+    let task = unsafe { &*task };
+    let on_own_stack = task.stack.as_ref().is_some_and(|stack| {
+        let low = stack.as_ptr() as u64;
+        // (With room left for the way to the stop.)
+        sp > low + 32 * 1024 && sp <= low + stack.len() as u64
+    });
+    Some((task.pid, task.locks, task.containing, on_own_stack))
+}
+
 /// The import the running task serves (0: none, or no task yet), for the
 /// panic handler.
 pub fn current_call() -> usize {

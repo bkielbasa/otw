@@ -149,6 +149,11 @@ pub fn memory() -> (usize, usize) {
     (HEAP.total(), HEAP.free_bytes())
 }
 
+/// Whether a task is in the middle of an allocation or a free (#572).
+pub fn heap_busy() -> bool {
+    HEAP.busy()
+}
+
 /// Blocks on the kernel heap's address-ordered free list (OTW_PROFILE).
 pub fn heap_blocks() -> usize {
     HEAP.free_blocks()

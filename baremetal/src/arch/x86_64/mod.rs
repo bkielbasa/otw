@@ -511,6 +511,9 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
                 TICKS.fetch_add(1, Ordering::Relaxed);
             }
             crate::apic::end_of_interrupt();
+            // In OTW's code (a program's call): a thread of a process given
+            // up stops here rather than go on (#572).
+            stop_if_given_up(frame);
         }
         v if v == WAKE_VECTOR as u64 => crate::apic::end_of_interrupt(),
         v if v == FLUSH_VECTOR as u64 => {
@@ -532,6 +535,30 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
         v if v < 32 => exception(frame),
         _ => crate::apic::end_of_interrupt(),
     }
+}
+
+/// A timer interrupt in kernel code: if the running task is a thread of a
+/// process given up that may stop where it stands
+/// (`runner::stops_where_interrupted`), the interrupt returns into
+/// `runner::stop_interrupted` instead, on the same stack below what the
+/// interrupted code was using (the kernel has no red zone; the area the
+/// handler saved registers in is no longer needed once it has returned),
+/// with interrupts on as they were, and no direction, alignment-check or
+/// trap flag. Nothing is written to the stack here: the saved registers
+/// are restored first.
+fn stop_if_given_up(frame: &mut Frame) {
+    const IF: u64 = 1 << 9;
+    const TF: u64 = 1 << 8;
+    const DF: u64 = 1 << 10;
+    const AC: u64 = 1 << 18;
+    if frame.cs & 3 != 0 || !crate::runner::stops_where_interrupted(frame.rsp, frame.rflags & IF != 0) {
+        return;
+    }
+    frame.rip = crate::runner::stop_interrupted as *const () as u64;
+    // As at a function's entry: a return address's slot below a 16-byte
+    // boundary (and the caller's home space above it, past the frames).
+    frame.rsp = ((frame.rsp - 512) & !15) - 8;
+    frame.rflags &= !(TF | DF | AC);
 }
 
 fn exception(frame: &Frame) -> ! {

@@ -70,6 +70,13 @@ impl Heap {
         guard
     }
 
+    /// Whether some task is in the middle of an allocation or a free (its
+    /// lock's holds are not counted per task): a task the timer finds in
+    /// OTW's code is not stopped then (#572).
+    pub fn busy(&self) -> bool {
+        self.0.is_locked()
+    }
+
     /// Blocks on the address-ordered free list (OTW_PROFILE).
     pub fn free_blocks(&self) -> usize {
         self.0.lock().free_blocks()

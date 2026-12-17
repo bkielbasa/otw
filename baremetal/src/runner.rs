@@ -581,12 +581,19 @@ pub(crate) struct Runner {
     ended: RefCell<Option<Ended>>,
     /// Whether `ended` is set (looked at without the lock).
     ended_flag: core::sync::atomic::AtomicBool,
+    /// The exit code `ended` gives (looked at without the lock, #572).
+    exit: core::sync::atomic::AtomicU32,
+    /// The process's id (looked at without the lock, #572).
+    pid: u32,
     api_calls: Cell<u64>,
     /// Collect the calls for the status report (OTW_TRACE_STATUS).
     trace_status: bool,
     /// OTW_TEST_NO_MEMORY: the imports (by name, `;` between) whose calls
     /// ask the heap for a block it cannot give (#349).
     no_memory: Option<String>,
+    /// OTW_TEST_SPIN: the imports whose calls loop for good in OTW's code
+    /// without ever waiting or looking whether the process ends (#572).
+    spin_in: Option<String>,
     /// OTW_TEST_PANIC: the imports whose calls panic in the middle of the
     /// call, as a bug in their code would (#365).
     panic_in: Option<String>,
@@ -847,6 +854,12 @@ impl Runner {
     pub(crate) fn end(&self, how: Ended) {
         let mut ended = self.ended.borrow_mut();
         if ended.is_none() {
+            let code = match &how {
+                Ended::Exited(code) | Ended::Terminated(code) | Ended::Crashed(code) => *code,
+                Ended::Failed(_) => 0xC000_0005,
+                Ended::Missing(missing) => missing.status(),
+            };
+            self.exit.store(code, core::sync::atomic::Ordering::Release);
             *ended = Some(how);
             self.ended_flag.store(true, core::sync::atomic::Ordering::Release);
             drop(ended);
@@ -1267,7 +1280,7 @@ impl Runner {
             }
         }
         let args: &[u64] = args;
-        let named = |list: &Option<String>| list.as_deref().zip(entry.name.as_str()).is_some_and(|(list, name)| otw_vm::kernel::contain::names(list, name));
+        let named = |list: &Option<String>| list.as_deref().zip(entry.name.as_str()).is_some_and(|(list, name)| otw_vm::kernel::contain::names_in(list, &self.name, name));
         if named(&self.no_memory) {
             // OTW_TEST_NO_MEMORY: a block the heap cannot give, asked for
             // in the middle of the call (the process's state borrowed), as
@@ -1281,6 +1294,16 @@ impl Runner {
             // state borrowed (#365): only the program ends.
             let _state = self.state.borrow_mut();
             otw_vm::kernel::contain::panic_on_purpose();
+        }
+        if named(&self.spin_in) {
+            // OTW_TEST_SPIN: a call that loops for good without ever
+            // waiting or looking whether its process ends, the process's
+            // state borrowed and the heap taken again and again (#572):
+            // ended from outside, the process is given up and this thread
+            // stops where the timer finds it.
+            log!("OTW kernel: OTW_TEST_SPIN: {} loops for good in {}", self.name, otw_vm::kernel::iat::call_name(entry));
+            let _state = self.state.borrow_mut();
+            otw_vm::kernel::contain::spin_on_purpose();
         }
         let first_args = [0, 1, 2, 3].map(|i| args.get(i).copied().unwrap_or(0));
         let started = self.trace_status.then(crate::apic::now_us);
@@ -2139,28 +2162,181 @@ pub(crate) fn contain(runner: usize, call: usize, cause: otw_vm::kernel::contain
         otw_vm::kernel::contain::Cause::Panic => log!("OTW kernel: BUG: {} (process {pid:#x}) is ended: {why}", runner.name),
         otw_vm::kernel::contain::Cause::NoMemory { .. } => log!("OTW kernel: {} (process {pid:#x}) is ended: {why}", runner.name),
     }
-    // Its other threads stop where they next come for its lock (in the
-    // kernel already, or back from program code: woken on their CPUs);
-    // the desktop and status reports, looking, get nothing.
+    pin(runner_at, pid);
+    let_go(runner_at, pid, cause.exit_code(), Some(&why));
+    stop_thread(pid)
+}
+
+/// Give process `pid` up (`contain`, `watch_ending`), its runner at
+/// `runner_at`: its lock is abandoned, so its threads stop where they
+/// next come for it (in the kernel already, or back from program code:
+/// woken on their CPUs), and those running OTW's code where the timer
+/// finds them holding nothing others need (#572); the desktop and status
+/// reports, looking, get nothing. Its runner stays until the last of its
+/// threads has stopped (`free_gone`). Done by the watch with the list of
+/// runners held, so that a process ending meanwhile cannot drop its
+/// runner unseen (`run_process` looks under the same lock).
+fn pin(runner_at: usize, pid: u32) {
+    // SAFETY: the caller's (a runner listed, or the running task's).
+    let runner = unsafe { &*(runner_at as *const Runner) };
     runner.ended_flag.store(true, core::sync::atomic::Ordering::Release);
     // (Listed first: a thread that finds the lock abandoned looks here.)
     ABANDONED.lock().push(Gone { pid, runner: runner_at, stopped: Vec::new() });
     GIVEN_UP.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+    if !STOPPING.add(pid, runner_at) {
+        log!("OTW kernel: process {pid:#x}'s threads stop only where they come for its lock: {} processes stop already", otw_vm::kernel::contain::STOPPING_SLOTS);
+    }
     runner.lock.abandon();
     let me = apic::cpu_index();
     for index in (0..apic::cpu_count()).filter(|&i| i != me) {
         apic::wake_cpu(index);
     }
+}
+
+/// The rest of giving process `pid` up (after `pin`): the rest of the
+/// system lets it go by its process id alone, with exit code `code`
+/// (`why`: for the desktop's notice, if there is one).
+fn let_go(runner_at: usize, pid: u32, code: u32, why: Option<&str>) {
+    // SAFETY: pinned: the runner lives until its threads have stopped.
+    let runner = unsafe { &*(runner_at as *const Runner) };
     RUNNERS.lock().unwrap().retain(|&r| r != runner_at);
-    crate::desktop::program_gone(&runner.lock, &runner.name, &why);
-    otw_vm::win32::spawn::ended_pid(pid, cause.exit_code(), None);
+    crate::desktop::program_gone(&runner.lock, &runner.name, why);
+    otw_vm::win32::spawn::ended_pid(pid, code, None);
     crate::load::forget(pid);
     // Its threads asleep come back, to stop at the lock (#364).
     crate::sched::wake_process(pid);
     // Its memory goes once the last of its threads has stopped (#364):
     // until then they may run in it.
-    runner.threads.give_up();
+    if runner.threads.give_up() {
+        free_gone(pid);
+    }
+}
+
+/// The processes given up whose threads stop where the timer finds them
+/// in OTW's code (#572).
+static STOPPING: otw_vm::kernel::contain::Stopping = otw_vm::kernel::contain::Stopping::new();
+
+/// From an interrupt that came while the running task ran the kernel's
+/// own code, with the stack pointer `sp` and interrupts on or not there:
+/// whether the task stops instead of going on (#572), a thread of a
+/// process given up looping inside one of OTW's calls that never waits
+/// nor looks whether its process ends. The interrupt then returns into
+/// [`stop_interrupted`], and the task is marked as giving its process up
+/// (`Task::containing`). Looks at nothing that takes a lock.
+pub(crate) fn stops_where_interrupted(sp: u64, interrupts_on: bool) -> bool {
+    if !STOPPING.any() {
+        return false;
+    }
+    let Some((pid, locks_held, containing, on_own_stack)) = crate::sched::interrupted(sp) else { return false };
+    let interrupted = otw_vm::kernel::contain::Interrupted {
+        pid,
+        stopping: STOPPING.runner_of(pid).is_some(),
+        on_own_stack,
+        locks_held,
+        heap_busy: crate::heap_busy(),
+        interrupts_on,
+        containing,
+    };
+    let stops = otw_vm::kernel::contain::stops_where_interrupted(&interrupted);
+    if stops {
+        // On its way to the stop: never stopped again there (the next
+        // tick would find it in `stop_interrupted` and start it anew).
+        crate::sched::current().containing = true;
+    }
+    stops
+}
+
+/// Where a task the timer stopped in OTW's code goes
+/// ([`stops_where_interrupted`]): on its own stack below the frames of
+/// the code it was running, which never runs on (nothing of it is
+/// dropped: what it held was its process's alone, as for `contain`).
+pub(crate) extern "C" fn stop_interrupted() -> ! {
+    let task = crate::sched::current();
+    let pid = task.pid;
+    let call = if task.call == 0 { String::from("OTW's code") } else { otw_vm::kernel::iat::call_name(unsafe { &*(task.call as *const IatEntry) }) };
+    // (A task of a program holds only its own process's lock on bare
+    // metal: programs started by a call run as tasks of their own.)
+    if let Some(runner) = STOPPING.runner_of(pid) {
+        let others = others_locks_held(runner);
+        if others != 0 {
+            log!("OTW kernel: BUG: a thread of process {pid:#x} stopped holding {others} other processes' locks");
+        }
+    }
+    log!("OTW kernel: a thread of process {pid:#x} (task {}) stops in {call}: the process was ended", task.id);
     stop_thread(pid)
+}
+
+/// Every so often, a look at the processes that end (another process or
+/// End task ended them, their user logged off, or they exit) but still
+/// keep their lock busy after [`otw_vm::kernel::contain::ENDING_GRACE_US`]
+/// (#572): a thread looping inside one of OTW's calls that never waits
+/// nor looks whether its process ends (`sync::ending`) never comes back
+/// for its lock, and the process never went (its CPU, its memory, its
+/// entry in Task Manager). Such a process is given up as `contain` gives
+/// one up, and the looping thread stops where the timer next finds it.
+pub fn start_watch() {
+    crate::sched::spawn(|| {
+        // Ended from outside, and exiting of themselves.
+        let mut ended = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::ENDING_GRACE_US);
+        let mut exiting = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::EXITING_GRACE_US);
+        loop {
+            crate::sched::sleep_us(50_000);
+            watch_ending(&mut ended, &mut exiting);
+        }
+    });
+}
+
+fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_vm::kernel::contain::Ending) {
+    // Seen without their locks (the process table looked at with the list
+    // of runners given back).
+    let listed: Vec<(u32, bool)> = {
+        let runners = RUNNERS.lock().unwrap();
+        runners
+            .iter()
+            .map(|&r| unsafe { &*(r as *const Runner) })
+            .filter(|r| r.pid != 0 && !r.lock.abandoned())
+            .map(|r| (r.pid, r.ended_flag.load(core::sync::atomic::Ordering::Acquire)))
+            .collect()
+    };
+    let (mut seen_ended, mut seen_exiting) = (Vec::new(), Vec::new());
+    for (pid, flagged) in listed {
+        if kobj::terminated(pid) {
+            seen_ended.push(pid);
+        } else if flagged {
+            seen_exiting.push(pid);
+        }
+    }
+    let now = apic::now_us();
+    let mut overdue = ended.overdue(now, &seen_ended);
+    overdue.extend(exiting.overdue(now, &seen_exiting));
+    for pid in overdue {
+        let runners = RUNNERS.lock().unwrap();
+        let Some(&runner_at) = runners.iter().find(|&&r| unsafe { &*(r as *const Runner) }.pid == pid) else { continue };
+        let runner = unsafe { &*(runner_at as *const Runner) };
+        let holder = match otw_vm::kernel::lock::Hold::look_within(&runner.lock, core::time::Duration::from_millis(50)) {
+            // It gives its lock up: it ends the usual way.
+            otw_vm::kernel::lock::Seen::Got(_) | otw_vm::kernel::lock::Seen::Gone => {
+                ended.forget(pid);
+                exiting.forget(pid);
+                continue;
+            }
+            otw_vm::kernel::lock::Seen::Busy => runner.lock.holder(),
+        };
+        let call = holder.and_then(|h| crate::sched::describe(h.as_u64())).filter(|d| d.call != 0).map(|d| otw_vm::kernel::iat::call_name(unsafe { &*(d.call as *const IatEntry) }));
+        let code = kobj::exit_code(pid).unwrap_or(runner.exit.load(core::sync::atomic::Ordering::Acquire));
+        let terminated = kobj::terminated(pid);
+        let how = if terminated { "it was ended" } else { "it exits" };
+        let why = alloc::format!("{how}, but kept its lock in {} for good", call.as_deref().unwrap_or("OTW's code"));
+        let since = ended.since(pid).or_else(|| exiting.since(pid)).map_or(0, |since| apic::now_us().saturating_sub(since) / 1000);
+        log!("OTW kernel: {} (process {pid:#x}) is given up {since} ms after it began to end: {why} (its lock is {})", runner.name, runner.lock.holder_said());
+        pin(runner_at, pid);
+        drop(runners);
+        // Ended by the user or another program: it ends as asked, with no
+        // notice. Exiting of itself, it did not end as it should have.
+        let_go(runner_at, pid, code, (!terminated).then_some(why.as_str()));
+        ended.forget(pid);
+        exiting.forget(pid);
+    }
 }
 
 /// A process given up (`contain`): its threads that have stopped so far,
@@ -2235,6 +2411,7 @@ fn stop_thread(pid: u32) -> ! {
 /// What the rest of the system kept of it went when it was given up
 /// (`spawn::ended_pid`): what is freed here was the process's alone.
 fn free_gone(pid: u32) {
+    STOPPING.remove(pid);
     let (runner, tasks) = {
         let mut gone = ABANDONED.lock();
         let Some(gone) = gone.iter_mut().find(|g| g.pid == pid) else { return };
@@ -2411,6 +2588,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         let state = shared.borrow();
         (state.sync.address_waiters.clone(), state.nt.vectored_count.clone(), state.heap.same())
     };
+    let pid = shared.borrow().pid;
     let runner = Runner {
         state: shared,
         space: AddressSpace::new(),
@@ -2430,6 +2608,8 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         reserved: RefCell::new(Vec::new()),
         ended: RefCell::new(None),
         ended_flag: core::sync::atomic::AtomicBool::new(false),
+        exit: core::sync::atomic::AtomicU32::new(0),
+        pid,
         api_calls: Cell::new(0),
         counts: RefCell::new(alloc::collections::BTreeMap::new()),
         times: RefCell::new(alloc::collections::BTreeMap::new()),
@@ -2438,6 +2618,7 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         trace_status: otw_vm::platform::env::var("OTW_TRACE_STATUS").is_ok_and(|v| v != "0"),
         no_memory: otw_vm::platform::env::var("OTW_TEST_NO_MEMORY").ok().filter(|v| !v.is_empty()),
         panic_in: otw_vm::platform::env::var("OTW_TEST_PANIC").ok().filter(|v| !v.is_empty()),
+        spin_in: otw_vm::platform::env::var("OTW_TEST_SPIN").ok().filter(|v| !v.is_empty()),
         threads: otw_vm::kernel::contain::Threads::new(),
         resume: PerTask::new(),
         resume_full: PerTask::new(),
@@ -2649,7 +2830,17 @@ fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_line: &str,
         }
     }
     drop(hold);
-    RUNNERS.lock().unwrap().retain(|&r| r != &runner as *const Runner as usize);
+    {
+        let mut runners = RUNNERS.lock().unwrap();
+        // Given up meanwhile by the watch over ending processes (#572),
+        // which abandons the lock with this list held: the runner is no
+        // longer this thread's to drop, and the thread stops here.
+        if runner.lock.abandoned() {
+            drop(runners);
+            stop_thread(pid);
+        }
+        runners.retain(|&r| r != &runner as *const Runner as usize);
+    }
     crate::desktop::program_ended(on_desktop);
     // Back to the kernel's tables before the program's go.
     Arch::clear_thread_block();

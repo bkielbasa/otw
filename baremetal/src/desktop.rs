@@ -340,6 +340,9 @@ pub fn run(system: &System) -> ! {
     // (#143).
     start_services();
     crate::report::start();
+    // Processes that end but keep their lock in a call for good are given
+    // up (#572).
+    crate::runner::start_watch();
     crate::sched::spawn(|| loop {
         let uptime = apic::now_us() / 1_000_000;
         otw_vm::win32::clock::sntp::step(uptime);
@@ -639,11 +642,14 @@ pub fn program_ended(id: u64) {
 
 /// A program was given up in the middle of a call (#349): it leaves the
 /// desktop (found by its lock: its state is no one's to look at), and the
-/// user is told why.
-pub fn program_gone(lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, name: &str, why: &str) {
+/// user is told why (`why`; none for a program the user or another
+/// program ended, which ends as asked: #572).
+pub fn program_gone(lock: &alloc::sync::Arc<otw_vm::kernel::lock::BigLock>, name: &str, why: Option<&str>) {
     RUNNING.lock().unwrap().0.retain(|r| !alloc::sync::Arc::ptr_eq(&r.lock, lock));
     ENDED.store(true, Ordering::Release);
-    NOTICES.lock().unwrap().push((String::from("Program Error"), format!("{name} was ended: {why}.")));
+    if let Some(why) = why {
+        NOTICES.lock().unwrap().push((String::from("Program Error"), format!("{name} was ended: {why}.")));
+    }
 }
 
 /// A program ended since the desktop last looked (`programs_changed`).

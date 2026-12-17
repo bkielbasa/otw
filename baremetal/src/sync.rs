@@ -54,6 +54,11 @@ impl<T> SpinLock<T> {
         None
     }
 
+    /// Whether some task holds it now (an interrupt looking: #572).
+    pub fn is_locked(&self) -> bool {
+        self.locked.load(Ordering::Relaxed)
+    }
+
     pub fn lock(&self) -> Guard<'_, T> {
         while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
             core::hint::spin_loop();
