@@ -1490,6 +1490,8 @@ mod tests {
         app.action(&Action::ShowPage(Page::Updates));
         assert_eq!(app.page(), Page::Updates);
         app.next_page();
+        assert_eq!(app.page(), Page::Installed);
+        app.next_page();
         assert_eq!(app.page(), Page::Discover);
         app.next_page();
         assert_eq!(app.page(), Page::Updates);

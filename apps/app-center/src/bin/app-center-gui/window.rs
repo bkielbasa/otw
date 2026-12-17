@@ -45,6 +45,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
 };
 
+/// The Installed page's painting and keys.
+mod installed;
+
 const TIMER_SEARCH: usize = 1;
 const TIMER_DETAILS: usize = 2;
 const TIMER_CARET: usize = 3;
@@ -244,6 +247,10 @@ impl Gui {
             .updates
             .scroll
             .set_viewport(self.layout.page.height());
+        self.app
+            .installed
+            .scroll
+            .set_viewport(self.layout.page.height());
         self.invalidate();
     }
 
@@ -298,6 +305,12 @@ impl Gui {
                     self.workers.run_updates(jobs, self.app.prefs().clone())
                 }
                 Effect::CancelUpdates => self.workers.cancel_updates(),
+                Effect::ListInstalled { prune } => {
+                    self.workers.list_installed(self.app.shared_index(), prune)
+                }
+                Effect::Uninstall { id, program, quiet } => {
+                    self.workers.uninstall(id, program, quiet)
+                }
                 Effect::SaveState(state) => {
                     if let Err(e) = state.save(&default_state_file()) {
                         self.app.report(
@@ -381,6 +394,7 @@ impl Gui {
             VK_TAB if ctrl => Some(self.app.next_page()),
             0x31 if ctrl => Some(self.app.show_page(Page::Discover)),
             0x32 if ctrl => Some(self.app.show_page(Page::Updates)),
+            0x33 if ctrl => Some(self.app.show_page(Page::Installed)),
             _ => None,
         };
         if let Some(fx) = page_fx {
@@ -389,6 +403,12 @@ impl Gui {
         }
         if self.app.page() == Page::Updates {
             if let Some(fx) = self.updates_key(vk, ctrl) {
+                self.run(fx);
+                return true;
+            }
+        }
+        if self.app.page() == Page::Installed {
+            if let Some(fx) = self.installed_key(vk, ctrl) {
                 self.run(fx);
                 return true;
             }
@@ -476,7 +496,7 @@ impl Gui {
             u if u < 0x20 || u == 0x7F => return,
             u => String::from_utf16_lossy(&[u]),
         };
-        if self.app.page() == Page::Updates {
+        if self.app.page() != Page::Discover {
             // Space presses the focused button there; other typing goes
             // to the search box on the Discover page.
             if c == " " {
@@ -518,7 +538,7 @@ impl Gui {
                     s.scroll_to(off)
                 }
                 Drag::Page { grab } => {
-                    let s = &mut self.app.updates.scroll;
+                    let s = page_scroll(&mut self.app);
                     let off = s.offset_for_thumb(l.page_scrollbar, y - grab);
                     s.scroll_to(off)
                 }
@@ -570,12 +590,12 @@ impl Gui {
                 }
             }
             Some(Target::PageThumb) => {
-                if let Some(th) = self.app.updates.scroll.thumb(l.page_scrollbar) {
+                if let Some(th) = page_scroll(&mut self.app).thumb(l.page_scrollbar) {
                     self.drag = Some(Drag::Page { grab: y - th.top });
                 }
             }
             Some(Target::PageTrack) => {
-                let s = &mut self.app.updates.scroll;
+                let s = page_scroll(&mut self.app);
                 if let Some(th) = s.thumb(l.page_scrollbar) {
                     let page = s.viewport.max(1);
                     s.scroll_by(if y < th.top { -page } else { page });
@@ -586,6 +606,9 @@ impl Gui {
         // The mouse took over: no keyboard focus ring.
         if self.app.page() == Page::Updates {
             self.app.updates.focus = None;
+        }
+        if self.app.page() == Page::Installed {
+            self.app.installed.focus = None;
         }
         self.pressed = target;
         self.invalidate();
@@ -611,8 +634,8 @@ impl Gui {
 
     fn wheel(&mut self, delta: i32, x: i32, y: i32) {
         let l = self.layout;
-        let changed = if self.app.page() == Page::Updates {
-            l.page.contains(x, y) && self.app.updates.scroll.wheel(delta)
+        let changed = if self.app.page() != Page::Discover {
+            l.page.contains(x, y) && page_scroll(&mut self.app).wheel(delta)
         } else if l.list_panel.contains(x, y) {
             self.app.list.scroll.wheel(delta)
         } else if l.details_panel.contains(x, y) {
@@ -833,6 +856,7 @@ impl Gui {
         let p = Painter::new(dc, fonts);
         hits.clear();
         let updates = app.page() == Page::Updates;
+        let paged = app.page() != Page::Discover;
         let mut c = Canvas {
             p: &p,
             l: *layout,
@@ -842,10 +866,10 @@ impl Gui {
             phase: *phase,
             wraps,
             clip: layout.client,
-            focus: if updates {
-                app.updates.focus.clone()
-            } else {
-                None
+            focus: match app.page() {
+                Page::Updates => app.updates.focus.clone(),
+                Page::Installed => app.installed.focus.clone(),
+                Page::Discover => None,
             },
             focus_rect: None,
             icons,
@@ -853,13 +877,15 @@ impl Gui {
         c.p.fill(c.l.client, t::BACKGROUND);
         if updates {
             c.updates_page(app);
+        } else if paged {
+            c.installed_page(app);
         } else {
             c.list(app);
             c.details(app);
             // Drawn last, over anything scrolled under them.
             c.list_caption(app);
         }
-        c.header(app, *focused && !updates, *caret_on, search_start);
+        c.header(app, *focused && !paged, *caret_on, search_start);
         c.status(app);
         *focus_rect = c.focus_rect;
     }
@@ -867,12 +893,12 @@ impl Gui {
     /// After a paint: scrolls the keyboard's control into view when it
     /// moved, and paints again if that scrolled.
     fn reveal(&mut self) {
-        if !std::mem::take(&mut self.reveal_focus) || self.app.page() != Page::Updates {
+        if !std::mem::take(&mut self.reveal_focus) || self.app.page() == Page::Discover {
             return;
         }
         let Some(r) = self.focus_rect else { return };
         let page = self.layout.page;
-        let s = &mut self.app.updates.scroll;
+        let s = page_scroll(&mut self.app);
         let (top, bottom) = (
             r.top - page.top + s.offset - 16,
             r.bottom - page.top + s.offset + 16,
@@ -880,6 +906,14 @@ impl Gui {
         if s.ensure_visible(top, bottom) {
             self.invalidate();
         }
+    }
+}
+
+/// The scrolled page shown (Updates or Installed).
+fn page_scroll(app: &mut App) -> &mut app_center::ui::scroll::Scroll {
+    match app.page() {
+        Page::Installed => &mut app.installed.scroll,
+        _ => &mut app.updates.scroll,
     }
 }
 
@@ -1473,13 +1507,20 @@ impl Canvas<'_, '_> {
         let (p, l) = (self.p, self.l);
         let r = l.tabs;
         p.round_rect(r, 10, t::RAISED, Some(t::BORDER));
-        let half = r.width() / 2;
+        let third = r.width() / 3;
         let count = app.updates.count();
-        for (i, page) in [Page::Discover, Page::Updates].into_iter().enumerate() {
+        for (i, page) in [Page::Discover, Page::Updates, Page::Installed]
+            .into_iter()
+            .enumerate()
+        {
             let cell = Rect::new(
-                r.left + i as i32 * half,
+                r.left + i as i32 * third,
                 r.top,
-                if i == 0 { r.left + half } else { r.right },
+                if i == 2 {
+                    r.right
+                } else {
+                    r.left + (i as i32 + 1) * third
+                },
                 r.bottom,
             )
             .inset(4, 4);
@@ -1494,6 +1535,7 @@ impl Canvas<'_, '_> {
             let label = match page {
                 Page::Discover => "Discover",
                 Page::Updates => "Updates",
+                Page::Installed => "Installed",
             };
             let font = if active { Font::Strong } else { Font::Button };
             let color = if active { t::TEXT } else { t::TEXT_MUTED };
@@ -1789,7 +1831,8 @@ impl Canvas<'_, '_> {
         );
         let hint = match app.page() {
             Page::Discover => "Enter: search   F5: refresh   Ctrl+Tab: updates",
-            Page::Updates => "Tab: move   Enter: press   Ctrl+U: update all   Ctrl+Tab: discover",
+            Page::Updates => "Tab: move   Enter: press   Ctrl+U: update all   Ctrl+Tab: installed",
+            Page::Installed => "Tab: move   Enter: press   F5: refresh   Ctrl+Tab: discover",
         };
         let hw = p.text_width(hint, Font::Small);
         let show_hint = l.status.width() > hw + 400;

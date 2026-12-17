@@ -129,7 +129,7 @@ Down, Page Up/Down and Ctrl+Home/End move through the list, Esc clears the
 search, F5 updates the index, Ctrl+V pastes.
 
 The **Updates** page (the switch next to the search box, or Ctrl+Tab;
-Ctrl+1 and Ctrl+2 pick a page) lists the installed programs that have a
+Ctrl+1, Ctrl+2 and Ctrl+3 pick a page) lists the installed programs that have a
 newer version: each with its icon (its uninstall entry's `DisplayIcon`, else
 a letter tile), name, publisher, installed and new version and download
 size, and **Update**, **Skip this version** / **Don't skip** and **Pin** /
@@ -150,6 +150,29 @@ below, Enter or Space presses it, Ctrl+U updates all, F5 checks again and
 Esc goes back. The status bar reads out the focused control in full ("Update,
 button. Notepad++, by Notepad++ Team. Installed version 8.9.8, new version
 8.9.9.1, download 6.1 MiB."), the text a screen reader would be given.
+
+The **Installed** page lists every installed program, the same list as
+OTW's Settings → Apps (both read it with `crates/installed-programs`: the
+uninstall keys of the machine's two registry views and the user's, without
+system components and updates): name, publisher, version, whether it is
+installed for everyone or for the user, and its package where the App
+Center can tell (the ones it installed say so). **Uninstall** asks first on
+the program's row, saying what will happen: removed without questions (its
+`QuietUninstallString`, or `msiexec /x {product code} /quiet` for a Windows
+Installer product), or its own uninstaller opening (its
+`UninstallString`), and that Windows asks an administrator for a program
+installed for everyone (only then is the uninstaller elevated; the user's
+own are not). The command is read from the registry again just before it
+runs. The row then shows the uninstaller running and the check that the
+program is gone, and what came of it: an NSIS uninstaller's first copy
+exits at once, so the App Center waits for the program's key to go (up to
+two minutes) and never calls a program that is still listed uninstalled;
+Windows Installer's "cancelled", "another installation is running" and
+failures say so, with **Try again**. What the App Center recorded of the
+program is forgotten (and of programs uninstalled elsewhere, when the list
+is read again), and the Updates page looks again. One uninstalls at a time,
+and not while updates install. Tab, Up/Down, Enter, F5 (refresh) and Esc
+work as on the Updates page.
 
 It is raw Win32 through `windows-sys`, using only classic USER32/GDI32
 calls that OTW implements: one custom-painted, double-buffered window
@@ -252,10 +275,12 @@ and `src/bin/app-center-gui/` a thin Win32 front end.
 | `details` | a package's manifest, versions and chosen installer in one owned value |
 | `upgrade`, `normalize` | installed programs matched to packages, updates, silent installs, the App Center's state |
 | `updater`, `batch` | updating several programs: download all, then one elevation request for those that need it; the elevated helper: its plan of package names, its own index and checked copies |
-| `winsys` | (Windows) the uninstall registry, running installers, the elevated batch helper |
+| `uninstall` | the Installed page's list (installed programs and their packages) and uninstalling: the registered command, elevation for everyone's, waiting for the key to go |
+| `winsys` | (Windows) the uninstall registry, running installers and uninstallers, the elevated batch helper |
 | `cli` | argument parsing |
 | `ui::app` | the GUI's state machine: input and worker events in, effects and view models out |
 | `ui::updates` | the Updates page: each program's phase, Update / Update all, skip and pin, keyboard focus and what a screen reader would be told |
+| `ui::installed` | the Installed page: the list, Uninstall asked first, each program's phase and outcome, keyboard focus |
 | `ui::layout`, `ui::scroll`, `ui::geom` | window layout, list selection and scrolling, hit testing |
 | `ui::text_input`, `ui::format`, `ui::theme` | the search box, user-facing text (progress, errors, wrapping), colours and fonts |
 

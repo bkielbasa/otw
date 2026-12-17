@@ -25,8 +25,8 @@ pub const PADDING: i32 = 24;
 pub const SEARCH_HEIGHT: i32 = 40;
 pub const SEARCH_MAX_WIDTH: i32 = 680;
 pub const BRAND_WIDTH: i32 = 190;
-/// The Discover / Updates switch.
-pub const TABS_WIDTH: i32 = 236;
+/// The Discover / Updates / Installed switch.
+pub const TABS_WIDTH: i32 = 330;
 /// The widest the Updates page's content gets.
 pub const PAGE_MAX_WIDTH: i32 = 1000;
 pub const REFRESH_WIDTH: i32 = 104;
@@ -38,7 +38,7 @@ pub const LIST_CAPTION_HEIGHT: i32 = 44;
 pub const SCROLLBAR_WIDTH: i32 = 6;
 pub const DETAILS_PADDING: i32 = 36;
 /// The smallest window client area that still lays out sensibly.
-pub const MIN_WIDTH: i32 = 860;
+pub const MIN_WIDTH: i32 = 920;
 pub const MIN_HEIGHT: i32 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,7 +47,7 @@ pub struct Layout {
     pub header: Rect,
     /// The logo and "App Center".
     pub brand: Rect,
-    /// The page switch: Discover, Updates.
+    /// The page switch: Discover, Updates, Installed.
     pub tabs: Rect,
     pub search: Rect,
     pub refresh: Rect,

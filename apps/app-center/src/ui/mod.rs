@@ -6,6 +6,7 @@
 pub mod app;
 pub mod format;
 pub mod geom;
+pub mod installed;
 pub mod layout;
 pub mod scroll;
 pub mod text_input;

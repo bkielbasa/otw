@@ -9,7 +9,9 @@
 //! that suits OTW best ([`select`]) and downloads it, checking its SHA-256
 //! ([`download`], [`hash`]). It matches installed programs to packages and
 //! updates them ([`upgrade`], [`normalize`]), several at a time with one
-//! request for an administrator's rights ([`updater`], [`batch`]).
+//! request for an administrator's rights ([`updater`], [`batch`]). It lists
+//! what is installed as Settings → Apps does and uninstalls it
+//! ([`uninstall`]).
 
 pub mod batch;
 pub mod cli;
@@ -27,6 +29,7 @@ pub mod select;
 pub mod source;
 pub mod sqlite;
 pub mod ui;
+pub mod uninstall;
 pub mod updater;
 pub mod upgrade;
 pub mod util;

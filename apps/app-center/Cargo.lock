@@ -13,6 +13,7 @@ name = "app-center"
 version = "0.1.0"
 dependencies = [
  "dlmalloc",
+ "installed-programs",
  "miniz_oxide",
  "rustls",
  "rustls-pki-types",
@@ -274,6 +275,10 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
 ]
+
+[[package]]
+name = "installed-programs"
+version = "0.1.0"
 
 [[package]]
 name = "libc"

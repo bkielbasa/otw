@@ -8,6 +8,7 @@
 //! [`App::status_line`], ...).
 
 use super::format::{self, Message};
+use super::installed::{Installed, InstalledView};
 use super::scroll::{ListState, Scroll};
 use super::text_input::TextInput;
 use super::updates::{Checked, Updates, UpdatesView};
@@ -92,6 +93,8 @@ pub enum Event {
     Update(Progress),
     /// The batch of updates has ended.
     UpdatesDone,
+    /// The Installed page's: the list, and uninstalling.
+    Installed(super::installed::Event),
 }
 
 /// What the window has to do.
@@ -136,6 +139,17 @@ pub enum Effect {
     CancelUpdates,
     /// Write the App Center's state file (pins, skips, records).
     SaveState(State),
+    /// Read what is installed (and match it against the index), then
+    /// report [`super::installed::Event::Listed`]; `prune`: forget the
+    /// records of programs no longer there.
+    ListInstalled { prune: bool },
+    /// Uninstall it on a thread, reporting
+    /// [`super::installed::Event::Step`]s, then `Done`.
+    Uninstall {
+        id: String,
+        program: installed_programs::Program,
+        quiet: bool,
+    },
 }
 
 /// The window's pages.
@@ -144,6 +158,7 @@ pub enum Page {
     /// Search and download.
     Discover,
     Updates,
+    Installed,
 }
 
 /// What a button or link does.
@@ -166,6 +181,13 @@ pub enum Action {
     Unskip(String),
     Pin(String),
     Unpin(String),
+    /// The Installed page: read the list again.
+    RefreshInstalled,
+    /// Ask to be sure about uninstalling a program, by its id
+    /// ([`crate::uninstall::Entry::id`]).
+    Uninstall(String),
+    ConfirmUninstall(String),
+    KeepInstalled(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +315,7 @@ pub struct App {
     index: Option<Arc<Index>>,
     page: Page,
     pub updates: Updates,
+    pub installed: Installed,
     index_state: IndexState,
     /// A refresh is running while an older index stays usable.
     refreshing: bool,
@@ -325,6 +348,7 @@ impl App {
             index: None,
             page: Page::Discover,
             updates: Updates::new(),
+            installed: Installed::new(),
             index_state: IndexState::Loading(None),
             refreshing: false,
             search: TextInput::new(),
@@ -385,6 +409,7 @@ impl App {
             || self.refreshing
             || self.download.is_some()
             || self.updates.busy()
+            || self.installed.busy()
             || self
                 .selected_package()
                 .is_some_and(|p| matches!(self.details.get(&p.id), Some(DetailState::Loading)))
@@ -582,6 +607,13 @@ impl App {
                 // What is installed is matched against the new index:
                 // the Updates tab shows how many can be updated.
                 effects.extend(self.updates.start_check());
+                // Listed before there was an index: match them now.
+                if matches!(
+                    self.installed.list_state(),
+                    super::installed::ListState::Ready { matched: false }
+                ) {
+                    effects.extend(self.installed.start_list(false));
+                }
                 effects
             }
             Event::IndexLoaded(Err(e)) => {
@@ -685,6 +717,18 @@ impl App {
                 });
                 self.updates.batch_done()
             }
+            Event::Installed(e) => {
+                // A program gone: the Updates page no longer offers it.
+                if self.installed.on_event(e)
+                    && !matches!(
+                        self.updates.check_state(),
+                        super::updates::CheckState::NotChecked
+                    )
+                {
+                    return self.updates.start_check();
+                }
+                Vec::new()
+            }
         }
     }
 
@@ -700,6 +744,13 @@ impl App {
     // ── Actions ─────────────────────────────────────────────────────────
 
     pub fn action(&mut self, action: &Action) -> Vec<Effect> {
+        if self.installed.running() && matches!(action, Action::Update(_) | Action::UpdateAll) {
+            self.report(
+                Kind::Warning,
+                "Wait for the uninstaller to finish, then update.",
+            );
+            return Vec::new();
+        }
         match action {
             Action::Download => self.start_download(),
             Action::Cancel => match self.download.as_mut() {
@@ -740,6 +791,10 @@ impl App {
             Action::Skip(_) | Action::Unskip(_) | Action::Pin(_) | Action::Unpin(_) => {
                 self.updates.hold(action)
             }
+            Action::RefreshInstalled
+            | Action::Uninstall(_)
+            | Action::ConfirmUninstall(_)
+            | Action::KeepInstalled(_) => self.installed_action(action),
             Action::RefreshIndex => {
                 if self.refreshing || matches!(self.index_state, IndexState::Loading(_)) {
                     return Vec::new();
@@ -760,9 +815,13 @@ impl App {
 
     // ── Pages and the keyboard on the Updates page ─────────────────────
 
-    /// Switches to `page`; the Updates page checks when it has not yet.
+    /// Switches to `page`; the Updates page checks when it has not yet,
+    /// the Installed page reads the list again each time.
     pub fn show_page(&mut self, page: Page) -> Vec<Effect> {
         self.page = page;
+        if page == Page::Installed {
+            return self.list_installed();
+        }
         if page == Page::Updates
             && matches!(
                 self.updates.check_state(),
@@ -779,13 +838,23 @@ impl App {
     pub fn next_page(&mut self) -> Vec<Effect> {
         self.show_page(match self.page {
             Page::Discover => Page::Updates,
-            Page::Updates => Page::Discover,
+            Page::Updates => Page::Installed,
+            Page::Installed => Page::Discover,
         })
     }
 
     /// Enter or Space on the Updates page: the focused control (or, with
     /// none, the first).
     pub fn activate_focus(&mut self) -> Vec<Effect> {
+        if self.page == Page::Installed {
+            return match self.installed.focus.clone() {
+                Some(a) => self.action(&a),
+                None => {
+                    self.installed.focus_next(true);
+                    Vec::new()
+                }
+            };
+        }
         if self.updates.focus.is_none() {
             self.updates.focus_next(true);
             return Vec::new();
@@ -806,6 +875,34 @@ impl App {
 
     pub fn updates_view(&self) -> UpdatesView {
         self.updates.view()
+    }
+
+    // ── The Installed page (`super::installed`) ────────────────────────
+
+    pub fn installed_view(&self) -> InstalledView {
+        self.installed.view()
+    }
+
+    /// Reads the list again; records of programs gone are forgotten unless
+    /// updates are running (they remove and write keys).
+    fn list_installed(&mut self) -> Vec<Effect> {
+        let prune = !self.updates.running();
+        self.installed.start_list(prune)
+    }
+
+    fn installed_action(&mut self, action: &Action) -> Vec<Effect> {
+        match action {
+            Action::RefreshInstalled => self.list_installed(),
+            // Not while updates install: two installers at once fail.
+            Action::ConfirmUninstall(_) if self.updates.running() => {
+                self.report(
+                    Kind::Warning,
+                    "Wait for the updates to finish, then uninstall.",
+                );
+                Vec::new()
+            }
+            _ => self.installed.action(action),
+        }
     }
 
     fn saved_for_selected(&self) -> Option<&Downloaded> {
@@ -941,6 +1038,19 @@ impl App {
 
     pub fn status_line(&self) -> StatusLine {
         if let Some((kind, text)) = self.updates.status_text() {
+            return StatusLine { kind, text };
+        }
+        if self.page == Page::Installed {
+            if let Some(text) = self.installed.focus.as_ref().map(|f| self.installed.describe(f)) {
+                if !text.is_empty() {
+                    return StatusLine {
+                        kind: Kind::Info,
+                        text,
+                    };
+                }
+            }
+        }
+        if let Some((kind, text)) = self.installed.status_text() {
             return StatusLine { kind, text };
         }
         if self.page == Page::Updates {

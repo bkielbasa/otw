@@ -44,11 +44,7 @@ pub enum Scope {
 }
 
 /// A value of an uninstall key.
-#[derive(Debug, Clone, PartialEq)]
-pub enum RegValue {
-    Text(String),
-    Dword(u32),
-}
+pub use installed_programs::Value as RegValue;
 
 /// A program as its uninstall key tells of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,46 +84,19 @@ pub fn icon_location(value: &str) -> Option<(String, i32)> {
 
 impl InstalledApp {
     /// Makes one from an uninstall key's values; None for what Settings'
-    /// Apps page does not list either: keys without a DisplayName, system
-    /// components and updates of other programs.
+    /// Apps page does not list either ([`installed_programs::from_values`]:
+    /// keys without a DisplayName, system components, updates of other
+    /// programs).
     pub fn from_values(
         key: &str,
         values: &[(String, RegValue)],
         scope: Scope,
         arch: Option<Arch>,
     ) -> Option<InstalledApp> {
-        let get = |name: &str| {
-            values
-                .iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(name))
-                .map(|(_, v)| v)
-        };
-        let text = |name: &str| match get(name) {
-            Some(RegValue::Text(t)) => {
-                Some(t.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty())
-            }
-            Some(RegValue::Dword(d)) => Some(d.to_string()),
-            None => None,
-        };
-        let flag = |name: &str| match get(name) {
-            Some(RegValue::Dword(d)) => *d != 0,
-            Some(RegValue::Text(t)) => t.trim().trim_end_matches('\0') == "1",
-            None => false,
-        };
-        let name = text("DisplayName")?;
-        if flag("SystemComponent") || text("ParentKeyName").is_some() {
-            return None;
-        }
-        Some(InstalledApp {
-            key: key.to_string(),
-            name,
-            publisher: text("Publisher").unwrap_or_default(),
-            version: text("DisplayVersion").unwrap_or_default(),
-            scope,
+        let view = crate::uninstall::view_of(scope, arch.as_ref());
+        installed_programs::from_values(key, values, view).map(|p| InstalledApp {
             arch,
-            msi: flag("WindowsInstaller"),
-            uninstall: text("UninstallString"),
-            icon: text("DisplayIcon").and_then(|v| icon_location(&v)),
+            ..InstalledApp::from(&p)
         })
     }
 }

@@ -26,6 +26,9 @@ ureq = { version = "2.12", default-features = false, features = ["tls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
 rustls-pki-types = "1"
 webpki-roots = "0.26"
+# The installed programs and how each uninstalls: the list OTW's Settings →
+# Apps shows too (crates/installed-programs, MIT, no dependencies).
+installed-programs = { path = "../../crates/installed-programs" }
 
 [[bin]]
 name = "app-center-gui"

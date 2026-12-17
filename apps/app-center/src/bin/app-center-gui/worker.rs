@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
+/// Listing and uninstalling for the Installed page.
+mod installed;
+
 /// Posted to the window when events are waiting in the channel.
 pub const WM_APP_EVENT: u32 = WM_APP + 1;
 

@@ -5,10 +5,11 @@
 
 use crate::batch::{self, BatchEvent, ResultsReader};
 use crate::error::{Error, Result};
-use crate::manifest::Arch;
 use crate::select::Preferences;
 use crate::source::{Http, Source, DEFAULT_SOURCE};
-use crate::upgrade::{Elevated, InstalledApp, Launch, RegValue, Scope, System};
+use crate::uninstall;
+use crate::upgrade::{Elevated, InstalledApp, Launch, RegValue, System};
+use installed_programs::{Hive, Program, Registry};
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::Security::Authorization::{
@@ -32,8 +33,6 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-const UNINSTALL: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
-const UNINSTALL_32: &str = "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -122,54 +121,69 @@ fn values(key: HKEY) -> Vec<(String, RegValue)> {
     out
 }
 
-fn read_view(
-    root: HKEY,
-    path: &str,
-    flags: u32,
-    scope: Scope,
-    arch: Option<Arch>,
-    out: &mut Vec<InstalledApp>,
-) {
-    let Some(list) = open(root, path, flags) else {
-        return;
-    };
-    for name in subkeys(list) {
-        if let Some(key) = open(list, &name, flags) {
-            if let Some(app) = InstalledApp::from_values(&name, &values(key), scope, arch.clone()) {
-                out.push(app);
-            }
-            // SAFETY: opened above.
-            unsafe { RegCloseKey(key) };
+/// The registry through ADVAPI32, for [`installed_programs`]. The
+/// machine's keys are opened in the 64-bit view (KEY_WOW64_64KEY), where
+/// `WOW6432Node` is the 32-bit one by name.
+pub struct WinRegistry;
+
+impl WinRegistry {
+    fn open(hive: Hive, path: &str) -> Option<HKEY> {
+        match hive {
+            Hive::LocalMachine => open(HKEY_LOCAL_MACHINE, path, KEY_WOW64_64KEY),
+            Hive::CurrentUser => open(HKEY_CURRENT_USER, path, 0),
         }
     }
-    // SAFETY: opened above.
-    unsafe { RegCloseKey(list) };
 }
 
-/// The machine's installed programs: its own view, its 32-bit view
-/// (WOW6432Node) and the user's.
-pub fn installed_apps() -> Vec<InstalledApp> {
-    let mut out = Vec::new();
-    read_view(
-        HKEY_LOCAL_MACHINE,
-        UNINSTALL,
-        KEY_WOW64_64KEY,
-        Scope::Machine,
-        None,
-        &mut out,
-    );
-    if cfg!(target_pointer_width = "64") {
-        read_view(
-            HKEY_LOCAL_MACHINE,
-            UNINSTALL_32,
-            0,
-            Scope::Machine,
-            Some(Arch::X86),
-            &mut out,
-        );
+impl Registry for WinRegistry {
+    fn subkeys(&self, hive: Hive, path: &str) -> Vec<String> {
+        let Some(key) = WinRegistry::open(hive, path) else {
+            return Vec::new();
+        };
+        let out = subkeys(key);
+        // SAFETY: opened above.
+        unsafe { RegCloseKey(key) };
+        out
     }
-    read_view(HKEY_CURRENT_USER, UNINSTALL, 0, Scope::User, None, &mut out);
-    out
+
+    fn values(&self, hive: Hive, path: &str) -> Vec<(String, RegValue)> {
+        let Some(key) = WinRegistry::open(hive, path) else {
+            return Vec::new();
+        };
+        let out = values(key);
+        // SAFETY: opened above.
+        unsafe { RegCloseKey(key) };
+        out
+    }
+}
+
+/// The machine's installed programs, as Settings → Apps lists them: its
+/// own view, its 32-bit view (WOW6432Node) and the user's.
+pub fn installed_programs() -> Vec<Program> {
+    installed_programs::list(&WinRegistry)
+}
+
+/// [`installed_programs`], as the updater knows them.
+pub fn installed_apps() -> Vec<InstalledApp> {
+    installed_programs().iter().map(InstalledApp::from).collect()
+}
+
+/// Uninstalls through the shell (ShellExecuteEx, "runas" for a program
+/// installed for everyone), looking at the registry through ADVAPI32.
+pub struct Uninstaller;
+
+impl uninstall::Host for Uninstaller {
+    fn registry(&self) -> &dyn Registry {
+        &WinRegistry
+    }
+
+    fn run(&mut self, launch: &Launch) -> Result<u32> {
+        run(launch)
+    }
+
+    fn sleep(&mut self, ms: u64) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
 }
 
 /// Starts a program through the shell; its process handle.
