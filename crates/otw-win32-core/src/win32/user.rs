@@ -2742,6 +2742,9 @@ pub fn destroy_window(
             shared.gui.capture = 0;
         }
     }
+    // The clipboard's owner renders what it promised (WM_RENDERALLFORMATS)
+    // before its WM_DESTROY, as on Windows.
+    crate::win32::clipboard::window_destroyed(ctx, memory, hwnd);
     send(ctx, memory, hwnd, WM_DESTROY, 0, 0);
     // Destroy children bottom-up after the parent saw WM_DESTROY.
     let kids = children(&ctx.shared.borrow().gui, hwnd);

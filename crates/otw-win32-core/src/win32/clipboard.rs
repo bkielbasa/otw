@@ -14,10 +14,13 @@
 //! `CF_OEMTEXT` and `CF_LOCALE` from `CF_TEXT` (and the other way round),
 //! `CF_BITMAP` and `CF_DIBV5` from `CF_DIB`, and `CF_DIB` from `CF_DIBV5`.
 //! Delayed rendering (`SetClipboardData(format, NULL)`) asks the owner for
-//! the data with WM_RENDERFORMAT when its own process wants it, and for
-//! every format still promised when it closes the clipboard: a program
-//! another process runs can't be asked while that one waits (yet), so what
-//! it promised is there by the time anyone else can look.
+//! the data with WM_RENDERFORMAT only when someone wants it, as Windows
+//! does: a process of its own calls its window procedure, another one
+//! sends it the message and waits for the answer (`xmsg::send`; the call
+//! is made again if the waiting thread comes off the CPU). The owner's
+//! window gets WM_RENDERALLFORMATS as it is destroyed with formats still
+//! promised; what it leaves unrendered then is gone, as are the promises
+//! of an owner whose process ended.
 //! While a host display is attached, `CF_TEXT` is mirrored to the host's
 //! X11 clipboard through `xclip`.
 
@@ -45,6 +48,7 @@ pub const CF_LOCALE: u32 = 16;
 pub const CF_DIBV5: u32 = 17;
 
 pub const WM_RENDERFORMAT: u32 = 0x0305;
+pub const WM_RENDERALLFORMATS: u32 = 0x0306;
 pub const WM_DESTROYCLIPBOARD: u32 = 0x0307;
 pub const WM_DRAWCLIPBOARD: u32 = 0x0308;
 pub const WM_CHANGECBCHAIN: u32 = 0x030D;
@@ -353,30 +357,145 @@ pub fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     }
 }
 
+/// How long the owner in another process has to render a format: a hung
+/// owner does not hang every paste for good.
+const RENDER_TIMEOUT_MS: u32 = 30_000;
+
 /// Ask the owner to render a promised format (WM_RENDERFORMAT): it puts
-/// the data there with SetClipboardData. Only a window of this process
-/// can be asked while the caller waits.
-fn render_delayed(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) {
+/// the data there with SetClipboardData. A window of this process is
+/// called; another process's is sent the message, and the caller waits
+/// for the answer. True when the waiting thread came off the CPU: the API
+/// call is made again (and finds its message on its way, `xmsg::send`).
+/// A promise the owner did not keep (or could not: its window or process
+/// is gone) is dropped.
+fn render_delayed(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> bool {
     let format = format_of(ctx, cf);
     let (owner, promised) = {
         let shared = ctx.shared.borrow();
         (shared.clipboard.owner, shared.clipboard.delayed.contains(&format))
     };
-    if !promised || owner == 0 || ctx.shared.borrow().clipboard.rendering.is_some() {
-        return;
+    if !promised || ctx.shared.borrow().clipboard.rendering.is_some() {
+        return false;
     }
-    if crate::win32::xmsg::other_process(ctx, owner).is_some() || !crate::win32::user::is_window(ctx, owner) {
-        return;
+    if let Some(pid) = crate::win32::xmsg::other_process(ctx, owner) {
+        use crate::win32::xmsg::Sent;
+        let sent = crate::win32::xmsg::send(ctx, memory, pid, true, [owner, WM_RENDERFORMAT, cf, 0], Some(RENDER_TIMEOUT_MS));
+        if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+            eprintln!("[clipboard] asked {owner:#x} of process {pid:#x} to render {cf:#x}: {sent:?}");
+        }
+        if sent == Sent::Again {
+            return true;
+        }
+        // What it put there (the same contents, `publish_quietly`).
+        let mut shared = ctx.shared.borrow_mut();
+        let local = &mut shared.clipboard;
+        let system = local.system.clone();
+        system.with(|s| {
+            if s.sequence == local.synced {
+                local.entries = s.entries.clone();
+                local.delayed = s.delayed.clone();
+            }
+        });
+    } else if owner != 0 && crate::win32::user::is_window(ctx, owner) {
+        ctx.shared.borrow_mut().clipboard.rendering = Some(cf);
+        crate::win32::user::send(ctx, memory, owner, WM_RENDERFORMAT, cf, 0);
+        ctx.shared.borrow_mut().clipboard.rendering = None;
     }
-    ctx.shared.borrow_mut().clipboard.rendering = Some(cf);
-    crate::win32::user::send(ctx, memory, owner, WM_RENDERFORMAT, cf, 0);
-    ctx.shared.borrow_mut().clipboard.rendering = None;
     // Rendered or not, it is not promised any more.
     let still = ctx.shared.borrow().clipboard.delayed.contains(&format);
     if still {
         ctx.shared.borrow_mut().clipboard.delayed.retain(|f| *f != format);
         publish_quietly(ctx);
     }
+    false
+}
+
+/// The formats of `cf`'s family to ask the owner for, `cf` first: Windows
+/// makes text and pictures from another form of them.
+fn family(cf: u32) -> &'static [u32] {
+    match cf {
+        CF_TEXT => &[CF_TEXT, CF_UNICODETEXT, CF_OEMTEXT],
+        CF_OEMTEXT => &[CF_OEMTEXT, CF_TEXT, CF_UNICODETEXT],
+        CF_UNICODETEXT => &[CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT],
+        CF_LOCALE => &[CF_LOCALE, CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT],
+        CF_DIB => &[CF_DIB, CF_DIBV5, CF_BITMAP],
+        CF_BITMAP => &[CF_BITMAP, CF_DIB, CF_DIBV5],
+        CF_DIBV5 => &[CF_DIBV5, CF_DIB, CF_BITMAP],
+        _ => &[],
+    }
+}
+
+/// Whether the clipboard holds `cf` (or what Windows makes it from).
+fn holds(ctx: &ApiContext, cf: u32) -> bool {
+    match cf {
+        CF_BITMAP => convert(CF_DIB, &|id| stored(ctx, &ClipFormat::Standard(id))).is_some(),
+        _ if cf >= 0xC000 => stored(ctx, &format_of(ctx, cf)).is_some(),
+        _ => convert(cf, &|id| stored(ctx, &ClipFormat::Standard(id))).is_some(),
+    }
+}
+
+/// Have the owner render what `cf` is made from, if it only promised it:
+/// `cf` itself, else another form of it. True: the call is made again
+/// (`render_delayed`).
+fn ask_owner(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> bool {
+    // The format itself, when it was promised, whatever else is there.
+    if render_delayed(ctx, memory, cf) {
+        return true;
+    }
+    for &id in family(cf).iter().skip(1) {
+        if holds(ctx, cf) {
+            break;
+        }
+        if render_delayed(ctx, memory, id) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the window that owns the clipboard is gone (its process too,
+/// perhaps): what it promised can't be rendered any more.
+fn owner_gone(ctx: &ApiContext, owner: u32) -> bool {
+    if owner == 0 || crate::win32::user::is_window(ctx, owner) {
+        return false;
+    }
+    match crate::win32::kobj::window_process(owner) {
+        Some(pid) => !crate::win32::kobj::with(|k| k.answers(pid)),
+        None => true,
+    }
+}
+
+/// DestroyWindow of `hwnd`, before its WM_DESTROY: if it owns the
+/// clipboard it gets WM_RENDERALLFORMATS while formats are still promised
+/// (it puts them there with SetClipboardData, opening the clipboard or
+/// not), and nobody owns the clipboard from then; what it did not render
+/// is gone, as on Windows.
+pub fn window_destroyed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let system = ctx.shared.borrow().clipboard.system.clone();
+    let (owns, promised) = system.with(|s| (hwnd != 0 && s.owner == hwnd, !s.delayed.is_empty()));
+    if !owns {
+        return;
+    }
+    if promised {
+        sync(ctx, memory);
+        if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
+            eprintln!("[clipboard] {hwnd:#x} goes: WM_RENDERALLFORMATS");
+        }
+        crate::win32::user::send(ctx, memory, hwnd, WM_RENDERALLFORMATS, 0, 0);
+    }
+    let mut shared = ctx.shared.borrow_mut();
+    let local = &mut shared.clipboard;
+    system.with(|s| {
+        if s.owner != hwnd {
+            return;
+        }
+        s.owner = 0;
+        s.delayed.clear();
+        if s.sequence == local.synced {
+            local.owner = 0;
+            local.delayed.clear();
+        }
+    });
 }
 
 /// Give the system what a render added, without telling the listeners
@@ -437,6 +556,14 @@ fn stored(ctx: &ApiContext, format: &ClipFormat) -> Option<Vec<u8>> {
 pub fn available_formats(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u32> {
     sync(ctx, memory);
     poll_host(ctx, memory);
+    let (owner, promised) = {
+        let shared = ctx.shared.borrow();
+        (shared.clipboard.owner, !shared.clipboard.delayed.is_empty())
+    };
+    if promised && owner_gone(ctx, owner) {
+        ctx.shared.borrow_mut().clipboard.delayed.clear();
+        publish_quietly(ctx);
+    }
     let entries: Vec<ClipFormat> = {
         let shared = ctx.shared.borrow();
         let clipboard = &shared.clipboard;
@@ -466,7 +593,7 @@ pub fn synthesized(ids: &[u32]) -> Vec<u32> {
                     add(&mut formats, cf);
                 }
             }
-            CF_DIB | CF_DIBV5 => {
+            CF_DIB | CF_DIBV5 | CF_BITMAP => {
                 for cf in [CF_DIB, CF_BITMAP, CF_DIBV5] {
                     add(&mut formats, cf);
                 }
@@ -785,11 +912,8 @@ pub fn set_data(
         if ctx.shared.borrow().clipboard.open == 0 {
             return false;
         }
-        let format = match cf {
-            CF_OEMTEXT => ClipFormat::Standard(CF_TEXT),
-            CF_BITMAP => ClipFormat::Standard(CF_DIB),
-            _ => format_of(ctx, cf),
-        };
+        // (As promised: the owner is asked for that very format.)
+        let format = format_of(ctx, cf);
         {
             let mut shared = ctx.shared.borrow_mut();
             let clipboard = &mut shared.clipboard;
@@ -833,11 +957,15 @@ pub fn set_data(
         },
     };
     let is_text = format == ClipFormat::Standard(CF_TEXT);
+    let asked = format_of(ctx, cf);
     let rendering = {
         let mut shared = ctx.shared.borrow_mut();
         let clipboard = &mut shared.clipboard;
+        // A promise kept: WM_RENDERFORMAT's or WM_RENDERALLFORMATS's
+        // answer, from whichever process asked.
+        let kept = clipboard.delayed.contains(&format) || clipboard.delayed.contains(&asked);
         clipboard.entries.retain(|(f, _)| *f != format);
-        clipboard.delayed.retain(|f| *f != format);
+        clipboard.delayed.retain(|f| *f != format && *f != asked);
         if format == ClipFormat::Standard(CF_TEXT) {
             // The text's Unicode form is what was promised, if it was.
             clipboard.delayed.retain(|f| *f != ClipFormat::Standard(CF_UNICODETEXT));
@@ -845,11 +973,11 @@ pub fn set_data(
         clipboard.entries.push((format, bytes.clone()));
         // The caller's handle now belongs to the clipboard.
         clipboard.handles.insert(cf, handle);
-        clipboard.rendering.is_some()
+        clipboard.rendering.is_some() || kept
     };
     if rendering {
-        // Data the owner was asked for (WM_RENDERFORMAT): the contents
-        // did not change, they arrived.
+        // Data the owner promised: the contents did not change, they
+        // arrived.
         publish_quietly(ctx);
     } else {
         publish(ctx, memory);
@@ -898,7 +1026,9 @@ fn set_texts(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &
 /// Clipboard text, if any (used by the EDIT control): the ANSI form.
 pub fn get_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<Vec<u8>> {
     available_formats(ctx, memory);
-    render_delayed(ctx, memory, CF_TEXT);
+    if ask_owner(ctx, memory, CF_TEXT) {
+        return None;
+    }
     if let Some(text) = stored(ctx, &ClipFormat::Standard(CF_TEXT)) {
         return Some(text);
     }
@@ -925,8 +1055,9 @@ pub fn set_unicode_text(
 /// there is one, else the ANSI text.
 pub fn get_unicode_text(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<Vec<u16>> {
     available_formats(ctx, memory);
-    render_delayed(ctx, memory, CF_UNICODETEXT);
-    render_delayed(ctx, memory, CF_TEXT);
+    if ask_owner(ctx, memory, CF_UNICODETEXT) {
+        return None;
+    }
     if let Some(wide) = stored(ctx, &ClipFormat::Standard(CF_UNICODETEXT)) {
         return Some(units_of(&wide));
     }
@@ -1045,14 +1176,9 @@ pub fn dib_to_dibv5(bytes: &[u8]) -> Option<Vec<u8>> {
 /// Allocate a fresh guest handle holding the data for `cf`.
 pub fn render(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> Option<u32> {
     poll_host(ctx, memory);
-    render_delayed(ctx, memory, cf);
-    // A promised text or DIB may come in the other form.
-    match cf {
-        CF_TEXT | CF_OEMTEXT => render_delayed(ctx, memory, CF_UNICODETEXT),
-        CF_UNICODETEXT => render_delayed(ctx, memory, CF_TEXT),
-        CF_DIB | CF_BITMAP => render_delayed(ctx, memory, CF_DIBV5),
-        CF_DIBV5 => render_delayed(ctx, memory, CF_DIB),
-        _ => {}
+    // A promised text or DIB may come in another form.
+    if ask_owner(ctx, memory, cf) {
+        return None;
     }
     match cf {
         CF_BITMAP => {
@@ -1091,8 +1217,12 @@ pub fn get_data(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u32) -> u32 
     if !is_available(ctx, memory, cf) {
         return 0;
     }
-    // A promised format: the owner's handle, once it rendered it.
-    render_delayed(ctx, memory, cf);
+    // A promised format: rendered by its owner first. (The thread came
+    // off the CPU waiting for another process's owner: the call is made
+    // again, its result unused.)
+    if ask_owner(ctx, memory, cf) {
+        return 0;
+    }
     if let Some(handle) = ctx.shared.borrow().clipboard.handles.get(&cf).copied() {
         return handle;
     }
@@ -1479,23 +1609,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// CloseClipboard: what the owner promised is rendered now, while it can
-/// be asked (another process can't ask it), and the listeners hear of
-/// what changed while it was open.
+/// CloseClipboard: the listeners hear of what changed while it was open.
+/// What the owner promised stays promised until someone asks for it.
 pub fn close(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    let promised: Vec<ClipFormat> = {
-        let shared = ctx.shared.borrow();
-        let owner = shared.clipboard.owner;
-        if owner != 0 && shared.gui.window(owner).is_some() {
-            shared.clipboard.delayed.clone()
-        } else {
-            Vec::new()
-        }
-    };
-    for format in promised {
-        let cf = id_of(ctx, &format);
-        render_delayed(ctx, memory, cf);
-    }
     let dirty = {
         let mut shared = ctx.shared.borrow_mut();
         shared.clipboard.open = 0;
@@ -2161,11 +2277,15 @@ mod tests {
         let text = user32(&ctx, &mut memory, "GetClipboardData", &[CF_TEXT]);
         assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_UNICODETEXT)]);
         assert_eq!(memory.read_bytes(text, 11), Some(b"rendered ?\0".to_vec()));
-        // What is still promised is rendered as it closes the clipboard,
-        // for the other processes.
+        // What is still promised stays promised as it closes the
+        // clipboard (#519): rendered only when someone asks.
         user32(&ctx, &mut memory, "CloseClipboard", &[]);
-        assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_UNICODETEXT), u64::from(custom)]);
+        assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_UNICODETEXT)]);
         let system = ctx.shared.borrow().clipboard.system.clone();
+        assert_eq!(system.with(|s| s.delayed.clone()), vec![ClipFormat::Named("otw custom".into())]);
+        let custom_data = user32(&ctx, &mut memory, "GetClipboardData", &[custom]);
+        assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_UNICODETEXT), u64::from(custom)]);
+        assert_eq!(memory.read_bytes(custom_data, 6), Some(b"custom".to_vec()));
         system.with(|s| {
             assert!(s.delayed.is_empty());
             // (The block as the heap gave it: rounded up.)
@@ -2173,6 +2293,216 @@ mod tests {
         });
         // Promising without the clipboard open fails.
         assert_eq!(user32(&ctx, &mut memory, "SetClipboardData", &[CF_TEXT, 0]), 0);
+        assert!(ctx.shared.borrow().clipboard.delayed.is_empty());
+    }
+
+    /// A process's memory whose thread comes off the CPU when it waits
+    /// (another thread is under it): the call is made again.
+    struct OffCpu(Bytes);
+
+    impl GuestMemory for OffCpu {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            4
+        }
+        fn suspend_thread(&mut self) -> bool {
+            true
+        }
+    }
+
+    /// Two processes of one session: the owner (its window `hwnd`, known
+    /// to the kernel) and another.
+    fn owner_and_other() -> (ApiContext, ApiContext, u32) {
+        use crate::win32::kobj;
+        let (owner_pid, other_pid) = kobj::with(|k| (k.new_pid(1, false), k.new_pid(1, false)));
+        let hwnd = kobj::window_slot(owner_pid) << kobj::HWND_SLOT_SHIFT | 0x1000;
+        let owner = process_with(hwnd);
+        owner.shared.borrow_mut().pid = owner_pid;
+        // (Its first thread's window: that thread delivers what is sent.)
+        owner.shared.borrow_mut().gui.windows[0].thread = 1;
+        kobj::with(|k| k.add_window(hwnd, owner_pid));
+        let other = ApiContext::default();
+        other.shared.borrow_mut().pid = other_pid;
+        other.shared.borrow_mut().clipboard.system = owner.shared.borrow().clipboard.system.clone();
+        (owner, other, hwnd)
+    }
+
+    fn end(ctx: &ApiContext) {
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.end(pid, 0));
+    }
+
+    /// The owner promises Unicode text and a format of its own, and
+    /// renders what it is asked for (`log`) from its window procedure.
+    fn promising_owner(owner: &ApiContext, hwnd: u32, log: std::rc::Rc<std::cell::RefCell<Vec<u64>>>) -> (Guest, u32) {
+        let me = owner.clone();
+        let mut memory = Guest::new(4, move |bytes, _, args| {
+            if args[1] == u64::from(WM_RENDERFORMAT) || args[1] == u64::from(WM_RENDERALLFORMATS) {
+                log.borrow_mut().push(args[1] << 16 | args[2]);
+            }
+            if args[1] == u64::from(WM_RENDERFORMAT) && args[2] == u64::from(CF_UNICODETEXT) {
+                let handle = global(&me, bytes, &wide("from the owner ż"));
+                user32(&me, bytes, "SetClipboardData", &[CF_UNICODETEXT, handle]);
+            }
+            0
+        });
+        let custom = id_of(owner, &ClipFormat::Named("otw custom".into()));
+        user32(owner, &mut memory, "OpenClipboard", &[hwnd]);
+        user32(owner, &mut memory, "EmptyClipboard", &[]);
+        user32(owner, &mut memory, "SetClipboardData", &[CF_UNICODETEXT, 0]);
+        user32(owner, &mut memory, "SetClipboardData", &[custom, 0]);
+        user32(owner, &mut memory, "CloseClipboard", &[]);
+        (memory, custom)
+    }
+
+    #[test]
+    fn another_processs_paste_asks_the_owner_and_waits_for_its_answer() {
+        // #519: GetClipboardData of a promised format in another process
+        // sends the owner WM_RENDERFORMAT and waits for it.
+        use std::{cell::RefCell, rc::Rc};
+        let (owner, other, hwnd) = owner_and_other();
+        let asked: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let (mut owner_memory, _) = promising_owner(&owner, hwnd, asked.clone());
+        let system = owner.shared.borrow().clipboard.system.clone();
+        let (sequence, notified) = system.with(|s| (s.sequence, s.notified));
+        let mut waiting = OffCpu(Bytes(Default::default(), 4));
+        assert_eq!(user32(&other, &mut waiting, "IsClipboardFormatAvailable", &[CF_TEXT]), 1, "synthesised from the promise");
+        assert_eq!(user32(&other, &mut waiting, "GetClipboardOwner", &[]), hwnd);
+        user32(&other, &mut waiting, "OpenClipboard", &[0]);
+        // Asked: the message is on its way, the thread off the CPU.
+        assert_eq!(user32(&other, &mut waiting, "GetClipboardData", &[CF_UNICODETEXT]), 0);
+        assert!(asked.borrow().is_empty());
+        // The owner's thread looks for messages: its window renders.
+        assert!(crate::win32::user::deliver_sent(&owner, &mut owner_memory));
+        assert_eq!(asked.borrow().as_slice(), &[u64::from(WM_RENDERFORMAT) << 16 | u64::from(CF_UNICODETEXT)]);
+        // The call made again takes the answer and the data, once.
+        let handle = user32(&other, &mut waiting, "GetClipboardData", &[CF_UNICODETEXT]);
+        assert_ne!(handle, 0);
+        assert_eq!(wide_at(&mut waiting, handle), "from the owner ż");
+        let text = user32(&other, &mut waiting, "GetClipboardData", &[CF_TEXT]);
+        assert_eq!(waiting.read_bytes(text, 17), Some(b"from the owner ?\0".to_vec()), "its ANSI form");
+        assert_eq!(asked.borrow().len(), 1, "rendered once");
+        user32(&other, &mut waiting, "CloseClipboard", &[]);
+        // The contents did not change, they arrived: nobody is told again.
+        assert_eq!(system.with(|s| (s.sequence, s.notified)), (sequence, notified));
+        assert_eq!(system.with(|s| s.delayed.clone()), vec![ClipFormat::Named("otw custom".into())]);
+        end(&owner);
+        end(&other);
+    }
+
+    #[test]
+    fn a_promise_of_an_owner_that_ended_is_gone() {
+        use std::{cell::RefCell, rc::Rc};
+        let (owner, other, hwnd) = owner_and_other();
+        let asked: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let (_owner_memory, custom) = promising_owner(&owner, hwnd, asked.clone());
+        let mut memory = OffCpu(Bytes(Default::default(), 4));
+        assert_eq!(user32(&other, &mut memory, "IsClipboardFormatAvailable", &[CF_UNICODETEXT]), 1);
+        // Its process ends without destroying its window.
+        end(&owner);
+        assert_eq!(user32(&other, &mut memory, "IsClipboardFormatAvailable", &[CF_UNICODETEXT]), 0);
+        assert_eq!(user32(&other, &mut memory, "IsClipboardFormatAvailable", &[custom]), 0);
+        assert_eq!(user32(&other, &mut memory, "GetClipboardData", &[CF_UNICODETEXT]), 0, "and no wait for it");
+        assert!(asked.borrow().is_empty());
+        end(&other);
+    }
+
+    #[test]
+    fn the_owner_renders_everything_as_its_window_is_destroyed() {
+        // #519: DestroyWindow of the owner sends WM_RENDERALLFORMATS before
+        // WM_DESTROY; what it renders stays for the other processes, the
+        // rest is gone, and nobody owns the clipboard any more.
+        use std::{cell::RefCell, rc::Rc};
+        let (owner, other, hwnd) = owner_and_other();
+        let seen: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let (log, me) = (seen.clone(), owner.clone());
+        let mut memory = Guest::new(4, move |bytes, _, args| {
+            log.borrow_mut().push(args[1]);
+            if args[1] == u64::from(WM_RENDERALLFORMATS) {
+                // As Microsoft's sample does it: open, check, render, close.
+                assert_eq!(user32(&me, bytes, "OpenClipboard", &[args[0] as u32]), 1);
+                assert_eq!(user32(&me, bytes, "GetClipboardOwner", &[]), args[0] as u32);
+                let handle = global(&me, bytes, &wide("kept"));
+                user32(&me, bytes, "SetClipboardData", &[CF_UNICODETEXT, handle]);
+                user32(&me, bytes, "CloseClipboard", &[]);
+            }
+            0
+        });
+        let custom = id_of(&owner, &ClipFormat::Named("otw custom".into()));
+        user32(&owner, &mut memory, "AddClipboardFormatListener", &[hwnd]);
+        user32(&owner, &mut memory, "OpenClipboard", &[hwnd]);
+        user32(&owner, &mut memory, "EmptyClipboard", &[]);
+        user32(&owner, &mut memory, "SetClipboardData", &[CF_UNICODETEXT, 0]);
+        user32(&owner, &mut memory, "SetClipboardData", &[custom, 0]);
+        user32(&owner, &mut memory, "CloseClipboard", &[]);
+        let system = owner.shared.borrow().clipboard.system.clone();
+        let sequence = system.with(|s| s.sequence);
+        seen.borrow_mut().clear();
+        assert!(crate::win32::user::destroy_window(&owner, &mut memory, hwnd));
+        let messages = seen.borrow().clone();
+        let at = |m: u32| messages.iter().position(|&x| x == u64::from(m));
+        assert!(at(WM_RENDERALLFORMATS).is_some() && at(WM_RENDERALLFORMATS) < at(crate::win32::user::WM_DESTROY), "{messages:x?}");
+        assert_eq!(messages.iter().filter(|&&m| m == u64::from(WM_RENDERFORMAT)).count(), 0);
+        assert_eq!(system.with(|s| (s.sequence, s.owner, s.delayed.is_empty())), (sequence, 0, true));
+        let mut theirs = Bytes(Default::default(), 4);
+        assert_eq!(user32(&other, &mut theirs, "GetClipboardOwner", &[]), 0);
+        assert_eq!(user32(&other, &mut theirs, "IsClipboardFormatAvailable", &[custom]), 0, "not rendered: gone");
+        user32(&other, &mut theirs, "OpenClipboard", &[0]);
+        let handle = user32(&other, &mut theirs, "GetClipboardData", &[CF_UNICODETEXT]);
+        assert_eq!(wide_at(&mut theirs, handle), "kept");
+        // An owner with nothing promised is told nothing.
+        let (owner2, other2, hwnd2) = owner_and_other();
+        let seen2: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let log2 = seen2.clone();
+        let mut memory2 = Guest::new(4, move |_, _, args| {
+            log2.borrow_mut().push(args[1]);
+            0
+        });
+        set_text(&owner2, &mut memory2, hwnd2, b"plain");
+        crate::win32::user::destroy_window(&owner2, &mut memory2, hwnd2);
+        assert!(!seen2.borrow().contains(&u64::from(WM_RENDERALLFORMATS)));
+        assert_eq!(get_text(&owner2, &mut memory2).as_deref(), Some(&b"plain"[..]));
+        end(&owner);
+        end(&other);
+        end(&owner2);
+        end(&other2);
+    }
+
+    #[test]
+    fn a_promised_bitmap_is_asked_for_as_a_bitmap_and_read_as_a_dib() {
+        // A program that promises CF_BITMAP (Paint) is asked for CF_BITMAP
+        // when CF_DIB is wanted, and its bitmap is there as a DIB.
+        use std::{cell::RefCell, rc::Rc};
+        let ctx = process_with(0x10);
+        let asked: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let (log, me) = (asked.clone(), ctx.clone());
+        let mut memory = Guest::new(4, move |_, _, args| {
+            if args[1] == u64::from(WM_RENDERFORMAT) {
+                log.borrow_mut().push(args[2]);
+                let mut surface = Surface::new(2, 2, 24);
+                surface.put(1, 1, 0x00FF00);
+                let bitmap = me.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(Bitmap { surface, dib: None }));
+                set_data(&me, &mut Bytes(Default::default(), 4), CF_BITMAP, bitmap);
+            }
+            0
+        });
+        user32(&ctx, &mut memory, "OpenClipboard", &[0x10]);
+        user32(&ctx, &mut memory, "EmptyClipboard", &[]);
+        user32(&ctx, &mut memory, "SetClipboardData", &[CF_BITMAP, 0]);
+        user32(&ctx, &mut memory, "CloseClipboard", &[]);
+        assert_eq!(available_formats(&ctx, &mut memory), vec![CF_BITMAP, CF_DIB, CF_DIBV5]);
+        let dib = user32(&ctx, &mut memory, "GetClipboardData", &[CF_DIB]);
+        assert_eq!(asked.borrow().as_slice(), &[u64::from(CF_BITMAP)]);
+        let bytes = memory.read_bytes(dib, 40 + 16).unwrap();
+        assert_eq!(dib_to_surface(&bytes).and_then(|s| s.get(1, 1)), Some(0x00FF00));
         assert!(ctx.shared.borrow().clipboard.delayed.is_empty());
     }
 
