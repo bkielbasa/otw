@@ -45,6 +45,19 @@ impl Kind {
     }
 }
 
+/// The command interpreter a Windows 95 program is told of: OTW's
+/// `SYSTEM` folder's, the 32-bit kind told Windows 95 for it.
+pub const COMSPEC_95: (&str, &str) = ("COMSPEC", "C:\\WINDOWS\\SYSTEM\\CMD.EXE");
+
+/// The command interpreter a program for Windows NT is told of, as 64-bit
+/// Windows sets `ComSpec` up: `%SystemRoot%\system32\cmd.exe`, which a
+/// 32-bit program's file system redirector turns into SysWOW64's 32-bit
+/// cmd and a 64-bit program finds in `SYSTEM`, OTW's 64-bit System32
+/// (#659). Windows 95's `C:\WINDOWS\SYSTEM\CMD.EXE` is OTW's 64-bit
+/// System32 for such a program: a 32-bit one's `system()` got the 64-bit
+/// command prompt.
+pub const COMSPEC_NT: (&str, &str) = ("ComSpec", "C:\\WINDOWS\\system32\\cmd.exe");
+
 /// `processors`: what the process is told of (`SharedState::processors`),
 /// also as `NUMBER_OF_PROCESSORS` (#435).
 ///
@@ -56,8 +69,9 @@ impl Kind {
 /// finding no `APPDATA`, kept its settings in `\IrfanView`, which did not
 /// exist.
 fn defaults(kind: Kind, token: &crate::win32::security::Token, processors: u32) -> Vec<(String, String)> {
+    let comspec = if kind == Kind::Windows95 { COMSPEC_95 } else { COMSPEC_NT };
     let mut vars: Vec<(String, String)> = [
-        ("COMSPEC", "C:\\WINDOWS\\SYSTEM\\CMD.EXE"),
+        comspec,
         ("PATH", "C:\\WINDOWS\\SYSTEM;C:\\WINDOWS;C:\\WINDOWS\\COMMAND"),
         ("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
         ("PROMPT", "$p$g"),
@@ -210,6 +224,13 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut Vec<(String, String)>) -> R) ->
         // Its processor, whatever its parent's was (#535: a 64-bit
         // command prompt a 32-bit program starts says AMD64).
         architecture(vars, wow64);
+        // Windows 95's command interpreter is the 64-bit one for it: the
+        // one in System32 (#659).
+        if let Some((name, value)) = vars.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(COMSPEC_95.0)) {
+            if value.eq_ignore_ascii_case(COMSPEC_95.1) {
+                (*name, *value) = (COMSPEC_NT.0.to_string(), COMSPEC_NT.1.to_string());
+            }
+        }
     }
     state.completed = true;
     f(vars)
@@ -574,6 +595,41 @@ mod tests {
         set_all(&mut ctx.shared.borrow_mut().env, &["PATH=C:\\TOOLS".to_string()]);
         assert_eq!(get(&ctx, "APPDATA"), None);
         assert_eq!(get(&ctx, "PROCESSOR_ARCHITECTURE"), None);
+    }
+
+    /// #659: a program for Windows NT is told `ComSpec` as 64-bit Windows
+    /// sets it up, in System32 (SysWOW64's cmd for a 32-bit one, through
+    /// its redirector); a Windows 95 program keeps OTW's `SYSTEM` one. One
+    /// given a Windows 95 program's block has Windows 95's replaced; one it
+    /// set itself stays.
+    #[test]
+    fn a_programs_comspec_is_the_one_its_windows_names() {
+        let kinds = [(false, false, COMSPEC_95.1), (false, true, COMSPEC_NT.1), (true, false, COMSPEC_NT.1)];
+        for (x64, needs_nt, comspec) in kinds {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().needs_nt = needs_nt;
+            assert_eq!(get(&ctx, "ComSpec").as_deref(), Some(comspec), "64-bit {x64}, NT {needs_nt}");
+            assert_eq!(get(&ctx, "COMSPEC").as_deref(), Some(comspec));
+        }
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        assert!(block(&ctx).contains(&"ComSpec=C:\\WINDOWS\\system32\\cmd.exe".to_string()), "named as Windows names it");
+        // Given a Windows 95 program's block.
+        let windows_95 = block(&ApiContext::default());
+        assert!(windows_95.contains(&"COMSPEC=C:\\WINDOWS\\SYSTEM\\CMD.EXE".to_string()));
+        for x64 in [false, true] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().needs_nt = !x64;
+            set_all(&mut ctx.shared.borrow_mut().env, &windows_95);
+            assert_eq!(get(&ctx, "COMSPEC").as_deref(), Some(COMSPEC_NT.1), "64-bit {x64}");
+        }
+        // A command interpreter of the parent's own choosing stays.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().needs_nt = true;
+        set_all(&mut ctx.shared.borrow_mut().env, &["COMSPEC=C:\\TOOLS\\4NT.EXE".to_string()]);
+        assert_eq!(get(&ctx, "ComSpec").as_deref(), Some("C:\\TOOLS\\4NT.EXE"));
     }
 
     #[test]

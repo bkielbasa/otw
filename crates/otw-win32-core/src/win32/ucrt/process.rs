@@ -151,8 +151,17 @@ fn has_extension(name: &[u8]) -> bool {
     name.rsplit(|&b| b == b'\\' || b == b'/').next().is_some_and(|file| file.contains(&b'.'))
 }
 
+/// Whether `guest` names a file, as CreateProcess would find it: through
+/// the caller's file system redirector (a 32-bit program's System32 is
+/// SysWOW64), and a file in the 64-bit System32 in `SYSTEM`, OTW's 64-bit
+/// system folder (`%ComSpec%`, `C:\WINDOWS\system32\cmd.exe`, #659).
 fn is_file(ctx: &ApiContext, guest: &[u8]) -> bool {
-    crt::host_path(&crt::absolute(ctx, guest)).is_some_and(|host| host.is_file())
+    let found = |path: &[u8]| crt::resolve(ctx, path, crate::win32::security::FileOp::Read).is_ok_and(|host| host.is_file());
+    if found(guest) {
+        return true;
+    }
+    let path = crt::Paths::of(ctx).absolute(guest);
+    crt::system32_in_system(&path).is_some_and(|system| found(&system))
 }
 
 /// `name` (or `name` with each extension, when it has none) as a file:
@@ -793,10 +802,40 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "system", &[command]), 7);
         let started = launched();
         assert_eq!(started.len(), 1);
+        // (A 64-bit program: %ComSpec% is System32's cmd, #659, which is
+        // OTW's SYSTEM one.)
         assert!(started[0].path.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM\\CMD.EXE"), "{}", started[0].path);
-        assert_eq!(started[0].command_line, "C:\\WINDOWS\\SYSTEM\\CMD.EXE /c echo hi there");
+        assert_eq!(started[0].command_line, "C:\\WINDOWS\\system32\\cmd.exe /c echo hi there");
         assert!(started[0].options.inherit, "the child inherits the handles (the console and standard handles)");
         assert_eq!(started[0].options.std_handles, None, "its standard handles are its parent's");
+    }
+
+    /// #659: a 32-bit program under WOW64 is told `ComSpec` is System32's
+    /// cmd; `system` finds it through its file system redirector, in
+    /// SysWOW64, and starts it by that name (CreateProcess's redirector
+    /// takes it there too), not OTW's SYSTEM one, its 64-bit System32.
+    #[test]
+    fn a_wow64_programs_system_finds_its_comspec_in_syswow64() {
+        let _parent = parent("comspec-wow64", seven);
+        let root = crate::win32::crt::drive_root();
+        std::fs::create_dir_all(root.join("WINDOWS/SysWOW64")).unwrap();
+        std::fs::write(root.join("WINDOWS/SysWOW64/cmd.exe"), b"MZ").unwrap();
+        let (ctx, _) = crate::win32::nt6::testing::x86();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.needs_nt = true;
+            shared.pid = kobj::with(|k| k.new_pid(0, false));
+            shared.launcher = LauncherSlot(Some(std::rc::Rc::new(Programs(seven))));
+        }
+        assert_eq!(crate::win32::env::get(&ctx, "ComSpec").as_deref(), Some("C:\\WINDOWS\\system32\\cmd.exe"));
+        assert_eq!(comspec(&ctx).as_deref(), Some(b"C:\\WINDOWS\\system32\\cmd.exe".as_slice()));
+        // A 64-bit program finds the same name in SYSTEM, its System32.
+        let (x64, _) = x64();
+        assert_eq!(comspec(&x64).as_deref(), Some(b"C:\\WINDOWS\\system32\\cmd.exe".as_slice()));
+        std::fs::remove_file(root.join("WINDOWS/SYSTEM/CMD.EXE")).unwrap();
+        assert_ne!(comspec(&x64).as_deref(), Some(b"C:\\WINDOWS\\system32\\cmd.exe".as_slice()), "not there");
+        // (The WOW64 program still finds SysWOW64's.)
+        assert_eq!(comspec(&ctx).as_deref(), Some(b"C:\\WINDOWS\\system32\\cmd.exe".as_slice()));
     }
 
     #[test]
@@ -804,7 +843,7 @@ mod tests {
         let (ctx, mut m) = parent("wsystem", seven);
         let command = wtext(&mut m, 0x1000, "dir \u{e9}");
         assert_eq!(call(&ctx, &mut m, "_wsystem", &[command]), 7);
-        assert!(launched()[0].command_line.starts_with("C:\\WINDOWS\\SYSTEM\\CMD.EXE /c dir "), "{}", launched()[0].command_line);
+        assert!(launched()[0].command_line.starts_with("C:\\WINDOWS\\system32\\cmd.exe /c dir "), "{}", launched()[0].command_line);
     }
 
     #[test]
@@ -929,7 +968,7 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "_spawnvp", &[P_WAIT, batch, args]), 7);
         let started = launched();
         assert!(started[0].path.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM\\CMD.EXE"), "{}", started[0].path);
-        assert!(started[0].command_line.starts_with("C:\\WINDOWS\\SYSTEM\\CMD.EXE /c "), "{}", started[0].command_line);
+        assert!(started[0].command_line.starts_with("C:\\WINDOWS\\system32\\cmd.exe /c "), "{}", started[0].command_line);
         assert!(started[0].command_line.to_ascii_lowercase().ends_with("\\bin\\run.bat x"), "{}", started[0].command_line);
     }
 
@@ -1034,7 +1073,7 @@ mod tests {
         let stream = call(&ctx, &mut m, "_popen", &[command, mode]);
         assert_ne!(stream, 0);
         let started = launched();
-        assert_eq!(started[0].command_line, "C:\\WINDOWS\\SYSTEM\\CMD.EXE /c dir /b");
+        assert_eq!(started[0].command_line, "C:\\WINDOWS\\system32\\cmd.exe /c dir /b");
         let handles = started[0].options.std_handles.expect("its standard handles are given");
         assert!(handles[1] != 0 && handles[0] == 0 && handles[2] == 0, "output on the pipe, input and error the console's: {handles:?}");
         assert_eq!(call(&ctx, &mut m, "fgets", &[0x5000, 64, stream]), 0x5000);

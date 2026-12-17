@@ -722,6 +722,12 @@ pub fn for_shell_execute(ctx: &crate::win32::ApiContext, verb: &[u8], file: &[u8
     let verb = String::from_utf8_lossy(verb).to_ascii_lowercase();
     let verb = if verb.is_empty() || verb == "runas" { "open".to_string() } else { verb };
     match open_command(&text, &verb, &String::from_utf8_lossy(parameters), &hkcu) {
+        // A batch file runs in the caller's command interpreter, its
+        // `%ComSpec%` (#659: a 32-bit program's is SysWOW64's cmd).
+        Some((program, arguments)) if program == COMSPEC && is_batch(&text) => {
+            let shell = crate::win32::env::get(ctx, "ComSpec").filter(|shell| !shell.trim().is_empty()).unwrap_or(program);
+            (crate::win32::unicode::string_to_ansi(&shell), arguments.into_bytes())
+        }
         Some((program, arguments)) => (program.into_bytes(), arguments.into_bytes()),
         None => (file.to_vec(), parameters.to_vec()),
     }
@@ -880,6 +886,21 @@ mod tests {
         assert!(open_command("C:\\RUN.BAT", "edit", "", HKCU).is_none_or(|(program, _)| program != COMSPEC));
         class(MACHINE, "batfile", "\"C:\\Tools\\editor.exe\" \"%1\"");
         assert_eq!(open_command("C:\\RUN.BAT", "open", "", HKCU).unwrap().0, "C:\\Tools\\editor.exe");
+        // #659: a program's ShellExecute runs it in its own %ComSpec%: a
+        // program for Windows NT's is System32's cmd (SysWOW64's for a
+        // 32-bit one, through its redirector), a Windows 95 program's
+        // OTW's SYSTEM one.
+        class(MACHINE, "batfile", "\"%1\" %*");
+        for (x64, needs_nt, shell) in [(false, false, COMSPEC), (false, true, "C:\\WINDOWS\\system32\\cmd.exe"), (true, false, "C:\\WINDOWS\\system32\\cmd.exe")] {
+            let ctx = crate::win32::ApiContext::default();
+            ctx.shared.borrow_mut().x64 = x64;
+            ctx.shared.borrow_mut().needs_nt = needs_nt;
+            let (program, arguments) = for_shell_execute(&ctx, b"open", b"C:\\RUN.BAT", b"x");
+            assert_eq!((program.as_slice(), arguments.as_slice()), (shell.as_bytes(), b"/c \"\"C:\\RUN.BAT\" x\"".as_slice()), "64-bit {x64}, NT {needs_nt}");
+        }
+        let ctx = crate::win32::ApiContext::default();
+        crate::win32::env::set(&ctx, "COMSPEC", Some("C:\\TOOLS\\4DOS.COM"));
+        assert_eq!(for_shell_execute(&ctx, b"", b"C:\\RUN.BAT", b"").0, b"C:\\TOOLS\\4DOS.COM");
     }
 
     #[test]

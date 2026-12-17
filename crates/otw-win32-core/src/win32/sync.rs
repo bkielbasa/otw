@@ -5747,6 +5747,32 @@ mod tests {
         }
     }
 
+    /// #659: `%ComSpec%` started by CreateProcess is the command prompt of
+    /// the caller's kind: SysWOW64's 32-bit one (a WOW64 process) for a
+    /// 32-bit program for Windows NT, through its file system redirector;
+    /// System32's x86-64 one for a 64-bit program; the 32-bit one told
+    /// Windows 95 for a Windows 95 program.
+    #[test]
+    fn comspec_starts_the_command_prompt_of_the_callers_kind() {
+        let _drive = crate::win32::crt::TestDir::drive("comspec-kind");
+        crate::win32::crt::prepare_drive();
+        for (x64, needs_nt, folder, is64, nt) in [
+            (false, true, "C:\\WINDOWS\\SYSWOW64\\CMD.EXE", false, true),
+            (true, false, "C:\\WINDOWS\\SYSTEM\\CMD.EXE", true, true),
+            (false, false, "C:\\WINDOWS\\SYSTEM\\CMD.EXE", false, false),
+        ] {
+            let ctx = context(x64, needs_nt);
+            let line = crate::win32::env::expand(&ctx, "%ComSpec% /c exit 3");
+            let path = program_path(&ctx, b"", line.as_bytes()).expect("found");
+            assert_eq!(String::from_utf8_lossy(&path).to_ascii_uppercase(), folder, "{line} (64-bit {x64})");
+            let by_nt = { let shared = ctx.shared.borrow(); shared.x64 || shared.needs_nt };
+            let bytes = crate::win32::spawn::builtin_program_for(&path, line.as_bytes(), b"C:\\", by_nt).expect("built in");
+            let image = crate::kernel::pe::PeImage::parse(bytes).unwrap();
+            assert_eq!(image.is64, is64, "{line}");
+            assert_eq!(image.is64 || crate::win32::unicode::needs_nt(&image), nt, "{line}");
+        }
+    }
+
     #[test]
     fn x64_threads_start_in_base_thread_init_thunk() {
         // #115: BaseThreadInitThunk(FALSE, start, parameter) in RCX, RDX,

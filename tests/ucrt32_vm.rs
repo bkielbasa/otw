@@ -5,7 +5,8 @@
 //! the 32-bit convention makes its own: doubles on the x87 stack, doubles
 //! and 64-bit integers in two stack slots, a 32-bit `va_list`, callbacks
 //! into the program, errno per thread from a failed open, and a registered
-//! wait's callback on a thread of its own (#237). Each failed
+//! wait's callback on a thread of its own (#237), and `system` running the
+//! command prompt `%ComSpec%` names, the 32-bit one in SysWOW64 (#659). Each failed
 //! check is a bit of its exit code and a line of its output.
 
 use std::fs;

@@ -9,7 +9,9 @@
  * returned on the x87 stack, doubles and 64-bit integers taking two stack
  * slots, `va_list` with 4-byte slots, callbacks into the program (start-up
  * initialisers, atexit, qsort), errno per thread from a failed open, and
- * RegisterWaitForSingleObject's callback on a thread of its own (#237).
+ * RegisterWaitForSingleObject's callback on a thread of its own (#237),
+ * and system() starting the command prompt %ComSpec% names: the 32-bit one,
+ * through the redirector (#659).
  */
 #include <errno.h>
 #include <math.h>
@@ -163,6 +165,13 @@ int main(void) {
     } else {
         check(21, 0, "RegisterWaitForSingleObject with a timeout");
     }
+
+    /* %ComSpec% (#659): 64-bit Windows names System32's cmd, which a 32-bit
+     * program's file system redirector makes SysWOW64's, the 32-bit one;
+     * system() runs that, which says it runs on x86. */
+    const char *comspec = getenv("ComSpec");
+    check(23, comspec && _stricmp(comspec, "C:\\WINDOWS\\system32\\cmd.exe") == 0, "ComSpec is System32's cmd");
+    check(24, system("if %PROCESSOR_ARCHITECTURE%==x86 exit 32") == 32, "system() starts the 32-bit command prompt");
 
     atexit(at_exit);
     printf("ucrt32 done: %d\n", failed);
