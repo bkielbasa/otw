@@ -509,6 +509,12 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         let dark = (838..850).flat_map(|x| (top..bottom).map(move |y| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x60)).count();
         assert!(dark >= 3, "an arrow in {top}..{bottom}: {dark} dark pixels");
     }
+    // #645: the edit has the focus after the clicks; the border drawn round
+    // the up-down is the edit's own, in the colour it has now (the
+    // accent, as the edit's left side and top), not a grey of its own.
+    let edge = at(774, 334);
+    assert_eq!((at(851, 334), at(844, 322), at(844, 345)), (edge, edge, edge), "the up-down wears the edit's border: {edge:06x}");
+    assert_eq!(at(800, 322), edge, "the edit's top");
     let _ = fs::remove_dir_all(&drive);
 }
 

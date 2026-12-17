@@ -975,6 +975,29 @@ pub fn track_mouse_event(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u32
     1
 }
 
+/// A control's client edge (WS_EX_CLIENTEDGE): its outer and inner
+/// line. In a themed program (comctl32 6) the theme's field border, in
+/// the accent while the control has the focus, as a themed Windows draws
+/// edit boxes' and lists' borders; else a grey line and the window
+/// colour. An up-down beside an edit draws its buddy's (#645).
+pub fn client_edge_colours(shared: &SharedState, hwnd: u32) -> (u32, u32) {
+    let classic = (0x7A7A7A, sys_color(5));
+    let Some(window) = shared.gui.window(hwnd) else { return classic };
+    if !shared.uxtheme.themed {
+        return classic;
+    }
+    use crate::win32::uxtheme::look::{field, Field};
+    let state = if window.disabled {
+        Field::Disabled
+    } else if shared.gui.focus_hwnd == hwnd {
+        Field::Focused
+    } else {
+        Field::Normal
+    };
+    let look = field(state);
+    (look.border.unwrap_or(classic.0), look.fill.unwrap_or(classic.1))
+}
+
 /// Draw the non-client area: frame, caption, menu bar, edges and scroll bars.
 pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     let Some(window) = shared.gui.window(hwnd).cloned() else {
@@ -1017,21 +1040,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
         // The program draws its own frame.
         return;
     }
-    // A control's client edge in a themed program (comctl32 6): the
-    // theme's field border, in the accent while the control has the
-    // focus (as a themed Windows draws edit boxes' and lists' borders).
-    let themed_edge = shared.uxtheme.themed.then(|| {
-        use crate::win32::uxtheme::look::{field, Field};
-        let state = if window.disabled {
-            Field::Disabled
-        } else if shared.gui.focus_hwnd == hwnd {
-            Field::Focused
-        } else {
-            Field::Normal
-        };
-        let look = field(state);
-        (look.border.unwrap_or(0x7A7A7A), look.fill.unwrap_or(sys_color(5)))
-    });
+    let themed_edge = shared.uxtheme.themed.then(|| client_edge_colours(shared, hwnd));
     with_painter(shared, hwnd, false, |p| {
         let (w, h) = (window.width, window.height);
         let frame = frame_width(window.style, window.ex_style);

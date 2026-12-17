@@ -7122,6 +7122,60 @@ mod tests {
         }
     }
 
+    /// #645: beside an edit (UDS_ALIGNRIGHT) the up-down draws the
+    /// edit's border round itself in the edit's colours as they are: in
+    /// a themed program the accent while the edit has the focus, the
+    /// theme's line when it has not; the edit's field inside, so the two
+    /// look like one control. The edit's focus coming or going redraws
+    /// it, with or without UDS_ARROWKEYS; without it Up on the edit does
+    /// not step. Classic: the grey line either way. Both layouts.
+    #[test]
+    fn an_up_down_beside_an_edit_wears_the_edits_border() {
+        use crate::win32::uxtheme::look;
+        for ptr_size in [4, 8] {
+            for themed in [true, false] {
+                let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+                user::destroy_window(&ctx, &mut program, list);
+                ctx.shared.borrow_mut().uxtheme.themed = themed;
+                let params = user::CreateParams { class: "Edit".into(), ex_style: 0x200, style: 0x5000_0000, parent: PARENT, x: 10, y: 10, width: 100, height: 24, menu: 1, ..Default::default() };
+                let edit = user::create_window(&ctx, &mut program, params);
+                let params = user::CreateParams { class: "Button".into(), style: 0x5000_0000, parent: PARENT, x: 10, y: 60, width: 60, height: 24, menu: 3, ..Default::default() };
+                let button = user::create_window(&ctx, &mut program, params);
+                let params = user::CreateParams { class: "msctls_updown32".into(), style: 0x5000_0000 | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ALIGNRIGHT, parent: PARENT, x: 120, y: 10, width: 16, height: 24, menu: 2, ..Default::default() };
+                let ud = user::create_window(&ctx, &mut program, params);
+                assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), edit, "{ptr_size}");
+                send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 10);
+                send(&ctx, &mut program, ud, UDM_SETPOS32, 0, 5);
+                let (w, h) = ctx.shared.borrow().gui.window(ud).map(|w| (w.width, w.height)).unwrap();
+                let draw = |program: &mut Program| {
+                    crate::win32::updown::updown_proc(&ctx, program, ud, 0x000F, 0, 0);
+                    (list_pixel(&ctx, ud, w - 1, h / 2), list_pixel(&ctx, ud, w / 2, 0), list_pixel(&ctx, ud, w - 2, h / 2), list_pixel(&ctx, ud, 1, h / 2))
+                };
+                let dirty = || !ctx.shared.borrow().gui.window(ud).unwrap().update.is_empty();
+                user::set_focus(&ctx, &mut program, button);
+                draw(&mut program);
+                user::set_focus(&ctx, &mut program, edit);
+                assert!(dirty(), "{ptr_size} {themed}: the edit's focus redraws it");
+                let (side, top, inner, spacer) = draw(&mut program);
+                let field = if themed { look::FIELD } else { crate::win32::gdi::sys_color(5) };
+                if themed {
+                    assert_eq!((side, top), (crate::win32::theme::ACCENT, crate::win32::theme::ACCENT), "{ptr_size}: focused, the accent");
+                } else {
+                    assert_eq!((side, top), (0x7A7A7A, 0x7A7A7A), "{ptr_size}: classic");
+                }
+                assert_eq!((inner, spacer), (field, field), "{ptr_size} {themed}: the edit's field");
+                user::set_focus(&ctx, &mut program, button);
+                assert!(dirty(), "{ptr_size} {themed}: and its losing it");
+                let (side, top, _, _) = draw(&mut program);
+                let line = if themed { look::LINE } else { 0x7A7A7A };
+                assert_eq!((side, top), (line, line), "{ptr_size} {themed}: not focused");
+                // No UDS_ARROWKEYS: Up on the edit is the edit's.
+                send(&ctx, &mut program, edit, 0x0100, 0x26, 0);
+                assert_eq!(text_of(&ctx, &mut program, edit), "5", "{ptr_size}");
+            }
+        }
+    }
+
     /// #635: UDS_SETBUDDYINT counts as it was at creation (Wine's
     /// test_UDS_SETBUDDYINT): given later, the buddy shows nothing; taken
     /// away later, it still does. UDM_SETBUDDY to another window shrinks

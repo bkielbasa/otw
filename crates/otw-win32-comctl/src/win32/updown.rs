@@ -535,7 +535,9 @@ pub fn set_buddy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, budd
             BuddyType::Other
         };
         with_updown(ctx, hwnd, |u| u.buddy_type = kind);
-        if style & UDS_ARROWKEYS != 0 && thunk != 0 {
+        // Always: the buddy's focus redraws the border drawn round the
+        // control (#645); its keys are taken only with UDS_ARROWKEYS.
+        if thunk != 0 {
             crate::win32::commctrl::set_subclass(ctx, buddy, thunk, 1, u64::from(hwnd));
         }
         let Some((bx, by, bw, bh)) = ctx.shared.borrow().gui.window(buddy).map(|w| (w.x, w.y, w.width, w.height)) else { return old };
@@ -573,20 +575,29 @@ pub fn set_buddy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, budd
     old
 }
 
-/// The buddy's subclass (UDS_ARROWKEYS): Up and Down step the control
-/// `owner` (and go no further), the wheel too; the rest on to the buddy.
+/// The buddy's subclass: with UDS_ARROWKEYS Up and Down step the control
+/// `owner` (and go no further), the wheel too; the buddy's focus or
+/// enabled state changing redraws the control beside it (its border is
+/// drawn in the buddy's colours, #645); the rest on to the buddy.
 pub fn buddy_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32, owner: u32) -> u32 {
     if is_updown(ctx, owner) {
+        let arrow_keys = with_updown(ctx, owner, |u| u.style & UDS_ARROWKEYS != 0);
         match msg {
+            // WM_SETFOCUS, WM_KILLFOCUS, WM_ENABLE.
+            0x0007 | 0x0008 | 0x000A => {
+                if with_updown(ctx, owner, |u| has_buddy_border(u)) {
+                    invalidate(ctx, owner);
+                }
+            }
             // WM_KEYDOWN.
-            0x0100 => {
+            0x0100 if arrow_keys => {
                 key_pressed(ctx, memory, owner, wparam);
                 if wparam == VK_UP || wparam == VK_DOWN {
                     return 0;
                 }
             }
             // WM_MOUSEWHEEL.
-            0x020A => {
+            0x020A if arrow_keys => {
                 mouse_wheel(ctx, memory, owner, wparam);
             }
             _ => {}
@@ -908,11 +919,11 @@ fn point(lparam: u32) -> (i32, i32) {
 
 /// A light blue: an arrow under the pointer (UDS_HOTTRACK).
 const HOT: u32 = 0xE5F1FB;
-/// The edit's border colour (`Painter::sunken`).
-const FIELD_EDGE: u32 = 0x7A7A7A;
-
 /// Paint the two arrow buttons (pressed, lit with UDS_HOTTRACK, grey when
-/// disabled) and, beside an edit buddy, the buddy's border around them.
+/// disabled) and, beside an edit buddy, the buddy's border around them in
+/// the buddy's own colours as they are now (the accent while it has the
+/// focus in a themed program, #645), its field inside, so the two look
+/// like one control.
 fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
@@ -922,17 +933,23 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let disabled = !enabled(ctx, hwnd);
     {
         let mut shared = ctx.shared.borrow_mut();
+        let (edge, field) = user::client_edge_colours(&shared, ud.buddy);
         user::with_painter(&mut shared, hwnd, true, |p| {
-            p.fill(Rect::new(0, 0, size.0, size.1), sys_color(15));
             if has_buddy_border(&ud) {
-                // The buddy's border along the top, bottom and outer side.
-                p.hline(0, size.0, 0, FIELD_EDGE);
-                p.hline(0, size.0, size.1 - 1, FIELD_EDGE);
-                if ud.style & UDS_ALIGNLEFT != 0 {
-                    p.vline(0, 0, size.1, FIELD_EDGE);
-                } else {
-                    p.vline(size.0 - 1, 0, size.1, FIELD_EDGE);
+                // The buddy's field, and its border's two lines along the
+                // top, bottom and outer side.
+                p.fill(Rect::new(0, 0, size.0, size.1), field);
+                for (inset, colour) in [(0, edge), (1, field)] {
+                    p.hline(0, size.0, inset, colour);
+                    p.hline(0, size.0, size.1 - 1 - inset, colour);
+                    if ud.style & UDS_ALIGNLEFT != 0 {
+                        p.vline(inset, inset, size.1 - inset, colour);
+                    } else {
+                        p.vline(size.0 - 1 - inset, inset, size.1 - inset, colour);
+                    }
                 }
+            } else {
+                p.fill(Rect::new(0, 0, size.0, size.1), sys_color(15));
             }
             for arrow in [INCR, DECR] {
                 let r = arrow_rect(&ud, buddy, size, arrow);
