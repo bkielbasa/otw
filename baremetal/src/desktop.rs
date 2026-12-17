@@ -939,8 +939,15 @@ impl Desktop {
         let copies = &mut self.copies;
         let kept = &mut self.kept;
         let mut shots: Vec<Shot> = Vec::new();
+        // The front program's active window covers the screen (a game, a
+        // video, a presentation): do not disturb may come on (#499). The
+        // front program is the last (the list is back to front), unless
+        // the shell has the foreground.
+        let (screen_w, screen_h) = (frame.width, frame.height);
+        let mut front_full = false;
         if !hidden {
             let running = RUNNING.lock().unwrap();
+            let front = if self.shell_focused { None } else { running.0.iter().filter(|r| on_screen(r)).last().map(|r| r.id) };
             for r in running.0.iter().filter(|r| on_screen(r)) {
                 let Some(shared) = look_state(r, Look::Compose) else {
                     // Its lock is busy (#563): as the last frame showed it,
@@ -959,6 +966,15 @@ impl Desktop {
                     continue;
                 };
                 let view = otw_vm::win32::published::View::of(&shared.gui, r.background);
+                if front == Some(r.id) {
+                    front_full = shared
+                        .gui
+                        .windows
+                        .iter()
+                        .find(|w| w.hwnd == shared.gui.active_hwnd && w.visible && !w.minimized && w.style & WS_CHILD == 0)
+                        .and_then(|w| shared.gdi.surfaces.get(&w.hwnd).map(|s| (w.x, w.y, s.width, s.height)))
+                        .is_some_and(|(x, y, w, h)| x <= 0 && y <= 0 && x + w >= screen_w && y + h >= screen_h);
+                }
                 let its_tasks: Vec<Task> = otw_vm::win32::user::taskbar_windows(&shared.gui)
                     .map(|w| {
                         let label = if shared.procs.heartbeat.hung(w.thread, now) { format!("{} (Not responding)", w.title) } else { w.title.clone() };
@@ -1045,6 +1061,7 @@ impl Desktop {
         let covered: Vec<(i32, i32, i32, i32)> = drawn.iter().chain(&ghosted).map(|r| (r.left, r.top, r.right, r.bottom)).collect();
         copy_uncovered(frame, &self.background, &covered);
         let t3 = apic::now_us();
+        self.shell.set_full_screen(front_full && !hidden);
         self.shell.paint(&mut self.frame, Layer::Foreground, &tasks);
         self.shell.paint(&mut self.frame, Layer::Top, &tasks);
         self.tasks = tasks;
