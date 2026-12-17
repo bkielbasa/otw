@@ -30,6 +30,11 @@ pub const MIN_SIZE: (i32, i32) = (620, 420);
 /// The width of the list of sections.
 const NAV: i32 = 200;
 const NAV_ROW: i32 = 30;
+/// The shortest a row of the list gets (its 16-pixel icon and a margin)
+/// when the window is too short for every section at [`NAV_ROW`].
+const NAV_ROW_MIN: i32 = 20;
+/// Above the first row of the list, and below the last.
+const NAV_PAD: i32 = 12;
 const BUTTON_H: i32 = 23;
 
 /// A page of the Settings window.
@@ -241,12 +246,23 @@ impl Window {
         Rect::new(r.left + 3, r.top + 3 + CAPTION, r.left + 3 + NAV, r.bottom - 3)
     }
 
+    /// How far apart the list's rows are: [`NAV_ROW`], or less when the
+    /// window is too short for every section (#598: at [`MIN_SIZE`] the
+    /// last of 13 rows ran past the bottom border, and a click there
+    /// missed), down to [`NAV_ROW_MIN`].
+    fn nav_pitch(&self) -> i32 {
+        let count = self.sections.len().max(1) as i32;
+        let room = self.nav_rect().height() - 2 * NAV_PAD;
+        (room / count).clamp(NAV_ROW_MIN, NAV_ROW)
+    }
+
     /// Section `section`'s row in the list (when the list has it).
     pub fn nav_row(&self, section: Section) -> Option<Rect> {
         let index = self.sections.iter().position(|&s| s == section)?;
         let nav = self.nav_rect();
-        let top = nav.top + 12 + index as i32 * NAV_ROW;
-        Some(Rect::new(nav.left + 8, top, nav.right - 8, top + NAV_ROW - 2))
+        let pitch = self.nav_pitch();
+        let top = nav.top + NAV_PAD + index as i32 * pitch;
+        Some(Rect::new(nav.left + 8, top, nav.right - 8, top + pitch - 2))
     }
 
     /// Where the chosen section's page is.
@@ -997,6 +1013,32 @@ mod tests {
         let (x, y) = center(window.caption_rect());
         assert_eq!(window.hit(x, y), Some(Hit::Caption));
         assert_eq!(window.hit(window.rect.right + 5, window.rect.top + 5), None);
+    }
+
+    #[test]
+    fn every_section_is_in_the_list_at_the_smallest_size() {
+        // #598: at MIN_SIZE the last row (About) ran past the bottom
+        // border and a click on it missed. Rows get shorter instead, at
+        // the smallest size and on a 640x480 screen; at full size they
+        // keep their height.
+        let full = Window::new(SECTIONS.to_vec(), Section::About, (1024, 768));
+        let row = full.nav_row(Section::About).unwrap();
+        assert_eq!(row.height(), NAV_ROW - 2);
+        let mut smallest = Window::new(SECTIONS.to_vec(), Section::About, (1024, 768));
+        smallest.set_rect(Rect::sized(100, 100, MIN_SIZE.0, MIN_SIZE.1));
+        let small_screen = Window::new(SECTIONS.to_vec(), Section::About, (640, 480));
+        for window in [&full, &smallest, &small_screen] {
+            let nav = window.nav_rect();
+            let mut last_bottom = nav.top;
+            for &section in SECTIONS {
+                let r = window.nav_row(section).unwrap();
+                assert!(r.top >= last_bottom && r.bottom <= nav.bottom - 4 && r.left >= nav.left && r.right <= nav.right, "{section:?} {r:?} in {nav:?}");
+                assert!(r.height() >= 16, "room for its icon");
+                last_bottom = r.bottom;
+                let (x, y) = center(r);
+                assert_eq!(window.hit(x, y), Some(Hit::Nav(section)));
+            }
+        }
     }
 
     #[test]
