@@ -34,6 +34,12 @@ impl DhcpHold {
         self.settings_applied = true;
     }
 
+    /// Whether the saved settings are known (applied): before, a card
+    /// sends nothing, a DHCPINFORM (#638) included.
+    pub fn settings_known(&self) -> bool {
+        self.settings_applied
+    }
+
     /// Whether the DHCP client runs (and sends its requests) now.
     pub fn runs(&self) -> bool {
         self.settings_applied && self.automatic
@@ -63,8 +69,10 @@ mod tests {
     #[test]
     fn a_card_set_to_dhcp_asks_once_its_settings_are_known() {
         let mut hold = DhcpHold::new();
+        assert!(!hold.settings_known(), "no DHCPINFORM either (#638)");
         hold.settings_applied();
         assert!(hold.runs());
+        assert!(hold.settings_known());
     }
 
     #[test]

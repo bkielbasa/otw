@@ -311,10 +311,10 @@ pub fn dns_suffix() -> String {
 
 /// The proxy auto-config script's address a DHCP server handed out
 /// (option 252), the first card's that has one: what WPAD asks before DNS
-/// (#528). Windows asks DHCP for it with each lease (and, with an address
-/// set by hand, with a DHCPINFORM, which OTW does not send).
+/// (#528). As Windows, the kernel asks DHCP for it with each lease and,
+/// with an address set by hand, with a DHCPINFORM (#638).
 pub fn dhcp_wpad() -> Option<String> {
-    cards().into_iter().filter(|c| c.dhcp && c.address.is_some()).find_map(|c| c.wpad)
+    cards().into_iter().filter(|c| c.address.is_some()).find_map(|c| c.wpad)
 }
 
 /// Whether `name` can be a computer's name.
@@ -440,6 +440,7 @@ pub mod tests {
             sent: 80,
             dhcp_domain: None,
             wpad: None,
+            dhcp_options: Vec::new(),
         }
     }
 
@@ -582,10 +583,13 @@ pub mod tests {
         // A suffix set by hand wins over the lease's.
         save(&guid(&leased.mac), &Settings { config: CardConfig::automatic(), suffix: "own.example".into() });
         assert_eq!(dns_suffix(), "own.example");
-        // No lease (unplugged, or set by hand): no script from DHCP.
+        // No address (unplugged): no script from DHCP.
         set_test_cards(Some(vec![CardStatus { address: None, ..leased.clone() }]));
         assert_eq!(dhcp_wpad(), None);
-        set_test_cards(Some(vec![CardStatus { dhcp: false, ..leased }]));
+        // Set by hand: the script its DHCPINFORM learnt (#638), if any.
+        set_test_cards(Some(vec![CardStatus { dhcp: false, ..leased.clone() }]));
+        assert_eq!(dhcp_wpad().as_deref(), Some("http://10.0.2.2:8080/wpad.dat"));
+        set_test_cards(Some(vec![CardStatus { dhcp: false, wpad: None, ..leased }]));
         assert_eq!(dhcp_wpad(), None);
     }
 }

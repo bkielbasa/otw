@@ -12,7 +12,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 
-use otw_vm::platform::netcard::{self, CardConfig, CardStatus};
+use otw_vm::platform::netcard::{self, CardConfig, CardStatus, InformStep, Informer};
 use otw_vm::platform::{NetError, NetFilter as Filter, Network, SocketId};
 use otw_vm::win32::firewall::frames::FrameFilter;
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
@@ -140,6 +140,16 @@ struct Stack {
     /// (option 252, #528).
     dhcp_domain: Option<alloc::string::String>,
     wpad: Option<alloc::string::String>,
+    /// Every option of the server's last answer (the lease's ACK, or the
+    /// ACK to a DHCPINFORM), as sent: what DhcpRequestParams gives (#637).
+    dhcp_options: Vec<(u8, Vec<u8>)>,
+    /// With an address set by hand: when to ask the network's options
+    /// with a DHCPINFORM (#638), and the socket on port 68 waiting for the
+    /// answer.
+    informer: Informer,
+    inform_socket: Option<SocketHandle>,
+    /// The computer's name, for DHCP's host name option.
+    host_name: Option<alloc::string::String>,
     entries: BTreeMap<SocketId, Entry>,
     next_id: SocketId,
     next_port: u16,
@@ -165,24 +175,26 @@ impl Stack {
         let event = match polled {
             Some(dhcpv4::Event::Configured(config)) => {
                 // The options past smoltcp's own, from the packet it kept.
-                let (mut domain, mut wpad) = (None, None);
+                let mut options: Vec<(u8, Vec<u8>)> = Vec::new();
                 if let Some(packet) = &config.packet {
                     for option in packet.options() {
-                        match option.kind {
-                            netcard::OPTION_DOMAIN_NAME => domain = netcard::dhcp_text(option.data),
-                            netcard::OPTION_WPAD => wpad = netcard::dhcp_wpad(option.data),
-                            _ => {}
+                        match options.iter_mut().find(|(code, _)| *code == option.kind) {
+                            Some((_, data)) => data.extend_from_slice(option.data),
+                            None => options.push((option.kind, option.data.to_vec())),
                         }
                     }
                 }
-                Some(Some((config.address, config.router, config.dns_servers.iter().copied().collect::<Vec<_>>(), config.server.identifier, domain, wpad)))
+                options.retain(|(code, _)| *code != 53);
+                Some(Some((config.address, config.router, config.dns_servers.iter().copied().collect::<Vec<_>>(), config.server.identifier, options)))
             }
             Some(dhcpv4::Event::Deconfigured) => Some(None),
             None => None,
         };
         // A lease counts only while the addresses come from DHCP.
         match event.filter(|_| self.config.dhcp) {
-            Some(Some((address, router, dns_servers, server, domain, wpad))) => {
+            Some(Some((address, router, dns_servers, server, options))) => {
+                let (domain, wpad) = Self::named_options(&options);
+                self.dhcp_options = options;
                 // Renewals come here too (the packet is kept): said once.
                 let renewed = self.address == Some(address.address()) && self.dhcp_dns == dns_servers && self.dhcp_domain == domain && self.wpad == wpad;
                 self.dhcp_dns = dns_servers.clone();
@@ -207,11 +219,11 @@ impl Stack {
             Some(None) => {
                 self.set_addresses(None, None);
                 self.dhcp_server = None;
-                self.dhcp_domain = None;
-                self.wpad = None;
+                self.forget_options();
             }
             None => {}
         }
+        self.inform();
         if self.address.is_none() && apic::now_us() / 5_000_000 != self.reported {
             self.reported = apic::now_us() / 5_000_000;
             let (received, sent) = self.card.nic.counters();
@@ -229,6 +241,100 @@ impl Stack {
                 true
             }
         });
+    }
+
+    /// The domain name (15) and WPAD's script (252) among a server's
+    /// options.
+    fn named_options(options: &[(u8, Vec<u8>)]) -> (Option<alloc::string::String>, Option<alloc::string::String>) {
+        let find = |code: u8| options.iter().find(|(c, _)| *c == code).map(|(_, data)| data.as_slice());
+        (find(netcard::OPTION_DOMAIN_NAME).and_then(netcard::dhcp_text), find(netcard::OPTION_WPAD).and_then(netcard::dhcp_wpad))
+    }
+
+    /// The options a server gave go (another network, another way of
+    /// setting the address).
+    fn forget_options(&mut self) {
+        self.dhcp_domain = None;
+        self.wpad = None;
+        self.dhcp_options.clear();
+    }
+
+    /// With an address set by hand, the network's options by DHCPINFORM
+    /// (#638): sent once the saved settings are applied and the cable is
+    /// in, again on another address, router or link, retried while
+    /// unanswered; the ACK's options are kept as a lease's are.
+    fn inform(&mut self) {
+        let network = match self.address {
+            Some(address) if !self.config.dhcp && self.hold.settings_known() && self.card.nic.link_up() => Some((address, self.gateway)),
+            _ => None,
+        };
+        let seed = (apic::now_us() ^ crate::arch::rdtsc()) as u32;
+        match self.informer.step(apic::now_us(), network, seed) {
+            InformStep::Wait => {}
+            InformStep::Forget => {
+                self.close_inform();
+                if !self.config.dhcp {
+                    self.forget_options();
+                }
+            }
+            InformStep::GiveUp => {
+                self.close_inform();
+                crate::log!("OTW kernel: network: no answer to DHCPINFORM (the network's options stay unknown)");
+            }
+            InformStep::Send(xid) => {
+                let Some((address, _)) = network else { return };
+                let handle = match self.inform_socket {
+                    Some(handle) => handle,
+                    None => {
+                        let mut socket = udp::Socket::new(
+                            udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 4], alloc::vec![0; 4 * 1536]),
+                            udp::PacketBuffer::new(alloc::vec![udp::PacketMetadata::EMPTY; 2], alloc::vec![0; 2 * 1536]),
+                        );
+                        if socket.bind(netcard::DHCP_CLIENT_PORT).is_err() {
+                            return;
+                        }
+                        let handle = self.sockets.add(socket);
+                        self.inform_socket = Some(handle);
+                        handle
+                    }
+                };
+                let packet = netcard::inform_packet(self.card.nic.mac(), address, xid, self.host_name.as_deref());
+                let to = IpEndpoint::new(IpAddress::Ipv4(Ipv4Addr::BROADCAST), netcard::DHCP_SERVER_PORT);
+                let sent = self.sockets.get_mut::<udp::Socket>(handle).send_slice(&packet, to).is_ok();
+                crate::log!("OTW kernel: network: DHCPINFORM from {} (xid {:#010x}){}", address, xid, if sent { "" } else { ": not sent" });
+            }
+        }
+        // Its answer.
+        let (Some(xid), Some(handle)) = (self.informer.waiting(), self.inform_socket) else { return };
+        let mac = self.card.nic.mac();
+        loop {
+            let (options, from) = {
+                let socket = self.sockets.get_mut::<udp::Socket>(handle);
+                let Ok((data, meta)) = socket.recv() else { return };
+                (netcard::inform_ack(data, xid, mac), meta.endpoint.addr)
+            };
+            let Some(options) = options else { continue };
+            let (domain, wpad) = Self::named_options(&options);
+            crate::log!(
+                "OTW kernel: network: DHCPACK to DHCPINFORM from {} (options {:?}; domain {:?}, proxy auto-config script (option 252) {:?})",
+                from,
+                options.iter().map(|(code, _)| *code).collect::<Vec<_>>(),
+                domain,
+                wpad
+            );
+            self.dhcp_domain = domain;
+            self.wpad = wpad;
+            self.dhcp_options = options;
+            self.informer.answered();
+            self.close_inform();
+            return;
+        }
+    }
+
+    /// The DHCPINFORM's socket goes.
+    fn close_inform(&mut self) {
+        if let Some(handle) = self.inform_socket.take() {
+            self.sockets.remove(handle);
+        }
     }
 
     /// The DHCP client, wherever it is.
@@ -289,6 +395,11 @@ impl Stack {
     fn configure(&mut self, config: &CardConfig) {
         let was_dhcp = self.config.dhcp;
         self.config = config.clone();
+        if config.dhcp != was_dhcp {
+            // The lease's options, or those a DHCPINFORM learnt, were for
+            // the other way.
+            self.forget_options();
+        }
         self.hold.set_automatic(config.dhcp);
         if config.dhcp {
             if !was_dhcp {
@@ -325,8 +436,9 @@ impl Stack {
             gateway: self.gateway,
             dns: self.dns_servers.clone(),
             dhcp_server: self.dhcp_server,
-            dhcp_domain: self.dhcp_domain.clone().filter(|_| self.config.dhcp),
-            wpad: self.wpad.clone().filter(|_| self.config.dhcp),
+            dhcp_domain: self.dhcp_domain.clone(),
+            wpad: self.wpad.clone(),
+            dhcp_options: self.dhcp_options.clone(),
             received,
             sent,
         }
@@ -441,6 +553,10 @@ pub fn init(devices: &[crate::pci::Device]) -> bool {
         dhcp_server: None,
         dhcp_domain: None,
         wpad: None,
+        dhcp_options: Vec::new(),
+        informer: Informer::new(),
+        inform_socket: None,
+        host_name: None,
         entries: BTreeMap::new(),
         next_id: 0,
         next_port: 49152 + (apic::now_us() % 10000) as u16,
@@ -843,11 +959,14 @@ impl Network for Net {
     }
 
     fn set_host_name(&self, name: &str) {
-        // DHCP's host name option (12), with every request from now on.
+        // DHCP's host name option (12), with every request from now on
+        // (and a DHCPINFORM's, #638).
+        let host: alloc::string::String = name.into();
         let name: &'static [u8] = Box::leak(name.as_bytes().to_vec().into_boxed_slice());
         let options: &'static [DhcpOption<'static>] = Box::leak(alloc::vec![DhcpOption { kind: 12, data: name }].into_boxed_slice());
         if let Some(stack) = STACK.lock().as_mut() {
             stack.dhcp_socket().set_outgoing_options(options);
+            stack.host_name = Some(host);
         }
     }
 
