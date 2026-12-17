@@ -10,6 +10,11 @@
 //! changed (HDN_ITEMCHANGING, which the parent may refuse, and
 //! HDN_ITEMCHANGED)), in the parent's character set: always Unicode to a
 //! list view, which hands them on to its own parent (`comctl32`).
+//!
+//! Its filter row and checkboxes (#608), and what Vista added (#619): a
+//! split item's drop-down part (HDF_SPLITBUTTON, HDN_DROPDOWN), the
+//! overflow button (HDS_OVERFLOW, HDN_OVERFLOWCLICK) and a keyboard focus
+//! (HDM_SETFOCUSEDITEM, HDN_ITEMKEYDOWN).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -104,6 +109,10 @@ pub const HDF_OWNERDRAW: u32 = 0x8000;
 /// A checkbox before the title (with HDS_CHECKBOXES), ticked (#608).
 pub const HDF_CHECKBOX: u32 = 0x40;
 pub const HDF_CHECKED: u32 = 0x80;
+/// A drop-down part at the item's right (HDN_DROPDOWN, #619).
+pub const HDF_SPLITBUTTON: u32 = 0x0100_0000;
+/// HDITEM.state: the item has the keyboard focus (#619).
+pub const HDIS_FOCUSED: u32 = 0x1;
 
 /// HDITEM.type: what an item's filter is (#608), and that it has none.
 pub const HDFT_ISSTRING: u32 = 0;
@@ -122,6 +131,9 @@ pub const HDS_FILTERBAR: u32 = 0x100;
 /// HDF_CHECKBOX items show their checkbox (#608).
 pub const HDS_CHECKBOXES: u32 = 0x400;
 pub const HDS_NOSIZING: u32 = 0x800;
+/// An overflow button at the right when the items do not fit
+/// (HDN_OVERFLOWCLICK, #619).
+pub const HDS_OVERFLOW: u32 = 0x1000;
 
 /// HDHITTESTINFO's flags.
 pub const HHT_NOWHERE: u32 = 0x1;
@@ -135,6 +147,8 @@ pub const HHT_BELOW: u32 = 0x200;
 pub const HHT_TORIGHT: u32 = 0x400;
 pub const HHT_TOLEFT: u32 = 0x800;
 pub const HHT_ONITEMSTATEICON: u32 = 0x1000;
+pub const HHT_ONDROPDOWN: u32 = 0x2000;
+pub const HHT_ONOVERFLOW: u32 = 0x4000;
 
 /// The messages (HDM_FIRST 0x1200).
 pub const HDM_GETITEMCOUNT: u32 = 0x1200;
@@ -159,6 +173,12 @@ pub const HDM_GETBITMAPMARGIN: u32 = 0x1215;
 pub const HDM_SETFILTERCHANGETIMEOUT: u32 = 0x1216;
 pub const HDM_EDITFILTER: u32 = 0x1217;
 pub const HDM_CLEARFILTER: u32 = 0x1218;
+/// The drop-down and overflow buttons' rectangles, the keyboard focus
+/// (#619).
+pub const HDM_GETITEMDROPDOWNRECT: u32 = 0x1219;
+pub const HDM_GETOVERFLOWRECT: u32 = 0x121A;
+pub const HDM_GETFOCUSEDITEM: u32 = 0x121B;
+pub const HDM_SETFOCUSEDITEM: u32 = 0x121C;
 const CCM_SETUNICODEFORMAT: u32 = 0x2005;
 const CCM_GETUNICODEFORMAT: u32 = 0x2006;
 const CCM_SETVERSION: u32 = 0x2007;
@@ -184,6 +204,12 @@ pub const HDN_FILTERBTNCLICK: u32 = -313i32 as u32;
 pub const HDN_BEGINFILTEREDIT: u32 = -314i32 as u32;
 pub const HDN_ENDFILTEREDIT: u32 = -315i32 as u32;
 pub const HDN_ITEMSTATEICONCLICK: u32 = -316i32 as u32;
+/// A key pressed on the focused item (iButton: its virtual key), a
+/// drop-down part clicked, the overflow button clicked (iItem: the first
+/// item not shown whole) (#619).
+pub const HDN_ITEMKEYDOWN: u32 = -317i32 as u32;
+pub const HDN_DROPDOWN: u32 = -318i32 as u32;
+pub const HDN_OVERFLOWCLICK: u32 = -319i32 as u32;
 /// Custom drawing (#607): NM_CUSTOMDRAW's stages and answers.
 pub const NM_CUSTOMDRAW: u32 = -12i32 as u32;
 pub const CDDS_PREPAINT: u32 = 0x1;
@@ -227,6 +253,17 @@ const ARROW: i32 = 7;
 /// How far a title is dragged before it moves (SM_CXDRAG).
 const DRAG_DISTANCE: i32 = 4;
 const VK_ESCAPE: u32 = 0x1B;
+const VK_SPACE: u32 = 0x20;
+const VK_END: u32 = 0x23;
+const VK_HOME: u32 = 0x24;
+const VK_LEFT: u32 = 0x25;
+const VK_RIGHT: u32 = 0x27;
+/// A split item's drop-down part, at its right, and the room its
+/// divider keeps right of it (#619).
+pub const DROPDOWN: i32 = 16;
+const DROPDOWN_DIVIDER: i32 = 3;
+/// The overflow button's width, at the header's right (#619).
+pub const OVERFLOW: i32 = 16;
 /// A filter's button: its width at the right of its cell (#608).
 pub const FILTER_BUTTON: i32 = 16;
 /// A checkbox's size, and its room before the title (#608).
@@ -297,9 +334,28 @@ impl Filter {
         }
     }
 
+    /// A date typed as yyyy-mm-dd (or with '/' or '.'): a SYSTEMTIME's
+    /// eight words, its day of the week counted (#619).
+    pub fn parse_date(text: &str) -> Option<[u16; 8]> {
+        let parts: Vec<&str> = text.split(['-', '/', '.']).collect();
+        let [year, month, day] = parts.as_slice() else { return None };
+        let (year, month, day) = (year.trim().parse::<u16>().ok()?, month.trim().parse::<u16>().ok()?, day.trim().parse::<u16>().ok()?);
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        if !(1601..=30827).contains(&year) || !(1..=12).contains(&month) || day == 0 || day > days[month as usize - 1] {
+            return None;
+        }
+        // Sakamoto's day of the week: 0 is Sunday, as SYSTEMTIME has it.
+        const T: [u32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+        let y = u32::from(year) - u32::from(month < 3);
+        let weekday = (y + y / 4 - y / 100 + y / 400 + T[month as usize - 1] + u32::from(day)) % 7;
+        Some([year, month, weekday as u16, day, 0, 0, 0, 0])
+    }
+
     /// The filter typed as `text`: a string's text, a number (its
     /// digits, an optional sign); none when empty or not a number. A date
-    /// is kept as it is (it is not typed).
+    /// (yyyy-mm-dd, #619): none when empty, kept as it was while it is
+    /// not a whole date yet.
     pub fn typed(&self, text: &[u8]) -> Filter {
         let kind = self.kind & !HDFT_HASNOVALUE;
         let trimmed = core::str::from_utf8(text).unwrap_or("").trim();
@@ -308,7 +364,11 @@ impl Filter {
                 Ok(number) => Filter { kind, number, ..Filter::default() },
                 Err(_) => Filter { kind: kind | HDFT_HASNOVALUE, ..Filter::default() },
             },
-            HDFT_ISDATE => self.clone(),
+            HDFT_ISDATE if trimmed.is_empty() => Filter { kind: kind | HDFT_HASNOVALUE, ..Filter::default() },
+            HDFT_ISDATE => match Filter::parse_date(trimmed) {
+                Some(date) => Filter { kind, date, ..Filter::default() },
+                None => self.clone(),
+            },
             _ if text.is_empty() => Filter { kind: kind | HDFT_HASNOVALUE, ..Filter::default() },
             _ => Filter { kind, text: text.to_vec(), ..Filter::default() },
         }
@@ -361,6 +421,10 @@ pub struct Header {
     pub filter_timeout: Option<u32>,
     /// The filter being typed (#608).
     pub filter_edit: Option<FilterEdit>,
+    /// The item with the keyboard focus (HDM_SETFOCUSEDITEM, #619).
+    pub focus: usize,
+    /// The item under the pointer: its drop-down part shown (#619).
+    pub hot: Option<usize>,
 }
 
 impl Header {
@@ -384,6 +448,9 @@ impl Header {
             return false;
         }
         self.items.remove(index);
+        if self.focus >= self.items.len() {
+            self.focus = self.items.len().saturating_sub(1);
+        }
         self.order.retain(|&slot| slot != index);
         for slot in &mut self.order {
             if *slot > index {
@@ -471,13 +538,51 @@ impl Header {
         (HHT_NOWHERE, -1)
     }
 
+    /// The items' width together.
+    pub fn total_width(&self) -> i32 {
+        self.items.iter().map(|item| item.width.max(0)).sum()
+    }
+
+    /// An HDF_SPLITBUTTON item's drop-down part (#619): the right of its
+    /// title, `title_height` high.
+    pub fn dropdown_rect(&self, index: usize, title_height: i32) -> Option<Rect> {
+        let item = self.items.get(index)?;
+        if item.fmt & HDF_SPLITBUTTON == 0 {
+            return None;
+        }
+        let rect = self.rects(title_height)[index];
+        Some(Rect::new((rect.right - DROPDOWN).max(rect.left), 0, rect.right, title_height))
+    }
+
+    /// The overflow button (HDS_OVERFLOW, #619): at the right of a
+    /// header `width` wide when the items do not fit in it.
+    pub fn overflow_rect(&self, width: i32, title_height: i32) -> Option<Rect> {
+        (self.total_width() > width).then(|| Rect::new((width - OVERFLOW).max(0), 0, width, title_height))
+    }
+
+    /// The first item left to right not shown whole left of `left` (the
+    /// overflow button's): HDN_OVERFLOWCLICK's iItem (#619).
+    pub fn first_hidden(&self, left: i32) -> Option<usize> {
+        let rects = self.rects(0);
+        self.order.iter().copied().find(|&index| rects[index].right > left)
+    }
+
     /// `hit` in a header whose filter row starts at `bar` (HDS_FILTERBAR)
     /// and which shows `checkboxes` (HDS_CHECKBOXES) (#608): in the
     /// filter row, an item's filter (HHT_ONFILTER) or its button at the
     /// cell's right (HHT_ONFILTERBUTTON); on an HDF_CHECKBOX title's
-    /// checkbox, HHT_ONITEMSTATEICON.
-    pub fn hit_in(&self, x: i32, y: i32, size: (i32, i32), bar: Option<i32>, checkboxes: bool) -> (u32, i32) {
+    /// checkbox, HHT_ONITEMSTATEICON. With `overflow` (HDS_OVERFLOW) its
+    /// button when shown is HHT_ONOVERFLOW, and an HDF_SPLITBUTTON item's
+    /// drop-down part HHT_ONDROPDOWN, its divider a few pixels at its
+    /// right (#619).
+    pub fn hit_in(&self, x: i32, y: i32, size: (i32, i32), bar: Option<i32>, checkboxes: bool, overflow: bool) -> (u32, i32) {
         let rects = self.rects(size.1);
+        let title_height = bar.unwrap_or(size.1);
+        if overflow && y >= 0 && y < title_height {
+            if self.overflow_rect(size.0, title_height).is_some_and(|button| button.contains(x, y)) {
+                return (HHT_ONOVERFLOW, -1);
+            }
+        }
         if let Some(top) = bar {
             if y >= top && y < size.1 && x >= 0 && x < size.0 {
                 return match self.order.iter().find(|&&i| x >= rects[i].left && x < rects[i].right) {
@@ -488,6 +593,14 @@ impl Header {
             }
         }
         let (flags, item) = self.hit(x, y, size);
+        if flags & (HHT_ONHEADER | HHT_ONDIVIDER | HHT_ONDIVOPEN) != 0 && item >= 0 && y < title_height {
+            let rect = rects[item as usize];
+            if let Some(part) = self.dropdown_rect(item as usize, title_height) {
+                if x >= rect.left && part.contains(x, y) && x < rect.right - DROPDOWN_DIVIDER {
+                    return (HHT_ONDROPDOWN, item);
+                }
+            }
+        }
         if flags == HHT_ONHEADER && checkboxes && self.items[item as usize].fmt & HDF_CHECKBOX != 0 {
             let rect = rects[item as usize];
             let title = Rect::new(rect.left, rect.top, rect.right, bar.unwrap_or(rect.bottom));
@@ -556,8 +669,89 @@ fn bar_top(ctx: &ApiContext, hwnd: u32) -> Option<i32> {
 /// counted (#608).
 fn hit_at(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, i32) {
     let size = client_size(ctx, hwnd);
-    let (bar, checkboxes) = (bar_top(ctx, hwnd), style_of(ctx, hwnd) & HDS_CHECKBOXES != 0);
-    with_header(ctx, hwnd, |h| h.hit_in(x, y, size, bar, checkboxes))
+    let style = style_of(ctx, hwnd);
+    let bar = bar_top(ctx, hwnd);
+    with_header(ctx, hwnd, |h| h.hit_in(x, y, size, bar, style & HDS_CHECKBOXES != 0, style & HDS_OVERFLOW != 0))
+}
+
+/// The overflow button if it is shown (HDS_OVERFLOW and the items do not
+/// fit), in the header's client (#619).
+fn overflow_button(ctx: &ApiContext, hwnd: u32) -> Option<Rect> {
+    if style_of(ctx, hwnd) & HDS_OVERFLOW == 0 {
+        return None;
+    }
+    let size = client_size(ctx, hwnd);
+    let title_height = bar_top(ctx, hwnd).unwrap_or(size.1);
+    with_header(ctx, hwnd, |h| h.overflow_rect(size.0, title_height))
+}
+
+/// HDN_ITEMSTATEICONCLICK for item `index` (its format in an HDITEM,
+/// #608): a checkbox clicked, or Space on the focused item (#619).
+fn state_icon_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) {
+    let fmt = with_header(ctx, hwnd, |h| h.items[index].fmt);
+    notify_with(ctx, memory, hwnd, HDN_ITEMSTATEICONCLICK, index as i32, 0, |memory, block| {
+        let hditem = block + NMHEADER.size(memory.ptr_size() == 8);
+        let view = View::new(memory, &HDITEM, hditem);
+        view.set(memory, HDI_F_MASK, HDI_FORMAT);
+        view.set(memory, HDI_F_FMT, fmt);
+        Some(hditem)
+    });
+}
+
+/// A key on the header with the focus (#619): the parent told
+/// (HDN_ITEMKEYDOWN, the focused item, the key in iButton); Left, Right,
+/// Home and End move the focus along the items left to right, Space
+/// clicks the focused item's checkbox (HDS_CHECKBOXES), Escape stops a
+/// drag.
+fn key_down(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, key: u32) {
+    if key == VK_ESCAPE {
+        stop_drag(ctx, memory, hwnd);
+        let _ = release_capture(ctx, memory, hwnd);
+    }
+    let Some((focus, order)) = with_header(ctx, hwnd, |h| (!h.items.is_empty()).then(|| (h.focus.min(h.items.len() - 1), h.order.clone()))) else { return };
+    notify(ctx, memory, hwnd, HDN_ITEMKEYDOWN, focus as i32, key, None);
+    // The parent may have closed its window there (Escape).
+    if ctx.shared.borrow().gui.window(hwnd).is_none() {
+        return;
+    }
+    let place = order.iter().position(|&i| i == focus).unwrap_or(0);
+    let to = match key {
+        VK_LEFT => Some(place.saturating_sub(1)),
+        VK_RIGHT => Some((place + 1).min(order.len() - 1)),
+        VK_HOME => Some(0),
+        VK_END => Some(order.len() - 1),
+        _ => None,
+    };
+    if let Some(to) = to {
+        if order[to] != focus {
+            with_header(ctx, hwnd, |h| h.focus = order[to]);
+            invalidate(ctx, hwnd);
+        }
+    }
+    let checkbox = style_of(ctx, hwnd) & HDS_CHECKBOXES != 0 && with_header(ctx, hwnd, |h| h.items[focus].fmt & HDF_CHECKBOX != 0);
+    if key == VK_SPACE && checkbox {
+        state_icon_click(ctx, memory, hwnd, focus);
+    }
+}
+
+/// The pointer over the header at (x, y) (None: gone): the item it is
+/// over is hot, its drop-down part shown (HDF_SPLITBUTTON, #619); the
+/// header is told when the pointer leaves (WM_MOUSELEAVE).
+fn track_hot(ctx: &ApiContext, hwnd: u32, at: Option<(i32, i32)>) {
+    let size = client_size(ctx, hwnd);
+    let title_height = bar_top(ctx, hwnd).unwrap_or(size.1);
+    let (old, new, split) = with_header(ctx, hwnd, |h| {
+        let rects = h.rects(title_height);
+        let new = at.and_then(|(x, y)| h.order.iter().copied().find(|&i| rects[i].contains(x, y)));
+        let split = [h.hot, new].iter().flatten().any(|&i| h.items.get(i).is_some_and(|item| item.fmt & HDF_SPLITBUTTON != 0));
+        (core::mem::replace(&mut h.hot, new), new, split)
+    });
+    if new.is_some() {
+        ctx.shared.borrow_mut().gui.mouse_leave = hwnd;
+    }
+    if old != new && split {
+        invalidate(ctx, hwnd);
+    }
 }
 
 /// Whether the header tells its parent in Unicode: always to a list view
@@ -889,6 +1083,9 @@ pub fn set_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
         if change.mask & HDI_ORDER != 0 {
             h.move_to(index, change.order.max(0) as usize);
         }
+        if change.mask & HDI_STATE != 0 && change.state & HDIS_FOCUSED != 0 {
+            h.focus = index;
+        }
         true
     });
     if !changed {
@@ -930,8 +1127,10 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 return 0;
             }
             // A callback's text or image: asked of the parent (#607).
-            let item = display_item(ctx, memory, hwnd, wparam as usize);
-            let order = with_header(ctx, hwnd, |h| h.order_of(wparam as usize).unwrap_or(0));
+            let mut item = display_item(ctx, memory, hwnd, wparam as usize);
+            let (order, focused) = with_header(ctx, hwnd, |h| (h.order_of(wparam as usize).unwrap_or(0), h.focus == wparam as usize));
+            // HDIS_FOCUSED: the item with the keyboard focus (#619).
+            item.state = (item.state & !HDIS_FOCUSED) | if focused { HDIS_FOCUSED } else { 0 };
             get_item(memory, lparam, &item, order, msg == HDM_GETITEMW);
             1
         }
@@ -1022,15 +1221,21 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         CCM_SETVERSION => with_header(ctx, hwnd, |h| core::mem::replace(&mut h.version, wparam)),
         CCM_GETVERSION => with_header(ctx, hwnd, |h| h.version),
         // HDM_SETFILTERCHANGETIMEOUT: how long after a key a filter
-        // being typed changes; the old one (#608).
-        HDM_SETFILTERCHANGETIMEOUT => with_header(ctx, hwnd, |h| h.filter_timeout.replace(lparam).unwrap_or(FILTER_TIMEOUT)),
+        // being typed changes; the old one (#608), whatever MSDN says
+        // (the index of the filter), as Windows answers Wine's tests: 0
+        // changes nothing, a negative one is kept (#619).
+        HDM_SETFILTERCHANGETIMEOUT => with_header(ctx, hwnd, |h| {
+            let old = h.filter_timeout.unwrap_or(FILTER_TIMEOUT);
+            if lparam != 0 {
+                h.filter_timeout = Some(lparam);
+            }
+            old
+        }),
         // HDM_EDITFILTER: a filter being typed ends (its text dropped
-        // when lParam says), item wParam's is edited.
+        // when lParam says), item wParam's is edited; TRUE when it is, as
+        // on Windows even without HDS_FILTERBAR (Wine's tests, #619).
         HDM_EDITFILTER => {
             end_filter_edit(ctx, memory, hwnd, lparam == 0);
-            if style_of(ctx, hwnd) & HDS_FILTERBAR == 0 {
-                return 0;
-            }
             u32::from(begin_filter_edit(ctx, memory, hwnd, wparam as usize) != 0)
         }
         // HDM_CLEARFILTER: item wParam's filter, or all (-1), emptied;
@@ -1057,8 +1262,55 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             notify(ctx, memory, hwnd, HDN_FILTERCHANGE, wparam as i32, 0, None);
             1
         }
-        // The drop-down and focus messages: none.
-        0x1219..=0x12FF => 0,
+        // HDM_GETITEMDROPDOWNRECT: an HDF_SPLITBUTTON item's drop-down
+        // part, in the header's parent's client as MSDN has it (#619).
+        HDM_GETITEMDROPDOWNRECT => {
+            let size = client_size(ctx, hwnd);
+            let title_height = bar_top(ctx, hwnd).unwrap_or(size.1);
+            let Some(part) = with_header(ctx, hwnd, |h| h.dropdown_rect(wparam as usize, title_height)) else { return 0 };
+            if lparam == 0 {
+                return 0;
+            }
+            let (x, y) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (w.x, w.y));
+            let _ = crate::win32::gdi::write_rect(memory, lparam, part.offset(x, y));
+            1
+        }
+        // HDM_GETOVERFLOWRECT: the overflow button when it is shown, in
+        // screen coordinates (#619).
+        HDM_GETOVERFLOWRECT => {
+            let Some(button) = overflow_button(ctx, hwnd) else { return 0 };
+            if lparam == 0 {
+                return 0;
+            }
+            let (ox, oy) = user::client_screen_origin(&ctx.shared.borrow().gui, hwnd);
+            let _ = crate::win32::gdi::write_rect(memory, lparam, button.offset(ox, oy));
+            1
+        }
+        // HDM_GETFOCUSEDITEM, HDM_SETFOCUSEDITEM (lParam): the item with
+        // the keyboard focus (#619).
+        HDM_GETFOCUSEDITEM => with_header(ctx, hwnd, |h| h.focus as u32),
+        HDM_SETFOCUSEDITEM => {
+            let set = with_header(ctx, hwnd, |h| (lparam as usize) < h.items.len() && {
+                h.focus = lparam as usize;
+                true
+            });
+            if set {
+                invalidate(ctx, hwnd);
+            }
+            u32::from(set)
+        }
+        0x121D..=0x12FF => 0,
+        // WM_SETFOCUS, WM_KILLFOCUS: the focused item's rectangle shown
+        // or not (#619).
+        0x0007 | 0x0008 => {
+            invalidate(ctx, hwnd);
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
+        }
+        // WM_MOUSELEAVE: no item hot (#619).
+        0x02A3 => {
+            track_hot(ctx, hwnd, None);
+            0
+        }
         // WM_COMMAND from the filter's edit (#608): typing restarts the
         // timeout; losing the focus ends it, its text kept.
         0x0111 => {
@@ -1068,8 +1320,10 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             }
             match wparam >> 16 {
                 EN_CHANGE => {
+                    // A negative one waits as long as a timer can (as
+                    // SetTimer takes it).
                     let timeout = with_header(ctx, hwnd, |h| h.filter_timeout.unwrap_or(FILTER_TIMEOUT));
-                    filter_timer(ctx, memory, hwnd, Some(timeout));
+                    filter_timer(ctx, memory, hwnd, Some(timeout.min(0x7FFF_FFFF)));
                 }
                 EN_KILLFOCUS => {
                     end_filter_edit(ctx, memory, hwnd, true);
@@ -1099,8 +1353,7 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x0020 if wparam == hwnd && lparam & 0xFFFF == 1 => {
             let (sx, sy) = ctx.shared.borrow().gui.cursor;
             let (ox, oy) = user::client_screen_origin(&ctx.shared.borrow().gui, hwnd);
-            let size = client_size(ctx, hwnd);
-            let (flags, _) = with_header(ctx, hwnd, |h| h.hit(sx - ox, sy - oy, size));
+            let (flags, _) = hit_at(ctx, hwnd, sx - ox, sy - oy);
             let tracking = with_header(ctx, hwnd, |h| matches!(h.drag, Some(Drag::Track { .. })));
             if (tracking || flags & (HHT_ONDIVIDER | HHT_ONDIVOPEN) != 0) && style_of(ctx, hwnd) & HDS_NOSIZING == 0 {
                 let shape = crate::win32::cursor::Shape::from_id(crate::win32::cursor::IDC_SIZEWE);
@@ -1117,22 +1370,28 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             let size = client_size(ctx, hwnd);
             let (flags, item) = hit_at(ctx, hwnd, x, y);
             let style = style_of(ctx, hwnd);
+            // #619: the overflow button: HDN_OVERFLOWCLICK with the first
+            // item not shown whole.
+            if flags == HHT_ONOVERFLOW {
+                let left = overflow_button(ctx, hwnd).map_or(size.0, |b| b.left);
+                let first = with_header(ctx, hwnd, |h| h.first_hidden(left)).map_or(-1, |i| i as i32);
+                notify(ctx, memory, hwnd, HDN_OVERFLOWCLICK, first, 0, None);
+                return 0;
+            }
             if item < 0 {
                 return 0;
             }
             let index = item as usize;
+            // #619: a drop-down part clicked: HDN_DROPDOWN, no click.
+            if flags == HHT_ONDROPDOWN {
+                notify(ctx, memory, hwnd, HDN_DROPDOWN, item, 0, None);
+                return 0;
+            }
             // #608: a checkbox clicked (the parent ticks it), a filter's
             // button clicked (HDN_FILTERBTNCLICK; TRUE: the filter
             // changed), a filter edited in place.
             if flags == HHT_ONITEMSTATEICON {
-                let fmt = with_header(ctx, hwnd, |h| h.items[index].fmt);
-                notify_with(ctx, memory, hwnd, HDN_ITEMSTATEICONCLICK, item, 0, |memory, block| {
-                    let hditem = block + NMHEADER.size(memory.ptr_size() == 8);
-                    let view = View::new(memory, &HDITEM, hditem);
-                    view.set(memory, HDI_F_MASK, HDI_FORMAT);
-                    view.set(memory, HDI_F_FMT, fmt);
-                    Some(hditem)
-                });
+                state_icon_click(ctx, memory, hwnd, index);
                 return 0;
             }
             if flags == HHT_ONFILTERBUTTON {
@@ -1175,6 +1434,7 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x0200 => {
             let (x, y) = point(lparam);
             let size = client_size(ctx, hwnd);
+            track_hot(ctx, hwnd, Some((x, y)));
             match with_header(ctx, hwnd, |h| h.drag) {
                 // HDS_DRAGDROP: a title dragged sideways far enough moves
                 // once the parent agrees (HDN_BEGINDRAG answered FALSE;
@@ -1281,9 +1541,9 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             }
             0
         }
-        0x0100 if wparam == VK_ESCAPE => {
-            stop_drag(ctx, memory, hwnd);
-            let _ = release_capture(ctx, memory, hwnd);
+        // WM_KEYDOWN (#619).
+        0x0100 => {
+            key_down(ctx, memory, hwnd, wparam);
             0
         }
         0x0002 => {
@@ -1381,12 +1641,12 @@ fn take_typed_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
 /// typed, Escape drops it; typing changes the filter after the timeout
 /// (HDM_SETFILTERCHANGETIMEOUT). The edit, or 0.
 pub fn begin_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> u32 {
-    let Some(top) = bar_top(ctx, hwnd) else { return 0 };
     let size = client_size(ctx, hwnd);
+    // Without HDS_FILTERBAR Windows edits it all the same (HDM_EDITFILTER
+    // answers TRUE, Wine's tests): where the row would be (#619).
+    let top = bar_top(ctx, hwnd).unwrap_or(size.1 / 2);
     let Some((rect, filter)) = with_header(ctx, hwnd, |h| h.items.get(index).map(|item| (h.rects(size.1)[index], item.filter.clone()))) else { return 0 };
-    if filter.kind & 0xF == HDFT_ISDATE {
-        return 0;
-    }
+    // A date is typed as yyyy-mm-dd (#619; OTW has no date picker yet).
     let (cell, _) = filter_cells(rect, top, size.1);
     // WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, ES_NUMBER for a number.
     let number = if filter.kind & 0xF == HDFT_ISNUMBER { 0x2000 } else { 0 };
@@ -1686,7 +1946,23 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let mut shared = ctx.shared.borrow_mut();
             user::with_painter(&mut shared, hwnd, true, |p| crate::win32::comctl32::paint_checkbox(p, checkbox_rect(rect), item.fmt & HDF_CHECKED != 0));
         }
-        let title = if checkbox { Rect::new(rect.left + 4 + CHECKBOX, rect.top, rect.right, rect.bottom) } else { rect };
+        let mut title = if checkbox { Rect::new(rect.left + 4 + CHECKBOX, rect.top, rect.right, rect.bottom) } else { rect };
+        // HDF_SPLITBUTTON: the title left of its drop-down part, which is
+        // shown while the item is hot (#619).
+        if let Some(part) = header.dropdown_rect(index, title_height) {
+            title.right = part.left.max(title.left);
+            if header.hot == Some(index) && item.fmt & HDF_OWNERDRAW == 0 {
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| {
+                    p.vline(part.left, part.top + 3, part.bottom - 3, sys_color(16));
+                    p.vline(part.left + 1, part.top + 3, part.bottom - 3, sys_color(20));
+                    let (cx, cy) = (part.left + 1 + part.width() / 2, part.top + part.height() / 2 - 1);
+                    for row in 0..3 {
+                        p.hline(cx - 3 + row, cx + 3 - row, cy + row, sys_color(18));
+                    }
+                });
+            }
+        }
         if item.fmt & HDF_OWNERDRAW != 0 {
             draw_item(ctx, memory, hwnd, hdc, index, rect, down, item.lparam);
         } else {
@@ -1740,6 +2016,37 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             })
             .collect();
         crate::win32::comctl32::draw_texts(ctx, memory, hwnd, hdc, &font, &texts);
+    }
+    // HDS_OVERFLOW: the overflow button over the items that do not fit,
+    // a chevron on it; the focused item's rectangle while the header has
+    // the focus (#619).
+    let overflow = if style & HDS_OVERFLOW != 0 { header.overflow_rect(width, title_height) } else { None };
+    let focus = (ctx.shared.borrow().gui.focus_hwnd == hwnd).then(|| rects.get(header.focus).copied()).flatten();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            if let Some(button) = overflow {
+                p.fill(button, sys_color(15));
+                p.raised_button(button);
+                let (cx, cy) = (button.left + button.width() / 2 - 3, button.top + button.height() / 2);
+                for arrow in [0, 4] {
+                    for i in 0..3 {
+                        p.vline(cx + arrow + i, cy - 2 + i, cy + 3 - i, sys_color(18));
+                    }
+                }
+            }
+            if let Some(rect) = focus {
+                let inner = Rect::new(rect.left + 3, rect.top + 3, rect.right - 3, rect.bottom - 3);
+                for x in (inner.left..inner.right).step_by(2) {
+                    p.pixel(x, inner.top, sys_color(18));
+                    p.pixel(x, inner.bottom - 1, sys_color(18));
+                }
+                for y in (inner.top..inner.bottom).step_by(2) {
+                    p.pixel(inner.left, y, sys_color(18));
+                    p.pixel(inner.right - 1, y, sys_color(18));
+                }
+            }
+        });
     }
     // A title being dragged: a copy of it under the pointer, and a line
     // at the divider where it would drop.

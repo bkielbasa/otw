@@ -4323,6 +4323,11 @@ mod tests {
                     view.set(self, NMHDI_MASK, mask | extra);
                     Seen(code, item, mask as i32, None)
                 }
+                // HDN_ITEMKEYDOWN (#619): the item and the key (iButton).
+                -317 => {
+                    let view = View::new(&self.memory, &crate::win32::header::NMHEADER, lparam);
+                    Seen(code, view.get32(self, crate::win32::header::NMH_ITEM) as i32, view.get32(self, crate::win32::header::NMH_BUTTON) as i32, None)
+                }
                 -399..=-300 => {
                     let view = View::new(&self.memory, &crate::win32::header::NMHEADER, lparam);
                     let item = view.get32(self, crate::win32::header::NMH_ITEM) as i32;
@@ -5643,6 +5648,197 @@ mod tests {
         }
     }
 
+    /// #619: HDM_SETFILTERCHANGETIMEOUT and HDM_EDITFILTER answer as
+    /// Windows does in Wine's tests (dlls/comctl32/tests/header.c,
+    /// test_hdm_filterMessages, on a header without HDS_FILTERBAR): the
+    /// old timeout (1000 at first; 0 changes nothing, -100 is kept),
+    /// not the filter's index MSDN gives; HDM_CLEARFILTER and
+    /// HDM_EDITFILTER TRUE. Both layouts.
+    #[test]
+    fn filter_messages_answer_as_windows_does() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, _, header) = styled_header(ptr_size, 0);
+            let set = |program: &mut Program, wparam: u32, timeout: i32| send(&ctx, program, header, HDM_SETFILTERCHANGETIMEOUT, wparam, timeout as u32) as i32;
+            assert_eq!(set(&mut program, 0, 0), 1000, "{ptr_size}");
+            assert_eq!(set(&mut program, 0, 0), 1000, "0 changes nothing");
+            assert_eq!(set(&mut program, 0, -100), 1000);
+            assert_eq!(set(&mut program, 1, 100), -100, "a negative one kept");
+            assert_eq!(set(&mut program, 1, -100), 100);
+            assert_eq!(set(&mut program, 1, 100), -100);
+            assert_eq!(send(&ctx, &mut program, header, HDM_CLEARFILTER, 0, 1), 1);
+            assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 1, 0), 1, "{ptr_size}");
+            let edit = with_header(&ctx, header, |hd| hd.filter_edit).expect("an edit").hwnd;
+            assert_eq!(ctx.shared.borrow().gui.window(edit).map(|w| w.parent), Some(header), "the header's child");
+        }
+    }
+
+    /// #619: a date filter (HDFT_ISDATE) is edited in place as
+    /// yyyy-mm-dd: Enter takes a whole date (a SYSTEMTIME, its day of the
+    /// week counted, N_FILTERCHANGE), a part typed when the timeout is up
+    /// changes nothing; HDM_GETITEM gives the SYSTEMTIME. Both layouts.
+    #[test]
+    fn a_date_filter_is_typed_as_a_date() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_FILTERBAR);
+            let h = ListFont::of(&ctx, list).header_height();
+            with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISDATE, date: [2026, 12, 4, 17, 0, 0, 0, 0], ..Filter::default() });
+            send(&ctx, &mut program, header, 0x0201, 0, at(50, h + 3));
+            let edit = with_header(&ctx, header, |hd| hd.filter_edit).expect("an edit").hwnd;
+            assert_eq!(ctx.shared.borrow().gui.window(edit).unwrap().text, b"2026-12-17", "{ptr_size}");
+            assert_eq!(program.take(), vec![Seen(N_BEGINFILTEREDIT, 0, -1, None)]);
+            // Half typed, the timeout up: nothing changes.
+            type_into(&ctx, edit, "2027-1");
+            header_proc(&ctx, &mut program, header, 0x0113, 0x4846, 0);
+            assert_eq!(program.take(), vec![], "{ptr_size}");
+            type_into(&ctx, edit, "2027-01-05");
+            send(&ctx, &mut program, edit, 0x0100, 0x0D, 0);
+            assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None), Seen(N_ENDFILTEREDIT, 0, -1, None)], "{ptr_size}");
+            // HDM_GETITEM: the SYSTEMTIME, a Tuesday.
+            let (item, date) = (0x7_1000, 0x7_1100);
+            let hditem = crate::win32::x64::View::new(&program, &HDITEM, item);
+            for (field, value) in [(0, HDI_FILTER), (9, 0), (10, date)] {
+                hditem.set(&mut program, field, value);
+            }
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETITEMW, 0, item), 1);
+            let words: Vec<u16> = program.read_bytes(date, 16).unwrap().chunks(2).map(|w| u16::from_le_bytes([w[0], w[1]])).collect();
+            assert_eq!((hditem.get32(&mut program, 9), words), (HDFT_ISDATE, vec![2027, 1, 2, 5, 0, 0, 0, 0]), "{ptr_size}");
+        }
+    }
+
+    const N_ITEMKEYDOWN: i32 = -317;
+    const N_DROPDOWN: i32 = -318;
+    const N_OVERFLOWCLICK: i32 = -319;
+
+    /// #619: an HDF_SPLITBUTTON item has a drop-down part at its right
+    /// (HDM_GETITEMDROPDOWNRECT, in the header's parent's coordinates;
+    /// FALSE for another item); a hit test finds it (HHT_ONDROPDOWN, its
+    /// divider a few pixels at the right still); a click on it is
+    /// N_DROPDOWN, no title click; it is drawn while the pointer is over
+    /// the item, and not once it leaves (WM_MOUSELEAVE). Both layouts.
+    #[test]
+    fn a_split_items_drop_down_part_is_clicked() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_BUTTONS);
+            let h = ListFont::of(&ctx, list).header_height();
+            with_header(&ctx, header, |hd| hd.items[1].fmt |= HDF_SPLITBUTTON);
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().x = 7;
+            let rect = 0x7_3300;
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETITEMDROPDOWNRECT, 1, rect), 1, "{ptr_size}");
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, rect), Some(crate::win32::gfx::Rect::new(144 + 7, 0, 160 + 7, h)));
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETITEMDROPDOWNRECT, 0, rect), 0, "not a split one");
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().x = 0;
+            assert_eq!(hit_header(&ctx, &mut program, header, 150, 3), (HHT_ONDROPDOWN, 1), "{ptr_size}");
+            assert_eq!(hit_header(&ctx, &mut program, header, 158, 3), (HHT_ONDIVIDER, 1), "its divider");
+            assert_eq!(hit_header(&ctx, &mut program, header, 120, 3), (HHT_ONHEADER, 1));
+            assert_eq!(hit_header(&ctx, &mut program, header, 90, 3), (HHT_ONDIVIDER, 0), "another's divider");
+            send(&ctx, &mut program, header, 0x0201, 0, at(150, 3));
+            send(&ctx, &mut program, header, 0x0202, 0, at(150, 3));
+            assert_eq!(program.take(), vec![Seen(N_DROPDOWN, 1, -1, None)], "{ptr_size}");
+            // Drawn while hot.
+            use crate::win32::gfx::Rect;
+            let arrow = Rect::new(147, 3, 159, h - 3);
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(dark_pixels(&ctx, header, arrow), 0, "{ptr_size}: not hot");
+            send(&ctx, &mut program, header, 0x0200, 0, at(120, 3));
+            assert_eq!(ctx.shared.borrow().gui.mouse_leave, header, "told when the pointer leaves");
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert!(dark_pixels(&ctx, header, arrow) >= 6, "{ptr_size}: the arrow");
+            send(&ctx, &mut program, header, 0x02A3, 0, 0);
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(dark_pixels(&ctx, header, arrow), 0, "{ptr_size}: gone");
+        }
+    }
+
+    /// #619: HDS_OVERFLOW: when the items do not fit, an overflow button
+    /// at the header's right (HDM_GETOVERFLOWRECT, in screen
+    /// coordinates; FALSE while they fit); a hit test finds it
+    /// (HHT_ONOVERFLOW) and a click is N_OVERFLOWCLICK with the first
+    /// item not shown whole. Drawn with a chevron. Both layouts.
+    #[test]
+    fn the_overflow_button_shows_what_does_not_fit() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_OVERFLOW);
+            let h = ListFont::of(&ctx, list).header_height();
+            let rect = 0x7_3300;
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETOVERFLOWRECT, 0, rect), 0, "{ptr_size}: they fit");
+            user::set_window_pos(&ctx, &mut program, header, 0, 0, 0, 120, h, 0x4 | 0x10);
+            program.take();
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETOVERFLOWRECT, 0, rect), 1, "{ptr_size}");
+            let (ox, oy) = user::client_screen_origin(&ctx.shared.borrow().gui, header);
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, rect), Some(crate::win32::gfx::Rect::new(104 + ox, oy, 120 + ox, h + oy)));
+            assert_eq!(hit_header(&ctx, &mut program, header, 110, 3), (HHT_ONOVERFLOW, -1), "{ptr_size}");
+            send(&ctx, &mut program, header, 0x0201, 0, at(110, 3));
+            assert_eq!(program.take(), vec![Seen(N_OVERFLOWCLICK, 1, -1, None)], "{ptr_size}");
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert!(dark_pixels(&ctx, header, crate::win32::gfx::Rect::new(106, 3, 118, h - 3)) >= 10, "{ptr_size}: the chevron");
+            // Without the style: the item there.
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style &= !HDS_OVERFLOW;
+            assert_eq!(hit_header(&ctx, &mut program, header, 110, 3).1, 1);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETOVERFLOWRECT, 0, rect), 0);
+        }
+    }
+
+    /// #619: the header keeps a keyboard focus: HDM_GETFOCUSEDITEM (0 at
+    /// first), HDM_SETFOCUSEDITEM (lParam; FALSE past the items), an
+    /// item's HDIS_FOCUSED (HDI_STATE, got and set). A key with the focus
+    /// is N_ITEMKEYDOWN (the focused item, the key in iButton); Left and
+    /// Right move the focus, Space clicks its checkbox
+    /// (N_ITEMSTATEICONCLICK). A dotted rectangle on the focused item
+    /// while the header has the focus. Both layouts.
+    #[test]
+    fn the_header_keeps_a_keyboard_focus() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_CHECKBOXES);
+            let h = ListFont::of(&ctx, list).header_height();
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETFOCUSEDITEM, 0, 0), 0, "{ptr_size}");
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETFOCUSEDITEM, 0, 1), 1);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETFOCUSEDITEM, 0, 0), 1);
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETFOCUSEDITEM, 0, 5), 0, "no such item");
+            let item = 0x7_1000;
+            let hditem = crate::win32::x64::View::new(&program, &HDITEM, item);
+            let state = |program: &mut Program, index: u32| {
+                hditem.set(program, 0, HDI_STATE);
+                hditem.set(program, 11, 0);
+                send(&ctx, program, header, HDM_GETITEMW, index, item);
+                hditem.get32(program, 11)
+            };
+            assert_eq!((state(&mut program, 0), state(&mut program, 1)), (0, HDIS_FOCUSED), "{ptr_size}");
+            hditem.set(&mut program, 0, HDI_STATE);
+            hditem.set(&mut program, 11, HDIS_FOCUSED);
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETITEMW, 0, item), 1);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETFOCUSEDITEM, 0, 0), 0, "set by HDIS_FOCUSED");
+            program.take();
+            // Keys.
+            ctx.shared.borrow_mut().gui.focus_hwnd = header;
+            send(&ctx, &mut program, header, 0x0100, 0x27, 0);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETFOCUSEDITEM, 0, 0), 1, "{ptr_size}: Right");
+            send(&ctx, &mut program, header, 0x0100, 0x25, 0);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETFOCUSEDITEM, 0, 0), 0, "Left");
+            send(&ctx, &mut program, header, 0x0100, 0x25, 0);
+            assert_eq!(send(&ctx, &mut program, header, HDM_GETFOCUSEDITEM, 0, 0), 0, "the first still");
+            assert_eq!(program.take(), vec![Seen(N_ITEMKEYDOWN, 0, 0x27, None), Seen(N_ITEMKEYDOWN, 1, 0x25, None), Seen(N_ITEMKEYDOWN, 0, 0x25, None)], "{ptr_size}");
+            send(&ctx, &mut program, header, 0x0100, 0x20, 0);
+            assert_eq!(program.take(), vec![Seen(N_ITEMKEYDOWN, 0, 0x20, None)], "no checkbox: nothing more");
+            with_header(&ctx, header, |hd| hd.items[0].fmt |= HDF_CHECKBOX);
+            send(&ctx, &mut program, header, 0x0100, 0x20, 0);
+            assert_eq!(program.take(), vec![Seen(N_ITEMKEYDOWN, 0, 0x20, None), Seen(N_ITEMSTATEICONCLICK, 0, (HDF_STRING | HDF_CHECKBOX) as i32, None)], "{ptr_size}");
+            // The focus rectangle, on the second item's left.
+            with_header(&ctx, header, |hd| hd.items[0].fmt &= !HDF_CHECKBOX);
+            send(&ctx, &mut program, header, HDM_SETFOCUSEDITEM, 0, 1);
+            let line = crate::win32::gfx::Rect::new(103, 3, 104, h - 3);
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert!(dark_pixels(&ctx, header, line) >= 3, "{ptr_size}: the focus rectangle");
+            ctx.shared.borrow_mut().gui.focus_hwnd = 0;
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(dark_pixels(&ctx, header, line), 0, "{ptr_size}: none without the focus");
+        }
+    }
+
     /// #608: a click on a filter edits it in place: an Edit over its cell
     /// with its value and the focus (N_BEGINFILTEREDIT). Typing starts
     /// the timeout, after which the filter changes (N_FILTERCHANGE);
@@ -5694,9 +5890,13 @@ mod tests {
             type_into(&ctx, edit, "12");
             send(&ctx, &mut program, edit, 0x0100, 0x0D, 0);
             assert_eq!(with_header(&ctx, header, |hd| (hd.items[1].filter.kind, hd.items[1].filter.number)), (HDFT_ISNUMBER, 12), "{ptr_size}");
-            // Without HDS_FILTERBAR there is nothing to edit.
+            // Without HDS_FILTERBAR Windows edits it all the same
+            // (#619): TRUE.
             ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style &= !HDS_FILTERBAR;
-            assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 0, 0), 0);
+            program.take();
+            assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 0, 0), 1, "{ptr_size}");
+            assert!(with_header(&ctx, header, |hd| hd.filter_edit).is_some());
+            assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 9, 1), 0, "no such item");
         }
     }
 
@@ -5777,5 +5977,13 @@ mod tests {
         assert_eq!(date.typed(b"x"), date);
         assert_eq!(date.shown(), b"2026-12-17");
         assert_eq!(date.cleared().kind, HDFT_ISDATE | HDFT_HASNOVALUE);
+        // #619: a date typed: a whole one (a Thursday), none when empty,
+        // as it was while half typed or not a date.
+        assert_eq!(date.typed(b"2026-12-17"), date);
+        assert_eq!(date.typed(b"2027/1/5").date, [2027, 1, 2, 5, 0, 0, 0, 0]);
+        assert_eq!(date.typed(b"2024-02-29").date[2], 4);
+        assert_eq!(date.typed(b"2025-02-29"), date, "not a date");
+        assert_eq!(date.typed(b"2027-1"), date, "half typed");
+        assert!(date.typed(b"").has_no_value());
     }
 }
