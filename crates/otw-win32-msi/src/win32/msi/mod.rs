@@ -20,6 +20,7 @@ pub mod testing;
 mod engine_tests;
 pub mod api;
 pub mod msiexec;
+pub mod server;
 
 /// Whether a program's exit code says it failed. Installers end with
 /// Windows Installer's codes, some of which are not failures: the user

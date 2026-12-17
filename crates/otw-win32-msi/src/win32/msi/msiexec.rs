@@ -167,6 +167,10 @@ pub fn package_is64(command_line: &[u8], directory: &[u8]) -> Option<bool> {
 /// code.
 pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
     let rest = after_program(line);
+    // Windows Installer's custom action server (#660).
+    if let Some((id, dll, function)) = super::server::parse(rest) {
+        return api::run_server(ctx, memory, id, &dll, &function);
+    }
     let Some(command) = parse(rest) else {
         crate::win32::controls::message_box(
             ctx,

@@ -24,3 +24,14 @@ wer.dll!WerAddExcludedApplication
 USER32.dll!SetGestureConfig
 WS2_32.dll!WSACreateEvent
 ole32.dll!CoGetCurrentProcess
+
+# LibreOffice 26.8.3's x64 package's DLL custom actions, which run in a
+# 64-bit custom action server (#660), query the package's tables and ask
+# for feature states. OTW does not have these functions yet (#667):
+# MsiDatabaseOpenViewA, MsiViewExecute, MsiViewFetch and
+# MsiGetFeatureStateW. The actions (SelectLanguage, PrepRegUnregDLLs)
+# return 0 anyway, and the install succeeds.
+msi.dll!#31
+msi.dll!#58
+msi.dll!#159
+msi.dll!#160

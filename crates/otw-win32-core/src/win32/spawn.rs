@@ -771,7 +771,15 @@ pub fn builtin_is64(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: b
     }
     let file = String::from_utf8_lossy(path.rsplit(|&b| b == b'\\' || b == b'/').next().unwrap_or(path)).into_owned();
     if X64_BUILTINS.iter().any(|(name, ..)| name.eq_ignore_ascii_case(&file)) {
-        if !by_nt || in_syswow64(path) {
+        if in_syswow64(path) {
+            return false;
+        }
+        // Windows Installer's custom action server for a 64-bit DLL,
+        // whoever installs (#660): System32's, a 64-bit process.
+        if file.eq_ignore_ascii_case("MSIEXEC.EXE") && is_custom_action_server(command_line) {
+            return true;
+        }
+        if !by_nt {
             return false;
         }
         if file.eq_ignore_ascii_case("RUNDLL32.EXE") {
@@ -785,6 +793,19 @@ pub fn builtin_is64(path: &[u8], command_line: &[u8], directory: &[u8], by_nt: b
     }
     let line = crate::win32::unicode::ansi_to_string(command_line);
     crate::win32::regsvr32::dlls_named(&line).iter().any(|dll| dll_is64(dll, directory) == Some(true))
+}
+
+/// Whether msiexec's `command_line` (its program name first) starts it
+/// as Windows Installer's custom action server, `msiexec -Embedding ...`
+/// (`msi::server`, #660).
+pub fn is_custom_action_server(command_line: &[u8]) -> bool {
+    let line = crate::win32::unicode::ansi_to_string(command_line);
+    let line = line.trim_start();
+    let rest = match line.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"').map_or("", |(_, rest)| rest),
+        None => line.split_once(char::is_whitespace).map_or("", |(_, rest)| rest),
+    };
+    rest.split_whitespace().next().is_some_and(|word| word.eq_ignore_ascii_case("-Embedding"))
 }
 
 /// Whether the DLL `dll` (a path relative to `directory`, or a bare name
@@ -2369,6 +2390,31 @@ mod tests {
         for file in ["SC.EXE", "CONHOST.EXE", "SERVICES.EXE"] {
             assert!(!builtin_is64(format!("C:\\WINDOWS\\SYSTEM\\{file}").as_bytes(), b"", b"C:\\", true), "{file}");
         }
+    }
+
+    /// #660: Windows Installer's custom action server (`msiexec
+    /// -Embedding`) is as wide as its folder says, whoever starts it:
+    /// System32's (OTW's SYSTEM) a 64-bit process also for a Windows 95
+    /// msiexec, SysWOW64's a WOW64 one also for a 64-bit msiexec.
+    #[test]
+    fn the_custom_action_servers_width_is_its_folders() {
+        let line = |folder: &str| format!("\"C:\\WINDOWS\\{folder}\\msiexec.exe\" -Embedding 3 \"C:\\WINDOWS\\TEMP\\MSI1.tmp\" Entry");
+        assert!(is_custom_action_server(line("SYSTEM").as_bytes()));
+        assert!(is_custom_action_server(b"msiexec.exe -embedding 3 a b"));
+        assert!(!is_custom_action_server(b"msiexec.exe /i -Embedding.msi"));
+        assert!(!is_custom_action_server(b"-Embedding"));
+        for by_nt in [false, true] {
+            let system = line("SYSTEM");
+            assert!(builtin_is64(b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", system.as_bytes(), b"C:\\", by_nt), "by NT {by_nt}");
+            let program = builtin_program_for(b"C:\\WINDOWS\\SYSTEM\\msiexec.exe", system.as_bytes(), b"C:\\", by_nt).unwrap();
+            assert_eq!(program, stub_program_x64_for("OTW_MsiExec", 2));
+            let wow64 = line("SysWOW64");
+            assert!(!builtin_is64(b"C:\\WINDOWS\\SysWOW64\\msiexec.exe", wow64.as_bytes(), b"C:\\", by_nt));
+            let program = builtin_program_for(b"C:\\WINDOWS\\SysWOW64\\msiexec.exe", wow64.as_bytes(), b"C:\\", by_nt).unwrap();
+            assert_eq!(program, as_wow64_program(builtin_program("MSIEXEC.EXE").unwrap()));
+        }
+        // Another built-in program is not one.
+        assert!(!builtin_is64(b"C:\\WINDOWS\\SYSTEM\\cmd.exe", b"cmd -Embedding 3 a b", b"C:\\", false));
     }
 
     /// #535: System32's rundll32 is as wide as the DLL it is given: a

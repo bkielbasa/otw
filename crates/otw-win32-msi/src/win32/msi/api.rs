@@ -29,6 +29,7 @@ use super::{
     db::Database,
     engine::{self, Message, Session, Step, System},
     products,
+    server::{Reply, Request},
 };
 use crate::{
     kernel::pe::ImportName,
@@ -166,6 +167,9 @@ enum Handle {
     Record(Vec<Field>),
     /// A running install (for DLL custom actions).
     Session(Rc<RefCell<Session>>),
+    /// A running install in another process, for a DLL custom action in
+    /// the custom action server (`server`, #660): by its channel.
+    Remote(u64),
 }
 
 /// The program's external user interface handler.
@@ -718,6 +722,12 @@ impl Job {
                 } else {
                     source.to_string()
                 };
+                // A DLL not as wide as this process: in a custom action
+                // server of its width (#660).
+                let process64 = { let shared = ctx.shared.borrow(); shared.x64 || shared.arm64 };
+                if let Some(dll64) = super::server::other_width(ctx, &path, process64) {
+                    return Err(Some(self.in_server(ctx, action, &path, target, dll64)?));
+                }
                 let module = crate::win32::module::load_library(ctx, memory, &path, 0).map_err(|_| None)?;
                 let entry = crate::win32::module::proc_address(ctx, memory, module, &ImportName::ByName(target.into()), 0).ok_or(None)?;
                 if std::env::var_os("OTW_TRACE_MSI").is_some() {
@@ -760,6 +770,37 @@ impl Job {
             }
             _ => Err(None),
         }
+    }
+
+    /// Run DLL custom action `action` (`dll`'s function `function`) in a
+    /// custom action server as wide as the DLL (`dll64`), answering what
+    /// it asks of the session until it ends: what the function returned,
+    /// or `None` when the server could not start.
+    fn in_server(&mut self, ctx: &ApiContext, action: &str, dll: &str, function: &str, dll64: bool) -> Result<u32, Option<u32>> {
+        let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(None)?;
+        let id = super::server::open();
+        let program = super::server::program(dll64);
+        let line = super::server::command_line(program, id, dll, function);
+        if std::env::var_os("OTW_TRACE_MSI").is_some() {
+            eprintln!("[msi] custom action {action}: {dll}!{function} in a {}-bit custom action server", if dll64 { 64 } else { 32 });
+        }
+        let options = crate::win32::LaunchOptions { environment: Some(crate::win32::env::block(ctx)), ..Default::default() };
+        let pid = match launcher.start(ctx, program.as_bytes(), line.as_bytes(), b"", options) {
+            Ok(pid) => pid,
+            Err(error) => {
+                if std::env::var_os("OTW_TRACE_MSI").is_some() {
+                    eprintln!("[msi] the custom action server did not start: {error}");
+                }
+                super::server::close(id);
+                return Err(None);
+            }
+        };
+        let session = self.session.clone();
+        let code = super::server::serve(ctx, id, || crate::win32::kobj::exit_code(pid), |request| perform(&mut session.borrow_mut(), request));
+        if std::env::var_os("OTW_TRACE_MSI").is_some() {
+            eprintln!("[msi] custom action {action} returned {code}");
+        }
+        Ok(code)
     }
 
     fn done(&mut self, ctx: &ApiContext, code: u32) -> Action {
@@ -1067,6 +1108,39 @@ impl jobs::Steps for Job {
     }
 }
 
+/// The custom action server's call (#660): the function takes the
+/// session's handle and returns the action's result.
+#[derive(Debug)]
+struct ServerCall;
+
+impl jobs::Steps for ServerCall {
+    fn step(&mut self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, result: u32) -> Action {
+        Action::Finish(result)
+    }
+
+    fn finish(self: Box<Self>, _ctx: &ApiContext) {}
+}
+
+/// msiexec as Windows Installer's custom action server (`server`, #660):
+/// load the DLL, call its function with a handle to the session behind
+/// channel `id` (in the process that installs) and return what it
+/// returned; 1603 (ERROR_INSTALL_FAILURE) when it cannot.
+pub fn run_server(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, dll: &str, function: &str) -> u32 {
+    let handle = new_handle(ctx, Handle::Remote(id));
+    let entry = crate::win32::module::load_library(ctx, memory, dll, 0)
+        .ok()
+        .and_then(|module| crate::win32::module::proc_address(ctx, memory, module, &ImportName::ByName(function.into()), 0));
+    let Some(entry) = entry else {
+        if std::env::var_os("OTW_TRACE_MSI").is_some() {
+            eprintln!("[msi] custom action server: {dll}!{function} not found");
+        }
+        return 1603;
+    };
+    let code = jobs::run(ctx, memory, Box::new(ServerCall), Action::Call(entry, vec![handle]));
+    ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.remove(&handle);
+    code
+}
+
 /// A job function's job, started on its arguments.
 pub fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, api: &str, args: &[u32]) -> (Option<jobs::Job>, Action) {
     let started = match api {
@@ -1102,10 +1176,51 @@ fn record_field(ctx: &ApiContext, handle: u32, field: u32) -> Option<Field> {
     }
 }
 
-fn session_of(ctx: &ApiContext, handle: u32) -> Option<Rc<RefCell<Session>>> {
-    match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&handle) {
-        Some(Handle::Session(session)) => Some(session.clone()),
-        _ => None,
+/// Ask the session behind `handle` (in this process, or the installing
+/// one's for a custom action server's handle); `None` for a handle that is
+/// no session.
+fn on_session(ctx: &ApiContext, handle: u32, request: Request) -> Option<Reply> {
+    let remote = match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&handle) {
+        Some(Handle::Session(session)) => Err(session.clone()),
+        Some(Handle::Remote(id)) => Ok(*id),
+        _ => return None,
+    };
+    match remote {
+        Err(session) => Some(perform(&mut session.borrow_mut(), request)),
+        Ok(id) => super::server::ask(ctx, id, request),
+    }
+}
+
+/// What a custom action asks of its session comes to (in the process
+/// that installs).
+pub fn perform(session: &mut Session, request: Request) -> Reply {
+    match request {
+        Request::Property(name) => Reply::Text(session.prop(&name)),
+        Request::SetProperty(name, value) => {
+            session.set_prop(&name, &value);
+            Reply::Number(ERROR_SUCCESS)
+        }
+        // MSIRUNMODE_SCHEDULED (16) and the like are off.
+        Request::Mode(mode) => Reply::Number(u32::from(mode == 3 && session.removing())),
+        Request::TargetPath(folder) => Reply::Text(session.dirs.get(&folder).cloned().unwrap_or_else(|| session.prop(&folder))),
+        Request::Condition(text) => {
+            let lookup = |r: super::cond::Ref<'_>| match r {
+                super::cond::Ref::Property(name) => session.prop(name),
+                _ => String::new(),
+            };
+            Reply::Number(match super::cond::evaluate(&text, &lookup) {
+                Some(true) => 1,
+                Some(false) => 0,
+                None => 3, // MSICONDITION_ERROR
+            })
+        }
+        Request::Format(fields) => Reply::Text(format_fields(&fields, Some(session))),
+        // To the log; errors return IDOK.
+        Request::Message(kind, fields) => {
+            let text = format_fields(&fields, Some(session));
+            session.log.push(text);
+            Reply::Number(u32::from(kind & 0xFF00_0000 == MESSAGE_ERROR))
+        }
     }
 }
 
@@ -1117,26 +1232,38 @@ fn field_text(field: &Field) -> String {
     }
 }
 
+fn record_fields(ctx: &ApiContext, record: u32) -> Option<Vec<Field>> {
+    match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&record) {
+        Some(Handle::Record(fields)) => Some(fields.clone()),
+        _ => None,
+    }
+}
+
 /// MsiFormatRecord: field 0 formatted with the record's fields (and the
 /// session's properties, with a session).
 fn format_record(ctx: &ApiContext, session: u32, record: u32) -> Option<String> {
-    let fields = match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&record) {
-        Some(Handle::Record(fields)) => fields.clone(),
-        _ => return None,
-    };
+    let fields = record_fields(ctx, record)?;
+    match on_session(ctx, session, Request::Format(fields.clone())) {
+        Some(reply) => Some(reply.text()),
+        None => Some(format_fields(&fields, None)),
+    }
+}
+
+/// A record's fields formatted (field 0 the template), with `session`'s
+/// properties.
+fn format_fields(fields: &[Field], session: Option<&Session>) -> String {
     let template = fields.first().map(field_text).unwrap_or_default();
-    let session = session_of(ctx, session);
     let template = if template.is_empty() {
         (1..fields.len()).map(|i| format!("{i}: [{i}] ")).collect()
     } else {
         template
     };
-    Some(super::format::format(&template, &|name: &str| {
+    super::format::format(&template, &|name: &str| {
         if let Ok(index) = name.parse::<usize>() {
             return fields.get(index).map(field_text);
         }
-        session.as_ref().and_then(|s| s.borrow().format(&format!("[{name}]")).into())
-    }))
+        session.map(|s| s.format(&format!("[{name}]")))
+    })
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
@@ -1154,7 +1281,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if known || args[0] == 0 { ERROR_SUCCESS } else { ERROR_INVALID_HANDLE }
         }
         "MsiCloseAllHandles" => {
-            ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.retain(|_, h| matches!(h, Handle::Session(_)));
+            ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.retain(|_, h| matches!(h, Handle::Session(_) | Handle::Remote(_)));
             0
         }
         // At most 65535 fields, as on Windows (NULL past them): the count
@@ -1357,61 +1484,33 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "MsiDetermineApplicablePatchesW" | "MsiDeterminePatchSequenceW" | "MsiSourceListAddSourceExW" => ERROR_SUCCESS,
         // ── A session, for custom actions ──
         // (session, name, buffer, &length)
-        "MsiGetPropertyW" | "MsiGetPropertyA" => match session_of(ctx, args[0]) {
-            Some(session) => {
-                let value = session.borrow().prop(&read_text(memory, args[1], wide));
-                give_text(memory, &value, args[2], args[3], wide)
-            }
+        "MsiGetPropertyW" | "MsiGetPropertyA" => match on_session(ctx, args[0], Request::Property(read_text(memory, args[1], wide))) {
+            Some(value) => give_text(memory, &value.text(), args[2], args[3], wide),
             None => ERROR_INVALID_HANDLE,
         },
-        "MsiSetPropertyW" | "MsiSetPropertyA" => match session_of(ctx, args[0]) {
-            Some(session) => {
-                let (property, value) = (read_text(memory, args[1], wide), read_text(memory, args[2], wide));
-                session.borrow_mut().set_prop(&property, &value);
-                ERROR_SUCCESS
-            }
-            None => ERROR_INVALID_HANDLE,
-        },
-        // (session, mode): MSIRUNMODE_SCHEDULED (16) and the like are off.
-        "MsiGetMode" => match (session_of(ctx, args[0]), args[1]) {
-            (Some(session), 3) => u32::from(session.borrow().removing()),
-            _ => 0,
-        },
+        "MsiSetPropertyW" | "MsiSetPropertyA" => {
+            let (property, value) = (read_text(memory, args[1], wide), read_text(memory, args[2], wide));
+            on_session(ctx, args[0], Request::SetProperty(property, value)).map_or(ERROR_INVALID_HANDLE, |reply| reply.number())
+        }
+        // (session, mode)
+        "MsiGetMode" => on_session(ctx, args[0], Request::Mode(args[1])).map_or(0, |reply| reply.number()),
         "MsiSetMode" => ERROR_SUCCESS,
         "MsiGetLanguage" => 1033,
         "MsiGetActiveDatabase" => 0,
         "MsiDoActionW" => ERROR_SUCCESS,
         // (session, folder, buffer, &length)
-        "MsiGetTargetPathW" | "MsiGetSourcePathW" => match session_of(ctx, args[0]) {
-            Some(session) => {
-                let folder = read_text(memory, args[1], true);
-                let path = session.borrow().dirs.get(&folder).cloned().or_else(|| Some(session.borrow().prop(&folder))).unwrap_or_default();
-                give_text(memory, &path, args[2], args[3], true)
-            }
+        "MsiGetTargetPathW" | "MsiGetSourcePathW" => match on_session(ctx, args[0], Request::TargetPath(read_text(memory, args[1], true))) {
+            Some(path) => give_text(memory, &path.text(), args[2], args[3], true),
             None => ERROR_INVALID_HANDLE,
         },
-        "MsiEvaluateConditionW" => match session_of(ctx, args[0]) {
-            Some(session) => {
-                let text = read_text(memory, args[1], true);
-                let lookup = |r: super::cond::Ref<'_>| match r {
-                    super::cond::Ref::Property(name) => session.borrow().prop(name),
-                    _ => String::new(),
-                };
-                match super::cond::evaluate(&text, &lookup) {
-                    Some(true) => 1,
-                    Some(false) => 0,
-                    None => 3, // MSICONDITION_ERROR
-                }
-            }
-            None => 3,
-        },
+        "MsiEvaluateConditionW" => on_session(ctx, args[0], Request::Condition(read_text(memory, args[1], true))).map_or(3, |reply| reply.number()),
         // (session, type, record): to the log; errors return IDOK.
         "MsiProcessMessage" => {
-            let text = format_record(ctx, args[0], args[2]).unwrap_or_default();
-            if let Some(session) = session_of(ctx, args[0]) {
-                session.borrow_mut().log.push(text);
+            let fields = record_fields(ctx, args[2]).unwrap_or_default();
+            match on_session(ctx, args[0], Request::Message(args[1], fields)) {
+                Some(reply) => reply.number(),
+                None => u32::from(args[1] & 0xFF00_0000 == MESSAGE_ERROR),
             }
-            if args[1] & 0xFF00_0000 == MESSAGE_ERROR { 1 } else { 0 }
         }
         "MsiGetProductCodeW" => {
             let component = read_text(memory, args[0], true);
@@ -1555,6 +1654,139 @@ mod tests {
         assert_eq!(take_error(&ctx), None, "once");
         assert_eq!(install_package(&ctx, &mut memory, "C:\\app.msi", "", None), ERROR_SUCCESS);
         assert_eq!(take_error(&ctx), None);
+    }
+
+    /// What a custom action server (a thread here) does with the session
+    /// handle it was given, and how it ends.
+    struct Server {
+        exit: u32,
+        started: RefCell<Vec<(String, String)>>,
+        /// What its calls came to.
+        answers: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl crate::win32::Launcher for Server {
+        fn start(&self, _parent: &ApiContext, path: &[u8], command_line: &[u8], _directory: &[u8], _options: crate::win32::LaunchOptions) -> Result<u32, String> {
+            let line = String::from_utf8_lossy(command_line).into_owned();
+            self.started.borrow_mut().push((String::from_utf8_lossy(path).into_owned(), line.clone()));
+            let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+            let (exit, answers) = (self.exit, self.answers.clone());
+            std::thread::spawn(move || {
+                let arguments = line.split_once(" -Embedding").map(|(_, rest)| format!("-Embedding{rest}")).unwrap_or_default();
+                let mut got = Vec::new();
+                if let Some((id, _dll, _function)) = super::super::server::parse(&arguments) {
+                    let ctx = ApiContext::default();
+                    let mut m = Sparse::new(4);
+                    let handle = new_handle(&ctx, Handle::Remote(id));
+                    let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, m, name, args).unwrap().value;
+                    let wide = |m: &mut Sparse, at: u32, text: &str| unicode::write_wide(m, at, &text.encode_utf16().collect::<Vec<_>>(), true);
+                    let read = |m: &mut Sparse, at: u32| String::from_utf16_lossy(&unicode::read_wstr(m, at));
+                    wide(&mut m, 0x100, "GREETING");
+                    let _ = m.write_u32(0x300, 64);
+                    got.push(format!("{} {}", call(&mut m, "MsiGetPropertyW", &[handle, 0x100, 0x400, 0x300]), read(&mut m, 0x400)));
+                    let _ = m.write_u32(0x300, 4);
+                    got.push(format!("{} {:?}", call(&mut m, "MsiGetPropertyW", &[handle, 0x100, 0x400, 0x300]), m.read_u32(0x300)));
+                    wide(&mut m, 0x100, "FROMSERVER");
+                    wide(&mut m, 0x200, "yes");
+                    got.push(call(&mut m, "MsiSetPropertyW", &[handle, 0x100, 0x200]).to_string());
+                    got.push(call(&mut m, "MsiGetMode", &[handle, 3]).to_string());
+                    wide(&mut m, 0x100, "FROMSERVER = \"yes\" AND GREETING");
+                    got.push(call(&mut m, "MsiEvaluateConditionW", &[handle, 0x100]).to_string());
+                    wide(&mut m, 0x100, "APPDIR");
+                    let _ = m.write_u32(0x300, 64);
+                    got.push(format!("{} {}", call(&mut m, "MsiGetTargetPathW", &[handle, 0x100, 0x400, 0x300]), read(&mut m, 0x400)));
+                    let record = call(&mut m, "MsiCreateRecord", &[1]);
+                    wide(&mut m, 0x100, "From the server: [ProductName] [1]");
+                    wide(&mut m, 0x200, "x");
+                    call(&mut m, "MsiRecordSetStringW", &[record, 0, 0x100]);
+                    call(&mut m, "MsiRecordSetStringW", &[record, 1, 0x200]);
+                    let _ = m.write_u32(0x300, 64);
+                    got.push(format!("{} {}", call(&mut m, "MsiFormatRecordW", &[handle, record, 0x400, 0x300]), read(&mut m, 0x400)));
+                    got.push(call(&mut m, "MsiProcessMessage", &[handle, MESSAGE_INFO, record]).to_string());
+                    got.push(call(&mut m, "MsiProcessMessage", &[handle, MESSAGE_ERROR, record]).to_string());
+                }
+                *answers.lock().unwrap() = got;
+                crate::win32::kobj::with(|k| k.processes.get_mut(&pid).unwrap().exit = Some(exit));
+                crate::win32::kobj::notify();
+            });
+            Ok(pid)
+        }
+    }
+
+    /// A package whose DLL custom action ServerAction (in its Binary
+    /// table, `dll`) runs before the registry is written; the registry
+    /// keeps what it set FROMSERVER to.
+    fn package_with_dll_action(code: &str, dll: Vec<u8>) -> Vec<u8> {
+        use super::super::testing::{i, s};
+        super::super::testing::package_with(code, "1.0", true, true, |tables, streams| {
+            for (name, _, rows) in tables.iter_mut() {
+                match *name {
+                    "InstallExecuteSequence" => rows.push(vec![s("ServerAction"), s(""), i(4500)]),
+                    "CustomAction" => rows.push(vec![s("ServerAction"), i(1), s("ActionDll"), s("Entry")]),
+                    "Registry" => rows.push(vec![s("regFromServer"), i(2), s("SOFTWARE\\OTW660"), s("FromServer"), s("[FROMSERVER]"), s("Keys")]),
+                    _ => {}
+                }
+            }
+            streams.push(("Binary.ActionDll", dll));
+        })
+    }
+
+    /// #660: a DLL custom action whose DLL is not as wide as the process
+    /// that installs runs in Windows Installer's custom action server of
+    /// the DLL's width (System32's msiexec for a 64-bit DLL, SysWOW64's for
+    /// a 32-bit one); what it asks of its session handle there
+    /// (MsiGetProperty, MsiSetProperty, MsiGetMode, MsiEvaluateCondition,
+    /// MsiGetTargetPath, MsiFormatRecord, MsiProcessMessage) reaches the
+    /// install session, and the server's exit code is the action's result.
+    #[test]
+    fn a_dll_custom_action_of_the_other_width_runs_in_a_server() {
+        let drive = crate::win32::crt::TestDir::drive("msi-ca-server");
+        let wide = crate::win32::spawn::stub_program_x64_for("OTW_Nothing", 2);
+        let narrow = crate::win32::spawn::stub_program("OTW_Nothing");
+        std::fs::write(drive.join("wide.msi"), package_with_dll_action(super::super::testing::PRODUCT, wide.clone())).unwrap();
+        std::fs::write(drive.join("narrow.msi"), package_with_dll_action("{66066066-0660-4660-8660-066006600660}", narrow.clone())).unwrap();
+        // A 32-bit msiexec, a 64-bit DLL.
+        let server = std::rc::Rc::new(Server { exit: 0, started: RefCell::new(Vec::new()), answers: Default::default() });
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().launcher = crate::win32::LauncherSlot(Some(server.clone()));
+        ctx.shared.borrow_mut().ext.get_mut::<MsiState>().log = Some("C:\\msi.log".into());
+        let mut memory = Sparse::new(4);
+        assert_eq!(install_package(&ctx, &mut memory, "C:\\wide.msi", "", None), ERROR_SUCCESS);
+        let started = server.started.borrow().clone();
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].0, "C:\\WINDOWS\\SYSTEM\\msiexec.exe");
+        assert!(started[0].1.starts_with("\"C:\\WINDOWS\\SYSTEM\\msiexec.exe\" -Embedding "), "{}", started[0].1);
+        assert!(started[0].1.ends_with(".tmp\" Entry"), "{}", started[0].1);
+        let answers = server.answers.lock().unwrap().clone();
+        assert_eq!(answers.len(), 9, "{answers:?}");
+        assert_eq!(answers[0], "0 Hello Test Runtime");
+        assert_eq!(answers[1], "234 Some(18)", "too small: ERROR_MORE_DATA and the length");
+        assert_eq!(answers[2], "0");
+        assert_eq!(answers[3], "0", "not removing");
+        assert_eq!(answers[4], "1", "the property it set, and the session's");
+        assert!(answers[5].starts_with("0 ") && answers[5].ends_with("Test App\\"), "{}", answers[5]);
+        assert_eq!(answers[6], "0 From the server: Test Runtime x");
+        assert_eq!((answers[7].as_str(), answers[8].as_str()), ("0", "1"), "IDOK for an error");
+        let (_, value) = crate::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE\\OTW660", "FromServer").expect("written");
+        assert_eq!(String::from_utf8_lossy(&value).trim_end_matches('\0'), "yes");
+        let log = std::fs::read_to_string(drive.join("msi.log")).unwrap();
+        assert!(log.contains("From the server: Test Runtime x"), "{log}");
+        // A 64-bit msiexec, a 32-bit DLL: SysWOW64's server; it fails.
+        let server = std::rc::Rc::new(Server { exit: 1603, started: RefCell::new(Vec::new()), answers: Default::default() });
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().launcher = crate::win32::LauncherSlot(Some(server.clone()));
+        assert_eq!(install_package(&ctx, &mut memory, "C:\\narrow.msi", "", None), engine::ERROR_INSTALL_FAILURE);
+        assert_eq!(server.started.borrow()[0].0, "C:\\WINDOWS\\SysWOW64\\msiexec.exe");
+        // A DLL as wide as the process loads in it: no server.
+        let ctx = ApiContext::default();
+        std::fs::write(drive.join("A.DLL"), &narrow).unwrap();
+        std::fs::write(drive.join("B.DLL"), &wide).unwrap();
+        assert_eq!(super::super::server::other_width(&ctx, "C:\\A.DLL", false), None);
+        assert_eq!(super::super::server::other_width(&ctx, "C:\\B.DLL", false), Some(true));
+        assert_eq!(super::super::server::other_width(&ctx, "C:\\A.DLL", true), Some(false));
+        assert_eq!(super::super::server::other_width(&ctx, "C:\\B.DLL", true), None);
+        assert_eq!(super::super::server::other_width(&ctx, "C:\\MISSING.DLL", true), None);
     }
 
     #[test]

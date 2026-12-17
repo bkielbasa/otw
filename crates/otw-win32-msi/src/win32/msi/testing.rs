@@ -177,11 +177,11 @@ pub fn cabinet(files: &[(&str, &[u8])]) -> Vec<u8> {
     cab
 }
 
-fn s(text: &str) -> Value {
+pub fn s(text: &str) -> Value {
     if text.is_empty() { Value::Null } else { Value::Str(text.into()) }
 }
 
-fn i(value: i32) -> Value {
+pub fn i(value: i32) -> Value {
     Value::Int(value)
 }
 
@@ -200,6 +200,14 @@ pub fn package(code: &str, version: &str, embedded: bool) -> Vec<u8> {
 /// Visual C++ runtime's: its DLL in SystemFolder, its components without
 /// `msidbComponentAttributes64bit`.
 pub fn package_for(code: &str, version: &str, embedded: bool, x64: bool) -> Vec<u8> {
+    package_with(code, version, embedded, x64, |_, _| {})
+}
+
+/// A package's tables, as [`db::build`] takes them.
+pub type Tables = Vec<(&'static str, Vec<db::Column>, Vec<Vec<Value>>)>;
+
+/// [`package_for`], with what `extra` adds to its tables and streams.
+pub fn package_with(code: &str, version: &str, embedded: bool, x64: bool, extra: impl FnOnce(&mut Tables, &mut Vec<(&'static str, Vec<u8>)>)) -> Vec<u8> {
     let (system_folder, bits) = if x64 { ("System64Folder", 256) } else { ("SystemFolder", 0) };
     // Components of their own (as the two Visual C++ runtimes have).
     let (runtime, keys) = if x64 {
@@ -228,7 +236,7 @@ pub fn package_for(code: &str, version: &str, embedded: bool, x64: bool) -> Vec<
         ("InstallFinalize", "", 6600),
     ];
     let version_property = version.to_string();
-    let tables = vec![
+    let mut tables: Tables = vec![
         (
             "Property",
             vec![db::string_column("Property", true, false), db::string_column("Value", false, false)],
@@ -358,7 +366,8 @@ pub fn package_for(code: &str, version: &str, embedded: bool, x64: bool) -> Vec<
     ];
     let cab = cabinet(&[("runtime.dll", b"MZ v1.0"), ("chosen.txt", b"chosen")]);
     let summary = db::Summary { template: if x64 { "x64;1033" } else { "Intel;1033" }.into(), revision: "{11111111-2222-3333-4444-555555555555}".into(), pages: 500, words: 2, ..Default::default() };
-    let streams: Vec<(&str, Vec<u8>)> = if embedded { vec![("cab1.cab", cab)] } else { Vec::new() };
+    let mut streams: Vec<(&'static str, Vec<u8>)> = if embedded { vec![("cab1.cab", cab)] } else { Vec::new() };
+    extra(&mut tables, &mut streams);
     db::build(&tables, &streams, Some(&summary))
 }
 
