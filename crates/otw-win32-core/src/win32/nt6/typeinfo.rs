@@ -1464,14 +1464,10 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
         }
     }
     // A function that returns a `float` or `double` itself (not through
-    // an HRESULT's [retval]): 64-bit, in XMM0. (32-bit code returns one
-    // on the x87 stack, which OTW does not read back: refused.)
+    // an HRESULT's [retval]): 64-bit, in XMM0; 32-bit, in x87 ST0, which
+    // `call_guest_float` gives back as a double (#623).
     let ret = plain(ctx, member.lib, &func.ret, 0);
     let float_ret = matches!(ret.vt(), vt::R4 | vt::R8 | vt::DATE);
-    if float_ret && !args.x64 {
-        finish(ctx, &temps, &made);
-        return DISP_E_TYPEMISMATCH;
-    }
     // The [retval] parameter: a place for the result.
     let ret_kind = retval.then(|| match plain(ctx, member.lib, &func.params[inputs].desc, 0) {
         TypeDesc::Ptr(inner) => *inner,
@@ -1497,7 +1493,12 @@ pub fn invoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, desc: Desc, instan
         finish(ctx, &temps, &made);
         return E_NOTIMPL;
     };
-    let returned = if float_ret { vector } else { returned };
+    let returned = match ret.vt() {
+        // ST0's double, as the `float` FSTP DWORD would have stored.
+        vt::R4 if !args.x64 => u64::from((f64::from_bits(vector) as f32).to_bits()),
+        _ if float_ret => vector,
+        _ => returned,
+    };
     let mut code = S_OK;
     if ret.vt() == vt::HRESULT {
         let hr = returned as u32;
@@ -2349,11 +2350,16 @@ pub(crate) mod tests {
         assert_eq!(&memory.calls[0].1[1..3], &[bits & 0xFFFF_FFFF, bits >> 32]);
         assert_eq!(result(&mut memory), (vt::R8, 5.0f64.to_bits()), "a VARIANT [retval] as it is");
         // 32-bit: the float and the double on the stack (a double's two
-        // halves), nothing marked for a register; but a double returned
-        // itself is on the x87 stack, which OTW does not read: refused.
+        // halves), nothing marked for a register; the double returned
+        // itself is ST0, which the call gives back as a double (#623).
+        memory.reply = None;
+        memory.vector = 0.75f64.to_bits();
         let p = params(&mut memory, &[(vt::I4, 4), (vt::I4, 3), (vt::R8, 1.5f64.to_bits())], &[]);
-        assert_eq!(invoke(&mut memory, 0x6002_0009, 1, p), DISP_E_TYPEMISMATCH);
-        assert!(memory.calls.is_empty());
+        assert_eq!(invoke(&mut memory, 0x6002_0009, 1, p), S_OK);
+        let four = 4.0f64.to_bits();
+        assert_eq!(memory.calls[0], (0xF010, vec![INSTANCE, u64::from(1.5f32.to_bits()), 3, four & 0xFFFF_FFFF, four >> 32]));
+        assert!(memory.floats.iter().all(|&float| !float), "{:?}", memory.floats);
+        assert_eq!(result(&mut memory), (vt::R8, 0.75f64.to_bits()));
     }
 
     #[test]

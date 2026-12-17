@@ -538,6 +538,50 @@ mod tests {
         }
     }
 
+    /// #623: an old automation server's `float Level()` and `double
+    /// Rate()` (no HRESULT; CreateDispTypeInfo, DispInvoke). 64-bit, the
+    /// result is XMM0's (a float in its low 32 bits); 32-bit, ST0's, which
+    /// the call gives back as a double: a VT_R4 narrowed from it.
+    #[test]
+    fn a_float_or_double_a_method_returns_itself_comes_back_on_both_widths() {
+        for ptr in [4u32, 8] {
+            let (ctx, mut m, _) = setup(ptr);
+            let (method, data, methods, names) = (if ptr == 8 { 40u32 } else { 28 }, 0x7000u32, 0x7100u32, 0x7400u32);
+            for (n, (name, dispid, slot, ret)) in [("Level", 1u32, 3u32, vt::R4), ("Rate", 2, 4, vt::R8)].into_iter().enumerate() {
+                let text = names + n as u32 * 32;
+                m.memory.write_bytes(text, &wide(name)).unwrap();
+                let at = methods + n as u32 * method;
+                m.memory.write_ptr(at, u64::from(text)).unwrap();
+                m.memory.write_ptr(at + ptr, 0).unwrap();
+                for (k, v) in [dispid, slot, 4, 0].iter().enumerate() {
+                    m.memory.write_u32(at + 2 * ptr + 4 * k as u32, *v).unwrap();
+                }
+                m.memory.write_bytes(at + 2 * ptr + 16, &2u16.to_le_bytes()).unwrap();
+                m.memory.write_bytes(at + 2 * ptr + 18, &ret.to_le_bytes()).unwrap();
+            }
+            m.memory.write_ptr(data, u64::from(methods)).unwrap();
+            m.memory.write_u32(data + ptr, 2).unwrap();
+            assert_eq!(call(&ctx, &mut m, "CreateDispTypeInfo", &[u64::from(data), 0x409, OUT]), S_OK);
+            let info = read_ptr(&mut m, OUT);
+            let get = |m: &mut Object, dispid: u64, vector: u64| {
+                m.vector = vector;
+                m.calls.clear();
+                let p = params(m, &[], &[]);
+                assert_eq!(call(&ctx, m, "DispInvoke", &[INSTANCE, info, dispid, 2, p, 0x6800, 0, 0]), S_OK);
+                assert_eq!(m.calls.len(), 1, "one call");
+                result(m)
+            };
+            if ptr == 8 {
+                assert_eq!(get(&mut m, 1, u64::from(0.25f32.to_bits())), (vt::R4, u64::from(0.25f32.to_bits())));
+            } else {
+                // ST0 held the float's value: 0.1f, as a double.
+                assert_eq!(get(&mut m, 1, f64::from(0.1f32).to_bits()), (vt::R4, u64::from(0.1f32.to_bits())));
+            }
+            assert_eq!(get(&mut m, 2, 2.5f64.to_bits()), (vt::R8, 2.5f64.to_bits()));
+            assert_eq!(m.calls[0].0, 0xF004, "Rate at slot 4");
+        }
+    }
+
     #[test]
     fn create_instance_makes_a_coclasss_object_through_com() {
         let root = crate::win32::crt::TestDir::drive("typecomp-create").kept();
