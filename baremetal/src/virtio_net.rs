@@ -90,6 +90,9 @@ pub struct VirtioNet {
     pub mac: [u8; 6],
     pub received: u64,
     pub sent: u64,
+    /// The link's state in the device configuration (the cable: QEMU's
+    /// `set_link`), when the card reports it (VIRTIO_NET_F_STATUS).
+    status: Option<u64>,
     receive: Queue,
     send: Queue,
 }
@@ -169,9 +172,10 @@ pub fn probe(device: &pci::Device) -> Option<VirtioNet> {
     if high & 1 == 0 {
         return None; // no VERSION_1
     }
-    // Features: its MAC address (5), version 1 (32).
+    // Features: its MAC address (5), the link's state (16), version 1 (32).
+    let wanted = low & ((1 << 5) | (1 << 16));
     w32(0x08, 0);
-    w32(0x0C, low & (1 << 5));
+    w32(0x0C, wanted);
     w32(0x08, 1);
     w32(0x0C, 1);
     w8(0x14, 1 | 2 | 8);
@@ -210,7 +214,8 @@ pub fn probe(device: &pci::Device) -> Option<VirtioNet> {
         receive.offer(i);
     }
     receive.free.clear();
-    Some(VirtioNet { mac, received: 0, sent: 0, receive, send })
+    let status = (wanted & (1 << 16) != 0 && config != 0).then_some(config + 6);
+    Some(VirtioNet { mac, received: 0, sent: 0, status, receive, send })
 }
 
 impl VirtioNet {
@@ -270,5 +275,9 @@ impl crate::nic::Nic for VirtioNet {
     }
     fn counters(&self) -> (u64, u64) {
         (self.received, self.sent)
+    }
+    fn link_up(&mut self) -> bool {
+        // VIRTIO_NET_S_LINK_UP; without the feature the link is up.
+        self.status.is_none_or(|at| unsafe { read_volatile(at as *const u16) } & 1 != 0)
     }
 }
