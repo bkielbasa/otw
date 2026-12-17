@@ -943,8 +943,10 @@ pub trait GuestMemory {
     /// The protection of [va, va + size) changed (VirtualProtect, a new
     /// VirtualAlloc over freed memory, VirtualFree): a CPU back end that
     /// keeps data from running (DEP) forgets which of those pages it let
-    /// code run in, and asks again (`SystemCalls::page_executable`).
-    fn protection_changed(&mut self, _va: u32, _size: u32) {}
+    /// code run in, and asks again (`SystemCalls::page_executable`); every
+    /// CPU drops what it translated there. 64-bit addresses: a 64-bit
+    /// program's memory above 4 GiB too (SpiderMonkey's JIT code, #522).
+    fn protection_changed(&mut self, _va: u64, _size: u64) {}
 
     /// Whether the CPU back end keeps this process's data from running
     /// (DEP); None for a view that does not know (no back end).
@@ -1251,7 +1253,7 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     fn others_running(&self) -> bool {
         self.0.others_running()
     }
-    fn protection_changed(&mut self, va: u32, size: u32) {
+    fn protection_changed(&mut self, va: u64, size: u64) {
         self.0.protection_changed(va, size)
     }
     fn keeps_data_from_running(&mut self) -> Option<bool> {

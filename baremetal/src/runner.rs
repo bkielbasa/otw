@@ -1653,8 +1653,8 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.read(va as u64, len)
     }
 
-    fn protection_changed(&mut self, va: u32, size: u32) {
-        self.runner.space.forbid_execute(va as u64, size as u64);
+    fn protection_changed(&mut self, va: u64, size: u64) {
+        self.runner.space.forbid_execute(va, size);
     }
 
     fn keeps_data_from_running(&mut self) -> Option<bool> {

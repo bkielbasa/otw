@@ -1994,7 +1994,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // for the workers Firefox starts later).
         "VirtualAlloc" => {
             let trace = std::env::var_os("OTW_TRACE_VMEM").is_some();
-            let high = if vmem::owns_high(ctx, arg(0)) {
+            let committing = vmem::owns_high(ctx, arg(0));
+            let high = if committing {
                 Some(vmem::commit_high(ctx, memory, arg(0), arg(1)))
             } else if (arg(1) >= vmem::HIGH_THRESHOLD || arg(0) >= vmem::HIGH_THRESHOLD) && p(2) & 0x2000 != 0 {
                 Some(vmem::reserve_high(ctx, memory, arg(0), arg(1), p(2)))
@@ -2004,6 +2005,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if let Some(result) = high {
                 if trace {
                     eprintln!("[vmem] high alloc {:#x} size {:#x} type {:#x} -> {result:x?}", arg(0), arg(1), p(2));
+                }
+                // Pages committed (again) with a protection of their own,
+                // as below 4 GiB (vmem::alloc).
+                if let (true, Ok(address)) = (committing, &result) {
+                    high_protection_changed(memory, *address, arg(1));
                 }
                 return match result {
                     Ok(address) => ok(address),
@@ -2023,7 +2029,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(win32(ctx, memory, "KERNEL32.dll", "VirtualAlloc", &[p(0), p(1), p(2), p(3)]) as u64)
         }
         "VirtualFree" if vmem::owns_high(ctx, arg(0)) => {
-            // Decommitting leaves the pages mapped; releasing unmaps them.
+            // Decommitting leaves the pages mapped (no code may run there
+            // any more); releasing unmaps them.
+            if p(2) & 0x4000 != 0 {
+                high_protection_changed(memory, arg(0), arg(1));
+            }
             if p(2) & 0x8000 != 0 {
                 if let Err(code) = vmem::release_high(ctx, memory, arg(0)) {
                     set_error(ctx, code);
@@ -2033,7 +2043,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "VirtualFree" => ok(win32(ctx, memory, "KERNEL32.dll", "VirtualFree", &[p(0), p(1), p(2)]) as u64),
+        // Memory above 4 GiB keeps no protection of its own, but the
+        // change still reaches the CPUs (#522): SpiderMonkey's JIT code
+        // lives there, made writable, rewritten (by any thread, for any
+        // of them) and made executable again; no other CPU would drop
+        // what it translated of the old code.
         "VirtualProtect" if vmem::owns_high(ctx, arg(0)) => {
+            high_protection_changed(memory, arg(0), arg(1));
             let _ = memory.write_u32(p(3), 4);
             ok(1)
         }
@@ -2737,6 +2753,15 @@ fn write_exports32(
 
 /// KERNEL32's exports in a 64-bit process's image of it, for programs
 /// that look functions up in its export table themselves (Firefox reads
+/// The protection of the whole pages of `[address, address + size)` (a
+/// range above 4 GiB) changed: told to the CPU back end (DEP's ranges,
+/// every CPU's translations of code there, #522).
+fn high_protection_changed(memory: &mut dyn GuestMemory, address: u64, size: u64) {
+    let start = address & !0xFFF;
+    let end = address.saturating_add(size.max(1)).saturating_add(0xFFF) & !0xFFF;
+    memory.protection_changed(start, end - start);
+}
+
 /// FlushInstructionCache, GetModuleHandleW, GetSystemInfo and
 /// VirtualProtect there, for the DLL blocklist of its children).
 /// GetProcAddress serves all of KERNEL32's functions.
@@ -2894,6 +2919,68 @@ mod tests {
             at += size;
         }
         count
+    }
+
+    /// #522: SpiderMonkey keeps its JIT code above 4 GiB, makes it
+    /// writable, rewrites it (any thread, for any thread) and makes it
+    /// executable again. Memory there keeps no protection of its own, but
+    /// the CPU back end must hear of each change (every CPU drops what it
+    /// translated of the old code): committing, VirtualProtect and
+    /// decommitting, as below 4 GiB.
+    #[test]
+    fn protection_changes_above_4_gib_reach_the_cpu_back_end() {
+        #[derive(Default)]
+        struct Space {
+            next: u32,
+            changed: Vec<(u64, u64)>,
+        }
+        impl GuestMemory for Space {
+            fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
+                Some(vec![0; len])
+            }
+            fn write_bytes(&mut self, _va: u32, _bytes: &[u8]) -> Option<()> {
+                Some(())
+            }
+            fn write_u32(&mut self, _va: u32, _value: u32) -> Option<()> {
+                Some(())
+            }
+            fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
+                let at = self.next.max(preferred);
+                self.next = at + size;
+                Some(at)
+            }
+            fn map_exact(&mut self, _va: u32, _size: u32) -> bool {
+                true
+            }
+            fn map_shared(&mut self, _va: u64, _size: u64, _alias: Option<u32>) -> bool {
+                true
+            }
+            fn ptr_size(&self) -> u32 {
+                8
+            }
+            fn protection_changed(&mut self, va: u64, size: u64) {
+                self.changed.push((va, size));
+            }
+        }
+        let ctx = crate::win32::ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut space = Space::default();
+        let call = |space: &mut Space, name: &str, args: &[u64]| super::call(&ctx, space, name, args).unwrap().wide.unwrap();
+        const BASE: u64 = 0x2f2_b000_0000;
+        // SpiderMonkey's reservation (MEM_RESERVE, PAGE_NOACCESS).
+        assert_eq!(call(&mut space, "VirtualAlloc", &[BASE, 0x8000_0000, 0x2000, 0x01]), BASE);
+        assert!(space.changed.is_empty(), "nothing committed yet");
+        // Code pages committed read-write, then made executable.
+        assert_eq!(call(&mut space, "VirtualAlloc", &[BASE + 0x1_0000, 0x2000, 0x1000, 0x04]), BASE + 0x1_0000);
+        assert_eq!(space.changed.last(), Some(&(BASE + 0x1_0000, 0x2000)));
+        assert_eq!(call(&mut space, "VirtualProtect", &[BASE + 0x1_0010, 0x1800, 0x20, 0x100]), 1);
+        assert_eq!(space.changed.last(), Some(&(BASE + 0x1_0000, 0x2000)), "whole pages");
+        assert_eq!(call(&mut space, "VirtualProtect", &[BASE + 0x1_1000, 0x10, 0x04, 0x100]), 1);
+        assert_eq!(space.changed.last(), Some(&(BASE + 0x1_1000, 0x1000)));
+        // Given back (MEM_DECOMMIT): no code runs there any more.
+        assert_eq!(call(&mut space, "VirtualFree", &[BASE + 0x1_0000, 0x2000, 0x4000]), 1);
+        assert_eq!(space.changed.last(), Some(&(BASE + 0x1_0000, 0x2000)));
+        assert_eq!(space.changed.len(), 4);
     }
 
     #[test]

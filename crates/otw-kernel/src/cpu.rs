@@ -1439,7 +1439,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         crate::cpu::read_guest(self.uc, va as u64, len)
     }
 
-    fn protection_changed(&mut self, va: u32, size: u32) {
+    fn protection_changed(&mut self, va: u64, size: u64) {
         let Some(run) = self.run else { return };
         let (space, cursor) = {
             let state = run.borrow();
@@ -1447,7 +1447,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         };
         if let Some(mut cursor) = cursor {
             if space.keeps_data_from_running() {
-                space.forbid_execute(self.uc, &mut cursor, va as u64, size as u64);
+                space.forbid_execute(self.uc, &mut cursor, va, size);
             }
         }
     }

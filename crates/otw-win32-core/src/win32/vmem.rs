@@ -151,7 +151,7 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
         if kind & MEM_COMMIT == 0 {
             return Err(487);
         }
-        memory.protection_changed(address & !(PAGE - 1), size);
+        memory.protection_changed((address & !(PAGE - 1)) as u64, size as u64);
         set_range(&mut ctx.shared.borrow_mut().vmem.ranges, address & !(PAGE - 1), (address + size + PAGE - 1) & !(PAGE - 1), Some(protect));
         return Ok(address & !(PAGE - 1));
     }
@@ -195,7 +195,7 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
                 *page = protect.max(1);
             }
             drop(shared);
-            memory.protection_changed(start, end - start);
+            memory.protection_changed(start as u64, (end - start) as u64);
             return Ok(start);
         }
     }
@@ -327,7 +327,7 @@ pub fn protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, siz
     let first = address & !(PAGE - 1);
     let end = ((address as u64 + size.max(1) as u64 + PAGE as u64 - 1) & !(PAGE as u64 - 1)).min(u32::MAX as u64) as u32;
     let old = protect_pages(ctx, memory, address, first, end, protect);
-    memory.protection_changed(first, end - first);
+    memory.protection_changed(first as u64, (end - first) as u64);
     old
 }
 
@@ -859,7 +859,7 @@ mod tests {
     #[derive(Default)]
     struct Space {
         next: u32,
-        changed: Vec<(u32, u32)>,
+        changed: Vec<(u64, u64)>,
     }
     impl GuestMemory for Space {
         fn read_bytes(&mut self, _va: u32, len: usize) -> Option<Vec<u8>> {
@@ -879,7 +879,7 @@ mod tests {
         fn map_exact(&mut self, _va: u32, _size: u32) -> bool {
             true
         }
-        fn protection_changed(&mut self, va: u32, size: u32) {
+        fn protection_changed(&mut self, va: u64, size: u64) {
             self.changed.push((va, size));
         }
     }
@@ -1140,7 +1140,7 @@ mod tests {
         let data = alloc(&ctx, &mut space, 0, 0x3000, MEM_RESERVE | MEM_COMMIT, 0x04).unwrap();
         assert_eq!(executable(&ctx, &mut space, data as u64 + 0x1000), Some(false));
         assert_eq!(protect(&ctx, &mut space, data + 0x1000, 0x1000, 0x20), Some(0x04));
-        assert_eq!(space.changed.last(), Some(&(data + 0x1000, 0x1000)));
+        assert_eq!(space.changed.last(), Some(&(data as u64 + 0x1000, 0x1000)));
         assert_eq!(executable(&ctx, &mut space, data as u64 + 0x1234), Some(true));
         assert_eq!(executable(&ctx, &mut space, data as u64 + 0x2000), Some(false));
         // Reserved, not committed: the reservation's protection.
@@ -1148,7 +1148,7 @@ mod tests {
         assert_eq!(executable(&ctx, &mut space, reserved as u64), Some(false));
         alloc(&ctx, &mut space, reserved, 0x1000, MEM_COMMIT, 0x40).unwrap();
         assert_eq!(executable(&ctx, &mut space, reserved as u64), Some(true));
-        assert_eq!(space.changed.last(), Some(&(reserved, 0x1000)));
+        assert_eq!(space.changed.last(), Some(&(reserved as u64, 0x1000)));
         // Committed again: the new protection (a JIT's code page).
         let jit = alloc(&ctx, &mut space, 0, 0x1000, MEM_RESERVE | MEM_COMMIT, 0x04).unwrap();
         alloc(&ctx, &mut space, jit, 0x1000, MEM_COMMIT, 0x20).unwrap();
