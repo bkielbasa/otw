@@ -122,7 +122,7 @@ uses. A template's point size is an em of MulDiv(points, 96, 72) pixels;
 | DS_SETFONT, "MS Shell Dlg" 8 | Microsoft Sans Serif | Wine's MS Sans Serif 8 | 6 x 13 |
 | "MS Sans Serif" 8 | MS Sans Serif | Wine's MS Sans Serif 8 | 6 x 13 |
 | "Segoe UI" 9 | Segoe UI | Selawik | 7 x 16 |
-| no DS_SETFONT | System | (controls: DEFAULT_GUI_FONT) | 8 x 16, as GetDialogBaseUnits |
+| no DS_SETFONT | System | Wine's System (controls too) | 8 x 16, as GetDialogBaseUnits |
 
 DS_SHELLFONT (DS_SETFONT | DS_FIXEDSYS) with "MS Shell Dlg" means "MS
 Shell Dlg 2" since Windows 2000, which FontSubstitutes makes Tahoma (even
@@ -140,16 +140,27 @@ base units as on Windows (#544). Before, the face was rendered from
 DejaVu Sans, a pixel wider on average (7 x 13): dialogs were a seventh
 wider than on Windows and a window mixing them with Tahoma ones disagreed
 about sizes. Its bold is that face emboldened as GDI does a raster font
-(each glyph again a pixel to the right, a pixel wider). The other sizes
-of the bitmap face are still DejaVu Sans.
+(each glyph again a pixel to the right, a pixel wider). The 16- and
+20-pixel faces are Wine's MS Sans Serif 10 and 12, the other two strikes
+of `sserife.fon` (#550): "A-Za-z" 405 and 483 pixels, base units 8 x 16
+and 9 x 20, as Windows' (a LOGFONT of -13 or -16 takes them). The other
+sizes of the bitmap face (11, 24, 32, 40, 52 pixels) are still DejaVu
+Sans. GetTextMetrics' tmAveCharWidth is each face's own average width:
+the font file's dfAvgWidth for Wine's faces (5, 7 and 8 for MS Sans
+Serif 8, 10 and 12, 7 for System, a pixel more emboldened), the width of
+"x" for the DejaVu ones.
 
 A dialog whose template names no font (no DS_SETFONT) is in the System
 font, as on Windows (#545): it is laid out in the system font's base
 units, 8 x 16 at 96 dpi (`GetDialogBaseUnits` gives them too; Wine's
 `vgasys.fon`, OTW's face for the name "System" and the stock SYSTEM_FONT,
 has the widths of Windows' System: "A-Za-z" 429 pixels), and neither it
-nor its controls are sent WM_SETFONT. Windows' controls then draw in the
-System font; OTW's controls with no font keep DEFAULT_GUI_FONT. A
+nor its controls are sent WM_SETFONT. Its controls then draw in the
+System font, as on Windows (#549): every button, static, edit, list box
+or combo box never sent WM_SETFONT (one made with CreateWindow too) has
+SYSTEM_FONT selected into its DC, its text measured and drawn in the
+System face, a list box's rows and an edit control's lines 16 pixels
+high; WM_GETFONT still returns 0. A
 template whose font no dialog could take (no face name, or more than 72
 points: IrfanView's setup builds its templates with 21,152 points and no
 face) gets MS Sans Serif 8 instead. A property sheet's frame takes its
