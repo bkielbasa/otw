@@ -31,7 +31,12 @@
 //     selected and highlighted across (#620);
 //   - a TreeView in that font, its rows as high as Windows makes them
 //     for it (#533), and a ComboBox whose drop-down list draws its items
-//     in it, in rows of its height (#546).
+//     in it, in rows of its height (#546);
+//   - a date picker, a time picker with an up-down and a month calendar
+//     (#626); and a raw msctls_updown32 beside an EDIT, both made with
+//     CreateWindowEx (WinForms' NumericUpDown is its own control): its
+//     buddy shows the value, its arrows step it, the form hears
+//     UDN_DELTAPOS and WM_VSCROLL (#635).
 // Escape closes it. With a file named on the command line it writes there
 // what happened ("shown", the controls' places on the screen, "click N",
 // "closed"), which the test reads to know where to look and click; and
@@ -145,6 +150,16 @@ class MainForm : Form
     readonly DateTimePicker time = new DateTimePicker();
     readonly MonthCalendar month = new MonthCalendar();
     int clicks;
+    // #635: a raw up-down control and its buddy.
+    IntPtr upDown, upDownEdit;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateWindowEx(int exStyle, string className, string title, int style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int capacity);
+    const int UDM_SETRANGE32 = 0x46F, UDM_SETPOS32 = 0x471, UDM_GETPOS32 = 0x472, UDN_DELTAPOS = -722;
+    const int UDS_SETBUDDYINT = 0x2, UDS_ALIGNRIGHT = 0x4, UDS_AUTOBUDDY = 0x10, UDS_ARROWKEYS = 0x20;
+    const int WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_EX_CLIENTEDGE = 0x200;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wparam, string lparam);
@@ -386,9 +401,27 @@ class MainForm : Form
         {
             if (e.KeyCode == Keys.Escape) Close();
         };
+        FormClosed += (s, e) =>
+        {
+            var text = new System.Text.StringBuilder(32);
+            GetWindowText(upDownEdit, text, 32);
+            Program.Log($"udfinal {(int)SendMessage(upDown, UDM_GETPOS32, IntPtr.Zero, IntPtr.Zero)} {text}");
+        };
         Shown += (s, e) =>
         {
             Program.Log("shown");
+            // #635: an EDIT, and an up-down made after it that takes it
+            // as its buddy (UDS_AUTOBUDDY), beside it at its right, its
+            // value 5 in 0 to 10.
+            upDownEdit = CreateWindowEx(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE, 730, 260, 80, 24, Handle, (IntPtr)500, IntPtr.Zero, IntPtr.Zero);
+            upDown = CreateWindowEx(0, "msctls_updown32", "", WS_CHILD | WS_VISIBLE | UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_ARROWKEYS, 0, 0, 0, 0, Handle, (IntPtr)501, IntPtr.Zero, IntPtr.Zero);
+            SendMessage(upDown, UDM_SETRANGE32, IntPtr.Zero, (IntPtr)10);
+            SendMessage(upDown, UDM_SETPOS32, IntPtr.Zero, (IntPtr)5);
+            foreach (var (name, hwnd) in new[] { ("updown", upDown), ("udedit", upDownEdit) })
+            {
+                GetWindowRect(hwnd, out var r);
+                Program.Log($"{name} {r.Left} {r.Top} {r.Right - r.Left} {r.Bottom - r.Top}");
+            }
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
@@ -482,6 +515,23 @@ class MainForm : Form
             Program.Log($"dtext {date.Value:yyyy-MM-dd} {time.Value:HH:mm:ss} {month.SelectionStart:yyyy-MM-dd} {month.SelectionEnd:yyyy-MM-dd}");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
+    }
+
+    /// #635: the up-down's UDN_DELTAPOS (iPos, iDelta) and WM_VSCROLL
+    /// (the scroll code and the value), as the form hears them.
+    protected override void WndProc(ref Message m)
+    {
+        if (upDown != IntPtr.Zero && m.Msg == 0x4E && Marshal.ReadIntPtr(m.LParam) == upDown && Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size) == UDN_DELTAPOS)
+        {
+            int at = IntPtr.Size == 8 ? 24 : 12;
+            Program.Log($"uddelta {Marshal.ReadInt32(m.LParam, at)} {Marshal.ReadInt32(m.LParam, at + 4)}");
+        }
+        if (upDown != IntPtr.Zero && m.Msg == 0x115 && m.LParam == upDown)
+        {
+            long w = (long)m.WParam;
+            Program.Log($"udscroll {w & 0xFFFF} {(short)(w >> 16)}");
+        }
+        base.WndProc(ref m);
     }
 
     /// Four 32x32 quadrants (red, lime, blue, white), through PNG and back.

@@ -107,6 +107,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     let fullrow_shot = drive.join("fullrow.ppm");
     let date_shot = drive.join("date.ppm");
     let month_shot = drive.join("month.ppm");
+    let updown_shot = drive.join("updown.ppm");
     // The form at (40, 40) (StartPosition.Manual): its button at
     // (54, 302) on the screen, 100 x 30, the ListView's first item at
     // (136, 74). Two clicks on the button, one on the first item, then
@@ -126,7 +127,9 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // screenshot. Then the date picker (#626; its client area at (776,
     // 74), 146 wide): its drop-down button, a screenshot of the calendar
     // under it, a click on a day in its fourth week. The time picker's
-    // up-down's upper arrow, then its check box. The month calendar (its
+    // up-down's upper arrow, then its check box. The raw up-down (#635;
+    // at (836, 322) on the screen, 16 x 24, beside its edit): its upper
+    // arrow twice, its lower once, a screenshot. The month calendar (its
     // client area at (774, 142)) clicked at (113, 100) in it, a
     // screenshot, Right. Escape closes the form.
     let script = format!(
@@ -136,6 +139,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
          m 66 472; d; u; t 1; d; u; t 2; s {}; k 65 A; k 66 b; k 67 c; k 13; t 2; \
          m 566 82; d; m 576 82; m 650 82; m 726 82; u; t 2; s {}; m 716 482; d; u; t 2; s {}; \
          m 914 83; d; u; t 2; s {}; m 887 195; d; u; t 2; m 914 108; d; u; t 1; m 784 113; d; u; t 1; \
+         m 846 330; d; u; t 1; m 846 330; d; u; t 1; m 846 342; d; u; t 1; s {}; \
          m 887 242; d; u; t 2; s {}; k 39; t 1; k 27; t 30",
         shot.display(),
         list_shot.display(),
@@ -144,6 +148,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         order_shot.display(),
         fullrow_shot.display(),
         date_shot.display(),
+        updown_shot.display(),
         month_shot.display()
     );
     std::env::set_var("OTW_INPUT", &script);
@@ -158,7 +163,7 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
     // folder.
     if let Some(keep) = std::env::var_os("OTW_WINFORMS_SHOTS") {
         let _ = fs::create_dir_all(&keep);
-        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot, &date_shot, &month_shot] {
+        for file in [&shot, &list_shot, &header_shot, &edit_shot, &order_shot, &fullrow_shot, &date_shot, &month_shot, &updown_shot] {
             let _ = fs::copy(file, Path::new(&keep).join(file.file_name().unwrap()));
         }
         let _ = fs::write(Path::new(&keep).join("report.txt"), &report);
@@ -481,6 +486,28 @@ fn a_winforms_program_shows_images_owner_drawn_controls_and_takes_clicks() {
         assert!(lines.contains(&format!("mselect {day} {day}").as_str()), "{report}");
         let next: u32 = day[8..].parse::<u32>().unwrap() + 1;
         assert!(lines.contains(&format!("mchange 2026-12-{next:02} 2026-12-{next:02}").as_str()), "Right: {report}");
+    }
+    // #635: the raw up-down took the EDIT made before it as its buddy
+    // (UDS_AUTOBUDDY) and sits at its right over its border, the edit 16
+    // narrower (UDS_ALIGNRIGHT); each arrow asks the form (UDN_DELTAPOS:
+    // the value, the step), shows the value in the edit
+    // (UDS_SETBUDDYINT) and tells the form (WM_VSCROLL SB_THUMBPOSITION,
+    // then SB_ENDSCROLL at the release).
+    assert_eq!(places.get("udedit"), Some(&[774, 322, 64, 24]), "{report}");
+    assert_eq!(places.get("updown"), Some(&[836, 322, 16, 24]), "the script clicks the up-down there: {report}");
+    let steps: Vec<&&str> = lines.iter().filter(|l| l.starts_with("uddelta ") || l.starts_with("udscroll ")).collect();
+    assert_eq!(
+        steps,
+        [&"uddelta 5 1", &"udscroll 4 6", &"udscroll 8 6", &"uddelta 6 1", &"udscroll 4 7", &"udscroll 8 7", &"uddelta 7 -1", &"udscroll 4 6", &"udscroll 8 6"],
+        "{report}"
+    );
+    assert!(lines.contains(&"udfinal 6 6"), "{report}");
+    let (width, pixels) = read_ppm(&updown_shot);
+    let at = |x: i32, y: i32| pixels[y as usize * width + x as usize];
+    // The arrows: a dark glyph in each half.
+    for (top, bottom) in [(324, 334), (334, 344)] {
+        let dark = (838..850).flat_map(|x| (top..bottom).map(move |y| (x, y))).filter(|&(x, y)| (0..3).all(|i| at(x, y) >> (8 * i) & 0xFF < 0x60)).count();
+        assert!(dark >= 3, "an arrow in {top}..{bottom}: {dark} dark pixels");
     }
     let _ = fs::remove_dir_all(&drive);
 }
