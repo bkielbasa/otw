@@ -782,7 +782,12 @@ pub struct GuiState {
     pub open_menus: Vec<(u32, u32, i32)>,
     /// Menu bar item highlighted during menu tracking.
     pub menu_bar_hot: Option<(u32, i32)>,
+    /// The system caret (CreateCaret): its window, its place in that
+    /// window's client area, its size, and whether it shows (ShowCaret as
+    /// often as HideCaret, and once after CreateCaret).
     pub caret: (u32, i32, i32, i32, i32, bool),
+    /// HideCaret's count: the caret shows when it is 0.
+    pub caret_hides: u32,
     /// WM_CHAR messages waiting for TranslateMessage of their key-down.
     pub pending_chars: VecDeque<GuestMessage>,
     /// Activation requested by the host shell (taskbar click).
@@ -887,6 +892,7 @@ impl Default for GuiState {
             open_menus: Vec::new(),
             menu_bar_hot: None,
             caret: (0, 0, 0, 0, 0, false),
+            caret_hides: 0,
             pending_chars: VecDeque::new(),
             pending_activate: None,
             display_pending: Vec::new(),

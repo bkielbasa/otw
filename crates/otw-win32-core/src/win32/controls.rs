@@ -1643,7 +1643,59 @@ fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32
     handle
 }
 
+/// The built-in EDIT's window procedure. Like Windows' it owns the
+/// system caret while it has the focus (#621): at its insertion point,
+/// its font's height, hidden while text is selected, and given up when
+/// the focus goes, so GetCaretPos and GetGUIThreadInfo answer for it
+/// (clipboard history's panel opens by it, a magnifier follows it).
 fn edit_proc(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hwnd: u32,
+    msg: u32,
+    wparam: u32,
+    lparam: u32,
+) -> u32 {
+    let result = edit_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+    match msg {
+        WM_KILLFOCUS => {
+            user::destroy_caret(ctx, hwnd);
+        }
+        // What moves nothing.
+        WM_PAINT | WM_ERASEBKGND | WM_GETTEXT | WM_GETTEXTLENGTH | WM_NCHITTEST | WM_GETDLGCODE | WM_GETFONT => {}
+        WM_MOUSEMOVE if ctx.shared.borrow().gui.capture != hwnd => {}
+        _ => edit_place_caret(ctx, hwnd),
+    }
+    result
+}
+
+/// Put the system caret where a focused edit control's insertion point
+/// shows (client coordinates), creating it for the control if another
+/// window had it.
+fn edit_place_caret(ctx: &ApiContext, hwnd: u32) {
+    let place = {
+        let shared = ctx.shared.borrow();
+        if shared.gui.focus_hwnd != hwnd {
+            return;
+        }
+        let Some(w) = shared.gui.window(hwnd) else { return };
+        let layout = EditLayout::of(&shared, w);
+        let (x, y) = layout.position(w.control.caret);
+        (x, y, layout.font.height, w.control.caret != w.control.anchor)
+    };
+    let (x, y, height, selected) = place;
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    if gui.caret.0 != hwnd || gui.caret.4 != height {
+        gui.caret = (hwnd, x, y, 1, height, false);
+    }
+    gui.caret.1 = x;
+    gui.caret.2 = y;
+    gui.caret_hides = u32::from(selected);
+    gui.caret.5 = !selected;
+}
+
+fn edit_window_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hwnd: u32,
@@ -6030,6 +6082,69 @@ mod tests {
         let _ = memory.write_bytes(0x3000, &[text, b"\0"].concat());
         edit_proc(ctx, memory, hwnd, WM_SETTEXT, 0, 0x3000);
         hwnd
+    }
+
+    /// #621: a focused EDIT owns the system caret at its insertion point
+    /// (EM_POSFROMCHAR's place, its font's height), as Windows' does, so
+    /// GetCaretPos and GetGUIThreadInfo answer for Notepad: it follows
+    /// typing, the arrows, clicks and scrolling, hides while text is
+    /// selected, and goes with the focus.
+    #[test]
+    fn a_focused_edit_owns_the_system_caret_at_its_insertion_point() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let text: Vec<u8> = (0..20).flat_map(|i| format!("line {i}\r\n").into_bytes()).collect();
+        // Multiline, a vertical scroll bar's room for a few lines.
+        let hwnd = edit_with_font(&ctx, &mut memory, 0x4 | 0x0020_0000, 200, 60, 0, &text);
+        let send = |memory: &mut Sparse, msg: u32, wparam: u32, lparam: u32| edit_proc(&ctx, memory, hwnd, msg, wparam, lparam);
+        let pos = |memory: &mut Sparse, index: u32| {
+            let at = send(memory, 0x00D6, index, 0);
+            (at as u16 as i16 as i32, (at >> 16) as u16 as i16 as i32)
+        };
+        let caret = || ctx.shared.borrow().gui.caret;
+        let height = {
+            let shared = ctx.shared.borrow();
+            edit_font(&shared, shared.gui.window(hwnd).unwrap()).height
+        };
+        assert_eq!(caret().0, 0, "no caret before it has the focus");
+        ctx.shared.borrow_mut().gui.focus_hwnd = hwnd;
+        send(&mut memory, WM_SETFOCUS, 0, 0);
+        let (x, y) = pos(&mut memory, 0);
+        assert_eq!(caret(), (hwnd, x, y, 1, height, true), "at the start, shown");
+        // Typing moves it on.
+        send(&mut memory, WM_CHAR, 'x' as u32, 0);
+        assert_eq!((caret().1, caret().2), pos(&mut memory, 1));
+        // End and Down.
+        send(&mut memory, WM_KEYDOWN, 0x23, 0);
+        let end = b"xline 0".len() as u32;
+        assert_eq!((caret().1, caret().2), pos(&mut memory, end));
+        send(&mut memory, WM_KEYDOWN, 0x28, 0);
+        assert_eq!(caret().2, y + height, "a line down");
+        // A click.
+        let (cx, cy) = pos(&mut memory, end + 2 + 3);
+        send(&mut memory, WM_LBUTTONDOWN, 0, make_long(cx + 1, cy + 1));
+        send(&mut memory, WM_LBUTTONUP, 0, make_long(cx + 1, cy + 1));
+        assert_eq!((caret().1, caret().2), (cx, cy));
+        // Scrolled a line: the caret moves up with its text.
+        send(&mut memory, user::WM_VSCROLL, 1, 0);
+        assert_eq!((caret().1, caret().2), (cx, cy - height));
+        // GetCaretPos and GetGUIThreadInfo's rcCaret say so.
+        let call = |memory: &mut Sparse, name: &str, args: &[u32]| crate::win32::user::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).unwrap().value;
+        assert_eq!(call(&mut memory, "GetCaretPos", &[0x5000]), 1);
+        assert_eq!((memory.read_u32(0x5000), memory.read_u32(0x5004)), (Some(cx as u32), Some((cy - height) as u32)));
+        // A selection hides it; none shows it again.
+        send(&mut memory, 0x00B1, 0, 4);
+        assert!(!caret().5, "hidden while text is selected");
+        send(&mut memory, 0x00B1, 4, 4);
+        assert!(caret().5);
+        // The focus going takes it.
+        ctx.shared.borrow_mut().gui.focus_hwnd = 0;
+        send(&mut memory, WM_KILLFOCUS, 0, 0);
+        assert_eq!(caret().0, 0);
+        // Another window's caret is not taken by an edit losing the focus.
+        crate::win32::user::create_caret(&ctx, 0x999, 2, 10);
+        send(&mut memory, WM_KILLFOCUS, 0, 0);
+        assert_eq!(caret().0, 0x999);
     }
 
     fn dejavu(ctx: &ApiContext) -> Option<(u32, crate::win32::ttfont::Font)> {

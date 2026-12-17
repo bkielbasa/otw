@@ -3117,6 +3117,49 @@ pub fn deactivate_program(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     shared.gui.mark_dirty();
 }
 
+/// CreateCaret: `hwnd` owns the system caret now, `width` by `height`
+/// pixels (0: a pixel), at its client area's origin, hidden until
+/// ShowCaret.
+pub fn create_caret(ctx: &ApiContext, hwnd: u32, width: i32, height: i32) {
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.caret = (hwnd, 0, 0, width.max(1), height.max(1), false);
+    shared.gui.caret_hides = 1;
+}
+
+/// ShowCaret (`show`) or HideCaret of `hwnd`'s caret (0: whichever
+/// window has it): false when the caret is another window's or there is
+/// none. Hiding counts: it shows again after as many ShowCarets.
+pub fn show_caret(ctx: &ApiContext, hwnd: u32, show: bool) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    if gui.caret.0 == 0 || (hwnd != 0 && hwnd != gui.caret.0) {
+        return false;
+    }
+    if show {
+        if gui.caret_hides == 0 {
+            return true;
+        }
+        gui.caret_hides -= 1;
+    } else {
+        gui.caret_hides += 1;
+    }
+    gui.caret.5 = gui.caret_hides == 0;
+    true
+}
+
+/// DestroyCaret; `hwnd` non-zero: only if that window has it (a control
+/// losing the focus gives up its own caret, not another's).
+pub fn destroy_caret(ctx: &ApiContext, hwnd: u32) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    if gui.caret.0 == 0 || (hwnd != 0 && gui.caret.0 != hwnd) {
+        return false;
+    }
+    gui.caret = (0, 0, 0, 0, 0, false);
+    gui.caret_hides = 0;
+    true
+}
+
 pub fn set_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
     let previous = ctx.shared.borrow().gui.focus_hwnd;
     if hwnd == previous {
@@ -7775,7 +7818,7 @@ fn dispatch_call(
 
         // ── Caret ──
         "CreateCaret" => {
-            ctx.shared.borrow_mut().gui.caret = (args[0], 0, 0, a(2).max(1), a(3).max(1), false);
+            create_caret(ctx, args[0], a(2), a(3));
             ok(1)
         }
         "SetCaretPos" => {
@@ -7793,7 +7836,9 @@ fn dispatch_call(
             let _ = memory.write_u32(args[0] + 4, y as u32);
             ok(1)
         }
-        "ShowCaret" | "HideCaret" | "DestroyCaret" => ok(1),
+        "ShowCaret" => ok(u32::from(show_caret(ctx, args[0], true))),
+        "HideCaret" => ok(u32::from(show_caret(ctx, args[0], false))),
+        "DestroyCaret" => ok(u32::from(destroy_caret(ctx, 0))),
 
         // ── Rectangles ──
         "SetRect" => {
@@ -8801,6 +8846,33 @@ mod tests {
         fn current_thread(&self) -> u32 {
             self.thread
         }
+    }
+
+    /// #621: the system caret shows once ShowCaret has undone CreateCaret's
+    /// hiding and every HideCaret since (the desktop opens clipboard
+    /// history by a caret that shows); ShowCaret and HideCaret of a window
+    /// without it fail; DestroyCaret ends it.
+    #[test]
+    fn the_caret_shows_after_as_many_show_carets_as_hides() {
+        let ctx = ApiContext::default();
+        let mut memory = HookedThread::default();
+        let mut call = |name: &str, args: &[u32]| dispatch(&ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        assert_eq!(call("ShowCaret", &[0x10]), 0, "no caret yet");
+        assert_eq!(call("CreateCaret", &[0x10, 0, 2, 14]), 1);
+        call("SetCaretPos", &[5, 6]);
+        assert_eq!(ctx.shared.borrow().gui.caret, (0x10, 5, 6, 2, 14, false), "hidden until shown");
+        assert_eq!(call("ShowCaret", &[0x10]), 1);
+        assert!(ctx.shared.borrow().gui.caret.5);
+        assert_eq!(call("ShowCaret", &[0x20]), 0, "another window's");
+        call("HideCaret", &[0]);
+        call("HideCaret", &[0x10]);
+        call("ShowCaret", &[0x10]);
+        assert!(!ctx.shared.borrow().gui.caret.5, "hidden twice, shown once");
+        call("ShowCaret", &[0]);
+        assert!(ctx.shared.borrow().gui.caret.5);
+        assert_eq!(call("DestroyCaret", &[]), 1);
+        assert_eq!(ctx.shared.borrow().gui.caret.0, 0);
+        assert_eq!(call("DestroyCaret", &[]), 0);
     }
 
     /// #126: Qt's event dispatcher sets a WH_GETMESSAGE hook on its thread
