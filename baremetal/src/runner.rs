@@ -107,6 +107,12 @@ pub(crate) trait ArchProcess {
 
     fn xmm(regs: &UserRegs, index: usize) -> u64;
     fn set_xmm0(regs: &mut UserRegs, bits: u64);
+    /// A call's arguments with floating-point ones among them
+    /// (`GuestMemory::call_guest_float`): the ones `setup_callback` places,
+    /// and the vector register each float goes in besides.
+    fn float_args(args: &[u64], floats: &[bool], x64: bool) -> (Vec<u64>, Vec<(usize, u64)>);
+    /// Vector register `index`'s low 64 bits set to `bits` (the rest 0).
+    fn set_vector(regs: &mut UserRegs, index: usize, bits: u64);
     fn to_registers(regs: &UserRegs) -> Registers;
     fn to_full_registers(regs: &UserRegs) -> FullRegisters;
     fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb: u64, with_pc: bool);
@@ -1529,6 +1535,13 @@ impl Runner {
     /// Call program code at `function` with `args` (from a system call
     /// made with `caller`), returning what it returns.
     fn call(&self, caller: &UserRegs, function: u64, args: &[u64], ebp: Option<u64>, ecx: Option<u64>) -> Option<u64> {
+        self.call_vector(caller, function, args, &[], ebp, ecx).map(|(value, _)| value)
+    }
+
+    /// A call with floating-point arguments besides (vector register,
+    /// bits): what it returned, and the low 64 bits of its first vector
+    /// register (XMM0, V0: a floating-point result).
+    fn call_vector(&self, caller: &UserRegs, function: u64, args: &[u64], vectors: &[(usize, u64)], ebp: Option<u64>, ecx: Option<u64>) -> Option<(u64, u64)> {
         if self.levels.borrow().len() >= MAX_DEPTH {
             return None;
         }
@@ -1536,6 +1549,9 @@ impl Runner {
         // unwinding through the callback); the callback runs below it.
         let boundary = Arch::stack_pointer(caller);
         let mut regs = Arch::setup_callback(self, caller, function, args, ebp, ecx);
+        for &(index, bits) in vectors {
+            Arch::set_vector(&mut regs, index, bits);
+        }
         self.levels.borrow_mut().push(boundary);
         let stop = self.execute(&mut regs);
         self.levels.borrow_mut().pop();
@@ -1558,7 +1574,7 @@ impl Runner {
                 }
                 None
             }
-            Stop::Returned(value) => Some(value),
+            Stop::Returned(value) => Some((value, Arch::xmm(&regs, 0))),
             _ => None,
         }
     }
@@ -1988,6 +2004,11 @@ impl GuestMemory for NativeMemory<'_> {
 
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.runner.call(self.regs(), func, args, None, None)
+    }
+
+    fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
+        let (args, vectors) = Arch::float_args(args, floats, self.runner.x64);
+        self.runner.call_vector(self.regs(), func, &args, &vectors, None, None)
     }
 
     fn call_guest_ex(&mut self, func: u32, args: &[u32], ebp: Option<u32>, ecx: Option<u32>) -> Option<u32> {

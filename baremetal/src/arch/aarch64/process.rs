@@ -306,6 +306,18 @@ impl ArchProcess for Arch {
         regs.q[0][8..].fill(0);
     }
 
+    /// AAPCS64: the floats in V0-V7 in their order, the others in X0-X7.
+    fn float_args(args: &[u64], floats: &[bool], _x64: bool) -> (Vec<u64>, Vec<(usize, u64)>) {
+        let (integers, vectors) = otw_vm::kernel::memory::split_arm64_args(args, floats);
+        (integers, vectors.into_iter().take(8).enumerate().collect())
+    }
+
+    fn set_vector(regs: &mut UserRegs, index: usize, bits: u64) {
+        let register = &mut regs.q[index.min(31)];
+        register[..8].copy_from_slice(&bits.to_le_bytes());
+        register[8..].fill(0);
+    }
+
     fn to_registers(r: &UserRegs) -> Registers {
         Registers {
             eax: r.x[0] as u32,

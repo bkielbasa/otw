@@ -891,7 +891,17 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
     }
 
     fn call_guest_full(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        self.call_guest_vector(func, args, &[]).map(|(x0, _)| x0)
+    }
+
+    /// A call with floating-point arguments in V0-V7 (`floats`, their
+    /// bits in each register's low 64) besides the integer ones: X0 and
+    /// the low 64 bits of V0 it returned.
+    fn call_guest_vector(&mut self, func: u64, args: &[u64], floats: &[u64]) -> Option<(u64, u64)> {
         let run = self.run?;
+        if floats.len() > 8 {
+            return None;
+        }
         // A function of 0 is called all the same: an access violation the
         // program's handlers see (#543).
         {
@@ -926,6 +936,11 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
         for (index, arg) in args.iter().take(8).enumerate() {
             self.uc.reg_write(X_REGS[index], *arg).ok()?;
         }
+        for (index, bits) in floats.iter().enumerate() {
+            let mut value = [0u8; 16];
+            value[..8].copy_from_slice(&bits.to_le_bytes());
+            self.uc.reg_write_long(Q_REGS[index], &value).ok()?;
+        }
         self.uc.reg_write(Reg::X30, SENTINEL_BASE as u64).ok()?;
         {
             let mut state = run.borrow_mut();
@@ -939,6 +954,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
             state.levels.pop();
         }
         let x0 = self.uc.reg_read(Reg::X0).unwrap_or(0);
+        let d0 = self.uc.reg_read_long(Reg::Q0).ok().and_then(|b| b.get(..8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])))).unwrap_or(0);
         // The program jumped out of this callback (CoreCLR resuming after a
         // catch with its own context restore, #437) and then returned from
         // an outer one: that one returns, with these registers.
@@ -963,7 +979,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
         if state.exit_code.is_some() || state.error.is_some() || state.resume.is_some() {
             return None;
         }
-        Some(x0)
+        Some((x0, d0))
     }
 }
 
@@ -1060,6 +1076,13 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.call_guest_full(func, args)
+    }
+
+    /// AAPCS64: the floating-point arguments in V0-V7 in their order, the
+    /// others in X0-X7 (then the stack) in theirs.
+    fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
+        let (integers, vectors) = memory::split_arm64_args(args, floats);
+        self.call_guest_vector(func, &integers, &vectors)
     }
 
     fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
@@ -2482,6 +2505,37 @@ fn build<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #610: AAPCS64 for a call OTW makes with `double` and `float`
+    /// arguments: the floats in V0, V1 in their order, the integers in X0,
+    /// X1 in theirs, the `double` result back from V0.
+    #[test]
+    fn a_call_passes_floats_in_vector_registers_apart_from_integers() {
+        const CODE: u64 = 0x0040_0000;
+        const STACK: u64 = 0x0050_0000;
+        let process = ProcessShared::new(false);
+        let mut uc = Unicorn::new(Arch::ARM64, Mode::LITTLE_ENDIAN).unwrap();
+        uc.reg_write(Reg::CPACR_EL1, CPACR_FPEN_ALL).unwrap();
+        let state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        let cursor = process.space.attach(&mut uc);
+        state.borrow_mut().cursor = Some(cursor);
+        let flags = state.borrow().flags.clone();
+        process.space.register(cursor, uc.get_handle() as usize, flags);
+        map_in(&mut uc, &state, CODE, 0x1000).unwrap();
+        map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
+        // double f(void *this, double by, long n, float plus): by * n +
+        // plus, X0 = this. scvtf d2, x1; fmul d0, d0, d2; fcvt d1, s1;
+        // fadd d0, d0, d1; ret
+        let code: Vec<u8> = [0x9E62_0022u32, 0x1E62_0800, 0x1E22_C021, 0x1E61_2800, 0xD65F_03C0].iter().flat_map(|w| w.to_le_bytes()).collect();
+        uc.mem_write(CODE, &code).unwrap();
+        uc.reg_write(Reg::SP, STACK + 0x8000).unwrap();
+        uc.reg_write(Reg::X19, 0x5555).unwrap();
+        let mut memory = Arm64GuestMemory { uc: &mut uc, run: Some(&state) };
+        let args = [0x1234, 2.5f64.to_bits(), 3, u64::from(0.5f32.to_bits())];
+        assert_eq!(memory.call_guest_float(CODE, &args, &[false, true, false, true]), Some((0x1234, 8.0f64.to_bits())));
+        assert_eq!((uc.reg_read(Reg::SP).unwrap(), uc.reg_read(Reg::X19).unwrap()), (STACK + 0x8000, 0x5555));
+        process.space.detach(cursor);
+    }
 
     /// #331: with CPUs in parallel (`OTW_PARALLEL_THREADS`), a 64-bit
     /// exclusive pair (`ldaxr`/`stlxr`, every Rust atomic on a usize) is a

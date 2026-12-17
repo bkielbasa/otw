@@ -1638,6 +1638,27 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         self.call_guest_full(func, args, None, None)
     }
 
+    /// x64: each of the first four arguments marked a float in XMM0-XMM3
+    /// as well as its integer register (the callee reads the one its
+    /// prototype names); the result's floating-point half from XMM0. (The
+    /// vector registers are volatile across a call: not restored.) A
+    /// 32-bit call has them on the stack like any other value.
+    fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
+        let x64 = self.run.is_some_and(|run| run.borrow().x64);
+        if x64 {
+            let registers = [Reg::XMM0, Reg::XMM1, Reg::XMM2, Reg::XMM3];
+            for (index, register) in registers.iter().enumerate() {
+                if floats.get(index).copied().unwrap_or(false) {
+                    let mut value = [0u8; 16];
+                    value[..8].copy_from_slice(&args[index].to_le_bytes());
+                    self.uc.reg_write_long(*register, &value).ok()?;
+                }
+            }
+        }
+        let value = self.call_guest_full(func, args, None, None)?;
+        Some((value, if x64 { self.xmm(0) } else { 0 }))
+    }
+
 
     fn map_region(&mut self, preferred: u32, size: u32) -> Option<u32> {
         let size = (size as u64 + PAGE_SIZE as u64 - 1) & !(PAGE_SIZE as u64 - 1);
@@ -4533,6 +4554,39 @@ mod tests {
         uc.emu_start(0x1000, 0x1006, 0, 0).unwrap();
         assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 1, "no stop left once taken");
         assert_eq!(uc.reg_read(Reg::EIP).unwrap(), 0x1006);
+    }
+
+    /// #610: a call OTW makes into 64-bit code with `double` and `float`
+    /// arguments (ITypeInfo::Invoke of VLC's IVLCInput::put_rate): each in
+    /// the XMM register of its position, the integers in theirs, and a
+    /// `double` result back from XMM0.
+    #[test]
+    fn a_64_bit_call_passes_floats_in_xmm_registers_and_takes_xmm0_back() {
+        const CODE: u64 = 0x0040_0000;
+        const STACK: u64 = 0x0050_0000;
+        let process = ProcessShared::new(false);
+        let mut uc = thread_cpu(true).unwrap();
+        let state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        state.borrow_mut().x64 = true;
+        let cursor = process.space.attach(&mut uc);
+        state.borrow_mut().cursor = Some(cursor);
+        let flags = state.borrow().flags.clone();
+        process.space.register(cursor, uc.get_handle() as usize, flags);
+        map_in(&mut uc, &state, CODE, 0x1000).unwrap();
+        map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
+        // double f(void *this, double by, long n, float plus): by * n +
+        // plus; RAX = this. cvtsi2sd xmm0, r8d; mulsd xmm0, xmm1;
+        // cvtss2sd xmm3, xmm3; addsd xmm0, xmm3; mov rax, rcx; ret
+        let code = [0xF2, 0x41, 0x0F, 0x2A, 0xC0, 0xF2, 0x0F, 0x59, 0xC1, 0xF3, 0x0F, 0x5A, 0xDB, 0xF2, 0x0F, 0x58, 0xC3, 0x48, 0x89, 0xC8, 0xC3];
+        uc.mem_write(CODE, &code).unwrap();
+        uc.reg_write(Reg::RSP, STACK + 0x8000).unwrap();
+        uc.reg_write(Reg::RBX, 0x5555).unwrap();
+        let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
+        let args = [0x1234, 2.5f64.to_bits(), 3, u64::from(0.5f32.to_bits())];
+        assert_eq!(memory.call_guest_float(CODE, &args, &[false, true, false, true]), Some((0x1234, 8.0f64.to_bits())));
+        // The caller's registers as they were.
+        assert_eq!((uc.reg_read(Reg::RSP).unwrap(), uc.reg_read(Reg::RBX).unwrap()), (STACK + 0x8000, 0x5555));
+        process.space.detach(cursor);
     }
 
     #[test]

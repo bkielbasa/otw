@@ -759,6 +759,22 @@ impl GuestMemory for TestWindow {
 pub const FILL_PIECE: usize = 64 << 10;
 
 /// Minimal guest-memory view available to API handlers.
+/// A call's arguments as AAPCS64 places them
+/// ([`GuestMemory::call_guest_float`]): the integer ones (X0-X7, then the
+/// stack) and the floating-point ones (V0-V7), each in its order.
+pub fn split_arm64_args(args: &[u64], floats: &[bool]) -> (Vec<u64>, Vec<u64>) {
+    let mut integers = Vec::with_capacity(args.len());
+    let mut vectors = Vec::new();
+    for (index, &arg) in args.iter().enumerate() {
+        if floats.get(index).copied().unwrap_or(false) {
+            vectors.push(arg);
+        } else {
+            integers.push(arg);
+        }
+    }
+    (integers, vectors)
+}
+
 pub trait GuestMemory {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>>;
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()>;
@@ -1013,6 +1029,24 @@ pub trait GuestMemory {
     /// call nothing for such an address.
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.call_guest_wide(u32::try_from(func).ok()?, args)
+    }
+
+    /// [`call_guest_at`](Self::call_guest_at) of a function that takes
+    /// `float`/`double` arguments by value or returns one: `floats[i]`
+    /// marks `args[i]` as one (its bits; a `float`'s in the low 32). The
+    /// convention puts them in vector registers: x64, XMM0-XMM3 by
+    /// position (the integer register of that position holds the same
+    /// bits, as for a call to a varargs function; the fifth on, on the
+    /// stack like any value); ARM64, V0-V7 in their order, apart from the
+    /// integer ones. A 32-bit call has them on the stack as any value.
+    /// Returns RAX (X0, EAX) and the low 64 bits of XMM0 (V0), where a
+    /// floating-point result is. Views that cannot set those registers
+    /// call nothing when a float is marked.
+    fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
+        if floats.iter().any(|&float| float) {
+            return None;
+        }
+        self.call_guest_at(func, args).map(|value| (value, 0))
     }
 
     /// Like [`GuestMemory::call_guest`], optionally setting EBP (exception
@@ -1301,6 +1335,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         self.0.call_guest_at(func, args)
     }
+    fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
+        self.0.call_guest_float(func, args, floats)
+    }
     fn call_guest_ex(&mut self, func: u32, args: &[u32], ebp: Option<u32>, ecx: Option<u32>) -> Option<u32> {
         self.0.call_guest_ex(func, args, ebp, ecx)
     }
@@ -1585,6 +1622,26 @@ mod tests {
         assert_eq!(generic(&mut Own), expected);
         let unsized_: &mut dyn GuestMemory = &mut Own;
         assert_eq!(generic(unsized_), expected);
+    }
+
+    #[test]
+    fn arm64_puts_floating_point_arguments_apart_from_integer_ones() {
+        // IVLCInput::put_rate(this, double) and a (this, double, long,
+        // float) method: the doubles and floats in V0, V1 in their order,
+        // the others in X0, X1 (#610). x64 instead counts them by position.
+        let args = [0x1000, 2.5f64.to_bits(), 7, u64::from(1.5f32.to_bits())];
+        let (integers, vectors) = split_arm64_args(&args, &[false, true, false, true]);
+        assert_eq!(integers, vec![0x1000, 7]);
+        assert_eq!(vectors, vec![2.5f64.to_bits(), u64::from(1.5f32.to_bits())]);
+        assert_eq!(split_arm64_args(&[1, 2], &[]), (vec![1, 2], Vec::new()));
+    }
+
+    #[test]
+    fn a_view_without_a_cpu_calls_nothing_with_a_float_in_a_register() {
+        // (No CPU to set XMM0 on: the call is not made, rather than made
+        // with the argument missing.)
+        assert_eq!(Own.call_guest_float(0x1000, &[1, 2], &[false, true]), None);
+        assert_eq!(Own.call_guest_float(0x1000, &[1, 2], &[false, false]), None, "and without a float, call_guest_at's answer");
     }
 
     #[test]

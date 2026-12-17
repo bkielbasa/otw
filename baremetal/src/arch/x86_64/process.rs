@@ -342,6 +342,19 @@ impl ArchProcess for Arch {
         regs.fx[168..176].fill(0);
     }
 
+    /// x64: the first four floats in XMM0-XMM3 by position, their integer
+    /// registers holding the same bits; 32-bit: on the stack as any value.
+    fn float_args(args: &[u64], floats: &[bool], x64: bool) -> (Vec<u64>, Vec<(usize, u64)>) {
+        let vectors = if x64 { args.iter().enumerate().take(4).filter(|&(i, _)| floats.get(i).copied().unwrap_or(false)).map(|(i, &bits)| (i, bits)).collect() } else { Vec::new() };
+        (args.to_vec(), vectors)
+    }
+
+    fn set_vector(regs: &mut UserRegs, index: usize, bits: u64) {
+        let at = 160 + index.min(15) * 16;
+        regs.fx[at..at + 8].copy_from_slice(&bits.to_le_bytes());
+        regs.fx[at + 8..at + 16].fill(0);
+    }
+
     fn to_registers(r: &UserRegs) -> Registers {
         Registers {
             eax: r.rax as u32,
