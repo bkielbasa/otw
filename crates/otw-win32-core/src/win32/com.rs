@@ -369,7 +369,7 @@ pub fn dispatch(
             if args[1] == 0 {
                 free(ctx, args[0]);
                 0
-            } else if args[0] != 0 && old_size >= args[1] {
+            } else if args[0] != 0 && ctx.shared.borrow().heap.resize_in_place(args[0], args[1]) {
                 args[0]
             } else {
                 let block = ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0);

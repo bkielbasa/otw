@@ -1152,6 +1152,23 @@ mod leaf_tests {
     use crate::win32::GuestMemory;
 
     #[test]
+    fn a_stream_on_global_memory_is_as_long_as_the_block_was_asked_for() {
+        // #656: over a 42-byte GlobalAlloc block (a GIF, OLEPIC.EXE) the
+        // stream was 48 bytes, the heap's 16-byte units, and
+        // OleLoadPicture kept six bytes of garbage after the GIF.
+        let (ctx, mut m) = x86();
+        let global = call32(&ctx, &mut m, "KERNEL32.dll", "GlobalAlloc", &[0, 42]) as u32;
+        m.write_bytes(global, &[7; 42]).unwrap();
+        assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateStreamOnHGlobal", &[global, 0, 0x100]), 0);
+        let stream = m.read_u32(0x100).unwrap();
+        assert_eq!(super::stream_bytes(&ctx, stream), Some(vec![7; 42]));
+        assert_eq!(call32(&ctx, &mut m, "ole32.dll", "CreateILockBytesOnHGlobal", &[global, 0, 0x104]), 0);
+        let bytes = m.read_u32(0x104).unwrap();
+        let length = ctx.shared.borrow().ext.get::<super::StorageState>().lockbytes.get(&bytes).map(|(b, _)| b.borrow().len());
+        assert_eq!(length, Some(42));
+    }
+
+    #[test]
     fn ole_and_com_objects_reach_it_through_the_dll_registry() {
         // OLE's and COM's objects outside the core register with it
         // (#401): a stream on global memory and a bind context through

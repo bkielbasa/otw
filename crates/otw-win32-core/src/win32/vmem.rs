@@ -907,7 +907,8 @@ mod tests {
         let (old_end, new_end) = (old as u64 + OLD_XUL as u64, new as u64 + NEW_XUL as u64);
         assert!(old_end <= new as u64 || new_end <= old as u64, "{old:#x} and {new:#x} overlap");
         assert!(new_end <= crate::kernel::memory::NTDLL_HANDLE as u64);
-        assert_eq!(ctx.shared.borrow().heap.size_of(new), Some((NEW_XUL + 15) & !15));
+        assert_eq!(ctx.shared.borrow().heap.size_of(new), Some(NEW_XUL));
+        assert_eq!(ctx.shared.borrow().heap.extent_of(new), Some((NEW_XUL + 15) & !15));
         // The new memory is committed read-write memory, as VirtualQuery
         // tells it.
         let info = query(&ctx, &mut space, new + 0x1000);

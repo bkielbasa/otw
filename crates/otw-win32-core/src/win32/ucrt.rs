@@ -2561,7 +2561,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0);
             }
             let old_size = ctx.shared.borrow().heap.size_of(old).unwrap_or(0) as u64;
-            if bytes <= old_size {
+            // (In place while it fits in what the block takes, #656.)
+            if u32::try_from(bytes).is_ok_and(|bytes| ctx.shared.borrow().heap.resize_in_place(old, bytes)) {
+                if name == "_recalloc" && bytes > old_size {
+                    let _ = memory.fill_bytes(old + old_size as u32, 0, (bytes - old_size) as usize);
+                }
                 return ok(old as u64);
             }
             let block = alloc_grow(ctx, memory, bytes);
@@ -4077,7 +4081,7 @@ mod tests {
         let mut m = Sparse::default();
         let block = ctx.shared.borrow_mut().heap.alloc(100).unwrap();
         let size = call(&ctx, &mut m, "_msize", &[block as u64]).unwrap().wide.unwrap();
-        assert!(size >= 100, "{size}");
+        assert_eq!(size, 100, "the size asked for, as HeapSize gives (#656)");
         assert_eq!(call(&ctx, &mut m, "_msize", &[0x1234]).unwrap().wide, Some(u64::MAX), "not a block");
         assert_eq!(asctime_text(&broken_down(0)), "Thu Jan  1 00:00:00 1970\n");
         assert_eq!(asctime_text(&broken_down(1_781_000_000)), "Tue Jun  9 10:13:20 2026\n");

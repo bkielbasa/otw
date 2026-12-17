@@ -201,7 +201,8 @@ pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap, threa
             if size == 0 {
                 return heap.free(old).then_some(0);
             }
-            if size <= old_size {
+            // (In place while it fits in what the block takes, #656.)
+            if heap.resize_in_place(old, size) {
                 return Some(u64::from(old));
             }
             if old_size > REALLOC_COPY_MAX {
@@ -757,7 +758,8 @@ mod tests {
         // the kernel's (without it) are the same heap.
         let kernel = heap.same();
         let block = on("malloc", &[100], &kernel).expect("a block");
-        assert_eq!(heap.size_of(block as u32), Some(112), "rounded to 16 bytes, seen by the subsystem");
+        assert_eq!(heap.size_of(block as u32), Some(100), "the size asked for, seen by the subsystem");
+        assert_eq!(heap.extent_of(block as u32), Some(112), "taking 16-byte units of the heap");
         assert_eq!(on("free", &[block], &kernel), Some(0));
         assert_eq!(heap.size_of(block as u32), None);
         // free(NULL): nothing to do. A block it did not give out, or
@@ -788,10 +790,13 @@ mod tests {
         let realloc = |program: &mut Program, block: u64, size: u64| heap_call("realloc", &[block, size], &heap, 1, program);
         // realloc(NULL, n) is malloc(n).
         let block = realloc(&mut program, 0, 20).expect("a block");
-        assert_eq!(heap.size_of(block as u32), Some(32));
-        // Smaller, or as big as the block is: the same block.
+        assert_eq!(heap.size_of(block as u32), Some(20));
+        // Smaller, or as big as what the block takes: the same block, of
+        // the new size (#656).
         assert_eq!(realloc(&mut program, block, 8), Some(block));
+        assert_eq!(heap.size_of(block as u32), Some(8));
         assert_eq!(realloc(&mut program, block, 32), Some(block));
+        assert_eq!(heap.size_of(block as u32), Some(32));
         // Bigger: a new block with the old one's bytes, the old one freed.
         let bytes: Vec<u8> = (1..=32).collect();
         program.write_present(block, &bytes).unwrap();
@@ -799,7 +804,7 @@ mod tests {
         assert_ne!(bigger, block);
         assert_eq!(program.read_present(bigger, 32).unwrap(), bytes, "the contents moved");
         assert_eq!(heap.size_of(block as u32), None, "the old block freed");
-        assert_eq!(heap.size_of(bigger as u32), Some(112));
+        assert_eq!(heap.size_of(bigger as u32), Some(100));
         // Where the new block is not there yet: the usual way, and the
         // heap as it was.
         program.absent = bigger + 112..bigger + 0x10_0000;

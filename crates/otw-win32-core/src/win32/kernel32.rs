@@ -739,7 +739,8 @@ pub fn dispatch(
             } else {
                 (args[0], args[1])
             };
-            let address = crate::win32::vmem::heap_alloc(ctx, memory, size.max(1)).unwrap_or(0);
+            // (A block of 0 bytes is a block, whose size is 0, #656.)
+            let address = crate::win32::vmem::heap_alloc(ctx, memory, size).unwrap_or(0);
             if address != 0 && flags & 0x40 != 0 {
                 let _ = memory.fill_bytes(address, 0, size as usize);
             }
@@ -770,24 +771,38 @@ pub fn dispatch(
             }
             ok(if name == "HeapFree" { 1 } else { 0 })
         }
+        // The size the block was asked for, as Windows answers (not the 16
+        // bytes the heap rounds it to: CreateStreamOnHGlobal makes its
+        // stream this long, #656).
         "LocalSize" | "GlobalSize" | "HeapSize" => {
             let address = if name == "HeapSize" { args[2] } else { args[0] };
             ok(ctx.shared.borrow().heap.size_of(address).unwrap_or(0))
         }
         "LocalReAlloc" | "GlobalReAlloc" | "HeapReAlloc" => {
+            // (HEAP_ZERO_MEMORY and HEAP_REALLOC_IN_PLACE_ONLY as
+            // GMEM_ZEROINIT and 0x10.)
             let (handle, size, flags) = if name == "HeapReAlloc" {
-                (args[2], args[3], if args[1] & 0x8 != 0 { 0x40 } else { 0 })
+                (args[2], args[3], (if args[1] & 0x8 != 0 { 0x40 } else { 0 }) | (args[1] & 0x10))
             } else {
-                (args[0], args[1], args[2])
+                (args[0], args[1], args[2] & !0x10)
             };
             if flags & 0x80 != 0 {
                 return ok(handle);
             }
             let old_size = ctx.shared.borrow().heap.size_of(handle).unwrap_or(0);
-            if handle != 0 && old_size >= size && size > 0 {
+            // Where it fits in what the block takes, it stays where it is
+            // with its new size (the bytes it gains zeroed if asked).
+            if handle != 0 && ctx.shared.borrow().heap.resize_in_place(handle, size) {
+                if flags & 0x40 != 0 && size > old_size {
+                    let _ = memory.fill_bytes(handle + old_size, 0, (size - old_size) as usize);
+                }
                 return ok(handle);
             }
-            let address = crate::win32::vmem::heap_alloc(ctx, memory, size.max(1)).unwrap_or(0);
+            if flags & 0x10 != 0 {
+                set_error(ctx, 8);
+                return ok(0);
+            }
+            let address = crate::win32::vmem::heap_alloc(ctx, memory, size).unwrap_or(0);
             if address == 0 {
                 set_error(ctx, 8);
                 return ok(0);
@@ -2083,6 +2098,73 @@ mod tests {
         ctx.shared.borrow_mut().large_address_aware = false;
         crate::win32::misc::dispatch(&ctx, &mut memory, "GetSystemInfo", &[0x100]).unwrap();
         assert_eq!(memory.read_u32(0x100 + 12), Some(0x7FFE_FFFF));
+    }
+
+    #[test]
+    fn heap_and_global_blocks_are_the_size_the_program_asked_for() {
+        // #656: GlobalSize of a 42-byte block was 48 (the heap's 16-byte
+        // units), so CreateStreamOnHGlobal over it made a 48-byte stream.
+        // What Windows answers, as Wine's kernel32 heap tests find.
+        use crate::win32::nt6::testing::{call32, last_error, x86};
+        let (ctx, mut m) = x86();
+        let k = |m: &mut _, name: &str, args: &[u32]| call32(&ctx, m, "KERNEL32.dll", name, args) as u32;
+        let heap = 0x1234;
+        let global = k(&mut m, "GlobalAlloc", &[0, 42]);
+        assert_eq!(k(&mut m, "GlobalSize", &[global]), 42);
+        let local = k(&mut m, "LocalAlloc", &[0x40, 10]);
+        assert_eq!(k(&mut m, "LocalSize", &[local]), 10);
+        let block = k(&mut m, "HeapAlloc", &[heap, 0, 1]);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, block]), 1);
+        // A block of 0 bytes is a block of its own, of size 0.
+        let empty = k(&mut m, "HeapAlloc", &[heap, 0, 0]);
+        assert_ne!(empty, 0);
+        assert_ne!(empty, block);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, empty]), 0);
+        let moveable = k(&mut m, "GlobalAlloc", &[0x2, 0]);
+        assert_eq!(k(&mut m, "GlobalSize", &[moveable]), 0, "GMEM_MOVEABLE, 0 bytes");
+
+        // HeapReAlloc: shrunk where it is, to the new size; grown where
+        // it is while it fits in what it takes (the bytes it gains zeroed
+        // with HEAP_ZERO_MEMORY), else moved with its bytes.
+        let block = k(&mut m, "HeapAlloc", &[heap, 0, 20]);
+        m.write_bytes(block, &[0xAA; 32]).unwrap();
+        assert_eq!(k(&mut m, "HeapReAlloc", &[heap, 0, block, 5]), block);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, block]), 5);
+        assert_eq!(k(&mut m, "HeapReAlloc", &[heap, 0x8, block, 30]), block);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, block]), 30);
+        let bytes = m.read_bytes(block, 32).unwrap();
+        assert_eq!(&bytes[..5], &[0xAA; 5], "kept");
+        assert_eq!(&bytes[5..30], &[0; 25], "zeroed");
+        assert_eq!(&bytes[30..], &[0xAA; 2], "past the block: left alone");
+        // HEAP_REALLOC_IN_PLACE_ONLY that does not fit: no block, nothing
+        // moved, ERROR_NOT_ENOUGH_MEMORY.
+        assert_eq!(k(&mut m, "HeapReAlloc", &[heap, 0x10, block, 100]), 0);
+        assert_eq!(last_error(&ctx), 8);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, block]), 30);
+        let moved = k(&mut m, "HeapReAlloc", &[heap, 0x8, block, 100]);
+        assert_ne!(moved, block);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, moved]), 100);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, block]), 0, "the old block freed");
+        let bytes = m.read_bytes(moved, 100).unwrap();
+        assert_eq!(&bytes[..5], &[0xAA; 5]);
+        assert!(bytes[5..].iter().all(|&b| b == 0), "the rest zeroed");
+        // To 0 bytes: still a block, of size 0.
+        let none = k(&mut m, "HeapReAlloc", &[heap, 0, moved, 0]);
+        assert_ne!(none, 0);
+        assert_eq!(k(&mut m, "HeapSize", &[heap, 0, none]), 0);
+
+        // GlobalReAlloc and LocalReAlloc the same; GMEM_MODIFY changes
+        // the flags only, not the size.
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[global, 40, 0x2]), global);
+        assert_eq!(k(&mut m, "GlobalSize", &[global]), 40);
+        assert_eq!(k(&mut m, "GlobalReAlloc", &[global, 1000, 0x80]), global);
+        assert_eq!(k(&mut m, "GlobalSize", &[global]), 40);
+        let grown = k(&mut m, "LocalReAlloc", &[local, 300, 0x42]);
+        assert_eq!(k(&mut m, "LocalSize", &[grown]), 300);
+        // A freed block, or none, has no size.
+        assert_eq!(k(&mut m, "GlobalFree", &[global]), 0);
+        assert_eq!(k(&mut m, "GlobalSize", &[global]), 0);
+        assert_eq!(k(&mut m, "GlobalSize", &[0x1234_5670]), 0);
     }
 
     #[test]

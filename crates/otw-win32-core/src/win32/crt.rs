@@ -1382,7 +1382,7 @@ pub fn dispatch(
                 return cdecl(0);
             }
             let old_size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0);
-            if old_size >= args[1] {
+            if ctx.shared.borrow().heap.resize_in_place(args[0], args[1]) {
                 return cdecl(args[0]);
             }
             let address = ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0);
@@ -1394,10 +1394,7 @@ pub fn dispatch(
             }
             cdecl(address)
         }
-        "_expand" => {
-            let size = ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0);
-            cdecl(if size >= args[1] { args[0] } else { 0 })
-        }
+        "_expand" => cdecl(if ctx.shared.borrow().heap.resize_in_place(args[0], args[1]) { args[0] } else { 0 }),
         "_msize" => cdecl(ctx.shared.borrow().heap.size_of(args[0]).unwrap_or(0)),
         "_strdup" | "_mbsdup" => {
             if args[0] == 0 {

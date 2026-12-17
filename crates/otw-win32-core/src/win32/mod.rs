@@ -213,7 +213,10 @@ pub struct GuestHeap(std::sync::Arc<std::sync::Mutex<HeapBlocks>>);
 #[derive(Clone, Debug)]
 struct HeapBlocks {
     free: std::collections::BTreeMap<u32, u32>,
-    used: HashMap<u32, u32>,
+    /// Each block in use: how much of the heap it takes (its size rounded
+    /// up to 16 bytes) and the size the program asked for, which is what
+    /// `HeapSize`, `GlobalSize` and `_msize` answer (#656).
+    used: HashMap<u32, (u32, u32)>,
     /// What the C runtime keeps of its heap, with the heap's lock, so that
     /// its calls can be answered without the process's (#213):
     /// `_aligned_malloc`'s blocks (the address it gave, the block's own),
@@ -281,28 +284,30 @@ impl GuestHeap {
         *self.blocks_now() = HeapBlocks::default();
     }
 
+    /// A block of `size` bytes (0 too: a block of its own, as Windows
+    /// gives), taking `size` rounded up to 16 bytes of the heap.
     pub fn alloc(&self, size: u32) -> Option<u32> {
-        let size = size.max(1).checked_add(15)? & !15;
+        let extent = size.max(1).checked_add(15)? & !15;
         let mut blocks = self.blocks_now();
-        let (&start, &length) = blocks.free.iter().find(|(_, length)| **length >= size)?;
+        let (&start, &length) = blocks.free.iter().find(|(_, length)| **length >= extent)?;
         blocks.free.remove(&start);
-        if length > size {
-            blocks.free.insert(start + size, length - size);
+        if length > extent {
+            blocks.free.insert(start + extent, length - extent);
         }
-        blocks.used.insert(start, size);
+        blocks.used.insert(start, (extent, size));
         Some(start)
     }
 
-    /// The blocks in use: address and size.
+    /// The blocks in use: address and how much of the heap each takes.
     pub fn blocks(&self) -> Vec<(u32, u32)> {
-        let mut blocks: Vec<(u32, u32)> = self.blocks_now().used.iter().map(|(&a, &s)| (a, s)).collect();
+        let mut blocks: Vec<(u32, u32)> = self.blocks_now().used.iter().map(|(&a, &(extent, _))| (a, extent)).collect();
         blocks.sort_unstable();
         blocks
     }
 
     pub fn free(&self, address: u32) -> bool {
         let mut blocks = self.blocks_now();
-        let Some(size) = blocks.used.remove(&address) else {
+        let Some((size, _)) = blocks.used.remove(&address) else {
             return false;
         };
         let mut start = address;
@@ -348,8 +353,29 @@ impl GuestHeap {
         self.blocks_now().free.insert(start, length);
     }
 
+    /// The size a block was asked for (`HeapSize`, `GlobalSize`,
+    /// `_msize`: 42 for a block of 42 bytes, not the 48 it takes).
     pub fn size_of(&self, address: u32) -> Option<u32> {
-        self.blocks_now().used.get(&address).copied()
+        self.blocks_now().used.get(&address).map(|&(_, size)| size)
+    }
+
+    /// How much of the heap a block takes: its size rounded up to 16
+    /// bytes, what it can grow to where it is.
+    pub fn extent_of(&self, address: u32) -> Option<u32> {
+        self.blocks_now().used.get(&address).map(|&(extent, _)| extent)
+    }
+
+    /// A block's new size, where it is (`HeapReAlloc`, `realloc`), if it
+    /// fits in the heap the block takes: false (nothing done) if it does
+    /// not, or `address` is no block.
+    pub fn resize_in_place(&self, address: u32, size: u32) -> bool {
+        match self.blocks_now().used.get_mut(&address) {
+            Some((extent, requested)) if size <= *extent => {
+                *requested = size;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// `_aligned_malloc(size, alignment)` (and `_aligned_offset_malloc`:
@@ -368,7 +394,7 @@ impl GuestHeap {
     pub fn aligned_block(&self, aligned: u32) -> Option<(u32, u32)> {
         let blocks = self.blocks_now();
         let base = *blocks.aligned.get(&aligned)?;
-        Some((base, blocks.used.get(&base)?.saturating_sub(aligned - base)))
+        Some((base, blocks.used.get(&base)?.0.saturating_sub(aligned - base)))
     }
 
     /// `_aligned_free`: false for an address `aligned_alloc` did not give.
@@ -428,7 +454,7 @@ impl GuestHeap {
         self.blocks_now()
             .used
             .iter()
-            .find(|(start, size)| address >= **start && address < **start + **size)
+            .find(|(start, (extent, _))| address >= **start && address < **start + *extent)
             .map(|(start, _)| *start)
     }
 }
@@ -4452,6 +4478,35 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::{input_delay_take, is_rust_backed_dll, GuiState, RawInput};
+
+    #[test]
+    fn a_heap_block_is_the_size_asked_for_and_takes_16_byte_units() {
+        // #656: HeapSize, GlobalSize and _msize give the size asked for;
+        // the block takes it rounded up to 16 bytes, room it can grow
+        // into where it is.
+        let heap = crate::win32::GuestHeap::default();
+        let a = heap.alloc(42).unwrap();
+        let b = heap.alloc(0).unwrap();
+        let c = heap.alloc(1).unwrap();
+        assert_eq!((heap.size_of(a), heap.extent_of(a)), (Some(42), Some(48)));
+        assert_eq!((heap.size_of(b), heap.extent_of(b)), (Some(0), Some(16)), "0 bytes: a block of its own");
+        assert_eq!(b, a + 48);
+        assert_eq!(c, b + 16);
+        assert_eq!(heap.blocks(), vec![(a, 48), (b, 16), (c, 16)], "what each takes");
+        assert_eq!(heap.block_containing(a + 47), Some(a));
+        // In place up to what it takes, not past it.
+        assert!(heap.resize_in_place(a, 48));
+        assert_eq!(heap.size_of(a), Some(48));
+        assert!(heap.resize_in_place(a, 3));
+        assert_eq!(heap.size_of(a), Some(3));
+        assert!(!heap.resize_in_place(a, 49));
+        assert_eq!(heap.size_of(a), Some(3), "unchanged");
+        assert!(!heap.resize_in_place(a + 16, 1), "no block there");
+        // Freed, its whole extent is free again.
+        assert!(heap.free(a));
+        assert_eq!(heap.size_of(a), None);
+        assert_eq!(heap.alloc(48), Some(a));
+    }
 
     #[test]
     fn the_runner_tells_a_program_of_the_host_processors_its_threads_run_on() {
