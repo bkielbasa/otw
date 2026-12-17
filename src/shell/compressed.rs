@@ -190,6 +190,8 @@ impl Shell {
         self.forget_waits();
         // The master volume, kept across restarts once it stays still.
         self.keep_volume(std::time::Instant::now());
+        // The launcher's file index, a few folders at a time.
+        let tasks = self.tick_launcher() || tasks;
         let slice = self.job_slice;
         let Some(window) = self.job.as_mut().filter(|w| !w.waiting) else {
             return tasks;

@@ -123,6 +123,9 @@ impl Shell {
     /// What a screen reader says for what has the keyboard in the
     /// notification area or its panel, if anything there has it.
     pub fn spoken(&self) -> Option<String> {
+        if let Some(launcher) = self.launcher() {
+            return Some(launcher.spoken());
+        }
         if let Some(quick) = &self.quick {
             return quick.spoken();
         }
@@ -281,7 +284,7 @@ impl Shell {
         self.quick.as_mut().is_some_and(|q| q.show(snap, now))
     }
 
-    /// Do what the panel asked.
+    /// Do what the panel asked (or the launcher, its radios).
     pub(super) fn panel_outcome(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::Nothing | Outcome::Redraw => {}

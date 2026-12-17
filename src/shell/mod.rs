@@ -31,6 +31,7 @@ pub mod firewall;
 mod form;
 pub mod icons;
 pub mod launch;
+pub mod launcher;
 pub mod login;
 pub mod net_panel;
 pub mod network;
@@ -653,6 +654,8 @@ pub struct Shell {
     tray_focus: Option<tray::TrayIcon>,
     /// Keeping the master volume across restarts.
     volume_saver: sound::Saver,
+    /// The launcher (Alt+Space), its file index and what it learned.
+    launcher: launcher::State,
 }
 
 /// The shell's windows that can be resized.
@@ -906,6 +909,7 @@ impl Shell {
             screen: (1024, 700),
             icon_cache: RefCell::new(HashMap::new()),
             search_index: RefCell::new(None),
+            launcher: launcher::State::default(),
             running: Vec::new(),
             quit: false,
             settings: None,
@@ -1415,7 +1419,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some()
+        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open()
             // The notification centre, and the cards after Win+Shift+V
             // (a card that just shows never takes the keyboard).
             || self.notify.centre.is_some() || self.notify.has_keyboard()
@@ -3673,6 +3677,10 @@ impl Shell {
             self.captured = true;
             return PointerOutcome::Handled;
         }
+        if let Some(outcome) = self.launcher_down(x, y, button) {
+            self.captured = true;
+            return outcome;
+        }
         let outcome = self.pointer_down_inner(x, y, button, program_hit, tasks);
         self.captured = outcome != PointerOutcome::Unhandled;
         outcome
@@ -4097,6 +4105,9 @@ impl Shell {
         if self.secure_shown() {
             return false;
         }
+        if self.launcher_open() {
+            return self.launcher_move(x, y);
+        }
         if self.panel_move(x, y) {
             return true;
         }
@@ -4162,6 +4173,9 @@ impl Shell {
     pub fn wheel(&mut self, x: i32, y: i32, lines: i32) -> bool {
         if self.secure_shown() {
             return false;
+        }
+        if self.launcher_wheel(lines) {
+            return true;
         }
         if self.speaker_wheel(x, y, lines) {
             return true;
@@ -4279,6 +4293,11 @@ impl Shell {
         if let Some(login) = &mut self.login {
             let request = login.key(key, mods);
             return self.login_request(request);
+        }
+        // The launcher's shortcut, whoever has the keyboard; and every
+        // key while it is open.
+        if self.launcher_takes_key(key, mods) {
+            return true;
         }
         // The logo key's shortcuts, whoever has the keyboard.
         if mods.logo && key != Key::Logo {
@@ -4622,6 +4641,8 @@ impl Shell {
                 if let Some(dialog) = &self.dialog {
                     self.paint_dialog(&mut p, dialog);
                 }
+                // The launcher, over everything.
+                self.paint_launcher(&mut p);
             }
         }
     }

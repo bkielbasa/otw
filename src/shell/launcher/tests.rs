@@ -1,0 +1,316 @@
+//! The launcher in the shell, driven by keys on a temporary drive C: set
+//! up like a fresh install: what each kind of result does when picked.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::super::volume::Volume;
+use super::super::{setup, Button, Key, Mods, Shell};
+use super::model::{Do, Hotkey, Kind};
+
+struct Fixture {
+    shell: Shell,
+    root: std::path::PathBuf,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn fixture(tag: &str) -> Fixture {
+    let root = crate::win32::crt::TestDir::new(&format!("launcher-{tag}")).kept();
+    let source = root.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    for name in ["NOTEPAD.EXE", "MSPAINT.EXE"] {
+        std::fs::write(source.join(name), b"MZ").unwrap();
+    }
+    let volume = Volume::Host(root.join("C"));
+    setup::install(&volume, Some(&source)).unwrap();
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = Some(root.join("C")));
+    let mut shell = Shell::new(Some(volume), Vec::new());
+    shell.set_screen(1024, 700);
+    Fixture { shell, root }
+}
+
+fn alt() -> Mods {
+    Mods { alt: true, ..Mods::default() }
+}
+
+fn ctrl() -> Mods {
+    Mods { ctrl: true, ..Mods::default() }
+}
+
+fn press(shell: &mut Shell, key: Key) -> bool {
+    shell.key(key, Mods::default())
+}
+
+fn type_text(shell: &mut Shell, text: &str) {
+    for ch in text.chars() {
+        shell.key(Key::Char(ch), Mods::default());
+    }
+}
+
+/// Open the launcher and type `text`.
+fn search(shell: &mut Shell, text: &str) {
+    if !shell.launcher_open() {
+        assert!(shell.key(Key::Char(' '), alt()));
+    }
+    let l = shell.launcher.open.as_mut().unwrap();
+    l.set_query("");
+    type_text(shell, text);
+}
+
+fn first(shell: &Shell) -> (Kind, String) {
+    let entry = shell.launcher().unwrap().selected_entry().expect("a result");
+    (entry.kind, entry.title.clone())
+}
+
+fn selected_title(shell: &Shell) -> String {
+    shell.launcher().unwrap().selected_entry().unwrap().title.clone()
+}
+
+fn titles(shell: &Shell) -> Vec<String> {
+    let l = shell.launcher().unwrap();
+    l.listing.items().iter().map(|&row| l.listing.at(row).unwrap().entry.title.clone()).collect()
+}
+
+#[test]
+fn alt_space_opens_and_closes_it_and_alt_shift_space_does_not() {
+    let mut f = fixture("open");
+    assert!(f.shell.is_launcher_key(Key::Char(' '), alt()));
+    assert!(f.shell.key(Key::Char(' '), alt()));
+    assert!(f.shell.launcher_open());
+    assert!(f.shell.wants_keyboard());
+    assert_eq!(f.shell.spoken().as_deref(), Some("Launcher, type to search"));
+    // The shortcut again closes it; so does Esc.
+    f.shell.key(Key::Char(' '), alt());
+    assert!(!f.shell.launcher_open());
+    f.shell.key(Key::Char(' '), alt());
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.launcher_open());
+    // Alt+Shift+Space is the window menu's.
+    let alt_shift = Mods { alt: true, shift: true, ..Mods::default() };
+    assert!(!f.shell.is_launcher_key(Key::Char(' '), alt_shift));
+    // A click outside closes it, and is not passed on.
+    f.shell.key(Key::Char(' '), alt());
+    let outcome = f.shell.pointer_down(5, 5, Button::Left, true, &[]);
+    assert_eq!(outcome, super::super::PointerOutcome::Handled);
+    assert!(!f.shell.launcher_open());
+    // It opens over an open Start menu, which closes.
+    press(&mut f.shell, Key::Logo);
+    assert!(f.shell.menu_open());
+    f.shell.key(Key::Char(' '), alt());
+    assert!(f.shell.launcher_open() && !f.shell.menu_open());
+}
+
+#[test]
+fn a_program_by_a_few_letters_then_enter_starts_it() {
+    let mut f = fixture("program");
+    search(&mut f.shell, "ntpd");
+    assert_eq!(first(&f.shell), (Kind::Program, "Notepad".to_string()));
+    assert_eq!(f.shell.spoken().as_deref().map(|s| s.starts_with("Notepad, program, 1 of")), Some(true));
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.launcher_open());
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\NOTEPAD.EXE");
+    // Ctrl+1 runs the first result too.
+    search(&mut f.shell, "paint");
+    f.shell.key(Key::Char('1'), ctrl());
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\MSPAINT.EXE");
+}
+
+#[test]
+fn a_sum_and_a_conversion_are_answered_first_and_enter_copies() {
+    let mut f = fixture("calc");
+    search(&mut f.shell, "12*7+3");
+    assert_eq!(first(&f.shell), (Kind::Answer, "87".to_string()));
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.launcher_open());
+    assert_eq!(super::clipboard_text().as_deref(), Some("87"));
+    search(&mut f.shell, "5 km in miles");
+    assert_eq!(first(&f.shell), (Kind::Answer, "3.107 mi".to_string()));
+    // The web search is the last row.
+    assert_eq!(titles(&f.shell).last().unwrap(), "Search the web for \"5 km in miles\"");
+}
+
+#[test]
+fn a_settings_page_by_its_words() {
+    let mut f = fixture("settings");
+    search(&mut f.shell, "time zone");
+    assert_eq!(first(&f.shell), (Kind::Setting, "Date and time".to_string()));
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.settings.as_ref().map(|w| w.section), Some(super::super::settings::Section::DateTime));
+}
+
+#[test]
+fn shut_down_asks_first_and_esc_keeps_it_running() {
+    let mut f = fixture("shutdown");
+    search(&mut f.shell, "shut down");
+    assert_eq!(first(&f.shell), (Kind::Command, "Shut down".to_string()));
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.launcher().unwrap().question.is_some());
+    assert!(!f.shell.quit);
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.launcher_open() && !f.shell.quit);
+    press(&mut f.shell, Key::Enter);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.quit);
+    assert!(!f.shell.launcher_open());
+}
+
+#[test]
+fn the_action_panel_opens_a_programs_file_location() {
+    let mut f = fixture("actions");
+    search(&mut f.shell, "notepad");
+    press(&mut f.shell, Key::Tab);
+    let l = f.shell.launcher().unwrap();
+    assert_eq!(l.panel, Some(0));
+    let labels: Vec<String> = l.selected_entry().unwrap().actions.iter().map(|a| a.label.clone()).collect();
+    assert_eq!(&labels[..4], ["Open", "Open file location", "Open as administrator", "Copy path"]);
+    press(&mut f.shell, Key::Down);
+    press(&mut f.shell, Key::Enter);
+    assert!(!f.shell.launcher_open());
+    assert_eq!(f.shell.explorer_path().as_deref(), Some("\\WINDOWS\\Start Menu\\Programs\\Accessories"));
+    // Ctrl+Shift+C copies the path.
+    search(&mut f.shell, "notepad");
+    f.shell.key(Key::Char('C'), Mods { ctrl: true, shift: true, ..Mods::default() });
+    assert_eq!(super::clipboard_text().as_deref(), Some("C:\\WINDOWS\\Start Menu\\Programs\\Accessories\\Notepad.lnk"));
+}
+
+#[test]
+fn a_file_in_the_users_folders_is_found_and_opened() {
+    let mut f = fixture("files");
+    let docs = f.root.join("C").join("My Documents");
+    std::fs::create_dir_all(docs.join("Trips")).unwrap();
+    std::fs::write(docs.join("Trips").join("Packing list.txt"), b"socks").unwrap();
+    search(&mut f.shell, "packing");
+    let names = titles(&f.shell);
+    assert!(names.contains(&"Packing list.txt".to_string()), "{names:?}");
+    let l = f.shell.launcher().unwrap();
+    let row = l.listing.items().into_iter().find(|&r| l.listing.at(r).unwrap().entry.title == "Packing list.txt").unwrap();
+    let shown = l.listing.at(row).unwrap();
+    assert_eq!(shown.entry.kind, Kind::File);
+    assert_eq!(shown.entry.subtitle, "C:\\My Documents\\Trips");
+    assert!(l.listing.rows.contains(&super::rank::Row::Header("Files and folders".into())));
+    // Picked: it opens with its program (Notepad, for text).
+    f.shell.launcher.open.as_mut().unwrap().selected = Some(row);
+    press(&mut f.shell, Key::Enter);
+    let launch = f.shell.take_launch().unwrap();
+    assert_eq!(launch.path, "\\WINDOWS\\NOTEPAD.EXE");
+    assert!(launch.arguments.contains("Packing list.txt"), "{}", launch.arguments);
+}
+
+#[test]
+fn what_was_picked_comes_first_next_time_and_is_kept() {
+    let mut f = fixture("learn");
+    search(&mut f.shell, "pa");
+    assert_eq!(first(&f.shell).1, "Paint");
+    // Pick the second result for "pa" (whatever it is) a few times.
+    let second = titles(&f.shell)[1].clone();
+    for _ in 0..2 {
+        search(&mut f.shell, "pa");
+        while selected_title(&f.shell) != second {
+            press(&mut f.shell, Key::Down);
+        }
+        press(&mut f.shell, Key::Enter);
+        f.shell.take_launch();
+        f.shell.close_launcher();
+    }
+    search(&mut f.shell, "pa");
+    assert_eq!(first(&f.shell).1, second);
+    // Kept in the user's profile: a new shell (a new session) knows it.
+    f.shell.close_launcher();
+    let volume = f.shell.volume().cloned();
+    let mut again = Shell::new(volume, Vec::new());
+    again.set_screen(1024, 700);
+    search(&mut again, "pa");
+    assert_eq!(first(&again).1, second);
+    // With nothing typed, it is under Recent.
+    search(&mut again, "");
+    assert_eq!(first(&again).1, second);
+    // And "Clear launcher history" forgets it.
+    search(&mut again, "clear launcher history");
+    press(&mut again, Key::Enter);
+    press(&mut again, Key::Enter);
+    search(&mut again, "pa");
+    assert_eq!(first(&again).1, "Paint");
+}
+
+#[test]
+fn the_shortcut_can_be_moved_and_alt_space_goes_back_to_the_window_menu() {
+    let mut f = fixture("hotkey");
+    search(&mut f.shell, "launcher shortcut");
+    assert_eq!(first(&f.shell).1, "Launcher shortcut");
+    // Enter: the first other choice, Ctrl+Space.
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.launcher_hotkey(), Hotkey::CtrlSpace);
+    assert_eq!(f.shell.launcher().unwrap().selected_entry().unwrap().accessory, "Ctrl+Space");
+    press(&mut f.shell, Key::Escape);
+    assert!(!f.shell.is_launcher_key(Key::Char(' '), alt()));
+    assert!(f.shell.is_launcher_key(Key::Char(' '), ctrl()));
+    // In the folder window, Alt+Space is its window menu again.
+    f.shell.execute(super::super::popup::Command::Explore(Vec::new()), super::super::Place::Desktop);
+    f.shell.key(Key::Char(' '), alt());
+    assert!(!f.shell.launcher_open());
+    assert!(f.shell.menu_open(), "the window menu");
+    press(&mut f.shell, Key::Escape);
+    f.shell.key(Key::Char(' '), ctrl());
+    assert!(f.shell.launcher_open());
+}
+
+#[test]
+fn alt_shift_space_opens_the_folder_windows_menu_while_the_launcher_holds_alt_space() {
+    let mut f = fixture("window-menu");
+    f.shell.execute(super::super::popup::Command::Explore(Vec::new()), super::super::Place::Desktop);
+    f.shell.key(Key::Char(' '), Mods { alt: true, shift: true, ..Mods::default() });
+    assert!(f.shell.menu_open());
+    assert!(!f.shell.launcher_open());
+}
+
+#[test]
+fn quicklinks_are_added_and_then_take_a_query() {
+    let mut f = fixture("quicklinks");
+    search(&mut f.shell, "quicklink gh https://github.com/bkielbasa/otw/issues/{query}");
+    assert_eq!(first(&f.shell), (Kind::Command, "Add the quicklink \"gh\"".to_string()));
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.launcher_open(), "stays open on the new quicklink");
+    search(&mut f.shell, "gh 494");
+    let entry = f.shell.launcher().unwrap().selected_entry().unwrap().clone();
+    assert_eq!(entry.title, "gh 494");
+    assert_eq!(entry.actions[0].act, Do::Url("https://github.com/bkielbasa/otw/issues/494".into()));
+}
+
+#[test]
+fn greater_than_runs_a_command_in_the_command_prompt() {
+    let mut f = fixture("cmd");
+    let system = f.root.join("C").join("WINDOWS").join("SYSTEM");
+    std::fs::create_dir_all(&system).unwrap();
+    std::fs::write(system.join("CMD.EXE"), b"MZ").unwrap();
+    search(&mut f.shell, "> echo hi");
+    assert_eq!(titles(&f.shell), ["Run \"echo hi\""]);
+    press(&mut f.shell, Key::Enter);
+    let launch = f.shell.take_launch().unwrap();
+    assert_eq!(launch.path, "\\WINDOWS\\SYSTEM\\CMD.EXE");
+    assert_eq!(launch.arguments, "/k echo hi");
+}
+
+#[test]
+fn it_is_painted_over_everything() {
+    let mut f = fixture("paint");
+    search(&mut f.shell, "note");
+    let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, super::super::Layer::Top, &[]);
+    let r = f.shell.launcher().unwrap().rect();
+    assert_eq!(surface.get(r.right - 30, r.top + 6), Some(crate::win32::theme::SURFACE));
+}
+
+#[test]
+fn the_keys_a_program_gets_when_the_shortcut_takes_the_keyboard() {
+    // Alt+Space: the mask key down and up, then Alt up.
+    assert_eq!(super::keys_for_program(alt()), vec![(0xE8, true), (0xE8, false), (0x12, false)]);
+    assert_eq!(super::keys_for_program(Mods { ctrl: true, alt: true, ..Mods::default() }), vec![(0xE8, true), (0xE8, false), (0x12, false), (0x11, false)]);
+}

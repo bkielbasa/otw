@@ -406,6 +406,11 @@ pub fn run(system: &System) -> ! {
         if let Some(request) = desktop.shell.take_launch() {
             launch_with(&request.path, &request.name, &request.arguments, request.token);
         }
+        // A window the launcher switched to comes to the front.
+        if let Some((pid, hwnd)) = desktop.shell.take_switch() {
+            desktop.switch_to(pid, hwnd);
+            desktop.dirty = true;
+        }
         if let Some(user) = desktop.shell.take_session_end() {
             end_session(&user);
         }
@@ -878,6 +883,22 @@ impl Desktop {
                 None => seen += otw_vm::win32::user::taskbar_windows(&shared.gui).count(),
             }
         }
+    }
+
+    /// Bring window `hwnd` of process `pid` to the front and activate it
+    /// (the launcher's "Switch to it"), as its taskbar button does.
+    fn switch_to(&self, pid: u32, hwnd: u32) {
+        let mut running = RUNNING.lock().unwrap();
+        let list = &mut running.0;
+        let Some(at) = list.iter().position(|r| r.pid == pid && on_screen(r)) else {
+            return;
+        };
+        otw_vm::win32::foreground::set_by_user(pid, hwnd);
+        if let Some(mut shared) = look_state_mut(&list[at], Look::Input) {
+            otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
+        }
+        let front = list.remove(at);
+        list.push(front);
     }
 
     /// The pointer's shape: the shell's over its own parts, else that of
@@ -1362,6 +1383,18 @@ impl Desktop {
         // Ctrl+Shift+Esc opens Task Manager, whoever has the keyboard.
         if scan == 0x01 && mods.ctrl && mods.shift {
             return !released && self.shell.key(Key::Escape, mods);
+        }
+        // The launcher's shortcut (Alt+Space unless the user moved it) is
+        // the shell's, whoever has the keyboard. The program that had it
+        // saw the modifiers go down: they come up for it now, with a key
+        // between so Alt alone does not open its menu bar.
+        if scan == 0x39 && !released && self.shell.is_launcher_key(Key::Char(' '), mods) {
+            if self.has_programs() && !self.shell.wants_keyboard() {
+                for (vk, down) in otw_vm::shell::launcher::keys_for_program(mods) {
+                    self.to_program(RawInput::Key { vk, down, ch: None });
+                }
+            }
+            return self.shell.key(Key::Char(' '), mods);
         }
         let to_program = self.has_programs() && !self.shell.wants_keyboard();
         if otw_vm::platform::env::var("OTW_TRACE_INPUT").is_ok() {

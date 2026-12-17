@@ -682,12 +682,14 @@ fn folder_window_minimizes_maximizes_and_restores() {
     assert!(!f.shell.foreground_explorer());
     click(&mut f.shell, button);
 
-    // The window menu from the keyboard: Alt+Space, X maximizes; from the
-    // caption icon, R restores.
+    // The window menu from the keyboard: Alt+Shift+Space (Alt+Space is
+    // the launcher's, #507), X maximizes; from the caption icon, R
+    // restores.
     f.shell.key(
         Key::Char(' '),
         Mods {
             alt: true,
+            shift: true,
             ..Mods::default()
         },
     );
