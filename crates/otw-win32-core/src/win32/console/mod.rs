@@ -48,6 +48,17 @@ const FIRST_HANDLE: u32 = 0x0CC0_0000;
 pub const CTRL_C_EVENT: u32 = 0;
 pub const CTRL_BREAK_EVENT: u32 = 1;
 pub const CTRL_CLOSE_EVENT: u32 = 2;
+/// The user logs off (#559): console programs get it as the session ends.
+pub const CTRL_LOGOFF_EVENT: u32 = 5;
+/// The computer shuts down.
+pub const CTRL_SHUTDOWN_EVENT: u32 = 6;
+
+/// Whether ctrl event `event` ends the process whatever it does (its
+/// console closes, its user logs off, the computer shuts down), as
+/// opposed to Ctrl+C and Ctrl+Break, which a program may take.
+pub fn ends_process(event: u32) -> bool {
+    matches!(event, CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT)
+}
 /// How a process Ctrl+C ends ends (`STATUS_CONTROL_C_EXIT`).
 pub const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
@@ -375,6 +386,15 @@ pub fn raise(console: u32, event: u32) {
     raise_for(console, event, None);
 }
 
+/// Raise ctrl event `event` in process `pid` alone (the session ending:
+/// CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT). False when it has no console
+/// (open) to get one through.
+pub fn raise_to(pid: u32, event: u32) -> bool {
+    let Some(console) = console_of(pid) else { return false };
+    raise_for(console, event, Some(pid));
+    true
+}
+
 /// Whether any process has a ctrl event queued.
 pub fn has_pending() -> bool {
     PENDING.load(Ordering::Relaxed) != 0
@@ -435,13 +455,18 @@ pub fn set_internal(pid: u32) {
 /// Whether ctrl events came for process `ctx` (one of OTW's own) since
 /// it last asked; they are handled.
 pub fn take_events(ctx: &ApiContext) -> bool {
+    !take_event_list(ctx).is_empty()
+}
+
+/// The ctrl events that came for process `ctx` (one of OTW's own) since
+/// it last asked, oldest first; they are handled.
+pub fn take_event_list(ctx: &ApiContext) -> Vec<u32> {
     let me = pid(ctx);
     with(|s| {
-        let Some(p) = s.processes.get_mut(&me) else { return false };
-        let n = p.events.len();
-        p.events.clear();
-        PENDING.fetch_sub(n.min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
-        n > 0
+        let Some(p) = s.processes.get_mut(&me) else { return Vec::new() };
+        let events: Vec<u32> = p.events.drain(..).collect();
+        PENDING.fetch_sub(events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
+        events
     })
 }
 
@@ -726,7 +751,10 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
         if let Some(result) = outcome {
             return result;
         }
-        if with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty() && !p.internal)) {
+        // A ctrl event ends the read (OTW's own programs get theirs on
+        // their own, `take_event_list`: only those that end the process
+        // end their reads; Ctrl+C reaches them as `interrupted`).
+        if with(|s| s.processes.get(&me).is_some_and(|p| p.events.iter().any(|&e| !p.internal || ends_process(e)))) {
             return Err(ERROR_OPERATION_ABORTED);
         }
         if !wait() {

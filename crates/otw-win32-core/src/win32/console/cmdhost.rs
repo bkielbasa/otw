@@ -508,11 +508,21 @@ impl Host for Win32Host<'_> {
             let n = self.memory.read_u32(count).unwrap_or(0) as usize;
             if n == 0 {
                 if self.last_error() == 995 {
+                    // The process ends (its user logs off, its console
+                    // closes, it was ended): the end of the input, and
+                    // CMD with it. Taken for a Ctrl+C, the read came back
+                    // at once each time and CMD prompted again for good,
+                    // never giving its process's lock up: the desktop,
+                    // waiting for that lock, froze on the log-on screen
+                    // (#559).
+                    let events = crate::win32::console::take_event_list(self.ctx);
+                    if crate::win32::sync::ending(self.ctx, &*self.memory) || events.iter().any(|&e| crate::win32::console::ends_process(e)) {
+                        return Ok(None);
+                    }
                     // Ctrl+C: the line is dropped; an empty one comes
                     // back, for a new prompt.
                     let out = Handle(u64::from(crate::win32::console::STD_OUTPUT));
                     let _ = self.write(out, b"^C\r\n");
-                    let _ = crate::win32::console::take_events(self.ctx);
                     return Ok(Some(String::new()));
                 }
                 return Ok(None);
@@ -865,6 +875,53 @@ mod tests {
         host.wait_key(stdin());
         assert!(host.interrupted(), "the event is left for the interpreter");
         assert!(!host.interrupted());
+    }
+
+    #[test]
+    fn an_ended_prompt_reads_the_end_of_its_input() {
+        // #559: its user logged off and the process was ended while CMD
+        // waited at its prompt. Taken for a Ctrl+C, each read came back
+        // at once with an empty line, CMD prompted again for good and
+        // held its process's lock: the desktop froze.
+        let (ctx, mut memory, console) = on_a_console();
+        let pid = ctx.shared.borrow().pid;
+        crate::win32::kobj::with(|k| k.processes.get_mut(&pid).unwrap().terminated = true);
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        assert_eq!(host.read_line(stdin()), Ok(None));
+        assert_eq!(host.read_line(stdin()), Ok(None), "and again: never a prompt");
+        let screen = crate::win32::console::with(|s| s.consoles[&console].screen().line_text(0));
+        assert!(!screen.contains("^C"), "{screen:?}");
+    }
+
+    #[test]
+    fn a_prompt_ends_when_its_user_logs_off() {
+        use crate::win32::console::{raise_to, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT};
+        for event in [CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT, CTRL_CLOSE_EVENT] {
+            let (ctx, mut memory, _console) = on_a_console();
+            let pid = ctx.shared.borrow().pid;
+            assert!(raise_to(pid, event));
+            // The read waiting for a line ends: the end of the input,
+            // and `cmd /k` with it.
+            let mut host = Win32Host::new(&ctx, &mut memory);
+            assert_eq!(host.read_line(stdin()), Ok(None), "event {event}");
+            assert!(!crate::win32::console::events_pending(&ctx), "the event was taken");
+        }
+    }
+
+    #[test]
+    fn ctrl_c_at_the_prompt_still_gives_a_new_one() {
+        let (ctx, mut memory, console) = on_a_console();
+        crate::win32::console::with(|s| s.consoles.get_mut(&console).unwrap().interrupted = true);
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        assert_eq!(host.read_line(stdin()), Ok(Some(String::new())));
+        let screen = crate::win32::console::with(|s| s.consoles[&console].screen().line_text(0));
+        assert!(screen.contains("^C"), "{screen:?}");
+    }
+
+    #[test]
+    fn a_process_with_no_console_gets_no_ctrl_event() {
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        assert!(!crate::win32::console::raise_to(pid, crate::win32::console::CTRL_LOGOFF_EVENT));
     }
 
     #[test]
