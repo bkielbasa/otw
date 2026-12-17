@@ -47,7 +47,12 @@ const HDI_F_LPARAM: usize = 6;
 const HDI_F_IMAGE: usize = 7;
 const HDI_F_ORDER: usize = 8;
 const HDI_F_TYPE: usize = 9;
+const HDI_F_FILTER: usize = 10;
 const HDI_F_STATE: usize = 11;
+/// HDTEXTFILTER: pszText, cchTextMax (#608).
+const HDTEXTFILTER: Layout = Layout::new(&[F::P, F::D]);
+/// NMHDFILTERBTNCLICK: NMHDR, iItem, rc (#608).
+pub const NMHDFILTERBTNCLICK: Layout = Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::A(4)]);
 /// HDLAYOUT: the rectangle to lay the header out in, and the WINDOWPOS
 /// to fill.
 const HDLAYOUT: Layout = Layout::new(&[F::P, F::P]);
@@ -96,6 +101,15 @@ pub const HDF_IMAGE: u32 = 0x800;
 pub const HDF_STRING: u32 = 0x4000;
 /// The parent draws the item (WM_DRAWITEM, ODT_HEADER).
 pub const HDF_OWNERDRAW: u32 = 0x8000;
+/// A checkbox before the title (with HDS_CHECKBOXES), ticked (#608).
+pub const HDF_CHECKBOX: u32 = 0x40;
+pub const HDF_CHECKED: u32 = 0x80;
+
+/// HDITEM.type: what an item's filter is (#608), and that it has none.
+pub const HDFT_ISSTRING: u32 = 0;
+pub const HDFT_ISNUMBER: u32 = 1;
+pub const HDFT_ISDATE: u32 = 2;
+pub const HDFT_HASNOVALUE: u32 = 0x8000;
 
 /// The header's styles.
 pub const HDS_BUTTONS: u32 = 0x2;
@@ -103,6 +117,10 @@ pub const HDS_HIDDEN: u32 = 0x8;
 /// Titles are dragged sideways to reorder the items (#605).
 pub const HDS_DRAGDROP: u32 = 0x40;
 pub const HDS_FULLDRAG: u32 = 0x80;
+/// A row of filters under the titles (#608).
+pub const HDS_FILTERBAR: u32 = 0x100;
+/// HDF_CHECKBOX items show their checkbox (#608).
+pub const HDS_CHECKBOXES: u32 = 0x400;
 pub const HDS_NOSIZING: u32 = 0x800;
 
 /// HDHITTESTINFO's flags.
@@ -110,10 +128,13 @@ pub const HHT_NOWHERE: u32 = 0x1;
 pub const HHT_ONHEADER: u32 = 0x2;
 pub const HHT_ONDIVIDER: u32 = 0x4;
 pub const HHT_ONDIVOPEN: u32 = 0x8;
+pub const HHT_ONFILTER: u32 = 0x10;
+pub const HHT_ONFILTERBUTTON: u32 = 0x20;
 pub const HHT_ABOVE: u32 = 0x100;
 pub const HHT_BELOW: u32 = 0x200;
 pub const HHT_TORIGHT: u32 = 0x400;
 pub const HHT_TOLEFT: u32 = 0x800;
+pub const HHT_ONITEMSTATEICON: u32 = 0x1000;
 
 /// The messages (HDM_FIRST 0x1200).
 pub const HDM_GETITEMCOUNT: u32 = 0x1200;
@@ -135,6 +156,9 @@ pub const HDM_SETORDERARRAY: u32 = 0x1212;
 pub const HDM_SETHOTDIVIDER: u32 = 0x1213;
 pub const HDM_SETBITMAPMARGIN: u32 = 0x1214;
 pub const HDM_GETBITMAPMARGIN: u32 = 0x1215;
+pub const HDM_SETFILTERCHANGETIMEOUT: u32 = 0x1216;
+pub const HDM_EDITFILTER: u32 = 0x1217;
+pub const HDM_CLEARFILTER: u32 = 0x1218;
 const CCM_SETUNICODEFORMAT: u32 = 0x2005;
 const CCM_GETUNICODEFORMAT: u32 = 0x2006;
 const CCM_SETVERSION: u32 = 0x2007;
@@ -153,6 +177,13 @@ pub const HDN_TRACKW: u32 = -328i32 as u32;
 pub const HDN_GETDISPINFOW: u32 = -329i32 as u32;
 pub const HDN_BEGINDRAG: u32 = -310i32 as u32;
 pub const HDN_ENDDRAG: u32 = -311i32 as u32;
+/// The filters (#608): one changed (typed, after the timeout; cleared),
+/// its button clicked, its edit begun and ended; a checkbox clicked.
+pub const HDN_FILTERCHANGE: u32 = -312i32 as u32;
+pub const HDN_FILTERBTNCLICK: u32 = -313i32 as u32;
+pub const HDN_BEGINFILTEREDIT: u32 = -314i32 as u32;
+pub const HDN_ENDFILTEREDIT: u32 = -315i32 as u32;
+pub const HDN_ITEMSTATEICONCLICK: u32 = -316i32 as u32;
 /// Custom drawing (#607): NM_CUSTOMDRAW's stages and answers.
 pub const NM_CUSTOMDRAW: u32 = -12i32 as u32;
 pub const CDDS_PREPAINT: u32 = 0x1;
@@ -196,6 +227,16 @@ const ARROW: i32 = 7;
 /// How far a title is dragged before it moves (SM_CXDRAG).
 const DRAG_DISTANCE: i32 = 4;
 const VK_ESCAPE: u32 = 0x1B;
+/// A filter's button: its width at the right of its cell (#608).
+pub const FILTER_BUTTON: i32 = 16;
+/// A checkbox's size, and its room before the title (#608).
+const CHECKBOX: i32 = 13;
+/// How long after the last key a filter being typed changes (Windows'
+/// default), and its timer.
+const FILTER_TIMEOUT: u32 = 1000;
+const FILTER_TIMER: u32 = 0x4846;
+const EN_CHANGE: u32 = 0x300;
+const EN_KILLFOCUS: u32 = 0x200;
 
 const WM_NOTIFY: u32 = 0x004E;
 
@@ -212,6 +253,80 @@ pub struct HeaderItem {
     /// What the parent gives when asked (HDN_GETDISPINFO): HDI_TEXT for
     /// LPSTR_TEXTCALLBACK, HDI_IMAGE for I_IMAGECALLBACK (#607).
     pub callback: u32,
+    /// Its filter (HDI_FILTER, #608).
+    pub filter: Filter,
+}
+
+/// An item's filter (#608): a string, a number or a date (HDFT_*), or
+/// none (HDFT_HASNOVALUE with the type).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Filter {
+    pub kind: u32,
+    pub text: Vec<u8>,
+    pub number: i32,
+    /// A SYSTEMTIME's eight words.
+    pub date: [u16; 8],
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Self { kind: HDFT_ISSTRING | HDFT_HASNOVALUE, text: Vec::new(), number: 0, date: [0; 8] }
+    }
+}
+
+impl Filter {
+    fn has_value(&self) -> bool {
+        self.kind & HDFT_HASNOVALUE == 0
+    }
+
+    /// Whether it has no value (HDFT_HASNOVALUE).
+    pub fn has_no_value(&self) -> bool {
+        !self.has_value()
+    }
+
+    /// What its cell shows: the text, the number, the date (yyyy-mm-dd);
+    /// nothing without a value.
+    pub fn shown(&self) -> Vec<u8> {
+        if !self.has_value() {
+            return Vec::new();
+        }
+        match self.kind & 0xF {
+            HDFT_ISNUMBER => format!("{}", self.number).into_bytes(),
+            HDFT_ISDATE => format!("{:04}-{:02}-{:02}", self.date[0], self.date[1], self.date[3]).into_bytes(),
+            _ => self.text.clone(),
+        }
+    }
+
+    /// The filter typed as `text`: a string's text, a number (its
+    /// digits, an optional sign); none when empty or not a number. A date
+    /// is kept as it is (it is not typed).
+    pub fn typed(&self, text: &[u8]) -> Filter {
+        let kind = self.kind & !HDFT_HASNOVALUE;
+        let trimmed = core::str::from_utf8(text).unwrap_or("").trim();
+        match kind {
+            HDFT_ISNUMBER => match trimmed.parse::<i32>() {
+                Ok(number) => Filter { kind, number, ..Filter::default() },
+                Err(_) => Filter { kind: kind | HDFT_HASNOVALUE, ..Filter::default() },
+            },
+            HDFT_ISDATE => self.clone(),
+            _ if text.is_empty() => Filter { kind: kind | HDFT_HASNOVALUE, ..Filter::default() },
+            _ => Filter { kind, text: text.to_vec(), ..Filter::default() },
+        }
+    }
+
+    /// No value, its type kept (HDM_CLEARFILTER).
+    pub fn cleared(&self) -> Filter {
+        Filter { kind: (self.kind & 0xF) | HDFT_HASNOVALUE, ..Filter::default() }
+    }
+}
+
+/// A filter being typed in place (#608): its Edit control and item;
+/// `ending` once it is being ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilterEdit {
+    pub hwnd: u32,
+    pub item: usize,
+    pub ending: bool,
 }
 
 /// What the left button is doing.
@@ -242,6 +357,10 @@ pub struct Header {
     /// CCM_SETUNICODEFORMAT's answer, over the parent's character set.
     pub unicode: Option<bool>,
     pub version: u32,
+    /// HDM_SETFILTERCHANGETIMEOUT's (#608).
+    pub filter_timeout: Option<u32>,
+    /// The filter being typed (#608).
+    pub filter_edit: Option<FilterEdit>,
 }
 
 impl Header {
@@ -351,6 +470,46 @@ impl Header {
         }
         (HHT_NOWHERE, -1)
     }
+
+    /// `hit` in a header whose filter row starts at `bar` (HDS_FILTERBAR)
+    /// and which shows `checkboxes` (HDS_CHECKBOXES) (#608): in the
+    /// filter row, an item's filter (HHT_ONFILTER) or its button at the
+    /// cell's right (HHT_ONFILTERBUTTON); on an HDF_CHECKBOX title's
+    /// checkbox, HHT_ONITEMSTATEICON.
+    pub fn hit_in(&self, x: i32, y: i32, size: (i32, i32), bar: Option<i32>, checkboxes: bool) -> (u32, i32) {
+        let rects = self.rects(size.1);
+        if let Some(top) = bar {
+            if y >= top && y < size.1 && x >= 0 && x < size.0 {
+                return match self.order.iter().find(|&&i| x >= rects[i].left && x < rects[i].right) {
+                    Some(&index) if x >= rects[index].right - FILTER_BUTTON => (HHT_ONFILTERBUTTON, index as i32),
+                    Some(&index) => (HHT_ONFILTER, index as i32),
+                    None => (HHT_NOWHERE, -1),
+                };
+            }
+        }
+        let (flags, item) = self.hit(x, y, size);
+        if flags == HHT_ONHEADER && checkboxes && self.items[item as usize].fmt & HDF_CHECKBOX != 0 {
+            let rect = rects[item as usize];
+            let title = Rect::new(rect.left, rect.top, rect.right, bar.unwrap_or(rect.bottom));
+            if checkbox_rect(title).contains(x, y) {
+                return (HHT_ONITEMSTATEICON, item);
+            }
+        }
+        (flags, item)
+    }
+}
+
+/// Where an HDF_CHECKBOX item's checkbox is in its title's rectangle
+/// (#608): at its left, in its middle.
+pub fn checkbox_rect(title: Rect) -> Rect {
+    Rect::sized(title.left + 4, title.top + (title.height() - CHECKBOX) / 2, CHECKBOX, CHECKBOX)
+}
+
+/// An item's filter cell (#608): its part of the filter row left of its
+/// button, and the button.
+pub fn filter_cells(rect: Rect, top: i32, bottom: i32) -> (Rect, Rect) {
+    let button_left = (rect.right - FILTER_BUTTON).max(rect.left);
+    (Rect::new(rect.left, top, button_left, bottom), Rect::new(button_left, top, rect.right, bottom))
 }
 
 pub fn with_header<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut Header) -> R) -> R {
@@ -380,9 +539,25 @@ fn style_of(ctx: &ApiContext, hwnd: u32) -> u32 {
 }
 
 /// The height a header is laid out at (HDM_LAYOUT): its font's and a
-/// border, as the list view's rows are below it.
+/// border, as the list view's rows are below it; twice that with a
+/// filter row (HDS_FILTERBAR, #608).
 pub fn layout_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    ListFont::of(ctx, hwnd).header_height()
+    let titles = ListFont::of(ctx, hwnd).header_height();
+    if style_of(ctx, hwnd) & HDS_FILTERBAR != 0 { 2 * titles } else { titles }
+}
+
+/// Where the filter row starts (HDS_FILTERBAR, #608): the lower half of
+/// the header.
+fn bar_top(ctx: &ApiContext, hwnd: u32) -> Option<i32> {
+    (style_of(ctx, hwnd) & HDS_FILTERBAR != 0).then(|| client_size(ctx, hwnd).1 / 2)
+}
+
+/// What (x, y) in the header is on, its filter row and checkboxes
+/// counted (#608).
+fn hit_at(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> (u32, i32) {
+    let size = client_size(ctx, hwnd);
+    let (bar, checkboxes) = (bar_top(ctx, hwnd), style_of(ctx, hwnd) & HDS_CHECKBOXES != 0);
+    with_header(ctx, hwnd, |h| h.hit_in(x, y, size, bar, checkboxes))
 }
 
 /// Whether the header tells its parent in Unicode: always to a list view
@@ -474,6 +649,8 @@ pub struct Change {
     pub state: u32,
     /// pszText was LPSTR_TEXTCALLBACK: the parent gives it (#607).
     pub text_callback: bool,
+    /// HDI_FILTER's filter (#608).
+    pub filter: Option<Filter>,
 }
 
 impl Change {
@@ -494,8 +671,13 @@ impl Change {
                 crate::win32::read_cstr(memory, at)
             }
         });
+        let filter = (mask & HDI_FILTER != 0).then(|| {
+            let (kind, at) = (view.get32(memory, HDI_F_TYPE), view.get32(memory, HDI_F_FILTER));
+            read_filter(memory, kind, at, wide)
+        });
         Self {
             mask,
+            filter,
             text,
             width: view.get32(memory, HDI_F_CXY) as i32,
             fmt: view.get32(memory, HDI_F_FMT),
@@ -537,6 +719,9 @@ impl Change {
         if self.mask & HDI_STATE != 0 {
             item.state = self.state;
         }
+        if let Some(filter) = &self.filter {
+            item.filter = filter.clone();
+        }
     }
 
     /// Write it as an HDITEM at `va` (zeroed first; its text in a buffer
@@ -568,6 +753,75 @@ impl Change {
     /// How much room `write` needs.
     pub fn room(&self, x64: bool) -> u32 {
         HDITEM.size(x64) + 2 * (self.text.as_ref().map_or(0, |t| t.len() as u32) + 1)
+    }
+}
+
+/// An HDITEM's filter (#608): its type and what pvFilter points at (a
+/// string's HDTEXTFILTER, a number, a SYSTEMTIME); none without
+/// pvFilter or with HDFT_HASNOVALUE.
+fn read_filter(memory: &mut dyn GuestMemory, kind: u32, at: u32, wide: bool) -> Filter {
+    let mut filter = Filter { kind, ..Filter::default() };
+    if at == 0 {
+        filter.kind |= HDFT_HASNOVALUE;
+        return filter;
+    }
+    if kind & HDFT_HASNOVALUE != 0 {
+        return filter;
+    }
+    match kind & 0xF {
+        HDFT_ISNUMBER => filter.number = memory.read_u32(at).unwrap_or(0) as i32,
+        HDFT_ISDATE => {
+            for (i, word) in filter.date.iter_mut().enumerate() {
+                *word = memory.read_bytes(at + 2 * i as u32, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+            }
+        }
+        _ => {
+            let text = View::new(memory, &HDTEXTFILTER, at).get32(memory, 0);
+            filter.text = if text < 0x10000 {
+                Vec::new()
+            } else if wide {
+                unicode::wide_to_ansi(&unicode::read_wstr(memory, text))
+            } else {
+                crate::win32::read_cstr(memory, text)
+            };
+        }
+    }
+    filter
+}
+
+/// Fill an HDITEM's filter (#608): its type, and when pvFilter is given
+/// the value there (a string into its HDTEXTFILTER's buffer, cut to
+/// cchTextMax).
+fn write_filter(memory: &mut dyn GuestMemory, view: &View, filter: &Filter, wide: bool) {
+    view.set(memory, HDI_F_TYPE, filter.kind);
+    let at = view.get32(memory, HDI_F_FILTER);
+    if at == 0 {
+        return;
+    }
+    match filter.kind & 0xF {
+        HDFT_ISNUMBER => {
+            if filter.has_value() {
+                let _ = memory.write_u32(at, filter.number as u32);
+            }
+        }
+        HDFT_ISDATE => {
+            if filter.has_value() {
+                let bytes: Vec<u8> = filter.date.iter().flat_map(|w| w.to_le_bytes()).collect();
+                let _ = memory.write_bytes(at, &bytes);
+            }
+        }
+        _ => {
+            let text_filter = View::new(memory, &HDTEXTFILTER, at);
+            let (buffer, capacity) = (text_filter.get32(memory, 0), text_filter.get32(memory, 1));
+            if buffer != 0 && capacity > 0 {
+                let count = filter.text.len().min(capacity as usize - 1);
+                if wide {
+                    unicode::write_wide(memory, buffer, &unicode::ansi_to_wide(&filter.text[..count]), true);
+                } else {
+                    let _ = memory.write_bytes(buffer, &[&filter.text[..count], b"\0"].concat());
+                }
+            }
+        }
     }
 }
 
@@ -608,7 +862,7 @@ fn get_item(memory: &mut dyn GuestMemory, va: u32, item: &HeaderItem, order: usi
         view.set(memory, HDI_F_STATE, item.state);
     }
     if mask & HDI_FILTER != 0 {
-        view.set(memory, HDI_F_TYPE, 0);
+        write_filter(memory, &view, &item.filter, wide);
     }
 }
 
@@ -709,8 +963,7 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                 return u32::MAX;
             }
             let (x, y) = (memory.read_u32(lparam).unwrap_or(0) as i32, memory.read_u32(lparam + 4).unwrap_or(0) as i32);
-            let size = client_size(ctx, hwnd);
-            let (flags, item) = with_header(ctx, hwnd, |h| h.hit(x, y, size));
+            let (flags, item) = hit_at(ctx, hwnd, x, y);
             let _ = memory.write_u32(lparam + 8, flags);
             let _ = memory.write_u32(lparam + 12, item as u32);
             item as u32
@@ -768,8 +1021,69 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         CCM_GETUNICODEFORMAT => u32::from(notifies_wide(ctx, hwnd)),
         CCM_SETVERSION => with_header(ctx, hwnd, |h| core::mem::replace(&mut h.version, wparam)),
         CCM_GETVERSION => with_header(ctx, hwnd, |h| h.version),
-        // The filter and drop-down messages: none of either.
-        0x1216..=0x12FF => 0,
+        // HDM_SETFILTERCHANGETIMEOUT: how long after a key a filter
+        // being typed changes; the old one (#608).
+        HDM_SETFILTERCHANGETIMEOUT => with_header(ctx, hwnd, |h| h.filter_timeout.replace(lparam).unwrap_or(FILTER_TIMEOUT)),
+        // HDM_EDITFILTER: a filter being typed ends (its text dropped
+        // when lParam says), item wParam's is edited.
+        HDM_EDITFILTER => {
+            end_filter_edit(ctx, memory, hwnd, lparam == 0);
+            if style_of(ctx, hwnd) & HDS_FILTERBAR == 0 {
+                return 0;
+            }
+            u32::from(begin_filter_edit(ctx, memory, hwnd, wparam as usize) != 0)
+        }
+        // HDM_CLEARFILTER: item wParam's filter, or all (-1), emptied;
+        // the parent told once (HDN_FILTERCHANGE).
+        HDM_CLEARFILTER => {
+            let all = wparam as i32 == -1;
+            let editing = with_header(ctx, hwnd, |h| h.filter_edit.map(|e| e.item));
+            if editing.is_some_and(|item| all || item == wparam as usize) {
+                end_filter_edit(ctx, memory, hwnd, false);
+            }
+            let cleared = with_header(ctx, hwnd, |h| {
+                let count = h.items.len();
+                for (index, item) in h.items.iter_mut().enumerate() {
+                    if all || index == wparam as usize {
+                        item.filter = item.filter.cleared();
+                    }
+                }
+                all || (wparam as usize) < count
+            });
+            if !cleared {
+                return 0;
+            }
+            invalidate(ctx, hwnd);
+            notify(ctx, memory, hwnd, HDN_FILTERCHANGE, wparam as i32, 0, None);
+            1
+        }
+        // The drop-down and focus messages: none.
+        0x1219..=0x12FF => 0,
+        // WM_COMMAND from the filter's edit (#608): typing restarts the
+        // timeout; losing the focus ends it, its text kept.
+        0x0111 => {
+            let Some(edit) = with_header(ctx, hwnd, |h| h.filter_edit) else { return 0 };
+            if lparam != edit.hwnd {
+                return 0;
+            }
+            match wparam >> 16 {
+                EN_CHANGE => {
+                    let timeout = with_header(ctx, hwnd, |h| h.filter_timeout.unwrap_or(FILTER_TIMEOUT));
+                    filter_timer(ctx, memory, hwnd, Some(timeout));
+                }
+                EN_KILLFOCUS => {
+                    end_filter_edit(ctx, memory, hwnd, true);
+                }
+                _ => {}
+            }
+            0
+        }
+        // WM_TIMER: the filter typed so far is taken (HDN_FILTERCHANGE).
+        0x0113 if wparam == FILTER_TIMER => {
+            filter_timer(ctx, memory, hwnd, None);
+            take_typed_filter(ctx, memory, hwnd);
+            0
+        }
         0x000F => {
             paint(ctx, memory, hwnd);
             0
@@ -801,12 +1115,41 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x0201 | 0x0203 => {
             let (x, y) = point(lparam);
             let size = client_size(ctx, hwnd);
-            let (flags, item) = with_header(ctx, hwnd, |h| h.hit(x, y, size));
+            let (flags, item) = hit_at(ctx, hwnd, x, y);
             let style = style_of(ctx, hwnd);
             if item < 0 {
                 return 0;
             }
             let index = item as usize;
+            // #608: a checkbox clicked (the parent ticks it), a filter's
+            // button clicked (HDN_FILTERBTNCLICK; TRUE: the filter
+            // changed), a filter edited in place.
+            if flags == HHT_ONITEMSTATEICON {
+                let fmt = with_header(ctx, hwnd, |h| h.items[index].fmt);
+                notify_with(ctx, memory, hwnd, HDN_ITEMSTATEICONCLICK, item, 0, |memory, block| {
+                    let hditem = block + NMHEADER.size(memory.ptr_size() == 8);
+                    let view = View::new(memory, &HDITEM, hditem);
+                    view.set(memory, HDI_F_MASK, HDI_FORMAT);
+                    view.set(memory, HDI_F_FMT, fmt);
+                    Some(hditem)
+                });
+                return 0;
+            }
+            if flags == HHT_ONFILTERBUTTON {
+                end_filter_edit(ctx, memory, hwnd, true);
+                let rect = with_header(ctx, hwnd, |h| h.rects(size.1)[index]);
+                let (_, button) = filter_cells(rect, bar_top(ctx, hwnd).unwrap_or(0), size.1);
+                if filter_button_click(ctx, memory, hwnd, index, button) != 0 {
+                    notify(ctx, memory, hwnd, HDN_FILTERCHANGE, item, 0, None);
+                }
+                return 0;
+            }
+            if flags == HHT_ONFILTER {
+                if with_header(ctx, hwnd, |h| h.filter_edit.map(|e| e.item)) != Some(index) {
+                    begin_filter_edit(ctx, memory, hwnd, index);
+                }
+                return 0;
+            }
             if msg == 0x0203 {
                 if flags & (HHT_ONDIVIDER | HHT_ONDIVOPEN) != 0 {
                     notify(ctx, memory, hwnd, HDN_DIVIDERDBLCLICKW, item, 0, None);
@@ -975,6 +1318,143 @@ fn stop_drag(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         Some(Drag::Press { .. } | Drag::Move { .. }) => invalidate(ctx, hwnd),
         None => {}
     }
+}
+
+/// Send the parent HDN_FILTERBTNCLICK (NMHDFILTERBTNCLICK: the item and
+/// its button's rectangle, #608); its answer.
+fn filter_button_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize, button: Rect) -> u32 {
+    let (parent, id) = match ctx.shared.borrow().gui.window(hwnd) {
+        Some(w) if w.parent != 0 => (w.parent, w.id),
+        _ => return 0,
+    };
+    let size = NMHDFILTERBTNCLICK.size(memory.ptr_size() == 8);
+    let block = user::scratch(ctx, size);
+    if block == 0 {
+        return 0;
+    }
+    let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+    let view = View::new(memory, &NMHDFILTERBTNCLICK, block);
+    for (field, value) in [(0, hwnd), (1, id), (2, HDN_FILTERBTNCLICK), (4, index as u32)] {
+        view.set(memory, field, value);
+    }
+    let _ = crate::win32::gdi::write_rect(memory, view.at(5), button);
+    let result = user::send(ctx, memory, parent, WM_NOTIFY, id, block);
+    user::free_scratch(ctx, block);
+    result
+}
+
+/// Start (`Some(ms)`) or stop the timer of a filter being typed (#608).
+fn filter_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, timeout: Option<u32>) {
+    let thread = memory.current_thread();
+    let mut shared = ctx.shared.borrow_mut();
+    shared.gui.timers.retain(|t| !(t.hwnd == hwnd && t.id == u64::from(FILTER_TIMER)));
+    if let Some(interval) = timeout {
+        let due = shared.ticks() + u64::from(interval);
+        shared.gui.timers.push(crate::win32::GuestTimer { hwnd, thread, id: u64::from(FILTER_TIMER), interval, proc_va: 0, due });
+    }
+}
+
+/// The filter being typed taken as its item's (#608): the parent told
+/// (HDN_FILTERCHANGE) when it changed. Whether it did.
+fn take_typed_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
+    let Some(edit) = with_header(ctx, hwnd, |h| h.filter_edit) else { return false };
+    let Some(text) = ctx.shared.borrow().gui.window(edit.hwnd).map(|w| w.text.clone()) else { return false };
+    let changed = with_header(ctx, hwnd, |h| {
+        let Some(item) = h.items.get_mut(edit.item) else { return false };
+        let typed = item.filter.typed(&text);
+        typed != item.filter && {
+            item.filter = typed;
+            true
+        }
+    });
+    if changed {
+        invalidate(ctx, hwnd);
+        notify(ctx, memory, hwnd, HDN_FILTERCHANGE, edit.item as i32, 0, None);
+    }
+    changed
+}
+
+/// Edit item `index`'s filter in place (HDS_FILTERBAR, #608): an Edit
+/// control over its cell with its value, all of it selected, the focus
+/// in it (only digits for a number); the parent told
+/// (HDN_BEGINFILTEREDIT). Enter or the focus leaving keep what was
+/// typed, Escape drops it; typing changes the filter after the timeout
+/// (HDM_SETFILTERCHANGETIMEOUT). The edit, or 0.
+pub fn begin_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index: usize) -> u32 {
+    let Some(top) = bar_top(ctx, hwnd) else { return 0 };
+    let size = client_size(ctx, hwnd);
+    let Some((rect, filter)) = with_header(ctx, hwnd, |h| h.items.get(index).map(|item| (h.rects(size.1)[index], item.filter.clone()))) else { return 0 };
+    if filter.kind & 0xF == HDFT_ISDATE {
+        return 0;
+    }
+    let (cell, _) = filter_cells(rect, top, size.1);
+    // WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, ES_NUMBER for a number.
+    let number = if filter.kind & 0xF == HDFT_ISNUMBER { 0x2000 } else { 0 };
+    let params = user::CreateParams {
+        class: "Edit".into(),
+        title: filter.shown(),
+        style: 0x5000_0000 | 0x80 | number,
+        x: cell.left + 2,
+        y: cell.top + 2,
+        width: (cell.width() - 4).max(1),
+        height: (cell.height() - 4).max(1),
+        parent: hwnd,
+        ..Default::default()
+    };
+    let edit = user::create_window(ctx, memory, params);
+    if edit == 0 {
+        return 0;
+    }
+    // comctl32 subclasses it as a label's edit: Enter and Escape end it.
+    let proc_va = ctx.builtin_proc("OTW_LabelEditProc");
+    let font = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.font);
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(edit) {
+        if proc_va != 0 {
+            window.wndproc = proc_va;
+        }
+        window.font = font;
+    }
+    with_header(ctx, hwnd, |h| h.filter_edit = Some(FilterEdit { hwnd: edit, item: index, ending: false }));
+    notify(ctx, memory, hwnd, HDN_BEGINFILTEREDIT, index as i32, 0, None);
+    if ctx.shared.borrow().gui.window(edit).is_none() {
+        return 0;
+    }
+    user::set_focus(ctx, memory, edit);
+    user::send(ctx, memory, edit, 0x00B1, 0, u32::MAX); // EM_SETSEL: all of it
+    edit
+}
+
+/// End the filter being typed (#608): what was typed taken when `save`
+/// (HDN_FILTERCHANGE if it changed), the parent told
+/// (HDN_ENDFILTEREDIT), the edit gone, the focus back to the header's
+/// parent if the edit had it. Whether one was being typed.
+pub fn end_filter_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, save: bool) -> bool {
+    if ctx.shared.borrow().gui.window(hwnd).is_none() {
+        return false;
+    }
+    let edit = with_header(ctx, hwnd, |h| match &mut h.filter_edit {
+        Some(edit) if !edit.ending => {
+            edit.ending = true;
+            Some(*edit)
+        }
+        _ => None,
+    });
+    let Some(edit) = edit else { return false };
+    filter_timer(ctx, memory, hwnd, None);
+    if save {
+        take_typed_filter(ctx, memory, hwnd);
+    }
+    notify(ctx, memory, hwnd, HDN_ENDFILTEREDIT, edit.item as i32, 0, None);
+    with_header(ctx, hwnd, |h| h.filter_edit = None);
+    if ctx.shared.borrow().gui.focus_hwnd == edit.hwnd {
+        let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+        user::set_focus(ctx, memory, if parent != 0 { parent } else { hwnd });
+    }
+    if ctx.shared.borrow().gui.window(edit.hwnd).is_some() {
+        user::destroy_window(ctx, memory, edit.hwnd);
+    }
+    invalidate(ctx, hwnd);
+    true
 }
 
 /// Item `index` as it is shown: a callback's text or image asked of the
@@ -1150,12 +1630,15 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (width, height) = client_size(ctx, hwnd);
     let client = Rect::new(0, 0, width, height);
     let font = ListFont::of(ctx, hwnd);
+    // The titles over the filter row (HDS_FILTERBAR, #608).
+    let bar = bar_top(ctx, hwnd);
+    let title_height = bar.unwrap_or(height);
     let count = with_header(ctx, hwnd, |h| h.items.len());
     // Callbacks answered first (HDN_GETDISPINFO), as Windows asks them.
     let shown: Vec<HeaderItem> = (0..count).map(|index| display_item(ctx, memory, hwnd, index)).collect();
     let mut header = with_header(ctx, hwnd, |h| h.clone());
     header.items = shown;
-    let rects = header.rects(height);
+    let rects = header.rects(title_height);
     let style = style_of(ctx, hwnd);
     let pressed = match header.drag {
         Some(Drag::Press { item, inside: true, .. }) if style & HDS_BUTTONS != 0 => Some(item),
@@ -1175,7 +1658,7 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         user::with_painter(&mut shared, hwnd, true, |p| {
             p.fill(client, sys_color(15));
             if right < width {
-                p.raised_button(Rect::new(right, 0, width, height));
+                p.raised_button(Rect::new(right, 0, width, title_height));
             }
         });
     }
@@ -1196,6 +1679,14 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             let mut shared = ctx.shared.borrow_mut();
             user::with_painter(&mut shared, hwnd, true, |p| if down { p.sunken(rect) } else { p.raised_button(rect) });
         }
+        // HDS_CHECKBOXES: an HDF_CHECKBOX item's checkbox before its
+        // title (#608).
+        let checkbox = style & HDS_CHECKBOXES != 0 && item.fmt & HDF_CHECKBOX != 0;
+        if checkbox && item.fmt & HDF_OWNERDRAW == 0 {
+            let mut shared = ctx.shared.borrow_mut();
+            user::with_painter(&mut shared, hwnd, true, |p| crate::win32::comctl32::paint_checkbox(p, checkbox_rect(rect), item.fmt & HDF_CHECKED != 0));
+        }
+        let title = if checkbox { Rect::new(rect.left + 4 + CHECKBOX, rect.top, rect.right, rect.bottom) } else { rect };
         if item.fmt & HDF_OWNERDRAW != 0 {
             draw_item(ctx, memory, hwnd, hdc, index, rect, down, item.lparam);
         } else {
@@ -1205,11 +1696,50 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             } else {
                 (ListFont::of(ctx, hwnd), sys_color(18))
             };
-            draw_title(ctx, memory, hwnd, hdc, &item_font, item, rect, colour, i32::from(down), (header.images, image_size, margin));
+            draw_title(ctx, memory, hwnd, hdc, &item_font, item, title, colour, i32::from(down), (header.images, image_size, margin));
         }
         if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
             custom_draw(ctx, memory, hwnd, hdc, CDDS_ITEMPOSTPAINT, rect, (index as u32, 0, item.lparam));
         }
+    }
+    // The filter row (#608): each item's filter in a field, its button
+    // (a funnel) at its right.
+    if let Some(top) = bar {
+        let full = header.rects(height);
+        let cells: Vec<(Rect, Rect, Vec<u8>)> = header
+            .order
+            .iter()
+            .map(|&index| {
+                let (cell, button) = filter_cells(full[index], top, height);
+                (cell, button, header.items[index].filter.shown())
+            })
+            .collect();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            user::with_painter(&mut shared, hwnd, true, |p| {
+                for (cell, button, _) in &cells {
+                    let field = Rect::new(cell.left + 1, cell.top + 1, (cell.right - 1).max(cell.left + 1), cell.bottom - 1);
+                    p.fill(field, sys_color(5));
+                    p.sunken(field);
+                    p.raised_button(*button);
+                    // The funnel: a triangle narrowing down, a stem.
+                    let (cx, cy) = (button.left + button.width() / 2, button.top + button.height() / 2 - 3);
+                    for row in 0..4 {
+                        p.hline(cx - 4 + row, cx + 4 - row, cy + row, sys_color(18));
+                    }
+                    p.vline(cx, cy + 4, cy + 7, sys_color(18));
+                }
+            });
+        }
+        let texts: Vec<ListText> = cells
+            .iter()
+            .filter(|(_, _, text)| !text.is_empty())
+            .map(|(cell, _, text)| {
+                let clip = Rect::new(cell.left + 2, cell.top + 1, (cell.right - 2).max(cell.left + 2), cell.bottom - 1);
+                ListText { x: cell.left + 4, y: font.text_top(cell.top, cell.height()), text: font.fit(text, clip.width() - 2), clip, color: sys_color(8) }
+            })
+            .collect();
+        crate::win32::comctl32::draw_texts(ctx, memory, hwnd, hdc, &font, &texts);
     }
     // A title being dragged: a copy of it under the pointer, and a line
     // at the divider where it would drop.
@@ -1217,13 +1747,13 @@ fn paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         let place = header.drop_place(x, height);
         let at = header.order.get(place).map_or(right, |&i| rects[i].left);
         let rect = rects[item];
-        let copy = Rect::new(x - grab, 0, x - grab + rect.width(), height);
+        let copy = Rect::new(x - grab, 0, x - grab + rect.width(), title_height);
         {
             let mut shared = ctx.shared.borrow_mut();
             user::with_painter(&mut shared, hwnd, true, |p| {
                 p.fill(copy, sys_color(16));
                 p.raised_button(copy);
-                p.fill(Rect::new(at - 1, 0, at + 1, height), sys_color(13));
+                p.fill(Rect::new(at - 1, 0, at + 1, title_height), sys_color(13));
             });
         }
         draw_title(ctx, memory, hwnd, hdc, &font, &header.items[item], copy, sys_color(14), 0, (header.images, image_size, margin));

@@ -1035,6 +1035,11 @@ pub struct ListView {
     /// no double click follows: pressed (false), then let go there and
     /// waiting for the double-click time (true).
     slow_click: Option<(usize, bool)>,
+    /// LVM_SETBKCOLOR's, LVM_SETTEXTCOLOR's and LVM_SETTEXTBKCOLOR's
+    /// colours (COLORREFs; CLR_NONE, CLR_DEFAULT), else the system's.
+    bk_colour: Option<u32>,
+    text_colour: Option<u32>,
+    text_bk_colour: Option<u32>,
 }
 
 /// A label edited in place (LVM_EDITLABEL): its Edit control and item;
@@ -1611,7 +1616,14 @@ fn icon_item_rects(view: u32, at: crate::win32::gfx::Rect, (iw, ih): (i32, i32),
 
 fn header_height(ctx: &ApiContext, hwnd: u32) -> i32 {
     let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
-    if style & LVS_NOCOLUMNHEADER != 0 || view_of(ctx, hwnd) != LVS_REPORT { 0 } else { ListFont::of(ctx, hwnd).header_height() }
+    if style & LVS_NOCOLUMNHEADER != 0 || view_of(ctx, hwnd) != LVS_REPORT {
+        return 0;
+    }
+    // Its header's: taller with a filter row (HDS_FILTERBAR, #608).
+    match header_of(ctx, hwnd) {
+        0 => ListFont::of(ctx, hwnd).header_height(),
+        header => crate::win32::header::layout_height(ctx, header),
+    }
 }
 
 /// A row's height in report view: the font's, or the small images'.
@@ -1846,6 +1858,22 @@ fn ensure_visible(ctx: &ApiContext, hwnd: u32, index: usize) {
     });
 }
 
+/// Draw a checkbox in `check` (13 pixels square), ticked or not: a list
+/// item's (LVS_EX_CHECKBOXES), a header item's (HDF_CHECKBOX, #608).
+pub(crate) fn paint_checkbox(p: &mut user::Painter<'_>, check: crate::win32::gfx::Rect, ticked: bool) {
+    p.fill(check, 0xFFFFFF);
+    p.sunken(check);
+    if ticked {
+        let (cx, cy) = (check.left + 3, check.top + 5);
+        for i in 0..3 {
+            p.vline(cx + i, cy + i, cy + 3 + i, 0x000000);
+        }
+        for i in 0..4 {
+            p.vline(cx + 3 + i, cy + 1 - i, cy + 4 - i, 0x000000);
+        }
+    }
+}
+
 /// Draw an image list's image with its top left at (x, y).
 pub(crate) fn paint_image(p: &mut user::Painter<'_>, x: i32, y: i32, image: &crate::win32::icon::IconImage) {
     for row in 0..image.height {
@@ -1892,10 +1920,22 @@ fn icon_texts(font: &ListFont, items: &[(Vec<u8>, ItemRects, bool)], focused: bo
 /// subitems, cut with an ellipsis to their column and clipped to it
 /// (#525). `shown` are the rows from the top one shown; the titles only
 /// when `titles` (a list without its header window).
+#[cfg(test)]
 fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], focused: bool, titles: bool) -> Vec<ListText> {
+    let mut texts = if titles { title_texts(layout, font) } else { Vec::new() };
+    for (row, item) in shown.iter().enumerate() {
+        for index in 0..layout.columns.len().max(1) {
+            texts.extend(cell_text(layout, font, row as i32, item, index, focused, None));
+        }
+    }
+    texts
+}
+
+/// The column titles a list without its header window draws itself.
+fn title_texts(layout: &ReportLayout<'_>, font: &ListFont) -> Vec<ListText> {
     use crate::win32::{gdi::sys_color, gfx::Rect};
     let mut texts = Vec::new();
-    if layout.header > 0 && titles {
+    if layout.header > 0 {
         let mut x = 0;
         for &index in &layout.order {
             let (title, width) = &layout.columns[index];
@@ -1904,35 +1944,42 @@ fn report_texts(layout: &ReportLayout<'_>, font: &ListFont, shown: &[ListItem], 
             x += width;
         }
     }
-    let row_height = layout.row_height;
-    for (row, item) in shown.iter().enumerate() {
-        let label = item.texts.first().cloned().unwrap_or_default();
-        let rects = layout.item(row as i32, font.width(&label));
-        let y = rects.bounds.top;
-        let text_y = font.text_top(y, row_height);
-        let selected = item.state & LVIS_SELECTED != 0;
-        let color = if selected && focused { sys_color(14) } else { sys_color(8) };
-        let first_end = layout.first_end();
-        let clip = Rect::new(rects.label.left, y, (first_end - 2).min(layout.list_width), y + row_height);
-        let at = rects.label.left + 2;
-        texts.push(ListText { x: at, y: text_y, text: font.fit(&label, clip.right - at), clip, color });
-        // The subitems, each in its column's cell wherever it is
-        // (#605), placed by its format (#606).
-        for index in 1..layout.columns.len() {
-            let Some(sub) = item.texts.get(index) else { continue };
-            if let Some((at, text, clip)) = layout.subitem_text(font, row as i32, index, sub) {
-                texts.push(ListText { x: at, y: text_y, text, clip, color: sys_color(8) });
-            }
-        }
-    }
     texts
+}
+
+/// Row `row`'s text in column `sub` (the label in the first, #525), in
+/// `font`, cut with an ellipsis to its cell and placed by its column's
+/// format (#605, #606); in `colour`, else the window's text colour (a
+/// selected label in the list's focus: the highlight's).
+fn cell_text(layout: &ReportLayout<'_>, font: &ListFont, row: i32, item: &ListItem, sub: usize, focused: bool, colour: Option<u32>) -> Option<ListText> {
+    use crate::win32::{gdi::sys_color, gfx::Rect};
+    let row_height = layout.row_height;
+    if sub == 0 {
+        let label = item.texts.first().cloned().unwrap_or_default();
+        let rects = layout.item(row, font.width(&label));
+        let y = rects.bounds.top;
+        let selected = item.state & LVIS_SELECTED != 0;
+        let color = if selected && focused { sys_color(14) } else { colour.unwrap_or(sys_color(8)) };
+        let clip = Rect::new(rects.label.left, y, (layout.first_end() - 2).min(layout.list_width), y + row_height);
+        let at = rects.label.left + 2;
+        return Some(ListText { x: at, y: font.text_top(y, row_height), text: font.fit(&label, clip.right - at), clip, color });
+    }
+    let text = item.texts.get(sub)?;
+    let (at, text, clip) = layout.subitem_text(font, row, sub, text)?;
+    Some(ListText { x: at, y: font.text_top(clip.top, row_height), text, clip, color: colour.unwrap_or(sys_color(8)) })
 }
 
 /// An icon view (LVS_ICON, LVS_SMALLICON, LVS_LIST): each item in its
 /// cell, its image from the normal (large icons) or small image list and
 /// its label beside it, or under it for large icons; selected labels
-/// highlighted. WinForms' ListView with an ImageList (#171).
+/// highlighted. WinForms' ListView with an ImageList (#171). Custom-drawn
+/// as the report view is, item by item (#609).
 fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: u32) {
+    use crate::win32::{
+        gdi::sys_color,
+        gfx::Rect,
+        header::{dc_font_colour, CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT},
+    };
     let ps = user::scratch(ctx, 80);
     let hdc = user::begin_paint(ctx, memory, hwnd, ps);
     let (width, height) = client_size(ctx, hwnd);
@@ -1940,39 +1987,207 @@ fn paint_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, view: 
     let items = icon_items(ctx, memory, hwnd);
     let widths: Vec<i32> = items.iter().map(|(label, ..)| font.width(label)).collect();
     let layout = IconLayout::of(ctx, hwnd, view, &font, &widths);
-    // The items whose cells are in the window: label, parts, selected.
+    // The items whose cells are in the window: index, label, parts,
+    // state, lParam, image.
+    let lparams: Vec<u32> = with_list(ctx, hwnd, |list| (0..items.len()).map(|i| list.items.get(i).map_or(0, |item| item.lparam)).collect());
     let mut shown = Vec::new();
-    let mut images = Vec::new();
     for (index, (label, image, state)) in items.into_iter().enumerate() {
         let at = layout.cell_of(index);
         if at.top >= height || at.left >= width {
             continue;
         }
-        images.push(list_image(ctx, layout.list, image).1);
-        shown.push((label, layout.item(index, widths[index]), state & LVIS_SELECTED != 0));
+        let image = list_image(ctx, layout.list, image).1;
+        shown.push((index, label, layout.item(index, widths[index]), state, lparams.get(index).copied().unwrap_or(0), image));
     }
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
+    let (background, list_colours) = with_list(ctx, hwnd, |list| (list.bk_colour, (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT))));
+    let client = Rect::new(0, 0, width, height);
     {
         let mut shared = ctx.shared.borrow_mut();
-        user::with_painter(&mut shared, hwnd, true, |p| {
-            use crate::win32::{gdi::sys_color, gfx::Rect};
-            p.fill(Rect::new(0, 0, width, height), sys_color(5));
-            for ((_, rects, selected), image) in shown.iter().zip(&images) {
-                if let Some(image) = image {
-                    paint_image(p, rects.icon.left, rects.icon.top, image);
-                }
-                if *selected {
-                    p.fill(rects.label, if focused { sys_color(13) } else { sys_color(15) });
-                }
-            }
+        user::with_painter(&mut shared, hwnd, true, |p| match background {
+            Some(CLR_NONE) => {}
+            Some(colour) => p.fill(client, custom_colour(colour).unwrap_or(sys_color(5))),
+            None => p.fill(client, sys_color(5)),
         });
     }
-    draw_texts(ctx, memory, hwnd, hdc, &font, &icon_texts(&font, &shown, focused));
+    let draw = ListDraw::begin(ctx, memory, hwnd, hdc);
+    let flags = draw.as_ref().map_or(0, |d| d.ask(ctx, memory, CDDS_PREPAINT, client, (0, 0, 0), 0));
+    if flags & CDRF_SKIPDEFAULT == 0 {
+        for (index, label, rects, state, lparam, image) in &shown {
+            let selected = state & LVIS_SELECTED != 0;
+            let cd_state = if selected { CDIS_SELECTED } else { 0 } | if state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 };
+            let spec = (*index as u32, cd_state, *lparam);
+            let item_flags = match &draw {
+                Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => {
+                    d.reset(memory);
+                    dc_font_colour(ctx, hdc, Some((font.handle(), sys_color(8))));
+                    d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0)
+                }
+                _ => 0,
+            };
+            if item_flags & CDRF_SKIPDEFAULT != 0 {
+                continue;
+            }
+            let item_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0) } else { ListFont::of(ctx, hwnd) };
+            let (text, text_bk) = match &draw {
+                Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => d.colours(memory),
+                _ => list_colours,
+            };
+            let (text, text_bk) = (custom_colour(text), custom_colour(text_bk));
+            {
+                let mut shared = ctx.shared.borrow_mut();
+                user::with_painter(&mut shared, hwnd, true, |p| {
+                    if let Some(image) = image {
+                        paint_image(p, rects.icon.left, rects.icon.top, image);
+                    }
+                    if selected {
+                        p.fill(rects.label, if focused { sys_color(13) } else { sys_color(15) });
+                    } else if let Some(colour) = text_bk {
+                        p.fill(rects.label, colour);
+                    }
+                });
+            }
+            let mut texts = icon_texts(&item_font, &[(label.clone(), *rects, selected)], focused);
+            if let (Some(colour), Some(t)) = (text, texts.first_mut()) {
+                if !(selected && focused) {
+                    t.color = colour;
+                }
+            }
+            draw_texts(ctx, memory, hwnd, hdc, &item_font, &texts);
+            if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
+                if let Some(d) = &draw {
+                    d.ask(ctx, memory, CDDS_ITEMPOSTPAINT, rects.bounds, spec, 0);
+                }
+            }
+        }
+    }
+    if let Some(d) = draw {
+        if flags & CDRF_NOTIFYPOSTPAINT != 0 {
+            d.ask(ctx, memory, CDDS_POSTPAINT, client, (0, 0, 0), 0);
+        }
+        d.end(ctx);
+    }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
 }
 
+/// NMLVCUSTOMDRAW (#609): NMCUSTOMDRAW (NMHDR, dwDrawStage, hdc, rc,
+/// dwItemSpec, uItemState, lItemlParam), clrText, clrTextBk, iSubItem,
+/// dwItemType, clrFace, iIconEffect, iIconPhase, iPartId, iStateId,
+/// rcText, uAlign.
+pub(crate) const NMLVCUSTOMDRAW: crate::win32::x64::Layout = {
+    use crate::win32::x64::F;
+    crate::win32::x64::Layout::new(&[F::P, F::P, F::D, F::AlignP, F::D, F::P, F::A(4), F::P, F::D, F::P, F::D, F::D, F::D, F::D, F::D, F::D, F::D, F::D, F::D, F::A(4), F::D])
+};
+const NMLV_TEXT: usize = 10;
+const NMLV_TEXTBK: usize = 11;
+const NMLV_SUBITEM: usize = 12;
+const NMLV_RCTEXT: usize = 19;
+/// A stage's subitem bit (CDDS_ITEMPREPAINT | CDDS_SUBITEM).
+const CDDS_SUBITEM: u32 = 0x20000;
+/// At the item stage: ask for each subitem (one value with
+/// CDRF_NOTIFYITEMDRAW).
+const CDRF_NOTIFYSUBITEMDRAW: u32 = 0x20;
+const CDIS_FOCUS: u32 = 0x10;
+/// The colours "none" (transparent) and "the default".
+const CLR_NONE: u32 = 0xFFFF_FFFF;
+const CLR_DEFAULT: u32 = 0xFF00_0000;
+
+/// One paint's custom drawing of a list (#609): the parent is asked with
+/// an NMLVCUSTOMDRAW in the list's DC. Windows keeps one structure for an
+/// item's notifications: colours the parent gives one subitem stay for
+/// the next unless it gives others, and an item starts from the list's
+/// own (LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR).
+struct ListDraw {
+    hwnd: u32,
+    parent: u32,
+    id: u32,
+    hdc: u32,
+    block: u32,
+    /// The list's text and text background colours (COLORREFs).
+    colours: (u32, u32),
+}
+
+impl ListDraw {
+    fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) -> Option<Self> {
+        let (parent, id) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.parent, w.id))?;
+        if parent == 0 {
+            return None;
+        }
+        let size = NMLVCUSTOMDRAW.size(memory.ptr_size() == 8);
+        let block = user::scratch(ctx, size);
+        if block == 0 {
+            return None;
+        }
+        let _ = memory.write_bytes(block, &vec![0u8; size as usize]);
+        let colours = with_list(ctx, hwnd, |list| (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)));
+        Some(Self { hwnd, parent, id, hdc, block, colours })
+    }
+
+    fn view(&self, memory: &dyn GuestMemory) -> crate::win32::x64::View {
+        crate::win32::x64::View::new(memory, &NMLVCUSTOMDRAW, self.block)
+    }
+
+    /// Start an item: its colours the list's again.
+    fn reset(&self, memory: &mut dyn GuestMemory) {
+        let view = self.view(memory);
+        view.set(memory, NMLV_TEXT, self.colours.0);
+        view.set(memory, NMLV_TEXTBK, self.colours.1);
+    }
+
+    /// Ask the parent at `stage` of `rect`, item `item` (its index,
+    /// CDIS_* state and lParam), subitem `sub`; its answer (CDRF_*).
+    fn ask(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, stage: u32, rect: crate::win32::gfx::Rect, item: (u32, u32, u32), sub: u32) -> u32 {
+        use crate::win32::header::{NMCD_HDC, NMCD_ITEM, NMCD_LPARAM, NMCD_RECT, NMCD_STAGE, NMCD_STATE, NM_CUSTOMDRAW};
+        let view = self.view(memory);
+        for (field, value) in [(0, self.hwnd), (1, self.id), (2, NM_CUSTOMDRAW), (NMCD_STAGE, stage), (NMCD_HDC, self.hdc), (NMCD_ITEM, item.0), (NMCD_STATE, item.1), (NMCD_LPARAM, item.2), (NMLV_SUBITEM, sub)] {
+            view.set(memory, field, value);
+        }
+        let _ = crate::win32::gdi::write_rect(memory, view.at(NMCD_RECT), rect);
+        let _ = crate::win32::gdi::write_rect(memory, view.at(NMLV_RCTEXT), if stage & CDDS_ITEM != 0 { rect } else { crate::win32::gfx::Rect::new(0, 0, 0, 0) });
+        user::send(ctx, memory, self.parent, WM_NOTIFY, self.id, self.block)
+    }
+
+    /// The text and text background colours as they are now (COLORREFs).
+    fn colours(&self, memory: &mut dyn GuestMemory) -> (u32, u32) {
+        let view = self.view(memory);
+        (view.get32(memory, NMLV_TEXT), view.get32(memory, NMLV_TEXTBK))
+    }
+
+    fn end(self, ctx: &ApiContext) {
+        user::free_scratch(ctx, self.block);
+    }
+}
+
+const CDDS_ITEM: u32 = crate::win32::header::CDDS_ITEM;
+
+/// A COLORREF a list draws in, as Rgb; None for CLR_NONE and
+/// CLR_DEFAULT (the list's own).
+fn custom_colour(colorref: u32) -> Option<u32> {
+    (colorref & 0xFF00_0000 == 0).then(|| crate::win32::gfx::colorref_to_rgb(colorref))
+}
+
+/// The report view: the column titles of a list without its header
+/// window, then each row shown, column by column in the header's order:
+/// the first column's checkbox, small image and label (highlighted when
+/// selected), the others' subitems.
+///
+/// The parent custom-draws it as on Windows (NM_CUSTOMDRAW with an
+/// NMLVCUSTOMDRAW, #609): the whole first (CDDS_PREPAINT); answered
+/// CDRF_NOTIFYITEMDRAW, each row (CDDS_ITEMPREPAINT: its index, bounds,
+/// state and lParam), which it may draw itself (CDRF_SKIPDEFAULT) or in
+/// its colours (clrText, clrTextBk) and font (CDRF_NEWFONT: the DC's);
+/// answered CDRF_NOTIFYSUBITEMDRAW, each of the row's cells (the stage
+/// with CDDS_SUBITEM, iSubItem, the cell) likewise; CDRF_NOTIFYPOSTPAINT
+/// after each (CDDS_ITEMPOSTPAINT) and the whole (CDDS_POSTPAINT).
+/// WinForms' OwnerDraw ListView draws its items there (DrawItem,
+/// DrawSubItem), and colours them (ListViewItem.ForeColor, BackColor).
 fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    use crate::win32::{
+        gdi::sys_color,
+        gfx::Rect,
+        header::{dc_font_colour, CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT, CDRF_SKIPDEFAULT},
+    };
     let view = view_of(ctx, hwnd);
     if view != LVS_REPORT {
         return paint_icons(ctx, memory, hwnd, view);
@@ -1990,9 +2205,9 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let rows = visible_rows(ctx, hwnd);
     // Only the rows shown are copied (a virtual list's others do not
     // exist), and the parent gives the texts it keeps itself.
-    let (columns_kept, top, total, mut shown) = with_list(ctx, hwnd, |list| {
+    let (columns_kept, top, total, mut shown, background) = with_list(ctx, hwnd, |list| {
         let shown: Vec<ListItem> = (list.top..(list.top + rows).min(list.items.len())).filter_map(|i| list.items.get(i)).collect();
-        (list.columns.clone(), list.top, list.items.len(), shown)
+        (list.columns.clone(), list.top, list.items.len(), shown, list.bk_colour)
     });
     let columns = columns_kept.len().max(1);
     for (offset, item) in shown.iter_mut().enumerate() {
@@ -2012,11 +2227,16 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let scrollbar = total > rows;
     let (header, row_height, list_width) = (layout.header, layout.row_height, layout.list_width);
+    let client = Rect::new(0, 0, width, height);
     {
         let mut shared = ctx.shared.borrow_mut();
         user::with_painter(&mut shared, hwnd, true, |p| {
-            use crate::win32::{gdi::sys_color, gfx::Rect};
-            p.fill(Rect::new(0, 0, width, height), sys_color(5));
+            // LVM_SETBKCOLOR's colour (CLR_NONE: none).
+            match background {
+                Some(CLR_NONE) => {}
+                Some(colour) => p.fill(client, custom_colour(colour).unwrap_or(sys_color(5))),
+                None => p.fill(client, sys_color(5)),
+            }
             // Column headers.
             let mut x = 0;
             if header > 0 && own_titles {
@@ -2033,37 +2253,107 @@ fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                     p.raised_button(rest);
                 }
             }
-            for (row, item) in shown.iter().enumerate() {
-                let label = item.texts.first().map_or(&[][..], |t| t);
-                let rects = layout.item(row as i32, font.width(label));
-                let y = rects.bounds.top;
-                if let Some(check) = rects.state {
-                    p.fill(check, 0xFFFFFF);
-                    p.sunken(check);
-                    if (item.state & LVIS_STATEIMAGEMASK) >> 12 == 2 {
-                        let (cx, cy) = (check.left + 3, check.top + 5);
-                        for i in 0..3 {
-                            p.vline(cx + i, cy + i, cy + 3 + i, 0x000000);
-                        }
-                        for i in 0..4 {
-                            p.vline(cx + 3 + i, cy + 1 - i, cy + 4 - i, 0x000000);
-                        }
-                    }
-                }
-                if let (Some((_, ih)), Some(Some(image))) = (layout.image, row_images.get(row)) {
-                    paint_image(p, rects.icon.left, y + (row_height - ih) / 2, image);
-                }
-                if item.state & LVIS_SELECTED != 0 {
-                    p.fill(rects.text, if focused { sys_color(13) } else { sys_color(15) });
-                }
-            }
-            if scrollbar {
-                let bar = Rect::new(list_width, 0, width, height);
-                crate::win32::user::draw_scroll_bar(p, bar, true, 0, total.min(i32::MAX as usize) as i32 - 1, top.min(i32::MAX as usize) as i32, rows as u32);
-            }
         });
     }
-    draw_texts(ctx, memory, hwnd, hdc, &font, &report_texts(&layout, &font, &shown, focused, own_titles));
+    if own_titles {
+        draw_texts(ctx, memory, hwnd, hdc, &font, &title_texts(&layout, &font));
+    }
+    let draw = ListDraw::begin(ctx, memory, hwnd, hdc);
+    let list_colours = with_list(ctx, hwnd, |list| (list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)));
+    let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u32), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
+    let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
+    if flags & CDRF_SKIPDEFAULT == 0 {
+        for (row, item) in shown.iter().enumerate() {
+            let index = top + row;
+            let label = item.texts.first().map_or(&[][..], |t| t);
+            let rects = layout.item(row as i32, font.width(label));
+            let state = if item.state & LVIS_SELECTED != 0 { CDIS_SELECTED } else { 0 } | if item.state & LVIS_FOCUSED != 0 && focused { CDIS_FOCUS } else { 0 };
+            let spec = (index as u32, state, item.lparam);
+            let item_flags = match &draw {
+                Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => {
+                    d.reset(memory);
+                    dc_font_colour(ctx, hdc, Some((font.handle(), sys_color(8))));
+                    d.ask(ctx, memory, CDDS_ITEMPREPAINT, rects.bounds, spec, 0)
+                }
+                _ => 0,
+            };
+            if item_flags & CDRF_SKIPDEFAULT != 0 {
+                continue;
+            }
+            let mut cell_font = if item_flags & CDRF_NEWFONT != 0 { ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0) } else { ListFont::of(ctx, hwnd) };
+            for &sub in &layout.order {
+                let cell = layout.cell(row as i32, sub).unwrap_or(rects.bounds);
+                let sub_flags = match &draw {
+                    Some(d) if item_flags & CDRF_NOTIFYSUBITEMDRAW != 0 => {
+                        let flags = d.ask(ctx, memory, CDDS_ITEMPREPAINT | CDDS_SUBITEM, cell, spec, sub as u32);
+                        if flags & CDRF_NEWFONT != 0 {
+                            cell_font = ListFont::of_handle(ctx, dc_font_colour(ctx, hdc, None).0);
+                        }
+                        flags
+                    }
+                    _ => 0,
+                };
+                if sub_flags & CDRF_SKIPDEFAULT != 0 {
+                    continue;
+                }
+                // The colours the parent left in the structure (as
+                // Windows takes them, CDRF_NEWFONT or not), else the
+                // list's.
+                let (text, text_bk) = match &draw {
+                    Some(d) if flags & CDRF_NOTIFYITEMDRAW != 0 => d.colours(memory),
+                    _ => list_colours,
+                };
+                let (text, text_bk) = (custom_colour(text), custom_colour(text_bk));
+                // The first column's cell: the checkbox, the image, the
+                // label highlighted when selected.
+                let first = sub == 0;
+                let rects = layout.item(row as i32, cell_font.width(label));
+                {
+                    let mut shared = ctx.shared.borrow_mut();
+                    user::with_painter(&mut shared, hwnd, true, |p| {
+                        if let Some(colour) = text_bk {
+                            p.fill(if first { Rect::new(rects.label.left, cell.top, cell.right, cell.bottom) } else { cell }, colour);
+                        }
+                        if !first {
+                            return;
+                        }
+                        let y = rects.bounds.top;
+                        if let Some(check) = rects.state {
+                            paint_checkbox(p, check, (item.state & LVIS_STATEIMAGEMASK) >> 12 == 2);
+                        }
+                        if let (Some((_, ih)), Some(Some(image))) = (layout.image, row_images.get(row)) {
+                            paint_image(p, rects.icon.left, y + (row_height - ih) / 2, image);
+                        }
+                        if item.state & LVIS_SELECTED != 0 {
+                            p.fill(rects.text, if focused { sys_color(13) } else { sys_color(15) });
+                        }
+                    });
+                }
+                if let Some(text) = cell_text(&layout, &cell_font, row as i32, item, sub, focused, text) {
+                    draw_texts(ctx, memory, hwnd, hdc, &cell_font, &[text]);
+                }
+                if sub_flags & CDRF_NOTIFYPOSTPAINT != 0 {
+                    ask(memory, CDDS_ITEMPOSTPAINT | CDDS_SUBITEM, cell, spec, sub as u32);
+                }
+            }
+            if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
+                ask(memory, CDDS_ITEMPOSTPAINT, rects.bounds, spec, 0);
+            }
+        }
+    }
+    if scrollbar {
+        let mut shared = ctx.shared.borrow_mut();
+        user::with_painter(&mut shared, hwnd, true, |p| {
+            let bar = Rect::new(list_width, 0, width, height);
+            crate::win32::user::draw_scroll_bar(p, bar, true, 0, total.min(i32::MAX as usize) as i32 - 1, top.min(i32::MAX as usize) as i32, rows as u32);
+        });
+    }
+    if flags & CDRF_NOTIFYPOSTPAINT != 0 {
+        ask(memory, CDDS_POSTPAINT, client, (0, 0, 0), 0);
+    }
+    if let Some(draw) = draw {
+        draw.end(ctx);
+    }
     user::end_paint(ctx, hwnd, hdc);
     user::free_scratch(ctx, ps);
 }
@@ -2153,7 +2443,7 @@ fn layout_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     let style = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.style);
     let shown = view_of(ctx, hwnd) == LVS_REPORT && style & LVS_NOCOLUMNHEADER == 0;
-    let height = ListFont::of(ctx, hwnd).header_height();
+    let height = crate::win32::header::layout_height(ctx, header);
     let (width, _) = client_size(ctx, hwnd);
     let scrolled = shown && with_list(ctx, hwnd, |list| list.items.len()) > visible_rows(ctx, hwnd);
     let width = if scrolled { width - user::SCROLL_SIZE } else { width };
@@ -2503,8 +2793,13 @@ pub fn label_edit_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         // WM_GETDLGCODE: DLGC_WANTARROWS | DLGC_WANTALLKEYS
         0x0087 => 0x1 | 0x4,
         0x0100 if wparam == VK_RETURN || wparam == VK_ESCAPE => {
-            let list = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-            end_label_edit(ctx, memory, list, wparam == VK_RETURN);
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            // A header's filter typed in place (#608), or a label.
+            if crate::win32::header::is_header(ctx, parent) {
+                crate::win32::header::end_filter_edit(ctx, memory, parent, wparam == VK_RETURN);
+            } else {
+                end_label_edit(ctx, memory, parent, wparam == VK_RETURN);
+            }
             0
         }
         // WM_CHAR of Enter and Escape: nothing to type.
@@ -2989,9 +3284,26 @@ pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             1
         }
         0x108F => view_of(ctx, hwnd),
-        // LVM_SETBKCOLOR, LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR,
+        // LVM_SETBKCOLOR, LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR: kept,
+        // drawn in (#609); LVM_GETBKCOLOR and the others: the colour,
+        // else the system's (the text's and its background's
+        // CLR_DEFAULT).
+        0x1001 | 0x1024 | 0x1026 => {
+            with_list(ctx, hwnd, |list| {
+                *match msg {
+                    0x1001 => &mut list.bk_colour,
+                    0x1024 => &mut list.text_colour,
+                    _ => &mut list.text_bk_colour,
+                } = Some(lparam)
+            });
+            invalidate_control(ctx, hwnd);
+            1
+        }
+        0x1000 => with_list(ctx, hwnd, |list| list.bk_colour).unwrap_or_else(|| crate::win32::gfx::rgb_to_colorref(crate::win32::gdi::sys_color(5))),
+        0x1023 => with_list(ctx, hwnd, |list| list.text_colour).unwrap_or(CLR_DEFAULT),
+        0x1025 => with_list(ctx, hwnd, |list| list.text_bk_colour).unwrap_or(CLR_DEFAULT),
         // LVM_REDRAWITEMS, LVM_UPDATE, LVM_SORTITEMS: accepted.
-        0x1001 | 0x1024 | 0x1026 | 0x1015 | 0x102A | 0x1030 => {
+        0x1015 | 0x102A | 0x1030 => {
             if msg == 0x1015 || msg == 0x102A {
                 invalidate_control(ctx, hwnd);
             }
@@ -3849,6 +4161,11 @@ mod tests {
         commands: Vec<(u32, u32, u32, u32)>,
         /// NM_CUSTOMDRAW's answers by draw stage (#607).
         draw_answers: std::collections::HashMap<u32, u32>,
+        /// A list's NM_CUSTOMDRAW (#609): the colours (clrText,
+        /// clrTextBk) the parent sets at a stage and subitem, and the
+        /// stages, items and subitems whose answer is CDRF_SKIPDEFAULT.
+        draw_colours: std::collections::HashMap<(u32, u32), (u32, u32)>,
+        draw_skips: Vec<(u32, i32, u32)>,
         /// HDN_GETDISPINFO's answer: the text, image and mask flags added.
         dispinfo: (String, i32, u32),
         /// The WM_DRAWITEMs seen: CtlType, CtlID, itemID, itemState,
@@ -3858,7 +4175,12 @@ mod tests {
 
     impl Program {
         fn new(ptr_size: u32) -> Self {
-            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), dispinfo: Default::default(), drawn: Vec::new() }
+            Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), dispinfo: Default::default(), drawn: Vec::new() }
+        }
+
+        /// The NM_CUSTOMDRAWs seen, and forget all (#609).
+        fn take_drawn(&mut self) -> Vec<Seen> {
+            self.take().into_iter().filter(|s| s.0 == -12).collect()
         }
 
         /// The notifications seen but LVN_ITEMCHANGED (selection), and
@@ -3911,8 +4233,26 @@ mod tests {
                     let r = crate::win32::gdi::read_rect(self, view.at(NMCD_RECT)).unwrap();
                     let more = format!("{} {} {} {} {} {:x}", r.left, r.top, r.right, r.bottom, view.get32(self, NMCD_STATE), view.get32(self, NMCD_LPARAM));
                     let item = view.get32(self, NMCD_ITEM) as i32;
+                    // A list's subitem stages: iSubItem too (#609).
+                    let lv = View::new(&self.memory, &NMLVCUSTOMDRAW, lparam);
+                    let sub = if stage & CDDS_SUBITEM != 0 { lv.get32(self, NMLV_SUBITEM) } else { 0 };
+                    let more = if stage & CDDS_SUBITEM != 0 { format!("{more} sub {sub}") } else { more };
                     self.seen.push(Seen(code, stage as i32, item, Some(more)));
-                    return Some(self.draw_answers.get(&stage).copied().unwrap_or(0));
+                    if let Some(&(text, back)) = self.draw_colours.get(&(stage, sub)) {
+                        lv.set(self, NMLV_TEXT, text);
+                        lv.set(self, NMLV_TEXTBK, back);
+                    }
+                    let skip = if self.draw_skips.contains(&(stage, item, sub)) { crate::win32::header::CDRF_SKIPDEFAULT } else { 0 };
+                    return Some(self.draw_answers.get(&stage).copied().unwrap_or(0) | skip);
+                }
+                // HDN_FILTERBTNCLICK (#608): the item and the button's
+                // rectangle (NMHDFILTERBTNCLICK).
+                -313 => {
+                    let view = View::new(&self.memory, &crate::win32::header::NMHDFILTERBTNCLICK, lparam);
+                    let r = crate::win32::gdi::read_rect(self, view.at(5)).unwrap();
+                    let item = view.get32(self, 4) as i32;
+                    self.seen.push(Seen(code, item, r.left, Some(format!("{} {} {} {}", r.left, r.top, r.right, r.bottom))));
+                    return Some(self.answers.get(&code).copied().unwrap_or(0));
                 }
                 // HDN_GETDISPINFO: answered with `dispinfo`.
                 -309 | -329 => {
@@ -3945,6 +4285,9 @@ mod tests {
                             hditem.get32(self, 1) as i32
                         } else if mask & 0x80 != 0 {
                             hditem.get32(self, 8) as i32
+                        } else if mask == 0x4 {
+                            // The format (HDN_ITEMSTATEICONCLICK, #608).
+                            hditem.get32(self, 5) as i32
                         } else {
                             -1
                         }
@@ -4832,5 +5175,464 @@ mod tests {
         assert_eq!(crate::win32::header::dc_font_colour(&ctx, hdc, Some((0x1234, 0x102030))), (0x1234, 0x102030));
         ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc).unwrap().attrs.text_color = 0x0000FF; // COLORREF red
         assert_eq!(crate::win32::header::dc_font_colour(&ctx, hdc, None), (0x1234, 0xFF0000));
+    }
+
+    /// The colour of the list's client pixel (x, y), as painted.
+    fn list_pixel(ctx: &ApiContext, list: u32, x: i32, y: i32) -> u32 {
+        let mut shared = ctx.shared.borrow_mut();
+        let (ox, oy) = user::with_painter(&mut shared, list, true, |p| (p.ox, p.oy)).unwrap();
+        shared.gdi.surfaces.get(&PARENT).and_then(|s| s.get(x + ox, y + oy)).unwrap()
+    }
+
+    fn lv_cd(stage: u32, item: i32, rect: (i32, i32, i32, i32), state: u32, lparam: u32, sub: Option<u32>) -> Seen {
+        let more = format!("{} {} {} {} {state} {lparam:x}", rect.0, rect.1, rect.2, rect.3);
+        Seen(-12, stage as i32, item, Some(match sub {
+            Some(sub) => format!("{more} sub {sub}"),
+            None => more,
+        }))
+    }
+
+    /// #609: painting a list asks its parent NM_CUSTOMDRAW with an
+    /// NMLVCUSTOMDRAW: the whole (CDDS_PREPAINT, the client); answered
+    /// CDRF_NOTIFYITEMDRAW, each row shown (CDDS_ITEMPREPAINT: its index,
+    /// bounds, CDIS_SELECTED, lParam); answered CDRF_NOTIFYSUBITEMDRAW,
+    /// each of its cells in the header's order (CDDS_SUBITEM, iSubItem,
+    /// the cell); CDRF_NOTIFYPOSTPAINT after each and the whole; a row
+    /// skipped (CDRF_SKIPDEFAULT) gets no more; the whole skipped, no
+    /// rows. Both layouts.
+    #[test]
+    fn a_list_asks_its_parent_to_custom_draw_its_rows() {
+        use crate::win32::header::{CDDS_ITEMPOSTPAINT, CDDS_ITEMPREPAINT, CDDS_POSTPAINT, CDDS_PREPAINT, CDIS_SELECTED, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYPOSTPAINT};
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One", "Two"]);
+            let (h, r) = (ListFont::of(&ctx, list).header_height(), row_height(&ctx, list));
+            program.take_drawn();
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(program.take_drawn(), vec![lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None)], "{ptr_size}: asked once, nothing more wanted");
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT);
+            with_list(&ctx, list, |l| l.items.set_state(1, LVIS_SELECTED));
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(
+                program.take_drawn(),
+                vec![
+                    lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None),
+                    lv_cd(CDDS_ITEMPREPAINT, 0, (0, h, 160, h + r), 0, 0x50, None),
+                    lv_cd(CDDS_ITEMPREPAINT, 1, (0, h + r, 160, h + 2 * r), CDIS_SELECTED, 0x51, None),
+                    lv_cd(CDDS_POSTPAINT, 0, (0, 0, 300, 200), 0, 0, None),
+                ],
+                "{ptr_size}"
+            );
+            // Each cell, in the header's order: Size first.
+            let array = 0x7_4100;
+            let _ = program.write_u32(array, 1);
+            let _ = program.write_u32(array + 4, 0);
+            listview_proc(&ctx, &mut program, list, 0x103A, 2, array);
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, CDRF_NOTIFYSUBITEMDRAW | CDRF_NOTIFYPOSTPAINT);
+            program.draw_answers.insert(CDDS_ITEMPREPAINT | CDDS_SUBITEM, CDRF_NOTIFYPOSTPAINT);
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            let sub = CDDS_ITEMPREPAINT | CDDS_SUBITEM;
+            let sub_post = CDDS_ITEMPOSTPAINT | CDDS_SUBITEM;
+            let seen = program.take_drawn();
+            assert_eq!(
+                seen[..7].to_vec(),
+                vec![
+                    lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None),
+                    lv_cd(CDDS_ITEMPREPAINT, 0, (0, h, 160, h + r), 0, 0x50, None),
+                    lv_cd(sub, 0, (0, h, 60, h + r), 0, 0x50, Some(1)),
+                    lv_cd(sub_post, 0, (0, h, 60, h + r), 0, 0x50, Some(1)),
+                    lv_cd(sub, 0, (60, h, 160, h + r), 0, 0x50, Some(0)),
+                    lv_cd(sub_post, 0, (60, h, 160, h + r), 0, 0x50, Some(0)),
+                    lv_cd(CDDS_ITEMPOSTPAINT, 0, (0, h, 160, h + r), 0, 0x50, None),
+                ],
+                "{ptr_size}"
+            );
+            assert_eq!(seen.len(), 14, "{seen:?}");
+            // A row skipped: nothing more of it; a cell skipped: no
+            // post-paint of it.
+            program.draw_skips = vec![(CDDS_ITEMPREPAINT, 0, 0), (sub, 1, 1)];
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            let stages: Vec<(i32, i32)> = program.take_drawn().iter().map(|s| (s.1, s.2)).collect();
+            let (sub, sub_post, item, item_post) = (sub as i32, sub_post as i32, CDDS_ITEMPREPAINT as i32, CDDS_ITEMPOSTPAINT as i32);
+            assert_eq!(stages, vec![(CDDS_PREPAINT as i32, 0), (item, 0), (item, 1), (sub, 1), (sub, 1), (sub_post, 1), (item_post, 1), (CDDS_POSTPAINT as i32, 0)], "{ptr_size}");
+            // The whole skipped: no rows.
+            program.draw_skips = vec![(CDDS_PREPAINT, 0, 0)];
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(program.take_drawn().len(), 2, "PREPAINT and POSTPAINT only");
+        }
+    }
+
+    /// #609: the cells are drawn in the colours the parent leaves in the
+    /// NMLVCUSTOMDRAW (clrTextBk filling the cell, clrText the text),
+    /// which stay for the row's next cells, as on Windows, and are the
+    /// list's again (LVM_SETTEXTCOLOR) for the next row; a cell skipped
+    /// (CDRF_SKIPDEFAULT, WinForms' DrawSubItem) is not drawn: what the
+    /// parent drew there stays. Both layouts.
+    #[test]
+    fn custom_drawn_cells_take_the_parents_colours() {
+        use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
+        let sub = CDDS_ITEMPREPAINT | CDDS_SUBITEM;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60), ("Kind", 60)], &["One", "Two"]);
+            for (row, texts) in [["One", "12", "Text"], ["Two", "34", "Image"]].iter().enumerate() {
+                with_list(&ctx, list, |l| {
+                    let mut item = l.items.get(row).unwrap();
+                    for (index, text) in texts.iter().enumerate() {
+                        item.set_text(index, Some(text.as_bytes().to_vec()));
+                    }
+                    *l.items.kept_mut(row).unwrap() = item;
+                });
+            }
+            let (h, r) = (ListFont::of(&ctx, list).header_height(), row_height(&ctx, list));
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+            program.draw_answers.insert(CDDS_ITEMPREPAINT, CDRF_NOTIFYSUBITEMDRAW);
+            // Row 0's Size cell on yellow (COLORREF 0x00FFFF), its text red.
+            program.draw_colours.insert((sub, 1), (0x0000FF, 0x00FFFF));
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            let yellow = 0xFFFF00;
+            assert_eq!(list_pixel(&ctx, list, 158, h + 1), yellow, "{ptr_size}: Size's cell");
+            assert_eq!(list_pixel(&ctx, list, 218, h + 1), yellow, "Kind's too: the colours stay");
+            assert_ne!(list_pixel(&ctx, list, 98, h + 1), yellow, "not Name's, before");
+            let red_ink = |x0: i32, x1: i32, y: i32| (x0..x1).any(|x| (y..y + r).any(|y| list_pixel(&ctx, list, x, y) == 0xFF0000));
+            assert!(red_ink(100, 160, h), "Size's text red");
+            assert!(!red_ink(0, 100, h), "Name's not");
+            // No colours given: the list's again.
+            program.draw_colours.clear();
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_ne!(list_pixel(&ctx, list, 158, h + 1), yellow, "the list's colours again");
+            // A cell the parent draws itself: left as it is.
+            with_list(&ctx, list, |l| l.text_colour = Some(0x0000FF));
+            program.draw_skips = vec![(sub, 0, 2), (sub, 1, 2)];
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert!(!red_ink(160, 220, h), "the skipped cell has no text");
+            assert!(red_ink(100, 160, h + r), "the others in the list's text colour (LVM_SETTEXTCOLOR)");
+        }
+    }
+
+    /// #609: LVM_SETTEXTCOLOR, LVM_SETTEXTBKCOLOR and LVM_SETBKCOLOR are
+    /// kept (LVM_GET*: the text's CLR_DEFAULT until set) and start each
+    /// row's NMLVCUSTOMDRAW; NMLVCUSTOMDRAW in Windows' layouts.
+    #[test]
+    fn a_lists_colours_are_kept_and_given_to_custom_drawing() {
+        assert_eq!((NMLVCUSTOMDRAW.size(false), NMLVCUSTOMDRAW.size(true)), (104, 136));
+        for (ptr_size, at) in [(4, [48, 52, 56, 84]), (8, [80, 84, 88, 116])] {
+            let memory = crate::win32::nt6::testing::Sparse::new(ptr_size);
+            let view = crate::win32::x64::View::new(&memory, &NMLVCUSTOMDRAW, 0);
+            assert_eq!([NMLV_TEXT, NMLV_TEXTBK, NMLV_SUBITEM, NMLV_RCTEXT].map(|f| view.at(f)), at);
+        }
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1023, 0, 0), CLR_DEFAULT);
+            assert_eq!(listview_proc(&ctx, &mut program, list, 0x1025, 0, 0), CLR_DEFAULT);
+            for (set, get, value) in [(0x1024, 0x1023, 0x123456), (0x1026, 0x1025, CLR_NONE), (0x1001, 0x1000, 0x00FF00)] {
+                assert_eq!(listview_proc(&ctx, &mut program, list, set, 0, value), 1);
+                assert_eq!(listview_proc(&ctx, &mut program, list, get, 0, 0), value);
+            }
+            fill(&ctx, &mut program, list, &[("Name", 100)], &["One"]);
+            let draw = ListDraw::begin(&ctx, &mut program, list, 0).unwrap();
+            draw.reset(&mut program);
+            assert_eq!(draw.colours(&mut program), (0x123456, CLR_NONE));
+            draw.end(&ctx);
+            // LVM_SETBKCOLOR's green fills the list.
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            assert_eq!(list_pixel(&ctx, list, 250, 150), 0x00FF00, "{ptr_size}");
+        }
+    }
+
+    /// #609: an icon view is custom-drawn item by item too (no subitems):
+    /// each item's bounds; one skipped is not drawn.
+    #[test]
+    fn an_icon_view_is_custom_drawn_item_by_item() {
+        use crate::win32::header::{CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW};
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_LIST);
+            fill(&ctx, &mut program, list, &[], &["One", "Two"]);
+            program.draw_answers.insert(CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW);
+            program.take_drawn();
+            listview_proc(&ctx, &mut program, list, 0x000F, 0, 0);
+            let seen = program.take_drawn();
+            let bounds: Vec<crate::win32::gfx::Rect> = (0..2)
+                .map(|i| {
+                    let _ = program.write_u32(0x7_5000, LVIR_BOUNDS);
+                    assert_eq!(listview_proc(&ctx, &mut program, list, 0x100E, i, 0x7_5000), 1);
+                    crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap()
+                })
+                .collect();
+            let expected: Vec<Seen> = core::iter::once(lv_cd(CDDS_PREPAINT, 0, (0, 0, 300, 200), 0, 0, None))
+                .chain((0..2).map(|i| lv_cd(CDDS_ITEMPREPAINT, i, (bounds[i as usize].left, bounds[i as usize].top, bounds[i as usize].right, bounds[i as usize].bottom), 0, 0x50 + i as u32, None)))
+                .collect();
+            assert_eq!(seen, expected, "{ptr_size}");
+        }
+    }
+
+    // ── The header's filter row and checkboxes (#608) ──
+
+    const N_FILTERCHANGE: i32 = -312;
+    const N_FILTERBTNCLICK: i32 = -313;
+    const N_BEGINFILTEREDIT: i32 = -314;
+    const N_ENDFILTEREDIT: i32 = -315;
+    const N_ITEMSTATEICONCLICK: i32 = -316;
+
+    /// A list's header (Name 100, Size 60) made the program's own, in
+    /// `style` too, as high as it lays itself out.
+    fn styled_header(ptr_size: u32, style: u32) -> (ApiContext, Program, u32, u32) {
+        let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+        fill(&ctx, &mut program, list, &[("Name", 100), ("Size", 60)], &["One"]);
+        let header = header_to_program(&ctx, list);
+        ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style |= style;
+        let height = crate::win32::header::layout_height(&ctx, header);
+        user::set_window_pos(&ctx, &mut program, header, 0, 0, 0, 300, height, 0x4 | 0x10);
+        program.take();
+        (ctx, program, list, header)
+    }
+
+    fn hit_header(ctx: &ApiContext, program: &mut Program, header: u32, x: i32, y: i32) -> (u32, i32) {
+        let info = 0x7_6000;
+        let _ = program.write_u32(info, x as u32);
+        let _ = program.write_u32(info + 4, y as u32);
+        let item = send(ctx, program, header, 0x1206, 0, info) as i32;
+        (program.read_u32(info + 8).unwrap(), item)
+    }
+
+    /// Dark pixels of `hwnd`'s client in a rectangle, as painted.
+    fn dark_pixels(ctx: &ApiContext, hwnd: u32, r: crate::win32::gfx::Rect) -> usize {
+        (r.left..r.right).flat_map(|x| (r.top..r.bottom).map(move |y| (x, y))).filter(|&(x, y)| (0..3).all(|i| list_pixel(ctx, hwnd, x, y) >> (8 * i) & 0xFF < 0x80)).count()
+    }
+
+    /// #608: HDS_FILTERBAR: the header lays itself out twice as high
+    /// (HDM_LAYOUT), its titles over a row of filters; a hit test finds
+    /// an item's filter and, at its cell's right, its button; a list's
+    /// rows start under it. The row is drawn: each filter in a field, a
+    /// funnel on its button. Both layouts.
+    #[test]
+    fn a_filter_row_lies_under_the_titles() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_FILTERBAR);
+            let h = ListFont::of(&ctx, list).header_height();
+            let (layout, pos, rect) = (0x7_3000, 0x7_3100, 0x7_3200);
+            let _ = crate::win32::gdi::write_rect(&mut program, rect, crate::win32::gfx::Rect::new(0, 0, 300, 200));
+            let view = crate::win32::x64::View::new(&program, &crate::win32::x64::CBT_CREATEWND, layout);
+            view.set(&mut program, 0, rect);
+            view.set(&mut program, 1, pos);
+            assert_eq!(send(&ctx, &mut program, header, HDM_LAYOUT, 0, layout), 1);
+            let wp = crate::win32::x64::View::new(&program, &crate::win32::x64::WINDOWPOS, pos);
+            assert_eq!(wp.get32(&mut program, 5), 2 * h as u32, "{ptr_size}: twice as high");
+            for (x, y, expected) in [(50, h + 3, (HHT_ONFILTER, 0)), (95, h + 3, (HHT_ONFILTERBUTTON, 0)), (130, h + 3, (HHT_ONFILTER, 1)), (150, 2 * h - 1, (HHT_ONFILTERBUTTON, 1)), (50, 3, (HHT_ONHEADER, 0)), (98, 3, (HHT_ONDIVIDER, 0)), (200, h + 3, (HHT_NOWHERE, -1))] {
+                assert_eq!(hit_header(&ctx, &mut program, header, x, y), expected, "{ptr_size}: ({x}, {y})");
+            }
+            assert_eq!(header_height(&ctx, list), 2 * h, "the list's rows under it");
+            let _ = program.write_u32(0x7_5000, LVIR_BOUNDS);
+            listview_proc(&ctx, &mut program, list, 0x100E, 0, 0x7_5000);
+            assert_eq!(crate::win32::gdi::read_rect(&mut program, 0x7_5000).unwrap().top, 2 * h);
+            // Drawn: a filter's text in its field, the funnel.
+            with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: b"abc".to_vec(), ..Filter::default() });
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            use crate::win32::gfx::Rect;
+            assert!(dark_pixels(&ctx, header, Rect::new(4, h + 4, 84 - 4, 2 * h - 4)) > 5, "the filter's text");
+            assert_eq!(dark_pixels(&ctx, header, Rect::new(104, h + 4, 160 - 16 - 4, 2 * h - 4)), 0, "an empty one");
+            assert!(dark_pixels(&ctx, header, Rect::new(84 + 2, h + 2, 100 - 2, 2 * h - 2)) >= 10, "the funnel");
+        }
+    }
+
+    /// #608: an item's filter (HDI_FILTER) is set and got as Windows
+    /// keeps it: its type, and a string through HDTEXTFILTER (cut to
+    /// cchTextMax), a number; none (HDFT_HASNOVALUE) until set.
+    /// HDM_CLEARFILTER empties one or all (-1), keeping their types, and
+    /// tells the parent once (N_FILTERCHANGE); HDM_SETFILTERCHANGETIMEOUT
+    /// gives the old timeout (1000 ms at first). Both layouts.
+    #[test]
+    fn filters_are_set_got_and_cleared() {
+        use crate::win32::header::*;
+        use crate::win32::nt6::testing::wide;
+        let hdtextfilter = crate::win32::x64::Layout::new(&[crate::win32::x64::F::P, crate::win32::x64::F::D]);
+        assert_eq!((hdtextfilter.size(false), hdtextfilter.size(true)), (8, 16));
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, _, header) = styled_header(ptr_size, HDS_FILTERBAR);
+            let (item, filter, text) = (0x7_1000, 0x7_1100, 0x7_1200);
+            let hditem = crate::win32::x64::View::new(&program, &HDITEM, item);
+            let text_filter = crate::win32::x64::View::new(&program, &hdtextfilter, filter);
+            let get = |program: &mut Program, index: u32, capacity: u32| -> (u32, String, i32) {
+                for (field, value) in [(0, HDI_FILTER), (9, 0), (10, filter)] {
+                    hditem.set(program, field, value);
+                }
+                text_filter.set(program, 0, text);
+                text_filter.set(program, 1, capacity);
+                program.write_bytes(text, &[0u8; 64]).unwrap();
+                assert_eq!(send(&ctx, program, header, HDM_GETITEMW, index, item), 1);
+                let number = program.read_u32(filter).unwrap() as i32;
+                (hditem.get32(program, 9), crate::win32::nt6::read_text(program, text, true), number)
+            };
+            assert_eq!(get(&mut program, 0, 32).0, HDFT_ISSTRING | HDFT_HASNOVALUE, "{ptr_size}: none yet");
+            // A string.
+            program.write_bytes(0x7_1300, &wide("Report")).unwrap();
+            for (field, value) in [(0, HDI_FILTER), (9, HDFT_ISSTRING), (10, filter)] {
+                hditem.set(&mut program, field, value);
+            }
+            text_filter.set(&mut program, 0, 0x7_1300);
+            text_filter.set(&mut program, 1, 32);
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETITEMW, 0, item), 1);
+            let (kind, value, _) = get(&mut program, 0, 32);
+            assert_eq!((kind, value.as_str()), (HDFT_ISSTRING, "Report"), "{ptr_size}");
+            assert_eq!(get(&mut program, 0, 4).1, "Rep", "cut to cchTextMax");
+            // A number.
+            let _ = program.write_u32(filter, 42);
+            for (field, value) in [(0, HDI_FILTER), (9, HDFT_ISNUMBER), (10, filter)] {
+                hditem.set(&mut program, field, value);
+            }
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETITEMW, 1, item), 1);
+            let _ = program.write_u32(filter, 0);
+            let (kind, _, number) = get(&mut program, 1, 32);
+            assert_eq!((kind, number), (HDFT_ISNUMBER, 42), "{ptr_size}");
+            program.take();
+            // Cleared: one, then all, the parent told once each.
+            assert_eq!(send(&ctx, &mut program, header, HDM_CLEARFILTER, 0, 0), 1);
+            assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None)]);
+            assert_eq!(get(&mut program, 0, 32).0, HDFT_ISSTRING | HDFT_HASNOVALUE);
+            assert_eq!(get(&mut program, 1, 32).0, HDFT_ISNUMBER, "the other kept");
+            assert_eq!(send(&ctx, &mut program, header, HDM_CLEARFILTER, u32::MAX, 0), 1);
+            assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, -1, -1, None)]);
+            assert_eq!(get(&mut program, 1, 32).0, HDFT_ISNUMBER | HDFT_HASNOVALUE, "its type kept");
+            assert_eq!(send(&ctx, &mut program, header, HDM_CLEARFILTER, 5, 0), 0, "no such item");
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETFILTERCHANGETIMEOUT, 0, 500), 1000);
+            assert_eq!(send(&ctx, &mut program, header, HDM_SETFILTERCHANGETIMEOUT, 0, 300), 500);
+        }
+    }
+
+    /// #608: a click on a filter edits it in place: an Edit over its cell
+    /// with its value and the focus (N_BEGINFILTEREDIT). Typing starts
+    /// the timeout, after which the filter changes (N_FILTERCHANGE);
+    /// Enter keeps what was typed (N_FILTERCHANGE, N_ENDFILTEREDIT),
+    /// Escape drops it; HDM_EDITFILTER edits one; a number's edit takes
+    /// digits. Both layouts.
+    #[test]
+    fn a_filter_is_typed_in_place() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_FILTERBAR);
+            let h = ListFont::of(&ctx, list).header_height();
+            with_header(&ctx, header, |hd| hd.items[0].filter = Filter { kind: HDFT_ISSTRING, text: b"abc".to_vec(), ..Filter::default() });
+            send(&ctx, &mut program, header, 0x0201, 0, at(50, h + 3));
+            let edit = with_header(&ctx, header, |hd| hd.filter_edit).expect("an edit").hwnd;
+            let window = ctx.shared.borrow().gui.window(edit).cloned().unwrap();
+            assert_eq!((window.class.as_str(), window.parent, window.text.as_slice()), ("Edit", header, &b"abc"[..]), "{ptr_size}");
+            assert_eq!((window.x, window.y, window.width), (2, h + 2, 84 - 4), "over the cell, left of the button");
+            assert_eq!(ctx.shared.borrow().gui.focus_hwnd, edit);
+            assert_eq!(program.take(), vec![Seen(N_BEGINFILTEREDIT, 0, -1, None)]);
+            // Typed: the timeout runs; when it is up the filter changes.
+            type_into(&ctx, edit, "abcd");
+            send(&ctx, &mut program, header, 0x0111, 0x300 << 16, edit);
+            let timer = ctx.shared.borrow().gui.timers.iter().find(|t| t.hwnd == header).map(|t| (t.id, t.interval));
+            assert_eq!(timer, Some((0x4846, 1000)));
+            assert_eq!(program.take(), vec![]);
+            header_proc(&ctx, &mut program, header, 0x0113, 0x4846, 0);
+            assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None)]);
+            assert_eq!(with_header(&ctx, header, |hd| hd.items[0].filter.text.clone()), b"abcd");
+            assert!(ctx.shared.borrow().gui.timers.iter().all(|t| t.hwnd != header));
+            // Enter: what was typed kept.
+            type_into(&ctx, edit, "xyz");
+            send(&ctx, &mut program, edit, 0x0100, 0x0D, 0);
+            assert_eq!(program.take(), vec![Seen(N_FILTERCHANGE, 0, -1, None), Seen(N_ENDFILTEREDIT, 0, -1, None)], "{ptr_size}");
+            assert!(ctx.shared.borrow().gui.window(edit).is_none(), "the edit gone");
+            assert_eq!(with_header(&ctx, header, |hd| (hd.items[0].filter.text.clone(), hd.filter_edit)), (b"xyz".to_vec(), None));
+            // HDM_EDITFILTER; Escape drops what was typed.
+            assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 1, 0), 1);
+            let edit = with_header(&ctx, header, |hd| hd.filter_edit).unwrap().hwnd;
+            type_into(&ctx, edit, "q");
+            send(&ctx, &mut program, edit, 0x0100, 0x1B, 0);
+            assert_eq!(program.take(), vec![Seen(N_BEGINFILTEREDIT, 1, -1, None), Seen(N_ENDFILTEREDIT, 1, -1, None)]);
+            assert_eq!(with_header(&ctx, header, |hd| hd.items[1].filter.has_no_value()), true);
+            // A number: digits only, taken as one.
+            with_header(&ctx, header, |hd| hd.items[1].filter = Filter { kind: HDFT_ISNUMBER | HDFT_HASNOVALUE, ..Filter::default() });
+            send(&ctx, &mut program, header, 0x0201, 0, at(130, h + 3));
+            let edit = with_header(&ctx, header, |hd| hd.filter_edit).unwrap().hwnd;
+            assert_eq!(ctx.shared.borrow().gui.window(edit).unwrap().style & 0x2000, 0x2000, "ES_NUMBER");
+            type_into(&ctx, edit, "12");
+            send(&ctx, &mut program, edit, 0x0100, 0x0D, 0);
+            assert_eq!(with_header(&ctx, header, |hd| (hd.items[1].filter.kind, hd.items[1].filter.number)), (HDFT_ISNUMBER, 12), "{ptr_size}");
+            // Without HDS_FILTERBAR there is nothing to edit.
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style &= !HDS_FILTERBAR;
+            assert_eq!(send(&ctx, &mut program, header, HDM_EDITFILTER, 0, 0), 0);
+        }
+    }
+
+    /// #608: a click on a filter's button is N_FILTERBTNCLICK (the
+    /// item and the button's rectangle); answered TRUE, the filter
+    /// changed (N_FILTERCHANGE). Both layouts.
+    #[test]
+    fn a_filter_button_click_may_change_the_filter() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_FILTERBAR);
+            let h = ListFont::of(&ctx, list).header_height();
+            send(&ctx, &mut program, header, 0x0201, 0, at(95, h + 3));
+            assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 0, 84, Some(format!("84 {h} 100 {}", 2 * h)))], "{ptr_size}");
+            program.answers.insert(N_FILTERBTNCLICK, 1);
+            send(&ctx, &mut program, header, 0x0201, 0, at(150, h + 3));
+            assert_eq!(program.take(), vec![Seen(N_FILTERBTNCLICK, 1, 144, Some(format!("144 {h} 160 {}", 2 * h))), Seen(N_FILTERCHANGE, 1, -1, None)]);
+        }
+    }
+
+    /// #608: HDS_CHECKBOXES: an HDF_CHECKBOX item shows a checkbox before
+    /// its title (ticked with HDF_CHECKED); a hit test finds it
+    /// (HHT_ONITEMSTATEICON) and a click on it is N_ITEMSTATEICONCLICK
+    /// with the item's format, no click on the title; the header ticks
+    /// nothing itself (the parent does, HDM_SETITEM). A list's header
+    /// hands it on to the list's parent. Both layouts.
+    #[test]
+    fn a_header_checkbox_click_tells_the_parent() {
+        use crate::win32::header::*;
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list, header) = styled_header(ptr_size, HDS_CHECKBOXES);
+            let h = ListFont::of(&ctx, list).header_height();
+            with_header(&ctx, header, |hd| hd.items[0].fmt |= HDF_CHECKBOX | HDF_CHECKED);
+            let check = checkbox_rect(crate::win32::gfx::Rect::new(0, 0, 100, h));
+            let (cx, cy) = (check.left + 6, check.top + 6);
+            assert_eq!(hit_header(&ctx, &mut program, header, cx, cy), (HHT_ONITEMSTATEICON, 0), "{ptr_size}");
+            assert_eq!(hit_header(&ctx, &mut program, header, 130, cy), (HHT_ONHEADER, 1), "no checkbox there");
+            let fmt = with_header(&ctx, header, |hd| hd.items[0].fmt);
+            send(&ctx, &mut program, header, 0x0201, 0, at(cx, cy));
+            send(&ctx, &mut program, header, 0x0202, 0, at(cx, cy));
+            assert_eq!(program.take(), vec![Seen(N_ITEMSTATEICONCLICK, 0, fmt as i32, None)], "{ptr_size}");
+            assert_eq!(with_header(&ctx, header, |hd| hd.items[0].fmt), fmt, "the parent ticks it");
+            // Drawn: the tick when HDF_CHECKED, none without.
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            let inside = crate::win32::gfx::Rect::new(check.left + 2, check.top + 2, check.right - 2, check.bottom - 2);
+            assert!(dark_pixels(&ctx, header, inside) >= 10, "ticked");
+            with_header(&ctx, header, |hd| hd.items[0].fmt &= !HDF_CHECKED);
+            header_proc(&ctx, &mut program, header, 0x000F, 0, 0);
+            assert_eq!(dark_pixels(&ctx, header, inside), 0, "not ticked");
+            // Without HDS_CHECKBOXES: a title.
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style &= !HDS_CHECKBOXES;
+            assert_eq!(hit_header(&ctx, &mut program, header, cx, cy), (HHT_ONHEADER, 0));
+            // Through a list: handed on to its parent.
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            fill(&ctx, &mut program, list, &[("Name", 100)], &[]);
+            let header = header_of(&ctx, list);
+            ctx.shared.borrow_mut().gui.window_mut(header).unwrap().style |= HDS_CHECKBOXES;
+            with_header(&ctx, header, |hd| hd.items[0].fmt |= HDF_CHECKBOX);
+            program.take();
+            send(&ctx, &mut program, header, 0x0201, 0, at(cx, cy));
+            assert_eq!(program.take(), vec![Seen(N_ITEMSTATEICONCLICK, 0, (HDF_STRING | HDF_CHECKBOX) as i32, None)], "{ptr_size}");
+        }
+    }
+
+    /// #608: what a filter typed is taken as: a string's text (none when
+    /// empty), a number's value (none when not one); a date stays.
+    #[test]
+    fn typed_filters_take_their_type() {
+        use crate::win32::header::*;
+        let string = Filter::default();
+        assert_eq!(string.typed(b"ab").text, b"ab");
+        assert!(string.typed(b"").has_no_value());
+        let number = Filter { kind: HDFT_ISNUMBER | HDFT_HASNOVALUE, ..Filter::default() };
+        assert_eq!((number.typed(b" -7").kind, number.typed(b" -7").number), (HDFT_ISNUMBER, -7));
+        assert_eq!(number.typed(b"x").kind, HDFT_ISNUMBER | HDFT_HASNOVALUE);
+        assert_eq!(number.typed(b"12").shown(), b"12");
+        let date = Filter { kind: HDFT_ISDATE, date: [2026, 12, 4, 17, 0, 0, 0, 0], ..Filter::default() };
+        assert_eq!(date.typed(b"x"), date);
+        assert_eq!(date.shown(), b"2026-12-17");
+        assert_eq!(date.cleared().kind, HDFT_ISDATE | HDFT_HASNOVALUE);
     }
 }
