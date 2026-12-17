@@ -49,6 +49,19 @@ pub enum Request {
     Format(Vec<Field>),
     /// `MsiProcessMessage` of this type with this record: to the log.
     Message(u32, Vec<Field>),
+    /// `MsiDatabaseOpenView` on the session's database: whether the
+    /// query can be run (0, or ERROR_BAD_QUERY_SYNTAX), #667.
+    Check(String),
+    /// `MsiViewExecute`: the query's rows, with these parameters.
+    Query(String, Vec<Field>),
+    /// `MsiGetFeatureState`: the feature's installed state and action.
+    FeatureState(String),
+    /// `MsiGetComponentState`: the component's.
+    ComponentState(String),
+    /// `MsiSetFeatureState`.
+    SetFeatureState(String, i32),
+    /// `MsiSetComponentState`.
+    SetComponentState(String, i32),
 }
 
 /// The session's answer.
@@ -56,6 +69,10 @@ pub enum Request {
 pub enum Reply {
     Text(String),
     Number(u32),
+    /// A view's columns and rows.
+    Rows(super::sql::Rows),
+    /// A feature's or component's installed state and action.
+    States(i32, i32),
 }
 
 impl Reply {
@@ -63,13 +80,14 @@ impl Reply {
         match self {
             Reply::Text(text) => text,
             Reply::Number(number) => number.to_string(),
+            Reply::Rows(_) | Reply::States(..) => String::new(),
         }
     }
 
     pub fn number(&self) -> u32 {
         match self {
             Reply::Number(number) => *number,
-            Reply::Text(_) => 0,
+            Reply::Text(_) | Reply::Rows(_) | Reply::States(..) => 0,
         }
     }
 }

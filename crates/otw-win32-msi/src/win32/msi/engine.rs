@@ -1008,6 +1008,17 @@ impl Session {
             };
             self.features.insert(name, FeatureState { parent: record.str("Feature_Parent").into(), level, request, installed });
         }
+        self.choose_components(installed);
+        let chosen: Vec<&String> = self.components.iter().filter(|(_, c)| c.request != Request::Nothing).map(|(n, _)| n).collect();
+        let summary = format!("CostFinalize: {} of {} components to {}", chosen.len(), self.components.len(), if removing { "remove" } else { "install" });
+        self.note(summary);
+        Ok(())
+    }
+
+    /// Each component's action, from its features' (what CostFinalize
+    /// decides, and again after `MsiSetFeatureState`); `installed`: whether
+    /// the product is.
+    fn choose_components(&mut self, installed: bool) {
         let db = self.db.clone();
         // Each component's features (LibreOffice: 6000 components, each
         // compared with every row before, #482).
@@ -1034,8 +1045,10 @@ impl Session {
             if request == Request::Local && !self.condition(record.str("Condition")) {
                 request = Request::Nothing;
             }
-            // Permanent components stay.
-            if request == Request::Absent && attributes & 0x10 != 0 {
+            // Permanent components stay; a product not installed has
+            // nothing to remove (LibreOffice's SelectLanguage sets the
+            // language packs it does not want absent, #667).
+            if request == Request::Absent && (attributes & 0x10 != 0 || !installed) {
                 request = Request::Nothing;
             }
             self.components.insert(
@@ -1050,10 +1063,47 @@ impl Session {
                 },
             );
         }
-        let chosen: Vec<&String> = self.components.iter().filter(|(_, c)| c.request != Request::Nothing).map(|(n, _)| n).collect();
-        let summary = format!("CostFinalize: {} of {} components to {}", chosen.len(), self.components.len(), if removing { "remove" } else { "install" });
-        self.note(summary);
-        Ok(())
+    }
+
+    /// A feature's installed state and action, as `MsiGetFeatureState`
+    /// gives them (INSTALLSTATE_LOCAL 3, ABSENT 2, UNKNOWN -1); `None` for
+    /// a feature the package lacks, or before CostFinalize.
+    pub fn feature_states(&self, name: &str) -> Option<(i32, i32)> {
+        let feature = self.features.get(name)?;
+        Some((if feature.installed { 3 } else { 2 }, request_number(feature.request)))
+    }
+
+    /// A component's, as `MsiGetComponentState` gives them.
+    pub fn component_states(&self, name: &str) -> Option<(i32, i32)> {
+        let component = self.components.get(name)?;
+        Some((if component.installed { 3 } else { 2 }, request_number(component.request)))
+    }
+
+    /// `MsiSetFeatureState`: the feature is to be installed (LOCAL 3,
+    /// SOURCE 4, DEFAULT 5) or removed (ABSENT 2); its components follow.
+    /// Whether it is a feature of the package (after CostFinalize).
+    pub fn set_feature_state(&mut self, name: &str, state: i32) -> Option<()> {
+        let request = match state {
+            2 => Request::Absent,
+            3..=5 => Request::Local,
+            _ => return None,
+        };
+        self.features.get_mut(name)?.request = request;
+        // (Each feature's installed state is the product's.)
+        let installed = self.features.values().any(|f| f.installed);
+        self.choose_components(installed);
+        Some(())
+    }
+
+    /// `MsiSetComponentState`.
+    pub fn set_component_state(&mut self, name: &str, state: i32) -> Option<()> {
+        let request = match state {
+            2 => Request::Absent,
+            3..=5 => Request::Local,
+            _ => return None,
+        };
+        self.components.get_mut(name)?.request = request;
+        Some(())
     }
 
     /// The cabinet holding sequence number `sequence`, as bytes.

@@ -22,7 +22,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "UnmapViewOfFile" | "SetDllDirectoryW" | "SetDllDirectoryA" | "FreeEnvironmentStringsA" => 1,
         "IsValidLocale" | "EnumSystemLocalesA" | "EnumSystemLocalesW" | "InterlockedExchangeAdd"
         | "IsValidLanguageGroup" => 2,
-        "HeapCreate" | "VirtualFree" | "GetProcessAffinityMask" | "VirtualQuery" => 3,
+        "HeapCreate" | "VirtualFree" | "GetProcessAffinityMask" | "VirtualQuery" | "EnumUILanguagesA" | "EnumUILanguagesW" => 3,
         "VirtualAlloc" | "GetDiskFreeSpaceExW" | "GetDiskFreeSpaceExA" | "CreateEventW" => 4,
         "MapViewOfFile" => 5,
         "CreateFileMappingA" | "CreateFileMappingW" | "CreateThread" | "GetNumberFormatW" | "GetNumberFormatA" => 6,
@@ -435,6 +435,31 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "IsValidLocale" => ok(u32::from(args[0] & 0x3FF == 0x09)),
         "IsValidLanguageGroup" => ok(u32::from(language_group_valid(args[0], args[1]))),
         "EnumSystemLocalesA" | "EnumSystemLocalesW" => ok(1),
+        // (callback, flags, lParam): the system's one user interface
+        // language, English (United States), as GetUserDefaultUILanguage
+        // says: its ID in hex ("0409") or, with MUI_LANGUAGE_NAME (8), its
+        // name ("en-US"). LibreOffice's installer (its SelectLanguage
+        // custom action, #667) keeps the language packs of these.
+        "EnumUILanguagesA" | "EnumUILanguagesW" => {
+            if args[0] == 0 {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return ok(0);
+            }
+            let text = if args[1] & 0x8 != 0 { "en-US" } else { "0409" };
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let size = if name.ends_with('W') { units.len() as u32 * 2 + 2 } else { units.len() as u32 + 1 };
+            let va = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+            if name.ends_with('W') {
+                crate::win32::unicode::write_wide(memory, va, &units, true);
+            } else {
+                let _ = memory.write_bytes(va, &[text.as_bytes(), b"\0"].concat());
+            }
+            // A 64-bit program's lParam whole (#283).
+            let lparam = crate::win32::x64::whole(ctx, args[2]);
+            let _ = memory.call_guest_wide(args[0], &[u64::from(va), lparam]);
+            ctx.shared.borrow_mut().heap.free(va);
+            ok(1)
+        }
         "GetLogicalDrives" => ok(crate::win32::crt::drive_letters()), // C: (D:, ...)
         "SetHandleCount" => ok(args[0]),
         "SetDllDirectoryW" | "SetDllDirectoryA" => ok(1),
@@ -665,6 +690,57 @@ mod tests {
         assert!(language_group_valid(7, 2), "but supported");
         assert!(!language_group_valid(18, 2) && !language_group_valid(0, 2), "no such group");
         assert!(!language_group_valid(1, 3), "flags other than one of the two");
+    }
+
+    /// Memory whose program's callbacks note the language they are given.
+    #[derive(Default)]
+    struct Languages {
+        memory: std::collections::BTreeMap<u32, u8>,
+        given: Vec<(String, u64)>,
+    }
+    impl GuestMemory for Languages {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            Some((0..len as u32).map(|i| self.memory.get(&(va + i)).copied().unwrap_or(0)).collect())
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            for (i, &b) in bytes.iter().enumerate() {
+                self.memory.insert(va + i as u32, b);
+            }
+            Some(())
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.write_bytes(va, &value.to_le_bytes())
+        }
+        fn call_guest_wide(&mut self, _func: u32, args: &[u64]) -> Option<u64> {
+            let mut text = Vec::new();
+            let mut at = args[0] as u32;
+            loop {
+                let unit = self.read_bytes(at, 1)?[0];
+                if unit == 0 {
+                    break;
+                }
+                text.push(unit);
+                at += 1;
+            }
+            self.given.push((String::from_utf8_lossy(&text).into_owned(), args[1]));
+            Some(1)
+        }
+    }
+
+    /// #667: LibreOffice's installer asks for the system's user interface
+    /// languages (its SelectLanguage action keeps their language packs):
+    /// English (United States), the one GetUserDefaultUILanguage names, by
+    /// its ID or, with MUI_LANGUAGE_NAME, its name.
+    #[test]
+    fn the_user_interface_language_is_enumerated() {
+        let ctx = ApiContext::default();
+        let mut memory = Languages::default();
+        assert_eq!(arg_count("EnumUILanguagesA"), Some(3));
+        assert_eq!(dispatch(&ctx, &mut memory, "EnumUILanguagesA", &[0x1000, 0, 0x77]).unwrap().value, 1);
+        assert_eq!(dispatch(&ctx, &mut memory, "EnumUILanguagesA", &[0x1000, 0x8, 0x78]).unwrap().value, 1);
+        assert_eq!(memory.given, [("0409".to_string(), 0x77), ("en-US".to_string(), 0x78)]);
+        assert_eq!(dispatch(&ctx, &mut memory, "GetUserDefaultUILanguage", &[]).unwrap().value, 0x0409);
+        assert_eq!(dispatch(&ctx, &mut memory, "EnumUILanguagesW", &[0, 0, 0]).unwrap().value, 0, "no callback");
     }
 
     /// A 64-bit process's memory: bytes written, pages shared with it, and

@@ -14,7 +14,13 @@
 //!   `MsiGetComponentPath`, `MsiLocateComponent`, `MsiQueryFeatureState`.
 //! - For DLL custom actions, on the session's handle: `MsiGetProperty`,
 //!   `MsiSetProperty`, `MsiGetMode`, `MsiGetTargetPath`, `MsiProcessMessage`,
-//!   `MsiEvaluateCondition`, `MsiGetLanguage`.
+//!   `MsiEvaluateCondition`, `MsiGetLanguage`, the feature and component
+//!   states (`MsiGetFeatureState`, `MsiSetFeatureState`,
+//!   `MsiGetComponentState`, `MsiSetComponentState`) and the package's
+//!   tables through `MsiGetActiveDatabase` and views
+//!   (`MsiDatabaseOpenView`, `MsiViewExecute`, `MsiViewFetch`,
+//!   `MsiViewClose`, `MsiViewGetColumnInfo`; `sql`), #667. In a custom
+//!   action server each goes to the installing process (`server`).
 //!
 //! The functions taking strings are the W ones (and a few A ones).
 
@@ -46,6 +52,7 @@ const ERROR_UNKNOWN_PRODUCT: u32 = 1605;
 const ERROR_UNKNOWN_FEATURE: u32 = 1606;
 const ERROR_UNKNOWN_COMPONENT: u32 = 1607;
 const ERROR_UNKNOWN_PROPERTY: u32 = 1608;
+const ERROR_FUNCTION_FAILED: u32 = 1627;
 const ERROR_INSTALL_PACKAGE_OPEN_FAILED: u32 = 1619;
 const ERROR_UNKNOWN_PATCH: u32 = 1647;
 
@@ -73,6 +80,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
     Some(match ordinal {
         7 => "MsiCloseAllHandles",
         8 => "MsiCloseHandle",
+        31 => "MsiDatabaseOpenViewA",
+        32 => "MsiDatabaseOpenViewW",
         16 => "MsiConfigureProductW",
         17 => "MsiCreateRecord",
         34 => "MsiDoActionW",
@@ -80,6 +89,10 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         45 => "MsiEnumProductsW",
         47 => "MsiEvaluateConditionW",
         49 => "MsiGetActiveDatabase",
+        50 => "MsiGetComponentStateA",
+        51 => "MsiGetComponentStateW",
+        57 => "MsiGetFeatureStateA",
+        58 => "MsiGetFeatureStateW",
         63 => "MsiGetLanguage",
         64 => "MsiGetMode",
         66 => "MsiGetProductCodeW",
@@ -96,6 +109,7 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         111 => "MsiQueryFeatureStateW",
         112 => "MsiQueryProductStateA",
         113 => "MsiQueryProductStateW",
+        114 => "MsiRecordDataSize",
         115 => "MsiRecordGetFieldCount",
         116 => "MsiRecordGetInteger",
         117 => "MsiRecordGetStringA",
@@ -104,12 +118,20 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         121 => "MsiRecordSetInteger",
         124 => "MsiRecordSetStringA",
         125 => "MsiRecordSetStringW",
+        134 => "MsiSetComponentStateA",
+        135 => "MsiSetComponentStateW",
         136 => "MsiSetExternalUIA",
         137 => "MsiSetExternalUIW",
+        138 => "MsiSetFeatureStateA",
+        139 => "MsiSetFeatureStateW",
         141 => "MsiSetInternalUI",
         143 => "MsiSetMode",
         144 => "MsiSetPropertyA",
         145 => "MsiSetPropertyW",
+        158 => "MsiViewClose",
+        159 => "MsiViewExecute",
+        160 => "MsiViewFetch",
+        166 => "MsiViewGetColumnInfo",
         167 => "MsiRecordClearData",
         168 => "MsiEnableLogA",
         169 => "MsiEnableLogW",
@@ -133,19 +155,22 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "MsiCloseAllHandles" | "MsiGetActiveDatabase" | "MsiGetLanguage" => 0,
-        "MsiCloseHandle" | "MsiCreateRecord" | "MsiRecordGetFieldCount" | "MsiRecordClearData" | "MsiQueryProductStateW"
+        "MsiCloseAllHandles" | "MsiGetLanguage" => 0,
+        "MsiCloseHandle" | "MsiGetActiveDatabase" | "MsiViewClose" | "MsiCreateRecord" | "MsiRecordGetFieldCount" | "MsiRecordClearData" | "MsiQueryProductStateW"
         | "MsiQueryProductStateA" => 1,
         "MsiRecordGetInteger" | "MsiRecordIsNull" | "MsiSetInternalUI" | "MsiEnumProductsW" | "MsiEnumProductsA"
         | "MsiGetMode" | "MsiInstallProductW" | "MsiInstallProductA" | "MsiQueryFeatureStateW" | "MsiEvaluateConditionW"
-        | "MsiDoActionW" | "MsiGetProductCodeW" => 2,
+        | "MsiDoActionW" | "MsiGetProductCodeW" | "MsiViewExecute" | "MsiViewFetch" | "MsiRecordDataSize" => 2,
         "MsiRecordSetInteger" | "MsiRecordSetStringW" | "MsiRecordSetStringA" | "MsiSetExternalUIW" | "MsiSetExternalUIA"
         | "MsiEnableLogW" | "MsiEnableLogA" | "MsiLocateComponentW" | "MsiSetPropertyW" | "MsiSetPropertyA"
-        | "MsiConfigureProductW" | "MsiProcessMessage" | "MsiSetMode" => 3,
+        | "MsiConfigureProductW" | "MsiProcessMessage" | "MsiSetMode" | "MsiDatabaseOpenViewA" | "MsiDatabaseOpenViewW"
+        | "MsiViewGetColumnInfo" | "MsiSetFeatureStateA" | "MsiSetFeatureStateW" | "MsiSetComponentStateA"
+        | "MsiSetComponentStateW" => 3,
         "MsiRecordGetStringW" | "MsiRecordGetStringA" | "MsiFormatRecordW" | "MsiFormatRecordA" | "MsiSetExternalUIRecord"
         | "MsiGetProductInfoW" | "MsiGetProductInfoA" | "MsiEnumRelatedProductsW" | "MsiEnumRelatedProductsA"
         | "MsiGetComponentPathW" | "MsiRemovePatchesW" | "MsiConfigureProductExW" | "MsiGetPropertyW" | "MsiGetPropertyA"
-        | "MsiGetTargetPathW" | "MsiGetSourcePathW" => 4,
+        | "MsiGetTargetPathW" | "MsiGetSourcePathW" | "MsiGetFeatureStateA" | "MsiGetFeatureStateW"
+        | "MsiGetComponentStateA" | "MsiGetComponentStateW" => 4,
         "MsiDeterminePatchSequenceW" => 5,
         "MsiGetProductInfoExW" | "MsiGetPatchInfoExW" | "MsiDetermineApplicablePatchesW" => 6,
         "MsiSourceListAddSourceExW" => 6,
@@ -170,6 +195,29 @@ enum Handle {
     /// A running install in another process, for a DLL custom action in
     /// the custom action server (`server`, #660): by its channel.
     Remote(u64),
+    /// `MsiGetActiveDatabase`: a session's database (#667).
+    Database(Target),
+    /// `MsiDatabaseOpenView`: a query on a session's database; its rows
+    /// once executed, the next to fetch first.
+    View(View),
+}
+
+/// The install session a handle reaches: in this process, or in the
+/// installing process for a custom action server's (#660).
+#[derive(Clone, Debug)]
+enum Target {
+    Local(Rc<RefCell<Session>>),
+    Remote(u64),
+}
+
+#[derive(Debug)]
+struct View {
+    target: Target,
+    query: String,
+    /// What `MsiViewExecute` found: None before it (or after
+    /// `MsiViewClose`).
+    rows: Option<VecDeque<Vec<Field>>>,
+    columns: Vec<super::sql::ColumnInfo>,
 }
 
 /// The program's external user interface handler.
@@ -1180,14 +1228,43 @@ fn record_field(ctx: &ApiContext, handle: u32, field: u32) -> Option<Field> {
 /// one's for a custom action server's handle); `None` for a handle that is
 /// no session.
 fn on_session(ctx: &ApiContext, handle: u32, request: Request) -> Option<Reply> {
-    let remote = match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&handle) {
-        Some(Handle::Session(session)) => Err(session.clone()),
-        Some(Handle::Remote(id)) => Ok(*id),
-        _ => return None,
-    };
-    match remote {
-        Err(session) => Some(perform(&mut session.borrow_mut(), request)),
-        Ok(id) => super::server::ask(ctx, id, request),
+    ask(ctx, &session_target(ctx, handle)?, request)
+}
+
+/// The session a session handle is.
+fn session_target(ctx: &ApiContext, handle: u32) -> Option<Target> {
+    match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&handle) {
+        Some(Handle::Session(session)) => Some(Target::Local(session.clone())),
+        Some(Handle::Remote(id)) => Some(Target::Remote(*id)),
+        _ => None,
+    }
+}
+
+/// Ask `target`'s session.
+fn ask(ctx: &ApiContext, target: &Target, request: Request) -> Option<Reply> {
+    match target {
+        Target::Local(session) => Some(perform(&mut session.borrow_mut(), request)),
+        Target::Remote(id) => super::server::ask(ctx, *id, request),
+    }
+}
+
+/// `MsiGetFeatureState` and `MsiGetComponentState`: the two states to
+/// `installed` and `action` (either may be NULL).
+fn give_states(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: u32, request: Request, installed: u32, action: u32, unknown: u32) -> u32 {
+    match on_session(ctx, session, request) {
+        Some(Reply::States(now, then)) => {
+            for (at, value) in [(installed, now), (action, then)] {
+                if at != 0 {
+                    let _ = memory.write_u32(at, value as u32);
+                }
+            }
+            ERROR_SUCCESS
+        }
+        Some(reply) => match reply.number() {
+            ERROR_SUCCESS => unknown,
+            code => code,
+        },
+        None => ERROR_INVALID_HANDLE,
     }
 }
 
@@ -1221,6 +1298,30 @@ pub fn perform(session: &mut Session, request: Request) -> Reply {
             session.log.push(text);
             Reply::Number(u32::from(kind & 0xFF00_0000 == MESSAGE_ERROR))
         }
+        // The session's database, as the package has it.
+        Request::Check(query) => Reply::Number(super::sql::check(&session.db, &query).map_or_else(|code| code, |_| ERROR_SUCCESS)),
+        Request::Query(query, parameters) => match super::sql::run(&session.db, &query, &parameters) {
+            Ok(rows) => Reply::Rows(rows),
+            Err(code) => Reply::Number(code),
+        },
+        Request::FeatureState(name) => match session.feature_states(&name) {
+            Some((installed, action)) => Reply::States(installed, action),
+            None => Reply::Number(ERROR_UNKNOWN_FEATURE),
+        },
+        Request::ComponentState(name) => match session.component_states(&name) {
+            Some((installed, action)) => Reply::States(installed, action),
+            None => Reply::Number(ERROR_UNKNOWN_COMPONENT),
+        },
+        Request::SetFeatureState(name, state) => match session.set_feature_state(&name, state) {
+            Some(()) => Reply::Number(ERROR_SUCCESS),
+            None if session.features.contains_key(&name) => Reply::Number(ERROR_INVALID_PARAMETER),
+            None => Reply::Number(ERROR_UNKNOWN_FEATURE),
+        },
+        Request::SetComponentState(name, state) => match session.set_component_state(&name, state) {
+            Some(()) => Reply::Number(ERROR_SUCCESS),
+            None if session.components.contains_key(&name) => Reply::Number(ERROR_INVALID_PARAMETER),
+            None => Reply::Number(ERROR_UNKNOWN_COMPONENT),
+        },
     }
 }
 
@@ -1296,6 +1397,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             Some(Field::Int(v)) => v as u32,
             Some(Field::Str(s)) => s.trim().parse::<i32>().map(|v| v as u32).unwrap_or(0x8000_0000),
             _ => 0x8000_0000, // MSI_NULL_INTEGER
+        },
+        // A field's size: an integer's 4 bytes (2 for a short one is not
+        // told apart), a string's characters, 0 for NULL.
+        "MsiRecordDataSize" => match record_field(ctx, args[0], args[1]) {
+            Some(Field::Int(_)) => 4,
+            Some(Field::Str(text)) => text.encode_utf16().count() as u32,
+            _ => 0,
         },
         "MsiRecordIsNull" => u32::from(matches!(record_field(ctx, args[0], args[1]), Some(Field::Null) | None)),
         "MsiRecordGetStringW" | "MsiRecordGetStringA" => match record_field(ctx, args[0], args[1]) {
@@ -1496,7 +1604,130 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "MsiGetMode" => on_session(ctx, args[0], Request::Mode(args[1])).map_or(0, |reply| reply.number()),
         "MsiSetMode" => ERROR_SUCCESS,
         "MsiGetLanguage" => 1033,
-        "MsiGetActiveDatabase" => 0,
+        // (session): a handle to its database, 0 for no session.
+        "MsiGetActiveDatabase" => match session_target(ctx, args[0]) {
+            Some(target) => new_handle(ctx, Handle::Database(target)),
+            None => 0,
+        },
+        // (database, query, &view)
+        "MsiDatabaseOpenViewW" | "MsiDatabaseOpenViewA" => {
+            let query = read_text(memory, args[1], wide);
+            let target = match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&args[0]) {
+                Some(Handle::Database(target)) => Some(target.clone()),
+                _ => None,
+            };
+            let code = match &target {
+                None => ERROR_INVALID_HANDLE,
+                Some(_) if args[2] == 0 => ERROR_INVALID_PARAMETER,
+                Some(target) => ask(ctx, target, Request::Check(query.clone())).map_or(ERROR_INVALID_HANDLE, |reply| reply.number()),
+            };
+            if std::env::var_os("OTW_TRACE_MSI").is_some() {
+                eprintln!("[msi] {name} {query:?}: {code}");
+            }
+            if code == ERROR_SUCCESS {
+                let view = new_handle(ctx, Handle::View(View { target: target.expect("checked"), query, rows: None, columns: Vec::new() }));
+                let _ = memory.write_u32(args[2], view);
+            }
+            code
+        }
+        // (view, parameters record or 0)
+        "MsiViewExecute" => {
+            let parameters = record_fields(ctx, args[1]).map(|fields| fields.into_iter().skip(1).collect()).unwrap_or_default();
+            let view = match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&args[0]) {
+                Some(Handle::View(view)) => Some((view.target.clone(), view.query.clone())),
+                _ => None,
+            };
+            match view {
+                None => ERROR_INVALID_HANDLE,
+                Some((target, query)) => match ask(ctx, &target, Request::Query(query.clone(), parameters)) {
+                    Some(Reply::Rows(rows)) => {
+                        if std::env::var_os("OTW_TRACE_MSI").is_some() {
+                            eprintln!("[msi] {query:?}: {} rows {:?}", rows.rows.len(), rows.rows.iter().take(8).collect::<Vec<_>>());
+                        }
+                        if let Some(Handle::View(view)) = ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.get_mut(&args[0]) {
+                            view.rows = Some(rows.rows.into());
+                            view.columns = rows.columns;
+                        }
+                        ERROR_SUCCESS
+                    }
+                    Some(reply) => match reply.number() {
+                        ERROR_SUCCESS => ERROR_FUNCTION_FAILED,
+                        code => code,
+                    },
+                    None => ERROR_INVALID_HANDLE,
+                },
+            }
+        }
+        // (view, &record): the next row as a record of its own.
+        "MsiViewFetch" => {
+            let next = match ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.get_mut(&args[0]) {
+                Some(Handle::View(view)) => match view.rows.as_mut() {
+                    None => Err(ERROR_FUNCTION_FAILED),
+                    Some(rows) => rows.pop_front().ok_or(ERROR_NO_MORE_ITEMS),
+                },
+                _ => Err(ERROR_INVALID_HANDLE),
+            };
+            match next {
+                _ if args[1] == 0 => ERROR_INVALID_PARAMETER,
+                Ok(row) => {
+                    let mut fields = vec![Field::Null];
+                    fields.extend(row);
+                    let record = new_handle(ctx, Handle::Record(fields));
+                    let _ = memory.write_u32(args[1], record);
+                    ERROR_SUCCESS
+                }
+                Err(code) => {
+                    if code == ERROR_NO_MORE_ITEMS {
+                        let _ = memory.write_u32(args[1], 0);
+                    }
+                    code
+                }
+            }
+        }
+        "MsiViewClose" => match ctx.shared.borrow_mut().ext.get_mut::<MsiState>().handles.get_mut(&args[0]) {
+            Some(Handle::View(view)) => {
+                view.rows = None;
+                ERROR_SUCCESS
+            }
+            _ => ERROR_INVALID_HANDLE,
+        },
+        // (view, MSICOLINFO_NAMES 0 / MSICOLINFO_TYPES 1, &record)
+        "MsiViewGetColumnInfo" => {
+            let columns = match ctx.shared.borrow().ext.get::<MsiState>().handles.get(&args[0]) {
+                Some(Handle::View(view)) if view.rows.is_some() => Ok(view.columns.clone()),
+                Some(Handle::View(_)) => Err(ERROR_FUNCTION_FAILED),
+                _ => Err(ERROR_INVALID_HANDLE),
+            };
+            match columns {
+                Err(code) => code,
+                Ok(_) if args[1] > 1 || args[2] == 0 => ERROR_INVALID_PARAMETER,
+                Ok(columns) => {
+                    let mut fields = vec![Field::Null];
+                    fields.extend(columns.into_iter().map(|c| Field::Str(if args[1] == 0 { c.name } else { c.kind })));
+                    let record = new_handle(ctx, Handle::Record(fields));
+                    let _ = memory.write_u32(args[2], record);
+                    ERROR_SUCCESS
+                }
+            }
+        }
+        // (session, feature, &installed, &action)
+        "MsiGetFeatureStateW" | "MsiGetFeatureStateA" => {
+            let feature = read_text(memory, args[1], wide);
+            give_states(ctx, memory, args[0], Request::FeatureState(feature), args[2], args[3], ERROR_UNKNOWN_FEATURE)
+        }
+        "MsiGetComponentStateW" | "MsiGetComponentStateA" => {
+            let component = read_text(memory, args[1], wide);
+            give_states(ctx, memory, args[0], Request::ComponentState(component), args[2], args[3], ERROR_UNKNOWN_COMPONENT)
+        }
+        // (session, feature, state)
+        "MsiSetFeatureStateW" | "MsiSetFeatureStateA" => {
+            let feature = read_text(memory, args[1], wide);
+            on_session(ctx, args[0], Request::SetFeatureState(feature, args[2] as i32)).map_or(ERROR_INVALID_HANDLE, |reply| reply.number())
+        }
+        "MsiSetComponentStateW" | "MsiSetComponentStateA" => {
+            let component = read_text(memory, args[1], wide);
+            on_session(ctx, args[0], Request::SetComponentState(component, args[2] as i32)).map_or(ERROR_INVALID_HANDLE, |reply| reply.number())
+        }
         "MsiDoActionW" => ERROR_SUCCESS,
         // (session, folder, buffer, &length)
         "MsiGetTargetPathW" | "MsiGetSourcePathW" => match on_session(ctx, args[0], Request::TargetPath(read_text(memory, args[1], true))) {
@@ -1523,7 +1754,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         _ => {
-            let _ = (ERROR_FILE_NOT_FOUND, ERROR_UNKNOWN_FEATURE);
+            let _ = ERROR_FILE_NOT_FOUND;
             return None;
         }
     };
@@ -1704,6 +1935,8 @@ mod tests {
                     got.push(format!("{} {}", call(&mut m, "MsiFormatRecordW", &[handle, record, 0x400, 0x300]), read(&mut m, 0x400)));
                     got.push(call(&mut m, "MsiProcessMessage", &[handle, MESSAGE_INFO, record]).to_string());
                     got.push(call(&mut m, "MsiProcessMessage", &[handle, MESSAGE_ERROR, record]).to_string());
+                    // The package's tables and the session's states (#667).
+                    got.extend(ask_tables(&ctx, &mut m, handle));
                 }
                 *answers.lock().unwrap() = got;
                 crate::win32::kobj::with(|k| k.processes.get_mut(&pid).unwrap().exit = Some(exit));
@@ -1758,7 +1991,8 @@ mod tests {
         assert!(started[0].1.starts_with("\"C:\\WINDOWS\\SYSTEM\\msiexec.exe\" -Embedding "), "{}", started[0].1);
         assert!(started[0].1.ends_with(".tmp\" Entry"), "{}", started[0].1);
         let answers = server.answers.lock().unwrap().clone();
-        assert_eq!(answers.len(), 9, "{answers:?}");
+        assert_eq!(answers.len(), 9 + TABLE_ANSWERS.len(), "{answers:?}");
+        assert_eq!(answers[9..], TABLE_ANSWERS, "through the server as in the process");
         assert_eq!(answers[0], "0 Hello Test Runtime");
         assert_eq!(answers[1], "234 Some(18)", "too small: ERROR_MORE_DATA and the length");
         assert_eq!(answers[2], "0");
@@ -1787,6 +2021,136 @@ mod tests {
         assert_eq!(super::super::server::other_width(&ctx, "C:\\A.DLL", true), Some(false));
         assert_eq!(super::super::server::other_width(&ctx, "C:\\B.DLL", true), None);
         assert_eq!(super::super::server::other_width(&ctx, "C:\\MISSING.DLL", true), None);
+    }
+
+    /// What [`ask_tables`] comes to on the test package's session, during
+    /// its install (after CostFinalize).
+    const TABLE_ANSWERS: [&str; 15] = [
+        "database",
+        "open 0",
+        "execute 0",
+        "rows Main 1 | Never 0",
+        "columns Feature,Level",
+        "fetch after close 1627",
+        "bad 1615 1615 1615",
+        "open A 0, Main",
+        "Main 0 2 3",
+        "Never 0 2 -1",
+        "Nope 1606",
+        "Runtime 0 2 3",
+        "set Never 0, 0 2 3",
+        "set Never 87, Nope 1606",
+        "closed 0 0 6",
+    ];
+
+    /// A DLL custom action's queries of its session's database
+    /// (MsiGetActiveDatabase, MsiDatabaseOpenView, MsiViewExecute with
+    /// parameters, MsiViewFetch, MsiRecordGet*, MsiViewGetColumnInfo,
+    /// MsiViewClose, MsiCloseHandle) and its feature and component states
+    /// (MsiGetFeatureState, MsiSetFeatureState, MsiGetComponentState), as
+    /// LibreOffice's SelectLanguage and PrepRegUnregDLLs make them (#667).
+    fn ask_tables(ctx: &ApiContext, m: &mut Sparse, session: u32) -> Vec<String> {
+        let call = |m: &mut Sparse, name: &str, args: &[u32]| dispatch(ctx, m, name, args).unwrap().value;
+        let wide = |m: &mut Sparse, at: u32, text: &str| unicode::write_wide(m, at, &text.encode_utf16().collect::<Vec<_>>(), true);
+        let string = |m: &mut Sparse, record: u32, field: u32| {
+            let _ = m.write_u32(0x3F0, 64);
+            call(m, "MsiRecordGetStringW", &[record, field, 0x3800, 0x3F0]);
+            String::from_utf16_lossy(&unicode::read_wstr(m, 0x3800))
+        };
+        let mut got = Vec::new();
+        let db = call(m, "MsiGetActiveDatabase", &[session]);
+        got.push(if db != 0 { "database".to_string() } else { "no database".into() });
+        wide(m, 0x3000, "SELECT `Feature`, `Level` FROM `Feature` WHERE `Level` >= ? ORDER BY `Feature`");
+        got.push(format!("open {}", call(m, "MsiDatabaseOpenViewW", &[db, 0x3000, 0x3400])));
+        let view = m.read_u32(0x3400).unwrap();
+        let parameters = call(m, "MsiCreateRecord", &[1]);
+        call(m, "MsiRecordSetInteger", &[parameters, 1, 0]);
+        got.push(format!("execute {}", call(m, "MsiViewExecute", &[view, parameters])));
+        let mut rows = Vec::new();
+        while call(m, "MsiViewFetch", &[view, 0x3404]) == 0 {
+            let record = m.read_u32(0x3404).unwrap();
+            rows.push(format!("{} {}", string(m, record, 1), call(m, "MsiRecordGetInteger", &[record, 2])));
+            call(m, "MsiCloseHandle", &[record]);
+        }
+        got.push(format!("rows {}", rows.join(" | ")));
+        call(m, "MsiViewGetColumnInfo", &[view, 0, 0x3408]);
+        let names = m.read_u32(0x3408).unwrap();
+        got.push(format!("columns {},{}", string(m, names, 1), string(m, names, 2)));
+        call(m, "MsiViewClose", &[view]);
+        got.push(format!("fetch after close {}", call(m, "MsiViewFetch", &[view, 0x3404])));
+        let mut bad = Vec::new();
+        for query in ["SELECT FROM", "SELECT `Feature` FROM `Nothing`", "UPDATE `Feature` SET `Level` = 1"] {
+            wide(m, 0x3000, query);
+            bad.push(call(m, "MsiDatabaseOpenViewW", &[db, 0x3000, 0x3400]).to_string());
+        }
+        got.push(format!("bad {}", bad.join(" ")));
+        let _ = m.write_bytes(0x3000, b"SELECT Feature FROM Feature WHERE Feature_Parent IS NULL AND Level = 1\0");
+        let open = call(m, "MsiDatabaseOpenViewA", &[db, 0x3000, 0x3400]);
+        let view = m.read_u32(0x3400).unwrap();
+        call(m, "MsiViewExecute", &[view, 0]);
+        call(m, "MsiViewFetch", &[view, 0x3404]);
+        let record = m.read_u32(0x3404).unwrap();
+        got.push(format!("open A {open}, {}", string(m, record, 1)));
+        let state = |m: &mut Sparse, api: &str, name: &str| {
+            wide(m, 0x3000, name);
+            let _ = m.write_u32(0x3410, 0xAAAA);
+            let _ = m.write_u32(0x3414, 0xAAAA);
+            let code = call(m, api, &[session, 0x3000, 0x3410, 0x3414]);
+            if code != 0 {
+                return format!("{name} {code}");
+            }
+            format!("{name} {code} {} {}", m.read_u32(0x3410).unwrap() as i32, m.read_u32(0x3414).unwrap() as i32)
+        };
+        got.push(state(m, "MsiGetFeatureStateW", "Main"));
+        got.push(state(m, "MsiGetFeatureStateW", "Never"));
+        got.push(state(m, "MsiGetFeatureStateW", "Nope"));
+        got.push(state(m, "MsiGetComponentStateW", "Runtime"));
+        wide(m, 0x3100, "Never");
+        let set = call(m, "MsiSetFeatureStateW", &[session, 0x3100, 3]);
+        got.push(format!("set Never {set}, {}", state(m, "MsiGetFeatureStateW", "Never").trim_start_matches("Never ")));
+        let invalid = call(m, "MsiSetFeatureStateW", &[session, 0x3100, 99]);
+        wide(m, 0x3100, "Nope");
+        got.push(format!("set Never {invalid}, Nope {}", call(m, "MsiSetFeatureStateW", &[session, 0x3100, 3])));
+        got.push(format!("closed {} {} {}", call(m, "MsiCloseHandle", &[view]), call(m, "MsiCloseHandle", &[db]), call(m, "MsiCloseHandle", &[db])));
+        got
+    }
+
+    /// #667: in the process that installs, a DLL custom action's session
+    /// handle reads the package's tables and states directly.
+    #[test]
+    fn a_custom_action_reads_its_sessions_tables_and_states() {
+        let mut sys = super::super::testing::MemSystem::default();
+        let package = package_with_dll_action(super::super::testing::PRODUCT, Vec::new());
+        let mut session = Session::new(Database::open(package).unwrap(), "C:\\pkg\\test.msi", &super::super::testing::system(), &[]);
+        // Up to its DLL action, after CostFinalize.
+        session.begin();
+        assert!(matches!(session.step(&mut sys), Step::Custom { ref action, .. } if action == "ServerAction"));
+        let ctx = ApiContext::default();
+        let handle = new_handle(&ctx, Handle::Session(Rc::new(RefCell::new(session))));
+        let mut m = Sparse::new(4);
+        assert_eq!(ask_tables(&ctx, &mut m, handle), TABLE_ANSWERS);
+        // A feature set absent on a product not installed: its components
+        // have nothing to do (LibreOffice's SelectLanguage sets the
+        // language packs it does not want absent); set local again, they
+        // are installed.
+        let states = |m: &mut Sparse, api: &str, name: &str| {
+            unicode::write_wide(m, 0x100, &name.encode_utf16().collect::<Vec<_>>(), true);
+            let code = dispatch(&ctx, m, api, &[handle, 0x100, 0x200, 0x204]).unwrap().value;
+            (code, m.read_u32(0x200).unwrap() as i32, m.read_u32(0x204).unwrap() as i32)
+        };
+        unicode::write_wide(&mut m, 0x300, &"Main".encode_utf16().collect::<Vec<_>>(), true);
+        assert_eq!(dispatch(&ctx, &mut m, "MsiSetFeatureStateW", &[handle, 0x300, 2]).unwrap().value, 0);
+        assert_eq!(states(&mut m, "MsiGetFeatureStateW", "Main"), (0, 2, 2));
+        assert_eq!(states(&mut m, "MsiGetComponentStateW", "Runtime"), (0, 2, -1));
+        assert_eq!(dispatch(&ctx, &mut m, "MsiSetFeatureStateW", &[handle, 0x300, 3]).unwrap().value, 0);
+        assert_eq!(states(&mut m, "MsiGetComponentStateW", "Runtime"), (0, 2, 3));
+        // No session: no database.
+        assert_eq!(dispatch(&ctx, &mut m, "MsiGetActiveDatabase", &[0x1234]).unwrap().value, 0);
+        assert_eq!(arg_count("MsiGetActiveDatabase"), Some(1), "it takes the session");
+        for (ordinal, name) in [(31, "MsiDatabaseOpenViewA"), (58, "MsiGetFeatureStateW"), (159, "MsiViewExecute"), (160, "MsiViewFetch")] {
+            assert_eq!(ordinal_name("msi.dll", ordinal), Some(name));
+            assert!(arg_count(name).is_some(), "{name}");
+        }
     }
 
     #[test]
