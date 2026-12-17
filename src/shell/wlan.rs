@@ -736,24 +736,25 @@ impl Shell {
             Some(monitor) => monitor.tick(identity.clone(), |config| ncsi::proxy_of(&hkcu, config), now),
             None => false,
         };
-        if checked {
-            changed = true;
-            if let Connectivity::SignIn { url } = self.connectivity() {
-                if identity.is_some() && self.net.announced != identity && self.login.is_none() {
-                    self.net.announced = identity.clone();
-                    let name = match &wifi.state {
-                        State::Connected(link) if cables(&cards, &wifi).iter().all(|c| !(c.link && c.address.is_some())) => link.ssid.clone(),
-                        _ => "the network".into(),
-                    };
-                    let mut toast = super::updates::Toast::new(&format!("Sign in to {name}"), "This network needs you to sign in before you can use the internet. Click to open its page.");
-                    toast.link = Some(url.clone());
-                    toast.network = true;
-                    self.toast = Some(toast);
-                    // As Windows does: the browser opens at the page by
-                    // itself, when there is one to open it.
-                    if self.url_handler(&url).is_some() {
-                        self.run_command(&url);
-                    }
+        changed |= checked;
+        // A sign-in page, told once per network (after logging on, when it
+        // was found on the logon screen).
+        if let Connectivity::SignIn { url } = self.connectivity() {
+            if identity.is_some() && self.net.announced != identity && self.login.is_none() {
+                self.net.announced = identity.clone();
+                let name = match &wifi.state {
+                    State::Connected(link) if cables(&cards, &wifi).iter().all(|c| !(c.link && c.address.is_some())) => link.ssid.clone(),
+                    _ => "the network".into(),
+                };
+                let mut toast = super::updates::Toast::new(&format!("Sign in to {name}"), "This network needs you to sign in before you can use the internet. Click to open its page.");
+                toast.link = Some(url.clone());
+                toast.network = self.network_shown();
+                self.toast = Some(toast);
+                changed = true;
+                // As Windows does: the browser opens at the page by
+                // itself, when there is one to open it.
+                if self.url_handler(&url).is_some() {
+                    self.run_command(&url);
                 }
             }
         }

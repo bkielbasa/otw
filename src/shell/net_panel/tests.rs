@@ -241,6 +241,11 @@ fn a_wrong_password_is_said_in_words_and_what_was_typed_stays_to_be_fixed() {
     assert!(!rows(&quick).contains(&"Cafe Guest".to_owned()));
     assert_eq!(quick.net.open, None);
     assert_eq!(quick.net.password.text, "", "the password is not kept in the panel");
+    assert_eq!(quick.focus.id, Some(net(Part::Disconnect)), "the keyboard follows the network up");
+    // Its name and state end before its buttons.
+    let current = item(&quick, net(Part::Current)).rect;
+    let disconnect = item(&quick, net(Part::Disconnect)).rect;
+    assert!(current.left + quick.scale.px(36) + quick.current_text_room(current) <= disconnect.left);
 }
 
 #[test]
@@ -386,6 +391,24 @@ fn no_internet_and_a_sign_in_page_are_said_in_plain_words_with_what_to_do() {
     let said = notes(&quick);
     assert!(said.iter().any(|n| n.starts_with("The proxy server proxy.lan:3128 doesn't answer")));
     assert!(said.contains(&"The internet is reached through the proxy proxy.lan:3128.".to_owned()));
+}
+
+#[test]
+fn no_internet_is_said_by_the_connection_in_use() {
+    // Seen in a VM: Wi-Fi joined without internet, the cable out, and the
+    // words sat under the cable.
+    let mut s = snap(radio(true, joined("HomeNet", Security::Wpa3Personal)));
+    s.net.connectivity = Connectivity::Local(Limit::NoWayOut);
+    let cable = CardStatus { driver: "virtio-net".into(), link: false, ..CardStatus::default() };
+    s.cards = vec![cable.clone()];
+    let quick = open(View::Network, s.clone(), false);
+    let check = item(&quick, net(Part::CheckAgain)).rect;
+    assert!(check.top > item(&quick, net(Part::Current)).rect.bottom, "under the Wi-Fi network");
+    // The cable in: under the cable, above Wi-Fi.
+    s.cards = vec![CardStatus { link: true, address: Some((Ipv4Addr::new(10, 0, 2, 15), 24)), ..cable }];
+    let quick = open(View::Network, s, false);
+    let check = item(&quick, net(Part::CheckAgain)).rect;
+    assert!(check.top > item(&quick, net(Part::Cable(0))).rect.bottom && check.bottom < item(&quick, net(Part::WifiSwitch)).rect.top);
 }
 
 #[test]

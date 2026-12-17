@@ -82,20 +82,21 @@ pub struct Toast {
     pub seconds: u64,
     /// What a click opens instead of the Settings page (a sign-in page).
     pub link: Option<String>,
-    /// About the network (the network's sign-in icon, not `icon`).
-    pub network: bool,
+    /// About the network: its icon as the taskbar shows it, in place of
+    /// `icon`.
+    pub network: Option<super::wlan::Shown>,
 }
 
 impl Toast {
     /// An update's notification.
     pub fn new(title: &str, text: &str) -> Self {
-        Self { title: title.into(), text: text.into(), shown: None, icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS, link: None, network: false }
+        Self { title: title.into(), text: text.into(), shown: None, icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS, link: None, network: None }
     }
 
     /// A short, quiet notice about something else (a Bluetooth device
     /// that connected): its icon, the page a click opens.
     pub fn notice(title: &str, text: &str, icon: Builtin, opens: super::settings::Section) -> Self {
-        Self { title: title.into(), text: text.into(), shown: None, icon, opens, seconds: NOTICE_SECONDS, link: None, network: false }
+        Self { title: title.into(), text: text.into(), shown: None, icon, opens, seconds: NOTICE_SECONDS, link: None, network: None }
     }
 }
 
@@ -830,7 +831,10 @@ pub fn toast_rect(screen: (i32, i32)) -> Rect {
 pub fn paint_toast(p: &mut Painter<'_>, toast: &Toast, screen: (i32, i32)) {
     let rect = toast_rect(screen);
     theme::rounded_box(p, rect, 6, theme::RAISED, theme::BORDER);
-    let icon = if toast.network { icons::network(super::wlan::Shown::Wifi { bars: 4, reach: super::wlan::Reach::SignIn }, true) } else { icons::builtin(toast.icon) };
+    let icon = match toast.network {
+        Some(shown) => icons::network(shown, crate::platform::wifi::status().present),
+        None => icons::builtin(toast.icon),
+    };
     icons::draw(p, &icon, rect.left + 14, rect.top + 14, 24, false);
     let left = rect.left + 50;
     let width = rect.right - 12 - left;

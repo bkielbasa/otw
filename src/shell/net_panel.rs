@@ -282,12 +282,20 @@ impl Quick {
             match (&wifi.state, &wifi.failure) {
                 (State::Connected(link), _) if link.ssid == joining.ssid => {
                     // Joined: the row goes up to the top, closed.
+                    // The keyboard on the row goes with it, to its
+                    // Disconnect (seen in a VM: it fell back to Back).
+                    let opened = self.net.open;
+                    let on_row = match self.focus.id {
+                        Some(Id::Net(Part::Row(key))) => Some(key) == opened,
+                        Some(Id::Net(Part::Connect | Part::Cancel | Part::Password | Part::Reveal | Part::Auto | Part::Name | Part::User | Part::SecurityChoice)) => true,
+                        _ => false,
+                    };
                     self.net.joining = None;
                     self.net.open = None;
                     self.net.failed = None;
                     self.net.password = Edit::default();
-                    if self.focus.id == Some(net(Part::Connect)) || matches!(self.focus.id, Some(Id::Net(Part::Password | Part::Auto))) {
-                        self.focus.id = Some(net(Part::Current));
+                    if on_row {
+                        self.focus.id = Some(net(Part::Disconnect));
                     }
                 }
                 (_, Some((attempt, failure))) if *attempt == joining.attempt => {
@@ -439,29 +447,12 @@ impl Quick {
             }
         }
 
-        // Why there is no internet.
-        let connected = cables.iter().any(|c| c.link && c.address.is_some()) || matches!(wifi.state, State::Connected(_));
-        if connected {
-            match &snap.connectivity {
-                Connectivity::SignIn { url } => {
-                    let network = match &wifi.state {
-                        State::Connected(link) if !cables.iter().any(|c| c.link && c.address.is_some()) => link.ssid.clone(),
-                        _ => "the network".into(),
-                    };
-                    note(items, &mut y, format!("Sign in to {network}: it needs you to sign in on its page before you can use the internet."), "warning");
-                    button(items, left, y, Part::SignIn, &format!("Sign in to {network}"), format!("Sign in to {network}, opens {url} in the browser"));
-                    y += s.px(BUTTON_H) + s.px(10);
-                }
-                state @ Connectivity::Local(_) => {
-                    note(items, &mut y, state.advice().unwrap_or_default(), "warning");
-                    button(items, left, y, Part::CheckAgain, "Check again", "Check the internet connection again".into());
-                    y += s.px(BUTTON_H) + s.px(10);
-                }
-                _ => {}
-            }
-            if let Some(proxy) = &snap.proxy {
-                note(items, &mut y, format!("The internet is reached through the proxy {proxy}."), "");
-            }
+        // Why there is no internet: by the connection in use, the cable
+        // when it is in (seen in a VM: the words sat under an unplugged
+        // cable while Wi-Fi was the one without internet).
+        let cable_up = cables.iter().any(|c| c.link && c.address.is_some());
+        if cable_up {
+            y = self.net_advice(items, &mut note, left, y);
         }
 
         // Wi-Fi.
@@ -478,6 +469,9 @@ impl Quick {
                 }
             } else {
                 y = self.current_network(items, &mut note, left, right, y);
+                if !cable_up && matches!(wifi.state, State::Connected(_)) {
+                    y = self.net_advice(items, &mut note, left, y);
+                }
                 let rows = self.net_rows();
                 let heading = if rows.is_empty() {
                     if wifi.scanning || self.net.last_scan.is_none() { "Looking for networks…" } else { "No other networks nearby." }
@@ -505,6 +499,50 @@ impl Quick {
         let label = "Network settings";
         items.push(Item::new(Id::Link(Section::Network), Rect::sized(left, y, panel::link_width(label, s), s.px(28)), Role::Link, label, ""));
         y + s.px(28)
+    }
+
+    /// No internet or a sign-in page, in words, with what to do; the
+    /// proxy the internet is reached through. Returns the bottom.
+    fn net_advice(&self, items: &mut Vec<Item<Id>>, note: &mut impl FnMut(&mut Vec<Item<Id>>, &mut i32, String, &str), left: i32, mut y: i32) -> i32 {
+        let s = self.scale;
+        let snap = &self.snap.net;
+        let button = |items: &mut Vec<Item<Id>>, y: i32, part: Part, label: &str, name: String| {
+            let w = panel::width(label, false, TEXT, s) + s.px(24);
+            items.push(Item::new(net(part), Rect::sized(left, y, w, s.px(BUTTON_H)), Role::Button, name, ""));
+        };
+        match &snap.connectivity {
+            Connectivity::SignIn { url } => {
+                let cable_up = wlan::cables(&self.snap.cards, &snap.wifi).iter().any(|c| c.link && c.address.is_some());
+                let network = match &snap.wifi.state {
+                    State::Connected(link) if !cable_up => link.ssid.clone(),
+                    _ => "the network".into(),
+                };
+                note(items, &mut y, format!("Sign in to {network}: it needs you to sign in on its page before you can use the internet."), "warning");
+                button(items, y, Part::SignIn, &format!("Sign in to {network}"), format!("Sign in to {network}, opens {url} in the browser"));
+                y += s.px(BUTTON_H) + s.px(10);
+            }
+            state @ Connectivity::Local(_) => {
+                note(items, &mut y, state.advice().unwrap_or_default(), "warning");
+                button(items, y, Part::CheckAgain, "Check again", "Check the internet connection again".into());
+                y += s.px(BUTTON_H) + s.px(10);
+            }
+            _ => {}
+        }
+        if let Some(proxy) = &snap.proxy {
+            note(items, &mut y, format!("The internet is reached through the proxy {proxy}."), "");
+        }
+        y
+    }
+
+    /// How wide the joined network's name and state may be in its row
+    /// `r`: up to its buttons (seen in a VM: "Connected, checking the
+    /// internet…, secured" ran under Disconnect).
+    pub(super) fn current_text_room(&self, r: Rect) -> i32 {
+        let s = self.scale;
+        let connected = matches!(self.snap.net.wifi.state, State::Connected(_));
+        let label = if connected { "Disconnect" } else { "Cancel" };
+        let buttons = s.px(6) + if connected { s.px(MORE_W) + s.px(6) } else { 0 } + panel::width(label, false, TEXT, s) + s.px(20);
+        r.width() - s.px(36) - buttons - s.px(8)
     }
 
     fn wifi_state_short(&self) -> String {
@@ -903,9 +941,9 @@ impl Quick {
                     _ => 0,
                 };
                 wifi_glyph(p, Rect::sized(r.left + s.px(10), r.top + (r.height() - s.px(18)) / 2, s.px(18), s.px(18)), bars, panel::ON_TEXT, 0x7C8BAA);
-                let room = r.width() - s.px(200);
+                let room = self.current_text_room(r);
                 panel::text(p, r.left + s.px(36), r.top + s.px(7), &panel::fit(&item.name, room, true, TEXT, s), panel::ON_TEXT, true, TEXT, s);
-                panel::text(p, r.left + s.px(36), r.top + s.px(26), &panel::fit(&item.state, room + s.px(60), false, TEXT, s), panel::ON_TEXT, false, TEXT, s);
+                panel::text(p, r.left + s.px(36), r.top + s.px(26), &panel::fit(&item.state, room, false, TEXT, s), panel::ON_TEXT, false, TEXT, s);
             }
             Part::Row(key) => {
                 let open = self.net.open == Some(key);

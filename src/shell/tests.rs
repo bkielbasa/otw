@@ -4050,3 +4050,30 @@ fn airplane_mode_turns_wifi_off_and_back_on_as_it_was() {
     assert!(!wifi::status().powered);
     end_wifi();
 }
+
+#[test]
+fn a_sign_in_page_found_on_the_logon_screen_is_told_after_logging_on() {
+    // Seen in the VM: the check ran (and found the portal) while the
+    // first-account screen was up, and nothing was told after logging on.
+    use crate::win32::netcfg::ncsi::Connectivity;
+    use crate::platform::netcard::CardStatus;
+    let mut f = fixture("portal-logon");
+    with_accounts(&mut f);
+    crate::platform::wifi::set_test_radio(None);
+    let card = CardStatus { driver: "virtio-net".into(), link: true, address: Some((std::net::Ipv4Addr::new(10, 0, 2, 15), 24)), ..CardStatus::default() };
+    crate::win32::netcfg::set_test_cards(Some(vec![card]));
+    network::forget_tray();
+    f.shell.set_network_check(checked(Connectivity::SignIn { url: "http://portal.hotel.test/login".into() }));
+    let start = Instant::now();
+    net_ticks(&mut f.shell, start, 2);
+    assert!(f.shell.toast.is_none(), "not over the logon screen");
+    assert_eq!(f.shell.network_icon(), None);
+    create_first(&mut f, "tester", "pass1234");
+    assert!(f.shell.login.is_none());
+    net_ticks(&mut f.shell, start + Duration::from_secs(5), 1);
+    let toast = f.shell.toast.clone().expect("told now");
+    assert_eq!((toast.title.as_str(), toast.link.as_deref()), ("Sign in to the network", Some("http://portal.hotel.test/login")));
+    assert_eq!(toast.network, Some(wlan::Shown::Cable(wlan::Reach::SignIn)), "the cable's icon, as on the taskbar");
+    end_accounts();
+    no_radios();
+}
