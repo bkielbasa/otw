@@ -362,7 +362,7 @@ impl Shell {
     pub(super) fn finish_capture(&mut self, frozen: &Frozen, shot: &Shot) {
         let Some(image) = capture::picture(frozen, shot) else { return };
         let png = capture::png_file(&image);
-        capture::copy_picture(&image, &png);
+        capture::copy_picture(&self.clip_system(), &image, &png);
         let size = format!("{} \u{d7} {}", image.width, image.height);
         let thumbnail = capture::thumbnail(&image, THUMBNAIL);
         let notice = match self.save_screenshot(&png) {
@@ -424,7 +424,7 @@ impl Shell {
                 }
             }
             Action::CopyPicture(_) => match volume.read(&path).ok().and_then(|bytes| capture::from_png(&bytes).map(|image| (image, bytes))) {
-                Some((image, png)) => capture::copy_picture(&image, &png),
+                Some((image, png)) => capture::copy_picture(&self.clip_system(), &image, &png),
                 None => self.message("Screenshots", &format!("'{name}' could not be read as a picture.")),
             },
             Action::CopyPath(guest) => super::launcher::copy_text(&guest),

@@ -26,6 +26,8 @@ pub enum Kind {
     Quicklink,
     Folder,
     File,
+    /// Something copied, from clipboard history (#585).
+    Clipping,
     /// The last rows: search the web, run a command line.
     Fallback,
 }
@@ -42,6 +44,7 @@ impl Kind {
             Self::Quicklink => "Quicklink",
             Self::Folder => "Folder",
             Self::File => "File",
+            Self::Clipping => "Clipboard",
             Self::Fallback => "",
         }
     }
@@ -54,7 +57,7 @@ impl Kind {
             Self::Window => 45,
             Self::Setting | Self::Command | Self::Quicklink => 35,
             Self::Folder => 5,
-            Self::File | Self::Answer | Self::Fallback => 0,
+            Self::File | Self::Clipping | Self::Answer | Self::Fallback => 0,
         }
     }
 }
@@ -65,6 +68,8 @@ impl Kind {
 pub enum Icon {
     Builtin(Builtin),
     Path { path: VolPath, dir: bool },
+    /// A picture of its own (a copied picture's thumbnail).
+    Bitmap(super::super::icons::Bitmap),
 }
 
 /// Commands of the shell's own the launcher can give.
@@ -138,13 +143,22 @@ pub enum Do {
     /// Take a screenshot (#504, #586): the overlay in this mode (the full
     /// screen: at once), after this many seconds.
     Screenshot(crate::shell::capture::Mode, u32),
+    /// Paste a clipboard history item into the program that had the
+    /// keyboard (as plain text: `plain`).
+    Paste { id: u64, plain: bool },
+    /// Put a clipboard history item on the clipboard.
+    CopyClip(u64),
+    PinClip(u64, bool),
+    DeleteClip(u64),
+    /// Open clipboard history (Win+V's panel).
+    ClipHistory,
 }
 
 impl Do {
     /// Whether the launcher stays open after it (it changed the
     /// launcher itself, or offers more choices).
     pub fn keeps_open(&self) -> bool {
-        matches!(self, Do::Type(_) | Do::SetHotkey(_) | Do::SetEngine(_) | Do::ClearHistory | Do::AddQuicklink(..) | Do::RemoveQuicklink(_) | Do::OpenWith(_, None))
+        matches!(self, Do::Type(_) | Do::SetHotkey(_) | Do::SetEngine(_) | Do::ClearHistory | Do::AddQuicklink(..) | Do::RemoveQuicklink(_) | Do::OpenWith(_, None) | Do::PinClip(..) | Do::DeleteClip(_))
     }
 }
 

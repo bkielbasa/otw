@@ -88,12 +88,8 @@ pub fn copy_text(text: &str) {
     unicode.extend([0, 0]);
     let mut ansi = crate::win32::unicode::string_to_ansi(text);
     ansi.push(0);
-    session().with(|clip| {
-        clip.entries = vec![(ClipFormat::Standard(13), unicode), (ClipFormat::Standard(1), ansi)];
-        clip.delayed.clear();
-        clip.owner = 0;
-        clip.sequence = clip.sequence.wrapping_add(1);
-    });
+    // One whole change (clipboard history keeps it).
+    session().with(|clip| clip.replace(vec![(ClipFormat::Standard(13), unicode), (ClipFormat::Standard(1), ansi)]));
 }
 
 /// What is on the session's clipboard as text, if anything.
@@ -142,6 +138,15 @@ pub fn keys_after_shortcut(mods: Mods, shell_has_keyboard: bool) -> Vec<(u32, bo
         keys.truncate(2);
     }
     keys
+}
+
+/// What follows the `clip` keyword, when the search starts with it
+/// ("clipboard" stays a word to search: it finds the command and the
+/// Settings page).
+pub fn clip_keyword(query: &str) -> Option<&str> {
+    let q = query.trim_start();
+    let (word, rest) = q.split_once(' ').unwrap_or((q, ""));
+    word.eq_ignore_ascii_case("clip").then_some(rest.trim())
 }
 
 fn now_secs() -> i64 {
@@ -317,6 +322,7 @@ impl Shell {
             hotkey: self.launcher_hotkey(),
             staged: self.updates.staged.clone(),
             engine: self.search_engine(),
+            clipboard: self.clip_history_on(),
         }
     }
 
@@ -397,6 +403,9 @@ impl Shell {
         let listing = if query.trim().is_empty() {
             let running: Vec<Entry> = self.launcher.entries.iter().filter(|e| e.kind == Kind::Window).cloned().collect();
             rank::empty(&self.launcher.history.recent(12), &self.launcher.entries, running)
+        } else if let Some(rest) = clip_keyword(&query) {
+            // `clip` and what follows: clipboard history's items (#585).
+            self.clip_listing(rest)
         } else if query.trim_start().starts_with('>') {
             rank::list(Vec::new(), Vec::new(), Vec::new(), answers::fallbacks(&query, &self.search_engine()))
         } else {
@@ -411,7 +420,13 @@ impl Shell {
             results.extend(rank::score(&query, &extra, &self.launcher.history, now));
             let found = self.launcher.index.as_ref().map(|i| i.search(&query, rank::MAX_FILES * 2)).unwrap_or_default();
             let files: Vec<Shown> = found.iter().filter_map(|f| self.file_shown(f, &query, now)).collect();
-            rank::list(answers, results, files, answers::fallbacks(&query, &self.search_engine()))
+            let mut listing = rank::list(answers, results, files, answers::fallbacks(&query, &self.search_engine()));
+            // What was copied and matches, a few, before the files.
+            if query.trim().chars().count() >= 3 {
+                let clips: Vec<Shown> = self.clip_entries(&query, rank::MAX_CLIPS).into_iter().map(Shown::plain).collect();
+                listing.insert_section("Clipboard", clips, &["Files and folders", "More"]);
+            }
+            listing
         };
         if let Some(launcher) = self.launcher.open.as_mut() {
             launcher.show(listing);
@@ -427,6 +442,10 @@ impl Shell {
         if self.is_launcher_key(key, mods) && self.dialog.is_none() {
             self.toggle_launcher();
             return true;
+        }
+        // Win+V goes on to clipboard history, which takes the keyboard.
+        if mods.logo && !mods.shift && matches!(key, Key::Char('v' | 'V')) {
+            return false;
         }
         let Some(launcher) = self.launcher.open.as_mut() else {
             return false;
@@ -466,6 +485,7 @@ impl Shell {
             launcher.paint(p, &|icon| match icon {
                 Icon::Builtin(b) => (icons::builtin(*b), false),
                 Icon::Path { path, dir } => self.icon_for(path, *dir, 32, 0),
+                Icon::Bitmap(bitmap) => (bitmap.clone(), false),
             });
         }
     }
@@ -477,7 +497,8 @@ impl Shell {
             view::Outcome::Query => self.relist(),
             view::Outcome::Run { action, id, query } => {
                 let act = action.act.clone();
-                let learn = !matches!(act, Do::Type(_) | Do::ClearHistory | Do::OpenWith(_, None)) && !id.is_empty();
+                // (Clipboard items come and go: nothing to learn.)
+                let learn = !matches!(act, Do::Type(_) | Do::ClearHistory | Do::OpenWith(_, None)) && !id.is_empty() && !id.starts_with("clip:");
                 if learn {
                     self.launcher.history.picked(&query, &id, now_secs());
                     self.save_history();
@@ -555,6 +576,19 @@ impl Shell {
                 self.relist();
             }
             Do::Screenshot(mode, delay) => self.start_capture(super::screenshots::launcher_after(Some(mode)), delay),
+            Do::Paste { id, plain } => self.clip_paste(id, plain),
+            Do::CopyClip(id) => {
+                self.clip_put(id, false);
+            }
+            Do::PinClip(id, on) => {
+                self.clip_pin(id, on);
+                self.relist();
+            }
+            Do::DeleteClip(id) => {
+                self.clip_delete(id);
+                self.relist();
+            }
+            Do::ClipHistory => self.toggle_clip_history(),
             Do::RemoveQuicklink(name) => {
                 let text = commands::without_quicklink(&self.quicklink_list(), &name);
                 self.save_launcher_text("Quicklinks", &text);

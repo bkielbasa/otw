@@ -40,6 +40,8 @@ pub struct Context {
     pub staged: Option<String>,
     /// The search engine "Search the web" uses.
     pub engine: String,
+    /// Clipboard history is on (#585).
+    pub clipboard: bool,
 }
 
 /// A command of the registry: its id, title, other names, icon, and what
@@ -203,6 +205,14 @@ pub static COMMANDS: &[Command] = &[
             ])
         },
     },
+    Command {
+        id: "clipboard",
+        title: "Clipboard history",
+        subtitle: "What you copied lately, to paste again (Win+V)",
+        keywords: &["clip", "paste", "copy history", "win+v", "pinned clips"],
+        icon: Builtin::TextDocument,
+        make: |_| Some(vec![Action::new("Open clipboard history", Do::ClipHistory).keys("Enter"), Action::new("Clipboard settings", Do::Settings(Section::Clipboard)).keys("Ctrl+Enter")]),
+    },
     Command { id: "launcher-clear", title: "Clear launcher history", subtitle: "Forget which results you picked", keywords: &["forget", "privacy", "reset ranking"], icon: Builtin::Keyboard, make: |_| Some(vec![Action::new("Clear history", Do::ClearHistory).keys("Enter").confirm("Forget which results you picked for what you typed?")]) },
 ];
 
@@ -221,6 +231,7 @@ pub fn commands(ctx: &Context) -> Vec<Entry> {
                 "dnd" => entry.accessory = if ctx.dnd == Some(true) { "On".into() } else { "Off".into() },
                 "launcher-shortcut" => entry.accessory = ctx.hotkey.label().into(),
                 "launcher-engine" => entry.accessory = ctx.engine.clone(),
+                "clipboard" => entry.accessory = if ctx.clipboard { "On".into() } else { "Off".into() },
                 _ => {}
             }
             Some(entry)
@@ -240,6 +251,7 @@ const PAGES: &[Page] = &[
     Page { title: "Personalisation", section: Section::Personalise, keywords: &["background", "wallpaper", "desktop background", "theme", "colours", "colors", "dark mode", "personalization"] },
     Page { title: "User accounts", section: Section::Users, keywords: &["add user", "users", "accounts", "family", "administrator"] },
     Page { title: "Display", section: Section::Display, keywords: &["resolution", "screen resolution", "monitor", "screen", "scale"] },
+    Page { title: "Clipboard", section: Section::Clipboard, keywords: &["clipboard history", "clear clipboard", "paste", "copy", "win+v"] },
     Page { title: "Sound", section: Section::Sound, keywords: &["volume", "speakers", "audio", "mute", "app volume"] },
     Page { title: "Date and time", section: Section::DateTime, keywords: &["time zone", "timezone", "clock", "date", "time format", "24 hour", "internet time"] },
     Page { title: "Network", section: Section::Network, keywords: &["ip address", "dns", "proxy", "ethernet", "internet", "wifi", "wi-fi", "computer name", "hosts"] },

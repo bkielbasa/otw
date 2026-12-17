@@ -16,6 +16,7 @@ press **Alt+Space**, type a few letters, press **Enter**. Code in
 | Sums | `12*7+3`, `15% of 240`, `240 + 15%`, `2^10`, `sqrt(2)`, `5!` | Copy the answer | Copy the sum and the answer |
 | Units | `5 km in miles`, `72 f to c`, `2 GB in MB`, `3 cups to ml`, `100 km/h in mph`, `5 km` (to its usual counterpart) | Copy the number | |
 | Dates and time zones | `days until 24 dec`, `days since 1 jan`, `date in 90 days`, `3 days ago`, `next friday`, `time in Tokyo` | Copy | |
+| Clipboard history (when on, docs/clipboard-history.md) | `clip`, `clip address`; three letters or more also show up to three matching items | Paste into the window that had the keyboard | Copy (Ctrl+Enter), Paste as plain text, Pin/Unpin, Delete from clipboard history, Open clipboard history |
 | Quicklinks | `gh 494` | Open | Copy link, Remove quicklink |
 | Command line | `> ipconfig /all` | Run in the command prompt (it stays open with the output) | Copy the command |
 | Anything | | Search the web (last row) | Copy the search's address |

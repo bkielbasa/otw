@@ -276,18 +276,14 @@ pub fn from_png(data: &[u8]) -> Option<Surface> {
     Some(out)
 }
 
-/// Put `image` on the session's clipboard, as a program would: CF_DIB
+/// Put `image` on `clipboard` (the session's), as a program would: CF_DIB
 /// (programs get CF_BITMAP and CF_DIBV5 made from it) and "PNG", the
-/// registered format Office, browsers and chat programs paste.
-pub fn copy_picture(image: &Surface, png: &[u8]) {
-    use crate::win32::clipboard::{session, ClipFormat, CF_DIB};
+/// registered format Office, browsers and chat programs paste. One whole
+/// change by the shell, so clipboard history keeps it as an image (#503).
+pub fn copy_picture(clipboard: &crate::win32::clipboard::SystemClipboard, image: &Surface, png: &[u8]) {
+    use crate::win32::clipboard::{ClipFormat, CF_DIB};
     let dib = crate::win32::clipboard::surface_to_dib(image);
-    session().with(|clip| {
-        clip.entries = vec![(ClipFormat::Standard(CF_DIB), dib), (ClipFormat::Named("PNG".into()), png.to_vec())];
-        clip.delayed.clear();
-        clip.owner = 0;
-        clip.sequence = clip.sequence.wrapping_add(1);
-    });
+    clipboard.with(|clip| clip.replace(vec![(ClipFormat::Standard(CF_DIB), dib), (ClipFormat::Named("PNG".into()), png.to_vec())]));
 }
 
 // ── The overlay ──────────────────────────────────────────────────────────

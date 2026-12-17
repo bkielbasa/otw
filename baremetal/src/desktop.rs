@@ -417,6 +417,11 @@ pub fn run(system: &System) -> ! {
             desktop.switch_to(pid, hwnd);
             desktop.dirty = true;
         }
+        // An item picked from clipboard history: Ctrl+V for the program
+        // that has the keyboard (#503).
+        if desktop.shell.take_paste() {
+            desktop.paste_into_program();
+        }
         if let Some(user) = desktop.shell.take_session_end() {
             end_session(&user);
         }
@@ -911,6 +916,36 @@ impl Desktop {
         }
         let front = list.remove(at);
         list.push(front);
+    }
+
+    /// Type Ctrl+V into the program that has the keyboard, as Windows'
+    /// clipboard history does (SendInput): the item is on the clipboard
+    /// already. Ctrl, then V (its WM_CHAR is ^V, 0x16), then both up.
+    fn paste_into_program(&self) {
+        const VK_CONTROL: u32 = 0x11;
+        const VK_V: u32 = 0x56;
+        if !self.has_programs() || self.shell.wants_keyboard() {
+            return;
+        }
+        for (vk, down, ch) in [(VK_CONTROL, true, None), (VK_V, true, Some(0x16)), (VK_V, false, None), (VK_CONTROL, false, None)] {
+            self.to_program(RawInput::Key { vk, down, ch });
+        }
+    }
+
+    /// Where the text caret of the program with the keyboard is on the
+    /// screen, when it shows one (CreateCaret/SetCaretPos): clipboard
+    /// history opens next to it, as on Windows.
+    fn caret_anchor(&self) -> Option<Rect> {
+        let foreground = otw_vm::win32::foreground::current();
+        let running = RUNNING.lock().unwrap();
+        let r = running.0.iter().rev().find(|r| on_screen(r) && (foreground.pid == 0 || r.pid == foreground.pid))?;
+        let shared = look_state(r, Look::Input)?;
+        let (hwnd, x, y, _, h, shown) = shared.gui.caret;
+        if hwnd == 0 || !shown || shared.gui.window(hwnd).is_none_or(|w| !w.visible) {
+            return None;
+        }
+        let (ox, oy) = otw_vm::win32::user::client_screen_origin(&shared.gui, hwnd);
+        Some(Rect::sized(ox + x, oy + y, 2, h.max(1)))
     }
 
     /// The pointer's shape: the shell's over its own parts, else that of
@@ -1450,7 +1485,13 @@ impl Desktop {
             crate::keymap::Logo::Pass => {}
             crate::keymap::Logo::Swallow => return false,
             crate::keymap::Logo::Start => return self.shell.key(Key::Logo, mods),
-            crate::keymap::Logo::Shortcut(key) => return self.shell_shortcut(key, mods),
+            crate::keymap::Logo::Shortcut(key) => {
+                // Win+V opens clipboard history by the text caret.
+                if matches!(key, Key::Char('v' | 'V')) && !mods.shift && !self.shell.clip_open() {
+                    self.shell.set_clip_anchor(self.caret_anchor());
+                }
+                return self.shell_shortcut(key, mods);
+            }
         }
         // Print Screen (Alt+Print Screen: SysRq) is the shell's, whoever
         // has the keyboard: screenshots (#504). (Win+Print Screen came as

@@ -91,6 +91,29 @@ pub struct System {
     pub listeners: Vec<u32>,
     /// The first window of the clipboard viewer chain (SetClipboardViewer).
     pub viewer: u32,
+    /// The sequence number of the last change the listeners heard of: a
+    /// change is whole then (the clipboard closed, every format there,
+    /// promised ones rendered), so clipboard history looks at the
+    /// contents only when this moves, never half-way through a copy
+    /// whose "keep it private" format has not arrived yet.
+    pub notified: u32,
+    /// The process that made that change (0: the shell's own).
+    pub changed_by: u32,
+}
+
+impl System {
+    /// Put `entries` there as one whole change by the shell itself (no
+    /// program owns them): the clipboard history's paste, the launcher's
+    /// Copy. Returns the change's sequence number.
+    pub fn replace(&mut self, entries: Vec<(ClipFormat, Vec<u8>)>) -> u32 {
+        self.entries = entries;
+        self.delayed.clear();
+        self.owner = 0;
+        self.sequence = self.sequence.wrapping_add(1);
+        self.notified = self.sequence;
+        self.changed_by = 0;
+        self.sequence
+    }
 }
 
 /// A session's clipboard, shared by its processes.
@@ -246,8 +269,16 @@ fn tell(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, message: u32,
 /// first window of the viewer chain (WM_DRAWCLIPBOARD, sent: each viewer
 /// passes it on to the next) that the contents changed.
 pub fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    let system = ctx.shared.borrow().clipboard.system.clone();
-    let (listeners, viewer) = system.with(|s| (s.listeners.clone(), s.viewer));
+    let (system, pid) = {
+        let shared = ctx.shared.borrow();
+        (shared.clipboard.system.clone(), shared.pid)
+    };
+    let (listeners, viewer) = system.with(|s| {
+        // The change is whole now (clipboard history's cue).
+        s.notified = s.sequence;
+        s.changed_by = pid;
+        (s.listeners.clone(), s.viewer)
+    });
     if std::env::var_os("OTW_TRACE_CLIPBOARD").is_some() {
         eprintln!("[clipboard] changed: listeners {listeners:x?}, viewer {viewer:#x}");
     }
@@ -1841,6 +1872,41 @@ mod tests {
         assert_eq!(user32(&ctx, &mut memory, "RemoveClipboardFormatListener", &[0x10]), 0);
         set_text(&ctx, &mut memory, 0x10, b"three");
         assert_eq!(posted(&ctx, 0x10, WM_CLIPBOARDUPDATE), 3);
+    }
+
+    #[test]
+    fn a_change_is_whole_for_clipboard_history_only_once_the_clipboard_closes() {
+        // A password manager copies the password and then its "keep it
+        // out of the history" format: whoever watches must see both or
+        // neither (#503).
+        let ctx = process_with(0x10);
+        ctx.shared.borrow_mut().pid = 42;
+        let mut memory = Bytes(Default::default(), 4);
+        let system = ctx.shared.borrow().clipboard.system.clone();
+        let notified = || system.with(|s| (s.notified, s.changed_by, s.entries.len()));
+        assert_eq!(notified(), (0, 0, 0));
+        user32(&ctx, &mut memory, "OpenClipboard", &[0x10]);
+        user32(&ctx, &mut memory, "EmptyClipboard", &[]);
+        let handle = global(&ctx, &mut memory, &wide("hunter2"));
+        user32(&ctx, &mut memory, "SetClipboardData", &[CF_UNICODETEXT, handle]);
+        assert_eq!(notified().0, 0, "half-way: not yet");
+        let exclude = ctx.shared.borrow_mut().gui.atoms.len() as u32 + 0xC000;
+        ctx.shared.borrow_mut().gui.atoms.push("ExcludeClipboardContentFromMonitorProcessing".into());
+        let marker = global(&ctx, &mut memory, &[0]);
+        user32(&ctx, &mut memory, "SetClipboardData", &[exclude, marker]);
+        assert_eq!(notified().0, 0);
+        user32(&ctx, &mut memory, "CloseClipboard", &[]);
+        let (sequence, by, formats) = notified();
+        assert_eq!((sequence, by), (system.with(|s| s.sequence), 42), "whole, and whose");
+        assert!(formats >= 2);
+        assert!(system.with(|s| s.entries.iter().any(|(f, _)| *f == ClipFormat::Named("excludeclipboardcontentfrommonitorprocessing".into()))));
+        // An EDIT control's copy is whole at once.
+        set_text(&ctx, &mut memory, 0x10, b"two");
+        assert_eq!(notified().0, system.with(|s| s.sequence));
+        // The shell's own change: whole, nobody's.
+        let sequence = system.with(|s| s.replace(vec![(ClipFormat::Standard(CF_TEXT), b"x\0".to_vec())]));
+        assert_eq!(notified(), (sequence, 0, 1));
+        assert_eq!(get_text(&ctx, &mut memory).as_deref(), Some(&b"x\0"[..]));
     }
 
     #[test]

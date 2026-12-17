@@ -33,6 +33,7 @@ mod form;
 pub mod icons;
 pub mod launch;
 pub mod launcher;
+pub mod clip_history;
 pub mod login;
 pub mod net_panel;
 pub mod network;
@@ -383,7 +384,18 @@ impl Edit {
     fn key(&mut self, key: Key, mods: Mods) -> bool {
         match key {
             Key::Char('a') if mods.ctrl => self.all = true,
-            Key::Char(ch) if !mods.ctrl && !mods.alt && (ch as u32) >= 32 && (ch as u32) < 256 => {
+            // Ctrl+V: the clipboard's text, its first line (these are
+            // one-line fields), as far as the field can show it.
+            Key::Char('v' | 'V') if mods.ctrl && !mods.alt => {
+                let Some(text) = paste_text() else { return true };
+                let line: String = text.lines().next().unwrap_or("").chars().filter(|c| (*c as u32) >= 32 && (*c as u32) < 256).collect();
+                self.take_selection();
+                self.text.insert_str(self.caret, &line);
+                self.caret += line.len();
+            }
+            // (Win+letter is a shortcut, never typing: Win+V on the logon
+            // screen typed a "v".)
+            Key::Char(ch) if !mods.ctrl && !mods.alt && !mods.logo && (ch as u32) >= 32 && (ch as u32) < 256 => {
                 self.take_selection();
                 self.text.insert(self.caret, ch);
                 self.caret += ch.len_utf8();
@@ -682,6 +694,8 @@ pub struct Shell {
     launcher: launcher::State,
     /// Screenshots (#504): the countdown, the overlay, the last region.
     screenshots: screenshots::State,
+    /// Clipboard history (Win+V): what was copied, its panel (#503).
+    cliphist: clip_history::State,
 }
 
 /// The shell's windows that can be resized.
@@ -816,6 +830,22 @@ impl AccountStore for DriveAccounts {
 }
 
 /// Text in the font's code page (Windows-1252: dashes, quotes, the euro).
+/// The clipboard's text, for the shell's own fields' Ctrl+V.
+fn paste_text() -> Option<String> {
+    #[cfg(test)]
+    if let Some(text) = TEST_PASTE.with(|t| t.borrow().clone()) {
+        return Some(text);
+    }
+    launcher::clipboard_text()
+}
+
+#[cfg(test)]
+::std::thread_local! {
+    /// What Ctrl+V pastes in this test thread's fields (the session's
+    /// clipboard is every test's).
+    pub(crate) static TEST_PASTE: core::cell::RefCell<Option<String>> = const { core::cell::RefCell::new(None) };
+}
+
 fn bytes(text: &str) -> Vec<u8> {
     crate::win32::unicode::string_to_ansi(text)
 }
@@ -937,6 +967,7 @@ impl Shell {
             search_index: RefCell::new(None),
             launcher: launcher::State::default(),
             screenshots: screenshots::State::default(),
+            cliphist: clip_history::State::default(),
             running: Vec::new(),
             quit: false,
             settings: None,
@@ -1452,7 +1483,7 @@ impl Shell {
 
     /// Whether the shell has keyboard focus (or a menu or dialog is open).
     pub fn wants_keyboard(&self) -> bool {
-        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.overflow_open()
+        self.secure_shown() || self.focus != Focus::Program || self.menu.is_some() || self.dialog.is_some() || self.taskmgr_focus || self.quick.is_some() || self.tray_focus.is_some() || self.launcher_open() || self.clip_open() || self.overflow_open()
             // The screenshot overlay, coming or up.
             || self.capture_has_keyboard()
             // The notification centre, and the cards after Win+Shift+V
@@ -3853,6 +3884,10 @@ impl Shell {
             self.captured = true;
             return outcome;
         }
+        if let Some(outcome) = self.clip_down(x, y, button) {
+            self.captured = true;
+            return outcome;
+        }
         let outcome = self.pointer_down_inner(x, y, button, program_hit, tasks);
         self.captured = outcome != PointerOutcome::Unhandled;
         outcome
@@ -4323,6 +4358,9 @@ impl Shell {
         if self.launcher_open() {
             return self.launcher_move(x, y);
         }
+        if self.clip_open() {
+            return self.clip_move(x, y);
+        }
         if self.panel_move(x, y) {
             return true;
         }
@@ -4394,7 +4432,7 @@ impl Shell {
         if self.secure_shown() || self.capturing() {
             return false;
         }
-        if self.launcher_wheel(lines) {
+        if self.launcher_wheel(lines) || self.clip_wheel(lines) {
             return true;
         }
         if self.speaker_wheel(x, y, lines) {
@@ -4528,6 +4566,10 @@ impl Shell {
         // The launcher's shortcut, whoever has the keyboard; and every
         // key while it is open.
         if self.launcher_takes_key(key, mods) {
+            return true;
+        }
+        // Clipboard history's panel (Win+V) takes every key while open.
+        if self.clip_takes_key(key, mods) {
             return true;
         }
         // The logo key's shortcuts, whoever has the keyboard.
@@ -4894,6 +4936,8 @@ impl Shell {
                 }
                 // The launcher, over everything.
                 self.paint_launcher(&mut p);
+                // Clipboard history (Win+V).
+                self.paint_clip_history(&mut p);
                 // The screenshot overlay (or its countdown), over that.
                 self.paint_capture(&mut p);
             }

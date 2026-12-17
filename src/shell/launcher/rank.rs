@@ -26,6 +26,8 @@ pub const MAX_RESULTS: usize = 9;
 pub const MAX_FILES: usize = 6;
 pub const MAX_RECENT: usize = 6;
 pub const MAX_RUNNING: usize = 6;
+/// Clipboard items among what else is found (#585).
+pub const MAX_CLIPS: usize = 3;
 /// A keyword match counts a little less than one of the name.
 const KEYWORD: i32 = 40;
 
@@ -38,6 +40,13 @@ pub struct Shown {
     pub positions: Vec<usize>,
     /// What the history added (a learned pick).
     pub learned: i32,
+}
+
+impl Shown {
+    /// As it is, not scored (an answer, a clipboard item).
+    pub fn plain(entry: Entry) -> Self {
+        Shown { entry, score: 0, positions: Vec::new(), learned: 0 }
+    }
 }
 
 /// A row: a section's heading, or a result (an index into `shown`).
@@ -69,6 +78,21 @@ impl Listing {
     /// go through).
     pub fn items(&self) -> Vec<usize> {
         self.rows.iter().enumerate().filter(|(_, r)| matches!(r, Row::Item(_))).map(|(i, _)| i).collect()
+    }
+
+    /// A section put before the one titled `before` (at the end when
+    /// there is none): clipboard items before the files.
+    pub fn insert_section(&mut self, title: &str, items: Vec<Shown>, before: &[&str]) {
+        if items.is_empty() {
+            return;
+        }
+        let at = self.rows.iter().position(|r| matches!(r, Row::Header(h) if before.contains(&h.as_str()))).unwrap_or(self.rows.len());
+        let mut rows = vec![Row::Header(title.to_string())];
+        for item in items {
+            rows.push(Row::Item(self.shown.len()));
+            self.shown.push(item);
+        }
+        self.rows.splice(at..at, rows);
     }
 
     /// The result on row `row`.
@@ -281,6 +305,20 @@ mod tests {
         assert_eq!(t.iter().filter(|s| s.starts_with("Tool")).count(), MAX_RESULTS);
         assert_eq!(t.iter().filter(|s| s.starts_with("tool")).count(), MAX_FILES);
         assert_eq!(t.iter().filter(|s| *s == "Tool 00").count(), 1);
+    }
+
+    #[test]
+    fn a_section_goes_in_before_the_one_named() {
+        let history = History::default();
+        let mut listing = list(Vec::new(), score("note", &[entry(Kind::Program, "Notepad")], &history, 0), score("note", &[entry(Kind::File, "notes.txt")], &history, 0), vec![entry(Kind::Fallback, "Search the web")]);
+        let clip = |t: &str| Shown { entry: entry(Kind::Clipping, t), score: 0, positions: Vec::new(), learned: 0 };
+        listing.insert_section("Clipboard", vec![clip("meeting notes")], &["Files and folders", "More"]);
+        assert_eq!(titles(&listing), ["# Results", "Notepad", "# Clipboard", "meeting notes", "# Files and folders", "notes.txt", "# More", "Search the web"]);
+        assert_eq!(listing.at(3).unwrap().entry.title, "meeting notes");
+        listing.insert_section("Empty", Vec::new(), &[]);
+        let mut alone = Listing::default();
+        alone.insert_section("Clipboard", vec![clip("a")], &["More"]);
+        assert_eq!(titles(&alone), ["# Clipboard", "a"]);
     }
 
     #[test]

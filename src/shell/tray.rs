@@ -135,6 +135,9 @@ impl Shell {
         if let Some(launcher) = self.launcher() {
             return Some(launcher.spoken());
         }
+        if let Some(words) = self.clip_spoken() {
+            return Some(words);
+        }
         if let Some(quick) = &self.quick {
             return quick.spoken();
         }
@@ -445,6 +448,13 @@ impl Shell {
             }
             // Win+Shift+V: the keyboard to the cards shown.
             Key::Char('v' | 'V') if mods.shift && !mods.alt => self.focus_banners(),
+            // Win+V: clipboard history (#503).
+            Key::Char('v' | 'V') if !mods.alt && !mods.ctrl => {
+                self.close_panel(false);
+                self.close_overflow();
+                self.toggle_clip_history();
+                true
+            }
             // Win+R: the Run dialog, as on Windows.
             Key::Char('r' | 'R') if !mods.alt => {
                 self.close_panel(false);
