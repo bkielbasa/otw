@@ -710,6 +710,10 @@ impl Gui {
             WM_APP_EVENT => {
                 let mut fx = Vec::new();
                 while let Ok(ev) = self.rx.try_recv() {
+                    if let Event::UpdatesChecked(Ok(checked)) = &ev {
+                        // Seen here: not news for the background check.
+                        crate::background::note_seen(&checked.updates);
+                    }
                     fx.extend(self.app.on_event(ev));
                 }
                 self.run(fx);
@@ -1889,7 +1893,11 @@ fn fail(text: &str) {
     }
 }
 
-pub fn run() {
+/// Opens the window; on its Updates page when `updates` (a click on the
+/// background check's notice).
+pub fn run(updates: bool) {
+    // The daily check for app updates starts at log-on from now on.
+    crate::background::register_at_logon();
     let class = wide("OTWAppCenter");
     let title = wide("App Center");
     // SAFETY: standard window class registration, window creation and
@@ -1971,6 +1979,10 @@ pub fn run() {
             if let Some(gui) = g.borrow_mut().as_mut() {
                 gui.resize();
                 gui.run(effects);
+                if updates {
+                    let fx = gui.app.show_page(app_center::ui::app::Page::Updates);
+                    gui.run(fx);
+                }
                 gui.restart_caret();
             }
         });

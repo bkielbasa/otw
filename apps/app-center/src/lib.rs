@@ -31,6 +31,7 @@ pub mod source;
 pub mod sqlite;
 pub mod ui;
 pub mod uninstall;
+pub mod update_check;
 pub mod updater;
 pub mod upgrade;
 pub mod util;

@@ -14,6 +14,8 @@
 static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
 
 #[cfg(windows)]
+mod background;
+#[cfg(windows)]
 mod gdi;
 #[cfg(windows)]
 mod shell;
@@ -29,7 +31,13 @@ fn main() {
     if let Some(code) = app_center::winsys::helper_main() {
         std::process::exit(code);
     }
-    window::run();
+    use app_center::update_check::{mode, Mode};
+    match mode(std::env::args().skip(1)) {
+        // At log-on: the daily check for app updates, out of sight.
+        Mode::Background => background::run(),
+        Mode::Updates => window::run(true),
+        Mode::Window => window::run(false),
+    }
 }
 
 #[cfg(not(windows))]
