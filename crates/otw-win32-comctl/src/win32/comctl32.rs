@@ -7122,6 +7122,62 @@ mod tests {
         }
     }
 
+    /// #644: IrfanView's Print Preview (dialog 1032). Its margins: an
+    /// up-down with UDS_AUTOBUDDY | UDS_ARROWKEYS left of the edit made
+    /// before it, not aligned (both stay where the dialog put them) and
+    /// without UDS_SETBUDDYINT: a click asks the dialog (UDN_DELTAPOS) and
+    /// tells it (WM_VSCROLL), the edit's text is the dialog's to set and
+    /// is left alone, the edit takes the focus and, at the release, has
+    /// its text selected; Up on the edit asks the dialog too. Its copies:
+    /// UDS_SETBUDDYINT | UDS_ARROWKEYS with no buddy until UDM_SETBUDDY,
+    /// which subclasses the edit then: the arrow and Up and Down step the
+    /// number in it. Both layouts.
+    #[test]
+    fn up_downs_as_irfanviews_print_preview_has_them() {
+        for ptr_size in [4, 8] {
+            let (ctx, mut program, list) = program_list(ptr_size, LVS_REPORT);
+            user::destroy_window(&ctx, &mut program, list);
+            let make = |program: &mut Program, class: &str, style: u32, (x, y, w, h): (i32, i32, i32, i32), id: u32| {
+                let params = user::CreateParams { class: class.into(), ex_style: if class == "Edit" { 0x200 } else { 0 }, style: 0x5000_0000 | style, parent: PARENT, x, y, width: w, height: h, menu: id, ..Default::default() };
+                user::create_window(&ctx, program, params)
+            };
+            let margin = make(&mut program, "Edit", 0x80, (133, 330, 46, 20), 0x71C);
+            let ud = make(&mut program, "msctls_updown32", UDS_AUTOBUDDY | UDS_ARROWKEYS, (112, 330, 16, 20), 0x406);
+            assert_eq!(send(&ctx, &mut program, ud, UDM_GETBUDDY, 0, 0), margin, "{ptr_size}");
+            let place = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height)).unwrap();
+            assert_eq!((place(margin), place(ud)), ((133, 330, 46, 20), (112, 330, 16, 20)), "{ptr_size}: not aligned, not moved");
+            send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 1000);
+            set_text(&ctx, &mut program, margin, "0.00");
+            program.take();
+            program.scrolls.clear();
+            send(&ctx, &mut program, ud, 0x0201, 0, at(8, 4));
+            assert_eq!(program.take(), vec![Seen(UDN_DELTAPOS, 0, 1, None)], "{ptr_size}");
+            send(&ctx, &mut program, ud, 0x0202, 0, at(8, 4));
+            assert_eq!(core::mem::take(&mut program.scrolls), vec![(0x115, 4 | 1 << 16, ud), (0x115, 8 | 1 << 16, ud)], "{ptr_size}");
+            assert_eq!(text_of(&ctx, &mut program, margin), "0.00", "{ptr_size}: the dialog's to set");
+            assert_eq!(ctx.shared.borrow().gui.focus_hwnd, margin);
+            assert_eq!(send(&ctx, &mut program, margin, 0x00B0, 0, 0), 4 << 16, "{ptr_size}: EM_GETSEL, all of it");
+            send(&ctx, &mut program, margin, 0x0100, 0x26, 0);
+            assert_eq!(program.take(), vec![Seen(UDN_DELTAPOS, 1, 1, None)], "{ptr_size}: Up on the edit");
+            // The copies.
+            let copies = make(&mut program, "Edit", 0x2000, (415, 488, 30, 20), 0x72D);
+            let spin = make(&mut program, "msctls_updown32", UDS_SETBUDDYINT | UDS_ARROWKEYS, (446, 488, 16, 20), 0x405);
+            assert_eq!(send(&ctx, &mut program, spin, UDM_GETBUDDY, 0, 0), 0, "{ptr_size}: no UDS_AUTOBUDDY");
+            send(&ctx, &mut program, spin, UDM_SETBUDDY, copies, 0);
+            send(&ctx, &mut program, spin, UDM_SETRANGE32, 1, 999);
+            send(&ctx, &mut program, spin, UDM_SETPOS32, 0, 1);
+            assert_eq!(text_of(&ctx, &mut program, copies), "1");
+            send(&ctx, &mut program, spin, 0x0201, 0, at(8, 4));
+            send(&ctx, &mut program, spin, 0x0202, 0, at(8, 4));
+            assert_eq!(text_of(&ctx, &mut program, copies), "2", "{ptr_size}: the arrow");
+            send(&ctx, &mut program, copies, 0x0100, 0x26, 0);
+            send(&ctx, &mut program, copies, 0x0100, 0x26, 0);
+            send(&ctx, &mut program, copies, 0x0100, 0x28, 0);
+            assert_eq!(text_of(&ctx, &mut program, copies), "3", "{ptr_size}: Up, Up, Down");
+            assert_eq!(send(&ctx, &mut program, spin, UDM_GETPOS32, 0, 0), 3);
+        }
+    }
+
     /// #645: beside an edit (UDS_ALIGNRIGHT) the up-down draws the
     /// edit's border round itself in the edit's colours as they are: in
     /// a themed program the accent while the edit has the focus, the

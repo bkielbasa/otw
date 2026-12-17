@@ -4,13 +4,16 @@
 //! saved through IShellLinkW / IPersistFile.
 //!
 //! Then the installed IrfanView starts with a picture on its command line
-//! and shows it.
+//! and shows it, and its Print Preview's up-downs step the margins
+//! and the copies (`common/irfanview.rs`, #644).
 //!
 //! The installer is not distributed with OTW. Put `iview476_setup.exe` in
 //! the repository root or in `binaries/apps/` to run this test.
 
 #[path = "common/stubs.rs"]
 mod stubs;
+#[path = "common/irfanview.rs"]
+mod irfanview;
 
 use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
@@ -132,6 +135,9 @@ fn irfanview_installs_and_shows_a_picture() {
     let shown = surface.pixels.iter().filter(|&&p| p == COLOUR).count();
     assert!(shown >= 60 * 44, "the picture is drawn ({shown} pixels)");
     drop(state);
+
+    // Its Print Preview: the up-downs stepped by mouse and keyboard (#644).
+    irfanview::print_preview(&drive, &install, "i_view32.exe", "C:\\Program Files (x86)\\IrfanView\\i_view32.exe");
 
     let _ = fs::remove_dir_all(&drive);
 }
