@@ -544,6 +544,8 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         ("oleaut32.dll", ImportName::ByName(name)) => oleaut32_ordinal(name).and_then(oleaut32_args),
         ("winspool.drv", ImportName::ByName(name)) => match name.as_str() {
             "ClosePrinter" => Some(1),
+            "GetDefaultPrinterA" => Some(2),
+            "EnumPrintersA" => Some(7),
             "OpenPrinterA" => Some(3),
             "DocumentPropertiesA" => Some(6),
             _ => None,
@@ -720,14 +722,8 @@ pub fn dispatch(
                 return crate::win32::com::dispatch(ctx, memory, name, args);
             }
             if lower == "winspool.drv" {
-                return ok(match name.as_str() {
-                    "OpenPrinterA" => {
-                        out(memory, args[1], 0);
-                        0
-                    }
-                    "DocumentPropertiesA" => u32::MAX,
-                    _ => 0,
-                });
+                // The printer (#644).
+                return ok(crate::win32::gdi::printer::winspool(ctx, memory, name, args).unwrap_or(0));
             }
             if lower == "comdlg32.dll" {
                 return ok(0);

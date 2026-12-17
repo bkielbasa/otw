@@ -346,7 +346,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     ok(put_list(memory, buffer, size, &keys, wide))
                 }
                 (Some(section), Some(key)) => {
-                    let value = match ini.get(&section, &key) {
+                    // WIN.INI's printer keys: the one printer (#644).
+                    let printer = (base == "GetProfileString").then(|| crate::win32::gdi::printer::win_ini_value(&section, &key)).flatten();
+                    let value = match ini.get(&section, &key).or(printer) {
                         Some(value) => unquote(value),
                         // The default, character for character, without
                         // trailing spaces: NSIS's ReadINIStr passes "\n"

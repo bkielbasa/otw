@@ -398,6 +398,8 @@ fn plan(name: &str) -> Option<Plan> {
         "CoCreateGuid" => Native(1),
         "LresultFromObject" | "CreateStdAccessibleObject" => Native(if name == "LresultFromObject" { 3 } else { 4 }),
         "OpenPrinterW" | "DocumentPropertiesW" => Native(if name == "OpenPrinterW" { 3 } else { 6 }),
+        "GetDefaultPrinterW" => Native(2),
+        "EnumPrintersW" => Native(7),
         // COMCTL32
         "InitCommonControlsEx" | "InitCommonControls" => Native(if name == "InitCommonControls" { 0 } else { 1 }),
         _ => return None,
@@ -1592,8 +1594,8 @@ fn native(
         }
         "LresultFromObject" => 0,
         "CreateStdAccessibleObject" => 0x8000_4001, // E_NOTIMPL
-        "OpenPrinterW" => 0,
-        "DocumentPropertiesW" => u32::MAX,
+        // The printer (#644).
+        "OpenPrinterW" | "DocumentPropertiesW" | "GetDefaultPrinterW" | "EnumPrintersW" => crate::win32::gdi::printer::winspool(ctx, memory, name, args).unwrap_or(0),
         // ── COMCTL32 ──
         "InitCommonControlsEx" => 1,
         "InitCommonControls" => 0,

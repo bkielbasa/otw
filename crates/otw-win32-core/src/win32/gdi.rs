@@ -14,6 +14,8 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
+pub mod printer;
+
 use crate::{
     kernel::pe::ImportName,
     win32::gfx::{
@@ -513,6 +515,8 @@ pub struct GdiState {
     /// Metafiles being played, by the guest address of their handle
     /// table (`emfdc`).
     pub emf_play: HashMap<u32, crate::win32::emfdc::Playback>,
+    /// The printer's DCs and the page each was made for (#644).
+    pub printers: HashMap<u32, printer::Page>,
 }
 
 /// A window's last OpenGL frame, kept beside its top-level window's
@@ -986,6 +990,7 @@ impl Default for GdiState {
             layers: HashMap::new(),
             emf: HashMap::new(),
             emf_play: HashMap::new(),
+            printers: HashMap::new(),
         }
     }
 }
@@ -3589,14 +3594,29 @@ pub fn dispatch(
             let target =
                 if driver == b"DISPLAY" || args[0] == 0 && (device.is_empty() || device.starts_with(b"\\\\.\\DISPLAY")) {
                     DcTarget::Screen
+                } else if printer::is_printer(&String::from_utf8_lossy(&device)) {
+                    // The one printer (#644): a DC with no surface, for the
+                    // page its DEVMODE asks for.
+                    let devmode = args.get(3).copied().unwrap_or(0);
+                    let page = if devmode != 0 {
+                        let wide = printer::is_wide(memory, devmode);
+                        printer::read_devmode(memory, devmode, wide, printer::Page::default())
+                    } else {
+                        printer::Page::default()
+                    };
+                    let mut shared = ctx.shared.borrow_mut();
+                    let handle = shared.gdi.new_dc(DcTarget::Info);
+                    shared.gdi.printers.insert(handle, page);
+                    return ok(handle);
                 } else {
-                    // No printers are installed.
+                    // No other printers are installed.
                     return ok(0);
                 };
             let handle = ctx.shared.borrow_mut().gdi.new_dc(target);
             ok(handle)
         }
         "DeleteDC" => {
+            ctx.shared.borrow_mut().gdi.printers.remove(&args[0]);
             let removed = ctx.shared.borrow_mut().gdi.dcs.remove(&args[0]).is_some();
             ok(removed as u32)
         }
@@ -4632,6 +4652,10 @@ pub fn dispatch(
             ok(1)
         }
         "GetDeviceCaps" => {
+            // The printer's page and resolution (#644).
+            if let Some(value) = ctx.shared.borrow().gdi.printers.get(&args[0]).and_then(|page| page.caps(args[1])) {
+                return ok(value as u32);
+            }
             let bpp = ctx.shared.borrow().gdi.dc_bpp(args[0]);
             let (screen_w, screen_h) = ctx.shared.borrow().gui.screen;
             let value: i32 = match args[1] {
@@ -7786,6 +7810,34 @@ mod tests {
         assert_eq!(memory.read_bytes(0x2000, 4).unwrap(), [0x80, 0x00, 0x40, 0x00]);
         assert_eq!(gdi(&ctx, &mut memory, "SetBitmapBits", &[mask, 0, 0]), 0, "no bits");
         assert_eq!(gdi(&ctx, &mut memory, "GetBitmapBits", &[0x1234, 4, 0x2000]), 0, "not a bitmap");
+    }
+
+    /// #644: CreateDC of the printer, "OTW PDF", with a DEVMODEW for
+    /// landscape: GetDeviceCaps answers for that page at 300 dpi
+    /// (DT_RASPRINTER, its size in mm and dots, no unprintable edge);
+    /// without a DEVMODE (CreateDCA, CreateICA) A4 portrait; another
+    /// printer is none. DeleteDC forgets the page.
+    #[test]
+    fn the_printers_dc_answers_for_its_page() {
+        let (ctx, mut memory) = setup();
+        memory.write_bytes(0x100, b"WINSPOOL\0");
+        memory.write_bytes(0x200, b"OTW PDF\0");
+        // A DEVMODEW, as CreateDCW passes it on: told apart by its size.
+        printer::write_devmode(&mut memory, 0x400, true, printer::Page { paper: printer::DMPAPER_A4, landscape: true });
+        let dc = gdi(&ctx, &mut memory, "CreateDCA", &[0x100, 0x200, 0, 0x400]);
+        assert_ne!(dc, 0);
+        let caps = |memory: &mut Reads, dc: u32, index: u32| gdi(&ctx, memory, "GetDeviceCaps", &[dc, index]) as i32;
+        assert_eq!((caps(&mut memory, dc, 2), caps(&mut memory, dc, 88), caps(&mut memory, dc, 90)), (2, 300, 300));
+        assert_eq!((caps(&mut memory, dc, 8), caps(&mut memory, dc, 10)), (3507, 2480), "landscape A4 in dots");
+        assert_eq!((caps(&mut memory, dc, 4), caps(&mut memory, dc, 6)), (297, 210));
+        assert_eq!((caps(&mut memory, dc, 110), caps(&mut memory, dc, 111), caps(&mut memory, dc, 112)), (3507, 2480, 0));
+        memory.write_bytes(0x300, b"OTW PDF\0");
+        let ic = gdi(&ctx, &mut memory, "CreateICA", &[0, 0x300, 0, 0]);
+        assert_eq!((caps(&mut memory, ic, 8), caps(&mut memory, ic, 10)), (2480, 3507), "A4 portrait");
+        memory.write_bytes(0x300, b"HP LaserJet\0");
+        assert_eq!(gdi(&ctx, &mut memory, "CreateDCA", &[0, 0x300, 0, 0]), 0, "no other printer");
+        gdi(&ctx, &mut memory, "DeleteDC", &[dc]);
+        assert!(!ctx.shared.borrow().gdi.printers.contains_key(&dc));
     }
 
     /// #268: the display is 32 bits a pixel, and a bitmap compatible with
