@@ -156,11 +156,23 @@ pub fn use_default_gui_font(ctx: &ApiContext, dialog: u32) {
         family.extend(gui.windows.iter().filter(|w| w.parent == parent && w.hwnd != parent).map(|w| w.hwnd));
         index += 1;
     }
+    let mut combos = Vec::new();
     for hwnd in family {
         if let Some(w) = gui.window_mut(hwnd) {
             if w.font == 0 {
                 w.font = gdi::DEFAULT_GUI_FONT;
+                if is_combo_window(w) && w.style & 3 >= 2 {
+                    combos.push(hwnd);
+                }
             }
+        }
+    }
+    drop(shared);
+    // A drop-down combo closes to the new font's field (#569).
+    for hwnd in combos {
+        let height = combo_closed_height(ctx, hwnd);
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.height = height;
         }
     }
 }
@@ -2974,6 +2986,47 @@ pub fn progress_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 
 // ── Combo box ────────────────────────────────────────────────────────────
 
+/// A font's cell height (tmHeight): a TrueType font's, else its raster
+/// face's.
+fn font_cell_height(shared: &crate::win32::SharedState, font: u32) -> i32 {
+    crate::win32::ttfont::handle_font(shared, font).map_or_else(|| shared.gdi.font(font).face().height, |truetype| truetype.text_metrics().height)
+}
+
+/// The frame round a combo box's field: its window is the field and
+/// three pixels above and below (2 x SM_CYFIXEDFRAME, as WinForms'
+/// `GetComboHeight` adds it up after user32).
+const COMBO_FIELD_FRAME: i32 = 6;
+
+/// A combo box's field height (CB_GETITEMHEIGHT -1): the one
+/// CB_SETITEMHEIGHT -1 set, else its font's cell and two pixels, as
+/// Windows makes it (#569): 15 for MS Sans Serif or Tahoma 8 (a 21-pixel
+/// combo), 17 for Segoe UI 9, 18 for the System font a combo never sent
+/// WM_SETFONT draws in. `hwnd` 0 or a window not made yet: the System
+/// font's.
+pub fn combo_field_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let shared = ctx.shared.borrow();
+    match shared.gui.window(hwnd).map(|w| w.control.field_height) {
+        Some(set) if set > 0 => set,
+        _ => font_cell_height(&shared, control_font(&shared, hwnd)) + 2,
+    }
+}
+
+/// A drop-down combo box's closed height: its field and frame (#569).
+pub fn combo_closed_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    combo_field_height(ctx, hwnd) + COMBO_FIELD_FRAME
+}
+
+/// A drop-down combo box closes to its field again: after its font or
+/// field height changed, as Windows' combo resizes itself then.
+fn fit_combo_to_field(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some((width, height, style)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height, w.style)) else { return };
+    if style & 3 >= 2 && height != combo_closed_height(ctx, hwnd) {
+        // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE: the new height comes
+        // from the combo's own (`closed_combo_height`).
+        user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, width, height, 0x2 | 0x4 | 0x10);
+    }
+}
+
 fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
     let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else {
         return;
@@ -2981,7 +3034,7 @@ fn combo_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u
     let (cw, ch) = client_size(&window);
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let kind = window.style & 0x3;
-    let height = ch.min(21);
+    let height = ch.min(combo_closed_height(ctx, hwnd));
     let face = control_face(ctx, hwnd);
     let text = window.text.clone();
     let truetype = control_truetype(ctx, hwnd);
@@ -3151,7 +3204,7 @@ fn combo_dropdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (sx, sy) = user::window_screen_origin(&ctx.shared.borrow().gui, hwnd);
     let visible = items.len().min(10) as i32;
     let item_height = combo_list_item_height(ctx, hwnd);
-    let rect = Rect::sized(sx, sy + 21, window.width, visible * item_height + 2);
+    let rect = Rect::sized(sx, sy + combo_closed_height(ctx, hwnd), window.width, visible * item_height + 2);
     let popup = {
         let mut shared = ctx.shared.borrow_mut();
         let popup = shared.new_hwnd();
@@ -3378,9 +3431,27 @@ fn combo_proc(
             .map(|w| w.text.len() as u32)
             .unwrap_or(0),
         0x0140 => 0,
+        // CB_SETITEMHEIGHT -1: the field's height; the combo closes to it
+        // (#569).
+        0x0153 if wparam as i32 == -1 => {
+            let height = lparam as i32;
+            if !(1..32768).contains(&height) {
+                return u32::MAX; // CB_ERR
+            }
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.field_height = height;
+            }
+            fit_combo_to_field(ctx, memory, hwnd);
+            0
+        }
+        WM_SETFONT => {
+            user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            fit_combo_to_field(ctx, memory, hwnd);
+            0
+        }
         0x0141 | 0x0142 | 0x0153 | 0x0155 => 1,
-        // CB_GETITEMHEIGHT: the list's rows (#546); -1, the field's.
-        0x0154 => if wparam as i32 == -1 { LB_ITEM_HEIGHT as u32 } else { combo_list_item_height(ctx, hwnd) as u32 },
+        // CB_GETITEMHEIGHT: the list's rows (#546); -1, the field's (#569).
+        0x0154 => if wparam as i32 == -1 { combo_field_height(ctx, hwnd) as u32 } else { combo_list_item_height(ctx, hwnd) as u32 },
         0x014F => {
             if wparam != 0 {
                 combo_dropdown(ctx, memory, hwnd);
@@ -7082,6 +7153,43 @@ mod tests {
         assert_eq!(state(0x32), (vec!["Second item".into(), "Third".into(), "Wil mm".into()], 0, "Second item".into()), "CBS_SORT");
         let window = ctx.shared.borrow().gui.window(0x31).cloned().unwrap();
         assert_eq!(user::nc_insets(&window).2, 0, "no scroll bar beside the field");
+    }
+
+    /// #569: a drop-down combo box's field is as high as its font's cell
+    /// and two pixels (CB_GETITEMHEIGHT -1), its window the field and a
+    /// 3-pixel frame above and below: 21 pixels for MS Sans Serif or
+    /// Tahoma 8, taller for a larger font or the System font. WM_SETFONT
+    /// closes it to the new field, and CB_SETITEMHEIGHT -1 sets the field.
+    #[test]
+    fn a_combo_boxs_field_is_as_high_as_its_font() {
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::default();
+        let combo = 0x31;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, class: "Dialog".into(), width: 400, height: 300, visible: true, ..Default::default() });
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: combo, parent: 0x30, class: "ComboBox".into(), style: WS_CHILD | WS_VISIBLE | 3, width: 250, height: 200, visible: true, ..Default::default() });
+        let height = |ctx: &ApiContext| ctx.shared.borrow().gui.window(combo).unwrap().height;
+        // No WM_SETFONT: the System font (as before a dialog's font comes).
+        let system = gfx::system_face().height;
+        assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0154, u32::MAX, 0), (system + 2) as u32, "CB_GETITEMHEIGHT -1");
+        assert_eq!(combo_closed_height(&ctx, 0), system + 8, "a combo being made");
+        for (face, size) in [("MS Sans Serif", -11), ("MS Shell Dlg 2", -11)] {
+            let font = font_handle(&ctx, face, size);
+            combo_proc(&ctx, &mut memory, combo, WM_SETFONT, font, 0);
+            assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0154, u32::MAX, 0), 15, "{face}: CB_GETITEMHEIGHT -1");
+            assert_eq!(height(&ctx), 21, "{face}: closed to its field");
+        }
+        let large = font_handle(&ctx, "MS Shell Dlg 2", -20);
+        let cell = crate::win32::ttfont::handle_font(&ctx.shared.borrow(), large).unwrap().text_metrics().height;
+        assert!(cell > 13);
+        combo_proc(&ctx, &mut memory, combo, WM_SETFONT, large, 0);
+        assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0154, u32::MAX, 0), (cell + 2) as u32);
+        assert_eq!(height(&ctx), cell + 8, "a larger font, a taller field");
+        // CB_SETITEMHEIGHT -1: the field's height, the combo closes to it.
+        assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0153, u32::MAX, 30), 0);
+        assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0154, u32::MAX, 0), 30);
+        assert_eq!(height(&ctx), 36);
+        assert_eq!(combo_proc(&ctx, &mut memory, combo, 0x0153, u32::MAX, 0), u32::MAX, "CB_ERR");
+        assert_eq!(height(&ctx), 36);
     }
 
     /// #546: a combo box's drop-down list draws its items in the combo's

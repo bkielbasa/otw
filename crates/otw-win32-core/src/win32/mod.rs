@@ -550,6 +550,9 @@ pub struct ControlState {
     /// while its items do not fit.
     pub item_height: i32,
     pub wants_vscroll: bool,
+    /// COMBOBOX: its field's height (CB_SETITEMHEIGHT -1; 0: its font's,
+    /// #569).
+    pub field_height: i32,
 }
 
 /// A classic Win32 `MSG` structure as the guest sees it.

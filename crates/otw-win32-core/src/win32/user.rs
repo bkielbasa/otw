@@ -2273,7 +2273,7 @@ pub fn create_window(
     }
     let (mut x, mut y, mut width, mut height) = (params.x, params.y, params.width, params.height);
     let combo = combo_class(ctx, &class_record.name, class_record.wndproc);
-    if let Some(closed) = closed_combo_height(combo, style) {
+    if let Some(closed) = closed_combo_height(ctx, 0, combo, style) {
         height = closed;
     }
     if !child {
@@ -3185,10 +3185,12 @@ fn focus_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u3
 /// `SetWindowPos` core. Coordinates are parent-client (child) or screen.
 #[allow(clippy::too_many_arguments)]
 /// A drop-down combo box's window is its edit field only: the height it is
-/// given sets how far its list drops down.
-fn closed_combo_height(combo: bool, style: u32) -> Option<i32> {
+/// given sets how far its list drops down. The field is as high as the
+/// combo's font (#569): `hwnd` 0 is one being made, in the System font
+/// until WM_SETFONT.
+fn closed_combo_height(ctx: &ApiContext, hwnd: u32, combo: bool, style: u32) -> Option<i32> {
     const CBS_DROPDOWN: u32 = 2;
-    (combo && style & 3 >= CBS_DROPDOWN).then_some(21)
+    (combo && style & 3 >= CBS_DROPDOWN).then(|| crate::win32::controls::combo_closed_height(ctx, hwnd))
 }
 
 /// A window of class `class`, whose procedure is `class_proc`, is a combo
@@ -3243,7 +3245,7 @@ pub fn set_window_pos(
     }
     if flags & SWP_NOSIZE == 0 {
         let combo = ctx.shared.borrow().gui.window(hwnd).is_some_and(crate::win32::controls::is_combo_window);
-        let cy = closed_combo_height(combo, style).unwrap_or(cy);
+        let cy = closed_combo_height(ctx, hwnd, combo, style).unwrap_or(cy);
         new = Rect::sized(new.left, new.top, cx.clamp(0, WINDOW_SIZE_LARGEST), cy.clamp(0, WINDOW_SIZE_LARGEST));
     }
     // WM_WINDOWPOSCHANGING lets the window adjust the new placement.
@@ -9141,7 +9143,8 @@ mod tests {
         assert_ne!(hwnd, 0);
         let window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
         assert!(window.combo, "a combo box");
-        assert_eq!(window.height, 21, "closed to its field");
+        // Its field in the System font until WM_SETFONT (#569).
+        assert_eq!(window.height, crate::win32::gfx::system_face().height + 8, "closed to its field");
         assert_eq!(nc_insets(&window).2, 0, "no scroll bar right of the field");
         assert_ne!(nc_hit_test(&window, window.width - 2, 10), HTVSCROLL);
         // A plain window of a class of its own with WS_VSCROLL keeps its bar.
