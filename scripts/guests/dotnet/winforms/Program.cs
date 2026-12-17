@@ -27,6 +27,8 @@
 //     draws the others, and a ListView whose rows WinForms colours
 //     (ListViewItem.BackColor, ForeColor; a subitem's own BackColor:
 //     NMLVCUSTOMDRAW's clrTextBk, clrText) (#609);
+//   - a FullRowSelect ListView whose row, clicked in its last column, is
+//     selected and highlighted across (#620);
 //   - a TreeView in that font, its rows as high as Windows makes them
 //     for it (#533), and a ComboBox whose drop-down list draws its items
 //     in it, in rows of its height (#546).
@@ -138,6 +140,7 @@ class MainForm : Form
     readonly ListView drawn = new ListView();
     readonly ListView painted = new ListView();
     readonly ListView coloured = new ListView();
+    readonly ListView fullrow = new ListView();
     int clicks;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -337,8 +340,23 @@ class MainForm : Form
         var plain = new ListViewItem(new[] { "d.zip", "9 MB", "Zip" }) { UseItemStyleForSubItems = false };
         plain.SubItems[1].BackColor = Color.Cyan;
         coloured.Items.AddRange(new[] { yellow, plain });
+        // #620: a click anywhere on a row selects it, highlighted across.
+        fullrow.Location = new Point(490, 390);
+        fullrow.Size = new Size(220, 80);
+        fullrow.View = View.Details;
+        fullrow.FullRowSelect = true;
+        fullrow.HideSelection = false;
+        fullrow.Columns.Add("Name", 70);
+        fullrow.Columns.Add("Size", 70);
+        fullrow.Columns.Add("Kind", 70);
+        fullrow.Items.Add(new ListViewItem(new[] { "e.txt", "1 KB", "Text" }));
+        fullrow.Items.Add(new ListViewItem(new[] { "f.bmp", "2 MB", "Image" }));
+        fullrow.SelectedIndexChanged += (s, e) =>
+        {
+            foreach (int index in fullrow.SelectedIndices) Program.Log($"fselected {index}");
+        };
 
-        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured });
+        Controls.AddRange(new Control[] { picture, list, colours, panel, button, label, box, tabs, details, tree, combo, ordered, drawn, painted, coloured, fullrow });
         KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape) Close();
@@ -349,7 +367,7 @@ class MainForm : Form
             // The details view's second column, autosized to its texts
             // (LVSCW_AUTOSIZE) before anything is measured.
             details.AutoResizeColumn(1, ColumnHeaderAutoResizeStyle.ColumnContent);
-            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured) })
+            foreach (var (name, control) in new (string, Control)[] { ("form", this), ("picture", picture), ("list", list), ("colours", colours), ("panel", panel), ("button", button), ("label", label), ("box", box), ("tabs", tabs), ("details", details), ("tree", tree), ("combo", combo), ("ordered", ordered), ("drawn", drawn), ("painted", painted), ("coloured", coloured), ("fullrow", fullrow) })
             {
                 var at = control.PointToScreen(Point.Empty);
                 Program.Log($"{name} {at.X} {at.Y} {control.ClientSize.Width} {control.ClientSize.Height}");
@@ -431,6 +449,8 @@ class MainForm : Form
             // The coloured list's rows (#609).
             var crow = coloured.Items[0].GetBounds(ItemBoundsPortion.Entire);
             Program.Log($"crow {crow.Y} {crow.Height} 0 0");
+            var frow = fullrow.Items[0].GetBounds(ItemBoundsPortion.Entire);
+            Program.Log($"frow {frow.Y} {frow.Height} 0 0");
             Program.Log("font " + box.Font.Name + ", " + tabs.Font.Name + ", " + label.Font.Name + " " + label.Font.SizeInPoints);
         };
     }
