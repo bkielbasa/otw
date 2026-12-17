@@ -94,6 +94,8 @@ pub mod meta {
     pub const ARC: u16 = 0x0817;
     pub const PIE: u16 = 0x081A;
     pub const CHORD: u16 = 0x0830;
+    pub const BITBLT: u16 = 0x0922;
+    pub const STRETCHBLT: u16 = 0x0B23;
     pub const DIBBITBLT: u16 = 0x0940;
     pub const EXTTEXTOUT: u16 = 0x0A32;
     pub const DIBSTRETCHBLT: u16 = 0x0B41;
@@ -1038,9 +1040,23 @@ fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut 
         }
         // Relative coordinates are not in Win32's GDI: nothing.
         meta::SETRELABS => {}
+        // Windows 3.0's forms ([MS-WMF] 2.3.1.1, 2.3.1.5): DIBBITBLT's and
+        // DIBSTRETCHBLT's words with a Bitmap16 (a device-dependent
+        // bitmap) for the DIB; without it the same records as theirs.
+        // (rop, ySrc, xSrc, height, width, yDst, xDst, Bitmap16)
+        meta::BITBLT if p.len() > 9 => {
+            let (ys, xs, height, width, yd, xd) = (p.i(2), p.i(3), p.i(4), p.i(5), p.i(6), p.i(7));
+            blt_bitmap16(ctx, memory, &mut scratch, h, params.get(16..).unwrap_or_default(), [xd, yd, width, height], None, [xs, ys], p.dword(0));
+        }
+        // (rop, srcHeight, srcWidth, ySrc, xSrc, destHeight, destWidth,
+        // yDst, xDst, Bitmap16)
+        meta::STRETCHBLT if p.len() > 11 => {
+            let (sh, sw, ys, xs, dh, dw, yd, xd) = (p.i(2), p.i(3), p.i(4), p.i(5), p.i(6), p.i(7), p.i(8), p.i(9));
+            blt_bitmap16(ctx, memory, &mut scratch, h, params.get(20..).unwrap_or_default(), [xd, yd, dw, dh], Some([sw, sh]), [xs, ys], p.dword(0));
+        }
         // (rop, ySrc, xSrc, height, width, yDst, xDst, DIB); without the
         // DIB a reserved word after xSrc, and a pattern blit.
-        meta::DIBBITBLT => {
+        meta::DIBBITBLT | meta::BITBLT => {
             let rop = p.dword(0);
             if p.len() == 9 {
                 call(memory, "PatBlt", &[h, u(p.i(8)), u(p.i(7)), u(p.i(6)), u(p.i(5)), rop]);
@@ -1051,7 +1067,7 @@ fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut 
         }
         // (rop, srcHeight, srcWidth, ySrc, xSrc, destHeight, destWidth,
         // yDst, xDst, DIB); without the DIB a reserved word after xSrc.
-        meta::DIBSTRETCHBLT => {
+        meta::DIBSTRETCHBLT | meta::STRETCHBLT => {
             let rop = p.dword(0);
             if p.len() == 11 {
                 call(memory, "PatBlt", &[h, u(p.i(10)), u(p.i(9)), u(p.i(8)), u(p.i(7)), rop]);
@@ -1082,6 +1098,44 @@ fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, table: &mut 
         _ => {}
     }
     scratch.free(ctx);
+}
+
+/// BitBlt (`size` None) or StretchBlt of a record's Bitmap16 ([MS-WMF]
+/// 2.2.2.1: type, width, height, width in bytes, planes and bits per
+/// pixel in a byte each, the rows word-aligned, as CreateBitmap takes
+/// them), from a memory DC it is selected into, as Windows plays them
+/// (Wine's PlayMetaFileRecord).
+#[allow(clippy::too_many_arguments)]
+fn blt_bitmap16(ctx: &ApiContext, memory: &mut dyn GuestMemory, scratch: &mut Scratch, hdc: u32, bitmap: &[u8], dst: [i32; 4], size: Option<[i32; 2]>, src: [i32; 2], rop: u32) {
+    if bitmap.len() < 10 {
+        return;
+    }
+    let (width, height) = (i32::from(i16_at(bitmap, 2)), i32::from(i16_at(bitmap, 4)));
+    let (planes, bits_pixel) = (u32::from(bitmap[8]), u32::from(bitmap[9]));
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let stride = (width as usize * (planes.max(1) * bits_pixel.max(1)) as usize).div_ceil(16) * 2;
+    let mut bits = bitmap[10..].to_vec();
+    bits.resize(stride * height as usize, 0);
+    let bits = scratch.put(ctx, memory, &bits);
+    let u = |v: i32| v as u32;
+    let made = gdi(ctx, memory, "CreateBitmap", &[u(width), u(height), planes, bits_pixel, bits]);
+    let source = gdi(ctx, memory, "CreateCompatibleDC", &[hdc]);
+    if made != 0 && source != 0 {
+        let old = gdi(ctx, memory, "SelectObject", &[source, made]);
+        match size {
+            None => gdi(ctx, memory, "BitBlt", &[hdc, u(dst[0]), u(dst[1]), u(dst[2]), u(dst[3]), source, u(src[0]), u(src[1]), rop]),
+            Some([sw, sh]) => gdi(ctx, memory, "StretchBlt", &[hdc, u(dst[0]), u(dst[1]), u(dst[2]), u(dst[3]), source, u(src[0]), u(src[1]), u(sw), u(sh), rop]),
+        };
+        gdi(ctx, memory, "SelectObject", &[source, old]);
+    }
+    if source != 0 {
+        gdi(ctx, memory, "DeleteDC", &[source]);
+    }
+    if made != 0 {
+        gdi(ctx, memory, "DeleteObject", &[made]);
+    }
 }
 
 /// StretchDIBits of a record's packed DIB.
@@ -1297,6 +1351,74 @@ mod tests {
         assert!(text > 5, "the letter drawn: {text} dark pixels");
         assert_eq!(pixel(&mut memory, 31, 31), 0x0000_00FF, "the DIB's top left, red");
         assert_eq!(pixel(&mut memory, 36, 36), 0x0000_FF00, "its bottom right, green");
+    }
+
+    /// A Bitmap16 ([MS-WMF] 2.2.2.1) as words: type 0, its size, bytes
+    /// per row (word-aligned), one plane and `bits_pixel`, its rows.
+    fn bitmap16(width: u16, height: u16, bits_pixel: u8, rows: &[u8]) -> Vec<u16> {
+        let stride = (usize::from(width) * usize::from(bits_pixel)).div_ceil(16) * 2;
+        assert_eq!(rows.len(), stride * usize::from(height));
+        let mut bytes = Vec::new();
+        for word in [0, width, height, stride as u16] {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes.extend_from_slice(&[1, bits_pixel]);
+        bytes.extend_from_slice(rows);
+        bytes.chunks(2).map(|pair| u16::from_le_bytes([pair[0], *pair.get(1).unwrap_or(&0)])).collect()
+    }
+
+    #[test]
+    fn old_bitblt_and_stretchblt_records_play_their_bitmap16() {
+        // #657: Windows 3.0's META_BITBLT and META_STRETCHBLT, a
+        // device-dependent Bitmap16 as their source; without it a
+        // pattern blit, as their DIB forms.
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let dc = canvas(&ctx, &mut memory);
+        let srccopy = colour(0x00CC_0020);
+        let patcopy = colour(0x00F0_0021);
+        let blue = colour(0x00FF_0000);
+        // BITBLT (rop, ySrc, xSrc, height, width, yDst, xDst, Bitmap16):
+        // a 2 x 2 24-bit bitmap (rows top down, BGR, each 6 bytes) at
+        // (4, 4), from its pixel (1, 0): its right column.
+        let colour_rows = [0, 0, 0xFF, 0, 0xFF, 0, /* red, green */ 0xFF, 0, 0, 0, 0xFF, 0xFF /* blue, yellow */];
+        let mut bitblt = vec![srccopy[0], srccopy[1], 0, 1, 2, 1, 4, 4];
+        bitblt.extend(bitmap16(2, 2, 24, &colour_rows));
+        // STRETCHBLT (rop, srcHeight, srcWidth, ySrc, xSrc, destHeight,
+        // destWidth, yDst, xDst, Bitmap16): a 2 x 1 monochrome bitmap
+        // (white, black) stretched to 8 x 8 at (20, 20).
+        let mut stretchblt = vec![srccopy[0], srccopy[1], 1, 2, 0, 0, 8, 8, 20, 20];
+        stretchblt.extend(bitmap16(2, 1, 1, &[0b1000_0000, 0]));
+        let bits = metafile(
+            &[
+                (meta::BITBLT, bitblt),
+                (meta::STRETCHBLT, stretchblt),
+                (meta::CREATEBRUSHINDIRECT, vec![0, blue[0], blue[1], 0]),
+                (meta::SELECTOBJECT, vec![0]),
+                // Without a bitmap: (rop, ySrc, xSrc, reserved, height,
+                // width, yDst, xDst), and for STRETCHBLT (rop, srcHeight,
+                // srcWidth, ySrc, xSrc, reserved, destHeight, destWidth,
+                // yDst, xDst): the brush.
+                (meta::BITBLT, vec![patcopy[0], patcopy[1], 0, 0, 0, 3, 3, 30, 4]),
+                (meta::STRETCHBLT, vec![patcopy[0], patcopy[1], 0, 0, 0, 0, 0, 3, 3, 30, 10]),
+            ],
+            1,
+        );
+        memory.write_bytes(0x5000, &bits);
+        let handle = gdi(&ctx, &mut memory, "SetMetaFileBitsEx", &[bits.len() as u32, 0x5000]);
+        let objects = ctx.shared.borrow().gdi.objects.len();
+        assert_eq!(gdi(&ctx, &mut memory, "PlayMetaFile", &[dc, handle]), 1);
+        assert_eq!(ctx.shared.borrow().gdi.objects.len(), objects, "the bitmaps and their DCs deleted");
+        let pixel = |memory: &mut Sparse, x: u32, y: u32| gdi(&ctx, memory, "GetPixel", &[dc, x, y]);
+        assert_eq!(pixel(&mut memory, 4, 4), 0x0000_FF00, "the bitmap's top right, green");
+        assert_eq!(pixel(&mut memory, 4, 5), 0x0000_FFFF, "its bottom right, yellow");
+        assert_eq!(pixel(&mut memory, 5, 4), 0x00FF_FFFF, "one column only");
+        assert_eq!(pixel(&mut memory, 21, 21), 0x00FF_FFFF, "the monochrome bitmap's set bit: the background colour");
+        assert_eq!(pixel(&mut memory, 26, 27), 0, "its clear bit, stretched: the text colour");
+        assert_eq!(pixel(&mut memory, 28, 21), 0x00FF_FFFF, "past it");
+        assert_eq!(pixel(&mut memory, 5, 31), 0x00FF_0000, "BITBLT without a bitmap: the brush");
+        assert_eq!(pixel(&mut memory, 11, 31), 0x00FF_0000, "STRETCHBLT without one");
+        assert_eq!(pixel(&mut memory, 8, 31), 0x00FF_FFFF, "between them");
     }
 
     /// The bytes of an enhanced metafile (GetEnhMetaFileBits).
