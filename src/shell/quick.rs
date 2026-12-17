@@ -19,6 +19,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::bt_panel;
 use super::clock::{self, Calendar};
 pub use super::clock::ClockText;
 use super::icons::{self, Builtin};
@@ -50,8 +51,6 @@ const FOOTER_H: i32 = 48;
 const HEADER_H: i32 = 40;
 const DEVICE_H: i32 = 44;
 const LINE_H: i32 = 18;
-/// Paired devices listed before "and N more".
-const DEVICES_SHOWN: usize = 5;
 
 // ── What it shows ───────────────────────────────────────────────────────
 
@@ -221,8 +220,8 @@ pub enum Id {
     AllSettings,
     Back,
     BluetoothSwitch,
-    /// Disconnect the paired device shown `n`th.
-    Disconnect(usize),
+    /// A part of the Bluetooth page (`bt_panel`).
+    Bt(bt_panel::Part),
     Link(Section),
     /// Text: the `n`th of the page.
     Text(u8),
@@ -264,6 +263,8 @@ pub struct Quick {
     pub read_at: Option<std::time::Instant>,
     /// The clock page's calendar.
     pub calendar: Calendar,
+    /// The Bluetooth page's own state (`bt_panel`).
+    pub bt: bt_panel::State,
 }
 
 impl Quick {
@@ -287,6 +288,7 @@ impl Quick {
             bluetooth_failed: None,
             read_at: None,
             calendar: Calendar::new(snap_today),
+            bt: bt_panel::State::default(),
         };
         quick.place();
         if keyboard && view == View::Clock {
@@ -318,6 +320,7 @@ impl Quick {
         let keyboard = self.focus.ring;
         let back_to = if view == View::Main { self.back_target() } else { None };
         self.view = view;
+        self.bt.left(view);
         self.hot = None;
         self.dragging = false;
         self.place();
@@ -356,6 +359,7 @@ impl Quick {
             self.snap = snap;
             changed = true;
         }
+        changed |= self.bt_seen(now);
         if changed {
             self.place();
             let items = self.items();
@@ -367,11 +371,12 @@ impl Quick {
     /// Time passed: a radio that has not followed its switch by now has
     /// failed. Returns whether the panel changed.
     pub fn tick(&mut self, now: std::time::Instant) -> bool {
+        let pairing = self.bt_tick(now);
         let Some(change) = self.bluetooth_change else {
-            return false;
+            return pairing;
         };
         if now.duration_since(change.since) < CHANGE_TIMEOUT {
-            return false;
+            return pairing;
         }
         self.bluetooth_change = None;
         self.bluetooth_failed = Some(if change.want {
@@ -513,56 +518,10 @@ impl Quick {
     }
 
     /// A link on its own line. Returns the bottom.
-    fn link(&self, items: &mut Vec<Item<Id>>, left: i32, y: i32, section: Section, label: &str) -> i32 {
+    pub(super) fn link(&self, items: &mut Vec<Item<Id>>, left: i32, y: i32, section: Section, label: &str) -> i32 {
         let h = self.scale.px(28);
         items.push(Item::new(Id::Link(section), Rect::sized(left, y, panel::link_width(label, self.scale), h), Role::Link, label, ""));
         y + h
-    }
-
-    /// The Bluetooth page: the switch, what happened, the paired devices.
-    fn bluetooth_page(&self, items: &mut Vec<Item<Id>>, text: &mut impl FnMut(&mut Vec<Item<Id>>, Rect, String, String), left: i32, right: i32, mut y: i32) -> i32 {
-        let s = self.scale;
-        let line = s.px(LINE_H);
-        let status = &self.snap.bluetooth;
-        if !status.present {
-            text(items, Rect::sized(left, y, right - left, line), "No Bluetooth adapter was found.".into(), String::new());
-            return self.link(items, left, y + line + s.px(12), Section::Bluetooth, "Bluetooth settings");
-        }
-        let switch_state = self.bluetooth_state();
-        items.push(Item::new(Id::BluetoothSwitch, Rect::sized(left, y, right - left, s.px(36)), Role::Switch, "Bluetooth", switch_state).disabled(self.bluetooth_change.is_some()));
-        y += s.px(36) + s.px(8);
-        let message = self.bluetooth_failed.clone().or_else(|| status.message.clone());
-        if let Some(message) = message {
-            let lines = panel::wrap(&message, right - left, TEXT, s).len().max(1) as i32;
-            text(items, Rect::sized(left, y, right - left, lines * line), message, String::new());
-            y += lines * line + s.px(8);
-        }
-        text(items, Rect::sized(left, y, right - left, s.px(24)), "My devices".into(), String::new());
-        y += s.px(24);
-        let paired: Vec<_> = status.devices.iter().filter(|d| d.paired || d.connected).collect();
-        if paired.is_empty() {
-            let hint = if status.powered { "No devices paired yet: add one in Bluetooth settings." } else { "Turn Bluetooth on to use your devices." };
-            let lines = panel::wrap(hint, right - left, TEXT, s).len().max(1) as i32;
-            text(items, Rect::sized(left, y, right - left, lines * line), hint.into(), String::new());
-            y += lines * line + s.px(4);
-        }
-        for (index, device) in paired.iter().take(DEVICES_SHOWN).enumerate() {
-            let r = Rect::sized(left, y, right - left, s.px(DEVICE_H));
-            let state = format!("{}, {}", device.kind.label(), if device.connected { "Connected" } else { "Not connected" });
-            text(items, r, device.title(), state);
-            if device.connected {
-                let w = panel::width("Disconnect", false, TEXT, s) + s.px(20);
-                let h = s.px(26);
-                items.push(Item::new(Id::Disconnect(index), Rect::sized(r.right - s.px(8) - w, r.top + (r.height() - h) / 2, w, h), Role::Button, format!("Disconnect {}", device.title()), ""));
-            }
-            y += s.px(DEVICE_H) + s.px(4);
-        }
-        if paired.len() > DEVICES_SHOWN {
-            let more = paired.len() - DEVICES_SHOWN;
-            text(items, Rect::sized(left, y, right - left, line), format!("and {more} more"), String::new());
-            y += line;
-        }
-        self.link(items, left, y + s.px(8), Section::Bluetooth, "More Bluetooth settings")
     }
 
     // ── Behaviour ────────────────────────────────────────────────────────
@@ -597,13 +556,7 @@ impl Quick {
             }
             Id::Mute => Outcome::Volume { volume: self.snap.volume, muted: !self.snap.muted },
             Id::Volume | Id::Text(_) => Outcome::Nothing,
-            Id::Disconnect(index) => {
-                let paired: Vec<_> = self.snap.bluetooth.devices.iter().filter(|d| d.paired || d.connected).collect();
-                match paired.get(index) {
-                    Some(device) => Outcome::Bluetooth(Request::Disconnect(device.address)),
-                    None => Outcome::Nothing,
-                }
-            }
+            Id::Bt(part) => self.bt_activate(part, now),
             Id::Link(section) => Outcome::Settings(section),
             Id::AllSettings => Outcome::AllSettings,
             Id::Clock(part) => self.clock_activate(part, Mods::default()),
@@ -661,6 +614,9 @@ impl Quick {
 
     /// A key.
     pub fn key(&mut self, key: Key, mods: Mods, now: std::time::Instant) -> Outcome {
+        if let Some(outcome) = self.bt_key(key, mods) {
+            return outcome;
+        }
         if self.view == View::Clock {
             if let Some(outcome) = self.clock_key(key, mods) {
                 return outcome;
@@ -808,11 +764,7 @@ impl Quick {
                 let on = self.snap.bluetooth.powered && self.bluetooth_change.is_none();
                 panel::switch(p, Rect::new(r.left, r.top, r.right - s.px(4), r.bottom), on, item.enabled, &item.state, s);
             }
-            Id::Disconnect(_) => {
-                panel::face(p, r, false, hot, s);
-                let w = panel::width("Disconnect", false, TEXT, s);
-                panel::text_in(p, r, r.left + (r.width() - w) / 2, "Disconnect", theme::TEXT, false, s);
-            }
+            Id::Bt(part) => self.paint_bt(p, item, part),
             Id::Link(_) => panel::link(p, r, &item.name, hot, s),
             Id::Text(_) => self.paint_text(p, item),
             Id::Clock(part) => self.paint_clock_part(p, item, part),
@@ -1013,19 +965,23 @@ mod tests {
 
     #[test]
     fn the_bluetooth_page_lists_the_paired_devices_and_disconnects_one() {
+        use bt_panel::Part;
         let mut quick = open(View::Bluetooth, snap(), false);
         let items = quick.items();
         let texts: Vec<String> = items.iter().filter(|i| i.role == Role::Text).map(panel::describe).collect();
         assert_eq!(texts, ["My devices, text", "Mouse, text, Mouse, Connected", "Keyboard, text, Keyboard, Not connected"]);
-        assert_eq!(ids(&quick), [Id::Back, Id::BluetoothSwitch, Id::Disconnect(0), Id::Link(Section::Bluetooth)]);
-        let (x, y) = center(rect_of(&quick, Id::Disconnect(0)));
+        assert_eq!(
+            ids(&quick),
+            [Id::Back, Id::BluetoothSwitch, Id::Bt(Part::Toggle(0)), Id::Bt(Part::More(0)), Id::Bt(Part::Toggle(1)), Id::Bt(Part::More(1)), Id::Bt(Part::Search), Id::Link(Section::Bluetooth)]
+        );
+        let (x, y) = center(rect_of(&quick, Id::Bt(Part::Toggle(0))));
         assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Bluetooth(Request::Disconnect(Address([1, 0, 0, 0, 0, 1]))));
         let (x, y) = center(rect_of(&quick, Id::Link(Section::Bluetooth)));
         assert_eq!(quick.press(x, y, std::time::Instant::now()), Outcome::Settings(Section::Bluetooth));
         // Many devices: five, then how many more.
         let many: Vec<_> = (0..8).map(|n| device(n, &format!("Pad {n}"), DeviceKind::Gamepad, false)).collect();
         let quick = open(View::Bluetooth, Snapshot { bluetooth: Status { devices: many, ..adapter(true) }, ..snap() }, false);
-        assert!(quick.items().iter().any(|i| i.name == "and 3 more"));
+        assert!(quick.items().iter().any(|i| i.name == "and 3 more in Bluetooth settings"));
         // Off, nothing paired: what to do.
         let quick = open(View::Bluetooth, Snapshot { bluetooth: Status { devices: Vec::new(), ..adapter(false) }, ..snap() }, false);
         assert!(quick.items().iter().any(|i| i.name == "Turn Bluetooth on to use your devices."));
@@ -1200,7 +1156,7 @@ mod tests {
         assert!(quick.rect.height() > height, "the devices take room");
         assert_eq!(quick.focus.id, Some(Id::Link(Section::Bluetooth)));
         // The device the focus was on goes: the focus goes to the first.
-        quick.focus.id = Some(Id::Disconnect(0));
+        quick.focus.id = Some(Id::Bt(bt_panel::Part::Toggle(0)));
         quick.show(Snapshot { bluetooth: Status { devices: Vec::new(), ..adapter(true) }, ..snap() }, std::time::Instant::now());
         assert_eq!(quick.focus.id, Some(Id::Back));
     }

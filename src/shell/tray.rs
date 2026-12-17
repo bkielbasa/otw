@@ -272,6 +272,7 @@ impl Shell {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Close => self.close_panel(true),
             Outcome::Bluetooth(request) => {
+                self.bt_watch.asked(&request, std::time::Instant::now());
                 crate::platform::bluetooth::request(request);
                 bluetooth::forget_tray();
                 self.refresh_panel();
@@ -285,6 +286,7 @@ impl Shell {
                 let (_, remembered) = self.airplane_saved();
                 let (requests, remember) = quick::airplane(on, &status, remembered);
                 for request in requests {
+                    self.bt_watch.asked(&request, std::time::Instant::now());
                     crate::platform::bluetooth::request(request);
                 }
                 bluetooth::forget_tray();

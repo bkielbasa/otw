@@ -102,6 +102,8 @@ pub enum Role {
     Back,
     /// Text: read, never focused.
     Text,
+    /// A line of text the user types (its state is the text).
+    Edit,
     /// A cell of a grid (a calendar's day): its name is all a screen
     /// reader needs ("Thursday, 24 December 2026, today"). The arrows move
     /// in the grid, and only one cell of it is a Tab stop.
@@ -118,6 +120,7 @@ impl Role {
             Self::Link => "link",
             Self::Back => "back button",
             Self::Text => "text",
+            Self::Edit => "edit",
             Self::Cell => "",
         }
     }

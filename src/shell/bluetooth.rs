@@ -5,6 +5,10 @@
 //! nothing itself: what the user asks becomes a [`Request`] the shell
 //! sends to the kernel's Bluetooth host, and the page shows the
 //! [`Status`] the host reports, read again while the page is open.
+//!
+//! What a device is called, how it is listed and its state in words are
+//! here, for this page, the taskbar's icon and its panel (`bt_panel`)
+//! alike.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -14,7 +18,7 @@ use crate::platform::prelude::*;
 use super::form::{self, BUTTON_H, SWITCH_H};
 use super::icons::{self, Builtin};
 use super::{bytes, fit, settings::Section, Key, Mods, Shell, TRAY_SLOT};
-use crate::platform::bluetooth::{self, Address, DeviceStatus, Prompt, Request, Status};
+use crate::platform::bluetooth::{self, Address, DeviceKind, DeviceStatus, Prompt, Request, Status};
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
@@ -24,6 +28,8 @@ const ROW: i32 = 40;
 /// The pairing panel's height.
 const PROMPT_H: i32 = 66;
 const ACTION_W: i32 = 84;
+/// The switch for notices.
+const NOTICES: &str = "Show a notice when a device connects or disconnects by itself";
 /// How often the open page asks the adapter again.
 const REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
 
@@ -32,6 +38,8 @@ const REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
 pub enum Outcome {
     Nothing,
     Request(Request),
+    /// Show notices when devices connect or disconnect by themselves.
+    Notices(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +50,8 @@ pub enum Hit {
     Answer(bool),
     /// Device `index` (in the order shown)'s button: Pair or Remove.
     Device(usize),
+    /// The switch for notices.
+    Notices,
 }
 
 /// A passkey as both sides show it: six digits.
@@ -70,19 +80,91 @@ pub fn prompt_buttons(prompt: &Prompt) -> &'static [(&'static str, bool)] {
 
 /// A device's state in words.
 pub fn device_state(device: &DeviceStatus) -> &'static str {
-    match (device.connected, device.paired) {
-        (true, _) => "Connected",
-        (false, true) => "Paired",
-        (false, false) => "Not paired",
+    match (device.connected, device.connecting, device.paired) {
+        (true, _, _) => "Connected",
+        (false, true, _) => "Connecting…",
+        (false, false, true) => "Paired",
+        (false, false, false) => "Not paired",
     }
 }
 
-/// The devices in the order the page lists them: paired first, then those
-/// OTW can use, each group as the adapter gave it.
-pub fn ordered(devices: &[DeviceStatus]) -> Vec<DeviceStatus> {
-    let mut devices = devices.to_vec();
-    devices.sort_by_key(|d| (!d.paired, !d.kind.supported()));
+/// What to call a device: its name, or, while it has given none,
+/// "Unknown device" and its address (never an empty row).
+pub fn device_name(device: &DeviceStatus) -> String {
+    if device.name.trim().is_empty() {
+        format!("Unknown device ({})", device.address.text())
+    } else {
+        device.name.clone()
+    }
+}
+
+/// Below this many percent a battery is low, and the lists warn.
+pub const LOW_BATTERY: u8 = 15;
+
+/// Whether the device says its battery is low.
+pub fn battery_low(device: &DeviceStatus) -> bool {
+    device.battery.is_some_and(|b| b < LOW_BATTERY)
+}
+
+/// Its battery in words, where the device reports it ("Battery 80 %",
+/// "Battery low: 9 %": said, not only coloured).
+pub fn battery_text(device: &DeviceStatus) -> Option<String> {
+    let level = device.battery?.min(100);
+    Some(if battery_low(device) { format!("Battery low: {level} %") } else { format!("Battery {level} %") })
+}
+
+/// The paired devices, in the adapter's order: the one used most
+/// recently first.
+pub fn paired(status: &Status) -> Vec<DeviceStatus> {
+    status.devices.iter().filter(|d| d.paired).cloned().collect()
+}
+
+/// The devices a search found that are not paired: the strongest signal
+/// first (the nearest, most likely the one being paired), those that gave
+/// none last.
+pub fn found(status: &Status) -> Vec<DeviceStatus> {
+    let mut found: Vec<DeviceStatus> = status.devices.iter().filter(|d| !d.paired).cloned().collect();
+    found.sort_by_key(|d| core::cmp::Reverse(d.rssi.map_or(i32::MIN, i32::from)));
+    found
+}
+
+/// The devices in the order the page lists them: paired first (the most
+/// recently used first), then those found that OTW can use, then the
+/// rest, each the strongest first.
+pub fn ordered(status: &Status) -> Vec<DeviceStatus> {
+    let mut found = found(status);
+    found.sort_by_key(|d| !d.kind.supported());
+    let mut devices = paired(status);
+    devices.extend(found);
     devices
+}
+
+/// A device's icon, by its kind.
+pub fn kind_icon(kind: DeviceKind) -> Builtin {
+    match kind {
+        DeviceKind::Keyboard | DeviceKind::Combo => Builtin::Keyboard,
+        DeviceKind::Mouse => Builtin::Mouse,
+        DeviceKind::Gamepad => Builtin::Gamepad,
+        DeviceKind::Audio => Builtin::Headphones,
+        DeviceKind::Phone => Builtin::Phone,
+        DeviceKind::Computer => Builtin::Computer,
+        DeviceKind::Other => Builtin::Bluetooth,
+    }
+}
+
+/// A passkey as one reads it aloud: two groups of three ("482 913").
+pub fn passkey_grouped(passkey: u32) -> String {
+    let text = passkey_text(passkey);
+    format!("{} {}", &text[..3], &text[3..])
+}
+
+/// Names in a sentence: "Mouse", "Keyboard and Mouse", "A, B and C".
+pub fn joined(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 /// What a device's button does, if it has one.
@@ -109,11 +191,13 @@ pub struct Page {
     pub devices: Vec<DeviceStatus>,
     /// When the adapter was last asked.
     pub read_at: Option<std::time::Instant>,
+    /// Notices show when a device connects or disconnects by itself.
+    pub notices: bool,
 }
 
 impl Page {
     pub fn new(rect: Rect) -> Self {
-        Self { rect, status: Status::default(), devices: Vec::new(), read_at: None }
+        Self { rect, status: Status::default(), devices: Vec::new(), read_at: None, notices: true }
     }
 
     /// What the adapter says now. Returns whether anything changed.
@@ -122,7 +206,7 @@ impl Page {
         if status == self.status {
             return false;
         }
-        self.devices = ordered(&status.devices);
+        self.devices = ordered(&status);
         self.status = status;
         true
     }
@@ -180,9 +264,14 @@ impl Page {
         }
     }
 
-    /// How many devices' rows fit.
+    /// How many devices' rows fit (above the switch for notices).
     pub fn visible_rows(&self) -> usize {
-        ((self.rect.bottom - 30 - (self.list_top() + 24)) / ROW).max(0) as usize
+        ((self.notices_rect().top - 30 - (self.list_top() + 24)) / ROW).max(0) as usize
+    }
+
+    /// The switch for notices, at the bottom.
+    pub fn notices_rect(&self) -> Rect {
+        form::switch_rect(self.left(), self.rect.bottom - 14 - SWITCH_H, NOTICES)
     }
 
     /// Device `index`'s row, when it is shown.
@@ -210,6 +299,9 @@ impl Page {
         if self.scan_rect().contains(x, y) {
             return Some(Hit::Scan);
         }
+        if self.notices_rect().contains(x, y) {
+            return Some(Hit::Notices);
+        }
         for answer in [true, false] {
             if self.answer_rect(answer).is_some_and(|r| r.contains(x, y)) {
                 return Some(Hit::Answer(answer));
@@ -228,6 +320,10 @@ impl Page {
             Some(Hit::Scan) if !status.powered => return Outcome::Nothing,
             Some(Hit::Scan) => Request::Scan(!status.scanning),
             Some(Hit::Answer(answer)) => Request::Answer(answer),
+            Some(Hit::Notices) => {
+                self.notices = !self.notices;
+                return Outcome::Notices(self.notices);
+            }
             Some(Hit::Device(index)) => {
                 let device = &self.devices[index];
                 match action(device) {
@@ -291,6 +387,7 @@ impl Page {
                 }
             }
         }
+        form::switch(p, self.notices_rect(), self.notices, true, NOTICES);
         let list = self.list_top();
         p.text(left, list, b"Devices", theme::TEXT, true);
         if self.devices.is_empty() {
@@ -304,9 +401,15 @@ impl Page {
             };
             theme::rounded_box(p, row, 4, theme::WELL, theme::BORDER);
             let text_width = row.width() - 24 - ACTION_W;
-            p.text(row.left + 10, row.top + 4, &fit(&device.title(), text_width), theme::TEXT, device.connected);
-            let detail = format!("{} - {}", device.kind.label(), device_state(device));
-            p.text(row.left + 10, row.top + 20, &fit(&detail, text_width), theme::TEXT_DIM, false);
+            icons::draw(p, &icons::builtin(kind_icon(device.kind)), row.left + 8, row.top + (row.height() - 16) / 2, 16, false);
+            let text_width = text_width - 24;
+            p.text(row.left + 34, row.top + 4, &fit(&device_name(device), text_width), theme::TEXT, device.connected);
+            let mut detail = format!("{} - {}", device.kind.label(), device_state(device));
+            if let Some(battery) = battery_text(device) {
+                detail = format!("{detail} - {battery}");
+            }
+            let colour = if battery_low(device) { super::panel::ERROR } else { theme::TEXT_DIM };
+            p.text(row.left + 34, row.top + 20, &fit(&detail, text_width), colour, false);
             if let (Some(button), Some(action)) = (self.action_rect(index), action(device)) {
                 let (label, enabled) = match action {
                     Action::Remove => ("Remove", true),
@@ -343,6 +446,11 @@ fn tray_status() -> Status {
     })
 }
 
+/// The adapter as the taskbar last asked (at most a second old).
+pub(super) fn tray_status_now() -> Status {
+    tray_status()
+}
+
 /// Forget the adapter asked about (after a request, and in tests).
 pub fn forget_tray() {
     TRAY.with(|t| *t.borrow_mut() = None);
@@ -350,13 +458,31 @@ pub fn forget_tray() {
 
 /// The icon's tip.
 pub fn tray_tip() -> String {
-    let status = tray_status();
+    tip_of(&tray_status())
+}
+
+/// The tip for the adapter `status`: "Bluetooth: on, Keyboard and Mouse
+/// connected".
+pub fn tip_of(status: &Status) -> String {
     if !status.powered {
         return "Bluetooth: off".into();
     }
-    match status.devices.iter().filter(|d| d.connected).count() {
+    let names: Vec<String> = status.devices.iter().filter(|d| d.connected).map(device_name).collect();
+    match names.len() {
         0 => "Bluetooth: on".into(),
-        n => format!("Bluetooth: on, {n} connected"),
+        1..=3 => format!("Bluetooth: on, {} connected", joined(&names)),
+        n => format!("Bluetooth: on, {}, {} and {} more connected", names[0], names[1], n - 2),
+    }
+}
+
+/// The icon for the adapter `status`, told apart by shape as well as
+/// colour: the rune alone when off, on a blue oval when on, between two
+/// dots when something is connected.
+pub fn tray_icon(status: &Status) -> Builtin {
+    match (status.powered, status.devices.iter().any(|d| d.connected)) {
+        (false, _) => Builtin::BluetoothOff,
+        (true, false) => Builtin::Bluetooth,
+        (true, true) => Builtin::BluetoothConnected,
     }
 }
 
@@ -381,23 +507,29 @@ impl Shell {
 
     pub(super) fn paint_bluetooth_icon(&self, p: &mut Painter<'_>) {
         if let Some(rect) = self.bluetooth_icon_rect() {
-            icons::draw(p, &icons::builtin(Builtin::Bluetooth), rect.left, rect.top, 16, false);
+            icons::draw(p, &icons::builtin(tray_icon(&tray_status())), rect.left, rect.top, 16, false);
         }
     }
 
     /// The page, with the adapter as it is now.
     pub(super) fn show_bluetooth(&mut self) {
         let status = bluetooth::status();
+        let notices = self.bt_notices_on();
         let window = self.settings.as_mut().expect("open");
         let content = window.content_rect();
-        window.bluetooth.get_or_insert_with(|| Page::new(content)).show(status);
+        let page = window.bluetooth.get_or_insert_with(|| Page::new(content));
+        page.notices = notices;
+        page.show(status);
     }
 
     /// What the page asked for: sent to the adapter, then shown as it is.
     pub(super) fn bluetooth_outcome(&mut self, outcome: Outcome) {
-        let Outcome::Request(request) = outcome else {
-            return;
+        let request = match outcome {
+            Outcome::Nothing => return,
+            Outcome::Notices(on) => return self.set_bt_notices(on),
+            Outcome::Request(request) => request,
         };
+        self.bt_watch.asked(&request, std::time::Instant::now());
         bluetooth::request(request);
         forget_tray();
         let status = bluetooth::status();
@@ -433,7 +565,7 @@ mod tests {
     }
 
     fn device(last: u8, name: &str, kind: DeviceKind, paired: bool, connected: bool) -> DeviceStatus {
-        DeviceStatus { address: Address([last, 0, 0, 0x1A, 0x7D, 0xDA]), le: last % 2 == 0, name: name.into(), kind, paired, connected, rssi: Some(-60) }
+        DeviceStatus { address: Address([last, 0, 0, 0x1A, 0x7D, 0xDA]), le: last % 2 == 0, name: name.into(), kind, paired, connected, rssi: Some(-60), ..DeviceStatus::default() }
     }
 
     fn status() -> Status {
@@ -451,6 +583,7 @@ mod tests {
             ],
             prompt: None,
             message: None,
+            failed: None,
         }
     }
 
@@ -563,6 +696,57 @@ mod tests {
         assert_eq!(click(&mut page, |p| p.answer_rect(true)), Outcome::Request(Request::Answer(true)));
         assert_eq!(click(&mut page, |p| p.answer_rect(false)), Outcome::Request(Request::Answer(false)));
         paints(&page);
+    }
+
+    #[test]
+    fn names_states_batteries_and_the_tip_are_in_words() {
+        let mut unnamed = device(9, "", DeviceKind::Mouse, false, false);
+        assert_eq!(device_name(&unnamed), "Unknown device (DA:7D:1A:00:00:09)");
+        unnamed.connecting = true;
+        assert_eq!(device_state(&unnamed), "Connecting…");
+        assert_eq!(battery_text(&unnamed), None);
+        unnamed.battery = Some(15);
+        assert_eq!((battery_text(&unnamed).unwrap(), battery_low(&unnamed)), ("Battery 15 %".to_string(), false));
+        unnamed.battery = Some(14);
+        assert_eq!((battery_text(&unnamed).unwrap(), battery_low(&unnamed)), ("Battery low: 14 %".to_string(), true));
+        assert_eq!(passkey_grouped(482913), "482 913");
+        assert_eq!(joined(&[]), "");
+        assert_eq!(joined(&["A".into(), "B".into(), "C".into()]), "A, B and C");
+        // The tip and the icon: off, on, on with devices (by name).
+        let off = Status { powered: false, ..status() };
+        assert_eq!((tip_of(&off), tray_icon(&off)), ("Bluetooth: off".to_string(), Builtin::BluetoothOff));
+        let mut on = status();
+        on.devices.iter_mut().for_each(|d| d.connected = false);
+        assert_eq!((tip_of(&on), tray_icon(&on)), ("Bluetooth: on".to_string(), Builtin::Bluetooth));
+        assert_eq!((tip_of(&status()), tray_icon(&status())), ("Bluetooth: on, MX Keys connected".to_string(), Builtin::BluetoothConnected));
+        on.devices.iter_mut().for_each(|d| d.connected = true);
+        assert_eq!(tip_of(&on), "Bluetooth: on, Headphones, Unknown device (DA:7D:1A:00:00:02) and 2 more connected");
+        // Found: the strongest first; paired: as the adapter keeps them.
+        let mut found = status();
+        found.devices[0].rssi = Some(-80);
+        found.devices[1].rssi = Some(-40);
+        found.devices[2].rssi = None;
+        let order: Vec<String> = super::found(&found).iter().map(device_name).collect();
+        assert_eq!(order, ["Unknown device (DA:7D:1A:00:00:02)", "Headphones"]);
+        let order: Vec<String> = paired(&found).iter().map(device_name).collect();
+        assert_eq!(order, ["MX Keys", "Pad"]);
+    }
+
+    #[test]
+    fn the_page_shows_connecting_and_batteries_and_turns_notices_off() {
+        let mut s = status();
+        s.devices[2].battery = Some(5);
+        s.devices[3].connecting = true;
+        let mut page = page(s);
+        assert_eq!(device_state(&page.devices[1]), "Connecting…");
+        paints(&page);
+        assert!(page.notices);
+        assert_eq!(click(&mut page, |p| Some(p.notices_rect())), Outcome::Notices(false));
+        assert!(!page.notices);
+        assert_eq!(click(&mut page, |p| Some(p.notices_rect())), Outcome::Notices(true));
+        // The devices stay above it.
+        let last = page.row_rect(page.visible_rows().min(page.devices.len()) - 1).unwrap();
+        assert!(last.bottom <= page.notices_rect().top);
     }
 
     #[test]

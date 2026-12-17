@@ -2695,6 +2695,61 @@ fn the_bluetooth_icon_shows_with_an_adapter_and_opens_its_page() {
 }
 
 #[test]
+fn the_bluetooth_panel_connects_a_device_and_notices_say_when_one_comes_by_itself() {
+    use crate::platform::bluetooth::{self as bt, Address, DeviceKind, DeviceStatus, Request, Status};
+    use bt_panel::Part;
+    let mut f = fixture("bt-panel");
+    let keys = DeviceStatus { address: Address([1, 2, 3, 4, 5, 6]), name: "Keyboard".into(), kind: DeviceKind::Keyboard, paired: true, ..DeviceStatus::default() };
+    let mut status = Status { present: true, adapter: "Intel 8087:0026".into(), powered: true, devices: vec![keys.clone()], ..Status::default() };
+    let report = |status: &Status| {
+        bt::set_test_status(Some(status.clone()));
+        bluetooth::forget_tray();
+    };
+    report(&status);
+    // The icon: on, nothing connected (the rune on its oval).
+    assert_eq!(bluetooth::tray_icon(&status), icons::Builtin::Bluetooth);
+    assert!(!f.shell.tick_bluetooth_notices(Instant::now()), "the first look is not news");
+    // The panel from the icon; Connect asks the adapter, and what the user
+    // asked is no notice.
+    let icon = f.shell.bluetooth_icon_rect().expect("the icon");
+    click(&mut f.shell, center(icon));
+    let toggle = center(quick_item(&f.shell, quick::Id::Bt(Part::Toggle(0))));
+    click(&mut f.shell, toggle);
+    assert_eq!(bt::take_test_requests(), [Request::Connect(keys.address)]);
+    status.devices[0].connected = true;
+    report(&status);
+    assert!(!f.shell.tick_bluetooth_notices(Instant::now()));
+    assert_eq!(bluetooth::tray_tip(), "Bluetooth: on, Keyboard connected");
+    assert_eq!(bluetooth::tray_icon(&status), icons::Builtin::BluetoothConnected);
+    press(&mut f.shell, Key::Escape);
+    // It goes by itself: a short notice naming it, which opens Settings.
+    status.devices[0].connected = false;
+    report(&status);
+    assert!(f.shell.tick_bluetooth_notices(Instant::now() + bt_panel::ASKED_FOR));
+    let toast = f.shell.toast().expect("a notice").clone();
+    assert_eq!((toast.title.as_str(), toast.icon, toast.seconds), ("Keyboard disconnected", icons::Builtin::Keyboard, updates::NOTICE_SECONDS));
+    let mut surface = Surface::new(1024, 700, 24);
+    f.shell.paint(&mut surface, Layer::Top, &[]);
+    let toast_at = center(updates::toast_rect(f.shell.screen));
+    click(&mut f.shell, toast_at);
+    assert!(f.shell.toast().is_none());
+    assert_eq!(f.shell.settings().expect("Settings").section, settings::Section::Bluetooth);
+    // Settings' switch turns notices off, kept for the user.
+    let switch = f.shell.settings().unwrap().bluetooth.as_ref().unwrap().notices_rect();
+    assert!(f.shell.settings().unwrap().bluetooth.as_ref().unwrap().notices);
+    click(&mut f.shell, center(switch));
+    assert!(!f.shell.bt_notices_on());
+    assert!(!f.shell.settings().unwrap().bluetooth.as_ref().unwrap().notices);
+    status.devices[0].connected = true;
+    report(&status);
+    assert!(!f.shell.tick_bluetooth_notices(Instant::now() + bt_panel::ASKED_FOR));
+    assert!(f.shell.toast().is_none());
+    f.shell.set_bt_notices(true);
+    bt::set_test_status(None);
+    bluetooth::forget_tray();
+}
+
+#[test]
 fn a_shortcut_shows_the_icon_it_names_or_its_targets() {
     let f = fixture("link-icon");
     // A 64-bit program with two icons: red first, green second.

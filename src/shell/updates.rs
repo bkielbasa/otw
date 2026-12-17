@@ -73,15 +73,30 @@ pub trait Host {
 pub struct Toast {
     pub title: String,
     pub text: String,
-    /// When it was first shown (it goes away [`TOAST_SECONDS`] after).
+    /// When it was first shown (it goes away `seconds` after).
     pub shown: Option<Instant>,
+    pub icon: Builtin,
+    /// The Settings page a click on it opens.
+    pub opens: super::settings::Section,
+    /// How long it stays ([`TOAST_SECONDS`] for updates).
+    pub seconds: u64,
 }
 
 impl Toast {
+    /// An update's notification.
     pub fn new(title: &str, text: &str) -> Self {
-        Self { title: title.into(), text: text.into(), shown: None }
+        Self { title: title.into(), text: text.into(), shown: None, icon: Builtin::Update, opens: super::settings::Section::Updates, seconds: TOAST_SECONDS }
+    }
+
+    /// A short, quiet notice about something else (a Bluetooth device
+    /// that connected): its icon, the page a click opens.
+    pub fn notice(title: &str, text: &str, icon: Builtin, opens: super::settings::Section) -> Self {
+        Self { title: title.into(), text: text.into(), shown: None, icon, opens, seconds: NOTICE_SECONDS }
     }
 }
+
+/// How long a quiet notice stays.
+pub const NOTICE_SECONDS: u64 = 5;
 
 /// What is being done.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -804,7 +819,7 @@ pub fn toast_rect(screen: (i32, i32)) -> Rect {
 pub fn paint_toast(p: &mut Painter<'_>, toast: &Toast, screen: (i32, i32)) {
     let rect = toast_rect(screen);
     theme::rounded_box(p, rect, 6, theme::RAISED, theme::BORDER);
-    icons::draw(p, &icons::builtin(Builtin::Update), rect.left + 14, rect.top + 14, 24, false);
+    icons::draw(p, &icons::builtin(toast.icon), rect.left + 14, rect.top + 14, 24, false);
     let left = rect.left + 50;
     let width = rect.right - 12 - left;
     p.text(left, rect.top + 14, &fit(&toast.title, width), theme::TEXT, true);
@@ -815,7 +830,7 @@ pub fn paint_toast(p: &mut Painter<'_>, toast: &Toast, screen: (i32, i32)) {
 
 /// Whether a toast shown at `shown` has had its time.
 pub fn toast_expired(toast: &Toast, now: Instant) -> bool {
-    toast.shown.is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(TOAST_SECONDS))
+    toast.shown.is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(toast.seconds))
 }
 
 // ── The shell's side ─────────────────────────────────────────────────────

@@ -53,6 +53,16 @@ pub enum Builtin {
     SpeakerMuted,
     /// An aeroplane (airplane mode).
     Airplane,
+    /// The Bluetooth rune alone, grey (the radio off).
+    BluetoothOff,
+    /// The rune on blue between two dots (a device connected).
+    BluetoothConnected,
+    /// Kinds of device (Bluetooth's lists).
+    Keyboard,
+    Mouse,
+    Headphones,
+    Gamepad,
+    Phone,
 }
 
 const FOLDER: &str = "\
@@ -407,6 +417,139 @@ const BLUETOOTH: &str = "\
 ....aaaaaaaa....\
 ................";
 
+/// The Bluetooth rune alone, grey, with no oval (the radio is off).
+const BLUETOOTH_OFF: &str = "\
+................\
+.......L........\
+.......LL.......\
+.......L.L......\
+....L..L..L.....\
+.....L.L.L......\
+......LLL.......\
+.......L........\
+......LLL.......\
+.....L.L.L......\
+....L..L..L.....\
+.......L.L......\
+.......LL.......\
+.......L........\
+................\
+................";
+
+/// A keyboard.
+const KEYBOARD: &str = "\
+................\
+................\
+................\
+LLLLLLLLLLLLLLLL\
+L..............L\
+L.L.L.L.L.L.L..L\
+L..............L\
+L..L.L.L.L.L.L.L\
+L..............L\
+L.L..LLLLLL..L.L\
+L..............L\
+LLLLLLLLLLLLLLLL\
+................\
+................\
+................\
+................";
+
+/// A mouse, its cable up.
+const MOUSE: &str = "\
+.......L........\
+.......L........\
+.......L........\
+.....LLLLLL.....\
+....L...L..L....\
+....L...L..L....\
+....L...L..L....\
+....LLLLLLLL....\
+....L......L....\
+....L......L....\
+....L......L....\
+....L......L....\
+.....L....L.....\
+......LLLL......\
+................\
+................";
+
+/// Headphones.
+const HEADPHONES: &str = "\
+................\
+.....LLLLLL.....\
+...LL......LL...\
+..L..........L..\
+..L..........L..\
+.L............L.\
+.L............L.\
+.L............L.\
+LLLL........LLLL\
+LLLL........LLLL\
+LLLL........LLLL\
+LLLL........LLLL\
+LLLL........LLLL\
+.LL..........LL.\
+................\
+................";
+
+/// A game controller.
+const GAMEPAD: &str = "\
+................\
+................\
+................\
+..LLLLLLLLLLLL..\
+.L............L.\
+L..L.......L...L\
+L.LLL.....L.L..L\
+L..L.......L...L\
+L..............L\
+L....LLLLLL....L\
+L...L......L...L\
+.LLL........LLL.\
+................\
+................\
+................\
+................";
+
+/// A phone.
+const PHONE: &str = "\
+................\
+....LLLLLLLL....\
+....L......L....\
+....L.LLLL.L....\
+....L.L..L.L....\
+....L.L..L.L....\
+....L.L..L.L....\
+....L.L..L.L....\
+....L.L..L.L....\
+....L.LLLL.L....\
+....L......L....\
+....L..LL..L....\
+....L......L....\
+....LLLLLLLL....\
+................\
+................";
+
+/// The Bluetooth rune on blue between two dots (on, a device connected).
+const BLUETOOTH_CONNECTED: &str = "\
+................\
+....aaaaaaaa....\
+...aaaawaaaaa...\
+...aaaawwaaaa...\
+..aaaaawawaaaa..\
+..aaawawaawaaa..\
+..aaaawwawaaaa..\
+a.aaaaawwaaaaa.a\
+a.aaaaawwaaaaa.a\
+..aaaawwawaaaa..\
+..aaawawaawaaa..\
+..aaaaawawaaaa..\
+...aaaawwaaaa...\
+...aaaawaaaaa...\
+....aaaaaaaa....\
+................";
+
 /// An aeroplane seen from above, nose up.
 const AIRPLANE: &str = "\
 .......LL.......\
@@ -571,6 +714,13 @@ pub fn builtin(icon: Builtin) -> Bitmap {
         Builtin::SpeakerLow => SPEAKER_LOW,
         Builtin::SpeakerMuted => SPEAKER_MUTED,
         Builtin::Airplane => AIRPLANE,
+        Builtin::BluetoothOff => BLUETOOTH_OFF,
+        Builtin::BluetoothConnected => BLUETOOTH_CONNECTED,
+        Builtin::Keyboard => KEYBOARD,
+        Builtin::Mouse => MOUSE,
+        Builtin::Headphones => HEADPHONES,
+        Builtin::Gamepad => GAMEPAD,
+        Builtin::Phone => PHONE,
     })
 }
 
@@ -652,8 +802,18 @@ pub(crate) mod tests {
             Builtin::Speaker,
             Builtin::SpeakerLow,
             Builtin::SpeakerMuted,
+            Builtin::BluetoothOff,
+            Builtin::BluetoothConnected,
+            Builtin::Keyboard,
+            Builtin::Mouse,
+            Builtin::Headphones,
+            Builtin::Gamepad,
+            Builtin::Phone,
         ] {
             let bitmap = builtin(icon);
+            if icon != Builtin::Shortcut {
+                assert_eq!((bitmap.width, bitmap.height), (16, 16), "{icon:?}");
+            }
             assert_eq!(bitmap.pixels.len() as i32, bitmap.width * bitmap.height);
         }
         let bluetooth = builtin(Builtin::Bluetooth);

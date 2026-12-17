@@ -19,6 +19,7 @@ pub mod apps;
 pub mod account;
 pub mod archive;
 pub mod bluetooth;
+pub mod bt_panel;
 pub mod clock;
 mod compressed;
 pub mod datetime;
@@ -639,6 +640,8 @@ pub struct Shell {
     /// The icon the keyboard was on when it opened the panel (Esc goes
     /// back there).
     quick_return: Option<tray::TrayIcon>,
+    /// Devices connecting and disconnecting by themselves, for notices.
+    bt_watch: bt_panel::Watcher,
     /// The notification-area icon with the keyboard (Win+B).
     tray_focus: Option<tray::TrayIcon>,
     /// Keeping the master volume across restarts.
@@ -939,6 +942,7 @@ impl Shell {
             quick: None,
             quick_root: quick::View::Main,
             quick_return: None,
+            bt_watch: bt_panel::Watcher::default(),
             tray_focus: None,
             volume_saver: sound::Saver::default(),
         };
@@ -3472,6 +3476,7 @@ impl Shell {
         changed |= self.tick_settings();
         changed |= self.tick_panel(Instant::now());
         changed |= self.tick_notice(Instant::now());
+        changed |= self.tick_bluetooth_notices(Instant::now());
         changed |= self.tick_updates();
         changed |= self.tick_tasks();
         changed |= self.tick_startup();
@@ -3717,9 +3722,9 @@ impl Shell {
             return outcome;
         }
         if self.toast.is_some() && updates::toast_rect(self.screen).contains(x, y) {
-            self.toast = None;
-            if button == Button::Left {
-                self.open_settings(settings::Section::Updates);
+            let opens = self.toast.take().map(|toast| toast.opens);
+            if let (Button::Left, Some(section)) = (button, opens) {
+                self.open_settings(section);
             }
             return PointerOutcome::Handled;
         }
