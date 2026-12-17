@@ -215,6 +215,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             query(ctx, memory, object, a[0], a[1])
         }
         _ => {
+            // Only the context's own methods (another object's, such as
+            // `TypeLib_Release`, are not its: #591).
+            if !methods().any(|m| *m == name) {
+                return None;
+            }
             let (_, method) = name.split_once('_')?;
             let Some((object, apartment)) = owner(ctx, memory, a[0] as u32) else {
                 return Some(E_INVALIDARG);

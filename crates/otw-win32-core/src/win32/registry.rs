@@ -580,7 +580,17 @@ impl Registry {
                 registry.dirty = true;
             }
         }
-        for root in ["HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes", "HKEY_USERS\\.DEFAULT"] {
+        // The keys every Windows has: COM servers register under
+        // HKEY_CLASSES_ROOT\CLSID, Interface and TypeLib, opening them for
+        // KEY_CREATE_SUB_KEY first (VLC's axvlc.dll gives up with
+        // SELFREG_E_CLASS when CLSID is not there, #591).
+        for root in [
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\CLSID",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\Interface",
+            "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\TypeLib",
+            "HKEY_USERS\\.DEFAULT",
+        ] {
             registry.root.create(&split(root));
         }
         registry.seed_nt();
@@ -1734,6 +1744,15 @@ fn write_target(token: &Token, path: &[String]) -> Result<Vec<String>, u32> {
         Decision::Deny => Err(ACCESS_DENIED),
         Decision::Redirect(store) => Ok(split(&store)),
     }
+}
+
+/// Where a write to the key at `path` goes for `token`, as the registry
+/// functions decide it (`HKEY_CLASSES_ROOT\...`: the user's classes or
+/// the machine's; the virtual store): Err(ERROR_ACCESS_DENIED) when the
+/// token may not write it. For writers in Rust that act for a program
+/// (RegisterTypeLib).
+pub fn write_path(token: &Token, path: &str) -> Result<String, u32> {
+    write_target(token, &split(path)).map(|parts| parts.join("\\"))
 }
 
 fn may_read(token: &Token, path: &[String]) -> bool {
@@ -3297,6 +3316,25 @@ mod tests {
         x86.create(HKCR, &format!("CLSID\\{ONLY32}\\InprocServer32")).unwrap();
         assert_eq!(x64.open(HKCR, &format!("CLSID\\{ONLY32}"), 1), Err(NOT_FOUND));
         assert!(x86.open(HKCR, &format!("CLSID\\{ONLY32}"), 1).is_ok());
+        crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// #591: a new computer's HKEY_CLASSES_ROOT has CLSID, Interface and
+    /// TypeLib, which COM servers open to register under (axvlc.dll's
+    /// DllRegisterServer failed with SELFREG_E_CLASS without CLSID).
+    #[test]
+    fn com_servers_find_the_keys_they_register_under() {
+        const HKCR: u32 = 0x8000_0000;
+        const KEY_CREATE_SUB_KEY: u32 = 4;
+        let root = drive("com-roots");
+        let token = user(1000, true);
+        let mut x64 = Calls64::new(token.clone());
+        let mut x86 = Calls::new(token);
+        for key in ["CLSID", "Interface", "TypeLib"] {
+            assert!(x64.open(HKCR, key, KEY_CREATE_SUB_KEY).is_ok(), "{key}");
+            assert!(x86.open(HKCR, key, KEY_CREATE_SUB_KEY).is_ok(), "{key}, 32-bit");
+        }
         crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(root);
     }

@@ -70,13 +70,39 @@ fn entries(bytes: &[u8], root: usize, offset: usize) -> Vec<(u32, usize, bool)> 
 /// The data of resource (`kind`, `name`) in its first language; with
 /// `name` `None` (or not there), the type's first resource.
 pub fn find(image: &PeImage, kind: u32, name: Option<u32>) -> Option<&[u8]> {
+    find_of_type(image, |_, id| id == kind, name, false)
+}
+
+/// A directory entry's name (`id` with its high bit set: the offset of a
+/// counted UTF-16 string from the root).
+fn entry_name(bytes: &[u8], root: usize, id: u32) -> Option<String> {
+    if id & 0x8000_0000 == 0 {
+        return None;
+    }
+    let at = root + (id & 0x7FFF_FFFF) as usize;
+    let length = u16_at(bytes, at)?;
+    let units: Vec<u16> = bytes.get(at + 2..at + 2 + length * 2)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    Some(String::from_utf16_lossy(&units))
+}
+
+/// The data of resource `name` of the type named `kind` (a string type,
+/// as `TYPELIB` is: case ignored) in its first language, as FindResource
+/// finds it (a name that is not there: None); with `name` `None`, the
+/// type's first resource.
+pub fn find_named<'a>(image: &'a PeImage, kind: &str, name: Option<u32>) -> Option<&'a [u8]> {
+    find_of_type(image, |root, id| entry_name(&image.bytes, root, id).is_some_and(|n| n.eq_ignore_ascii_case(kind)), name, true)
+}
+
+fn find_of_type<'a>(image: &'a PeImage, is_kind: impl Fn(usize, u32) -> bool, name: Option<u32>, exact: bool) -> Option<&'a [u8]> {
     let bytes = &image.bytes;
     let root = resource_root(image)?;
-    let (_, types, _) = entries(bytes, root, 0).into_iter().find(|&(id, _, dir)| id == kind && dir)?;
+    let (_, types, _) = entries(bytes, root, 0).into_iter().find(|&(id, _, dir)| is_kind(root, id) && dir)?;
     let names = entries(bytes, root, types);
-    let (_, languages, _) = name
-        .and_then(|n| names.iter().copied().find(|&(id, _, dir)| id == n && dir))
-        .or_else(|| names.iter().copied().find(|&(_, _, dir)| dir))?;
+    let named = name.and_then(|n| names.iter().copied().find(|&(id, _, dir)| id == n && dir));
+    if exact && name.is_some() && named.is_none() {
+        return None;
+    }
+    let (_, languages, _) = named.or_else(|| names.iter().copied().find(|&(_, _, dir)| dir))?;
     let (_, leaf, is_dir) = *entries(bytes, root, languages).first()?;
     if is_dir {
         return None;
@@ -366,11 +392,18 @@ pub mod testing {
     /// A minimal PE file (32- or 64-bit) whose only section holds a
     /// resource directory with these resources (type, name id, data).
     pub fn image_with(is64: bool, resources: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
+        image_with_types(is64, &[], resources)
+    }
+
+    /// As [`image_with`], where a type with its high bit set is the
+    /// string type `type_names[type & 0x7FFF_FFFF]` (`TYPELIB`).
+    pub fn image_with_types(is64: bool, type_names: &[&str], resources: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
         const SECTION_RVA: u32 = 0x1000;
         const SECTION_FILE: usize = 0x200;
         // The tree: root -> types -> names -> one language -> data entries.
+        // String types come first in a directory, as the format wants.
         let mut kinds: Vec<u32> = resources.iter().map(|r| r.0).collect();
-        kinds.sort_unstable();
+        kinds.sort_unstable_by_key(|&kind| (kind & 0x8000_0000 == 0, kind));
         kinds.dedup();
         let dir = |count: usize| {
             let mut d = vec![0u8; 16];
@@ -379,14 +412,28 @@ pub mod testing {
         };
         // Lay out: root, then per type a names directory, per resource a
         // language directory and a data entry, then the data.
-        let mut tree = dir(kinds.len());
+        let mut tree = dir(0);
+        let named_types = kinds.iter().filter(|&&kind| kind & 0x8000_0000 != 0).count();
+        tree[12..14].copy_from_slice(&(named_types as u16).to_le_bytes());
+        tree[14..16].copy_from_slice(&((kinds.len() - named_types) as u16).to_le_bytes());
         let root_entries = tree.len();
         tree.extend(vec![0u8; kinds.len() * 8]);
         let mut fixups: Vec<(usize, usize)> = Vec::new(); // (entry offset, data entry offset)
         for (k, kind) in kinds.iter().enumerate() {
             let named: Vec<&(u32, u32, Vec<u8>)> = resources.iter().filter(|r| r.0 == *kind).collect();
+            let id = if kind & 0x8000_0000 != 0 {
+                // The type's name: a counted UTF-16 string.
+                let at = tree.len();
+                let text: Vec<u16> = type_names[(kind & 0x7FFF_FFFF) as usize].encode_utf16().collect();
+                tree.extend((text.len() as u16).to_le_bytes());
+                tree.extend(text.iter().flat_map(|u| u.to_le_bytes()));
+                pad(&mut tree);
+                0x8000_0000 | at as u32
+            } else {
+                *kind
+            };
             let names_at = tree.len();
-            tree[root_entries + k * 8..root_entries + k * 8 + 4].copy_from_slice(&kind.to_le_bytes());
+            tree[root_entries + k * 8..root_entries + k * 8 + 4].copy_from_slice(&id.to_le_bytes());
             tree[root_entries + k * 8 + 4..root_entries + k * 8 + 8].copy_from_slice(&(names_at as u32 | 0x8000_0000).to_le_bytes());
             tree.extend(dir(named.len()));
             let name_entries = tree.len();
@@ -483,6 +530,20 @@ mod tests {
         let none = PeImage::parse(image_with(false, &[(RT_VERSION, 1, version_block(&[]))])).unwrap();
         assert_eq!(manifest(&none), None);
         assert!(!none.requests_execution_level());
+    }
+
+    #[test]
+    fn resources_of_a_string_type_are_found_by_its_name() {
+        // A COM server keeps its type library as resource 1 of type
+        // "TYPELIB" (a string type, not a number): VLC's axvlc.dll (#591).
+        let bytes = image_with_types(true, &["TYPELIB"], &[(0x8000_0000, 1, b"MSFT one".to_vec()), (0x8000_0000, 2, b"MSFT two".to_vec()), (RT_VERSION, 1, b"v".to_vec())]);
+        let image = PeImage::parse(bytes).unwrap();
+        assert_eq!(find_named(&image, "TYPELIB", Some(1)), Some(&b"MSFT one"[..]));
+        assert_eq!(find_named(&image, "typelib", Some(2)), Some(&b"MSFT two"[..]), "case ignored");
+        assert_eq!(find_named(&image, "TYPELIB", None), Some(&b"MSFT one"[..]), "the first");
+        assert_eq!(find_named(&image, "REGISTRY", Some(1)), None);
+        assert_eq!(find_named(&image, "TYPELIB", Some(3)), None, "no such resource");
+        assert_eq!(find(&image, RT_VERSION, Some(1)), Some(&b"v"[..]), "numbered types still found");
     }
 
     #[test]

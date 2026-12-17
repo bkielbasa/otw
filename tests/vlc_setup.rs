@@ -87,6 +87,23 @@ fn vlc_installs_silently_and_shows_its_main_window() {
     let cache = install.join("plugins/plugins.dat");
     assert!(cache.is_file(), "vlc-cache-gen.exe did not write plugins\\plugins.dat");
     assert!(fs::metadata(&cache).unwrap().len() > 10_000, "the plugin cache is cut short");
+    // `regsvr32 /s axvlc.dll` registered VLC's ActiveX plug-in (#591):
+    // its class, and its type library (LoadTypeLibEx with
+    // REGKIND_REGISTER: before, a stub left axvlc a garbage ITypeLib to
+    // release, and regsvr32 stopped working).
+    let classes = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+    let string = |path: &str, value: &str| {
+        otw_vm::win32::registry::query(path, value).map(|(_, data)| String::from_utf8_lossy(data.strip_suffix(&[0]).unwrap_or(&data)).into_owned())
+    };
+    let server = string(&format!("{classes}\\CLSID\\{{9BE31822-FDAD-461B-AD51-BE1D1C159921}}\\InprocServer32"), "");
+    assert!(server.as_deref().is_some_and(|dll| dll.to_ascii_lowercase().ends_with("videolan\\vlc\\axvlc.dll")), "VLCPlugin2's class: {server:?}");
+    let typelib = format!("{classes}\\TypeLib\\{{DF2BBE39-40A8-433B-A279-073F48DA94B6}}\\1.0");
+    assert_eq!(string(&typelib, "").as_deref(), Some("VideoLAN VLC ActiveX Plugin"), "axvlc's type library is registered");
+    assert!(string(&format!("{typelib}\\409\\win64"), "").is_some_and(|dll| dll.to_ascii_lowercase().ends_with("axvlc.dll")));
+    // IVLCControl2, a dual interface: the universal marshaler.
+    let control = format!("{classes}\\Interface\\{{2D719729-5333-406C-BF12-8DE787FD65E3}}");
+    assert_eq!(string(&format!("{control}\\ProxyStubClsid32"), "").as_deref(), Some("{00020424-0000-0000-C000-000000000046}"));
+    assert_eq!(string(&format!("{control}\\TypeLib"), "").as_deref(), Some("{DF2BBE39-40A8-433B-A279-073F48DA94B6}"));
 
     // VLC, in the headless runner (`otw-vm --run`, as Firefox's test does,
     // so that the script's `q` ends it). Its Qt interface runs on a thread

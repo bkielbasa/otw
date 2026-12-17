@@ -39,6 +39,7 @@ mod netfx;
 pub mod objctx;
 mod url;
 pub mod roiid;
+pub mod typelib;
 mod ui10;
 pub mod wer;
 pub mod win10;
@@ -100,6 +101,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| sspi::arg_count(name))
         .or_else(|| kernel::arg_count(name))
         .or_else(|| objctx::arg_count(name))
+        .or_else(|| typelib::arg_count(name))
         .or_else(|| clr::arg_count(name))
         .or_else(|| netfx::arg_count(name))
         .or_else(|| url::arg_count(name))
@@ -130,6 +132,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| sspi::call(ctx, memory, name, &a))
         .or_else(|| kernel::call(ctx, memory, name, &a))
         .or_else(|| objctx::call(ctx, memory, name, &a))
+        .or_else(|| typelib::call(ctx, memory, name, &a))
         .or_else(|| clr::call(ctx, memory, name, &a))
         .or_else(|| netfx::call(ctx, memory, name, &a))
         .or_else(|| url::call(ctx, memory, name, &a))

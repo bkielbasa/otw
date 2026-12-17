@@ -101,6 +101,19 @@ const KNOWN: &[(&str, Fallback)] = &[
     ("SetCurrentProcessExplicitAppUserModelID", Fallback::HResult),
     ("GetCurrentProcessExplicitAppUserModelID", Fallback::HResult),
     ("SetThreadDescription", Fallback::HResult),
+    // OLEAUT32's type libraries and dispatch helpers: a bare 0 was S_OK
+    // with no type library given, which VLC's axvlc.dll then released
+    // (#591).
+    ("LoadTypeLib", Fallback::HResult),
+    ("LoadTypeLibEx", Fallback::HResult),
+    ("LoadRegTypeLib", Fallback::HResult),
+    ("RegisterTypeLib", Fallback::HResult),
+    ("RegisterTypeLibForUser", Fallback::HResult),
+    ("UnRegisterTypeLibForUser", Fallback::HResult),
+    ("QueryPathOfRegTypeLib", Fallback::HResult),
+    ("CreateTypeLib2", Fallback::HResult),
+    ("CreateStdDispatch", Fallback::HResult),
+    ("CreateDispTypeInfo", Fallback::HResult),
     ("GetThreadDescription", Fallback::HResult),
     ("RoInitialize", Fallback::HResult),
     ("RoGetActivationFactory", Fallback::HResult),
@@ -389,6 +402,9 @@ mod tests {
         assert_eq!(fallback("ktmw32.dll", "CreateTransaction"), Fallback::Zero, "a handle: NULL");
         assert_eq!(fallback("kernel32.dll", "OpenThread"), Fallback::Zero);
         assert_eq!(fallback("USERENV.dll", "DeriveAppContainerSidFromAppContainerName"), Fallback::HResult);
+        // A type library function lacked fails, not S_OK with no library (#591).
+        assert_eq!(fallback("OLEAUT32.dll", "RegisterTypeLibForUser"), Fallback::HResult);
+        assert_eq!(fallback("OLEAUT32.dll", "QueryPathOfRegTypeLib"), Fallback::HResult);
         assert_eq!(fallback("ntdll.dll", "NtQueryWnfStateData"), Fallback::NtStatus);
         assert_eq!(fallback("ntdll.dll", "LdrRegisterDllNotification"), Fallback::NtStatus);
         assert_eq!(fallback("bcrypt.dll", "BCryptGenRandom"), Fallback::NtStatus);
