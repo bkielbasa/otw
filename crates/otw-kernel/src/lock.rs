@@ -350,8 +350,15 @@ impl BigLock {
     /// Take the lock; false (not taken) if it was abandoned.
     #[track_caller]
     fn acquire_as(self: &Arc<Self>, urgent: bool) -> bool {
+        matches!(self.acquire_within(urgent, None), Within::Taken)
+    }
+
+    /// Take the lock, waiting at most `limit` for it (None: for as long as
+    /// it takes; zero: only if that needs no wait).
+    #[track_caller]
+    fn acquire_within(self: &Arc<Self>, urgent: bool, limit: Option<std::time::Duration>) -> Within {
         if self.abandoned() {
-            return false;
+            return Within::Gone;
         }
         let me = std::thread::current().id();
         // Spin a while before sleeping: the lock is held for short spells
@@ -362,8 +369,8 @@ impl BigLock {
         // itself, 40 us a nested hold, counted as a contended wait.)
         let contended = self.busy.load(std::sync::atomic::Ordering::Relaxed) && self.holder.load(std::sync::atomic::Ordering::Relaxed) != thread_tag();
         let started = contended.then(std::time::Instant::now);
-        if let Some(started) = started {
-            let limit = self.spin_limit();
+        if let Some(started) = started.filter(|_| limit != Some(std::time::Duration::ZERO)) {
+            let limit = limit.map_or(self.spin_limit(), |limit| limit.min(self.spin_limit()));
             #[cfg(test)]
             self.spun.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let mut spins = 0u32;
@@ -383,6 +390,8 @@ impl BigLock {
             if let Some(started) = started {
                 self.note_wait(started.elapsed());
             }
+        } else if limit == Some(std::time::Duration::ZERO) {
+            return Within::Busy;
         } else {
             let started = started.unwrap_or_else(std::time::Instant::now);
             let holder = self.doing.load(std::sync::atomic::Ordering::Relaxed);
@@ -392,6 +401,7 @@ impl BigLock {
             owner.queue.push_back(Waiter { thread: me, urgent, since: started, wake: wake.clone(), notified: false });
             owner.waiting += 1;
             owner.urgent += usize::from(urgent);
+            let mut timed_out = false;
             while owner.blocked(me, urgent) {
                 if self.abandoned() {
                     break;
@@ -399,7 +409,17 @@ impl BigLock {
                 if profiling() {
                     self.stats[SLEPT].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
-                owner = wake.wait(owner).unwrap_or_else(|p| p.into_inner());
+                owner = match limit {
+                    None => wake.wait(owner).unwrap_or_else(|p| p.into_inner()),
+                    Some(limit) => {
+                        let left = limit.saturating_sub(started.elapsed());
+                        if left.is_zero() {
+                            timed_out = true;
+                            break;
+                        }
+                        wake.wait_timeout(owner, left).unwrap_or_else(|p| p.into_inner()).0
+                    }
+                };
                 let notified = owner.queue.iter_mut().find(|w| w.thread == me).is_some_and(|w| std::mem::take(&mut w.notified));
                 if notified && owner.blocked(me, urgent) && profiling() {
                     self.stats[BEATEN].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -414,7 +434,19 @@ impl BigLock {
             owner.waiting -= 1;
             owner.urgent -= usize::from(urgent);
             if self.abandoned() {
-                return false;
+                return Within::Gone;
+            }
+            if timed_out {
+                // Not taken after all. An urgent waiter kept the others
+                // off a free lock (`Owner::blocked`), and a release may
+                // have woken this one rather than another: the next one
+                // tries.
+                if owner.thread.is_none() && owner.handoff.is_none() {
+                    if let Some(wake) = owner.next() {
+                        wake.notify_one();
+                    }
+                }
+                return Within::Busy;
             }
             self.note_wait(started.elapsed());
             if let Some(threshold) = long_wait_threshold() {
@@ -438,7 +470,7 @@ impl BigLock {
             }
         }
         if self.abandoned() {
-            return false;
+            return Within::Gone;
         }
         self.take(&mut owner, me, urgent);
         // (Logged once the thread has given the lock up again: written to
@@ -450,7 +482,7 @@ impl BigLock {
         if long_wait.is_some() {
             LONG_WAIT.with(|l| *l.borrow_mut() = long_wait);
         }
-        true
+        Within::Taken
     }
 
     /// Take the lock, if no other thread holds it, it was given to none
@@ -797,6 +829,38 @@ pub fn holding() -> bool {
     ACTIVE.with(|active| active.borrow().last().is_some_and(|(lock, _)| lock.held()))
 }
 
+/// What a wait for the lock with a time limit came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Within {
+    Taken,
+    /// Another thread kept it all that time.
+    Busy,
+    /// The process was given up ([`BigLock::abandon`]).
+    Gone,
+}
+
+/// What a look at a process with a time limit found
+/// ([`Hold::look_at_within`]).
+pub enum Seen<T> {
+    /// Its state, under its lock.
+    Got(T),
+    /// Another thread held its lock all the time the look could wait: a
+    /// program in a long call, or one that never gives its lock up (#563).
+    Busy,
+    /// The process was given up: there is nothing of it to look at.
+    Gone,
+}
+
+impl<T> Seen<T> {
+    /// The state, if it was had.
+    pub fn got(self) -> Option<T> {
+        match self {
+            Seen::Got(t) => Some(t),
+            Seen::Busy | Seen::Gone => None,
+        }
+    }
+}
+
 /// Holds a lock for a scope.
 pub struct Hold(Arc<BigLock>);
 
@@ -847,6 +911,42 @@ impl Hold {
     pub fn look_at_mut<'a, T>(lock: &Arc<BigLock>, state: &'a RefCell<T>) -> Option<LookedMut<'a, T>> {
         let hold = Self::look(lock)?;
         Some(LookedMut { state: state.borrow_mut(), _hold: hold })
+    }
+
+    /// Take the lock as [`Hold::look`] does, waiting at most `limit` for
+    /// it (zero: only if it is free).
+    #[track_caller]
+    pub fn look_within(lock: &Arc<BigLock>, limit: std::time::Duration) -> Seen<Self> {
+        match lock.acquire_within(true, Some(limit)) {
+            Within::Taken => {
+                ACTIVE.with(|active| active.borrow_mut().push((lock.clone(), true)));
+                Seen::Got(Self(lock.clone()))
+            }
+            Within::Busy => Seen::Busy,
+            Within::Gone => Seen::Gone,
+        }
+    }
+
+    /// Look at `state` as [`Hold::look_at`] does, waiting at most `limit`
+    /// for the lock: the desktop, which must never wait without limit for
+    /// a program that keeps its lock (#563).
+    #[track_caller]
+    pub fn look_at_within<'a, T>(lock: &Arc<BigLock>, state: &'a RefCell<T>, limit: std::time::Duration) -> Seen<Looked<'a, T>> {
+        match Self::look_within(lock, limit) {
+            Seen::Got(hold) => Seen::Got(Looked { state: state.borrow(), _hold: hold }),
+            Seen::Busy => Seen::Busy,
+            Seen::Gone => Seen::Gone,
+        }
+    }
+
+    /// As [`Hold::look_at_within`], to change `state`.
+    #[track_caller]
+    pub fn look_at_mut_within<'a, T>(lock: &Arc<BigLock>, state: &'a RefCell<T>, limit: std::time::Duration) -> Seen<LookedMut<'a, T>> {
+        match Self::look_within(lock, limit) {
+            Seen::Got(hold) => Seen::Got(LookedMut { state: state.borrow_mut(), _hold: hold }),
+            Seen::Busy => Seen::Busy,
+            Seen::Gone => Seen::Gone,
+        }
     }
 
     /// Take the lock as [`Hold::urgent`] does if that needs no wait
@@ -961,6 +1061,92 @@ mod tests {
         done.0.send(()).unwrap();
         holder.join().unwrap();
         assert!(Hold::try_urgent(&lock).is_some());
+    }
+
+    /// #563: the desktop looks at a program with a time limit. A program
+    /// that keeps its lock for good (a built-in program's loop inside one
+    /// call) no longer stops the desktop: the look gives up, says so, and
+    /// a look of limit zero does not wait at all.
+    #[test]
+    fn a_look_with_a_limit_gives_up_on_a_lock_held_for_good() {
+        let lock = BigLock::new();
+        let state = RefCell::new(7);
+        let (taken, done) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+        let holder = {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                lock.acquire();
+                taken.0.send(()).unwrap();
+                done.1.recv().unwrap();
+                lock.release();
+            })
+        };
+        taken.1.recv().unwrap();
+        let started = std::time::Instant::now();
+        assert!(matches!(Hold::look_at_within(&lock, &state, std::time::Duration::from_millis(30)), Seen::Busy));
+        let waited = started.elapsed();
+        assert!(waited >= std::time::Duration::from_millis(30), "it waited its limit: {waited:?}");
+        assert!(waited < std::time::Duration::from_secs(5), "and no longer: {waited:?}");
+        let started = std::time::Instant::now();
+        assert!(matches!(Hold::look_within(&lock, std::time::Duration::ZERO), Seen::Busy));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "a look of limit zero does not wait");
+        // Its waits left nothing behind: no waiter is counted.
+        assert_eq!(lock.owner.lock().unwrap().waiting, 0);
+        assert_eq!(lock.owner.lock().unwrap().urgent, 0);
+        done.0.send(()).unwrap();
+        holder.join().unwrap();
+        let Seen::Got(looked) = Hold::look_at_within(&lock, &state, std::time::Duration::from_millis(30)) else { panic!("free: taken") };
+        assert_eq!(*looked, 7);
+        assert!(lock.held());
+        drop(looked);
+        assert!(!lock.held());
+        let Seen::Got(mut changed) = Hold::look_at_mut_within(&lock, &state, std::time::Duration::ZERO) else { panic!("free: taken at once") };
+        *changed = 8;
+        drop(changed);
+        assert_eq!(*state.borrow(), 8);
+    }
+
+    /// An urgent look that gave up must not keep the program's own
+    /// threads off the lock: while it waited, they were held back for it
+    /// (`Owner::blocked`).
+    #[test]
+    fn a_look_that_gave_up_leaves_the_lock_to_the_program_threads() {
+        let lock = BigLock::new();
+        lock.spin_us.store(1, std::sync::atomic::Ordering::SeqCst);
+        lock.acquire();
+        let waiting = {
+            let lock = lock.clone();
+            std::thread::spawn(move || {
+                lock.acquire();
+                lock.release();
+                "took it"
+            })
+        };
+        wait_for_waiters(&lock, 1);
+        let looking = {
+            let lock = lock.clone();
+            std::thread::spawn(move || matches!(Hold::look_within(&lock, std::time::Duration::from_millis(50)), Seen::Busy))
+        };
+        wait_for_waiters(&lock, 2);
+        assert!(looking.join().unwrap(), "the look gave up");
+        lock.release();
+        assert_eq!(waiting.join().unwrap(), "took it");
+        assert!(matches!(Hold::look_within(&lock, std::time::Duration::ZERO), Seen::Got(_)));
+    }
+
+    #[test]
+    fn a_look_with_a_limit_at_an_abandoned_process_gets_nothing() {
+        let lock = BigLock::new();
+        lock.acquire();
+        let looking = {
+            let lock = lock.clone();
+            std::thread::spawn(move || matches!(Hold::look_within(&lock, std::time::Duration::from_secs(30)), Seen::Gone))
+        };
+        wait_for_waiters(&lock, 1);
+        lock.abandon();
+        assert!(looking.join().unwrap(), "woken: gone, not busy");
+        let other = lock.clone();
+        assert!(std::thread::spawn(move || matches!(Hold::look_within(&other, std::time::Duration::ZERO), Seen::Gone)).join().unwrap());
     }
 
     #[test]
