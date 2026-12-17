@@ -281,13 +281,10 @@ pub fn token_information(token: &Token, class: u32, base: u32, ptr: u32) -> Opti
             head.resize(ptr as usize, 0);
             Some(sid_table(base, ptr, head, &sids))
         }
-        // TokenDefaultDacl: a pointer to the ACL, then the ACL (the user
-        // and SYSTEM, all access, unless one was set).
+        // TokenDefaultDacl: a pointer to the ACL, then the ACL (one set,
+        // else Windows' own: `private::default_dacl`).
         6 => {
-            let acl = token.limits.default_dacl.clone().unwrap_or_else(|| {
-                let system = Sid::parse(sid::LOCAL_SYSTEM).expect("well-known SIDs parse");
-                super::acl::build(&[super::acl::Ace::new(0, 0, 0x1000_0000, token.user.sid.clone()), super::acl::Ace::new(0, 0, 0x1000_0000, system)])
-            });
+            let acl = token.limits.default_dacl.clone().unwrap_or_else(|| super::acl::build(&super::private::default_dacl(token)));
             let mut out = u64::from(base + ptr).to_le_bytes()[..ptr as usize].to_vec();
             out.extend_from_slice(&acl);
             Some(out)

@@ -437,20 +437,36 @@ impl Subject<'_> {
         token.is_admin() || (*owner == token.user.sid && !token.user_deny_only()) || *owner == self.default_owner()
     }
 
-    /// TokenDefaultDacl: one set on the token, else its user and SYSTEM
-    /// with all access.
+    /// TokenDefaultDacl.
     fn default_dacl(&self) -> Vec<Ace> {
         default_dacl(self.token)
     }
 }
 
-/// A token's default DACL (TokenDefaultDacl).
+/// A token's default DACL (TokenDefaultDacl): one set on it
+/// (SetTokenInformation), else as Windows makes it (the windows-latest
+/// runner, testdata/namedsec-windows.txt): its default owner (the user;
+/// Administrators, elevated) and SYSTEM all access, the logon SID read
+/// and execute; LocalSystem's: SYSTEM all, Administrators read and
+/// execute; an AppContainer's package all access too.
 pub fn default_dacl(token: &Token) -> Vec<Ace> {
     if let Some(aces) = token.limits.default_dacl.as_deref().and_then(|dacl| acl::parse(dacl).ok()) {
         return aces;
     }
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    const GENERIC_READ_EXECUTE: u32 = 0xA000_0000;
+    let allow = |mask: u32, sid: Sid| Ace::new(acl::ACCESS_ALLOWED, 0, mask, sid);
     let system = Sid::parse(sid::LOCAL_SYSTEM).expect("well-known SIDs parse");
-    vec![Ace::new(acl::ACCESS_ALLOWED, 0, 0x1000_0000, token.user.sid.clone()), Ace::new(acl::ACCESS_ALLOWED, 0, 0x1000_0000, system)]
+    let owner = super::object_acl::default_owner(token);
+    let mut aces = if owner == system {
+        vec![allow(GENERIC_ALL, system), allow(GENERIC_READ_EXECUTE, Sid::parse(sid::ADMINISTRATORS).expect("well-known SIDs parse"))]
+    } else {
+        vec![allow(GENERIC_ALL, owner), allow(GENERIC_ALL, system), allow(GENERIC_READ_EXECUTE, token.logon_sid())]
+    };
+    if let Some(app_container) = &token.limits.app_container {
+        aces.push(allow(GENERIC_ALL, app_container.package.clone()));
+    }
+    aces
 }
 
 /// One access list's part in a new descriptor (DACL or SACL).
@@ -800,9 +816,16 @@ mod tests {
 
     #[test]
     fn nothing_to_inherit_gives_the_tokens_default_dacl_mapped() {
-        assert_eq!(create_new(Some("D:(A;;FA;;;SY)"), None, false, 1), "O:S-1-5-21-7-8-9-1001G:S-1-5-21-7-8-9-513D:(A;;FA;;;S-1-5-21-7-8-9-1001)(A;;FA;;;SY)");
+        // (As Windows' default DACL: the owner, SYSTEM, the logon SID.)
+        let logon = bob().logon_sid();
+        assert_eq!(create_new(Some("D:(A;;FA;;;SY)"), None, false, 1), format!("O:S-1-5-21-7-8-9-1001G:S-1-5-21-7-8-9-513D:(A;;FA;;;S-1-5-21-7-8-9-1001)(A;;FA;;;SY)(A;;0x1200a9;;;{logon})"));
         let new = NewObject { parent: None, creator: None, types: &[], container: false, flags: 0, mapping: KEY_MAPPING };
-        assert!(text(&create(&new, &Subject { token: &bob() }).unwrap()).ends_with("D:(A;;KA;;;S-1-5-21-7-8-9-1001)(A;;KA;;;SY)"));
+        assert!(text(&create(&new, &Subject { token: &bob() }).unwrap()).ends_with(&format!("D:(A;;KA;;;S-1-5-21-7-8-9-1001)(A;;KA;;;SY)(A;;KR;;;{logon})")));
+        // An elevated administrator's: Administrators, as Windows gave
+        // (`D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;<logon>)`).
+        let admin = alice(true);
+        let dacl = acl::build(&default_dacl(&admin));
+        assert_eq!(descriptor::to_sddl(&descriptor::build(None, None, None, Some(&dacl), 0), DACL_SECURITY_INFORMATION).unwrap(), format!("D:(A;;GA;;;BA)(A;;GA;;;SY)(A;;GXGR;;;{})", admin.logon_sid()));
     }
 
     #[test]
